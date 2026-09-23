@@ -1348,6 +1348,7 @@ private:
     void consoleClearActions(const ConsoleArgs &tokens);
     void consoleWaitIdle(const ConsoleArgs &tokens);
     void consoleIdleStatus(const ConsoleArgs &tokens);
+    void consoleCloseScreen(const ConsoleArgs &tokens);
 
     // END Console commands
 };

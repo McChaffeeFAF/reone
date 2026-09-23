@@ -472,6 +472,17 @@ void Game::consoleIdleStatus(const ConsoleArgs &args) {
     info(line);
 }
 
+void Game::consoleCloseScreen(const ConsoleArgs &args) {
+    consoleCheckUsage(args, 0, 0, "");
+    // Leaves a container or in-game menu the way its Close button does.
+    if (_screen != Screen::Container && _screen != Screen::InGameMenu) {
+        _console.printLine("closescreen: nothing to close");
+        return;
+    }
+    openInGame();
+    _console.printLine("closescreen: back in game");
+}
+
 } // namespace game
 
 } // namespace reone
