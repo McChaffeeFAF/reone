@@ -127,6 +127,12 @@ protected:
  */
 bool isHostileAction(Action &action);
 
+/**
+ * Stable snake_case name of an action type, for diagnostics and state dumps.
+ * Unknown values yield an empty view.
+ */
+std::string_view actionTypeName(ActionType type);
+
 } // namespace game
 
 } // namespace reone

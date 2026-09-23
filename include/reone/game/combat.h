@@ -107,6 +107,9 @@ public:
     void reset() { _rounds.clear(); }
     size_t roundCount() const { return _rounds.size(); }
 
+    /** Read-only view of the active rounds, oldest first. */
+    const std::deque<std::unique_ptr<CombatRound>> &rounds() const { return _rounds; }
+
 private:
     using RoundQueue = std::deque<std::unique_ptr<CombatRound>>;
 

@@ -81,6 +81,14 @@ public:
     void finish();
     void cancel();
 
+    /**
+     * Complete a quick new game as if the player had picked the class slot
+     * (0-5, as laid out on the class-selection screen) and accepted the
+     * default portrait. An empty name keeps the randomly generated one. For
+     * scripted headless runs.
+     */
+    void finishQuickForAutomation(int classSlot, std::string name);
+
     void openClassSelection();
     void openNameEntry();
     void openAbilities();

@@ -671,6 +671,9 @@ void Game::initConsole() {
     registerConsoleCommand("savegame", "save to a semantic slot", &Game::consoleSaveGame);
     registerConsoleCommand("startpazaak", "start a development Pazaak match", &Game::consoleStartPazaak);
     registerConsoleCommand("showpath", "show debug overlay for pathfinding", &Game::consoleShowPath);
+    registerConsoleCommand("dumpstate", "print the game state as one line of JSON: dumpstate [radius]", &Game::consoleDumpState);
+    registerConsoleCommand("dumpobject", "print one object as one line of JSON: dumpobject <id|tag>", &Game::consoleDumpObject);
+    registerConsoleCommand("newgame", "start a quick new game: newgame [class slot 0-5] [name]", &Game::consoleNewGame);
 
     if (_options.game.developer) {
         registerConsoleCommand("minigameinfo", "print minigame metadata for current area", &Game::consoleMiniGameInfo);
@@ -790,6 +793,7 @@ bool Game::consumeTimingDiscontinuity() {
 }
 
 void Game::update(float frameTime) {
+    ++_frameCount;
     // Presentation advances once, before callbacks can replace its request.
     // The driver rebases frameTime after synchronous loading; movies suspend it.
     _globalFade.update(frameTime);
@@ -6919,6 +6923,25 @@ void Game::consoleShowImGui(const ConsoleArgs &args) {
     consoleCheckUsage(args, 1, 1, "1|0");
     bool show = args.get<int>(1).value();
     _showImGui = show;
+}
+
+void Game::consoleNewGame(const ConsoleArgs &args) {
+    consoleCheckUsage(args, 0, 1024, "[class slot 0-5] [name ...]");
+    // Slot 2 is the male Soldier in KotOR and the male Jedi Guardian in TSL.
+    int slot = 2;
+    if (args.size() > 1) {
+        auto parsed = args.get<int>(1);
+        if (!parsed) {
+            throw std::runtime_error("Usage: newgame [class slot 0-5] [name ...]");
+        }
+        slot = *parsed;
+    }
+    std::string name = args.size() > 2 ? joinConsoleArgs(args, 2) : std::string();
+    startCharacterGeneration();
+    if (!_charGen) {
+        throw std::runtime_error("Character generation GUI is unavailable");
+    }
+    _charGen->finishQuickForAutomation(slot, std::move(name));
 }
 
 void Game::consoleShowPath(const ConsoleArgs &args) {
