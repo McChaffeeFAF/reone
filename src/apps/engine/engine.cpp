@@ -371,6 +371,10 @@ void Engine::processScriptedCommands(bool &quit) {
             return;
         }
     }
+    // Multi-frame game commands (waitidle) hold the queue until satisfied.
+    if (_game->pollCommandBlocker()) {
+        return;
+    }
     if (_pendingReply) {
         sendReply(*_pendingReply);
         _pendingReply.reset();
@@ -391,6 +395,9 @@ void Engine::processScriptedCommands(bool &quit) {
         if (_scriptPauseFrames > 0) {
             return;
         }
+        if (_game->hasCommandBlocker()) {
+            return;
+        }
     }
 
     // Channel commands run only once the commands file is exhausted, and one
@@ -404,7 +411,7 @@ void Engine::processScriptedCommands(bool &quit) {
             quit = true;
             return;
         }
-        if (_captureRequest || _scriptPauseFrames > 0) {
+        if (_captureRequest || _scriptPauseFrames > 0 || _game->hasCommandBlocker()) {
             return;
         }
     }
@@ -414,7 +421,7 @@ void Engine::executeChannelCommand(const ControlRequest &request) {
     _console->beginCapture();
     bool ok = _console->execute(request.command);
     ControlReply reply {request.id, request.command, ok, _console->endCapture()};
-    if (_captureRequest || _scriptPauseFrames > 0) {
+    if (_captureRequest || _scriptPauseFrames > 0 || _game->hasCommandBlocker()) {
         // Multi-frame command: reply when it has finished.
         _pendingReply = std::move(reply);
         return;

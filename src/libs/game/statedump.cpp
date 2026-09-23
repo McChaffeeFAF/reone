@@ -21,6 +21,7 @@
 
 #include "reone/game/game.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -41,6 +42,7 @@
 #include "reone/game/action/startconversation.h"
 #include "reone/game/action/usefeat.h"
 #include "reone/game/combat.h"
+#include "reone/game/pathfinder.h"
 #include "reone/game/di/services.h"
 #include "reone/game/gui/conversation.h"
 #include "reone/game/gui/dialog.h"
@@ -424,6 +426,11 @@ std::string Game::dumpStateJson(float radius) const {
     root["module"] = _module ? json::value(_module->name()) : json::value(nullptr);
     if (area) {
         root["area"] = area->tag().empty() ? area->name() : area->tag();
+        // Occupancy of the area's fixed-size path pool; a steady climb means
+        // navigation paths are being leaked.
+        const auto &paths = area->pathfinder().paths;
+        root["pathSlotsActive"] = std::count_if(paths.begin(), paths.end(), [](const auto &path) { return path.active; });
+        root["pathSlots"] = paths.size();
     } else {
         root["area"] = nullptr;
     }

@@ -316,14 +316,17 @@ bool Module::handleMouseButtonDown(const input::MouseButtonEvent &event) {
     if (!object || !object->isSelectable()) {
         return false;
     }
-    auto objectPtr = _game.getObjectById(object->id());
-    auto selectedObject = _area->selectedObject();
-    if (objectPtr != selectedObject) {
-        _area->selectObject(objectPtr);
-        return true;
-    }
-    onObjectClick(objectPtr);
+    clickObject(_game.getObjectById(object->id()));
 
+    return true;
+}
+
+bool Module::clickObject(const std::shared_ptr<Object> &object) {
+    if (object != _area->selectedObject()) {
+        _area->selectObject(object);
+        return false;
+    }
+    onObjectClick(object);
     return true;
 }
 

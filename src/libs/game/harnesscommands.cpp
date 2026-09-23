@@ -1,0 +1,477 @@
+/*
+ * Copyright (c) 2026 The reone project contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Console commands an automated harness uses to move and interact the way a
+// player does. Every command queues the same actions the mouse and the
+// scripting layer queue, so pathfinding and interaction behave as in play.
+
+#include "reone/game/game.h"
+
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <cmath>
+#include <map>
+
+#include <boost/algorithm/string.hpp>
+#include <boost/format.hpp>
+
+#include "reone/game/action/movetolocation.h"
+#include "reone/game/action/movetoobject.h"
+#include "reone/game/location.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/module.h"
+#include "reone/scene/collision.h"
+#include "reone/scene/graph.h"
+#include "reone/scene/graphs.h"
+#include "reone/system/logutil.h"
+
+namespace reone {
+
+namespace game {
+
+namespace {
+
+std::string describeActionType(ActionType type) {
+    switch (type) {
+    case ActionType::MoveToPoint:
+        return "MoveToPointAction";
+    case ActionType::PickUpItem:
+        return "PickUpItemAction";
+    case ActionType::AttackObject:
+        return "AttackObjectAction";
+    case ActionType::CastSpell:
+        return "CastSpellAction";
+    case ActionType::OpenDoor:
+        return "OpenDoorAction";
+    case ActionType::CloseDoor:
+        return "CloseDoorAction";
+    case ActionType::OpenLock:
+        return "OpenLockAction";
+    case ActionType::UseObject:
+        return "UseObjectAction";
+    case ActionType::Follow:
+        return "FollowAction";
+    case ActionType::Wait:
+        return "WaitAction";
+    case ActionType::FollowLeader:
+        return "FollowLeaderAction";
+    case ActionType::FollowOwner:
+        return "FollowOwnerAction";
+    case ActionType::DoCommand:
+        return "DoCommandAction";
+    case ActionType::StartConversation:
+        return "StartConversationAction";
+    case ActionType::PauseConversation:
+        return "PauseConversationAction";
+    case ActionType::ResumeConversation:
+        return "ResumeConversationAction";
+    case ActionType::MoveToObject:
+        return "MoveToObjectAction";
+    case ActionType::OpenContainer:
+        return "OpenContainerAction";
+    case ActionType::JumpToObject:
+        return "JumpToObjectAction";
+    case ActionType::JumpToLocation:
+        return "JumpToLocationAction";
+    case ActionType::RandomWalk:
+        return "RandomWalkAction";
+    case ActionType::MoveToLocation:
+        return "MoveToLocationAction";
+    case ActionType::MoveAwayFromObject:
+        return "MoveAwayFromObjectAction";
+    case ActionType::EquipItem:
+        return "EquipItemAction";
+    case ActionType::UnequipItem:
+        return "UnequipItemAction";
+    case ActionType::PlayAnimation:
+        return "PlayAnimationAction";
+    case ActionType::CastSpellAtObject:
+        return "CastSpellAtObjectAction";
+    case ActionType::UseFeat:
+        return "UseFeatAction";
+    case ActionType::UseSkill:
+        return "UseSkillAction";
+    case ActionType::UseTalentOnObject:
+        return "UseTalentOnObjectAction";
+    case ActionType::InteractObject:
+        return "InteractObjectAction";
+    case ActionType::CutsceneAttack:
+        return "CutsceneAttackAction";
+    default:
+        return str(boost::format("ActionType(0x%x)") % static_cast<int>(type));
+    }
+}
+
+std::string describeObjectType(ObjectType type) {
+    switch (type) {
+    case ObjectType::Creature:
+        return "creature";
+    case ObjectType::Door:
+        return "door";
+    case ObjectType::Placeable:
+        return "placeable";
+    case ObjectType::Item:
+        return "item";
+    case ObjectType::Trigger:
+        return "trigger";
+    case ObjectType::Waypoint:
+        return "waypoint";
+    default:
+        return "object";
+    }
+}
+
+std::string formatVec3(const glm::vec3 &v) {
+    return str(boost::format("[%.2f, %.2f, %.2f]") % v.x % v.y % v.z);
+}
+
+// A completed action stays at the front of the queue until the object's next
+// update removes it, so a queue holding only completed actions is idle.
+std::shared_ptr<Action> firstPendingAction(const Object &object) {
+    for (const auto &action : object.actions()) {
+        if (!action->isCompleted()) {
+            return action;
+        }
+    }
+    return nullptr;
+}
+
+bool parseBoolArg(const std::string &value, const char *name) {
+    if (value == "1" || value == "true") {
+        return true;
+    }
+    if (value == "0" || value == "false") {
+        return false;
+    }
+    throw std::runtime_error(str(boost::format("%s must be 0 or 1, got '%s'") % name % value));
+}
+
+float parseFloatArg(const std::string &value, const char *name) {
+    float result = 0.0f;
+    const char *end = value.data() + value.size();
+    auto parsed = std::from_chars(value.data(), end, result);
+    if (parsed.ec != std::errc {} || parsed.ptr != end || !std::isfinite(result)) {
+        throw std::runtime_error(str(boost::format("%s must be a number, got '%s'") % name % value));
+    }
+    return result;
+}
+
+int parsePositiveIntArg(const std::string &value, const char *name) {
+    int result = 0;
+    const char *end = value.data() + value.size();
+    auto parsed = std::from_chars(value.data(), end, result);
+    if (parsed.ec != std::errc {} || parsed.ptr != end || result < 1) {
+        throw std::runtime_error(str(boost::format("%s must be a positive integer, got '%s'") % name % value));
+    }
+    return result;
+}
+
+/**
+ * Harness command arguments after the command name: positional values,
+ * key=value options and an optional @id|tag actor selector, in any order.
+ */
+struct HarnessArgs {
+    std::vector<std::string> positional;
+    std::map<std::string, std::string> named;
+    std::optional<std::string> actor;
+
+    explicit HarnessArgs(const ConsoleArgs &args) {
+        for (size_t i = 1; i < args.size(); ++i) {
+            std::string token(args[i].value());
+            if (token.size() > 1 && token.front() == '@') {
+                actor = token.substr(1);
+                continue;
+            }
+            auto eq = token.find('=');
+            if (eq != std::string::npos && eq > 0 && std::isalpha(static_cast<unsigned char>(token.front()))) {
+                named[token.substr(0, eq)] = token.substr(eq + 1);
+                continue;
+            }
+            positional.push_back(std::move(token));
+        }
+    }
+
+    void requireKnown(std::initializer_list<const char *> keys) const {
+        for (const auto &entry : named) {
+            bool known = std::any_of(keys.begin(), keys.end(), [&entry](const char *key) { return entry.first == key; });
+            if (!known) {
+                throw std::runtime_error("Unknown option: " + entry.first);
+            }
+        }
+    }
+
+    // Positional index \p index, overridden by option \p key when both appear.
+    std::optional<std::string> value(size_t index, const char *key) const {
+        if (auto it = named.find(key); it != named.end()) {
+            return it->second;
+        }
+        if (index < positional.size()) {
+            return positional[index];
+        }
+        return std::nullopt;
+    }
+};
+
+} // namespace
+
+bool Game::pollCommandBlocker() {
+    if (!_commandBlocker) {
+        return false;
+    }
+    if (_commandBlocker()) {
+        return true;
+    }
+    _commandBlocker = nullptr;
+    return false;
+}
+
+std::shared_ptr<Object> Game::findConsoleObject(std::string_view idOrTag) {
+    bool numeric = !idOrTag.empty() &&
+                   std::all_of(idOrTag.begin(), idOrTag.end(), [](char c) {
+                       return std::isdigit(static_cast<unsigned char>(c)) != 0;
+                   });
+    if (numeric) {
+        uint32_t id = 0;
+        std::from_chars(idOrTag.data(), idOrTag.data() + idOrTag.size(), id);
+        if (auto object = getObjectById(id)) {
+            return object;
+        }
+        throw std::runtime_error("Object not found: id " + std::string(idOrTag));
+    }
+    auto area = getConsoleArea();
+    for (auto &object : area->objects()) {
+        if (object->tag() == idOrTag) {
+            return object;
+        }
+    }
+    for (auto &object : area->objects()) {
+        if (boost::iequals(object->tag(), idOrTag)) {
+            return object;
+        }
+    }
+    throw std::runtime_error("Object not found: tag " + std::string(idOrTag));
+}
+
+std::shared_ptr<Creature> Game::findConsoleActor(const std::optional<std::string> &idOrTag) {
+    if (!idOrTag) {
+        return getConsoleLeader();
+    }
+    auto creature = dyn_cast<Creature>(findConsoleObject(*idOrTag));
+    if (!creature) {
+        throw std::runtime_error("Actor must be a creature: " + *idOrTag);
+    }
+    return creature;
+}
+
+void Game::consoleMoveTo(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({"z", "run"});
+    if (parsed.positional.size() < 2 || parsed.positional.size() > 4) {
+        throw std::runtime_error("Usage: moveto x y [z] [run=1] [@id|tag]");
+    }
+    auto actor = findConsoleActor(parsed.actor);
+    getConsoleArea();
+
+    glm::vec3 dest(parseFloatArg(parsed.positional[0], "x"),
+                   parseFloatArg(parsed.positional[1], "y"),
+                   actor->position().z);
+    auto zArg = parsed.value(2, "z");
+    auto runArg = parsed.value(3, "run");
+    bool run = runArg ? parseBoolArg(*runArg, "run") : true;
+
+    std::string zSource = "arg";
+    if (zArg) {
+        dest.z = parseFloatArg(*zArg, "z");
+    } else {
+        // Resolve the floor under (x, y): the surface nearest below the
+        // actor's own level first, then the topmost surface at that point.
+        auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
+        scene::Collision collision;
+        glm::vec3 nearProbe(dest.x, dest.y, actor->position().z + 1.0f);
+        glm::vec3 topProbe(dest.x, dest.y, actor->position().z + scene::kElevationTestZ);
+        if (sceneGraph.testElevation(nearProbe, collision) || sceneGraph.testElevation(topProbe, collision)) {
+            dest.z = collision.intersection.z;
+            zSource = "walkmesh";
+        } else {
+            zSource = "offmesh";
+        }
+    }
+
+    glm::vec3 from(actor->position());
+    // Queue as a player click does: drop what the creature was doing, then
+    // act. MoveToLocation is the action ActionMoveToLocation queues; it walks
+    // through Creature::navigateTo, and has the run flag MoveToPoint lacks.
+    actor->clearAllActions();
+    actor->addAction(newAction<MoveToLocationAction>(
+        std::make_shared<Location>(dest, actor->getFacing()), run));
+
+    std::string line = str(boost::format("moveto queued id=%u tag=%s from=%s to=%s run=%d z=%s dist=%.2f") %
+                           actor->id() % actor->tag() % formatVec3(from) % formatVec3(dest) %
+                           (run ? 1 : 0) % zSource % glm::distance(glm::vec2(from), glm::vec2(dest)));
+    _console.printLine(line);
+    info(line);
+}
+
+void Game::consoleMoveToObject(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({"run", "distance"});
+    if (parsed.positional.empty() || parsed.positional.size() > 3) {
+        throw std::runtime_error("Usage: movetoobject id|tag [run=1] [distance] [@id|tag]");
+    }
+    auto actor = findConsoleActor(parsed.actor);
+    auto target = findConsoleObject(parsed.positional[0]);
+    auto runArg = parsed.value(1, "run");
+    auto distanceArg = parsed.value(2, "distance");
+    bool run = runArg ? parseBoolArg(*runArg, "run") : true;
+    float distance = distanceArg ? parseFloatArg(*distanceArg, "distance") : 1.0f;
+
+    glm::vec3 from(actor->position());
+    actor->clearAllActions();
+    actor->addAction(newAction<MoveToObjectAction>(target, run, distance));
+
+    std::string line = str(boost::format("movetoobject queued id=%u tag=%s target=%u tag=%s from=%s to=%s run=%d distance=%.2f") %
+                           actor->id() % actor->tag() % target->id() % target->tag() % formatVec3(from) %
+                           formatVec3(target->position()) % (run ? 1 : 0) % distance);
+    _console.printLine(line);
+    info(line);
+}
+
+void Game::consoleClick(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    bool now = parsed.positional.size() == 2 && parsed.positional[1] == "now";
+    if (parsed.positional.empty() || parsed.positional.size() > 2 || parsed.actor ||
+        (parsed.positional.size() == 2 && !now)) {
+        throw std::runtime_error("Usage: click id|tag [now]");
+    }
+    auto mod = module();
+    if (!mod || !mod->area()) {
+        throw std::runtime_error("Module is not loaded");
+    }
+    auto object = findConsoleObject(parsed.positional[0]);
+    auto leader = getConsoleLeader();
+    std::string prefix = str(boost::format("click %s %s id=%u") % describeObjectType(object->type()) % object->tag() % object->id());
+
+    auto report = [this](const std::string &line) {
+        _console.printLine(line);
+        info(line);
+    };
+    if (!object->isSelectable()) {
+        // The mouse cannot pick this object, so neither can a player.
+        report(prefix + " -> not selectable");
+        return;
+    }
+
+    auto lastQueued = leader->actions().empty() ? nullptr : leader->actions().back();
+    bool acted = mod->clickObject(object);
+    if (!acted && now) {
+        acted = mod->clickObject(object);
+    }
+
+    std::string outcome;
+    if (!acted) {
+        outcome = "selected";
+    } else if (!_nextModule.empty()) {
+        outcome = "ModuleTransition " + _nextModule;
+    } else {
+        auto queued = leader->actions().empty() ? nullptr : leader->actions().back();
+        outcome = (queued && queued != lastQueued) ? describeActionType(queued->type()) : "no action queued";
+    }
+    report(prefix + " -> " + outcome);
+}
+
+void Game::consoleClearActions(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (!parsed.positional.empty()) {
+        throw std::runtime_error("Usage: clearactions [@id|tag]");
+    }
+    auto actor = findConsoleActor(parsed.actor);
+    size_t before = actor->actions().size();
+    // Same call a player click makes before queueing its own action.
+    actor->clearAllActions();
+    size_t remaining = actor->actions().size();
+    std::string line = str(boost::format("clearactions id=%u tag=%s cleared=%u remaining=%u") %
+                           actor->id() % actor->tag() % (before - remaining) % remaining);
+    _console.printLine(line);
+    info(line);
+}
+
+void Game::consoleWaitIdle(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({"maxframes"});
+    if (parsed.positional.size() > 1) {
+        throw std::runtime_error("Usage: waitidle [@id|tag] [maxframes=600]");
+    }
+    auto maxArg = parsed.value(0, "maxframes");
+    int maxFrames = maxArg ? parsePositiveIntArg(*maxArg, "maxframes") : 600;
+    auto actor = findConsoleActor(parsed.actor);
+    uint32_t actorId = actor->id();
+
+    // A blocking condition only: it prints nothing to the console, because a
+    // line printed frames later belongs to no command. idlestatus reports the
+    // outcome. The log still records it.
+    _waitIdleFrames = 0;
+    if (!firstPendingAction(*actor)) {
+        info("waitidle: idle frames=0");
+        return;
+    }
+    // Polled once per frame by the scripted-command runner, which runs no
+    // further commands until this returns false.
+    setCommandBlocker([this, actorId, maxFrames]() {
+        ++_waitIdleFrames;
+        auto creature = getObjectById<Creature>(actorId);
+        auto pending = creature ? firstPendingAction(*creature) : nullptr;
+        if (!pending) {
+            info(str(boost::format("waitidle: idle frames=%d") % _waitIdleFrames));
+            return false;
+        }
+        if (_waitIdleFrames >= maxFrames) {
+            info(str(boost::format("waitidle: timeout frames=%d front=%s") % _waitIdleFrames % describeActionType(pending->type())));
+            return false;
+        }
+        return true;
+    });
+}
+
+void Game::consoleIdleStatus(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (!parsed.positional.empty()) {
+        throw std::runtime_error("Usage: idlestatus [@id|tag]");
+    }
+    auto actor = findConsoleActor(parsed.actor);
+    auto front = firstPendingAction(*actor);
+    std::string line;
+    if (!front) {
+        line = str(boost::format("idle frames_waited=%d") % _waitIdleFrames);
+    } else {
+        size_t pending = std::count_if(actor->actions().begin(), actor->actions().end(), [](const auto &action) {
+            return !action->isCompleted();
+        });
+        line = str(boost::format("busy front=%s queue=%u frames_waited=%d") %
+                   describeActionType(front->type()) % pending % _waitIdleFrames);
+    }
+    _console.printLine(line);
+    info(line);
+}
+
+} // namespace game
+
+} // namespace reone
