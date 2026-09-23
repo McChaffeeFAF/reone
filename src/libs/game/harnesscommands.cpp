@@ -473,7 +473,11 @@ void Game::consoleIdleStatus(const ConsoleArgs &args) {
 }
 
 void Game::consoleCloseScreen(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 0, 0, "");
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (!parsed.positional.empty() || parsed.actor) {
+        throw std::runtime_error("Usage: closescreen");
+    }
     // Leaves a container or in-game menu the way its Close button does.
     if (_screen != Screen::Container && _screen != Screen::InGameMenu) {
         _console.printLine("closescreen: nothing to close");
