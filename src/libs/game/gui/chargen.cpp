@@ -394,6 +394,21 @@ void CharacterGeneration::finish() {
     }
 }
 
+void CharacterGeneration::finishQuickForAutomation(int classSlot, std::string name) {
+    const Character *slot = _classSelection ? _classSelection->classButtonCharacter(classSlot) : nullptr;
+    if (!slot) {
+        throw std::out_of_range("Class slot is out of range: " + std::to_string(classSlot));
+    }
+    setCharacter(*slot);
+    // A new appearance rolls a random name, as on entering the name screen;
+    // an explicit name replaces it.
+    if (!name.empty()) {
+        setCharacterName(std::move(name));
+    }
+    _type = Type::Quick;
+    finish();
+}
+
 void CharacterGeneration::setCharacter(Character character) {
     bool appearanceChanged = character.appearance != _character.appearance;
 

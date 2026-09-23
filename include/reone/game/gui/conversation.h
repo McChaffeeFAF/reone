@@ -65,6 +65,25 @@ public:
 
     void setAutoSkip(AutoSkip *skip) { _autoSkip = skip; }
 
+    /**
+     * Read-only snapshot of the running conversation for diagnostics. Reply
+     * positions match the rows of the reply list, and therefore the indices
+     * that the selectdialogoption console command accepts.
+     */
+    struct InspectionState {
+        std::shared_ptr<Object> owner;
+        std::shared_ptr<resource::Dialog> dialog;
+        const resource::Dialog::EntryReply *entry {nullptr};
+        std::vector<const resource::Dialog::EntryReply *> replies;
+        bool autoPickFirstReply {false};
+        bool entryEnded {false};
+        bool paused {false};
+    };
+
+    InspectionState inspectionState() const {
+        return {_owner.resolve(), _dialog, _currentEntry, _replies, _autoPickFirstReply, _entryEnded, _paused};
+    }
+
 protected:
     std::shared_ptr<Object> owner() const { return _owner.resolve(); }
     std::shared_ptr<resource::Dialog> _dialog;

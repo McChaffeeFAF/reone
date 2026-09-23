@@ -189,6 +189,20 @@ public:
     void playVideo(const std::string &name);
 
     bool isPaused() const { return _paused; }
+
+    /** Number of Game::update calls so far, including movie frames. */
+    uint64_t frameCount() const { return _frameCount; }
+
+    /**
+     * One-line compact JSON snapshot of the session for automated drivers:
+     * screen, party, conversation, combat and objects within radius metres of
+     * the party leader. Read-only: it never selects, mutates or draws random
+     * numbers.
+     */
+    std::string dumpStateJson(float radius) const;
+
+    /** One-line compact JSON description of a single object. */
+    std::string dumpObjectJson(const Object &object, bool withLocals) const;
     bool isTSL() const { return _gameId == resource::GameID::TSL; }
     resource::GameID gameId() const { return _gameId; }
 
@@ -920,6 +934,7 @@ private:
     uint64_t _savedGraphGeneration {1};
     bool _loadingFromSaveGame {false};
     uint64_t _worldTimeMilliseconds {0};
+    uint64_t _frameCount {0};
     uint8_t _minutesPerHour {5};
     double _worldTimeFraction {0.0};
     double _playedTimeFraction {0.0};
@@ -1301,6 +1316,9 @@ private:
     void consoleStartTurretGame(const ConsoleArgs &tokens);
     void consoleShowImGui(const ConsoleArgs &tokens);
     void consoleShowPath(const ConsoleArgs &tokens);
+    void consoleDumpState(const ConsoleArgs &tokens);
+    void consoleDumpObject(const ConsoleArgs &tokens);
+    void consoleNewGame(const ConsoleArgs &tokens);
 
     // END Console commands
 };

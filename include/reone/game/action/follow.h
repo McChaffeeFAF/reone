@@ -41,6 +41,8 @@ public:
 
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
 
+    const std::shared_ptr<Object> &followee() const { return _follow; }
+
 private:
     std::shared_ptr<Object> _follow;
     float _followDistance;

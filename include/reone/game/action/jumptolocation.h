@@ -39,6 +39,8 @@ public:
 
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
 
+    const std::shared_ptr<Location> &location() const { return _location; }
+
 private:
     std::shared_ptr<Location> _location;
 };

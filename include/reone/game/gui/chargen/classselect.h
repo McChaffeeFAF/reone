@@ -56,6 +56,14 @@ public:
         _resRef = guiResRef("classsel");
     }
 
+    /** Character a class slot (0-5, left to right) would start with, or null. */
+    const Character *classButtonCharacter(int index) const {
+        if (index < 0 || index >= static_cast<int>(_classButtons.size())) {
+            return nullptr;
+        }
+        return &_classButtons[index].character;
+    }
+
 private:
     struct ClassButton {
         gui::Control *control {nullptr};
