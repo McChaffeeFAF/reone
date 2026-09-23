@@ -196,9 +196,15 @@ void Engine::init() {
         *_console,
         _pointer);
     _game->init();
+
+    if (_options.controlPort > 0) {
+        _channel = std::make_unique<ControlChannel>();
+        _channel->start(_options.controlPort);
+    }
 }
 
 void Engine::deinit() {
+    _channel.reset();
     _console.reset();
     _profiler.reset();
     _game.reset();
@@ -252,6 +258,8 @@ int Engine::run() {
         if (_options.graphics.headless) {
             frameTime = 1.0f / 60.0f;
         }
+        ++_frame;
+        _engineTime += frameTime;
         processScriptedCommands(quit);
         if (quit) {
             break;
@@ -310,12 +318,17 @@ int Engine::run() {
 }
 
 void Engine::initAutomationCommands() {
-    _console->registerCommand("pause", "pause command-file execution for a number of rendered frames", [this](const auto &args) {
-        auto frames = args.template get<int>(1);
+    auto pause = [this](const game::ConsoleArgs &args) {
+        auto frames = args.get<int>(1);
         if (!frames || *frames < 1) {
             throw std::invalid_argument("usage: pause <frames>, where frames is positive");
         }
         _scriptPauseFrames = *frames;
+    };
+    _console->registerCommand("pause", "pause command-file execution for a number of rendered frames", pause);
+    _console->registerCommand("frames", "alias of pause", pause);
+    _console->registerCommand("ping", "reply pong", [this](const auto &) {
+        _console->printLine("pong");
     });
     _console->registerCommand("capture", "capture one or more rendered frames", [this](const auto &args) {
         auto path = args[1];
@@ -358,6 +371,10 @@ void Engine::processScriptedCommands(bool &quit) {
             return;
         }
     }
+    if (_pendingReply) {
+        sendReply(*_pendingReply);
+        _pendingReply.reset();
+    }
 
     while (!_scriptedCommands.empty()) {
         std::string command(std::move(_scriptedCommands.front()));
@@ -374,6 +391,43 @@ void Engine::processScriptedCommands(bool &quit) {
         if (_scriptPauseFrames > 0) {
             return;
         }
+    }
+
+    // Channel commands run only once the commands file is exhausted, and one
+    // at a time behind any pause or capture that is still in progress.
+    if (!_channel) {
+        return;
+    }
+    while (auto request = _channel->poll()) {
+        executeChannelCommand(*request);
+        if (_scriptQuitRequested) {
+            quit = true;
+            return;
+        }
+        if (_captureRequest || _scriptPauseFrames > 0) {
+            return;
+        }
+    }
+}
+
+void Engine::executeChannelCommand(const ControlRequest &request) {
+    _console->beginCapture();
+    bool ok = _console->execute(request.command);
+    ControlReply reply {request.id, request.command, ok, _console->endCapture()};
+    if (_captureRequest || _scriptPauseFrames > 0) {
+        // Multi-frame command: reply when it has finished.
+        _pendingReply = std::move(reply);
+        return;
+    }
+    sendReply(reply);
+    if (_scriptQuitRequested) {
+        _channel->stop();
+    }
+}
+
+void Engine::sendReply(const ControlReply &reply) {
+    if (_channel) {
+        _channel->send(formatControlReply(reply, _frame, _engineTime));
     }
 }
 
@@ -393,6 +447,9 @@ void Engine::captureFrame(const std::filesystem::path &path) {
     auto stream = FileOutputStream(path);
     TgaWriter(screenshot).save(stream);
     info("Wrote screenshot: " + path.string());
+    if (_pendingReply) {
+        _pendingReply->output.push_back("Wrote screenshot: " + path.string());
+    }
 }
 
 std::filesystem::path Engine::numberedCapturePath(const CaptureRequest &request) const {
