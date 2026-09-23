@@ -260,6 +260,9 @@ public:
     // Pathfinding
     bool navigateTo(const glm::vec3 &dest, bool run, float distance, float dt);
     void clearPath();
+    // True once repeated path requests toward the current destination have
+    // failed. Callers use it to abandon an action instead of waiting forever.
+    bool navigationFailed() const { return _pathRequestFailures >= kMaxPathRequestFailures; }
     void advanceOnPath(const glm::vec3 &dest, const glm::vec3 &dir, bool run, float distance, float dt);
     glm::vec3 computeSteeringForce(const Uniwalk &uni, const glm::vec3 &next, float dt);
     // END Pathfinding
@@ -514,6 +517,13 @@ private:
     // Current path that the creature is following, its velocity and position at
     // the previous frame.
     std::optional<Path> _path;
+    // Destination the current path was planned for. A path planned for an
+    // earlier destination is stale and must be replanned.
+    glm::vec3 _pathDestination {0.0f};
+    // Consecutive failed path requests toward the same destination.
+    static constexpr int kMaxPathRequestFailures = 30;
+    int _pathRequestFailures {0};
+    glm::vec3 _pathRequestDestination {0.0f};
     glm::vec3 _pathVelocity;
     glm::vec3 _previousPosition;
     // When there is no progress on the path, apply _stuckForce to steer the

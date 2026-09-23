@@ -18,6 +18,7 @@
 #include "reone/game/action.h"
 #include "reone/game/action/castfakespellatobject.h"
 #include "reone/game/action/equipitem.h"
+#include "reone/game/action/opencontainer.h"
 #include "reone/game/effect.h"
 #include "reone/game/effect/assuredhit.h"
 #include "reone/game/effect/beam.h"
@@ -3140,4 +3141,75 @@ TEST(PartyTransferSpawn, session_replacement_does_not_leak_the_old_party) {
         // where its id has since been handed to a new object.
         EXPECT_NE(retiredCompanion, harness.game->getObjectById(retiredId));
     }
+}
+
+namespace {
+
+struct NavigationHarness {
+    TestEngine engine;
+    NiceMock<scene::MockSceneGraph> sceneGraph;
+    StubConsole console;
+    std::unique_ptr<Game> game;
+    std::shared_ptr<Area> area;
+    std::shared_ptr<Creature> pc;
+
+    NavigationHarness() {
+        engine.init();
+        configureRuntimeMocks(engine, sceneGraph);
+        game = std::make_unique<Game>(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+        area = game->newArea();
+        TestGameModule::setActiveModuleArea(*game, area);
+        pc = game->newCreature();
+        game->party().addMember(kNpcPlayer, pc);
+        game->party().setPlayer(pc);
+        area->add(pc);
+    }
+};
+
+} // namespace
+
+TEST(CreatureNavigation, clearing_actions_releases_the_path_slot) {
+    NavigationHarness harness;
+    Pathfinder &pf = harness.area->pathfinder();
+    TestGameModule::setAreaRuntimePath(*harness.pc, pf);
+    const size_t slot = pf.paths.size() - 1;
+    ASSERT_TRUE(pf.paths[slot].active);
+
+    harness.pc->clearAllActions();
+
+    EXPECT_FALSE(TestGameModule::hasAreaRuntimePath(*harness.pc));
+    EXPECT_FALSE(pf.paths[slot].active);
+}
+
+TEST(CreatureNavigation, repeated_path_failures_are_reported_and_reset_for_a_new_destination) {
+    NavigationHarness harness;
+    // The test area has no walkmesh, so no path can be planned.
+    const glm::vec3 unreachable(50.0f, 0.0f, 0.0f);
+    for (int i = 0; i < 29; ++i) {
+        EXPECT_FALSE(harness.pc->navigateTo(unreachable, true, 2.0f, 1.0f / 60.0f));
+    }
+    EXPECT_FALSE(harness.pc->navigationFailed());
+    EXPECT_FALSE(harness.pc->navigateTo(unreachable, true, 2.0f, 1.0f / 60.0f));
+    EXPECT_TRUE(harness.pc->navigationFailed());
+
+    EXPECT_FALSE(harness.pc->navigateTo(glm::vec3(-50.0f, 0.0f, 0.0f), true, 2.0f, 1.0f / 60.0f));
+    EXPECT_FALSE(harness.pc->navigationFailed());
+}
+
+TEST(CreatureNavigation, open_container_gives_up_when_the_container_is_unreachable) {
+    NavigationHarness harness;
+    auto container = harness.game->newPlaceable();
+    container->setPosition(glm::vec3(50.0f, 0.0f, 0.0f));
+    harness.area->add(container);
+    auto action = harness.game->newAction<OpenContainerAction>(container);
+    harness.pc->addAction(action);
+
+    for (int i = 0; i < 60 && !action->isCompleted(); ++i) {
+        harness.pc->update(1.0f / 60.0f);
+    }
+
+    EXPECT_TRUE(action->isCompleted());
+    // Completed actions are removed at the start of the next update.
+    harness.pc->update(1.0f / 60.0f);
+    EXPECT_TRUE(harness.pc->actions().empty());
 }
