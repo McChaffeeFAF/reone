@@ -99,6 +99,19 @@ public:
     // has to open up conversation. A dead creature is never hostile.
     bool isHostileToPartyLeader(const Creature &creature) const;
 
+    /**
+     * A player's left click on an object: the first click selects it, a click
+     * on the already selected object acts on it. Returns true when it acted.
+     * The mouse and the console click command both come through here.
+     */
+    bool clickObject(const std::shared_ptr<Object> &object);
+
+    /**
+     * Act on an object as a click on the selected object does: attack, loot,
+     * talk, open or use it with the party leader.
+     */
+    void onObjectClick(const std::shared_ptr<Object> &object);
+
     const std::string &name() const { return _name; }
 
     /**
@@ -160,7 +173,6 @@ private:
 
     void onCreatureClick(const std::shared_ptr<Creature> &creature);
     void onDoorClick(const std::shared_ptr<Door> &door);
-    void onObjectClick(const std::shared_ptr<Object> &object);
     void onPlaceableClick(const std::shared_ptr<Placeable> &placeable);
 
     void getEntryPoint(const std::string &waypoint, glm::vec3 &position, float &facing) const;

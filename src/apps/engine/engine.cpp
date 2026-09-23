@@ -358,6 +358,10 @@ void Engine::processScriptedCommands(bool &quit) {
             return;
         }
     }
+    // Multi-frame game commands (waitidle) hold the queue until satisfied.
+    if (_game->pollCommandBlocker()) {
+        return;
+    }
 
     while (!_scriptedCommands.empty()) {
         std::string command(std::move(_scriptedCommands.front()));
@@ -372,6 +376,9 @@ void Engine::processScriptedCommands(bool &quit) {
             return;
         }
         if (_scriptPauseFrames > 0) {
+            return;
+        }
+        if (_game->hasCommandBlocker()) {
             return;
         }
     }

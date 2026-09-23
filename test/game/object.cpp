@@ -24,6 +24,8 @@
 
 #include "reone/game/action/closedoor.h"
 #include "reone/game/action/attackobject.h"
+#include "reone/game/action/movetolocation.h"
+#include "reone/game/action/movetoobject.h"
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/action/opendoor.h"
 #include "reone/game/action/startconversation.h"
@@ -59,6 +61,7 @@
 #include "reone/game/object/placeable.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/object/waypoint.h"
+#include "reone/game/pathfinder.h"
 #include "reone/game/player.h"
 #include "reone/game/reputes.h"
 #include "reone/game/room.h"
@@ -6788,4 +6791,198 @@ TEST(StopMovement, should_halt_the_player_with_a_module) {
     TestGameModule::stopMovement(fixture.game);
 
     EXPECT_FALSE(player.isMovementRequested());
+}
+
+namespace {
+
+// A flat 20 m square the pathfinder can route across. The shared test scene
+// graph reports flat ground at z = 0 and no obstructions, so a creature
+// following a path here really walks.
+void addFlatPathfinderFloor(Area &area) {
+    Pathfinder &pf = area.pathfinder();
+    pf.uni.vertices = {
+        {-10.0f, -10.0f, 0.0f},
+        {-10.0f, 10.0f, 0.0f},
+        {10.0f, 10.0f, 0.0f},
+        {10.0f, -10.0f, 0.0f},
+    };
+    Uniface first {};
+    first.vertices[0] = 0;
+    first.vertices[1] = 1;
+    first.vertices[2] = 2;
+    Uniface second {};
+    second.vertices[0] = 0;
+    second.vertices[1] = 2;
+    second.vertices[2] = 3;
+    for (Uniface *face : {&first, &second}) {
+        for (uint32_t i = 0; i < 3; ++i) {
+            face->adjecent[i] = UINT32_MAX;
+        }
+        face->centroid = (pf.uni.vertices[face->vertices[0]] +
+                          pf.uni.vertices[face->vertices[1]] +
+                          pf.uni.vertices[face->vertices[2]]) /
+                         3.0f;
+    }
+    pf.uni.faces = {first, second};
+    pf.uni.rooms = {{0, 2, {-10.1f, -10.1f, -0.1f}, {10.1f, 10.1f, 0.1f}}};
+    uniwalkFinalize(pf.uni);
+    pf.paths.resize(4);
+}
+
+struct HarnessCommandFixture {
+    TestEngine &engine;
+    StubConsole console;
+    Game game;
+    std::shared_ptr<Area> area;
+    std::shared_ptr<Creature> leader;
+
+    HarnessCommandFixture() :
+        engine(testEngine()),
+        game(GameID::KotOR, "", engine.options(), engine.services(), console) {
+
+        game.initLocalServices();
+        testSceneGraph(engine);
+        area = game.newArea();
+        TestGameModule::setActiveModuleArea(game, area);
+        addFlatPathfinderFloor(*area);
+
+        leader = makeMovingCreature(game, engine);
+        leader->setTag("harness_leader");
+        leader->setPosition(glm::vec3(0.0f));
+        area->add(leader);
+        game.party().addMember(kNpcPlayer, leader);
+        game.party().setPlayer(leader);
+
+        TestGameModule::initConsole(game);
+    }
+
+    // One engine frame as far as the action queue and the scripted-command
+    // runner are concerned: run the front action, then poll the blocker.
+    bool frame(float dt = 0.1f) {
+        if (auto action = leader->getCurrentAction(); action && !action->isCompleted()) {
+            action->execute(action, *leader, dt);
+        }
+        return game.pollCommandBlocker();
+    }
+};
+
+} // namespace
+
+TEST(HarnessMoveTo, queues_pathfinder_movement_on_the_leader_and_walks_there) {
+    HarnessCommandFixture fixture;
+
+    fixture.console.execute("moveto", {"4", "3"});
+
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    auto move = dyn_cast<MoveToLocationAction>(fixture.leader->actions().front());
+    ASSERT_TRUE(move);
+    EXPECT_TRUE(move->isRun());
+    EXPECT_FALSE(move->isForced());
+    // z was omitted, so it comes from the walkmesh under (4, 3).
+    EXPECT_EQ(glm::vec3(4.0f, 3.0f, 0.0f), move->destination()->position());
+    ASSERT_EQ(1u, fixture.console.lines.size());
+    EXPECT_THAT(fixture.console.lines[0], HasSubstr("moveto queued id="));
+    EXPECT_THAT(fixture.console.lines[0], HasSubstr("to=[4.00, 3.00, 0.00]"));
+    EXPECT_THAT(fixture.console.lines[0], HasSubstr("z=walkmesh"));
+
+    // It walks, a frame at a time, rather than teleporting.
+    fixture.frame();
+    float firstStep = glm::length(glm::vec2(fixture.leader->position()));
+    EXPECT_GT(firstStep, 0.0f);
+    EXPECT_LT(firstStep, 1.0f);
+
+    fixture.console.execute("waitidle", {"maxframes=200"});
+    ASSERT_TRUE(fixture.game.hasCommandBlocker());
+    int frames = 0;
+    while (fixture.frame() && frames < 500) {
+        ++frames;
+    }
+    EXPECT_FALSE(fixture.game.hasCommandBlocker());
+    // waitidle itself prints nothing; idlestatus reports the outcome.
+    ASSERT_EQ(1u, fixture.console.lines.size());
+    fixture.console.execute("idlestatus");
+    ASSERT_EQ(2u, fixture.console.lines.size());
+    EXPECT_EQ("idle frames_waited=" + std::to_string(frames + 1), fixture.console.lines[1]);
+    EXPECT_LE(glm::distance(glm::vec2(4.0f, 3.0f), glm::vec2(fixture.leader->position())), 1.0f);
+    EXPECT_TRUE(fixture.leader->actions().front()->isCompleted());
+}
+
+TEST(HarnessMoveTo, honours_explicit_z_walk_flag_and_party_member_selector) {
+    HarnessCommandFixture fixture;
+    auto companion = makeMovingCreature(fixture.game, fixture.engine);
+    companion->setTag("end_trask");
+    companion->setPosition(glm::vec3(1.0f, 0.0f, 0.0f));
+    fixture.area->add(companion);
+
+    fixture.console.execute("moveto", {"12.5", "-3", "0.5", "0", "@end_trask"});
+
+    EXPECT_TRUE(fixture.leader->actions().empty());
+    ASSERT_EQ(1u, companion->actions().size());
+    auto move = dyn_cast<MoveToLocationAction>(companion->actions().front());
+    ASSERT_TRUE(move);
+    EXPECT_FALSE(move->isRun());
+    EXPECT_EQ(glm::vec3(12.5f, -3.0f, 0.5f), move->destination()->position());
+
+    fixture.console.execute("moveto", {"2", "2", "run=0"});
+    auto leaderMove = dyn_cast<MoveToLocationAction>(fixture.leader->actions().front());
+    ASSERT_TRUE(leaderMove);
+    EXPECT_FALSE(leaderMove->isRun());
+
+    EXPECT_THROW(fixture.console.execute("moveto", {"2"}), std::runtime_error);
+    EXPECT_THROW(fixture.console.execute("moveto", {"2", "2", "@nobody"}), std::runtime_error);
+}
+
+TEST(HarnessMoveTo, waitidle_times_out_naming_the_front_action) {
+    HarnessCommandFixture fixture;
+    // Off the pathfinder floor, so navigation never arrives.
+    fixture.console.execute("moveto", {"50", "50", "0"});
+    fixture.console.execute("waitidle", {"5"});
+
+    int frames = 0;
+    while (fixture.frame() && frames < 50) {
+        ++frames;
+    }
+    EXPECT_EQ(4, frames);
+    fixture.console.execute("idlestatus");
+    EXPECT_EQ("busy front=MoveToLocationAction queue=1 frames_waited=5", fixture.console.lines.back());
+}
+
+TEST(HarnessClearActions, clears_the_queue_as_a_click_does) {
+    HarnessCommandFixture fixture;
+    fixture.console.execute("moveto", {"4", "3"});
+    fixture.leader->addAction(fixture.game.newAction<MoveToPointAction>(glm::vec3(1.0f, 1.0f, 0.0f)));
+    ASSERT_EQ(2u, fixture.leader->actions().size());
+
+    fixture.console.execute("clearactions");
+
+    EXPECT_TRUE(fixture.leader->actions().empty());
+    EXPECT_THAT(fixture.console.lines.back(), HasSubstr("cleared=2 remaining=0"));
+
+    fixture.console.execute("waitidle");
+    EXPECT_FALSE(fixture.game.hasCommandBlocker());
+    fixture.console.execute("idlestatus");
+    EXPECT_EQ("idle frames_waited=0", fixture.console.lines.back());
+}
+
+TEST(HarnessMoveToObject, queues_move_to_object_with_run_and_distance) {
+    HarnessCommandFixture fixture;
+    auto target = makeMovingCreature(fixture.game, fixture.engine);
+    target->setTag("end_target");
+    target->setPosition(glm::vec3(5.0f, 0.0f, 0.0f));
+    fixture.area->add(target);
+
+    fixture.console.execute("movetoobject", {"end_target", "0", "2.5"});
+
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    auto move = dyn_cast<MoveToObjectAction>(fixture.leader->actions().front());
+    ASSERT_TRUE(move);
+    EXPECT_EQ(target, move->target());
+    EXPECT_FALSE(move->isRun());
+    EXPECT_FLOAT_EQ(2.5f, move->range());
+
+    fixture.console.execute("movetoobject", {std::to_string(target->id())});
+    move = dyn_cast<MoveToObjectAction>(fixture.leader->actions().front());
+    ASSERT_TRUE(move);
+    EXPECT_TRUE(move->isRun());
+    EXPECT_FLOAT_EQ(1.0f, move->range());
 }

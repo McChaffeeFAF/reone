@@ -186,6 +186,17 @@ public:
      */
     bool consumeTimingDiscontinuity();
 
+    /**
+     * Multi-frame console commands (waitidle) install a blocker here. The
+     * scripted-command runner calls pollCommandBlocker once per frame before
+     * running its next command and runs nothing further while it returns
+     * true. A blocker returns true while it still blocks; once it returns
+     * false it is dropped. Without a blocker this returns false.
+     */
+    bool pollCommandBlocker();
+    bool hasCommandBlocker() const { return static_cast<bool>(_commandBlocker); }
+    void setCommandBlocker(std::function<bool()> blocker) { _commandBlocker = std::move(blocker); }
+
     void playVideo(const std::string &name);
 
     bool isPaused() const { return _paused; }
@@ -1301,6 +1312,24 @@ private:
     void consoleStartTurretGame(const ConsoleArgs &tokens);
     void consoleShowImGui(const ConsoleArgs &tokens);
     void consoleShowPath(const ConsoleArgs &tokens);
+
+    // Harness movement and interaction. These queue the same actions a
+    // player's click does, rather than teleporting or bypassing the queue.
+
+    std::function<bool()> _commandBlocker;
+    // Frames the latest waitidle waited, for idlestatus.
+    int _waitIdleFrames {0};
+
+    std::shared_ptr<Object> findConsoleObject(std::string_view idOrTag);
+    // The creature an @id|tag selector names, or the party leader.
+    std::shared_ptr<Creature> findConsoleActor(const std::optional<std::string> &idOrTag);
+
+    void consoleMoveTo(const ConsoleArgs &tokens);
+    void consoleMoveToObject(const ConsoleArgs &tokens);
+    void consoleClick(const ConsoleArgs &tokens);
+    void consoleClearActions(const ConsoleArgs &tokens);
+    void consoleWaitIdle(const ConsoleArgs &tokens);
+    void consoleIdleStatus(const ConsoleArgs &tokens);
 
     // END Console commands
 };
