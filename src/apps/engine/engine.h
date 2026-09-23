@@ -31,6 +31,7 @@
 #include "reone/system/di/module.h"
 
 #include "console.h"
+#include "controlchannel.h"
 #include "options.h"
 #include "profiler.h"
 
@@ -98,12 +99,19 @@ private:
     std::optional<CaptureRequest> _captureRequest;
     bool _scriptQuitRequested {false};
 
+    std::unique_ptr<ControlChannel> _channel;
+    std::optional<ControlReply> _pendingReply; // reply held until pause/capture completes
+    uint64_t _frame {0};
+    double _engineTime {0.0};
+
     bool _showCursor {true};
     bool _relativeMouseMode {false};
 
     void processEvents(bool &quit);
     void initAutomationCommands();
     void processScriptedCommands(bool &quit);
+    void executeChannelCommand(const ControlRequest &request);
+    void sendReply(const ControlReply &reply);
     void captureIfRequested(bool &quit);
     void captureFrame(const std::filesystem::path &path);
     std::filesystem::path numberedCapturePath(const CaptureRequest &request) const;

@@ -88,6 +88,29 @@ void Console::printLine(const std::string &text) {
     _buffer.write(text);
     _buffer.write('\n');
     _scrollOffset = 0;
+    if (_capture) {
+        std::vector<std::string> lines;
+        boost::split(lines, text, boost::is_any_of("\n"));
+        for (auto &line : lines) {
+            if (!line.empty() && line.back() == '\r') {
+                line.pop_back();
+            }
+            _capture->push_back(std::move(line));
+        }
+    }
+}
+
+void Console::beginCapture() {
+    _capture.emplace();
+}
+
+std::vector<std::string> Console::endCapture() {
+    std::vector<std::string> lines;
+    if (_capture) {
+        lines = std::move(*_capture);
+        _capture.reset();
+    }
+    return lines;
 }
 
 bool Console::handle(const input::Event &event) {
@@ -218,49 +241,51 @@ void Console::executeInputText() {
     setPrompt();
 }
 
-void Console::execute(std::string_view command) {
+bool Console::execute(std::string_view command) {
     if (command.empty() || command.front() == '#') {
-        return;
+        return true;
     }
 
     game::ConsoleArgs::TokenList tokens;
     boost::split(tokens, command, boost::is_space(), boost::token_compress_on);
     if (tokens.empty()) {
-        return;
+        return true;
     }
 
     if (tokens[0] == "batch") {
         if (tokens.size() != 2 && tokens[1] != "{") {
             printLine("batch must be followed by {");
-            return;
+            return false;
         }
         _state = State::Batch;
         _batches.emplace_back();
-        return;
+        return true;
     }
 
     if (tokens[0] == "}") {
         _state = State::Execute;
-        return;
+        return true;
     }
 
     if (_state == State::Batch) {
         assert(!_batches.empty() && "batch is not initialized");
         _batches.back().push_back(std::string(command));
-        return;
+        return true;
     }
 
     auto commandByName = _nameToCommand.find(tokens[0]);
     if (commandByName == _nameToCommand.end()) {
         printLine("Unrecognized command: " + tokens[0]);
-        return;
+        return false;
     }
     auto &handler = commandByName->second.get().handler;
     try {
         handler(std::move(tokens));
     } catch (const std::exception &ex) {
         printLine("Command failed: " + std::string(ex.what()));
+        return false;
     }
+    return true;
 }
 
 void Console::executeNextBatch() {

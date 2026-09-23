@@ -64,8 +64,23 @@ public:
     void registerCommand(std::string name, std::string description, CommandHandler handler) override;
     void printLine(const std::string &text) override;
 
-    void execute(std::string_view command);
+    /**
+     * @return false if the command is unrecognized, malformed or threw
+     */
+    bool execute(std::string_view command);
     void executeNextBatch();
+
+    /**
+     * Starts copying every line printed via printLine into an internal list,
+     * in addition to the console buffer. Multi-line text is split on 
+.
+     */
+    void beginCapture();
+
+    /**
+     * Stops capturing and returns the lines printed since beginCapture.
+     */
+    std::vector<std::string> endCapture();
 
 private:
     struct Command {
@@ -88,6 +103,7 @@ private:
     size_t _scrollOffset {0};
     std::vector<std::string> _history;
     size_t _historyIndex {0};
+    std::optional<std::vector<std::string>> _capture;
 
     enum class State {
         Execute,

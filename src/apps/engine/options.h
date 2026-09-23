@@ -41,6 +41,11 @@ struct Options {
      */
     std::string commandsFile;
 
+    /**
+     * Accept console commands on 127.0.0.1 at this TCP port. 0 disables.
+     */
+    int controlPort {0};
+
     std::unique_ptr<game::OptionsView> toView() {
         return std::make_unique<game::OptionsView>(game, graphics, audio);
     }
