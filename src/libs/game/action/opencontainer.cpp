@@ -43,6 +43,19 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
     if (reached) {
         _game.openContainer(_object);
         complete();
+        return;
+    }
+    if (creatureActor.navigationFailed()) {
+        // No path to the container (e.g. remains that came to rest off the
+        // walkmesh). Loot it if it is within reach; otherwise give up rather
+        // than blocking the action queue forever.
+        constexpr float kUnreachableLootDistance = 4.0f;
+        if (creatureActor.getSquareDistanceTo(glm::vec2(_object->position())) <=
+            kUnreachableLootDistance * kUnreachableLootDistance) {
+            _game.openContainer(_object);
+        }
+        creatureActor.setMovementType(Creature::MovementType::None);
+        complete();
     }
 }
 

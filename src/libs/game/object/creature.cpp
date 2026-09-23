@@ -1017,6 +1017,9 @@ void Creature::damage(
 
     _dead = true;
     _name = _services.resource.strings.getText(kStrRefRemains);
+    // A creature that dies mid-walk would otherwise hold its path slot.
+    clearPath();
+    setMovementType(MovementType::None);
 
     debug(str(boost::format("Creature %s is dead") % _tag));
 
@@ -1055,6 +1058,9 @@ void Creature::updateCombat(float dt) {
 void Creature::clearAllActions(bool force) {
     Object::clearAllActions(force);
     setMovementType(MovementType::None);
+    // The area's path pool is fixed-size; a path abandoned here would never
+    // be released and would eventually starve every creature of paths.
+    clearPath();
 }
 
 void Creature::playAnimation(AnimationType type, AnimationProperties properties) {
@@ -2818,12 +2824,26 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
 
     Pathfinder &pf = module->area()->pathfinder();
 
+    // A new destination starts a fresh count of failed path requests.
+    constexpr float kDestinationChange2 = 1.0f;
+    if (glm::distance2(glm::vec2(dest), glm::vec2(_pathRequestDestination)) > kDestinationChange2) {
+        _pathRequestDestination = dest;
+        _pathRequestFailures = 0;
+    }
+
     // Stop if we reached the destination.
     float distToDest2 = getSquareDistanceTo(glm::vec2(dest));
     if (distToDest2 <= distance * distance) {
         setMovementType(Creature::MovementType::None);
         clearPath();
+        _pathRequestFailures = 0;
         return true;
+    }
+
+    // A path planned for an earlier destination leads somewhere else, e.g.
+    // after the action that requested it was cleared. Replan.
+    if (_path && glm::distance2(glm::vec2(dest), glm::vec2(_pathDestination)) > kDestinationChange2) {
+        clearPath();
     }
 
     float eps2 = std::min(0.5f * 0.5f, distance * distance);
@@ -2858,8 +2878,15 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
     // Find a path and start following it.
     _path = createPath(pf, position(), dest);
     if (!_path) {
+        // Either end is off the walkmesh, no route exists, or every path slot
+        // is in use. Count it so callers can give up via navigationFailed().
+        if (_pathRequestFailures < kMaxPathRequestFailures) {
+            ++_pathRequestFailures;
+        }
         return false;
     }
+    _pathDestination = dest;
+    _pathRequestFailures = 0;
     _pathVelocity = {0.0f, 0.0f, 0.0f};
 
     return navigateTo(dest, run, distance, dt);
@@ -2882,8 +2909,10 @@ void Creature::clearPath() {
         return;
     }
 
-    Pathfinder &pf = _game.module()->area()->pathfinder();
-    releasePath(pf, *_path);
+    auto module = _game.module();
+    if (module && module->area()) {
+        releasePath(module->area()->pathfinder(), *_path);
+    }
     _path = std::nullopt;
 }
 
