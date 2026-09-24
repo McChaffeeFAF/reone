@@ -5400,10 +5400,10 @@ static Variable SetEffectIcon(const std::vector<Variable> &args, const RoutineCo
     auto eEffect = getEffect(args, 0);
     auto nIcon = getInt(args, 1);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("SetEffectIcon");
+    // Execute: scripts reassign the result (eEffect = SetEffectIcon(eEffect, n)),
+    // so tagging the effect in place and returning it matches their use.
+    eEffect->setIcon(nIcon);
+    return Variable::ofEffect(std::move(eEffect));
 }
 
 static Variable FaceObjectAwayFromObject(const std::vector<Variable> &args, const RoutineContext &ctx) {

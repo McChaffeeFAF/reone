@@ -91,6 +91,11 @@ public:
 
     virtual void applyTo(Object &object);
     virtual bool onApply(Object &object, const EffectInstance &instance);
+
+    // Status icon row (effecticon.2da) shown for this effect, set by the
+    // SetEffectIcon routine; 0 means none. Presentation only.
+    int icon() const { return _icon; }
+    void setIcon(int icon) { _icon = icon; }
     virtual void onRemove(Object &object, const EffectInstance &instance);
     /** Release executable payload owned by the outgoing Area lifetime. */
     virtual void retireAreaRuntime(
@@ -125,6 +130,7 @@ protected:
     EffectType _type;
 
 private:
+    int _icon {0};
     std::vector<int32_t> _saveFacingIntegers;
     std::array<float, 4> _saveFacingFloats {};
     std::array<std::string, 6> _saveFacingStrings {};
