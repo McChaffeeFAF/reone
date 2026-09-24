@@ -92,6 +92,12 @@ public:
     virtual void applyTo(Object &object);
     virtual bool onApply(Object &object, const EffectInstance &instance);
     virtual void onRemove(Object &object, const EffectInstance &instance);
+    /**
+     * Called once per simulation step while the effect is on an object.
+     * The instance is a copy; the call may apply further effects to the
+     * object. Return false to have the effect removed.
+     */
+    virtual bool onUpdate(Object &object, const EffectInstance &instance, float dt) { return true; }
     /** Release executable payload owned by the outgoing Area lifetime. */
     virtual void retireAreaRuntime(
         const std::set<const Object *> &retainedObjects) {}

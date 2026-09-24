@@ -85,6 +85,8 @@
 #include "reone/game/effect/movementspeedincrease.h"
 #include "reone/game/effect/paralyze.h"
 #include "reone/game/effect/poison.h"
+#include "reone/resource/2da.h"
+#include "reone/resource/provider/2das.h"
 #include "reone/game/effect/psychicstatic.h"
 #include "reone/game/effect/regenerate.h"
 #include "reone/game/effect/resurrection.h"
@@ -479,7 +481,11 @@ static Variable EffectPoison(const std::vector<Variable> &args, const RoutineCon
     auto poisonType = static_cast<Poison>(nPoisonType);
 
     // Execute
-    auto effect = ctx.game.newEffect<PoisonEffect>(poisonType);
+    std::optional<PoisonProfile> profile;
+    if (auto poison = ctx.services.resource.twoDas.get("poison")) {
+        profile = loadPoisonProfile(*poison, nPoisonType);
+    }
+    auto effect = ctx.game.newEffect<PoisonEffect>(poisonType, std::move(profile));
     return Variable::ofEffect(std::move(effect));
 }
 
