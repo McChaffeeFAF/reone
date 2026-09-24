@@ -30,20 +30,67 @@ namespace scene {
 
 void SoundSceneNode::update(float dt) {
     SceneNode::update(dt);
+    if (!_fading) {
+        return;
+    }
+    _fadeLeft -= dt;
+    if (_fadeLeft <= 0.0f || !_fading->isPlaying()) {
+        _fading->stop();
+        _fading.reset();
+        return;
+    }
+    _fading->setGainFactor(_fadeFrom * (_fadeLeft / _fadeTotal));
 }
 
-void SoundSceneNode::playSound(const std::string &resRef, float gain, bool positional, bool loop) {
+void SoundSceneNode::playSound(const std::string &resRef, float gain, bool positional, bool loop, float pitch) {
     auto clip = _resourceSvc.audioClips.get(resRef);
     std::optional<glm::vec3> position;
     if (positional) {
         position = origin();
     }
+    _playGain = gain;
+    _gain = gain;
     _source = _audioSvc.mixer.play(
         std::move(clip),
         AudioType::Sound,
         gain,
         loop,
         std::move(position));
+    if (_source && pitch != 1.0f) {
+        _source->setPitch(pitch);
+    }
+}
+
+void SoundSceneNode::setGain(float gain) {
+    _gain = gain;
+    if (_source) {
+        _source->setGainFactor(_playGain > 0.0f ? gain / _playGain : 0.0f);
+    }
+}
+
+void SoundSceneNode::setPitch(float pitch) {
+    if (_source) {
+        _source->setPitch(pitch);
+    }
+}
+
+void SoundSceneNode::fadeOut(float seconds) {
+    if (!_source) {
+        return;
+    }
+    if (_fading) {
+        _fading->stop();
+    }
+    _fading = std::move(_source);
+    _source.reset();
+    if (seconds <= 0.0f) {
+        _fading->stop();
+        _fading.reset();
+        return;
+    }
+    _fadeTotal = seconds;
+    _fadeLeft = seconds;
+    _fadeFrom = _fading->gainFactor();
 }
 
 bool SoundSceneNode::isSoundPlaying() const {

@@ -400,8 +400,18 @@ public:
      */
     void resetDialogState();
 
-    /** Make the music player follow the current area's music controller. */
+    /**
+     * Make the music and ambient players follow the current area's music
+     * controller. Presentation only: it reads the controller, never the
+     * other way round.
+     */
     void refreshAreaMusic();
+
+    /** SetMusicVolume: 0.0-1.0 scale on the music from now on. */
+    void setMusicVolume(float volume);
+    float musicVolume() const { return _musicVolumeScale; }
+    const std::string &musicResRef() const { return _musicResRef; }
+    const std::string &ambientResRef() const { return _ambientResRef; }
 
     /**
      * ShowTutorialWindow: pop tutorial.2da row `window`, once per game.
@@ -1142,6 +1152,21 @@ private:
 
     std::string _musicResRef;
     std::shared_ptr<audio::AudioSource> _music;
+    float _musicVolumeScale {1.0f}; /**< SetMusicVolume */
+
+    // The area's ambient bed (a looping sound, volume 0-100).
+    std::string _ambientResRef;
+    int _ambientVolume {0};
+    std::shared_ptr<audio::AudioSource> _ambient;
+
+    // Sources fading out on wall time, then stopped.
+    struct FadingSource {
+        std::shared_ptr<audio::AudioSource> source;
+        float total {0.0f};
+        float left {0.0f};
+        float from {1.0f};
+    };
+    std::vector<FadingSource> _fadingAudio;
 
     // END Audio
 
@@ -1225,6 +1250,8 @@ private:
     bool loadParty();
     void loadNextModule();
     void playMusic(const std::string &resRef);
+    void playAmbient(const std::string &resRef, int volume);
+    void fadeOutAudio(std::shared_ptr<audio::AudioSource> source, float seconds);
     void toggleInGameCameraType();
 
     // Stop the active lifecycle race and return to the stored origin module
@@ -1282,7 +1309,7 @@ private:
     bool startVideo(const std::string &name);
     bool playNextModuleTransitionMovie();
     void updateMovie(float dt);
-    void updateMusic();
+    void updateMusic(float dt);
     void tick(float dt);
     // Whether the module simulation advances while this screen is shown.
     bool worldRunsOnScreen() const;

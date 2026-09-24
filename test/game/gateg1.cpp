@@ -234,7 +234,11 @@ TEST(GateG1Music, battle_music_takes_precedence) {
     EXPECT_EQ("mus_bat_endar", music.current());
     music.setBackgroundPlaying(false);
     EXPECT_EQ("mus_bat_endar", music.current());
+    // Ending battle music hands the area back to its background music
+    // (spec/c04_audio.md), even though a script stopped it.
     music.setBattlePlaying(false);
+    EXPECT_EQ("mus_area_endar", music.current());
+    music.setBackgroundPlaying(false);
     EXPECT_EQ("", music.current());
     music.setBackgroundPlaying(true);
     EXPECT_EQ("mus_area_endar", music.current());

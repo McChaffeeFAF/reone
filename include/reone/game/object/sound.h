@@ -70,6 +70,33 @@ public:
 
     void setActive(bool active);
 
+    // Script-facing properties (SoundObject* routines). All are saved.
+
+    int volume() const { return _volume; }
+    float fixedVariance() const { return _fixedVariance; }
+    float pitchVariation() const { return _pitchVariation; }
+
+    /** 0-127, clamped. Changes a sound that is playing now. */
+    void setVolume(int volume);
+
+    /**
+     * Playback-rate multiplier for every play. Values outside 0.5-2.0 mean
+     * the recorded rate. Changes a sound that is playing now.
+     */
+    void setFixedVariance(float variance);
+
+    /** Random pitch spread applied to each later play. */
+    void setPitchVariation(float variation);
+
+    /**
+     * Stop now (the object becomes inactive) and fade the sound playing now
+     * out over the given seconds.
+     */
+    void fadeAndStop(float seconds);
+
+    /** Rate a play starts at, before the random pitch spread. */
+    float basePitch() const;
+
 private:
     friend class ModuleSnapshotBuilder;
     // Serializable

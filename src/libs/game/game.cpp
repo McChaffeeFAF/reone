@@ -833,7 +833,7 @@ void Game::update(float frameTime) {
         updateMovie(frameDt);
         return;
     }
-    updateMusic();
+    updateMusic(frameTime);
 
     // Simulation: whole fixed ticks. The developer game speed scales how many
     // ticks a frame runs, never how long a tick is, so the clamp scales too.
@@ -1650,8 +1650,7 @@ bool Game::loadPreparedModule(
             }
             render();
 
-            std::string musicName(_module->area()->music());
-            playMusic(musicName);
+            refreshAreaMusic();
 
             _globalFade.finishLoading(arrival);
             if (!isConversationActive()) {
@@ -1793,6 +1792,9 @@ void Game::retireRuntimeSession() {
     _music.reset();
     _movie.reset();
     _musicResRef.clear();
+    _ambient.reset();
+    _ambientResRef.clear();
+    _fadingAudio.clear();
     while (!_moduleTransitionMovies.empty()) {
         _moduleTransitionMovies.pop();
     }
@@ -2658,15 +2660,62 @@ void Game::playVideo(const std::string &name) {
     startVideo(name);
 }
 
+// Stopping or switching music fades the old track (spec/c04_audio.md).
+static constexpr float kMusicFadeSeconds = 0.8f;
+static constexpr float kAmbientFadeSeconds = 6.0f;
+
 void Game::playMusic(const std::string &resRef) {
     if (_musicResRef == resRef) {
         return;
     }
     if (_music) {
-        _music->stop();
+        fadeOutAudio(std::move(_music), kMusicFadeSeconds);
         _music.reset();
     }
     _musicResRef = resRef;
+}
+
+void Game::playAmbient(const std::string &resRef, int volume) {
+    if (_ambientResRef == resRef) {
+        if (_ambientVolume != volume) {
+            _ambientVolume = volume;
+            if (_ambient) {
+                // Restarted by updateMusic at the new volume.
+                _ambient->stop();
+                _ambient.reset();
+            }
+        }
+        return;
+    }
+    if (_ambient) {
+        fadeOutAudio(std::move(_ambient), kAmbientFadeSeconds);
+        _ambient.reset();
+    }
+    _ambientResRef = resRef;
+    _ambientVolume = volume;
+}
+
+void Game::fadeOutAudio(std::shared_ptr<audio::AudioSource> source, float seconds) {
+    if (!source) {
+        return;
+    }
+    if (seconds <= 0.0f || !source->isPlaying()) {
+        source->stop();
+        return;
+    }
+    FadingSource fading;
+    fading.from = source->gainFactor();
+    fading.source = std::move(source);
+    fading.total = seconds;
+    fading.left = seconds;
+    _fadingAudio.push_back(std::move(fading));
+}
+
+void Game::setMusicVolume(float volume) {
+    _musicVolumeScale = std::clamp(volume, 0.0f, 1.0f);
+    if (_music) {
+        _music->setGainFactor(_musicVolumeScale);
+    }
 }
 
 void Game::renderScene() {
@@ -3774,7 +3823,27 @@ void Game::renderDeveloperRect(glm::vec2 position, glm::vec2 size, glm::vec4 col
     _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
 }
 
-void Game::updateMusic() {
+void Game::updateMusic(float dt) {
+    for (auto it = _fadingAudio.begin(); it != _fadingAudio.end();) {
+        it->left -= dt;
+        if (it->left <= 0.0f || !it->source->isPlaying()) {
+            it->source->stop();
+            it = _fadingAudio.erase(it);
+            continue;
+        }
+        it->source->setGainFactor(it->from * (it->left / it->total));
+        ++it;
+    }
+    if (_options.audio.muted) {
+        // Unattended headless runs: nothing to hear, so start nothing. The
+        // requested tracks stay set and play once audio is unmuted.
+        return;
+    }
+    if (!_ambientResRef.empty() && _ambientVolume > 0 && !(_ambient && _ambient->isPlaying())) {
+        auto clip = _services.resource.audioClips.get(_ambientResRef);
+        _ambient = _services.audio.mixer.play(
+            std::move(clip), AudioType::Sound, _ambientVolume / 100.0f, /*loop=*/true);
+    }
     if (_musicResRef.empty()) {
         return;
     }
@@ -3783,6 +3852,9 @@ void Game::updateMusic() {
     }
     auto clip = _services.resource.audioClips.get(_musicResRef);
     _music = _services.audio.mixer.play(std::move(clip), AudioType::Music);
+    if (_music && _musicVolumeScale != 1.0f) {
+        _music->setGainFactor(_musicVolumeScale);
+    }
 }
 
 void Game::loadNextModule() {
@@ -3935,6 +4007,8 @@ void Game::scheduleModuleTransitionWithMovies(const std::string &moduleName, con
 bool Game::startVideo(const std::string &name) {
     _services.audio.mixer.stopAll();
     _music.reset();
+    _ambient.reset();
+    _fadingAudio.clear();
 
     _movie = _services.resource.movies.get(name);
     _globalFade.setMovieOverride(static_cast<bool>(_movie));
@@ -4195,6 +4269,7 @@ void Game::openMainMenu() {
         _saveLoad = tryLoadGUI<SaveLoad>();
     }
     playMusic(_mainMenu->musicResRef());
+    playAmbient("", 0);
     changeScreen(Screen::MainMenu);
 }
 
@@ -5580,6 +5655,7 @@ void Game::startCharacterGeneration() {
         _loadScreen->setProgress(100);
         render();
         playMusic(_charGen->musicResRef());
+        playAmbient("", 0);
         changeScreen(Screen::CharacterGeneration);
     });
 }
@@ -5800,7 +5876,9 @@ void Game::resetDialogState() {
 
 void Game::refreshAreaMusic() {
     if (_module && _module->area()) {
-        playMusic(_module->area()->music());
+        const AreaMusic &music = _module->area()->musicState();
+        playMusic(music.current());
+        playAmbient(music.currentAmbient(), music.currentAmbientVolume());
     }
 }
 

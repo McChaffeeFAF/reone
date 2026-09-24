@@ -1156,6 +1156,16 @@ void Creature::damage(
         }
     }
 
+    // Taking damage excites the party: battle music (excitedduration.2da
+    // row 1). Area::exciteCombat keeps only party members near an enemy.
+    if (auto module = _game.module(); module && module->area()) {
+        auto &area = *module->area();
+        area.exciteCombat(*this, 1);
+        if (auto attacker = damager ? dyn_cast<Creature>(damager) : nullptr) {
+            area.exciteCombat(*attacker, 1);
+        }
+    }
+
     runDamagedScript();
 
     if (_immortal || _currentHitPoints > 0) {
@@ -3855,7 +3865,7 @@ std::string Creature::getHeadModelName() const {
     if (!appearance) {
         throw ResourceNotFoundException("appearance 2DA not found");
     }
-    int headIdx = appearance->getInt(_appearance, "normalhead", -1);
+    int headIdx = _headOverride ? *_headOverride : appearance->getInt(_appearance, "normalhead", -1);
     if (headIdx == -1) {
         return "";
     }
@@ -3868,6 +3878,24 @@ std::string Creature::getHeadModelName() const {
     boost::to_lower(modelName);
 
     return modelName;
+}
+
+int Creature::headRow() const {
+    if (_headOverride) {
+        return *_headOverride;
+    }
+    std::shared_ptr<TwoDA> appearance(_services.resource.twoDas.get("appearance"));
+    return appearance ? appearance->getInt(_appearance, "normalhead", -1) : -1;
+}
+
+void Creature::setHeadOverride(int headRow) {
+    if (_headOverride && *_headOverride == headRow) {
+        return;
+    }
+    _headOverride = headRow;
+    if (_sceneNode) {
+        updateModel();
+    }
 }
 
 std::string Creature::getMaskModelName() const {

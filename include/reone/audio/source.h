@@ -45,6 +45,18 @@ public:
 
     void setPosition(glm::vec3 position);
 
+    /**
+     * Scale the gain this source was created with (which already includes
+     * the mixer's per-type volume). 1.0 restores it. Safe without a device.
+     */
+    void setGainFactor(float factor);
+
+    /** Playback-rate multiplier; 1.0 is the recorded rate. */
+    void setPitch(float pitch);
+
+    float gainFactor() const { return _gainFactor; }
+    float pitch() const { return _pitch; }
+
     bool isPlaying() const { return _playing; }
 
     float duration() const;
@@ -54,6 +66,8 @@ private:
     float _gain;
     bool _loop;
     std::optional<glm::vec3> _position;
+    float _gainFactor {1.0f};
+    float _pitch {1.0f};
 
     bool _inited {false};
     bool _playing {false};
