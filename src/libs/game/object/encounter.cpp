@@ -326,12 +326,14 @@ void Encounter::spawnNext() {
     // position is used.
     glm::vec3 position(_position);
     float facing = 0.0f;
+    int slot = _spawnedThisRun;
     if (!_spawnPoints.empty()) {
         int points = static_cast<int>(_spawnPoints.size());
         int perPoint = std::max(1, _pendingTotal / points);
         int index = std::min(_spawnedThisRun / perPoint, points - 1);
         position = _spawnPoints[index].position;
         facing = _spawnPoints[index].orientation;
+        slot = _spawnedThisRun - index * perPoint;
     }
     ++_spawnedThisRun;
 
@@ -345,12 +347,27 @@ void Encounter::spawnNext() {
     if (!creature) {
         return;
     }
+    // Creatures sharing a point stand apart: the n-th one goes on a ring
+    // around it (six places per metre of radius), on walkable ground.
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
     scene::Collision collision;
-    glm::vec3 probe(position.x, position.y, position.z + 1.0f);
-    if (sceneGraph.testElevation(probe, collision)) {
-        position.z = collision.intersection.z;
+    glm::vec3 chosen(position);
+    bool placed = false;
+    for (int candidate = slot; candidate < slot + 12 && !placed; ++candidate) {
+        glm::vec3 spot(position);
+        if (candidate > 0) {
+            int ring = (candidate - 1) / 6 + 1;
+            float angle = glm::radians(60.0f * static_cast<float>((candidate - 1) % 6));
+            spot.x += std::cos(angle) * static_cast<float>(ring);
+            spot.y += std::sin(angle) * static_cast<float>(ring);
+        }
+        glm::vec3 probe(spot.x, spot.y, spot.z + 1.0f);
+        if (sceneGraph.testElevation(probe, collision)) {
+            chosen = glm::vec3(spot.x, spot.y, collision.intersection.z);
+            placed = true;
+        }
     }
+    position = chosen;
     creature->setPosition(position);
     creature->setFacing(facing);
     creature->setEncounterId(_id);
