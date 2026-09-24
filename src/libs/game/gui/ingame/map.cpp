@@ -93,13 +93,17 @@ void MapMenu::refreshControls() {
     _controls.LBL_Area->setTextMessage(_game.module()->area()->localizedName());
 
     // SetReturnStrref decides whether the "return to base" button is offered
-    // and what it says. The trip it would start is not wired up yet, so the
-    // button stays disabled.
+    // and what it says. The trip itself is not implemented yet, and an
+    // unescapable area forbids leaving through the travel UI, so the button
+    // stays disabled until both allow it.
     const auto &returnOption = _game.module()->returnOption();
     _controls.BTN_RETURN->setVisible(returnOption.show);
     if (returnOption.show && returnOption.strref > 0) {
         _controls.BTN_RETURN->setTextMessage(_services.resource.strings.getText(returnOption.strref));
     }
+    static constexpr bool kReturnTripImplemented = false;
+    bool canLeave = !_game.module()->area()->isUnescapable();
+    _controls.BTN_RETURN->setDisabled(!(kReturnTripImplemented && canLeave));
     _notes.clear();
 
     for (auto &object : _game.module()->area()->getObjectsByType(ObjectType::Waypoint)) {

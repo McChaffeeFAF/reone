@@ -17,13 +17,18 @@
 
 #include "reone/game/action/giveitem.h"
 
+#include "reone/game/equipmentrules.h"
+
 namespace reone {
 
 namespace game {
 
 void GiveItemAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
-    // TODO: implement
-
+    // The actor hands over an item it carries. The receiver's OnDisturbed
+    // (creature) or OnInventoryDisturbed (placeable) sees an ADDED item.
+    if (_item && _giveTo && _item->owner() == actor.id()) {
+        transferItemAndSignalDisturbed(_game, _item, *_giveTo, actor.id());
+    }
     complete();
 }
 

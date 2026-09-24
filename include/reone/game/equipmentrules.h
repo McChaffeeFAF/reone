@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 
 namespace reone {
@@ -113,6 +114,17 @@ bool transferItemTo(
     Game &game,
     const std::shared_ptr<Item> &item,
     Object &receiver);
+
+/**
+ * transferItemTo on behalf of actorId, raising the inventory-disturbed event
+ * on each party to the move that is not the actor: REMOVED on the object the
+ * item left, ADDED on the receiver. Returns what transferItemTo returns.
+ */
+bool transferItemAndSignalDisturbed(
+    Game &game,
+    const std::shared_ptr<Item> &item,
+    Object &receiver,
+    uint32_t actorId);
 
 } // namespace game
 

@@ -219,6 +219,24 @@ void Area::loadARE(const resource::generated::ARE &are) {
     loadGrass(are);
     loadFog(are);
     loadMiniGame(are);
+    loadBehaviourFlags(are);
+}
+
+void Area::loadBehaviourFlags(const resource::generated::ARE &are) {
+    // Unescapable: the party cannot leave through the travel UI (the map's
+    // return button). Scripts change it with SetAreaUnescapable; a save keeps
+    // the changed value in its copy of the ARE.
+    _unescapable = are.Unescapable != 0;
+
+    _flags = are.Flags;
+    _weather.chanceRain = are.ChanceRain;
+    _weather.chanceSnow = are.ChanceSnow;
+    _weather.chanceLightning = are.ChanceLightning;
+    _weather.windPower = are.WindPower;
+    if (isInterior()) {
+        // Interior areas have no weather, whatever the chances say.
+        _weather = Weather();
+    }
 }
 
 void Area::loadCameraStyle(const resource::generated::ARE &are) {

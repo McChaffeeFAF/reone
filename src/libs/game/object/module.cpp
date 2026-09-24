@@ -154,6 +154,31 @@ void Module::loadInfo(const resource::generated::IFO &ifo) {
 
     _info.onModLoad = boost::to_lower_copy(ifo.Mod_OnModLoad);
     _info.onModStart = boost::to_lower_copy(ifo.Mod_OnModStart);
+    _info.onActivateItem = boost::to_lower_copy(ifo.Mod_OnActvtItem);
+    _info.xpScale = ifo.Mod_XPScale;
+}
+
+void Module::runOnActivateItem(const Object &item, const Object &activator, const Object &target) {
+    _itemActivation.item = item.id();
+    _itemActivation.activator = activator.id();
+    _itemActivation.target = target.id();
+    _itemActivation.targetPosition = target.position();
+    // The target location faces along the line from the activator to the
+    // target; the activator's own facing when the two coincide.
+    glm::vec2 delta(target.position() - activator.position());
+    _itemActivation.targetFacing = glm::length(delta) > 0.0f
+                                       ? -glm::atan(delta.x, delta.y)
+                                       : activator.getFacing();
+    if (_info.onActivateItem.empty()) {
+        return;
+    }
+    // GetItemActivated/GetItemActivator read the event's own arguments; the
+    // target and its location come from the record above.
+    _game.scriptRunner().run(
+        _info.onActivateItem,
+        {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
+         {script::ArgKind::ItemActivated, script::Variable::ofObject(item.id())},
+         {script::ArgKind::ItemActivator, script::Variable::ofObject(activator.id())}});
 }
 
 void Module::loadArea(

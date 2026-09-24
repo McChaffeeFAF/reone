@@ -5621,6 +5621,56 @@ TEST(CreatureVitality, restores_and_serializes_genuine_damage_on_base_axis) {
     EXPECT_EQ(26, creature->serializedCurrentHitPoints());
 }
 
+// Gate G2: ClassList/KnownList0 SpellFlags bit 0x1 marks a power ready for
+// use. K1 sets it on every entry; an entry without it is not usable, and an
+// entry without the field counts as ready.
+TEST(CreatureKnownPowers, spell_flags_keep_only_ready_powers) {
+    TestEngine engine;
+    engine.init();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    VitalityTestClass soldier(10);
+    EXPECT_CALL(engine.gameModule().classes(), get(ClassType::Soldier))
+        .WillRepeatedly(Return(soldier.clazz));
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("appearance"))
+        .WillRepeatedly(Return(makeAppearanceTable()));
+    EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
+    EXPECT_CALL(
+        static_cast<MockPortraits &>(engine.services().game.portraits),
+        getTextureByAppearance(_))
+        .Times(AnyNumber());
+
+    auto power = [](int spell, std::optional<int> flags) {
+        Gff::Builder builder;
+        builder.field(Gff::Field::newWord("Spell", static_cast<uint16_t>(spell)));
+        if (flags) {
+            builder.field(Gff::Field::newByte("SpellFlags", static_cast<uint8_t>(*flags)));
+        }
+        return builder.build();
+    };
+    auto classRecord = Gff::Builder()
+                           .field(Gff::Field::newInt("Class", static_cast<int>(ClassType::Soldier)))
+                           .field(Gff::Field::newShort("ClassLevel", 1))
+                           .field(Gff::Field::newList("KnownList0", {power(5, 1), power(6, 0), power(7, std::nullopt)}))
+                           .build();
+    auto record = Gff::Builder()
+                      .field(Gff::Field::newDword("ObjectId", 83))
+                      .field(Gff::Field::newShort("HitPoints", 10))
+                      .field(Gff::Field::newShort("CurrentHitPoints", 10))
+                      .field(Gff::Field::newShort("MaxHitPoints", 10))
+                      .field(Gff::Field::newList("ClassList", {classRecord}))
+                      .field(Gff::Field::newDword("Appearance_Type", 0))
+                      .field(Gff::Field::newWord("SoundSetFile", 0xffff))
+                      .field(Gff::Field::newByte("BodyBag", 0xff))
+                      .field(Gff::Field::newByte("PerceptionRange", 0xff))
+                      .build();
+    auto creature = game.newCreature(*record, testModuleIdentity());
+
+    EXPECT_TRUE(creature->attributes().hasSpell(static_cast<SpellType>(5)));
+    EXPECT_FALSE(creature->attributes().hasSpell(static_cast<SpellType>(6)));
+    EXPECT_TRUE(creature->attributes().hasSpell(static_cast<SpellType>(7)));
+}
+
 TEST(CreatureVitality, restores_k1_and_k2_companion_witnesses_at_full_health) {
     TestEngine engine;
     engine.init();

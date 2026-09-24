@@ -95,6 +95,9 @@ namespace reone {
 
 namespace game {
 
+// ClassList/KnownList0 SpellFlags: the power is ready for use.
+static constexpr uint8_t kKnownSpellReady = 0x1;
+
 static constexpr int kStrRefRemains = 38151;
 static constexpr int kMaximumDodgeBonus = 10;
 static constexpr int kMaximumSavingThrowModifier = 20;
@@ -863,6 +866,7 @@ bool Creature::isSelectable() const {
 
 void Creature::update(float dt) {
     Object::update(dt);
+    runPendingScriptEvents();
     // Movement restriction belongs to an action in progress. With no action
     // left nothing can release it, so never let it outlive the queue.
     if (_movementRestricted && actions().empty()) {
@@ -1568,6 +1572,64 @@ void Creature::runDialogueScript(uint32_t speakerId, int32_t listenNumber) {
         {{script::ArgKind::Caller, Variable::ofObject(_id)},
          {script::ArgKind::LastSpeaker, Variable::ofObject(speakerId)},
          {script::ArgKind::ListenPatternNumber, Variable::ofInt(listenNumber)}});
+}
+
+void Creature::signalInventoryDisturbed(InventoryDisturbType type, uint32_t disturberId, uint32_t itemId) {
+    PendingScriptEvent event;
+    event.kind = PendingScriptEvent::Kind::Disturbed;
+    event.disturbType = type;
+    event.disturberId = disturberId;
+    event.itemId = itemId;
+    _pendingScriptEvents.push_back(event);
+}
+
+void Creature::signalEndDialogue() {
+    PendingScriptEvent event;
+    event.kind = PendingScriptEvent::Kind::EndDialogue;
+    _pendingScriptEvents.push_back(event);
+}
+
+void Creature::runPendingScriptEvents() {
+    if (!isRuntimeLive()) {
+        _pendingScriptEvents.clear();
+        return;
+    }
+    // A script run below may raise further events on this creature; those
+    // wait for the next update, so one update never loops on its own events.
+    auto events = std::move(_pendingScriptEvents);
+    _pendingScriptEvents.clear();
+    for (const auto &event : events) {
+        switch (event.kind) {
+        case PendingScriptEvent::Kind::Disturbed:
+            runDisturbedScript(event.disturbType, event.disturberId, event.itemId);
+            break;
+        case PendingScriptEvent::Kind::EndDialogue:
+            runEndDialogueScript();
+            break;
+        }
+        if (!isRuntimeLive()) {
+            return;
+        }
+    }
+}
+
+void Creature::runDisturbedScript(InventoryDisturbType type, uint32_t disturberId, uint32_t itemId) {
+    if (_onDisturbed.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(
+        _onDisturbed,
+        {{script::ArgKind::Caller, Variable::ofObject(_id)},
+         {script::ArgKind::LastDisturbed, Variable::ofObject(disturberId)},
+         {script::ArgKind::InventoryDisturbItem, Variable::ofObject(itemId)},
+         {script::ArgKind::InventoryDisturbType, Variable::ofInt(static_cast<int>(type))}});
+}
+
+void Creature::runEndDialogueScript() {
+    if (_onEndDialogue.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(_onEndDialogue, _id);
 }
 
 void Creature::giveXP(int amount) {
@@ -3905,6 +3967,13 @@ void Creature::deserializeClass(const resource::Gff &gff) {
 
     for (const auto &spell : gff.getList("KnownList0")) {
         auto spellType = static_cast<SpellType>(spell->getUint("Spell"));
+        // Bit 0x1 of SpellFlags marks the power ready for use. K1 sets it on
+        // every entry; a missing field counts as ready.
+        uint8_t spellFlags = kKnownSpellReady;
+        spell->readByte(spellFlags, "SpellFlags");
+        if ((spellFlags & kKnownSpellReady) == 0) {
+            continue;
+        }
         _attributes.addSpell(spellType);
     }
 }

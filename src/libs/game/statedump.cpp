@@ -45,6 +45,7 @@
 #include "reone/game/combat.h"
 #include "reone/game/pathfinder.h"
 #include "reone/game/di/services.h"
+#include "reone/game/gui/computer.h"
 #include "reone/game/gui/conversation.h"
 #include "reone/game/gui/dialog.h"
 #include "reone/game/location.h"
@@ -341,6 +342,9 @@ static json::object objectJson(const Object &object,
         result["hp"] = creature.currentHitPoints();
         result["maxhp"] = creature.maxHitPoints();
         result["movementRestricted"] = creature.isMovementRestricted();
+        result["xp"] = creature.xp();
+        result["level"] = creature.attributes().getAggregateLevel();
+        result["levelUpPending"] = creature.isLevelUpPending();
         // Loot: a dead creature is clickable only while it holds droppable items.
         size_t dropable = 0;
         json::array items;
@@ -543,6 +547,24 @@ std::string Game::dumpStateJson(float radius) const {
         }
     }
     root["conversation"] = std::move(conversation);
+
+    // How recent conversations ended: normal (EndConversation) or aborted
+    // (EndConverAbort), in end order per conversation screen.
+    json::array conversationEnds;
+    for (Conversation *gui : {static_cast<Conversation *>(_dialog.get()), static_cast<Conversation *>(_computer.get())}) {
+        if (!gui) {
+            continue;
+        }
+        for (const auto &record : gui->endHistory()) {
+            json::object end;
+            end["dialog"] = record.dialog;
+            end["entry"] = record.entry;
+            end["normal"] = record.normal;
+            end["tick"] = record.tick;
+            conversationEnds.push_back(std::move(end));
+        }
+    }
+    root["conversationEnds"] = std::move(conversationEnds);
 
     json::array nearby;
     if (area && leader) {

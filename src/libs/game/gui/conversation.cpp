@@ -30,6 +30,9 @@
 
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/module.h"
 #include "reone/game/script/runner.h"
 
 using namespace reone::audio;
@@ -90,17 +93,30 @@ void Conversation::start(const std::shared_ptr<Dialog> &dialog, const std::share
     auto generation = ++_generation;
     _fadeDialog = std::move(admission);
     if (_dialog) {
+        auto oldDialog = _dialog;
+        auto oldOwner = _owner.resolve();
+        bool wasRunning = !_ended;
+        _ended = true;
         onFinish();
         if (!isCurrent(generation)) {
             return;
         }
-        if (auto oldOwner = _owner.resolve()) {
+        if (oldOwner) {
             oldOwner->setIsInConversation(false);
+        }
+        // Replacing a conversation that had not reached its end cuts it off.
+        if (wasRunning && oldOwner && !oldDialog->abortScript.empty()) {
+            _game.scriptRunner().run(oldDialog->abortScript, oldOwner->id());
+            if (!isCurrent(generation)) {
+                return;
+            }
         }
     }
     debug("Start " + dialog->resRef, LogChannel::Conversation);
 
     _paused = false;
+    _ended = false;
+    _oneLinerEnding = false;
     _dialog = dialog;
     _owner = owner;
 
@@ -153,8 +169,10 @@ void Conversation::loadStartEntry() {
         return;
     }
     if (entryIdx == -1) {
-        debug("Finish (no active start entry)", LogChannel::Conversation);
-        finish();
+        // Nothing was ever shown, so the conversation never stood at an end
+        // node: this is an abort, not a normal end.
+        debug("Abort (no active start entry)", LogChannel::Conversation);
+        end(/*normal=*/false);
         return;
     }
     loadEntry(entryIdx, true);
@@ -240,9 +258,40 @@ void Conversation::applyStatusSummaryEntries(const Dialog::EntryReply &node) {
 }
 
 void Conversation::finish() {
+    end(/*normal=*/true);
+}
+
+void Conversation::abort() {
+    if (!isRunning()) {
+        return;
+    }
+    debug("Abort", LogChannel::Conversation);
+    end(/*normal=*/false);
+}
+
+void Conversation::end(bool normal) {
     auto generation = ++_generation;
     auto dialog = _dialog;
     auto ownerRef = _owner;
+    bool wasRunning = !_ended;
+    bool oneLiner = _oneLinerEnding;
+    _ended = true;
+    _oneLinerEnding = false;
+    if (wasRunning && dialog) {
+        EndRecord record;
+        record.dialog = dialog->resRef;
+        if (_currentEntry && !dialog->entries.empty() && _currentEntry >= dialog->entries.data() &&
+            _currentEntry < dialog->entries.data() + dialog->entries.size()) {
+            record.entry = static_cast<int>(_currentEntry - dialog->entries.data());
+        }
+        record.normal = normal;
+        record.tick = _game.tickCount();
+        static constexpr size_t kMaxEndHistory = 256;
+        if (_endHistory.size() >= kMaxEndHistory) {
+            _endHistory.erase(_endHistory.begin());
+        }
+        _endHistory.push_back(std::move(record));
+    }
     _game.globalFade().finishDialog(_fadeDialog);
     _fadeDialog.reset();
     _paused = false;
@@ -261,10 +310,27 @@ void Conversation::finish() {
         _game.openInGame();
     }
 
-    // Run EndConversation script
-    if (auto owner = ownerRef.resolve()) {
-        if (!dialog->endScript.empty()) {
-            _game.scriptRunner().run(dialog->endScript, owner->id());
+    // A normal end runs EndConversation, an abort EndConverAbort; either
+    // needs the owner as the script's caller.
+    auto owner = ownerRef.resolve();
+    if (wasRunning && owner && dialog) {
+        const std::string &script = normal ? dialog->endScript : dialog->abortScript;
+        if (!script.empty()) {
+            _game.scriptRunner().run(script, owner->id());
+        }
+    }
+
+    // Then every creature in the area hears that the dialogue is over (only
+    // the owner for a one-liner). The events are queued on the creatures and
+    // run in their next simulation update.
+    if (wasRunning && normal) {
+        if (oneLiner) {
+            auto oneLinerOwner = ownerRef.resolve();
+            if (auto creature = oneLinerOwner ? dyn_cast<Creature>(oneLinerOwner) : nullptr) {
+                creature->signalEndDialogue();
+            }
+        } else {
+            signalEndDialogue(ownerRef.resolve());
         }
     }
 
@@ -278,8 +344,27 @@ void Conversation::finish() {
 void Conversation::onFinish() {
 }
 
+void Conversation::signalEndDialogue(const std::shared_ptr<Object> &owner) {
+    auto module = _game.module();
+    auto area = module ? module->area() : nullptr;
+    if (!area) {
+        if (auto creature = owner ? dyn_cast<Creature>(owner) : nullptr) {
+            creature->signalEndDialogue();
+        }
+        return;
+    }
+    for (const auto &object : area->getObjectsByType(ObjectType::Creature)) {
+        if (auto creature = dyn_cast<Creature>(object)) {
+            creature->signalEndDialogue();
+        }
+    }
+}
+
 void Conversation::cleanupForModuleTransition() {
     auto generation = ++_generation;
+    // The area is being unloaded: neither end script runs.
+    _ended = true;
+    _oneLinerEnding = false;
     _game.globalFade().finishDialog(_fadeDialog);
     _fadeDialog.reset();
     _paused = false;
@@ -362,7 +447,9 @@ void Conversation::loadEntry(int index, bool start) {
         // timer from auto-picking the same reply again afterwards, and leaves
         // a replacement conversation's own entry state untouched.
         _entryEnded = true;
+        _oneLinerEnding = true;
         pickReply(0);
+        _oneLinerEnding = false;
         return;
     }
 
@@ -607,7 +694,12 @@ void Conversation::update(float dt) {
 
 void Conversation::updateSimulation(float dt) {
     if (_dialog && !_owner.empty() && !_owner.resolve()) {
-        finish();
+        // The owner vanished mid-conversation: it is cut off.
+        if (isRunning()) {
+            abort();
+        } else {
+            finish();
+        }
         return;
     }
     if (!_entryEnded) {

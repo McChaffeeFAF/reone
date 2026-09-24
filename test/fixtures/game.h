@@ -47,6 +47,10 @@ namespace reone {
 namespace resource {
 
 class Gff;
+
+namespace generated {
+struct ARE;
+}
 struct SaveSlotDescriptor;
 class SaveWorkingState;
 
@@ -193,6 +197,7 @@ public:
 class TestGameModule : boost::noncopyable {
 public:
     static std::pair<std::string, std::string> scheduledTransition(const Game &game);
+    static void loadAreaBehaviourFlags(Area &area, const resource::generated::ARE &are);
     static void configurePazaak(
         Game &game,
         bool guiLoadSucceeds,

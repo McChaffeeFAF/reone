@@ -113,6 +113,26 @@ public:
 
     bool isUnescapable() const { return _unescapable; }
 
+    // ARE Flags bits.
+    static constexpr uint32_t kFlagInterior = 0x1;
+    static constexpr uint32_t kFlagUnderground = 0x2;
+    static constexpr uint32_t kFlagNatural = 0x4;
+
+    uint32_t flags() const { return _flags; }
+    bool isInterior() const { return (_flags & kFlagInterior) != 0; }
+    bool isUnderground() const { return (_flags & kFlagUnderground) != 0; }
+    bool isNatural() const { return (_flags & kFlagNatural) != 0; }
+
+    /** Weather chances, in percent; all zero in an interior area. */
+    struct Weather {
+        int chanceRain {0};
+        int chanceSnow {0};
+        int chanceLightning {0};
+        int windPower {0};
+    };
+
+    const Weather &weather() const { return _weather; }
+
     bool hasMinigame() const { return _miniGameSpec.has_value(); }
     const MinigameSpec &miniGame() const { return *_miniGameSpec; }
 
@@ -314,6 +334,8 @@ private:
     MapExploration _mapExploration;
     Timer _heartbeatTimer;
     bool _unescapable {false};
+    uint32_t _flags {0};
+    Weather _weather;
     Grass _grass;
     std::optional<MinigameSpec> _miniGameSpec;
     glm::vec3 _ambientColor {0.0f};
@@ -442,6 +464,7 @@ private:
     void loadGrass(const resource::generated::ARE &are);
     void loadFog(const resource::generated::ARE &are);
     void loadMiniGame(const resource::generated::ARE &are);
+    void loadBehaviourFlags(const resource::generated::ARE &are);
 
     // END Loading ARE
 

@@ -2886,7 +2886,9 @@ static Variable GiveItem(const std::vector<Variable> &args, const RoutineContext
     auto item = checkItem(oItem);
 
     // Execute
-    transferItemTo(ctx.game, item, *oGiveTo);
+    // The script's caller is the giver; a caller-less run disturbs as no one.
+    const Variable *caller = ctx.execution.findArg(ArgKind::Caller);
+    transferItemAndSignalDisturbed(ctx.game, item, *oGiveTo, caller ? caller->objectId : kObjectInvalid);
     return Variable::ofNull();
 }
 
@@ -4525,12 +4527,19 @@ static Variable GetItemActivator(const std::vector<Variable> &args, const Routin
 
 static Variable GetItemActivatedTargetLocation(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetItemActivatedTargetLocation");
+    // The module keeps the last activation; before any, the origin.
+    auto module = ctx.game.module();
+    if (!module) {
+        return Variable::ofLocation(ctx.game.newLocation(glm::vec3(0.0f), 0.0f));
+    }
+    const ItemActivation &activation = module->itemActivation();
+    return Variable::ofLocation(ctx.game.newLocation(activation.targetPosition, activation.targetFacing));
 }
 
 static Variable GetItemActivatedTarget(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetItemActivatedTarget");
+    auto module = ctx.game.module();
+    return Variable::ofObject(module ? module->itemActivation().target : script::kObjectInvalid);
 }
 
 static Variable GetIsOpen(const std::vector<Variable> &args, const RoutineContext &ctx) {

@@ -1466,6 +1466,7 @@ private:
     void consoleUseSkill(const ConsoleArgs &tokens);
     void consoleGiveLoot(const ConsoleArgs &tokens);
     void consoleUseHealItem(const ConsoleArgs &tokens);
+    void consoleLevelUp(const ConsoleArgs &tokens);
 
     // END Console commands
 };

@@ -56,6 +56,12 @@ private:
     SpellSchedule _schedule;
     std::optional<Grenade> _grenade;
     bool _cheat;
+    // A single-use item whose last charge this cast spent. It has left the
+    // inventory, but stays alive until the module's OnActivateItem script
+    // has seen it (or the cast ends without taking effect).
+    std::shared_ptr<Item> _consumedItem;
+
+    void releaseConsumedItem();
     bool _targetRecorded {false};
 };
 
