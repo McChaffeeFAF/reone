@@ -1225,9 +1225,12 @@ static Variable FortitudeSave(const std::vector<Variable> &args, const RoutineCo
     auto oSaveVersus = getObjectOrCaller(args, 3, ctx);
 
     // Transform
+    auto creature = checkCreature(oCreature);
+    auto saveType = static_cast<SavingThrowType>(nSaveType);
 
-    // Execute
-    throw RoutineNotImplementedException("FortitudeSave");
+    // Execute: 1 if the save succeeds, 0 if it fails. Immunity to the save
+    // type (return value 2) is not modelled yet.
+    return Variable::ofInt(creature->rollSavingThrow(1, nDC, saveType) ? 1 : 0);
 }
 
 static Variable ReflexSave(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1238,9 +1241,12 @@ static Variable ReflexSave(const std::vector<Variable> &args, const RoutineConte
     auto oSaveVersus = getObjectOrCaller(args, 3, ctx);
 
     // Transform
+    auto creature = checkCreature(oCreature);
+    auto saveType = static_cast<SavingThrowType>(nSaveType);
 
-    // Execute
-    throw RoutineNotImplementedException("ReflexSave");
+    // Execute: 1 if the save succeeds, 0 if it fails. Immunity to the save
+    // type (return value 2) is not modelled yet.
+    return Variable::ofInt(creature->rollSavingThrow(2, nDC, saveType) ? 1 : 0);
 }
 
 static Variable WillSave(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1251,9 +1257,12 @@ static Variable WillSave(const std::vector<Variable> &args, const RoutineContext
     auto oSaveVersus = getObjectOrCaller(args, 3, ctx);
 
     // Transform
+    auto creature = checkCreature(oCreature);
+    auto saveType = static_cast<SavingThrowType>(nSaveType);
 
-    // Execute
-    throw RoutineNotImplementedException("WillSave");
+    // Execute: 1 if the save succeeds, 0 if it fails. Immunity to the save
+    // type (return value 2) is not modelled yet.
+    return Variable::ofInt(creature->rollSavingThrow(3, nDC, saveType) ? 1 : 0);
 }
 
 static Variable GetSpellSaveDC(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3480,9 +3489,11 @@ static Variable GetAbilityModifier(const std::vector<Variable> &args, const Rout
     auto oCreature = getObjectOrCaller(args, 1, ctx);
 
     // Transform
+    auto creature = checkCreature(oCreature);
+    auto ability = static_cast<Ability>(nAbility);
 
     // Execute
-    throw RoutineNotImplementedException("GetAbilityModifier");
+    return Variable::ofInt(creature->getEffectiveAbilityModifier(ability));
 }
 
 static Variable GetIdentified(const std::vector<Variable> &args, const RoutineContext &ctx) {

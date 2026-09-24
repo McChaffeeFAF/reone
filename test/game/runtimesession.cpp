@@ -3223,3 +3223,23 @@ TEST(CreatureNavigation, movement_restriction_does_not_outlive_the_action_queue)
 
     EXPECT_FALSE(harness.pc->isMovementRestricted());
 }
+
+TEST(CreatureSavingThrows, each_save_uses_its_governing_ability) {
+    NavigationHarness harness;
+    auto &attributes = harness.pc->attributes();
+    attributes.setAbilityScore(Ability::Constitution, 10);
+    attributes.setAbilityScore(Ability::Dexterity, 16);
+    attributes.setAbilityScore(Ability::Wisdom, 6);
+    const int fortitude = harness.pc->getSavingThrow(1);
+
+    // Class bases and bonuses are shared; only the ability modifier differs.
+    EXPECT_EQ(fortitude, harness.pc->getFortitudeSave());
+    EXPECT_EQ(harness.pc->getSavingThrow(2) - fortitude,
+              harness.pc->getEffectiveAbilityModifier(Ability::Dexterity) -
+                  harness.pc->getEffectiveAbilityModifier(Ability::Constitution));
+    EXPECT_EQ(harness.pc->getSavingThrow(3) - fortitude,
+              harness.pc->getEffectiveAbilityModifier(Ability::Wisdom) -
+                  harness.pc->getEffectiveAbilityModifier(Ability::Constitution));
+    EXPECT_EQ(harness.pc->getEffectiveAbilityModifier(Ability::Dexterity), 3);
+    EXPECT_EQ(harness.pc->getEffectiveAbilityModifier(Ability::Wisdom), -2);
+}

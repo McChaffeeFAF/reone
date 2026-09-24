@@ -420,6 +420,9 @@ public:
     int getDefense(const Creature *attacker, int damageFlags) const;
     int getDefense() const;
     int getFortitudeSave(SavingThrowType savingThrowType = SavingThrowType::All) const;
+    // savingThrow: 1 = Fortitude, 2 = Reflex, 3 = Will (nwscript SAVING_THROW_*).
+    int getSavingThrow(int savingThrow, SavingThrowType savingThrowType = SavingThrowType::All) const;
+    bool rollSavingThrow(int savingThrow, int difficultyClass, SavingThrowType savingThrowType = SavingThrowType::All) const;
     bool rollFortitudeSave(
         int difficultyClass,
         SavingThrowType savingThrowType = SavingThrowType::All) const;

@@ -104,6 +104,8 @@ static constexpr int kMaximumSavingThrowModifier = 20;
 static constexpr int kMaximumDamageEffectModifier = 36;
 static constexpr int kAllSavingThrows = 0;
 static constexpr int kFortitudeSavingThrow = 1;
+static constexpr int kReflexSavingThrow = 2;
+static constexpr int kWillSavingThrow = 3;
 static constexpr int kSituationalAttackBonus = 10;
 static constexpr float kCloseRangeAttackDistance2 = 25.0f;
 static constexpr size_t kACBonusTypeCount = static_cast<size_t>(ACBonus::Deflection) + 1;
@@ -2538,7 +2540,7 @@ int Creature::getDefense() const {
     return getDefense(nullptr, 0);
 }
 
-int Creature::getFortitudeSave(SavingThrowType savingThrowType) const {
+int Creature::getSavingThrow(int savingThrow, SavingThrowType savingThrowType) const {
     int modifier = 0;
     for (const auto &applied : effects()) {
         if (!applied.hasLiveRuntimeSource()) {
@@ -2549,7 +2551,7 @@ int Creature::getFortitudeSave(SavingThrowType savingThrowType) const {
             if (savingThrowModifierApplies(
                     applied.integerParameter(1),
                     static_cast<SavingThrowType>(applied.integerParameter(2)),
-                    kFortitudeSavingThrow,
+                    savingThrow,
                     savingThrowType)) {
                 modifier += applied.integerParameter(0);
             }
@@ -2559,7 +2561,7 @@ int Creature::getFortitudeSave(SavingThrowType savingThrowType) const {
             if (savingThrowModifierApplies(
                     applied.integerParameter(1),
                     static_cast<SavingThrowType>(applied.integerParameter(2)),
-                    kFortitudeSavingThrow,
+                    savingThrow,
                     savingThrowType)) {
                 modifier -= applied.integerParameter(0);
             }
@@ -2586,7 +2588,7 @@ int Creature::getFortitudeSave(SavingThrowType savingThrowType) const {
             if (!savingThrowPropertyApplies(
                     propertyType,
                     property.subtype,
-                    kFortitudeSavingThrow,
+                    savingThrow,
                     savingThrowType)) {
                 continue;
             }
@@ -2631,18 +2633,41 @@ int Creature::getFortitudeSave(SavingThrowType savingThrowType) const {
         conditioningBonus = 1;
     }
 
-    return _attributes.getAggregateSavingThrows().fortitude +
-           getEffectiveAbilityModifier(Ability::Constitution) +
-           _fortBonus +
-           conditioningBonus +
-           modifier;
+    // Conditioning feats apply to every save; each save adds its class base,
+    // its governing ability modifier and the creature's own bonus.
+    const SavingThrows &base = _attributes.getAggregateSavingThrows();
+    int save = 0;
+    switch (savingThrow) {
+    case kReflexSavingThrow:
+        save = base.reflex + getEffectiveAbilityModifier(Ability::Dexterity) + _refBonus;
+        break;
+    case kWillSavingThrow:
+        save = base.will + getEffectiveAbilityModifier(Ability::Wisdom) + _willBonus;
+        break;
+    default:
+        save = base.fortitude + getEffectiveAbilityModifier(Ability::Constitution) + _fortBonus;
+        break;
+    }
+    return save + conditioningBonus + modifier;
+}
+
+int Creature::getFortitudeSave(SavingThrowType savingThrowType) const {
+    return getSavingThrow(kFortitudeSavingThrow, savingThrowType);
 }
 
 bool Creature::rollFortitudeSave(
     int difficultyClass,
     SavingThrowType savingThrowType) const {
 
-    return randomInt(1, 20) + getFortitudeSave(savingThrowType) >= difficultyClass;
+    return rollSavingThrow(kFortitudeSavingThrow, difficultyClass, savingThrowType);
+}
+
+bool Creature::rollSavingThrow(
+    int savingThrow,
+    int difficultyClass,
+    SavingThrowType savingThrowType) const {
+
+    return randomInt(1, 20) + getSavingThrow(savingThrow, savingThrowType) >= difficultyClass;
 }
 
 int Creature::getPhysicalDamageBonus(
