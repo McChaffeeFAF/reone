@@ -330,6 +330,11 @@ public:
     // \p desired, towards the side that is on the walkmesh and clear of
     // creatures. Deterministic; attempts alternate sides.
     glm::vec3 chooseSideStep(const Uniwalk &uni, const glm::vec3 &desired, const glm::vec3 &keepout) const;
+    // Lateral force that steers around creatures standing in the way along
+    // \p forward. Creatures are considered in object-id order; a creature
+    // straight ahead is passed on the right.
+    glm::vec3 computeCreatureAvoidance(const glm::vec3 &forward) const;
+    MovementType movementType() const { return _movementType; }
     // END Pathfinding
 
     // Blocking doors

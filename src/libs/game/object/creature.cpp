@@ -19,6 +19,7 @@
 
 #include "reone/game/d20/skills.h"
 
+#include <algorithm>
 #include <array>
 
 #include "reone/audio/di/services.h"
@@ -3322,6 +3323,75 @@ glm::vec3 Creature::chooseSideStep(const Uniwalk &uni, const glm::vec3 &desired,
     return glm::vec3(side, 0.0f);
 }
 
+// Local avoidance looks this far ahead for creatures in the way.
+static constexpr float kAvoidLookahead = 2.5f;
+// Clearance kept around another creature, on top of both personal spaces.
+static constexpr float kAvoidMargin = 0.2f;
+static constexpr float kAvoidGain = 1.5f;
+
+glm::vec3 Creature::computeCreatureAvoidance(const glm::vec3 &forward3) const {
+    auto module = _game.module();
+    if (!module || !module->area()) {
+        return glm::vec3(0.0f);
+    }
+    glm::vec2 forward(forward3);
+    if (glm::length2(forward) < 1e-8f) {
+        return glm::vec3(0.0f);
+    }
+    forward = glm::normalize(forward);
+    const glm::vec2 right(forward.y, -forward.x);
+    const glm::vec2 origin(_position);
+    const glm::vec2 destination(_pathDestination);
+    auto &area = *module->area();
+
+    std::vector<const Creature *> blockers;
+    for (const auto &object : area.getObjectsByType(ObjectType::Creature)) {
+        const auto *other = static_cast<const Creature *>(object.get());
+        if (other == this || other->isDead() || area.ignoresCreatureCollision(*this, *other)) {
+            continue;
+        }
+        float reach = kAvoidLookahead + _creaturePersonalSpace + other->creaturePersonalSpace() + kAvoidMargin;
+        if (glm::distance2(origin, glm::vec2(other->position())) > reach * reach) {
+            continue;
+        }
+        blockers.push_back(other);
+    }
+    std::sort(blockers.begin(), blockers.end(), [](const Creature *a, const Creature *b) {
+        return a->id() < b->id();
+    });
+
+    glm::vec2 force(0.0f);
+    for (const Creature *other : blockers) {
+        glm::vec2 rel = glm::vec2(other->position()) - origin;
+        float along = glm::dot(rel, forward);
+        float combined = _creaturePersonalSpace + other->creaturePersonalSpace() + kAvoidMargin;
+        if (along <= 0.0f || along > kAvoidLookahead + combined) {
+            continue; // behind us or too far ahead
+        }
+        float lateral = glm::dot(rel, right); // positive: the other is on our right
+        if (glm::abs(lateral) >= combined) {
+            continue; // not in the way
+        }
+        if (glm::distance2(destination, glm::vec2(other->position())) < combined * combined) {
+            continue; // standing at the destination, e.g. the creature we go to
+        }
+        if (other->movementType() != MovementType::None) {
+            // Moving the same way: it is not an obstacle.
+            float facing = other->getFacing();
+            glm::vec2 heading(-glm::sin(facing), glm::cos(facing));
+            if (glm::dot(heading, forward) > 0.5f) {
+                continue;
+            }
+        }
+        // Pass on the side away from it; straight ahead, keep right.
+        glm::vec2 side = lateral > 1e-3f ? -right : right;
+        float closeness = 1.0f - along / (kAvoidLookahead + combined);
+        float overlap = 1.0f - glm::abs(lateral) / combined;
+        force += side * (kAvoidGain * closeness * overlap);
+    }
+    return glm::vec3(force, 0.0f);
+}
+
 glm::vec3 Creature::computeSteeringForce(const Uniwalk &uni, const glm::vec3 &next, float dt) {
     glm::vec3 desiredForce(glm::vec2(next - _position), 0.0f);
     if (glm::length2(desiredForce) > 1e-8f) {
@@ -3358,7 +3428,8 @@ glm::vec3 Creature::computeSteeringForce(const Uniwalk &uni, const glm::vec3 &ne
     _previousPosition = _position;
     _steeringStarted = true;
 
-    glm::vec3 combinedForce = desiredForce + 0.1f * keepoutForce + _stuckForce;
+    glm::vec3 avoidForce = _sideStepTime > 0.0f ? glm::vec3(0.0f) : computeCreatureAvoidance(desiredForce);
+    glm::vec3 combinedForce = desiredForce + 0.1f * keepoutForce + avoidForce + _stuckForce;
 
     drawdebug::pushId("computeSteeringForce");
     drawdebug::pushId(_id);

@@ -1512,8 +1512,11 @@ bool Area::findCreatureCollision(
         float radius = creature.creaturePersonalSpace() + other.creaturePersonalSpace() + kCreatureCollisionEpsilon;
         float time;
         glm::vec2 normal;
+        // Equal contact times resolve to the lower object id, so the result
+        // does not depend on the order creatures were added to the area.
         if (sweepCircle(glm::vec2(origin), glm::vec2(destination), glm::vec2(other.position()), radius, time, normal) &&
-            (!found || time < outCollision.time)) {
+            (!found || time < outCollision.time ||
+             (time == outCollision.time && other.id() < outCollision.creature->id()))) {
             found = true;
             outCollision.creature = &other;
             outCollision.time = time;
