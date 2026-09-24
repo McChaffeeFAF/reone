@@ -48,6 +48,7 @@ public:
 
     const std::shared_ptr<Spell> &spell() const { return _spell; }
     const std::optional<std::shared_ptr<Item>> &item() const { return _item; }
+    const std::shared_ptr<Object> &target() const { return _target; }
 
 private:
     std::shared_ptr<Spell> _spell;
