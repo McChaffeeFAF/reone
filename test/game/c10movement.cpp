@@ -24,6 +24,7 @@
 
 #include "../fixtures/engine.h"
 
+#include "reone/game/action/follow.h"
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetopoint.h"
@@ -482,6 +483,33 @@ TEST(C10Follow, a_visible_or_nearby_unreachable_follower_is_not_moved) {
         follower->update(kTick);
     }
     EXPECT_EQ(glm::vec3(-15.0f, 10.0f, 0.0f), follower->position());
+}
+
+TEST(C10Follow, force_follow_persists_at_rest_and_resumes_when_the_followee_moves) {
+    MovementHarness harness;
+    auto followee = harness.spawn(glm::vec3(0.0f, 0.0f, 0.0f));
+    harness.pc->setPosition(glm::vec3(-8.0f, 0.0f, 0.0f));
+    auto action = harness.game->newAction<FollowAction>(followee, 3.0f);
+    harness.pc->addAction(action);
+    for (int tick = 0; tick < 30 * 8; ++tick) {
+        harness.pc->update(kTick);
+    }
+    // Arrived and resting, but still following (nss: until ClearAllActions).
+    EXPECT_FALSE(action->isCompleted());
+    EXPECT_FALSE(action->isMoving());
+    float gap = glm::distance(glm::vec2(harness.pc->position()), glm::vec2(followee->position()));
+    EXPECT_LE(gap, 3.1f);
+
+    followee->setPosition(glm::vec3(12.0f, 0.0f, 0.0f));
+    for (int tick = 0; tick < 30 * 10; ++tick) {
+        harness.pc->update(kTick);
+    }
+    EXPECT_FALSE(action->isCompleted());
+    gap = glm::distance(glm::vec2(harness.pc->position()), glm::vec2(followee->position()));
+    EXPECT_LE(gap, 3.1f);
+
+    harness.pc->clearAllActions();
+    EXPECT_TRUE(harness.pc->actions().empty() || action->isCompleted());
 }
 
 // --- 6. Friendly collision option ---------------------------------------------

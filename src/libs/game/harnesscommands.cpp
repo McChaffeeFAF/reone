@@ -35,7 +35,7 @@
 
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/equipitem.h"
-#include "reone/game/action/followleader.h"
+#include "reone/game/action/follow.h"
 #include "reone/game/action/switchweapons.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetoobject.h"
@@ -1165,7 +1165,9 @@ void Game::consoleSpawnFollowers(const ConsoleArgs &args) {
     auto area = getConsoleArea();
     auto leader = getConsoleLeader();
     // Stress fixture for co-op crowds: friendly characters outside the local
-    // party (the co-op party-character flag), each following the leader.
+    // party (the co-op party-character flag), each force-following the
+    // leader at the default follow distance. They are not party members, so
+    // no heartbeat would re-issue a FollowLeader.
     std::vector<std::string> ids;
     for (int i = 0; i < count; ++i) {
         auto creature = newCreatureFromBlueprint(res);
@@ -1179,7 +1181,7 @@ void Game::consoleSpawnFollowers(const ConsoleArgs &args) {
         area->add(creature);
         area->regroupWithLeader(creature);
         creature->runSpawnScript();
-        creature->addAction(newAction<FollowLeaderAction>());
+        creature->addAction(newAction<FollowAction>(leader, kDefaultFollowDistance));
         ids.push_back(std::to_string(creature->id()));
     }
     std::string line = "spawnfollowers count=" + std::to_string(count) + " ids=" + boost::join(ids, ",");
