@@ -869,7 +869,7 @@ void Game::update(float frameTime) {
     // draw from the gameplay random stream.
     GameplayRandomForbidden presentation;
     updateCamera(frameDt);
-    bool updModule = !_movie && _module && (_screen == Screen::InGame || _screen == Screen::Conversation);
+    bool updModule = !_movie && _module && worldRunsOnScreen();
     if (updModule && !_paused) {
         _floatingText.update(frameDt);
     }
@@ -886,6 +886,19 @@ void Game::update(float frameTime) {
     }
     if (_showImGui) {
         updateImGui(frameDt);
+    }
+}
+
+bool Game::worldRunsOnScreen() const {
+    switch (_screen) {
+    case Screen::InGame:
+    case Screen::Conversation:
+        return true;
+    case Screen::InGameMenu:
+    case Screen::Container:
+        return !_options.game.pauseInMenus;
+    default:
+        return false;
     }
 }
 
@@ -963,7 +976,7 @@ void Game::tick(float dt) {
         }
     }
 
-    bool updModule = !_movie && _module && (_screen == Screen::InGame || _screen == Screen::Conversation);
+    bool updModule = !_movie && _module && worldRunsOnScreen();
     if (updModule && !_paused) {
         advanceWorldTime(dt);
         advancePlayedTime(dt);

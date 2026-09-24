@@ -85,7 +85,45 @@ void ContainerGUI::configureItemsListBox() {
     });
 }
 
+std::vector<std::pair<uint32_t, int>> ContainerGUI::itemSignature(
+    Object &source, bool onlyDropable, bool skipCredits) const {
+    std::vector<std::pair<uint32_t, int>> result;
+    for (auto &item : source.items()) {
+        if ((onlyDropable && !item->isDropable()) || (skipCredits && item->isCredits())) {
+            continue;
+        }
+        result.emplace_back(item->id(), item->stackSize());
+    }
+    return result;
+}
+
+void ContainerGUI::update(float dt) {
+    GameGUI::update(dt);
+    Object *source = nullptr;
+    bool onlyDropable = true;
+    bool skipCredits = false;
+    if (_mode == Mode::ContainerToPlayer) {
+        auto container = _container.resolve();
+        if (!container) {
+            return;
+        }
+        source = container.get();
+    } else {
+        auto leader = _game.party().getLeader();
+        if (!leader) {
+            return;
+        }
+        source = leader.get();
+        onlyDropable = false;
+        skipCredits = true;
+    }
+    if (itemSignature(*source, onlyDropable, skipCredits) != _shownItems) {
+        populateItems(*source, onlyDropable, skipCredits);
+    }
+}
+
 void ContainerGUI::populateItems(Object &source, bool onlyDropable, bool skipCredits) {
+    _shownItems = itemSignature(source, onlyDropable, skipCredits);
     _controls.LB_ITEMS->clearItems();
     for (auto &item : source.items()) {
         if (onlyDropable && !item->isDropable()) {

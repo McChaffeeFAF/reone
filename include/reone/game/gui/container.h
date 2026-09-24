@@ -44,6 +44,10 @@ public:
     // Takes every item and closes the screen, as the OK button does.
     void takeAll();
 
+    // Rebuilds the list when the shown inventory changes while open (another
+    // player looting in co-op, a script adding items, the world running).
+    void update(float dt) override;
+
 private:
     struct Controls {
         std::shared_ptr<gui::Button> BTN_CANCEL;
@@ -78,6 +82,8 @@ private:
 
     void configureItemsListBox();
     void populateItems(Object &source, bool onlyDropable, bool skipCredits);
+    std::vector<std::pair<uint32_t, int>> itemSignature(Object &source, bool onlyDropable, bool skipCredits) const;
+    std::vector<std::pair<uint32_t, int>> _shownItems;
     void switchMode();
     void transferItemsToPlayer();
     void onItemDoubleClick(const std::string &tag);

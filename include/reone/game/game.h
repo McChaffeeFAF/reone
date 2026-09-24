@@ -1284,6 +1284,8 @@ private:
     void updateMovie(float dt);
     void updateMusic();
     void tick(float dt);
+    // Whether the module simulation advances while this screen is shown.
+    bool worldRunsOnScreen() const;
     void checkTickWait();
     void beginTickWait(std::string label, uint64_t untilTick, std::function<bool()> done);
     void updateCameraType();
