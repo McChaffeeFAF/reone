@@ -148,10 +148,21 @@ void SceneGraph::removeRoot(SoundSceneNode &node) {
 }
 
 void SceneGraph::update(float dt) {
+    updateModelRoots(dt);
+    updatePresentation(dt);
+}
+
+void SceneGraph::updateModelRoots(float dt) {
+    if (!_updateRoots) {
+        return;
+    }
+    for (auto &root : _modelRoots) {
+        root->update(dt);
+    }
+}
+
+void SceneGraph::updatePresentation(float dt) {
     if (_updateRoots) {
-        for (auto &root : _modelRoots) {
-            root->update(dt);
-        }
         for (auto &root : _grassRoots) {
             root->update(dt);
         }

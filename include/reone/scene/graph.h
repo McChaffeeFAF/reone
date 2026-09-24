@@ -70,6 +70,17 @@ public:
     virtual ~ISceneGraph() = default;
 
     virtual void update(float dt) = 0;
+
+    /**
+     * The two halves of update(). updateModelRoots advances model animation
+     * (and every node parented to a model: attachments, emitters). It is
+     * the half gameplay depends on - creatures and doors wait for animations
+     * to finish - so the game runs it once per fixed simulation tick.
+     * updatePresentation does the rest (grass, sounds, culling, lighting,
+     * render lists) and runs once per rendered frame. update() is both.
+     */
+    virtual void updateModelRoots(float dt) = 0;
+    virtual void updatePresentation(float dt) = 0;
     virtual graphics::Texture &render(const glm::ivec2 &dim) = 0;
 
     virtual void clear() = 0;
@@ -154,6 +165,8 @@ public:
     }
 
     void update(float dt) override;
+    void updateModelRoots(float dt) override;
+    void updatePresentation(float dt) override;
     graphics::Texture &render(const glm::ivec2 &dim) override;
 
     void renderShadows(IRenderPass &pass);

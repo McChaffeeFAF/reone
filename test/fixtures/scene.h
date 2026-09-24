@@ -31,6 +31,8 @@ namespace scene {
 class MockSceneGraph : public ISceneGraph, boost::noncopyable {
 public:
     MOCK_METHOD(void, update, (float dt), (override));
+    MOCK_METHOD(void, updateModelRoots, (float dt), (override));
+    MOCK_METHOD(void, updatePresentation, (float dt), (override));
     MOCK_METHOD(graphics::Texture &, render, (const glm::ivec2 &dim), (override));
 
     MOCK_METHOD(void, clear, (), (override));
