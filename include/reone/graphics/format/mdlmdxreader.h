@@ -45,6 +45,12 @@ public:
 
     std::shared_ptr<Model> model() const { return _model; }
 
+    /**
+     * Parse the emitter sub-header (public layout, 224 bytes, the same in K1
+     * and K2) at the MDL stream's current position.
+     */
+    std::shared_ptr<ModelNode::Emitter> readEmitterHeader();
+
 private:
     struct ArrayDefinition {
         uint32_t offset {0};

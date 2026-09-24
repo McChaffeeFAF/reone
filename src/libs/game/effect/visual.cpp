@@ -16,14 +16,14 @@
  */
 
 #include "reone/game/effect/visual.h"
-#include "reone/audio/mixer.h"
+#include "reone/audio/clip.h"
 #include "reone/game/di/services.h"
+#include "reone/game/game.h"
 #include "reone/game/object.h"
 #include "reone/game/object/area.h"
 #include "reone/game/visualeffects.h"
 #include "reone/graphics/animation.h"
 #include "reone/graphics/model.h"
-#include "reone/scene/graph.h"
 
 namespace reone {
 
@@ -40,27 +40,38 @@ VisualEffect::VisualEffect(int visualEffectId, bool missEffect, ServicesView &se
 }
 
 VisualEffect::~VisualEffect() {
-    retireAreaRuntime({});
+    endRequests(std::nullopt);
+}
+
+void VisualEffect::endRequests(std::optional<uint32_t> targetId) {
+    for (auto &request : _requests) {
+        if (!targetId || request->targetId == *targetId) {
+            request->ended = true;
+        }
+    }
+    _requests.erase(
+        std::remove_if(_requests.begin(), _requests.end(), [](auto &request) { return request->ended; }),
+        _requests.end());
 }
 
 void VisualEffect::retireAreaRuntime(
     const std::set<const Object *> &) {
-    if (_node) {
-        scene::ISceneGraph &graph = _node->graph();
-        graph.removeRoot(*_node);
-        _node.reset();
-    }
+    endRequests(std::nullopt);
+}
+
+void VisualEffect::onRemove(Object &object, const EffectInstance &) {
+    // The effect object has ended on the tick; its models finish per frame.
+    bool atLocation = _location.has_value() || dyn_cast<Area>(&object) != nullptr;
+    endRequests(atLocation ? std::optional<uint32_t>(0) : std::optional<uint32_t>(object.id()));
 }
 
 static float durationAnim(const std::shared_ptr<graphics::Model> &model) {
     if (!model) {
         return 0.0f;
     }
-
     if (std::shared_ptr<graphics::Animation> anim = model->getAnimation("impact")) {
         return anim->length();
-    };
-
+    }
     return 0.0f;
 }
 
@@ -68,49 +79,35 @@ static float durationSound(const std::shared_ptr<audio::AudioClip> &sound) {
     if (!sound) {
         return 0.0f;
     }
-
     return sound->duration();
 }
 
 void VisualEffect::applyTo(Object &object) {
-    if (!_desc || !_location) {
+    if (!_desc) {
         return;
     }
-
-    scene::ISceneGraph *graph = nullptr;
-    if (Area *area = dyn_cast<Area>(&object)) {
-        graph = &area->graph();
-    } else if (auto node = object.sceneNode()) {
-        graph = &node->graph();
+    auto request = std::make_shared<VisualEffectPresenter::Request>();
+    request->desc = _desc;
+    if (_location || dyn_cast<Area>(&object)) {
+        request->targetId = 0;
+        request->location = _location.value_or(object.position());
+        request->facing = _facing;
+    } else {
+        request->targetId = object.id();
+        request->location = object.position();
+        request->facing = object.getFacing();
     }
-
-    if (!graph) {
-        return;
-    }
-
-    if (_desc->impRootMNode) {
-        _node = graph->newModel(*_desc->impRootMNode, scene::ModelUsage::Projectile);
-        graph->addRoot(_node);
-        _node->setLocalTransform(glm::translate(_location.value()));
-        _node->playAnimation("impact");
-    }
-
-    if (_desc->soundImpact) {
-        _services.audio.mixer.play(
-            _desc->soundImpact,
-            audio::AudioType::Sound,
-            /*gain=*/1.0f,
-            /*loop=*/false,
-            _location);
-    }
+    _requests.push_back(request);
+    object.game().visualEffectPresenter().begin(std::move(request));
 }
 
 float VisualEffect::duration() const {
     if (!_desc) {
         return 0.0f;
     }
-
-    float anim = durationAnim(_desc->impRootMNode);
+    float anim = std::max({durationAnim(_desc->impHeadConNode),
+                           durationAnim(_desc->impImpactNode),
+                           durationAnim(_desc->rootModel())});
     float sound = durationSound(_desc->soundImpact);
     return std::max(anim, sound);
 }

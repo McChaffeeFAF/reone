@@ -35,6 +35,7 @@
 #include "effect.h"
 #include "event.h"
 #include "floatingtext.h"
+#include "visualeffectpresenter.h"
 #include "globalfade.h"
 #include "gui/chargen.h"
 #include "gui/computer.h"
@@ -271,6 +272,7 @@ public:
     Journal &journal() { return _journal; }
     MessageLog &messageLog() { return _messageLog; }
     FloatingText &floatingText() { return _floatingText; }
+    VisualEffectPresenter &visualEffectPresenter() { return _visualEffectPresenter; }
     ScriptRunner &scriptRunner() { return *_scriptRunner; }
     Map &map() { return *_map; }
     script::IRoutines &routines() { return *_routines; }
@@ -1081,6 +1083,7 @@ private:
     Journal _journal;
     MessageLog _messageLog;
     FloatingText _floatingText;
+    VisualEffectPresenter _visualEffectPresenter;
     StatusSummaryAccumulator _statusSummary;
     DialogLocks _dialogLocks;
     std::set<int> _tutorialWindowsShown;
@@ -1318,6 +1321,7 @@ private:
     void updateCameraType();
     void updateCamera(float dt);
     void updateSceneGraph(float dt);
+    void updateVisualEffects(float dt);
     void updateImGui(float dt);
 
     // END Updates

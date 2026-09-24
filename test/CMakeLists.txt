@@ -65,6 +65,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/hudtags.cpp
     ${TESTS_SOURCE_DIR}/game/weaponsets.cpp
     ${TESTS_SOURCE_DIR}/game/effect.cpp
+    ${TESTS_SOURCE_DIR}/game/visualeffects.cpp
     ${TESTS_SOURCE_DIR}/game/entrylifecycle.cpp
     ${TESTS_SOURCE_DIR}/game/fixedtick.cpp
     ${TESTS_SOURCE_DIR}/game/galaxymap.cpp
@@ -115,6 +116,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/aabb.cpp
     ${TESTS_SOURCE_DIR}/graphics/context.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/bwmreader.cpp
+    ${TESTS_SOURCE_DIR}/graphics/format/mdlemitter.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/mdlmdxreader.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/tgareader.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/tgawriter.cpp
@@ -163,6 +165,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/resource/sourcelifetimes.cpp
     ${TESTS_SOURCE_DIR}/resource/strings.cpp
     ${TESTS_SOURCE_DIR}/scene/emitter.cpp
+    ${TESTS_SOURCE_DIR}/scene/emitterbehaviour.cpp
     ${TESTS_SOURCE_DIR}/scene/mesh.cpp
     ${TESTS_SOURCE_DIR}/scene/model.cpp
     ${TESTS_SOURCE_DIR}/scene/particleutil.cpp

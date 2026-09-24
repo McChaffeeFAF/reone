@@ -437,13 +437,19 @@ void SceneGraph::prepareTransparentLeafs() {
     // that also stopped the simulation would move every later draw's noise and
     // make two builds disagree for a reason that is not what is being compared.
     if (_graphicsOpt.particles) {
-        for (auto &emitter : _emitters) {
+        // Emitters draw in ascending render order (the MDL emitter header's
+        // uint16), so a higher order is composed later.
+        std::vector<EmitterSceneNode *> emitters(_emitters.begin(), _emitters.end());
+        std::stable_sort(emitters.begin(), emitters.end(), [](auto a, auto b) {
+            return a->modelNode().emitter()->renderOrder < b->modelNode().emitter()->renderOrder;
+        });
+        for (auto &emitter : emitters) {
             for (auto &child : emitter->children()) {
                 if (child->type() != SceneNodeType::Particle) {
                     continue;
                 }
                 auto particle = static_cast<ParticleSceneNode *>(child);
-                if (!camera->isInFrustum(particle->origin())) {
+                if (!camera->isInFrustum(particle->position())) {
                     continue;
                 }
                 leafs.push_back(particle);

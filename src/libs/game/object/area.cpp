@@ -240,6 +240,8 @@ void Area::loadBehaviourFlags(const resource::generated::ARE &are) {
         // Interior areas have no weather, whatever the chances say.
         _weather = Weather();
     }
+    // Wind-affected emitters drift with the area wind (presentation only).
+    graph().setWindPower(static_cast<float>(are.WindPower));
 }
 
 void Area::loadCameraStyle(const resource::generated::ARE &are) {

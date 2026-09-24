@@ -880,6 +880,7 @@ void Game::update(float frameTime) {
     if (_confirmPopup && _confirmPopup->isVisible()) {
         _confirmPopup->update(frameDt);
     }
+    updateVisualEffects(_paused ? 0.0f : frameDt);
     updateSceneGraph(frameDt);
     if (!_paused) {
         updateDrawDebug(frameDt);
@@ -1530,6 +1531,7 @@ bool Game::loadPreparedModule(
             }
             render();
 
+            _visualEffectPresenter.clear();
             _services.scene.graphs.get(kSceneMain).clear();
 
             const auto &ifo = prepared.ifo;
@@ -1832,6 +1834,7 @@ void Game::retireRuntimeSession() {
     _combat.reset();
     _party.retireRuntimeSession();
 
+    _visualEffectPresenter.clear();
     _services.scene.graphs.get(kSceneMain).clear();
     _module.reset();
     _loadedModules.clear();
@@ -2725,7 +2728,24 @@ void Game::renderScene() {
         return;
     }
     auto &scene = _services.scene.graphs.get(kSceneMain);
+    // Camera shake from visual effects moves only the drawn view: the offset
+    // goes on for this render and comes straight off again.
+    std::shared_ptr<scene::CameraSceneNode> shakenCamera;
+    glm::mat4 unshaken(1.0f);
+    const glm::vec3 &shake = _visualEffectPresenter.cameraShake();
+    if (shake != glm::vec3(0.0f)) {
+        if (Camera *camera = getActiveCamera()) {
+            shakenCamera = camera->cameraSceneNode();
+            if (shakenCamera) {
+                unshaken = shakenCamera->localTransform();
+                shakenCamera->setLocalTransform(glm::translate(shake) * unshaken);
+            }
+        }
+    }
     auto &output = scene.render({_options.graphics.width, _options.graphics.height});
+    if (shakenCamera) {
+        shakenCamera->setLocalTransform(unshaken);
+    }
     _lastRenderedSceneOutput = &output;
     _services.graphics.uniforms.setLocals(std::bind(&LocalUniforms::reset, std::placeholders::_1));
     _services.graphics.context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::ndcTexture));
@@ -4082,6 +4102,31 @@ void Game::updateCamera(float dt) {
         }
         _services.audio.context.setListenerPosition(std::move(listenerPosition));
     }
+}
+
+void Game::updateVisualEffects(float dt) {
+    // Presentation: spawn, follow and retire the models of visual effects the
+    // simulation started or ended since the last frame.
+    if (!_module) {
+        return;
+    }
+    VisualEffectPresenter::Context ctx;
+    ctx.graph = &_services.scene.graphs.get(kSceneMain);
+    ctx.mixer = &_services.audio.mixer;
+    ctx.modelOf = [this](uint32_t id) -> scene::ModelSceneNode * {
+        auto object = getObjectById(id);
+        if (!object) {
+            return nullptr;
+        }
+        auto node = object->sceneNode();
+        return node && node->type() == scene::SceneNodeType::Model ? static_cast<scene::ModelSceneNode *>(node.get()) : nullptr;
+    };
+    if (Camera *camera = getActiveCamera()) {
+        if (camera->sceneNode()) {
+            ctx.cameraPosition = camera->sceneNode()->origin();
+        }
+    }
+    _visualEffectPresenter.update(dt, ctx);
 }
 
 void Game::updateSceneGraph(float dt) {
