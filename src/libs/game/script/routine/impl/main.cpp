@@ -20,6 +20,7 @@
 #include "reone/game/action/docommand.h"
 #include "reone/game/action/jumptolocation.h"
 #include "reone/game/action/jumptoobject.h"
+#include "reone/game/effect/linkeffects.h"
 #include "reone/game/effect/visual.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/event.h"
@@ -4211,15 +4212,96 @@ static Variable AddMultiClass(const std::vector<Variable> &args, const RoutineCo
     return Variable::ofNull();
 }
 
+// The immunity that stops an effect of this type landing, as the effects'
+// own application checks decide it; None for effects no immunity stops.
+static ImmunityType immunityAgainst(EffectType type) {
+    switch (type) {
+    case EffectType::Stunned:
+    case EffectType::DroidStun:
+        return ImmunityType::Stun;
+    case EffectType::Paralyze:
+        return ImmunityType::Paralysis;
+    case EffectType::Sleep:
+        return ImmunityType::Sleep;
+    case EffectType::Entangle:
+        return ImmunityType::Entangle;
+    case EffectType::Knockdown:
+    case EffectType::ForcePushed:
+        return ImmunityType::Knockdown;
+    case EffectType::Frightened:
+    case EffectType::Horrified:
+        return ImmunityType::Fear;
+    case EffectType::Confused:
+        return ImmunityType::Confused;
+    case EffectType::Poison:
+        return ImmunityType::Poison;
+    case EffectType::Disease:
+        return ImmunityType::Disease;
+    case EffectType::Slow:
+        return ImmunityType::Slow;
+    case EffectType::Charmed:
+        return ImmunityType::Charm;
+    case EffectType::Dominated:
+        return ImmunityType::Dominate;
+    case EffectType::Dazed:
+        return ImmunityType::Dazed;
+    case EffectType::Blindness:
+        return ImmunityType::Blindness;
+    case EffectType::Deaf:
+        return ImmunityType::Deafness;
+    case EffectType::Silence:
+        return ImmunityType::Silence;
+    case EffectType::AbilityDecrease:
+        return ImmunityType::AbilityDecrease;
+    case EffectType::AttackDecrease:
+        return ImmunityType::AttackDecrease;
+    case EffectType::DamageDecrease:
+        return ImmunityType::DamageDecrease;
+    case EffectType::DamageImmunityDecrease:
+        return ImmunityType::DamageImmunityDecrease;
+    case EffectType::ACDecrease:
+        return ImmunityType::AcDecrease;
+    case EffectType::MovementSpeedDecrease:
+        return ImmunityType::MovementSpeedDecrease;
+    case EffectType::SavingThrowDecrease:
+        return ImmunityType::SavingThrowDecrease;
+    case EffectType::ForceResistanceDecrease:
+        return ImmunityType::ForceResistanceDecrease;
+    case EffectType::SkillDecrease:
+        return ImmunityType::SkillDecrease;
+    case EffectType::NegativeLevel:
+        return ImmunityType::NegativeLevel;
+    default:
+        return ImmunityType::None;
+    }
+}
+
+static bool isLinkImmune(const Creature &target, const Effect &effect, const Creature *versus) {
+    if (effect.type() == EffectType::LinkEffects) {
+        const auto &link = static_cast<const LinkEffectsEffect &>(effect);
+        return (link.childEffect() && isLinkImmune(target, *link.childEffect(), versus)) ||
+               (link.parentEffect() && isLinkImmune(target, *link.parentEffect(), versus));
+    }
+    auto immunity = immunityAgainst(effect.type());
+    return immunity != ImmunityType::None && target.hasEffectImmunity(immunity, versus);
+}
+
 static Variable GetIsLinkImmune(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto oTarget = getObject(args, 0, ctx);
     auto eEffect = getEffect(args, 1);
 
     // Transform
+    auto target = dyn_cast<Creature>(oTarget);
+    std::shared_ptr<Creature> versus;
+    if (const Variable *caller = ctx.execution.findArg(script::ArgKind::Caller)) {
+        versus = dyn_cast<Creature>(ctx.game.getObjectById(caller->objectId));
+    }
 
-    // Execute
-    throw RoutineNotImplementedException("GetIsLinkImmune");
+    // Execute: TRUE when an immunity of the target stops any effect in the
+    // link (grenade scripts test this before applying their stun/entangle).
+    bool immune = target && eEffect && isLinkImmune(*target, *eEffect, versus.get());
+    return Variable::ofInt(static_cast<int>(immune));
 }
 
 static Variable GiveXPToCreature(const std::vector<Variable> &args, const RoutineContext &ctx) {
