@@ -1196,6 +1196,69 @@ void Object::removeEffect(const std::shared_ptr<Effect> &effect) {
     }
 }
 
+namespace {
+
+void collectLinkChildren(
+    const EffectInstance &link,
+    const std::shared_ptr<Effect> &effect,
+    std::vector<EffectInstance> &out) {
+    if (!effect) {
+        return;
+    }
+    if (auto nested = std::dynamic_pointer_cast<LinkEffectsEffect>(effect)) {
+        collectLinkChildren(link, nested->childEffect(), out);
+        collectLinkChildren(link, nested->parentEffect(), out);
+        return;
+    }
+    EffectInstance child;
+    try {
+        child = effect->saveFacingInstance();
+    } catch (const std::exception &) {
+        // Not representable as parameters: typed by the payload only.
+    }
+    child.effect = effect;
+    child.id = link.id;
+    child.subType = static_cast<uint16_t>((child.subType & ~static_cast<uint16_t>(0x7)) | (link.subType & 0x7));
+    child.duration = link.duration;
+    child.remainingDuration = link.remainingDuration;
+    child.creatorId = link.creatorId;
+    child.creator = link.creator;
+    child.spellId = link.spellId;
+    out.push_back(std::move(child));
+}
+
+} // namespace
+
+std::vector<const EffectInstance *> Object::flatEffects() const {
+    std::vector<const EffectInstance *> result;
+    result.reserve(_effects.size());
+    size_t links = 0;
+    for (const EffectInstance &applied : _effects) {
+        auto link = std::dynamic_pointer_cast<LinkEffectsEffect>(applied.effect);
+        if (!link) {
+            result.push_back(&applied);
+            continue;
+        }
+        ++links;
+        auto &children = _linkChildInstances[applied.id];
+        if (children.empty()) {
+            collectLinkChildren(applied, link, children);
+        }
+        for (const EffectInstance &child : children) {
+            result.push_back(&child);
+        }
+    }
+    if (_linkChildInstances.size() > links) {
+        for (auto it = _linkChildInstances.begin(); it != _linkChildInstances.end();) {
+            bool live = std::any_of(_effects.begin(), _effects.end(), [&it](const EffectInstance &applied) {
+                return applied.id == it->first;
+            });
+            it = live ? std::next(it) : _linkChildInstances.erase(it);
+        }
+    }
+    return result;
+}
+
 bool Object::hasEffect(EffectType type) const {
     return std::any_of(
         _effects.begin(),

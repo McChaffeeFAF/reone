@@ -15,15 +15,31 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "reone/game/effect/movementspeeddecrease.h"
+#include "reone/game/effect/knockdown.h"
+
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void MovementSpeedDecreaseEffect::applyTo(Object &object) {
-    // TODO: implement
+bool KnockdownEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead()) {
+        return false;
+    }
+    auto creator = instance.boundCreator();
+    if (creature->hasEffectImmunity(
+            ImmunityType::Knockdown,
+            creator ? dyn_cast<Creature>(creator.get()) : nullptr)) {
+        return false;
+    }
+    creature->knockDown();
+    return true;
 }
+
+// No onRemove: the get-up starts on the next tick once nothing holds the
+// creature down (Creature::updateKnockdown).
 
 } // namespace game
 

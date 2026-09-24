@@ -23,13 +23,15 @@ namespace reone {
 
 namespace game {
 
+/** Asleep: loops the sleep clip, cannot act or move. */
 class SleepEffect : public Effect {
 public:
     SleepEffect() :
         Effect(EffectType::Sleep) {
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
 };
 
 } // namespace game

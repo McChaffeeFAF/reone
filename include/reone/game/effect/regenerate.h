@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <map>
+
 #include "../effect.h"
 
 namespace reone {
@@ -31,11 +33,14 @@ public:
         _intervalSeconds(intervalSeconds) {
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
+    bool onUpdate(Object &object, const EffectInstance &instance, float dt) override;
 
 private:
     int _amount;
     float _intervalSeconds;
+    std::map<uint32_t, float> _elapsed; /**< per target, simulation seconds */
 };
 
 } // namespace game

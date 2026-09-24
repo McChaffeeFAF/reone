@@ -19,6 +19,7 @@
 
 #include "../effect.h"
 #include "../location.h"
+#include "forcepushed.h"
 
 namespace reone {
 
@@ -32,10 +33,10 @@ public:
         _ignoreTestDirectLine(ignoreTestDirectLine) {
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
 
     /** How far the push throws a creature, metres. */
-    static constexpr float kPushDistance = 3.0f;
+    static constexpr float kPushDistance = ForcePushedEffect::kPushDistance;
 
 private:
     std::shared_ptr<Location> _centre;

@@ -120,6 +120,9 @@ public:
 
     EffectType type() const { return _type; }
 
+    /** The object that made this effect value (OBJECT_SELF of its script), if still live. */
+    std::shared_ptr<Object> saveFacingCreator() const;
+
     /** effecticon.2da row linked by SetEffectIcon (0: none). */
     int effectIcon() const { return _effectIcon; }
     void setEffectIcon(int icon) { _effectIcon = icon; }

@@ -23,13 +23,15 @@ namespace reone {
 
 namespace game {
 
+/** Horrified for cutscenes: as Horrified, ignoring immunities. */
 class CutsceneHorrifiedEffect : public Effect {
 public:
     CutsceneHorrifiedEffect() :
         Effect(EffectType::CutSceneHorrified) {
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
 };
 
 } // namespace game

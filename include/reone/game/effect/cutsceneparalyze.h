@@ -23,13 +23,15 @@ namespace reone {
 
 namespace game {
 
+/** Paralyze for cutscenes: as Paralyze, ignoring immunities. */
 class CutsceneParalyzeEffect : public Effect {
 public:
     CutsceneParalyzeEffect() :
         Effect(EffectType::CutSceneParalyze) {
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
 };
 
 } // namespace game

@@ -17,14 +17,18 @@
 
 #include "reone/game/action/surrendertoenemies.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
 void SurrenderToEnemiesAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
-    // TODO: implement
-
+    // Surrendering clears the queue this action is on: finish first.
     complete();
+    if (auto *creature = dyn_cast<Creature>(&actor)) {
+        creature->surrender(/*retainOwnEffects=*/false);
+    }
 }
 
 } // namespace game

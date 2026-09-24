@@ -17,12 +17,25 @@
 
 #include "reone/game/effect/disguise.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
-void DisguiseEffect::applyTo(Object &object) {
-    // TODO: implement
+bool DisguiseEffect::onApply(Object &object, const EffectInstance &) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || _appearance < 0) {
+        return false;
+    }
+    creature->refreshDisguise();
+    return true;
+}
+
+void DisguiseEffect::onRemove(Object &object, const EffectInstance &) {
+    if (auto *creature = dyn_cast<Creature>(&object)) {
+        creature->refreshDisguise();
+    }
 }
 
 } // namespace game

@@ -1391,6 +1391,11 @@ bool Area::moveCreature(const std::shared_ptr<Creature> &creature, const glm::ve
     static glm::vec3 up {0.0f, 0.0f, 1.0f};
     static glm::vec3 zOffset {0.0f, 0.0f, 0.1f};
 
+    // Entangled or held creatures stay where they are.
+    if (creature->isEntangled() || creature->isHeldInPose()) {
+        return false;
+    }
+
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
     Collision collision;
 
@@ -1490,6 +1495,46 @@ bool Area::moveCreature(const std::shared_ptr<Creature> &creature, const glm::ve
 
     checkTriggersIntersection(creature);
 
+    return true;
+}
+
+bool Area::knockbackCreature(Creature &creature, const glm::vec2 &dir, float distance, bool ignoreObstacles) {
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    Collision collision;
+
+    glm::vec3 origin(creature.position());
+    origin.z += 0.1f;
+    glm::vec3 dest(origin);
+    dest.x += dir.x * distance;
+    dest.y += dir.y * distance;
+
+    if (!ignoreObstacles) {
+        if (sceneGraph.testWalk(origin, dest, &creature, collision)) {
+            return false;
+        }
+        CreatureCollision creatureCollision;
+        if (findCreatureCollision(creature, origin, dest, creatureCollision)) {
+            return false;
+        }
+    }
+    // Never off the mesh, whatever the form of the push.
+    if (!sceneGraph.testElevation(dest, collision)) {
+        return false;
+    }
+
+    auto userRoom = dynamic_cast<Room *>(collision.user);
+    auto prevRoom = creature.room();
+    creature.setRoom(userRoom);
+    creature.setPosition(glm::vec3(dest.x, dest.y, collision.intersection.z));
+    creature.setWalkmeshMaterial(collision.material);
+
+    auto shared = _game.getObjectById(creature.id());
+    if (shared && shared == _game.party().getLeader()) {
+        onPartyLeaderMoved(userRoom != prevRoom);
+    }
+    if (shared) {
+        checkTriggersIntersection(shared);
+    }
     return true;
 }
 

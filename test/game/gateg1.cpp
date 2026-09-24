@@ -472,7 +472,11 @@ TEST(GateG1Effects, force_push_targeted_throws_away_from_the_centre) {
     soldier->setPosition(glm::vec3(1.0f, 0.0f, 0.0f));
     auto centre = std::make_shared<Location>(glm::vec3(0.0f), 0.0f);
     soldier->applyEffect(std::make_shared<ForcePushTargetedEffect>(centre, false), DurationType::Instant);
-    EXPECT_NEAR(1.0f + ForcePushTargetedEffect::kPushDistance, soldier->position().x, 1e-4f);
+    // The throw advances in the simulation tick (c08effects.cpp covers it).
+    for (int i = 0; i < 30; ++i) {
+        soldier->update(1.0f / 30.0f);
+    }
+    EXPECT_NEAR(1.0f + ForcePushTargetedEffect::kPushDistance, soldier->position().x, 1e-3f);
     EXPECT_NEAR(0.0f, soldier->position().y, 1e-4f);
 
     // Facing the centre: (-sin f, cos f) points back at the origin.
@@ -486,6 +490,9 @@ TEST(GateG1Effects, force_push_targeted_leaves_the_dead) {
     corpse->setPosition(glm::vec3(2.0f, 0.0f, 0.0f));
     auto centre = std::make_shared<Location>(glm::vec3(0.0f), 0.0f);
     corpse->applyEffect(std::make_shared<ForcePushTargetedEffect>(centre, true), DurationType::Instant);
+    for (int i = 0; i < 30; ++i) {
+        corpse->update(1.0f / 30.0f);
+    }
     EXPECT_FLOAT_EQ(2.0f, corpse->position().x);
 }
 

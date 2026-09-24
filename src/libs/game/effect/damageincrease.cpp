@@ -21,8 +21,8 @@ namespace reone {
 
 namespace game {
 
-void DamageIncreaseEffect::applyTo(Object &object) {
-    // TODO: implement
+void DamageIncreaseEffect::applyTo(Object &) {
+    // Contributes while applied, plain or linked: read by Creature::addPhysicalDamageModifiers.
 }
 
 } // namespace game

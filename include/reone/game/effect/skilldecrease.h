@@ -37,6 +37,9 @@ public:
     void applyTo(Object &object) override {
     }
 
+    SkillType skill() const { return _skill; }
+    int value() const { return _value; }
+
 private:
     SkillType _skill;
     int _value;

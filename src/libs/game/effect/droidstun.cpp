@@ -17,12 +17,34 @@
 
 #include "reone/game/effect/droidstun.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
-void DroidStunEffect::applyTo(Object &object) {
-    // TODO: implement
+bool DroidStunEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead()) {
+        return false;
+    }
+    if (creature->racialType() != RacialType::Droid) {
+        return false;
+    }
+    auto creator = instance.boundCreator();
+    if (creature->hasEffectImmunity(
+            ImmunityType::Stun,
+            creator ? dyn_cast<Creature>(creator.get()) : nullptr)) {
+        return false;
+    }
+    creature->enterHeldPose();
+    return true;
+}
+
+void DroidStunEffect::onRemove(Object &object, const EffectInstance &) {
+    if (auto *creature = dyn_cast<Creature>(&object)) {
+        creature->leaveHeldPose();
+    }
 }
 
 } // namespace game

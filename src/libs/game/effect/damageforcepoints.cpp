@@ -17,12 +17,18 @@
 
 #include "reone/game/effect/damageforcepoints.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
 void DamageForcePointsEffect::applyTo(Object &object) {
-    // TODO: implement
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead() || _damage <= 0) {
+        return;
+    }
+    creature->drainForcePoints(_damage);
 }
 
 } // namespace game
