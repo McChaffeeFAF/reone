@@ -43,6 +43,9 @@ namespace reone {
 
 namespace game {
 
+// baseitems.2da reqfeat0..reqfeat4 (K1 fills 0..2).
+static constexpr int kMaxRequiredFeats = 5;
+
 void Item::loadFromBlueprint(const std::string &resRef) {
     std::shared_ptr<Gff> uti(_services.resource.gffs.get(resRef, ResType::Uti));
     if (uti) {
@@ -160,6 +163,7 @@ void Item::deserializeBase(const resource::Gff &gff) {
     _damageFlags = baseItems->getInt(_baseItem, "damageflags", 0);
     _dieToRoll = baseItems->getInt(_baseItem, "dietoroll", 0);
     _maxDexterityBonus = baseItems->getInt(_baseItem, "dexbonus", -1);
+    _armorCheckPenalty = std::max(0, baseItems->getInt(_baseItem, "armorcheckpen", 0));
     _equipableSlots = static_cast<uint32_t>(
         baseItems->getInt(_baseItem, "equipableslots", 0));
     _itemClass = boost::to_lower_copy(
@@ -179,13 +183,25 @@ void Item::deserializeBase(const resource::Gff &gff) {
         baseItems->getInt(_baseItem, "focfeat", 0));
     _weaponSpecializationFeat = static_cast<FeatType>(
         baseItems->getInt(_baseItem, "specfeat", 0));
+    // K2 names the stack limit "maxstack"; K1's baseitems only has "stacking".
+    auto maxStack = baseItems->getIntOpt(_baseItem, "maxstack");
+    if (!maxStack) {
+        maxStack = baseItems->getIntOpt(_baseItem, "stacking");
+    }
     _maxStackSize = static_cast<uint16_t>(std::clamp(
-        baseItems->getInt(
-            _baseItem,
-            "maxstack",
-            std::numeric_limits<uint16_t>::max()),
+        maxStack.value_or(std::numeric_limits<uint16_t>::max()),
         1,
         static_cast<int>(std::numeric_limits<uint16_t>::max())));
+
+    _requiredFeats.clear();
+    for (int i = 0; i < kMaxRequiredFeats; ++i) {
+        auto feat = baseItems->getIntOpt(_baseItem, "reqfeat" + std::to_string(i));
+        if (feat && *feat >= 0) {
+            _requiredFeats.push_back(static_cast<FeatType>(*feat));
+        }
+    }
+    _droidOrHuman = baseItems->getInt(_baseItem, "droidorhuman", 0);
+    _denySubraceMask = baseItems->getHexInt(_baseItem, "denysubrace", 0);
 
     _poweredItem = baseItems->getInt(_baseItem, "powereditem") != 0;
     if (_poweredItem) {
@@ -286,6 +302,10 @@ void Item::clone(const Item &from) {
     _weaponSpecializationFeat = from._weaponSpecializationFeat;
     _baseDefense = from._baseDefense;
     _maxDexterityBonus = from._maxDexterityBonus;
+    _armorCheckPenalty = from._armorCheckPenalty;
+    _requiredFeats = from._requiredFeats;
+    _droidOrHuman = from._droidOrHuman;
+    _denySubraceMask = from._denySubraceMask;
     _acBonusType = from._acBonusType;
 
     _activateSpell = from._activateSpell;

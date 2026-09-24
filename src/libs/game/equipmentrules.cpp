@@ -30,6 +30,23 @@ namespace reone {
 
 namespace game {
 
+EquipmentCandidateReason getItemUseRestriction(const Creature &creature, const Item &item) {
+    for (auto feat : item.requiredFeats()) {
+        if (!creature.hasEffectiveFeat(feat)) {
+            return EquipmentCandidateReason::MissingRequiredFeat;
+        }
+    }
+    bool droid = creature.racialType() == RacialType::Droid;
+    if ((item.droidOrHuman() == 1 && droid) || (item.droidOrHuman() == 2 && !droid)) {
+        return EquipmentCandidateReason::WrongBodyType;
+    }
+    int subrace = static_cast<int>(creature.subrace());
+    if (subrace > 0 && subrace < 32 && (item.denySubraceMask() & (1u << subrace)) != 0) {
+        return EquipmentCandidateReason::SubraceDenied;
+    }
+    return EquipmentCandidateReason::None;
+}
+
 bool isMainHandWeaponSlot(int slot) {
     return slot == InventorySlots::rightWeapon || slot == InventorySlots::rightWeapon2;
 }
@@ -152,6 +169,14 @@ EquipmentCandidateDecision evaluateEquipmentCandidate(
 
     result.visible = true;
     result.actualSlot = resolveActualEquipSlot(requestedSlot, *item, creature);
+    // The equipment screen lists an item the creature cannot use, but will
+    // not equip it.
+    auto restriction = getItemUseRestriction(creature, *item);
+    if (restriction != EquipmentCandidateReason::None) {
+        result.action = EquipmentCandidateAction::Reject;
+        result.reason = restriction;
+        return result;
+    }
     result.valid = true;
     result.action = result.actualSlot != requestedSlot ? EquipmentCandidateAction::EquipMainHandFromOffHand : EquipmentCandidateAction::Equip;
 
