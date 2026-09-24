@@ -4,6 +4,8 @@
 #include "u_locals.glsl"
 #include "u_saber.glsl"
 
+#include "i_hash.glsl"
+
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUV1;
@@ -69,6 +71,16 @@ void main() {
     fragNormalWorld = normalize(normalMatrix * N.xyz);
 
     fragUV1 = aUV1;
+    if (uUVJitterAmplitude > 0.0 && uUVJitterSpeed > 0.0) {
+        // Each vertex wanders within the jitter box around its animated UV,
+        // re-picking a target 30 times a second at full speed.
+        float steps = uUVJitterTime * 30.0 * min(1.0, uUVJitterSpeed);
+        float s0 = floor(steps);
+        float id = float(gl_VertexID);
+        vec2 from = vec2(hash(vec2(id, s0)), hash(vec2(id + 0.5, s0)));
+        vec2 to = vec2(hash(vec2(id, s0 + 1.0)), hash(vec2(id + 0.5, s0 + 1.0)));
+        fragUV1 += uUVJitterAmplitude * (2.0 * mix(from, to, steps - s0) - 1.0);
+    }
     fragUV2 = aUV2;
 
     if (isFeatureEnabled(FEATURE_NORMALMAP) || isFeatureEnabled(FEATURE_BUMPMAP)) {

@@ -13,6 +13,18 @@ const int FEATURE_HASHEDALPHATEST = 1 << 11;
 const int FEATURE_PREMULALPHA = 1 << 12;
 const int FEATURE_ENVMAPCUBE = 1 << 13;
 const int FEATURE_STATIC = 1 << 14;
+const int FEATURE_OBJECTLIGHTS = 1 << 15;
+
+const int MAX_OBJECT_LIGHTS = 3;
+
+struct ObjectLight {
+    vec4 position;
+    vec4 color;
+    float multiplier;
+    float radius;
+    bool ambientOnly;
+    int dynamicType;
+};
 
 layout(std140) uniform Locals {
     mat4 uModel;
@@ -27,6 +39,11 @@ layout(std140) uniform Locals {
     float uBumpMapScale;
     float uWaterAlpha;
     float uBillboardSize;
+    float uUVJitterAmplitude;
+    float uUVJitterSpeed;
+    float uUVJitterTime;
+    ObjectLight uObjectLights[MAX_OBJECT_LIGHTS];
+    int uNumObjectLights;
 };
 
 uniform int uEnvMapDerivedLayer;

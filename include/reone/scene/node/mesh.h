@@ -96,6 +96,7 @@ private:
     ModelSceneNode &_model;
 
     glm::vec2 _uvOffset {0.0f};
+    float _uvJitterTime {0.0f};
     float _bumpmapCycleTime {0.0f};
     int _bumpmapCycleFrame {0};
     float _alpha {1.0f};

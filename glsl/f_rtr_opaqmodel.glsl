@@ -55,7 +55,24 @@ void main() {
     } else if (!isFeatureEnabled(FEATURE_STATIC)) {
         ambient += uAmbientColor.rgb * uWorldAmbientColor.rgb;
     }
+    if (isFeatureEnabled(FEATURE_OBJECTLIGHTS)) {
+        for (int i = 0; i < uNumObjectLights; ++i) {
+            vec3 lightPos = uObjectLights[i].position.xyz - fragPosWorld.xyz;
+            float lightDist = length(lightPos);
+            vec3 lightDir = lightPos / max(1e-4, lightDist);
+            float attenuation = objectLightAttenuation(uObjectLights[i].radius, lightDist);
+            vec3 lightColor = uObjectLights[i].multiplier * uObjectLights[i].color.rgb;
+            if (uObjectLights[i].ambientOnly) {
+                ambient += attenuation * uAmbientColor.rgb * lightColor;
+            } else {
+                diffuse += max(0.0, dot(normal, lightDir)) * attenuation * uDiffuseColor.rgb * lightColor;
+            }
+        }
+    }
     for (int i = 0; i < uNumLights; ++i) {
+        if (isFeatureEnabled(FEATURE_OBJECTLIGHTS)) {
+            break;
+        }
         if (isFeatureEnabled(FEATURE_STATIC) && uLights[i].dynamicType != LIGHT_DYNAMIC_TYPE_ALL) {
             continue;
         }

@@ -95,6 +95,9 @@ void MeshSceneNode::update(float dt) {
     std::shared_ptr<ModelNode::TriangleMesh> mesh(_modelNode.mesh());
     if (mesh) {
         updateUVAnimation(dt, *mesh);
+        if (mesh->uvAnimation.jitterSpeed > 0.0f) {
+            _uvJitterTime = glm::mod(_uvJitterTime + dt, 3600.0f);
+        }
         updateBumpmapAnimation(dt, *mesh);
         if (mesh->danglymesh) {
             updateDanglyAnimation(dt, *mesh->danglymesh);
@@ -285,6 +288,20 @@ void MeshSceneNode::render(IRenderPass &pass) {
     material.diffuseColor = mesh->diffuse;
     material.selfIllumColor = _selfIllumColor;
     material.staticObject = _static;
+    const auto &lightingRoot = _model.lightingRoot();
+    if (!_static && lightingRoot.usesObjectLighting() && lightingRoot.hasObjectLights()) {
+        const auto &lights = lightingRoot.objectLights();
+        material.objectLighting = true;
+        material.numObjectLights = std::min(static_cast<int>(lights.size()), kMaxObjectLights);
+        for (int i = 0; i < material.numObjectLights; ++i) {
+            material.objectLights[i] = lights[i];
+        }
+    }
+    if (mesh->uvAnimation.jitter > 0.0f && mesh->uvAnimation.jitterSpeed > 0.0f) {
+        material.uvJitterAmplitude = 0.5f * mesh->uvAnimation.jitter;
+        material.uvJitterSpeed = mesh->uvAnimation.jitterSpeed;
+        material.uvJitterTime = _uvJitterTime;
+    }
     if (_sceneGraph.hasShadowLight() && isReceivingShadows(_model, *this)) {
         material.affectedByShadows = true;
     }
