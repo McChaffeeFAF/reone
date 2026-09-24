@@ -34,6 +34,12 @@ struct Variable;
 
 class ScriptProgram;
 
+/**
+ * Instructions one top-level script run may execute, nested runs included,
+ * before the run is ended (see eval spec d1_autoplay.md).
+ */
+constexpr int kMaxInstructionsPerRun = 131071;
+
 class VirtualMachine : boost::noncopyable {
 public:
     VirtualMachine(std::shared_ptr<ScriptProgram> program, std::unique_ptr<ExecutionContext> context);
