@@ -67,6 +67,8 @@ public:
     /** The page shown, or None before any page is open. */
     InGameMenuTab activeTab() const;
 
+    OptionsMenu *optionsMenu() const { return _options.get(); }
+
     std::shared_ptr<gui::Button> getBtnChange2();
     std::shared_ptr<gui::Button> getBtnChange3();
 

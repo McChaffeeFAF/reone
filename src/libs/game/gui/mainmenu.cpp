@@ -47,7 +47,8 @@ namespace game {
 static constexpr float kKotorModelSize = 1.4f;
 
 MainMenu::MainMenu(Game &game, ServicesView &services) :
-    GameGUI(game, services) {
+    GameGUI(game, services),
+    _optionsPanels(game, services) {
 
     if (_game.isTSL()) {
         _resRef = "mainmenu8x6_p";
@@ -75,7 +76,9 @@ void MainMenu::onGUILoaded() {
     _controls.LBL_BW->setVisible(false);
     _controls.LBL_LUCAS->setVisible(false);
     _controls.BTN_MOVIES->setDisabled(true);
-    _controls.BTN_OPTIONS->setDisabled(true);
+    _controls.BTN_OPTIONS->setOnClick([this]() {
+        openOptions();
+    });
 
     if (_controls.BTN_MOREGAMES) {
         _controls.BTN_MOREGAMES->setVisible(false);
@@ -235,6 +238,34 @@ std::shared_ptr<ModelSceneNode> MainMenu::getKotorModel(ISceneGraph &sceneGraph)
         return nullptr;
     }
     return sceneGraph.newModel(*model, ModelUsage::GUI);
+}
+
+void MainMenu::openOptions() {
+    _optionsPanels.open(guiResRef("optionsmain"));
+}
+
+bool MainMenu::handle(const input::Event &event) {
+    if (_optionsPanels.isOpen()) {
+        _optionsPanels.handle(event);
+        return true;
+    }
+    return GameGUI::handle(event);
+}
+
+void MainMenu::update(float dt) {
+    if (_optionsPanels.isOpen()) {
+        _optionsPanels.update(dt);
+        return;
+    }
+    GameGUI::update(dt);
+}
+
+void MainMenu::render() {
+    if (_optionsPanels.isOpen()) {
+        _optionsPanels.render();
+        return;
+    }
+    GameGUI::render();
 }
 
 void MainMenu::startModuleSelection() {

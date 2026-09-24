@@ -49,6 +49,9 @@ public:
         const SerializedIdentityContext &identityContext);
 
     bool isMapNoteEnabled() const { return _mapNoteEnabled; }
+    bool hasMapNote() const { return _hasMapNote; }
+    /** SetMapPinEnabled: whether the note shows on the area map. */
+    void setMapNoteEnabled(bool enabled) { _mapNoteEnabled = enabled; }
 
     const std::string &mapNote() const { return _mapNote.str(); }
 

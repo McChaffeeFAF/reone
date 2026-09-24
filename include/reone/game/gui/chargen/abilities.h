@@ -48,6 +48,12 @@ public:
 
     void reset(bool newGame);
 
+    /** The Recommended button: the class's default spread, or at a level-up its first ability. */
+    void applyRecommended();
+    /** The Accept button; false while points are left. */
+    bool accept();
+    int points() const { return _points; }
+
 private:
     struct Controls {
         std::shared_ptr<gui::Button> BTN_ACCEPT;

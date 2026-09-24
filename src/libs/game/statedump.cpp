@@ -180,6 +180,12 @@ static const char *screenName(Game::Screen screen) {
         return "pazaak_board";
     case Game::Screen::Turret:
         return "turret";
+    case Game::Screen::Store:
+        return "store";
+    case Game::Screen::Upgrade:
+        return "upgrade";
+    case Game::Screen::Credits:
+        return "credits";
     }
     return "unknown";
 }

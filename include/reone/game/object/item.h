@@ -50,6 +50,11 @@ public:
         std::shared_ptr<audio::AudioClip> impactSound2;
     };
 
+    // UpgradeType of a base property: the template has no UpgradeType field.
+    static constexpr uint8_t kNoUpgradeType = 0xff;
+    // upgrade.2da rows an item can remember (the Upgrades field is 32 bits).
+    static constexpr int kMaxUpgradeRows = 32;
+
     struct PropertyEntry {
         uint8_t chanceAppear {0};
         uint8_t costTable {0};
@@ -58,7 +63,11 @@ public:
         uint8_t paramValue {0};
         uint16_t propertyName {0};
         uint16_t subtype {0};
-        uint8_t upgradeType {0};
+        // upgrade.2da row whose installation turns this property on, or
+        // kNoUpgradeType for a property that is always on.
+        uint8_t upgradeType {kNoUpgradeType};
+
+        bool isUpgrade() const { return upgradeType != kNoUpgradeType; }
     };
 
     Item(
@@ -145,6 +154,33 @@ public:
     int activateSpellCost() const { return _activateSpellCost; }
     const std::vector<PropertyEntry> &properties() const { return _properties; }
 
+    /** Whether a property applies now: a base property, or one whose upgrade is installed. */
+    bool isPropertyActive(const PropertyEntry &property) const {
+        return !property.isUpgrade() || hasUpgrade(property.upgradeType);
+    }
+
+    // Upgrades (upgrade.2da rows installed, saved as the Upgrades bit set)
+
+    uint32_t upgrades() const { return _upgrades; }
+    bool hasUpgrade(int row) const {
+        return row >= 0 && row < kMaxUpgradeRows && (_upgrades & (1u << row)) != 0;
+    }
+    void setUpgrades(uint32_t upgrades) { _upgrades = upgrades; }
+    /** upgrade.2da rows named by this item's properties: what can be installed. */
+    std::vector<int> upgradeRows() const;
+    bool isUpgradeable() const;
+
+    // END Upgrades
+
+    /** Store ItemList entry that never runs out (UTM Infinite). */
+    bool isInfinite() const { return _infinite; }
+    void setInfinite(bool infinite) { _infinite = infinite; }
+
+    uint32_t addCost() const { return _addCost; }
+    /** The template's computed cost (base, properties and AddCost). */
+    uint32_t cost() const { return _cost; }
+    void setModelVariation(int variation) { _modelVariation = static_cast<uint8_t>(variation); }
+
     bool hasDisguise() const { return _disguiseAppearance >= 0; }
     int disguiseAppearance() const { return _disguiseAppearance; }
 
@@ -173,6 +209,8 @@ private:
     uint8_t _bodyVariation {0};
     uint8_t _textureVariation {0};
     bool _dropable {false};
+    bool _infinite {false};
+    uint32_t _upgrades {0};
     // END Serializable
 
     uint32_t _ownerId {0};

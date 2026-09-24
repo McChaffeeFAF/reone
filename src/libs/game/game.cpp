@@ -318,6 +318,12 @@ static const char *screenName(Game::Screen screen) {
         return "PazaakSetup";
     case Game::Screen::PazaakBoard:
         return "PazaakBoard";
+    case Game::Screen::Store:
+        return "Store";
+    case Game::Screen::Upgrade:
+        return "Upgrade";
+    case Game::Screen::Credits:
+        return "Credits";
     default:
         return "Unknown";
     }
@@ -700,7 +706,11 @@ void Game::initConsole() {
     registerConsoleCommand("stepidle", "run ticks until a creature's action queue is empty: stepidle [@id|tag] [maxticks=300]", &Game::consoleStepIdle);
     registerConsoleCommand("tickstatus", "print the simulation tick, tick gate and gameplay random stream state", &Game::consoleTickStatus);
     registerConsoleCommand("usehealitem", "use a healing item as the action bar does: usehealitem [n|item tag]", &Game::consoleUseHealItem);
-    registerConsoleCommand("levelup", "level up the party leader as the level-up screen's Finish does, taking no new choices: levelup", &Game::consoleLevelUp);
+    registerConsoleCommand("levelup", "take a pending level through the level-up screen, each step's Recommended pick then Accept: levelup [recommended=1] [@member]", &Game::consoleLevelUp);
+    registerConsoleCommand("store", "trade through the store screen: store [status|open <tag>|list [buy|sell]|buy <item> [n]|sell <item> [n]|close]", &Game::consoleStore);
+    registerConsoleCommand("upgrade", "install or remove an item upgrade through the upgrade bench, then Assemble: upgrade [list|open [item]|<item> <upgrade>|remove <item> <upgrade>]", &Game::consoleUpgrade);
+    registerConsoleCommand("credits", "the end credits: credits [status|start|skip]", &Game::consoleCredits);
+    registerConsoleCommand("options", "open an options page over the in-game Options, as its button does: options [status|open <panel>|back]", &Game::consoleOptions);
 
     if (_options.game.developer) {
         registerConsoleCommand("minigameinfo", "print minigame metadata for current area", &Game::consoleMiniGameInfo);
@@ -897,7 +907,12 @@ bool Game::worldRunsOnScreen() const {
         return true;
     case Screen::InGameMenu:
     case Screen::Container:
+    case Screen::Store:
+    case Screen::Upgrade:
         return !_options.game.pauseInMenus;
+    case Screen::Credits:
+        // The end-game check that waits for the credits is a heartbeat.
+        return true;
     default:
         return false;
     }
@@ -912,6 +927,7 @@ void Game::tick(float dt) {
     // deferred module transition handling, so save+transition in one script
     // deterministically captures the source module first.
     processPendingSave();
+    processPendingScreens();
 
     if (_endGameRequested) {
         _endGameRequested = false;
@@ -994,6 +1010,13 @@ void Game::tick(float dt) {
         settleFadeArrival();
     }
 
+    // The credits scroll in simulation time; the last line ends the sequence.
+    if (_screen == Screen::Credits && _credits && !_movie && _credits->isRunning()) {
+        if (!_credits->advance(dt)) {
+            endCreditSequence();
+        }
+    }
+
     // Conversation timing: when an entry ends decides when its scripts run.
     if (_screen == Screen::Conversation && _conversation && !_movie) {
         _conversation->updateSimulation(dt);
@@ -1062,7 +1085,11 @@ void Game::render() {
     if (_movie) {
         _movie->render();
     } else {
-        renderScene();
+        // Credits on a black background hide the world.
+        bool blackCredits = _screen == Screen::Credits && _credits && !_credits->transparentBackground();
+        if (!blackCredits) {
+            renderScene();
+        }
         renderGUI();
     }
 }
@@ -1175,7 +1202,8 @@ bool Game::handleMouseButtonDown(const input::MouseButtonEvent &event) {
     }
     _pointer->setPressed(true);
     if (_movie) {
-        _movie->finish();
+        // A queued movie flagged not skippable ignores the click.
+        skipMovie();
         return true;
     }
     return areClicksBlocked();
@@ -4060,7 +4088,9 @@ void Game::updateMovie(float dt) {
         _movie.reset();
         _globalFade.setMovieOverride(false);
         _timingDiscontinuity = true;
-        playNextModuleTransitionMovie();
+        if (!playNextModuleTransitionMovie()) {
+            playNextQueuedMovie();
+        }
     }
 }
 
@@ -5669,6 +5699,10 @@ void Game::releasePazaakFlow(bool restoreOrigin) {
 }
 
 void Game::openLevelUp() {
+    openLevelUp(nullptr);
+}
+
+void Game::openLevelUp(const std::shared_ptr<Creature> &member) {
     if (!_charGen) {
         _charGen = tryLoadGUI<CharacterGeneration>();
     }
@@ -5678,7 +5712,7 @@ void Game::openLevelUp() {
 
     setRelativeMouseMode(false);
     setCursorType(CursorType::Default);
-    _charGen->startLevelUp();
+    _charGen->startLevelUp(member);
     changeScreen(Screen::CharacterGeneration);
 }
 
@@ -5825,6 +5859,12 @@ GameGUI *Game::getScreenGUI() const {
         return _pazaakBoard.get();
     case Screen::Turret:
         return nullptr; // the turret HUD is part of the player model set
+    case Screen::Store:
+        return _store.get();
+    case Screen::Upgrade:
+        return _upgrade.get();
+    case Screen::Credits:
+        return _credits.get();
     default:
         return nullptr;
     }
@@ -6383,7 +6423,9 @@ void Game::consoleSkipMovie(const ConsoleArgs &args) {
     _movie.reset();
     _globalFade.setMovieOverride(false);
     _timingDiscontinuity = true;
-    playNextModuleTransitionMovie();
+    if (!playNextModuleTransitionMovie()) {
+        playNextQueuedMovie();
+    }
 }
 
 void Game::consoleShowPopup(const ConsoleArgs &args) {

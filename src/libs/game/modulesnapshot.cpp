@@ -1074,17 +1074,25 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeItem(
     put(*result, Gff::Field::newByte("Dropable", item._dropable));
     std::vector<std::shared_ptr<Gff>> properties;
     for (const auto &property : item._properties) {
-        properties.push_back(Gff::Builder().type(0)
-            .field(Gff::Field::newByte("ChanceAppear", property.chanceAppear))
+        auto entry = Gff::Builder().type(0);
+        entry.field(Gff::Field::newByte("ChanceAppear", property.chanceAppear))
             .field(Gff::Field::newByte("CostTable", property.costTable))
             .field(Gff::Field::newWord("CostValue", property.costValue))
             .field(Gff::Field::newByte("Param1", property.paramTable))
             .field(Gff::Field::newByte("Param1Value", property.paramValue))
             .field(Gff::Field::newWord("PropertyName", property.propertyName))
-            .field(Gff::Field::newWord("Subtype", property.subtype))
-            .field(Gff::Field::newByte("UpgradeType", property.upgradeType)).build());
+            .field(Gff::Field::newWord("Subtype", property.subtype));
+        // 255 marks a base property; row 0 is a real upgrade.
+        entry.field(Gff::Field::newByte("UpgradeType", property.upgradeType));
+        properties.push_back(entry.build());
     }
     put(*result, Gff::Field::newList("PropertiesList", std::move(properties)));
+    put(*result, Gff::Field::newDword("Upgrades", item._upgrades));
+    if (item._infinite) {
+        put(*result, Gff::Field::newByte("Infinite", 1));
+    } else {
+        removeSaveField(*result, "Infinite");
+    }
     return result;
 }
 

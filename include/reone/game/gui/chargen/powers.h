@@ -50,6 +50,12 @@ public:
 
     void reset();
 
+    /** The Recommended button. */
+    void applyRecommended();
+    /** The Accept button; false until every pick is made. */
+    bool accept();
+    int powerGain() const { return _powerGain; }
+
     /** Selects the first selectable grid entry, for scripted captures. */
     void selectFirstEntryForCapture();
 
@@ -105,7 +111,6 @@ private:
     void refreshIconChain();
     void refreshIconChainSelection();
     void refreshIconChainLinks(const std::map<SpellType, glm::ivec2> &positions);
-    void applyRecommended();
     void updateCharacter();
     void toggleSelectedPower(SpellType power);
     void removeInvalidSelectedPowers();

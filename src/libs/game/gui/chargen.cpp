@@ -246,10 +246,11 @@ void CharacterGeneration::startQuick() {
     openSteps();
 }
 
-void CharacterGeneration::startLevelUp() {
+void CharacterGeneration::startLevelUp(const std::shared_ptr<Creature> &member) {
     _type = Type::LevelUp;
 
-    std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
+    std::shared_ptr<Creature> partyLeader(member ? member : _game.party().getLeader());
+    _levelUpMember = partyLeader;
 
     Character character;
     character.name = partyLeader->name();
@@ -263,6 +264,13 @@ void CharacterGeneration::startLevelUp() {
     _levelUp->setStep(hasAttributes ? 0 : 1);
 
     openSteps();
+}
+
+std::shared_ptr<Creature> CharacterGeneration::levelUpMember() const {
+    if (auto member = _levelUpMember.resolve()) {
+        return member;
+    }
+    return _game.party().getLeader();
 }
 
 void CharacterGeneration::openSteps() {
@@ -345,7 +353,11 @@ void CharacterGeneration::finish() {
         _character.attributes.addClassLevels(clazz.get(), 1);
         // Feats the class hands out at the new class level (feat.2da <prefix>_granted).
         clazz->grantFeatsUpToLevel(_character.attributes, _character.attributes.getClassLevel(classType));
-        std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
+        std::shared_ptr<Creature> partyLeader(levelUpMember());
+        if (!partyLeader) {
+            _game.openInGame();
+            return;
+        }
         partyLeader->attributes() = _character.attributes;
         partyLeader->setMaxHitPoints(
             partyLeader->hitPoints() + clazz->hitdie());

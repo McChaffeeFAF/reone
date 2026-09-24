@@ -2322,7 +2322,7 @@ void Creature::appendEquippedItemEffects(
     };
 
     for (const Item::PropertyEntry &property : item->properties()) {
-        if (property.upgradeType != 0) {
+        if (!item->isPropertyActive(property)) {
             continue;
         }
         switch (static_cast<ItemProperty>(property.propertyName)) {
@@ -2430,6 +2430,11 @@ std::deque<EffectInstance> Creature::effectsWithoutEquippedSource(
         result.push_back(effect);
     }
     return result;
+}
+
+void Creature::refreshEquippedItems() {
+    replaceEffectState(rebuildEquippedItemEffects(_equipment));
+    updateEquipmentPresentation();
 }
 
 std::deque<EffectInstance> Creature::rebuildEquippedItemEffects(
@@ -2547,7 +2552,7 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
         int itemBonus = 0;
         int itemPenalty = 0;
         for (const auto &property : item->properties()) {
-            if (property.upgradeType != 0) {
+            if (!item->isPropertyActive(property)) {
                 continue;
             }
 
@@ -2715,7 +2720,7 @@ int Creature::getDefense(const Creature *attacker, int damageFlags) const {
         }
 
         for (const auto &property : item->properties()) {
-            if (property.upgradeType != 0) {
+            if (!item->isPropertyActive(property)) {
                 continue;
             }
 
@@ -2837,7 +2842,7 @@ int Creature::getSavingThrow(int savingThrow, SavingThrowType savingThrowType) c
         int itemBonus = 0;
         int itemPenalty = 0;
         for (const auto &property : item->properties()) {
-            if (property.upgradeType != 0) {
+            if (!item->isPropertyActive(property)) {
                 continue;
             }
 
@@ -2938,7 +2943,7 @@ int Creature::getPhysicalDamageBonus(
         if (strengthModifier > 0) {
             int mighty = 0;
             for (const auto &property : weapon->properties()) {
-                if (property.upgradeType != 0 ||
+                if (!weapon->isPropertyActive(property) ||
                     property.propertyName != static_cast<uint16_t>(ItemProperty::Mighty)) {
                     continue;
                 }
@@ -2985,7 +2990,7 @@ int Creature::getMassiveCriticalDamage(
     }
 
     for (const auto &property : sourceItem->properties()) {
-        if (property.upgradeType != 0 ||
+        if (!sourceItem->isPropertyActive(property) ||
             property.propertyName != static_cast<uint16_t>(ItemProperty::MassiveCriticals)) {
             continue;
         }
@@ -3039,7 +3044,7 @@ void Creature::addPhysicalDamageModifiers(
         std::map<int, DamageModifier> penalties;
 
         for (const auto &property : item->properties()) {
-            if (property.upgradeType != 0) {
+            if (!item->isPropertyActive(property)) {
                 continue;
             }
 

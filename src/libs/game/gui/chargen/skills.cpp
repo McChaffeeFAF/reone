@@ -85,9 +85,7 @@ void CharGenSkills::onGUILoaded() {
     });
 
     _controls.BTN_ACCEPT->setOnClick([this]() {
-        updateCharacter();
-        _charGen.goToNextStep();
-        _charGen.openSteps();
+        accept();
     });
     _controls.BTN_BACK->setOnClick([this]() {
         _charGen.openSteps();
@@ -167,6 +165,13 @@ void CharGenSkills::onGUILoaded() {
     _controls.TRE_PLUS_BTN->setOnClick([this]() {
         onPlusButtonClick(SkillType::TreatInjury);
     });
+}
+
+bool CharGenSkills::accept() {
+    updateCharacter();
+    _charGen.goToNextStep();
+    _charGen.openSteps();
+    return true;
 }
 
 void CharGenSkills::reset(bool newGame) {

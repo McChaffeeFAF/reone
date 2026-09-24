@@ -59,6 +59,51 @@ void OptionsMenu::onGUILoaded() {
     _controls.BTN_EXIT->setOnClick([this]() {
         _game.openInGame();
     });
+
+    // The option pages open over this one; their Close comes back here.
+    struct Page {
+        std::shared_ptr<gui::Button> button;
+        std::string panel;
+    };
+    const Page pages[] {
+        {_controls.BTN_GAMEPLAY, guiResRef("optgameplay")},
+        {_controls.BTN_FEEDBACK, guiResRef("optfeedback")},
+        {_controls.BTN_AUTOPAUSE, guiResRef("optautopause")},
+        {_controls.BTN_GRAPHICS, guiResRef("optgraphics")},
+        {_controls.BTN_SOUND, guiResRef("optsound")}};
+    for (const auto &page : pages) {
+        if (!page.button) {
+            continue;
+        }
+        std::string panel = page.panel;
+        page.button->setOnClick([this, panel]() {
+            _panels.open(panel);
+        });
+    }
+}
+
+bool OptionsMenu::handle(const input::Event &event) {
+    if (_panels.isOpen()) {
+        _panels.handle(event);
+        return true;
+    }
+    return GameGUI::handle(event);
+}
+
+void OptionsMenu::update(float dt) {
+    if (_panels.isOpen()) {
+        _panels.update(dt);
+        return;
+    }
+    GameGUI::update(dt);
+}
+
+void OptionsMenu::render() {
+    if (_panels.isOpen()) {
+        _panels.render();
+        return;
+    }
+    GameGUI::render();
 }
 
 } // namespace game

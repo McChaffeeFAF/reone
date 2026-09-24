@@ -163,6 +163,8 @@ void InGameMenu::openMap() {
 }
 
 void InGameMenu::openOptions() {
+    // The Options page opens on itself, not on a page left open last time.
+    _options->panels().closeAll();
     _host->changeTab(InGameMenuTab::Options);
 }
 

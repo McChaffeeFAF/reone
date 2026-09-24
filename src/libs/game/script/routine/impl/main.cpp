@@ -2924,8 +2924,9 @@ static Variable GetAreaOfEffectCreator(const std::vector<Variable> &args, const 
 }
 
 static Variable ShowLevelUpGUI(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    throw RoutineNotImplementedException("ShowLevelUpGUI");
+    // Execute: the screen opens on the next tick when the player character
+    // has a level pending (gui_screens.md, "Level-up").
+    return Variable::ofInt(ctx.game.requestLevelUpScreen() ? 1 : 0);
 }
 
 static Variable SetItemNonEquippable(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3848,9 +3849,17 @@ static Variable ShowUpgradeScreen(const std::vector<Variable> &args, const Routi
     auto sOverride2DA = getStringOrElse(args, 4, "");
 
     // Transform
+    auto item = std::dynamic_pointer_cast<Item>(oItem);
 
-    // Execute
-    throw RoutineNotImplementedException("ShowUpgradeScreen");
+    // Execute: the bench opens on the next tick, straight on the item when a
+    // valid one is given. The K2-only arguments (character, disabled item
+    // creation/upgrade, override table) have no K1 caller.
+    (void)oCharacter;
+    (void)nDisableItemCreation;
+    (void)nDisableUpgrade;
+    (void)sOverride2DA;
+    ctx.game.requestUpgradeScreen(item);
+    return Variable::ofNull();
 }
 
 static Variable VersusAlignmentEffect(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4066,15 +4075,21 @@ static Variable GetHasSpell(const std::vector<Variable> &args, const RoutineCont
 
 static Variable OpenStore(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oStore = getObject(args, 0, ctx);
-    auto oPC = getObject(args, 1, ctx);
+    auto oStore = getObjectOrNull(args, 0, ctx);
+    auto oPC = getObjectOrNull(args, 1, ctx);
     auto nBonusMarkUp = getIntOrElse(args, 2, 0);
     auto nBonusMarkDown = getIntOrElse(args, 3, 0);
 
     // Transform
+    auto store = std::dynamic_pointer_cast<Store>(oStore);
+    auto customer = std::dynamic_pointer_cast<Creature>(oPC);
 
-    // Execute
-    throw RoutineNotImplementedException("OpenStore");
+    // Execute: the store screen opens on the next tick, once the calling
+    // conversation has ended (gui_screens.md, "Store").
+    if (store) {
+        ctx.game.requestOpenStore(store, customer, nBonusMarkUp, nBonusMarkDown);
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetFirstFactionMember(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4123,13 +4138,17 @@ static Variable JumpToObject(const std::vector<Variable> &args, const RoutineCon
 
 static Variable SetMapPinEnabled(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oMapPin = getObject(args, 0, ctx);
+    auto oMapPin = getObjectOrNull(args, 0, ctx);
     auto nEnabled = getInt(args, 1);
 
     // Transform
+    auto waypoint = std::dynamic_pointer_cast<Waypoint>(oMapPin);
 
-    // Execute
-    throw RoutineNotImplementedException("SetMapPinEnabled");
+    // Execute: a map pin is a waypoint's map note.
+    if (waypoint) {
+        waypoint->setMapNoteEnabled(nEnabled != 0);
+    }
+    return Variable::ofNull();
 }
 
 static Variable PopUpGUIPanel(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5247,15 +5266,14 @@ static Variable StartCreditSequence(const std::vector<Variable> &args, const Rou
     // Load
     auto bTransparentBackground = getInt(args, 0);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("StartCreditSequence");
+    ctx.game.startCreditSequence(bTransparentBackground != 0);
+    return Variable::ofNull();
 }
 
 static Variable IsCreditSequenceInProgress(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("IsCreditSequenceInProgress");
+    return Variable::ofInt(ctx.game.isCreditSequenceInProgress() ? 1 : 0);
 }
 
 static Variable GetCurrentAction(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7161,7 +7179,7 @@ static Variable GetBonusForcePoints(const std::vector<Variable> &args, const Rou
 
 static Variable IsMoviePlaying(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("IsMoviePlaying");
+    return Variable::ofInt(ctx.game.isMoviePlaying() ? 1 : 0);
 }
 
 static Variable QueueMovie(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7169,20 +7187,18 @@ static Variable QueueMovie(const std::vector<Variable> &args, const RoutineConte
     auto sMovie = getString(args, 0);
     auto nSkippable = getIntOrElse(args, 1, 1);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("QueueMovie");
+    ctx.game.queueMovie(boost::to_lower_copy(sMovie), nSkippable != 0);
+    return Variable::ofNull();
 }
 
 static Variable PlayMovieQueue(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nAllowSkips = getIntOrElse(args, 0, 1);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("PlayMovieQueue");
+    ctx.game.playMovieQueue(nAllowSkips != 0);
+    return Variable::ofNull();
 }
 
 static Variable YavinHackDoorClose(const std::vector<Variable> &args, const RoutineContext &ctx) {

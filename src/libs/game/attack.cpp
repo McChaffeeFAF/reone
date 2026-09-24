@@ -113,7 +113,7 @@ static bool hasActiveItemProperty(
     int subtype = -1) {
 
     for (const Item::PropertyEntry &property : item.properties()) {
-        if (property.upgradeType != 0 ||
+        if (!item.isPropertyActive(property) ||
             property.propertyName != static_cast<uint16_t>(type) ||
             (subtype >= 0 && property.subtype != subtype)) {
             continue;

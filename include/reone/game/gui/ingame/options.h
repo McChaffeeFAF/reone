@@ -22,6 +22,7 @@
 #include "reone/gui/control/listbox.h"
 
 #include "../../gui.h"
+#include "../optionspanels.h"
 
 namespace reone {
 
@@ -36,9 +37,17 @@ namespace game {
 class OptionsMenu : public GameGUI {
 public:
     OptionsMenu(Game &game, ServicesView &services) :
-        GameGUI(game, services) {
+        GameGUI(game, services),
+        _panels(game, services) {
         _resRef = guiResRef("optionsingame");
     }
+
+    bool handle(const input::Event &event) override;
+    void update(float dt) override;
+    void render() override;
+
+    /** The sub-panels (Gameplay, Feedback, ...) opened over this page. */
+    OptionsPanels &panels() { return _panels; }
 
 private:
     struct Controls {
@@ -61,6 +70,7 @@ private:
     };
 
     Controls _controls;
+    OptionsPanels _panels;
 
     void onGUILoaded() override;
 

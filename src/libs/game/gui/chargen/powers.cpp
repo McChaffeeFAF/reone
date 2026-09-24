@@ -129,12 +129,7 @@ void CharGenPowers::onGUILoaded() {
         applyRecommended();
     });
     _controls.ACCEPT_BTN->setOnClick([this]() {
-        if (_selectedPowers.size() != static_cast<size_t>(_powerGain)) {
-            return;
-        }
-        updateCharacter();
-        _charGen.goToNextStep();
-        _charGen.openSteps();
+        accept();
     });
     _controls.BACK_BTN->setOnClick([this]() {
         _charGen.openSteps();
@@ -149,7 +144,7 @@ void CharGenPowers::applyRecommended() {
     }
     // spells.2da keeps separate orders for dark- and light-side characters.
     // A new character is neutral and gets the light-side order.
-    auto leader = _game.party().getLeader();
+    auto leader = _charGen.levelUpMember();
     bool darkSide = _charGen.type() == CharacterGeneration::Type::LevelUp && leader && leader->goodEvil() < 50;
     _selectedPowers.clear();
     for (auto power : pickRecommendedPowers(_services.game.spells, attributes, *clazz, _powerGain, darkSide)) {
@@ -157,6 +152,16 @@ void CharGenPowers::applyRecommended() {
     }
     loadDisplayEntries();
     refreshControls();
+}
+
+bool CharGenPowers::accept() {
+    if (_selectedPowers.size() != static_cast<size_t>(_powerGain)) {
+        return false;
+    }
+    updateCharacter();
+    _charGen.goToNextStep();
+    _charGen.openSteps();
+    return true;
 }
 
 void CharGenPowers::reset() {

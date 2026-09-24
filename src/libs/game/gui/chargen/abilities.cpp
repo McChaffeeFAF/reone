@@ -85,21 +85,13 @@ void CharGenAbilities::onGUILoaded() {
     _controls.CHA_POINTS_BTN->setDisabled(true);
 
     _controls.BTN_ACCEPT->setOnClick([this]() {
-        if (_points > 0)
-            return;
-        updateCharacter();
-        _charGen.goToNextStep();
-        _charGen.openSteps();
+        accept();
     });
     _controls.BTN_BACK->setOnClick([this]() {
         _charGen.openSteps();
     });
     _controls.BTN_RECOMMENDED->setOnClick([this]() {
-        ClassType classType = _charGen.character().attributes.getEffectiveClass();
-        std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(classType));
-        _attributes = clazz->defaultAttributes();
-        _points = 0;
-        refreshControls();
+        applyRecommended();
     });
 
     _controls.STR_LBL->setOnSelectionChanged([this](bool selected) {
@@ -158,6 +150,44 @@ void CharGenAbilities::onGUILoaded() {
     _controls.CHA_PLUS_BTN->setOnClick([this]() {
         onPlusButtonClick(Ability::Charisma);
     });
+}
+
+bool CharGenAbilities::accept() {
+    if (_points > 0) {
+        return false;
+    }
+    updateCharacter();
+    _charGen.goToNextStep();
+    _charGen.openSteps();
+    return true;
+}
+
+void CharGenAbilities::applyRecommended() {
+    ClassType classType = _charGen.character().attributes.getEffectiveClass();
+    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(classType));
+    if (!clazz) {
+        return;
+    }
+    if (_charGen.type() != CharacterGeneration::Type::LevelUp) {
+        _attributes = clazz->defaultAttributes();
+        _points = 0;
+        refreshControls();
+        return;
+    }
+    // A level-up has one point: it goes to the ability the class's
+    // recommended spread favours most.
+    _attributes = _charGen.character().attributes;
+    const CreatureAttributes &recommended = clazz->defaultAttributes();
+    Ability best = Ability::Strength;
+    for (Ability ability : {Ability::Strength, Ability::Dexterity, Ability::Constitution,
+                            Ability::Intelligence, Ability::Wisdom, Ability::Charisma}) {
+        if (recommended.getAbilityScore(ability) > recommended.getAbilityScore(best)) {
+            best = ability;
+        }
+    }
+    _attributes.setAbilityScore(best, _attributes.getAbilityScore(best) + 1);
+    _points = 0;
+    refreshControls();
 }
 
 void CharGenAbilities::reset(bool newGame) {

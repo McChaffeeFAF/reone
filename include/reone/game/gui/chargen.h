@@ -24,6 +24,7 @@
 #include "../character.h"
 #include "../gui.h"
 
+#include "../runtimeref.h"
 #include "chargen/abilities.h"
 #include "chargen/classselect.h"
 #include "chargen/custom.h"
@@ -45,6 +46,8 @@ class Label;
 }
 
 namespace game {
+
+class Creature;
 
 enum class CharGenScreen {
     ClassSelection,
@@ -78,7 +81,10 @@ public:
 
     void startQuick();
     void startCustom();
-    void startLevelUp();
+    /** Level up a party member (the leader when none is given). */
+    void startLevelUp(const std::shared_ptr<Creature> &member = nullptr);
+    /** The member the level-up screen is levelling. */
+    std::shared_ptr<Creature> levelUpMember() const;
 
     void finish();
     void cancel();
@@ -95,6 +101,8 @@ public:
     void openNameEntry();
     void openAbilities();
     void openSkills();
+    CharGenAbilities &abilities() { return *_abilities; }
+    LevelUpMenu &levelUpMenu() { return *_levelUp; }
     CharGenSkills &skills() { return *_charGenSkills; }
     CharGenFeats &feats() { return *_charGenFeats; }
     CharGenPowers &powers() { return *_charGenPowers; }
@@ -185,6 +193,7 @@ private:
     CharGenScreen _screen {CharGenScreen::ClassSelection};
     Type _type {Type::Quick};
     Character _character;
+    RuntimeObjectRef<Creature> _levelUpMember;
 
     // Sub GUI
 

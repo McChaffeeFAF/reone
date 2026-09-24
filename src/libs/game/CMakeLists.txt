@@ -218,6 +218,12 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/gui/computercam.h
     ${GAME_INCLUDE_DIR}/gui/confirmpopup.h
     ${GAME_INCLUDE_DIR}/gui/container.h
+    ${GAME_INCLUDE_DIR}/gui/credits.h
+    ${GAME_INCLUDE_DIR}/gui/optionspanels.h
+    ${GAME_INCLUDE_DIR}/gui/store.h
+    ${GAME_INCLUDE_DIR}/gui/upgrade.h
+    ${GAME_INCLUDE_DIR}/storesession.h
+    ${GAME_INCLUDE_DIR}/upgradebench.h
     ${GAME_INCLUDE_DIR}/gui/conversation.h
     ${GAME_INCLUDE_DIR}/gui/dialog.h
     ${GAME_INCLUDE_DIR}/gui/galaxymap.h
@@ -533,6 +539,13 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/computercam.cpp
     ${GAME_SOURCE_DIR}/gui/confirmpopup.cpp
     ${GAME_SOURCE_DIR}/gui/container.cpp
+    ${GAME_SOURCE_DIR}/gui/credits.cpp
+    ${GAME_SOURCE_DIR}/gui/optionspanels.cpp
+    ${GAME_SOURCE_DIR}/gui/store.cpp
+    ${GAME_SOURCE_DIR}/gui/upgrade.cpp
+    ${GAME_SOURCE_DIR}/gamescreens.cpp
+    ${GAME_SOURCE_DIR}/storesession.cpp
+    ${GAME_SOURCE_DIR}/upgradebench.cpp
     ${GAME_SOURCE_DIR}/gui/conversation.cpp
     ${GAME_SOURCE_DIR}/gui/dialog.cpp
     ${GAME_SOURCE_DIR}/gui/galaxymap.cpp

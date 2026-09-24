@@ -180,7 +180,8 @@ std::shared_ptr<resource::Gff> runtimeItemProperty(
         .field(resource::Gff::Field::newWord("Subtype", subtype))
         .field(resource::Gff::Field::newByte("CostTable", costTable))
         .field(resource::Gff::Field::newWord("CostValue", costValue))
-        .field(resource::Gff::Field::newByte("UpgradeType", 0))
+        // 255: a base property; row 0 is the Rubat crystal upgrade.
+        .field(resource::Gff::Field::newByte("UpgradeType", 255))
         .build();
 }
 
