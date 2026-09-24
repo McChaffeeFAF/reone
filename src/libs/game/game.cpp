@@ -707,6 +707,7 @@ void Game::initConsole() {
     registerConsoleCommand("step", "run exactly n simulation ticks, holding command execution until they have run: step <ticks>", &Game::consoleStep);
     registerConsoleCommand("untiltick", "hold command execution until the simulation reaches a tick: untiltick <tick>", &Game::consoleUntilTick);
     registerConsoleCommand("stepidle", "run ticks until a creature's action queue is empty: stepidle [@id|tag] [maxticks=300]", &Game::consoleStepIdle);
+    registerConsoleCommand("spawnfollowers", "spawn friendly co-op party characters that follow the leader: spawnfollowers <template> <count>", &Game::consoleSpawnFollowers);
     registerConsoleCommand("tickstatus", "print the simulation tick, tick gate and gameplay random stream state", &Game::consoleTickStatus);
     registerConsoleCommand("usehealitem", "use a healing item as the action bar does: usehealitem [n|item tag]", &Game::consoleUseHealItem);
     registerConsoleCommand("levelup", "take a pending level through the level-up screen, each step's Recommended pick then Accept: levelup [recommended=1] [@member]", &Game::consoleLevelUp);

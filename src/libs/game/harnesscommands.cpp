@@ -35,6 +35,7 @@
 
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/equipitem.h"
+#include "reone/game/action/followleader.h"
 #include "reone/game/action/switchweapons.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetoobject.h"
@@ -1153,6 +1154,37 @@ void Game::consoleStepIdle(const ConsoleArgs &args) {
         auto creature = getObjectById<Creature>(actorId);
         return !creature || !firstPendingAction(*creature);
     });
+}
+
+void Game::consoleSpawnFollowers(const ConsoleArgs &args) {
+    if (args.size() != 3) {
+        throw std::runtime_error("Usage: spawnfollowers <template> <count>");
+    }
+    std::string res(args[1].value());
+    int count = parsePositiveIntArg(std::string(args[2].value()), "count");
+    auto area = getConsoleArea();
+    auto leader = getConsoleLeader();
+    // Stress fixture for co-op crowds: friendly characters outside the local
+    // party (the co-op party-character flag), each following the leader.
+    std::vector<std::string> ids;
+    for (int i = 0; i < count; ++i) {
+        auto creature = newCreatureFromBlueprint(res);
+        creature->setTag(str(boost::format("%s_f%d") % res % i));
+        creature->setPosition(leader->position());
+        creature->setFacing(leader->getFacing());
+        creature->setFaction(leader->faction());
+        creature->setCoopPartyCharacter(true);
+        creature->setImmortal(_options.game.immortalPlayer);
+        area->landObject(*creature);
+        area->add(creature);
+        area->regroupWithLeader(creature);
+        creature->runSpawnScript();
+        creature->addAction(newAction<FollowLeaderAction>());
+        ids.push_back(std::to_string(creature->id()));
+    }
+    std::string line = "spawnfollowers count=" + std::to_string(count) + " ids=" + boost::join(ids, ",");
+    _console.printLine(line);
+    info(line);
 }
 
 void Game::consoleTickStatus(const ConsoleArgs &args) {
