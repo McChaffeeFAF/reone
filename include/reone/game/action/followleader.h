@@ -35,6 +35,10 @@ public:
 
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
     std::optional<SavedActionRecord> saveFacingState() const override;
+
+    /// A follower that cannot reach the leader and is at least this far away,
+    /// out of the leader's sight, rejoins at its formation slot.
+    static constexpr float kRegroupDistance = 15.0f;
 };
 
 } // namespace game
