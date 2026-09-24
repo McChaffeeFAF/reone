@@ -238,6 +238,9 @@ static json::object actionJson(Action &action) {
     if (action.isUserAction()) {
         result["user"] = true;
     }
+    if (action.locked()) {
+        result["locked"] = true;
+    }
 
     std::shared_ptr<Object> target;
     const Location *location = nullptr;
@@ -334,6 +337,7 @@ static json::object objectJson(const Object &object,
         auto &creature = static_cast<const Creature &>(object);
         result["hp"] = creature.currentHitPoints();
         result["maxhp"] = creature.maxHitPoints();
+        result["movementRestricted"] = creature.isMovementRestricted();
         // Loot: a dead creature is clickable only while it holds droppable items.
         size_t dropable = 0;
         json::array items;
