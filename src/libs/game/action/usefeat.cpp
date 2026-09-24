@@ -197,7 +197,10 @@ void UseFeatAction::execute(std::shared_ptr<Action> self, Object &actor, float d
         _attacks.resolveMeleeSpecialAttack(_feat, attacker, *target, _game);
         _attacks.resolve(attacker, *target);
 
-        if (!isRangedWieldType(attacker.getWieldType())) {
+        // The wield type (baseitems weaponwield) picks the animation, but the
+        // weapon type decides whether the attacks are ranged. Content where the
+        // two disagree resolves as ranged: projectiles, damage at impact time.
+        if (!isRangedWieldType(attacker.getWieldType()) && !_attacks.hasRangedAttack()) {
             _attacks.prepareMeleeSequence(
                 _services.game.animations,
                 attackAnimations);

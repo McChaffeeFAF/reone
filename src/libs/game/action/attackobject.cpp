@@ -201,7 +201,10 @@ void AttackObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
             _attacks);
         _attacks.resolve(attacker, *target);
 
-        if (!isRangedWieldType(attacker.getWieldType())) {
+        // The wield type (baseitems weaponwield) picks the animation, but the
+        // weapon type decides whether the attacks are ranged. Content where the
+        // two disagree resolves as ranged: projectiles, damage at impact time.
+        if (!isRangedWieldType(attacker.getWieldType()) && !_attacks.hasRangedAttack()) {
             _attacks.prepareMeleeSequence(
                 _services.game.animations,
                 attackAnimations);

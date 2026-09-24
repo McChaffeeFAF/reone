@@ -155,6 +155,8 @@ public:
     int latestMeleeImpactMilliseconds() const;
     void discardPendingMelee();
     bool hasPendingMelee() const;
+    // True when any attack in the buffer was made with a ranged weapon.
+    bool hasRangedAttack() const;
 
     /**
      * Get the best result for a series of attacks collected in AttackBuffer.

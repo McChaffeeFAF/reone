@@ -741,6 +741,10 @@ bool AttackBuffer::hasPendingMelee() const {
     return _meleeSequencePrepared && _pendingMeleeAttacks != 0;
 }
 
+bool AttackBuffer::hasRangedAttack() const {
+    return std::any_of(_attacks.begin(), _attacks.end(), [](const Attack &attack) { return attack.ranged; });
+}
+
 static constexpr float kCombatFeedbackRange2 = 900.0f;
 
 static bool canReceiveCombatFeedback(
