@@ -149,6 +149,43 @@ public:
     AreaMusic &musicState() { return _musicState; }
     const AreaMusic &musicState() const { return _musicState; }
 
+    enum class MusicSlot {
+        Day,
+        Night,
+        Battle
+    };
+
+    /** ambientmusic.2da row -> track (empty resref for silence). */
+    AreaMusic::Track musicTrack(int row) const;
+    /** ambientsound.2da row -> track (empty resref for silence). */
+    AreaMusic::Track ambientTrack(int row) const;
+
+    /**
+     * MusicBackgroundChange*, MusicBattleChange: store the row. Changing a
+     * background slot switches background music on (it restarts with the
+     * new track).
+     */
+    void changeMusic(MusicSlot slot, int row);
+    /** AmbientSoundChange*: store the row and switch the ambient bed on. */
+    void changeAmbient(bool day, int row);
+
+    /** Tell the game's players to follow this area if it is the current one. */
+    void refreshMusic();
+
+    /**
+     * Combat excitement (excitedduration.2da row: 1 damage, 2 spell cast).
+     * A party member with a living enemy within 30 m turns battle music on
+     * for the row's duration; see spec/c04_audio.md.
+     */
+    void exciteCombat(const Creature &creature, int excitedRow);
+    float combatExcitement() const { return _combatExcitement; }
+
+    /**
+     * PlayRoomAnimation: loop the room model's "scriptloopNN" animation,
+     * replacing the previous script loop. False if no such room/animation.
+     */
+    bool playRoomAnimation(const std::string &room, int animation);
+
     /** RevealMap: the explored grid over this area's map. */
     MapExploration &mapExploration() { return _mapExploration; }
     const MapExploration &mapExploration() const { return _mapExploration; }
@@ -331,6 +368,8 @@ private:
     CameraStyle _camStyleDefault;
     CameraStyle _camStyleCombat;
     AreaMusic _musicState;
+    float _combatExcitement {0.0f}; /**< seconds of battle music left */
+    std::unordered_map<std::string, std::string> _roomScriptLoops;
     MapExploration _mapExploration;
     Timer _heartbeatTimer;
     bool _unescapable {false};
@@ -476,6 +515,7 @@ private:
         const SerializedIdentityContext &identityContext);
 
     void loadProperties(const resource::generated::GIT &git);
+    void updateCombatMusic(float dt);
     void loadCreatures(const resource::Gff &gff, const SerializedIdentityContext &identityContext);
     void loadDoors(const resource::Gff &gff, const SerializedIdentityContext &identityContext);
     void loadPlaceables(const resource::Gff &gff, const SerializedIdentityContext &identityContext);

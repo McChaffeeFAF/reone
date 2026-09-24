@@ -37,6 +37,14 @@
 #include "reone/game/party.h"
 #include "reone/game/action/movetoobject.h"
 #include "reone/game/object/item.h"
+#include "reone/audio/di/services.h"
+#include "reone/audio/mixer.h"
+#include "reone/game/di/services.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/module.h"
+#include "reone/game/object/sound.h"
+#include "reone/resource/di/services.h"
+#include "reone/resource/provider/audioclips.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/provider/2das.h"
 #include "reone/resource/strings.h"
@@ -523,9 +531,24 @@ static Variable PlaySound(const std::vector<Variable> &args, const RoutineContex
     auto sSoundName = getString(args, 0);
 
     // Transform
+    auto caller = getCaller(ctx);
 
     // Execute
-    throw RoutineNotImplementedException("PlaySound");
+    // A one-shot sound at the calling object. The module and areas have no
+    // place in the world, so a sound played from their scripts is silent.
+    if (sSoundName.empty() || caller->type() == ObjectType::Module || caller->type() == ObjectType::Area) {
+        return Variable::ofNull();
+    }
+    auto clip = ctx.services.resource.audioClips.get(boost::to_lower_copy(sSoundName));
+    if (!clip) {
+        return Variable::ofNull();
+    }
+    glm::vec3 position(caller->position());
+    if (caller->type() == ObjectType::Creature) {
+        position.z += 1.7f; // head height, as creature sound sets
+    }
+    ctx.services.audio.mixer.play(std::move(clip), audio::AudioType::Sound, 1.0f, false, position);
+    return Variable::ofNull();
 }
 
 static Variable GetSpellTargetObject(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1349,9 +1372,13 @@ static Variable SoundObjectSetFixedVariance(const std::vector<Variable> &args, c
     auto fFixedVariance = getFloat(args, 1);
 
     // Transform
+    auto sound = dyn_cast<Sound>(oSound);
 
     // Execute
-    throw RoutineNotImplementedException("SoundObjectSetFixedVariance");
+    if (sound) {
+        sound->setFixedVariance(fFixedVariance);
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetGoodEvilValue(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2035,9 +2062,11 @@ static Variable SoundObjectGetFixedVariance(const std::vector<Variable> &args, c
     auto oSound = getObject(args, 0, ctx);
 
     // Transform
+    auto sound = dyn_cast<Sound>(oSound);
 
     // Execute
-    throw RoutineNotImplementedException("SoundObjectGetFixedVariance");
+    // A non-sound object answers 0.
+    return Variable::ofFloat(sound ? sound->fixedVariance() : 0);
 }
 
 static Variable GetFactionAverageLevel(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4287,9 +4316,13 @@ static Variable SoundObjectSetVolume(const std::vector<Variable> &args, const Ro
     auto nVolume = getInt(args, 1);
 
     // Transform
+    auto sound = dyn_cast<Sound>(oSound);
 
     // Execute
-    throw RoutineNotImplementedException("SoundObjectSetVolume");
+    if (sound) {
+        sound->setVolume(nVolume);
+    }
+    return Variable::ofNull();
 }
 
 static Variable SoundObjectSetPosition(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4422,9 +4455,13 @@ static Variable MusicBackgroundSetDelay(const std::vector<Variable> &args, const
     auto nDelay = getInt(args, 1);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("MusicBackgroundSetDelay");
+    if (area) {
+        area->musicState().setDelay(nDelay);
+    }
+    return Variable::ofNull();
 }
 
 static Variable MusicBackgroundChangeDay(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4434,9 +4471,16 @@ static Variable MusicBackgroundChangeDay(const std::vector<Variable> &args, cons
     auto nStreamingMusic = getIntOrElse(args, 2, 0);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("MusicBackgroundChangeDay");
+    // The third argument selects streamed music in K2; K1 music always
+    // streams, so it changes nothing.
+    static_cast<void>(nStreamingMusic);
+    if (area) {
+        area->changeMusic(Area::MusicSlot::Day, nTrack);
+    }
+    return Variable::ofNull();
 }
 
 static Variable MusicBackgroundChangeNight(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4446,9 +4490,16 @@ static Variable MusicBackgroundChangeNight(const std::vector<Variable> &args, co
     auto nStreamingMusic = getIntOrElse(args, 2, 0);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("MusicBackgroundChangeNight");
+    // Heard in night areas only (K1 has none). The third argument selects
+    // streamed music in K2; K1 music always streams.
+    static_cast<void>(nStreamingMusic);
+    if (area) {
+        area->changeMusic(Area::MusicSlot::Night, nTrack);
+    }
+    return Variable::ofNull();
 }
 
 static Variable MusicBattlePlay(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4491,9 +4542,13 @@ static Variable MusicBattleChange(const std::vector<Variable> &args, const Routi
     auto nTrack = getInt(args, 1);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("MusicBattleChange");
+    if (area) {
+        area->changeMusic(Area::MusicSlot::Battle, nTrack);
+    }
+    return Variable::ofNull();
 }
 
 static Variable AmbientSoundPlay(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4501,9 +4556,14 @@ static Variable AmbientSoundPlay(const std::vector<Variable> &args, const Routin
     auto oArea = getObject(args, 0, ctx);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("AmbientSoundPlay");
+    if (area) {
+        area->musicState().setAmbientPlaying(true);
+        area->refreshMusic();
+    }
+    return Variable::ofNull();
 }
 
 static Variable AmbientSoundStop(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4511,9 +4571,14 @@ static Variable AmbientSoundStop(const std::vector<Variable> &args, const Routin
     auto oArea = getObject(args, 0, ctx);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("AmbientSoundStop");
+    if (area) {
+        area->musicState().setAmbientPlaying(false);
+        area->refreshMusic();
+    }
+    return Variable::ofNull();
 }
 
 static Variable AmbientSoundChangeDay(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4522,9 +4587,13 @@ static Variable AmbientSoundChangeDay(const std::vector<Variable> &args, const R
     auto nTrack = getInt(args, 1);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("AmbientSoundChangeDay");
+    if (area) {
+        area->changeAmbient(true, nTrack);
+    }
+    return Variable::ofNull();
 }
 
 static Variable AmbientSoundChangeNight(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4533,9 +4602,13 @@ static Variable AmbientSoundChangeNight(const std::vector<Variable> &args, const
     auto nTrack = getInt(args, 1);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("AmbientSoundChangeNight");
+    if (area) {
+        area->changeAmbient(false, nTrack);
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetLastKiller(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4923,9 +4996,18 @@ static Variable DuplicateHeadAppearance(const std::vector<Variable> &args, const
     auto oidCreatureToMatch = getObject(args, 1, ctx);
 
     // Transform
+    auto target = dyn_cast<Creature>(oidCreatureToChange);
+    auto source = dyn_cast<Creature>(oidCreatureToMatch);
 
     // Execute
-    throw RoutineNotImplementedException("DuplicateHeadAppearance");
+    // The first creature shows the second creature's head (heads.2da row).
+    if (target && source) {
+        int head = source->headRow();
+        if (head >= 0) {
+            target->setHeadOverride(head);
+        }
+    }
+    return Variable::ofNull();
 }
 
 static Variable CutsceneAttack(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5502,9 +5584,10 @@ static Variable MusicBackgroundGetDayTrack(const std::vector<Variable> &args, co
     auto oArea = getObject(args, 0, ctx);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("MusicBackgroundGetDayTrack");
+    return Variable::ofInt(area ? area->musicState().day().row : 0);
 }
 
 static Variable MusicBackgroundGetNightTrack(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5512,9 +5595,10 @@ static Variable MusicBackgroundGetNightTrack(const std::vector<Variable> &args, 
     auto oArea = getObject(args, 0, ctx);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("MusicBackgroundGetNightTrack");
+    return Variable::ofInt(area ? area->musicState().night().row : 0);
 }
 
 static Variable WriteTimestampedLogEntry(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5583,9 +5667,14 @@ static Variable AmbientSoundSetDayVolume(const std::vector<Variable> &args, cons
     auto nVolume = getInt(args, 1);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("AmbientSoundSetDayVolume");
+    if (area) {
+        area->musicState().setAmbientDayVolume(nVolume);
+        area->refreshMusic();
+    }
+    return Variable::ofNull();
 }
 
 static Variable AmbientSoundSetNightVolume(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5594,9 +5683,14 @@ static Variable AmbientSoundSetNightVolume(const std::vector<Variable> &args, co
     auto nVolume = getInt(args, 1);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("AmbientSoundSetNightVolume");
+    if (area) {
+        area->musicState().setAmbientNightVolume(nVolume);
+        area->refreshMusic();
+    }
+    return Variable::ofNull();
 }
 
 static Variable MusicBackgroundGetBattleTrack(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5604,9 +5698,10 @@ static Variable MusicBackgroundGetBattleTrack(const std::vector<Variable> &args,
     auto oArea = getObject(args, 0, ctx);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("MusicBackgroundGetBattleTrack");
+    return Variable::ofInt(area ? area->musicState().battleTrack().row : 0);
 }
 
 static Variable GetHasInventory(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5832,9 +5927,21 @@ static Variable PlayVisualAreaEffect(const std::vector<Variable> &args, const Ro
     auto lTarget = getLocationArgument(args, 1);
 
     // Transform
+    auto module = ctx.game.module();
 
     // Execute
-    throw RoutineNotImplementedException("PlayVisualAreaEffect");
+    // The visual effect plays once at the location, like an instant visual
+    // effect applied at a location.
+    if (module && module->area()) {
+        auto effect = ctx.game.newEffect<VisualEffect>(nEffectID, false, ctx.services);
+        effect->setLocation(lTarget->position());
+        float duration = effect->duration();
+        module->area()->applyEffect(
+            effect,
+            duration > 0.0f ? DurationType::Temporary : DurationType::Instant,
+            duration);
+    }
+    return Variable::ofNull();
 }
 
 static Variable SetJournalQuestEntryPicture(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5905,9 +6012,11 @@ static Variable SoundObjectGetPitchVariance(const std::vector<Variable> &args, c
     auto oSound = getObject(args, 0, ctx);
 
     // Transform
+    auto sound = dyn_cast<Sound>(oSound);
 
     // Execute
-    throw RoutineNotImplementedException("SoundObjectGetPitchVariance");
+    // A non-sound object answers 0.
+    return Variable::ofFloat(sound ? sound->pitchVariation() : 0);
 }
 
 static Variable SoundObjectSetPitchVariance(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5916,9 +6025,13 @@ static Variable SoundObjectSetPitchVariance(const std::vector<Variable> &args, c
     auto fVariance = getFloat(args, 1);
 
     // Transform
+    auto sound = dyn_cast<Sound>(oSound);
 
     // Execute
-    throw RoutineNotImplementedException("SoundObjectSetPitchVariance");
+    if (sound) {
+        sound->setPitchVariation(fVariance);
+    }
+    return Variable::ofNull();
 }
 
 static Variable SoundObjectGetVolume(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5926,9 +6039,11 @@ static Variable SoundObjectGetVolume(const std::vector<Variable> &args, const Ro
     auto oSound = getObject(args, 0, ctx);
 
     // Transform
+    auto sound = dyn_cast<Sound>(oSound);
 
     // Execute
-    throw RoutineNotImplementedException("SoundObjectGetVolume");
+    // A non-sound object answers 0.
+    return Variable::ofInt(sound ? sound->volume() : 0);
 }
 
 static Variable GetGlobalLocation(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6393,9 +6508,15 @@ static Variable PlayRoomAnimation(const std::vector<Variable> &args, const Routi
     auto nAnimation = getInt(args, 1);
 
     // Transform
+    auto module = ctx.game.module();
 
     // Execute
-    throw RoutineNotImplementedException("PlayRoomAnimation");
+    // Loops the room model's "scriptloopNN" animation in the current area.
+    // Room models step in the fixed tick with every other model root.
+    if (module && module->area()) {
+        module->area()->playRoomAnimation(sRoom, nAnimation);
+    }
+    return Variable::ofNull();
 }
 
 static Variable ShowGalaxyMap(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6464,9 +6585,13 @@ static Variable SoundObjectFadeAndStop(const std::vector<Variable> &args, const 
     auto fSeconds = getFloat(args, 1);
 
     // Transform
+    auto sound = dyn_cast<Sound>(oSound);
 
     // Execute
-    throw RoutineNotImplementedException("SoundObjectFadeAndStop");
+    if (sound) {
+        sound->fadeAndStop(fSeconds);
+    }
+    return Variable::ofNull();
 }
 
 static Variable SetAreaFogColor(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6619,10 +6744,10 @@ static Variable SetMusicVolume(const std::vector<Variable> &args, const RoutineC
     // Load
     auto fVolume = getFloatOrElse(args, 0, 1.0f);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("SetMusicVolume");
+    // Clamped to 0.0-1.0; scales the music from now on.
+    ctx.game.setMusicVolume(fVolume);
+    return Variable::ofNull();
 }
 
 static Variable CreateItemOnFloor(const std::vector<Variable> &args, const RoutineContext &ctx) {

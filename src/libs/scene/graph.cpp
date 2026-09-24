@@ -283,7 +283,6 @@ void SceneGraph::updateSounds() {
 
     // For each sound, calculate its distance to the camera
     for (auto &root : _soundRoots) {
-        root->setAudible(false);
         if (!root->isEnabled()) {
             continue;
         }
@@ -311,9 +310,15 @@ void SceneGraph::updateSounds() {
         distances.erase(distances.begin() + kMaxSoundCount, distances.end());
     }
 
-    // Mark closest sounds as audible
+    // Mark closest sounds as audible and the rest inaudible. Decide first and
+    // apply once: turning a sound inaudible stops it, so clearing every flag
+    // before setting the chosen ones would restart each sound every frame.
+    std::set<SoundSceneNode *> audible;
     for (auto &pair : distances) {
-        pair.first->setAudible(true);
+        audible.insert(pair.first);
+    }
+    for (auto &root : _soundRoots) {
+        root->setAudible(audible.count(root.get()) != 0);
     }
 }
 

@@ -64,7 +64,8 @@ void AudioSource::init() {
 
     alGenBuffers(bufferCount, &_buffers[0]);
     alGenSources(1, &_source);
-    alSourcef(_source, AL_GAIN, _gain);
+    alSourcef(_source, AL_GAIN, _gain * _gainFactor);
+    alSourcef(_source, AL_PITCH, _pitch);
 
     if (_position) {
         alSource3f(_source, AL_POSITION, _position->x, _position->y, _position->z);
@@ -165,6 +166,27 @@ void AudioSource::setPosition(glm::vec3 position) {
         alSource3f(_source, AL_POSITION, position.x, position.y, position.z);
     }
     _position = std::move(position);
+}
+
+void AudioSource::setGainFactor(float factor) {
+    factor = std::max(0.0f, factor);
+    if (_gainFactor == factor) {
+        return;
+    }
+    _gainFactor = factor;
+    if (_source) {
+        alSourcef(_source, AL_GAIN, _gain * _gainFactor);
+    }
+}
+
+void AudioSource::setPitch(float pitch) {
+    if (pitch <= 0.0f || _pitch == pitch) {
+        return;
+    }
+    _pitch = pitch;
+    if (_source) {
+        alSourcef(_source, AL_PITCH, _pitch);
+    }
 }
 
 } // namespace audio

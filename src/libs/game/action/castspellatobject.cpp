@@ -20,6 +20,7 @@
 #include "reone/game/d20/spells.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
 
@@ -148,6 +149,14 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
     }
     case SpellSchedule::Effect: {
         caster.recordForcePowerUsed(_spell->type);
+        // A cast excites the caster (excitedduration.2da row 2) and the
+        // target (row 1): battle music, see Area::exciteCombat.
+        if (auto module = _game.module(); module && module->area()) {
+            module->area()->exciteCombat(caster, 2);
+            if (auto target = dyn_cast<Creature>(_target)) {
+                module->area()->exciteCombat(*target, 1);
+            }
+        }
         runScript(_game, *_spell, caster, *_target);
         // Using an item's Activate Item property is an item activation: the
         // module hears of it once the spell has taken effect.

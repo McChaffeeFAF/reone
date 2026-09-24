@@ -553,12 +553,22 @@ public:
 
     // END Listeners
 
+    /**
+     * heads.2da row shown now: the DuplicateHeadAppearance override, else
+     * the appearance's normalhead, else -1.
+     */
+    int headRow() const;
+
+    /** DuplicateHeadAppearance: show this heads.2da row. Rebuilds the model. */
+    void setHeadOverride(int headRow);
+
 protected:
     bool canExecuteActions() const override;
 
 private:
     friend class ModuleSnapshotBuilder;
     friend class TestGameModule;
+    std::optional<int> _headOverride; /**< DuplicateHeadAppearance; runtime only */
     // Serializable
     RacialType _race {RacialType::Unknown};
     Subrace _subrace {Subrace::None};
@@ -762,6 +772,7 @@ private:
     std::string getBodyModelName() const;
     std::string getBodyTextureName() const;
     std::string getHeadModelName() const;
+
     std::string getMaskModelName() const;
     std::string getWeaponModelName(int slot) const;
 

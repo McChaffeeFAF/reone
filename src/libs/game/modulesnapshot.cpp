@@ -1656,6 +1656,20 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildGit(
     // E2 has no published runtime AreaEffectList representation. Keeping an
     // authored/shadow list here would resurrect state absent from the graph.
     removeSaveField(*result, "AreaEffectList");
+
+    // The music and ambient controller: scripts change these rows.
+    const AreaMusic &music = area._musicState;
+    auto authoredProps = result->findStruct("AreaProperties");
+    auto props = authoredProps ? authoredProps->deepCopy() : emptyRecord(100);
+    put(*props, Gff::Field::newInt("MusicDay", music.day().row));
+    put(*props, Gff::Field::newInt("MusicNight", music.night().row));
+    put(*props, Gff::Field::newInt("MusicBattle", music.battleTrack().row));
+    put(*props, Gff::Field::newInt("MusicDelay", music.delay()));
+    put(*props, Gff::Field::newInt("AmbientSndDay", music.ambientDay().row));
+    put(*props, Gff::Field::newInt("AmbientSndNight", music.ambientNight().row));
+    put(*props, Gff::Field::newInt("AmbientSndDayVol", music.ambientDayVolume()));
+    put(*props, Gff::Field::newInt("AmbientSndNitVol", music.ambientNightVolume()));
+    put(*result, Gff::Field::newStruct("AreaProperties", std::move(props)));
     return result;
 }
 

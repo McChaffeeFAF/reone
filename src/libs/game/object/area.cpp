@@ -220,6 +220,9 @@ void Area::loadARE(const resource::generated::ARE &are) {
     loadFog(are);
     loadMiniGame(are);
     loadBehaviourFlags(are);
+    // K1 has no day/night cycle (spec/c04_audio.md); IsNight alone selects
+    // the night tracks, and no K1 area sets it.
+    _musicState.setNightArea(are.IsNight != 0);
 }
 
 void Area::loadBehaviourFlags(const resource::generated::ARE &are) {
@@ -386,20 +389,154 @@ void Area::loadGIT(
 }
 
 void Area::loadProperties(const resource::generated::GIT &git) {
-    int musicIdx = git.AreaProperties.MusicDay;
-    int battleIdx = git.AreaProperties.MusicBattle;
-    std::string background;
-    std::string battle;
-    if (musicIdx || battleIdx) {
-        std::shared_ptr<TwoDA> musicTable(_services.resource.twoDas.get("ambientmusic"));
-        if (musicTable && musicIdx) {
-            background = musicTable->getString(musicIdx, "resource");
+    const auto &props = git.AreaProperties;
+    _musicState.setDay(musicTrack(props.MusicDay));
+    _musicState.setNight(musicTrack(props.MusicNight));
+    _musicState.setBattle(musicTrack(props.MusicBattle));
+    _musicState.setDelay(props.MusicDelay);
+    _musicState.setAmbientDay(ambientTrack(props.AmbientSndDay));
+    _musicState.setAmbientNight(ambientTrack(props.AmbientSndNight));
+    _musicState.setAmbientDayVolume(props.AmbientSndDayVol);
+    _musicState.setAmbientNightVolume(props.AmbientSndNitVol);
+}
+
+static AreaMusic::Track trackFromTable(resource::ITwoDAs &twoDas, const char *table, int row) {
+    AreaMusic::Track track;
+    track.row = row;
+    if (row <= 0 && std::string(table) == "ambientmusic") {
+        // Row 0 of ambientmusic.2da is the "none" entry.
+        return track;
+    }
+    if (row < 0) {
+        return track;
+    }
+    std::shared_ptr<TwoDA> twoDa(twoDas.get(table));
+    if (twoDa && row < twoDa->getRowCount()) {
+        track.resRef = boost::to_lower_copy(twoDa->getString(row, "resource"));
+    }
+    return track;
+}
+
+AreaMusic::Track Area::musicTrack(int row) const {
+    return trackFromTable(_services.resource.twoDas, "ambientmusic", row);
+}
+
+AreaMusic::Track Area::ambientTrack(int row) const {
+    return trackFromTable(_services.resource.twoDas, "ambientsound", row);
+}
+
+void Area::changeMusic(MusicSlot slot, int row) {
+    switch (slot) {
+    case MusicSlot::Day:
+        _musicState.setDay(musicTrack(row));
+        _musicState.setBackgroundPlaying(true);
+        break;
+    case MusicSlot::Night:
+        _musicState.setNight(musicTrack(row));
+        _musicState.setBackgroundPlaying(true);
+        break;
+    case MusicSlot::Battle:
+        _musicState.setBattle(musicTrack(row));
+        break;
+    }
+    refreshMusic();
+}
+
+void Area::changeAmbient(bool day, int row) {
+    if (day) {
+        _musicState.setAmbientDay(ambientTrack(row));
+    } else {
+        _musicState.setAmbientNight(ambientTrack(row));
+    }
+    _musicState.setAmbientPlaying(true);
+    refreshMusic();
+}
+
+void Area::refreshMusic() {
+    if (auto module = _game.module(); module && module->area().get() == this) {
+        _game.refreshAreaMusic();
+    }
+}
+
+// Battle music follows combat excitement: see spec/c04_audio.md.
+static constexpr float kExcitementEnemyRange = 30.0f;
+static constexpr int kDefaultExcitedDurationMs = 10000;
+
+void Area::exciteCombat(const Creature &creature, int excitedRow) {
+    if (creature.isDead() || !_game.party().isMember(creature)) {
+        return;
+    }
+    int durationMs = kDefaultExcitedDurationMs;
+    if (auto table = _services.resource.twoDas.get("excitedduration");
+        table && excitedRow >= 0 && excitedRow < table->getRowCount()) {
+        durationMs = table->getInt(excitedRow, "duration", kDefaultExcitedDurationMs);
+    }
+    if (durationMs <= 0) {
+        return;
+    }
+    const float range2 = kExcitementEnemyRange * kExcitementEnemyRange;
+    bool enemyNear = false;
+    for (const auto &object : getObjectsByType(ObjectType::Creature)) {
+        auto other = std::static_pointer_cast<Creature>(object);
+        if (other.get() == &creature || other->isDead()) {
+            continue;
         }
-        if (musicTable && battleIdx) {
-            battle = musicTable->getString(battleIdx, "resource");
+        if (creature.getSquareDistanceTo(*other) <= range2 &&
+            _services.game.reputes.getIsEnemy(creature, *other)) {
+            enemyNear = true;
+            break;
         }
     }
-    _musicState.setTracks(std::move(background), std::move(battle));
+    if (!enemyNear) {
+        return;
+    }
+    _combatExcitement = std::max(_combatExcitement, durationMs / 1000.0f);
+    if (!_musicState.isBattlePlaying()) {
+        _musicState.setBattlePlaying(true);
+        refreshMusic();
+    }
+}
+
+void Area::updateCombatMusic(float dt) {
+    if (_combatExcitement <= 0.0f) {
+        return;
+    }
+    _combatExcitement -= dt;
+    if (_combatExcitement > 0.0f) {
+        return;
+    }
+    _combatExcitement = 0.0f;
+    if (_musicState.isBattlePlaying()) {
+        _musicState.setBattlePlaying(false);
+        refreshMusic();
+    }
+}
+
+bool Area::playRoomAnimation(const std::string &roomName, int animation) {
+    std::string wanted(boost::to_lower_copy(roomName));
+    std::shared_ptr<Room> room;
+    for (const auto &[name, candidate] : _rooms) {
+        if (boost::to_lower_copy(name) == wanted) {
+            room = candidate;
+            break;
+        }
+    }
+    if (!room || !room->model() || animation < 0) {
+        return false;
+    }
+    auto &model = *room->model();
+    auto previous = _roomScriptLoops.find(wanted);
+    if (previous != _roomScriptLoops.end()) {
+        model.removeAnimation(previous->second);
+        _roomScriptLoops.erase(previous);
+    }
+    std::string animName(str(boost::format("scriptloop%02d") % animation));
+    if (!model.model().getAnimation(animName)) {
+        return false;
+    }
+    model.playAnimation(animName, nullptr, AnimationProperties::fromFlags(AnimationFlags::loopOverlay));
+    _roomScriptLoops[wanted] = animName;
+    return true;
 }
 
 void Area::loadCreatures(const resource::Gff &gff, const SerializedIdentityContext &identityContext) {
@@ -1244,6 +1381,7 @@ void Area::update(float dt) {
     updatePerception(dt);
     updateMessageBus();
     updateHeartbeat(dt);
+    updateCombatMusic(dt);
 }
 
 bool Area::moveCreature(const std::shared_ptr<Creature> &creature, const glm::vec2 &dir, bool run, float dt,
