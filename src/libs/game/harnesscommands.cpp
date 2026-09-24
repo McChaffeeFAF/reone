@@ -31,6 +31,7 @@
 #include <boost/algorithm/string.hpp>
 #include <boost/format.hpp>
 
+#include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/equipitem.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetoobject.h"
@@ -648,6 +649,28 @@ void Game::consoleGiveLoot(const ConsoleArgs &args) {
         throw std::runtime_error("giveloot: could not create " + parsed.positional[1]);
     }
     _console.printLine("giveloot " + item->tag() + " -> " + target->tag());
+}
+
+void Game::consoleUseHealItem(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() > 1 || parsed.actor) {
+        throw std::runtime_error("Usage: usehealitem [n]");
+    }
+    size_t index = parsed.positional.empty() ? 0 : std::stoul(parsed.positional[0]);
+    auto leader = _party.getLeader();
+    // Same source and action as the action bar's healing slot.
+    auto healing = leader->itemAttributes().healingSpells();
+    if (index >= healing.size()) {
+        throw std::runtime_error("usehealitem: only " + std::to_string(healing.size()) + " healing items");
+    }
+    auto it = healing.begin();
+    std::advance(it, index);
+    const auto &[item, spell] = *it;
+    auto action = newAction<CastSpellAtObjectAction>(spell, leader, std::optional<std::shared_ptr<Item>>(item));
+    action->setUserAction(true);
+    leader->addAction(std::move(action));
+    _console.printLine("usehealitem " + item->tag() + " by " + leader->tag());
 }
 
 } // namespace game

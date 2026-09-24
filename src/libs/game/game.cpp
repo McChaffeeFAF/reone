@@ -688,6 +688,7 @@ void Game::initConsole() {
     registerConsoleCommand("switchleader", "switch the party leader as Tab does, until <tag> leads: switchleader [tag]", &Game::consoleSwitchLeader);
     registerConsoleCommand("useskill", "use a skill on a target as the target menu does: useskill <security|demolitions|computeruse|repair|treatinjury|...> <id|tag> [@actor]", &Game::consoleUseSkill);
     registerConsoleCommand("giveloot", "create a droppable item on an object as CreateItemOnObject does: giveloot <id|tag> <item template> [stack]", &Game::consoleGiveLoot);
+    registerConsoleCommand("usehealitem", "use the n-th healing item as the action bar does: usehealitem [n]", &Game::consoleUseHealItem);
 
     if (_options.game.developer) {
         registerConsoleCommand("minigameinfo", "print minigame metadata for current area", &Game::consoleMiniGameInfo);

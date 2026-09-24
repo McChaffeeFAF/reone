@@ -1356,6 +1356,7 @@ private:
     void consoleSwitchLeader(const ConsoleArgs &tokens);
     void consoleUseSkill(const ConsoleArgs &tokens);
     void consoleGiveLoot(const ConsoleArgs &tokens);
+    void consoleUseHealItem(const ConsoleArgs &tokens);
 
     // END Console commands
 };
