@@ -3243,3 +3243,21 @@ TEST(CreatureSavingThrows, each_save_uses_its_governing_ability) {
     EXPECT_EQ(harness.pc->getEffectiveAbilityModifier(Ability::Dexterity), 3);
     EXPECT_EQ(harness.pc->getEffectiveAbilityModifier(Ability::Wisdom), -2);
 }
+
+TEST(CreatureMovementSpeed, speeds_come_from_creaturespeed_by_movement_rate) {
+    NavigationHarness harness;
+    resource::TwoDA::Builder builder;
+    builder.columns({"label", "2daname", "walkrate", "runrate"});
+    builder.row({"PC_Movement", "PLAYER", "3.20", "5.40"});
+    builder.row({"Immobile", "NOMOVE", "0.00", "0.00"});
+    std::shared_ptr<resource::TwoDA> speeds(builder.build());
+    EXPECT_CALL(harness.engine.resourceModule().twoDas(), get("creaturespeed"))
+        .WillRepeatedly(Return(speeds));
+
+    harness.pc->setWalkRate(0); // retail saves record the PC with rate 0
+    EXPECT_FLOAT_EQ(harness.pc->runSpeed(), 5.4f);
+    EXPECT_FLOAT_EQ(harness.pc->walkSpeed(), 3.2f);
+
+    harness.pc->setWalkRate(1); // Immobile
+    EXPECT_FLOAT_EQ(harness.pc->runSpeed(), 0.0f);
+}

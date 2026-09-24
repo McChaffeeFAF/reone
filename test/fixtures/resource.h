@@ -107,6 +107,19 @@ public:
 
 class MockTwoDAs : public ITwoDAs, boost::noncopyable {
 public:
+    MockTwoDAs() {
+        allowAnyLookup();
+    }
+
+    // Any table may be requested and is absent unless a test supplies it
+    // (its own EXPECT_CALL/ON_CALL takes precedence). This keeps incidental
+    // lookups, e.g. creaturespeed.2da during movement, from failing tests
+    // that set expectations only for other tables. The shared testEngine()
+    // mock outlives tests, so call this again after VerifyAndClearExpectations.
+    void allowAnyLookup() {
+        EXPECT_CALL(*this, get(::testing::_)).Times(::testing::AnyNumber());
+    }
+
     MOCK_METHOD(void, clear, (), (override));
     MOCK_METHOD(std::shared_ptr<TwoDA>, get, (const std::string &key), (override));
 };

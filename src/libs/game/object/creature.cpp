@@ -611,6 +611,49 @@ void Creature::loadFromBlueprint(const std::string &resRef) {
     loadAppearance();
 }
 
+void Creature::resolveMovementSpeeds() const {
+    if (_resolvedForRate == _walkRate && _resolvedForAppearance == static_cast<int>(_appearance)) {
+        return;
+    }
+    _resolvedForRate = _walkRate;
+    _resolvedForAppearance = static_cast<int>(_appearance);
+    // Fallback: the animation distances, which is what reone used before.
+    _resolvedWalkSpeed = _walkSpeed;
+    _resolvedRunSpeed = _runSpeed;
+
+    std::shared_ptr<TwoDA> speeds(_services.resource.twoDas.get("creaturespeed"));
+    if (!speeds) {
+        return;
+    }
+    static constexpr int kDefaultMovementRate = 7;
+    int row = _walkRate;
+    if (row == kDefaultMovementRate) {
+        // "Default": the creaturespeed row named by the appearance's moverate.
+        row = 0;
+        for (int i = 0; i < speeds->getRowCount(); ++i) {
+            if (boost::iequals(speeds->getString(i, "2daname"), _appearanceMoveRate)) {
+                row = i;
+                break;
+            }
+        }
+    }
+    if (row < 0 || row >= speeds->getRowCount()) {
+        return;
+    }
+    _resolvedWalkSpeed = speeds->getFloat(row, "walkrate", _walkSpeed);
+    _resolvedRunSpeed = speeds->getFloat(row, "runrate", _runSpeed);
+}
+
+float Creature::walkSpeed() const {
+    resolveMovementSpeeds();
+    return _resolvedWalkSpeed;
+}
+
+float Creature::runSpeed() const {
+    resolveMovementSpeeds();
+    return _resolvedRunSpeed;
+}
+
 void Creature::loadAppearanceProperties() {
     std::shared_ptr<TwoDA> appearances(_services.resource.twoDas.get("appearance"));
     if (!appearances) {
@@ -618,8 +661,12 @@ void Creature::loadAppearanceProperties() {
     }
 
     _modelType = parseModelType(appearances->getString(_appearance, "modeltype"));
-    _walkSpeed = appearances->getFloat(_appearance, "walkdist", 1.0f);
-    _runSpeed = appearances->getFloat(_appearance, "rundist", 1.0f);
+    _walkSpeed = appearances->getFloat(_appearance, "driveanimwalk",
+                                       appearances->getFloat(_appearance, "walkdist", 1.0f));
+    _runSpeed = appearances->getFloat(_appearance, "driveanimrun",
+                                      appearances->getFloat(_appearance, "rundist", 1.0f));
+    _appearanceMoveRate = boost::to_lower_copy(appearances->getString(_appearance, "moverate"));
+    _resolvedForAppearance = -1;
     float personalSpace = appearances->getFloat(_appearance, "perspace", 0.6f);
     _creaturePersonalSpace = appearances->getFloat(_appearance, "creperspace", personalSpace);
     _size = static_cast<CreatureSize>(appearances->getInt(
@@ -930,7 +977,15 @@ void Creature::updateModelAnimation() {
             // frame. Living poses keep looping and blending.
             int animFlags = _dead ? AnimationFlags::propagate
                                   : (AnimationFlags::loopBlend | AnimationFlags::propagate);
-            model->playAnimation(*anim, nullptr, AnimationProperties::fromFlags(animFlags));
+            AnimationProperties properties = AnimationProperties::fromFlags(animFlags);
+            // Walk/run clips cover driveanim* metres per second; scale playback
+            // to the creature's actual speed so the feet match the ground.
+            if (_movementType == MovementType::Run && _runSpeed > 0.0f) {
+                properties.speed = runSpeed() / _runSpeed;
+            } else if (_movementType == MovementType::Walk && _walkSpeed > 0.0f) {
+                properties.speed = walkSpeed() / _walkSpeed;
+            }
+            model->playAnimation(*anim, nullptr, properties);
         }
 
         if (talkAnim) {

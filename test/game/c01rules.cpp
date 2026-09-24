@@ -531,6 +531,7 @@ TEST(RaceRules, playable_racial_type_follows_racialtypes_playerrace) {
     EXPECT_EQ(0, call(human->id()));
     EXPECT_EQ(0, call(elf->id()));
     testing::Mock::VerifyAndClearExpectations(&engine.resourceModule().twoDas());
+    engine.resourceModule().twoDas().allowAnyLookup();
 }
 
 TEST(EffectIconRules, set_effect_icon_links_the_icon_to_the_effect) {

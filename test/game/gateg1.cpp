@@ -172,6 +172,7 @@ TEST(GateG1Presentation, tutorial_window_pops_once) {
     EXPECT_FALSE(harness.game().showTutorialWindow(40));
 
     Mock::VerifyAndClearExpectations(&engine.resourceModule().twoDas());
+    engine.resourceModule().twoDas().allowAnyLookup();
     Mock::VerifyAndClearExpectations(&engine.resourceModule().strings());
 }
 
@@ -575,6 +576,7 @@ protected:
 
     void TearDown() override {
         Mock::VerifyAndClearExpectations(&testEngine().resourceModule().twoDas());
+        testEngine().resourceModule().twoDas().allowAnyLookup();
     }
 };
 

@@ -159,8 +159,12 @@ public:
     void setPresentation(const CreaturePresentation &presentation);
     uint16_t portraitId() const { return _portraitId; }
     std::shared_ptr<graphics::Texture> portrait() const { return _portrait; }
-    float walkSpeed() const { return _walkSpeed; }
-    float runSpeed() const { return _runSpeed; }
+    // Movement speeds in m/s from creaturespeed.2da, selected by the
+    // creature's movement rate (7 = the appearance's moverate row).
+    float walkSpeed() const;
+    float runSpeed() const;
+    int walkRate() const { return _walkRate; }
+    void setWalkRate(int rate) { _walkRate = rate; }
     float creaturePersonalSpace() const { return _creaturePersonalSpace; }
     CreatureSize size() const { return _size; }
     CreatureAttributes &attributes() { return _attributes; }
@@ -661,8 +665,16 @@ private:
     Timer _stuckTimer;
     glm::vec3 _stuckForce;
 
+    // Distances the walk/run animations cover per second at normal playback
+    // (appearance.2da driveanim*); playback is scaled to the actual speed.
     float _walkSpeed {0.0f};
     float _runSpeed {0.0f};
+    std::string _appearanceMoveRate;
+    mutable float _resolvedWalkSpeed {0.0f};
+    mutable float _resolvedRunSpeed {0.0f};
+    mutable int _resolvedForRate {-1};
+    mutable int _resolvedForAppearance {-1};
+    void resolveMovementSpeeds() const;
     float _creaturePersonalSpace {0.6f};
     CreatureSize _size {CreatureSize::Invalid};
     MovementType _movementType {MovementType::None};
