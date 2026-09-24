@@ -37,12 +37,13 @@ namespace game {
 
 static std::string g_attackIcon("i_attack");
 
-void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, ServicesView &services) {
+void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, ServicesView &services,
+                             resource::ITextures &guiTextures) {
     std::shared_ptr<graphics::Texture> texture;
 
     switch (action.type) {
     case ActionType::AttackObject:
-        texture = services.resource.textures.get(g_attackIcon, graphics::TextureUsage::GUI);
+        texture = guiTextures.get(g_attackIcon, graphics::TextureUsage::GUI);
         break;
     case ActionType::UseFeat: {
         std::shared_ptr<Feat> feat(services.game.feats.get(action.feat));

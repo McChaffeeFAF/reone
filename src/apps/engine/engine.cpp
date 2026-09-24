@@ -26,6 +26,7 @@
 #include "reone/graphics/window.h"
 #include "reone/resource/exception/notfound.h"
 #include "reone/resource/gameprobe.h"
+#include "reone/resource/presentationresources.h"
 #include "reone/system/stream/fileoutput.h"
 #include "reone/system/stringutil.h"
 
@@ -128,6 +129,7 @@ void Engine::init() {
         *_graphicsModule,
         *_audioModule,
         *_scriptModule);
+    configureHudPresentation(gameId);
     _sceneModule = std::make_unique<SceneModule>(
         _options.graphics,
         *_resourceModule,
@@ -201,6 +203,29 @@ void Engine::init() {
         _channel = std::make_unique<ControlChannel>();
         _channel->start(_options.controlPort);
     }
+}
+
+/**
+ * A K2 HUD in a K1 session reads K2's GUI resources from a second install.
+ * Asking for it without a usable install is an error at startup, not a HUD
+ * that half-loads with missing art.
+ */
+void Engine::configureHudPresentation(resource::GameID gameId) {
+    auto hud = _options.game.hud;
+    if (hud == game::HudProfile::K1 && gameId == resource::GameID::TSL) {
+        throw std::runtime_error("--hud k1 is not supported in a K2 session");
+    }
+    if (hud != game::HudProfile::K2 || gameId != resource::GameID::KotOR) {
+        return;
+    }
+    const auto &k2Path = _options.game.k2Path;
+    if (k2Path.empty()) {
+        throw std::runtime_error("--hud k2 in a K1 session needs --k2game <K2 install directory>");
+    }
+    if (!resource::isK2Install(k2Path)) {
+        throw std::runtime_error("--k2game is not a K2 install (chitin.key and swkotor2.exe expected): " + k2Path.string());
+    }
+    _resourceModule->setK2PresentationPath(k2Path);
 }
 
 void Engine::deinit() {

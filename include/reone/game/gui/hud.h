@@ -41,7 +41,7 @@ class HUD : public GameGUI {
 
 public:
     HUD(Game &game, ServicesView &services) :
-        GameGUI(game, services),
+        GameGUI(game, services, PresentationFamily::Hud),
         _select(game, services),
         _actionBar(game, services),
         _areaTransition(nullptr) {
@@ -56,6 +56,14 @@ public:
     BarkBubble &barkBubble() const { return *_barkBubble; }
 
     void activateStatusSummaryIndicator(StatusSummaryCategory category);
+    /** Acknowledges a visible status summary as its OK button does. */
+    bool dismissStatusSummary() {
+        if (!_statusSummary || !_statusSummary->isVisible()) {
+            return false;
+        }
+        _statusSummary->dismiss();
+        return true;
+    }
     void resetStatusSummaryPresentation();
 
     /** Exposes representative HUD state for the scripted gallery fixture. */
@@ -65,8 +73,15 @@ public:
     /** Clears capture-only HUD and bark state before the next gallery scene. */
     void clearCapturePresentation();
 
+    /**
+     * The tags a HUD layout is expected to author, for a K2 (tsl) or K1
+     * layout. The HUD tolerates any of them missing.
+     */
+    static std::vector<std::string> expectedTags(bool tsl);
+
 private:
     friend class HUDTestAccess;
+    friend class HUDTagTestAccess;
 
     struct Controls {
         std::shared_ptr<gui::Button> BTN_ABI;
@@ -272,6 +287,7 @@ private:
         _controls.TB_STEALTH = findControl<gui::ToggleButton>("TB_STEALTH");
     }
 
+    void updatePartyPresentation();
     void toggleCombat(bool enabled);
     void refreshActionQueueItems() const;
     void updateTransitionPresentation();

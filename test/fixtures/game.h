@@ -314,6 +314,10 @@ public:
     static void setSnapshotObjectId(Object &object, uint32_t objectId);
     static void setSnapshotEquipment(
         Creature &creature, int slot, std::shared_ptr<Item> item);
+    // Load only a saved creature's inventory and equipment lists.
+    static void deserializeSavedEquipment(
+        Creature &creature, const resource::Gff &gff,
+        const SerializedIdentityContext &identityContext);
     // Stand in for a save record that reports the creature as already spawned.
     static void markSpawnScriptFired(Creature &creature);
     static void setSnapshotDoorState(Door &door, DoorState state);

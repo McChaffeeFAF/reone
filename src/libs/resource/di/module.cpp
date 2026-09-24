@@ -124,9 +124,66 @@ void ResourceModule::init() {
         *_ltrs,
         *_shaders,
         *_director);
+
+    if (!_k2PresentationPath.empty()) {
+        initK2Presentation();
+    }
+}
+
+void ResourceModule::initK2Presentation() {
+    auto backend = std::make_unique<Resources>();
+    mountK2PresentationSources(*backend, _k2PresentationPath);
+    // Harness replacements apply to the K2 set too, through the same store.
+    _k2Resources = std::make_unique<LayeredPresentationResources>(
+        std::make_unique<ReplacementResources>(std::move(backend), *_replacements),
+        *_resources);
+    _k2Gffs = std::make_unique<Gffs>(*_k2Resources);
+    _k2Textures = std::make_unique<Textures>(_graphicsOpt, *_k2Resources);
+    _k2Textures->init();
+    _k2Fonts = std::make_unique<Fonts>(
+        _graphics.context(),
+        _graphics.meshRegistry(),
+        _graphics.shaderRegistry(),
+        _graphics.statistic(),
+        *_k2Textures,
+        _graphics.uniforms());
+    // K2 GUI files carry K2 strrefs.
+    _k2Strings = std::make_unique<Strings>();
+    _k2Strings->init(_k2PresentationPath);
+
+    _k2Services = std::make_unique<ResourceServices>(
+        *_k2Gffs,
+        *_k2Resources,
+        *_replacements,
+        *_k2Strings,
+        *_twoDas,
+        *_scripts,
+        *_movies,
+        *_audioClips,
+        *_cursors,
+        *_k2Fonts,
+        *_lips,
+        *_models,
+        *_k2Textures,
+        *_walkmeshes,
+        *_dialogs,
+        *_layouts,
+        *_paths,
+        *_soundSets,
+        *_visibilities,
+        *_ltrs,
+        *_shaders,
+        *_director);
 }
 
 void ResourceModule::deinit() {
+    _k2Services.reset();
+    _k2Strings.reset();
+    _k2Fonts.reset();
+    _k2Textures.reset();
+    _k2Gffs.reset();
+    _k2Resources.reset();
+
     _services.reset();
 
     _director.reset();

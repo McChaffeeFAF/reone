@@ -81,17 +81,22 @@ SelectionOverlay::SelectionOverlay(
 }
 
 void SelectionOverlay::init() {
-    _font = _services.resource.fonts.get("dialogfont16x16");
-    _friendlyReticle = _services.resource.textures.get("friendlyreticle", TextureUsage::GUI);
-    _friendlyReticle2 = _services.resource.textures.get("friendlyreticle2", TextureUsage::GUI);
-    _hostileReticle = _services.resource.textures.get("hostilereticle", TextureUsage::GUI);
-    _hostileReticle2 = _services.resource.textures.get("hostilereticle2", TextureUsage::GUI);
-    _friendlyScroll = _services.resource.textures.get("lbl_miscroll_f", TextureUsage::GUI);
-    _hostileScroll = _services.resource.textures.get("lbl_miscroll_h", TextureUsage::GUI);
-    _hilightedScroll = _services.resource.textures.get("lbl_miscroll_hi", TextureUsage::GUI);
-    _actionArrow = _services.resource.textures.get("lbl_miarr_1", TextureUsage::GUI);
-    _hilightedActionArrow = _services.resource.textures.get("lbl_miarr_2", TextureUsage::GUI);
-    _reticleHeight = _friendlyReticle2->height();
+    // Reticles, the title scroll and the action arrows are HUD art, so they
+    // follow the HUD profile (K2 art in a K2 HUD, even in a K1 session).
+    auto presentation = _game.hudPresentation();
+    _presentationTSL = presentation.isTSL();
+    auto &textures = presentation.resource.textures;
+    _font = presentation.resource.fonts.get("dialogfont16x16");
+    _friendlyReticle = textures.get("friendlyreticle", TextureUsage::GUI);
+    _friendlyReticle2 = textures.get("friendlyreticle2", TextureUsage::GUI);
+    _hostileReticle = textures.get("hostilereticle", TextureUsage::GUI);
+    _hostileReticle2 = textures.get("hostilereticle2", TextureUsage::GUI);
+    _friendlyScroll = textures.get("lbl_miscroll_f", TextureUsage::GUI);
+    _hostileScroll = textures.get("lbl_miscroll_h", TextureUsage::GUI);
+    _hilightedScroll = textures.get("lbl_miscroll_hi", TextureUsage::GUI);
+    _actionArrow = textures.get("lbl_miarr_1", TextureUsage::GUI);
+    _hilightedActionArrow = textures.get("lbl_miarr_2", TextureUsage::GUI);
+    _reticleHeight = _friendlyReticle2 ? _friendlyReticle2->height() : 0;
 }
 
 bool SelectionOverlay::handle(const input::Event &event) {
@@ -338,7 +343,7 @@ void SelectionOverlay::renderTitleBar() {
     const GraphicsOptions &opts = _game.options().graphics;
     float scale = layoutScale();
     float titleScale = scale * kObjectTitleScale;
-    float fontScale = titleScale * opts.guiTextScale * (_game.isTSL() ? 1.0f : kK1CombatTextScale);
+    float fontScale = titleScale * opts.guiTextScale * (_presentationTSL ? 1.0f : kK1CombatTextScale);
     float barWidth = kTitleBarWidth * titleScale;
     float barHeight = _font->height() * fontScale + kTitleBarPadding * titleScale;
     float reticleHeight = _reticleHeight * scale;
@@ -509,7 +514,7 @@ void SelectionOverlay::renderActionIcon(int index) {
     transform = glm::translate(transform, glm::vec3(frameX, y, 0.0f));
     transform = glm::scale(transform, glm::vec3(kActionWidth * scale, kActionWidth * scale, 1.0f));
 
-    renderContextActionIcon(action, transform, _services);
+    renderContextActionIcon(action, transform, _services, _game.hudPresentation().resource.textures);
 }
 
 float SelectionOverlay::layoutScale() const {
@@ -520,7 +525,7 @@ float SelectionOverlay::layoutScale() const {
 glm::vec3 SelectionOverlay::getColorFromSelectedObject() const {
     static glm::vec3 red(1.0f, 0.0f, 0.0f);
 
-    auto guiColorBase = _game.isTSL() ? kTSLGUIColorBase : kGUIColorBase;
+    auto guiColorBase = _presentationTSL ? kTSLGUIColorBase : kGUIColorBase;
 
     return (_selectedObject && _selectedHostile) ? red : guiColorBase;
 }

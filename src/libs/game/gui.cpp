@@ -21,11 +21,27 @@
 namespace reone::game {
 
 GameGUI::GameGUI(Game &game, ServicesView &services) :
-    PresentationGUI(game.gameId(), game.options().graphics,
-                    {services.gui.guis, services.resource.textures,
+    GameGUI(game, services, PresentationFamily::Menu) {
+}
+
+static HudPresentationServices presentationFor(Game &game, ServicesView &services, PresentationFamily family) {
+    if (family == PresentationFamily::Hud) {
+        return game.hudPresentation();
+    }
+    return {game.gameId(), services.gui.guis, services.resource};
+}
+
+GameGUI::GameGUI(Game &game, ServicesView &services, PresentationFamily family) :
+    GameGUI(game, services, presentationFor(game, services, family)) {
+}
+
+GameGUI::GameGUI(Game &game, ServicesView &services, const HudPresentationServices &presentation) :
+    PresentationGUI(presentation.presentationId, game.options().graphics,
+                    {presentation.guis, presentation.resource.textures,
                      services.audio.mixer, services.game.guiSounds}),
     _game(game),
-    _services(services) {
+    _services(services),
+    _presentationResources(presentation.resource) {
 }
 
 } // namespace reone::game

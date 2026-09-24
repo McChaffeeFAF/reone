@@ -51,6 +51,7 @@
 #include "gui/partyselect.h"
 #include "gui/pazaak.h"
 #include "gui/saveload.h"
+#include "hudpresentation.h"
 #include "journal.h"
 #include "location.h"
 #include "messagelog.h"
@@ -250,6 +251,15 @@ public:
     std::string dumpObjectJson(const Object &object, bool withLocals) const;
     bool isTSL() const { return _gameId == resource::GameID::TSL; }
     resource::GameID gameId() const { return _gameId; }
+
+    /**
+     * The ID the HUD family presents as: the --hud profile, or the running
+     * game's ID by default. A K2 profile in a K1 session needs the K2 GUI set;
+     * without it the HUD stays K1.
+     */
+    resource::GameID hudPresentationId() const;
+    /** The presentation ID, GUI loader and GUI resources for the HUD family. */
+    HudPresentationServices hudPresentation() const;
 
     Camera *getActiveCamera() const;
 
@@ -1416,6 +1426,8 @@ private:
     void consolePickReply(const ConsoleArgs &tokens);
     void consoleTakeAll(const ConsoleArgs &tokens);
     void consoleEquipAuto(const ConsoleArgs &tokens);
+    void consoleEquipSlot(const ConsoleArgs &tokens);
+    void consoleSwapWeapons(const ConsoleArgs &tokens);
     void consolePartySelect(const ConsoleArgs &tokens);
     void consoleSwitchLeader(const ConsoleArgs &tokens);
     void consoleUseSkill(const ConsoleArgs &tokens);

@@ -41,8 +41,12 @@ void ActionBar::addDescription(std::shared_ptr<gui::Label> desc,
     _desc = desc;
     _descBg = background;
 
-    _desc->setVisible(false);
-    _descBg->setVisible(false);
+    if (_desc) {
+        _desc->setVisible(false);
+    }
+    if (_descBg) {
+        _descBg->setVisible(false);
+    }
 }
 
 void ActionBar::addSlot(std::shared_ptr<gui::Button> button,
@@ -153,6 +157,9 @@ static std::string getDescription(const ContextAction &action, const Creature &c
 
 void ActionBar::update() {
     std::shared_ptr<Creature> leader = _game.party().getLeader();
+    if (!leader) {
+        return;
+    }
     const ItemAttributes &itemAttrs = leader->itemAttributes();
 
     for (size_t i = 0; i < _slots.size(); ++i) {
@@ -210,11 +217,17 @@ void ActionBar::update() {
 
         showDesc = true;
         const ContextAction &selectedAction = slot.actions[slot.indexSelected];
-        _desc->setTextMessage(getDescription(selectedAction, *leader));
+        if (_desc) {
+            _desc->setTextMessage(getDescription(selectedAction, *leader));
+        }
     }
 
-    _desc->setVisible(showDesc);
-    _descBg->setVisible(showDesc);
+    if (_desc) {
+        _desc->setVisible(showDesc);
+    }
+    if (_descBg) {
+        _descBg->setVisible(showDesc);
+    }
 }
 
 void ActionBar::render(float layoutScale) {
@@ -235,7 +248,8 @@ void ActionBar::render(float layoutScale) {
         glm::mat4 transform(1.0f);
         transform = glm::translate(transform, glm::vec3(x, y, 0.0f));
         transform = glm::scale(transform, glm::vec3(iconSize, iconSize, 1.0f));
-        renderContextActionIcon(actions[slot.slot.indexSelected], transform, _services);
+        renderContextActionIcon(actions[slot.slot.indexSelected], transform, _services,
+                                _game.hudPresentation().resource.textures);
     }
 }
 

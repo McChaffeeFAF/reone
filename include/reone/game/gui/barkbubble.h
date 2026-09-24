@@ -31,7 +31,7 @@ namespace game {
 class BarkBubble : public GameGUI {
 public:
     BarkBubble(Game &game, ServicesView &services) :
-        GameGUI(game, services) {
+        GameGUI(game, services, PresentationFamily::Hud) {
         _resRef = guiResRef("barkbubble");
     }
 

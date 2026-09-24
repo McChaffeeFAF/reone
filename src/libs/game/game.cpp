@@ -687,6 +687,8 @@ void Game::initConsole() {
     registerConsoleCommand("pickreply", "pick the conversation reply at a list row, as clicking it does: pickreply <row>", &Game::consolePickReply);
     registerConsoleCommand("takeall", "take every item from the open container, as its OK button does", &Game::consoleTakeAll);
     registerConsoleCommand("equipauto", "equip inventory items into empty slots: equipauto [@id|tag]", &Game::consoleEquipAuto);
+    registerConsoleCommand("equipslot", "equip an inventory item into a named or numbered slot, as the equipment screen does: equipslot <item tag|template> <slot|rightweapon2|leftweapon2|...> [@id|tag]", &Game::consoleEquipSlot);
+    registerConsoleCommand("swapweapons", "switch weapon sets as the HUD's swap button does: swapweapons [@id|tag]", &Game::consoleSwapWeapons);
     registerConsoleCommand("partyselect", "add NPCs on the party selection screen and press Done: partyselect available|<npc>...", &Game::consolePartySelect);
     registerConsoleCommand("switchleader", "switch the party leader as Tab does, until <tag> leads: switchleader [tag]", &Game::consoleSwitchLeader);
     registerConsoleCommand("useskill", "use a skill on a target as the target menu does: useskill <security|demolitions|computeruse|repair|treatinjury|...> <id|tag> [@actor]", &Game::consoleUseSkill);
@@ -6125,7 +6127,16 @@ void Game::consoleShowBark(const ConsoleArgs &args) {
 
 void Game::consoleSkipMovie(const ConsoleArgs &args) {
     consoleCheckUsage(args, 0, 0, "");
+    if (!_movie) {
+        return;
+    }
+    // End the movie as finishing it does. Leaving the movie override set froze
+    // the global fade at whatever it was when the movie started, so a skipped
+    // opening left the whole session behind an opaque fade.
     _movie.reset();
+    _globalFade.setMovieOverride(false);
+    _timingDiscontinuity = true;
+    playNextModuleTransitionMovie();
 }
 
 void Game::consoleShowPopup(const ConsoleArgs &args) {
@@ -7097,6 +7108,32 @@ void Game::consoleShowPath(const ConsoleArgs &args) {
     consoleCheckUsage(args, 1, 1, "1|0");
     bool show = args.get<int>(1).value();
     setShowPath(show);
+}
+
+resource::GameID Game::hudPresentationId() const {
+    switch (_options.game.hud) {
+    case HudProfile::K1:
+        // A K1 HUD in a K2 session has no resource set; the engine rejects it.
+        return _gameId;
+    case HudProfile::K2:
+        if (_gameId == resource::GameID::TSL || _services.gui.k2Guis) {
+            return resource::GameID::TSL;
+        }
+        return _gameId;
+    case HudProfile::Default:
+    default:
+        return _gameId;
+    }
+}
+
+HudPresentationServices Game::hudPresentation() const {
+    auto id = hudPresentationId();
+    bool k2Set = id == resource::GameID::TSL && _gameId != resource::GameID::TSL &&
+                 _services.gui.k2Guis && _services.gui.k2Resources;
+    if (k2Set) {
+        return {id, *_services.gui.k2Guis, *_services.gui.k2Resources};
+    }
+    return {id, _services.gui.guis, _services.resource};
 }
 
 } // namespace game

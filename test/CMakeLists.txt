@@ -61,6 +61,8 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/globalfade.cpp
     ${TESTS_SOURCE_DIR}/game/interaction.cpp
     ${TESTS_SOURCE_DIR}/game/equipmentoperation.cpp
+    ${TESTS_SOURCE_DIR}/game/hudtags.cpp
+    ${TESTS_SOURCE_DIR}/game/weaponsets.cpp
     ${TESTS_SOURCE_DIR}/game/effect.cpp
     ${TESTS_SOURCE_DIR}/game/entrylifecycle.cpp
     ${TESTS_SOURCE_DIR}/game/fixedtick.cpp
@@ -124,6 +126,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/resource/moduleloading.cpp
     ${TESTS_SOURCE_DIR}/resource/modulemount.cpp
     ${TESTS_SOURCE_DIR}/resource/modulepolicy.cpp
+    ${TESTS_SOURCE_DIR}/resource/presentationresources.cpp
     ${TESTS_SOURCE_DIR}/resource/replacements.cpp
     ${TESTS_SOURCE_DIR}/resource/format/2dareader.cpp
     ${TESTS_SOURCE_DIR}/resource/format/2dawriter.cpp

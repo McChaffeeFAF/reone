@@ -33,6 +33,7 @@
 
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/equipitem.h"
+#include "reone/game/action/switchweapons.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetoobject.h"
 #include "reone/game/action/useskill.h"
@@ -486,6 +487,11 @@ void Game::consoleCloseScreen(const ConsoleArgs &args) {
     if (!parsed.positional.empty() || parsed.actor) {
         throw std::runtime_error("Usage: closescreen");
     }
+    // A status summary over the HUD is acknowledged as its OK button does.
+    if (_screen == Screen::InGame && _hud && _hud->dismissStatusSummary()) {
+        _console.printLine("closescreen: status summary acknowledged");
+        return;
+    }
     // Leaves a container or in-game menu the way its Close button does.
     if (_screen != Screen::Container && _screen != Screen::InGameMenu) {
         _console.printLine("closescreen: nothing to close");
@@ -552,6 +558,76 @@ void Game::consoleEquipAuto(const ConsoleArgs &args) {
         }
     }
     _console.printLine("equipauto:" + (equipped.empty() ? std::string(" nothing") : equipped));
+}
+
+void Game::consoleEquipSlot(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() != 2) {
+        throw std::runtime_error("Usage: equipslot <item tag|template> <slot> [@id|tag]");
+    }
+    static const std::map<std::string, int> kSlots {
+        {"head", InventorySlots::head}, {"body", InventorySlots::body},
+        {"hands", InventorySlots::hands}, {"rightweapon", InventorySlots::rightWeapon},
+        {"leftweapon", InventorySlots::leftWeapon}, {"leftarm", InventorySlots::leftArm},
+        {"rightarm", InventorySlots::rightArm}, {"implant", InventorySlots::implant},
+        {"belt", InventorySlots::belt}, {"rightweapon2", InventorySlots::rightWeapon2},
+        {"leftweapon2", InventorySlots::leftWeapon2}};
+    auto slotName = boost::to_lower_copy(parsed.positional[1]);
+    int slot;
+    if (auto named = kSlots.find(slotName); named != kSlots.end()) {
+        slot = named->second;
+    } else {
+        slot = std::stoi(slotName);
+        bool known = std::any_of(kSlots.begin(), kSlots.end(), [slot](const auto &entry) { return entry.second == slot; });
+        if (!known) {
+            throw std::runtime_error("equipslot: unknown slot " + parsed.positional[1]);
+        }
+    }
+    auto actor = findConsoleActor(parsed.actor);
+    auto wanted = boost::to_lower_copy(parsed.positional[0]);
+    // Items live in the actor's own inventory or, for the party, in the shared
+    // inventory the equipment screen lists.
+    std::shared_ptr<Item> found;
+    auto matches = [&wanted](const std::shared_ptr<Item> &item) {
+        return item && !item->isEquipped() &&
+               (boost::to_lower_copy(item->tag()) == wanted ||
+                boost::to_lower_copy(item->blueprintResRef()) == wanted);
+    };
+    for (auto &item : actor->items()) {
+        if (matches(item)) {
+            found = item;
+            break;
+        }
+    }
+    if (!found) {
+        if (auto shared = _party.sharedInventoryReceiver(actor)) {
+            for (auto &item : shared->items()) {
+                if (matches(item)) {
+                    found = item;
+                    break;
+                }
+            }
+        }
+    }
+    if (!found) {
+        throw std::runtime_error("equipslot: no unequipped item " + parsed.positional[0]);
+    }
+    // The same action the equipment screen issues.
+    actor->addAction(newAction<EquipItemAction>(found, slot, true));
+    _console.printLine("equipslot " + found->tag() + "@" + std::to_string(slot) + " by " + actor->tag());
+}
+
+void Game::consoleSwapWeapons(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (!parsed.positional.empty()) {
+        throw std::runtime_error("Usage: swapweapons [@id|tag]");
+    }
+    auto actor = findConsoleActor(parsed.actor);
+    // Same request as the HUD's swap-weapons button.
+    requestWeaponSwitch(*this, *actor);
+    _console.printLine("swapweapons by " + actor->tag() + (actor->isInCombat() ? " (queued, in combat)" : ""));
 }
 
 void Game::consolePartySelect(const ConsoleArgs &args) {

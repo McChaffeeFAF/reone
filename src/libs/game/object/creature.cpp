@@ -1375,6 +1375,62 @@ std::shared_ptr<Item> Creature::getEquippedItem(int slot) const {
     return equipped != _equipment.end() ? equipped->second : nullptr;
 }
 
+bool Creature::swapWeaponSets() {
+    static constexpr std::array<std::pair<int, int>, 2> kPairs {{
+        {InventorySlots::rightWeapon, InventorySlots::rightWeapon2},
+        {InventorySlots::leftWeapon, InventorySlots::leftWeapon2},
+    }};
+    std::set<const Object *> moved;
+    auto replacementEquipment = _equipment;
+    for (auto [active, stowed] : kPairs) {
+        auto activeItem = getEquippedItem(active);
+        auto stowedItem = getEquippedItem(stowed);
+        replacementEquipment.erase(active);
+        replacementEquipment.erase(stowed);
+        if (activeItem) {
+            moved.insert(activeItem.get());
+            replacementEquipment[stowed] = activeItem;
+        }
+        if (stowedItem) {
+            moved.insert(stowedItem.get());
+            replacementEquipment[active] = stowedItem;
+        }
+    }
+    if (moved.empty()) {
+        return false;
+    }
+
+    // Item properties are live only in the active set, so every moved item's
+    // equipped effects are rebuilt from its new slot.
+    std::deque<EffectInstance> replacementEffects;
+    for (const EffectInstance &effect : effects()) {
+        auto creator = effect.boundCreator();
+        if (effect.durationType() == DurationType::Equipped && creator &&
+            moved.count(creator.get()) != 0) {
+            continue;
+        }
+        replacementEffects.push_back(effect);
+    }
+    for (auto [active, stowed] : kPairs) {
+        if (auto item = replacementEquipment.count(active) ? replacementEquipment.at(active) : nullptr) {
+            appendEquippedItemEffects(replacementEffects, active, item);
+        }
+    }
+
+    for (auto [active, stowed] : kPairs) {
+        if (auto stowedNow = replacementEquipment.count(stowed) ? replacementEquipment.at(stowed) : nullptr) {
+            stowedNow->powerDown(_position);
+        }
+    }
+    _equipment = std::move(replacementEquipment);
+    replaceEffectState(std::move(replacementEffects));
+    updateEquipmentPresentation();
+    if (_sceneNode && _combatState.active) {
+        setLightsabersPowered(true, true);
+    }
+    return true;
+}
+
 bool Creature::isSlotEquipped(int slot) const {
     return _equipment.find(slot) != _equipment.end();
 }

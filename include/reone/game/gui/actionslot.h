@@ -20,6 +20,9 @@
 #include "reone/game/contextaction.h"
 
 namespace reone {
+namespace resource {
+class ITextures;
+}
 namespace game {
 
 struct ContextAction;
@@ -30,7 +33,13 @@ struct ActionSlot {
     size_t indexSelected {0};
 };
 
-void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, ServicesView &services);
+/**
+ * Draws the icon of a context action. GUI art (the attack icon) comes from
+ * guiTextures, the HUD profile's; content icons (feats, skills, powers, items)
+ * are the running game's.
+ */
+void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, ServicesView &services,
+                             resource::ITextures &guiTextures);
 
 } // namespace game
 } // namespace reone

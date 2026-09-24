@@ -71,6 +71,8 @@ private:
 
     Options &_options;
 
+    void configureHudPresentation(resource::GameID gameId);
+
     std::unique_ptr<game::OptionsView> _optionsView;
     std::unique_ptr<graphics::Window> _window;
 

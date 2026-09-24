@@ -45,11 +45,6 @@ static constexpr float kMapHeight = 256.0f;
 Map::Map(Game &game, ServicesView &services) :
     _game(game),
     _services(services) {
-    if (game.isTSL()) {
-        _arrowResRef = "mm_barrow_p";
-    } else {
-        _arrowResRef = "mm_barrow";
-    }
 }
 
 void Map::load(const std::string &area, const resource::generated::ARE_Map &map) {
@@ -75,7 +70,11 @@ void Map::loadTextures(const std::string &area) {
     _areaTexture = _services.resource.textures.get(resRef, TextureUsage::GUI);
 
     if (!_arrowTexture) {
-        _arrowTexture = _services.resource.textures.get(_arrowResRef, TextureUsage::GUI);
+        // The party-leader arrow is HUD art and follows the HUD profile; the
+        // area map itself is the running game's content.
+        auto presentation = _game.hudPresentation();
+        _arrowTexture = presentation.resource.textures.get(
+            presentation.isTSL() ? "mm_barrow_p" : "mm_barrow", TextureUsage::GUI);
     }
     if (!_noteTexture) {
         _noteTexture = _services.resource.textures.get("whitetarget", TextureUsage::GUI);

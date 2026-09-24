@@ -72,6 +72,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options_description descCommon;
     descCommon.add_options()                                                                                                    //
         ("game", value<std::string>(), "path to game directory")                                                                //
+        ("k2game", value<std::string>()->default_value(""), "path to a K2 install, read only for its GUI resources")            //
+        ("hud", value<std::string>()->default_value(""), "HUD presentation: k1 or k2; default follows the game")                //
         ("commands-file", value<std::string>()->default_value(""), "execute console commands from a file at startup")           //
         ("control-port", value<int>()->default_value(0), "accept console commands on 127.0.0.1 at this port; 0 disables")       //
         ("tickrate", value<int>()->default_value(options->game.tickRate), "fixed simulation rate, ticks per second")             //
@@ -124,6 +126,10 @@ std::unique_ptr<Options> OptionsParser::parse() {
 
     options->game.path = vars.count("game") > 0 ? std::filesystem::path(vars["game"].as<std::string>()) : std::filesystem::current_path();
     options->game.developer = vars["dev"].as<bool>();
+    if (auto k2game = vars["k2game"].as<std::string>(); !k2game.empty()) {
+        options->game.k2Path = std::filesystem::path(k2game);
+    }
+    options->game.hud = game::parseHudProfile(vars["hud"].as<std::string>());
     options->game.configurationPath = std::filesystem::absolute(kConfigFilename);
     options->game.menuPresentation = game::MenuPresentation::load(options->game.configurationPath);
     options->graphics.width = vars["width"].as<int>();
