@@ -87,6 +87,14 @@ public:
 
     const std::string &getOnEnter() const { return _onEnter; }
     const std::string &getOnExit() const { return _onExit; }
+    bool hasClickScript() const { return !_onClick.empty(); }
+    void setOnClick(std::string script) { _onClick = std::move(script); }
+
+    /**
+     * The party leader took the area transition: its OnClick runs in place of
+     * the default transition.
+     */
+    void runClickScript(uint32_t clickerId);
 
     const std::string &linkedToModule() const { return _linkedToModule; }
     const std::string &linkedTo() const { return _linkedTo; }
@@ -99,6 +107,7 @@ private:
     // Serializable
     std::string _onEnter;
     std::string _onExit;
+    std::string _onClick;
     std::string _onDisarm;
     std::string _onTrapTriggered;
 

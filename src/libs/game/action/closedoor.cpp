@@ -30,7 +30,11 @@ void CloseDoorAction::execute(std::shared_ptr<Action> self, Object &actor, float
 
     bool reached = !creatureActor || creatureActor->navigateTo(_door->position(), true, kDefaultMaxObjectDistance, dt);
     if (reached) {
+        bool wasShut = !_door->isOpen() && !_door->isOpening();
         _door->close();
+        if (!wasShut) {
+            _door->runClosedScript(actor.id());
+        }
         complete();
     }
 }

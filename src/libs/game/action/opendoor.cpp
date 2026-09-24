@@ -22,6 +22,7 @@
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object/door.h"
+#include "reone/game/party.h"
 #include "reone/game/script/runner.h"
 
 namespace reone {
@@ -46,6 +47,17 @@ void OpenDoorAction::execute(std::shared_ptr<Action> self, Object &actor, float 
         _door->onOpen(actor.id());
         complete();
         return;
+    }
+
+    // A party member who set out to open the door has reached it: the door's
+    // OnClick runs first; the usual open / fail-to-open handling follows.
+    if (_door->hasClickScript() && _game.party().isMember(actor)) {
+        auto door = _door;
+        door->runClickScript(actor.id());
+        if (!door->isRuntimeLive()) {
+            complete();
+            return;
+        }
     }
 
     tryUnlockDoorWithKey(_game, *_door, actor, _game.party());

@@ -94,6 +94,13 @@ public:
 
     void onOpen(uint32_t triggererId);
     void onFailToOpen(const Object &triggerer);
+    /** closerId shut the door: its OnClosed script. */
+    void runClosedScript(uint32_t closerId);
+    /** A party member who set out to open the door reached it: OnClick. */
+    void runClickScript(uint32_t clickerId);
+    bool hasClickScript() const { return !_onClick.empty(); }
+    /** A creature's physical attack against the door was resolved. */
+    void runMeleeAttackedScript(uint32_t attackerId);
 
     const std::string &getOnOpen() const { return _onOpen; }
     const std::string &getOnFailToOpen() const { return _onFailToOpen; }
@@ -109,6 +116,9 @@ public:
     const std::vector<glm::vec3> &linkedTransitionGeometry() const { return _linkedTransitionGeometry; }
 
     void setLocked(bool locked);
+    void setOnClosed(std::string script) { _onClosed = std::move(script); }
+    void setOnClick(std::string script) { _onClick = std::move(script); }
+    void setOnFailToOpen(std::string script) { _onFailToOpen = std::move(script); }
 
     // Walkmeshes
 

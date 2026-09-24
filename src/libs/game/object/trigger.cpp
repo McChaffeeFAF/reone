@@ -103,6 +103,7 @@ void Trigger::deserializeAll(
     gff.readResRef(_onHeartbeat, "ScriptHeartbeat");
     gff.readResRef(_onEnter, "ScriptOnEnter");
     gff.readResRef(_onExit, "ScriptOnExit");
+    gff.readResRef(_onClick, "OnClick");
     gff.readResRef(_onUserDefined, "ScriptUserDefine");
     gff.readResRef(_onTrapTriggered, "OnTrapTriggered");
     gff.readResRef(_onDisarm, "OnDisarm");
@@ -158,7 +159,6 @@ void Trigger::deserializeAll(
     }
 
     // Not handled:
-    // - OnClick
     // - CreatorId (IDs are not deserialized)
     // - Cursor
     // - PortraitId
@@ -231,6 +231,17 @@ void Trigger::addTenant(const std::shared_ptr<Object> &object) {
         {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
          {script::ArgKind::EnteringObject,
           script::Variable::ofObject(object->id())}});
+}
+
+void Trigger::runClickScript(uint32_t clickerId) {
+    if (_onClick.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(
+        _onClick,
+        {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
+         {script::ArgKind::ClickingObject, script::Variable::ofObject(clickerId)},
+         {script::ArgKind::EnteringObject, script::Variable::ofObject(clickerId)}});
 }
 
 void Trigger::removeTenant(const Object *object) {

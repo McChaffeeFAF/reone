@@ -1082,6 +1082,13 @@ void Creature::damage(
     playSound(SoundSetEntry::Dead);
     playAnimation(getDieAnimation());
     runDeathScript();
+
+    // A party member's death is also the module's player-death event.
+    if (_game.party().isMember(*this)) {
+        if (auto module = _game.module()) {
+            module->raisePlayerDeath(*this);
+        }
+    }
 }
 
 void Creature::updateCombat(float dt) {
@@ -1625,6 +1632,23 @@ void Creature::runDisturbedScript(InventoryDisturbType type, uint32_t disturberI
          {script::ArgKind::LastDisturbed, Variable::ofObject(disturberId)},
          {script::ArgKind::InventoryDisturbItem, Variable::ofObject(itemId)},
          {script::ArgKind::InventoryDisturbType, Variable::ofInt(static_cast<int>(type))}});
+}
+
+void Creature::finishRest() {
+    if (_currentHitPoints < maxHitPoints()) {
+        setCurrentHitPoints(maxHitPoints());
+    }
+    if (_currentForce < _forcePoints) {
+        _currentForce = _forcePoints;
+    }
+    runRestedScript();
+}
+
+void Creature::runRestedScript() {
+    if (_onRested.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(_onRested, _id);
 }
 
 void Creature::runEndDialogueScript() {
@@ -3874,6 +3898,7 @@ void Creature::deserializeAll(
     gff.readResRef(_onDisturbed, "ScriptDisturbed");
     gff.readResRef(_onEndRound, "ScriptEndRound");
     gff.readResRef(_onEndDialogue, "ScriptEndDialogu");
+    gff.readResRef(_onRested, "ScriptRested");
     gff.readResRef(_onDialogue, "ScriptDialogue");
     gff.readResRef(_onSpawn, "ScriptSpawn");
     gff.readResRef(_onDeath, "ScriptDeath");

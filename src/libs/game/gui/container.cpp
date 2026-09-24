@@ -27,6 +27,7 @@
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/object/module.h"
 #include "reone/game/party.h"
 
 using namespace reone::audio;
@@ -129,6 +130,14 @@ Object &ContainerGUI::container() const {
 }
 
 void ContainerGUI::close() {
+    // Leaving the screen shuts the container; its OnClosed runs in the tick.
+    if (auto container = _container.resolve()) {
+        if (auto placeable = dyn_cast<Placeable>(container)) {
+            if (auto leader = _game.party().getLeader()) {
+                placeable->signalClosed(leader->id());
+            }
+        }
+    }
     _game.openInGame();
 }
 
@@ -156,7 +165,6 @@ void ContainerGUI::switchMode() {
 
 void ContainerGUI::takeAll() {
     transferItemsToPlayer();
-    _game.openInGame();
 }
 
 void ContainerGUI::transferItemsToPlayer() {
@@ -227,6 +235,12 @@ void ContainerGUI::onItemDoubleClick(const std::string &tag) {
         newItem->setStackSize(1);
         container->addItem(newItem);
         itemId = newItem->id();
+    }
+    // The item left the party for the container.
+    if (auto module = _game.module()) {
+        if (auto given = _game.getObjectById(itemId)) {
+            module->raiseItemLost(*given, player->id());
+        }
     }
     if (last) {
         _game.destroyRuntimeObjectGraph(item);

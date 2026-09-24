@@ -126,6 +126,19 @@ bool transferItemAndSignalDisturbed(
     Object &receiver,
     uint32_t actorId);
 
+/**
+ * The module's item events for an item that moved during play from `from`
+ * to `to` (either may be null): item-acquired when it came into a party
+ * member's hands from outside the party, item-lost when it left the party.
+ * tag finds the stack the item merged into when it no longer exists.
+ */
+void raisePartyItemEvents(
+    Game &game,
+    const std::string &tag,
+    const std::shared_ptr<Item> &item,
+    Object *from,
+    Object *to);
+
 } // namespace game
 
 } // namespace reone

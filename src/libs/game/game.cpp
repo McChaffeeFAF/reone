@@ -699,7 +699,7 @@ void Game::initConsole() {
     registerConsoleCommand("untiltick", "hold command execution until the simulation reaches a tick: untiltick <tick>", &Game::consoleUntilTick);
     registerConsoleCommand("stepidle", "run ticks until a creature's action queue is empty: stepidle [@id|tag] [maxticks=300]", &Game::consoleStepIdle);
     registerConsoleCommand("tickstatus", "print the simulation tick, tick gate and gameplay random stream state", &Game::consoleTickStatus);
-    registerConsoleCommand("usehealitem", "use the n-th healing item as the action bar does: usehealitem [n]", &Game::consoleUseHealItem);
+    registerConsoleCommand("usehealitem", "use a healing item as the action bar does: usehealitem [n|item tag]", &Game::consoleUseHealItem);
     registerConsoleCommand("levelup", "level up the party leader as the level-up screen's Finish does, taking no new choices: levelup", &Game::consoleLevelUp);
 
     if (_options.game.developer) {
@@ -898,6 +898,13 @@ void Game::tick(float dt) {
     // deferred module transition handling, so save+transition in one script
     // deterministically captures the source module first.
     processPendingSave();
+
+    if (_endGameRequested) {
+        _endGameRequested = false;
+        info("Game: the game has ended; returning to the main menu");
+        openMainMenu();
+        return;
+    }
 
     if (_screen == Screen::PazaakBoard && _pazaakSession) {
         static constexpr float kPazaakOpponentEventDelay = 0.45f;
@@ -1837,6 +1844,7 @@ void Game::resetGame() {
     retireRuntimeSession();
 
     _quitRequested = false;
+    _endGameRequested = false;
     _globalStrings.clear();
     _globalBooleans.clear();
     _globalNumbers.clear();
@@ -2606,7 +2614,7 @@ void Game::loadDefaultParty() {
         std::shared_ptr<Creature> player =
             newCreatureFromBlueprint(member1);
         player->setTag(kObjectTagPlayer);
-        player->setImmortal(true);
+        player->setImmortal(_options.game.immortalPlayer);
         _party.addMember(kNpcPlayer, player);
         _party.setPlayer(player);
         _party.setActualPlayer(player);
@@ -2614,7 +2622,7 @@ void Game::loadDefaultParty() {
     if (!member2.empty()) {
         std::shared_ptr<Creature> companion =
             newCreatureFromBlueprint(member2);
-        companion->setImmortal(true);
+        companion->setImmortal(_options.game.immortalPlayer);
         companion->equip("g_w_dblsbr001");
         _party.addAvailableMember(0, companion);
         _party.addMember(0, companion);
@@ -2622,7 +2630,7 @@ void Game::loadDefaultParty() {
     if (!member3.empty()) {
         std::shared_ptr<Creature> companion =
             newCreatureFromBlueprint(member3);
-        companion->setImmortal(true);
+        companion->setImmortal(_options.game.immortalPlayer);
         _party.addAvailableMember(1, companion);
         _party.addMember(1, companion);
     }
@@ -3765,6 +3773,16 @@ void Game::updateMusic() {
 }
 
 void Game::loadNextModule() {
+    // The party leaves the module it is in: its OnClientLeave runs while it
+    // is still loaded. The script may redirect the transition.
+    if (_module) {
+        if (auto leader = _party.getLeader()) {
+            _module->runOnClientLeaveScript(*leader);
+        }
+        if (_nextModule.empty()) {
+            return;
+        }
+    }
     std::string target(_nextModule);
 
     // Capture the origin (current module + leader location) before the deferred

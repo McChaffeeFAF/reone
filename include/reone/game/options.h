@@ -76,6 +76,10 @@ struct GameOptions {
     // Start with the tick gate closed: the simulation advances only by ticks
     // a harness grants (step, stepidle, untiltick).
     bool tickGate {false};
+    // Developer option: the player character made at character generation
+    // (and the developer default party) survives 0 hit points. Retail player
+    // characters can die, so this is off by default.
+    bool immortalPlayer {false};
     // Most ticks one frame may run (scaled by game speed); overdue ticks past
     // this are dropped, so a stall cannot snowball.
     int maxTicksPerFrame {5};
