@@ -17,14 +17,31 @@
 
 #include "reone/game/action/castfakespellatobject.h"
 
+#include "reone/game/d20/spells.h"
+#include "reone/game/di/services.h"
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
 void CastFakeSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
-    // TODO: implement
+    // Conjure and cast presentation only (nwscript: "nothing else").
+    auto *caster = dyn_cast<Creature>(&actor);
+    if (!caster || !_target) {
+        complete();
+        return;
+    }
+    auto spell = _services.game.spells.get(_spell);
+    if (_cast.update(*caster, spell.get(), _target->position(), _services, dt)) {
+        complete();
+    }
+}
 
-    complete();
+void CastFakeSpellAtObjectAction::cancel(std::shared_ptr<Action> self, Object &actor) {
+    if (auto *caster = dyn_cast<Creature>(&actor)) {
+        _cast.cancel(*caster);
+    }
 }
 
 } // namespace game

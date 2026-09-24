@@ -374,14 +374,20 @@ void DialogGUI::loadCurrentSpeaker() {
     _currentSpeaker = speaker;
 
     // Make current speaker face the player, and vice versa
+    // SetLockOrientationInDialog keeps a participant's facing.
     if (speaker) {
+        const DialogLocks &locks = _game.dialogLocks();
         std::shared_ptr<Creature> player(_game.party().player());
-        player->face(*speaker);
+        if (!locks.isOrientationLocked(player->id())) {
+            player->face(*speaker);
+        }
 
         auto speakerCreature = std::dynamic_pointer_cast<Creature>(speaker);
         if (speakerCreature) {
             speakerCreature->startTalking(_lipAnimation);
-            speakerCreature->face(*player);
+            if (!locks.isOrientationLocked(speakerCreature->id())) {
+                speakerCreature->face(*player);
+            }
         }
     }
 }

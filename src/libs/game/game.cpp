@@ -61,6 +61,7 @@
 #include "reone/gui/gui.h"
 #include "reone/movie/format/bikreader.h"
 #include "reone/resource/2da.h"
+#include "reone/game/object/camera.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/director.h"
 #include "reone/resource/exception/notfound.h"
@@ -1782,6 +1783,8 @@ void Game::retireRuntimeSession() {
     if (_hud) {
         _hud->resetStatusSummaryPresentation();
     }
+    _dialogLocks.clear();
+    _tutorialWindowsShown.clear();
 
     // Drop GUI-owned object selections, conversation participants and
     // container/party bindings before releasing the runtime graph.
@@ -5731,6 +5734,94 @@ void Game::awardPlotXPByIndex(int plotIndex, float fraction) {
     }
     int amount = static_cast<int>(baseXP * fraction);
     _party.awardXP(amount, XPSource::Plot);
+}
+
+bool Game::setDialogPlaceableCamera(int cameraId) {
+    if (!isConversationActive() || !_conversation || !_module || !_module->area()) {
+        return false;
+    }
+    bool found = false;
+    for (const auto &object : _module->area()->objects()) {
+        if (object->type() != ObjectType::Camera) {
+            continue;
+        }
+        if (static_cast<const Camera &>(*object).cameraId() == cameraId) {
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        return false;
+    }
+    _conversation->setPlaceableCamera(cameraId);
+    return true;
+}
+
+void Game::resetDialogState() {
+    if (isConversationActive()) {
+        return;
+    }
+    _globalFade.releaseDialogHold();
+}
+
+void Game::refreshAreaMusic() {
+    if (_module && _module->area()) {
+        playMusic(_module->area()->music());
+    }
+}
+
+bool Game::showTutorialWindow(int window) {
+    if (window < 0 || wasTutorialWindowShown(window)) {
+        return false;
+    }
+    std::shared_ptr<TwoDA> table(_services.resource.twoDas.get("tutorial"));
+    if (!table || window >= table->getRowCount()) {
+        return false;
+    }
+    int strref = table->getInt(window, "message0", -1);
+    if (strref < 0) {
+        return false;
+    }
+    std::string text(_services.resource.strings.getText(strref));
+    if (text.empty()) {
+        return false;
+    }
+    _tutorialWindowsShown.insert(window);
+    info(str(boost::format("Tutorial window %d: %s") % window % table->getString(window, "label")));
+    if (!_confirmPopup) {
+        _confirmPopup = tryLoadGUI<ConfirmPopup>();
+    }
+    if (_confirmPopup) {
+        _confirmPopup->show(text);
+    }
+    return true;
+}
+
+int Game::subScreenId() const {
+    if (_screen != Screen::InGameMenu || !_inGame) {
+        return 0;
+    }
+    // SUBSCREEN_ID_* in nwscript.nss.
+    switch (_inGame->activeTab()) {
+    case InGameMenuTab::Equipment:
+        return 1;
+    case InGameMenuTab::Inventory:
+        return 2;
+    case InGameMenuTab::Character:
+        return 3;
+    case InGameMenuTab::Abilities:
+        return 4;
+    case InGameMenuTab::Map:
+        return 5;
+    case InGameMenuTab::Journal:
+        return 6;
+    case InGameMenuTab::Options:
+        return 7;
+    case InGameMenuTab::Messages:
+        return 8;
+    default:
+        return 0;
+    }
 }
 
 void Game::onModuleSelected(const std::string &module) {

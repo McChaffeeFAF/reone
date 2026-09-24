@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include "reone/game/areamusic.h"
+#include "reone/game/mapexploration.h"
 #include "reone/game/messagebus.h"
 #include "reone/game/minigame.h"
 #include "reone/game/transitioncandidate.h"
@@ -97,6 +99,12 @@ public:
     void update3rdPersonCameraFacing();
     void update3rdPersonCameraTarget();
     bool landObject(Object &object);
+
+    /** The walkmesh point under `position`, if the ground there is walkable. */
+    std::optional<glm::vec3> walkablePointAt(const glm::vec3 &position);
+
+    /** True when a creature could step straight from origin to dest. */
+    bool isStraightWalkClear(const glm::vec3 &origin, const glm::vec3 &dest, const Object *exclude);
     void add(const std::shared_ptr<Object> &object);
 
     bool moveCreature(const std::shared_ptr<Creature> &creature, const glm::vec2 &dir, bool run, float dt,
@@ -116,7 +124,16 @@ public:
     glm::vec3 getSelectableScreenCoords(const std::shared_ptr<Object> &object, const glm::mat4 &projection, const glm::mat4 &view) const;
 
     const CameraStyle &camStyleDefault() const { return _camStyleDefault; }
-    const std::string &music() const { return _music; }
+    /** The track the area's music controller selects now (may be empty). */
+    std::string music() const { return _musicState.current(); }
+    AreaMusic &musicState() { return _musicState; }
+    const AreaMusic &musicState() const { return _musicState; }
+
+    /** RevealMap: the explored grid over this area's map. */
+    MapExploration &mapExploration() { return _mapExploration; }
+    const MapExploration &mapExploration() const { return _mapExploration; }
+    /** World point to the map's normalized texture space (ARE Map points). */
+    glm::vec2 worldToMapPoint(const glm::vec2 &world) const;
     const ObjectList &objects() const { return _objects; }
     const std::string &localizedName() const { return _localizedName; }
     const RoomMap &rooms() const { return _rooms; }
@@ -243,6 +260,12 @@ public:
     void setCurrentStealthXP(int value);
     void setStealthXPDecrement(int value);
 
+    /**
+     * AwardStealthXP: hand the current pool to the party once, then empty the
+     * pool and switch stealth XP off. Returns the amount awarded.
+     */
+    int awardStealthXP();
+
     // END Stealth
 
     // Fog
@@ -287,7 +310,8 @@ private:
     resource::Visibility _visibility;
     CameraStyle _camStyleDefault;
     CameraStyle _camStyleCombat;
-    std::string _music;
+    AreaMusic _musicState;
+    MapExploration _mapExploration;
     Timer _heartbeatTimer;
     bool _unescapable {false};
     Grass _grass;

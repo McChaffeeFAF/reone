@@ -256,12 +256,57 @@ void Area::loadScripts(const resource::generated::ARE &are) {
 void Area::loadMap(const resource::generated::ARE &are) {
     _map = are.Map;
     _game.map().load(_name, _map);
+    // The map texture is 2:1; MapResX sizes the explored grid across it.
+    int columns = std::max(1, _map.MapResX + 1);
+    _mapExploration.reset(columns, std::max(1, columns / 2));
+}
+
+glm::vec2 Area::worldToMapPoint(const glm::vec2 &world) const {
+    glm::vec2 mapPoint1(_map.MapPt1X, _map.MapPt1Y);
+    glm::vec2 mapPoint2(_map.MapPt2X, _map.MapPt2Y);
+    glm::vec2 worldPoint1(_map.WorldPt1X, _map.WorldPt1Y);
+    glm::vec2 worldPoint2(_map.WorldPt2X, _map.WorldPt2Y);
+    auto scale = [](float a, float b, float c, float d) {
+        float span = c - d;
+        return span != 0.0f ? (a - b) / span : 0.0f;
+    };
+    glm::vec2 result(0.0f);
+    switch (_map.NorthAxis) {
+    case 2:
+    case 3: {
+        float scaleX = scale(mapPoint1.y, mapPoint2.y, worldPoint1.x, worldPoint2.x);
+        float scaleY = scale(mapPoint1.x, mapPoint2.x, worldPoint1.y, worldPoint2.y);
+        result.x = (world.y - worldPoint1.y) * scaleY + mapPoint1.x;
+        result.y = (world.x - worldPoint1.x) * scaleX + mapPoint1.y;
+        break;
+    }
+    default: {
+        float scaleX = scale(mapPoint1.x, mapPoint2.x, worldPoint1.x, worldPoint2.x);
+        float scaleY = scale(mapPoint1.y, mapPoint2.y, worldPoint1.y, worldPoint2.y);
+        result.x = (world.x - worldPoint1.x) * scaleX + mapPoint1.x;
+        result.y = (world.y - worldPoint1.y) * scaleY + mapPoint1.y;
+        break;
+    }
+    }
+    return result;
 }
 
 void Area::loadStealthXP(const resource::generated::ARE &are) {
     _stealthXPEnabled = are.StealthXPEnabled;
     _stealthXPDecrement = are.StealthXPLoss; // TODO: loss = decrement?
     _maxStealthXP = are.StealthXPMax;
+    // An ARE carries no current pool, so the area starts with the full one.
+    _currentStealthXP = _maxStealthXP;
+}
+
+int Area::awardStealthXP() {
+    if (!_stealthXPEnabled || _currentStealthXP <= 0) {
+        return 0;
+    }
+    int amount = _currentStealthXP;
+    _currentStealthXP = 0;
+    _stealthXPEnabled = false;
+    return amount;
 }
 
 void Area::loadGrass(const resource::generated::ARE &are) {
@@ -324,10 +369,19 @@ void Area::loadGIT(
 
 void Area::loadProperties(const resource::generated::GIT &git) {
     int musicIdx = git.AreaProperties.MusicDay;
-    if (musicIdx) {
+    int battleIdx = git.AreaProperties.MusicBattle;
+    std::string background;
+    std::string battle;
+    if (musicIdx || battleIdx) {
         std::shared_ptr<TwoDA> musicTable(_services.resource.twoDas.get("ambientmusic"));
-        _music = musicTable->getString(musicIdx, "resource");
+        if (musicTable && musicIdx) {
+            background = musicTable->getString(musicIdx, "resource");
+        }
+        if (musicTable && battleIdx) {
+            battle = musicTable->getString(battleIdx, "resource");
+        }
     }
+    _musicState.setTracks(std::move(background), std::move(battle));
 }
 
 void Area::loadCreatures(const resource::Gff &gff, const SerializedIdentityContext &identityContext) {
@@ -877,6 +931,21 @@ std::shared_ptr<Object> Area::getObjectByTag(const std::string &tag, int nth) co
 
     assert(0 && "inconsistent getObjectByTag");
     return nullptr;
+}
+
+std::optional<glm::vec3> Area::walkablePointAt(const glm::vec3 &position) {
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    Collision collision;
+    if (!sceneGraph.testElevation(position, collision)) {
+        return std::nullopt;
+    }
+    return glm::vec3(position.x, position.y, collision.intersection.z);
+}
+
+bool Area::isStraightWalkClear(const glm::vec3 &origin, const glm::vec3 &dest, const Object *exclude) {
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    Collision collision;
+    return !sceneGraph.testWalk(origin, dest, exclude, collision);
 }
 
 bool Area::landObject(Object &object) {

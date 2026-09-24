@@ -19,6 +19,7 @@
 
 #include "../effect.h"
 #include "../object.h"
+#include "visual.h"
 
 namespace reone {
 
@@ -43,19 +44,28 @@ public:
     }
 
     void applyTo(Object &object) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
     void retireAreaRuntime(
         const std::set<const Object *> &retainedObjects) override {
         auto effector = _effector.resolve();
         if (!effector || retainedObjects.count(effector.get()) == 0) {
             _effector.reset();
         }
+        if (_impact) {
+            _impact->retireAreaRuntime(retainedObjects);
+        }
     }
+
+    /** The beam row's impact visual and sound, played at the target. */
+    void setImpactVisual(std::shared_ptr<VisualEffect> impact) { _impact = std::move(impact); }
+    int beamVisualEffect() const { return _beamVisualEffect; }
 
 private:
     int _beamVisualEffect;
     RuntimeObjectRef<Object> _effector;
     BodyNode _bodyPart;
     bool _missEffect;
+    std::shared_ptr<VisualEffect> _impact;
 };
 
 } // namespace game

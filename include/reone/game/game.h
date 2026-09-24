@@ -41,6 +41,7 @@
 #include "gui/confirmpopup.h"
 #include "gui/container.h"
 #include "gui/conversation.h"
+#include "dialoglocks.h"
 #include "gui/dialog.h"
 #include "gui/galaxymap.h"
 #include "gui/hud.h"
@@ -363,6 +364,36 @@ public:
 
     void pauseConversation();
     void resumeConversation();
+
+    /**
+     * SetDialogPlaceableCamera: during a dialog, cut to the area's static
+     * camera `cameraId` for the rest of the current entry. False when no
+     * dialog is running or the area has no such camera.
+     */
+    bool setDialogPlaceableCamera(int cameraId);
+
+    /** SetLockOrientationInDialog / SetLockHeadFollowInDialog state. */
+    DialogLocks &dialogLocks() { return _dialogLocks; }
+    const DialogLocks &dialogLocks() const { return _dialogLocks; }
+
+    /**
+     * ResetDialogState: with no conversation running, release a world fade
+     * held for a dialog (1 s fade-in).
+     */
+    void resetDialogState();
+
+    /** Make the music player follow the current area's music controller. */
+    void refreshAreaMusic();
+
+    /**
+     * ShowTutorialWindow: pop tutorial.2da row `window`, once per game.
+     * Returns true when the window was shown by this call.
+     */
+    bool showTutorialWindow(int window);
+    bool wasTutorialWindowShown(int window) const { return _tutorialWindowsShown.count(window) != 0; }
+
+    /** GetSubScreenID: SUBSCREEN_ID_* of the open in-game menu page, 0 if none. */
+    int subScreenId() const;
 
     void setBarkBubbleText(std::string text, float durartion);
 
@@ -1023,6 +1054,8 @@ private:
     MessageLog _messageLog;
     FloatingText _floatingText;
     StatusSummaryAccumulator _statusSummary;
+    DialogLocks _dialogLocks;
+    std::set<int> _tutorialWindowsShown;
 
     std::unique_ptr<script::IRoutines> _routines;
     std::unique_ptr<ScriptRunner> _scriptRunner;

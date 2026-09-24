@@ -171,6 +171,8 @@ void InGameMenu::clearSelection() { if (_host) _host->clearSelection(); }
 bool InGameMenu::handle(const input::Event &event) { return _host->handle(event); }
 void InGameMenu::update(float dt) { _host->update(dt); }
 void InGameMenu::render() { _host->render(); }
+InGameMenuTab InGameMenu::activeTab() const { return _host ? _host->activeTab() : InGameMenuTab::None; }
+
 std::shared_ptr<Button> InGameMenu::getBtnChange2() { return _host->getBtnChange2(); }
 std::shared_ptr<Button> InGameMenu::getBtnChange3() { return _host->getBtnChange3(); }
 

@@ -18,6 +18,7 @@
 #pragma once
 
 #include "../action.h"
+#include "../fakecast.h"
 
 namespace reone {
 
@@ -43,8 +44,10 @@ public:
     }
 
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
+    void cancel(std::shared_ptr<Action> self, Object &actor) override;
 
 private:
+    FakeCast _cast;
     SpellType _spell;
     std::shared_ptr<Object> _target;
     ProjectilePathType _projectilePathType;

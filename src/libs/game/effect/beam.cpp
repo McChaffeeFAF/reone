@@ -21,8 +21,21 @@ namespace reone {
 
 namespace game {
 
+// Presentation only: the beam's visual row plays its impact model and sound
+// at the target. The procedural beam between the two (progfx_duration) is
+// not drawn yet.
 void BeamEffect::applyTo(Object &object) {
-    // TODO: implement
+    if (!_impact) {
+        return;
+    }
+    _impact->setLocation(object.getSelectablePosition());
+    _impact->applyTo(object);
+}
+
+void BeamEffect::onRemove(Object &object, const EffectInstance &) {
+    if (_impact) {
+        _impact->retireAreaRuntime({});
+    }
 }
 
 } // namespace game

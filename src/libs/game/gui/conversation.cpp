@@ -247,6 +247,8 @@ void Conversation::finish() {
     _fadeDialog.reset();
     _paused = false;
     _entryEnded = true;
+    _placeableCamera.reset();
+    _game.dialogLocks().clear();
     onFinish();
     if (_generation != generation) {
         return;
@@ -282,6 +284,8 @@ void Conversation::cleanupForModuleTransition() {
     _fadeDialog.reset();
     _paused = false;
     _entryEnded = true;
+    _placeableCamera.reset();
+    _game.dialogLocks().clear();
     if (!_dialog) {
         return;
     }
@@ -303,6 +307,8 @@ void Conversation::loadEntry(int index, bool start) {
     auto dialog = _dialog; // retain nodes across callbacks, including conditions
     debug("Load entry " + std::to_string(index), LogChannel::Conversation);
     _currentEntry = &_dialog->getEntry(index);
+    // A placeable camera cut lasts for the entry whose script asked for it.
+    _placeableCamera.reset();
 
     applyStatusSummaryEntries(*_currentEntry);
 
@@ -617,6 +623,10 @@ void Conversation::updateSimulation(float dt) {
 }
 
 CameraType Conversation::getCamera(int &cameraId) const {
+    if (_placeableCamera) {
+        cameraId = *_placeableCamera;
+        return CameraType::Static;
+    }
     std::string cameraModel(_dialog->cameraModel);
     if (!cameraModel.empty()) {
         return CameraType::Animated;

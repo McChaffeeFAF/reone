@@ -17,12 +17,27 @@
 
 #include "reone/game/effect/choke.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
 void ChokeEffect::applyTo(Object &object) {
-    // TODO: implement
+    // Held in the looping choke pose: no movement and no actions while the
+    // effect lasts (Creature::canExecuteActions, updateModelAnimation).
+    if (auto *creature = dyn_cast<Creature>(&object)) {
+        creature->setMovementType(Creature::MovementType::None);
+        creature->resumeStateDrivenAnimation();
+    }
+}
+
+void ChokeEffect::onRemove(Object &object, const EffectInstance &) {
+    if (auto *creature = dyn_cast<Creature>(&object)) {
+        if (!creature->isChoked()) {
+            creature->resumeStateDrivenAnimation();
+        }
+    }
 }
 
 } // namespace game

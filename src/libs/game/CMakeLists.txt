@@ -357,7 +357,12 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/surfaces.h
     ${GAME_INCLUDE_DIR}/swooprace.h
     ${GAME_INCLUDE_DIR}/talent.h
+    ${GAME_INCLUDE_DIR}/areamusic.h
+    ${GAME_INCLUDE_DIR}/dialoglocks.h
+    ${GAME_INCLUDE_DIR}/fakecast.h
+    ${GAME_INCLUDE_DIR}/mapexploration.h
     ${GAME_INCLUDE_DIR}/talents.h
+    ${GAME_INCLUDE_DIR}/weaponchoice.h
     ${GAME_INCLUDE_DIR}/transitioncandidate.h
     ${GAME_INCLUDE_DIR}/turret.h
     ${GAME_INCLUDE_DIR}/twodautil.h
@@ -599,7 +604,10 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/script/savedsituation.cpp
     ${GAME_SOURCE_DIR}/surfaces.cpp
     ${GAME_SOURCE_DIR}/swooprace.cpp
+    ${GAME_SOURCE_DIR}/fakecast.cpp
+    ${GAME_SOURCE_DIR}/mapexploration.cpp
     ${GAME_SOURCE_DIR}/talents.cpp
+    ${GAME_SOURCE_DIR}/weaponchoice.cpp
     ${GAME_SOURCE_DIR}/transitioncandidate.cpp
     ${GAME_SOURCE_DIR}/turret.cpp
     ${GAME_SOURCE_DIR}/twodautil.cpp

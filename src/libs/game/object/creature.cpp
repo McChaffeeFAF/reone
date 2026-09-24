@@ -810,7 +810,44 @@ void Creature::clearHostileActionsAgainst(const Object &object) {
 }
 
 bool Creature::canExecuteActions() const {
-    return !hasEffect(EffectType::Stunned);
+    return !hasEffect(EffectType::Stunned) && !isChoked();
+}
+
+bool Creature::isChoked() const {
+    return hasEffect(EffectType::Choke);
+}
+
+void Creature::setDestroyable(bool destroyable, bool raiseable, bool selectableWhenDead) {
+    _destroyable = destroyable;
+    _raiseable = raiseable;
+    _selectableWhenDead = selectableWhenDead;
+}
+
+bool Creature::resurrect(int hpPercent) {
+    if (!_dead || !_raiseable) {
+        return false;
+    }
+    int hitPoints = 1;
+    if (hpPercent > 0) {
+        hitPoints = std::max(1, static_cast<int>(
+                                    (static_cast<int64_t>(maxHitPoints()) * hpPercent) / 100));
+    }
+    setCurrentHitPoints(hitPoints);
+    if (_dead) {
+        // Min-HP rules or a TSL PC threshold kept it down.
+        return false;
+    }
+    // Death renamed the creature "Remains".
+    _name = _firstName.str();
+    const std::string &lastName = _lastName.str();
+    if (!_name.empty() && !lastName.empty()) {
+        _name += ' ';
+    }
+    _name += lastName;
+    _animFireForget = false;
+    _animDirty = true;
+    playAnimation("getupdead", AnimationProperties::fromFlags(AnimationFlags::blend));
+    return true;
 }
 
 bool Creature::isSelectable() const {
@@ -821,7 +858,7 @@ bool Creature::isSelectable() const {
             break;
         }
     }
-    return !_dead || hasDropableItems;
+    return !_dead || hasDropableItems || _selectableWhenDead;
 }
 
 void Creature::update(float dt) {
@@ -864,6 +901,8 @@ void Creature::updateModelAnimation() {
     default:
         if (_dead) {
             anim = model->model().getAnimation(getDeadAnimation());
+        } else if (isChoked()) {
+            anim = model->model().getAnimation("choke");
         } else if (_talking) {
             anim = model->model().getAnimation(getTalkNormalAnimation());
             talkAnim = model->model().getAnimation(getHeadTalkAnimation());
@@ -1270,6 +1309,12 @@ bool Creature::equip(int slot, const std::shared_ptr<Item> &item) {
         (slot == InventorySlots::rightWeapon ||
          slot == InventorySlots::leftWeapon)) {
         setLightsabersPowered(true, true);
+    } else if (_sceneNode && _lightsaberPowerOverride &&
+               (slot == InventorySlots::rightWeapon ||
+                slot == InventorySlots::leftWeapon)) {
+        // SetLightsaberPowered can run before the saber reaches the hand
+        // (k_pend_cut23 queues the equip and powers it at once).
+        setLightsabersPowered(*_lightsaberPowerOverride, false);
     }
 
     return true;
@@ -1629,7 +1674,22 @@ void Creature::activateCombat() {
     setLightsabersPowered(true, true);
 }
 
+void Creature::setLightsaberPowerOverride(bool override, bool powered, bool showTransition) {
+    if (!override) {
+        _lightsaberPowerOverride.reset();
+        return;
+    }
+    _lightsaberPowerOverride = powered;
+    _lightsaberIdlePowerDownPending = false;
+    setLightsabersPowered(powered, showTransition);
+}
+
 void Creature::setLightsabersPowered(bool powered, bool animate) {
+    // A script override holds the blades in its state against every
+    // game-driven change (combat start/end, drawing, idle power-down).
+    if (_lightsaberPowerOverride) {
+        powered = *_lightsaberPowerOverride;
+    }
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
     if (!model) {
         return;

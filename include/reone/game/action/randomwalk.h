@@ -34,6 +34,20 @@ public:
     }
 
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
+    void cancel(std::shared_ptr<Action> self, Object &actor) override;
+
+    /** Destinations stay within this distance of where the walk began. */
+    static constexpr float kRadius = 5.0f;
+
+    const std::optional<glm::vec3> &anchor() const { return _anchor; }
+    const std::optional<glm::vec3> &destination() const { return _destination; }
+
+private:
+    std::optional<glm::vec3> _anchor;
+    std::optional<glm::vec3> _destination;
+    int _failedLegs {0};
+
+    std::optional<glm::vec3> chooseDestination();
 };
 
 } // namespace game
