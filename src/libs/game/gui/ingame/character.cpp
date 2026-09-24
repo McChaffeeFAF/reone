@@ -136,7 +136,9 @@ void CharacterMenu::refreshControls() {
 
     _controls.LBL_VITALITY_STAT->setTextMessage(str(boost::format("%d/%d") % partyLeader->currentHitPoints() % partyLeader->maxHitPoints()));
     _controls.LBL_DEFENSE_STAT->setTextMessage(std::to_string(partyLeader->getDefense()));
-    _controls.LBL_FORCE_STAT->setTextMessage("");
+    _controls.LBL_FORCE_STAT->setTextMessage(partyLeader->maxForcePoints() > 0
+                                                 ? str(boost::format("%d/%d") % partyLeader->currentForce() % partyLeader->maxForcePoints())
+                                                 : std::string());
 
     _controls.LBL_STR->setTextMessage(std::to_string(partyLeader->getEffectiveAbilityScore(Ability::Strength)));
     _controls.LBL_STR_MOD->setTextMessage(describeAbilityModifier(partyLeader->getEffectiveAbilityModifier(Ability::Strength)));

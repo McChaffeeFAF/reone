@@ -53,6 +53,7 @@ public:
 
     int total() const;
     int resolvedDamage() const;
+    int damageFlags() const { return _damageFlags; }
     bool empty() const { return _components.empty(); }
     bool isResolved() const { return _resolvedDamage.has_value(); }
 

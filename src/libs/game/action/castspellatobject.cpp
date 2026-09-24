@@ -71,6 +71,14 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
         return;
     }
 
+    if (!_affordabilityChecked) {
+        _affordabilityChecked = true;
+        if (paysForcePoints() && !caster.canAffordForcePower(*_spell)) {
+            finish(caster);
+            return;
+        }
+    }
+
     // Close to the spell's range (spells.2da range via ranges.2da) before the
     // cast starts. Personal spells and spells on oneself need no approach.
     if (!_inRange) {
@@ -85,6 +93,12 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
         }
         _inRange = true;
         caster.setMovementType(Creature::MovementType::None);
+    }
+    if (!_forcePaid) {
+        _forcePaid = true;
+        if (paysForcePoints()) {
+            caster.spendForcePoints(*_spell);
+        }
     }
     caster.face(*_target);
     if (!_targetRecorded) {

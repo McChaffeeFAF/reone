@@ -125,6 +125,10 @@ std::optional<TalentChoice> searchSpellPool(
         if (!spell) {
             continue;
         }
+        // Only powers the creature can pay for (eval/spec/c03_stats.md).
+        if (!creature.canAffordForcePower(*spell)) {
+            continue;
+        }
         known.offer(TalentChoice {TalentType::Spell, id, nullptr}, spell->category, spell->maxCR, spell->exclusion);
     }
     if (auto choice = known.pick(random)) {

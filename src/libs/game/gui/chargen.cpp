@@ -376,6 +376,11 @@ void CharacterGeneration::finish() {
                 // the developer shortcut.
                 player->setImmortal(_game.options().game.immortalPlayer);
                 player->attributes() = _character.attributes;
+                // Retail saves mark the player character IsPC; its force
+                // points follow the player progression (c03_stats.md).
+                player->setIsPC(true);
+                // A new character starts neutral (retail K1 saves: GoodEvil 50).
+                player->setGoodEvil(50);
                 player->initializeGeneratedVitality();
 
                 player->setOnHeartbeat("k_hen_heartbt01");

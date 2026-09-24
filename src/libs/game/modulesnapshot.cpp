@@ -1141,7 +1141,10 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeCreature(
         "CurrentHitPoints", creature.serializedCurrentHitPoints()));
     put(*result, Gff::Field::newByte("Dead", creature._dead));
     put(*result, Gff::Field::newShort("ForcePoints", creature._forcePoints));
-    put(*result, Gff::Field::newShort("CurrentForce", creature._currentForce));
+    // CurrentForce is on the base axis, like CurrentHitPoints; MaxForcePoints
+    // is the retail cache of the derived maximum.
+    put(*result, Gff::Field::newShort("CurrentForce", creature.serializedCurrentForce()));
+    put(*result, Gff::Field::newShort("MaxForcePoints", creature._maxForcePoints));
     put(*result, Gff::Field::newDword("Experience", creature._xp));
     put(*result, Gff::Field::newByte("GoodEvil", creature._goodEvil));
     put(*result, Gff::Field::newByte("Race", static_cast<uint8_t>(creature._race)));

@@ -17,6 +17,8 @@
 
 #include "reone/game/d20/spells.h"
 
+#include <cctype>
+
 #include "reone/resource/2da.h"
 #include "reone/resource/provider/2das.h"
 #include "reone/resource/provider/audioclips.h"
@@ -260,6 +262,12 @@ void Spells::init() {
         }
         spell->darkRecommendation = spells->getInt(row, "dark_recom", 0);
         spell->lightRecommendation = spells->getInt(row, "light_recom", 0);
+        spell->forcePoints = std::max(0, spells->getInt(row, "forcepoints", 0));
+        std::string goodEvil = spells->getString(row, "goodevil");
+        if (!goodEvil.empty()) {
+            char tag = static_cast<char>(std::toupper(static_cast<unsigned char>(goodEvil[0])));
+            spell->goodEvil = (tag == 'G' || tag == 'E') ? tag : 0;
+        }
         spell->projModel = projModel.empty() ? nullptr : _models.get(projModel);
         _spells.insert(std::make_pair(type, std::move(spell)));
     }

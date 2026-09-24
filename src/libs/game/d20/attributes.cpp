@@ -80,6 +80,24 @@ void CreatureAttributes::addClassLevels(CreatureClass *clazz, int levels) {
     _classLevels.push_back(std::make_pair(clazz, levels));
 }
 
+bool CreatureAttributes::addMultiClass(CreatureClass *clazz) {
+    if (!clazz) {
+        return false;
+    }
+    for (const auto &classLevel : _classLevels) {
+        if (classLevel.first == clazz) {
+            return false;
+        }
+    }
+    constexpr size_t kMaxClassSlots = 2;
+    if (_classLevels.size() < kMaxClassSlots) {
+        _classLevels.push_back(std::make_pair(clazz, 0));
+    } else {
+        _classLevels.back() = std::make_pair(clazz, 0);
+    }
+    return true;
+}
+
 ClassType CreatureAttributes::getClassByPosition(int position) const {
     return position > 0 && (position - 1) < static_cast<int>(_classLevels.size()) ? _classLevels[static_cast<size_t>(position) - 1].first->type() : ClassType::Invalid;
 }

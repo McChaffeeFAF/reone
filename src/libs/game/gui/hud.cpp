@@ -430,7 +430,7 @@ void HUD::updatePartyPresentation() {
                                           ? std::clamp(100 * member->currentHitPoints() / maxHitPoints, 0, 100)
                                           : 0);
         }
-        int forcePoints = member->forcePoints();
+        int forcePoints = member->maxForcePoints();
         show(forceBars[i], forcePoints > 0);
         if (forceBars[i]) {
             forceBars[i]->setValue(forcePoints > 0

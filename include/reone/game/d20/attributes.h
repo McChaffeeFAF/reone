@@ -40,6 +40,13 @@ public:
     void addClassLevels(CreatureClass *clazz, int levels);
 
     /**
+     * Give the creature a new class at level 0 (AddMultiClass): appended when
+     * it has fewer than two classes, otherwise replacing the second slot.
+     * @return false for a null class or one the creature already has
+     */
+    bool addMultiClass(CreatureClass *clazz);
+
+    /**
      * @return class type at the specified position (1-based)
      */
     ClassType getClassByPosition(int position) const;

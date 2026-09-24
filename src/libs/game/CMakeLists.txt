@@ -82,6 +82,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/d20/classes.h
     ${GAME_INCLUDE_DIR}/d20/feat.h
     ${GAME_INCLUDE_DIR}/d20/feats.h
+    ${GAME_INCLUDE_DIR}/d20/forcepoints.h
     ${GAME_INCLUDE_DIR}/d20/itemattributes.h
     ${GAME_INCLUDE_DIR}/d20/savingthrows.h
     ${GAME_INCLUDE_DIR}/d20/skill.h
@@ -427,6 +428,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/d20/class.cpp
     ${GAME_SOURCE_DIR}/d20/classes.cpp
     ${GAME_SOURCE_DIR}/d20/feats.cpp
+    ${GAME_SOURCE_DIR}/d20/forcepoints.cpp
     ${GAME_SOURCE_DIR}/d20/itemattributes.cpp
     ${GAME_SOURCE_DIR}/d20/skills.cpp
     ${GAME_SOURCE_DIR}/d20/spells.cpp

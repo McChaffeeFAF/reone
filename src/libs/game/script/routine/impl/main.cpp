@@ -583,20 +583,18 @@ static Variable GetCurrentForcePoints(const std::vector<Variable> &args, const R
     // Load
     auto oObject = getObjectOrCaller(args, 0, ctx);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetCurrentForcePoints");
+    // Execute: 0 for anything but a creature (eval/spec/c03_stats.md).
+    auto creature = asCreature(oObject);
+    return Variable::ofInt(creature ? creature->currentForce() : 0);
 }
 
 static Variable GetMaxForcePoints(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto oObject = getObjectOrCaller(args, 0, ctx);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("GetMaxForcePoints");
+    auto creature = asCreature(oObject);
+    return Variable::ofInt(creature ? creature->maxForcePoints() : 0);
 }
 
 static Variable PauseGame(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2011,13 +2009,23 @@ static Variable GetFactionGold(const std::vector<Variable> &args, const RoutineC
 
 static Variable GetFactionAverageReputation(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oSourceFactionMember = getObject(args, 0, ctx);
-    auto oTarget = getObject(args, 1, ctx);
+    auto oSourceFactionMember = getObjectOrNull(args, 0, ctx);
+    auto oTarget = getObjectOrNull(args, 1, ctx);
 
     // Transform
+    auto source = asCreature(oSourceFactionMember);
+    if (!source) {
+        return Variable::ofInt(-1);
+    }
+    auto target = asCreature(oTarget);
+    if (!target) {
+        return Variable::ofInt(0);
+    }
 
-    // Execute
-    throw RoutineNotImplementedException("GetFactionAverageReputation");
+    // Execute: the members' average regard for the target. Our factions carry
+    // no personal reputation, so every member regards it as the faction does.
+    int reputation = ctx.services.game.reputes.getReputation(source->faction(), target->faction());
+    return Variable::ofInt(std::clamp(reputation, 0, 100));
 }
 
 static Variable GetFactionAverageGoodEvilAlignment(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2158,15 +2166,44 @@ static Variable GetObjectByTag(const std::vector<Variable> &args, const RoutineC
 
 static Variable AdjustAlignment(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oSubject = getObject(args, 0, ctx);
+    auto oSubject = getObjectOrNull(args, 0, ctx);
     auto nAlignment = getInt(args, 1);
     auto nShift = getInt(args, 2);
+    // TSL appends bDontModifyNPCs; it governs TSL companion influence, which
+    // K1 content has none of, so it defaults and changes nothing here.
     auto bDontModifyNPCs = getIntOrElse(args, 3, 0);
+    (void)bDontModifyNPCs;
 
     // Transform
+    auto creature = asCreature(oSubject);
+    if (!creature) {
+        return Variable::ofNull();
+    }
 
-    // Execute
-    throw RoutineNotImplementedException("AdjustAlignment");
+    // Execute (eval/spec/c03_stats.md, "AdjustAlignment")
+    int delta = 0;
+    switch (static_cast<Alignment>(nAlignment)) {
+    case Alignment::LightSide:
+        delta = nShift;
+        break;
+    case Alignment::DarkSide:
+        delta = -nShift;
+        break;
+    case Alignment::Neutral: {
+        // Towards 50 by nShift, and not beyond it.
+        int value = creature->goodEvil();
+        if (value <= 50) {
+            delta = std::min(nShift, 50 - value);
+        } else {
+            delta = -std::min(nShift, value - 50);
+        }
+        break;
+    }
+    default:
+        break;
+    }
+    creature->adjustGoodEvil(delta);
+    return Variable::ofNull();
 }
 
 static Variable SetAreaTransitionBMP(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3717,10 +3754,10 @@ static Variable GetDamageDealtByType(const std::vector<Variable> &args, const Ro
     // Load
     auto nDamageType = getInt(args, 0);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetDamageDealtByType");
+    // Execute: the part of the caller's last damage event of this one type
+    // (k39_ud_terentate asks for DAMAGE_TYPE_SONIC).
+    auto caller = asCreature(getCaller(ctx));
+    return Variable::ofInt(caller ? caller->lastDamageOfType(nDamageType) : 0);
 }
 
 static Variable GetTotalDamageDealt(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4080,12 +4117,18 @@ static Variable PopUpGUIPanel(const std::vector<Variable> &args, const RoutineCo
 static Variable AddMultiClass(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nClassType = getInt(args, 0);
-    auto oSource = getObject(args, 1, ctx);
+    auto oSource = getObjectOrNull(args, 1, ctx);
 
     // Transform
+    auto creature = asCreature(oSource);
+    if (!creature || nClassType < 0) {
+        return Variable::ofNull();
+    }
 
-    // Execute
-    throw RoutineNotImplementedException("AddMultiClass");
+    // Execute: k_pdan_makejedi (danm13) makes the PC a Jedi this way; the new
+    // class arrives at level 0 and the pending level-up goes into it.
+    creature->addMultiClass(static_cast<ClassType>(nClassType));
+    return Variable::ofNull();
 }
 
 static Variable GetIsLinkImmune(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4540,7 +4583,8 @@ static Variable AmbientSoundChangeNight(const std::vector<Variable> &args, const
 
 static Variable GetLastKiller(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetLastKiller");
+    auto caller = asCreature(getCaller(ctx));
+    return Variable::ofObject(caller ? caller->lastKiller() : kObjectInvalid);
 }
 
 static Variable GetSpellCastItem(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5629,25 +5673,45 @@ static Variable GetStrRefSoundDuration(const std::vector<Variable> &args, const 
     throw RoutineNotImplementedException("GetStrRefSoundDuration");
 }
 
+// AddToParty/RemoveFromParty act on the party of networked players, not on
+// the companion party (eval/spec/c03_stats.md, "Party routines"). A creature
+// counts only if a player controls it: here, the one local player character.
+static bool isPlayerControlled(const std::shared_ptr<Creature> &creature, const RoutineContext &ctx) {
+    return creature && creature == ctx.game.party().actualPlayer();
+}
+
 static Variable AddToParty(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oPC = getObject(args, 0, ctx);
-    auto oPartyLeader = getObject(args, 1, ctx);
+    auto oPC = getObjectOrNull(args, 0, ctx);
+    auto oPartyLeader = getObjectOrNull(args, 1, ctx);
 
     // Transform
+    auto pc = asCreature(oPC);
+    auto leader = asCreature(oPartyLeader);
 
-    // Execute
-    throw RoutineNotImplementedException("AddToParty");
+    // Execute: joining takes two different players. With one local player
+    // (Janice's droids on Taris are creatures, not players) the companion
+    // party stays as it is.
+    if (isPlayerControlled(pc, ctx) && isPlayerControlled(leader, ctx) && pc != leader) {
+        debug("AddToParty: both players already share the local party");
+    }
+    return Variable::ofNull();
 }
 
 static Variable RemoveFromParty(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oPC = getObject(args, 0, ctx);
+    auto oPC = getObjectOrNull(args, 0, ctx);
 
     // Transform
+    auto pc = asCreature(oPC);
 
-    // Execute
-    throw RoutineNotImplementedException("RemoveFromParty");
+    // Execute: the lone local player leaves a one-player party, which changes
+    // no companion membership (k_psta_partyleav destroys the companions
+    // itself).
+    if (isPlayerControlled(pc, ctx)) {
+        debug("RemoveFromParty: the local player remains the only player");
+    }
+    return Variable::ofNull();
 }
 
 static Variable AddPartyMember(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6365,15 +6429,41 @@ static Variable GetCategoryFromTalent(const std::vector<Variable> &args, const R
     return Variable::ofInt(static_cast<int>(category));
 }
 
+// Every creature in the current area of faction `from` joins faction `to`;
+// a surrender also clears its actions and takes it out of combat.
+static void changeAreaFaction(int from, int to, bool surrender, const RoutineContext &ctx) {
+    if (to <= static_cast<int>(Faction::Invalid) || to >= static_cast<int>(Faction::Last)) {
+        return;
+    }
+    auto module = ctx.game.module();
+    auto area = module ? module->area() : nullptr;
+    if (!area) {
+        return;
+    }
+    std::vector<std::shared_ptr<Creature>> members;
+    for (const auto &object : area->objects()) {
+        auto creature = asCreature(object);
+        if (creature && static_cast<int>(creature->faction()) == from) {
+            members.push_back(std::move(creature));
+        }
+    }
+    for (const auto &creature : members) {
+        creature->setFaction(static_cast<Faction>(to));
+        if (surrender) {
+            creature->clearAllActions();
+            creature->cancelCombat();
+        }
+    }
+}
+
 static Variable SurrenderByFaction(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nFactionFrom = getInt(args, 0);
     auto nFactionTo = getInt(args, 1);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("SurrenderByFaction");
+    changeAreaFaction(nFactionFrom, nFactionTo, /*surrender=*/true, ctx);
+    return Variable::ofNull();
 }
 
 static Variable ChangeFactionByFaction(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6381,10 +6471,9 @@ static Variable ChangeFactionByFaction(const std::vector<Variable> &args, const 
     auto nFactionFrom = getInt(args, 0);
     auto nFactionTo = getInt(args, 1);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("ChangeFactionByFaction");
+    changeAreaFaction(nFactionFrom, nFactionTo, /*surrender=*/false, ctx);
+    return Variable::ofNull();
 }
 
 static Variable PlayRoomAnimation(const std::vector<Variable> &args, const RoutineContext &ctx) {

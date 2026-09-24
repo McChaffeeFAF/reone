@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <array>
 #include <deque>
 
 #include "reone/audio/clip.h"
@@ -52,6 +53,7 @@ namespace game {
 constexpr float kDefaultAttackRange = 2.0f;
 
 class DamagePacket;
+class Spell;
 class ModuleSnapshotBuilder;
 struct AttackBonusBreakdown;
 
@@ -187,6 +189,8 @@ public:
     NPCAIStyle aiStyle() const { return _aiStyle; }
     int walkmeshMaterial() const { return _walkmeshMaterial; }
     bool isPC() const { return _isPC; }
+    /** Marks the player character (template/save IsPC); re-derives force points. */
+    void setIsPC(bool isPC);
     int assignedPuppet() const { return _assignedPuppet; }
     bool isPuppet() const { return _puppet; }
 
@@ -382,17 +386,56 @@ public:
     bool isTwoWeaponFighting() const;
     std::shared_ptr<Item> getOffhandAttackWeapon() const;
 
+    /** The stored base force points (ForcePoints), before Wisdom. */
     int forcePoints() const { return _forcePoints; }
     int currentForce() const { return _currentForce; }
+    /** The derived maximum (eval/spec/c03_stats.md, "Maximum"). */
+    int maxForcePoints() const { return _maxForcePoints; }
 
     /**
-     * Raises the base (blueprint) force points and the current force points
-     * by the same amount, as a level-up does.
+     * Raises the base (blueprint) force points, as a level-up does; the
+     * maximum is re-derived and current moves by the same change.
      */
     void addBaseForcePoints(int amount);
 
+    /**
+     * Re-derive the maximum after levels, classes or Wisdom change. Current
+     * force points move by the change and stay within 0..maximum.
+     */
+    void recalculateForcePoints();
+
     /** Lowers the current force points, not below zero. */
     void drainForcePoints(int amount);
+
+    /** Sets current force points within 0..maximum. */
+    void setCurrentForcePoints(int value);
+
+    /** Current force points on the serialized base axis (CurrentForce). */
+    int serializedCurrentForce() const;
+
+    /** What spell costs this creature (spells.2da forcepoints, forceadjust.2da). */
+    int forcePowerCost(const Spell &spell) const;
+    bool canAffordForcePower(const Spell &spell) const;
+    /** Pays for a power at the start of its cast; never fails, clamps at 0. */
+    void spendForcePoints(const Spell &spell);
+
+    /**
+     * AddMultiClass: the class joins at level 0 (appended, or replacing the
+     * second slot) and XP is topped up to the next level's threshold.
+     * @return false if nothing changed
+     */
+    bool addMultiClass(ClassType classType);
+
+    /** Shift GoodEvil by delta, kept within 0..100. */
+    void adjustGoodEvil(int delta);
+    void setGoodEvil(int value) { _goodEvil = static_cast<uint8_t>(std::clamp(value, 0, 100)); }
+
+    /** GetDamageDealtByType: damage of one DAMAGE_TYPE_* bit in the last damage event. */
+    int lastDamageOfType(int damageTypeBit) const;
+    /** Record a typed part of damage about to be applied by damage(). */
+    void recordTypedDamage(int amount, int damageFlags, const std::shared_ptr<Object> &damager);
+    /** GetLastKiller: the object whose damage killed this creature. */
+    uint32_t lastKiller() const;
 
     uint32_t getAttemptedAttackTarget() const {
         auto target = _combatState.attemptedAttackTarget.resolve();
@@ -582,6 +625,14 @@ private:
     uint8_t _naturalAC {0};
     int16_t _forcePoints {0};
     int16_t _currentForce {0};
+    int16_t _maxForcePoints {0};
+    // GetDamageDealtByType: amounts per DAMAGE_TYPE_* bit of the last damage
+    // event (one damager, one tick).
+    std::array<int, 15> _lastDamageByType {};
+    uint64_t _lastDamageEventTick {0};
+    uint32_t _lastDamageEventDamager {0};
+    bool _lastDamageEventOpen {false};
+    RuntimeObjectRef<Object> _lastKiller;
     int16_t _refBonus {0};
     int16_t _willBonus {0};
     int16_t _fortBonus {0};
@@ -822,6 +873,7 @@ private:
     std::deque<EffectInstance> rebuildEquippedItemEffects(
         const std::map<int, std::shared_ptr<Item>> &equipment) const;
     int derivePermanentMaxHitPoints() const;
+    int deriveMaxForcePoints() const;
     void restoreSerializedVitality();
     void updateDeathFromCurrentHitPoints();
     // END Blueprint

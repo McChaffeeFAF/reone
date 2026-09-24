@@ -286,7 +286,8 @@ static Variable ActionCastSpellAtObject(const std::vector<Variable> &args, const
     auto instantSpell = static_cast<bool>(bInstantSpell);
 
     // Execute
-    auto action = ctx.game.newAction<CastSpellAtObjectAction>(std::move(spell), std::move(oTarget), /*item=*/std::nullopt);
+    // bCheat: the caster need not be able to cast it, and pays nothing.
+    auto action = ctx.game.newAction<CastSpellAtObjectAction>(std::move(spell), std::move(oTarget), /*item=*/std::nullopt, cheat);
     getCaller(ctx)->addAction(std::move(action));
     return Variable::ofNull();
 }

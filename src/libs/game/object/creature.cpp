@@ -52,6 +52,9 @@
 #include "reone/game/effect/savingthrowincrease.h"
 #include "reone/game/effect/source.h"
 #include "reone/game/effect/trueseeing.h"
+#include "reone/game/d20/forcepoints.h"
+#include "reone/game/d20/spell.h"
+#include "reone/game/d20/classes.h"
 #include "reone/game/footstepsounds.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
@@ -1021,6 +1024,13 @@ void Creature::restoreSerializedVitality() {
         _hitPoints = _maxHitPoints;
     }
 
+    // CurrentForce, like CurrentHitPoints, is stored on the base axis.
+    _maxForcePoints = static_cast<int16_t>(deriveMaxForcePoints());
+    _currentForce = static_cast<int16_t>(std::clamp(
+        _currentForce + _maxForcePoints - _forcePoints,
+        0,
+        static_cast<int>(_maxForcePoints)));
+
     const int serializedCurrent = _currentHitPoints;
     _maxHitPoints = derivePermanentMaxHitPoints();
     if (serializedCurrent > 0) {
@@ -1045,6 +1055,7 @@ int Creature::serializedCurrentHitPoints() const {
 }
 
 void Creature::recalculatePermanentVitality() {
+    recalculateForcePoints();
     const int oldMaximum = _maxHitPoints;
     const int oldCurrent = _currentHitPoints;
     _maxHitPoints = derivePermanentMaxHitPoints();
@@ -1090,9 +1101,12 @@ void Creature::initializeGeneratedVitality() {
     _maxHitPoints = derivePermanentMaxHitPoints();
     _currentHitPoints = _maxHitPoints;
     updateDeathFromCurrentHitPoints();
-    _forcePoints = 0;
-    _currentForce = 0;
-    addBaseForcePoints(_attributes.getAggregateForceDie());
+    _forcePoints = static_cast<int16_t>(std::clamp(
+        _attributes.getAggregateForceDie(),
+        0,
+        static_cast<int>(std::numeric_limits<int16_t>::max())));
+    _maxForcePoints = static_cast<int16_t>(deriveMaxForcePoints());
+    _currentForce = _maxForcePoints;
 }
 
 int Creature::getSkillValue(SkillType skill) const {
@@ -1115,15 +1129,131 @@ void Creature::drainForcePoints(int amount) {
     _currentForce = static_cast<int16_t>(std::max(0, _currentForce - std::max(0, amount)));
 }
 
+static int16_t clampForceShort(int value) {
+    return static_cast<int16_t>(std::clamp(
+        value,
+        0,
+        static_cast<int>(std::numeric_limits<int16_t>::max())));
+}
+
+int Creature::deriveMaxForcePoints() const {
+    ForcePointSubject subject;
+    subject.basePoints = _forcePoints;
+    subject.droid = _race == RacialType::Droid;
+    subject.playerProgression = _isPC;
+    return std::min(
+        computeMaxForcePoints(_attributes, subject),
+        static_cast<int>(std::numeric_limits<int16_t>::max()));
+}
+
 void Creature::addBaseForcePoints(int amount) {
-    auto clampShort = [](int value) {
-        return static_cast<int16_t>(std::clamp(
-            value,
-            0,
-            static_cast<int>(std::numeric_limits<int16_t>::max())));
-    };
-    _forcePoints = clampShort(_forcePoints + amount);
-    _currentForce = clampShort(_currentForce + amount);
+    _forcePoints = clampForceShort(_forcePoints + amount);
+    recalculateForcePoints();
+}
+
+void Creature::recalculateForcePoints() {
+    const int oldMaximum = _maxForcePoints;
+    const int newMaximum = deriveMaxForcePoints();
+    _maxForcePoints = static_cast<int16_t>(newMaximum);
+    _currentForce = static_cast<int16_t>(std::clamp(
+        _currentForce + newMaximum - oldMaximum,
+        0,
+        newMaximum));
+}
+
+void Creature::setCurrentForcePoints(int value) {
+    _currentForce = static_cast<int16_t>(std::clamp(value, 0, static_cast<int>(_maxForcePoints)));
+}
+
+int Creature::serializedCurrentForce() const {
+    return std::clamp(
+        _currentForce - (_maxForcePoints - _forcePoints),
+        static_cast<int>(std::numeric_limits<int16_t>::min()),
+        static_cast<int>(std::numeric_limits<int16_t>::max()));
+}
+
+void Creature::setIsPC(bool isPC) {
+    _isPC = isPC;
+    recalculateForcePoints();
+}
+
+int Creature::forcePowerCost(const Spell &spell) const {
+    ForcePowerPayer payer;
+    payer.playerCharacter = _isPC;
+    payer.goodEvil = _goodEvil;
+    payer.charismaModifier = _attributes.getAbilityModifier(Ability::Charisma);
+    std::shared_ptr<TwoDA> forceAdjust;
+    if (spell.forcePoints > 0 && _isPC && (spell.goodEvil == 'G' || spell.goodEvil == 'E')) {
+        forceAdjust = _services.resource.twoDas.get("forceadjust");
+    }
+    return computeForcePowerCost(spell, payer, forceAdjust.get());
+}
+
+bool Creature::canAffordForcePower(const Spell &spell) const {
+    return forcePowerCost(spell) <= _currentForce;
+}
+
+void Creature::spendForcePoints(const Spell &spell) {
+    drainForcePoints(forcePowerCost(spell));
+}
+
+bool Creature::addMultiClass(ClassType classType) {
+    std::shared_ptr<CreatureClass> clazz;
+    try {
+        clazz = _services.game.classes.get(classType);
+    } catch (const std::exception &) {
+        // A row classes.2da does not define.
+        return false;
+    }
+    if (!clazz || !_attributes.addMultiClass(clazz.get())) {
+        return false;
+    }
+    // The class arrives at level 0: nothing is gained until the level-up,
+    // which always takes the latest class slot.
+    recalculateForcePoints();
+    int threshold = getNeededXP();
+    if (_xp < threshold) {
+        setXP(threshold);
+    }
+    return true;
+}
+
+void Creature::adjustGoodEvil(int delta) {
+    _goodEvil = static_cast<uint8_t>(std::clamp(static_cast<int>(_goodEvil) + delta, 0, 100));
+}
+
+static int damageTypeIndex(int damageTypeBit) {
+    for (int i = 0; i < 15; ++i) {
+        if ((1 << i) == damageTypeBit) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int Creature::lastDamageOfType(int damageTypeBit) const {
+    int index = damageTypeIndex(damageTypeBit);
+    return index >= 0 ? _lastDamageByType[static_cast<size_t>(index)] : 0;
+}
+
+void Creature::recordTypedDamage(int amount, int damageFlags, const std::shared_ptr<Object> &damager) {
+    uint64_t tick = _game.tickCount();
+    uint32_t damagerId = damager ? damager->id() : script::kObjectInvalid;
+    if (!_lastDamageEventOpen || tick != _lastDamageEventTick || damagerId != _lastDamageEventDamager) {
+        _lastDamageByType.fill(0);
+        _lastDamageEventOpen = true;
+        _lastDamageEventTick = tick;
+        _lastDamageEventDamager = damagerId;
+    }
+    int index = damageTypeIndex(damageFlags);
+    if (index >= 0 && amount > 0) {
+        _lastDamageByType[static_cast<size_t>(index)] += amount;
+    }
+}
+
+uint32_t Creature::lastKiller() const {
+    auto killer = _lastKiller.resolve();
+    return killer ? killer->id() : script::kObjectInvalid;
 }
 
 void Creature::damage(
@@ -1163,6 +1293,8 @@ void Creature::damage(
     }
 
     _dead = true;
+    // GetLastKiller: recorded with the death, kept after the death script.
+    _lastKiller = damager;
     _name = _services.resource.strings.getText(kStrRefRemains);
     // A creature that dies mid-walk would otherwise hold its path slot.
     clearPath();
@@ -1729,8 +1861,8 @@ void Creature::finishRest() {
     if (_currentHitPoints < maxHitPoints()) {
         setCurrentHitPoints(maxHitPoints());
     }
-    if (_currentForce < _forcePoints) {
-        _currentForce = _forcePoints;
+    if (_currentForce < _maxForcePoints) {
+        _currentForce = _maxForcePoints;
     }
     runRestedScript();
 }
@@ -3974,7 +4106,10 @@ void Creature::deserializeAll(
 
     gff.readByte(_naturalAC, "NaturalAC");
     gff.readShort(_forcePoints, "ForcePoints");
-    gff.readShort(_currentForce, "CurrentForce");
+    if (!gff.readShort(_currentForce, "CurrentForce")) {
+        // Missing: full, i.e. the base on the serialized axis.
+        _currentForce = _forcePoints;
+    }
     gff.readShort(_refBonus, "refbonus");
     gff.readShort(_willBonus, "willbonus");
     gff.readShort(_fortBonus, "fortbonus");
