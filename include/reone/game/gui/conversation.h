@@ -42,7 +42,15 @@ public:
     }
 
     bool handle(const input::Event &event) override;
+    /** Per-frame presentation only: GUI animation. */
     void update(float dt) override;
+
+    /**
+     * Fixed-step half: entry timing and the owner check. Runs once per
+     * simulation tick while the conversation is the active screen, so when an
+     * entry ends (and its scripts run) does not depend on the frame rate.
+     */
+    void updateSimulation(float dt);
 
     void start(const std::shared_ptr<resource::Dialog> &dialog, const std::shared_ptr<Object> &owner,
                GlobalFade::DialogTicket admission = {});
@@ -118,6 +126,9 @@ protected:
 private:
     std::shared_ptr<audio::AudioSource> _currentVoice;
     Timer _endEntryTimer;
+    // Simulation time the current voice-over has been playing. Compared with
+    // the clip length instead of asking the mixer, which runs on wall time.
+    float _voiceElapsed {0.0f};
     float _entryDuration {0.0f};
     std::vector<const resource::Dialog::EntryReply *> _replies;
     bool _autoPickFirstReply {false};

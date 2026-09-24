@@ -40,9 +40,11 @@ struct ControlReply {
 
 /**
  * Formats a reply as a single JSON line (without the trailing newline):
- * {"id":n,"cmd":"...","ok":true,"output":["..."],"frame":n,"time":s}
+ * {"id":n,"cmd":"...","ok":true,"output":["..."],"frame":n,"time":s,"tick":n}
+ * "tick" (the simulation tick) is present when given.
  */
-std::string formatControlReply(const ControlReply &reply, uint64_t frame, double time);
+std::string formatControlReply(const ControlReply &reply, uint64_t frame, double time,
+                               std::optional<uint64_t> tick = std::nullopt);
 
 /**
  * Splits a byte stream into commands, one per line. Lines are stripped of

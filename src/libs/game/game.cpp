@@ -573,6 +573,8 @@ static int getDebugFaction(const std::shared_ptr<Object> &object) {
 }
 
 void Game::init() {
+    _simClock.setTickRate(_options.game.tickRate);
+    _tickGate = _options.game.tickGate;
     initConsole();
     resetGalaxyMap();
     initLocalServices();
@@ -630,7 +632,8 @@ void Game::initConsole() {
     registerConsoleCommand("showpopup", "show the confirmation popup with an optional icon", &Game::consoleShowPopup);
     registerConsoleCommand("showgallerymode", "open a deterministic gameplay-mode gallery fixture", &Game::consoleShowGalleryMode);
     registerConsoleCommand("graphics", "toggle 3D scene rendering: graphics on|off", &Game::consoleGraphics);
-    registerConsoleCommand("seed", "reseed the shared random generator: seed <number>", &Game::consoleSeed);
+    registerConsoleCommand("seed", "reseed the gameplay random stream: seed <number>", &Game::consoleSeed);
+    registerConsoleCommand("cosmeticseed", "reseed the cosmetic (visual/audio) random stream: cosmeticseed <number>", &Game::consoleCosmeticSeed);
     registerConsoleCommand("showhud", "open the third-person gameplay HUD for a scripted capture", &Game::consoleShowHUD);
     registerConsoleCommand("showtransition", "show an area-transition banner for a scripted capture", &Game::consoleShowTransition);
     registerConsoleCommand("opencontainer", "open the container screen on the party leader for a scripted capture", &Game::consoleOpenContainer);
@@ -688,6 +691,11 @@ void Game::initConsole() {
     registerConsoleCommand("switchleader", "switch the party leader as Tab does, until <tag> leads: switchleader [tag]", &Game::consoleSwitchLeader);
     registerConsoleCommand("useskill", "use a skill on a target as the target menu does: useskill <security|demolitions|computeruse|repair|treatinjury|...> <id|tag> [@actor]", &Game::consoleUseSkill);
     registerConsoleCommand("giveloot", "create a droppable item on an object as CreateItemOnObject does: giveloot <id|tag> <item template> [stack]", &Game::consoleGiveLoot);
+    registerConsoleCommand("tickgate", "close (1) or open (0) the tick gate; closed, the simulation runs only granted ticks: tickgate [1|0]", &Game::consoleTickGate);
+    registerConsoleCommand("step", "run exactly n simulation ticks, holding command execution until they have run: step <ticks>", &Game::consoleStep);
+    registerConsoleCommand("untiltick", "hold command execution until the simulation reaches a tick: untiltick <tick>", &Game::consoleUntilTick);
+    registerConsoleCommand("stepidle", "run ticks until a creature's action queue is empty: stepidle [@id|tag] [maxticks=300]", &Game::consoleStepIdle);
+    registerConsoleCommand("tickstatus", "print the simulation tick, tick gate and gameplay random stream state", &Game::consoleTickStatus);
     registerConsoleCommand("usehealitem", "use the n-th healing item as the action bar does: usehealitem [n]", &Game::consoleUseHealItem);
 
     if (_options.game.developer) {
@@ -811,13 +819,75 @@ void Game::update(float frameTime) {
     ++_frameCount;
     // Presentation advances once, before callbacks can replace its request.
     // The driver rebases frameTime after synchronous loading; movies suspend it.
-    _globalFade.update(frameTime);
-    float dt = frameTime * _gameSpeed;
+    {
+        GameplayRandomForbidden presentation;
+        _globalFade.update(frameTime);
+    }
+    float frameDt = frameTime * _gameSpeed;
     if (_movie) {
-        updateMovie(dt);
+        // Movies play on wall time and hold the simulation: no ticks accrue.
+        updateMovie(frameDt);
         return;
     }
     updateMusic();
+
+    // Simulation: whole fixed ticks. The developer game speed scales how many
+    // ticks a frame runs, never how long a tick is, so the clamp scales too.
+    int speed = std::max(1, static_cast<int>(std::ceil(_gameSpeed)));
+    if (_options.game.variableStep) {
+        // Test hosts: one step of exactly this frame's length.
+        tick(frameDt);
+        checkTickWait();
+        speed = 0; // no fixed-step ticks below
+    }
+    int due = speed == 0 ? 0 : _simClock.advance(static_cast<double>(frameTime) * _gameSpeed, std::max(1, _options.game.maxTicksPerFrame) * speed);
+    if (_tickGate) {
+        due = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(due), _tickAllowance));
+    }
+    for (int i = 0; i < due; ++i) {
+        if (_tickGate) {
+            --_tickAllowance;
+        }
+        tick(_simClock.stepSeconds());
+        checkTickWait();
+        if (_tickGate && _tickAllowance == 0) {
+            break;
+        }
+        if (_movie || _timingDiscontinuity) {
+            // A tick blocked on a load or started a movie: the wall time this
+            // frame measured is stale, so do not spend it on further ticks.
+            _simClock.reset();
+            break;
+        }
+    }
+
+    // Per-frame presentation. Nothing below may change simulation state or
+    // draw from the gameplay random stream.
+    GameplayRandomForbidden presentation;
+    updateCamera(frameDt);
+    bool updModule = !_movie && _module && (_screen == Screen::InGame || _screen == Screen::Conversation);
+    if (updModule && !_paused) {
+        _floatingText.update(frameDt);
+    }
+    auto gui = getScreenGUI();
+    if (gui) {
+        gui->update(frameDt);
+    }
+    if (_confirmPopup && _confirmPopup->isVisible()) {
+        _confirmPopup->update(frameDt);
+    }
+    updateSceneGraph(frameDt);
+    if (!_paused) {
+        updateDrawDebug(frameDt);
+    }
+    if (_showImGui) {
+        updateImGui(frameDt);
+    }
+}
+
+void Game::tick(float dt) {
+    ++_tickCount;
+    updateCameraType();
 
     // Requests made by scripts, console handlers or UI code in the previous
     // update execute only after those call stacks have unwound. This precedes
@@ -850,7 +920,6 @@ void Game::update(float frameTime) {
     if (!_nextModule.empty()) {
         loadNextModule();
     }
-    updateCamera(dt);
 
     if (_swoopRace.isActive()) {
         _swoopRace.update(dt);
@@ -885,7 +954,6 @@ void Game::update(float frameTime) {
 
     bool updModule = !_movie && _module && (_screen == Screen::InGame || _screen == Screen::Conversation);
     if (updModule && !_paused) {
-        _floatingText.update(dt);
         advanceWorldTime(dt);
         advancePlayedTime(dt);
         auto updatedModule = _module;
@@ -901,23 +969,71 @@ void Game::update(float frameTime) {
         settleFadeArrival();
     }
 
-    auto gui = getScreenGUI();
-    if (gui) {
-        gui->update(dt);
+    // Conversation timing: when an entry ends decides when its scripts run.
+    if (_screen == Screen::Conversation && _conversation && !_movie) {
+        _conversation->updateSimulation(dt);
     }
-    if (_confirmPopup && _confirmPopup->isVisible()) {
-        _confirmPopup->update(dt);
-    }
-    updateSceneGraph(dt);
-    if (!_paused) {
-        updateDrawDebug(dt);
-    }
-    if (_showImGui) {
-        updateImGui(dt);
+
+    // Model animation is simulation: creatures and doors wait for their
+    // animations to finish. It advances here, at the tick rate, so an
+    // animation ends on the same tick at any frame rate.
+    if (!_movie && getActiveCamera()) {
+        auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
+        sceneGraph.setUpdateRoots(!_paused);
+        sceneGraph.updateModelRoots(dt);
     }
 }
 
+void Game::setTickGate(bool closed) {
+    _tickGate = closed;
+    if (!closed) {
+        _tickAllowance = 0;
+    }
+    _simClock.reset();
+}
+
+void Game::beginTickWait(std::string label, uint64_t untilTick, std::function<bool()> done) {
+    _tickWait.untilTick = untilTick;
+    _tickWait.done = std::move(done);
+    _tickWait.finished = false;
+    _tickWait.startTick = _tickCount;
+    _tickWait.label = std::move(label);
+    if ((_tickWait.done && _tickWait.done()) || _tickCount >= untilTick) {
+        _tickWait.finished = true;
+        info(str(boost::format("%s: done tick=%u ticks=0") % _tickWait.label % _tickCount));
+        return;
+    }
+    if (_tickGate) {
+        // Grant exactly the ticks the wait may take. A condition met early
+        // takes the rest back in checkTickWait.
+        _tickAllowance = untilTick - _tickCount;
+    }
+    setCommandBlocker([this]() {
+        return !_tickWait.finished;
+    });
+}
+
+void Game::checkTickWait() {
+    if (_tickWait.finished) {
+        return;
+    }
+    bool satisfied = _tickWait.done && _tickWait.done();
+    if (!satisfied && _tickCount < _tickWait.untilTick) {
+        return;
+    }
+    _tickWait.finished = true;
+    if (_tickGate) {
+        _tickAllowance = 0;
+    }
+    info(str(boost::format("%s: %s tick=%u ticks=%u") %
+             _tickWait.label %
+             (satisfied || !_tickWait.done ? "done" : "timeout") %
+             _tickCount %
+             (_tickCount - _tickWait.startTick)));
+}
+
 void Game::render() {
+    GameplayRandomForbidden presentation;
     if (_movie) {
         _movie->render();
     } else {
@@ -3816,7 +3932,7 @@ void Game::updateMovie(float dt) {
     }
 }
 
-void Game::updateCamera(float dt) {
+void Game::updateCameraType() {
     switch (_screen) {
     case Screen::Conversation: {
         int cameraId;
@@ -3835,6 +3951,10 @@ void Game::updateCamera(float dt) {
     default:
         break;
     }
+}
+
+void Game::updateCamera(float dt) {
+    updateCameraType();
     Camera *camera = getActiveCamera();
     if (camera) {
         camera->update(dt);
@@ -3867,7 +3987,8 @@ void Game::updateSceneGraph(float dt) {
                                    _developerOverlay.visible &&
                                    _developerOverlay.triggers;
     sceneGraph.setRenderTriggers(isShowTriggersEnabled() || renderDeveloperTriggers);
-    sceneGraph.update(dt);
+    // Model animation advanced in tick(); this is the per-frame half.
+    sceneGraph.updatePresentation(dt);
 }
 
 bool Game::getGlobalBoolean(const std::string &name) const {
@@ -6019,6 +6140,11 @@ void Game::consoleShowPopup(const ConsoleArgs &args) {
 void Game::consoleSeed(const ConsoleArgs &args) {
     consoleCheckUsage(args, 1, 1, "number");
     setRandomSeed(static_cast<uint32_t>(args.get<int>(1).value()));
+}
+
+void Game::consoleCosmeticSeed(const ConsoleArgs &args) {
+    consoleCheckUsage(args, 1, 1, "number");
+    setCosmeticRandomSeed(static_cast<uint32_t>(args.get<int>(1).value()));
 }
 
 void Game::consoleGraphics(const ConsoleArgs &args) {

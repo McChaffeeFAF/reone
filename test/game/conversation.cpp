@@ -324,7 +324,7 @@ TEST_F(ConversationTest, silent_entry_timer_expiry_does_not_advance_while_paused
     startSilent();
     _conversation->pause();
 
-    _conversation->update(2.0f);
+    _conversation->updateSimulation(2.0f);
 
     EXPECT_EQ("first", _conversation->currentText());
     EXPECT_EQ(1, _conversation->entryLoadCount());
@@ -335,7 +335,7 @@ TEST_F(ConversationTest, voice_completion_does_not_advance_while_paused) {
     startVoiced();
     _conversation->pause();
 
-    _conversation->update(0.1f);
+    _conversation->updateSimulation(0.1f);
 
     EXPECT_EQ("first", _conversation->currentText());
     EXPECT_EQ(1, _conversation->entryLoadCount());
@@ -345,11 +345,11 @@ TEST_F(ConversationTest, voice_completion_does_not_advance_while_paused) {
 TEST_F(ConversationTest, resume_after_expiry_advances_on_next_update_exactly_once) {
     startSilent();
     _conversation->pause();
-    _conversation->update(2.0f);
+    _conversation->updateSimulation(2.0f);
 
     _conversation->resume();
-    _conversation->update(0.0f);
-    _conversation->update(0.0f);
+    _conversation->updateSimulation(0.0f);
+    _conversation->updateSimulation(0.0f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(2, _conversation->entryLoadCount());
@@ -359,13 +359,13 @@ TEST_F(ConversationTest, resume_after_expiry_advances_on_next_update_exactly_onc
 TEST_F(ConversationTest, resume_before_expiry_preserves_elapsed_timing) {
     startSilent();
     _conversation->pause();
-    _conversation->update(0.4f);
+    _conversation->updateSimulation(0.4f);
 
     _conversation->resume();
-    _conversation->update(0.5f);
+    _conversation->updateSimulation(0.5f);
     EXPECT_EQ("first", _conversation->currentText());
 
-    _conversation->update(0.2f);
+    _conversation->updateSimulation(0.2f);
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(1, _conversation->entryEndCount());
 }
@@ -373,7 +373,7 @@ TEST_F(ConversationTest, resume_before_expiry_preserves_elapsed_timing) {
 TEST_F(ConversationTest, unpaused_silent_entry_retains_automatic_progression) {
     startSilent();
 
-    _conversation->update(1.0f);
+    _conversation->updateSimulation(1.0f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(2, _conversation->entryLoadCount());
@@ -383,7 +383,11 @@ TEST_F(ConversationTest, unpaused_silent_entry_retains_automatic_progression) {
 TEST_F(ConversationTest, unpaused_voiced_entry_retains_completion_progression) {
     startVoiced();
 
-    _conversation->update(0.1f);
+    // A voiced entry ends when its clip has played for its full length in
+    // simulation time; the mixer's wall-clock isPlaying flag is not consulted.
+    _conversation->updateSimulation(0.5f);
+    EXPECT_EQ("first", _conversation->currentText());
+    _conversation->updateSimulation(0.5f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(2, _conversation->entryLoadCount());
@@ -395,7 +399,7 @@ TEST_F(ConversationTest, repeated_updates_while_paused_do_not_advance_or_duplica
     _conversation->pause();
 
     for (int i = 0; i < 10; ++i) {
-        _conversation->update(1.0f);
+        _conversation->updateSimulation(1.0f);
     }
 
     EXPECT_EQ("first", _conversation->currentText());
@@ -407,19 +411,19 @@ TEST_F(ConversationTest, repeated_pause_and_resume_calls_are_safe_and_determinis
     startSilent();
     _conversation->pause();
     _conversation->pause();
-    _conversation->update(0.4f);
+    _conversation->updateSimulation(0.4f);
 
     _conversation->resume();
     _conversation->resume();
-    _conversation->update(0.5f);
+    _conversation->updateSimulation(0.5f);
     EXPECT_EQ("first", _conversation->currentText());
 
-    _conversation->update(0.2f);
+    _conversation->updateSimulation(0.2f);
     _conversation->pause();
     _conversation->pause();
     _conversation->resume();
     _conversation->resume();
-    _conversation->update(0.0f);
+    _conversation->updateSimulation(0.0f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(2, _conversation->entryLoadCount());
@@ -441,7 +445,7 @@ TEST_F(ConversationTest, automatic_skip_does_not_bypass_a_paused_entry) {
     EXPECT_TRUE(autoSkip.entries.empty());
 
     _conversation->resume();
-    _conversation->update(1.0f);
+    _conversation->updateSimulation(1.0f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(2, _conversation->entryLoadCount());
@@ -466,13 +470,13 @@ TEST_F(ConversationTest, entry_pause_then_external_resume_advances_next_entry_on
     _conversation->pauseOnFirstEntryLoad();
     _conversation->start(makeDialog(), nullptr);
 
-    _conversation->update(2.0f);
+    _conversation->updateSimulation(2.0f);
     EXPECT_EQ("first", _conversation->currentText());
     EXPECT_EQ(0, _conversation->entryEndCount());
 
     _conversation->resume();
-    _conversation->update(0.0f);
-    _conversation->update(0.0f);
+    _conversation->updateSimulation(0.0f);
+    _conversation->updateSimulation(0.0f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(2, _conversation->entryLoadCount());
@@ -486,7 +490,7 @@ TEST_F(ConversationTest, replacing_a_paused_conversation_starts_the_new_session_
     _conversation->start(makeDialog(), nullptr);
     EXPECT_FALSE(_conversation->isPaused());
 
-    _conversation->update(1.0f);
+    _conversation->updateSimulation(1.0f);
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(3, _conversation->entryLoadCount());
     EXPECT_EQ(1, _conversation->entryEndCount());
@@ -494,15 +498,15 @@ TEST_F(ConversationTest, replacing_a_paused_conversation_starts_the_new_session_
 
 TEST_F(ConversationTest, finishing_a_paused_conversation_does_not_leak_pause_to_the_next_session) {
     startSilent();
-    _conversation->update(1.0f);
+    _conversation->updateSimulation(1.0f);
     _conversation->pause();
 
     _conversation->pickReplyForTest(0);
     EXPECT_FALSE(_conversation->isPaused());
 
     startSilent();
-    _conversation->update(1.0f);
-    _conversation->update(0.0f);
+    _conversation->updateSimulation(1.0f);
+    _conversation->updateSimulation(0.0f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(4, _conversation->entryLoadCount());
@@ -514,7 +518,7 @@ TEST_F(ConversationTest, finishing_leaves_a_screen_opened_by_a_reply_script_alon
     // conversation ends -- PlayPazaak opens the pazaak board from a dialogue
     // action -- so finishing must not pull the screen back to the world.
     startSilent();
-    _conversation->update(1.0f);
+    _conversation->updateSimulation(1.0f);
 
     _conversation->pickReplyForTest(0);
 
@@ -529,7 +533,7 @@ TEST_F(ConversationTest, module_transition_cleanup_clears_pause_before_the_next_
     EXPECT_FALSE(_conversation->isPaused());
 
     startSilent();
-    _conversation->update(1.0f);
+    _conversation->updateSimulation(1.0f);
 
     EXPECT_EQ("second", _conversation->currentText());
     EXPECT_EQ(3, _conversation->entryLoadCount());
@@ -577,7 +581,7 @@ TEST_F(ConversationTest, completed_one_liner_does_not_run_its_actions_a_second_t
 
     // The one-liner is already resolved; further ticks must not re-pick it.
     for (int i = 0; i < 5; ++i) {
-        _conversation->update(1.0f);
+        _conversation->updateSimulation(1.0f);
     }
     EXPECT_EQ(1, _conversation->barkCount());
 }
@@ -602,7 +606,7 @@ TEST_F(ConversationTest, one_liner_entry_action_starting_a_conversation_keeps_th
     EXPECT_EQ("first", _conversation->currentText());
     EXPECT_EQ(1, _conversation->entryLoadCount());
     EXPECT_EQ(0, _conversation->barkCount());
-    _conversation->update(1.0f);
+    _conversation->updateSimulation(1.0f);
     EXPECT_EQ("second", _conversation->currentText());
 }
 
@@ -621,7 +625,7 @@ TEST_F(ConversationTest, one_liner_reply_action_starting_a_conversation_keeps_th
     // carried on to finish, it would have ended the new session instead.
     EXPECT_EQ(1, _conversation->finishCount());
     EXPECT_EQ("first", _conversation->currentText());
-    _conversation->update(1.0f);
+    _conversation->updateSimulation(1.0f);
     EXPECT_EQ("second", _conversation->currentText());
 }
 

@@ -38,6 +38,27 @@ static float positiveFiniteScale(const variables_map &vars, const char *name) {
     return value;
 }
 
+// "1/144" or "0.0069": a positive, finite number of seconds.
+static float parseFrameTime(const std::string &text) {
+    float value = 0.0f;
+    try {
+        auto slash = text.find('/');
+        if (slash != std::string::npos) {
+            float numerator = std::stof(text.substr(0, slash));
+            float denominator = std::stof(text.substr(slash + 1));
+            value = denominator != 0.0f ? numerator / denominator : 0.0f;
+        } else {
+            value = std::stof(text);
+        }
+    } catch (const std::exception &) {
+        value = 0.0f;
+    }
+    if (!std::isfinite(value) || value <= 0.0f || value > 1.0f) {
+        throw std::invalid_argument("headless-frametime must be a number of seconds in (0, 1], e.g. 1/144");
+    }
+    return value;
+}
+
 std::unique_ptr<Options> OptionsParser::parse() {
     auto options = std::make_unique<Options>();
 
@@ -53,6 +74,9 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("game", value<std::string>(), "path to game directory")                                                                //
         ("commands-file", value<std::string>()->default_value(""), "execute console commands from a file at startup")           //
         ("control-port", value<int>()->default_value(0), "accept console commands on 127.0.0.1 at this port; 0 disables")       //
+        ("tickrate", value<int>()->default_value(options->game.tickRate), "fixed simulation rate, ticks per second")             //
+        ("tick-gate", value<bool>()->default_value(false), "start with the tick gate closed: ticks run only when granted")       //
+        ("headless-frametime", value<std::string>()->default_value("1/60"), "seconds per headless frame, e.g. 1/144 or 0.01")    //
         ("dev", value<bool>()->default_value(options->game.developer), "enable developer mode")                                 //
         ("width", value<int>()->default_value(options->graphics.width), "render width")                                         //
         ("height", value<int>()->default_value(options->graphics.height), "render height")                                      //
@@ -173,6 +197,12 @@ std::unique_ptr<Options> OptionsParser::parse() {
 
     options->commandsFile = vars["commands-file"].as<std::string>();
     options->controlPort = vars["control-port"].as<int>();
+    options->game.tickRate = vars["tickrate"].as<int>();
+    if (options->game.tickRate < 1 || options->game.tickRate > 1000) {
+        throw std::invalid_argument("tickrate must be between 1 and 1000");
+    }
+    options->game.tickGate = vars["tick-gate"].as<bool>();
+    options->headlessFrameTime = parseFrameTime(vars["headless-frametime"].as<std::string>());
     if (options->controlPort < 0 || options->controlPort > 65535) {
         throw std::invalid_argument("control-port must be between 0 and 65535");
     }

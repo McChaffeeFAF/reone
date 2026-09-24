@@ -256,7 +256,7 @@ int Engine::run() {
         auto frameTime = (ticks - _ticks) / 10e5f;
         _ticks = ticks;
         if (_options.graphics.headless) {
-            frameTime = 1.0f / 60.0f;
+            frameTime = _options.headlessFrameTime;
         }
         ++_frame;
         _engineTime += frameTime;
@@ -434,7 +434,7 @@ void Engine::executeChannelCommand(const ControlRequest &request) {
 
 void Engine::sendReply(const ControlReply &reply) {
     if (_channel) {
-        _channel->send(formatControlReply(reply, _frame, _engineTime));
+        _channel->send(formatControlReply(reply, _frame, _engineTime, _game->tickCount()));
     }
 }
 

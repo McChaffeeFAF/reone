@@ -112,12 +112,24 @@ public:
         return *_systemModule;
     }
 
+    game::GameOptions &gameOptions() {
+        return _gameOpt;
+    }
+
     game::ServicesView &services() {
         return *_services;
     }
 
 private:
-    game::GameOptions _gameOpt;
+    // Unit tests drive Game::update frame by frame and expect each call to
+    // simulate exactly that frame, so they run the game in variable-step mode.
+    game::GameOptions _gameOpt {makeTestGameOptions()};
+
+    static game::GameOptions makeTestGameOptions() {
+        game::GameOptions options;
+        options.variableStep = true;
+        return options;
+    }
     graphics::GraphicsOptions _graphicsOpt;
     audio::AudioOptions _audioOpt;
     game::OptionsView _options {_gameOpt, _graphicsOpt, _audioOpt};

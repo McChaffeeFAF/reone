@@ -23,7 +23,8 @@
 
 namespace reone {
 
-std::string formatControlReply(const ControlReply &reply, uint64_t frame, double time) {
+std::string formatControlReply(const ControlReply &reply, uint64_t frame, double time,
+                               std::optional<uint64_t> tick) {
     boost::json::array output;
     output.reserve(reply.output.size());
     for (auto &line : reply.output) {
@@ -36,6 +37,9 @@ std::string formatControlReply(const ControlReply &reply, uint64_t frame, double
     obj["output"] = std::move(output);
     obj["frame"] = frame;
     obj["time"] = time;
+    if (tick) {
+        obj["tick"] = *tick;
+    }
     return boost::json::serialize(obj);
 }
 

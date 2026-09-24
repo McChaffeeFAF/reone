@@ -46,6 +46,12 @@ struct Options {
      */
     int controlPort {0};
 
+    /**
+     * Seconds each headless frame claims to last. Headless runs are not paced
+     * by the wall clock; this sets how many frames a simulation tick spans.
+     */
+    float headlessFrameTime {1.0f / 60.0f};
+
     std::unique_ptr<game::OptionsView> toView() {
         return std::make_unique<game::OptionsView>(game, graphics, audio);
     }

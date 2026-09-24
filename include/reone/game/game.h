@@ -25,6 +25,7 @@
 #include "reone/input/event.h"
 #include "reone/movie/movie.h"
 #include "reone/script/routines.h"
+#include "reone/system/fixedstep.h"
 #include "reone/system/logutil.h"
 
 #include "action.h"
@@ -172,8 +173,41 @@ public:
     void init();
 
     bool handle(const input::Event &event);
+
+    /**
+     * One rendered frame. Adds frameTime (scaled by the developer game
+     * speed) to the fixed-step clock, runs every simulation tick that is due,
+     * then advances per-frame presentation: camera, GUI animation, fades,
+     * music, and the scene graph's render preparation.
+     */
     void update(float frameTime);
     void render();
+
+    /**
+     * Simulation ticks run so far. Every tick advances the world by exactly
+     * tickSeconds(), whatever the frame rate.
+     */
+    uint64_t tickCount() const { return _tickCount; }
+    int tickRate() const { return _simClock.tickRate(); }
+    float tickSeconds() const { return _simClock.stepSeconds(); }
+    void setTickRate(int tickRate) { _simClock.setTickRate(tickRate); }
+
+    /**
+     * How far the render frame is between the last tick and the next, in
+     * [0, 1). The seam for interpolating presentation between ticks.
+     */
+    float tickAlpha() const { return _simClock.alpha(); }
+
+    /**
+     * Tick gate. While closed, the simulation advances only by ticks granted
+     * with grantTicks; frames keep rendering. Harness drivers close it so the
+     * tick at which each command lands depends on the commands alone, not on
+     * how long a round trip took.
+     */
+    void setTickGate(bool closed);
+    bool isTickGateClosed() const { return _tickGate; }
+    void grantTicks(uint64_t ticks) { _tickAllowance += ticks; }
+    uint64_t tickAllowance() const { return _tickAllowance; }
 
     /**
      * Report, and clear, whether a break in gameplay time has occurred since
@@ -946,6 +980,20 @@ private:
     bool _loadingFromSaveGame {false};
     uint64_t _worldTimeMilliseconds {0};
     uint64_t _frameCount {0};
+    FixedStepClock _simClock;
+    uint64_t _tickCount {0};
+    bool _tickGate {false};
+    uint64_t _tickAllowance {0};
+    // A harness wait measured in ticks (step, stepidle, untiltick). Checked
+    // after every tick, so it ends on an exact tick at any frame rate.
+    struct TickWait {
+        uint64_t untilTick {0};
+        std::function<bool()> done;
+        bool finished {true};
+        uint64_t startTick {0};
+        std::string label;
+    };
+    TickWait _tickWait;
     uint8_t _minutesPerHour {5};
     double _worldTimeFraction {0.0};
     double _playedTimeFraction {0.0};
@@ -1177,6 +1225,10 @@ private:
     bool playNextModuleTransitionMovie();
     void updateMovie(float dt);
     void updateMusic();
+    void tick(float dt);
+    void checkTickWait();
+    void beginTickWait(std::string label, uint64_t untilTick, std::function<bool()> done);
+    void updateCameraType();
     void updateCamera(float dt);
     void updateSceneGraph(float dt);
     void updateImGui(float dt);
@@ -1328,6 +1380,12 @@ private:
     void consoleShowImGui(const ConsoleArgs &tokens);
     void consoleShowPath(const ConsoleArgs &tokens);
     void consoleDumpState(const ConsoleArgs &tokens);
+    void consoleTickGate(const ConsoleArgs &tokens);
+    void consoleStep(const ConsoleArgs &tokens);
+    void consoleStepIdle(const ConsoleArgs &tokens);
+    void consoleUntilTick(const ConsoleArgs &tokens);
+    void consoleTickStatus(const ConsoleArgs &tokens);
+    void consoleCosmeticSeed(const ConsoleArgs &tokens);
     void consoleDumpObject(const ConsoleArgs &tokens);
     void consoleNewGame(const ConsoleArgs &tokens);
 

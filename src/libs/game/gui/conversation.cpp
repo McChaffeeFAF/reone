@@ -398,6 +398,7 @@ void Conversation::loadVoiceOver() {
         auto clip = _services.resource.audioClips.get(voiceResRef);
         if (clip) {
             _currentVoice = _services.audio.mixer.play(std::move(clip), AudioType::Voice);
+            _voiceElapsed = 0.0f;
         }
     }
 }
@@ -595,14 +596,21 @@ bool Conversation::handleKeyUp(const input::KeyEvent &event) {
 }
 
 void Conversation::update(float dt) {
+    GameGUI::update(dt);
+}
+
+void Conversation::updateSimulation(float dt) {
     if (_dialog && !_owner.empty() && !_owner.resolve()) {
         finish();
         return;
     }
-    GameGUI::update(dt);
     if (!_entryEnded) {
         _endEntryTimer.update(dt);
-        if (!_paused && (_endEntryTimer.elapsed() || (_currentVoice && !_currentVoice->isPlaying()))) {
+        if (_currentVoice) {
+            _voiceElapsed += dt;
+        }
+        bool voiceDone = _currentVoice && _voiceElapsed >= _currentVoice->duration();
+        if (!_paused && (_endEntryTimer.elapsed() || voiceDone)) {
             endCurrentEntry();
         }
     }
