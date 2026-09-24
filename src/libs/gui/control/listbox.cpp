@@ -389,7 +389,8 @@ void ListBox::setRenderItemIconsForButtonProto(bool render) {
 
 void ListBox::setItemOffset(int offset) {
     if (_items.size()) {
-        _itemOffset = std::min(offset, static_cast<int>(_items.size() - 1));
+        _itemOffset = std::max(0, std::min(offset, static_cast<int>(_items.size() - 1)));
+        updateItemSlots();
     }
 }
 

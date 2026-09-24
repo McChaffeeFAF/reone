@@ -52,6 +52,9 @@
 #include "gui/partyselect.h"
 #include "gui/pazaak.h"
 #include "gui/saveload.h"
+#include "gui/credits.h"
+#include "gui/store.h"
+#include "gui/upgrade.h"
 #include "hudpresentation.h"
 #include "journal.h"
 #include "location.h"
@@ -78,6 +81,7 @@
 #include "savegame.h"
 #include "script/runner.h"
 #include "statussummary.h"
+#include "storesession.h"
 #include "swooprace.h"
 #include "talent.h"
 #include "turret.h"
@@ -147,7 +151,10 @@ public:
         PazaakWager,
         PazaakSetup,
         PazaakBoard,
-        Turret
+        Turret,
+        Store,
+        Upgrade,
+        Credits
     };
 
     Game(
@@ -329,6 +336,68 @@ public:
 
     void openInGameMenu(InGameMenuTab tab);
     void openLevelUp();
+    /** Level up a given party member through the level-up screen. */
+    void openLevelUp(const std::shared_ptr<Creature> &member);
+    /**
+     * ShowLevelUpGUI: true when the player character has a level-up
+     * pending; the screen then opens on the next tick, once the world view
+     * is showing (gui_screens.md, "Level-up").
+     */
+    bool requestLevelUpScreen();
+    /**
+     * Take one pending level through the level-up screen's steps, each with
+     * its Recommended pick (or no picks), then Accept: the path the
+     * character screen's Auto button and the harness `levelup` take.
+     * Returns a one-line summary, empty when nothing was pending.
+     */
+    std::string levelUpThroughScreen(const std::shared_ptr<Creature> &member, bool recommended);
+
+    // Store (gui_screens.md, "Store")
+
+    /** OpenStore: the store screen opens on the next tick. */
+    void requestOpenStore(const std::shared_ptr<Store> &store, const std::shared_ptr<Creature> &customer,
+                          int bonusMarkUp, int bonusMarkDown);
+    /** Show the store screen now, running the store's OnOpenStore first. */
+    void openStore(const std::shared_ptr<Store> &store, const std::shared_ptr<Creature> &customer,
+                   int bonusMarkUp, int bonusMarkDown);
+    void closeStore();
+    /** Options-panel settings the player set (panel.control -> on). */
+    std::map<std::string, bool> &userSettings() { return _userSettings; }
+
+    StoreSession &storeSession() { return _storeSession; }
+    const StoreSession &storeSession() const { return _storeSession; }
+    StoreGUI *storeGUI() { return _store.get(); }
+    /** Buy / sell one unit, as the store screen's Accept does. */
+    StoreSession::Result storeBuy(const std::shared_ptr<Item> &item);
+    StoreSession::Result storeSell(const std::shared_ptr<Item> &item);
+
+    // END Store
+
+    // Upgrade bench (gui_screens.md, "Upgrade bench")
+
+    /** ShowUpgradeScreen: opens on the next tick, on the item when one is given. */
+    void requestUpgradeScreen(const std::shared_ptr<Item> &item);
+    void openUpgradeScreen(const std::shared_ptr<Item> &item);
+    void closeUpgradeScreen();
+    UpgradeGUI *upgradeGUI() { return _upgrade.get(); }
+    /** Apply the bench's staged slots, as the Assemble button does. */
+    bool assembleUpgrades();
+
+    // END Upgrade bench
+
+    // Credits and movie queue
+
+    /** StartCreditSequence: shows the credits; the world keeps ticking. */
+    void startCreditSequence(bool transparentBackground);
+    bool isCreditSequenceInProgress() const;
+    void endCreditSequence();
+    /** QueueMovie / PlayMovieQueue / IsMoviePlaying. */
+    void queueMovie(const std::string &name, bool skippable);
+    void playMovieQueue(bool allowSeparateSkips);
+    bool isMoviePlaying() const { return static_cast<bool>(_movie); }
+
+    // END Credits and movie queue
+
     void notifyLevelUpPending(const Creature &creature);
     void openContainer(const std::shared_ptr<Object> &container);
     void openPartySelection(const PartySelectionContext &ctx);
@@ -1107,6 +1176,39 @@ private:
     std::unique_ptr<PazaakWagerGUI> _pazaakWager;
     std::unique_ptr<PazaakSetupGUI> _pazaakSetup;
     std::unique_ptr<PazaakBoardGUI> _pazaakBoard;
+    std::unique_ptr<StoreGUI> _store;
+    std::unique_ptr<UpgradeGUI> _upgrade;
+    std::unique_ptr<CreditsGUI> _credits;
+
+    StoreSession _storeSession {*this};
+    std::map<std::string, bool> _userSettings;
+
+    // Screens a script asked for; the next tick opens them (gui_screens.md).
+    struct PendingStore {
+        RuntimeObjectRef<Store> store;
+        RuntimeObjectRef<Creature> customer;
+        int bonusMarkUp {0};
+        int bonusMarkDown {0};
+    };
+    std::optional<PendingStore> _pendingStore;
+    std::optional<RuntimeObjectRef<Item>> _pendingUpgrade;
+    bool _pendingLevelUp {false};
+    Screen _creditsOriginScreen {Screen::None};
+
+    struct QueuedMovie {
+        std::string name;
+        bool skippable {true};
+    };
+    std::vector<QueuedMovie> _scriptMovieQueue;
+    std::deque<QueuedMovie> _playingMovieQueue;
+    // Skip behaviour of the movie playing now and the queue behind it.
+    bool _movieSkippable {true};
+    bool _movieQueueSeparateSkips {true};
+    bool playNextQueuedMovie();
+
+    void processPendingScreens();
+    bool pendingScreenMayOpen() const;
+    void skipMovie();
 
     std::unique_ptr<PazaakSession> _pazaakSession;
     std::optional<PazaakCompletedResult> _lastPazaakResult;
@@ -1505,6 +1607,10 @@ private:
     void consoleGiveLoot(const ConsoleArgs &tokens);
     void consoleUseHealItem(const ConsoleArgs &tokens);
     void consoleLevelUp(const ConsoleArgs &tokens);
+    void consoleStore(const ConsoleArgs &tokens);
+    void consoleUpgrade(const ConsoleArgs &tokens);
+    void consoleCredits(const ConsoleArgs &tokens);
+    void consoleOptions(const ConsoleArgs &tokens);
 
     // END Console commands
 };

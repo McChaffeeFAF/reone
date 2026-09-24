@@ -51,6 +51,12 @@ public:
 
     void reset(bool newGame);
 
+    /** The Recommended button. */
+    void applyRecommended();
+    /** The Accept button. */
+    bool accept();
+    int points() const { return _points; }
+
     void selectFirstEntryForCapture();
 
 private:
@@ -164,7 +170,6 @@ private:
     }
 
     void refreshControls();
-    void applyRecommended();
     void updateCharacter();
 
     bool canIncreaseSkill(SkillType skill) const;

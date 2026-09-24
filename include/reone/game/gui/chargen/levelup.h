@@ -53,6 +53,11 @@ public:
 
     void setStep(int step);
 
+    int step() const { return _step; }
+    bool hasAttributes() const { return _hasAttributes; }
+    bool hasFeats() const { return _hasFeats; }
+    bool hasPowers() const { return _hasPowers; }
+
 private:
     struct Controls {
         std::shared_ptr<gui::Button> BTN_BACK;

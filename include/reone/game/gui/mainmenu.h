@@ -25,6 +25,7 @@
 #include "reone/scene/node/model.h"
 
 #include "../gui.h"
+#include "optionspanels.h"
 #include "../types.h"
 
 namespace reone {
@@ -43,6 +44,14 @@ public:
     void refreshScene();
 
     const std::string &musicResRef() const { return _musicResRef; }
+
+    bool handle(const input::Event &event) override;
+    void update(float dt) override;
+    void render() override;
+
+    /** The Options button: optionsmain and its pages. */
+    void openOptions();
+    OptionsPanels &optionsPanels() { return _optionsPanels; }
 
 private:
     friend class MainMenuTestAccess;
@@ -69,6 +78,7 @@ private:
 
     std::string _musicResRef;
     std::shared_ptr<Creature> _leader;
+    OptionsPanels _optionsPanels;
 
 protected:
     void preload(gui::IGUI &gui) override;

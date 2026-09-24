@@ -87,7 +87,10 @@ void CharacterMenu::onGUILoaded() {
         _controls.BTN_CHANGE2 = _inGameMenu.getBtnChange3();
     }
 
-    _controls.BTN_AUTO->setDisabled(true);
+    // Auto: the level-up screen's steps with every Recommended pick.
+    _controls.BTN_AUTO->setOnClick([this]() {
+        _game.levelUpThroughScreen(_game.party().getLeader(), true);
+    });
     _controls.BTN_EXIT->setOnClick([this]() {
         _game.openInGame();
     });

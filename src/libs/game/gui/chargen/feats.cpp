@@ -115,14 +115,7 @@ void CharGenFeats::onGUILoaded() {
     });
 
     _controls.BTN_ACCEPT->setOnClick([this]() {
-        if (_selectedFeats.size() != static_cast<size_t>(_points)) {
-            return;
-        }
-        if (_points > 0) {
-            updateCharacter();
-        }
-        _charGen.goToNextStep();
-        _charGen.openSteps();
+        accept();
     });
     _controls.BTN_BACK->setOnClick([this]() {
         _selectedFeats.clear();
@@ -154,6 +147,18 @@ void CharGenFeats::applyRecommended() {
     refreshSelectionControls();
     refreshIconChainSelection();
     refreshListBox();
+}
+
+bool CharGenFeats::accept() {
+    if (_selectedFeats.size() != static_cast<size_t>(_points)) {
+        return false;
+    }
+    if (_points > 0) {
+        updateCharacter();
+    }
+    _charGen.goToNextStep();
+    _charGen.openSteps();
+    return true;
 }
 
 void CharGenFeats::reset(bool levelUp) {
