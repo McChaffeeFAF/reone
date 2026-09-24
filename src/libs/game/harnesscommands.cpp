@@ -20,6 +20,7 @@
 // scripting layer queue, so pathfinding and interaction behave as in play.
 
 #include "reone/game/game.h"
+#include "reone/game/gui/chargen.h"
 
 #include <algorithm>
 #include <cctype>
@@ -672,6 +673,28 @@ void Game::consoleUseHealItem(const ConsoleArgs &args) {
     action->setUserAction(true);
     leader->addAction(std::move(action));
     _console.printLine("usehealitem " + item->tag() + " by " + leader->tag());
+}
+
+void Game::consoleLevelUp(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (!parsed.positional.empty() || parsed.actor) {
+        throw std::runtime_error("Usage: levelup");
+    }
+    auto leader = _party.getLeader();
+    if (!leader || !leader->isLevelUpPending()) {
+        throw std::runtime_error("levelup: the party leader has no level-up pending");
+    }
+    int before = leader->attributes().getAggregateLevel();
+    // The same screen and Finish path a player takes, accepting the level
+    // with no new skill, feat or power picks.
+    openLevelUp();
+    if (!_charGen) {
+        throw std::runtime_error("levelup: no level-up screen");
+    }
+    _charGen->finish();
+    _console.printLine(str(boost::format("levelup %s %d -> %d") % leader->tag() % before %
+                           leader->attributes().getAggregateLevel()));
 }
 
 void Game::consoleTickGate(const ConsoleArgs &args) {

@@ -341,6 +341,9 @@ static json::object objectJson(const Object &object,
         result["hp"] = creature.currentHitPoints();
         result["maxhp"] = creature.maxHitPoints();
         result["movementRestricted"] = creature.isMovementRestricted();
+        result["xp"] = creature.xp();
+        result["level"] = creature.attributes().getAggregateLevel();
+        result["levelUpPending"] = creature.isLevelUpPending();
         // Loot: a dead creature is clickable only while it holds droppable items.
         size_t dropable = 0;
         json::array items;
