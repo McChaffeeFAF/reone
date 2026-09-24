@@ -17,6 +17,8 @@
 
 #include "reone/game/object/trigger.h"
 
+#include <algorithm>
+
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object/door.h"
@@ -187,19 +189,24 @@ void Trigger::update(float dt) {
         return;
     }
 
-    std::set<std::shared_ptr<Object>> tenantsToRemove;
+    std::vector<std::shared_ptr<Object>> tenantsToRemove;
     for (auto &tenant : _tenants) {
         if (tenant) {
             glm::vec2 position2d(tenant->position());
             if (isIn(position2d))
                 continue;
         }
-        tenantsToRemove.insert(tenant);
+        tenantsToRemove.push_back(tenant);
     }
+    // _tenants is ordered by address, which differs from run to run. Fire the
+    // exit scripts in object id order so two runs agree on it.
+    std::sort(tenantsToRemove.begin(), tenantsToRemove.end(), [](const auto &a, const auto &b) {
+        return (a ? a->id() : 0u) < (b ? b->id() : 0u);
+    });
     for (auto &tenant : tenantsToRemove) {
         _tenants.erase(tenant);
 
-        if (_onExit.empty()) {
+        if (_onExit.empty() || !tenant) {
             continue;
         }
 
