@@ -633,6 +633,23 @@ void Game::consoleUseSkill(const ConsoleArgs &args) {
     _console.printLine("useskill " + parsed.positional[0] + " -> " + target->tag() + " by " + actor->tag());
 }
 
+void Game::consoleGiveLoot(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() < 2 || parsed.positional.size() > 3 || parsed.actor) {
+        throw std::runtime_error("Usage: giveloot <id|tag> <item template> [stack]");
+    }
+    auto target = findConsoleObject(parsed.positional[0]);
+    int stack = parsed.positional.size() == 3 ? std::stoi(parsed.positional[2]) : 1;
+    // Same receiver and droppable flag as the CreateItemOnObject routine.
+    auto receiver = _party.sharedInventoryReceiver(target);
+    auto item = receiver->addItem(boost::to_lower_copy(parsed.positional[1]), stack, true);
+    if (!item) {
+        throw std::runtime_error("giveloot: could not create " + parsed.positional[1]);
+    }
+    _console.printLine("giveloot " + item->tag() + " -> " + target->tag());
+}
+
 } // namespace game
 
 } // namespace reone
