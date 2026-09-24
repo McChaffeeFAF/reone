@@ -20,12 +20,20 @@
 #include "reone/input/event.h"
 
 #include "minigame.h"
+#include "minigameview.h"
 
 namespace reone {
+
+namespace graphics {
+
+class ModelNode;
+
+}
 
 namespace scene {
 
 class ModelSceneNode;
+class SceneNode;
 
 }
 
@@ -33,139 +41,85 @@ namespace game {
 
 class Game;
 class FirstPersonCamera;
+struct ServicesView;
 
 /**
- * Developer skeleton for the swoop racing minigame, consuming passive metadata
- * parsed from the area's .are MiniGame struct (see MinigameSpec).
- *
- * Movement uses an explicit track-relative progress model that matches the
- * vanilla drag-race shape (not an arcade racer):
- *
- *   centerline = trackStart + trackForward * progress
- *   bikePos    = centerline + trackRight   * lateralOffset
- *
- * Forward progress is automatic/speed-driven down the authored track frame;
- * left/right input is a lateral strafe only (it never turns/yaws the bike for
- * navigation). The bike always faces down-course; any lean is small and purely
- * cosmetic. The track frame (start/forward/right) comes from the LYT track
- * placement combined with the track model's "modelhook"; a leader-anchored
- * fallback is used when that is unavailable.
- *
- * Intentionally minimal: no obstacles, enemies, boost, lap/finish, HUD, or
- * scripts; the track model's animation is not sampled for progress (vanilla
- * does not either).
+ * Presentation of the swoop race. The race itself - speed, steering, pads,
+ * obstacles, the countdown, the timer and the result - is the MiniGameSession
+ * running the module's scripts; this view only loads the models, places them
+ * from session state each tick, plays what the scripts ask for, and turns
+ * local keys into the minigame input seam.
  */
-class SwoopRace {
+class SwoopRace : public IMiniGameView {
 public:
-    SwoopRace(Game &game) :
-        _game(game) {
+    SwoopRace(Game &game, ServicesView &services) :
+        _game(game),
+        _services(services) {
     }
 
     /**
-     * Initialize and activate the race from the given metadata, anchored at the
-     * supplied world position and facing.
-     *
-     * @param camera the area first-person camera, reused as a chase camera; may be null
-     * @param bikeRoot the visible bike model root scene node (already added to the scene)
-     * @param bikeChildNodes visible bike model child scene nodes attached to the root
-     * @param finishProgress forward-progress distance at which the race is considered finished
+     * @param obstaclePositions world placement of each session obstacle, in
+     *        session obstacle order
      */
-    void start(const MinigameSpec &spec,
-               FirstPersonCamera *camera,
-               std::shared_ptr<scene::ModelSceneNode> bikeRoot,
-               std::vector<std::shared_ptr<scene::ModelSceneNode>> bikeChildNodes,
-               const glm::vec3 &startPosition,
-               float startFacing,
-               float finishProgress);
-
+    bool start(MiniGameSession &session,
+               const MinigameSpec &spec,
+               const std::vector<glm::vec3> &obstaclePositions,
+               FirstPersonCamera *camera);
     void stop();
 
+    /** After each session step: place models, run queued animations, camera. */
     void update(float dt);
+
     bool handle(const input::Event &event);
 
     bool isActive() const { return _active; }
 
-    // The visible bike model root scene node, so the owner can detach it on exit.
-    std::shared_ptr<scene::ModelSceneNode> bikeRoot() const { return _bikeRoot; }
+    // IMiniGameView
+
+    void playMiniGameAnimation(const MiniGameActor &actor,
+                               const std::string &name,
+                               bool looping,
+                               bool queue,
+                               bool overlay) override;
+    void removeMiniGameAnimation(const MiniGameActor &actor, const std::string &name) override;
+    void playMiniGameSound(const std::string &resRef, const glm::vec3 &position) override;
+    void onMiniGameActorDied(const MiniGameActor &actor) override;
+
+    // END IMiniGameView
 
     // Diagnostics
 
-    MinigameType type() const { return _type; }
-    const std::string &trackResRef() const { return _trackResRef; }
-    size_t modelCount() const { return _modelCount; }
-    float movePerSec() const { return _movePerSec; }
-    float lateralAccel() const { return _lateralAccel; }
-    float cameraViewAngle() const { return _camFov; }
-    float elapsed() const { return _elapsed; }
-    float speed() const { return _speed; }
-
-    float lateralLeftBound() const { return _lateralLeftBound; }
-    float lateralRightBound() const { return _lateralRightBound; }
-    const std::string &lateralBoundSource() const { return _lateralBoundSource; }
-
-    float progress() const { return _progress; }
-    float lateralOffset() const { return _lateralOffset; }
-    glm::vec3 position() const { return bikePosition(); }
-
-    float finishProgress() const { return _finishProgress; }
-
-    // True once forward progress has reached the finish threshold.
-    bool finishReached() const { return _finishProgress > 0.0f && _progress >= _finishProgress; }
-
-    // END Diagnostics
+    size_t modelCount() const;
+    bool haveCameraHook() const { return _cameraHook != nullptr; }
 
 private:
+    struct ActorModels {
+        std::vector<std::shared_ptr<scene::ModelSceneNode>> nodes; // [0] is the root
+        float removeAfter {-1.0f}; // seconds until a dying actor leaves the scene
+        bool removed {false};
+    };
+
     Game &_game;
+    ServicesView &_services;
 
     bool _active {false};
-
-    // Tuning copied from metadata at start
-
-    MinigameType _type {MinigameType::None};
-    float _movePerSec {0.0f};
-    float _lateralAccel {0.0f};
-    float _camFov {0.0f};
-    std::string _trackResRef;
-    size_t _modelCount {0};
-
-    // Track-relative frame, computed once at start. The bike advances along
-    // _trackForward and strafes along _trackRight; _facing is the down-course
-    // yaw applied to the bike model.
-    glm::vec3 _trackStart {0.0f};
-    glm::vec3 _trackForward {0.0f, 1.0f, 0.0f};
-    glm::vec3 _trackRight {1.0f, 0.0f, 0.0f};
-    float _facing {0.0f};
-
-    // Runtime state
-
-    float _speed {0.0f};
-    float _progress {0.0f};       // forward distance along the track frame
-    float _finishProgress {0.0f}; // progress at which the race auto-finishes (0 = none)
-    float _lateralOffset {0.0f};  // strafe offset along _trackRight
-    float _lateralVel {0.0f};
-    float _elapsed {0.0f};
-    int _steerDir {0}; // -1 left, +1 right, 0 none
-
-    // Lateral travel limits (world units), derived from tunnel metadata or a
-    // safe fallback. Asymmetric: negative offset clamps to -_lateralLeftBound,
-    // positive offset clamps to +_lateralRightBound.
-    float _lateralLeftBound {0.0f};
-    float _lateralRightBound {0.0f};
-    std::string _lateralBoundSource;
-
+    MiniGameSession *_session {nullptr};
     FirstPersonCamera *_camera {nullptr};
-    std::shared_ptr<scene::ModelSceneNode> _bikeRoot;
-    std::vector<std::shared_ptr<scene::ModelSceneNode>> _bikeChildNodes;
+    std::vector<ActorModels> _actors;
+    scene::SceneNode *_cameraHook {nullptr};
+    MiniGameAnimator _animator;
 
-    bool handleKeyDown(const input::KeyEvent &event);
-    bool handleKeyUp(const input::KeyEvent &event);
+    bool _steerLeft {false};
+    bool _steerRight {false};
+    bool _fireKey {false};
+    bool _fireButton {false};
 
-    float cameraAspect() const;
-    glm::vec3 bikePosition() const;
-    void applyChaseCamera();
-    void applyBikeTransform();
-    void setCameraFieldOfView(float fovDegrees);
-    void computeLateralBounds(const MinigamePlayerSpec &player);
+    std::shared_ptr<scene::ModelSceneNode> loadModel(const std::string &resRef);
+    void releaseActor(ActorModels &models);
+    void placeActors();
+    void updateCamera();
+    void setCameraProjection(float fovDegrees, float nearClip, float farClip);
+    void publishInput();
 };
 
 } // namespace game

@@ -172,7 +172,7 @@ public:
         _console(console),
         _party(*this),
         _combat(*this, services),
-        _swoopRace(*this),
+        _swoopRace(*this, services),
         _turret(*this, services),
         _journal(services.resource.gffs, services.resource.strings),
         _floatingText(*this, services),
@@ -314,27 +314,31 @@ public:
 
     bool hasPlayableRuntimeSession() const { return _runtimeSessionPlayable; }
 
-    // Swoop race (developer skeleton)
+    // Minigames (swoop race, turret). eval/spec/minigames.md
 
-    void openSwoopRace();
-    void closeSwoopRace();
+    /**
+     * Start the minigame the current area declares. Runs when a module whose
+     * area has a MiniGame struct finishes loading; the minigame's own scripts
+     * end it with StartNewModule.
+     */
+    bool startMiniGame();
 
-    // Exit the active race: returns to the lifecycle origin if a lifecycle race
-    // is in progress, otherwise just stops the dev race in place.
-    void exitSwoopRace();
+    /** Tear the running minigame down (module change, game end). */
+    void endMiniGame();
 
-    // END Swoop race
+    MiniGameSession *miniGame() { return _miniGame.get(); }
+    const MiniGameSession *miniGame() const { return _miniGame.get(); }
 
-    // Turret minigame
+    /**
+     * The single input seam of the running minigame: local input handlers and
+     * the harness autopilot write it, the tick reads it.
+     */
+    MiniGameInput &miniGameInput() { return _miniGameInput; }
 
-    void openTurret();
-    void closeTurret();
+    SwoopRace &swoopRace() { return _swoopRace; }
+    Turret &turret() { return _turret; }
 
-    // Exit the active turret: returns to the lifecycle origin if a lifecycle
-    // session is in progress, otherwise just stops the dev session in place.
-    void exitTurret();
-
-    // END Turret minigame
+    // END Minigames
 
     void openInGameMenu(InGameMenuTab tab);
     void openLevelUp();
@@ -1031,35 +1035,15 @@ private:
     DeveloperOverlay _developerOverlay;
     std::shared_ptr<graphics::Font> _developerFont;
 
-    // Non-blocking minigame lifecycle session: origin module/state -> minigame
-    // module -> auto-start -> forced-success finish -> return to origin. Passive
-    // bookkeeping only; it does not touch party membership, inventory, or story.
-    struct MinigameLifecycle {
-        bool active {false};        // a lifecycle session is in progress (return pending)
-        bool haveOrigin {false};    // origin position/facing captured
-        std::string originModule;   // module resref to return to
-        glm::vec3 originPosition {0.0f};
-        float originFacing {0.0f};
-        bool forcedSuccess {true};  // PR1: finish is always non-blocking success
-    };
-
-    MinigameLifecycle _swoopLifecycle;
-    MinigameLifecycle _turretLifecycle;
-
-    // A turret session scheduled by the startturretgame console command. The
-    // transition goes through the normal deferred module load, so whether the
-    // target really is a turret area is only known once it has loaded; this
-    // carries the return origin across that gap.
-    struct PendingTurretRequest {
-        bool active {false};
-        std::string targetModule;
-        std::string originModule;
-        glm::vec3 originPosition {0.0f};
-        float originFacing {0.0f};
-        bool haveOrigin {false};
-    };
-
-    PendingTurretRequest _pendingTurret;
+    // Minigame runtime. The session is the simulation; _miniGameHost runs its
+    // scripts and forwards presentation calls to the swoop or turret view.
+    std::unique_ptr<IMiniGameHost> _miniGameHost;
+    std::unique_ptr<MiniGameSession> _miniGame;
+    std::vector<std::shared_ptr<Object>> _miniGameObjects;
+    MiniGameInput _miniGameInput;
+    bool _swoopAutopilot {false};
+    bool _turretAutopilot {false};
+    std::string _miniGameModule;
 
     std::shared_ptr<movie::IMovie> _movie;
     std::queue<std::string> _moduleTransitionMovies;
@@ -1359,43 +1343,16 @@ private:
     void fadeOutAudio(std::shared_ptr<audio::AudioSource> source, float seconds);
     void toggleInGameCameraType();
 
-    // Stop the active lifecycle race and return to the stored origin module
-    // (restoring the leader's position/facing). Safe no-op if no lifecycle race.
-    void finishSwoopLifecycle(bool success);
-
-    // Same, for the turret minigame. The outcome is carried through rather than
-    // reduced to a success flag: a win, a loss and an abandoned session all
-    // return to the origin, but only a win emits the completion state.
-    void finishTurretLifecycle(Turret::Outcome outcome);
-
-    // Apply the vanilla post-turret globals for the given turret module
-    // (K1 M12ab confirmed; others no-op). Only a victory writes them.
-    void applyTurretResult(const std::string &turretModule, Turret::Outcome outcome);
-
-    // Give up on a scheduled turret session and go back where it started.
-    void abandonPendingTurret(const std::string &reason);
-
-    // Send the party back to a lifecycle session's origin, restoring the
-    // leader's recorded position and facing.
-    void returnToLifecycleOrigin(const std::string &module,
-                                 bool haveOrigin,
-                                 const glm::vec3 &position,
-                                 float facing);
+    // One minigame tick: autopilot, presentation inputs, the session step and
+    // the minigame objects' own action queues (DelayCommand).
+    void tickMiniGame(float dt);
+    void applySwoopAutopilot();
+    void applyTurretAutopilot();
 
     // Show/hide the active party creatures. Used to suppress the normal party
     // while a minigame is running: vanilla does not add the party to the scene
     // in a minigame module (the minigame actor represents the player).
     void setPartyVisible(bool visible);
-
-    // The vanilla race-end return waypoint tag for the given race module (the
-    // StartNewModule startpoint the race-end script uses), or "" if unknown.
-    std::string swoopReturnWaypoint(const std::string &raceModule) const;
-
-    // Apply the planet-specific forced-success race result for the given race
-    // module (K1 Taris confirmed; others no-op). Sets the player's finish-time
-    // globals and runs the vanilla post-race result script.
-    void applySwoopForcedSuccessResult(const std::string &raceModule);
-    void applyTarisForcedWinningTime();
 
     bool handleKeyDown(const input::KeyEvent &event);
     bool handleMouseMotion(const input::MouseMotionEvent &event);
@@ -1561,15 +1518,18 @@ private:
     void consoleSaveGame(const ConsoleArgs &tokens);
     void consoleStartPazaak(const ConsoleArgs &tokens);
     void consoleMiniGameInfo(const ConsoleArgs &tokens);
-    void consoleStartSwoop(const ConsoleArgs &tokens);
-    void consoleStopSwoop(const ConsoleArgs &tokens);
-    void consoleSwoopState(const ConsoleArgs &tokens);
-    void consoleStartSwoopRace(const ConsoleArgs &tokens);
-    void consoleFinishSwoop(const ConsoleArgs &tokens);
-    void consoleStartTurret(const ConsoleArgs &tokens);
-    void consoleStopTurret(const ConsoleArgs &tokens);
-    void consoleTurretState(const ConsoleArgs &tokens);
-    void consoleStartTurretGame(const ConsoleArgs &tokens);
+    void consoleMiniGameState(const ConsoleArgs &tokens);
+    void consoleSetGlobal(const ConsoleArgs &tokens);
+    void consoleMiniGameInputCommand(const ConsoleArgs &tokens);
+    void consoleSwoopAuto(const ConsoleArgs &tokens);
+    void consoleTurretAuto(const ConsoleArgs &tokens);
+    void consolePazaakState(const ConsoleArgs &tokens);
+    void consolePazaakWager(const ConsoleArgs &tokens);
+    void consolePazaakDeck(const ConsoleArgs &tokens);
+    void consolePazaakPlay(const ConsoleArgs &tokens);
+    void consolePazaakEnd(const ConsoleArgs &tokens);
+    void consolePazaakStand(const ConsoleArgs &tokens);
+    void consolePazaakForfeit(const ConsoleArgs &tokens);
     void consoleShowImGui(const ConsoleArgs &tokens);
     void consoleShowPath(const ConsoleArgs &tokens);
     void consoleDumpState(const ConsoleArgs &tokens);

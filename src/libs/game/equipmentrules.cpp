@@ -18,6 +18,7 @@
 #include "reone/game/equipmentrules.h"
 
 #include "reone/game/game.h"
+#include "reone/game/minigame.h"
 #include "reone/game/object.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -382,6 +383,38 @@ bool transferItemAndSignalDisturbed(
     return true;
 }
 
+namespace {
+
+// Base item 86 (baseitems.2da "Pazaak_Card"): a side-deck card. Content
+// awards cards as items; acquiring one adds it to the party's Pazaak
+// collection, and the item does not stay in the inventory.
+constexpr int kPazaakCardBaseItem = 86;
+
+} // namespace
+
+bool absorbPazaakCard(Game &game, Object &receiver, const std::shared_ptr<Item> &item) {
+    if (!item || item->baseItemType() != kPazaakCardBaseItem) {
+        return false;
+    }
+    int card = pazaakCardIndexForModelVariation(item->modelVariation(), game.isTSL());
+    Party &party = game.party();
+    size_t cardCount = game.isTSL() ? Party::kK2PazaakCardCount : Party::kK1PazaakCardCount;
+    if (card < 0 || static_cast<size_t>(card) >= cardCount) {
+        return false;
+    }
+    Party::PazaakCardCounts counts = party.pazaakCardCounts();
+    Party::PazaakSideDeck sideDeck = party.pazaakSideDeck();
+    if (!party.hasValidPazaakData()) {
+        counts.fill(0);
+        sideDeck.fill(-1);
+    }
+    counts[card] += glm::max(1, item->stackSize());
+    party.setPazaakData(counts, sideDeck, cardCount);
+    receiver.removeItemStack(item);
+    game.destroyRuntimeObjectGraph(item);
+    return true;
+}
+
 void raisePartyItemEvents(
     Game &game,
     const std::string &tag,
@@ -408,6 +441,9 @@ void raisePartyItemEvents(
         return;
     }
     if (toParty) {
+        if (absorbPazaakCard(game, *to, held)) {
+            return;
+        }
         module->raiseItemAcquired(*held, from ? from->id() : script::kObjectInvalid);
     } else {
         module->raiseItemLost(*held, from->id());

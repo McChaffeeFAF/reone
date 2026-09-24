@@ -18,10 +18,12 @@
 #pragma once
 
 #include <limits>
+#include <map>
 
 #include "reone/input/event.h"
 
 #include "minigame.h"
+#include "minigameview.h"
 
 namespace reone {
 
@@ -224,81 +226,6 @@ struct TurretBullet {
 };
 
 /**
- * Cockpit HUD state, reproducing what K1's module-local OnDamage script
- * (k_pebo_hawkhit) computes. reone substitutes the minigame and cannot run that
- * script - its SWMG_ routines are unimplemented - so the small part of it that
- * drives the HUD is reproduced here from the shipped bytecode:
- *
- *   if (!GetGlobalBoolean("M12AB_END_SYNC")) {
- *     if (SWMG_GetHitPoints(OBJECT_SELF) >= 2000) {
- *       SWMG_OnDamage();
- *       state = ((SWMG_GetHitPoints(OBJECT_SELF) - 2000) * 12) / 1000 + 1;
- *       anim  = (state <= 9) ? "Health0" + IntToString(state)
- *                            : "Health"  + IntToString(state);
- *       SWMG_PlayAnimation(OBJECT_SELF, anim, TRUE, FALSE, FALSE);
- *       if (state == 3) { SoundObjectPlay(GetObjectByTag("Alarm01")); }
- *     } else {
- *       ... SoundObjectStop(GetObjectByTag("Alarm01"));
- *       SWMG_PlayAnimation(OBJECT_SELF, "Health00", TRUE, FALSE, FALSE);
- *       ... loss presentation
- *     }
- *   }
- */
-
-// The hit point floor the shipped script treats as destruction, and the span of
-// the authored gauge above it. The Ebon Hawk is authored with 3000 hit points,
-// so the gauge covers 2000..3000.
-constexpr int kTurretGaugeFloor = 2000;
-constexpr int kTurretGaugeSpan = 1000;
-constexpr int kTurretHealthStateCount = 13; // Health00..Health12
-
-/**
- * Authored health state for a hit point total, clamped to Health00..Health12.
- *
- * Uses the shipped integer arithmetic verbatim, including its truncating
- * division: a state covers a whole band of hit points, so ordinary damage steps
- * the gauge down one state at a time rather than flickering between two.
- */
-/**
- * Whether the hawk has been destroyed. The shipped script takes its destruction
- * branch below the gauge floor rather than at zero hit points.
- */
-bool turretIsDestroyed(int hitPoints);
-
-int turretHealthState(int hitPoints);
-
-/** "Health00".."Health12" for a state index. */
-std::string turretHealthAnimation(int state);
-
-/**
- * The shipped script starts the alarm when the computed state is exactly 3 -
- * a boundary trigger as the gauge falls through that band, not a level test,
- * and with no authored hysteresis or restart.
- */
-constexpr int kTurretAlarmState = 3;
-
-bool turretAlarmStartsAtState(int state);
-
-/** Tag of the authored looping alarm sound object placed in the module. */
-extern const std::string kTurretAlarmTag;
-
-/**
- * Radar contact channel for an enemy index (0-based). The shipped HUD authors
- * one contact loop per enemy track: track m12ab_mgt02 is SithLoop02 on node
- * sithhud002, and so on through mgt07 / SithLoop07 / sithhud007.
- */
-std::string turretContactAnimation(size_t enemyIndex);
-
-/**
- * The matching contact-removal pose ("SithLoop02d"..), a zero length pose that
- * drops the contact's alpha.
- */
-std::string turretContactDeathAnimation(size_t enemyIndex);
-
-/** How many contact channels the shipped HUD authors. */
-constexpr size_t kTurretContactCount = 6;
-
-/**
  * Whether a destroyed fighter has finished presenting its death effect.
  *
  * The shipped fighter carries its destruction as a non-looping "die" animation
@@ -343,62 +270,6 @@ void turretDisableReferenceAttachments(scene::ModelSceneNode &model);
 float turretMuzzleClearance(float modelMinForward);
 
 /**
- * Radar heading pose index for a turret yaw, as a whole degree in [0, 360).
- */
-int turretHeadingState(float yawRadians);
-
-/** "HudRot_000".."HudRot_359" for a heading index. */
-std::string turretHeadingAnimation(int heading);
-
-/**
- * Why a requested turret session cannot be scheduled.
- */
-enum class TurretRequestError {
-    None,
-    MissingModule,  // no module argument
-    UnknownModule,  // not a module of this installation
-    SameModule,     // already in the requested module
-    NoOrigin,       // nothing loaded to return to
-    AlreadyActive   // a session is already scheduled or running
-};
-
-/**
- * Validate a console-requested turret session before it is scheduled. The
- * caller supplies what it knows synchronously; whether the target actually
- * declares a turret minigame is only knowable once the module has loaded (see
- * resolveTurretRequest).
- */
-TurretRequestError validateTurretRequest(const std::string &target,
-                                         const std::string &originModule,
-                                         bool moduleKnown,
-                                         bool alreadyActive);
-
-const char *turretRequestErrorMessage(TurretRequestError error);
-
-/**
- * What to do with a scheduled turret session once its module has loaded.
- */
-enum class TurretRequestResolution {
-    NotPending,      // no session was scheduled for the loaded module
-    Start,           // the loaded area is a turret minigame
-    AbortNoMinigame, // the loaded area declares no minigame at all
-    AbortWrongType   // the loaded area declares a different minigame
-};
-
-TurretRequestResolution resolveTurretRequest(bool pendingForModule,
-                                             bool hasMinigame,
-                                             MinigameType type);
-
-const char *turretRequestResolutionMessage(TurretRequestResolution resolution);
-
-/**
- * Where a finished turret session returns to: the vanilla end-script target for
- * the turret module when one is known, otherwise the module it started from.
- */
-std::string turretReturnModule(const std::string &turretModule,
-                               const std::string &originModule);
-
-/**
  * Direction an actor with this world orientation fires along. Odyssey models
  * look down +Y, so both the bolt's travel and its visual long axis come from the
  * same orientation - which is also why every gun bank of one actor fires
@@ -426,27 +297,24 @@ bool rayIntersectsSphere(const glm::vec3 &origin,
                          float maxDistance);
 
 /**
- * The K1 Ebon Hawk turret minigame (.are MiniGame Type 2).
+ * Presentation and aiming of the turret minigame (.are MiniGame Type 2).
  *
  * The player is a gun turret riding an authored rail: the player track model
  * animates a "modelhook" node, and everything is parented to it, so the whole
- * scene flies past while the player only aims and shoots. Enemies ride their own
- * tracks the same way. The resource relationships and the aim/fire/bullet model
- * follow the public GPLv3 KotOR.js implementation (commit
- * 9703b1c827b75312811a0fb95322d98902057599; see ModuleMGPlayer, ModuleMGGunBank
- * and ModuleMGGunBullet).
+ * scene flies past while the player only aims and shoots. Enemies ride their
+ * own tracks the same way.
  *
  * Player models are split by the .are "RotatingModel" flag: flagged models (the
  * gun, the HUD panes) follow the aim, the rest (the Ebon Hawk hull) stay fixed
  * in the track frame. Gun banks mount on the rotating group's "gunbankN" hooks
  * and spawn bullets from the gun model's "bullethook0".
  *
- * Not implemented in this slice: the vanilla minigame scripts (the SWMG_*
- * routines they need are unimplemented), obstacles, and the player invincibility
- * period. Win/lose is decided engine-side: destroying every enemy wins, running
- * out of hit points loses.
+ * Hit points, damage, deaths, the cockpit HUD and the outcome belong to the
+ * MiniGameSession and the module's scripts (k_pebo_hawkhit, k_heartbeat,
+ * k_pebo_sthcreate, k_pebo_sthdeathN); this class reports aim, positions,
+ * shots and bullet hits to the session and draws what the scripts ask for.
  */
-class Turret {
+class Turret : public IMiniGameView {
 public:
     struct GunBank {
         const MinigameGunBankSpec *spec {nullptr};
@@ -456,14 +324,15 @@ public:
 
     struct Enemy {
         const MinigameEnemySpec *spec {nullptr};
+        size_t actorIndex {0};
         std::shared_ptr<scene::ModelSceneNode> trackNode;
         std::shared_ptr<scene::ModelSceneNode> modelNode;
         std::vector<std::shared_ptr<scene::ModelSceneNode>> extraNodes;
         std::vector<GunBank> gunBanks;
         glm::vec3 position {0.0f};
+        glm::vec3 previousPosition {0.0f};
         glm::quat orientation {1.0f, 0.0f, 0.0f, 0.0f};
         glm::vec3 forward {0.0f, 1.0f, 0.0f};
-        int hitPoints {0};
         bool alive {true};
         bool deathHandled {false};
 
@@ -481,6 +350,8 @@ public:
         std::shared_ptr<scene::ModelSceneNode> modelNode;
         std::string modelResRef;
         std::string collisionSound;
+        uint32_t targetType {0};
+        size_t shooterActor {0};
     };
 
     enum class Outcome {
@@ -495,49 +366,67 @@ public:
     }
 
     /**
-     * Load the minigame actors for \p spec and activate the turret.
+     * Load the minigame actors for the spec and activate the turret.
      *
      * @param camera the area first-person camera, reused as the turret camera; may be null
      * @param areaName the area resref, used to look up the LYT track placements
      * @return true when the turret became active
      */
-    bool start(const MinigameSpec &spec, FirstPersonCamera *camera, const std::string &areaName);
+    bool start(MiniGameSession &session, const MinigameSpec &spec, FirstPersonCamera *camera, const std::string &areaName);
 
     /**
      * Deactivate the turret and remove everything it added to the scene.
      */
     void stop();
 
+    /** Before the session step: aim from the input seam, positions to the session. */
+    void prepare(float dt);
+
+    /** After the session step: enemy guns, bullets, death effects, HUD animations. */
     void update(float dt);
+
     bool handle(const input::Event &event);
 
     bool isActive() const { return _active; }
 
+    // IMiniGameView
+
+    void playMiniGameAnimation(const MiniGameActor &actor,
+                               const std::string &name,
+                               bool looping,
+                               bool queue,
+                               bool overlay) override;
+    void removeMiniGameAnimation(const MiniGameActor &actor, const std::string &name) override;
+    void playMiniGameSound(const std::string &resRef, const glm::vec3 &position) override;
+    void onMiniGameActorDied(const MiniGameActor &actor) override;
+    void onMiniGameGunFired(const MiniGameActor &actor, size_t bankIndex) override;
+
+    // END IMiniGameView
+
     // Diagnostics
 
-    Outcome outcome() const { return _outcome; }
-    bool finished() const { return _outcome != Outcome::InProgress; }
+    /** Won once every fighter is destroyed, lost once the hawk is. */
+    Outcome outcome() const;
+    bool finished() const { return outcome() != Outcome::InProgress; }
 
     const TurretAim &aim() const { return _aim; }
     glm::vec3 position() const { return _anchorPosition; }
-    int hitPoints() const { return _hitPoints; }
-    int maxHitPoints() const { return _maxHitPoints; }
+    const glm::mat4 &anchorTransform() const { return _anchorTransform; }
+    glm::mat4 eyeTransform() const;
+    int hitPoints() const;
+    int maxHitPoints() const;
     float elapsed() const { return _elapsed; }
     size_t enemyCount() const { return _enemies.size(); }
     size_t enemiesAlive() const;
+    const std::vector<Enemy> &enemies() const { return _enemies; }
     size_t bulletCount() const { return _bullets.size(); }
     size_t gunBankCount() const { return _gunBanks.size(); }
+    float playerBulletSpeed() const;
+    size_t shotsFired() const { return _shotsFired; }
+    size_t hitsLanded() const { return _hitsLanded; }
+    size_t hitsTaken() const { return _hitsTaken; }
     const std::string &trackResRef() const { return _trackResRef; }
     const std::string &anchorSource() const { return _anchorSource; }
-
-    // HUD diagnostics
-    int healthState() const { return _healthState; }
-    int headingState() const { return _headingState; }
-    bool alarmActive() const { return _alarmActive; }
-    bool haveHealthHud() const { return static_cast<bool>(_healthHud); }
-    bool haveRadarHud() const { return static_cast<bool>(_radarHud); }
-    size_t contactsLive() const;
-    size_t radarChannelCount() const;
 
     // Eye offset the camera mount contributes, in the rotating group's frame.
     glm::vec3 cameraHookOffset() const { return glm::vec3(_cameraHookLocal[3]); }
@@ -550,7 +439,7 @@ private:
     ServicesView &_services;
 
     bool _active {false};
-    Outcome _outcome {Outcome::InProgress};
+    MiniGameSession *_session {nullptr};
 
     // Owned copy of the area metadata: the runtime holds pointers into its
     // enemy and gun bank lists, which must outlive the area on a module change.
@@ -579,17 +468,6 @@ private:
     glm::mat4 _cameraHookLocal {1.0f};
     bool _haveCameraHook {false};
 
-    // Cockpit HUD panes, picked out of the rotating model set by resref. The
-    // health gauge and the radar are separate authored models, each driven by
-    // overlay animation channels so their disjoint node sets can run at once.
-    std::shared_ptr<scene::ModelSceneNode> _healthHud;
-    std::shared_ptr<scene::ModelSceneNode> _radarHud;
-
-    int _healthState {-1};    // last applied Health00..12, -1 = none yet
-    int _headingState {-1};   // last applied HudRot degree, -1 = none yet
-    bool _alarmActive {false};
-    std::vector<bool> _contactAlive;
-
     std::vector<GunBank> _gunBanks;
     std::vector<Enemy> _enemies;
     std::vector<Bullet> _bullets;
@@ -599,6 +477,8 @@ private:
     // for the whole minigame.
     std::map<std::string, std::vector<std::shared_ptr<scene::ModelSceneNode>>> _bulletNodePool;
 
+    MiniGameAnimator _animator;
+
     // Runtime state
 
     TurretAim _aim;
@@ -607,10 +487,16 @@ private:
     glm::vec3 _anchorPosition {0.0f};
     glm::mat4 _anchorTransform {1.0f};
     float _playerSphereRadius {0.0f};
-    int _hitPoints {0};
-    int _maxHitPoints {0};
     float _elapsed {0.0f};
-    bool _firing {false};
+    size_t _shotsFired {0};
+    size_t _hitsLanded {0};
+    size_t _hitsTaken {0};
+
+    // Local key state feeding the input seam.
+    int _keyPitch {0};
+    int _keyYaw {0};
+    bool _fireKey {false};
+    bool _fireButton {false};
 
     // Loading
 
@@ -648,30 +534,17 @@ private:
     void updateCamera();
     void updateEnemies(float dt);
     void updateBullets(float dt);
-    void fire();
     void spawnBullet(const MinigameGunBankSpec &bank,
                      const glm::vec3 &origin,
                      const glm::quat &orientation,
-                     bool fromPlayer);
-    void damagePlayer(uint32_t amount);
-    void damageEnemy(Enemy &enemy, uint32_t amount);
+                     bool fromPlayer,
+                     size_t shooterActor);
     void playSound(const std::string &resRef);
+    std::vector<scene::ModelSceneNode *> playerModels();
+    Enemy *enemyForActor(const MiniGameActor &actor);
 
     // Hide the authored canopy glass shells for this session's cockpit only.
     void suppressCanopyGlass();
-
-    // HUD
-
-    void bindHudPanes();
-    void resetHud();
-    void updateHealthHud();
-    void updateHeadingHud();
-    void startContactHud();
-    void killContactHud(size_t enemyIndex);
-    void clearHud();
-    void setAlarmActive(bool active);
-
-    // END HUD
 
     void detachAll();
     std::shared_ptr<scene::ModelSceneNode> acquireBulletNode(const std::string &resRef);
@@ -680,6 +553,7 @@ private:
 
     // Input
 
+    void publishInput();
     bool handleKeyDown(const input::KeyEvent &event);
     bool handleKeyUp(const input::KeyEvent &event);
     bool handleMouseMotion(const input::MouseMotionEvent &event);
@@ -687,23 +561,6 @@ private:
 
     float cameraAspect() const;
 };
-
-/**
- * A session is a success only when every enemy was destroyed. Abandoning a
- * session mid-run is neither a win nor a loss, so it must not be reported as
- * either - in particular it must not emit the victory-only completion state.
- */
-inline bool turretSessionSucceeded(Turret::Outcome outcome) {
-    return outcome == Turret::Outcome::Won;
-}
-
-/**
- * True when a session ended before reaching a win or a loss, i.e. the player
- * left through Escape or stopturret.
- */
-inline bool turretSessionAborted(Turret::Outcome outcome) {
-    return outcome == Turret::Outcome::InProgress;
-}
 
 inline const char *turretOutcomeName(Turret::Outcome outcome) {
     switch (outcome) {

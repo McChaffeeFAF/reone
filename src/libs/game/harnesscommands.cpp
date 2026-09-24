@@ -21,6 +21,7 @@
 
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
+#include "reone/game/gui/pazaak.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1169,6 +1170,371 @@ void Game::consoleTickStatus(const ConsoleArgs &args) {
                            gameplayRandom().seedValue() %
                            gameplayRandom().draws() %
                            gameplayRandomViolations()));
+}
+
+// Minigames and Pazaak. The minigame commands write the same input seam the
+// keyboard and mouse handlers write (Game::miniGameInput), so a harness run
+// plays through exactly the code a player does. eval/spec/minigames.md
+
+namespace {
+
+std::string jsonVec3(const glm::vec3 &v) {
+    return str(boost::format("[%.3f,%.3f,%.3f]") % v.x % v.y % v.z);
+}
+
+std::string jsonString(const std::string &s) {
+    std::string out("\"");
+    for (char c : s) {
+        if (c == '"' || c == '\\') {
+            out += '\\';
+        }
+        out += c;
+    }
+    return out + "\"";
+}
+
+float parseUnitArg(const std::string &value, const char *name) {
+    return glm::clamp(parseFloatArg(value, name), -1.0f, 1.0f);
+}
+
+bool parseOnOff(const HarnessArgs &parsed, bool current) {
+    if (parsed.positional.empty()) {
+        return !current;
+    }
+    const auto &v = parsed.positional.front();
+    if (v == "on") {
+        return true;
+    }
+    if (v == "off") {
+        return false;
+    }
+    return parseBoolArg(v, "state");
+}
+
+const char *pazaakScreenName(PazaakFlowScreen screen) {
+    switch (screen) {
+    case PazaakFlowScreen::Wager:
+        return "wager";
+    case PazaakFlowScreen::Setup:
+        return "setup";
+    default:
+        return "board";
+    }
+}
+
+std::string pazaakCardText(const pazaak::CardDefinition &card) {
+    switch (card.behavior()) {
+    case pazaak::CardBehavior::FixedPositive:
+        return "+" + std::to_string(card.magnitude());
+    case pazaak::CardBehavior::FixedNegative:
+        return "-" + std::to_string(card.magnitude());
+    case pazaak::CardBehavior::SignSelectable:
+        return "+-" + std::to_string(card.magnitude());
+    default:
+        return "special" + std::to_string(card.magnitude());
+    }
+}
+
+} // namespace
+
+void Game::consoleSetGlobal(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() != 3 || (parsed.positional[0] != "number" && parsed.positional[0] != "boolean")) {
+        throw std::runtime_error("Usage: setglobal number|boolean <name> <value>");
+    }
+    const auto &name = parsed.positional[1];
+    int value = 0;
+    const auto &text = parsed.positional[2];
+    auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (result.ec != std::errc {}) {
+        throw std::runtime_error("value must be an integer");
+    }
+    if (parsed.positional[0] == "number") {
+        setGlobalNumber(name, value);
+    } else {
+        setGlobalBoolean(name, value != 0);
+    }
+    _console.printLine(str(boost::format("setglobal %s %s=%d") % parsed.positional[0] % name % value));
+}
+
+void Game::consoleMiniGameState(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (!_miniGame) {
+        _console.printLine("{\"active\":false}");
+        return;
+    }
+    auto &session = *_miniGame;
+    auto player = session.player();
+    int alive = 0;
+    for (const auto &actor : session.actors()) {
+        if (actor.kind == MiniGameActorKind::Enemy && !actor.dead) {
+            ++alive;
+        }
+    }
+    std::string globals;
+    static const char *kNumbers[] = {"MIN_RACE_GEAR", "TAR_SWOOP_MIN", "TAR_SWOOP_SEC", "TAR_SWOOP_MSEC",
+                                     "TAT_SWOOP_MIN", "TAT_SWOOP_SEC", "TAT_SWOOP_MSEC",
+                                     "MAN_SWOOP_MIN", "MAN_SWOOP_SEC", "MAN_SWOOP_MSEC",
+                                     "TAR_SWOOP_MIN_BEAT", "TAR_SWOOP_SEC_BEAT", "TAR_SWOOP_MSEC_BEAT",
+                                     "Tar_SwoopRaceCounter", "ebo_num_fighters"};
+    for (const char *name : kNumbers) {
+        globals += str(boost::format("%s\"%s\":%d") % (globals.empty() ? "" : ",") % name % getGlobalNumber(name));
+    }
+    static const char *kBooleans[] = {"TAR_SWOOP_RUN", "ebo_turret_done", "M12AB_END_SYNC"};
+    for (const char *name : kBooleans) {
+        globals += str(boost::format(",\"%s\":%d") % name % static_cast<int>(getGlobalBoolean(name)));
+    }
+    std::string turret;
+    if (_turret.isActive()) {
+        auto outcome = _turret.outcome();
+        turret = str(boost::format(",\"turret\":{\"outcome\":\"%s\",\"shots\":%zu,\"hits\":%zu,\"hitsTaken\":%zu,\"bullets\":%zu,\"pitch\":%.2f,\"yaw\":%.2f}")
+                     % turretOutcomeName(outcome) % _turret.shotsFired() % _turret.hitsLanded() % _turret.hitsTaken()
+                     % _turret.bulletCount() % glm::degrees(_turret.aim().pitch()) % glm::degrees(_turret.aim().yaw()));
+    }
+    std::string line = str(boost::format(
+                               "{\"active\":true,\"type\":\"%s\",\"module\":%s,\"tick\":%llu,\"elapsed\":%.3f,\"scripts\":%zu,"
+                               "\"player\":{\"id\":%u,\"pos\":%s,\"speed\":%.3f,\"maxSpeed\":%.3f,\"minSpeed\":%.3f,\"accel\":%.3f,"
+                               "\"offset\":%s,\"tunnelPos\":%s,\"tunnelNeg\":%s,\"hp\":%d,\"maxHp\":%d,\"invulnerable\":%d,\"dead\":%d},"
+                               "\"lateralAccel\":%.3f,\"blur\":[%d,%.3f],\"enemies\":%d,\"enemiesAlive\":%d,\"obstacles\":%d,"
+                               "\"input\":{\"steer\":%.3f,\"fire\":%d},\"autopilot\":{\"swoop\":%d,\"turret\":%d},\"globals\":{%s}%s}")
+                           % minigameTypeName(session.type()) % jsonString(_miniGameModule)
+                           % static_cast<unsigned long long>(session.tickCount()) % session.elapsed() % session.scriptsRun()
+                           % (player ? player->objectId : 0) % jsonVec3(player ? player->position : glm::vec3(0.0f))
+                           % session.playerSpeed() % session.maxSpeed() % session.minSpeed() % session.accelPerSecond()
+                           % jsonVec3(session.offset()) % jsonVec3(session.tunnelPos()) % jsonVec3(session.tunnelNeg())
+                           % (player ? player->hitPoints : 0) % (player ? player->maxHitPoints : 0)
+                           % static_cast<int>(player && player->invulnerable()) % static_cast<int>(player && player->dead)
+                           % session.lateralAccel() % static_cast<int>(session.speedBlurEnabled()) % session.speedBlurRatio()
+                           % session.enemyCount() % alive % session.obstacleCount()
+                           % _miniGameInput.steer % static_cast<int>(_miniGameInput.fire)
+                           % static_cast<int>(_swoopAutopilot) % static_cast<int>(_turretAutopilot)
+                           % globals % turret);
+    _console.printLine(line);
+    info(line);
+}
+
+void Game::consoleMiniGameInputCommand(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({"steer", "fire", "pitch", "yaw", "dpitch", "dyaw"});
+    if (!_miniGame) {
+        throw std::runtime_error("No minigame is running");
+    }
+    auto &in = _miniGameInput;
+    if (auto v = parsed.value(99, "steer")) {
+        in.steer = parseUnitArg(*v, "steer");
+    }
+    if (auto v = parsed.value(99, "fire")) {
+        in.fire = parseBoolArg(*v, "fire");
+    }
+    if (auto v = parsed.value(99, "pitch")) {
+        in.pitchRate = parseUnitArg(*v, "pitch");
+    }
+    if (auto v = parsed.value(99, "yaw")) {
+        in.yawRate = parseUnitArg(*v, "yaw");
+    }
+    if (auto v = parsed.value(99, "dpitch")) {
+        in.pitchDelta += parseFloatArg(*v, "dpitch");
+    }
+    if (auto v = parsed.value(99, "dyaw")) {
+        in.yawDelta += parseFloatArg(*v, "dyaw");
+    }
+    _console.printLine(str(boost::format("mginput steer=%.3f fire=%d pitch=%.2f yaw=%.2f dpitch=%.2f dyaw=%.2f")
+                           % in.steer % static_cast<int>(in.fire) % in.pitchRate % in.yawRate % in.pitchDelta % in.yawDelta));
+}
+
+void Game::consoleSwoopAuto(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    _swoopAutopilot = parseOnOff(parsed, _swoopAutopilot);
+    if (!_swoopAutopilot) {
+        _miniGameInput.steer = 0.0f;
+        _miniGameInput.fire = false;
+    }
+    _console.printLine(str(boost::format("swoopauto %d") % static_cast<int>(_swoopAutopilot)));
+}
+
+void Game::consoleTurretAuto(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    _turretAutopilot = parseOnOff(parsed, _turretAutopilot);
+    if (!_turretAutopilot) {
+        _miniGameInput.fire = false;
+        _miniGameInput.pitchDelta = 0.0f;
+        _miniGameInput.yawDelta = 0.0f;
+    }
+    _console.printLine(str(boost::format("turretauto %d") % static_cast<int>(_turretAutopilot)));
+}
+
+void Game::consolePazaakState(const ConsoleArgs &args) {
+    if (!_pazaakSession) {
+        std::string line = str(boost::format("{\"active\":false,\"lastResult\":%d}")
+                               % (_lastPazaakResult ? static_cast<int>(*_lastPazaakResult == PazaakCompletedResult::PlayerWon) : -1));
+        _console.printLine(line);
+        return;
+    }
+    auto &session = *_pazaakSession;
+    std::string hand;
+    std::string board;
+    if (session.screen() == PazaakFlowScreen::Board && session.match()) {
+        auto projection = session.boardProjection();
+        for (size_t i = 0; i < projection.playerHand.size(); ++i) {
+            const auto &slot = projection.playerHand[i];
+            hand += str(boost::format("%s{\"i\":%zu,\"card\":%s,\"used\":%d,\"playable\":%d}")
+                        % (hand.empty() ? "" : ",") % i
+                        % jsonString(slot.occupied && slot.definition ? pazaakCardText(*slot.definition) : "")
+                        % static_cast<int>(slot.used) % static_cast<int>(slot.playable));
+        }
+        board = str(boost::format(",\"player\":{\"total\":%d,\"sets\":%d,\"stood\":%d,\"active\":%d},"
+                                  "\"opponent\":{\"total\":%d,\"sets\":%d,\"stood\":%d,\"active\":%d},\"canEndTurn\":%d,\"canStand\":%d")
+                    % projection.playerTotal % static_cast<int>(projection.playerSetWins) % static_cast<int>(projection.playerStood)
+                    % static_cast<int>(projection.playerActive)
+                    % projection.opponentTotal % static_cast<int>(projection.opponentSetWins) % static_cast<int>(projection.opponentStood)
+                    % static_cast<int>(projection.opponentActive)
+                    % static_cast<int>(projection.canEndTurn) % static_cast<int>(projection.canStand));
+    }
+    std::string line = str(boost::format("{\"active\":true,\"screen\":\"%s\",\"wager\":%d,\"wagerLimit\":%d,\"credits\":%d,"
+                                         "\"chosen\":%zu,\"collection\":%zu,\"hand\":[%s]%s,\"completed\":%d}")
+                           % pazaakScreenName(session.screen()) % session.wager() % session.wagerLimit() % _party.gold()
+                           % session.chosenCards().size() % session.collection().size() % hand % board
+                           % static_cast<int>(session.completedResult().has_value()));
+    _console.printLine(line);
+    info(line);
+}
+
+void Game::consolePazaakWager(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (!_pazaakSession || _pazaakSession->screen() != PazaakFlowScreen::Wager) {
+        throw std::runtime_error("No Pazaak wager screen is open");
+    }
+    auto &session = *_pazaakSession;
+    if (!parsed.positional.empty() && parsed.positional.front() != "confirm") {
+        int target = parsePositiveIntArg(parsed.positional.front(), "credits");
+        // The wager screen steps the amount up and down; do the same.
+        for (int guard = 0; guard < 100000 && session.wager() < target; ++guard) {
+            int before = session.wager();
+            session.increaseWager();
+            if (session.wager() == before) {
+                break;
+            }
+        }
+        for (int guard = 0; guard < 100000 && session.wager() > target; ++guard) {
+            int before = session.wager();
+            session.decreaseWager();
+            if (session.wager() == before) {
+                break;
+            }
+        }
+    }
+    int wager = session.wager();
+    if (!session.confirmWager()) {
+        throw std::runtime_error("Pazaak wager was not accepted");
+    }
+    showPazaakSetup();
+    _console.printLine(str(boost::format("pazaakwager %d") % wager));
+}
+
+void Game::consolePazaakDeck(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (!_pazaakSession || _pazaakSession->screen() != PazaakFlowScreen::Setup) {
+        throw std::runtime_error("No Pazaak side-deck screen is open");
+    }
+    auto &session = *_pazaakSession;
+    bool fill = parsed.positional.empty() || parsed.positional.front() == "auto";
+    if (fill) {
+        // Fill the deck as the setup screen's cards are clicked: the owned
+        // cards in collection order until ten are chosen.
+        for (size_t i = 0; i < session.collection().size() && !session.canConfirmSetup(); ++i) {
+            while (session.remainingCopies(i) > 0 && !session.canConfirmSetup()) {
+                if (!session.selectCard(i)) {
+                    break;
+                }
+            }
+        }
+    }
+    if (!session.confirmSetup()) {
+        throw std::runtime_error("Pazaak side deck was not accepted");
+    }
+    showPazaakBoard();
+    _console.printLine(str(boost::format("pazaakdeck chosen=%zu") % session.chosenCards().size()));
+}
+
+namespace {
+
+std::string pazaakErrorText(pazaak::ActionError error) {
+    return error == pazaak::ActionError::None ? "ok" : str(boost::format("error%d") % static_cast<int>(error));
+}
+
+} // namespace
+
+void Game::consolePazaakPlay(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (!_pazaakSession || _pazaakSession->screen() != PazaakFlowScreen::Board) {
+        throw std::runtime_error("No Pazaak board is open");
+    }
+    if (parsed.positional.empty()) {
+        throw std::runtime_error("Usage: pazaakplay <hand index> [plus|minus]");
+    }
+    int index = 0;
+    const auto &value = parsed.positional.front();
+    auto result = std::from_chars(value.data(), value.data() + value.size(), index);
+    if (result.ec != std::errc {} || index < 0) {
+        throw std::runtime_error("hand index must be 0 or more");
+    }
+    if (parsed.positional.size() > 1) {
+        const auto &sign = parsed.positional[1];
+        _pazaakSession->selectPlayerCardSign(static_cast<size_t>(index),
+                                             sign == "minus" ? pazaak::CardSign::Negative : pazaak::CardSign::Positive);
+    }
+    auto error = _pazaakSession->playPlayerHandCard(static_cast<size_t>(index));
+    if (_pazaakBoard) {
+        _pazaakBoard->refresh();
+    }
+    if (error == pazaak::ActionError::None) {
+        completePazaakIfReady();
+    }
+    _console.printLine("pazaakplay " + pazaakErrorText(error));
+}
+
+void Game::consolePazaakEnd(const ConsoleArgs &args) {
+    if (!_pazaakSession || _pazaakSession->screen() != PazaakFlowScreen::Board) {
+        throw std::runtime_error("No Pazaak board is open");
+    }
+    auto error = _pazaakSession->endPlayerTurn();
+    if (_pazaakBoard) {
+        _pazaakBoard->refresh();
+    }
+    if (error == pazaak::ActionError::None) {
+        completePazaakIfReady();
+    }
+    _console.printLine("pazaakend " + pazaakErrorText(error));
+}
+
+void Game::consolePazaakStand(const ConsoleArgs &args) {
+    if (!_pazaakSession || _pazaakSession->screen() != PazaakFlowScreen::Board) {
+        throw std::runtime_error("No Pazaak board is open");
+    }
+    auto error = _pazaakSession->standPlayer();
+    if (_pazaakBoard) {
+        _pazaakBoard->refresh();
+    }
+    if (error == pazaak::ActionError::None) {
+        completePazaakIfReady();
+    }
+    _console.printLine("pazaakstand " + pazaakErrorText(error));
+}
+
+void Game::consolePazaakForfeit(const ConsoleArgs &args) {
+    if (!_pazaakSession || _pazaakSession->screen() != PazaakFlowScreen::Board) {
+        throw std::runtime_error("No Pazaak board is open");
+    }
+    bool ok = _pazaakSession->requestForfeit() && _pazaakSession->confirmForfeit();
+    completePazaakIfReady();
+    _console.printLine(str(boost::format("pazaakforfeit %d") % static_cast<int>(ok)));
 }
 
 } // namespace game
