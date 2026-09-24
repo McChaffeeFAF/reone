@@ -425,6 +425,7 @@ enum class ClassType {
 
 enum class Faction {
     Invalid = -1,
+    Player = 0,
     Hostile1 = 1,
     Friendly1 = 2,
     Hostile2 = 3,

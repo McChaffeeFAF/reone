@@ -364,7 +364,10 @@ void CharacterGeneration::finish() {
                 player->setGender(_character.gender);
                 player->setAppearance(_character.appearance);
                 player->loadAppearance();
-                player->setFaction(Faction::Friendly1);
+                // The player character belongs to repute.2da's "Player" faction (row 0),
+                // as retail K1 saves record. Friendly_1 is hostile to Friendly_2
+                // (e.g. the Republic soldiers on the Endar Spire).
+                player->setFaction(Faction::Player);
                 player->setImmortal(true);
                 player->attributes() = _character.attributes;
                 player->initializeGeneratedVitality();

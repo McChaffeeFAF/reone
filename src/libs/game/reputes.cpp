@@ -164,7 +164,14 @@ void Reputes::loadBase(
     for (size_t row = 0; row < baseCount; ++row) {
         for (size_t column = 0; column < baseCount; ++column) {
             const std::string &label = baseLabels[column];
-            if (label == "player" || label == "glb_xor") {
+            if (label == "player") {
+                // repute.2da has a Player row but no Player column. Retail
+                // treats a faction's view of the player as the player's view
+                // of that faction (retail K1 repute.fac is symmetric here).
+                values[row][column] = row == column
+                                          ? kMaxRepute
+                                          : repute.getInt(static_cast<int>(column), baseLabels[row], kDefaultRepute);
+            } else if (label == "glb_xor") {
                 values[row][column] = kDefaultRepute;
             } else {
                 values[row][column] = repute.getInt(
