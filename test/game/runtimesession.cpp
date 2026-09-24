@@ -3213,3 +3213,13 @@ TEST(CreatureNavigation, open_container_gives_up_when_the_container_is_unreachab
     harness.pc->update(1.0f / 60.0f);
     EXPECT_TRUE(harness.pc->actions().empty());
 }
+
+TEST(CreatureNavigation, movement_restriction_does_not_outlive_the_action_queue) {
+    NavigationHarness harness;
+    harness.pc->setMovementRestricted(true);
+    ASSERT_TRUE(harness.pc->actions().empty());
+
+    harness.pc->update(1.0f / 60.0f);
+
+    EXPECT_FALSE(harness.pc->isMovementRestricted());
+}

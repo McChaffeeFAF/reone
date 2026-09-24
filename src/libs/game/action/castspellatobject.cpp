@@ -137,6 +137,12 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
     }
 }
 
+void CastSpellAtObjectAction::cancel(std::shared_ptr<Action> self, Object &actor) {
+    // A cancelled cast (e.g. its combat round was pruned) must release the
+    // movement restriction it took at Conjure, like finishing does.
+    finish(cast<Creature>(actor));
+}
+
 void CastSpellAtObjectAction::finish(Creature &caster) {
     caster.setMovementRestricted(false);
     complete();

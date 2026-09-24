@@ -821,6 +821,11 @@ bool Creature::isSelectable() const {
 
 void Creature::update(float dt) {
     Object::update(dt);
+    // Movement restriction belongs to an action in progress. With no action
+    // left nothing can release it, so never let it outlive the queue.
+    if (_movementRestricted && actions().empty()) {
+        _movementRestricted = false;
+    }
     updateModelAnimation();
     updateCombat(dt);
     updateLightsaberSoundPositions();
