@@ -215,6 +215,14 @@ const char *argKindToString(ArgKind kind) {
         return "ScriptParam5";
     case ArgKind::ScriptStringParam:
         return "ScriptStringParam";
+    case ArgKind::SpellTargetObject:
+        return "SpellTargetObject";
+    case ArgKind::LastSpellCaster:
+        return "LastSpellCaster";
+    case ArgKind::LastSpell:
+        return "LastSpell";
+    case ArgKind::LastSpellHarmful:
+        return "LastSpellHarmful";
     }
 
     throw std::logic_error("Unsupported arg kind: " +
@@ -337,6 +345,18 @@ Argument Argument::fromString(std::string str) {
     if (kind == "ScriptStringParam") {
         return {ArgKind::ScriptStringParam, Variable::ofString(value)};
     }
+    if (kind == "SpellTargetObject") {
+        return {ArgKind::SpellTargetObject, Variable::ofObject(std::stoul(value))};
+    }
+    if (kind == "LastSpellCaster") {
+        return {ArgKind::LastSpellCaster, Variable::ofObject(std::stoul(value))};
+    }
+    if (kind == "LastSpell") {
+        return {ArgKind::LastSpell, Variable::ofInt(std::stoi(value))};
+    }
+    if (kind == "LastSpellHarmful") {
+        return {ArgKind::LastSpellHarmful, Variable::ofInt(std::stoi(value))};
+    }
 
     throw std::logic_error("Unsupported arg kind: " + kind);
 }
@@ -356,7 +376,9 @@ void Argument::verify() {
     case ArgKind::LastUsedBy:
     case ArgKind::LastSpeaker:
     case ArgKind::LastAttacker:
-    case ArgKind::LastDamager: {
+    case ArgKind::LastDamager:
+    case ArgKind::SpellTargetObject:
+    case ArgKind::LastSpellCaster: {
         if (var.type != VariableType::Object || var.objectId == kObjectSelf) {
             throw std::invalid_argument(toString() + ": expected an object != self");
         }
@@ -370,6 +392,8 @@ void Argument::verify() {
     case ArgKind::LastPerceptionVanished:
     case ArgKind::ListenPatternNumber:
     case ArgKind::SpellId:
+    case ArgKind::LastSpell:
+    case ArgKind::LastSpellHarmful:
     case ArgKind::InventoryDisturbType: {
         if (var.type != VariableType::Int) {
             throw std::invalid_argument(toString() + ": expected an integer");

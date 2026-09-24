@@ -97,6 +97,7 @@ public:
 
     const std::string &getOnOpen() const { return _onOpen; }
     const std::string &getOnFailToOpen() const { return _onFailToOpen; }
+    const std::string &getOnSpellCastAt() const { return _onSpellCastAt; }
 
     int genericType() const { return _genericType; }
     Faction faction() const { return _faction; }

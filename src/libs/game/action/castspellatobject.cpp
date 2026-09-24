@@ -45,14 +45,17 @@ CastSpellAtObjectAction::CastSpellAtObjectAction(
     }
 }
 
-static void runScript(Game &game, const Spell &spell, const Object &target) {
+// The impact script runs as the caster: OBJECT_SELF is the caster and
+// GetSpellTargetObject() is the target (k_inc_force, k_sup_grenade).
+static void runScript(Game &game, const Spell &spell, const Object &caster, const Object &target) {
     if (spell.impactScript.empty()) {
         return;
     }
 
     auto location = std::make_shared<Location>(target.position(), target.getFacing());
     std::vector<script::Argument> args = {
-        {script::ArgKind::Caller, script::Variable::ofObject(target.id())},
+        {script::ArgKind::Caller, script::Variable::ofObject(caster.id())},
+        {script::ArgKind::SpellTargetObject, script::Variable::ofObject(target.id())},
         {script::ArgKind::SpellId, script::Variable::ofInt(static_cast<int>(spell.type))},
         {script::ArgKind::SpellLocation, script::Variable::ofLocation(std::move(location))},
     };
@@ -69,6 +72,10 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
 
     // TODO: navigate to the target
     caster.face(*_target);
+    if (!_targetRecorded) {
+        caster.setAttemptedSpellTarget(_target);
+        _targetRecorded = true;
+    }
 
     const CombatRound &round = _game.combat().addAction(self, actor);
     SpellSchedule::State state = _schedule.update(round, *self, dt);
@@ -125,7 +132,8 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
         return;
     }
     case SpellSchedule::Effect: {
-        runScript(_game, *_spell, *_target);
+        caster.recordForcePowerUsed(_spell->type);
+        runScript(_game, *_spell, caster, *_target);
         break;
     }
     case SpellSchedule::Finish: {

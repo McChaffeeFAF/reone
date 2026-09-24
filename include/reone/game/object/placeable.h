@@ -57,6 +57,7 @@ public:
     bool hasInventory() const { return _hasInventory; }
     bool isSelectable() const override { return _usable; }
     bool isUsable() const { return _usable; }
+    const std::string &getOnSpellCastAt() const { return _onSpellCastAt; }
     bool isLocked() const { return _locked; }
     bool isKeyRequired() const { return _keyRequired; }
     bool isNotBlastable() const { return _notBlastable; }

@@ -95,6 +95,7 @@ public:
         bool debilitated {false};
         RuntimeObjectRef<Object> attackTarget;
         RuntimeObjectRef<Object> attemptedAttackTarget;
+        RuntimeObjectRef<Object> attemptedSpellTarget;
         ActionType attackAction {ActionType::QueueEmpty};
         FeatType combatFeat {FeatType::Invalid};
         Timer deactivationTimer;
@@ -349,7 +350,23 @@ public:
         auto target = _lastHostileTarget.resolve();
         return target ? target->id() : script::kObjectInvalid;
     }
+    uint32_t getAttemptedSpellTarget() const {
+        auto target = _combatState.attemptedSpellTarget.resolve();
+        return target ? target->id() : script::kObjectInvalid;
+    }
     ActionType getLastAttackAction() const { return _lastAttackAction; }
+    int getLastForcePower() const { return _lastForcePower; }
+    bool wasLastForcePowerSuccessful() const { return _lastForcePowerSuccess; }
+    int lastDamageTotal() const { return _lastDamageTotal; }
+    uint32_t blockingCreature() const {
+        auto blocker = _blockingCreature.resolve();
+        return blocker ? blocker->id() : script::kObjectInvalid;
+    }
+    uint32_t foundEnemyCreature() const {
+        auto enemy = _foundEnemyCreature.resolve();
+        return enemy ? enemy->id() : script::kObjectInvalid;
+    }
+    int goodEvil() const { return _goodEvil; }
     FeatType getLastCombatFeat() const { return _lastCombatFeat; }
     AttackResultType getLastAttackResult() const { return _lastAttackResult; }
     int modifiedAttacks() const { return _modifiedAttacks; }
@@ -385,6 +402,15 @@ public:
     void getOffhandDamage(int &min, int &max) const;
 
     void setAttemptedAttackTarget(uint32_t target);
+    /** A cast has begun at target: GetAttemptedSpellTarget / GetSpellTarget. */
+    void setAttemptedSpellTarget(const std::shared_ptr<Object> &target);
+    /** A cast reached its effect point; it counts as successful until resisted. */
+    void recordForcePowerUsed(SpellType spell);
+    void setLastForcePowerFailed() { _lastForcePowerSuccess = false; }
+    void setBlockingCreature(const std::shared_ptr<Object> &blocker) { _blockingCreature = blocker; }
+    void setFoundEnemyCreature(const std::shared_ptr<Object> &enemy) { _foundEnemyCreature = enemy; }
+    /** CancelCombat: end combat now and forget this creature's combat record. */
+    void cancelCombat();
     void beginCombatAttack(std::shared_ptr<Object> target, FeatType feat);
     void finishCombatRound();
     void setLastAttackResult(AttackResultType result) { _lastAttackResult = result; }
@@ -419,6 +445,7 @@ public:
     void setOnNotice(std::string onNotice) { _onNotice = onNotice; }
     void setOnEndRound(std::string onEndRound) { _onEndRound = onEndRound; }
     void setOnSpellAt(std::string onSpellAt) { _onSpellAt = onSpellAt; }
+    const std::string &getOnSpellAt() const { return _onSpellAt; }
     void setOnAttacked(std::string onAttacked) { _onAttacked = onAttacked; }
     void setOnDamaged(std::string onDamaged) { _onDamaged = onDamaged; }
     void setOnDisturbed(std::string onDisturbed) { _onDisturbed = onDisturbed; }
@@ -545,6 +572,11 @@ private:
     RuntimeObjectRef<Object> _lastHostileTarget;
     ActionType _lastAttackAction {ActionType::QueueEmpty};
     FeatType _lastCombatFeat {FeatType::Invalid};
+    int _lastForcePower {-1};
+    bool _lastForcePowerSuccess {false};
+    int _lastDamageTotal {0};
+    RuntimeObjectRef<Object> _blockingCreature;
+    RuntimeObjectRef<Object> _foundEnemyCreature;
     AttackResultType _lastAttackResult {AttackResultType::Invalid};
     int _modifiedAttacks {0};
     bool _assuredHit {false};
