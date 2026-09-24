@@ -23,13 +23,15 @@ namespace reone {
 
 namespace game {
 
+/** Horrified: loops the horror clip, cannot act or move. */
 class HorrifiedEffect : public Effect {
 public:
     HorrifiedEffect() :
         Effect(EffectType::Horrified) {
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
 };
 
 } // namespace game

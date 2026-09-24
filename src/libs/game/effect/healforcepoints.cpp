@@ -17,12 +17,18 @@
 
 #include "reone/game/effect/healforcepoints.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
 void HealForcePointsEffect::applyTo(Object &object) {
-    // TODO: implement
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead() || _heal <= 0) {
+        return;
+    }
+    creature->setCurrentForcePoints(creature->currentForce() + _heal);
 }
 
 } // namespace game

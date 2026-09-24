@@ -17,12 +17,34 @@
 
 #include "reone/game/effect/regenerate.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
-void RegenerateEffect::applyTo(Object &object) {
-    // TODO: implement
+bool RegenerateEffect::onApply(Object &object, const EffectInstance &) {
+    if (_amount <= 0 || _intervalSeconds <= 0.0f) {
+        return false;
+    }
+    _elapsed[object.id()] = 0.0f;
+    return true;
+}
+
+void RegenerateEffect::onRemove(Object &object, const EffectInstance &) {
+    _elapsed.erase(object.id());
+}
+
+bool RegenerateEffect::onUpdate(Object &object, const EffectInstance &, float dt) {
+    float &elapsed = _elapsed[object.id()];
+    elapsed += dt;
+    while (elapsed >= _intervalSeconds) {
+        elapsed -= _intervalSeconds;
+        if (!object.isDead() && object.currentHitPoints() < object.maxHitPoints()) {
+            object.heal(std::min(_amount, object.maxHitPoints() - object.currentHitPoints()));
+        }
+    }
+    return true;
 }
 
 } // namespace game

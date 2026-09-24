@@ -201,6 +201,26 @@ void StatusSummary::layoutDisplayedBatch() {
         int authoredBottomMargin = _rootExtent.height - (_okExtent.top + _okExtent.height);
         rootExtent.height = okExtent.top + okExtent.height + authoredBottomMargin;
     }
+
+    // The layout centres the box at its full eight-row height. Collapsing it
+    // keeps the top edge, so move the whole box down by half the removed
+    // height to keep it centred on screen.
+    int shift = (_rootExtent.height - rootExtent.height) / 2;
+    if (shift > 0) {
+        rootExtent.top += shift;
+        okExtent.top += shift;
+        for (auto category : active) {
+            auto &row = _rows[static_cast<size_t>(category)];
+            for (auto *control : {row.icon.get(), row.description.get()}) {
+                if (control) {
+                    auto extent = control->extent();
+                    extent.top += shift;
+                    control->setExtent(std::move(extent));
+                }
+            }
+        }
+    }
+
     _ok->setExtent(std::move(okExtent));
     _ok->setVisible(true);
     _gui->rootControl().setExtent(std::move(rootExtent));

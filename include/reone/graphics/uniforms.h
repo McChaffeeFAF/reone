@@ -53,6 +53,7 @@ struct UniformsFeatureFlags {
     static constexpr int premulalpha = 1 << 12;
     static constexpr int envmapcube = 1 << 13;
     static constexpr int staticobj = 1 << 14;
+    static constexpr int objectlights = 1 << 15;
 };
 
 struct alignas(16) GlobalUniformsLight {
@@ -117,6 +118,11 @@ struct LocalUniforms {
     float bumpMapScale;
     float waterAlpha;
     float billboardSize;
+    float uvJitterAmplitude; /**< half the MDL uv jitter: the largest offset from the animated UV */
+    float uvJitterSpeed;
+    float uvJitterTime;
+    GlobalUniformsLight objectLights[kMaxObjectLights]; /**< lights chosen for this object (FEATURE_OBJECTLIGHTS) */
+    int numObjectLights;
 
     LocalUniforms() {
         reset();
@@ -135,8 +141,20 @@ struct LocalUniforms {
         bumpMapScale = 1.0f;
         waterAlpha = 0.0f;
         billboardSize = 1.0f;
+        uvJitterAmplitude = 0.0f;
+        uvJitterSpeed = 0.0f;
+        uvJitterTime = 0.0f;
+        for (auto &light : objectLights) {
+            light = GlobalUniformsLight();
+        }
+        numObjectLights = 0;
     }
 };
+
+// Must match the std140 layout of the Locals block in u_locals.glsl.
+static_assert(offsetof(LocalUniforms, uvJitterAmplitude) == 260, "Locals layout");
+static_assert(offsetof(LocalUniforms, objectLights) == 272, "Locals layout");
+static_assert(offsetof(LocalUniforms, numObjectLights) == 416, "Locals layout");
 
 struct BoneUniforms {
     glm::mat4 bones[kMaxBones] {glm::mat4(1.0f)};

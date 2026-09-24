@@ -30,7 +30,10 @@ public:
         _tempForce(tempForce) {
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
+
+    int amount() const { return _tempForce; }
 
 private:
     int _tempForce;

@@ -17,12 +17,28 @@
 
 #include "reone/game/effect/entangle.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
-void EntangleEffect::applyTo(Object &object) {
-    // TODO: implement
+// Held in place: Area::moveCreature refuses to move an entangled creature;
+// the attack and AC penalties come from Creature's modifier queries.
+
+bool EntangleEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead()) {
+        return false;
+    }
+    auto creator = instance.boundCreator();
+    if (creature->hasEffectImmunity(
+            ImmunityType::Entangle,
+            creator ? dyn_cast<Creature>(creator.get()) : nullptr)) {
+        return false;
+    }
+    creature->setMovementType(Creature::MovementType::None);
+    return true;
 }
 
 } // namespace game

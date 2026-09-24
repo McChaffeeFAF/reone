@@ -775,7 +775,7 @@ static Variable EffectForceShield(const std::vector<Variable> &args, const Routi
     // Transform
 
     // Execute
-    auto effect = ctx.game.newEffect<ForceShieldEffect>(nShield);
+    auto effect = ctx.game.newEffect<ForceShieldEffect>(nShield, ctx.services);
     return Variable::ofEffect(std::move(effect));
 }
 

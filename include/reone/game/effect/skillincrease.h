@@ -23,6 +23,7 @@ namespace reone {
 
 namespace game {
 
+/** Contributes while applied, through Creature::getSkillValue. */
 class SkillIncreaseEffect : public Effect {
 public:
     SkillIncreaseEffect(SkillType skill, int value) :
@@ -34,7 +35,10 @@ public:
         setSaveFacingInteger(2, static_cast<int>(RacialType::All));
     }
 
-    void applyTo(Object &object) override;
+    void applyTo(Object &object) override {}
+
+    SkillType skill() const { return _skill; }
+    int value() const { return _value; }
 
 private:
     SkillType _skill;

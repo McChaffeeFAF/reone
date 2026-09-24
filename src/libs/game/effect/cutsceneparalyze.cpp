@@ -17,12 +17,25 @@
 
 #include "reone/game/effect/cutsceneparalyze.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
-void CutsceneParalyzeEffect::applyTo(Object &object) {
-    // TODO: implement
+bool CutsceneParalyzeEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead()) {
+        return false;
+    }
+    creature->enterHeldPose();
+    return true;
+}
+
+void CutsceneParalyzeEffect::onRemove(Object &object, const EffectInstance &) {
+    if (auto *creature = dyn_cast<Creature>(&object)) {
+        creature->leaveHeldPose();
+    }
 }
 
 } // namespace game

@@ -309,6 +309,10 @@ EffectInstance Effect::saveFacingInstance() const {
     return result;
 }
 
+std::shared_ptr<Object> Effect::saveFacingCreator() const {
+    return _saveFacingCreator.resolve();
+}
+
 void Effect::setSaveFacingCreator(const std::shared_ptr<Object> &creator) {
     _saveFacingCreator = creator;
 }

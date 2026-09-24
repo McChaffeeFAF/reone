@@ -25,6 +25,16 @@ namespace scene {
 
 class ModelSceneNode;
 
+/**
+ * Where a lens flare is drawn: on the line from the point of the camera axis
+ * level with the light (the middle of the screen, flarePosition 0) to the
+ * light itself (flarePosition 1).
+ */
+glm::vec3 lensFlarePosition(const glm::vec3 &lightPosition,
+                            const glm::vec3 &cameraPosition,
+                            const glm::vec3 &cameraForward,
+                            float flarePosition);
+
 class LightSceneNode : public ModelNodeSceneNode {
 public:
     LightSceneNode(

@@ -36,6 +36,7 @@ constexpr int kNumLipShapes = 16;
 constexpr int kMaxBones = 24;
 constexpr int kMaxDanglyVertices = 768;
 constexpr int kMaxLights = 32;
+constexpr int kMaxObjectLights = 3; /**< lights per dynamic object */
 constexpr int kMaxParticles = 64;
 constexpr int kMaxTextChars = 128;
 constexpr int kMaxGrassClusters = 256;

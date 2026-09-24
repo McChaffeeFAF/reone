@@ -23,13 +23,15 @@ namespace reone {
 
 namespace game {
 
+/** Stun for cutscenes: as Stunned, ignoring immunities. */
 class CutsceneStunnedEffect : public Effect {
 public:
     CutsceneStunnedEffect() :
         Effect(EffectType::CutSceneStunned) {
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
 };
 
 } // namespace game

@@ -18,6 +18,7 @@
 #pragma once
 
 #include "reone/graphics/lipanimation.h"
+#include "reone/graphics/material.h"
 #include "reone/graphics/model.h"
 #include "reone/graphics/types.h"
 
@@ -184,7 +185,37 @@ public:
 
     SceneNode *getAttachment(const std::string &parentName);
 
+    /**
+     * Move the model attached at a reference node onto another node, as an
+     * effect does with the end point of a beam. Only a reference flagged
+     * reattachable in the MDL may move; any other stays on its own node.
+     *
+     * @return true if the reference was moved
+     */
+    bool reattachReference(const std::string &referenceNodeName, SceneNode &newParent);
+
     // END Attachments
+
+    // Object lighting
+
+    /**
+     * Whether this model is lit as a dynamic object (its own few lights)
+     * rather than by the scene's light list. Rooms and GUI models are not.
+     */
+    bool usesObjectLighting() const;
+
+    /** The outermost model this one is attached to, which owns the light set. */
+    const ModelSceneNode &lightingRoot() const;
+
+    const std::vector<graphics::MaterialLight> &objectLights() const { return _objectLights; }
+    bool hasObjectLights() const { return _objectLightsValid; }
+
+    void setObjectLights(std::vector<graphics::MaterialLight> lights) {
+        _objectLights = std::move(lights);
+        _objectLightsValid = true;
+    }
+
+    // END Object lighting
 
 private:
     graphics::Model *_model;
@@ -213,6 +244,9 @@ private:
     bool _pickable {false};
 
     // END Flags
+
+    std::vector<graphics::MaterialLight> _objectLights;
+    bool _objectLightsValid {false};
 
     void buildNodeTree(graphics::ModelNode &node, SceneNode &parent);
 

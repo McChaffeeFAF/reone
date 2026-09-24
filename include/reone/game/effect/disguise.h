@@ -30,7 +30,10 @@ public:
         _appearance(appearance) {
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
+
+    int appearance() const { return _appearance; }
 
 private:
     int _appearance;

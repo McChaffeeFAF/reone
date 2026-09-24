@@ -23,13 +23,15 @@ namespace reone {
 
 namespace game {
 
+/** Droid stun: a droid shuts down (disabled pose), cannot act or move. Non-droids are unaffected. */
 class DroidStunEffect : public Effect {
 public:
     DroidStunEffect() :
         Effect(EffectType::DroidStun) {
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
 };
 
 } // namespace game

@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <map>
+
 #include "reone/scene/animproperties.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/node.h"
@@ -169,6 +171,13 @@ public:
     size_t removeEffectsById(EffectId id);
 
     const std::deque<EffectInstance> &effects() const { return _effects; }
+    /**
+     * The applied effects with every link opened up: each linked child is
+     * seen as an applied effect of its own (the link's id, duration and
+     * creator, the child's type and parameters). Modifier queries read this,
+     * so a linked ability or attack increase counts like a plain one.
+     */
+    std::vector<const EffectInstance *> flatEffects() const;
     /** Find the canonical applied record for an exact executable payload. */
     EffectInstance *findEffectInstance(const Effect &effect);
     std::vector<EffectInstance> saveEffectSnapshot() const;
@@ -355,6 +364,7 @@ protected:
     bool _visible {true};
     Room *_room {nullptr};
     std::deque<EffectInstance> _effects;
+    mutable std::map<EffectId, std::vector<EffectInstance>> _linkChildInstances;
     bool _open {false};
     bool _stunt {false};
     std::string _activeAnimName;

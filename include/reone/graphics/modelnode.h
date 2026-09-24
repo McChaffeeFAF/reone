@@ -42,6 +42,8 @@ public:
 
     struct UVAnimation {
         glm::vec2 dir {0.0f};
+        float jitter {0.0f};      /**< size of the box each vertex UV wanders in */
+        float jitterSpeed {0.0f}; /**< how fast it wanders, 0 = not at all */
     };
 
     struct Danglymesh {

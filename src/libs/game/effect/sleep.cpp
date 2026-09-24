@@ -17,12 +17,31 @@
 
 #include "reone/game/effect/sleep.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
-void SleepEffect::applyTo(Object &object) {
-    // TODO: implement
+bool SleepEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead()) {
+        return false;
+    }
+    auto creator = instance.boundCreator();
+    if (creature->hasEffectImmunity(
+            ImmunityType::Sleep,
+            creator ? dyn_cast<Creature>(creator.get()) : nullptr)) {
+        return false;
+    }
+    creature->enterHeldPose();
+    return true;
+}
+
+void SleepEffect::onRemove(Object &object, const EffectInstance &) {
+    if (auto *creature = dyn_cast<Creature>(&object)) {
+        creature->leaveHeldPose();
+    }
 }
 
 } // namespace game

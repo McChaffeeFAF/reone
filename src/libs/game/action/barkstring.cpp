@@ -17,13 +17,21 @@
 
 #include "reone/game/action/barkstring.h"
 
+#include "reone/game/game.h"
+#include "reone/resource/di/services.h"
+#include "reone/resource/strings.h"
+
 namespace reone {
 
 namespace game {
 
 void BarkStringAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
-    // TODO: implement
-
+    // The bark bubble, timed as BarkString times it.
+    std::string text = _services.resource.strings.getText(_strRef);
+    if (!text.empty()) {
+        float duration = std::max(3.0f, 0.07f * static_cast<float>(text.size()));
+        _game.setBarkBubbleText(text, duration);
+    }
     complete();
 }
 

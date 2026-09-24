@@ -17,19 +17,42 @@
 
 #pragma once
 
+#include <optional>
+
 #include "../effect.h"
 
 namespace reone {
 
 namespace game {
 
+class Creature;
+
+/**
+ * Force push: the target is thrown away from the effect's creator along the
+ * walkmesh and knocked down (eval/spec/c08_effects.md).
+ */
 class ForcePushedEffect : public Effect {
 public:
     ForcePushedEffect() :
         Effect(EffectType::ForcePushed) {
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+
+    /** How far a push throws a creature, metres. */
+    static constexpr float kPushDistance = 3.0f;
+
+    /**
+     * Throw and knock down a creature, away from source (straight backwards
+     * when there is no usable source). Returns false when nothing happened:
+     * a dead creature, or immunity to knockdown unless ignoreImmunity.
+     */
+    static bool push(
+        Creature &creature,
+        std::optional<glm::vec3> source,
+        bool ignoreObstacles,
+        bool ignoreImmunity,
+        const Creature *versus);
 };
 
 } // namespace game
