@@ -699,7 +699,7 @@ void Game::initConsole() {
     registerConsoleCommand("untiltick", "hold command execution until the simulation reaches a tick: untiltick <tick>", &Game::consoleUntilTick);
     registerConsoleCommand("stepidle", "run ticks until a creature's action queue is empty: stepidle [@id|tag] [maxticks=300]", &Game::consoleStepIdle);
     registerConsoleCommand("tickstatus", "print the simulation tick, tick gate and gameplay random stream state", &Game::consoleTickStatus);
-    registerConsoleCommand("usehealitem", "use the n-th healing item as the action bar does: usehealitem [n]", &Game::consoleUseHealItem);
+    registerConsoleCommand("usehealitem", "use a healing item as the action bar does: usehealitem [n|item tag]", &Game::consoleUseHealItem);
     registerConsoleCommand("levelup", "level up the party leader as the level-up screen's Finish does, taking no new choices: levelup", &Game::consoleLevelUp);
 
     if (_options.game.developer) {

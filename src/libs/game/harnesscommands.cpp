@@ -733,17 +733,30 @@ void Game::consoleUseHealItem(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
     parsed.requireKnown({});
     if (parsed.positional.size() > 1 || parsed.actor) {
-        throw std::runtime_error("Usage: usehealitem [n]");
+        throw std::runtime_error("Usage: usehealitem [n|item tag or template]");
     }
-    size_t index = parsed.positional.empty() ? 0 : std::stoul(parsed.positional[0]);
     auto leader = _party.getLeader();
     // Same source and action as the action bar's healing slot.
     auto healing = leader->itemAttributes().healingSpells();
-    if (index >= healing.size()) {
-        throw std::runtime_error("usehealitem: only " + std::to_string(healing.size()) + " healing items");
-    }
     auto it = healing.begin();
-    std::advance(it, index);
+    const std::string which = parsed.positional.empty() ? std::string("0") : parsed.positional[0];
+    if (!which.empty() && std::all_of(which.begin(), which.end(), [](unsigned char c) { return std::isdigit(c); })) {
+        size_t index = std::stoul(which);
+        if (index >= healing.size()) {
+            throw std::runtime_error("usehealitem: only " + std::to_string(healing.size()) + " healing items");
+        }
+        std::advance(it, index);
+    } else {
+        // The healing slot's entries are not in a stable order; a driver
+        // that wants a particular item names it.
+        it = std::find_if(healing.begin(), healing.end(), [&which](const auto &entry) {
+            return boost::iequals(entry.first->tag(), which) ||
+                   boost::iequals(entry.first->blueprintResRef(), which);
+        });
+        if (it == healing.end()) {
+            throw std::runtime_error("usehealitem: no healing item " + which);
+        }
+    }
     const auto &[item, spell] = *it;
     auto action = newAction<CastSpellAtObjectAction>(spell, leader, std::optional<std::shared_ptr<Item>>(item));
     action->setUserAction(true);
