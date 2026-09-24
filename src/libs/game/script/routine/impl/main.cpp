@@ -1427,11 +1427,13 @@ static Variable GetAlignmentGoodEvil(const std::vector<Variable> &args, const Ro
 // tests can pin them without a scene.
 
 // The iteration a GetFirstObjectInShape started: every area object in
-// ascending x (ties by id), and how far GetNextObjectInShape has walked. Next
-// tests the objects after the cursor against its own arguments.
+// ascending x (ties by id), and the index of the object last returned. Next
+// tests the objects after it against its own arguments. There is one per
+// script: a nested First (a helper scanning around each candidate) restarts
+// it, and the outer Next then carries on after the inner scan's last result.
 struct ObjectsInShape : public EngineType {
     std::vector<uint32_t> objects;
-    size_t cursor {0};
+    size_t next {0}; // first index Next looks at: one past the last result
 };
 
 static bool checkShapeLineOfSight(const glm::vec3 &from, const Object &object, ISceneGraph &sceneGraph) {
@@ -1477,14 +1479,14 @@ static ShapeQuery makeShapeQuery(const std::vector<Variable> &args, const Routin
 // The first object at or after cursor that the query accepts; the cursor is
 // left on it (or at the end).
 static uint32_t nextObjectInShape(ObjectsInShape &state, const ShapeQuery &query, Area &area, const RoutineContext &ctx) {
-    for (; state.cursor < state.objects.size(); ++state.cursor) {
-        auto object = ctx.game.getObjectById(state.objects[state.cursor]);
+    // Past the search range the scan stops without moving the cursor.
+    for (size_t index = state.next; index < state.objects.size(); ++index) {
+        auto object = ctx.game.getObjectById(state.objects[index]);
         if (!object) {
             continue;
         }
         const glm::vec3 &position = object->position();
         if (position.x > query.maxX) {
-            state.cursor = state.objects.size();
             break;
         }
         if (position.x < query.minX) {
@@ -1500,9 +1502,8 @@ static uint32_t nextObjectInShape(ObjectsInShape &state, const ShapeQuery &query
             !checkShapeLineOfSight(shapeLineOfSightOrigin(query), *object, area.graph())) {
             continue;
         }
-        uint32_t id = object->id();
-        ++state.cursor;
-        return id;
+        state.next = index + 1;
+        return object->id();
     }
     return script::kObjectInvalid;
 }

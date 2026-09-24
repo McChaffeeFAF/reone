@@ -336,6 +336,24 @@ TEST_F(C09Test, next_object_in_shape_tests_its_own_arguments_after_the_cursor) {
     EXPECT_EQ(kObjectInvalid, call("GetNextObjectInShape", shapeArgs(kShapeSphere, 5.0f, glm::vec3(0.0f), 0, 1)).objectId);
 }
 
+TEST_F(C09Test, nested_shape_scan_lets_the_outer_scan_carry_on) {
+    // GN_FindGrenadeTarget: a 40 m scan that runs a 4 m scan around each
+    // candidate. The outer Next resumes after the inner scan's last result.
+    auto a = addCreature("a", glm::vec3(1.0f, 0.0f, 0.0f));
+    auto b = addCreature("b", glm::vec3(2.0f, 0.0f, 0.0f));
+    auto far = addCreature("far", glm::vec3(20.0f, 0.0f, 0.0f));
+    auto outer = shapeArgs(kShapeSphere, 40.0f, glm::vec3(0.0f), 0, 1);
+
+    EXPECT_EQ(a->id(), call("GetFirstObjectInShape", outer).objectId);
+    auto inner = shapeArgs(kShapeSphere, 4.0f, a->position(), 0, 1);
+    EXPECT_EQ(a->id(), call("GetFirstObjectInShape", inner).objectId);
+    EXPECT_EQ(b->id(), call("GetNextObjectInShape", inner).objectId);
+    EXPECT_EQ(kObjectInvalid, call("GetNextObjectInShape", inner).objectId);
+
+    EXPECT_EQ(far->id(), call("GetNextObjectInShape", outer).objectId);
+    EXPECT_EQ(kObjectInvalid, call("GetNextObjectInShape", outer).objectId);
+}
+
 TEST_F(C09Test, next_object_in_shape_without_first_is_invalid) {
     addCreature("a", glm::vec3(1.0f, 0.0f, 0.0f));
     EXPECT_EQ(kObjectInvalid, call("GetNextObjectInShape", shapeArgs(kShapeSphere, 5.0f, glm::vec3(0.0f), 0, 1)).objectId);
