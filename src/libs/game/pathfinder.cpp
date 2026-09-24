@@ -707,6 +707,10 @@ glm::vec3 getLastPathPoint(Pathfinder &pf, Path path) {
     return pf.paths[path.index].to;
 }
 
+bool isOnWalkmesh(const Uniwalk &uni, const glm::vec3 &position) {
+    return findFaceAt(uni, position) != UINT32_MAX;
+}
+
 // Keepout vector points away from a border edge or a corner vertex.
 glm::vec3 computeKeepoutForce(const Uniwalk &uni, const glm::vec3 &position) {
     float keepoutDistance2 = 4.0f;

@@ -1523,6 +1523,20 @@ bool Area::findCreatureCollision(
     return found;
 }
 
+bool Area::isPointClearOfCreatures(const Creature &mover, const glm::vec3 &point) const {
+    for (const auto &object : _objectsByType.at(ObjectType::Creature)) {
+        const auto &other = static_cast<const Creature &>(*object);
+        if (&other == &mover || other.isDead()) {
+            continue;
+        }
+        float radius = mover.creaturePersonalSpace() + other.creaturePersonalSpace();
+        if (glm::distance2(glm::vec2(point), glm::vec2(other.position())) < radius * radius) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool Area::isObjectSeen(const Creature &subject, const Object &object) const {
     if (!object.visible()) {
         return false;

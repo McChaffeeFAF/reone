@@ -568,8 +568,11 @@ void Creature::retireAreaRuntime(
     }
     _pathVelocity = glm::vec3(0.0f);
     _previousPosition = _position;
-    _stuckTimer.reset(0.0f);
     _stuckForce = glm::vec3(0.0f);
+    _sideStepTime = 0.0f;
+    _sideStepCount = 0;
+    _replanPending = false;
+    _steeringStarted = false;
     setMovementType(MovementType::None);
     _blockingDoorId = script::kObjectInvalid;
     _blockedEventDoorId = script::kObjectInvalid;
@@ -3273,31 +3276,87 @@ void Creature::takeGold(int amount) {
     _gold -= amount;
 }
 
-glm::vec3 Creature::computeSteeringForce(const Uniwalk &uni, const glm::vec3 &next, float dt) {
-    glm::vec3 desiredForce = glm::normalize(next - _position);
-    glm::vec3 keepoutForce = computeKeepoutForce(uni, _position);
+// Steering progress below this per tick counts as no progress (1 cm).
+static constexpr float kSteeringMinProgress2 = 0.0001f;
+// How long a side-step lasts before the path is replanned.
+static constexpr float kSideStepSeconds = 0.5f;
+// Probe distances for picking the free side of a side-step.
+static constexpr float kSideStepProbeNear = 0.75f;
+static constexpr float kSideStepProbeFar = 1.5f;
 
-    // If we're not making progress - move in a random direction and
-    // hope. If we wander off too far, the path will be recalculated.
-    if (!_stuckTimer.elapsed() || glm::length2(_position - _previousPosition) < 0.0001) {
-        // Try to unstuck for some time even if we're moving
-        // again. Otherwise desiredForce kicks in again next frame.
-        if (_stuckTimer.elapsed()) {
-            _stuckTimer.reset(1.0f);
-            _stuckForce =
-                glm::normalize(glm::vec3 {
-                    randomFloat(-1.0f, 1.0f),
-                    randomFloat(-1.0f, 1.0f),
-                    randomFloat(-1.0f, 1.0f),
-                });
-        } else {
-            _stuckTimer.update(dt);
+glm::vec3 Creature::chooseSideStep(const Uniwalk &uni, const glm::vec3 &desired, const glm::vec3 &keepout) const {
+    glm::vec2 forward(desired);
+    if (glm::length2(forward) < 1e-8f) {
+        // No direction to go around: use the facing.
+        forward = glm::vec2(-glm::sin(getFacing()), glm::cos(getFacing()));
+    }
+    forward = glm::normalize(forward);
+    const glm::vec2 left(-forward.y, forward.x);
+    const glm::vec2 right(forward.y, -forward.x);
+
+    auto area = _game.module() ? _game.module()->area() : nullptr;
+    auto scoreSide = [&](const glm::vec2 &side) {
+        float score = 0.0f;
+        for (float probe : {kSideStepProbeNear, kSideStepProbeFar}) {
+            glm::vec3 point(glm::vec2(_position) + side * probe, _position.z);
+            if (uni.faces.empty() || isOnWalkmesh(uni, point)) {
+                score += 2.0f;
+            }
+            if (area && !area->isPointClearOfCreatures(*this, point)) {
+                score -= 1.5f;
+            }
         }
-        desiredForce = glm::vec3 {0.0f, 0.0f, 0.0f};
+        // Prefer the side the walls push towards.
+        score += 0.25f * glm::clamp(glm::dot(glm::vec2(keepout), side), -1.0f, 1.0f);
+        return score;
+    };
+    float leftScore = scoreSide(left);
+    float rightScore = scoreSide(right);
+    // Keep right on a tie. A repeated attempt without progress tries the
+    // other side first.
+    bool goRight = rightScore >= leftScore;
+    if (_sideStepCount % 2 == 1) {
+        goRight = !goRight;
+    }
+    glm::vec2 side = goRight ? right : left;
+    return glm::vec3(side, 0.0f);
+}
+
+glm::vec3 Creature::computeSteeringForce(const Uniwalk &uni, const glm::vec3 &next, float dt) {
+    glm::vec3 desiredForce(glm::vec2(next - _position), 0.0f);
+    if (glm::length2(desiredForce) > 1e-8f) {
+        desiredForce = glm::normalize(desiredForce);
     } else {
-        _stuckForce = glm::vec3 {0.0f, 0.0f, 0.0f};
+        desiredForce = glm::vec3(0.0f);
+    }
+    glm::vec3 keepoutForce = computeKeepoutForce(uni, _position);
+    keepoutForce.z = 0.0f;
+
+    // No progress: side-step along the walkmesh towards the free side for a
+    // moment, then replan from wherever that leaves us. Progress is measured
+    // between consecutive steering ticks of the same path.
+    bool noProgress = _steeringStarted &&
+                      glm::distance2(glm::vec2(_position), glm::vec2(_previousPosition)) < kSteeringMinProgress2;
+    if (_sideStepTime > 0.0f) {
+        _sideStepTime -= dt;
+        if (_sideStepTime <= 0.0f) {
+            _sideStepTime = 0.0f;
+            _replanPending = true;
+        }
+        desiredForce = glm::vec3(0.0f);
+    } else if (noProgress) {
+        _stuckForce = chooseSideStep(uni, desiredForce, keepoutForce);
+        _sideStepTime = kSideStepSeconds;
+        ++_sideStepCount;
+        // Turn at once: the smoothing below would otherwise spend most of the
+        // side-step turning.
+        _pathVelocity = _stuckForce * 0.3f;
+        desiredForce = glm::vec3(0.0f);
+    } else {
+        _stuckForce = glm::vec3(0.0f);
     }
     _previousPosition = _position;
+    _steeringStarted = true;
 
     glm::vec3 combinedForce = desiredForce + 0.1f * keepoutForce + _stuckForce;
 
@@ -3336,6 +3395,7 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
     if (glm::distance2(glm::vec2(dest), glm::vec2(_pathRequestDestination)) > kDestinationChange2) {
         _pathRequestDestination = dest;
         _pathRequestFailures = 0;
+        _sideStepCount = 0;
     }
 
     // Stop if we reached the destination.
@@ -3360,6 +3420,13 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         releasePath(pf, *_path);
         _path = std::nullopt;
     }
+
+    if (_path && _replanPending) {
+        // A side-step has ended: plan again from where it left us.
+        releasePath(pf, *_path);
+        _path = std::nullopt;
+    }
+    _replanPending = false;
 
     if (_path && !updatePath(pf, *_path, position())) {
         // Lost the path and cannot recalculate.
@@ -3394,7 +3461,10 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
     }
     _pathDestination = dest;
     _pathRequestFailures = 0;
-    _pathVelocity = {0.0f, 0.0f, 0.0f};
+    if (_sideStepTime <= 0.0f) {
+        _pathVelocity = {0.0f, 0.0f, 0.0f};
+    }
+    _steeringStarted = false;
 
     return navigateTo(dest, run, distance, dt);
 }
@@ -3412,6 +3482,9 @@ void Creature::advanceOnPath(const glm::vec3 &dest, const glm::vec3 &dir, bool r
 }
 
 void Creature::clearPath() {
+    _sideStepTime = 0.0f;
+    _stuckForce = glm::vec3(0.0f);
+    _replanPending = false;
     if (!_path) {
         return;
     }

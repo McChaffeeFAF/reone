@@ -109,6 +109,11 @@ public:
 
     bool moveCreature(const std::shared_ptr<Creature> &creature, const glm::vec2 &dir, bool run, float dt,
                       float maxDistance = FLT_MAX);
+    /**
+     * True when no living creature that collides with \p mover stands within
+     * their combined personal space of \p point.
+     */
+    bool isPointClearOfCreatures(const Creature &mover, const glm::vec3 &point) const;
     void determineObjectRoom(Object &object);
 
     bool isUnescapable() const { return _unescapable; }

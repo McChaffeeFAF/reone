@@ -110,6 +110,9 @@ glm::vec3 getLastPathPoint(Pathfinder &pf, Path path);
 
 glm::vec3 computeKeepoutForce(const Uniwalk &uni, const glm::vec3 &position);
 
+/// True when \p position lies over a walkable face of the unified walkmesh.
+bool isOnWalkmesh(const Uniwalk &uni, const glm::vec3 &position);
+
 } // namespace game
 
 } // namespace reone
