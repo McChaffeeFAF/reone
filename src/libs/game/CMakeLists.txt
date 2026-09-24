@@ -314,6 +314,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/messagebus.h
     ${GAME_INCLUDE_DIR}/messagelog.h
     ${GAME_INCLUDE_DIR}/minigame.h
+    ${GAME_INCLUDE_DIR}/minigameview.h
     ${GAME_INCLUDE_DIR}/modulesnapshot.h
     ${GAME_INCLUDE_DIR}/saveslotpublisher.h
     ${GAME_INCLUDE_DIR}/savewidesnapshot.h
@@ -329,6 +330,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/object/door.h
     ${GAME_INCLUDE_DIR}/object/encounter.h
     ${GAME_INCLUDE_DIR}/object/item.h
+    ${GAME_INCLUDE_DIR}/object/minigameobject.h
     ${GAME_INCLUDE_DIR}/object/module.h
     ${GAME_INCLUDE_DIR}/object/placeable.h
     ${GAME_INCLUDE_DIR}/object/sound.h
@@ -563,6 +565,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/messagebus.cpp
     ${GAME_SOURCE_DIR}/messagelog.cpp
     ${GAME_SOURCE_DIR}/minigame.cpp
+    ${GAME_SOURCE_DIR}/minigameview.cpp
     ${GAME_SOURCE_DIR}/modulesnapshot.cpp
     ${GAME_SOURCE_DIR}/savegame.cpp
     ${GAME_SOURCE_DIR}/savedgame.cpp

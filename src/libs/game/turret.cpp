@@ -18,6 +18,7 @@
 #include "reone/game/turret.h"
 
 #include <array>
+#include <cmath>
 #include <stack>
 
 #include "reone/audio/di/services.h"
@@ -317,55 +318,6 @@ bool TurretBullet::advance(float dt) {
     return true;
 }
 
-const std::string kTurretAlarmTag("Alarm01");
-
-bool turretIsDestroyed(int hitPoints) {
-    // The shipped script's destruction branch: below the gauge floor the hawk is
-    // gone. It does not wait for hit points to reach zero, so the authored
-    // survivable band on a 3000 point hawk is 3000 down to 2000.
-    return hitPoints < kTurretGaugeFloor;
-}
-
-int turretHealthState(int hitPoints) {
-    // The shipped script only evaluates its formula on the healthy branch; below
-    // the floor it takes the destruction branch and plays Health00 outright. Do
-    // the same rather than extrapolating the formula, whose truncating division
-    // would otherwise still report a live state just under the floor.
-    if (hitPoints < kTurretGaugeFloor) {
-        return 0;
-    }
-    // Shipped arithmetic: ((hp - 2000) * 12) / 1000 + 1, integer division.
-    long long scaled = (static_cast<long long>(hitPoints) - kTurretGaugeFloor) *
-                       (kTurretHealthStateCount - 1);
-    int state = static_cast<int>(scaled / kTurretGaugeSpan) + 1;
-    // An undamaged hawk evaluates to 13; the script never sees it because
-    // OnDamage runs after damage, but clamp so full health reads as full.
-    return glm::clamp(state, 1, kTurretHealthStateCount - 1);
-}
-
-std::string turretHealthAnimation(int state) {
-    int clamped = glm::clamp(state, 0, kTurretHealthStateCount - 1);
-    // The script builds the name as "Health0" + n below ten, "Health" + n above.
-    return str(boost::format("health%02d") % clamped);
-}
-
-bool turretAlarmStartsAtState(int state) {
-    return state == kTurretAlarmState;
-}
-
-std::string turretContactAnimation(size_t enemyIndex) {
-    if (enemyIndex >= kTurretContactCount) {
-        return {};
-    }
-    // Enemy 0 rides track m12ab_mgt02, so the contact channels start at 02.
-    return str(boost::format("sithloop%02u") % (enemyIndex + 2));
-}
-
-std::string turretContactDeathAnimation(size_t enemyIndex) {
-    auto live = turretContactAnimation(enemyIndex);
-    return live.empty() ? live : live + "d";
-}
-
 bool turretDeathEffectComplete(float elapsed, float duration) {
     if (duration <= 0.0f) {
         return true;
@@ -394,102 +346,6 @@ void turretDisableReferenceAttachments(ModelSceneNode &model) {
             pending.push(*child);
         }
     }
-}
-
-int turretHeadingState(float yawRadians) {
-    float degrees = glm::degrees(yawRadians);
-    // Round to the nearest authored whole degree, then wrap into [0, 360).
-    int heading = static_cast<int>(glm::round(degrees));
-    heading %= 360;
-    if (heading < 0) {
-        heading += 360;
-    }
-    return heading;
-}
-
-std::string turretHeadingAnimation(int heading) {
-    int wrapped = heading % 360;
-    if (wrapped < 0) {
-        wrapped += 360;
-    }
-    return str(boost::format("hudrot_%03d") % wrapped);
-}
-
-TurretRequestError validateTurretRequest(const std::string &target,
-                                         const std::string &originModule,
-                                         bool moduleKnown,
-                                         bool alreadyActive) {
-    if (alreadyActive) {
-        return TurretRequestError::AlreadyActive;
-    }
-    if (target.empty()) {
-        return TurretRequestError::MissingModule;
-    }
-    if (originModule.empty()) {
-        return TurretRequestError::NoOrigin;
-    }
-    if (!moduleKnown) {
-        return TurretRequestError::UnknownModule;
-    }
-    if (boost::iequals(target, originModule)) {
-        return TurretRequestError::SameModule;
-    }
-    return TurretRequestError::None;
-}
-
-const char *turretRequestErrorMessage(TurretRequestError error) {
-    switch (error) {
-    case TurretRequestError::MissingModule:
-        return "no module given";
-    case TurretRequestError::UnknownModule:
-        return "unknown module";
-    case TurretRequestError::SameModule:
-        return "already in that module";
-    case TurretRequestError::NoOrigin:
-        return "no origin module loaded";
-    case TurretRequestError::AlreadyActive:
-        return "a turret session is already active";
-    default:
-        return "";
-    }
-}
-
-TurretRequestResolution resolveTurretRequest(bool pendingForModule,
-                                             bool hasMinigame,
-                                             MinigameType type) {
-    if (!pendingForModule) {
-        return TurretRequestResolution::NotPending;
-    }
-    if (!hasMinigame) {
-        return TurretRequestResolution::AbortNoMinigame;
-    }
-    if (type != MinigameType::Turret) {
-        return TurretRequestResolution::AbortWrongType;
-    }
-    return TurretRequestResolution::Start;
-}
-
-const char *turretRequestResolutionMessage(TurretRequestResolution resolution) {
-    switch (resolution) {
-    case TurretRequestResolution::AbortNoMinigame:
-        return "module has no minigame";
-    case TurretRequestResolution::AbortWrongType:
-        return "module is not a turret minigame";
-    default:
-        return "";
-    }
-}
-
-std::string turretReturnModule(const std::string &turretModule,
-                               const std::string &originModule) {
-    // Vanilla turret exit, confirmed from local assets: the M12ab enemy death
-    // scripts (k_pebo_sthdeath2..7) and the module heartbeat (k_pebo_mgheart)
-    // both end the sequence with StartNewModule("ebo_m12aa"). Other modules are
-    // not wired, so they fall back to wherever the session started.
-    if (boost::iequals(turretModule, "m12ab")) {
-        return "ebo_m12aa";
-    }
-    return originModule;
 }
 
 glm::vec3 turretFireDirection(const glm::quat &shooterOrientation) {
@@ -646,10 +502,12 @@ bool Turret::loadPlayer(const MinigameSpec &spec) {
 
 void Turret::loadEnemies(const MinigameSpec &spec) {
     auto layout = _services.resource.layouts.get(_areaName);
-    for (const auto &enemySpec : spec.enemies) {
+    for (size_t i = 0; i < spec.enemies.size(); ++i) {
+        const auto &enemySpec = spec.enemies[i];
         Enemy enemy;
         enemy.spec = &enemySpec;
-        enemy.hitPoints = static_cast<int>(enemySpec.hitPoints);
+        // Session actors are the player followed by the enemies in file order.
+        enemy.actorIndex = i + 1;
 
         glm::vec3 trackPos(0.0f);
         if (layout) {
@@ -695,23 +553,25 @@ void Turret::loadEnemies(const MinigameSpec &spec) {
     }
 }
 
-bool Turret::start(const MinigameSpec &spec, FirstPersonCamera *camera, const std::string &areaName) {
+bool Turret::start(MiniGameSession &session, const MinigameSpec &spec, FirstPersonCamera *camera, const std::string &areaName) {
     if (_active) {
         return false;
     }
+    _session = &session;
     _spec = spec;
     _areaName = areaName;
     _camera = camera;
-    _outcome = Outcome::InProgress;
     _elapsed = 0.0f;
-    _firing = false;
+    _shotsFired = 0;
+    _hitsLanded = 0;
+    _hitsTaken = 0;
+    _keyPitch = 0;
+    _keyYaw = 0;
+    _fireKey = false;
+    _fireButton = false;
 
     _trackResRef = _spec.player.trackResRef;
     _playerSphereRadius = _spec.player.sphereRadius;
-    _maxHitPoints = static_cast<int>(_spec.player.maxHitPoints > 0
-                                         ? _spec.player.maxHitPoints
-                                         : _spec.player.hitPoints);
-    _hitPoints = static_cast<int>(_spec.player.hitPoints);
     // Replaying a session starts from the authored aim with no carried-over
     // input velocity.
     _aim.configure(_spec.player);
@@ -739,6 +599,7 @@ bool Turret::start(const MinigameSpec &spec, FirstPersonCamera *camera, const st
         debug("turret: no visible player models loaded");
         detachAll();
         _camera = nullptr;
+        _session = nullptr;
         return false;
     }
     loadEnemies(_spec);
@@ -758,13 +619,12 @@ bool Turret::start(const MinigameSpec &spec, FirstPersonCamera *camera, const st
 
     _active = true;
     suppressCanopyGlass();
-    bindHudPanes();
-    resetHud();
     setCameraFieldOfView(_spec.cameraViewAngle > 0.0f ? _spec.cameraViewAngle
                                                       : kDefaultCameraFovDegrees);
     updateAnchor();
     updatePlayerTransforms();
     updateCamera();
+    prepare(0.0f);
     return true;
 }
 
@@ -780,17 +640,12 @@ void Turret::stop() {
             kDefaultClipPlaneNear,
             kDefaultClipPlaneFar);
     }
-    clearHud();
-    _healthHud.reset();
-    _radarHud.reset();
-    _contactAlive.clear();
-    _healthState = -1;
-    _headingState = -1;
+    _animator.clear();
     _active = false;
     _camera = nullptr;
+    _session = nullptr;
     _pitchRate.reset();
     _yawRate.reset();
-    _firing = false;
     detachAll();
 }
 
@@ -806,6 +661,10 @@ void clearHook(const std::shared_ptr<ModelSceneNode> &model, const std::string &
     if (auto hook = model->getNodeByName(hookName)) {
         hook->removeAllChildren();
     }
+}
+
+int directionOf(float value) {
+    return value > 0.0f ? 1 : (value < 0.0f ? -1 : 0);
 }
 
 } // namespace
@@ -847,6 +706,10 @@ void Turret::releaseEnemyNodes(Enemy &enemy) {
     enemy.gunBanks.clear();
     clearHook(enemy.trackNode, kModelHookName);
     if (enemy.modelNode) {
+        _animator.forget(*enemy.modelNode);
+        for (auto &extra : enemy.extraNodes) {
+            _animator.forget(*extra);
+        }
         enemy.modelNode->removeAllChildren();
         sceneGraph.removeRoot(*enemy.modelNode);
     }
@@ -902,14 +765,6 @@ void Turret::detachAll() {
     _playerTrackNode.reset();
 }
 
-size_t Turret::contactsLive() const {
-    return static_cast<size_t>(std::count(_contactAlive.begin(), _contactAlive.end(), true));
-}
-
-size_t Turret::radarChannelCount() const {
-    return _radarHud ? _radarHud->animationChannelCount() : 0;
-}
-
 size_t Turret::enemiesAlive() const {
     size_t count = 0;
     for (const auto &enemy : _enemies) {
@@ -920,37 +775,121 @@ size_t Turret::enemiesAlive() const {
     return count;
 }
 
+int Turret::hitPoints() const {
+    auto player = _session ? _session->player() : nullptr;
+    return player ? player->hitPoints : 0;
+}
+
+int Turret::maxHitPoints() const {
+    auto player = _session ? _session->player() : nullptr;
+    return player ? player->maxHitPoints : 0;
+}
+
+float Turret::playerBulletSpeed() const {
+    for (const auto &bank : _gunBanks) {
+        if (bank.spec && bank.spec->bullet.speed > 0.0f) {
+            return bank.spec->bullet.speed;
+        }
+    }
+    return 0.0f;
+}
+
+Turret::Outcome Turret::outcome() const {
+    auto player = _session ? _session->player() : nullptr;
+    if (player && player->dead) {
+        return Outcome::Lost;
+    }
+    if (!_enemies.empty() && enemiesAlive() == 0) {
+        return Outcome::Won;
+    }
+    return Outcome::InProgress;
+}
+
+std::vector<ModelSceneNode *> Turret::playerModels() {
+    std::vector<ModelSceneNode *> models;
+    if (_turretRoot) {
+        models.push_back(_turretRoot.get());
+    }
+    for (auto &node : _turretChildNodes) {
+        models.push_back(node.get());
+    }
+    if (_bodyRoot) {
+        models.push_back(_bodyRoot.get());
+    }
+    for (auto &node : _bodyChildNodes) {
+        models.push_back(node.get());
+    }
+    return models;
+}
+
+Turret::Enemy *Turret::enemyForActor(const MiniGameActor &actor) {
+    if (!_session) {
+        return nullptr;
+    }
+    size_t index = static_cast<size_t>(&actor - _session->actors().data());
+    for (auto &enemy : _enemies) {
+        if (enemy.actorIndex == index) {
+            return &enemy;
+        }
+    }
+    return nullptr;
+}
+
+void Turret::prepare(float dt) {
+    if (!_active || !_session) {
+        return;
+    }
+    publishInput();
+    auto &input = _game.miniGameInput();
+    _pitchRate.setDirection(directionOf(input.pitchRate));
+    _yawRate.setDirection(directionOf(input.yawRate));
+    if (dt > 0.0f) {
+        _aim.addPitch(_pitchRate.advance(dt));
+        _aim.addYaw(_yawRate.advance(dt));
+    }
+    _aim.addPitch(glm::radians(input.pitchDelta));
+    _aim.addYaw(glm::radians(input.yawDelta));
+    input.pitchDelta = 0.0f;
+    input.yawDelta = 0.0f;
+
+    updateAnchor();
+    updatePlayerTransforms();
+
+    // The session sees the aim as the player offset, in degrees: X pitch,
+    // Z yaw in [0, 360). k_heartbeat turns the radar with it.
+    float yawDegrees = std::fmod(glm::degrees(_aim.yaw()), 360.0f);
+    if (yawDegrees < 0.0f) {
+        yawDegrees += 360.0f;
+    }
+    _session->setPlayerAim(glm::vec3(glm::degrees(_aim.pitch()), 0.0f, yawDegrees));
+    if (auto player = _session->player()) {
+        _session->setActorPosition(*player, _anchorPosition);
+    }
+    for (auto &enemy : _enemies) {
+        if (!enemy.modelNode || enemy.actorIndex >= _session->actors().size()) {
+            continue;
+        }
+        enemy.previousPosition = enemy.position;
+        const glm::mat4 &transform = enemy.modelNode->absoluteTransform();
+        enemy.position = transformOrigin(transform);
+        enemy.orientation = transformOrientation(transform);
+        enemy.forward = turretFireDirection(enemy.orientation);
+        auto &actor = _session->actors()[enemy.actorIndex];
+        if (!actor.dead) {
+            _session->setActorPosition(actor, enemy.position);
+        }
+    }
+}
+
 void Turret::update(float dt) {
     if (!_active || dt <= 0.0f) {
         return;
     }
     _elapsed += dt;
-
-    _aim.addPitch(_pitchRate.advance(dt));
-    _aim.addYaw(_yawRate.advance(dt));
-
-    updateAnchor();
-    updatePlayerTransforms();
     updateCamera();
-
-    for (auto &bank : _gunBanks) {
-        bank.timer.update(dt);
-    }
-    if (_firing) {
-        fire();
-    }
-
     updateEnemies(dt);
     updateBullets(dt);
-    updateHeadingHud();
-
-    if (_outcome == Outcome::InProgress) {
-        if (turretIsDestroyed(_hitPoints)) {
-            _outcome = Outcome::Lost;
-        } else if (!_enemies.empty() && enemiesAlive() == 0) {
-            _outcome = Outcome::Won;
-        }
-    }
+    _animator.update(dt);
 }
 
 void Turret::updateAnchor() {
@@ -970,11 +909,6 @@ void Turret::updatePlayerTransforms() {
     // The roots are parented to the track hook, so their local transform is the
     // actor's placement within the hook frame: both groups sit on the hook and
     // only the rotating one takes the aim rotation.
-    //
-    // The authored Start_Offset is deliberately not applied. Its turret meaning
-    // is unconfirmed (KotOR.js ignores it too), and m12ab's Start_Offset_X of 7
-    // slides the gun sideways out of its mount, leaving the Ebon Hawk hull
-    // clipping through the turret frame.
     if (_bodyRoot) {
         _bodyRoot->setLocalTransform(glm::mat4(1.0f));
     }
@@ -983,15 +917,22 @@ void Turret::updatePlayerTransforms() {
     }
 }
 
-void Turret::updateCamera() {
-    if (!_camera || !_turretRoot) {
-        return;
+glm::mat4 Turret::eyeTransform() const {
+    if (!_turretRoot) {
+        return _anchorTransform;
     }
     glm::mat4 eye = _turretRoot->absoluteTransform();
     if (_haveCameraHook) {
         eye *= _cameraHookLocal;
     }
-    _camera->cameraSceneNode()->setLocalTransform(eye);
+    return eye;
+}
+
+void Turret::updateCamera() {
+    if (!_camera || !_turretRoot) {
+        return;
+    }
+    _camera->cameraSceneNode()->setLocalTransform(eyeTransform());
 }
 
 void Turret::setCameraFieldOfView(float fovDegrees) {
@@ -1015,48 +956,44 @@ float Turret::cameraAspect() const {
     return graphicsOpts.width / static_cast<float>(graphicsOpts.height);
 }
 
-void Turret::fire() {
-    if (!_turretRoot) {
+void Turret::onMiniGameGunFired(const MiniGameActor &actor, size_t bankIndex) {
+    if (actor.kind != MiniGameActorKind::Player || !_turretRoot || bankIndex >= _gunBanks.size()) {
         return;
     }
-    bool fired = false;
-    for (auto &bank : _gunBanks) {
-        if (!bank.spec || !bank.timer.tryFire()) {
-            continue;
-        }
-        glm::mat4 muzzle = _turretRoot->absoluteTransform();
-        if (bank.modelNode) {
-            if (auto hook = bank.modelNode->getNodeByName(kBulletHookName)) {
-                muzzle = hook->absoluteTransform();
-            } else {
-                muzzle = bank.modelNode->absoluteTransform();
-            }
-            bank.modelNode->playAnimation("fire");
-        }
-        // The muzzle decides where the bolt appears and where it goes. The gun
-        // banks are not aligned with the hull they are mounted on: on the K1
-        // turret each bullethook0 sits five degrees below the turret body and
-        // toed half a degree inboard, so the pair converges down range. Taking
-        // the heading from the turret root instead threw both corrections away
-        // and fired every bank on the hull axis - above the guns, and parallel.
-        spawnBullet(*bank.spec,
-                    transformOrigin(muzzle),
-                    transformOrientation(muzzle),
-                    /*fromPlayer=*/true);
-        if (!bank.spec->fireSound.empty()) {
-            playSound(bank.spec->fireSound);
-        }
-        fired = true;
+    auto &bank = _gunBanks[bankIndex];
+    if (!bank.spec) {
+        return;
     }
-    if (fired && _turretRoot) {
-        _turretRoot->playAnimation("fire");
+    glm::mat4 muzzle = _turretRoot->absoluteTransform();
+    if (bank.modelNode) {
+        if (auto hook = bank.modelNode->getNodeByName(kBulletHookName)) {
+            muzzle = hook->absoluteTransform();
+        } else {
+            muzzle = bank.modelNode->absoluteTransform();
+        }
+        bank.modelNode->playAnimation("fire");
     }
+    // The muzzle decides where the bolt appears and where it goes. The gun
+    // banks are not aligned with the hull they are mounted on: on the K1
+    // turret each bullethook0 sits five degrees below the turret body and
+    // toed half a degree inboard, so the pair converges down range.
+    spawnBullet(*bank.spec,
+                transformOrigin(muzzle),
+                transformOrientation(muzzle),
+                /*fromPlayer=*/true,
+                0);
+    if (!bank.spec->fireSound.empty()) {
+        playSound(bank.spec->fireSound);
+    }
+    _turretRoot->playAnimation("fire");
+    ++_shotsFired;
 }
 
 void Turret::spawnBullet(const MinigameGunBankSpec &bank,
                          const glm::vec3 &origin,
                          const glm::quat &orientation,
-                         bool fromPlayer) {
+                         bool fromPlayer,
+                         size_t shooterActor) {
     Bullet bullet;
     bullet.sim.position = origin;
     bullet.sim.orientation = orientation;
@@ -1067,6 +1004,8 @@ void Turret::spawnBullet(const MinigameGunBankSpec &bank,
     bullet.sim.fromPlayer = fromPlayer;
     bullet.modelResRef = bank.bullet.modelResRef;
     bullet.collisionSound = bank.bullet.collisionSound;
+    bullet.targetType = bank.bullet.targetType;
+    bullet.shooterActor = shooterActor;
 
     bullet.modelNode = acquireBulletNode(bullet.modelResRef);
     if (bullet.modelNode) {
@@ -1108,11 +1047,6 @@ void Turret::updateEnemies(float dt) {
         if (!enemy.modelNode) {
             continue;
         }
-        const glm::mat4 &transform = enemy.modelNode->absoluteTransform();
-        enemy.position = transformOrigin(transform);
-        enemy.orientation = transformOrientation(transform);
-        enemy.forward = turretFireDirection(enemy.orientation);
-
         if (!enemy.alive) {
             if (!enemy.deathHandled) {
                 enemy.deathHandled = true;
@@ -1131,9 +1065,6 @@ void Turret::updateEnemies(float dt) {
                 // across the sky.
                 detachEnemyFromTrack(enemy);
                 enemy.modelNode->playAnimation("die");
-                if (enemy.spec && !enemy.spec->sounds.death.empty()) {
-                    playSound(enemy.spec->sounds.death);
-                }
             } else if (!enemy.nodesReleased) {
                 // "die" only fades the hull mesh; the fx_ref flares, lights and
                 // emitters the fighter owns are untouched by it and would keep
@@ -1147,7 +1078,8 @@ void Turret::updateEnemies(float dt) {
             continue;
         }
 
-        for (auto &bank : enemy.gunBanks) {
+        for (size_t b = 0; b < enemy.gunBanks.size(); ++b) {
+            auto &bank = enemy.gunBanks[b];
             bank.timer.update(dt);
             if (!bank.spec || !bank.timer.ready()) {
                 continue;
@@ -1168,9 +1100,12 @@ void Turret::updateEnemies(float dt) {
                     muzzle = transformOrigin(hook->absoluteTransform());
                 }
             }
-            spawnBullet(*bank.spec, muzzle, enemy.orientation, /*fromPlayer=*/false);
+            spawnBullet(*bank.spec, muzzle, enemy.orientation, /*fromPlayer=*/false, enemy.actorIndex);
             if (!bank.spec->fireSound.empty()) {
                 playSound(bank.spec->fireSound);
+            }
+            if (_session && enemy.actorIndex < _session->actors().size()) {
+                _session->gunFired(_session->actors()[enemy.actorIndex], b);
             }
         }
     }
@@ -1188,58 +1123,52 @@ void Turret::updateBullets(float dt) {
             bullet.modelNode->setLocalTransform(turretBulletTransform(bullet.sim));
         }
 
-        bool hit = false;
-        if (bullet.sim.fromPlayer) {
-            for (auto &enemy : _enemies) {
-                if (!enemy.alive || !enemy.spec) {
-                    continue;
+        // Target type: 1 = the player, 2 = the enemies, 3 = both.
+        MiniGameActor *target = nullptr;
+        if (_session) {
+            if ((bullet.targetType & 2) != 0 || (bullet.targetType == 0 && bullet.sim.fromPlayer)) {
+                for (auto &enemy : _enemies) {
+                    if (!enemy.alive || !enemy.spec || enemy.actorIndex == bullet.shooterActor) {
+                        continue;
+                    }
+                    if (sphereContainsPoint(enemy.position, enemy.spec->sphereRadius, bullet.sim.position)) {
+                        target = &_session->actors()[enemy.actorIndex];
+                        break;
+                    }
                 }
-                if (!sphereContainsPoint(enemy.position, enemy.spec->sphereRadius, bullet.sim.position)) {
-                    continue;
-                }
-                damageEnemy(enemy, bullet.sim.damage);
-                hit = true;
-                break;
             }
-        } else if (sphereContainsPoint(_anchorPosition, _playerSphereRadius, bullet.sim.position)) {
-            damagePlayer(bullet.sim.damage);
-            hit = true;
+            if (!target && bullet.shooterActor != 0 &&
+                ((bullet.targetType & 1) != 0 || (bullet.targetType == 0 && !bullet.sim.fromPlayer)) &&
+                sphereContainsPoint(_anchorPosition, _playerSphereRadius, bullet.sim.position)) {
+                target = _session->player();
+            }
         }
 
-        if (hit) {
+        if (target) {
             if (!bullet.collisionSound.empty()) {
                 playSound(bullet.collisionSound);
             }
+            uint32_t shooter = bullet.shooterActor < _session->actors().size()
+                                   ? _session->actors()[bullet.shooterActor].objectId
+                                   : 0;
+            if (target->kind == MiniGameActorKind::Player) {
+                ++_hitsTaken;
+            } else {
+                ++_hitsLanded;
+            }
+            int damage = static_cast<int>(bullet.sim.damage);
+            int targetType = static_cast<int>(bullet.targetType);
             releaseBulletNode(bullet);
             it = _bullets.erase(it);
+            // The session may run scripts that end the minigame; nothing of
+            // this bullet is touched after it.
+            _session->bulletHit(*target, damage, targetType, shooter, std::string());
+            if (!_active) {
+                return;
+            }
             continue;
         }
         ++it;
-    }
-}
-
-void Turret::damagePlayer(uint32_t amount) {
-    if (turretIsDestroyed(_hitPoints)) {
-        return; // already destroyed: the destruction branch runs once
-    }
-    _hitPoints = glm::max(0, _hitPoints - static_cast<int>(amount));
-    // Vanilla drives the gauge from the player's OnDamage script, i.e. once per
-    // hit rather than once per frame. That script plays no cockpit "damage"
-    // animation and touches no LED node, so neither is triggered here.
-    updateHealthHud();
-}
-
-void Turret::damageEnemy(Enemy &enemy, uint32_t amount) {
-    if (!enemy.alive) {
-        return;
-    }
-    enemy.hitPoints -= static_cast<int>(amount);
-    if (enemy.hitPoints <= 0) {
-        enemy.hitPoints = 0;
-        enemy.alive = false;
-        killContactHud(static_cast<size_t>(&enemy - _enemies.data()));
-    } else if (enemy.modelNode) {
-        enemy.modelNode->playAnimation("damage");
     }
 }
 
@@ -1264,140 +1193,49 @@ void Turret::suppressCanopyGlass() {
     }
 }
 
-void Turret::bindHudPanes() {
-    // The HUD panes are ordinary entries in the player's rotating model set;
-    // find them by resref so the gauge and the radar can be driven separately.
-    auto findPane = [this](const std::string &resRef) -> std::shared_ptr<ModelSceneNode> {
-        if (_turretRoot && boost::iequals(_turretRoot->model().name(), resRef)) {
-            return _turretRoot;
+void Turret::playMiniGameAnimation(const MiniGameActor &actor,
+                                   const std::string &name,
+                                   bool looping,
+                                   bool queue,
+                                   bool overlay) {
+    if (actor.kind == MiniGameActorKind::Player) {
+        for (auto *model : playerModels()) {
+            _animator.play(*model, name, looping, queue, overlay);
         }
-        for (const auto &node : _turretChildNodes) {
-            if (boost::iequals(node->model().name(), resRef)) {
-                return node;
-            }
-        }
-        return nullptr;
-    };
-    _healthHud = findPane("mgf_hud02");
-    _radarHud = findPane("mgf_hud01");
-}
-
-void Turret::resetHud() {
-    // A replayed session must not inherit the previous run's gauge, heading,
-    // contacts or alarm.
-    clearHud();
-    // No damage state is selected yet. The shipped script only ever plays a
-    // Health animation from its damage path, so a pristine session shows the
-    // model's authored rest pose - forcing Health12 up front would put the
-    // gauge into its healthiest *damaged* state, and on the lower states would
-    // switch on damage lighting that should not exist before the first hit.
-    _healthState = -1;
-    _headingState = -1;
-    _contactAlive.assign(_enemies.size(), true);
-    startContactHud();
-    updateHeadingHud();
-}
-
-void Turret::updateHealthHud() {
-    int state = turretHealthState(_hitPoints);
-    if (state == _healthState) {
-        // Nothing crossed a band boundary, so leave the running clip alone -
-        // the low states are animated and must not be restarted every frame.
         return;
     }
-
-    // The shipped script starts the alarm on the frame the state becomes 3, and
-    // never restarts or clears it except in the destruction branch.
-    if (turretAlarmStartsAtState(state)) {
-        setAlarmActive(true);
+    auto enemy = enemyForActor(actor);
+    if (!enemy || !enemy->modelNode || !enemy->alive) {
+        return;
     }
+    _animator.play(*enemy->modelNode, name, looping, queue, overlay);
+    for (auto &extra : enemy->extraNodes) {
+        _animator.play(*extra, name, looping, queue, overlay);
+    }
+}
 
-    if (_healthHud) {
-        if (_healthState >= 0) {
-            _healthHud->removeAnimation(turretHealthAnimation(_healthState));
+void Turret::removeMiniGameAnimation(const MiniGameActor &actor, const std::string &name) {
+    if (actor.kind == MiniGameActorKind::Player) {
+        for (auto *model : playerModels()) {
+            _animator.remove(*model, name);
         }
-        _healthHud->playAnimation(turretHealthAnimation(state), nullptr,
-                                  AnimationProperties::fromFlags(AnimationFlags::loopOverlay));
-    }
-    _healthState = state;
-}
-
-void Turret::updateHeadingHud() {
-    int heading = turretHeadingState(_aim.yaw());
-    if (heading == _headingState) {
         return;
     }
-    if (_radarHud) {
-        if (_headingState >= 0) {
-            _radarHud->removeAnimation(turretHeadingAnimation(_headingState));
-        }
-        // Heading poses are zero length; overlay keeps them from disturbing the
-        // contact loops, which animate entirely different nodes.
-        _radarHud->playAnimation(turretHeadingAnimation(heading), nullptr,
-                                 AnimationProperties::fromFlags(AnimationFlags::loopOverlay));
-    }
-    _headingState = heading;
-}
-
-void Turret::startContactHud() {
-    if (!_radarHud) {
+    auto enemy = enemyForActor(actor);
+    if (!enemy || !enemy->modelNode) {
         return;
     }
-    for (size_t i = 0; i < _enemies.size() && i < kTurretContactCount; ++i) {
-        // Clear any death pose left by a previous session before re-arming.
-        _radarHud->removeAnimation(turretContactDeathAnimation(i));
-        _radarHud->playAnimation(turretContactAnimation(i), nullptr,
-                                 AnimationProperties::fromFlags(AnimationFlags::loopOverlay));
-    }
+    _animator.remove(*enemy->modelNode, name);
 }
 
-void Turret::killContactHud(size_t enemyIndex) {
-    if (enemyIndex >= _contactAlive.size() || !_contactAlive[enemyIndex]) {
-        return; // already dead: repeated notification is harmless
-    }
-    _contactAlive[enemyIndex] = false;
-    if (!_radarHud || enemyIndex >= kTurretContactCount) {
-        return;
-    }
-    // Swap the live loop for the authored removal pose, leaving the other five
-    // contacts and the heading untouched.
-    _radarHud->removeAnimation(turretContactAnimation(enemyIndex));
-    _radarHud->playAnimation(turretContactDeathAnimation(enemyIndex), nullptr,
-                             AnimationProperties::fromFlags(AnimationFlags::loopOverlay));
+void Turret::playMiniGameSound(const std::string &resRef, const glm::vec3 &position) {
+    playSound(resRef);
 }
 
-void Turret::clearHud() {
-    setAlarmActive(false);
-    if (_radarHud) {
-        for (size_t i = 0; i < kTurretContactCount; ++i) {
-            _radarHud->removeAnimation(turretContactAnimation(i));
-            _radarHud->removeAnimation(turretContactDeathAnimation(i));
-        }
-        if (_headingState >= 0) {
-            _radarHud->removeAnimation(turretHeadingAnimation(_headingState));
-        }
+void Turret::onMiniGameActorDied(const MiniGameActor &actor) {
+    if (auto enemy = enemyForActor(actor)) {
+        enemy->alive = false;
     }
-    if (_healthHud && _healthState >= 0) {
-        _healthHud->removeAnimation(turretHealthAnimation(_healthState));
-    }
-}
-
-void Turret::setAlarmActive(bool active) {
-    if (active == _alarmActive) {
-        return; // never restart a looping sound that is already running
-    }
-    _alarmActive = active;
-    // Drive the authored module sound object rather than an ad hoc source.
-    auto module = _game.module();
-    auto area = module ? module->area() : nullptr;
-    if (!area) {
-        return;
-    }
-    auto object = area->getObjectByTag(kTurretAlarmTag);
-    if (!object || object->type() != ObjectType::Sound) {
-        return;
-    }
-    std::static_pointer_cast<Sound>(object)->setActive(active);
 }
 
 void Turret::playSound(const std::string &resRef) {
@@ -1406,6 +1244,14 @@ void Turret::playSound(const std::string &resRef) {
         return;
     }
     _services.audio.mixer.play(std::move(clip), AudioType::Sound);
+}
+
+void Turret::publishInput() {
+    auto &input = _game.miniGameInput();
+    if (_keyPitch != 0 || _keyYaw != 0) {
+        input.pitchRate = static_cast<float>(_keyPitch);
+        input.yawRate = static_cast<float>(_keyYaw);
+    }
 }
 
 bool Turret::handle(const input::Event &event) {
@@ -1425,82 +1271,92 @@ bool Turret::handle(const input::Event &event) {
 }
 
 bool Turret::handleKeyDown(const input::KeyEvent &event) {
+    auto &input = _game.miniGameInput();
     switch (event.code) {
     case input::KeyCode::Up:
     case input::KeyCode::W:
-        _pitchRate.setDirection(1);
-        return true;
+        _keyPitch = 1;
+        break;
     case input::KeyCode::Down:
     case input::KeyCode::S:
-        _pitchRate.setDirection(-1);
-        return true;
+        _keyPitch = -1;
+        break;
     case input::KeyCode::Left:
     case input::KeyCode::A:
-        _yawRate.setDirection(1);
-        return true;
+        _keyYaw = 1;
+        break;
     case input::KeyCode::Right:
     case input::KeyCode::D:
-        _yawRate.setDirection(-1);
-        return true;
+        _keyYaw = -1;
+        break;
     case input::KeyCode::Space:
-        _firing = true;
+        _fireKey = true;
+        input.fire = true;
         return true;
     case input::KeyCode::Escape:
-        _game.exitTurret();
         return true;
     default:
         return false;
     }
+    input.pitchRate = static_cast<float>(_keyPitch);
+    input.yawRate = static_cast<float>(_keyYaw);
+    return true;
 }
 
 bool Turret::handleKeyUp(const input::KeyEvent &event) {
+    auto &input = _game.miniGameInput();
     switch (event.code) {
     case input::KeyCode::Up:
     case input::KeyCode::W:
-        if (_pitchRate.direction() == 1) {
-            _pitchRate.setDirection(0);
+        if (_keyPitch == 1) {
+            _keyPitch = 0;
         }
-        return true;
+        break;
     case input::KeyCode::Down:
     case input::KeyCode::S:
-        if (_pitchRate.direction() == -1) {
-            _pitchRate.setDirection(0);
+        if (_keyPitch == -1) {
+            _keyPitch = 0;
         }
-        return true;
+        break;
     case input::KeyCode::Left:
     case input::KeyCode::A:
-        if (_yawRate.direction() == 1) {
-            _yawRate.setDirection(0);
+        if (_keyYaw == 1) {
+            _keyYaw = 0;
         }
-        return true;
+        break;
     case input::KeyCode::Right:
     case input::KeyCode::D:
-        if (_yawRate.direction() == -1) {
-            _yawRate.setDirection(0);
+        if (_keyYaw == -1) {
+            _keyYaw = 0;
         }
-        return true;
+        break;
     case input::KeyCode::Space:
-        _firing = false;
+        _fireKey = false;
+        input.fire = _fireButton;
         return true;
     default:
         return false;
     }
+    input.pitchRate = static_cast<float>(_keyPitch);
+    input.yawRate = static_cast<float>(_keyYaw);
+    return true;
 }
 
 bool Turret::handleMouseMotion(const input::MouseMotionEvent &event) {
     if (!_active) {
         return false;
     }
-    float yaw = -event.xrel * kMouseAimRadiansPerPixel;
-    float pitch = -event.yrel * kMouseAimRadiansPerPixel;
+    float yaw = glm::degrees(-event.xrel * kMouseAimRadiansPerPixel);
+    float pitch = glm::degrees(-event.yrel * kMouseAimRadiansPerPixel);
     if (_spec.mouse.flipAxisX) {
         yaw = -yaw;
     }
     if (_spec.mouse.flipAxisY) {
         pitch = -pitch;
     }
-    _aim.addYaw(yaw);
-    _aim.addPitch(pitch);
+    auto &input = _game.miniGameInput();
+    input.yawDelta += yaw;
+    input.pitchDelta += pitch;
     return true;
 }
 
@@ -1508,7 +1364,8 @@ bool Turret::handleMouseButton(const input::MouseButtonEvent &event) {
     if (event.button != input::MouseButton::Left) {
         return false;
     }
-    _firing = event.pressed;
+    _fireButton = event.pressed;
+    _game.miniGameInput().fire = _fireKey || _fireButton;
     return true;
 }
 

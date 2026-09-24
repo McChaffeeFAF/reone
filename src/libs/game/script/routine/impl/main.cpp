@@ -322,24 +322,34 @@ static Variable GetAreaUnescapable(const std::vector<Variable> &args, const Rout
     return Variable::ofInt(static_cast<int>(unescapable));
 }
 
+// Game time. The day has 24 hours of Mod_MinPerHour real minutes each:
+// GetTimeHour is the hour of the day, GetTimeMinute the minute within the
+// hour (0 .. MinPerHour - 1), then the second and millisecond within that
+// minute. The swoop race timers compute elapsed time from exactly these.
+static uint32_t millisecondsPerGameHour(const RoutineContext &ctx) {
+    uint32_t minutes = ctx.game.minutesPerHour() == 0 ? 5u : ctx.game.minutesPerHour();
+    return minutes * 60u * 1000u;
+}
+
 static Variable GetTimeHour(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetTimeHour");
+    return Variable::ofInt(static_cast<int>(ctx.game.worldTimeOfDay() / millisecondsPerGameHour(ctx)));
 }
 
 static Variable GetTimeMinute(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetTimeMinute");
+    uint32_t withinHour = ctx.game.worldTimeOfDay() % millisecondsPerGameHour(ctx);
+    return Variable::ofInt(static_cast<int>(withinHour / 60000u));
 }
 
 static Variable GetTimeSecond(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetTimeSecond");
+    return Variable::ofInt(static_cast<int>((ctx.game.worldTimeOfDay() % 60000u) / 1000u));
 }
 
 static Variable GetTimeMillisecond(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetTimeMillisecond");
+    return Variable::ofInt(static_cast<int>(ctx.game.worldTimeOfDay() % 1000u));
 }
 
 static Variable GetArea(const std::vector<Variable> &args, const RoutineContext &ctx) {

@@ -25,6 +25,9 @@
 #include <numeric>
 
 #include "reone/game/minigame.h"
+#include "reone/game/object/minigameobject.h"
+#include "reone/graphics/mesh.h"
+#include "reone/graphics/modelnode.h"
 
 #include "reone/audio/context.h"
 #include "reone/audio/di/services.h"
@@ -704,15 +707,17 @@ void Game::initConsole() {
 
     if (_options.game.developer) {
         registerConsoleCommand("minigameinfo", "print minigame metadata for current area", &Game::consoleMiniGameInfo);
-        registerConsoleCommand("startswoop", "enter the developer swoop race mode for the current area", &Game::consoleStartSwoop);
-        registerConsoleCommand("stopswoop", "exit the developer swoop race mode", &Game::consoleStopSwoop);
-        registerConsoleCommand("swoopstate", "print the current swoop race progress/lateral state", &Game::consoleSwoopState);
-        registerConsoleCommand("startswooprace", "enter a swoop module from the current one and auto-start the race", &Game::consoleStartSwoopRace);
-        registerConsoleCommand("finishswoop", "finish the lifecycle swoop race (forced success) and return to origin", &Game::consoleFinishSwoop);
-        registerConsoleCommand("startturret", "enter the turret minigame for the current area", &Game::consoleStartTurret);
-        registerConsoleCommand("startturretgame", "enter a turret module from the current one and auto-start the minigame", &Game::consoleStartTurretGame);
-        registerConsoleCommand("stopturret", "exit the turret minigame", &Game::consoleStopTurret);
-        registerConsoleCommand("turretstate", "print the current turret aim/health/enemy state", &Game::consoleTurretState);
+        registerConsoleCommand("mgstate", "print the running minigame as one line of JSON", &Game::consoleMiniGameState);
+        registerConsoleCommand("mginput", "set the minigame input seam: mginput [steer=-1..1] [fire=0|1] [pitch=-1..1] [yaw=-1..1] [dpitch=deg] [dyaw=deg]", &Game::consoleMiniGameInputCommand);
+        registerConsoleCommand("swoopauto", "swoop autopilot: hold fire and steer for the pads: swoopauto [1|0]", &Game::consoleSwoopAuto);
+        registerConsoleCommand("turretauto", "turret autopilot: aim at the nearest fighter and fire: turretauto [1|0]", &Game::consoleTurretAuto);
+        registerConsoleCommand("pazaakstate", "print the Pazaak session as one line of JSON", &Game::consolePazaakState);
+        registerConsoleCommand("pazaakwager", "set and confirm the Pazaak wager: pazaakwager <credits>|confirm", &Game::consolePazaakWager);
+        registerConsoleCommand("pazaakdeck", "fill the side deck and confirm it: pazaakdeck [auto|confirm]", &Game::consolePazaakDeck);
+        registerConsoleCommand("pazaakplay", "play a hand card: pazaakplay <hand index> [plus|minus]", &Game::consolePazaakPlay);
+        registerConsoleCommand("pazaakend", "end the player's Pazaak turn", &Game::consolePazaakEnd);
+        registerConsoleCommand("pazaakstand", "stand in the current Pazaak set", &Game::consolePazaakStand);
+        registerConsoleCommand("pazaakforfeit", "forfeit the Pazaak match", &Game::consolePazaakForfeit);
         registerConsoleCommand("showimgui", "open imgui demo", &Game::consoleShowImGui);
     }
 }
@@ -893,6 +898,8 @@ bool Game::worldRunsOnScreen() const {
     switch (_screen) {
     case Screen::InGame:
     case Screen::Conversation:
+    case Screen::SwoopRace:
+    case Screen::Turret:
         return true;
     case Screen::InGameMenu:
     case Screen::Container:
@@ -945,36 +952,7 @@ void Game::tick(float dt) {
         loadNextModule();
     }
 
-    if (_swoopRace.isActive()) {
-        _swoopRace.update(dt);
-
-        // Non-blocking auto-finish: when a lifecycle race reaches the finish
-        // threshold, force success and return to the origin module. Plain dev
-        // races (no lifecycle) keep riding so the dev stays in control.
-        if (_swoopLifecycle.active && _swoopRace.finishReached()) {
-            debug(str(boost::format("swoop: auto-finish progress=%.1f finish=%.1f forcedSuccess=yes returning=%s")
-                      % _swoopRace.progress()
-                      % _swoopRace.finishProgress()
-                      % _swoopLifecycle.originModule));
-            finishSwoopLifecycle(/*success=*/true);
-        }
-    }
-
-    if (_turret.isActive()) {
-        _turret.update(dt);
-
-        // Non-blocking auto-finish: a lifecycle session ends as soon as the
-        // turret reaches a win or a loss and returns to the origin module. Plain
-        // dev sessions (no lifecycle) keep running so the dev stays in control.
-        if (_turretLifecycle.active && _turret.finished()) {
-            debug(str(boost::format("turret: auto-finish outcome=%s hp=%d/%d returning=%s")
-                      % turretOutcomeName(_turret.outcome())
-                      % _turret.hitPoints()
-                      % _turret.maxHitPoints()
-                      % _turretLifecycle.originModule));
-            finishTurretLifecycle(_turret.outcome());
-        }
-    }
+    tickMiniGame(dt);
 
     bool updModule = !_movie && _module && worldRunsOnScreen();
     if (updModule && !_paused) {
@@ -1470,27 +1448,7 @@ bool Game::loadPreparedModule(
             // a rejected destination or failed snapshot must not abort an
             // otherwise valid gameplay session.
             abortPazaak();
-            if (_swoopRace.isActive()) {
-                _swoopRace.stop();
-                _cameraType = _savedCameraType;
-            }
-            if (_turret.isActive()) {
-                _turret.stop();
-                _cameraType = _savedCameraType;
-            }
-            if (_swoopLifecycle.active) {
-                _swoopLifecycle = MinigameLifecycle();
-            }
-            if (_turretLifecycle.active) {
-                _turretLifecycle = MinigameLifecycle();
-            }
-            if (_pendingTurret.active &&
-                !boost::iequals(_pendingTurret.targetModule, name)) {
-                debug(str(boost::format(
-                              "turret: scheduled session for '%s' dropped, loading '%s' instead")
-                          % _pendingTurret.targetModule % name));
-                _pendingTurret = PendingTurretRequest();
-            }
+            endMiniGame();
             if (_screen == Screen::Conversation && _conversation) {
                 _conversation->cleanupForModuleTransition();
             }
@@ -1657,6 +1615,9 @@ bool Game::loadPreparedModule(
                 openInGame();
             }
             loaded = true;
+            if (_module && _module->area() && _module->area()->hasMinigame()) {
+                startMiniGame();
+            }
         } catch (const std::exception &e) {
             error("Failed loading module '" + name + "': " + std::string(e.what()));
             // Source retirement is the commit boundary for an ordinary
@@ -1773,15 +1734,7 @@ void Game::retireRuntimeSession() {
     _lastPazaakResult.reset();
     _pazaakContinuationCaller.reset();
     _pazaakDevelopmentSelectedObjectOverride.reset();
-    if (_swoopRace.isActive()) {
-        _swoopRace.stop();
-    }
-    if (_turret.isActive()) {
-        _turret.stop();
-    }
-    _pendingTurret = PendingTurretRequest();
-    _swoopLifecycle = MinigameLifecycle();
-    _turretLifecycle = MinigameLifecycle();
+    endMiniGame();
 
     if (_conversation) {
         _conversation->cleanupForModuleTransition();
@@ -3869,24 +3822,6 @@ void Game::loadNextModule() {
             return;
         }
     }
-    std::string target(_nextModule);
-
-    // Capture the origin (current module + leader location) before the deferred
-    // transition runs, so a swoop module entered from a script can return here.
-    std::string originModule;
-    glm::vec3 originPosition(0.0f);
-    float originFacing = 0.0f;
-    bool haveOrigin = false;
-    if (_module) {
-        originModule = _module->name();
-        if (auto leader = _party.getLeader()) {
-            originPosition = leader->position();
-            originFacing = leader->getFacing();
-            haveOrigin = true;
-        }
-    }
-    bool wasLifecycleActive = _swoopLifecycle.active || _turretLifecycle.active;
-
     bool loaded = loadModule(_nextModule, _nextEntry);
 
     _nextModule.clear();
@@ -3895,79 +3830,8 @@ void Game::loadNextModule() {
         return;
     }
 
-    // Vanilla K1 minigame entry: a dialogue node or cutscene script calls
-    // StartNewModule("<*mg>"); the engine auto-enters the minigame on load (no
-    // dedicated start routine). Route that generic transition through the
-    // forced-success lifecycle harness when the loaded area declares one.
-    // A session scheduled by startturretgame carries its own origin, captured
-    // before the transition was queued.
-    bool pendingTurret = _pendingTurret.active && boost::iequals(_pendingTurret.targetModule, target);
-    if (pendingTurret) {
-        originModule = _pendingTurret.originModule;
-        originPosition = _pendingTurret.originPosition;
-        originFacing = _pendingTurret.originFacing;
-        haveOrigin = _pendingTurret.haveOrigin;
-    }
-
-    if (wasLifecycleActive || _swoopLifecycle.active || _turretLifecycle.active) {
-        return;
-    }
-    if (originModule.empty() || boost::iequals(originModule, target)) {
-        if (pendingTurret) {
-            abandonPendingTurret("no origin module");
-        }
-        return;
-    }
-    auto mod = _module;
-    auto area = mod ? mod->area() : nullptr;
-    bool hasMinigame = area && area->hasMinigame();
-    MinigameType minigameType = hasMinigame ? area->miniGame().type : MinigameType::None;
-
-    auto resolution = resolveTurretRequest(pendingTurret, hasMinigame, minigameType);
-    if (resolution == TurretRequestResolution::AbortNoMinigame ||
-        resolution == TurretRequestResolution::AbortWrongType) {
-        abandonPendingTurret(turretRequestResolutionMessage(resolution));
-        return;
-    }
-
-    if (!hasMinigame) {
-        return;
-    }
-    if (minigameType == MinigameType::Turret) {
-        openTurret();
-        if (_turret.isActive()) {
-            _turretLifecycle = MinigameLifecycle();
-            _turretLifecycle.active = true;
-            _turretLifecycle.haveOrigin = haveOrigin;
-            _turretLifecycle.originModule = originModule;
-            _turretLifecycle.originPosition = originPosition;
-            _turretLifecycle.originFacing = originFacing;
-            _turretLifecycle.forcedSuccess = true;
-            _pendingTurret = PendingTurretRequest();
-            debug(str(boost::format("turret: lifecycle start origin=%s target=%s hook=%s")
-                      % originModule % target
-                      % (pendingTurret ? "startturretgame" : "StartNewModule")));
-        } else if (pendingTurret) {
-            abandonPendingTurret("turret failed to start");
-        }
-        return;
-    }
-    if (minigameType != MinigameType::SwoopRace) {
-        return;
-    }
-
-    openSwoopRace();
-    if (_swoopRace.isActive()) {
-        _swoopLifecycle = MinigameLifecycle();
-        _swoopLifecycle.active = true;
-        _swoopLifecycle.haveOrigin = haveOrigin;
-        _swoopLifecycle.originModule = originModule;
-        _swoopLifecycle.originPosition = originPosition;
-        _swoopLifecycle.originFacing = originFacing;
-        _swoopLifecycle.forcedSuccess = true;
-        debug(str(boost::format("swoop: script lifecycle start origin=%s target=%s forcedSuccess=yes hook=StartNewModule")
-                  % originModule % target));
-    }
+    // A module whose area declares a minigame starts it once loaded (see
+    // loadPreparedModule); its scripts end it with StartNewModule.
 }
 
 void Game::stopMovement() {
@@ -4281,325 +4145,368 @@ void Game::openInGame() {
 
 namespace {
 
-// Result of trying to anchor the race to the authored player track.
-struct SwoopTrackFrame {
-    glm::vec3 position {0.0f};
-    float facing {0.0f};
-    std::string mode {"fallback"}; // "lyt-track", "track-model", or "fallback"
-    std::string reason;            // why fallback was used
-    std::string info;              // concise track inspection details
+// Runs a minigame's scripts through the game's script runner and forwards
+// everything else to the active view (swoop or turret).
+class GameMiniGameHost : public IMiniGameHost {
+public:
+    GameMiniGameHost(std::function<void(const std::string &, uint32_t)> run) :
+        _run(std::move(run)) {
+    }
+
+    void setView(IMiniGameView *view) { _view = view; }
+
+    void runScript(const std::string &resRef, uint32_t callerId) override {
+        _run(resRef, callerId);
+    }
+    void playMiniGameAnimation(const MiniGameActor &actor, const std::string &name, bool looping, bool queue, bool overlay) override {
+        if (_view) {
+            _view->playMiniGameAnimation(actor, name, looping, queue, overlay);
+        }
+    }
+    void removeMiniGameAnimation(const MiniGameActor &actor, const std::string &name) override {
+        if (_view) {
+            _view->removeMiniGameAnimation(actor, name);
+        }
+    }
+    void playMiniGameSound(const std::string &resRef, const glm::vec3 &position) override {
+        if (_view) {
+            _view->playMiniGameSound(resRef, position);
+        }
+    }
+    void onMiniGameActorDied(const MiniGameActor &actor) override {
+        if (_view) {
+            _view->onMiniGameActorDied(actor);
+        }
+    }
+    void onMiniGameGunFired(const MiniGameActor &actor, size_t bankIndex) override {
+        if (_view) {
+            _view->onMiniGameGunFired(actor, bankIndex);
+        }
+    }
+
+private:
+    std::function<void(const std::string &, uint32_t)> _run;
+    IMiniGameView *_view {nullptr};
 };
 
-// Max 2D distance (world units) the track's start hook may be from the party
-// leader to be trusted WITHOUT an LYT placement. With an LYT track placement the
-// hook is in module/world space, so this guard does not apply; without one a
-// standalone-loaded track model may sit in a different frame and would otherwise
-// teleport the bike into the void, so the proven leader anchor is kept.
-constexpr float kTrackFrameMaxDistance = 64.0f;
-
-// PR1 non-blocking finish threshold (forward-progress units). The race finishes
-// a margin past the furthest mapped obstacle, or at a conservative fallback
-// distance when no obstacle placements exist.
-constexpr float kSwoopFinishMargin = 500.0f;
-constexpr float kSwoopFallbackFinishProgress = 4000.0f;
-
-// Derive the bike start frame from the player track model's "modelhook" node
-// (vanilla parents the player to this node). When an LYT track placement is
-// supplied, the hook is placed into module/world space and used unconditionally;
-// otherwise it is trusted only if it already resolves near the party leader,
-// falling back to the leader frame.
-SwoopTrackFrame deriveSwoopTrackFrame(const std::shared_ptr<graphics::Model> &trackModel,
-                                      const std::string &trackResRef,
-                                      const glm::vec3 *lytTrackPos,
-                                      const glm::vec3 &leaderPos,
-                                      float leaderFacing) {
-    SwoopTrackFrame frame;
-    frame.position = leaderPos;
-    frame.facing = leaderFacing;
-
-    if (trackResRef.empty()) {
-        frame.reason = "no-track-ref";
-        return frame;
+// World-space box of an obstacle model's "hitbump" node placed at \p position.
+bool obstacleHitbump(const graphics::Model &model, const glm::vec3 &position, glm::vec3 &outMin, glm::vec3 &outMax) {
+    auto node = model.getNodeByNameRecursive("hitbump");
+    if (!node || !node->mesh() || !node->mesh()->mesh) {
+        return false;
     }
-    if (!trackModel) {
-        frame.reason = "track-model-missing";
-        return frame;
+    const auto &aabb = node->mesh()->mesh->aabb();
+    glm::vec3 lo(std::numeric_limits<float>::max());
+    glm::vec3 hi(-std::numeric_limits<float>::max());
+    glm::mat4 transform = glm::translate(position) * node->absoluteTransform();
+    for (int corner = 0; corner < 8; ++corner) {
+        glm::vec3 local((corner & 1) ? aabb.max().x : aabb.min().x,
+                        (corner & 2) ? aabb.max().y : aabb.min().y,
+                        (corner & 4) ? aabb.max().z : aabb.min().z);
+        glm::vec3 world(transform * glm::vec4(local, 1.0f));
+        lo = glm::min(lo, world);
+        hi = glm::max(hi, world);
     }
-
-    size_t animCount = trackModel->getAnimationNames().size();
-    auto hook = trackModel->getNodeByNameRecursive("modelhook");
-    if (!hook) {
-        frame.reason = "no-modelhook";
-        frame.info = str(boost::format("modelhook=no placement=%s anims=%zu")
-                         % (lytTrackPos ? "yes" : "no") % animCount);
-        return frame;
-    }
-
-    const glm::mat4 &abs = hook->absoluteTransform();
-    glm::vec3 hookLocal(abs[3]);
-    // Engine facing convention: forward = (-sin f, cos f). The LYT track
-    // placement carries no rotation, so the hook's model-space orientation is
-    // also its world orientation.
-    glm::vec3 forward = glm::normalize(glm::vec3(glm::mat3(abs) * glm::vec3(0.0f, 1.0f, 0.0f)));
-    float facing = glm::atan(-forward.x, forward.y);
-
-    if (lytTrackPos) {
-        // Combine the LYT placement (translation only) with the modelhook's
-        // model-local transform to get the hook in module/world space.
-        glm::vec3 start = *lytTrackPos + hookLocal;
-        frame.position = start;
-        frame.facing = facing;
-        frame.mode = "lyt-track";
-        frame.info = str(boost::format("modelhook=yes placement=yes anims=%zu lyt=[%.1f,%.1f,%.1f] hook=[%.1f,%.1f,%.1f] start=[%.1f,%.1f,%.1f]")
-                         % animCount
-                         % lytTrackPos->x % lytTrackPos->y % lytTrackPos->z
-                         % hookLocal.x % hookLocal.y % hookLocal.z
-                         % start.x % start.y % start.z);
-        return frame;
-    }
-
-    float dist = glm::distance(glm::vec2(hookLocal), glm::vec2(leaderPos));
-    frame.info = str(boost::format("modelhook=yes placement=no anims=%zu hook=[%.1f,%.1f,%.1f] dist=%.1f")
-                     % animCount % hookLocal.x % hookLocal.y % hookLocal.z % dist);
-
-    if (dist > kTrackFrameMaxDistance) {
-        // No LYT placement and the hook is not in the party's world frame.
-        frame.reason = "no-lyt-track-placement";
-        return frame;
-    }
-
-    frame.position = hookLocal;
-    frame.facing = facing;
-    frame.mode = "track-model";
-    return frame;
+    outMin = lo;
+    outMax = hi;
+    return true;
 }
 
 } // namespace
 
-void Game::openSwoopRace() {
-    if (_swoopRace.isActive()) {
-        _console.printLine("swoop: already running");
-        return;
+bool Game::startMiniGame() {
+    if (_miniGame) {
+        return false;
     }
     if (!_module || !_module->area()) {
-        _console.printLine("swoop: no module loaded");
-        return;
+        return false;
     }
     auto area = _module->area();
-    if (!area->hasMinigame() || area->miniGame().type != MinigameType::SwoopRace) {
-        _console.printLine("swoop: current area has no swoop minigame");
-        return;
+    if (!area->hasMinigame()) {
+        return false;
     }
-    auto leader = _party.getLeader();
-    if (!leader) {
-        _console.printLine("swoop: no party leader to anchor the race");
-        return;
+    const MinigameSpec spec = area->miniGame();
+    if (spec.type != MinigameType::SwoopRace && spec.type != MinigameType::Turret) {
+        return false;
     }
 
-    const auto &mg = area->miniGame();
+    auto host = std::make_unique<GameMiniGameHost>([this](const std::string &resRef, uint32_t callerId) {
+        if (_scriptRunner) {
+            _scriptRunner->run(resRef, callerId);
+        }
+    });
+    auto *hostView = host.get();
+    auto session = std::make_unique<MiniGameSession>(*host);
+
+    // Tracks and obstacles from the area layout.
+    auto layout = _services.resource.layouts.get(area->name());
+    auto trackFor = [&](const std::string &resRef) {
+        glm::vec3 placement(0.0f);
+        if (layout) {
+            if (auto track = layout->findTrackByName(resRef)) {
+                placement = track->get().position;
+            }
+        }
+        auto model = resRef.empty() ? nullptr : _services.resource.models.get(resRef);
+        return buildMiniGameTrack(model.get(), placement);
+    };
+    MiniGameTrack playerTrack = trackFor(spec.player.trackResRef);
+    std::vector<MiniGameTrack> enemyTracks;
+    for (const auto &enemy : spec.enemies) {
+        enemyTracks.push_back(trackFor(enemy.trackResRef));
+    }
+    std::vector<MiniGameSession::ObstaclePlacement> obstacles;
+    std::vector<glm::vec3> obstaclePositions;
+    for (const auto &obstacleSpec : spec.obstacles) {
+        MiniGameSession::ObstaclePlacement placement;
+        placement.name = obstacleSpec.name;
+        if (layout) {
+            if (auto obstacle = layout->findObstacleByName(obstacleSpec.name)) {
+                placement.position = obstacle->get().position;
+            }
+        }
+        if (auto model = _services.resource.models.get(obstacleSpec.name)) {
+            placement.hasHitbump = obstacleHitbump(*model, placement.position, placement.hitbumpMin, placement.hitbumpMax);
+        }
+        obstaclePositions.push_back(placement.position);
+        obstacles.push_back(std::move(placement));
+    }
+    session->load(spec, std::move(playerTrack), std::move(enemyTracks), std::move(obstacles));
+
+    // Every actor is a registered object: scripts see it as OBJECT_SELF and
+    // DelayCommand queues on it.
+    std::vector<std::shared_ptr<Object>> objects;
+    for (size_t i = 0; i < session->actors().size(); ++i) {
+        auto object = newObject<MiniGameObject>(kSceneMain, *this, _services);
+        object->setActorIndex(i);
+        object->setTag(session->actors()[i].name);
+        session->setObjectId(i, object->id());
+        objects.push_back(object);
+    }
+
     auto camera = area->getCamera<FirstPersonCamera>(CameraType::FirstPerson);
     if (camera) {
         camera->stopMovement();
     }
-
-    // Load the whole player model set, not just the first entry. Vanilla loads
-    // every Player.Models entry and hides the one that is the camera mount
-    // (player.cameraResRef). We skip that mount so areas whose visible bike is
-    // in a later entry (e.g. Tatooine) still show a body.
-    auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
-    std::shared_ptr<ModelSceneNode> bikeRoot;
-    std::vector<std::shared_ptr<ModelSceneNode>> bikeChildNodes;
-    std::vector<std::string> modelDiag;
-    bool anyMissing = false;
-    for (const auto &modelSpec : mg.player.models) {
-        const auto &resRef = modelSpec.resRef;
-        if (resRef.empty()) {
-            continue;
-        }
-        if (!mg.player.cameraResRef.empty() && boost::iequals(resRef, mg.player.cameraResRef)) {
-            modelDiag.push_back(resRef + " camera-skip");
-            continue;
-        }
-        auto model = _services.resource.models.get(resRef);
-        if (!model) {
-            modelDiag.push_back(resRef + " missing");
-            anyMissing = true;
-            continue;
-        }
-        auto node = sceneGraph.newModel(*model, ModelUsage::Placeable);
-        node->setDrawDistance(_options.graphics.drawDistance);
-        if (!bikeRoot) {
-            bikeRoot = std::move(node);
-        } else {
-            bikeRoot->addChild(*node);
-            bikeChildNodes.push_back(std::move(node));
-        }
-        modelDiag.push_back(resRef + " loaded");
-    }
-    size_t loadedCount = bikeRoot ? 1 + bikeChildNodes.size() : 0;
-    if (!bikeRoot) {
-        _console.printLine("swoop: no visible bike models loaded");
-        for (size_t i = 0; i < modelDiag.size(); ++i) {
-            debug(str(boost::format("  model[%zu]=%s") % i % modelDiag[i]));
-        }
-        return;
-    }
-    sceneGraph.addRoot(bikeRoot);
-
-    // Anchor the race to the authored player track. Prefer the LYT track
-    // placement (module/world space); otherwise fall back as before.
-    std::shared_ptr<graphics::Model> trackModel;
-    if (!mg.player.trackResRef.empty()) {
-        trackModel = _services.resource.models.get(mg.player.trackResRef);
-    }
-    auto layout = _services.resource.layouts.get(area->name());
-    glm::vec3 lytTrackPos(0.0f);
-    bool haveLytTrackPos = false;
-    if (layout && !mg.player.trackResRef.empty()) {
-        if (auto placement = layout->findTrackByName(mg.player.trackResRef)) {
-            lytTrackPos = placement->get().position;
-            haveLytTrackPos = true;
-        }
-    }
-    SwoopTrackFrame trackFrame = deriveSwoopTrackFrame(
-        trackModel, mg.player.trackResRef, haveLytTrackPos ? &lytTrackPos : nullptr,
-        leader->position(), leader->getFacing());
-
-    // Choose a non-blocking finish threshold (PR1). Vanilla loop/finish is
-    // script-driven and not yet implemented, so use the furthest mapped LYT
-    // obstacle (the obstacle field spans the playable track) plus a margin, or
-    // a conservative fallback distance when no obstacle placements are present.
-    glm::vec3 frameForward(-glm::sin(trackFrame.facing), glm::cos(trackFrame.facing), 0.0f);
-    float maxObstacleProgress = 0.0f;
-    if (layout) {
-        for (const auto &obs : layout->obstacles) {
-            float p = glm::dot(obs.position - trackFrame.position, frameForward);
-            maxObstacleProgress = glm::max(maxObstacleProgress, p);
-        }
-    }
-    float finishProgress = maxObstacleProgress > 0.0f
-                               ? maxObstacleProgress + kSwoopFinishMargin
-                               : kSwoopFallbackFinishProgress;
-
     _savedCameraType = _cameraType;
-    _swoopRace.start(mg, camera, std::move(bikeRoot), std::move(bikeChildNodes), trackFrame.position, trackFrame.facing, finishProgress);
+    _miniGameInput = MiniGameInput();
+
+    bool started = false;
+    if (spec.type == MinigameType::SwoopRace) {
+        started = _swoopRace.start(*session, spec, obstaclePositions, camera);
+        hostView->setView(&_swoopRace);
+    } else {
+        started = _turret.start(*session, spec, camera, area->name());
+        hostView->setView(&_turret);
+    }
+    if (!started) {
+        for (auto &object : objects) {
+            unregisterRuntimeObject(object);
+        }
+        error("minigame: the " + std::string(minigameTypeName(spec.type)) + " view failed to start");
+        return false;
+    }
+
+    _miniGameHost = std::move(host);
+    _miniGame = std::move(session);
+    _miniGameObjects = std::move(objects);
+    _miniGameModule = _module->name();
 
     _cameraType = CameraType::FirstPerson;
-    setRelativeMouseMode(false);
-    changeScreen(Screen::SwoopRace);
+    setRelativeMouseMode(spec.type == MinigameType::Turret);
+    changeScreen(spec.type == MinigameType::SwoopRace ? Screen::SwoopRace : Screen::Turret);
 
-    // The minigame is taking ownership of the party now, so discard any actions
-    // the party queued before the race. In particular the swoop entry dialogue
-    // queues a pre-race walk-off (e.g. a MoveToObject to a "flee" waypoint) on
-    // the player; left in place it survives the module transitions and, on
-    // return, sits in front of the post-race actions the result scripts queue,
-    // blocking them. This is scoped to swoop/minigame entry: ordinary module
-    // loads never reach openSwoopRace, so other scripted transitions (e.g. the
-    // Endar Spire Trask/Bandon cutscene) keep their queued party actions.
+    // The minigame owns the party now: drop what it had queued, and hide it.
+    // Vanilla does not add the party to the scene in a minigame module; the
+    // minigame actor represents the player.
     for (auto &member : _party.members()) {
         if (member.creature) {
             member.creature->clearAllActions(/*force=*/true);
         }
     }
-
-    // Hide the normal party while the minigame runs. Vanilla does not add the
-    // party to the scene in a minigame module (the swoop bike actor represents
-    // the player); otherwise the frozen-but-rendered party leader appears on the
-    // track. Restored on exit (or naturally re-spawned on the return module).
     setPartyVisible(false);
-
-    debug(str(boost::format("swoop: started type=%s track=%s models=%zu loaded=%zu camera=chase movePerSec=%.0f lataccel=%.0f camfov=%.0f")
-              % minigameTypeName(mg.type)
-              % mg.player.trackResRef
-              % mg.player.models.size()
-              % loadedCount
-              % mg.movementPerSec
-              % mg.lateralAccel
-              % mg.cameraViewAngle));
-
-    // Track frame: lyt-track/track-model/fallback mode and how the start frame
-    // was chosen (see deriveSwoopTrackFrame).
-    std::string trackLabel(mg.player.trackResRef.empty() ? std::string("<none>") : mg.player.trackResRef);
-    if (trackFrame.mode == "fallback") {
-        debug(str(boost::format("swoop: track=%s mode=fallback reason=%s%s")
-                  % trackLabel
-                  % trackFrame.reason
-                  % (trackFrame.info.empty() ? std::string() : (" " + trackFrame.info))));
-    } else {
-        debug(str(boost::format("swoop: track=%s mode=%s %s startFacing=%.2f")
-                  % trackLabel
-                  % trackFrame.mode
-                  % trackFrame.info
-                  % trackFrame.facing));
+    if (!spec.music.empty()) {
+        playMusic(spec.music);
     }
 
-    // Movement model: track-relative progress + lateral strafe (no turning).
-    debug(str(boost::format("swoop: movement=track-progress strafeOnly=yes progressAxis=trackForward lateralAxis=trackRight anim=deferred start=[%.1f,%.1f,%.1f] facing=%.2f finish=%.1f")
-              % trackFrame.position.x % trackFrame.position.y % trackFrame.position.z
-              % trackFrame.facing
-              % finishProgress));
+    info(str(boost::format("minigame: started %s module=%s actors=%zu enemies=%d obstacles=%d")
+             % minigameTypeName(spec.type) % _miniGameModule % _miniGame->actors().size()
+             % _miniGame->enemyCount() % _miniGame->obstacleCount()));
 
-    // Lateral bounds chosen for the strafe (see SwoopRace::computeLateralBounds).
-    debug(str(boost::format("swoop: bounds lateral=[-%.1f,+%.1f] source=%s tunnelX=[%.1f,%.1f]")
-              % _swoopRace.lateralLeftBound()
-              % _swoopRace.lateralRightBound()
-              % _swoopRace.lateralBoundSource()
-              % mg.player.tunnelXNeg
-              % mg.player.tunnelXPos));
+    // Creation scripts last: they may already use the view.
+    _miniGame->start();
+    return true;
+}
 
-    // Map authored LYT obstacle placements into the current track frame
-    // (progress = down-course distance, lateral = strafe offset). Diagnostic
-    // only: no damage/collision is applied in this slice. The "match" count is
-    // how many .are MiniGame obstacles have a same-name LYT placement.
-    if (layout) {
-        glm::vec3 fwd(-glm::sin(trackFrame.facing), glm::cos(trackFrame.facing), 0.0f);
-        glm::vec3 right(glm::cos(trackFrame.facing), glm::sin(trackFrame.facing), 0.0f);
-        size_t areMatched = 0;
-        for (const auto &obs : mg.obstacles) {
-            if (layout->findObstacleByName(obs.name)) {
-                ++areMatched;
-            }
+void Game::endMiniGame() {
+    if (!_miniGame) {
+        return;
+    }
+    info(str(boost::format("minigame: ended %s module=%s ticks=%llu scripts=%zu")
+             % minigameTypeName(_miniGame->type()) % _miniGameModule
+             % static_cast<unsigned long long>(_miniGame->tickCount()) % _miniGame->scriptsRun()));
+    if (_swoopRace.isActive()) {
+        _swoopRace.stop();
+    }
+    if (_turret.isActive()) {
+        _turret.stop();
+    }
+    if (auto host = dynamic_cast<GameMiniGameHost *>(_miniGameHost.get())) {
+        host->setView(nullptr);
+    }
+    for (auto &object : _miniGameObjects) {
+        unregisterRuntimeObject(object);
+    }
+    _miniGameObjects.clear();
+    _miniGame.reset();
+    _miniGameHost.reset();
+    _miniGameInput = MiniGameInput();
+    _swoopAutopilot = false;
+    _turretAutopilot = false;
+    _miniGameModule.clear();
+    _cameraType = _savedCameraType;
+    setPartyVisible(true);
+}
+
+void Game::tickMiniGame(float dt) {
+    if (!_miniGame) {
+        return;
+    }
+    if (_swoopAutopilot) {
+        applySwoopAutopilot();
+    }
+    if (_turret.isActive()) {
+        if (_turretAutopilot) {
+            applyTurretAutopilot();
         }
-        debug(str(boost::format("swoop: lyt obstacles=%zu areObstacles=%zu matched=%zu")
-                  % layout->obstacles.size() % mg.obstacles.size() % areMatched));
-        constexpr size_t kMaxObstacleDiag = 6;
-        for (size_t i = 0; i < layout->obstacles.size() && i < kMaxObstacleDiag; ++i) {
-            const auto &obs = layout->obstacles[i];
-            glm::vec3 d = obs.position - trackFrame.position;
-            float progress = glm::dot(d, fwd);
-            float lateral = glm::dot(d, right);
-            debug(str(boost::format("  swoopobj[%zu] name=%s pos=[%.1f,%.1f,%.1f] progress=%.1f lateral=%.1f type=obstacle")
-                      % i % obs.name
-                      % obs.position.x % obs.position.y % obs.position.z
-                      % progress % lateral));
+        _turret.prepare(dt);
+    }
+    auto session = _miniGame.get();
+    session->update(dt, _miniGameInput);
+    if (_miniGame.get() != session) {
+        return;
+    }
+    // The minigame objects' own action queues: delayed commands scheduled by
+    // the slot scripts run here.
+    auto objects = _miniGameObjects;
+    for (auto &object : objects) {
+        object->update(dt);
+        if (_miniGame.get() != session) {
+            return;
         }
     }
-
-    // Print the per-model breakdown when nothing loaded or a load failed; it is
-    // a one-shot dev diagnostic, so avoid spam on the common success path.
-    if (loadedCount == 0 || anyMissing) {
-        for (size_t i = 0; i < modelDiag.size(); ++i) {
-            debug(str(boost::format("  model[%zu]=%s") % i % modelDiag[i]));
-        }
+    if (_swoopRace.isActive()) {
+        _swoopRace.update(dt);
+    }
+    if (_turret.isActive()) {
+        _turret.update(dt);
     }
 }
 
-void Game::closeSwoopRace() {
-    if (!_swoopRace.isActive()) {
-        debug("swoop: closeSwoopRace called but race not active");
+void Game::applySwoopAutopilot() {
+    auto session = _miniGame.get();
+    auto player = session ? session->player() : nullptr;
+    if (!player) {
         return;
     }
-    auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
-    auto bikeRoot = _swoopRace.bikeRoot();
-    if (bikeRoot) {
-        sceneGraph.removeRoot(*bikeRoot);
+    // Hold fire: onfire shifts up as soon as the speed allows and does
+    // nothing otherwise.
+    _miniGameInput.fire = true;
+
+    // Steer for the nearest live pad ahead, unless an obstacle sits on that
+    // line; then aim for the side of the obstacle away from it.
+    const glm::vec3 bike = player->position;
+    float speed = glm::max(session->playerSpeed(), 1.0f);
+    float lookAhead = glm::clamp(speed * 1.2f, 40.0f, 400.0f);
+    float targetX = bike.x;
+    float bestY = std::numeric_limits<float>::max();
+    for (int i = 0; i < session->enemyCount(); ++i) {
+        auto pad = session->enemy(i);
+        if (!pad || pad->dead || !pad->trigger) {
+            continue;
+        }
+        float ahead = pad->position.y - bike.y;
+        if (ahead > 2.0f && ahead < lookAhead && pad->position.y < bestY) {
+            bestY = pad->position.y;
+            targetX = pad->position.x;
+        }
     }
-    _swoopRace.stop();
-    setPartyVisible(true);
-    _cameraType = _savedCameraType;
-    setRelativeMouseMode(_cameraType == CameraType::FirstPerson);
-    openInGame();
-    debug("swoop: stopped (race ended, party restored, camera reset)");
+    for (int i = 0; i < session->obstacleCount(); ++i) {
+        auto obstacle = session->obstacle(i);
+        if (!obstacle || !obstacle->hasHitbump) {
+            continue;
+        }
+        float ahead = obstacle->hitbumpMin.y - bike.y;
+        if (ahead < -1.0f || ahead > glm::min(lookAhead, bestY - bike.y)) {
+            continue;
+        }
+        float margin = player->sphereRadius + 1.5f;
+        float lo = obstacle->hitbumpMin.x - margin;
+        float hi = obstacle->hitbumpMax.x + margin;
+        if (targetX > lo && targetX < hi) {
+            float centre = (obstacle->hitbumpMin.x + obstacle->hitbumpMax.x) * 0.5f;
+            targetX = (bike.x < centre) ? lo : hi;
+        }
+    }
+    // Local lateral error in the hook frame (the courses run along +Y).
+    float error = targetX - bike.x;
+    float lateral = session->lateralVelocity().x;
+    float command = error / 4.0f - lateral / glm::max(session->movementPerSec(), 1.0f);
+    _miniGameInput.steer = glm::clamp(command, -1.0f, 1.0f);
+}
+
+void Game::applyTurretAutopilot() {
+    auto session = _miniGame.get();
+    if (!session) {
+        return;
+    }
+    const auto &aim = _turret.aim();
+    glm::mat4 eye = _turret.eyeTransform();
+    glm::vec3 eyePos(eye[3]);
+    float bulletSpeed = glm::max(_turret.playerBulletSpeed(), 1.0f);
+    const Turret::Enemy *best = nullptr;
+    float bestDistance = std::numeric_limits<float>::max();
+    for (const auto &enemy : _turret.enemies()) {
+        if (!enemy.alive || !enemy.modelNode) {
+            continue;
+        }
+        float distance = glm::distance(enemy.position, eyePos);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            best = &enemy;
+        }
+    }
+    _miniGameInput.pitchRate = 0.0f;
+    _miniGameInput.yawRate = 0.0f;
+    if (!best) {
+        _miniGameInput.fire = false;
+        return;
+    }
+    // Lead the target by its motion over the bolt's flight time.
+    glm::vec3 velocity = (best->position - best->previousPosition) * 30.0f;
+    glm::vec3 target = best->position + velocity * (bestDistance / bulletSpeed);
+    // Aim in the anchor frame: the turret's forward is Rz(yaw) * Rx(pitch) * +Y.
+    glm::mat4 anchor = _turret.anchorTransform();
+    glm::vec3 local(glm::inverse(anchor) * glm::vec4(target, 1.0f));
+    local -= glm::vec3(glm::inverse(anchor) * glm::vec4(eyePos, 1.0f));
+    float desiredYaw = std::atan2(-local.x, local.y);
+    float desiredPitch = std::atan2(local.z, glm::length(glm::vec2(local.x, local.y)));
+    auto wrap = [](float a) {
+        while (a > glm::pi<float>()) {
+            a -= glm::two_pi<float>();
+        }
+        while (a < -glm::pi<float>()) {
+            a += glm::two_pi<float>();
+        }
+        return a;
+    };
+    float yawError = wrap(desiredYaw - aim.yaw());
+    float pitchError = desiredPitch - aim.pitch();
+    // At most 6 degrees per tick (180 degrees per second).
+    constexpr float kMaxStep = 6.0f;
+    _miniGameInput.yawDelta = glm::clamp(glm::degrees(yawError), -kMaxStep, kMaxStep);
+    _miniGameInput.pitchDelta = glm::clamp(glm::degrees(pitchError), -kMaxStep, kMaxStep);
+    _miniGameInput.fire = glm::abs(glm::degrees(yawError)) < 4.0f && glm::abs(glm::degrees(pitchError)) < 4.0f;
 }
 
 void Game::setPartyVisible(bool visible) {
@@ -4608,387 +4515,6 @@ void Game::setPartyVisible(bool visible) {
             member.creature->setVisible(visible);
         }
     }
-}
-
-void Game::exitSwoopRace() {
-    // Escape / stopswoop entry point. If a lifecycle race is in progress, return
-    // to the origin module; otherwise just stop the dev race in place.
-    if (_swoopLifecycle.active) {
-        finishSwoopLifecycle(/*success=*/true);
-    } else {
-        closeSwoopRace();
-    }
-}
-
-void Game::finishSwoopLifecycle(bool success) {
-    if (!_swoopLifecycle.active) {
-        return;
-    }
-    // Capture and clear the session first so the upcoming module load does not
-    // re-enter this path. The current module (before returning) is the race
-    // module, which selects the planet-specific result contract.
-    MinigameLifecycle session = _swoopLifecycle;
-    _swoopLifecycle = MinigameLifecycle();
-    std::string raceModule = _module ? _module->name() : "";
-
-    // Stop the race (removes bike models, restores camera/FOV/input, screen).
-    closeSwoopRace();
-
-    // Return to the originating module. Prefer the vanilla race-return waypoint
-    // (e.g. Taris heartbeat returns to tar_m03af at tar03_wpmechanic) so the
-    // leader lands on the authored return spot and naturally occupies the
-    // post-race trigger; fall back to the saved pre-race position otherwise.
-    const auto returnWaypoint = swoopReturnWaypoint(raceModule);
-    if (!returnWaypoint.empty()) {
-        debug(str(boost::format("swoop: return waypoint=%s") % returnWaypoint));
-        loadModule(session.originModule, returnWaypoint);
-    } else {
-        loadModule(session.originModule);
-        if (session.haveOrigin) {
-            if (auto mod = _module) {
-                if (auto area = mod->area()) {
-                    if (auto leader = _party.getLeader()) {
-                        leader->setPosition(session.originPosition);
-                        leader->setFacing(session.originFacing);
-                        area->determineObjectRoom(*leader);
-                        area->onPartyLeaderMoved(/*roomChanged=*/true);
-                    }
-                }
-            }
-        }
-    }
-
-    if (success) {
-        applySwoopForcedSuccessResult(raceModule);
-    }
-
-    debug(str(boost::format("swoop: finished forcedSuccess=%s returning=%s")
-              % (success ? "yes" : "no")
-              % session.originModule));
-}
-
-std::string Game::swoopReturnWaypoint(const std::string &raceModule) const {
-    // Vanilla race-end transition target (StartNewModule waypoint), confirmed
-    // from assets. K1 Taris: heartbeat.ncs returns to tar_m03af at the
-    // tar03_wpmechanic waypoint, which sits inside the tar03_postrace trigger.
-    // Other planets are not yet wired (empty = use the saved pre-race position).
-    if (boost::iequals(raceModule, "tar_m03mg")) {
-        return "tar03_wpmechanic";
-    }
-    return "";
-}
-
-void Game::applyTarisForcedWinningTime() {
-    // Read the current heat's time-to-beat. k_ptar_racefirst sets these to
-    // MIN_BEAT=0 / SEC_BEAT=38 / MSEC_BEAT=43 for heat 1 (total=3843 in the
-    // vanilla comparison unit: MIN*10000 + SEC*100 + MSEC, confirmed by
-    // disassembly of k_ptar_postswoop.ncs subroutine at 0x0524).
-    //
-    // We must win (playerTotal < beatTotal) AND keep playerTotal > 25 so that
-    // the win-handler's beat update (k_ptar_postswoop 0x0572,
-    // new_beat = playerTime - 25cs) stays strictly positive. Setting
-    // player=0:00.00 underflows to MIN_BEAT=-1 (total=-4025), making every
-    // subsequent heat unwinnable.
-    int beatMin  = getGlobalNumber("TAR_SWOOP_MIN_BEAT");
-    int beatSec  = getGlobalNumber("TAR_SWOOP_SEC_BEAT");
-    int beatMsec = getGlobalNumber("TAR_SWOOP_MSEC_BEAT");
-    int beatTotal = beatMin * 10000 + beatSec * 100 + beatMsec;
-
-    // Choose a player time that wins with comfortable headroom. A 50cs margin
-    // keeps enough distance from the beat target while the next beat
-    // (playerTotal - 25) stays well above zero.
-    //   - Normal case (beatTotal > 150): subtract the full 50cs margin;
-    //     guarantees playerTotal > 100 and next beat stays positive.
-    //   - Low beat (26-150): win by 1cs, floor at 26 so next beat stays > 0.
-    //   - Degenerate beat (<= 25): use the asset-confirmed heat-1 reference
-    //     (3793 = 3843 - 50); this path should not occur in normal Taris flow.
-    static constexpr int kMargin = 50;
-    static constexpr int kMinSafe = 26;                     // next beat = playerTotal - 25 > 0
-    static constexpr int kMinSafePlayerTime = 100;          // floor for the comfortable-margin branch
-    static constexpr int kNormalThreshold = kMinSafePlayerTime + kMargin; // 150
-    static constexpr int kFallback = 3793;                  // k_ptar_racefirst heat-1 beat (3843) - 50
-
-    int playerTotal;
-    if (beatTotal > kNormalThreshold) {
-        playerTotal = beatTotal - kMargin;
-    } else if (beatTotal > 25) {
-        playerTotal = std::max(beatTotal - 1, kMinSafe);
-    } else {
-        playerTotal = kFallback;
-    }
-
-    int playerMin  = playerTotal / 10000;
-    int playerSec  = (playerTotal % 10000) / 100;
-    int playerMsec = playerTotal % 100;
-    setGlobalNumber("TAR_SWOOP_MIN",  playerMin);
-    setGlobalNumber("TAR_SWOOP_SEC",  playerSec);
-    setGlobalNumber("TAR_SWOOP_MSEC", playerMsec);
-
-    _console.printLine(str(boost::format(
-        "swoop: result forcedSuccess=yes planet=taris TAR_SWOOP_RUN=1"
-        " beat=%d:%d.%d time=%d:%d.%d margin=%d") %
-        beatMin % beatSec % beatMsec %
-        playerMin % playerSec % playerMsec %
-        (beatTotal - playerTotal)));
-}
-
-void Game::applySwoopForcedSuccessResult(const std::string &raceModule) {
-    // K1 Taris swoop result contract, confirmed from local assets:
-    //   tar_m03mg.are -> player OnHeartbeat = "heartbeat" is the race brain. At
-    //     race start it sets the boolean global TAR_SWOOP_RUN = TRUE
-    //     (SetGlobalBoolean) and records the run time in TAR_SWOOP_MIN / _SEC /
-    //     _MSEC; reone substitutes the race and never runs heartbeat.
-    //   The post-race scene is the "tar03_postrace" trigger, whose ScriptOnEnter
-    //     is k_ptar_postswoop. Disassembly of k_ptar_postswoop.ncs shows it
-    //     begins with: if (!GetGlobalBoolean("TAR_SWOOP_RUN")) return; then
-    //     SetGlobalBoolean("TAR_SWOOP_RUN", FALSE); compares the run time vs the
-    //     TAR_SWOOP_*_BEAT targets; SetGlobalNumber("Tar_SwoopStatus", 2) when
-    //     the player time is lower (won) else 1; increments Tar_SwoopRaceCounter;
-    //     and starts the announcer/Brejik scene (ActionStartConversation, using
-    //     the entering PC).
-    // So forced success must reproduce heartbeat's race-state outputs: set
-    // TAR_SWOOP_RUN = TRUE so postswoop passes its guard, then choose a player
-    // time strictly less than TAR_SWOOP_*_BEAT so postswoop computes a win.
-    // Win state (Tar_SwoopStatus) and the scene are produced by the vanilla
-    // trigger->postswoop chain (see Area::updateLeaderTriggerOccupancy and the
-    // return-waypoint placement). No result/winner globals are set here.
-    // Other planets are not yet wired.
-    if (!boost::iequals(raceModule, "tar_m03mg")) {
-        return;
-    }
-    setGlobalBoolean("TAR_SWOOP_RUN", true);
-    applyTarisForcedWinningTime();
-}
-
-void Game::openTurret() {
-    if (_turret.isActive()) {
-        _console.printLine("turret: already running");
-        return;
-    }
-    if (!_module || !_module->area()) {
-        _console.printLine("turret: no module loaded");
-        return;
-    }
-    auto area = _module->area();
-    if (!area->hasMinigame() || area->miniGame().type != MinigameType::Turret) {
-        _console.printLine("turret: current area has no turret minigame");
-        return;
-    }
-
-    const auto &mg = area->miniGame();
-    auto camera = area->getCamera<FirstPersonCamera>(CameraType::FirstPerson);
-    if (camera) {
-        camera->stopMovement();
-    }
-
-    _savedCameraType = _cameraType;
-    if (!_turret.start(mg, camera, area->name())) {
-        _console.printLine("turret: failed to start (see log)");
-        return;
-    }
-
-    _cameraType = CameraType::FirstPerson;
-    setRelativeMouseMode(true);
-    changeScreen(Screen::Turret);
-
-    // Every started session is a lifecycle session, so a win or a loss is
-    // consumed the same way however the turret was entered. A session started
-    // in place - the startturret developer command, or any entry that did not
-    // come from a module transition - captures no origin; finishing one falls
-    // through to the authored return module when the turret area names one and
-    // otherwise leaves the player where they are. A transition-driven entry
-    // overwrites this in onModuleLoaded with the origin it captured.
-    _turretLifecycle = MinigameLifecycle();
-    _turretLifecycle.active = true;
-
-    // The minigame owns the party now; drop any actions queued before entry so
-    // they do not survive the module transitions (mirrors the swoop entry).
-    for (auto &member : _party.members()) {
-        if (member.creature) {
-            member.creature->clearAllActions(/*force=*/true);
-        }
-    }
-
-    // Vanilla does not add the party to the scene in a minigame module; the
-    // turret actor represents the player. Restored on exit.
-    setPartyVisible(false);
-
-    if (!mg.music.empty()) {
-        playMusic(mg.music);
-    }
-
-    debug(str(boost::format("turret: started track=%s anchor=%s models=%zu banks=%zu enemies=%zu hp=%d camfov=%.0f clip=[%.2f,%.0f]")
-              % mg.player.trackResRef
-              % _turret.anchorSource()
-              % mg.player.models.size()
-              % _turret.gunBankCount()
-              % _turret.enemyCount()
-              % _turret.hitPoints()
-              % mg.cameraViewAngle
-              % mg.nearClip
-              % mg.farClip));
-    debug(str(boost::format("turret: hud gauge=%s radar=%s healthState=%d(%s) heading=%d contacts=%zu radarChannels=%zu alarm=%d")
-              % (_turret.haveHealthHud() ? "mgf_hud02" : "<missing>")
-              % (_turret.haveRadarHud() ? "mgf_hud01" : "<missing>")
-              % _turret.healthState()
-              % turretHealthAnimation(_turret.healthState())
-              % _turret.headingState()
-              % _turret.contactsLive()
-              % _turret.radarChannelCount()
-              % static_cast<int>(_turret.alarmActive())));
-    debug(str(boost::format("turret: camera mount=%s hook=%s eyeOffset=[%.3f,%.3f,%.3f] targetOffset=[%.1f,%.1f,%.1f] rotate=%d")
-              % (mg.player.cameraResRef.empty() ? "<none>" : mg.player.cameraResRef)
-              % (_turret.haveCameraHook() ? "camerahook" : "<missing>")
-              % _turret.cameraHookOffset().x
-              % _turret.cameraHookOffset().y
-              % _turret.cameraHookOffset().z
-              % mg.player.targetOffset.x
-              % mg.player.targetOffset.y
-              % mg.player.targetOffset.z
-              % static_cast<int>(mg.player.cameraRotate)));
-    debug(str(boost::format("turret: aim pitch=[%.1f,%.1f]%s yaw=[%.1f,%.1f]%s authoredStart=[%.1f,%.1f,%.1f] startPitch=%.1f startYaw=%.1f")
-              % glm::degrees(_turret.aim().minPitch())
-              % glm::degrees(_turret.aim().maxPitch())
-              % (_turret.aim().pitchBounded() ? "" : " (infinite)")
-              % glm::degrees(_turret.aim().minYaw())
-              % glm::degrees(_turret.aim().maxYaw())
-              % (_turret.aim().yawBounded() ? "" : " (infinite)")
-              % mg.player.startOffset.x
-              % mg.player.startOffset.y
-              % mg.player.startOffset.z
-              % glm::degrees(_turret.aim().startPitch())
-              % glm::degrees(_turret.aim().startYaw())));
-}
-
-void Game::closeTurret() {
-    if (!_turret.isActive()) {
-        debug("turret: closeTurret called but turret not active");
-        return;
-    }
-    _turret.stop();
-    setPartyVisible(true);
-    _cameraType = _savedCameraType;
-    setRelativeMouseMode(_cameraType == CameraType::FirstPerson);
-    openInGame();
-    debug("turret: stopped (party restored, camera reset)");
-}
-
-void Game::exitTurret() {
-    // Escape / stopturret entry point. If a lifecycle session is in progress,
-    // return to the origin module; otherwise just stop the dev session in place.
-    if (_turretLifecycle.active) {
-        // A session abandoned mid-run is still InProgress; it returns to the
-        // origin but is neither a win nor a loss.
-        finishTurretLifecycle(_turret.outcome());
-    } else if (_pendingTurret.active) {
-        // Scheduled but never started: drop the request rather than leaving it
-        // to fire on a later transition into the same module.
-        abandonPendingTurret("cancelled");
-    } else {
-        closeTurret();
-    }
-}
-
-void Game::returnToLifecycleOrigin(const std::string &module,
-                                   bool haveOrigin,
-                                   const glm::vec3 &position,
-                                   float facing) {
-    if (module.empty()) {
-        return;
-    }
-    loadModule(module);
-    if (!haveOrigin) {
-        return;
-    }
-    auto mod = _module;
-    if (!mod || !mod->area()) {
-        return;
-    }
-    auto leader = _party.getLeader();
-    if (!leader) {
-        return;
-    }
-    leader->setPosition(position);
-    leader->setFacing(facing);
-    mod->area()->determineObjectRoom(*leader);
-    mod->area()->onPartyLeaderMoved(/*roomChanged=*/true);
-}
-
-void Game::abandonPendingTurret(const std::string &reason) {
-    if (!_pendingTurret.active) {
-        return;
-    }
-    PendingTurretRequest request = _pendingTurret;
-    _pendingTurret = PendingTurretRequest();
-    _console.printLine(str(boost::format("turret: lifecycle aborted (%s), returning to origin=%s")
-                           % reason % request.originModule));
-    returnToLifecycleOrigin(request.originModule,
-                            request.haveOrigin,
-                            request.originPosition,
-                            request.originFacing);
-}
-
-void Game::finishTurretLifecycle(Turret::Outcome outcome) {
-    // Repeated calls are no-ops: the session is cleared below before anything
-    // else runs, so neither the return nor the completion state can be emitted
-    // twice for one session.
-    if (!_turretLifecycle.active) {
-        return;
-    }
-    // Capture and clear the session first so the upcoming module load does not
-    // re-enter this path. The current module (before returning) is the turret
-    // module, which selects the return contract.
-    MinigameLifecycle session = _turretLifecycle;
-    _turretLifecycle = MinigameLifecycle();
-    std::string turretModule = _module ? _module->name() : "";
-
-    closeTurret();
-
-    // Prefer the vanilla return module (the StartNewModule target the turret's
-    // end scripts use); fall back to the module the player came from.
-    std::string returnModule = game::turretReturnModule(turretModule, session.originModule);
-    if (returnModule.empty()) {
-        // Nothing authored and nothing captured: stay put rather than schedule
-        // a transition to an empty module name.
-        debug("turret: no return module, staying put");
-        applyTurretResult(turretModule, outcome);
-        return;
-    }
-    bool returningToOrigin = boost::iequals(returnModule, session.originModule);
-    returnToLifecycleOrigin(returnModule,
-                            returningToOrigin && session.haveOrigin,
-                            session.originPosition,
-                            session.originFacing);
-
-    applyTurretResult(turretModule, outcome);
-
-    debug(str(boost::format("turret: finished outcome=%s returning=%s")
-              % turretOutcomeName(outcome)
-              % returnModule));
-}
-
-void Game::applyTurretResult(const std::string &turretModule, Turret::Outcome outcome) {
-    // K1 M12ab result contract, confirmed from local assets: k_pebo_mgload seeds
-    // the globals ebo_num_fighters (Number) and ebo_turret_done (Boolean); each
-    // enemy death script decrements ebo_num_fighters and, on the last kill, sets
-    // ebo_turret_done before returning to ebo_m12aa. reone substitutes the
-    // minigame and never runs those scripts, so reproduce their outputs here.
-    //
-    // Only the last kill writes them in vanilla, so only a victory writes them
-    // here: a defeat or an abandoned session leaves the turret outstanding.
-    if (!boost::iequals(turretModule, "m12ab")) {
-        return;
-    }
-    if (!turretSessionSucceeded(outcome)) {
-        _console.printLine(str(boost::format(
-            "turret: result module=m12ab outcome=%s (no completion state written)")
-            % turretOutcomeName(outcome)));
-        return;
-    }
-    setGlobalNumber("ebo_num_fighters", 0);
-    setGlobalBoolean("ebo_turret_done", true);
-    _console.printLine(
-        "turret: result module=m12ab outcome=won ebo_turret_done=1 ebo_num_fighters=0");
 }
 
 void Game::openInGameMenu(InGameMenuTab tab) {
@@ -6430,7 +5956,7 @@ void Game::consoleShowGalleryMode(const ConsoleArgs &args) {
     std::string_view mode(args[1].value());
     if (boost::iequals(mode, "swoop")) {
         if (!_swoopRace.isActive()) {
-            openSwoopRace();
+            startMiniGame();
         }
         if (!_swoopRace.isActive()) {
             throw std::runtime_error("Swoop gallery fixture requires a loaded swoop minigame module");
@@ -7043,242 +6569,17 @@ void Game::consoleMiniGameInfo(const ConsoleArgs &args) {
         return;
     }
     const auto &mg = area->miniGame();
-    _console.printLine(str(boost::format("minigame: type=%s camfov=%.1f lataccel=%.3f movePerSec=%.3f inertia=%d bumpPlane=%u doBumping=%d")
-                           % minigameTypeName(mg.type)
-                           % mg.cameraViewAngle
-                           % mg.lateralAccel
-                           % mg.movementPerSec
-                           % static_cast<int>(mg.useInertia)
-                           % mg.bumpPlane
-                           % static_cast<int>(mg.doBumping)));
-    _console.printLine(str(boost::format("  player: cam=%s track=%s spd=[%.1f,%.1f] accel=%.3f hp=%u models=%zu")
-                           % mg.player.cameraResRef
-                           % mg.player.trackResRef
-                           % mg.player.minimumSpeed
-                           % mg.player.maximumSpeed
-                           % mg.player.accelSecs
-                           % mg.player.hitPoints
-                           % mg.player.models.size()));
-    _console.printLine(str(boost::format("  tunnel (deg): X=[%.1f,%.1f] Y=[%.1f,%.1f] Z=[%.1f,%.1f]")
-                           % mg.player.tunnelXNeg % mg.player.tunnelXPos
-                           % mg.player.tunnelYNeg % mg.player.tunnelYPos
-                           % mg.player.tunnelZNeg % mg.player.tunnelZPos));
-    _console.printLine(str(boost::format("  tracks=%zu enemies=%zu obstacles=%zu")
-                           % mg.trackResRefs.size()
-                           % mg.enemies.size()
-                           % mg.obstacles.size()));
-    for (size_t i = 0; i < mg.trackResRefs.size(); ++i) {
-        _console.printLine(str(boost::format("    track[%zu] %s") % i % mg.trackResRefs[i]));
-    }
-    for (size_t i = 0; i < mg.enemies.size(); ++i) {
-        const auto &e = mg.enemies[i];
-        _console.printLine(str(boost::format("    enemy[%zu] track=%s hp=%u models=%zu")
-                               % i % e.trackResRef % e.hitPoints % e.models.size()));
-    }
-    for (size_t i = 0; i < mg.obstacles.size(); ++i) {
-        _console.printLine(str(boost::format("    obstacle[%zu] name=%s") % i % mg.obstacles[i].name));
-    }
-    if (auto layout = _services.resource.layouts.get(area->name())) {
-        auto placement = layout->findTrackByName(mg.player.trackResRef);
-        if (placement) {
-            const auto &p = placement->get().position;
-            _console.printLine(str(boost::format("  lyt tracks=%zu playerTrack=%s pos=[%.1f,%.1f,%.1f]")
-                                   % layout->tracks.size() % mg.player.trackResRef % p.x % p.y % p.z));
-        } else {
-            _console.printLine(str(boost::format("  lyt tracks=%zu playerTrack=%s pos=<not found>")
-                                   % layout->tracks.size() % mg.player.trackResRef));
+    _console.printLine(str(boost::format("minigame: type=%s track=%s models=%zu enemies=%zu obstacles=%zu movePerSec=%.1f lateralAccel=%.1f inertia=%d fov=%.1f")
+                           % minigameTypeName(mg.type) % mg.player.trackResRef % mg.player.models.size()
+                           % mg.enemies.size() % mg.obstacles.size() % mg.movementPerSec % mg.lateralAccel
+                           % static_cast<int>(mg.useInertia) % mg.cameraViewAngle));
+    for (size_t slot = 0; slot < kMiniGameSlotCount; ++slot) {
+        const auto &script = mg.player.slots[slot];
+        if (!script.empty()) {
+            _console.printLine(str(boost::format("  player %s=%s") % miniGameSlotName(static_cast<MiniGameSlot>(slot)) % script));
         }
-        size_t obstaclesMatched = 0;
-        for (const auto &obs : mg.obstacles) {
-            if (layout->findObstacleByName(obs.name)) {
-                ++obstaclesMatched;
-            }
-        }
-        _console.printLine(str(boost::format("  lyt obstacles=%zu (matched %zu of %zu .are obstacles)")
-                               % layout->obstacles.size() % obstaclesMatched % mg.obstacles.size()));
     }
-    const auto &sc = mg.player.scripts;
-    if (!sc.onCreate.empty() || !sc.onDeath.empty() || !sc.onTrackLoop.empty()) {
-        _console.printLine(str(boost::format("  scripts: create=%s death=%s loop=%s damage=%s")
-                               % sc.onCreate % sc.onDeath % sc.onTrackLoop % sc.onDamage));
-    }
-}
-
-void Game::consoleStartSwoop(const ConsoleArgs &args) {
-    openSwoopRace();
-}
-
-void Game::consoleStopSwoop(const ConsoleArgs &args) {
-    // If a lifecycle race is active, return to origin safely; otherwise stop in place.
-    exitSwoopRace();
-}
-
-void Game::consoleStartSwoopRace(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 1, "module");
-
-    if (_swoopLifecycle.active) {
-        _console.printLine("swoop: lifecycle already active");
-        return;
-    }
-    if (!_module) {
-        _console.printLine("swoop: no origin module loaded");
-        return;
-    }
-    std::string target(boost::to_lower_copy(std::string(args[1].value())));
-    if (_moduleNames.count(target) == 0) {
-        _console.printLine("swoop: unknown module '" + target + "'");
-        return;
-    }
-
-    // Capture origin module/state before transitioning.
-    MinigameLifecycle session;
-    session.originModule = _module->name();
-    session.forcedSuccess = true;
-    if (auto leader = _party.getLeader()) {
-        session.originPosition = leader->position();
-        session.originFacing = leader->getFacing();
-        session.haveOrigin = true;
-    }
-
-    // Transition to the target swoop module and auto-start the race.
-    loadModule(target);
-    openSwoopRace();
-
-    if (!_swoopRace.isActive()) {
-        // Target loaded but is not a swoop minigame (openSwoopRace printed why).
-        // Return to origin so the failed attempt does not strand the player.
-        _console.printLine("swoop: lifecycle aborted, returning to origin=" + session.originModule);
-        loadModule(session.originModule);
-        if (session.haveOrigin) {
-            if (auto mod = _module) {
-                if (auto area = mod->area()) {
-                    if (auto leader = _party.getLeader()) {
-                        leader->setPosition(session.originPosition);
-                        leader->setFacing(session.originFacing);
-                        area->determineObjectRoom(*leader);
-                        area->onPartyLeaderMoved(/*roomChanged=*/true);
-                    }
-                }
-            }
-        }
-        return;
-    }
-
-    _swoopLifecycle = session;
-    _swoopLifecycle.active = true;
-    _console.printLine(str(boost::format("swoop: lifecycle start origin=%s target=%s forcedSuccess=yes")
-                           % session.originModule % target));
-}
-
-void Game::consoleFinishSwoop(const ConsoleArgs &args) {
-    if (!_swoopLifecycle.active) {
-        _console.printLine("swoop: no lifecycle race active");
-        return;
-    }
-    finishSwoopLifecycle(/*success=*/true);
-}
-
-void Game::consoleSwoopState(const ConsoleArgs &args) {
-    if (!_swoopRace.isActive()) {
-        _console.printLine("swoop: not active");
-        return;
-    }
-    glm::vec3 pos = _swoopRace.position();
-    _console.printLine(str(boost::format("swoop: progress=%.1f finish=%.1f lateral=%.2f speed=%.1f elapsed=%.1f pos=[%.1f,%.1f,%.1f] bounds=[-%.1f,+%.1f] mode=track-progress")
-                           % _swoopRace.progress()
-                           % _swoopRace.finishProgress()
-                           % _swoopRace.lateralOffset()
-                           % _swoopRace.speed()
-                           % _swoopRace.elapsed()
-                           % pos.x % pos.y % pos.z
-                           % _swoopRace.lateralLeftBound()
-                           % _swoopRace.lateralRightBound()));
-}
-
-void Game::consoleStartTurret(const ConsoleArgs &args) {
-    openTurret();
-}
-
-void Game::consoleStartTurretGame(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 1, "module");
-
-    std::string target(boost::to_lower_copy(std::string(args[1].value())));
-    std::string originModule(_module ? _module->name() : "");
-    bool alreadyActive = _turretLifecycle.active || _pendingTurret.active || _turret.isActive();
-
-    auto error = validateTurretRequest(target,
-                                       originModule,
-                                       _moduleNames.count(target) > 0,
-                                       alreadyActive);
-    if (error != TurretRequestError::None) {
-        _console.printLine(str(boost::format("turret: %s") % turretRequestErrorMessage(error)));
-        return;
-    }
-
-    // Capture the origin now: the transition is deferred, and by the time it
-    // runs the current module is already gone.
-    _pendingTurret = PendingTurretRequest();
-    _pendingTurret.active = true;
-    _pendingTurret.targetModule = target;
-    _pendingTurret.originModule = originModule;
-    if (auto leader = _party.getLeader()) {
-        _pendingTurret.originPosition = leader->position();
-        _pendingTurret.originFacing = leader->getFacing();
-        _pendingTurret.haveOrigin = true;
-    }
-
-    // Go through the normal deferred transition so the Type 2 detection in
-    // loadNextModule starts the minigame, exactly as a script entry would.
-    scheduleModuleTransition(target, "");
-
-    _console.printLine(str(boost::format("turret: lifecycle scheduled origin=%s target=%s")
-                           % originModule % target));
-}
-
-void Game::consoleStopTurret(const ConsoleArgs &args) {
-    // If a lifecycle session is active, return to origin safely; otherwise stop
-    // in place.
-    exitTurret();
-}
-
-void Game::consoleTurretState(const ConsoleArgs &args) {
-    if (!_turret.isActive()) {
-        _console.printLine("turret: not active");
-        return;
-    }
-    glm::vec3 pos = _turret.position();
-    const char *outcome = "in-progress";
-    switch (_turret.outcome()) {
-    case Turret::Outcome::Won:
-        outcome = "won";
-        break;
-    case Turret::Outcome::Lost:
-        outcome = "lost";
-        break;
-    default:
-        break;
-    }
-    _console.printLine(str(boost::format("turret: pitch=%.1f yaw=%.1f hp=%d/%d enemies=%zu/%zu bullets=%zu elapsed=%.1f pos=[%.1f,%.1f,%.1f] outcome=%s")
-                           % glm::degrees(_turret.aim().pitch())
-                           % glm::degrees(_turret.aim().yaw())
-                           % _turret.hitPoints()
-                           % _turret.maxHitPoints()
-                           % _turret.enemiesAlive()
-                           % _turret.enemyCount()
-                           % _turret.bulletCount()
-                           % _turret.elapsed()
-                           % pos.x % pos.y % pos.z
-                           % outcome));
-    _console.printLine(str(boost::format("  hud: health=%d(%s) heading=%d alarm=%d contacts=%zu/%zu gauge=%d radar=%d radarChannels=%zu")
-                           % _turret.healthState()
-                           % turretHealthAnimation(_turret.healthState())
-                           % _turret.headingState()
-                           % static_cast<int>(_turret.alarmActive())
-                           % _turret.contactsLive()
-                           % kTurretContactCount
-                           % static_cast<int>(_turret.haveHealthHud())
-                           % static_cast<int>(_turret.haveRadarHud())
-                           % _turret.radarChannelCount()));
+    _console.printLine(str(boost::format("  running=%d") % static_cast<int>(_miniGame != nullptr)));
 }
 
 void Game::consoleShowImGui(const ConsoleArgs &args) {
