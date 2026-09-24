@@ -83,9 +83,23 @@ void UseTalentOnObjectAction::execute(std::shared_ptr<Action> self, Object &acto
 
     _action->execute(_action, actor, dt);
 
+    // An attack or cast in progress is locked, and so is the talent that
+    // runs it: ClearAllActions from the AI's end-of-round script must not
+    // drop it half-way (eval/spec/c09_ai_combat.md, "Talent actions").
+    if (_action->locked()) {
+        lock();
+    }
     if (_action->isCompleted()) {
         complete();
     }
+}
+
+void UseTalentOnObjectAction::cancel(std::shared_ptr<Action> self, Object &actor) {
+    if (!_action || _action->isCompleted() || _action->isCancelled()) {
+        return;
+    }
+    _action->cancel(_action, actor);
+    _action->markCancelled();
 }
 
 std::optional<SavedActionRecord> UseTalentOnObjectAction::saveFacingState() const {

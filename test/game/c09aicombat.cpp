@@ -24,6 +24,7 @@
 
 #include "../fixtures/engine.h"
 
+#include "reone/game/action/usetalentonobject.h"
 #include "reone/game/game.h"
 #include "reone/game/location.h"
 #include "reone/game/object/area.h"
@@ -34,6 +35,7 @@
 #include "reone/game/party.h"
 #include "reone/game/script/routines.h"
 #include "reone/game/shapequery.h"
+#include "reone/game/talent.h"
 #include "reone/resource/gff.h"
 #include "reone/scene/collision.h"
 #include "reone/script/executioncontext.h"
@@ -623,6 +625,22 @@ TEST_F(C09Test, get_last_attacker_prefers_the_event_attacker_for_the_caller) {
     auto result = call("GetLastAttacker", {Variable::ofObject(kObjectSelf)}, victim,
                        {Argument(ArgKind::LastAttacker, Variable::ofObject(eventAttacker->id()))});
     EXPECT_EQ(eventAttacker->id(), result.objectId);
+}
+
+// --- Talent actions -----------------------------------------------------------------
+
+TEST_F(C09Test, clearing_a_talent_cancels_the_action_it_dispatched) {
+    auto jedi = addCreature("jedi", glm::vec3(0.0f));
+    auto target = addCreature("target", glm::vec3(1.0f, 0.0f, 0.0f), Faction::Player);
+    auto talent = std::make_shared<Talent>(TalentType::Feat, 91);
+    auto action = _game->newAction<UseTalentOnObjectAction>(talent, target);
+    ASSERT_TRUE(action->subAction());
+    jedi->addAction(action);
+
+    jedi->clearAllActions();
+
+    EXPECT_TRUE(action->subAction()->isCancelled());
+    EXPECT_TRUE(jedi->actions().empty());
 }
 
 } // namespace
