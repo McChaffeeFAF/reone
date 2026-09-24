@@ -1042,6 +1042,12 @@ void Area::doDestroyObject(uint32_t objectId, bool destroyRuntimeObject) {
         }
     }
 
+    if (destroyRuntimeObject) {
+        // Removed alive: the encounter loses a spawn without exhausting.
+        if (auto creature = dyn_cast<Creature>(object)) {
+            creature->notifyEncounterGone(false);
+        }
+    }
     detachObjectRuntime(object);
     if (destroyRuntimeObject) {
         _game.destroyRuntimeObjectGraph(object);

@@ -216,6 +216,21 @@ public:
     void setMovementRestricted(bool restricted) { _movementRestricted = restricted; }
     void setImmortal(bool immortal) { _immortal = immortal; }
 
+    /**
+     * Encounter provenance (GetIsEncounterCreature): the encounter that
+     * spawned this creature, or kObjectInvalid.
+     */
+    uint32_t encounterId() const { return _encounterId; }
+    void setEncounterId(uint32_t encounterId) {
+        _encounterId = encounterId;
+        _encounterNotified = false;
+    }
+    /**
+     * Tell the spawning encounter, once, that this creature died or left
+     * alive; see Encounter::onSpawnedCreatureGone.
+     */
+    void notifyEncounterGone(bool died);
+
     // Death handling (SetIsDestroyable). Defaults: destroyable, raiseable,
     // not selectable when dead.
     bool isDestroyable() const { return _destroyable; }
@@ -780,6 +795,9 @@ private:
     bool _lightsaberIdlePowerDownPending {false};
     Timer _lightsaberIdlePowerDownTimer;
     std::optional<bool> _lightsaberPowerOverride;
+
+    uint32_t _encounterId {script::kObjectInvalid};
+    bool _encounterNotified {false};
 
     bool _destroyable {true};
     bool _raiseable {true};

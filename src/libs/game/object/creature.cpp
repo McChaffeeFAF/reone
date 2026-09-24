@@ -58,6 +58,7 @@
 #include "reone/game/footstepsounds.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
+#include "reone/game/object/encounter.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
 #include "reone/game/portraits.h"
@@ -1315,12 +1316,23 @@ void Creature::damage(
     playSound(SoundSetEntry::Dead);
     playAnimation(getDieAnimation());
     runDeathScript();
+    notifyEncounterGone(true);
 
     // A party member's death is also the module's player-death event.
     if (_game.party().isMember(*this)) {
         if (auto module = _game.module()) {
             module->raisePlayerDeath(*this);
         }
+    }
+}
+
+void Creature::notifyEncounterGone(bool died) {
+    if (_encounterNotified || _encounterId == script::kObjectInvalid) {
+        return;
+    }
+    _encounterNotified = true;
+    if (auto encounter = _game.getObjectById<Encounter>(_encounterId)) {
+        encounter->onSpawnedCreatureGone(died);
     }
 }
 
