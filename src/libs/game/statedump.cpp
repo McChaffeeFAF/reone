@@ -27,6 +27,7 @@
 
 #include <boost/json.hpp>
 
+#include "reone/graphics/texture.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/closedoor.h"
 #include "reone/game/action/cutsceneattack.h"
@@ -350,6 +351,18 @@ static json::object objectJson(const Object &object,
         result["itemCount"] = creature.items().size();
         result["dropableCount"] = dropable;
         result["items"] = std::move(items);
+        // Equipment by slot number, e.g. "4" main hand, "18" second-set main hand.
+        json::object equipped;
+        for (const auto &[slot, item] : creature.equipment()) {
+            if (item) {
+                equipped[std::to_string(slot)] =
+                    json::string(item->blueprintResRef().empty() ? item->tag() : item->blueprintResRef());
+            }
+        }
+        result["equipped"] = std::move(equipped);
+        if (auto portrait = creature.portrait()) {
+            result["portrait"] = portrait->name();
+        }
         result["dead"] = creature.isDead();
         result["faction"] = static_cast<int>(creature.faction());
         if (leader && leader != &creature) {
@@ -439,6 +452,13 @@ std::string Game::dumpStateJson(float radius) const {
     root["screen"] = screenName(_screen);
     root["paused"] = _paused;
     root["movie"] = static_cast<bool>(_movie);
+    if (_globalFade.opacity() > 0.0f || _globalFade.locked() || _globalFade.heldForDialog()) {
+        json::object fade;
+        fade["opacity"] = _globalFade.opacity();
+        fade["locked"] = _globalFade.locked();
+        fade["heldForDialog"] = _globalFade.heldForDialog();
+        root["fade"] = std::move(fade);
+    }
     root["module"] = _module ? json::value(_module->name()) : json::value(nullptr);
     if (area) {
         root["area"] = area->tag().empty() ? area->name() : area->tag();
