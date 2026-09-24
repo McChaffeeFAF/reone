@@ -215,6 +215,11 @@ public:
     int serializedCurrentHitPoints() const;
     void setMovementRestricted(bool restricted) { _movementRestricted = restricted; }
     void setImmortal(bool immortal) { _immortal = immortal; }
+    // A friendly player character or companion that is not in the local
+    // party, e.g. another co-op player's. Friendly collision treats it like a
+    // party member.
+    void setCoopPartyCharacter(bool value) { _coopPartyCharacter = value; }
+    bool isCoopPartyCharacter() const { return _coopPartyCharacter; }
 
     // Death handling (SetIsDestroyable). Defaults: destroyable, raiseable,
     // not selectable when dead.
@@ -770,6 +775,7 @@ private:
     int _modifiedAttacks {0};
     bool _assuredHit {false};
     bool _immortal {false};
+    bool _coopPartyCharacter {false};
     std::shared_ptr<resource::SoundSet> _soundSet;
     BodyBag _bodyBag;
     Perception _perception;

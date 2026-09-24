@@ -1504,7 +1504,8 @@ bool Area::findCreatureCollision(
 
     for (const auto &object : _objectsByType.at(ObjectType::Creature)) {
         const auto &other = static_cast<const Creature &>(*object);
-        if (&other == &creature || &other == ignoredCreature || other.isDead()) {
+        if (&other == &creature || &other == ignoredCreature || other.isDead() ||
+            ignoresCreatureCollision(creature, other)) {
             continue;
         }
 
@@ -1523,10 +1524,20 @@ bool Area::findCreatureCollision(
     return found;
 }
 
+bool Area::ignoresCreatureCollision(const Creature &a, const Creature &b) const {
+    if (!_game.options().game.friendlyCollisionOff) {
+        return false;
+    }
+    auto friendly = [this](const Creature &creature) {
+        return creature.isCoopPartyCharacter() || _game.party().isMember(creature);
+    };
+    return friendly(a) && friendly(b);
+}
+
 bool Area::isPointClearOfCreatures(const Creature &mover, const glm::vec3 &point) const {
     for (const auto &object : _objectsByType.at(ObjectType::Creature)) {
         const auto &other = static_cast<const Creature &>(*object);
-        if (&other == &mover || other.isDead()) {
+        if (&other == &mover || other.isDead() || ignoresCreatureCollision(mover, other)) {
             continue;
         }
         float radius = mover.creaturePersonalSpace() + other.creaturePersonalSpace();

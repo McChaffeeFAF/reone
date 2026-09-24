@@ -114,6 +114,12 @@ public:
      * their combined personal space of \p point.
      */
     bool isPointClearOfCreatures(const Creature &mover, const glm::vec3 &point) const;
+
+    /**
+     * True when \p a and \p b pass through each other: creature collision,
+     * local avoidance and side-step probes skip the pair.
+     */
+    bool ignoresCreatureCollision(const Creature &a, const Creature &b) const;
     void determineObjectRoom(Object &object);
 
     bool isUnescapable() const { return _unescapable; }
