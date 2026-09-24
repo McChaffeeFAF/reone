@@ -1413,6 +1413,7 @@ private:
     void consoleStartPazaak(const ConsoleArgs &tokens);
     void consoleMiniGameInfo(const ConsoleArgs &tokens);
     void consoleMiniGameState(const ConsoleArgs &tokens);
+    void consoleSetGlobal(const ConsoleArgs &tokens);
     void consoleMiniGameInputCommand(const ConsoleArgs &tokens);
     void consoleSwoopAuto(const ConsoleArgs &tokens);
     void consoleTurretAuto(const ConsoleArgs &tokens);

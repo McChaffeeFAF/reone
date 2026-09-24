@@ -705,19 +705,21 @@ void Game::initConsole() {
     registerConsoleCommand("usehealitem", "use a healing item as the action bar does: usehealitem [n|item tag]", &Game::consoleUseHealItem);
     registerConsoleCommand("levelup", "level up the party leader as the level-up screen's Finish does, taking no new choices: levelup", &Game::consoleLevelUp);
 
+    registerConsoleCommand("setglobal", "set a global as a script does: setglobal number|boolean <name> <value>", &Game::consoleSetGlobal);
+    registerConsoleCommand("mgstate", "print the running minigame as one line of JSON", &Game::consoleMiniGameState);
+    registerConsoleCommand("mginput", "set the minigame input seam: mginput [steer=-1..1] [fire=0|1] [pitch=-1..1] [yaw=-1..1] [dpitch=deg] [dyaw=deg]", &Game::consoleMiniGameInputCommand);
+    registerConsoleCommand("swoopauto", "swoop autopilot: hold fire and steer for the pads: swoopauto [1|0]", &Game::consoleSwoopAuto);
+    registerConsoleCommand("turretauto", "turret autopilot: aim at the nearest fighter and fire: turretauto [1|0]", &Game::consoleTurretAuto);
+    registerConsoleCommand("pazaakstate", "print the Pazaak session as one line of JSON", &Game::consolePazaakState);
+    registerConsoleCommand("pazaakwager", "set and confirm the Pazaak wager: pazaakwager <credits>|confirm", &Game::consolePazaakWager);
+    registerConsoleCommand("pazaakdeck", "fill the side deck and confirm it: pazaakdeck [auto|confirm]", &Game::consolePazaakDeck);
+    registerConsoleCommand("pazaakplay", "play a hand card: pazaakplay <hand index> [plus|minus]", &Game::consolePazaakPlay);
+    registerConsoleCommand("pazaakend", "end the player's Pazaak turn", &Game::consolePazaakEnd);
+    registerConsoleCommand("pazaakstand", "stand in the current Pazaak set", &Game::consolePazaakStand);
+    registerConsoleCommand("pazaakforfeit", "forfeit the Pazaak match", &Game::consolePazaakForfeit);
+
     if (_options.game.developer) {
         registerConsoleCommand("minigameinfo", "print minigame metadata for current area", &Game::consoleMiniGameInfo);
-        registerConsoleCommand("mgstate", "print the running minigame as one line of JSON", &Game::consoleMiniGameState);
-        registerConsoleCommand("mginput", "set the minigame input seam: mginput [steer=-1..1] [fire=0|1] [pitch=-1..1] [yaw=-1..1] [dpitch=deg] [dyaw=deg]", &Game::consoleMiniGameInputCommand);
-        registerConsoleCommand("swoopauto", "swoop autopilot: hold fire and steer for the pads: swoopauto [1|0]", &Game::consoleSwoopAuto);
-        registerConsoleCommand("turretauto", "turret autopilot: aim at the nearest fighter and fire: turretauto [1|0]", &Game::consoleTurretAuto);
-        registerConsoleCommand("pazaakstate", "print the Pazaak session as one line of JSON", &Game::consolePazaakState);
-        registerConsoleCommand("pazaakwager", "set and confirm the Pazaak wager: pazaakwager <credits>|confirm", &Game::consolePazaakWager);
-        registerConsoleCommand("pazaakdeck", "fill the side deck and confirm it: pazaakdeck [auto|confirm]", &Game::consolePazaakDeck);
-        registerConsoleCommand("pazaakplay", "play a hand card: pazaakplay <hand index> [plus|minus]", &Game::consolePazaakPlay);
-        registerConsoleCommand("pazaakend", "end the player's Pazaak turn", &Game::consolePazaakEnd);
-        registerConsoleCommand("pazaakstand", "stand in the current Pazaak set", &Game::consolePazaakStand);
-        registerConsoleCommand("pazaakforfeit", "forfeit the Pazaak match", &Game::consolePazaakForfeit);
         registerConsoleCommand("showimgui", "open imgui demo", &Game::consoleShowImGui);
     }
 }

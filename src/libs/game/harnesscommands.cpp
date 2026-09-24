@@ -923,6 +923,27 @@ std::string pazaakCardText(const pazaak::CardDefinition &card) {
 
 } // namespace
 
+void Game::consoleSetGlobal(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() != 3 || (parsed.positional[0] != "number" && parsed.positional[0] != "boolean")) {
+        throw std::runtime_error("Usage: setglobal number|boolean <name> <value>");
+    }
+    const auto &name = parsed.positional[1];
+    int value = 0;
+    const auto &text = parsed.positional[2];
+    auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (result.ec != std::errc {}) {
+        throw std::runtime_error("value must be an integer");
+    }
+    if (parsed.positional[0] == "number") {
+        setGlobalNumber(name, value);
+    } else {
+        setGlobalBoolean(name, value != 0);
+    }
+    _console.printLine(str(boost::format("setglobal %s %s=%d") % parsed.positional[0] % name % value));
+}
+
 void Game::consoleMiniGameState(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
     parsed.requireKnown({});
