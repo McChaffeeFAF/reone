@@ -295,6 +295,14 @@ public:
     void openMainMenu();
     void openInGame();
 
+    /**
+     * End the running game and return to the main menu (EndGame, or the
+     * party's defeat). Takes effect at the start of the next tick, never
+     * inside the caller's stack.
+     */
+    void requestEndGame() { _endGameRequested = true; }
+    bool endGameRequested() const { return _endGameRequested; }
+
     bool hasPlayableRuntimeSession() const { return _runtimeSessionPlayable; }
 
     // Swoop race (developer skeleton)
@@ -1123,6 +1131,7 @@ private:
     // Modules
 
     std::string _nextModule;
+    bool _endGameRequested {false};
     std::string _nextEntry;
     std::shared_ptr<Module> _module;
     std::map<std::string, std::shared_ptr<Module>> _loadedModules;

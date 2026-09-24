@@ -47,6 +47,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/action/movetopoint.h
     ${GAME_INCLUDE_DIR}/action/opencontainer.h
     ${GAME_INCLUDE_DIR}/action/opendoor.h
+    ${GAME_INCLUDE_DIR}/action/rest.h
     ${GAME_INCLUDE_DIR}/action/openlock.h
     ${GAME_INCLUDE_DIR}/action/pauseconversation.h
     ${GAME_INCLUDE_DIR}/action/pickupitem.h
@@ -399,6 +400,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/action/movetopoint.cpp
     ${GAME_SOURCE_DIR}/action/opencontainer.cpp
     ${GAME_SOURCE_DIR}/action/opendoor.cpp
+    ${GAME_SOURCE_DIR}/action/rest.cpp
     ${GAME_SOURCE_DIR}/action/openlock.cpp
     ${GAME_SOURCE_DIR}/action/pauseconversation.cpp
     ${GAME_SOURCE_DIR}/action/playanimation.cpp

@@ -426,6 +426,37 @@ void Door::onFailToOpen(const Object &triggerer) {
          {script::ArgKind::ClickingObject, Variable::ofObject(triggerer.id())}});
 }
 
+void Door::runClosedScript(uint32_t closerId) {
+    if (_onClosed.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(
+        _onClosed,
+        {{script::ArgKind::Caller, Variable::ofObject(_id)},
+         {script::ArgKind::LastClosedBy, Variable::ofObject(closerId)}});
+}
+
+void Door::runClickScript(uint32_t clickerId) {
+    if (_onClick.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(
+        _onClick,
+        {{script::ArgKind::Caller, Variable::ofObject(_id)},
+         {script::ArgKind::ClickingObject, Variable::ofObject(clickerId)},
+         {script::ArgKind::EnteringObject, Variable::ofObject(clickerId)}});
+}
+
+void Door::runMeleeAttackedScript(uint32_t attackerId) {
+    if (_onMeleeAttacked.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(
+        _onMeleeAttacked,
+        {{script::ArgKind::Caller, Variable::ofObject(_id)},
+         {script::ArgKind::LastAttacker, Variable::ofObject(attackerId)}});
+}
+
 void Door::runDamagedScript() {
     if (_onDamaged.empty()) {
         return;

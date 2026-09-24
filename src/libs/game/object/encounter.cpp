@@ -18,6 +18,11 @@
 #include "reone/game/object/encounter.h"
 
 #include "reone/game/di/services.h"
+#include "reone/game/game.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/module.h"
+#include "reone/game/party.h"
+#include "reone/game/script/runner.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/provider/gffs.h"
 #include "reone/resource/strings.h"
@@ -118,6 +123,92 @@ void Encounter::deserializeSavedRuntimeState(const resource::Gff &gff) {
 
 std::shared_ptr<Object> Encounter::savedAreaObject(size_t index) const {
     return savedReference("EncounterArea/" + std::to_string(index));
+}
+
+bool Encounter::contains(const glm::vec2 &point) const {
+    // Even-odd rule over the polygon; the points are relative to the
+    // encounter's position.
+    bool inside = false;
+    size_t count = _geometry.size();
+    if (count < 3) {
+        return false;
+    }
+    glm::vec2 origin(_position);
+    for (size_t i = 0, j = count - 1; i < count; j = i++) {
+        glm::vec2 a(origin + glm::vec2(_geometry[i]));
+        glm::vec2 b(origin + glm::vec2(_geometry[j]));
+        if ((a.y > point.y) != (b.y > point.y) &&
+            point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) {
+            inside = !inside;
+        }
+    }
+    return inside;
+}
+
+bool Encounter::isOccupant(uint32_t objectId) const {
+    return _occupants.count(objectId) > 0;
+}
+
+void Encounter::update(float dt) {
+    Object::update(dt);
+
+    auto module = _game.module();
+    auto area = module ? module->area() : nullptr;
+    if (!area || _geometry.size() < 3) {
+        return;
+    }
+    const Party &party = _game.party();
+    std::set<uint32_t> inside;
+    for (const auto &object : area->getObjectsByType(ObjectType::Creature)) {
+        if (object->isDead()) {
+            continue;
+        }
+        if (_playerOnly && !party.isMember(*object)) {
+            continue;
+        }
+        if (contains(glm::vec2(object->position()))) {
+            inside.insert(object->id());
+        }
+    }
+    std::vector<uint32_t> left;
+    for (uint32_t id : _occupants) {
+        if (inside.count(id) == 0) {
+            left.push_back(id);
+        }
+    }
+    std::vector<uint32_t> entered;
+    for (uint32_t id : inside) {
+        if (_occupants.count(id) == 0) {
+            entered.push_back(id);
+        }
+    }
+    _occupants = std::move(inside);
+    for (uint32_t id : left) {
+        runExitScript(id);
+    }
+    for (uint32_t id : entered) {
+        runEnteredScript(id);
+    }
+}
+
+void Encounter::runEnteredScript(uint32_t entering) {
+    if (_onEntered.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(
+        _onEntered,
+        {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
+         {script::ArgKind::EnteringObject, script::Variable::ofObject(entering)}});
+}
+
+void Encounter::runExitScript(uint32_t exiting) {
+    if (_onExit.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(
+        _onExit,
+        {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
+         {script::ArgKind::ExitingObject, script::Variable::ofObject(exiting)}});
 }
 
 void Encounter::deserializeCreatures(const resource::Gff &gff) {

@@ -23,6 +23,7 @@
 #include "reone/game/action/startconversation.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/globalfade.h"
 #include "reone/game/party.h"
 #include "reone/game/script/savedsituation.h"
 #include "reone/game/reputes.h"
@@ -155,6 +156,15 @@ void Module::loadInfo(const resource::generated::IFO &ifo) {
     _info.onModLoad = boost::to_lower_copy(ifo.Mod_OnModLoad);
     _info.onModStart = boost::to_lower_copy(ifo.Mod_OnModStart);
     _info.onActivateItem = boost::to_lower_copy(ifo.Mod_OnActvtItem);
+    _info.onAcquireItem = boost::to_lower_copy(ifo.Mod_OnAcquirItem);
+    _info.onUnacquireItem = boost::to_lower_copy(ifo.Mod_OnUnAqreItem);
+    _info.onClientEnter = boost::to_lower_copy(ifo.Mod_OnClientEntr);
+    _info.onClientLeave = boost::to_lower_copy(ifo.Mod_OnClientLeav);
+    _info.onHeartbeat = boost::to_lower_copy(ifo.Mod_OnHeartbeat);
+    _info.onPlayerDeath = boost::to_lower_copy(ifo.Mod_OnPlrDeath);
+    _info.onPlayerDying = boost::to_lower_copy(ifo.Mod_OnPlrDying);
+    _info.onRespawnButton = boost::to_lower_copy(ifo.Mod_OnSpawnBtnDn);
+    _info.onPlayerRest = boost::to_lower_copy(ifo.Mod_OnPlrRest);
     _info.xpScale = ifo.Mod_XPScale;
 }
 
@@ -179,6 +189,254 @@ void Module::runOnActivateItem(const Object &item, const Object &activator, cons
         {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
          {script::ArgKind::ItemActivated, script::Variable::ofObject(item.id())},
          {script::ArgKind::ItemActivator, script::Variable::ofObject(activator.id())}});
+}
+
+// Module events -------------------------------------------------------------
+
+// Time from the last party member falling to the end of the game, in seconds
+// of simulation time. The screen fades to black over it.
+static constexpr float kDefeatDelay = 3.0f;
+
+// A fallen party member does not get up while a hostile creature this close to
+// a standing member is still alive.
+static constexpr float kRecoveryHostileRange = 30.0f;
+
+void Module::raisePlayerDeath(const Creature &creature) {
+    // Dying first, then the death. K1 has no bleeding-out phase, so the two
+    // are raised together.
+    _moduleEvents.push_back({ModuleEvent::Kind::PlayerDying, creature.id(), script::kObjectInvalid});
+    _moduleEvents.push_back({ModuleEvent::Kind::PlayerDeath, creature.id(), script::kObjectInvalid});
+}
+
+void Module::raiseRespawnButton(const Object &presser) {
+    _moduleEvents.push_back({ModuleEvent::Kind::RespawnButton, presser.id(), script::kObjectInvalid});
+}
+
+void Module::raiseItemAcquired(const Object &item, uint32_t from) {
+    _moduleEvents.push_back({ModuleEvent::Kind::ItemAcquired, item.id(), from});
+}
+
+void Module::raiseItemLost(const Object &item, uint32_t lostBy) {
+    _moduleEvents.push_back({ModuleEvent::Kind::ItemLost, item.id(), lostBy});
+}
+
+void Module::raisePlayerRest(const Object &creature) {
+    _moduleEvents.push_back({ModuleEvent::Kind::PlayerRest, creature.id(), script::kObjectInvalid});
+}
+
+void Module::runOnClientEnterScript(const Object &entering) {
+    if (_info.onClientEnter.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(
+        _info.onClientEnter,
+        {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
+         {script::ArgKind::EnteringObject, script::Variable::ofObject(entering.id())}});
+}
+
+void Module::runOnClientLeaveScript(const Object &exiting) {
+    if (_info.onClientLeave.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(
+        _info.onClientLeave,
+        {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
+         {script::ArgKind::ExitingObject, script::Variable::ofObject(exiting.id())}});
+}
+
+void Module::updateEvents(float dt) {
+    _heartbeatElapsed += dt;
+    if (_heartbeatElapsed >= kHeartbeatInterval) {
+        _heartbeatElapsed -= kHeartbeatInterval;
+        runHeartbeatScript();
+        if (_game.module().get() != this) {
+            return;
+        }
+    }
+
+    // Events raised by the scripts run below wait for the next tick.
+    auto events = std::move(_moduleEvents);
+    _moduleEvents.clear();
+    for (const auto &event : events) {
+        dispatchModuleEvent(event);
+        if (_game.module().get() != this) {
+            // A script ended the module (a transition or the end of the game).
+            return;
+        }
+    }
+
+    updatePartyVitality(dt);
+}
+
+void Module::dispatchModuleEvent(const ModuleEvent &event) {
+    switch (event.kind) {
+    case ModuleEvent::Kind::PlayerDying:
+        _eventRecord.lastPlayerDying = event.object;
+        runPlayerDyingScript(event.object);
+        break;
+    case ModuleEvent::Kind::PlayerDeath:
+        _eventRecord.lastPlayerDied = event.object;
+        runPlayerDeathScript(event.object);
+        break;
+    case ModuleEvent::Kind::RespawnButton:
+        _eventRecord.lastRespawnButtonPresser = event.object;
+        runRespawnButtonScript(event.object);
+        break;
+    case ModuleEvent::Kind::ItemAcquired:
+        _eventRecord.itemAcquired = event.object;
+        _eventRecord.itemAcquiredFrom = event.other;
+        runAcquireItemScript(event.object, event.other);
+        break;
+    case ModuleEvent::Kind::ItemLost:
+        _eventRecord.itemLost = event.object;
+        _eventRecord.itemLostBy = event.other;
+        runUnacquireItemScript(event.object, event.other);
+        break;
+    case ModuleEvent::Kind::PlayerRest:
+        runPlayerRestScript(event.object);
+        break;
+    }
+}
+
+void Module::runHeartbeatScript() {
+    if (_info.onHeartbeat.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(_info.onHeartbeat, _id);
+}
+
+// The event's objects are on the module's event record, which the Get*
+// routines read; the scripts run as the module.
+
+void Module::runPlayerDyingScript(uint32_t creature) {
+    if (_info.onPlayerDying.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(_info.onPlayerDying, _id);
+}
+
+void Module::runPlayerDeathScript(uint32_t creature) {
+    if (_info.onPlayerDeath.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(_info.onPlayerDeath, _id);
+}
+
+void Module::runRespawnButtonScript(uint32_t presser) {
+    if (_info.onRespawnButton.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(_info.onRespawnButton, _id);
+}
+
+void Module::runAcquireItemScript(uint32_t item, uint32_t from) {
+    if (_info.onAcquireItem.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(_info.onAcquireItem, _id);
+}
+
+void Module::runUnacquireItemScript(uint32_t item, uint32_t lostBy) {
+    if (_info.onUnacquireItem.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(_info.onUnacquireItem, _id);
+}
+
+void Module::runPlayerRestScript(uint32_t creature) {
+    if (_info.onPlayerRest.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(_info.onPlayerRest, _id);
+}
+
+void Module::updatePartyVitality(float dt) {
+    Party &party = _game.party();
+    std::vector<std::shared_ptr<Creature>> standing;
+    std::vector<std::shared_ptr<Creature>> fallen;
+    bool inCombat = false;
+    for (int i = 0; i < party.getSize(); ++i) {
+        auto member = party.getMember(i);
+        if (!member) {
+            continue;
+        }
+        if (member->isDead()) {
+            fallen.push_back(member);
+        } else {
+            standing.push_back(member);
+            inCombat = inCombat || member->isInCombat();
+        }
+    }
+    if (standing.empty() && fallen.empty()) {
+        return;
+    }
+
+    // Everyone down: fade out, press respawn for the player, then end.
+    if (standing.empty()) {
+        switch (_defeat) {
+        case PartyDefeatState::None:
+            _defeat = PartyDefeatState::Fading;
+            _defeatElapsed = 0.0f;
+            reone::info("Module: the party is defeated");
+            _game.globalFade().request(GlobalFade::Direction::Out, 0.0f, kDefeatDelay);
+            break;
+        case PartyDefeatState::Fading:
+            _defeatElapsed += dt;
+            if (_defeatElapsed >= kDefeatDelay) {
+                // K1 has no death screen; stand in for its respawn button.
+                // The module's script runs next tick and may raise someone.
+                auto presser = party.actualPlayer() ? party.actualPlayer() : fallen.front();
+                raiseRespawnButton(*presser);
+                _defeat = PartyDefeatState::Ended;
+            }
+            break;
+        case PartyDefeatState::Ended:
+            if (_moduleEvents.empty()) {
+                _game.requestEndGame();
+            }
+            break;
+        }
+        return;
+    }
+    if (_defeat != PartyDefeatState::None) {
+        // Somebody got up (a script resurrected them): the defeat is off.
+        _defeat = PartyDefeatState::None;
+        _defeatElapsed = 0.0f;
+        _game.globalFade().request(GlobalFade::Direction::In, 0.0f, 1.0f);
+    }
+
+    // The leader fell and others stand: control passes to the next of them.
+    auto leader = party.getLeader();
+    if (leader && leader->isDead()) {
+        for (int i = 1; i < party.getSize(); ++i) {
+            auto member = party.getMember(i);
+            if (member && !member->isDead()) {
+                party.setPartyLeaderByIndex(i);
+                break;
+            }
+        }
+    }
+
+    // Fallen members get back up at 1 HP once the fight is over.
+    if (fallen.empty() || inCombat || !_area) {
+        return;
+    }
+    const float range2 = kRecoveryHostileRange * kRecoveryHostileRange;
+    for (const auto &object : _area->getObjectsByType(ObjectType::Creature)) {
+        auto creature = std::static_pointer_cast<Creature>(object);
+        if (creature->isDead() || party.isMember(*creature)) {
+            continue;
+        }
+        for (const auto &member : standing) {
+            if (member->getSquareDistanceTo(*creature) <= range2 &&
+                _services.game.reputes.getIsEnemy(*creature, *member)) {
+                return;
+            }
+        }
+    }
+    for (const auto &member : fallen) {
+        member->resurrect(0);
+    }
 }
 
 void Module::loadArea(
@@ -254,6 +512,10 @@ void Module::loadParty(const std::string &entry, bool preserveSavedPlacement) {
     // script sees the restore it was created during. Here the script runs
     // inline, still inside the load, so it reads the same answer from the
     // live value without anything needing to carry it.
+    // The module hears the party arrive before the area does.
+    if (auto leader = _game.party().getLeader()) {
+        runOnClientEnterScript(*leader);
+    }
     _area->runOnEnterScript();
 }
 
@@ -623,6 +885,10 @@ void Module::update(float dt) {
     // module is never ticked and its DelayCommand continuations never run.
     Object::update(dt);
     dispatchDueSavedEvents();
+    updateEvents(dt);
+    if (_game.module().get() != this) {
+        return;
+    }
 
     if (_game.cameraType() == CameraType::ThirdPerson) {
         _player->update(dt);

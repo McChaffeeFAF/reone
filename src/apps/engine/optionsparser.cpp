@@ -78,6 +78,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("control-port", value<int>()->default_value(0), "accept console commands on 127.0.0.1 at this port; 0 disables")       //
         ("tickrate", value<int>()->default_value(options->game.tickRate), "fixed simulation rate, ticks per second")             //
         ("tick-gate", value<bool>()->default_value(false), "start with the tick gate closed: ticks run only when granted")       //
+        ("immortal-player", value<bool>()->default_value(false)->implicit_value(true), "the player character cannot die (developer)") //
         ("headless-frametime", value<std::string>()->default_value("1/60"), "seconds per headless frame, e.g. 1/144 or 0.01")    //
         ("dev", value<bool>()->default_value(options->game.developer), "enable developer mode")                                 //
         ("width", value<int>()->default_value(options->graphics.width), "render width")                                         //
@@ -208,6 +209,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         throw std::invalid_argument("tickrate must be between 1 and 1000");
     }
     options->game.tickGate = vars["tick-gate"].as<bool>();
+    options->game.immortalPlayer = vars["immortal-player"].as<bool>();
     options->headlessFrameTime = parseFrameTime(vars["headless-frametime"].as<std::string>());
     if (options->controlPort < 0 || options->controlPort > 65535) {
         throw std::invalid_argument("control-port must be between 0 and 65535");

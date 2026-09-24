@@ -261,6 +261,69 @@ void Placeable::runOnInvDisturbed(uint32_t triggerrer, InventoryDisturbType type
          {script::ArgKind::InventoryDisturbType, Variable::ofInt(static_cast<int>(type))}});
 }
 
+void Placeable::signalClosed(uint32_t closer) {
+    _open = false;
+    _pendingScriptEvents.push_back({PendingScriptEvent::Kind::Closed, closer});
+}
+
+void Placeable::signalEndDialogue() {
+    _pendingScriptEvents.push_back({PendingScriptEvent::Kind::EndDialogue, script::kObjectInvalid});
+}
+
+void Placeable::update(float dt) {
+    Object::update(dt);
+    if (_pendingScriptEvents.empty()) {
+        return;
+    }
+    if (!isRuntimeLive()) {
+        _pendingScriptEvents.clear();
+        return;
+    }
+    // Events raised by the scripts below wait for the next update.
+    auto events = std::move(_pendingScriptEvents);
+    _pendingScriptEvents.clear();
+    for (const auto &event : events) {
+        switch (event.kind) {
+        case PendingScriptEvent::Kind::Closed:
+            runClosedScript(event.actor);
+            break;
+        case PendingScriptEvent::Kind::EndDialogue:
+            runEndDialogueScript();
+            break;
+        }
+        if (!isRuntimeLive()) {
+            return;
+        }
+    }
+}
+
+void Placeable::runClosedScript(uint32_t closer) {
+    if (_onClosed.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(
+        _onClosed,
+        {{script::ArgKind::Caller, Variable::ofObject(_id)},
+         {script::ArgKind::LastClosedBy, Variable::ofObject(closer)}});
+}
+
+void Placeable::runEndDialogueScript() {
+    if (_onEndDialogue.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(_onEndDialogue, _id);
+}
+
+void Placeable::runMeleeAttackedScript(uint32_t attackerId) {
+    if (_onMeleeAttacked.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(
+        _onMeleeAttacked,
+        {{script::ArgKind::Caller, Variable::ofObject(_id)},
+         {script::ArgKind::LastAttacker, Variable::ofObject(attackerId)}});
+}
+
 void Placeable::runDamagedScript() {
     if (_onDamaged.empty()) {
         return;

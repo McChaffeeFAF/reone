@@ -20,6 +20,8 @@
 #include "../object.h"
 #include "reone/resource/gff.h"
 
+#include <set>
+
 namespace reone {
 
 namespace game {
@@ -68,6 +70,18 @@ public:
     const SavedRuntimeState &savedRuntimeState() const { return _savedRuntimeState; }
     std::shared_ptr<Object> savedAreaObject(size_t index) const;
 
+    /**
+     * Track the creatures inside the encounter's polygon: OnEntered for each
+     * that comes in, OnExit for each that leaves. Active or not (a script on
+     * an inactive encounter's OnEntered is what activates it).
+     */
+    void update(float dt) override;
+
+    /** Whether a point (world x, y) lies inside the encounter's polygon. */
+    bool contains(const glm::vec2 &point) const;
+    bool isOccupant(uint32_t objectId) const;
+    bool isPlayerOnly() const { return _playerOnly; }
+
 private:
     friend class ModuleSnapshotBuilder;
     struct SpawnPoint {
@@ -107,6 +121,13 @@ private:
     std::vector<SpawnPoint> _spawnPoints;
     SavedRuntimeState _savedRuntimeState;
     // END Serializable
+
+    // Creatures inside the polygon, by object id (ordered, so the scripts
+    // fire in a stable order from run to run).
+    std::set<uint32_t> _occupants;
+
+    void runEnteredScript(uint32_t entering);
+    void runExitScript(uint32_t exiting);
 
     void deserializeAll(
         const resource::Gff &gff,

@@ -958,8 +958,10 @@ void Object::moveDropableItemsTo(Object &other) {
                 item->setOwner(0);
                 _game.destroyRuntimeObjectGraph(item);
             } else {
+                std::string tag = item->tag();
                 item->setOwner(0);
                 other.addItem(item);
+                raisePartyItemEvents(_game, tag, item, this, &other);
             }
         } else {
             ++it;

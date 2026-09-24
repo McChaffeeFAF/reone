@@ -368,7 +368,9 @@ void CharacterGeneration::finish() {
                 // as retail K1 saves record. Friendly_1 is hostile to Friendly_2
                 // (e.g. the Republic soldiers on the Endar Spire).
                 player->setFaction(Faction::Player);
-                player->setImmortal(true);
+                // Retail player characters can die; --immortal-player keeps
+                // the developer shortcut.
+                player->setImmortal(_game.options().game.immortalPlayer);
                 player->attributes() = _character.attributes;
                 player->initializeGeneratedVitality();
 

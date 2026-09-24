@@ -436,6 +436,8 @@ static Variable CreateItemOnObject(const std::vector<Variable> &args, const Rout
     }
     auto receiver = ctx.game.party().sharedInventoryReceiver(oTarget);
     auto item = receiver->addItem(itemTemplate, nStackSize, true);
+    // A created item has no previous possessor.
+    raisePartyItemEvents(ctx.game, itemTemplate, item, nullptr, receiver.get());
     return Variable::ofObject(getObjectIdOrInvalid(item));
 }
 
@@ -2986,14 +2988,26 @@ static Variable SetEncounterSpawnsCurrent(const std::vector<Variable> &args, con
     throw RoutineNotImplementedException("SetEncounterSpawnsCurrent");
 }
 
+// An object the module stored when it last handled an event of some kind;
+// OBJECT_INVALID with no module or before any such event.
+static Variable moduleEventObject(const RoutineContext &ctx, uint32_t ModuleEventRecord::*field) {
+    auto module = ctx.game.module();
+    if (!module) {
+        return Variable::ofObject(kObjectInvalid);
+    }
+    return Variable::ofObject(module->eventRecord().*field);
+}
+
 static Variable GetModuleItemAcquired(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetModuleItemAcquired");
+    // The item of the module's last item-acquired event.
+    return moduleEventObject(ctx, &ModuleEventRecord::itemAcquired);
 }
 
 static Variable GetModuleItemAcquiredFrom(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetModuleItemAcquiredFrom");
+    // Where that item came from; OBJECT_INVALID for a created item.
+    return moduleEventObject(ctx, &ModuleEventRecord::itemAcquiredFrom);
 }
 
 static Variable SetCustomToken(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3062,17 +3076,20 @@ static Variable GetObjectHeard(const std::vector<Variable> &args, const RoutineC
 
 static Variable GetLastPlayerDied(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetLastPlayerDied");
+    // The party member of the module's last player-death event.
+    return moduleEventObject(ctx, &ModuleEventRecord::lastPlayerDied);
 }
 
 static Variable GetModuleItemLost(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetModuleItemLost");
+    // The item of the module's last item-lost event.
+    return moduleEventObject(ctx, &ModuleEventRecord::itemLost);
 }
 
 static Variable GetModuleItemLostBy(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetModuleItemLostBy");
+    // The party member that lost it.
+    return moduleEventObject(ctx, &ModuleEventRecord::itemLostBy);
 }
 
 static Variable EventConversation(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4205,7 +4222,8 @@ static Variable GetIsEncounterCreature(const std::vector<Variable> &args, const 
 
 static Variable GetLastPlayerDying(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetLastPlayerDying");
+    // The party member of the module's last player-dying event.
+    return moduleEventObject(ctx, &ModuleEventRecord::lastPlayerDying);
 }
 
 static Variable GetStartingLocation(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4304,7 +4322,8 @@ static Variable GetGold(const std::vector<Variable> &args, const RoutineContext 
 
 static Variable GetLastRespawnButtonPresser(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetLastRespawnButtonPresser");
+    // The player of the module's last respawn-button event.
+    return moduleEventObject(ctx, &ModuleEventRecord::lastRespawnButtonPresser);
 }
 
 static Variable SetLightsaberPowered(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5519,7 +5538,10 @@ static Variable EndGame(const std::vector<Variable> &args, const RoutineContext 
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("EndGame");
+    // Ends the running game and returns to the start screen. K1 has no death
+    // screen to show, so the flag changes nothing.
+    ctx.game.requestEndGame();
+    return Variable::ofNull();
 }
 
 static Variable GetRunScriptVar(const std::vector<Variable> &args, const RoutineContext &ctx) {

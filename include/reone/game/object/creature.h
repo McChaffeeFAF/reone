@@ -487,6 +487,13 @@ public:
      */
     void signalEndDialogue();
 
+    /**
+     * A rest completed: the creature recovers its hit points and force
+     * points and its OnRested script runs.
+     */
+    void finishRest();
+    const std::string &getOnRested() const { return _onRested; }
+
     /** Queued object events (disturbed, end of dialogue) not yet run. */
     size_t pendingScriptEventCount() const { return _pendingScriptEvents.size(); }
 
@@ -506,6 +513,7 @@ public:
     void setOnDamaged(std::string onDamaged) { _onDamaged = onDamaged; }
     void setOnDisturbed(std::string onDisturbed) { _onDisturbed = onDisturbed; }
     void setOnEndDialogue(std::string onEndDialogue) { _onEndDialogue = onEndDialogue; }
+    void setOnRested(std::string onRested) { _onRested = std::move(onRested); }
     void setOnBlocked(std::string onBlocked) { _onBlocked = onBlocked; }
     void setOnDialogue(std::string onDialogue) { _onDialogue = onDialogue; }
 
@@ -567,6 +575,7 @@ private:
     std::string _onDisturbed;
     std::string _onEndRound;
     std::string _onEndDialogue;
+    std::string _onRested;
     std::string _onDialogue;
     std::string _onSpawn;
     std::string _onDeath;
@@ -591,6 +600,7 @@ private:
     void runPendingScriptEvents();
     void runDisturbedScript(InventoryDisturbType type, uint32_t disturberId, uint32_t itemId);
     void runEndDialogueScript();
+    void runRestedScript();
 
     // Retail CreatnScrptFird. The creation script belongs to the creature, not
     // to any one area attachment: it fires at most once per creature and the

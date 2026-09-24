@@ -67,12 +67,35 @@ public:
     std::shared_ptr<scene::WalkmeshSceneNode> walkmesh() const { return _walkmesh; }
 
     void setLocked(bool locked) { _locked = locked; }
+    void setOnClosed(std::string script) { _onClosed = std::move(script); }
+    void setOnMeleeAttacked(std::string script) { _onMeleeAttacked = std::move(script); }
+    void setOnEndDialogue(std::string script) { _onEndDialogue = std::move(script); }
 
     // Scripts
 
     void onOpen(uint32_t triggererId);
     void runOnUsed(std::shared_ptr<Object> usedBy);
     void runOnInvDisturbed(uint32_t triggerrer, InventoryDisturbType type, uint32_t item);
+
+    /**
+     * closer shut the placeable (left its container screen). It is marked
+     * closed and its OnClosed script runs on the next simulation update.
+     */
+    void signalClosed(uint32_t closer);
+
+    /**
+     * A conversation ended normally. The OnEndDialogue script runs on the
+     * next simulation update.
+     */
+    void signalEndDialogue();
+
+    /** A creature's physical attack against the placeable was resolved. */
+    void runMeleeAttackedScript(uint32_t attackerId);
+
+    /** Queued object events (closed, end of dialogue) not yet run. */
+    size_t pendingScriptEventCount() const { return _pendingScriptEvents.size(); }
+
+    void update(float dt) override;
 
     // END Scripts
 
@@ -136,6 +159,19 @@ private:
 
     int _animationState {0};
     std::shared_ptr<scene::WalkmeshSceneNode> _walkmesh;
+
+    struct PendingScriptEvent {
+        enum class Kind {
+            Closed,
+            EndDialogue
+        };
+        Kind kind {Kind::Closed};
+        uint32_t actor {script::kObjectInvalid};
+    };
+    std::vector<PendingScriptEvent> _pendingScriptEvents;
+
+    void runClosedScript(uint32_t closer);
+    void runEndDialogueScript();
 
     // Scripts
 

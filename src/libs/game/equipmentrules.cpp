@@ -24,6 +24,7 @@
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/party.h"
 #include "reone/game/types.h"
 
 namespace reone {
@@ -332,11 +333,19 @@ bool transferItemAndSignalDisturbed(
     }
     uint32_t previousOwnerId = item->owner();
     bool alreadyThere = previousOwnerId == receiver.id() && !item->isEquipped();
+    std::string tag = item->tag();
     if (!transferItemTo(game, item, receiver)) {
         return false;
     }
     if (alreadyThere) {
         return true;
+    }
+    {
+        std::shared_ptr<Object> previousOwner;
+        if (previousOwnerId != 0 && previousOwnerId != script::kObjectInvalid) {
+            previousOwner = game.getObjectById(previousOwnerId);
+        }
+        raisePartyItemEvents(game, tag, item, previousOwner.get(), &receiver);
     }
     if (previousOwnerId != 0 && previousOwnerId != script::kObjectInvalid &&
         previousOwnerId != receiver.id()) {
@@ -346,6 +355,38 @@ bool transferItemAndSignalDisturbed(
     }
     signalDisturbed(receiver, InventoryDisturbType::Added, actorId, item->id());
     return true;
+}
+
+void raisePartyItemEvents(
+    Game &game,
+    const std::string &tag,
+    const std::shared_ptr<Item> &item,
+    Object *from,
+    Object *to) {
+    auto module = game.module();
+    if (!module || !item) {
+        return;
+    }
+    const Party &party = game.party();
+    bool fromParty = from && party.isMember(*from);
+    bool toParty = to && party.isMember(*to);
+    if (fromParty == toParty) {
+        // Moved within the party, or between objects outside it.
+        return;
+    }
+    // An item that stacked onto another no longer exists; report the stack.
+    std::shared_ptr<Item> held = item;
+    if (!item->isRuntimeLive() && to) {
+        held = to->getItemByTag(tag);
+    }
+    if (!held) {
+        return;
+    }
+    if (toParty) {
+        module->raiseItemAcquired(*held, from ? from->id() : script::kObjectInvalid);
+    } else {
+        module->raiseItemLost(*held, from->id());
+    }
 }
 
 } // namespace game

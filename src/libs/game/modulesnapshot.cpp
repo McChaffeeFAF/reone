@@ -1238,6 +1238,7 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeCreature(
     put(*result, Gff::Field::newResRef("ScriptDisturbed", creature._onDisturbed));
     put(*result, Gff::Field::newResRef("ScriptEndRound", creature._onEndRound));
     put(*result, Gff::Field::newResRef("ScriptEndDialogu", creature._onEndDialogue));
+    put(*result, Gff::Field::newResRef("ScriptRested", creature._onRested));
     put(*result, Gff::Field::newResRef("ScriptDialogue", creature._onDialogue));
     put(*result, Gff::Field::newResRef("ScriptSpawn", creature._onSpawn));
     put(*result, Gff::Field::newResRef("ScriptDeath", creature._onDeath));
@@ -1364,6 +1365,7 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeTrigger(
     writeObjectState(*result, trigger, ids);
     putTransform(*result, trigger);
     put(*result, Gff::Field::newResRef("ScriptOnEnter", trigger._onEnter));
+    put(*result, Gff::Field::newResRef("OnClick", trigger._onClick));
     put(*result, Gff::Field::newResRef("ScriptOnExit", trigger._onExit));
     put(*result, Gff::Field::newResRef("OnDisarm", trigger._onDisarm));
     put(*result, Gff::Field::newResRef("OnTrapTriggered", trigger._onTrapTriggered));

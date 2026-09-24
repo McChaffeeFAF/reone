@@ -1570,7 +1570,12 @@ void Area::checkTriggersIntersection(const std::shared_ptr<Object> &triggerrer, 
         trigger->markDebugEntered();
 
         if (transition) {
-            _game.scheduleModuleTransition(trigger->linkedToModule(), trigger->linkedTo());
+            if (trigger->hasClickScript()) {
+                // An authored OnClick takes the transition in its own way.
+                trigger->runClickScript(triggerrer->id());
+            } else {
+                _game.scheduleModuleTransition(trigger->linkedToModule(), trigger->linkedTo());
+            }
             return;
         }
     }

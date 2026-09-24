@@ -25,7 +25,9 @@
 #include "reone/game/effect/stunned.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/object/door.h"
 #include "reone/game/object/item.h"
+#include "reone/game/object/placeable.h"
 #include "reone/game/projectiles.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/graph.h"
@@ -589,6 +591,10 @@ void AttackBuffer::resolve(Creature &attacker, Object &target) {
 
     if (auto *targetCreature = dyn_cast<Creature>(&target)) {
         targetCreature->runAttackedScript(attacker.id());
+    } else if (auto *targetPlaceable = dyn_cast<Placeable>(&target)) {
+        targetPlaceable->runMeleeAttackedScript(attacker.id());
+    } else if (auto *targetDoor = dyn_cast<Door>(&target)) {
+        targetDoor->runMeleeAttackedScript(attacker.id());
     }
 }
 

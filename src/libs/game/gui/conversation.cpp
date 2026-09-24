@@ -33,6 +33,7 @@
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
+#include "reone/game/object/placeable.h"
 #include "reone/game/script/runner.h"
 
 using namespace reone::audio;
@@ -328,6 +329,8 @@ void Conversation::end(bool normal) {
             auto oneLinerOwner = ownerRef.resolve();
             if (auto creature = oneLinerOwner ? dyn_cast<Creature>(oneLinerOwner) : nullptr) {
                 creature->signalEndDialogue();
+            } else if (auto placeable = oneLinerOwner ? dyn_cast<Placeable>(oneLinerOwner) : nullptr) {
+                placeable->signalEndDialogue();
             }
         } else {
             signalEndDialogue(ownerRef.resolve());
@@ -350,12 +353,19 @@ void Conversation::signalEndDialogue(const std::shared_ptr<Object> &owner) {
     if (!area) {
         if (auto creature = owner ? dyn_cast<Creature>(owner) : nullptr) {
             creature->signalEndDialogue();
+        } else if (auto placeable = owner ? dyn_cast<Placeable>(owner) : nullptr) {
+            placeable->signalEndDialogue();
         }
         return;
     }
     for (const auto &object : area->getObjectsByType(ObjectType::Creature)) {
         if (auto creature = dyn_cast<Creature>(object)) {
             creature->signalEndDialogue();
+        }
+    }
+    for (const auto &object : area->getObjectsByType(ObjectType::Placeable)) {
+        if (auto placeable = dyn_cast<Placeable>(object)) {
+            placeable->signalEndDialogue();
         }
     }
 }
