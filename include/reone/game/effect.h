@@ -120,6 +120,10 @@ public:
 
     EffectType type() const { return _type; }
 
+    /** effecticon.2da row linked by SetEffectIcon (0: none). */
+    int effectIcon() const { return _effectIcon; }
+    void setEffectIcon(int icon) { _effectIcon = icon; }
+
 protected:
     void setSaveFacingInteger(size_t index, int32_t value);
     void setSaveFacingFloat(size_t index, float value);
@@ -129,6 +133,7 @@ protected:
         const std::shared_ptr<Object> &object);
 
     EffectType _type;
+    int _effectIcon {0};
 
 private:
     std::vector<int32_t> _saveFacingIntegers;

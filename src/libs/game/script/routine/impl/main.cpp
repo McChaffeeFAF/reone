@@ -5413,7 +5413,12 @@ static Variable SetEffectIcon(const std::vector<Variable> &args, const RoutineCo
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("SetEffectIcon");
+    // The icon (an effecticon.2da row) travels with the effect value; the
+    // portrait/character-sheet display of it is not implemented yet.
+    if (eEffect) {
+        eEffect->setEffectIcon(nIcon);
+    }
+    return Variable::ofEffect(eEffect);
 }
 
 static Variable FaceObjectAwayFromObject(const std::vector<Variable> &args, const RoutineContext &ctx) {

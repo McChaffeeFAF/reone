@@ -532,3 +532,18 @@ TEST(RaceRules, playable_racial_type_follows_racialtypes_playerrace) {
     EXPECT_EQ(0, call(elf->id()));
     testing::Mock::VerifyAndClearExpectations(&engine.resourceModule().twoDas());
 }
+
+TEST(EffectIconRules, set_effect_icon_links_the_icon_to_the_effect) {
+    StubConsole console;
+    auto &engine = testEngine();
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    Routines routines(GameID::KotOR, &game, &engine.services());
+    routines.init();
+    auto effect = std::make_shared<AbilityDecreaseEffect>(Ability::Dexterity, 3);
+    script::Routine &routine = routines.get(routines.getIndexByName("SetEffectIcon"));
+    script::ExecutionContext execution;
+    execution.routines = &routines;
+    auto result = routine.invoke({script::Variable::ofEffect(effect), script::Variable::ofInt(41)}, execution);
+    EXPECT_EQ(effect, result.engineType);
+    EXPECT_EQ(41, effect->effectIcon());
+}
