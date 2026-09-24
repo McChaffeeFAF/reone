@@ -43,6 +43,7 @@ bool GlobalFade::request(Direction direction, float wait, float length, glm::vec
     _elapsed = 0.1f;
     _active = true;
     evaluate();
+    _previousOpacity = _opacity; // a new request is shown at once
     return true;
 }
 
@@ -55,6 +56,7 @@ void GlobalFade::evaluate() {
 }
 
 void GlobalFade::update(float dt) {
+    _previousOpacity = _opacity;
     if (_active && !_movieOverride && std::isfinite(dt) && dt > 0.0f && dt < 5.0f) {
         _elapsed += dt;
         evaluate();
@@ -67,12 +69,18 @@ void GlobalFade::update(float dt) {
     }
 }
 
+float GlobalFade::renderOpacity(float alpha) const {
+    float t = std::isfinite(alpha) ? std::clamp(alpha, 0.0f, 1.0f) : 1.0f;
+    return _previousOpacity + (_opacity - _previousOpacity) * t;
+}
+
 bool GlobalFade::stop() {
     if (_locked || _movieOverride) {
         return false;
     }
     _active = false;
     _opacity = 0.0f;
+    _previousOpacity = 0.0f;
     return true;
 }
 

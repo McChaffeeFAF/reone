@@ -838,12 +838,6 @@ bool Game::consumeTimingDiscontinuity() {
 
 void Game::update(float frameTime) {
     ++_frameCount;
-    // Presentation advances once, before callbacks can replace its request.
-    // The driver rebases frameTime after synchronous loading; movies suspend it.
-    {
-        GameplayRandomForbidden presentation;
-        _globalFade.update(frameTime);
-    }
     float frameDt = frameTime * _gameSpeed;
     if (_movie) {
         // Movies play on wall time and hold the simulation: no ticks accrue.
@@ -929,6 +923,12 @@ bool Game::worldRunsOnScreen() const {
 
 void Game::tick(float dt) {
     ++_tickCount;
+    // The screen fade advances once per tick, before this tick's scripts can
+    // replace its request, so every frame rate sees the same fade state.
+    {
+        GameplayRandomForbidden fade;
+        _globalFade.update(dt);
+    }
     updateCameraType();
 
     // Requests made by scripts, console handlers or UI code in the previous
@@ -3488,7 +3488,7 @@ void Game::renderGUI() {
 }
 
 void Game::renderGlobalFade() {
-    float alpha = _globalFade.opacity();
+    float alpha = _globalFade.renderOpacity(tickAlpha());
     if (alpha <= 0.0f) {
         return;
     }
