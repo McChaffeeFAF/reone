@@ -635,15 +635,6 @@ static std::optional<bool> baseItemBool(ServicesView &services, const Item &item
     return std::nullopt;
 }
 
-static bool hasUpgradeHostMetadata(const Item &item) {
-    if (!item.isEquippable()) {
-        return false;
-    }
-    return std::any_of(item.properties().begin(), item.properties().end(), [](const Item::PropertyEntry &property) {
-        return property.upgradeType != 0;
-    });
-}
-
 static Section &sectionByTitle(std::vector<Section> &sections, const std::string &title) {
     auto it = std::find_if(sections.begin(), sections.end(), [&title](const Section &section) {
         return section.title == title;
@@ -817,6 +808,10 @@ static void addProperties(ServicesView &services, const Item &item, DerivedPrope
     Section special {"Special / Properties"};
 
     for (auto &property : item.properties()) {
+        // A property that belongs to an upgrade shows only while it is installed.
+        if (!item.isPropertyActive(property)) {
+            continue;
+        }
         ItemProperty type = static_cast<ItemProperty>(property.propertyName);
         switch (type) {
         case ItemProperty::AbilityBonus:
@@ -1043,9 +1038,8 @@ std::vector<std::string> buildItemDescriptionLines(const Item &item, ServicesVie
     DerivedProperties derived;
     std::vector<Section> propertySections;
 
-    // Upgradeable host templates can carry candidate/component properties in PropertiesList.
-    // Installed-upgrade-derived display needs active upgrade state, which Item does not expose yet.
-    bool renderProperties = !hasUpgradeHostMetadata(item);
+    // Upgradeable items list only the properties of their installed upgrades.
+    bool renderProperties = true;
     if (renderProperties) {
         addProperties(services, item, derived, propertySections);
     }

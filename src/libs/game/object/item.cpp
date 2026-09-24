@@ -102,6 +102,8 @@ void Item::deserializeAll(
     gff.readByte(_textureVariation, "TextureVar");
     gff.readByte(_bodyVariation, "BodyVariation");
     gff.readBool(_dropable, "Dropable");
+    gff.readBool(_infinite, "Infinite");
+    gff.readDword(_upgrades, "Upgrades");
 
     deserializeProperties(gff);
     deserializeBase(gff);
@@ -271,6 +273,9 @@ void Item::clone(const Item &from) {
     _bodyVariation = from._bodyVariation;
     _textureVariation = from._textureVariation;
     _dropable = from._dropable;
+    _upgrades = from._upgrades;
+    // A clone is an ordinary item; only a store entry is infinite.
+    _infinite = false;
     // END Serializable
 
     _baseBodyVariation = from._baseBodyVariation;
@@ -316,6 +321,24 @@ void Item::clone(const Item &from) {
 }
 
 void Item::update(float dt) {
+}
+
+std::vector<int> Item::upgradeRows() const {
+    std::vector<int> rows;
+    for (const auto &property : _properties) {
+        if (property.isUpgrade() && property.upgradeType < kMaxUpgradeRows &&
+            std::find(rows.begin(), rows.end(), property.upgradeType) == rows.end()) {
+            rows.push_back(property.upgradeType);
+        }
+    }
+    std::sort(rows.begin(), rows.end());
+    return rows;
+}
+
+bool Item::isUpgradeable() const {
+    return std::any_of(_properties.begin(), _properties.end(), [](const PropertyEntry &property) {
+        return property.isUpgrade();
+    });
 }
 
 void Item::playShotSound(int variant, glm::vec3 position) {
@@ -408,6 +431,8 @@ bool Item::isStackCompatibleWith(const Item &other) const {
            _plot == other._plot &&
            _charges == other._charges &&
            _stolen == other._stolen &&
+           _upgrades == other._upgrades &&
+           _infinite == other._infinite &&
            _modelVariation == other._modelVariation &&
            _bodyVariation == other._bodyVariation &&
            _textureVariation == other._textureVariation &&

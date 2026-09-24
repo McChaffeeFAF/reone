@@ -299,6 +299,11 @@ public:
      * included. Returns false, changing nothing, when all four are empty.
      */
     bool swapWeaponSets();
+    /**
+     * Rebuild the effects of every equipped item and its presentation, after
+     * an equipped item's properties or model changed (an upgrade assembled).
+     */
+    void refreshEquippedItems();
 
     std::shared_ptr<Item> getEquippedItem(int slot) const;
     CreatureWieldType getWieldType() const;
