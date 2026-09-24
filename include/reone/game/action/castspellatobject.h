@@ -63,6 +63,7 @@ private:
 
     void releaseConsumedItem();
     bool _targetRecorded {false};
+    bool _inRange {false};
 };
 
 } // namespace game

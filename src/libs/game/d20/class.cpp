@@ -52,6 +52,8 @@ void CreatureClass::load(const TwoDA &twoDa, int row) {
     _description = _strings.getText(twoDa.getInt(row, "description"));
     _hitdie = twoDa.getInt(row, "hitdie");
     _skillPointBase = twoDa.getInt(row, "skillpointbase");
+    _forceDie = twoDa.getInt(row, "forcedie", 0);
+    _spellCaster = twoDa.getInt(row, "spellcaster", 0) != 0;
 
     _defaultAttributes.addClassLevels(this, 1);
     _defaultAttributes.setAbilityScore(Ability::Strength, twoDa.getInt(row, "str"));
@@ -80,6 +82,7 @@ void CreatureClass::load(const TwoDA &twoDa, int row) {
 
     std::string featsPrefix(boost::to_lower_copy(twoDa.getString(row, "featstable")));
     loadFeatListValues(featsPrefix);
+    grantFeatsUpToLevel(_defaultAttributes, 1);
 
     std::string featGainPrefix(boost::to_lower_copy(twoDa.getString(row, "featgain")));
     loadFeatGains(featGainPrefix);
@@ -90,10 +93,22 @@ void CreatureClass::load(const TwoDA &twoDa, int row) {
 
 void CreatureClass::loadClassSkills(const std::string &skillsTable) {
     std::shared_ptr<TwoDA> skills(_twoDas.get(kSkillsTwoDAResRef));
+    std::vector<std::pair<int, SkillType>> recommended;
     for (int row = 0; row < skills->getRowCount(); ++row) {
         if (skills->getInt(row, skillsTable + "_class") == 1) {
             _classSkills.insert(static_cast<SkillType>(row));
         }
+        // <table>_reco ranks the skills the Recommended button fills, 1 first.
+        int priority = skills->getInt(row, skillsTable + "_reco", -1);
+        if (priority > 0) {
+            recommended.emplace_back(priority, static_cast<SkillType>(row));
+        }
+    }
+    std::stable_sort(recommended.begin(), recommended.end(), [](const auto &left, const auto &right) {
+        return left.first < right.first;
+    });
+    for (const auto &[priority, skill] : recommended) {
+        _recommendedSkills.push_back(skill);
     }
 }
 
@@ -136,9 +151,45 @@ void CreatureClass::loadFeatListValues(const std::string &featsPrefix) {
         return;
     }
 
+    std::vector<std::pair<int, FeatType>> recommended;
     for (int row = 0; row < feats->getRowCount(); ++row) {
+        auto feat = static_cast<FeatType>(row);
         int listValue = feats->getInt(row, listColumn, 4);
-        _featListValues.insert(std::make_pair(static_cast<FeatType>(row), listValue));
+        _featListValues.insert(std::make_pair(feat, listValue));
+
+        // <prefix>_granted: the class level at which the class hands the feat
+        // out automatically (-1 or blank: never).
+        int grantedLevel = feats->getInt(row, featsPrefix + "_granted", -1);
+        if (grantedLevel > 0) {
+            _grantedFeatsByLevel[grantedLevel].push_back(feat);
+        }
+        // <prefix>_recom: order in which the Recommended button picks feats.
+        int priority = feats->getInt(row, featsPrefix + "_recom", -1);
+        if (priority > 0) {
+            recommended.emplace_back(priority, feat);
+        }
+    }
+    std::stable_sort(recommended.begin(), recommended.end(), [](const auto &left, const auto &right) {
+        return left.first < right.first;
+    });
+    for (const auto &[priority, feat] : recommended) {
+        _recommendedFeats.push_back(feat);
+    }
+}
+
+std::vector<FeatType> CreatureClass::getGrantedFeats(int classLevel) const {
+    auto it = _grantedFeatsByLevel.find(classLevel);
+    return it != _grantedFeatsByLevel.end() ? it->second : std::vector<FeatType>();
+}
+
+void CreatureClass::grantFeatsUpToLevel(CreatureAttributes &attributes, int classLevel) const {
+    for (const auto &[level, feats] : _grantedFeatsByLevel) {
+        if (level > classLevel) {
+            break;
+        }
+        for (auto feat : feats) {
+            attributes.addFeat(feat);
+        }
     }
 }
 

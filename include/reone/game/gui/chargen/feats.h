@@ -108,6 +108,7 @@ private:
     void refreshIconChainSelection();
     void refreshIconChainLinks();
     void refreshListBox();
+    void applyRecommended();
     void updateCharacter();
     void toggleSelectedFeat(FeatType feat);
     void showFeatDescription(FeatType feat);

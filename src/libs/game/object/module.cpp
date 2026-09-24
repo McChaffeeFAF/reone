@@ -21,6 +21,7 @@
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/opendoor.h"
 #include "reone/game/action/startconversation.h"
+#include "reone/game/d20/feats.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/party.h"
@@ -640,50 +641,15 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
         if (isHostileToPartyLeader(*creature)) {
             actions.push_back(ContextAction(ActionType::AttackObject));
             auto weapon = leader->getEquippedItem(InventorySlots::rightWeapon);
-            if (weapon && weapon->isRanged()) {
-                if (leader->hasEffectiveFeat(FeatType::MasterPowerBlast)) {
-                    actions.push_back(ContextAction(FeatType::MasterPowerBlast));
-                } else if (leader->hasEffectiveFeat(FeatType::ImprovedPowerBlast)) {
-                    actions.push_back(ContextAction(FeatType::ImprovedPowerBlast));
-                } else if (leader->hasEffectiveFeat(FeatType::PowerBlast)) {
-                    actions.push_back(ContextAction(FeatType::PowerBlast));
-                }
-                if (leader->hasEffectiveFeat(FeatType::MasterSniperShot)) {
-                    actions.push_back(ContextAction(FeatType::MasterSniperShot));
-                } else if (leader->hasEffectiveFeat(FeatType::ImprovedSniperShot)) {
-                    actions.push_back(ContextAction(FeatType::ImprovedSniperShot));
-                } else if (leader->hasEffectiveFeat(FeatType::SniperShot)) {
-                    actions.push_back(ContextAction(FeatType::SniperShot));
-                }
-                if (leader->hasEffectiveFeat(FeatType::MultiShot)) {
-                    actions.push_back(ContextAction(FeatType::MultiShot));
-                } else if (leader->hasEffectiveFeat(FeatType::ImprovedRapidShot)) {
-                    actions.push_back(ContextAction(FeatType::ImprovedRapidShot));
-                } else if (leader->hasEffectiveFeat(FeatType::RapidShot)) {
-                    actions.push_back(ContextAction(FeatType::RapidShot));
-                }
-            } else {
-                if (leader->hasEffectiveFeat(FeatType::MasterPowerAttack)) {
-                    actions.push_back(ContextAction(FeatType::MasterPowerAttack));
-                } else if (leader->hasEffectiveFeat(FeatType::ImprovedPowerAttack)) {
-                    actions.push_back(ContextAction(FeatType::ImprovedPowerAttack));
-                } else if (leader->hasEffectiveFeat(FeatType::PowerAttack)) {
-                    actions.push_back(ContextAction(FeatType::PowerAttack));
-                }
-                if (leader->hasEffectiveFeat(FeatType::MasterCriticalStrike)) {
-                    actions.push_back(ContextAction(FeatType::MasterCriticalStrike));
-                } else if (leader->hasEffectiveFeat(FeatType::ImprovedCriticalStrike)) {
-                    actions.push_back(ContextAction(FeatType::ImprovedCriticalStrike));
-                } else if (leader->hasEffectiveFeat(FeatType::CriticalStrike)) {
-                    actions.push_back(ContextAction(FeatType::CriticalStrike));
-                }
-                if (leader->hasEffectiveFeat(FeatType::WhirlwindAttack)) {
-                    actions.push_back(ContextAction(FeatType::WhirlwindAttack));
-                } else if (leader->hasEffectiveFeat(FeatType::ImprovedFlurry)) {
-                    actions.push_back(ContextAction(FeatType::ImprovedFlurry));
-                } else if (leader->hasEffectiveFeat(FeatType::Flurry)) {
-                    actions.push_back(ContextAction(FeatType::Flurry));
-                }
+            // Attack feats come from feat.2da usetype: melee feats with a
+            // melee weapon (or none), ranged feats with a ranged weapon.
+            std::set<FeatType> owned(leader->attributes().feats());
+            auto attackFeats = selectAttackFeats(
+                owned,
+                weapon && weapon->isRanged(),
+                [this](FeatType type) { return _services.game.feats.get(type); });
+            for (auto feat : attackFeats) {
+                actions.push_back(ContextAction(feat));
             }
 
             auto &itemAttrs = _game.party().getLeader()->itemAttributes();

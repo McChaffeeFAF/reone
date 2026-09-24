@@ -84,6 +84,24 @@ public:
         const std::set<SpellType> &chosen) const = 0;
 };
 
+/**
+ * Picks up to count powers for the Recommended button: repeatedly the
+ * level-up candidate with the best (lowest) dark_recom or light_recom rank,
+ * given the powers picked before it. Powers with no rank are never picked.
+ */
+std::vector<SpellType> pickRecommendedPowers(
+    const ISpells &spells,
+    const CreatureAttributes &attributes,
+    const CreatureClass &clazz,
+    int count,
+    bool darkSide);
+
+/**
+ * ranges.2da row for a spells.2da range letter: P personal, T touch,
+ * S short, M medium, L long, W thrown. -1 for anything else.
+ */
+int getSpellRangeRow(const std::string &letter);
+
 class Spells : public ISpells, boost::noncopyable {
 public:
     Spells(

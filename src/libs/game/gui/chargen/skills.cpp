@@ -17,6 +17,8 @@
 
 #include "reone/game/gui/chargen/skills.h"
 
+#include "reone/game/d20/skills.h"
+
 #include "reone/game/gui/chargen/iconselection.h"
 
 #include "reone/game/d20/classes.h"
@@ -77,8 +79,10 @@ void CharGenSkills::onGUILoaded() {
     _controls.SECURITY_POINTS_BTN->setDisabled(true);
     _controls.TREAT_INJURY_POINTS_BTN->setDisabled(true);
 
-    _controls.BTN_RECOMMENDED->setDisabled(true);
     _controls.COST_POINTS_LBL->setTextMessage("");
+    _controls.BTN_RECOMMENDED->setOnClick([this]() {
+        applyRecommended();
+    });
 
     _controls.BTN_ACCEPT->setOnClick([this]() {
         updateCharacter();
@@ -186,6 +190,8 @@ void CharGenSkills::reset(bool newGame) {
     } else {
         _attributes = attributes;
     }
+    _baseRanks = _attributes.skillRanks();
+    _initialPoints = _points;
 
     refreshControls();
 }
@@ -230,6 +236,29 @@ bool CharGenSkills::canIncreaseSkill(SkillType skill) const {
     int pointCost = creatureClass->isClassSkill(skill) ? 1 : 2;
 
     return _points >= pointCost && _attributes.getSkillRank(skill) < maxSkillRank;
+}
+
+void CharGenSkills::applyRecommended() {
+    // Start over from the ranks and points the screen opened with.
+    const CreatureAttributes &attributes = _charGen.character().attributes;
+    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
+    if (!clazz) {
+        return;
+    }
+    std::map<SkillType, int> ranks(_baseRanks);
+    _points = allocateRecommendedSkills(
+        clazz->recommendedSkills(),
+        ranks,
+        _initialPoints,
+        [this](SkillType skill) { return getPointCost(skill); },
+        [this, &clazz](SkillType skill) {
+            int maxClassSkillRank = _allocationLevel + 3;
+            return clazz->isClassSkill(skill) ? maxClassSkillRank : maxClassSkillRank / 2;
+        });
+    for (auto &[skill, rank] : ranks) {
+        _attributes.setSkillRank(skill, rank);
+    }
+    refreshControls();
 }
 
 void CharGenSkills::updateCharacter() {

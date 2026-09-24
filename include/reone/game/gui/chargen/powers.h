@@ -105,6 +105,7 @@ private:
     void refreshIconChain();
     void refreshIconChainSelection();
     void refreshIconChainLinks(const std::map<SpellType, glm::ivec2> &positions);
+    void applyRecommended();
     void updateCharacter();
     void toggleSelectedPower(SpellType power);
     void removeInvalidSelectedPowers();

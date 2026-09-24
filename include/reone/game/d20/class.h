@@ -83,6 +83,36 @@ public:
         return listValue == 0 || listValue == 1;
     }
 
+    /**
+     * Force points the class adds per class level (classes.2da forcedie).
+     * Zero for classes that are not spellcasters.
+     */
+    int forcePointsPerLevel() const { return _spellCaster ? _forceDie : 0; }
+    bool isSpellCaster() const { return _spellCaster; }
+
+    /**
+     * @return feats the class grants automatically on reaching exactly the
+     *         given class level (feat.2da <prefix>_granted)
+     */
+    std::vector<FeatType> getGrantedFeats(int classLevel) const;
+
+    /**
+     * Adds every feat the class grants at class levels 1..classLevel.
+     */
+    void grantFeatsUpToLevel(CreatureAttributes &attributes, int classLevel) const;
+
+    /**
+     * @return feats in the class's recommended order (feat.2da <prefix>_recom,
+     *         1 first); feats without a recommendation are omitted
+     */
+    const std::vector<FeatType> &recommendedFeats() const { return _recommendedFeats; }
+
+    /**
+     * @return skills in the class's recommended order (skills.2da <table>_reco,
+     *         1 first); skills without a recommendation are omitted
+     */
+    const std::vector<SkillType> &recommendedSkills() const { return _recommendedSkills; }
+
 private:
     ClassType _type;
     std::string _name;
@@ -92,6 +122,11 @@ private:
     int _skillPointBase {0};
     std::unordered_set<SkillType> _classSkills;
     std::unordered_map<FeatType, int> _featListValues;
+    std::map<int, std::vector<FeatType>> _grantedFeatsByLevel;
+    std::vector<FeatType> _recommendedFeats;
+    std::vector<SkillType> _recommendedSkills;
+    int _forceDie {0};
+    bool _spellCaster {false};
     std::unordered_map<int, SavingThrows> _savingThrowsByLevel;
     std::unordered_map<int, int> _featGainsByLevel;
     std::unordered_map<int, int> _powerGainsByLevel;

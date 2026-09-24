@@ -148,10 +148,65 @@ static SpellType getChainRoot(
     return result;
 }
 
+std::vector<SpellType> pickRecommendedPowers(
+    const ISpells &spells,
+    const CreatureAttributes &attributes,
+    const CreatureClass &clazz,
+    int count,
+    bool darkSide) {
+
+    std::vector<SpellType> result;
+    std::set<SpellType> chosen;
+    while (static_cast<int>(result.size()) < count) {
+        std::optional<SpellType> best;
+        int bestRank = 0;
+        for (auto type : spells.getLevelUpCandidates(attributes, clazz, chosen)) {
+            auto spell = spells.get(type);
+            int rank = spell ? (darkSide ? spell->darkRecommendation : spell->lightRecommendation) : 0;
+            if (rank > 0 && (!best || rank < bestRank)) {
+                best = type;
+                bestRank = rank;
+            }
+        }
+        if (!best) {
+            break;
+        }
+        result.push_back(*best);
+        chosen.insert(*best);
+    }
+    return result;
+}
+
+int getSpellRangeRow(const std::string &letter) {
+    // ranges.2da labels these rows SpellRngPers, SpellRngTouch, SpellRngShrt,
+    // SpellRngMed, SpellRngLng and SpellRngThrow.
+    std::string key(boost::to_upper_copy(letter));
+    if (key == "P") {
+        return 0;
+    }
+    if (key == "T") {
+        return 1;
+    }
+    if (key == "S") {
+        return 2;
+    }
+    if (key == "M") {
+        return 3;
+    }
+    if (key == "L") {
+        return 4;
+    }
+    if (key == "W") {
+        return 19;
+    }
+    return -1;
+}
+
 void Spells::init() {
     std::shared_ptr<TwoDA> spells(_twoDas.get("spells"));
     if (!spells)
         return;
+    std::shared_ptr<TwoDA> ranges(_twoDas.get("ranges"));
 
     for (int row = 0; row < spells->getRowCount(); ++row) {
         SpellType type = static_cast<SpellType>(row);
@@ -199,6 +254,12 @@ void Spells::init() {
         spell->castTime = castTime;
         spell->itemTargeting = itemTargeting;
         spell->hostile = hostile;
+        int rangeRow = getSpellRangeRow(spells->getString(row, "range"));
+        if (ranges && rangeRow >= 0 && rangeRow < ranges->getRowCount()) {
+            spell->range = ranges->getFloat(rangeRow, "primaryrange", 0.0f);
+        }
+        spell->darkRecommendation = spells->getInt(row, "dark_recom", 0);
+        spell->lightRecommendation = spells->getInt(row, "light_recom", 0);
         spell->projModel = projModel.empty() ? nullptr : _models.get(projModel);
         _spells.insert(std::make_pair(type, std::move(spell)));
     }

@@ -3294,9 +3294,19 @@ static Variable GetIsPlayableRacialType(const std::vector<Variable> &args, const
     auto oCreature = getObject(args, 0, ctx);
 
     // Transform
+    auto creature = std::dynamic_pointer_cast<Creature>(oCreature);
 
     // Execute
-    throw RoutineNotImplementedException("GetIsPlayableRacialType");
+    // racialtypes.2da playerrace marks the races a player character may be.
+    if (!creature) {
+        return Variable::ofInt(0);
+    }
+    auto racialTypes = ctx.services.resource.twoDas.get("racialtypes");
+    int row = static_cast<int>(creature->racialType());
+    bool playable = racialTypes &&
+                    row >= 0 && row < racialTypes->getRowCount() &&
+                    racialTypes->getInt(row, "playerrace", 0) != 0;
+    return Variable::ofInt(playable ? 1 : 0);
 }
 
 static Variable JumpToLocation(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3321,7 +3331,7 @@ static Variable GetSkillRank(const std::vector<Variable> &args, const RoutineCon
     auto target = checkCreature(oTarget);
 
     // Execute
-    return Variable::ofInt(target->attributes().getSkillRank(skill));
+    return Variable::ofInt(target->getSkillValue(skill));
 }
 
 static Variable GetAttackTarget(const std::vector<Variable> &args, const RoutineContext &ctx) {

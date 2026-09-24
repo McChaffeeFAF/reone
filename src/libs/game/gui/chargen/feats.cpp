@@ -136,7 +136,24 @@ void CharGenFeats::onGUILoaded() {
         activateFocusedFeat();
     });
     _controls.BTN_SELECT->setDisabled(true);
-    _controls.BTN_RECOMMENDED->setDisabled(true);
+    _controls.BTN_RECOMMENDED->setOnClick([this]() {
+        applyRecommended();
+    });
+}
+
+void CharGenFeats::applyRecommended() {
+    const CreatureAttributes &attributes = _charGen.character().attributes;
+    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
+    if (!clazz) {
+        return;
+    }
+    _selectedFeats.clear();
+    for (auto feat : pickRecommendedFeats(_services.game.feats, attributes, *clazz, _points)) {
+        _selectedFeats.insert(feat);
+    }
+    refreshSelectionControls();
+    refreshIconChainSelection();
+    refreshListBox();
 }
 
 void CharGenFeats::reset(bool levelUp) {
@@ -151,7 +168,7 @@ void CharGenFeats::reset(bool levelUp) {
 
     refreshControls();
     _controls.BTN_SELECT->setDisabled(true);
-    _controls.BTN_RECOMMENDED->setDisabled(true);
+    _controls.BTN_RECOMMENDED->setDisabled(_points <= 0);
 }
 
 void CharGenFeats::loadDisplayEntries() {

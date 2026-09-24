@@ -108,6 +108,14 @@ int CreatureAttributes::getAggregateHitDie() const {
     return result;
 }
 
+int CreatureAttributes::getAggregateForceDie() const {
+    int result = 0;
+    for (auto &pair : _classLevels) {
+        result += pair.second * pair.first->forcePointsPerLevel();
+    }
+    return result;
+}
+
 int CreatureAttributes::getPermanentMaxHitPoints(int baseHitPoints) const {
     const int level = getAggregateLevel();
     if (level <= 0) {

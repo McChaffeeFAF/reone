@@ -70,6 +70,8 @@ public:
 
     CharacterGeneration(Game &game, ServicesView &services);
 
+    Type type() const { return _type; }
+
     bool handle(const input::Event &event) override;
     void update(float dt) override;
     void render() override;

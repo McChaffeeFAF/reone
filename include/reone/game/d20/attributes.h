@@ -59,6 +59,12 @@ public:
      */
     int getAggregateHitDie() const;
 
+    /**
+     * @return base force points from class levels: forcedie per level of
+     *         every spellcaster class (ability modifiers not included)
+     */
+    int getAggregateForceDie() const;
+
     /** Derive permanent runtime vitality from a serialized base maximum. */
     int getPermanentMaxHitPoints(int baseHitPoints) const;
 

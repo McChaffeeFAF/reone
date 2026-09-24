@@ -64,6 +64,17 @@ public:
     virtual std::vector<FeatDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &attributes, const CreatureClass &clazz) const = 0;
 };
 
+/**
+ * Picks up to count feats for the Recommended button: the class's
+ * recommended feats in order, each taken when it is a level-up candidate
+ * given the feats picked before it.
+ */
+std::vector<FeatType> pickRecommendedFeats(
+    const IFeats &feats,
+    const CreatureAttributes &attributes,
+    const CreatureClass &clazz,
+    int count);
+
 class Feats : public IFeats, boost::noncopyable {
 public:
     Feats(

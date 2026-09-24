@@ -53,6 +53,9 @@ struct Spell {
     float castTime {0.0f};
     uint32_t itemTargeting {0};
     bool hostile {false};
+    float range {0.0f};          // spells.2da range letter resolved through ranges.2da (0: personal / unknown)
+    int darkRecommendation {0};  // spells.2da dark_recom: Recommended order for dark-side characters (1 first)
+    int lightRecommendation {0}; // spells.2da light_recom: the same for light-side characters
     std::shared_ptr<graphics::Model> projModel;
 
     std::optional<int> getClassLevelRequirement(ClassType clazz) const {
