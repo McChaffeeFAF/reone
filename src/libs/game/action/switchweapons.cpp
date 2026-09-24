@@ -17,14 +17,51 @@
 
 #include "reone/game/action/switchweapons.h"
 
+#include "reone/game/action/attackobject.h"
+#include "reone/game/game.h"
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
 void SwitchWeaponsAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
-    // TODO: implement
-
+    auto *creature = dyn_cast<Creature>(&actor);
+    if (!creature || !creature->isRuntimeLive() || creature->isDead() ||
+        _game.isConversationActive()) {
+        complete();
+        return;
+    }
+    creature->swapWeaponSets();
     complete();
+
+    if (!creature->isInCombat()) {
+        return;
+    }
+    auto target = creature->getAttackTarget();
+    if (!target || !target->isRuntimeLive() || target->isDead() || target->id() == creature->id()) {
+        return;
+    }
+    for (const auto &queued : creature->actions()) {
+        if (queued.get() != this && queued->type() == ActionType::AttackObject) {
+            return;
+        }
+    }
+    auto attack = _game.newAction<AttackObjectAction>(target);
+    attack->setUserAction(isUserAction());
+    creature->addAction(std::move(attack));
+}
+
+void requestWeaponSwitch(Game &game, Creature &creature) {
+    if (!creature.isRuntimeLive() || creature.isDead() || game.isConversationActive()) {
+        return;
+    }
+    auto action = game.newAction<SwitchWeaponsAction>();
+    action->setUserAction(true);
+    if (!creature.isInCombat()) {
+        creature.clearAllActions();
+    }
+    creature.addAction(std::move(action));
 }
 
 } // namespace game

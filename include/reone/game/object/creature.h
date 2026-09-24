@@ -249,6 +249,13 @@ public:
 
     bool isSlotEquipped(int slot) const;
 
+    /**
+     * Exchange the two weapon sets: the items in the main- and off-hand slots
+     * trade places with those in the second set's slots, empty slots
+     * included. Returns false, changing nothing, when all four are empty.
+     */
+    bool swapWeaponSets();
+
     std::shared_ptr<Item> getEquippedItem(int slot) const;
     CreatureWieldType getWieldType() const;
 
