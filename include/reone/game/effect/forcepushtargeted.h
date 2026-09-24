@@ -34,6 +34,9 @@ public:
 
     void applyTo(Object &object) override;
 
+    /** How far the push throws a creature, metres. */
+    static constexpr float kPushDistance = 3.0f;
+
 private:
     std::shared_ptr<Location> _centre;
     bool _ignoreTestDirectLine;

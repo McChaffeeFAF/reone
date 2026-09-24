@@ -17,13 +17,31 @@
 
 #include "reone/game/action/equipmostdamagingranged.h"
 
+#include "reone/game/action/equipitem.h"
+#include "reone/game/game.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/weaponchoice.h"
+
 namespace reone {
 
 namespace game {
 
 void EquipMostDamagingRangedAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
-    // TODO: implement
-
+    // Pick the most damaging ranged weapon the creature owns (else the most
+    // damaging of the other kind) and hand it to the ordinary equip path.
+    // _versus is accepted but the ranking is not per-target.
+    auto *creature = dyn_cast<Creature>(&actor);
+    if (!creature) {
+        complete();
+        return;
+    }
+    auto choice = chooseMostDamagingWeapon(*creature, WeaponKind::Ranged, false);
+    if (!choice || creature->getEquippedItem(choice->slot) == choice->item) {
+        complete();
+        return;
+    }
+    auto equip = _game.newAction<EquipItemAction>(choice->item, choice->slot, false);
+    equip->execute(equip, actor, dt);
     complete();
 }
 

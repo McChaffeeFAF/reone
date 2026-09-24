@@ -91,6 +91,15 @@ void MapMenu::render() {
 
 void MapMenu::refreshControls() {
     _controls.LBL_Area->setTextMessage(_game.module()->area()->localizedName());
+
+    // SetReturnStrref decides whether the "return to base" button is offered
+    // and what it says. The trip it would start is not wired up yet, so the
+    // button stays disabled.
+    const auto &returnOption = _game.module()->returnOption();
+    _controls.BTN_RETURN->setVisible(returnOption.show);
+    if (returnOption.show && returnOption.strref > 0) {
+        _controls.BTN_RETURN->setTextMessage(_services.resource.strings.getText(returnOption.strref));
+    }
     _notes.clear();
 
     for (auto &object : _game.module()->area()->getObjectsByType(ObjectType::Waypoint)) {

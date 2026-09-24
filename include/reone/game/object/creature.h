@@ -197,6 +197,31 @@ public:
     int serializedCurrentHitPoints() const;
     void setMovementRestricted(bool restricted) { _movementRestricted = restricted; }
     void setImmortal(bool immortal) { _immortal = immortal; }
+
+    // Death handling (SetIsDestroyable). Defaults: destroyable, raiseable,
+    // not selectable when dead.
+    bool isDestroyable() const { return _destroyable; }
+    bool isRaiseable() const { return _raiseable; }
+    bool isSelectableWhenDead() const { return _selectableWhenDead; }
+    void setDestroyable(bool destroyable, bool raiseable, bool selectableWhenDead);
+
+    /**
+     * Bring a dead, raiseable creature back to life with hpPercent of its
+     * maximum hit points (at least 1). Returns false when there was nothing
+     * to raise.
+     */
+    bool resurrect(int hpPercent);
+
+    /**
+     * Script control of the lightsaber blades (SetLightsaberPowered). While an
+     * override stands, the game's own power changes keep the overridden state.
+     */
+    void setLightsaberPowerOverride(bool override, bool powered, bool showTransition);
+    std::optional<bool> lightsaberPowerOverride() const { return _lightsaberPowerOverride; }
+
+    /** Held in the choke pose by a Choke effect. */
+    bool isChoked() const;
+
     void setAIStyle(NPCAIStyle style) { _aiStyle = style; }
     void setAssignedPuppet(int puppet) { _assignedPuppet = puppet; }
     void setPuppet(bool puppet) { _puppet = puppet; }
@@ -605,6 +630,11 @@ private:
     std::shared_ptr<audio::AudioSource> _audioSourceFootstep;
     bool _lightsaberIdlePowerDownPending {false};
     Timer _lightsaberIdlePowerDownTimer;
+    std::optional<bool> _lightsaberPowerOverride;
+
+    bool _destroyable {true};
+    bool _raiseable {true};
+    bool _selectableWhenDead {false};
 
     // Animation
 

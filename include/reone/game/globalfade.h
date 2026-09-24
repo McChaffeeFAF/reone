@@ -40,6 +40,8 @@ public:
     void update(float dt);
 
     void holdForDialog() { _hold = true; }
+    /** Drop a fade-in held for a dialog, fading in over 1 s (ResetDialogState). */
+    void releaseDialogHold() { consumeHold(); }
     void lockUntilScript() { _locked = true; }
     void setMovieOverride(bool active) { _movieOverride = active; }
 

@@ -217,6 +217,8 @@ public:
 
     void addAction(std::shared_ptr<Action> action);
     void addActionOnTop(std::shared_ptr<Action> action);
+    /** Drop queued random walks: any new command replaces them. */
+    void removeRandomWalks(const Action &incoming);
     void delayAction(std::shared_ptr<Action> action, float seconds);
 
     bool hasUserActionsPending(const Action *excluded = nullptr) const;

@@ -32,8 +32,16 @@ public:
     }
 
     void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
     void retireAreaRuntime(
         const std::set<const Object *> &retainedObjects) override;
+
+    /** True when this link, or a link nested in it, carries an effect of `type`. */
+    bool containsType(EffectType type) const;
+
+    const std::shared_ptr<Effect> &childEffect() const { return _childEffect; }
+    const std::shared_ptr<Effect> &parentEffect() const { return _parentEffect; }
 
 private:
     std::shared_ptr<Effect> _childEffect;

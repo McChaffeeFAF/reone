@@ -64,6 +64,9 @@ public:
     void openMap();
     void openOptions();
 
+    /** The page shown, or None before any page is open. */
+    InGameMenuTab activeTab() const;
+
     std::shared_ptr<gui::Button> getBtnChange2();
     std::shared_ptr<gui::Button> getBtnChange3();
 

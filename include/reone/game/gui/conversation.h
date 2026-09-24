@@ -58,6 +58,13 @@ public:
 
     CameraType getCamera(int &cameraId) const;
 
+    /**
+     * SetDialogPlaceableCamera: show static camera `cameraId` until the next
+     * entry loads, whatever the current entry asks for.
+     */
+    void setPlaceableCamera(int cameraId) { _placeableCamera = cameraId; }
+    std::optional<int> placeableCamera() const { return _placeableCamera; }
+
     void pause();
 
     // Picks the reply shown at list row `row`, exactly as clicking it does.
@@ -103,6 +110,7 @@ protected:
     std::shared_ptr<graphics::Model> _cameraModel;
     std::shared_ptr<graphics::LipAnimation> _lipAnimation;
     const resource::Dialog::EntryReply *_currentEntry {nullptr};
+    std::optional<int> _placeableCamera;
     bool _entryEnded {false};
     bool _paused {false};
 

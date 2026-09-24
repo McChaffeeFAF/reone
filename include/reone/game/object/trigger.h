@@ -71,6 +71,8 @@ public:
 
     bool isIn(const glm::vec2 &point) const;
     bool isTenant(const std::shared_ptr<Object> &object) const;
+    /** Objects currently inside the trigger (unordered). */
+    const std::set<std::shared_ptr<Object>> &tenants() const { return _tenants; }
     bool isActive() const;
     bool isLinkedDoorTransition() const { return _linkedDoorTransition; }
     bool acceptsTransitionActivator(const std::shared_ptr<Object> &activator) const;

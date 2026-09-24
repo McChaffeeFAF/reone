@@ -42,11 +42,20 @@ public:
     }
 
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
+    void cancel(std::shared_ptr<Action> self, Object &actor) override;
+
+    /** The flee point, once chosen. */
+    const std::optional<glm::vec3> &destination() const { return _destination; }
 
 private:
     std::shared_ptr<Object> _fleeFrom;
     bool _run;
     float _moveAwayRange;
+    bool _started {false};
+    std::optional<glm::vec3> _destination;
+    glm::vec3 _fleeOrigin {0.0f};
+
+    std::optional<glm::vec3> chooseDestination(const Object &actor) const;
 };
 
 } // namespace game

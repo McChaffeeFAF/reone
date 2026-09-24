@@ -450,6 +450,7 @@ static Variable EffectBeam(const std::vector<Variable> &args, const RoutineConte
 
     // Execute
     auto effect = ctx.game.newEffect<BeamEffect>(nBeamVisualEffect, std::move(oEffector), bodyPart, missEffect);
+    effect->setImpactVisual(ctx.game.newEffect<VisualEffect>(nBeamVisualEffect, missEffect, ctx.services));
     return Variable::ofEffect(std::move(effect));
 }
 

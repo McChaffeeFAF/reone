@@ -17,6 +17,8 @@
 
 #include "reone/game/object.h"
 
+#include "reone/game/effect/linkeffects.h"
+
 #include <exception>
 #include <sstream>
 #include <typeinfo>
@@ -646,11 +648,34 @@ void Object::clearAllActions(bool force) {
     }
 }
 
+void Object::removeRandomWalks(const Action &incoming) {
+    // "All commands will remove a RandomWalk() from the action queue"
+    // (nwscript.nss), a new random walk included.
+    auto executing = _executingAction.lock();
+    for (auto it = _actions.begin(); it != _actions.end();) {
+        const std::shared_ptr<Action> &queued = *it;
+        if (queued->type() != ActionType::RandomWalk || queued.get() == &incoming) {
+            ++it;
+            continue;
+        }
+        queued->cancel(queued, *this);
+        queued->markCancelled();
+        if (queued == executing) {
+            // Still on the call stack: finish it and let the queue drop it.
+            queued->complete();
+            ++it;
+        } else {
+            it = _actions.erase(it);
+        }
+    }
+}
+
 void Object::addAction(std::shared_ptr<Action> action) {
     if (!isRuntimeLive()) return;
     if (auto conversation = dyn_cast<StartConversationAction>(action)) {
         conversation->admit();
     }
+    removeRandomWalks(*action);
     _actions.push_back(std::move(action));
 }
 
@@ -659,6 +684,7 @@ void Object::addActionOnTop(std::shared_ptr<Action> action) {
     if (auto conversation = dyn_cast<StartConversationAction>(action)) {
         conversation->admit();
     }
+    removeRandomWalks(*action);
     _actions.push_front(std::move(action));
 }
 
@@ -1152,8 +1178,16 @@ bool Object::hasEffect(EffectType type) const {
         _effects.begin(),
         _effects.end(),
         [type](const EffectInstance &applied) {
-            return applied.hasLiveRuntimeSource() &&
-                   applied.type() == type;
+            if (!applied.hasLiveRuntimeSource()) {
+                return false;
+            }
+            if (applied.type() == type) {
+                return true;
+            }
+            // A linked effect carries its children's types (a linked stun
+            // still stops the creature acting).
+            auto link = std::dynamic_pointer_cast<LinkEffectsEffect>(applied.effect);
+            return link && link->containsType(type);
         });
 }
 

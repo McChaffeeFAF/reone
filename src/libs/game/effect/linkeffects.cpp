@@ -21,8 +21,46 @@ namespace reone {
 
 namespace game {
 
+// A link applies, lasts and is removed as one: both effects go on with it
+// and come off with it. Instant children (e.g. damage) take effect at apply.
 void LinkEffectsEffect::applyTo(Object &object) {
-    // TODO: implement
+    for (const auto &effect : {_childEffect, _parentEffect}) {
+        if (effect) {
+            effect->applyTo(object);
+        }
+    }
+}
+
+bool LinkEffectsEffect::onApply(Object &object, const EffectInstance &instance) {
+    for (const auto &effect : {_childEffect, _parentEffect}) {
+        if (effect) {
+            effect->onApply(object, instance);
+        }
+    }
+    return true;
+}
+
+void LinkEffectsEffect::onRemove(Object &object, const EffectInstance &instance) {
+    for (const auto &effect : {_parentEffect, _childEffect}) {
+        if (effect) {
+            effect->onRemove(object, instance);
+        }
+    }
+}
+
+bool LinkEffectsEffect::containsType(EffectType type) const {
+    for (const auto &effect : {_childEffect, _parentEffect}) {
+        if (!effect) {
+            continue;
+        }
+        if (effect->type() == type) {
+            return true;
+        }
+        if (auto link = std::dynamic_pointer_cast<LinkEffectsEffect>(effect); link && link->containsType(type)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void LinkEffectsEffect::retireAreaRuntime(

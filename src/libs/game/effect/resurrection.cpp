@@ -17,12 +17,18 @@
 
 #include "reone/game/effect/resurrection.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
 void ResurrectionEffect::applyTo(Object &object) {
-    // TODO: implement
+    // A dead, raiseable creature comes back with 1 HP, or with the TSL
+    // percentage of its maximum. The living are left alone.
+    if (auto *creature = dyn_cast<Creature>(&object)) {
+        creature->resurrect(_hpPercent);
+    }
 }
 
 } // namespace game

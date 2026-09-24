@@ -492,7 +492,7 @@ void Party::awardXP(int amount, XPSource source) {
         // Combat rewards are intentionally silent in the Status Summary.
         break;
     case XPSource::Stealth:
-        // Stealth accounting and presentation are implemented in a later slice.
+        _game.submitStatusSummary(StatusSummaryCategory::StealthXP, amount);
         break;
     }
 }
