@@ -47,7 +47,10 @@ enum class EquipmentCandidateReason {
     WeaponRequiresEmptyPairedSlot,
     IncompatibleWithMainHand,
     IncompatibleWithOffHand,
-    MainHandWeaponClearsOffHand
+    MainHandWeaponClearsOffHand,
+    MissingRequiredFeat,
+    WrongBodyType,
+    SubraceDenied
 };
 
 struct EquipmentCandidateDecision {
@@ -71,6 +74,12 @@ struct EquipmentSlotActivationDecision {
     int pairedSlot {-1};
     EquipmentSlotActivationReason reason {EquipmentSlotActivationReason::None};
 };
+
+/**
+ * baseitems.2da use limits: every reqfeat the item lists, droidorhuman
+ * (1 non-droids only, 2 droids only) and the denysubrace mask.
+ */
+EquipmentCandidateReason getItemUseRestriction(const Creature &creature, const Item &item);
 
 bool isMainHandWeaponSlot(int slot);
 bool isOffHandWeaponSlot(int slot);

@@ -343,10 +343,14 @@ void CharacterGeneration::finish() {
         ClassType classType = _character.attributes.getEffectiveClass();
         std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(classType));
         _character.attributes.addClassLevels(clazz.get(), 1);
+        // Feats the class hands out at the new class level (feat.2da <prefix>_granted).
+        clazz->grantFeatsUpToLevel(_character.attributes, _character.attributes.getClassLevel(classType));
         std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
         partyLeader->attributes() = _character.attributes;
         partyLeader->setMaxHitPoints(
             partyLeader->hitPoints() + clazz->hitdie());
+        // Spellcaster classes add their force die per level (classes.2da forcedie).
+        partyLeader->addBaseForcePoints(clazz->forcePointsPerLevel());
         _game.openInGame();
     } else {
         // Character preview objects belong to the pre-playable character-

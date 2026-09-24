@@ -132,6 +132,14 @@ public:
     FeatType weaponSpecializationFeat() const { return _weaponSpecializationFeat; }
     int baseDefense() const { return _baseDefense; }
     int maxDexterityBonus() const { return _maxDexterityBonus; }
+    int armorCheckPenalty() const { return _armorCheckPenalty; }
+
+    /** Feats a creature needs, all of them, to equip the item (baseitems reqfeat0..). */
+    const std::vector<FeatType> &requiredFeats() const { return _requiredFeats; }
+    /** baseitems droidorhuman: 0 anyone, 1 non-droids only, 2 droids only. */
+    int droidOrHuman() const { return _droidOrHuman; }
+    /** baseitems denysubrace: bit (1 << subrace) set denies that subrace. */
+    uint32_t denySubraceMask() const { return _denySubraceMask; }
     ACBonus acBonusType() const { return _acBonusType; }
     std::optional<SpellType> activateSpell() const { return _activateSpell; }
     int activateSpellCost() const { return _activateSpellCost; }
@@ -201,6 +209,10 @@ private:
     FeatType _weaponSpecializationFeat {FeatType::Invalid};
     int _baseDefense {0};
     int _maxDexterityBonus {-1};
+    int _armorCheckPenalty {0};
+    std::vector<FeatType> _requiredFeats;
+    int _droidOrHuman {0};
+    uint32_t _denySubraceMask {0};
     ACBonus _acBonusType {ACBonus::Invalid};
 
     std::optional<SpellType> _activateSpell;

@@ -17,6 +17,8 @@
 
 #include "reone/game/object/creature.h"
 
+#include "reone/game/d20/skills.h"
+
 #include <array>
 
 #include "reone/audio/di/services.h"
@@ -1033,6 +1035,40 @@ void Creature::initializeGeneratedVitality() {
     _maxHitPoints = derivePermanentMaxHitPoints();
     _currentHitPoints = _maxHitPoints;
     updateDeathFromCurrentHitPoints();
+    _forcePoints = 0;
+    _currentForce = 0;
+    addBaseForcePoints(_attributes.getAggregateForceDie());
+}
+
+int Creature::getSkillValue(SkillType skill) const {
+    SkillUser user;
+    user.ranks = _attributes.getSkillRank(skill);
+    user.droid = _race == RacialType::Droid;
+    user.partyMember = _game.party().isMember(*this);
+    if (auto armor = getEquippedItem(InventorySlots::body)) {
+        user.armorCheckPenalty = armor->armorCheckPenalty();
+    }
+    std::shared_ptr<Skill> info(_services.game.skills.get(skill));
+    if (!info) {
+        return user.ranks;
+    }
+    user.keyAbilityModifier = getEffectiveAbilityModifier(info->keyAbility);
+    return computeSkillValue(*info, user);
+}
+
+void Creature::drainForcePoints(int amount) {
+    _currentForce = static_cast<int16_t>(std::max(0, _currentForce - std::max(0, amount)));
+}
+
+void Creature::addBaseForcePoints(int amount) {
+    auto clampShort = [](int value) {
+        return static_cast<int16_t>(std::clamp(
+            value,
+            0,
+            static_cast<int>(std::numeric_limits<int16_t>::max())));
+    };
+    _forcePoints = clampShort(_forcePoints + amount);
+    _currentForce = clampShort(_currentForce + amount);
 }
 
 void Creature::damage(

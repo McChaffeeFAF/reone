@@ -212,6 +212,51 @@ static bool hasOwnedChainMember(
     return false;
 }
 
+std::vector<FeatType> pickRecommendedFeats(
+    const IFeats &feats,
+    const CreatureAttributes &attributes,
+    const CreatureClass &clazz,
+    int count) {
+
+    std::vector<FeatType> result;
+    CreatureAttributes effective(attributes);
+    for (auto feat : clazz.recommendedFeats()) {
+        if (static_cast<int>(result.size()) >= count) {
+            break;
+        }
+        if (feats.isLevelUpCandidate(feat, effective, clazz)) {
+            result.push_back(feat);
+            effective.addFeat(feat);
+        }
+    }
+    return result;
+}
+
+std::vector<FeatType> selectAttackFeats(
+    const std::set<FeatType> &owned,
+    bool rangedWeapon,
+    const std::function<std::shared_ptr<Feat>(FeatType)> &lookup) {
+
+    std::vector<FeatType> result;
+    int wanted = rangedWeapon ? 1 : 0;
+    for (FeatType type : owned) {
+        auto feat = lookup(type);
+        if (!feat || feat->useType != wanted) {
+            continue;
+        }
+        // Blank successor cells read as 0, so the successor only counts when
+        // it is an attack feat of the same kind.
+        if (isValidFeat(feat->successor) && feat->successor != type && owned.count(feat->successor) > 0) {
+            auto next = lookup(feat->successor);
+            if (next && next->useType == wanted) {
+                continue;
+            }
+        }
+        result.push_back(type);
+    }
+    return result;
+}
+
 void Feats::init() {
     std::shared_ptr<TwoDA> feats(_twoDas.get("feat"));
     if (!feats) {
@@ -243,6 +288,7 @@ void Feats::init() {
         feat->category = category;
         feat->maxCR = maxCR;
         feat->exclusion = exclusion;
+        feat->useType = feats->getInt(row, "usetype", -1);
         _feats.insert(std::make_pair(static_cast<FeatType>(row), std::move(feat)));
     }
 }

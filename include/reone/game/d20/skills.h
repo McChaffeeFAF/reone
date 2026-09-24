@@ -33,6 +33,20 @@ class Textures;
 
 namespace game {
 
+/**
+ * Spends points on skills in the given recommended order: each skill is
+ * raised to its maximum rank before the next is considered.
+ *
+ * @param ranks current ranks, updated in place
+ * @return points left over
+ */
+int allocateRecommendedSkills(
+    const std::vector<SkillType> &order,
+    std::map<SkillType, int> &ranks,
+    int points,
+    const std::function<int(SkillType)> &pointCost,
+    const std::function<int(SkillType)> &maxRank);
+
 class ISkills {
 public:
     virtual ~ISkills() = default;

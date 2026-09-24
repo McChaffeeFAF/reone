@@ -68,6 +68,8 @@ protected:
 
     void load(std::shared_ptr<TwoDA> table) {
         EXPECT_CALL(twoDas, get("spells")).WillOnce(Return(std::move(table)));
+        // Spells::init also resolves range letters through ranges.2da.
+        EXPECT_CALL(twoDas, get("ranges")).Times(AnyNumber());
         spells = std::make_unique<Spells>(textures, audioClips, models, strings, twoDas);
         spells->init();
     }

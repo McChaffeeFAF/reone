@@ -107,7 +107,9 @@ private:
 
     CharacterGeneration &_charGen;
     CreatureAttributes _attributes;
+    std::map<SkillType, int> _baseRanks;
     int _points {0};
+    int _initialPoints {0};
     int _allocationLevel {1};
 
     void onGUILoaded() override;
@@ -162,6 +164,7 @@ private:
     }
 
     void refreshControls();
+    void applyRecommended();
     void updateCharacter();
 
     bool canIncreaseSkill(SkillType skill) const;

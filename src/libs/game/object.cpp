@@ -1052,6 +1052,24 @@ size_t Object::removeEffectsById(EffectId id) {
 }
 
 void Object::updateEffects(float dt) {
+    // Periodic payloads (poison) run first. They may apply new effects to this
+    // object, so each one sees a copy and removals are made by id afterwards.
+    std::vector<EffectId> finished;
+    size_t count = _effects.size();
+    for (size_t i = 0; i < count && i < _effects.size(); ++i) {
+        std::shared_ptr<Effect> payload(_effects[i].effect);
+        if (!payload) {
+            continue;
+        }
+        EffectInstance instance(_effects[i]);
+        if (!payload->onUpdate(*this, instance, dt)) {
+            finished.push_back(instance.id);
+        }
+    }
+    for (EffectId id : finished) {
+        removeEffectsById(id);
+    }
+
     for (auto it = _effects.begin(); it != _effects.end();) {
         EffectInstance &effect = *it;
         const bool retiredEquippedSource =

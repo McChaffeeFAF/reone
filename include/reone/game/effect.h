@@ -91,12 +91,13 @@ public:
 
     virtual void applyTo(Object &object);
     virtual bool onApply(Object &object, const EffectInstance &instance);
-
-    // Status icon row (effecticon.2da) shown for this effect, set by the
-    // SetEffectIcon routine; 0 means none. Presentation only.
-    int icon() const { return _icon; }
-    void setIcon(int icon) { _icon = icon; }
     virtual void onRemove(Object &object, const EffectInstance &instance);
+    /**
+     * Called once per simulation step while the effect is on an object.
+     * The instance is a copy; the call may apply further effects to the
+     * object. Return false to have the effect removed.
+     */
+    virtual bool onUpdate(Object &object, const EffectInstance &instance, float dt) { return true; }
     /** Release executable payload owned by the outgoing Area lifetime. */
     virtual void retireAreaRuntime(
         const std::set<const Object *> &retainedObjects) {}
@@ -119,6 +120,10 @@ public:
 
     EffectType type() const { return _type; }
 
+    /** effecticon.2da row linked by SetEffectIcon (0: none). */
+    int effectIcon() const { return _effectIcon; }
+    void setEffectIcon(int icon) { _effectIcon = icon; }
+
 protected:
     void setSaveFacingInteger(size_t index, int32_t value);
     void setSaveFacingFloat(size_t index, float value);
@@ -128,9 +133,9 @@ protected:
         const std::shared_ptr<Object> &object);
 
     EffectType _type;
+    int _effectIcon {0};
 
 private:
-    int _icon {0};
     std::vector<int32_t> _saveFacingIntegers;
     std::array<float, 4> _saveFacingFloats {};
     std::array<std::string, 6> _saveFacingStrings {};

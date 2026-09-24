@@ -171,7 +171,15 @@ public:
     int xp() const { return _xp; }
     Alignment alignment() const;
     RacialType racialType() const { return _race; }
+
+    /**
+     * @return the skill value scripts see (GetSkillRank): ranks plus the key
+     *         ability modifier, or -1/0 per the skills.2da use rules
+     */
+    int getSkillValue(SkillType skill) const;
     Subrace subrace() const { return _subrace; }
+    void setRacialType(RacialType race) { _race = race; }
+    void setSubrace(Subrace subrace) { _subrace = subrace; }
     NPCAIStyle aiStyle() const { return _aiStyle; }
     int walkmeshMaterial() const { return _walkmeshMaterial; }
     bool isPC() const { return _isPC; }
@@ -372,6 +380,15 @@ public:
 
     int forcePoints() const { return _forcePoints; }
     int currentForce() const { return _currentForce; }
+
+    /**
+     * Raises the base (blueprint) force points and the current force points
+     * by the same amount, as a level-up does.
+     */
+    void addBaseForcePoints(int amount);
+
+    /** Lowers the current force points, not below zero. */
+    void drainForcePoints(int amount);
 
     uint32_t getAttemptedAttackTarget() const {
         auto target = _combatState.attemptedAttackTarget.resolve();

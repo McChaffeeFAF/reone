@@ -71,7 +71,21 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
         return;
     }
 
-    // TODO: navigate to the target
+    // Close to the spell's range (spells.2da range via ranges.2da) before the
+    // cast starts. Personal spells and spells on oneself need no approach.
+    if (!_inRange) {
+        float range = _spell->range;
+        if (range > 0.0f && _target.get() != &caster && caster.getDistanceTo(*_target) > range) {
+            if (caster.navigationFailed()) {
+                finish(caster);
+                return;
+            }
+            caster.navigateTo(_target->position(), true, range, dt);
+            return;
+        }
+        _inRange = true;
+        caster.setMovementType(Creature::MovementType::None);
+    }
     caster.face(*_target);
     if (!_targetRecorded) {
         caster.setAttemptedSpellTarget(_target);
