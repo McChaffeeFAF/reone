@@ -34,6 +34,7 @@
 #include "reone/game/effect/cutscenestunned.h"
 #include "reone/game/effect/damage.h"
 #include "reone/game/effect/damageforcepoints.h"
+#include "reone/game/effect/damageincrease.h"
 #include "reone/game/effect/damageresistance.h"
 #include "reone/game/effect/disguise.h"
 #include "reone/game/effect/droidstun.h"
@@ -811,4 +812,22 @@ TEST_F(C08Test, linked_damage_resistance_reduces_damage) {
     EXPECT_EQ(93, target->currentHitPoints());
     EXPECT_TRUE(target->hasEffectImmunity(ImmunityType::Poison, nullptr));
     EXPECT_EQ(1, call("GetIsImmune", {Variable::ofObject(target->id()), Variable::ofInt(2)}).intValue);
+}
+
+TEST_F(C08Test, linked_damage_increase_adds_to_the_attack_damage) {
+    auto canderous = creature();
+    DamagePacket before(DamagePower::Normal);
+    before.add(1, DamageType::Bludgeoning);
+    before.setDamageFlags(static_cast<int>(DamageType::Bludgeoning));
+    canderous->addPhysicalDamageModifiers(before, nullptr, nullptr, false, 1);
+
+    canderous->applyEffect(std::make_shared<LinkEffectsEffect>(
+                               std::make_shared<DamageIncreaseEffect>(2, DamageType::Universal),
+                               std::make_shared<AbilityIncreaseEffect>(Ability::Constitution, 2)),
+                           DurationType::Temporary, 42.0f);
+    DamagePacket after(DamagePower::Normal);
+    after.add(1, DamageType::Bludgeoning);
+    after.setDamageFlags(static_cast<int>(DamageType::Bludgeoning));
+    canderous->addPhysicalDamageModifiers(after, nullptr, nullptr, false, 1);
+    EXPECT_EQ(before.total() + 2, after.total());
 }

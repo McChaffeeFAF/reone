@@ -22,6 +22,7 @@ namespace reone {
 namespace game {
 
 void DamageResistanceEffect::applyTo(Object &) {
+    // Contributes while applied, plain or linked: read by the damage packet (effect/damage.cpp).
 }
 
 } // namespace game

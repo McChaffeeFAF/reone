@@ -21,8 +21,8 @@ namespace reone {
 
 namespace game {
 
-void AbilityDecreaseEffect::applyTo(Object &object) {
-    // TODO: implement
+void AbilityDecreaseEffect::applyTo(Object &) {
+    // Contributes while applied, plain or linked: read by Creature::getAbilityEffectModifier.
 }
 
 } // namespace game
