@@ -127,7 +127,8 @@ static bool hasEffectImmunity(
     const Creature &target,
     ImmunityType immunityType) {
 
-    for (const EffectInstance &applied : target.effects()) {
+    for (const EffectInstance *appliedPtr : target.flatEffects()) {
+        const EffectInstance &applied = *appliedPtr;
         if (!applied.hasLiveRuntimeSource()) {
             continue;
         }

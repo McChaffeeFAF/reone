@@ -94,7 +94,8 @@ static int getDamageImmunity(const Object &object, DamageType damageType) {
         auto type = static_cast<DamageType>(typeFlag);
         int immunity = 0;
 
-        for (const EffectInstance &applied : object.effects()) {
+        for (const EffectInstance *appliedPtr : object.flatEffects()) {
+            const EffectInstance &applied = *appliedPtr;
             if (!applied.hasLiveRuntimeSource()) {
                 continue;
             }
@@ -167,7 +168,8 @@ static int applyDamageResistance(
     }
 
     std::shared_ptr<Effect> selectedEffect;
-    for (const EffectInstance &applied : object.effects()) {
+    for (const EffectInstance *appliedPtr : object.flatEffects()) {
+        const EffectInstance &applied = *appliedPtr;
         if (!applied.hasLiveRuntimeSource()) {
             continue;
         }
@@ -220,7 +222,8 @@ static int applyDamageReduction(
     DamagePower requiredPower = DamagePower::Normal;
 
     std::shared_ptr<Effect> selectedEffect;
-    for (const EffectInstance &applied : object.effects()) {
+    for (const EffectInstance *appliedPtr : object.flatEffects()) {
+        const EffectInstance &applied = *appliedPtr;
         if (!applied.hasLiveRuntimeSource()) {
             continue;
         }

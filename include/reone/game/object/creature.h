@@ -861,6 +861,7 @@ private:
         std::string getUpAnim;
         float fallLength {0.0f};
         float getUpLength {0.0f};
+        bool clipStarted {false}; /**< this phase's clip is on the model */
     } _knockdown;
 
     struct KnockbackState {

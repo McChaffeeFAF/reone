@@ -857,7 +857,8 @@ bool Creature::isTemporarilyDead() const {
 }
 
 bool Creature::isInvisibleTo(const Creature &observer) const {
-    for (const EffectInstance &applied : effects()) {
+    for (const EffectInstance *appliedPtr : flatEffects()) {
+        const EffectInstance &applied = *appliedPtr;
         if (!applied.hasLiveRuntimeSource() ||
             applied.type() != EffectType::Invisibility ||
             !applied.appliesVersus(&observer)) {
@@ -1079,6 +1080,7 @@ void Creature::startKnockback(const glm::vec2 &direction, float distance, bool i
 void Creature::setKnockdownPhase(KnockdownPhase phase) {
     _knockdown.phase = phase;
     _knockdown.phaseTime = 0.0f;
+    _knockdown.clipStarted = false;
     _animFireForget = false;
     _animDirty = true;
 }
@@ -1216,7 +1218,11 @@ void Creature::updateModelAnimation() {
     default:
         if (_dead) {
             anim = model->model().getAnimation(getDeadAnimation());
+        } else if (isKnockedDown() && _knockdown.clipStarted) {
+            // Other state changes (combat, equipment) must not restart the
+            // fall or get-up clip part way through.
         } else if (isKnockedDown()) {
+            _knockdown.clipStarted = true;
             switch (_knockdown.phase) {
             case KnockdownPhase::Falling:
                 anim = model->model().getAnimation(_knockdown.fallAnim);
@@ -2541,7 +2547,8 @@ Alignment Creature::alignment() const {
 
 bool Creature::hasEffectImmunity(
     ImmunityType immunityType, const Creature *creator) const {
-    for (const EffectInstance &applied : effects()) {
+    for (const EffectInstance *appliedPtr : flatEffects()) {
+        const EffectInstance &applied = *appliedPtr;
         if (!applied.hasLiveRuntimeSource()) {
             continue;
         }
@@ -2559,7 +2566,8 @@ int Creature::getAbilityEffectModifier(Ability ability) const {
     EffectModifierReducer reducer;
     int subtype = static_cast<int>(ability);
 
-    for (const EffectInstance &applied : effects()) {
+    for (const EffectInstance *appliedPtr : flatEffects()) {
+        const EffectInstance &applied = *appliedPtr;
         if (!applied.hasLiveRuntimeSource()) {
             continue;
         }
@@ -2807,7 +2815,8 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
     int modifierPenalty = 0;
     EffectModifierReducer miscModifierReducer;
 
-    for (const auto &applied : effects()) {
+    for (const EffectInstance *appliedPtr : flatEffects()) {
+        const EffectInstance &applied = *appliedPtr;
         if (!applied.hasLiveRuntimeSource()) {
             continue;
         }
@@ -2995,7 +3004,8 @@ int Creature::getDefense(const Creature *attacker, int damageFlags) const {
     std::array<int, kACBonusTypeCount> modifierBonuses {};
     std::array<int, kACBonusTypeCount> modifierPenalties {};
 
-    for (const auto &applied : effects()) {
+    for (const EffectInstance *appliedPtr : flatEffects()) {
+        const EffectInstance &applied = *appliedPtr;
         if (!applied.hasLiveRuntimeSource()) {
             continue;
         }
@@ -3122,7 +3132,8 @@ int Creature::getDefense() const {
 
 int Creature::getSavingThrow(int savingThrow, SavingThrowType savingThrowType) const {
     int modifier = 0;
-    for (const auto &applied : effects()) {
+    for (const EffectInstance *appliedPtr : flatEffects()) {
+        const EffectInstance &applied = *appliedPtr;
         if (!applied.hasLiveRuntimeSource()) {
             continue;
         }
@@ -3447,7 +3458,8 @@ void Creature::addPhysicalDamageModifiers(
     }
 
     EffectModifierReducer effectModifierReducer;
-    for (const auto &applied : effects()) {
+    for (const EffectInstance *appliedPtr : flatEffects()) {
+        const EffectInstance &applied = *appliedPtr;
         if (!applied.hasLiveRuntimeSource()) {
             continue;
         }

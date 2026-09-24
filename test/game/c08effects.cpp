@@ -27,11 +27,14 @@
 
 #include "reone/game/action/lockobject.h"
 #include "reone/game/action/wait.h"
+#include "reone/game/effect/abilitydecrease.h"
 #include "reone/game/effect/abilityincrease.h"
+#include "reone/game/effect/attackincrease.h"
 #include "reone/game/effect/cutsceneparalyze.h"
 #include "reone/game/effect/cutscenestunned.h"
 #include "reone/game/effect/damage.h"
 #include "reone/game/effect/damageforcepoints.h"
+#include "reone/game/effect/damageresistance.h"
 #include "reone/game/effect/disguise.h"
 #include "reone/game/effect/droidstun.h"
 #include "reone/game/effect/entangle.h"
@@ -769,4 +772,43 @@ TEST_F(C08Test, lock_object_locks_a_placeable) {
     thief->addAction(_game->newAction<LockObjectAction>(footlocker));
     thief->update(kTick);
     EXPECT_TRUE(footlocker->isLocked());
+}
+
+// Linked modifiers count like plain ones (k_hen_canduser, k_def_buff).
+
+TEST_F(C08Test, linked_ability_and_attack_increases_apply) {
+    auto canderous = creature();
+    int strength = canderous->getEffectiveAbilityScore(Ability::Strength);
+    int attack = canderous->getAttackBonus(false);
+    auto stims = std::make_shared<LinkEffectsEffect>(
+        std::make_shared<AbilityIncreaseEffect>(Ability::Strength, 4),
+        std::make_shared<AttackIncreaseEffect>(2, AttackBonus::Misc));
+    canderous->applyEffect(stims, DurationType::Temporary, 42.0f);
+    EXPECT_EQ(strength + 4, canderous->getEffectiveAbilityScore(Ability::Strength));
+    EXPECT_GE(canderous->getAttackBonus(false), attack + 2);
+    canderous->removeEffect(stims);
+    EXPECT_EQ(strength, canderous->getEffectiveAbilityScore(Ability::Strength));
+    EXPECT_EQ(attack, canderous->getAttackBonus(false));
+}
+
+TEST_F(C08Test, plain_ability_decrease_and_attack_increase_apply) {
+    auto target = creature();
+    int dexterity = target->getEffectiveAbilityScore(Ability::Dexterity);
+    int attack = target->getAttackBonus(false);
+    target->applyEffect(std::make_shared<AbilityDecreaseEffect>(Ability::Dexterity, 2), DurationType::Permanent);
+    target->applyEffect(std::make_shared<AttackIncreaseEffect>(3, AttackBonus::Misc), DurationType::Permanent);
+    EXPECT_EQ(dexterity - 2, target->getEffectiveAbilityScore(Ability::Dexterity));
+    EXPECT_GE(target->getAttackBonus(false), attack + 3 - 1);
+}
+
+TEST_F(C08Test, linked_damage_resistance_reduces_damage) {
+    auto target = creature();
+    auto link = std::make_shared<LinkEffectsEffect>(
+        std::make_shared<DamageResistanceEffect>(DamageType::Fire, 5, 0),
+        std::make_shared<ImmunityEffect>(ImmunityType::Poison));
+    target->applyEffect(link, DurationType::Permanent);
+    target->applyEffect(std::make_shared<DamageEffect>(12, DamageType::Fire, DamagePower::Normal), DurationType::Instant);
+    EXPECT_EQ(93, target->currentHitPoints());
+    EXPECT_TRUE(target->hasEffectImmunity(ImmunityType::Poison, nullptr));
+    EXPECT_EQ(1, call("GetIsImmune", {Variable::ofObject(target->id()), Variable::ofInt(2)}).intValue);
 }
