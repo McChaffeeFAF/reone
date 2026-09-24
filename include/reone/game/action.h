@@ -85,6 +85,11 @@ public:
         return _savedAction;
     }
     /** Semantic snapshot only; GFF encoding belongs to later E3. */
+    // Ephemeral actions are ambient behaviour that scripts keep re-issuing
+    // (e.g. random walking); a save skips them instead of failing, and the
+    // owner's scripts queue them again after load.
+    virtual bool isEphemeral() const { return false; }
+
     virtual std::optional<SavedActionRecord> saveFacingState() const {
         return _savedAction;
     }

@@ -19,6 +19,7 @@
 #include "reone/game/action/castfakespellatobject.h"
 #include "reone/game/action/equipitem.h"
 #include "reone/game/action/opencontainer.h"
+#include "reone/game/action/randomwalk.h"
 #include "reone/game/effect.h"
 #include "reone/game/effect/assuredhit.h"
 #include "reone/game/effect/beam.h"
@@ -3260,4 +3261,13 @@ TEST(CreatureMovementSpeed, speeds_come_from_creaturespeed_by_movement_rate) {
 
     harness.pc->setWalkRate(1); // Immobile
     EXPECT_FLOAT_EQ(harness.pc->runSpeed(), 0.0f);
+}
+
+TEST(ActionSnapshot, random_walk_is_skipped_so_transitions_are_not_blocked) {
+    NavigationHarness harness;
+    harness.pc->addAction(harness.game->newAction<RandomWalkAction>());
+    ASSERT_EQ(harness.pc->actions().size(), 1u);
+    std::vector<SavedActionRecord> saved;
+    EXPECT_NO_THROW(saved = harness.pc->saveActionSnapshot());
+    EXPECT_TRUE(saved.empty());
 }

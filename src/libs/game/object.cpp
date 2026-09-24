@@ -491,6 +491,9 @@ std::vector<SavedActionRecord> Object::saveActionSnapshot() const {
         auto position = std::find(_actions.begin(), _actions.end(), action);
         auto queueIndex = static_cast<size_t>(
             std::distance(_actions.begin(), position));
+        if (action->isEphemeral()) {
+            continue;
+        }
         if (auto saved = saveAction(*action, queueIndex)) {
             result.push_back(std::move(*saved));
         } else {
@@ -500,7 +503,7 @@ std::vector<SavedActionRecord> Object::saveActionSnapshot() const {
     for (size_t index = 0; index < _actions.size(); ++index) {
         const auto &action = _actions[index];
         if (represented.count(action.get()) != 0 ||
-            action->isCompleted() || action->isCancelled()) {
+            action->isCompleted() || action->isCancelled() || action->isEphemeral()) {
             continue;
         }
         if (auto saved = saveAction(*action, index)) {
