@@ -34,7 +34,7 @@ static constexpr int kNumSaberPieceVertices = 8;
 
 struct EmitterFlags {
     static constexpr int p2p = 1;
-    static constexpr int p2pBezier = 2;
+    static constexpr int p2pSel = 2;
     static constexpr int affectedByWind = 4;
     static constexpr int tinted = 8;
     static constexpr int bounce = 0x10;
@@ -604,7 +604,8 @@ static ModelNode::Emitter::BlendMode parseEmitterBlend(const std::string &str) {
     auto result = ModelNode::Emitter::BlendMode::Invalid;
     if (str == "normal") {
         result = ModelNode::Emitter::BlendMode::Normal;
-    } else if (str == "punch-through") {
+    } else if (str == "punch-through" || str == "punchthrough") {
+        // K1 data spells it both ways (14 and 2 emitters).
         result = ModelNode::Emitter::BlendMode::PunchThrough;
     } else if (str == "lighten") {
         result = ModelNode::Emitter::BlendMode::Lighten;
@@ -612,7 +613,10 @@ static ModelNode::Emitter::BlendMode parseEmitterBlend(const std::string &str) {
     return result;
 }
 
-std::shared_ptr<ModelNode::Emitter> MdlMdxReader::readEmitter() {
+std::shared_ptr<ModelNode::Emitter> MdlMdxReader::readEmitterHeader() {
+    // Public emitter sub-header layout, 224 bytes (identical in K1 and K2):
+    // render order is a uint16 and frame blending a uint8, which puts the
+    // depth texture name at +187 and the flags word at +220.
     float deadSpace = _mdl.readFloat();
     float blastRadius = _mdl.readFloat();
     float blastLength = _mdl.readFloat();
@@ -620,7 +624,7 @@ std::shared_ptr<ModelNode::Emitter> MdlMdxReader::readEmitter() {
     float controlPointSmoothing = _mdl.readFloat();
     uint32_t xGrid = _mdl.readUint32();
     uint32_t yGrid = _mdl.readUint32();
-    _mdl.skipBytes(4); // unknown
+    uint32_t spawnType = _mdl.readUint32();
     std::string update(boost::to_lower_copy(_mdl.readString(32)));
     std::string render(boost::to_lower_copy(_mdl.readString(32)));
     std::string blend(boost::to_lower_copy(_mdl.readString(32)));
@@ -628,8 +632,8 @@ std::shared_ptr<ModelNode::Emitter> MdlMdxReader::readEmitter() {
     std::string chunkName(boost::to_lower_copy(_mdl.readString(16)));
     uint32_t twosided = _mdl.readUint32();
     uint32_t loop = _mdl.readUint32();
-    uint32_t renderOrder = _mdl.readUint32();
-    uint32_t frameBlending = _mdl.readUint32();
+    uint16_t renderOrder = _mdl.readUint16();
+    uint8_t frameBlending = _mdl.readByte();
     std::string depthTexture(boost::to_lower_copy(_mdl.readString(32)));
     _mdl.skipBytes(1); // padding
     uint32_t flags = _mdl.readUint32();
@@ -638,15 +642,40 @@ std::shared_ptr<ModelNode::Emitter> MdlMdxReader::readEmitter() {
     emitter->updateMode = parseEmitterUpdate(update);
     emitter->renderMode = parseEmitterRender(render);
     emitter->blendMode = parseEmitterBlend(blend);
+    emitter->spawnType = spawnType == 1 ? ModelNode::Emitter::SpawnType::Trail : ModelNode::Emitter::SpawnType::Normal;
     emitter->textureName = std::move(texture);
+    emitter->chunkName = chunkName == "null" ? std::string() : std::move(chunkName);
+    emitter->depthTexture = depthTexture == "null" ? std::string() : std::move(depthTexture);
     emitter->gridSize = glm::ivec2(glm::max(xGrid, 1u), glm::max(yGrid, 1u));
+    emitter->deadSpace = deadSpace;
+    emitter->blastRadius = blastRadius;
+    emitter->blastLength = blastLength;
+    emitter->branchCount = static_cast<int>(branchCount);
+    emitter->controlPointSmoothing = controlPointSmoothing;
     emitter->renderOrder = renderOrder;
+    emitter->frameBlending = frameBlending;
     emitter->twosided = static_cast<bool>(twosided);
     emitter->loop = static_cast<bool>(loop);
-    emitter->p2p = flags & EmitterFlags::p2p;
-    emitter->p2pBezier = flags & EmitterFlags::p2pBezier;
+    emitter->flags = flags;
+    emitter->p2p = (flags & EmitterFlags::p2p) != 0;
+    emitter->p2pSel = (flags & EmitterFlags::p2pSel) != 0;
+    emitter->affectedByWind = (flags & EmitterFlags::affectedByWind) != 0;
+    emitter->tinted = (flags & EmitterFlags::tinted) != 0;
+    emitter->bounce = (flags & EmitterFlags::bounce) != 0;
+    emitter->random = (flags & EmitterFlags::random) != 0;
+    emitter->inherit = (flags & EmitterFlags::inherit) != 0;
+    emitter->inheritVelocity = (flags & EmitterFlags::inheritVelocity) != 0;
+    emitter->inheritLocal = (flags & EmitterFlags::inheritLocal) != 0;
+    emitter->splat = (flags & EmitterFlags::splat) != 0;
+    emitter->inheritParticle = (flags & EmitterFlags::inheritParticle) != 0;
+    emitter->depthTextureFlag = (flags & EmitterFlags::depthTexture) != 0;
+    emitter->flag13 = (flags & EmitterFlags::flag13) != 0;
 
     return emitter;
+}
+
+std::shared_ptr<ModelNode::Emitter> MdlMdxReader::readEmitter() {
+    return readEmitterHeader();
 }
 
 std::shared_ptr<ModelNode::Reference> MdlMdxReader::readReference() {

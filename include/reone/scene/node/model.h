@@ -55,6 +55,7 @@ public:
         static constexpr int alpha = 2;
         static constexpr int selfIllumColor = 4;
         static constexpr int color = 8;
+        static constexpr int controllers = 16; /**< emitter / light controller values */
     };
 
     struct AnimationState {
@@ -63,6 +64,8 @@ public:
         float alpha {0.0f};
         glm::vec3 selfIllumColor {0.0f};
         glm::vec3 color {0.0f};
+        std::vector<std::pair<uint16_t, float>> floats;      /**< emitter/light float controllers keyed now */
+        std::vector<std::pair<uint16_t, glm::vec3>> vectors; /**< emitter colour controllers keyed now */
     };
 
     struct AnimationChannel {

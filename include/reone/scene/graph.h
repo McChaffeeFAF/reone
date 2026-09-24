@@ -96,6 +96,13 @@ public:
     virtual std::optional<std::reference_wrapper<CameraSceneNode>> camera() = 0;
 
     virtual void setAmbientLightColor(glm::vec3 color) = 0;
+
+    /**
+     * Area wind power for wind-affected emitters: 0 none, 1 weak, 2 strong
+     * (ARE WindPower). Presentation only.
+     */
+    virtual void setWindPower(float power) { _windPower = power; }
+    virtual float windPower() const { return _windPower; }
     virtual bool hasShadowLight() const = 0;
     virtual bool isShadowLightDirectional() const = 0;
 
@@ -145,6 +152,9 @@ public:
     virtual std::shared_ptr<GrassClusterSceneNode> newGrassCluster(GrassSceneNode &grass) = 0;
 
     // END Factory methods
+
+protected:
+    float _windPower {0.0f};
 };
 
 class SceneGraph : public ISceneGraph, boost::noncopyable {

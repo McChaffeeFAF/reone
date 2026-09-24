@@ -369,6 +369,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/turret.h
     ${GAME_INCLUDE_DIR}/twodautil.h
     ${GAME_INCLUDE_DIR}/types.h
+    ${GAME_INCLUDE_DIR}/visualeffectpresenter.h
     ${GAME_INCLUDE_DIR}/visualeffects.h)
 
 set(GAME_SOURCES
@@ -614,6 +615,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/transitioncandidate.cpp
     ${GAME_SOURCE_DIR}/turret.cpp
     ${GAME_SOURCE_DIR}/twodautil.cpp
+    ${GAME_SOURCE_DIR}/visualeffectpresenter.cpp
     ${GAME_SOURCE_DIR}/visualeffects.cpp)
 
 add_library(game STATIC ${GAME_HEADERS} ${GAME_SOURCES} ${CLANG_FORMAT_PATH})

@@ -43,6 +43,28 @@ namespace reone {
 
 namespace scene {
 
+// Controllers an animation may key on a light, evaluated at the channel time
+// (color is handled with the transform state).
+static const std::vector<ControllerType> kAnimatedLightControllers {
+    ControllerTypes::radius, ControllerTypes::multiplier};
+
+// Every emitter controller the emitter simulates, evaluated at the channel
+// time: an animation keys birthrate from 0 up and back for most effects.
+static const std::vector<ControllerType> kAnimatedEmitterFloatControllers {
+    ControllerTypes::birthrate, ControllerTypes::randomBirthRate, ControllerTypes::lifeExp,
+    ControllerTypes::xSize, ControllerTypes::ySize, ControllerTypes::frameStart, ControllerTypes::frameEnd,
+    ControllerTypes::fps, ControllerTypes::spread, ControllerTypes::velocity, ControllerTypes::randVel,
+    ControllerTypes::blurLength, ControllerTypes::mass, ControllerTypes::grav, ControllerTypes::drag,
+    ControllerTypes::bounceCo, ControllerTypes::particleRot, ControllerTypes::p2pBezier2, ControllerTypes::p2pBezier3,
+    ControllerTypes::lightingDelay, ControllerTypes::lightingRadius, ControllerTypes::lightingScale,
+    ControllerTypes::lightingSubDiv, ControllerTypes::sizeStart, ControllerTypes::sizeMid, ControllerTypes::sizeEnd,
+    ControllerTypes::sizeStartY, ControllerTypes::sizeMidY, ControllerTypes::sizeEndY,
+    ControllerTypes::alphaStart, ControllerTypes::alphaMid, ControllerTypes::alphaEnd,
+    ControllerTypes::percentStart, ControllerTypes::percentMid, ControllerTypes::percentEnd};
+
+static const std::vector<ControllerType> kAnimatedEmitterVectorControllers {
+    ControllerTypes::colorStart, ControllerTypes::colorMid, ControllerTypes::colorEnd};
+
 static constexpr float kTransitionLength = 0.25f;
 
 void ModelSceneNode::init() {
@@ -537,14 +559,43 @@ void ModelSceneNode::computeAnimationStates(AnimationChannel &channel, float tim
             state.transform *= glm::translate(position);
             state.transform *= glm::mat4_cast(orientation);
         }
-        if (animNode->floatValueAtTime(ControllerTypes::alpha, time, state.alpha)) {
-            state.flags |= AnimationStateFlags::alpha;
+        // A controller id means different things on different node kinds
+        // (100: mesh self-illumination, emitter drag, light vertical
+        // displacement; 132: mesh alpha, emitter p2p_bezier3), so values are
+        // taken by the kind of the node they animate.
+        if (modelNode.isMesh()) {
+            if (animNode->floatValueAtTime(ControllerTypes::alpha, time, state.alpha)) {
+                state.flags |= AnimationStateFlags::alpha;
+            }
+            if (animNode->vectorValueAtTime(ControllerTypes::selfIllumColor, time, state.selfIllumColor)) {
+                state.flags |= AnimationStateFlags::selfIllumColor;
+            }
+        } else if (modelNode.isLight()) {
+            if (animNode->vectorValueAtTime(ControllerTypes::color, time, state.color)) {
+                state.flags |= AnimationStateFlags::color;
+            }
+            for (ControllerType type : kAnimatedLightControllers) {
+                float value;
+                if (animNode->floatValueAtTime(type, time, value)) {
+                    state.floats.emplace_back(static_cast<uint16_t>(type), value);
+                }
+            }
+        } else if (modelNode.isEmitter()) {
+            for (ControllerType type : kAnimatedEmitterFloatControllers) {
+                float value;
+                if (animNode->floatValueAtTime(type, time, value)) {
+                    state.floats.emplace_back(static_cast<uint16_t>(type), value);
+                }
+            }
+            for (ControllerType type : kAnimatedEmitterVectorControllers) {
+                glm::vec3 value;
+                if (animNode->vectorValueAtTime(type, time, value)) {
+                    state.vectors.emplace_back(static_cast<uint16_t>(type), value);
+                }
+            }
         }
-        if (animNode->vectorValueAtTime(ControllerTypes::selfIllumColor, time, state.selfIllumColor)) {
-            state.flags |= AnimationStateFlags::selfIllumColor;
-        }
-        if (animNode->vectorValueAtTime(ControllerTypes::color, time, state.color)) {
-            state.flags |= AnimationStateFlags::color;
+        if (!state.floats.empty() || !state.vectors.empty()) {
+            state.flags |= AnimationStateFlags::controllers;
         }
         channel.stateByNodeNumber[modelNode.number()] = std::move(state);
     }
@@ -609,6 +660,11 @@ void ModelSceneNode::applyAnimationStates(const ModelNode &modelNode) {
                 combined.flags |= AnimationStateFlags::color;
                 combined.color = state1.color;
             }
+            if (state1.flags & AnimationStateFlags::controllers) {
+                combined.flags |= AnimationStateFlags::controllers;
+                combined.floats = state1.floats;
+                combined.vectors = state1.vectors;
+            }
             break;
         }
         case AnimationBlendMode::Overlay:
@@ -634,6 +690,11 @@ void ModelSceneNode::applyAnimationStates(const ModelNode &modelNode) {
                     combined.flags |= AnimationStateFlags::color;
                     combined.color = state.color;
                 }
+                if ((state.flags & AnimationStateFlags::controllers) && !(combined.flags & AnimationStateFlags::controllers)) {
+                    combined.flags |= AnimationStateFlags::controllers;
+                    combined.floats = state.floats;
+                    combined.vectors = state.vectors;
+                }
             }
             break;
         default:
@@ -643,14 +704,28 @@ void ModelSceneNode::applyAnimationStates(const ModelNode &modelNode) {
         if (combined.flags & AnimationStateFlags::transform) {
             sceneNode->setLocalTransform(combined.transform);
         }
-        if (combined.flags & AnimationStateFlags::alpha) {
+        if ((combined.flags & AnimationStateFlags::alpha) && sceneNode->type() == SceneNodeType::Mesh) {
             static_cast<MeshSceneNode *>(sceneNode)->setAlpha(combined.alpha);
         }
-        if (combined.flags & AnimationStateFlags::selfIllumColor) {
+        if ((combined.flags & AnimationStateFlags::selfIllumColor) && sceneNode->type() == SceneNodeType::Mesh) {
             static_cast<MeshSceneNode *>(sceneNode)->setSelfIllumColor(combined.selfIllumColor);
         }
-        if (combined.flags & AnimationStateFlags::color) {
+        if ((combined.flags & AnimationStateFlags::color) && sceneNode->type() == SceneNodeType::Light) {
             static_cast<LightSceneNode *>(sceneNode)->setColor(combined.color);
+        }
+        if (sceneNode->type() == SceneNodeType::Emitter) {
+            // Keyed values this frame; an emitter the animation no longer keys
+            // returns to its geometry values.
+            static_cast<EmitterSceneNode *>(sceneNode)->applyAnimatedControllers(combined.floats, combined.vectors);
+        } else if ((combined.flags & AnimationStateFlags::controllers) && sceneNode->type() == SceneNodeType::Light) {
+            auto light = static_cast<LightSceneNode *>(sceneNode);
+            for (const auto &entry : combined.floats) {
+                if (entry.first == ControllerTypes::radius) {
+                    light->setRadius(entry.second);
+                } else if (entry.first == ControllerTypes::multiplier) {
+                    light->setMultiplier(entry.second);
+                }
+            }
         }
     }
 

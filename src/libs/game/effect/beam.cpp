@@ -28,13 +28,13 @@ void BeamEffect::applyTo(Object &object) {
     if (!_impact) {
         return;
     }
-    _impact->setLocation(object.getSelectablePosition());
+    // The impact row's models attach to the target like any visual effect.
     _impact->applyTo(object);
 }
 
-void BeamEffect::onRemove(Object &object, const EffectInstance &) {
+void BeamEffect::onRemove(Object &object, const EffectInstance &instance) {
     if (_impact) {
-        _impact->retireAreaRuntime({});
+        _impact->onRemove(object, instance);
     }
 }
 

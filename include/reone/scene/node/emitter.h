@@ -65,6 +65,10 @@ public:
     void prewarmContinuousParticles();
 
     float getParticleSize(float time) const { return _particleSize.get(time, _percentStart, _percentMid, _percentEnd); };
+    /** Particle height over its life: sizeStart_y/Mid_y/End_y when authored, else the width. */
+    float getParticleSizeY(float time) const {
+        return _hasSizeY ? _particleSizeY.get(time, _percentStart, _percentMid, _percentEnd) : getParticleSize(time);
+    }
     glm::vec3 getColor(float time) const { return _color.get(time, _percentStart, _percentMid, _percentEnd); };
     float getAlpha(float time) const { return _alpha.get(time, _percentStart, _percentMid, _percentEnd); };
 
@@ -72,6 +76,35 @@ public:
     int frameStart() const { return _frameStart; }
     int frameEnd() const { return _frameEnd; }
     float grav() const { return _grav; }
+    float mass() const { return _mass; }
+    float drag() const { return _drag; }
+    float bounceCo() const { return _bounceCo; }
+    float particleRot() const { return _particleRot; }
+    float birthrate() const { return _birthrate; }
+    float p2pBezier2() const { return _p2pBezier2; }
+    float p2pBezier3() const { return _p2pBezier3; }
+
+    /** World-space ground height under the emitter, when a bouncing emitter has found one. */
+    std::optional<float> groundHeight() const { return _groundHeight; }
+    void setGroundHeight(std::optional<float> height) { _groundHeight = height; }
+
+    /** World-space wind velocity at the emitter (zero unless affected by wind). */
+    glm::vec3 windVelocity() const { return _windVelocity; }
+
+    /**
+     * World position of the point-to-point target: the emitter's first dummy
+     * child. Empty when the emitter has none.
+     */
+    std::optional<glm::vec3> p2pTarget() const;
+    glm::vec3 p2pTargetAxis() const;
+
+    /**
+     * Apply the values the playing animation keys for this emitter. Controllers
+     * the animation does not key return to the geometry (rest) value.
+     */
+    void applyAnimatedControllers(
+        const std::vector<std::pair<uint16_t, float>> &floats,
+        const std::vector<std::pair<uint16_t, glm::vec3>> &vectors);
 
 private:
     template <class T>
@@ -98,6 +131,8 @@ private:
     };
 
     StartMidEnd<float> _particleSize;
+    StartMidEnd<float> _particleSizeY;
+    bool _hasSizeY {false};
     StartMidEnd<glm::vec3> _color;
     StartMidEnd<float> _alpha;
 
@@ -122,6 +157,29 @@ private:
     float _lightningRadius {0.0f};
     float _lightningScale {0.0f};
     int _lightningSubDiv {0};
+    float _bounceCo {0.0f};
+    float _drag {0.0f};
+    float _particleRot {0.0f};
+    float _p2pBezier2 {0.0f};
+    float _p2pBezier3 {0.0f};
+
+    /** Geometry values of every controller, restored when no animation keys them. */
+    std::unordered_map<uint16_t, float> _restFloats;
+    std::unordered_map<uint16_t, glm::vec3> _restVectors;
+    bool _animatedLastUpdate {false};
+
+    // Motion of the emitter between updates, for the inherit flags and trails
+
+    bool _hasPrevious {false};
+    glm::mat4 _prevAbsTransform {1.0f};
+    glm::vec3 _prevOwnerPosition {0.0f};
+    glm::vec3 _emitterVelocity {0.0f}; /**< world-space, measured between updates */
+    glm::vec3 _windVelocity {0.0f};
+    float _windTime {0.0f};
+    std::optional<float> _groundHeight;
+    float _groundSampleTimer {0.0f};
+
+    // END Motion
 
     float _birthInterval {0.0f};
     float _particleAccumulator {0.0f};
@@ -130,9 +188,16 @@ private:
 
     std::deque<ParticleSceneNode *> _particlePool; /**< pre-allocated pool of particles */
 
+    void setController(uint16_t type, float value);
+    void setController(uint16_t type, const glm::vec3 &value);
+    void captureRest();
+    void updateMotion(float dt);
+    SceneNode *owner() const;
+
     void spawnParticles(float dt);
     void removeExpiredParticles(float dt);
-    ParticleSceneNode *doSpawnParticle();
+    void spawnBatch(int count);
+    ParticleSceneNode *doSpawnParticle(float pathFraction = 1.0f);
     int fountainSpawnCount(float elapsed);
     void spawnLightningParticles();
 };
