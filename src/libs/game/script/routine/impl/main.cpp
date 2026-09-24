@@ -25,9 +25,11 @@
 #include "reone/game/event.h"
 #include "reone/game/game.h"
 #include "reone/game/object/door.h"
+#include "reone/game/object/encounter.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/reputes.h"
+#include "reone/game/shapequery.h"
 #include "reone/game/script/routine/argutil.h"
 #include "reone/game/script/routine/context.h"
 #include "reone/game/script/routine/objectutil.h"
@@ -461,18 +463,25 @@ static Variable CreateItemOnObject(const std::vector<Variable> &args, const Rout
 
 static Variable GetLastAttacker(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oAttackee = getObjectOrCaller(args, 0, ctx);
-
-    // Ignore oAttackee - this argument is not used in K1 and K2. Given that
-    // nwscript.nss mentions that GetLastAttacker is supposed to be used only in
-    // onAttacked scripts (and apparently in onDamaged and onDeath scripts as
-    // well), it does not make sense to query objects other than the caller.
+    auto oAttackee = getObjectOrNull(args, 0, ctx);
+    if (args.empty() || args[0].objectId == kObjectSelf) {
+        oAttackee = getCaller(ctx);
+    }
 
     // Execute
-    if (const Variable *attacker = ctx.execution.findArg(ArgKind::LastAttacker)) {
-        return *attacker;
+    if (!oAttackee) {
+        return Variable::ofObject(kObjectInvalid);
     }
-    return Variable::ofObject(kObjectInvalid);
+    // Inside the attackee's own attack/damage/death event, the event's
+    // attacker. Anywhere else, the attackee's remembered last attacker.
+    const Variable *callerArg = ctx.execution.findArg(ArgKind::Caller);
+    bool isCaller = callerArg && callerArg->objectId == oAttackee->id();
+    if (isCaller) {
+        if (const Variable *attacker = ctx.execution.findArg(ArgKind::LastAttacker)) {
+            return *attacker;
+        }
+    }
+    return Variable::ofObject(oAttackee->getLastHostileActor());
 }
 
 static Variable GetNearestCreature(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1430,168 +1439,147 @@ static Variable GetAlignmentGoodEvil(const std::vector<Variable> &args, const Ro
     throw RoutineNotImplementedException("GetAlignmentGoodEvil");
 }
 
-struct ShapeParams {
-    float size;
-    float sizeSquared;
-    glm::vec3 target;
+// Get{First,Next}ObjectInShape. Behaviour notes: eval/spec/c09_ai_combat.md,
+// "Objects in a shape". The matching rules live in game/shapequery.h so the
+// tests can pin them without a scene.
+
+// The iteration a GetFirstObjectInShape started: every area object in
+// ascending x (ties by id), and the index of the object last returned. Next
+// tests the objects after it against its own arguments. There is one per
+// script: a nested First (a helper scanning around each candidate) restarts
+// it, and the outer Next then carries on after the inner scan's last result.
+struct ObjectsInShape : public EngineType {
+    std::vector<uint32_t> objects;
+    size_t next {0}; // first index Next looks at: one past the last result
 };
 
-bool operator==(struct ShapeParams &lhs, struct ShapeParams &rhs) {
-    // Ignore sizeSquared: if size is the same, so is a square of size.
-    return lhs.size == rhs.size && lhs.target == rhs.target;
-}
-
-static bool matchSphere(const glm::vec3 &position, const ShapeParams &params) {
-    return glm::length2(params.target - position) < params.sizeSquared;
-}
-
-static bool matchCube(const glm::vec3 &position, const ShapeParams &params) {
-    glm::vec3 dist = glm::abs(params.target - position);
-    return dist.x < params.size && dist.y < params.size && dist.z < params.size;
-}
-
-static bool checkLineOfSight(glm::vec3 origin, Object &object, ISceneGraph &sceneGraph) {
+static bool checkShapeLineOfSight(const glm::vec3 &from, const Object &object, ISceneGraph &sceneGraph) {
     const float kLineOfSightHeight = 1.7f;
-    origin += kLineOfSightHeight;
-    glm::vec3 dest = object.position();
-    dest += kLineOfSightHeight;
-
+    glm::vec3 origin(from);
+    origin.z += kLineOfSightHeight;
+    glm::vec3 dest(object.position());
+    dest.z += kLineOfSightHeight;
+    if (glm::distance2(origin, dest) < 1e-6f) {
+        return true;
+    }
     Collision collision;
     if (sceneGraph.testLineOfSight(origin, dest, collision)) {
         return collision.user == &object ||
-               glm::distance2(origin, dest) < glm::distance2(origin, collision.intersection);
+               glm::distance2(origin, dest) <= glm::distance2(origin, collision.intersection);
     }
-
     return true;
 }
 
-struct ObjectsInShape : public EngineType {
-    std::vector<uint32_t> objects;
-    Shape shape;
-    ShapeParams params;
-};
+static ShapeQuery makeShapeQuery(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    ShapeQuery query;
+    query.shape = getInt(args, 0);
+    query.size = getFloat(args, 1);
+    auto lTarget = getLocationArgument(args, 2);
+    query.lineOfSight = getIntOrElse(args, 3, 0) != 0;
+    query.objectFilter = getIntOrElse(args, 4, static_cast<int>(ObjectType::Creature));
+    query.origin = getVectorOrElse(args, 5, glm::vec3(0.0f, 0.0f, 0.0f));
+    query.target = lTarget ? lTarget->position() : glm::vec3(0.0f);
+    // The spell shapes start at the caster, whatever vOrigin says.
+    if (query.shape == static_cast<int>(Shape::SpellCylinder) ||
+        query.shape == static_cast<int>(Shape::SpellCone)) {
+        const Variable *callerArg = ctx.execution.findArg(ArgKind::Caller);
+        if (callerArg) {
+            if (auto caller = ctx.game.getObjectById(callerArg->objectId)) {
+                query.origin = caller->position();
+            }
+        }
+    }
+    prepareShapeQuery(query);
+    return query;
+}
+
+// The first object at or after cursor that the query accepts; the cursor is
+// left on it (or at the end).
+static uint32_t nextObjectInShape(ObjectsInShape &state, const ShapeQuery &query, Area &area, const RoutineContext &ctx) {
+    // Past the search range the scan stops without moving the cursor.
+    for (size_t index = state.next; index < state.objects.size(); ++index) {
+        auto object = ctx.game.getObjectById(state.objects[index]);
+        if (!object) {
+            continue;
+        }
+        const glm::vec3 &position = object->position();
+        if (position.x > query.maxX) {
+            break;
+        }
+        if (position.x < query.minX) {
+            continue;
+        }
+        if (!shapeFilterAccepts(query.objectFilter, static_cast<int>(object->type()))) {
+            continue;
+        }
+        if (!shapeContains(query, position)) {
+            continue;
+        }
+        if (query.lineOfSight &&
+            !checkShapeLineOfSight(shapeLineOfSightOrigin(query), *object, area.graph())) {
+            continue;
+        }
+        state.next = index + 1;
+        return object->id();
+    }
+    return script::kObjectInvalid;
+}
 
 static Variable
 GetFirstObjectInShape(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto nShape = getInt(args, 0);
-    auto fSize = getFloat(args, 1);
-    auto lTarget = getLocationArgument(args, 2);
-    auto bLineOfSight = getIntOrElse(args, 3, 0);
-    auto nObjectFilter = getIntOrElse(args, 4, 1);
-    auto vOrigin = getVectorOrElse(args, 5, glm::vec3(0.0f, 0.0f, 0.0f));
-
-    // Transform
-    auto shape = static_cast<Shape>(nShape);
-    ShapeParams params;
-    params.size = fSize;
-    params.sizeSquared = fSize * fSize;
-    params.target = lTarget->position();
-
-    bool (*matcher)(const glm::vec3 &, const ShapeParams &);
-    switch (shape) {
-    case Shape::Sphere: {
-        matcher = matchSphere;
-        break;
-    }
-    case Shape::Cube: {
-        matcher = matchCube;
-        break;
-    }
-    default:
-        throw RoutineNotImplementedException("GetFirstObjectInShape");
-    }
+    auto query = makeShapeQuery(args, ctx);
 
     // Execute
-    auto area = ctx.game.module()->area();
+    auto module = ctx.game.module();
+    auto area = module ? module->area() : nullptr;
     if (!area) {
         return Variable::ofObject(script::kObjectInvalid);
     }
 
-    SmallVector<uint32_t, 16> foundObjects;
+    auto state = std::make_shared<ObjectsInShape>();
+    std::vector<std::pair<float, uint32_t>> ordered;
+    ordered.reserve(area->objects().size());
     for (const std::shared_ptr<Object> &object : area->objects()) {
-        int32_t type = static_cast<int32_t>(object->type());
-        if (!(type & nObjectFilter)) {
-            continue;
-        }
-        if (!matcher(object->position(), params)) {
-            continue;
-        }
-        if (!checkLineOfSight(params.target, *object, area->graph())) {
-            continue;
-        }
-        foundObjects.push_back(object->id());
+        ordered.emplace_back(object->position().x, object->id());
     }
-
-    if (foundObjects.empty()) {
-        return Variable::ofObject(script::kObjectInvalid);
+    std::sort(ordered.begin(), ordered.end());
+    state->objects.reserve(ordered.size());
+    for (const auto &entry : ordered) {
+        state->objects.push_back(entry.second);
     }
+    uint32_t first = nextObjectInShape(*state, query, *area, ctx);
 
-    // Take the first object to return from this function.
-    uint32_t firstObject = foundObjects.back();
-    foundObjects.resize(foundObjects.size() - 1);
-    if (foundObjects.empty()) {
-        return Variable::ofObject(firstObject);
-    }
+    // Replace any earlier iteration: there is one per script, as the area
+    // has one in the original.
+    auto &scriptArgs = ctx.execution.args;
+    scriptArgs.erase(
+        std::remove_if(scriptArgs.begin(), scriptArgs.end(), [](const Argument &arg) {
+            return arg.kind == ArgKind::ObjectsInShape;
+        }),
+        scriptArgs.end());
+    scriptArgs.push_back(Argument(ArgKind::ObjectsInShape, Variable::ofCustom(state)));
 
-    // Save other objects for subsequent GetNextObjectInShape.
-    auto objectsArg = std::make_shared<ObjectsInShape>();
-    objectsArg->objects.reserve(foundObjects.size());
-    for (uint32_t object : foundObjects) {
-        objectsArg->objects.push_back(object);
-    }
-    objectsArg->shape = shape;
-    objectsArg->params = params;
-
-    ctx.execution.args.push_back(
-        Argument(ArgKind::ObjectsInShape, Variable::ofCustom(objectsArg)));
-
-    return Variable::ofObject(firstObject);
+    return Variable::ofObject(first);
 }
 
 static Variable GetNextObjectInShape(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto nShape = getInt(args, 0);
-    auto fSize = getFloat(args, 1);
-    auto lTarget = getLocationArgument(args, 2);
-    auto bLineOfSight = getIntOrElse(args, 3, 0);
-    auto nObjectFilter = getIntOrElse(args, 4, 1);
-    auto vOrigin = getVectorOrElse(args, 5, glm::vec3(0.0f, 0.0f, 0.0f));
-
-    // Transform
-    auto shape = static_cast<Shape>(nShape);
-    ShapeParams params;
-    params.size = fSize;
-    params.sizeSquared = fSize * fSize;
-    params.target = lTarget->position();
+    auto query = makeShapeQuery(args, ctx);
 
     // Execute
-
-    // Iterate over script arguments backwards to pick the last object list. We
-    // ignore all other lists, even if they are not exausted yet.
-    auto &scriptArgs = ctx.execution.args;
-    for (auto it = scriptArgs.rbegin(), end = scriptArgs.rend(); it != end; ++it) {
-        if (it->kind != ArgKind::ObjectsInShape) {
-            continue;
-        }
-        assert(it->var.type == VariableType::Custom);
-
-        auto objects = std::static_pointer_cast<ObjectsInShape>(it->var.engineType);
-        bool sameShape = objects->shape == shape && objects->params == params;
-        if (!sameShape) {
-            continue;
-        }
-
-        if (objects->objects.empty()) {
-            // We found a match, but the list is exausted.
-            return Variable::ofObject(script::kObjectInvalid);
-        }
-
-        uint32_t nextObject = objects->objects.back();
-        objects->objects.pop_back();
-        return Variable::ofObject(nextObject);
+    auto module = ctx.game.module();
+    auto area = module ? module->area() : nullptr;
+    if (!area) {
+        return Variable::ofObject(script::kObjectInvalid);
     }
-
+    for (auto &arg : ctx.execution.args) {
+        if (arg.kind != ArgKind::ObjectsInShape) {
+            continue;
+        }
+        auto state = std::static_pointer_cast<ObjectsInShape>(arg.var.engineType);
+        return Variable::ofObject(nextObjectInShape(*state, query, *area, ctx));
+    }
     // No previous GetFirstObjectInShape.
     return Variable::ofObject(script::kObjectInvalid);
 }
@@ -3024,25 +3012,37 @@ static Variable GetIsImmune(const std::vector<Variable> &args, const RoutineCont
     return Variable::ofInt(static_cast<int>(immune));
 }
 
+static std::shared_ptr<Encounter> encounterArgument(const std::vector<Variable> &args, int index, const RoutineContext &ctx) {
+    std::shared_ptr<Object> object;
+    if (static_cast<int>(args.size()) <= index || args[index].objectId == kObjectSelf) {
+        const Variable *callerArg = ctx.execution.findArg(ArgKind::Caller);
+        object = callerArg ? ctx.game.getObjectById(callerArg->objectId) : nullptr;
+    } else {
+        object = getObjectOrNull(args, index, ctx);
+    }
+    return object ? dyn_cast<Encounter>(object) : nullptr;
+}
+
 static Variable GetEncounterActive(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oEncounter = getObjectOrCaller(args, 0, ctx);
-
-    // Transform
+    auto encounter = encounterArgument(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetEncounterActive");
+    return Variable::ofInt(encounter && encounter->isActive() ? 1 : 0);
 }
 
 static Variable SetEncounterActive(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nNewValue = getInt(args, 0);
-    auto oEncounter = getObjectOrCaller(args, 1, ctx);
-
-    // Transform
+    auto encounter = encounterArgument(args, 1, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("SetEncounterActive");
+    // Anything but an encounter (K1 scripts pass creatures and triggers too)
+    // is left alone.
+    if (encounter) {
+        encounter->setActive(nNewValue != 0);
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetEncounterSpawnsMax(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3503,7 +3503,20 @@ static Variable GetIsInCombat(const std::vector<Variable> &args, const RoutineCo
     auto creature = checkCreature(oCreature);
 
     // Execute
-    return Variable::ofInt(static_cast<int>(creature->isInCombat()));
+    if (!creature->isInCombat()) {
+        return Variable::ofInt(0);
+    }
+    // K2's bOnlyCountReal: only a creature that is fighting someone (it has
+    // a target, or something hostile acted on it) counts, not one merely
+    // left in combat mode.
+    if (bOnlyCountReal) {
+        bool real = creature->getAttackTarget() != nullptr ||
+                    creature->getAttemptedAttackTarget() != kObjectInvalid ||
+                    creature->getAttemptedSpellTarget() != kObjectInvalid ||
+                    creature->getLastHostileActor() != kObjectInvalid;
+        return Variable::ofInt(real ? 1 : 0);
+    }
+    return Variable::ofInt(1);
 }
 
 static Variable GetLastAssociateCommand(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4345,12 +4358,11 @@ static Variable GetIsEncounterCreature(const std::vector<Variable> &args, const 
     auto oCreature = getObjectOrCaller(args, 0, ctx);
 
     // Transform
-    checkCreature(oCreature);
+    auto creature = dyn_cast<Creature>(oCreature);
 
     // Execute
-    // Encounter spawning does not mark spawned creatures yet. Avoid tag/template
-    // heuristics and conservatively report false until that state exists.
-    return Variable::ofInt(0);
+    // True for a creature an encounter (UTE) spawned.
+    return Variable::ofInt(creature && creature->encounterId() != kObjectInvalid ? 1 : 0);
 }
 
 static Variable GetLastPlayerDying(const std::vector<Variable> &args, const RoutineContext &ctx) {

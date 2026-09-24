@@ -29,6 +29,7 @@
 
 #include "reone/graphics/texture.h"
 #include "reone/game/action/attackobject.h"
+#include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/closedoor.h"
 #include "reone/game/action/cutsceneattack.h"
 #include "reone/game/action/follow.h"
@@ -42,6 +43,9 @@
 #include "reone/game/action/opendoor.h"
 #include "reone/game/action/startconversation.h"
 #include "reone/game/action/usefeat.h"
+#include "reone/game/action/usetalentonobject.h"
+#include "reone/game/d20/spell.h"
+#include "reone/game/object/item.h"
 #include "reone/game/combat.h"
 #include "reone/game/pathfinder.h"
 #include "reone/game/di/services.h"
@@ -263,7 +267,27 @@ static json::object actionJson(Action &action) {
         break;
     case ActionType::UseFeat:
         target = static_cast<UseFeatAction &>(action).target();
+        result["feat"] = static_cast<int>(static_cast<UseFeatAction &>(action).feat());
         break;
+    case ActionType::CastSpellAtObject: {
+        // What the AI chose: the power or item spell, and the item if any.
+        auto &cast = static_cast<CastSpellAtObjectAction &>(action);
+        target = cast.target();
+        if (cast.spell()) {
+            result["spell"] = static_cast<int>(cast.spell()->type);
+        }
+        if (cast.item() && *cast.item()) {
+            result["item"] = (*cast.item())->blueprintResRef();
+        }
+        break;
+    }
+    case ActionType::UseTalentOnObject: {
+        auto &talent = static_cast<UseTalentOnObjectAction &>(action);
+        if (talent.subAction()) {
+            result["sub"] = actionJson(*talent.subAction());
+        }
+        break;
+    }
     case ActionType::MoveToObject: {
         auto &move = static_cast<MoveToObjectAction &>(action);
         target = move.target();

@@ -395,6 +395,7 @@ public:
     MockSpells &spells() { return *_spells; }
     MockFeats &feats() { return *_feats; }
     MockPortraits &portraits() { return *_portraits; }
+    MockReputes &reputes() { return *_reputes; }
 
 private:
     std::unique_ptr<MockCameraStyles> _cameraStyles;

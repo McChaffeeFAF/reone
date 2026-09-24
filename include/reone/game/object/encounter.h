@@ -26,6 +26,8 @@ namespace reone {
 
 namespace game {
 
+class Creature;
+
 class Encounter : public Object {
 public:
     struct SavedRuntimeState {
@@ -82,6 +84,30 @@ public:
     bool isOccupant(uint32_t objectId) const;
     bool isPlayerOnly() const { return _playerOnly; }
 
+    // Spawning (eval/spec/c09_ai_combat.md, "Encounters")
+
+    bool isActive() const { return _active; }
+    /**
+     * SetEncounterActive. Switching on also runs the trigger check at once,
+     * so a qualifying creature already inside spawns the encounter.
+     */
+    void setActive(bool active);
+    bool isStarted() const { return _savedRuntimeState.started; }
+    /** Living creatures this encounter spawned (NumberSpawned). */
+    int numberSpawned() const { return _savedRuntimeState.numberSpawned; }
+    /** Creatures chosen by the trigger but not placed yet. */
+    const std::vector<std::string> &pendingSpawns() const { return _pendingSpawns; }
+
+    /**
+     * A creature this encounter spawned died (died=true) or was removed
+     * alive (died=false). The last death exhausts the encounter: OnExhausted
+     * runs and the encounter switches itself off.
+     */
+    void onSpawnedCreatureGone(bool died);
+
+    /** The creature resrefs a trigger would spawn, drawn with randomInt. */
+    std::vector<std::string> chooseSpawns() const;
+
 private:
     friend class ModuleSnapshotBuilder;
     struct SpawnPoint {
@@ -94,6 +120,7 @@ private:
         float _cr {0.0f};
         std::string _resRef;
         bool _singleSpawn {false};
+        int32_t _guaranteedCount {0};
     };
 
     // Serializable
@@ -126,8 +153,21 @@ private:
     // fire in a stable order from run to run).
     std::set<uint32_t> _occupants;
 
+    // Spawning runtime (not serialized beyond _savedRuntimeState).
+    std::vector<std::string> _pendingSpawns;
+    int _pendingTotal {0};
+    int _spawnedThisRun {0};
+    bool _resetPending {false};
+    float _resetTimer {0.0f};
+
     void runEnteredScript(uint32_t entering);
     void runExitScript(uint32_t exiting);
+    void runExhaustedScript();
+
+    bool qualifiesAsTrigger(const Creature &creature) const;
+    void checkTrigger(uint32_t entering);
+    void spawnNext();
+    void updateReset(float dt);
 
     void deserializeAll(
         const resource::Gff &gff,
