@@ -21,6 +21,7 @@
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/object/module.h"
 
 namespace reone {
 
@@ -99,7 +100,7 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
                 return;
             }
             if (lastItem) {
-                _game.destroyRuntimeObjectGraph(_item.value());
+                _consumedItem = _item.value();
             }
         }
 
@@ -134,6 +135,14 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
     case SpellSchedule::Effect: {
         caster.recordForcePowerUsed(_spell->type);
         runScript(_game, *_spell, caster, *_target);
+        // Using an item's Activate Item property is an item activation: the
+        // module hears of it once the spell has taken effect.
+        if (_item) {
+            if (auto module = _game.module()) {
+                module->runOnActivateItem(*_item.value(), caster, *_target);
+            }
+        }
+        releaseConsumedItem();
         break;
     }
     case SpellSchedule::Finish: {
@@ -152,8 +161,17 @@ void CastSpellAtObjectAction::cancel(std::shared_ptr<Action> self, Object &actor
 }
 
 void CastSpellAtObjectAction::finish(Creature &caster) {
+    releaseConsumedItem();
     caster.setMovementRestricted(false);
     complete();
+}
+
+void CastSpellAtObjectAction::releaseConsumedItem() {
+    if (_consumedItem) {
+        auto item = std::move(_consumedItem);
+        _consumedItem.reset();
+        _game.destroyRuntimeObjectGraph(item);
+    }
 }
 
 } // namespace game

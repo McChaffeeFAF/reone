@@ -17,13 +17,19 @@
 
 #include "reone/game/action/takeitem.h"
 
+#include "reone/game/equipmentrules.h"
+
 namespace reone {
 
 namespace game {
 
 void TakeItemAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
-    // TODO: implement
-
+    // The actor takes an item the other object carries. That object's
+    // OnDisturbed (creature) or OnInventoryDisturbed (placeable) sees a
+    // REMOVED item.
+    if (_item && _takeFrom && _item->owner() == _takeFrom->id()) {
+        transferItemAndSignalDisturbed(_game, _item, actor, actor.id());
+    }
     complete();
 }
 

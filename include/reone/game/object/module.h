@@ -45,6 +45,21 @@ struct ModuleInfo {
     float entryFacing {0.0f};
     std::string onModLoad;
     std::string onModStart;
+    std::string onActivateItem;
+    // Mod_XPScale, in tenths: 10 is 100 %.
+    int xpScale {10};
+};
+
+/**
+ * The last item activation, as the module's OnActivateItem script and the
+ * GetItemActivated* routines see it. It stays until the next activation.
+ */
+struct ItemActivation {
+    uint32_t item {script::kObjectInvalid};
+    uint32_t activator {script::kObjectInvalid};
+    uint32_t target {script::kObjectInvalid};
+    glm::vec3 targetPosition {0.0f};
+    float targetFacing {0.0f};
 };
 
 class Door;
@@ -87,6 +102,25 @@ public:
     void runOnLoadScript();
     void runOnStartScript();
     void runSpawnScripts();
+
+    /**
+     * An item's Activate Item property was used by activator on target.
+     * Records the activation, then runs the module's OnActivateItem script.
+     */
+    void runOnActivateItem(const Object &item, const Object &activator, const Object &target);
+
+    const ItemActivation &itemActivation() const { return _itemActivation; }
+
+    /** Mod_XPScale in tenths (10 is 100 %). */
+    int xpScale() const { return _info.xpScale; }
+
+    /**
+     * Scale XP the engine computes itself (combat, stealth) by Mod_XPScale.
+     * Scripted and plot awards are not scaled.
+     */
+    int scaleEngineXP(int amount) const {
+        return static_cast<int>((static_cast<int64_t>(amount) * _info.xpScale) / 10);
+    }
 
     bool handle(const input::Event &event);
     void update(float dt);
@@ -148,6 +182,7 @@ private:
     std::string _name;
     std::string _localizedName;
     ModuleInfo _info;
+    ItemActivation _itemActivation;
     std::shared_ptr<Area> _area;
     std::unique_ptr<Player> _player;
     bool _isSaveGame {false};

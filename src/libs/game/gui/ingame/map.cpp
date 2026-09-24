@@ -91,6 +91,14 @@ void MapMenu::render() {
 
 void MapMenu::refreshControls() {
     _controls.LBL_Area->setTextMessage(_game.module()->area()->localizedName());
+
+    // "Return to Ebon Hawk" leaves the area through the travel UI, which an
+    // unescapable area forbids. The return trip itself is not implemented
+    // yet, so for now the button is never offered; the area rule is the gate
+    // it will sit behind.
+    static constexpr bool kReturnTripImplemented = false;
+    bool canLeave = !_game.module()->area()->isUnescapable();
+    _controls.BTN_RETURN->setDisabled(!(kReturnTripImplemented && canLeave));
     _notes.clear();
 
     for (auto &object : _game.module()->area()->getObjectsByType(ObjectType::Waypoint)) {

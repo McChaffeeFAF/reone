@@ -93,6 +93,9 @@ struct Dialog {
     std::vector<EntryReply> entries;
     std::vector<EntryReply> replies;
     std::string endScript;
+    // Runs instead of endScript when the conversation is cut off rather than
+    // reaching an end node (dlg EndConverAbort).
+    std::string abortScript;
     int entryIndex {-1};
     bool animatedCutscene {false};
     std::vector<Stunt> stunts;

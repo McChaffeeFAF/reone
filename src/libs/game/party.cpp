@@ -21,6 +21,7 @@
 
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/object/module.h"
 #include "reone/game/types.h"
 #include "reone/system/logutil.h"
 #include "reone/system/randomutil.h"
@@ -475,6 +476,13 @@ void Party::takeGold(int amount) {
 }
 
 void Party::awardXP(int amount, XPSource source) {
+    // Mod_XPScale applies to the XP the engine works out itself, not to what
+    // a script or a conversation awards by name.
+    if (source == XPSource::Combat || source == XPSource::Stealth) {
+        if (auto module = _game.module()) {
+            amount = module->scaleEngineXP(amount);
+        }
+    }
     _xp += amount;
     syncMembersXP();
     // Preserve zero/negative pool semantics, but only positive awards are XP

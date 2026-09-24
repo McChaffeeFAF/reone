@@ -66,6 +66,27 @@ public:
 
     void resume();
 
+    /**
+     * Cut the conversation off before it reaches an end node: the dialog's
+     * EndConverAbort script runs instead of EndConversation, and no creature
+     * receives the end-of-dialogue event. No-op without a running dialog.
+     */
+    void abort();
+
+    /** True from start() until the conversation has ended either way. */
+    bool isRunning() const { return _dialog && !_ended; }
+
+    /** How one conversation ended, for diagnostics (dumpstate). */
+    struct EndRecord {
+        std::string dialog;
+        int entry {-1}; // the last entry shown, -1 when none was
+        bool normal {false};
+        uint64_t tick {0};
+    };
+
+    // The most recent ends, oldest first; bounded.
+    const std::vector<EndRecord> &endHistory() const { return _endHistory; }
+
     struct AutoSkip {
         std::queue<std::optional<int>> replies;
         std::queue<bool> entries;
@@ -135,6 +156,11 @@ private:
     AutoSkip *_autoSkip {nullptr};
     GlobalFade::DialogTicket _fadeDialog;
     uint64_t _generation {0};
+    bool _ended {true};
+    std::vector<EndRecord> _endHistory;
+    // Set while a one-liner resolves its terminal reply: its normal end
+    // reaches only the owner, not every creature in the area.
+    bool _oneLinerEnding {false};
 
     bool isCurrent(uint64_t generation) const;
 
@@ -151,6 +177,8 @@ private:
     void refreshReplies();
 
     void finish();
+    void end(bool normal);
+    void signalEndDialogue(const std::shared_ptr<Object> &owner);
 
     int indexOfFirstActive(const std::vector<resource::Dialog::EntryReplyLink> &links);
 

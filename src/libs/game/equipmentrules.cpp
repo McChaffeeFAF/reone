@@ -23,6 +23,7 @@
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
+#include "reone/game/object/placeable.h"
 #include "reone/game/types.h"
 
 namespace reone {
@@ -307,6 +308,43 @@ bool transferItemTo(
     }
 
     receiver.addItem(item);
+    return true;
+}
+
+static void signalDisturbed(Object &object, InventoryDisturbType type, uint32_t actorId, uint32_t itemId) {
+    if (object.id() == actorId) {
+        return;
+    }
+    if (auto creature = dyn_cast<Creature>(&object)) {
+        creature->signalInventoryDisturbed(type, actorId, itemId);
+    } else if (auto placeable = dyn_cast<Placeable>(&object)) {
+        placeable->runOnInvDisturbed(actorId, type, itemId);
+    }
+}
+
+bool transferItemAndSignalDisturbed(
+    Game &game,
+    const std::shared_ptr<Item> &item,
+    Object &receiver,
+    uint32_t actorId) {
+    if (!item) {
+        return false;
+    }
+    uint32_t previousOwnerId = item->owner();
+    bool alreadyThere = previousOwnerId == receiver.id() && !item->isEquipped();
+    if (!transferItemTo(game, item, receiver)) {
+        return false;
+    }
+    if (alreadyThere) {
+        return true;
+    }
+    if (previousOwnerId != 0 && previousOwnerId != script::kObjectInvalid &&
+        previousOwnerId != receiver.id()) {
+        if (auto previousOwner = game.getObjectById(previousOwnerId)) {
+            signalDisturbed(*previousOwner, InventoryDisturbType::Removed, actorId, item->id());
+        }
+    }
+    signalDisturbed(receiver, InventoryDisturbType::Added, actorId, item->id());
     return true;
 }
 

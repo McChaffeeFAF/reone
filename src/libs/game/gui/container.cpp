@@ -166,11 +166,27 @@ void ContainerGUI::transferItemsToPlayer() {
         return;
     }
     std::shared_ptr<Creature> player = _game.party().player();
+    // A creature container sees one REMOVED event per item taken. Credits
+    // fold into the party gold and stop existing, so they report no item.
+    std::vector<uint32_t> takenIds;
+    auto creature = dyn_cast<Creature>(container);
+    if (creature) {
+        for (const auto &item : container->items()) {
+            if (item->isDropable()) {
+                takenIds.push_back(item->isCredits() ? script::kObjectInvalid : item->id());
+            }
+        }
+    }
     container->moveDropableItemsTo(*player);
 
     auto placeable = dyn_cast<Placeable>(container);
     if (placeable) {
         placeable->runOnInvDisturbed(player->id(), InventoryDisturbType::Removed, script::kObjectInvalid);
+    }
+    if (creature) {
+        for (uint32_t itemId : takenIds) {
+            creature->signalInventoryDisturbed(InventoryDisturbType::Removed, player->id(), itemId);
+        }
     }
 
     close();
@@ -228,6 +244,9 @@ void ContainerGUI::onItemDoubleClick(const std::string &tag) {
     auto placeable = dyn_cast<Placeable>(container);
     if (placeable) {
         placeable->runOnInvDisturbed(player->id(), InventoryDisturbType::Added, itemId);
+    }
+    if (auto creature = dyn_cast<Creature>(container)) {
+        creature->signalInventoryDisturbed(InventoryDisturbType::Added, player->id(), itemId);
     }
 }
 

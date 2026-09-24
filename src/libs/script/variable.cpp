@@ -223,6 +223,10 @@ const char *argKindToString(ArgKind kind) {
         return "LastSpell";
     case ArgKind::LastSpellHarmful:
         return "LastSpellHarmful";
+    case ArgKind::ItemActivated:
+        return "ItemActivated";
+    case ArgKind::ItemActivator:
+        return "ItemActivator";
     }
 
     throw std::logic_error("Unsupported arg kind: " +
@@ -357,6 +361,12 @@ Argument Argument::fromString(std::string str) {
     if (kind == "LastSpellHarmful") {
         return {ArgKind::LastSpellHarmful, Variable::ofInt(std::stoi(value))};
     }
+    if (kind == "ItemActivated") {
+        return {ArgKind::ItemActivated, Variable::ofObject(std::stoul(value))};
+    }
+    if (kind == "ItemActivator") {
+        return {ArgKind::ItemActivator, Variable::ofObject(std::stoul(value))};
+    }
 
     throw std::logic_error("Unsupported arg kind: " + kind);
 }
@@ -378,7 +388,9 @@ void Argument::verify() {
     case ArgKind::LastAttacker:
     case ArgKind::LastDamager:
     case ArgKind::SpellTargetObject:
-    case ArgKind::LastSpellCaster: {
+    case ArgKind::LastSpellCaster:
+    case ArgKind::ItemActivated:
+    case ArgKind::ItemActivator: {
         if (var.type != VariableType::Object || var.objectId == kObjectSelf) {
             throw std::invalid_argument(toString() + ": expected an object != self");
         }

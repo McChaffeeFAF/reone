@@ -65,6 +65,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/entrylifecycle.cpp
     ${TESTS_SOURCE_DIR}/game/fixedtick.cpp
     ${TESTS_SOURCE_DIR}/game/galaxymap.cpp
+    ${TESTS_SOURCE_DIR}/game/gateg2.cpp
     ${TESTS_SOURCE_DIR}/game/galaxymaproutines.cpp
     ${TESTS_SOURCE_DIR}/game/partycontrol.cpp
     ${TESTS_SOURCE_DIR}/game/galaxymapstate.cpp

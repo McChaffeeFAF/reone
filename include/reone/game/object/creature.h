@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <deque>
+
 #include "reone/audio/clip.h"
 #include "reone/audio/source.h"
 #include "reone/graphics/lipanimation.h"
@@ -437,6 +439,25 @@ public:
     void runDialogueScript(uint32_t speakerId, int32_t listenNumber);
     void runAttackedScript(uint32_t attackerId);
 
+    /**
+     * Another object changed this creature's inventory. The OnDisturbed
+     * script runs on the creature's next simulation update, with the
+     * disturber, the disturb type and the item as its event values.
+     */
+    void signalInventoryDisturbed(InventoryDisturbType type, uint32_t disturberId, uint32_t itemId);
+
+    /**
+     * A conversation ended normally. The OnEndDialogue script runs on the
+     * creature's next simulation update.
+     */
+    void signalEndDialogue();
+
+    /** Queued object events (disturbed, end of dialogue) not yet run. */
+    size_t pendingScriptEventCount() const { return _pendingScriptEvents.size(); }
+
+    const std::string &getOnDisturbed() const { return _onDisturbed; }
+    const std::string &getOnEndDialogue() const { return _onEndDialogue; }
+
     bool spawnScriptFired() const { return _spawnScriptFired; }
 
     void setOnHeartbeat(std::string onHeartbeat) { _onHeartbeat = onHeartbeat; }
@@ -515,6 +536,26 @@ private:
     std::string _onSpawn;
     std::string _onDeath;
     std::string _onBlocked;
+
+    struct PendingScriptEvent {
+        enum class Kind {
+            Disturbed,
+            EndDialogue
+        };
+        Kind kind {Kind::Disturbed};
+        InventoryDisturbType disturbType {InventoryDisturbType::Added};
+        uint32_t disturberId {0};
+        uint32_t itemId {0};
+    };
+
+    // Object events raised outside the creature's own update (inventory
+    // changes, conversation ends) wait here so their scripts run in the
+    // simulation tick, in the order they were raised.
+    std::deque<PendingScriptEvent> _pendingScriptEvents;
+
+    void runPendingScriptEvents();
+    void runDisturbedScript(InventoryDisturbType type, uint32_t disturberId, uint32_t itemId);
+    void runEndDialogueScript();
 
     // Retail CreatnScrptFird. The creation script belongs to the creature, not
     // to any one area attachment: it fires at most once per creature and the
