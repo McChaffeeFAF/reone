@@ -21,6 +21,8 @@
 
 #include "reone/game/effect/damageimmunitydecrease.h"
 #include "reone/game/effect/damageimmunityincrease.h"
+#include "reone/game/effect/forceshield.h"
+#include "reone/game/effect/linkeffects.h"
 #include "reone/game/game.h"
 #include "reone/game/object.h"
 #include "reone/game/object/creature.h"
@@ -254,6 +256,45 @@ static int applyDamageReduction(
     return std::max(0, damage - prevented);
 }
 
+static ForceShieldEffect *findForceShield(const std::shared_ptr<Effect> &effect) {
+    if (!effect) {
+        return nullptr;
+    }
+    if (auto link = std::dynamic_pointer_cast<LinkEffectsEffect>(effect)) {
+        if (auto *shield = findForceShield(link->childEffect())) {
+            return shield;
+        }
+        return findForceShield(link->parentEffect());
+    }
+    return dynamic_cast<ForceShieldEffect *>(effect.get());
+}
+
+// Energy shields take the hit first; a spent shield collapses.
+static int applyForceShields(Object &object, int damageFlags, int damage) {
+    std::vector<EffectId> spent;
+    for (const EffectInstance &applied : object.effects()) {
+        if (damage <= 0) {
+            break;
+        }
+        if (!applied.hasLiveRuntimeSource()) {
+            continue;
+        }
+        auto *shield = findForceShield(applied.effect);
+        if (!shield) {
+            continue;
+        }
+        auto absorption = shield->absorb(object, damageFlags, damage);
+        damage -= absorption.prevented;
+        if (absorption.exhausted) {
+            spent.push_back(applied.id);
+        }
+    }
+    for (EffectId id : spent) {
+        object.removeEffectsById(id);
+    }
+    return damage;
+}
+
 void DamagePacket::requireUnresolved() const {
     if (isResolved()) {
         throw std::logic_error("Damage packet has already been resolved");
@@ -309,6 +350,7 @@ void DamagePacket::resolve(Object &object) {
     }
 
     auto damageType = static_cast<DamageType>(_damageFlags);
+    amount = applyForceShields(object, _damageFlags, amount);
     amount = applyDamageImmunity(object, damageType, amount);
     amount = applyDamageResistance(object, damageType, amount);
     amount = applyDamageReduction(object, damageType, _power, amount);

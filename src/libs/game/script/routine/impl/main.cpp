@@ -918,7 +918,18 @@ static Variable RemoveEffect(const std::vector<Variable> &args, const RoutineCon
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("RemoveEffect");
+    if (!oCreature || !eEffect) {
+        return Variable::ofNull();
+    }
+    // A value read back from a save carries the applied instance's id; a
+    // live value is the applied payload itself.
+    if (auto saved = std::dynamic_pointer_cast<SavedEffectValue>(eEffect);
+        saved && saved->instance().hasStableId()) {
+        oCreature->removeEffectsById(saved->instance().id);
+    } else {
+        oCreature->removeEffect(eEffect);
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetIsEffectValid(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -959,7 +970,13 @@ static Variable GetEffectCreator(const std::vector<Variable> &args, const Routin
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("GetEffectCreator");
+    std::shared_ptr<Object> creator;
+    if (auto saved = std::dynamic_pointer_cast<SavedEffectValue>(eEffect)) {
+        creator = saved->instance().boundCreator();
+    } else if (eEffect) {
+        creator = eEffect->saveFacingCreator();
+    }
+    return Variable::ofObject(creator ? creator->id() : script::kObjectInvalid);
 }
 
 static Variable IntToString(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2997,9 +3014,14 @@ static Variable GetIsImmune(const std::vector<Variable> &args, const RoutineCont
     auto oVersus = getObjectOrNull(args, 2, ctx);
 
     // Transform
+    auto creature = dyn_cast<Creature>(oCreature);
+    auto versus = oVersus ? dyn_cast<Creature>(oVersus) : nullptr;
 
     // Execute
-    throw RoutineNotImplementedException("GetIsImmune");
+    bool immune = creature && creature->hasEffectImmunity(
+                                  static_cast<ImmunityType>(nImmunityType),
+                                  versus.get());
+    return Variable::ofInt(static_cast<int>(immune));
 }
 
 static Variable GetEncounterActive(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4867,11 +4889,10 @@ static Variable GetNumStackedItems(const std::vector<Variable> &args, const Rout
 static Variable SurrenderToEnemies(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
 
-    // The caller is supposed to be neutral to all other creatures. Invalid
-    // faction is effectively neutral to all other factions, regardless of
-    // the table in reputes.2da.
+    // The caller becomes neutral to all other creatures and everyone near
+    // it stops fighting (eval/spec/c08_effects.md).
     if (auto caller = dyn_cast<Creature>(getCaller(ctx))) {
-        caller->setFaction(Faction::Invalid);
+        caller->surrender(/*retainOwnEffects=*/false);
     }
     return Variable::ofNull();
 }
@@ -6834,7 +6855,11 @@ static Variable ShipBuild(const std::vector<Variable> &args, const RoutineContex
 
 static Variable SurrenderRetainBuffs(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("SurrenderRetainBuffs");
+    // As SurrenderToEnemies, keeping the effects the creatures made themselves.
+    if (auto caller = dyn_cast<Creature>(getCaller(ctx))) {
+        caller->surrender(/*retainOwnEffects=*/true);
+    }
+    return Variable::ofNull();
 }
 
 static Variable SuppressStatusSummaryEntry(const std::vector<Variable> &args, const RoutineContext &ctx) {

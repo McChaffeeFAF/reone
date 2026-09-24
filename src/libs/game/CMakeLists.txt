@@ -491,8 +491,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/effect/linkeffects.cpp
     ${GAME_SOURCE_DIR}/effect/mindtrick.cpp
     ${GAME_SOURCE_DIR}/effect/modifyattacks.cpp
-    ${GAME_SOURCE_DIR}/effect/movementspeeddecrease.cpp
-    ${GAME_SOURCE_DIR}/effect/movementspeedincrease.cpp
     ${GAME_SOURCE_DIR}/effect/paralyze.cpp
     ${GAME_SOURCE_DIR}/effect/poison.cpp
     ${GAME_SOURCE_DIR}/effect/psychicstatic.cpp
@@ -500,7 +498,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/effect/resurrection.cpp
     ${GAME_SOURCE_DIR}/effect/savingthrowdecrease.cpp
     ${GAME_SOURCE_DIR}/effect/savingthrowincrease.cpp
-    ${GAME_SOURCE_DIR}/effect/skillincrease.cpp
     ${GAME_SOURCE_DIR}/effect/sleep.cpp
     ${GAME_SOURCE_DIR}/effect/stunned.cpp
     ${GAME_SOURCE_DIR}/effect/temporaryforcepoints.cpp

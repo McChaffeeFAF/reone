@@ -34,6 +34,8 @@ public:
     void applyTo(Object &object) override;
     bool onApply(Object &object, const EffectInstance &instance) override;
     void onRemove(Object &object, const EffectInstance &instance) override;
+    /** Periodic children (poison, regeneration) tick with the link; it ends when one of them ends. */
+    bool onUpdate(Object &object, const EffectInstance &instance, float dt) override;
     void retireAreaRuntime(
         const std::set<const Object *> &retainedObjects) override;
 

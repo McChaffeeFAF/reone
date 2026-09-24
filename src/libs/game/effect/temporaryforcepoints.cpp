@@ -17,12 +17,29 @@
 
 #include "reone/game/effect/temporaryforcepoints.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
-void TemporaryForcePointsEffect::applyTo(Object &object) {
-    // TODO: implement
+// The extra points are part of the derived maximum while the effect is on
+// the creature (Creature::deriveMaxForcePoints); re-deriving moves the
+// current points by the same amount.
+
+bool TemporaryForcePointsEffect::onApply(Object &object, const EffectInstance &) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead() || _tempForce <= 0) {
+        return false;
+    }
+    creature->recalculateForcePoints();
+    return true;
+}
+
+void TemporaryForcePointsEffect::onRemove(Object &object, const EffectInstance &) {
+    if (auto *creature = dyn_cast<Creature>(&object)) {
+        creature->recalculateForcePoints();
+    }
 }
 
 } // namespace game

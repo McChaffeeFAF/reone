@@ -25,24 +25,42 @@
 #include "../fixtures/game.h"
 #include "../fixtures/scene.h"
 
+#include "reone/game/action/lockobject.h"
 #include "reone/game/action/wait.h"
+#include "reone/game/effect/abilityincrease.h"
 #include "reone/game/effect/cutsceneparalyze.h"
 #include "reone/game/effect/cutscenestunned.h"
+#include "reone/game/effect/damage.h"
+#include "reone/game/effect/damageforcepoints.h"
+#include "reone/game/effect/disguise.h"
 #include "reone/game/effect/droidstun.h"
+#include "reone/game/effect/entangle.h"
+#include "reone/game/effect/forceshield.h"
 #include "reone/game/effect/forcepushed.h"
 #include "reone/game/effect/forcepushtargeted.h"
+#include "reone/game/effect/healforcepoints.h"
 #include "reone/game/effect/horrified.h"
 #include "reone/game/effect/immunity.h"
 #include "reone/game/effect/knockdown.h"
+#include "reone/game/effect/linkeffects.h"
+#include "reone/game/effect/movementspeeddecrease.h"
+#include "reone/game/effect/movementspeedincrease.h"
 #include "reone/game/effect/paralyze.h"
+#include "reone/game/effect/regenerate.h"
+#include "reone/game/effect/skilldecrease.h"
+#include "reone/game/effect/skillincrease.h"
 #include "reone/game/effect/sleep.h"
+#include "reone/game/effect/stunned.h"
+#include "reone/game/effect/temporaryforcepoints.h"
 #include "reone/game/effect/whirlwind.h"
 #include "reone/game/game.h"
 #include "reone/game/location.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
+#include "reone/game/object/placeable.h"
 #include "reone/game/script/routines.h"
+#include "reone/resource/2da.h"
 #include "reone/scene/collision.h"
 #include "reone/script/executioncontext.h"
 #include "reone/script/variable.h"
@@ -67,6 +85,14 @@ protected:
         _game = std::make_unique<Game>(GameID::KotOR, std::filesystem::path {}, _engine.options(), _engine.services(), _console);
         _routines = std::make_unique<Routines>(GameID::KotOR, _game.get(), &_engine.services());
         _routines->init();
+        // Enough of appearance.2da for a disguise to swap appearances.
+        TwoDA::Builder appearance;
+        appearance.columns({"label", "modeltype"});
+        for (int row = 0; row < 32; ++row) {
+            appearance.row({"row" + std::to_string(row), "B"});
+        }
+        _appearance = std::shared_ptr<TwoDA>(appearance.build());
+        ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(_appearance));
     }
 
     std::shared_ptr<Creature> creature(glm::vec3 position = glm::vec3(0.0f)) {
@@ -104,6 +130,7 @@ protected:
     StubConsole _console;
     std::unique_ptr<Game> _game;
     std::unique_ptr<Routines> _routines;
+    std::shared_ptr<TwoDA> _appearance;
 };
 
 /**
@@ -492,4 +519,254 @@ TEST_F(C08Test, knockdown_takes_the_pose_over_a_held_state) {
     run(*target, 3.0f);
     EXPECT_FALSE(target->isKnockedDown());
     EXPECT_TRUE(target->isHeldInPose());
+}
+
+// Force points.
+
+TEST_F(C08Test, heal_and_damage_force_points_stay_within_zero_and_the_maximum) {
+    auto jedi = creature();
+    // No classes here: the pool is all temporary points.
+    jedi->applyEffect(std::make_shared<TemporaryForcePointsEffect>(40), DurationType::Permanent);
+    int maximum = jedi->maxForcePoints();
+    ASSERT_EQ(40, maximum);
+    jedi->setCurrentForcePoints(10);
+    jedi->applyEffect(std::make_shared<HealForcePointsEffect>(5), DurationType::Instant);
+    EXPECT_EQ(15, jedi->currentForce());
+    jedi->applyEffect(std::make_shared<HealForcePointsEffect>(500), DurationType::Instant);
+    EXPECT_EQ(maximum, jedi->currentForce());
+    jedi->applyEffect(std::make_shared<DamageForcePointsEffect>(maximum - 3), DurationType::Instant);
+    EXPECT_EQ(3, jedi->currentForce());
+    jedi->applyEffect(std::make_shared<DamageForcePointsEffect>(100), DurationType::Instant);
+    EXPECT_EQ(0, jedi->currentForce());
+}
+
+TEST_F(C08Test, temporary_force_points_raise_maximum_and_current_while_applied) {
+    auto boss = creature();
+    boss->addBaseForcePoints(20);
+    int maximum = boss->maxForcePoints();
+    int current = boss->currentForce();
+    // k_def_buff links it with ability increases.
+    auto buff = std::make_shared<LinkEffectsEffect>(
+        std::make_shared<AbilityIncreaseEffect>(Ability::Wisdom, 4),
+        std::make_shared<TemporaryForcePointsEffect>(50));
+    boss->applyEffect(buff, DurationType::Permanent);
+    EXPECT_EQ(maximum + 50, boss->maxForcePoints());
+    EXPECT_EQ(current + 50, boss->currentForce());
+    boss->removeEffect(buff);
+    EXPECT_EQ(maximum, boss->maxForcePoints());
+    EXPECT_EQ(current, boss->currentForce());
+}
+
+// Disguise.
+
+TEST_F(C08Test, disguise_shows_another_appearance_until_removed) {
+    auto pc = creature();
+    pc->setAppearance(6);
+    auto disguise = std::make_shared<DisguiseEffect>(28);
+    pc->applyEffect(disguise, DurationType::Permanent);
+    EXPECT_EQ(28, pc->appearance());
+    pc->removeEffect(disguise);
+    EXPECT_EQ(6, pc->appearance());
+}
+
+// Regenerate.
+
+TEST_F(C08Test, regenerate_heals_every_interval_up_to_the_maximum) {
+    auto canderous = creature();
+    canderous->setCurrentHitPoints(50);
+    auto stims = std::make_shared<LinkEffectsEffect>(
+        std::make_shared<RegenerateEffect>(5, 1.0f),
+        std::make_shared<AbilityIncreaseEffect>(Ability::Constitution, 2));
+    canderous->applyEffect(stims, DurationType::Temporary, 42.0f);
+    run(*canderous, 0.9f);
+    EXPECT_EQ(50, canderous->currentHitPoints());
+    run(*canderous, 0.2f);
+    EXPECT_EQ(55, canderous->currentHitPoints());
+    run(*canderous, 2.0f);
+    EXPECT_EQ(65, canderous->currentHitPoints());
+    run(*canderous, 20.0f);
+    EXPECT_EQ(100, canderous->currentHitPoints());
+}
+
+// Movement speed.
+
+TEST_F(C08Test, movement_speed_effects_follow_the_nwscript_rules) {
+    auto runner = creature();
+    EXPECT_FLOAT_EQ(1.0f, runner->getMovementSpeedFactor());
+    auto speed = std::make_shared<MovementSpeedIncreaseEffect>(99);
+    runner->applyEffect(speed, DurationType::Permanent);
+    EXPECT_FLOAT_EQ(1.99f, runner->getMovementSpeedFactor());
+    runner->applyEffect(std::make_shared<MovementSpeedIncreaseEffect>(150), DurationType::Permanent);
+    EXPECT_FLOAT_EQ(1.99f, runner->getMovementSpeedFactor());
+    runner->removeEffect(speed);
+    EXPECT_FLOAT_EQ(1.5f, runner->getMovementSpeedFactor());
+
+    auto slowed = creature();
+    slowed->applyEffect(std::make_shared<MovementSpeedDecreaseEffect>(50), DurationType::Permanent);
+    EXPECT_FLOAT_EQ(0.5f, slowed->getMovementSpeedFactor());
+    slowed->applyEffect(std::make_shared<MovementSpeedDecreaseEffect>(100), DurationType::Permanent);
+    EXPECT_FLOAT_EQ(0.5f, slowed->getMovementSpeedFactor());
+    slowed->applyEffect(std::make_shared<MovementSpeedDecreaseEffect>(-20), DurationType::Permanent);
+    EXPECT_FLOAT_EQ(1.2f * 0.5f, slowed->getMovementSpeedFactor());
+}
+
+// Skills.
+
+TEST_F(C08Test, skill_increase_and_decrease_change_the_skill_value) {
+    auto droid = creature();
+    int base = droid->getSkillValue(SkillType::Persuade);
+    ASSERT_GE(base, 0);
+    auto increase = std::make_shared<SkillIncreaseEffect>(SkillType::Persuade, 3);
+    droid->applyEffect(increase, DurationType::Permanent);
+    EXPECT_EQ(base + 3, droid->getSkillValue(SkillType::Persuade));
+    EXPECT_EQ(droid->getSkillValue(SkillType::Repair), droid->getSkillValue(SkillType::Repair));
+    droid->applyEffect(std::make_shared<SkillDecreaseEffect>(SkillType::Persuade, 50), DurationType::Permanent);
+    EXPECT_EQ(0, droid->getSkillValue(SkillType::Persuade));
+}
+
+// Entangle.
+
+TEST_F(C08Test, entangle_costs_two_attack_and_four_defense) {
+    auto target = creature();
+    int attack = target->getAttackBonus(false);
+    int defense = target->getDefense();
+    auto entangle = std::make_shared<EntangleEffect>();
+    target->applyEffect(entangle, DurationType::Temporary, 6.0f);
+    EXPECT_TRUE(target->isEntangled());
+    EXPECT_EQ(attack - 2, target->getAttackBonus(false));
+    EXPECT_EQ(defense - 4, target->getDefense());
+    // Still able to act, unlike the held states.
+    EXPECT_FALSE(target->isHeldInPose());
+    target->removeEffect(entangle);
+    EXPECT_EQ(attack, target->getAttackBonus(false));
+}
+
+TEST_F(C08Test, entangle_respects_immunity) {
+    auto target = creature();
+    target->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::Entangle), DurationType::Permanent);
+    target->applyEffect(std::make_shared<EntangleEffect>(), DurationType::Temporary, 6.0f);
+    EXPECT_FALSE(target->isEntangled());
+}
+
+TEST_F(C08AreaTest, entangled_creature_cannot_walk) {
+    auto target = placed(glm::vec3(0.0f, 0.0f, 0.5f));
+    target->applyEffect(std::make_shared<EntangleEffect>(), DurationType::Permanent);
+    EXPECT_FALSE(_area->moveCreature(target, glm::vec2(1.0f, 0.0f), true, 0.1f));
+    EXPECT_FLOAT_EQ(0.0f, target->position().x);
+}
+
+// Force shields.
+
+class C08ShieldTest : public C08Test {
+protected:
+    void SetUp() override {
+        C08Test::SetUp();
+        TwoDA::Builder builder;
+        builder.columns({"label", "visualeffectdef", "damageflags", "vulnerflags", "resistance", "amount",
+                         "appearance_01", "visualeffect_01"});
+        builder.row({"SHIELD_ENERGY", "-1", "6208", "2048", "300", "20", "", ""});
+        builder.row({"SHIELD_MANDALORIAN_MELEE", "-1", "2055", "2048", "300", "20", "", ""});
+        _shields = std::shared_ptr<TwoDA>(builder.build());
+        ON_CALL(_engine.resourceModule().twoDas(), get("forceshields")).WillByDefault(Return(_shields));
+    }
+
+    int hit(Creature &target, int amount, DamageType type) {
+        int before = target.currentHitPoints();
+        target.applyEffect(std::make_shared<DamageEffect>(amount, type, DamagePower::Normal), DurationType::Instant);
+        return before - target.currentHitPoints();
+    }
+
+    std::shared_ptr<TwoDA> _shields;
+};
+
+TEST_F(C08ShieldTest, shield_absorbs_its_types_up_to_its_amount_then_collapses) {
+    auto target = creature();
+    auto shield = std::make_shared<ForceShieldEffect>(0, _engine.services());
+    target->applyEffect(shield, DurationType::Temporary, 200.0f);
+    ASSERT_TRUE(target->hasEffect(EffectType::ForceShield));
+
+    EXPECT_EQ(0, hit(*target, 12, DamageType::Blaster));
+    EXPECT_EQ(8, shield->remaining(*target));
+    // Not a shielded type: straight through.
+    EXPECT_EQ(5, hit(*target, 5, DamageType::Slashing));
+    EXPECT_EQ(8, shield->remaining(*target));
+    // The rest of the shield, then the overflow.
+    EXPECT_EQ(2, hit(*target, 10, DamageType::Blaster));
+    EXPECT_FALSE(target->hasEffect(EffectType::ForceShield));
+}
+
+TEST_F(C08ShieldTest, ion_wears_a_shield_down_three_times_as_fast) {
+    auto target = creature();
+    auto shield = std::make_shared<ForceShieldEffect>(1, _engine.services());
+    target->applyEffect(shield, DurationType::Temporary, 200.0f);
+    EXPECT_EQ(0, hit(*target, 5, DamageType::Ion));
+    EXPECT_EQ(5, shield->remaining(*target));
+    EXPECT_EQ(3, hit(*target, 5, DamageType::Ion));
+    EXPECT_FALSE(target->hasEffect(EffectType::ForceShield));
+}
+
+TEST_F(C08ShieldTest, an_unknown_row_does_not_apply) {
+    auto target = creature();
+    target->applyEffect(std::make_shared<ForceShieldEffect>(40, _engine.services()), DurationType::Temporary, 200.0f);
+    EXPECT_FALSE(target->hasEffect(EffectType::ForceShield));
+}
+
+// Effect routines.
+
+TEST_F(C08Test, remove_effect_removes_the_value_get_first_effect_returned) {
+    auto pc = creature();
+    pc->setAppearance(6);
+    pc->applyEffect(std::make_shared<DisguiseEffect>(28), DurationType::Permanent);
+    auto first = call("GetFirstEffect", {Variable::ofObject(pc->id())});
+    EXPECT_EQ(static_cast<int>(EffectType::Disguise), call("GetEffectType", {first}).intValue);
+    call("RemoveEffect", {Variable::ofObject(pc->id()), first});
+    EXPECT_TRUE(pc->effects().empty());
+    EXPECT_EQ(6, pc->appearance());
+}
+
+TEST_F(C08Test, get_effect_creator_names_the_script_caller) {
+    auto caster = creature();
+    auto value = call("EffectForcePushed", {}, caster);
+    EXPECT_EQ(caster->id(), call("GetEffectCreator", {value}).objectId);
+    auto orphan = call("EffectForcePushed", {});
+    EXPECT_EQ(kObjectInvalid, call("GetEffectCreator", {orphan}).objectId);
+}
+
+TEST_F(C08Test, get_is_immune_reads_immunity_effects) {
+    auto droid = creature();
+    droid->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::Poison), DurationType::Permanent);
+    EXPECT_EQ(1, call("GetIsImmune", {Variable::ofObject(droid->id()), Variable::ofInt(2)}).intValue);
+    EXPECT_EQ(0, call("GetIsImmune", {Variable::ofObject(droid->id()), Variable::ofInt(12)}).intValue);
+}
+
+TEST_F(C08Test, surrender_retain_buffs_keeps_effects_but_the_plain_form_strips_foreign_ones) {
+    auto enemy = creature();
+    auto malak = creature();
+    malak->setFaction(Faction::Hostile1);
+    auto own = std::make_shared<AbilityIncreaseEffect>(Ability::Strength, 2);
+    own->setSaveFacingCreator(malak);
+    auto stun = std::make_shared<StunnedEffect>();
+    stun->setSaveFacingCreator(enemy);
+    malak->applyEffect(own, DurationType::Permanent);
+    malak->applyEffect(stun, DurationType::Permanent);
+    malak->addAction(_game->newAction<WaitAction>(5.0f));
+
+    call("SurrenderRetainBuffs", {}, malak);
+    EXPECT_EQ(Faction::Invalid, malak->faction());
+    EXPECT_TRUE(malak->actions().empty());
+    EXPECT_EQ(2u, malak->effects().size());
+
+    malak->setFaction(Faction::Hostile1);
+    call("SurrenderToEnemies", {}, malak);
+    EXPECT_EQ(Faction::Invalid, malak->faction());
+    ASSERT_EQ(1u, malak->effects().size());
+    EXPECT_EQ(EffectType::AbilityIncrease, malak->effects().front().type());
+}
+
+TEST_F(C08Test, lock_object_locks_a_placeable) {
+    auto footlocker = _game->newPlaceable();
+    auto thief = creature();
+    thief->addAction(_game->newAction<LockObjectAction>(footlocker));
+    thief->update(kTick);
+    EXPECT_TRUE(footlocker->isLocked());
 }

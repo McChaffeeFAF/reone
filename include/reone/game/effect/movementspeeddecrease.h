@@ -23,6 +23,7 @@ namespace reone {
 
 namespace game {
 
+/** Contributes while applied, through Creature::getMovementSpeedFactor. */
 class MovementSpeedDecreaseEffect : public Effect {
 public:
     MovementSpeedDecreaseEffect(int percentChange) :
@@ -30,7 +31,9 @@ public:
         _percentChange(percentChange) {
     }
 
-    void applyTo(Object &object) override;
+    void applyTo(Object &object) override {}
+
+    int percentChange() const { return _percentChange; }
 
 private:
     int _percentChange;

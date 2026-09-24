@@ -50,7 +50,14 @@
 #include "reone/game/effect/invisibility.h"
 #include "reone/game/effect/savingthrowdecrease.h"
 #include "reone/game/effect/savingthrowincrease.h"
+#include "reone/game/effect/disguise.h"
+#include "reone/game/effect/linkeffects.h"
+#include "reone/game/effect/movementspeeddecrease.h"
+#include "reone/game/effect/movementspeedincrease.h"
+#include "reone/game/effect/skilldecrease.h"
+#include "reone/game/effect/skillincrease.h"
 #include "reone/game/effect/source.h"
+#include "reone/game/effect/temporaryforcepoints.h"
 #include "reone/game/effect/trueseeing.h"
 #include "reone/game/d20/forcepoints.h"
 #include "reone/game/d20/spell.h"
@@ -648,14 +655,109 @@ void Creature::resolveMovementSpeeds() const {
     _resolvedRunSpeed = speeds->getFloat(row, "runrate", _runSpeed);
 }
 
+namespace {
+
+/** Visit an applied effect's payload and, through links, every payload in it. */
+template <class F>
+void forEachPayload(const std::shared_ptr<Effect> &effect, F &&fn) {
+    if (!effect) {
+        return;
+    }
+    if (auto link = std::dynamic_pointer_cast<LinkEffectsEffect>(effect)) {
+        forEachPayload(link->childEffect(), fn);
+        forEachPayload(link->parentEffect(), fn);
+        return;
+    }
+    fn(*effect);
+}
+
+template <class T, class F>
+void forEachLiveEffect(const std::deque<EffectInstance> &effects, F &&fn) {
+    for (const EffectInstance &applied : effects) {
+        if (!applied.hasLiveRuntimeSource()) {
+            continue;
+        }
+        forEachPayload(applied.effect, [&fn](Effect &payload) {
+            if (auto *typed = dynamic_cast<T *>(&payload)) {
+                fn(*typed);
+            }
+        });
+    }
+}
+
+} // namespace
+
+float Creature::getMovementSpeedFactor() const {
+    // The largest increase and the largest decrease apply (nwscript notes:
+    // an increase under 100 adds to 100 %; a decrease of 100 or more does
+    // nothing, a negative one is an increase).
+    int increase = 100;
+    int decrease = 0;
+    forEachLiveEffect<MovementSpeedIncreaseEffect>(effects(), [&](const MovementSpeedIncreaseEffect &effect) {
+        int percent = effect.newSpeedPercent();
+        percent = percent < 100 ? 100 + percent : percent;
+        increase = std::max(increase, percent);
+    });
+    forEachLiveEffect<MovementSpeedDecreaseEffect>(effects(), [&](const MovementSpeedDecreaseEffect &effect) {
+        int change = effect.percentChange();
+        if (change < 0) {
+            increase = std::max(increase, 100 - change);
+        } else if (change < 100) {
+            decrease = std::max(decrease, change);
+        }
+    });
+    return (increase / 100.0f) * ((100 - decrease) / 100.0f);
+}
+
+void Creature::surrender(bool retainOwnEffects) {
+    static constexpr float kSurrenderRadius = 10.0f;
+    if (_isPC || _dead) {
+        return;
+    }
+    // Invalid faction is neutral to every faction, whatever reputes.2da says.
+    setFaction(Faction::Invalid);
+
+    if (auto module = _game.module(); module && module->area()) {
+        for (const auto &object : module->area()->getObjectsByType(ObjectType::Creature)) {
+            auto *other = static_cast<Creature *>(object.get());
+            if (other->isDead() ||
+                glm::distance2(other->position(), _position) > kSurrenderRadius * kSurrenderRadius) {
+                continue;
+            }
+            other->clearAllActions();
+            other->clearHostileActionsAgainst(*this);
+        }
+    }
+    clearAllActions();
+
+    if (!retainOwnEffects) {
+        // What others did to it (stuns, pushes, poisons) ends with the fight.
+        std::vector<EffectId> foreign;
+        for (const EffectInstance &applied : effects()) {
+            auto creator = applied.boundCreator();
+            if (creator && creator.get() != this && dyn_cast<Creature>(creator.get()) &&
+                applied.durationType() != DurationType::Equipped) {
+                foreign.push_back(applied.id);
+            }
+        }
+        for (EffectId id : foreign) {
+            removeEffectsById(id);
+        }
+    }
+}
+
+bool Creature::isEntangled() const {
+    return hasEffect(EffectType::Entangle);
+}
+
 float Creature::walkSpeed() const {
     resolveMovementSpeeds();
-    return _resolvedWalkSpeed;
+    return _resolvedWalkSpeed * getMovementSpeedFactor();
 }
 
 float Creature::runSpeed() const {
     resolveMovementSpeeds();
-    return _resolvedRunSpeed;
+    return _resolvedRunSpeed * getMovementSpeedFactor();
 }
 
 void Creature::loadAppearanceProperties() {
@@ -1293,11 +1395,26 @@ int Creature::getSkillValue(SkillType skill) const {
         user.armorCheckPenalty = armor->armorCheckPenalty();
     }
     std::shared_ptr<Skill> info(_services.game.skills.get(skill));
-    if (!info) {
-        return user.ranks;
+    int value = user.ranks;
+    if (info) {
+        user.keyAbilityModifier = getEffectiveAbilityModifier(info->keyAbility);
+        value = computeSkillValue(*info, user);
     }
-    user.keyAbilityModifier = getEffectiveAbilityModifier(info->keyAbility);
-    return computeSkillValue(*info, user);
+    if (value < 0) {
+        return value; // unusable untrained: effects do not make it usable
+    }
+    int modifier = 0;
+    forEachLiveEffect<SkillIncreaseEffect>(effects(), [&](const SkillIncreaseEffect &effect) {
+        if (effect.skill() == skill) {
+            modifier += effect.value();
+        }
+    });
+    forEachLiveEffect<SkillDecreaseEffect>(effects(), [&](const SkillDecreaseEffect &effect) {
+        if (effect.skill() == skill) {
+            modifier -= effect.value();
+        }
+    });
+    return std::max(0, value + modifier);
 }
 
 void Creature::drainForcePoints(int amount) {
@@ -1316,8 +1433,12 @@ int Creature::deriveMaxForcePoints() const {
     subject.basePoints = _forcePoints;
     subject.droid = _race == RacialType::Droid;
     subject.playerProgression = _isPC;
+    int temporary = 0;
+    forEachLiveEffect<TemporaryForcePointsEffect>(effects(), [&](const TemporaryForcePointsEffect &effect) {
+        temporary += std::max(0, effect.amount());
+    });
     return std::min(
-        computeMaxForcePoints(_attributes, subject),
+        computeMaxForcePoints(_attributes, subject) + temporary,
         static_cast<int>(std::numeric_limits<int16_t>::max()));
 }
 
@@ -1674,7 +1795,14 @@ bool Creature::equip(const std::string &resRef) {
 
 void Creature::updateDisguise() {
     int disguiseAppearance = -1;
+    // A Disguise effect (the last applied) wins over a disguise item.
+    forEachLiveEffect<DisguiseEffect>(effects(), [&](const DisguiseEffect &effect) {
+        disguiseAppearance = effect.appearance();
+    });
     for (auto &[slot, item] : _equipment) {
+        if (disguiseAppearance >= 0) {
+            break;
+        }
         if (item->hasDisguise()) {
             disguiseAppearance = item->disguiseAppearance();
             break;
@@ -2726,6 +2854,9 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
 
     modifierBonus += miscModifierReducer.totalIncrease(20);
     modifierPenalty += miscModifierReducer.totalDecrease(20);
+    if (isEntangled()) {
+        modifierPenalty += 2; // EffectEntangle: -2 to all attacks
+    }
 
     for (const auto &[slot, item] : _equipment) {
         if (!item || !equippedItemAppliesToAttack(slot, *item, weapon, offHand)) {
@@ -2895,6 +3026,10 @@ int Creature::getDefense(const Creature *attacker, int damageFlags) const {
         default:
             break;
         }
+    }
+    if (isEntangled()) {
+        // EffectEntangle: -4 AC.
+        addDefenseModifier(4, ACBonus::Dodge, modifierPenalties);
     }
 
     for (const auto &[slot, item] : _equipment) {

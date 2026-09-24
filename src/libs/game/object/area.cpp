@@ -1391,6 +1391,11 @@ bool Area::moveCreature(const std::shared_ptr<Creature> &creature, const glm::ve
     static glm::vec3 up {0.0f, 0.0f, 1.0f};
     static glm::vec3 zOffset {0.0f, 0.0f, 0.1f};
 
+    // Entangled or held creatures stay where they are.
+    if (creature->isEntangled() || creature->isHeldInPose()) {
+        return false;
+    }
+
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
     Collision collision;
 

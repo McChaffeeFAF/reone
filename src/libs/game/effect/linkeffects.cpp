@@ -48,6 +48,16 @@ void LinkEffectsEffect::onRemove(Object &object, const EffectInstance &instance)
     }
 }
 
+bool LinkEffectsEffect::onUpdate(Object &object, const EffectInstance &instance, float dt) {
+    bool keep = true;
+    for (const auto &effect : {_childEffect, _parentEffect}) {
+        if (effect && !effect->onUpdate(object, instance, dt)) {
+            keep = false;
+        }
+    }
+    return keep;
+}
+
 bool LinkEffectsEffect::containsType(EffectType type) const {
     for (const auto &effect : {_childEffect, _parentEffect}) {
         if (!effect) {

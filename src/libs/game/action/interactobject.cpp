@@ -17,14 +17,30 @@
 
 #include "reone/game/action/interactobject.h"
 
+#include "reone/game/game.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/placeable.h"
+
 namespace reone {
 
 namespace game {
 
 void InteractObjectAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
-    // TODO: implement
-
+    // Walk up to the placeable, then use it: its OnUsed runs with the actor
+    // as the user, as a click by the party leader does.
+    static constexpr float kUseDistance = 1.0f;
+    if (!_placeable || !_placeable->isRuntimeLive()) {
+        complete();
+        return;
+    }
+    if (auto *creature = dyn_cast<Creature>(&actor)) {
+        if (!creature->navigateTo(_placeable->position(), false, kUseDistance, dt)) {
+            return;
+        }
+        creature->face(*_placeable);
+    }
     complete();
+    _placeable->runOnUsed(_game.getObjectById(actor.id()));
 }
 
 } // namespace game

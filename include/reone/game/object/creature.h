@@ -279,6 +279,23 @@ public:
      */
     bool isHeldInPose() const;
 
+    /**
+     * SurrenderToEnemies / SurrenderRetainBuffs: become neutral to everyone
+     * and make every creature within 10 m stop what it is doing. Unless
+     * retainOwnEffects, effects another creature put on this one are removed
+     * (eval/spec/c08_effects.md). The player character is exempt.
+     */
+    void surrender(bool retainOwnEffects);
+
+    /** Re-evaluate the shown appearance after a Disguise effect or item changed. */
+    void refreshDisguise() { updateEquipmentPresentation(); }
+
+    /** Walk and run speed multiplier from movement speed effects. */
+    float getMovementSpeedFactor() const;
+
+    /** Held in place by an Entangle effect: it can act, but not move. */
+    bool isEntangled() const;
+
     /** A held-state effect began: stop moving and take its pose. */
     void enterHeldPose();
 
