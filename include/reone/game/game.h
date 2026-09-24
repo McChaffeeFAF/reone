@@ -1570,6 +1570,7 @@ private:
     void consoleUseSkill(const ConsoleArgs &tokens);
     void consoleGiveLoot(const ConsoleArgs &tokens);
     void consoleUseHealItem(const ConsoleArgs &tokens);
+    void consoleUseAttackItem(const ConsoleArgs &tokens);
     void consoleLevelUp(const ConsoleArgs &tokens);
     void consoleStore(const ConsoleArgs &tokens);
     void consoleUpgrade(const ConsoleArgs &tokens);

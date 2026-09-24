@@ -793,6 +793,34 @@ void Game::consoleUseHealItem(const ConsoleArgs &args) {
     _console.printLine("usehealitem " + item->tag() + " by " + leader->tag());
 }
 
+void Game::consoleUseAttackItem(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() != 2 || parsed.actor) {
+        throw std::runtime_error("Usage: useattackitem <item tag or template> <target id|tag>");
+    }
+    auto leader = _party.getLeader();
+    auto target = findConsoleObject(parsed.positional[1]);
+    if (!target) {
+        throw std::runtime_error("useattackitem: no object " + parsed.positional[1]);
+    }
+    // Same source and action as the target menu's item slot on a hostile
+    // creature (grenades): the leader's attacking items.
+    const auto &attacking = leader->itemAttributes().attackingSpells();
+    const std::string &which = parsed.positional[0];
+    auto it = std::find_if(attacking.begin(), attacking.end(), [&which](const auto &entry) {
+        return boost::iequals(entry.first->tag(), which) || boost::iequals(entry.first->blueprintResRef(), which);
+    });
+    if (it == attacking.end()) {
+        throw std::runtime_error("useattackitem: no attacking item " + which);
+    }
+    const auto &[item, spell] = *it;
+    auto action = newAction<CastSpellAtObjectAction>(spell, target, std::optional<std::shared_ptr<Item>>(item));
+    action->setUserAction(true);
+    leader->addAction(std::move(action));
+    _console.printLine("useattackitem " + item->tag() + " by " + leader->tag() + " at " + target->tag());
+}
+
 void Game::consoleLevelUp(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
     parsed.requireKnown({"recommended"});
