@@ -19,6 +19,12 @@
 
 namespace reone {
 
+namespace resource {
+
+struct ResourceServices;
+
+}
+
 namespace gui {
 
 class IGUIs;
@@ -26,8 +32,17 @@ class IGUIs;
 struct GUIServices {
     IGUIs &guis;
 
-    GUIServices(IGUIs &guis) :
-        guis(guis) {
+    /// GUIs read from the K2 GUI resource set, when one is configured.
+    IGUIs *k2Guis {nullptr};
+    /// The K2 GUI resource view the K2 GUIs are built over, when configured.
+    resource::ResourceServices *k2Resources {nullptr};
+
+    GUIServices(IGUIs &guis,
+                IGUIs *k2Guis = nullptr,
+                resource::ResourceServices *k2Resources = nullptr) :
+        guis(guis),
+        k2Guis(k2Guis),
+        k2Resources(k2Resources) {
     }
 };
 

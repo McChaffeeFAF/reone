@@ -22,12 +22,50 @@
 #include "reone/graphics/options.h"
 #include "menupresentation.h"
 
+#include <cctype>
+#include <stdexcept>
+#include <string>
+
 namespace reone {
 
 namespace game {
 
+/**
+ * Which game's interface art and layout the HUD family presents.
+ *
+ * Default follows the running game. K2 in a K1 session reads the K2 GUI set
+ * from the install named by GameOptions::k2Path; game rules still follow the
+ * running game.
+ */
+enum class HudProfile {
+    Default,
+    K1,
+    K2
+};
+
+/** Parses "k1", "k2" or "" (default). Throws std::invalid_argument otherwise. */
+inline HudProfile parseHudProfile(const std::string &value) {
+    std::string lower;
+    for (char c : value) {
+        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    }
+    if (lower.empty() || lower == "default") {
+        return HudProfile::Default;
+    }
+    if (lower == "k1") {
+        return HudProfile::K1;
+    }
+    if (lower == "k2") {
+        return HudProfile::K2;
+    }
+    throw std::invalid_argument("--hud must be k1 or k2, got \"" + value + "\"");
+}
+
 struct GameOptions {
     std::filesystem::path path;
+    /// Optional K2 install. Only its GUI resources are read, for the K2 HUD.
+    std::filesystem::path k2Path;
+    HudProfile hud {HudProfile::Default};
     bool developer {false};
     bool neo {false};
     uint8_t clientDifficulty {1}; // Easy=0, Normal=1, Difficult=2, Default=3
