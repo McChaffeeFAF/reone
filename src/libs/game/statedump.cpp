@@ -55,6 +55,8 @@
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
 #include "reone/system/logutil.h"
+#include "reone/scene/node/model.h"
+#include "reone/system/randomutil.h"
 
 namespace json = boost::json;
 
@@ -356,6 +358,10 @@ static json::object objectJson(const Object &object,
             result["hostile"] = reputes.getIsEnemy(*leader, creature);
         }
         result["inCombat"] = creature.isInCombat();
+        // Animation advances with the simulation tick, and gameplay waits on it.
+        if (auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(creature.sceneNode())) {
+            result["anim"] = model->activeAnimationName();
+        }
         auto attackTarget = creature.getAttackTarget();
         result["attackTarget"] = idOrNull(attackTarget);
         if (creature.isInConversation()) {
@@ -434,7 +440,9 @@ std::string Game::dumpStateJson(float radius) const {
     IReputes &reputes = _services.game.reputes;
 
     json::object root;
+    // Render-only: frames per tick depend on the frame rate. Compare "tick".
     root["frame"] = _frameCount;
+    root["tick"] = _tickCount;
     root["time"] = _worldTimeMilliseconds;
     root["screen"] = screenName(_screen);
     root["paused"] = _paused;
@@ -573,6 +581,14 @@ std::string Game::dumpStateJson(float radius) const {
         rounds.push_back(std::move(entry));
     }
     root["combat"] = std::move(rounds);
+
+    // Draw counts diverge at the first roll that differs between two runs,
+    // usually well before any position or hit point does.
+    json::object rng;
+    rng["seed"] = gameplayRandom().seedValue();
+    rng["draws"] = gameplayRandom().draws();
+    rng["violations"] = gameplayRandomViolations();
+    root["rng"] = std::move(rng);
 
     return toCompactString(root);
 }

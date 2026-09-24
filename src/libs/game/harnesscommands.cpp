@@ -38,6 +38,7 @@
 #include "reone/game/action/useskill.h"
 #include "reone/game/location.h"
 #include "reone/game/object/area.h"
+#include "reone/system/randomutil.h"
 #include "reone/game/gui/container.h"
 #include "reone/game/gui/partyselect.h"
 #include "reone/game/object/creature.h"
@@ -671,6 +672,77 @@ void Game::consoleUseHealItem(const ConsoleArgs &args) {
     action->setUserAction(true);
     leader->addAction(std::move(action));
     _console.printLine("usehealitem " + item->tag() + " by " + leader->tag());
+}
+
+void Game::consoleTickGate(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() > 1 || parsed.actor) {
+        throw std::runtime_error("Usage: tickgate [1|0]");
+    }
+    if (!parsed.positional.empty()) {
+        setTickGate(parseBoolArg(parsed.positional[0], "closed"));
+    }
+    _console.printLine(str(boost::format("tickgate closed=%d tick=%u allowance=%u") %
+                           (_tickGate ? 1 : 0) % _tickCount % _tickAllowance));
+}
+
+void Game::consoleStep(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() != 1 || parsed.actor) {
+        throw std::runtime_error("Usage: step <ticks>");
+    }
+    int ticks = parsePositiveIntArg(parsed.positional[0], "ticks");
+    _console.printLine(str(boost::format("step from=%u ticks=%d") % _tickCount % ticks));
+    beginTickWait("step", _tickCount + static_cast<uint64_t>(ticks), nullptr);
+}
+
+void Game::consoleUntilTick(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() != 1 || parsed.actor) {
+        throw std::runtime_error("Usage: untiltick <tick>");
+    }
+    uint64_t target = std::stoull(parsed.positional[0]);
+    _console.printLine(str(boost::format("untiltick from=%u to=%u") % _tickCount % target));
+    beginTickWait("untiltick", target, nullptr);
+}
+
+void Game::consoleStepIdle(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({"maxticks"});
+    if (parsed.positional.size() > 1) {
+        throw std::runtime_error("Usage: stepidle [@id|tag] [maxticks=300]");
+    }
+    auto maxArg = parsed.value(0, "maxticks");
+    int maxTicks = maxArg ? parsePositiveIntArg(*maxArg, "maxticks") : 300;
+    auto actor = findConsoleActor(parsed.actor);
+    uint32_t actorId = actor->id();
+    _console.printLine(str(boost::format("stepidle id=%u from=%u maxticks=%d") % actorId % _tickCount % maxTicks));
+    // The tick-counted waitidle: the condition is checked after every tick,
+    // so the wait ends on the same tick whatever the frame rate.
+    beginTickWait("stepidle", _tickCount + static_cast<uint64_t>(maxTicks), [this, actorId]() {
+        auto creature = getObjectById<Creature>(actorId);
+        return !creature || !firstPendingAction(*creature);
+    });
+}
+
+void Game::consoleTickStatus(const ConsoleArgs &args) {
+    if (args.size() != 1) {
+        throw std::runtime_error("Usage: tickstatus");
+    }
+    _console.printLine(str(boost::format("tick=%u rate=%d gate=%d allowance=%u waiting=%d last=%s dropped=%u rng.gameplay.seed=%u rng.gameplay.draws=%u rng.violations=%u") %
+                           _tickCount %
+                           _simClock.tickRate() %
+                           (_tickGate ? 1 : 0) %
+                           _tickAllowance %
+                           (_tickWait.finished ? 0 : 1) %
+                           (_tickWait.label.empty() ? std::string("none") : _tickWait.label) %
+                           _simClock.droppedSteps() %
+                           gameplayRandom().seedValue() %
+                           gameplayRandom().draws() %
+                           gameplayRandomViolations()));
 }
 
 } // namespace game

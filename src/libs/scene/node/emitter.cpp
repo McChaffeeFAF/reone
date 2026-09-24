@@ -175,14 +175,14 @@ ParticleSceneNode *EmitterSceneNode::doSpawnParticle() {
 
     float halfW = 0.005f * _size.x;
     float halfH = 0.005f * _size.y;
-    glm::vec3 position(randomFloat(-halfW, halfW), randomFloat(-halfH, halfH), 0.0f);
+    glm::vec3 position(cosmeticRandomFloat(-halfW, halfW), cosmeticRandomFloat(-halfH, halfH), 0.0f);
     particle->setLocalTransform(glm::translate(position));
 
     float halfSpread = 0.5f * _spread;
-    float angle1 = randomFloat(-halfSpread, halfSpread);
-    float angle2 = randomFloat(-halfSpread, halfSpread);
+    float angle1 = cosmeticRandomFloat(-halfSpread, halfSpread);
+    float angle2 = cosmeticRandomFloat(-halfSpread, halfSpread);
     glm::vec3 dir(glm::sin(angle1), glm::sin(angle2), glm::cos(angle1) * glm::cos(angle2));
-    glm::vec3 velocity((_velocity + randomFloat(0.0f, _randomVelocity)) * dir);
+    glm::vec3 velocity((_velocity + cosmeticRandomFloat(0.0f, _randomVelocity)) * dir);
     particle->setVelocity(std::move(velocity));
 
     particle->setFrame(_frameStart);
@@ -201,8 +201,8 @@ int EmitterSceneNode::fountainSpawnCount(float elapsed) {
     float effectiveRate = _birthrate;
     int randomRange = static_cast<int>(glm::round(_randomBirthrate));
     if (randomRange > 0) {
-        bool add = randomInt(0, 1) != 0;
-        int variation = randomInt(0, randomRange - 1);
+        bool add = cosmeticRandomInt(0, 1) != 0;
+        int variation = cosmeticRandomInt(0, randomRange - 1);
         effectiveRate += add ? variation : -variation;
         effectiveRate = glm::max(0.0f, effectiveRate);
     }
@@ -254,7 +254,7 @@ void EmitterSceneNode::spawnLightningParticles() {
 
     float halfW = 0.005f * _size.x;
     float halfH = 0.005f * _size.y;
-    glm::vec3 origin(randomFloat(-halfW, halfW), randomFloat(-halfH, halfH), 0.0f);
+    glm::vec3 origin(cosmeticRandomFloat(-halfW, halfW), cosmeticRandomFloat(-halfH, halfH), 0.0f);
     glm::vec3 emitterSpaceRefPos(_absTransformInv * glm::vec4((*ref)->origin(), 1.0f));
     glm::vec3 refToOrigin(emitterSpaceRefPos - origin);
     float distance = glm::abs(refToOrigin.z);
@@ -267,8 +267,8 @@ void EmitterSceneNode::spawnLightningParticles() {
     for (int i = 1; i < _lightningSubDiv + 1; ++i) {
         glm::vec3 dir(glm::normalize(emitterSpaceRefPos - segments[i - 1].first));
         glm::vec3 offset(
-            randomFloat(-halfRadius, halfRadius),
-            randomFloat(-halfRadius, halfRadius),
+            cosmeticRandomFloat(-halfRadius, halfRadius),
+            cosmeticRandomFloat(-halfRadius, halfRadius),
             0.0f);
         segments[i - 1].second = segments[i - 1].first + segmentLength * dir + offset;
         segments[i].first = segments[i - 1].second;

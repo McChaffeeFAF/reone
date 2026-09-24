@@ -33,6 +33,18 @@ struct GameOptions {
     uint8_t clientDifficulty {1}; // Easy=0, Normal=1, Difficult=2, Default=3
     MenuPresentation menuPresentation;
     std::filesystem::path configurationPath; // Empty for embedded/test hosts.
+    // Fixed simulation rate, in ticks per second.
+    int tickRate {30};
+    // Start with the tick gate closed: the simulation advances only by ticks
+    // a harness grants (step, stepidle, untiltick).
+    bool tickGate {false};
+    // Most ticks one frame may run (scaled by game speed); overdue ticks past
+    // this are dropped, so a stall cannot snowball.
+    int maxTicksPerFrame {5};
+    // Test hosts only: every Game::update runs exactly one simulation step of
+    // the frame's own length, as before the fixed step existed. Unit tests of
+    // game logic drive time that way; the engine never sets this.
+    bool variableStep {false};
 };
 
 struct OptionsView {

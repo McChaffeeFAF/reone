@@ -1082,9 +1082,9 @@ void Projectile::fire(Creature &attacker, Object &target, scene::ISceneGraph &sc
     if (_miss) {
         float offsetRadius = 1.5f * glm::length(targetModel->origin() - _target);
         glm::vec3 offsetDir = glm::normalize(
-            glm::vec3(randomFloat(0.0f, 1.0f),
-                      randomFloat(0.0f, 1.0f),
-                      randomFloat(0.0f, 1.0f)));
+            glm::vec3(cosmeticRandomFloat(0.0f, 1.0f),
+                      cosmeticRandomFloat(0.0f, 1.0f),
+                      cosmeticRandomFloat(0.0f, 1.0f)));
         glm::vec3 offsetTarget = _target + offsetDir * offsetRadius;
         glm::vec3 dir = _target - projectilePos;
         _target = projectilePos + dir * 1000.0f;
@@ -1194,7 +1194,7 @@ void addProjectilesFromSpec(ProjectileSequence &seq, const ProjectileSpec &spec)
     size_t numProjectiles = spec.projectiles.size();
     for (size_t i = 0; i < numProjectiles; ++i) {
         bool autoMiss = (i + remainingMisses) >= numProjectiles;
-        bool miss = autoMiss || (remainingMisses && randomInt(0, 1));
+        bool miss = autoMiss || (remainingMisses && cosmeticRandomInt(0, 1));
         if (miss) {
             --remainingMisses;
         }
