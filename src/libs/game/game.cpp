@@ -6965,6 +6965,32 @@ void Game::consoleShowPath(const ConsoleArgs &args) {
     setShowPath(show);
 }
 
+resource::GameID Game::hudPresentationId() const {
+    switch (_options.game.hud) {
+    case HudProfile::K1:
+        // A K1 HUD in a K2 session has no resource set; the engine rejects it.
+        return _gameId;
+    case HudProfile::K2:
+        if (_gameId == resource::GameID::TSL || _services.gui.k2Guis) {
+            return resource::GameID::TSL;
+        }
+        return _gameId;
+    case HudProfile::Default:
+    default:
+        return _gameId;
+    }
+}
+
+HudPresentationServices Game::hudPresentation() const {
+    auto id = hudPresentationId();
+    bool k2Set = id == resource::GameID::TSL && _gameId != resource::GameID::TSL &&
+                 _services.gui.k2Guis && _services.gui.k2Resources;
+    if (k2Set) {
+        return {id, *_services.gui.k2Guis, *_services.gui.k2Resources};
+    }
+    return {id, _services.gui.guis, _services.resource};
+}
+
 } // namespace game
 
 } // namespace reone

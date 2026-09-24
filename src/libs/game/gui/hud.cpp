@@ -28,6 +28,7 @@
 #include "reone/system/logutil.h"
 
 #include "reone/game/action/castspellatobject.h"
+#include "reone/game/action/switchweapons.h"
 #include "reone/game/action/usefeat.h"
 #include "reone/game/d20/feat.h"
 #include "reone/game/d20/feats.h"
@@ -51,6 +52,7 @@ namespace reone {
 namespace game {
 
 static std::string g_attackIcon("i_attack");
+static std::string g_switchWeaponsIcon("i_swtchwpn");
 
 /** Authored-canvas gap between the minimap frame and the TSL bark bubble. */
 static constexpr int kBarkBubbleMapGap = 8;
@@ -76,10 +78,72 @@ void HUD::preload(IGUI &gui) {
     }
 }
 
+template <class T>
+static void setVisible(const std::shared_ptr<T> &control, bool visible) {
+    if (control) {
+        control->setVisible(visible);
+    }
+}
+
+template <class T>
+static void setOnClick(const std::shared_ptr<T> &control, std::function<void()> fn) {
+    if (control) {
+        control->setOnClick(std::move(fn));
+    }
+}
+
+static void completeFirstAttack(Creature *leader) {
+    if (!leader) {
+        return;
+    }
+    for (auto &action : leader->actions()) {
+        if (action->type() == ActionType::AttackObject) {
+            action->complete();
+            break;
+        }
+    }
+}
+
+std::vector<std::string> HUD::expectedTags(bool tsl) {
+    // The tags this HUD binds by name and that its layout authors. K1 and K2
+    // share the rest; any one may be missing without the HUD failing.
+    std::vector<std::string> tags {
+        "BTN_ABI", "BTN_CHAR", "BTN_CHAR1", "BTN_CHAR2", "BTN_CHAR3", "BTN_CLEARALL", "BTN_CLEARONE",
+        "BTN_CLEARONE2", "BTN_EQU", "BTN_INV", "BTN_JOU", "BTN_MAP", "BTN_MINIMAP", "BTN_MSG", "BTN_OPT",
+        "BTN_TARGET0", "BTN_TARGET1", "BTN_TARGET2", "BTN_TARGETDOWN0", "BTN_TARGETDOWN1", "BTN_TARGETDOWN2",
+        "BTN_TARGETUP0", "BTN_TARGETUP1", "BTN_TARGETUP2", "LBL_ARROW", "LBL_ARROW_MARGIN", "LBL_BACK1",
+        "LBL_BACK2", "LBL_BACK3", "LBL_CASH", "LBL_CHAR1", "LBL_CHAR2", "LBL_CHAR3", "LBL_CMBTEFCTINC1",
+        "LBL_CMBTEFCTINC2", "LBL_CMBTEFCTINC3", "LBL_CMBTEFCTRED1", "LBL_CMBTEFCTRED2", "LBL_CMBTEFCTRED3",
+        "LBL_CMBTMODEMSG", "LBL_CMBTMSGBG", "LBL_COMBATBG3", "LBL_DARKSHIFT", "LBL_DEBILATATED1",
+        "LBL_DEBILATATED2", "LBL_DEBILATATED3", "LBL_DISABLE1", "LBL_DISABLE2", "LBL_DISABLE3", "LBL_HEALTHBG",
+        "LBL_ITEMLOST", "LBL_ITEMRCVD", "LBL_JOURNAL", "LBL_LEVELUP1", "LBL_LEVELUP2", "LBL_LEVELUP3",
+        "LBL_LIGHTSHIFT", "LBL_MAP", "LBL_MAPBORDER", "LBL_MAPVIEW", "LBL_MENUBG", "LBL_MOULDING1",
+        "LBL_MOULDING3", "LBL_NAME", "LBL_NAMEBG", "LBL_PLOTXP", "LBL_QUEUE0", "LBL_QUEUE1", "LBL_QUEUE2",
+        "LBL_QUEUE3", "LBL_STEALTHXP", "LBL_TARGET0", "LBL_TARGET1", "LBL_TARGET2", "PB_FORCE1", "PB_FORCE2",
+        "PB_FORCE3", "PB_HEALTH", "PB_VIT1", "PB_VIT2", "PB_VIT3", "TB_PAUSE", "TB_SOLO", "TB_STEALTH",
+        "LBL_ACTIONDESC", "LBL_ACTIONDESCBG"};
+    for (int i = 0; i < (tsl ? 6 : 4); ++i) {
+        for (auto prefix : {"BTN_ACTION", "LBL_ACTION", "BTN_ACTIONUP", "BTN_ACTIONDOWN"}) {
+            tags.push_back(prefix + std::to_string(i));
+        }
+    }
+    if (tsl) {
+        tags.push_back("BTN_SWAPWEAPONS");
+    } else {
+        for (auto tag : {"LBL_COMBATBG1", "LBL_COMBATBG2", "LBL_LVLUPBG1", "LBL_LVLUPBG2", "LBL_LVLUPBG3", "LBL_MOULDING2"}) {
+            tags.push_back(tag);
+        }
+    }
+    return tags;
+}
+
 void HUD::onGUILoaded() {
     bindControls();
 
-    if (!_game.isTSL()) {
+    // Every branch below keys off the presentation (isTSL()), never the
+    // running game: a K1 session can present the K2 layout. Any control the
+    // loaded layout lacks is simply skipped.
+    if (!isTSL()) {
         // The GUI control tree outlives this wrapper in the GUI cache. Derive
         // from the live layout inputs so rebuilding a HUD cannot feed the
         // previous presentation scale back into itself.
@@ -103,11 +167,15 @@ void HUD::onGUILoaded() {
     for (auto &icon : {_controls.BTN_EQU, _controls.BTN_INV, _controls.BTN_CHAR,
                        _controls.BTN_ABI, _controls.BTN_MSG, _controls.BTN_JOU,
                        _controls.BTN_MAP, _controls.BTN_OPT}) {
-        icon->setSharpenBorderFillAlpha(true);
+        if (icon) {
+            icon->setSharpenBorderFillAlpha(true);
+        }
     }
     for (auto &icon : {_controls.LBL_QUEUE0, _controls.LBL_QUEUE1,
                        _controls.LBL_QUEUE2, _controls.LBL_QUEUE3}) {
-        icon->setSharpenBorderFillAlpha(true);
+        if (icon) {
+            icon->setSharpenBorderFillAlpha(true);
+        }
     }
 
     _actionBar.addDescription(
@@ -124,7 +192,7 @@ void HUD::onGUILoaded() {
             _actionBar.addSlot(action, icon, up, down);
         }
     }
-    if (_game.isTSL()) {
+    if (isTSL()) {
         if (auto up = findControl<gui::Button>("BTN_ACTIONUP5")) {
             up->setVisible(false);
         }
@@ -135,54 +203,24 @@ void HUD::onGUILoaded() {
         }
     }
 
-    _controls.BTN_CLEARALL->setVisible(false);
-    _controls.BTN_TARGET0->setVisible(false);
-    _controls.BTN_TARGET1->setVisible(false);
-    _controls.BTN_TARGET2->setVisible(false);
-    _controls.BTN_TARGETDOWN0->setVisible(false);
-    _controls.BTN_TARGETDOWN1->setVisible(false);
-    _controls.BTN_TARGETDOWN2->setVisible(false);
-    _controls.BTN_TARGETUP0->setVisible(false);
-    _controls.BTN_TARGETUP1->setVisible(false);
-    _controls.BTN_TARGETUP2->setVisible(false);
-    _controls.LBL_ARROW_MARGIN->setVisible(false);
-    _controls.LBL_CASH->setVisible(false);
-    _controls.LBL_CMBTEFCTINC1->setVisible(false);
-    _controls.LBL_CMBTEFCTINC2->setVisible(false);
-    _controls.LBL_CMBTEFCTINC3->setVisible(false);
-    _controls.LBL_CMBTEFCTRED1->setVisible(false);
-    _controls.LBL_CMBTEFCTRED2->setVisible(false);
-    _controls.LBL_CMBTEFCTRED3->setVisible(false);
-    _controls.LBL_CMBTMODEMSG->setVisible(false);
-    _controls.LBL_CMBTMSGBG->setVisible(false);
-    _controls.LBL_COMBATBG3->setVisible(false);
-    _controls.LBL_DARKSHIFT->setVisible(false);
-    _controls.LBL_DEBILATATED1->setVisible(false);
-    _controls.LBL_DEBILATATED2->setVisible(false);
-    _controls.LBL_DEBILATATED3->setVisible(false);
-    _controls.LBL_DISABLE1->setVisible(false);
-    _controls.LBL_DISABLE2->setVisible(false);
-    _controls.LBL_DISABLE3->setVisible(false);
-    _controls.LBL_JOURNAL->setVisible(false);
-    _controls.LBL_HEALTHBG->setVisible(false);
-    _controls.LBL_ITEMRCVD->setVisible(false);
-    _controls.LBL_ITEMLOST->setVisible(false);
-    _controls.LBL_LIGHTSHIFT->setVisible(false);
-    _controls.LBL_MAP->setVisible(false);
-    _controls.LBL_MOULDING1->setVisible(false);
-    _controls.LBL_MOULDING3->setVisible(false);
-    _controls.LBL_NAME->setVisible(false);
-    _controls.LBL_NAMEBG->setVisible(false);
-    _controls.LBL_PLOTXP->setVisible(false);
-    _controls.LBL_STEALTHXP->setVisible(false);
-    _controls.LBL_ARROW->setVisible(false);
-    _controls.BTN_TARGET0->setVisible(false);
-    _controls.TB_PAUSE->setVisible(false);
-    _controls.TB_SOLO->setVisible(false);
-    _controls.TB_STEALTH->setVisible(false);
+    for (auto control : std::initializer_list<std::shared_ptr<Control>> {
+             _controls.BTN_CLEARALL, _controls.BTN_TARGET0, _controls.BTN_TARGET1, _controls.BTN_TARGET2,
+             _controls.BTN_TARGETDOWN0, _controls.BTN_TARGETDOWN1, _controls.BTN_TARGETDOWN2,
+             _controls.BTN_TARGETUP0, _controls.BTN_TARGETUP1, _controls.BTN_TARGETUP2,
+             _controls.LBL_ARROW_MARGIN, _controls.LBL_CASH,
+             _controls.LBL_CMBTEFCTINC1, _controls.LBL_CMBTEFCTINC2, _controls.LBL_CMBTEFCTINC3,
+             _controls.LBL_CMBTEFCTRED1, _controls.LBL_CMBTEFCTRED2, _controls.LBL_CMBTEFCTRED3,
+             _controls.LBL_CMBTMODEMSG, _controls.LBL_CMBTMSGBG, _controls.LBL_COMBATBG3,
+             _controls.LBL_DARKSHIFT, _controls.LBL_DEBILATATED1, _controls.LBL_DEBILATATED2,
+             _controls.LBL_DEBILATATED3, _controls.LBL_DISABLE1, _controls.LBL_DISABLE2, _controls.LBL_DISABLE3,
+             _controls.LBL_JOURNAL, _controls.LBL_HEALTHBG, _controls.LBL_ITEMRCVD, _controls.LBL_ITEMLOST,
+             _controls.LBL_LIGHTSHIFT, _controls.LBL_MAP, _controls.LBL_MOULDING1, _controls.LBL_MOULDING3,
+             _controls.LBL_NAME, _controls.LBL_NAMEBG, _controls.LBL_PLOTXP, _controls.LBL_STEALTHXP,
+             _controls.LBL_ARROW, _controls.TB_PAUSE, _controls.TB_SOLO, _controls.TB_STEALTH}) {
+        setVisible(control, false);
+    }
 
-    if (_game.isTSL()) {
-        _controls.BTN_SWAPWEAPONS->setVisible(false);
+    if (isTSL()) {
         tintK2HUDMenuButton(_controls.BTN_EQU, _baseColor);
         tintK2HUDMenuButton(_controls.BTN_INV, _baseColor);
         tintK2HUDMenuButton(_controls.BTN_CHAR, _baseColor);
@@ -191,78 +229,97 @@ void HUD::onGUILoaded() {
         tintK2HUDMenuButton(_controls.BTN_JOU, _baseColor);
         tintK2HUDMenuButton(_controls.BTN_MAP, _baseColor);
         tintK2HUDMenuButton(_controls.BTN_OPT, _baseColor);
+        tintK2HUDMenuButton(_controls.BTN_SWAPWEAPONS, _baseColor);
+        // The portrait frames and the quick-bar arrows are colour masks too;
+        // untinted they draw white and khaki.
+        for (auto &frame : {_controls.LBL_BACK1, _controls.LBL_BACK2, _controls.LBL_BACK3}) {
+            if (frame) {
+                frame->setBorderColor(_baseColor);
+                frame->setTintBorderFill(true);
+            }
+        }
+        for (int i = 0; i < 6; ++i) {
+            for (auto prefix : {"BTN_ACTIONUP", "BTN_ACTIONDOWN"}) {
+                if (auto arrow = findControl<gui::Button>(prefix + std::to_string(i))) {
+                    arrow->setBorderColor(_baseColor);
+                    arrow->setHilightColor(_hilightColor);
+                    arrow->setTintBorderFill(true);
+                }
+            }
+        }
         // The bar backings are colour masks like the rest of the TSL HUD.
         for (auto &bar : {_controls.PB_VIT1, _controls.PB_VIT2, _controls.PB_VIT3,
                           _controls.PB_FORCE1, _controls.PB_FORCE2, _controls.PB_FORCE3}) {
-            bar->setTintBorderFill(true);
+            if (bar) {
+                bar->setTintBorderFill(true);
+            }
         }
     } else {
-        _controls.LBL_COMBATBG1->setVisible(false);
-        _controls.LBL_COMBATBG2->setVisible(false);
-        _controls.LBL_MOULDING2->setVisible(false);
+        setVisible(_controls.LBL_COMBATBG1, false);
+        setVisible(_controls.LBL_COMBATBG2, false);
+        setVisible(_controls.LBL_MOULDING2, false);
     }
 
-    _controls.BTN_EQU->setOnClick([this]() {
+    setOnClick(_controls.BTN_EQU, [this]() {
         _game.openInGameMenu(InGameMenuTab::Equipment);
     });
-    _controls.BTN_INV->setOnClick([this]() {
+    setOnClick(_controls.BTN_INV, [this]() {
         _game.openInGameMenu(InGameMenuTab::Inventory);
     });
-    _controls.BTN_CHAR->setOnClick([this]() {
+    setOnClick(_controls.BTN_CHAR, [this]() {
         _game.openInGameMenu(InGameMenuTab::Character);
     });
-    _controls.BTN_ABI->setOnClick([this]() {
+    setOnClick(_controls.BTN_ABI, [this]() {
         _game.openInGameMenu(InGameMenuTab::Abilities);
     });
-    _controls.BTN_MSG->setOnClick([this]() {
+    setOnClick(_controls.BTN_MSG, [this]() {
+        // Data, not presentation: the Party screen exists only for a K2
+        // session's roster. A K2 HUD in a K1 session opens Messages.
         if (_game.isTSL()) {
             _game.openInGameMenu(InGameMenuTab::Party);
         } else {
             _game.openInGameMenu(InGameMenuTab::Messages);
         }
     });
-    _controls.BTN_JOU->setOnClick([this]() {
+    setOnClick(_controls.BTN_JOU, [this]() {
         _game.openInGameMenu(InGameMenuTab::Journal);
     });
-    _controls.BTN_MAP->setOnClick([this]() {
+    setOnClick(_controls.BTN_MAP, [this]() {
         _game.openInGameMenu(InGameMenuTab::Map);
     });
-    _controls.BTN_OPT->setOnClick([this]() {
+    setOnClick(_controls.BTN_OPT, [this]() {
         _game.openInGameMenu(InGameMenuTab::Options);
     });
-    _controls.BTN_CLEARALL->setOnClick([this]() {
-        _game.party().getLeader()->clearAllActions();
-    });
-    _controls.BTN_CLEARONE->setOnClick([this]() {
-        for (auto &action : _game.party().getLeader()->actions()) {
-            if (action->type() == ActionType::AttackObject) {
-                action->complete();
-                break;
-            }
+    setOnClick(_controls.BTN_SWAPWEAPONS, [this]() {
+        if (auto leader = _game.party().getLeader()) {
+            requestWeaponSwitch(_game, *leader);
         }
     });
-    _controls.BTN_CLEARONE2->setOnClick([this]() {
-        for (auto &action : _game.party().getLeader()->actions()) {
-            if (action->type() == ActionType::AttackObject) {
-                action->complete();
-                break;
-            }
+    setOnClick(_controls.BTN_CLEARALL, [this]() {
+        if (auto leader = _game.party().getLeader()) {
+            leader->clearAllActions();
         }
     });
-    _controls.BTN_CHAR1->setOnClick([this]() {
+    setOnClick(_controls.BTN_CLEARONE, [this]() {
+        completeFirstAttack(_game.party().getLeader().get());
+    });
+    setOnClick(_controls.BTN_CLEARONE2, [this]() {
+        completeFirstAttack(_game.party().getLeader().get());
+    });
+    setOnClick(_controls.BTN_CHAR1, [this]() {
         _game.openInGameMenu(InGameMenuTab::Equipment);
     });
-    _controls.BTN_CHAR2->setOnClick([this]() {
+    setOnClick(_controls.BTN_CHAR2, [this]() {
         _game.party().setPartyLeaderByIndex(1);
     });
-    _controls.BTN_CHAR3->setOnClick([this]() {
+    setOnClick(_controls.BTN_CHAR3, [this]() {
         _game.party().setPartyLeaderByIndex(2);
     });
 
     _select.init();
 
     _barkBubble = std::make_unique<BarkBubble>(_game, _services);
-    if (_game.isTSL()) {
+    if (isTSL() && _controls.LBL_MAPBORDER) {
         // TSL authors the bark bubble over the minimap frame. Keep it below;
         // both GUIs share the 800x600 authored canvas.
         const auto &mapBorder = _controls.LBL_MAPBORDER->authoredExtent();
@@ -320,6 +377,69 @@ bool HUD::handle(const input::Event &event) {
     return _gui->handle(event);
 }
 
+void HUD::updatePartyPresentation() {
+    Party &party = _game.party();
+    const std::array<Label *, 3> charLabels {
+        _controls.LBL_CHAR1.get(),
+        _controls.LBL_CHAR2.get(),
+        _controls.LBL_CHAR3.get()};
+    const std::array<Label *, 3> backLabels {
+        _controls.LBL_BACK1.get(),
+        _controls.LBL_BACK2.get(),
+        _controls.LBL_BACK3.get()};
+    // K1 layouts only; null in a K2 layout.
+    const std::array<Label *, 3> lvlUpBgLabels {
+        _controls.LBL_LVLUPBG1.get(),
+        _controls.LBL_LVLUPBG2.get(),
+        _controls.LBL_LVLUPBG3.get()};
+    const std::array<Label *, 3> levelUpLabels {
+        _controls.LBL_LEVELUP1.get(),
+        _controls.LBL_LEVELUP2.get(),
+        _controls.LBL_LEVELUP3.get()};
+    const std::array<ProgressBar *, 3> vitalityBars {
+        _controls.PB_VIT1.get(),
+        _controls.PB_VIT2.get(),
+        _controls.PB_VIT3.get()};
+    const std::array<ProgressBar *, 3> forceBars {
+        _controls.PB_FORCE1.get(),
+        _controls.PB_FORCE2.get(),
+        _controls.PB_FORCE3.get()};
+    auto show = [](Control *control, bool visible) {
+        if (control) {
+            control->setVisible(visible);
+        }
+    };
+
+    for (int i = 0; i < 3; ++i) {
+        std::shared_ptr<Creature> member(party.getMember(i));
+        show(charLabels[i], static_cast<bool>(member));
+        show(backLabels[i], static_cast<bool>(member));
+        show(levelUpLabels[i], member && member->isLevelUpPending());
+        show(lvlUpBgLabels[i], member && member->isLevelUpPending());
+        show(vitalityBars[i], static_cast<bool>(member));
+        if (!member) {
+            show(forceBars[i], false);
+            continue;
+        }
+        if (charLabels[i]) {
+            charLabels[i]->setBorderFill(member->portrait());
+        }
+        int maxHitPoints = member->maxHitPoints();
+        if (vitalityBars[i]) {
+            vitalityBars[i]->setValue(maxHitPoints > 0
+                                          ? std::clamp(100 * member->currentHitPoints() / maxHitPoints, 0, 100)
+                                          : 0);
+        }
+        int forcePoints = member->forcePoints();
+        show(forceBars[i], forcePoints > 0);
+        if (forceBars[i]) {
+            forceBars[i]->setValue(forcePoints > 0
+                                       ? std::clamp(100 * member->currentForce() / forcePoints, 0, 100)
+                                       : 0);
+        }
+    }
+}
+
 void HUD::update(float dt) {
     _gui->update(dt);
 
@@ -331,75 +451,10 @@ void HUD::update(float dt) {
         _audioSource = _services.audio.mixer.play(std::move(clip), AudioType::Sound);
     }
 
-    Party &party = _game.party();
-    std::vector<Label *> charLabels {
-        _controls.LBL_CHAR1.get(),
-        _controls.LBL_CHAR2.get(),
-        _controls.LBL_CHAR3.get()};
-    std::vector<Label *> backLabels {
-        _controls.LBL_BACK1.get(),
-        _controls.LBL_BACK2.get(),
-        _controls.LBL_BACK3.get()};
-    std::vector<Label *> lvlUpBgLabels {
-        _controls.LBL_LVLUPBG1.get(),
-        _controls.LBL_LVLUPBG2.get(),
-        _controls.LBL_LVLUPBG3.get()};
-    std::vector<Label *> levevlUpLabels {
-        _controls.LBL_LEVELUP1.get(),
-        _controls.LBL_LEVELUP2.get(),
-        _controls.LBL_LEVELUP3.get()};
-    std::array<ProgressBar *, 3> vitalityBars {
-        _controls.PB_VIT1.get(),
-        _controls.PB_VIT2.get(),
-        _controls.PB_VIT3.get()};
-    std::array<ProgressBar *, 3> forceBars {
-        _controls.PB_FORCE1.get(),
-        _controls.PB_FORCE2.get(),
-        _controls.PB_FORCE3.get()};
+    updatePartyPresentation();
 
-    for (int i = 0; i < 3; ++i) {
-        Label &LBL_CHAR = *charLabels[i];
-        Label &LBL_BACK = *backLabels[i];
-        Label &LBL_LEVELUP = *levevlUpLabels[i];
-
-        Label *LBL_LVLUPBG;
-        if (!_game.isTSL()) {
-            LBL_LVLUPBG = lvlUpBgLabels[i];
-        }
-
-        std::shared_ptr<Creature> member(party.getMember(i));
-        if (member) {
-            LBL_CHAR.setVisible(true);
-            LBL_CHAR.setBorderFill(member->portrait());
-            LBL_BACK.setVisible(true);
-            LBL_LEVELUP.setVisible(member->isLevelUpPending());
-            if (!_game.isTSL()) {
-                LBL_LVLUPBG->setVisible(member->isLevelUpPending());
-            }
-            int maxHitPoints = member->maxHitPoints();
-            vitalityBars[i]->setVisible(true);
-            vitalityBars[i]->setValue(maxHitPoints > 0
-                ? std::clamp(100 * member->currentHitPoints() / maxHitPoints, 0, 100)
-                : 0);
-
-            int forcePoints = member->forcePoints();
-            forceBars[i]->setVisible(forcePoints > 0);
-            forceBars[i]->setValue(forcePoints > 0
-                ? std::clamp(100 * member->currentForce() / forcePoints, 0, 100)
-                : 0);
-        } else {
-            LBL_CHAR.setVisible(false);
-            LBL_BACK.setVisible(false);
-            LBL_LEVELUP.setVisible(false);
-            if (!_game.isTSL()) {
-                LBL_LVLUPBG->setVisible(false);
-            }
-            vitalityBars[i]->setVisible(false);
-            forceBars[i]->setVisible(false);
-        }
-    }
-
-    if (party.getLeader()->isInCombat()) {
+    auto leader = _game.party().getLeader();
+    if (leader && leader->isInCombat()) {
         toggleCombat(true);
         refreshActionQueueItems();
     } else {
@@ -408,8 +463,8 @@ void HUD::update(float dt) {
 
     _journalIndicator.update(dt);
     _plotXPIndicator.update(dt);
-    _controls.LBL_JOURNAL->setVisible(_journalIndicator.visible());
-    _controls.LBL_PLOTXP->setVisible(_plotXPIndicator.visible());
+    setVisible(_controls.LBL_JOURNAL, _journalIndicator.visible());
+    setVisible(_controls.LBL_PLOTXP, _plotXPIndicator.visible());
 
     _select.update();
     _actionBar.update();
@@ -420,22 +475,25 @@ void HUD::update(float dt) {
     }
 
     // Hide minimap when there is no image to display
-    _controls.LBL_MAPBORDER->setVisible(_game.map().isLoaded());
+    setVisible(_controls.LBL_MAPBORDER, _game.map().isLoaded());
 
     if (_capturePresentation) {
-        _controls.LBL_CHAR1->setVisible(true);
-        _controls.LBL_BACK1->setVisible(true);
-        _controls.PB_HEALTH->setVisible(true);
-        _controls.PB_HEALTH->setValue(65);
-        _controls.PB_VIT1->setVisible(true);
-        _controls.PB_VIT1->setValue(65);
-        _controls.PB_FORCE1->setVisible(true);
-        _controls.PB_FORCE1->setValue(45);
+        setVisible(_controls.LBL_CHAR1, true);
+        setVisible(_controls.LBL_BACK1, true);
+        for (auto [bar, value] : std::initializer_list<std::pair<ProgressBar *, int>> {
+                 {_controls.PB_HEALTH.get(), 65}, {_controls.PB_VIT1.get(), 65}, {_controls.PB_FORCE1.get(), 45}}) {
+            if (bar) {
+                bar->setVisible(true);
+                bar->setValue(value);
+            }
+        }
         if (_captureCombatPresentation) {
             toggleCombat(true);
             for (auto &queue : {_controls.LBL_QUEUE0, _controls.LBL_QUEUE1,
                                 _controls.LBL_QUEUE2, _controls.LBL_QUEUE3}) {
-                queue->setBorderFill(g_attackIcon);
+                if (queue) {
+                    queue->setBorderFill(g_attackIcon);
+                }
             }
         }
     }
@@ -530,6 +588,9 @@ void HUD::renderModal() {
 }
 
 void HUD::renderMinimap() {
+    if (!_controls.LBL_MAPVIEW || !_game.module()) {
+        return;
+    }
     const Control::Extent &extent = _controls.LBL_MAPVIEW->extent();
 
     glm::vec4 bounds;
@@ -538,48 +599,54 @@ void HUD::renderMinimap() {
     bounds[2] = static_cast<float>(extent.width);
     bounds[3] = static_cast<float>(extent.height);
 
-    std::shared_ptr<Area> area(_game.module()->area());
     // The frame is a control and scales with the layout; the map drawn inside
     // it is not, so it has to be told.
     _game.map().render(Map::Mode::Minimap, bounds, _gui->scale());
 }
 
 void HUD::toggleCombat(bool enabled) {
-    _controls.BTN_CLEARALL->setVisible(enabled);
-    _controls.BTN_CLEARONE->setVisible(enabled);
-    _controls.BTN_CLEARONE2->setVisible(enabled);
-    _controls.LBL_CMBTMODEMSG->setVisible(enabled);
-    _controls.LBL_CMBTMSGBG->setVisible(enabled);
-    _controls.LBL_QUEUE0->setVisible(enabled);
-    _controls.LBL_QUEUE1->setVisible(enabled);
-    _controls.LBL_QUEUE2->setVisible(enabled);
-    _controls.LBL_QUEUE3->setVisible(enabled);
-
-    if (_game.isTSL()) {
-        // The first two TSL backings are persistent HUD art. The third is the
-        // combat-sequence extension and follows combat visibility.
-        _controls.LBL_COMBATBG3->setVisible(enabled);
-    } else {
-        _controls.LBL_COMBATBG1->setVisible(enabled);
-        _controls.LBL_COMBATBG2->setVisible(enabled);
-        _controls.LBL_COMBATBG3->setVisible(enabled);
+    for (auto control : std::initializer_list<std::shared_ptr<Control>> {
+             _controls.BTN_CLEARALL, _controls.BTN_CLEARONE, _controls.BTN_CLEARONE2,
+             _controls.LBL_CMBTMODEMSG, _controls.LBL_CMBTMSGBG,
+             _controls.LBL_QUEUE0, _controls.LBL_QUEUE1, _controls.LBL_QUEUE2, _controls.LBL_QUEUE3,
+             _controls.LBL_COMBATBG3}) {
+        setVisible(control, enabled);
+    }
+    if (!isTSL()) {
+        // K1's backings all follow combat. The first two TSL backings are
+        // persistent HUD art (and are absent from a K2 layout); the third is
+        // the combat-sequence extension.
+        setVisible(_controls.LBL_COMBATBG1, enabled);
+        setVisible(_controls.LBL_COMBATBG2, enabled);
     }
 }
 
 void HUD::refreshActionQueueItems() const {
-    auto &actions = _game.party().getLeader()->actions();
-    std::vector<Label *> queueLabels {
+    auto leader = _game.party().getLeader();
+    if (!leader) {
+        return;
+    }
+    auto &actions = leader->actions();
+    const std::array<Label *, 4> queueLabels {
         _controls.LBL_QUEUE0.get(),
         _controls.LBL_QUEUE1.get(),
         _controls.LBL_QUEUE2.get(),
         _controls.LBL_QUEUE3.get()};
 
     for (int i = 0; i < 4; ++i) {
+        if (!queueLabels[i]) {
+            continue;
+        }
         Label &item = *queueLabels[i];
         if (i < static_cast<int>(actions.size())) {
             switch (actions[i]->type()) {
             case ActionType::AttackObject:
                 item.setBorderFill(g_attackIcon);
+                break;
+            case ActionType::SwitchWeapons:
+                // A queued weapon switch shows in the combat queue; K1 has no
+                // such art, so a K1 layout draws nothing there.
+                item.setBorderFill(g_switchWeaponsIcon);
                 break;
             case ActionType::UseFeat: {
                 auto featAction = std::static_pointer_cast<UseFeatAction>(actions[i]);

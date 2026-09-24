@@ -76,7 +76,6 @@ private:
     std::shared_ptr<graphics::Texture> _arrowTexture;
     std::shared_ptr<graphics::Texture> _noteTexture;
 
-    std::string _arrowResRef;
     std::shared_ptr<Waypoint> _selectedNote;
 
     void loadProperties(const resource::generated::ARE_Map &map);

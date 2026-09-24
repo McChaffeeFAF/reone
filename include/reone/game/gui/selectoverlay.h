@@ -79,6 +79,8 @@ private:
     bool _hilightedHostile {false};
     bool _selectedHostile {false};
     bool _hasActions {false};
+    /// Whether the HUD presents as K2 (colours and title text scale).
+    bool _presentationTSL {false};
 
     bool handleMouseMotion(const input::MouseMotionEvent &event);
     bool handleMouseButtonDown(const input::MouseButtonEvent &event);

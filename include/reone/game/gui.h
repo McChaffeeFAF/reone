@@ -18,6 +18,7 @@
 #pragma once
 
 #include "reone/game/di/services.h"
+#include "hudpresentation.h"
 #include "presentationgui.h"
 
 namespace reone::game {
@@ -29,8 +30,18 @@ class GameGUI : public PresentationGUI {
 protected:
     Game &_game;
     ServicesView &_services;
+    /**
+     * GUI resources this screen presents through: the main services for menus,
+     * or the HUD profile's for the HUD family. Game data (portraits, icons,
+     * strings in code) still comes from _services.
+     */
+    resource::ResourceServices &_presentationResources;
 
     GameGUI(Game &game, ServicesView &services);
+    GameGUI(Game &game, ServicesView &services, PresentationFamily family);
+
+private:
+    GameGUI(Game &game, ServicesView &services, const HudPresentationServices &presentation);
 };
 
 } // namespace reone::game

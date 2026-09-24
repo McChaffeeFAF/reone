@@ -56,14 +56,14 @@ StatusSummary::StatusSummary(
     Game &game,
     ServicesView &services,
     StatusSummaryAccumulator &accumulator) :
-    GameGUI(game, services),
+    GameGUI(game, services, PresentationFamily::Hud),
     _accumulator(accumulator) {
 
     _resRef = guiResRef("statussummary");
 }
 
 void StatusSummary::onGUILoaded() {
-    centerRootInCanvas(_game.isTSL() ? 800 : 640, _game.isTSL() ? 600 : 480);
+    centerRootInCanvas(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
 
     _ok = findControl<Button>("BTN_OK");
     for (size_t i = 0; i < _rows.size(); ++i) {

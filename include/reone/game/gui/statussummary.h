@@ -32,6 +32,13 @@ public:
 
     bool isVisible() const { return _visible; }
 
+    /** Acknowledge the visible batch, as its OK button does. */
+    void dismiss() {
+        if (_visible) {
+            acknowledge();
+        }
+    }
+
     bool handle(const input::Event &event) override;
 
 private:
