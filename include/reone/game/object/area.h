@@ -209,6 +209,17 @@ public:
     const glm::vec3 &ambientColor() const { return _ambientColor; }
 
     Pathfinder &pathfinder() { return _pathfinder; }
+    /**
+     * Rebuild the pathfinder's door barriers: every closed door that is
+     * locked or static blocks planning across its doorway.
+     */
+    void refreshPathBarriers();
+
+    /**
+     * Put a follower that fell behind back at its formation slot beside the
+     * leader, or the nearest free spot, as area entry places the party.
+     */
+    void regroupWithLeader(const std::shared_ptr<Creature> &follower);
 
     void setUnescapable(bool value);
 

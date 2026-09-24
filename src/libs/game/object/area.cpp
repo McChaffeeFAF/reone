@@ -17,6 +17,7 @@
 
 #include "reone/game/object/area.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 
@@ -1375,6 +1376,7 @@ void Area::update(float dt) {
     }
     Object::update(dt);
 
+    refreshPathBarriers();
     // Update can create new objects, so iterate with indices.
     for (size_t i = 0; i < _objects.size(); ++i) {
         _objects[i]->update(dt);
@@ -1384,6 +1386,58 @@ void Area::update(float dt) {
     updateMessageBus();
     updateHeartbeat(dt);
     updateCombatMusic(dt);
+}
+
+void Area::regroupWithLeader(const std::shared_ptr<Creature> &follower) {
+    auto &party = _game.party();
+    int index = static_cast<int>(kPartyFormationOffsets.size()) + 1;
+    for (int i = 1; i < party.getSize(); ++i) {
+        if (party.getMember(i) == follower) {
+            index = i;
+            break;
+        }
+    }
+    repositionPartyMember(follower, index);
+}
+
+void Area::refreshPathBarriers() {
+    std::vector<PathBarrier> barriers;
+    for (const auto &object : _objectsByType[ObjectType::Door]) {
+        auto &door = static_cast<Door &>(*object);
+        if (door.isOpen() || !(door.isLocked() || door.isStatic())) {
+            continue;
+        }
+        auto walkmesh = door.walkmeshClosed();
+        if (!walkmesh) {
+            continue;
+        }
+        // The doorway runs between the two closed-walkmesh vertices that are
+        // farthest apart on the ground plane.
+        const glm::mat4 &transform = walkmesh->localTransform();
+        std::vector<glm::vec2> points;
+        for (const auto &vertex : walkmesh->walkmesh().vertices) {
+            points.push_back(glm::vec2(transform * glm::vec4(vertex, 1.0f)));
+        }
+        float best = 0.0f;
+        PathBarrier barrier {door.id(), glm::vec2(0.0f), glm::vec2(0.0f)};
+        for (size_t i = 0; i < points.size(); ++i) {
+            for (size_t j = i + 1; j < points.size(); ++j) {
+                float d2 = glm::distance2(points[i], points[j]);
+                if (d2 > best) {
+                    best = d2;
+                    barrier.a = points[i];
+                    barrier.b = points[j];
+                }
+            }
+        }
+        if (best > 0.0f) {
+            barriers.push_back(barrier);
+        }
+    }
+    std::sort(barriers.begin(), barriers.end(), [](const PathBarrier &x, const PathBarrier &y) {
+        return x.objectId < y.objectId;
+    });
+    setPathBarriers(_pathfinder, std::move(barriers));
 }
 
 bool Area::moveCreature(const std::shared_ptr<Creature> &creature, const glm::vec2 &dir, bool run, float dt,

@@ -734,6 +734,8 @@ private:
     // Destination the current path was planned for. A path planned for an
     // earlier destination is stale and must be replanned.
     glm::vec3 _pathDestination {0.0f};
+    // Door-barrier revision the path was planned against.
+    uint32_t _pathBarrierRevision {0};
     // Consecutive failed path requests toward the same destination.
     static constexpr int kMaxPathRequestFailures = 30;
     int _pathRequestFailures {0};

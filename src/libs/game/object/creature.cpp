@@ -3492,6 +3492,11 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         _path = std::nullopt;
     }
 
+    if (_path && _pathBarrierRevision != pf.barrierRevision) {
+        // A door on the level opened, closed, locked or unlocked: the path
+        // may cross a doorway that is now shut, or miss one that opened.
+        _replanPending = true;
+    }
     if (_path && _replanPending) {
         // A side-step has ended: plan again from where it left us.
         releasePath(pf, *_path);
@@ -3531,6 +3536,7 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         return false;
     }
     _pathDestination = dest;
+    _pathBarrierRevision = pf.barrierRevision;
     _pathRequestFailures = 0;
     if (_sideStepTime <= 0.0f) {
         _pathVelocity = {0.0f, 0.0f, 0.0f};
