@@ -2630,6 +2630,7 @@ void Game::loadDefaultParty() {
             newCreatureFromBlueprint(member1);
         player->setTag(kObjectTagPlayer);
         player->setImmortal(_options.game.immortalPlayer);
+        player->setIsPC(true);
         _party.addMember(kNpcPlayer, player);
         _party.setPlayer(player);
         _party.setActualPlayer(player);

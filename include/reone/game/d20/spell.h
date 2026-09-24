@@ -33,7 +33,8 @@ class Model;
 
 namespace game {
 
-struct Spell {
+class Spell {
+public:
     SpellType type;
     std::string name;
     std::string description;
@@ -56,6 +57,8 @@ struct Spell {
     float range {0.0f};          // spells.2da range letter resolved through ranges.2da (0: personal / unknown)
     int darkRecommendation {0};  // spells.2da dark_recom: Recommended order for dark-side characters (1 first)
     int lightRecommendation {0}; // spells.2da light_recom: the same for light-side characters
+    int forcePoints {0};         // spells.2da forcepoints: base force point cost (0: free)
+    char goodEvil {0};           // spells.2da goodevil: 'G' light side, 'E' dark side, 0 neither
     std::shared_ptr<graphics::Model> projModel;
 
     std::optional<int> getClassLevelRequirement(ClassType clazz) const {

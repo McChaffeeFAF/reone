@@ -340,6 +340,13 @@ bool DamageEffect::onApply(
     int amount = object.game().scaleDamageForDifficulty(
         _damage.resolvedDamage(), object);
     debug(str(boost::format("Damage taken: %s %d") % object.tag() % amount));
+    if (auto creature = dynamic_cast<Creature *>(&object)) {
+        // GetDamageDealtByType reads the typed parts of the last damage event.
+        creature->recordTypedDamage(
+            amount,
+            static_cast<int>(getPrimaryDamageType(_damage.damageFlags())),
+            instance.boundCreator());
+    }
     object.damage(amount, instance.boundCreator());
     return true;
 }

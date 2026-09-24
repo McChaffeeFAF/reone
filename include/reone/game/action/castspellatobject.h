@@ -64,6 +64,13 @@ private:
     void releaseConsumedItem();
     bool _targetRecorded {false};
     bool _inRange {false};
+    // Force points (eval/spec/c03_stats.md, "Power cost"): a power the caster
+    // cannot afford when the cast is taken up is dropped; the cost is paid
+    // once, as the cast begins.
+    bool _affordabilityChecked {false};
+    bool _forcePaid {false};
+
+    bool paysForcePoints() const { return !_cheat && !_item; }
 };
 
 } // namespace game
