@@ -163,6 +163,8 @@ void Spells::init() {
         std::optional<SpellType> masterSpell(parseSpellType(spells->getString(row, "masterspell")));
         int userType = spells->getInt(row, "usertype", -1);
         uint32_t category = spells->getHexInt(row, "category");
+        int maxCR = spells->getInt(row, "maxcr");
+        uint32_t exclusion = spells->getHexInt(row, "exclusion");
         std::string impactScript = spells->getString(row, "impactscript");
         std::string castAnim = spells->getString(row, "castanim");
         std::string castSound = spells->getString(row, "castsound");
@@ -188,6 +190,8 @@ void Spells::init() {
             }
         }
         spell->category = category;
+        spell->maxCR = maxCR;
+        spell->exclusion = exclusion;
         spell->impactScript = impactScript;
         spell->castAnim = castAnim;
         spell->castSound = castSound.empty() ? nullptr : _audioClips.get(castSound);

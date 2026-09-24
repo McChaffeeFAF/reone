@@ -227,6 +227,9 @@ void Feats::init() {
         auto preReqFeat2 = static_cast<FeatType>(feats->getInt(row, "prereqfeat2"));
         auto successor = static_cast<FeatType>(feats->getInt(row, "successor"));
         uint32_t pips = feats->getInt(row, "pips");
+        uint32_t category = feats->getHexInt(row, "category");
+        int maxCR = feats->getInt(row, "maxcr");
+        uint32_t exclusion = feats->getHexInt(row, "exclusion");
 
         auto feat = std::make_shared<Feat>();
         feat->name = std::move(name);
@@ -237,6 +240,9 @@ void Feats::init() {
         feat->preReqFeat2 = preReqFeat2;
         feat->successor = successor;
         feat->pips = pips;
+        feat->category = category;
+        feat->maxCR = maxCR;
+        feat->exclusion = exclusion;
         _feats.insert(std::make_pair(static_cast<FeatType>(row), std::move(feat)));
     }
 }

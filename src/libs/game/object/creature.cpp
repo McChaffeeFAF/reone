@@ -567,12 +567,17 @@ void Creature::retireAreaRuntime(
     deactivateCombat(0.0f);
     _combatState.attackTarget.reset();
     _combatState.attemptedAttackTarget.reset();
+    _combatState.attemptedSpellTarget.reset();
     _combatState.attackAction = ActionType::QueueEmpty;
     _combatState.combatFeat = FeatType::Invalid;
     _combatState.deactivationTimer.reset(0.0f);
     _lastHostileTarget.reset();
     _lastAttackAction = ActionType::QueueEmpty;
     _lastCombatFeat = FeatType::Invalid;
+    _lastForcePower = -1;
+    _lastForcePowerSuccess = false;
+    _blockingCreature.reset();
+    _foundEnemyCreature.reset();
     _lastAttackResult = AttackResultType::Invalid;
 
     _perception.seen.clear();
@@ -1004,6 +1009,7 @@ void Creature::damage(
     int previousHitPoints = _currentHitPoints;
     setLastDamager(damager);
     uint32_t damagerId = getLastDamager();
+    _lastDamageTotal = deathEffect ? previousHitPoints : amount;
     if (deathEffect) {
         _currentHitPoints = 0; // special case for Death effect
     } else {
@@ -1048,11 +1054,14 @@ void Creature::updateCombat(float dt) {
         _combatState.debilitated = false;
         _combatState.attackTarget.reset();
         _combatState.attemptedAttackTarget.reset();
+        _combatState.attemptedSpellTarget.reset();
         _combatState.attackAction = ActionType::QueueEmpty;
         _combatState.combatFeat = FeatType::Invalid;
         _lastHostileTarget.reset();
         _lastAttackAction = ActionType::QueueEmpty;
         _lastCombatFeat = FeatType::Invalid;
+        _lastForcePower = -1;
+        _lastForcePowerSuccess = false;
         setLastHostileActor(script::kObjectInvalid);
 
         _animDirty = true;
@@ -1713,6 +1722,34 @@ void Creature::beginCombatAttack(std::shared_ptr<Object> target, FeatType feat) 
 
 void Creature::setAttemptedAttackTarget(uint32_t target) {
     _combatState.attemptedAttackTarget = _game.getObjectById(target);
+}
+
+void Creature::setAttemptedSpellTarget(const std::shared_ptr<Object> &target) {
+    _combatState.attemptedSpellTarget = target;
+}
+
+void Creature::recordForcePowerUsed(SpellType spell) {
+    _lastForcePower = static_cast<int>(spell);
+    _lastForcePowerSuccess = true;
+    _lastAttackAction = ActionType::CastSpell;
+}
+
+void Creature::cancelCombat() {
+    _combatState.active = false;
+    _combatState.shouldDeactivate = false;
+    _combatState.debilitated = false;
+    _combatState.attackTarget.reset();
+    _combatState.attemptedAttackTarget.reset();
+    _combatState.attemptedSpellTarget.reset();
+    _combatState.attackAction = ActionType::QueueEmpty;
+    _combatState.combatFeat = FeatType::Invalid;
+    _combatState.deactivationTimer.reset(0.0f);
+    _lastHostileTarget.reset();
+    _lastAttackAction = ActionType::QueueEmpty;
+    _lastCombatFeat = FeatType::Invalid;
+    _lastForcePower = -1;
+    _lastForcePowerSuccess = false;
+    _animDirty = true;
 }
 
 void Creature::finishCombatRound() {

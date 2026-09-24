@@ -1037,7 +1037,7 @@ bool Game::handleMouseButtonDown(const input::MouseButtonEvent &event) {
         _movie->finish();
         return true;
     }
-    return false;
+    return areClicksBlocked();
 }
 
 bool Game::handleMouseButtonUp(const input::MouseButtonEvent &event) {
@@ -1045,7 +1045,7 @@ bool Game::handleMouseButtonUp(const input::MouseButtonEvent &event) {
         return false;
     }
     _pointer->setPressed(false);
-    return false;
+    return areClicksBlocked();
 }
 
 Game::PreparedDestinationModule Game::prepareDestinationModule(
@@ -3964,6 +3964,14 @@ void Game::setGlobalLocation(const std::string &name, const std::shared_ptr<Loca
 
 void Game::setPaused(bool paused) {
     _paused = paused;
+}
+
+void Game::blockClicksFor(float seconds) {
+    if (!(seconds > 0.0f)) {
+        return;
+    }
+    uint64_t until = _worldTimeMilliseconds + static_cast<uint64_t>(std::llround(seconds * 1000.0f));
+    _clicksBlockedUntilMilliseconds = std::max(_clicksBlockedUntilMilliseconds, until);
 }
 
 void Game::setRelativeMouseMode(bool relative) {

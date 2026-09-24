@@ -27,6 +27,11 @@ namespace game {
 
 class Object;
 
+enum class EventKind {
+    UserDefined,
+    SpellCastAt // EventSpellCastAt: objects {caster}, integers {spell, harmful}
+};
+
 class Event : public script::EngineType {
 public:
     Event(int number) :
@@ -39,6 +44,9 @@ public:
         std::vector<std::string> strings,
         std::vector<std::shared_ptr<Object>> objects);
 
+    EventKind kind() const { return _kind; }
+    void setKind(EventKind kind) { _kind = kind; }
+
     int number() const { return _number; }
     const std::vector<int32_t> &integers() const { return _integers; }
     const std::vector<float> &floats() const { return _floats; }
@@ -46,6 +54,7 @@ public:
     std::vector<uint32_t> objects() const;
 
 private:
+    EventKind _kind {EventKind::UserDefined};
     int _number;
     std::vector<int32_t> _integers;
     std::vector<float> _floats;

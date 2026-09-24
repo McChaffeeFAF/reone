@@ -384,6 +384,7 @@ public:
 
     MockClasses &classes() { return *_classes; }
     MockSpells &spells() { return *_spells; }
+    MockFeats &feats() { return *_feats; }
     MockPortraits &portraits() { return *_portraits; }
 
 private:
