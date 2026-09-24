@@ -334,6 +334,18 @@ static json::object objectJson(const Object &object,
         auto &creature = static_cast<const Creature &>(object);
         result["hp"] = creature.currentHitPoints();
         result["maxhp"] = creature.maxHitPoints();
+        // Loot: a dead creature is clickable only while it holds droppable items.
+        size_t dropable = 0;
+        json::array items;
+        for (auto &item : creature.items()) {
+            if (item->isDropable()) {
+                ++dropable;
+            }
+            items.push_back(json::string(item->blueprintResRef().empty() ? item->tag() : item->blueprintResRef()));
+        }
+        result["itemCount"] = creature.items().size();
+        result["dropableCount"] = dropable;
+        result["items"] = std::move(items);
         result["dead"] = creature.isDead();
         result["faction"] = static_cast<int>(creature.faction());
         if (leader && leader != &creature) {

@@ -460,6 +460,14 @@ void Conversation::refreshReplies() {
     setReplyLines(std::move(lines));
 }
 
+bool Conversation::pickReplyAtRow(int row) {
+    if (row < 0 || row >= static_cast<int>(_replies.size())) {
+        return false;
+    }
+    pickReply(row);
+    return true;
+}
+
 void Conversation::pickReply(int index) {
     auto generation = _generation;
     debug("Pick reply " + std::to_string(index), LogChannel::Conversation);

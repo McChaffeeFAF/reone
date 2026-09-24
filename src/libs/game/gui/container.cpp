@@ -57,8 +57,7 @@ void ContainerGUI::onGUILoaded() {
     _controls.LBL_MESSAGE->setTextMessage(LBL_MESSAGE);
 
     _controls.BTN_OK->setOnClick([this]() {
-        transferItemsToPlayer();
-        _game.openInGame();
+        takeAll();
     });
     _controls.BTN_CANCEL->setOnClick([this]() {
         close();
@@ -153,6 +152,11 @@ void ContainerGUI::switchMode() {
         break;
     }
     }
+}
+
+void ContainerGUI::takeAll() {
+    transferItemsToPlayer();
+    _game.openInGame();
 }
 
 void ContainerGUI::transferItemsToPlayer() {

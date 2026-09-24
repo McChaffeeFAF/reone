@@ -41,6 +41,9 @@ public:
 
     Object &container() const;
 
+    // Takes every item and closes the screen, as the OK button does.
+    void takeAll();
+
 private:
     struct Controls {
         std::shared_ptr<gui::Button> BTN_CANCEL;

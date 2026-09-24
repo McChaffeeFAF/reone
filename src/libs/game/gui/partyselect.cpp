@@ -106,17 +106,7 @@ void PartySelection::bindEventHandlers() {
         onAcceptButtonClick();
     });
     _controls.BTN_DONE->setOnClick([this]() {
-        std::vector<int> selectedNpcs;
-        for (int npc = 0; npc < npcCount(); ++npc) {
-            if (_added[npc]) {
-                selectedNpcs.push_back(npc);
-            }
-        }
-        _game.reconcilePartySelection(selectedNpcs);
-        _game.openInGame();
-        if (!_context.exitScript.empty()) {
-            _game.scriptRunner().run(_context.exitScript);
-        }
+        onDoneButtonClick();
     });
     _controls.BTN_BACK->setOnClick([this]() {
         _game.openInGame();
@@ -297,6 +287,20 @@ bool PartySelection::isSupportedNpc(int npc) const {
 
 int PartySelection::npcCount() const {
     return _game.isTSL() ? kTSLNpcCount : kKotorNpcCount;
+}
+
+void PartySelection::onDoneButtonClick() {
+    std::vector<int> selectedNpcs;
+    for (int npc = 0; npc < npcCount(); ++npc) {
+        if (_added[npc]) {
+            selectedNpcs.push_back(npc);
+        }
+    }
+    _game.reconcilePartySelection(selectedNpcs);
+    _game.openInGame();
+    if (!_context.exitScript.empty()) {
+        _game.scriptRunner().run(_context.exitScript);
+    }
 }
 
 void PartySelection::onAcceptButtonClick() {

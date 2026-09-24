@@ -37,6 +37,13 @@ public:
 
     void prepare(const PartySelectionContext &ctx);
 
+    // Harness entry points: each runs exactly what the matching button does.
+    void clickNpc(int npc) { onNpcButtonClick(npc); }
+    void clickAccept() { onAcceptButtonClick(); }
+    void clickDone() { onDoneButtonClick(); }
+    bool isNpcAdded(int npc) const { return npc >= 0 && npc < static_cast<int>(std::size(_added)) && _added[npc]; }
+    int selectableNpcCount() const { return npcCount(); }
+
 private:
     struct Controls {
         std::shared_ptr<gui::Button> BTN_ACCEPT;
@@ -173,6 +180,7 @@ private:
     int npcCount() const;
 
     void onAcceptButtonClick();
+    void onDoneButtonClick();
     void onNpcButtonClick(int npc);
 };
 

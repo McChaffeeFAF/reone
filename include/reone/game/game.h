@@ -1349,6 +1349,12 @@ private:
     void consoleWaitIdle(const ConsoleArgs &tokens);
     void consoleIdleStatus(const ConsoleArgs &tokens);
     void consoleCloseScreen(const ConsoleArgs &tokens);
+    void consolePickReply(const ConsoleArgs &tokens);
+    void consoleTakeAll(const ConsoleArgs &tokens);
+    void consoleEquipAuto(const ConsoleArgs &tokens);
+    void consolePartySelect(const ConsoleArgs &tokens);
+    void consoleSwitchLeader(const ConsoleArgs &tokens);
+    void consoleUseSkill(const ConsoleArgs &tokens);
 
     // END Console commands
 };

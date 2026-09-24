@@ -26,15 +26,21 @@
 #include <charconv>
 #include <cmath>
 #include <map>
+#include <set>
 
 #include <boost/algorithm/string.hpp>
 #include <boost/format.hpp>
 
+#include "reone/game/action/equipitem.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetoobject.h"
+#include "reone/game/action/useskill.h"
 #include "reone/game/location.h"
 #include "reone/game/object/area.h"
+#include "reone/game/gui/container.h"
+#include "reone/game/gui/partyselect.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/graph.h"
@@ -485,6 +491,146 @@ void Game::consoleCloseScreen(const ConsoleArgs &args) {
     }
     openInGame();
     _console.printLine("closescreen: back in game");
+}
+
+void Game::consolePickReply(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() != 1 || parsed.actor) {
+        throw std::runtime_error("Usage: pickreply <row>");
+    }
+    if (_screen != Screen::Conversation || !_conversation) {
+        throw std::runtime_error("pickreply: no conversation is active");
+    }
+    int row = std::stoi(std::string(parsed.positional[0]));
+    if (!_conversation->pickReplyAtRow(row)) {
+        throw std::runtime_error("pickreply: no reply at row " + std::to_string(row));
+    }
+    _console.printLine("pickreply row=" + std::to_string(row));
+}
+
+void Game::consoleTakeAll(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (!parsed.positional.empty() || parsed.actor) {
+        throw std::runtime_error("Usage: takeall");
+    }
+    if (_screen != Screen::Container) {
+        throw std::runtime_error("takeall: no container is open");
+    }
+    _container->takeAll();
+    _console.printLine("takeall: done");
+}
+
+void Game::consoleEquipAuto(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (!parsed.positional.empty()) {
+        throw std::runtime_error("Usage: equipauto [@id|tag]");
+    }
+    auto actor = findConsoleActor(parsed.actor);
+    static constexpr int kSlots[] {
+        InventorySlots::body, InventorySlots::rightWeapon, InventorySlots::leftWeapon,
+        InventorySlots::head, InventorySlots::hands, InventorySlots::implant,
+        InventorySlots::belt, InventorySlots::leftArm, InventorySlots::rightArm};
+    std::set<const Item *> used;
+    std::string equipped;
+    for (int slot : kSlots) {
+        if (actor->getEquippedItem(slot)) {
+            continue;
+        }
+        for (auto &item : actor->items()) {
+            if (used.count(item.get()) || !item->isEquippable(slot)) {
+                continue;
+            }
+            actor->addAction(newAction<EquipItemAction>(item, slot, true));
+            used.insert(item.get());
+            equipped += " " + item->tag() + "@" + std::to_string(slot);
+            break;
+        }
+    }
+    _console.printLine("equipauto:" + (equipped.empty() ? std::string(" nothing") : equipped));
+}
+
+void Game::consolePartySelect(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.empty() || parsed.actor) {
+        throw std::runtime_error("Usage: partyselect available|<npc>...");
+    }
+    if (_screen != Screen::PartySelection) {
+        throw std::runtime_error("partyselect: the party selection screen is not open");
+    }
+    std::vector<int> npcs;
+    if (parsed.positional.size() == 1 && parsed.positional[0] == "available") {
+        for (int npc = 0; npc < _partySelect->selectableNpcCount(); ++npc) {
+            if (_party.isMemberAvailable(npc)) {
+                npcs.push_back(npc);
+            }
+        }
+    } else {
+        for (auto &token : parsed.positional) {
+            npcs.push_back(std::stoi(token));
+        }
+    }
+    std::string added;
+    for (int npc : npcs) {
+        if (_partySelect->isNpcAdded(npc)) {
+            continue;
+        }
+        _partySelect->clickNpc(npc);
+        _partySelect->clickAccept();
+        if (_partySelect->isNpcAdded(npc)) {
+            added += " " + std::to_string(npc);
+        }
+    }
+    _partySelect->clickDone();
+    _console.printLine("partyselect: added" + (added.empty() ? std::string(" none") : added));
+}
+
+void Game::consoleSwitchLeader(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() > 1 || parsed.actor) {
+        throw std::runtime_error("Usage: switchleader [tag]");
+    }
+    // Each step is what pressing Tab does; stop once the wanted tag leads.
+    const size_t members = _party.getSize();
+    for (size_t i = 0; i < std::max<size_t>(members, 1); ++i) {
+        _party.switchLeader();
+        if (parsed.positional.empty() || _party.getLeader()->tag() == parsed.positional[0]) {
+            break;
+        }
+    }
+    auto leader = _party.getLeader();
+    if (!parsed.positional.empty() && leader->tag() != parsed.positional[0]) {
+        throw std::runtime_error("switchleader: " + parsed.positional[0] + " is not in the party");
+    }
+    _console.printLine("switchleader: leader=" + leader->tag());
+}
+
+void Game::consoleUseSkill(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() != 2) {
+        throw std::runtime_error("Usage: useskill <skill> <id|tag> [@actor]");
+    }
+    static const std::map<std::string, SkillType> kSkills {
+        {"computeruse", SkillType::ComputerUse}, {"demolitions", SkillType::Demolitions},
+        {"stealth", SkillType::Stealth}, {"awareness", SkillType::Awareness},
+        {"persuade", SkillType::Persuade}, {"repair", SkillType::Repair},
+        {"security", SkillType::Security}, {"treatinjury", SkillType::TreatInjury}};
+    auto skill = kSkills.find(boost::to_lower_copy(parsed.positional[0]));
+    if (skill == kSkills.end()) {
+        throw std::runtime_error("useskill: unknown skill " + parsed.positional[0]);
+    }
+    auto target = findConsoleObject(parsed.positional[1]);
+    auto actor = findConsoleActor(parsed.actor);
+    // Same as picking the skill in the target menu (SelectionOverlay).
+    auto action = newAction<UseSkillAction>(skill->second, target);
+    action->setUserAction(true);
+    actor->addAction(std::move(action));
+    _console.printLine("useskill " + parsed.positional[0] + " -> " + target->tag() + " by " + actor->tag());
 }
 
 } // namespace game

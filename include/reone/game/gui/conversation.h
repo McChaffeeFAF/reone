@@ -52,6 +52,10 @@ public:
 
     void pause();
 
+    // Picks the reply shown at list row `row`, exactly as clicking it does.
+    // Returns false when no such row is shown.
+    bool pickReplyAtRow(int row);
+
     void resume();
 
     struct AutoSkip {
