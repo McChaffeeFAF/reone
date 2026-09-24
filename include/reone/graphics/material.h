@@ -33,6 +33,14 @@ enum class MaterialType {
     Walkmesh
 };
 
+/** A light chosen for one dynamic object, in world space. */
+struct MaterialLight {
+    glm::vec3 position {0.0f};
+    glm::vec3 color {0.0f}; /**< colour times multiplier */
+    float radius {0.0f};
+    bool ambientOnly {false};
+};
+
 struct Material : boost::noncopyable {
 public:
     using TextureUnit = int;
@@ -51,6 +59,16 @@ public:
     bool staticObject {false};
     bool affectedByShadows {false};
     bool affectedByFog {false};
+
+    /** Lit by its own light set (objectLights) rather than the scene's light list. */
+    bool objectLighting {false};
+    int numObjectLights {0};
+    std::array<MaterialLight, kMaxObjectLights> objectLights;
+
+    /** Per-vertex UV jitter: half amplitude, speed, and animation time. */
+    float uvJitterAmplitude {0.0f};
+    float uvJitterSpeed {0.0f};
+    float uvJitterTime {0.0f};
 
     std::optional<BlendMode> blending;
     std::optional<FaceCullMode> faceCulling;

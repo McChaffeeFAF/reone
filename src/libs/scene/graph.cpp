@@ -33,6 +33,7 @@
 #include "reone/scene/node/grass.h"
 #include "reone/scene/node/grasscluster.h"
 #include "reone/scene/node/light.h"
+#include "reone/scene/objectlights.h"
 #include "reone/scene/node/mesh.h"
 #include "reone/scene/node/model.h"
 #include "reone/scene/node/particle.h"
@@ -176,6 +177,7 @@ void SceneGraph::updatePresentation(float dt) {
     cullRoots();
     refresh();
     updateLighting();
+    updateObjectLighting();
     updateShadowLight(dt);
     updateFlareLights();
     updateSounds();
@@ -237,6 +239,60 @@ void SceneGraph::updateLighting() {
         }
         light->setActive(true);
         _activeLights.push_back(light);
+    }
+}
+
+static void collectObjectLightSources(SceneNode &node,
+                                      std::vector<LightSceneNode *> &nodes,
+                                      std::vector<ObjectLightSource> &sources) {
+    if (!node.isEnabled()) {
+        return;
+    }
+    if (node.type() == SceneNodeType::Light) {
+        auto &lightNode = static_cast<LightSceneNode &>(node);
+        if (lightNode.modelNode().light() && lightNode.model().isEnabled()) {
+            ObjectLightSource source;
+            source.position = lightNode.origin();
+            source.color = lightNode.color();
+            source.multiplier = lightNode.multiplier();
+            source.radius = lightNode.radius();
+            source.priority = lightNode.modelNode().light()->priority;
+            source.dynamicType = lightNode.modelNode().light()->dynamicType;
+            source.affectDynamic = lightNode.modelNode().light()->affectDynamic;
+            source.ambientOnly = lightNode.modelNode().light()->ambientOnly;
+            nodes.push_back(&lightNode);
+            sources.push_back(std::move(source));
+        }
+    }
+    for (auto &child : node.children()) {
+        collectObjectLightSources(*child, nodes, sources);
+    }
+}
+
+void SceneGraph::updateObjectLighting() {
+    // Every light of every enabled model is a candidate, culled or not: a
+    // light in a room behind the camera still lights a character in view.
+    std::vector<LightSceneNode *> lightNodes;
+    std::vector<ObjectLightSource> sources;
+    for (auto &root : _modelRoots) {
+        collectObjectLightSources(*root, lightNodes, sources);
+    }
+    for (auto &root : _modelRoots) {
+        if (!root->isEnabled() || !root->usesObjectLighting()) {
+            continue;
+        }
+        glm::vec3 center = root->getWorldCenterOfAABB();
+        std::vector<MaterialLight> lights;
+        for (int index : selectObjectLights(sources, center)) {
+            const auto &source = sources[index];
+            MaterialLight light;
+            light.position = source.position;
+            light.color = source.multiplier * source.color;
+            light.radius = source.radius;
+            light.ambientOnly = source.ambientOnly;
+            lights.push_back(std::move(light));
+        }
+        root->setObjectLights(std::move(lights));
     }
 }
 
@@ -422,8 +478,17 @@ bool SceneGraph::hasShadowLight() const {
     return _graphicsOpt.shadows && _shadowLight;
 }
 
+void sortByTransparencyHint(std::vector<MeshSceneNode *> &meshes) {
+    // A higher hint is composed over a lower one.
+    std::stable_sort(meshes.begin(), meshes.end(), [](auto a, auto b) {
+        return a->modelNode().mesh()->transparency < b->modelNode().mesh()->transparency;
+    });
+}
+
 void SceneGraph::prepareTransparentLeafs() {
     _transparentLeafs.clear();
+
+    sortByTransparencyHint(_transparentMeshes);
 
     auto camera = _activeCamera->camera();
 
@@ -649,7 +714,12 @@ void SceneGraph::renderLensFlares(IRenderPass &pass) {
             if (testLineOfSight(_activeCamera->origin(), light->origin(), collision)) {
                 continue;
             }
-            light->renderLensFlare(pass, light->modelNode().light()->flares.front());
+            // Every flare of the light, each at its own place on the line
+            // from the light through the middle of the screen.
+            const auto &flares = light->modelNode().light()->flares;
+            for (const auto &flare : flares) {
+                light->renderLensFlare(pass, flare);
+            }
         }
     });
 }

@@ -127,6 +127,9 @@ int RetroRenderPass::materialFeatureMask(const Material &material) const {
     if (material.staticObject) {
         mask |= UniformsFeatureFlags::staticobj;
     }
+    if (material.objectLighting) {
+        mask |= UniformsFeatureFlags::objectlights;
+    }
     if (material.affectedByShadows) {
         mask |= UniformsFeatureFlags::shadows;
     }
@@ -299,6 +302,22 @@ void RetroRenderPass::applyMaterialToLocals(const Material &material,
     locals.ambientColor = glm::vec4 {material.ambientColor, 0.0f};
     locals.diffuseColor = glm::vec4 {material.diffuseColor, 0.0f};
     locals.selfIllumColor = glm::vec4(material.selfIllumColor, 1.0f);
+    locals.uvJitterAmplitude = material.uvJitterAmplitude;
+    locals.uvJitterSpeed = material.uvJitterSpeed;
+    locals.uvJitterTime = material.uvJitterTime;
+    if (material.objectLighting) {
+        locals.numObjectLights = material.numObjectLights;
+        for (int i = 0; i < material.numObjectLights; ++i) {
+            const auto &src = material.objectLights[i];
+            auto &dst = locals.objectLights[i];
+            dst.position = glm::vec4(src.position, 1.0f);
+            dst.color = glm::vec4(src.color, 1.0f);
+            dst.multiplier = 1.0f;
+            dst.radius = src.radius;
+            dst.ambientOnly = static_cast<int>(src.ambientOnly);
+            dst.dynamicType = 0;
+        }
+    }
     if (material.textures.count(TextureUnits::mainTex) > 0) {
         const auto &mainTex = material.textures.at(TextureUnits::mainTex).get();
         if (mainTex.features().waterAlpha != -1.0f) {

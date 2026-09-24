@@ -198,6 +198,46 @@ void ModelSceneNode::attach(const std::string &parentName, SceneNode &node) {
     computeAABB();
 }
 
+bool ModelSceneNode::reattachReference(const std::string &referenceNodeName, SceneNode &newParent) {
+    auto modelNode = _model->getNodeByName(referenceNodeName);
+    if (!modelNode || !modelNode->isReference() || !modelNode->reference()->reattachable) {
+        return false;
+    }
+    auto it = _attachments.find(referenceNodeName);
+    if (it == _attachments.end()) {
+        return false;
+    }
+    auto &attached = *it->second;
+    if (attached.parent()) {
+        attached.parent()->removeChild(attached);
+    }
+    newParent.addChild(attached);
+    computeAABB();
+    return true;
+}
+
+bool ModelSceneNode::usesObjectLighting() const {
+    switch (_usage) {
+    case ModelUsage::Creature:
+    case ModelUsage::Placeable:
+    case ModelUsage::Door:
+    case ModelUsage::Equipment:
+        return true;
+    default:
+        return false;
+    }
+}
+
+const ModelSceneNode &ModelSceneNode::lightingRoot() const {
+    const ModelSceneNode *root = this;
+    for (auto node = parent(); node; node = node->parent()) {
+        if (node->type() == SceneNodeType::Model) {
+            root = static_cast<const ModelSceneNode *>(node);
+        }
+    }
+    return *root;
+}
+
 ModelNodeSceneNode *ModelSceneNode::getNodeByNumber(uint16_t number) {
     auto it = _nodeByNumber.find(number);
     return it != _nodeByNumber.end() ? it->second : nullptr;

@@ -457,6 +457,8 @@ std::shared_ptr<ModelNode::TriangleMesh> MdlMdxReader::readMesh(int flags) {
     ModelNode::UVAnimation uvAnimation;
     if (animateUV) {
         uvAnimation.dir = glm::vec2(uvDirectionX, uvDirectionY);
+        uvAnimation.jitter = uvJitter;
+        uvAnimation.jitterSpeed = uvJitterSpeed;
     }
     std::string diffuseMap;
     if (!texture1.empty() && texture1 != "null") {

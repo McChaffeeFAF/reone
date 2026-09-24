@@ -157,6 +157,9 @@ protected:
     float _windPower {0.0f};
 };
 
+/** Order transparent meshes for drawing: ascending MDL transparency hint, stable. */
+void sortByTransparencyHint(std::vector<MeshSceneNode *> &meshes);
+
 class SceneGraph : public ISceneGraph, boost::noncopyable {
 public:
     SceneGraph(
@@ -175,6 +178,13 @@ public:
     }
 
     void update(float dt) override;
+
+    /**
+     * Choose the few lights that light each dynamic model (see
+     * objectlights.h). Runs every frame from update; public for tests.
+     * Presentation only: reads light and model state, draws no random numbers.
+     */
+    void updateObjectLighting();
     void updateModelRoots(float dt) override;
     void updatePresentation(float dt) override;
     graphics::Texture &render(const glm::ivec2 &dim) override;
