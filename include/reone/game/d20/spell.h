@@ -43,7 +43,9 @@ struct Spell {
     std::optional<SpellType> masterSpell;
     int userType {-1};
     std::unordered_map<ClassType, int> classLevelRequirements;
-    uint32_t category {0};
+    uint32_t category {0};  // talent category code (spells.2da category), 0 if none
+    int maxCR {0};          // spells.2da maxcr, used to rank talents
+    uint32_t exclusion {0}; // spells.2da exclusion bits (0x01 droid-only, 0x02 organic-only)
     std::string impactScript;
     std::string castAnim;
     std::shared_ptr<audio::AudioClip> castSound;

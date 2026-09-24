@@ -34,6 +34,9 @@ struct Feat {
     FeatType preReqFeat2 {FeatType::Invalid};
     FeatType successor {FeatType::Invalid};
     uint32_t pips {1}; // 1-3, position in a feat chain
+    uint32_t category {0};  // talent category code (feat.2da category), 0 if none
+    int maxCR {0};          // feat.2da maxcr, used to rank talents
+    uint32_t exclusion {0}; // feat.2da exclusion bits
 };
 
 } // namespace game
