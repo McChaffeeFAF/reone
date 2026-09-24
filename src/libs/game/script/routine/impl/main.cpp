@@ -26,6 +26,7 @@
 #include "reone/game/game.h"
 #include "reone/game/object/door.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/object/trigger.h"
 #include "reone/game/reputes.h"
 #include "reone/game/script/routine/argutil.h"
 #include "reone/game/script/routine/context.h"
@@ -562,7 +563,7 @@ static Variable GetLastItemEquipped(const std::vector<Variable> &args, const Rou
 
 static Variable GetSubScreenID(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetSubScreenID");
+    return Variable::ofInt(ctx.game.subScreenId());
 }
 
 static Variable CancelCombat(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1752,7 +1753,14 @@ static Variable SetReturnStrref(const std::vector<Variable> &args, const Routine
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("SetReturnStrref");
+    if (auto module = ctx.game.module()) {
+        Module::ReturnOption option;
+        option.show = bShow != 0;
+        option.strref = srStringRef;
+        option.queryStrref = srReturnQueryStrRef;
+        module->setReturnOption(option);
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetItemInSlot(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2746,9 +2754,51 @@ static Variable GetFirstInPersistentObject(const std::vector<Variable> &args, co
     auto nPersistentZone = getIntOrElse(args, 2, 0);
 
     // Transform
+    // PERSISTENT_ZONE_FOLLOW "is no longer used" (nwscript.nss): every zone
+    // reads as the active one.
+    (void)nPersistentZone;
+    auto trigger = dyn_cast<Trigger>(oPersistentObject);
 
     // Execute
-    throw RoutineNotImplementedException("GetFirstInPersistentObject");
+    auto &scriptArgs = ctx.execution.args;
+    if (oPersistentObject) {
+        uint32_t ownerId = oPersistentObject->id();
+        scriptArgs.erase(
+            std::remove_if(scriptArgs.begin(), scriptArgs.end(), [&](const Argument &arg) {
+                if (arg.kind != ArgKind::ObjectsInArea) {
+                    return false;
+                }
+                auto objects = std::static_pointer_cast<ObjectsInArea>(arg.var.engineType);
+                return objects->area == ownerId && objects->objectFilter == nResidentObjectType;
+            }),
+            scriptArgs.end());
+    }
+    if (!trigger) {
+        return Variable::ofObject(script::kObjectInvalid);
+    }
+
+    // Residents in object id order, so every run walks them the same way.
+    // Stored reversed, so the next one is popped from the back.
+    std::vector<uint32_t> residents;
+    for (const auto &tenant : trigger->tenants()) {
+        if (matchesObjectFilter(*tenant, nResidentObjectType)) {
+            residents.push_back(tenant->id());
+        }
+    }
+    std::sort(residents.begin(), residents.end(), std::greater<uint32_t>());
+    if (residents.empty()) {
+        return Variable::ofObject(script::kObjectInvalid);
+    }
+    uint32_t first = residents.back();
+    residents.pop_back();
+
+    auto objectsArg = std::make_shared<ObjectsInArea>();
+    objectsArg->objects = std::move(residents);
+    objectsArg->area = trigger->id();
+    objectsArg->objectFilter = nResidentObjectType;
+    scriptArgs.push_back(Argument(ArgKind::ObjectsInArea, Variable::ofCustom(objectsArg)));
+
+    return Variable::ofObject(first);
 }
 
 static Variable GetNextInPersistentObject(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2758,9 +2808,32 @@ static Variable GetNextInPersistentObject(const std::vector<Variable> &args, con
     auto nPersistentZone = getIntOrElse(args, 2, 0);
 
     // Transform
+    (void)nPersistentZone;
 
     // Execute
-    throw RoutineNotImplementedException("GetNextInPersistentObject");
+    if (!oPersistentObject) {
+        return Variable::ofObject(script::kObjectInvalid);
+    }
+    auto &scriptArgs = ctx.execution.args;
+    for (auto it = scriptArgs.rbegin(), end = scriptArgs.rend(); it != end; ++it) {
+        if (it->kind != ArgKind::ObjectsInArea) {
+            continue;
+        }
+        auto objects = std::static_pointer_cast<ObjectsInArea>(it->var.engineType);
+        if (objects->area != oPersistentObject->id() || objects->objectFilter != nResidentObjectType) {
+            continue;
+        }
+        while (!objects->objects.empty()) {
+            uint32_t next = objects->objects.back();
+            objects->objects.pop_back();
+            // A resident destroyed mid-iteration is skipped.
+            if (ctx.game.getObjectById(next)) {
+                return Variable::ofObject(next);
+            }
+        }
+        return Variable::ofObject(script::kObjectInvalid);
+    }
+    return Variable::ofObject(script::kObjectInvalid);
 }
 
 static Variable GetAreaOfEffectCreator(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3332,7 +3405,10 @@ static Variable SetIsDestroyable(const std::vector<Variable> &args, const Routin
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("SetIsDestroyable");
+    if (auto creature = asCreature(getCaller(ctx))) {
+        creature->setDestroyable(bDestroyable != 0, bRaiseable != 0, bSelectableWhenDead != 0);
+    }
+    return Variable::ofNull();
 }
 
 static Variable SetLocked(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3830,7 +3906,9 @@ static Variable PlayRumblePattern(const std::vector<Variable> &args, const Routi
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("PlayRumblePattern");
+    // Controller rumble. We drive no rumble device; retail hands the pattern
+    // to the input layer, and no K1 script reads the result.
+    return Variable::ofInt(0);
 }
 
 static Variable StopRumblePattern(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4226,7 +4304,10 @@ static Variable SetLightsaberPowered(const std::vector<Variable> &args, const Ro
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("SetLightsaberPowered");
+    if (auto creature = asCreature(oCreature)) {
+        creature->setLightsaberPowerOverride(bOverride != 0, bPowered != 0, bShowTransition != 0);
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetIsWeaponEffective(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4264,9 +4345,16 @@ static Variable MusicBackgroundPlay(const std::vector<Variable> &args, const Rou
     auto oArea = getObject(args, 0, ctx);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("MusicBackgroundPlay");
+    if (area) {
+        area->musicState().setBackgroundPlaying(true);
+        if (auto module = ctx.game.module(); module && module->area() == area) {
+            ctx.game.refreshAreaMusic();
+        }
+    }
+    return Variable::ofNull();
 }
 
 static Variable MusicBackgroundStop(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4274,9 +4362,16 @@ static Variable MusicBackgroundStop(const std::vector<Variable> &args, const Rou
     auto oArea = getObject(args, 0, ctx);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("MusicBackgroundStop");
+    if (area) {
+        area->musicState().setBackgroundPlaying(false);
+        if (auto module = ctx.game.module(); module && module->area() == area) {
+            ctx.game.refreshAreaMusic();
+        }
+    }
+    return Variable::ofNull();
 }
 
 static Variable MusicBackgroundSetDelay(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4319,9 +4414,16 @@ static Variable MusicBattlePlay(const std::vector<Variable> &args, const Routine
     auto oArea = getObject(args, 0, ctx);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("MusicBattlePlay");
+    if (area) {
+        area->musicState().setBattlePlaying(true);
+        if (auto module = ctx.game.module(); module && module->area() == area) {
+            ctx.game.refreshAreaMusic();
+        }
+    }
+    return Variable::ofNull();
 }
 
 static Variable MusicBattleStop(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4329,9 +4431,16 @@ static Variable MusicBattleStop(const std::vector<Variable> &args, const Routine
     auto oArea = getObject(args, 0, ctx);
 
     // Transform
+    auto area = dyn_cast<Area>(oArea);
 
     // Execute
-    throw RoutineNotImplementedException("MusicBattleStop");
+    if (area) {
+        area->musicState().setBattlePlaying(false);
+        if (auto module = ctx.game.module(); module && module->area() == area) {
+            ctx.game.refreshAreaMusic();
+        }
+    }
+    return Variable::ofNull();
 }
 
 static Variable MusicBattleChange(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4399,12 +4508,19 @@ static Variable GetSpellCastItem(const std::vector<Variable> &args, const Routin
 
 static Variable GetItemActivated(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetItemActivated");
+    // Event data of the module's OnActivateItem script.
+    if (const Variable *item = ctx.execution.findArg(ArgKind::ItemActivated)) {
+        return *item;
+    }
+    return Variable::ofObject(script::kObjectInvalid);
 }
 
 static Variable GetItemActivator(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetItemActivator");
+    if (const Variable *activator = ctx.execution.findArg(ArgKind::ItemActivator)) {
+        return *activator;
+    }
+    return Variable::ofObject(script::kObjectInvalid);
 }
 
 static Variable GetItemActivatedTargetLocation(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4496,7 +4612,8 @@ static Variable SetDialogPlaceableCamera(const std::vector<Variable> &args, cons
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("SetDialogPlaceableCamera");
+    ctx.game.setDialogPlaceableCamera(nCameraId);
+    return Variable::ofNull();
 }
 
 static Variable GetSoloMode(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4592,12 +4709,23 @@ static Variable AwardStealthXP(const std::vector<Variable> &args, const RoutineC
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("AwardStealthXP");
+    // Only a creature target counts. The area's pool goes to the party once.
+    auto module = ctx.game.module();
+    auto area = module ? module->area() : nullptr;
+    if (asCreature(oTarget) && area) {
+        int amount = area->awardStealthXP();
+        if (amount > 0) {
+            ctx.game.party().awardXP(amount, XPSource::Stealth);
+        }
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetStealthXPEnabled(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetStealthXPEnabled");
+    auto module = ctx.game.module();
+    auto area = module ? module->area() : nullptr;
+    return Variable::ofInt(area && area->isStealthXPEnabled() ? 1 : 0);
 }
 
 static Variable SetStealthXPEnabled(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4789,7 +4917,10 @@ static Variable SetLockOrientationInDialog(const std::vector<Variable> &args, co
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("SetLockOrientationInDialog");
+    if (oObject && oObject->type() == ObjectType::Creature) {
+        DialogLocks::set(ctx.game.dialogLocks().orientation, oObject->id(), nValue != 0);
+    }
+    return Variable::ofNull();
 }
 
 static Variable SetLockHeadFollowInDialog(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4800,7 +4931,10 @@ static Variable SetLockHeadFollowInDialog(const std::vector<Variable> &args, con
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("SetLockHeadFollowInDialog");
+    if (oObject && oObject->type() == ObjectType::Creature) {
+        DialogLocks::set(ctx.game.dialogLocks().headFollow, oObject->id(), nValue != 0);
+    }
+    return Variable::ofNull();
 }
 
 static Variable CutsceneMove(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4901,7 +5035,16 @@ static Variable RevealMap(const std::vector<Variable> &args, const RoutineContex
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("RevealMap");
+    auto module = ctx.game.module();
+    auto area = module ? module->area() : nullptr;
+    if (area) {
+        if (nRadius < 0) {
+            area->mapExploration().revealAll();
+        } else {
+            area->mapExploration().reveal(area->worldToMapPoint(glm::vec2(vPoint)), nRadius);
+        }
+    }
+    return Variable::ofNull();
 }
 
 static Variable SetTutorialWindowsEnabled(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4921,7 +5064,8 @@ static Variable ShowTutorialWindow(const std::vector<Variable> &args, const Rout
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("ShowTutorialWindow");
+    ctx.game.showTutorialWindow(nWindow);
+    return Variable::ofNull();
 }
 
 static Variable StartCreditSequence(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6303,9 +6447,10 @@ static Variable GetIsLiveContentAvailable(const std::vector<Variable> &args, con
 }
 
 static Variable ResetDialogState(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Reone keeps no pending conversation set-up state that a failed OnDialog
-    // script could leave behind, so there is nothing to reset.
-    debug("ResetDialogState", LogChannel::Conversation);
+    // Execute
+    // Back to "no dialog": a world fade-in held for a conversation that the
+    // OnDialog script chose not to start is released.
+    ctx.game.resetDialogState();
     return Variable::ofNull();
 }
 

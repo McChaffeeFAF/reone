@@ -121,6 +121,8 @@ enum class ArgKind {
     LastSpellCaster,
     LastSpell,
     LastSpellHarmful,
+    ItemActivated,
+    ItemActivator,
 };
 
 struct Argument {
