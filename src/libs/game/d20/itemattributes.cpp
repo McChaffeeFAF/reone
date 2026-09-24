@@ -23,6 +23,13 @@
 namespace reone {
 namespace game {
 
+bool ItemAttributes::ItemById::operator()(const std::shared_ptr<Item> &a, const std::shared_ptr<Item> &b) const {
+    if (a && b && a->id() != b->id()) {
+        return a->id() < b->id();
+    }
+    return std::less<const Item *>()(a.get(), b.get());
+}
+
 void ItemAttributes::addItem(std::shared_ptr<Item> item, GameServices &game) {
     std::optional<SpellType> spellType = item->activateSpell();
     if (!spellType) {
