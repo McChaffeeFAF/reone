@@ -32,6 +32,10 @@
 #include "reone/game/script/routine/objectutil.h"
 #include "reone/game/script/routines.h"
 #include "reone/game/talent.h"
+#include "reone/game/talents.h"
+#include "reone/game/party.h"
+#include "reone/game/action/movetoobject.h"
+#include "reone/game/object/item.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/provider/2das.h"
 #include "reone/resource/strings.h"
@@ -67,6 +71,11 @@ using namespace reone::scene;
 namespace reone {
 
 namespace game {
+
+// dyn_cast that tolerates a null object (an OBJECT_INVALID argument).
+static std::shared_ptr<Creature> asCreature(const std::shared_ptr<Object> &object) {
+    return object ? dyn_cast<Creature>(object) : nullptr;
+}
 
 static Variable Random(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
@@ -517,8 +526,11 @@ static Variable PlaySound(const std::vector<Variable> &args, const RoutineContex
 }
 
 static Variable GetSpellTargetObject(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    throw RoutineNotImplementedException("GetSpellTargetObject");
+    // Set by CastSpellAtObjectAction for the impact script it runs.
+    if (const Variable *target = ctx.execution.findArg(ArgKind::SpellTargetObject)) {
+        return *target;
+    }
+    return Variable::ofObject(kObjectInvalid);
 }
 
 static Variable GetCurrentHitPoints(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -555,12 +567,13 @@ static Variable GetSubScreenID(const std::vector<Variable> &args, const RoutineC
 
 static Variable CancelCombat(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oidCreature = getObject(args, 0, ctx);
-
-    // Transform
+    auto oidCreature = getObjectOrNull(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("CancelCombat");
+    if (auto creature = asCreature(oidCreature)) {
+        creature->cancelCombat();
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetCurrentForcePoints(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -587,10 +600,9 @@ static Variable PauseGame(const std::vector<Variable> &args, const RoutineContex
     // Load
     auto bPause = getInt(args, 0);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("PauseGame");
+    ctx.game.setPaused(bPause != 0);
+    return Variable::ofNull();
 }
 
 static Variable SetPlayerRestrictMode(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1332,12 +1344,11 @@ static Variable SoundObjectSetFixedVariance(const std::vector<Variable> &args, c
 
 static Variable GetGoodEvilValue(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
-
-    // Transform
+    auto oCreature = getObjectOrNull(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetGoodEvilValue");
+    auto creature = asCreature(oCreature);
+    return Variable::ofInt(creature ? creature->goodEvil() : -1);
 }
 
 static Variable GetPartyMemberCount(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1521,6 +1532,36 @@ static Variable GetNextObjectInShape(const std::vector<Variable> &args, const Ro
     return Variable::ofObject(script::kObjectInvalid);
 }
 
+// EventSpellCastAt: run the target's OnSpellCastAt script, which reads the
+// caster, spell and harmfulness back through GetLastSpellCaster and friends.
+static void signalSpellCastAt(const RoutineContext &ctx, Object &target, const Event &event) {
+    std::string script;
+    if (auto creature = dyn_cast<Creature>(&target)) {
+        script = creature->getOnSpellAt();
+    } else if (auto door = dyn_cast<Door>(&target)) {
+        script = door->getOnSpellCastAt();
+    } else if (auto placeable = dyn_cast<Placeable>(&target)) {
+        script = placeable->getOnSpellCastAt();
+    }
+    if (script.empty()) {
+        return;
+    }
+    auto objects = event.objects();
+    uint32_t caster = objects.empty() ? kObjectInvalid : objects.front();
+    if (caster == kObjectSelf) {
+        caster = kObjectInvalid;
+    }
+    const auto &integers = event.integers();
+    int spell = integers.size() > 0 ? integers[0] : -1;
+    int harmful = integers.size() > 1 ? integers[1] : 0;
+    ctx.game.scriptRunner().run(
+        script,
+        {{script::ArgKind::Caller, Variable::ofObject(target.id())},
+         {script::ArgKind::LastSpellCaster, Variable::ofObject(caster)},
+         {script::ArgKind::LastSpell, Variable::ofInt(spell)},
+         {script::ArgKind::LastSpellHarmful, Variable::ofInt(harmful)}});
+}
+
 static Variable SignalEvent(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto oObject = getObject(args, 0, ctx);
@@ -1530,6 +1571,11 @@ static Variable SignalEvent(const std::vector<Variable> &args, const RoutineCont
 
     // Execute
     debug(str(boost::format("Event signalled: %s %s") % oObject->tag() % evToRun->number()), LogChannel::Script);
+
+    if (evToRun->kind() == EventKind::SpellCastAt) {
+        signalSpellCastAt(ctx, *oObject, *evToRun);
+        return Variable::ofNull();
+    }
 
     ctx.game.scriptRunner().run(
         oObject->getOnUserDefined(),
@@ -2273,6 +2319,13 @@ static Variable ApplyEffectToObject(const std::vector<Variable> &args, const Rou
     auto durationType = static_cast<DurationType>(nDurationType);
 
     // Execute
+    // A resisted or fizzled power marks the caster's last Force power as
+    // unsuccessful (GetWasForcePowerSuccessful).
+    if (eEffect->type() == EffectType::ForceResisted || eEffect->type() == EffectType::ForceFizzle) {
+        if (auto caster = asCreature(getCaller(ctx))) {
+            caster->setLastForcePowerFailed();
+        }
+    }
     oTarget->applyEffect(eEffect, durationType, fDuration);
     return Variable::ofNull();
 }
@@ -2538,24 +2591,34 @@ static Variable CreateObject(const std::vector<Variable> &args, const RoutineCon
 
 static Variable EventSpellCastAt(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCaster = getObject(args, 0, ctx);
+    auto oCaster = getObjectOrNull(args, 0, ctx);
     auto nSpell = getInt(args, 1);
     auto bHarmful = getIntOrElse(args, 2, 1);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("EventSpellCastAt");
+    std::vector<std::shared_ptr<Object>> objects {oCaster};
+    auto event = ctx.game.newEvent(
+        0,
+        std::vector<int32_t> {nSpell, bHarmful ? 1 : 0},
+        std::vector<float> {},
+        std::vector<std::string> {},
+        std::move(objects));
+    event->setKind(EventKind::SpellCastAt);
+    return Variable::ofEvent(std::move(event));
 }
 
 static Variable GetLastSpellCaster(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    throw RoutineNotImplementedException("GetLastSpellCaster");
+    if (const Variable *caster = ctx.execution.findArg(ArgKind::LastSpellCaster)) {
+        return *caster;
+    }
+    return Variable::ofObject(kObjectInvalid);
 }
 
 static Variable GetLastSpell(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    throw RoutineNotImplementedException("GetLastSpell");
+    if (const Variable *spell = ctx.execution.findArg(ArgKind::LastSpell)) {
+        return *spell;
+    }
+    return Variable::ofInt(-1);
 }
 
 static Variable GetUserDefinedEventNumber(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2609,10 +2672,23 @@ static Variable BeginConversation(const std::vector<Variable> &args, const Routi
     auto sResRef = getStringOrElse(args, 0, "");
     auto oObjectToDialog = getObjectOrNull(args, 1, ctx);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("BeginConversation");
+    // OnDialog context: the caller owns the dialog; the other party is
+    // oObjectToDialog or the last speaker.
+    auto caller = getCaller(ctx);
+    std::string resRef = sResRef.empty() ? caller->conversation() : sResRef;
+    if (resRef.empty() || ctx.game.isConversationActive()) {
+        return Variable::ofInt(0);
+    }
+    std::shared_ptr<Object> other = oObjectToDialog;
+    if (!other) {
+        if (const Variable *speaker = ctx.execution.findArg(ArgKind::LastSpeaker)) {
+            other = ctx.game.getObjectById(speaker->objectId);
+        }
+    }
+    debug(str(boost::format("BeginConversation: %s with %s") % resRef % (other ? other->tag() : std::string("(none)"))), LogChannel::Conversation);
+    ctx.game.startDialog(caller, resRef);
+    return Variable::ofInt(ctx.game.isConversationActive() ? 1 : 0);
 }
 
 static Variable GetLastPerceived(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2983,6 +3059,42 @@ static Variable PlayAnimation(const std::vector<Variable> &args, const RoutineCo
     return Variable::ofNull();
 }
 
+// A talent argument that may be the invalid talent a failed search returns.
+static std::shared_ptr<Talent> getTalentOrNull(const std::vector<Variable> &args, int index) {
+    if (index >= static_cast<int>(args.size()) || args[index].type != VariableType::Talent) {
+        return nullptr;
+    }
+    auto talent = std::static_pointer_cast<Talent>(args[index].engineType);
+    return talent && talent->type() != TalentType::Invalid ? talent : nullptr;
+}
+
+static Variable creatureTalentResult(
+    const RoutineContext &ctx,
+    const std::shared_ptr<Object> &object,
+    const TalentQuery &query) {
+
+    auto creature = asCreature(object);
+    std::optional<TalentChoice> choice;
+    if (creature) {
+        choice = findCreatureTalent(
+            *creature, ctx.services.game.spells, ctx.services.game.feats, query,
+            [](int min, int max) { return randomInt(min, max); });
+    }
+    if (Logger::instance.isChannelEnabled(LogChannel::Script)) {
+        debug(str(boost::format("Talent search: %s %s 0x%04x -> %s %d") %
+                  (object ? object->tag() : std::string("(invalid)")) %
+                  (query.mode == TalentSearchMode::Best ? "best" : "random") % query.category %
+                  (choice ? (choice->type == TalentType::Feat ? "feat" : (choice->item ? "item" : "force")) : "none") %
+                  (choice ? choice->id : -1)),
+              LogChannel::Script);
+    }
+    if (!choice) {
+        return Variable::ofTalent(ctx.game.newTalent(TalentType::Invalid, -1));
+    }
+    uint32_t item = choice->item ? choice->item->id() : 0x7f000000;
+    return Variable::ofTalent(ctx.game.newTalent(choice->type, choice->id, 0, item));
+}
+
 static Variable TalentSpell(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nSpell = getInt(args, 0);
@@ -3007,10 +3119,8 @@ static Variable TalentSkill(const std::vector<Variable> &args, const RoutineCont
     // Load
     auto nSkill = getInt(args, 0);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("TalentSkill");
+    return Variable::ofTalent(ctx.game.newTalent(TalentType::Skill, nSkill));
 }
 
 static Variable GetHasSpellEffect(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3018,10 +3128,16 @@ static Variable GetHasSpellEffect(const std::vector<Variable> &args, const Routi
     auto nSpell = getInt(args, 0);
     auto oObject = getObjectOrCaller(args, 1, ctx);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("GetHasSpellEffect");
+    if (nSpell < 0 || !asCreature(oObject)) {
+        return Variable::ofInt(0);
+    }
+    for (const EffectInstance &applied : oObject->effects()) {
+        if (applied.spellId == static_cast<uint32_t>(nSpell)) {
+            return Variable::ofInt(1);
+        }
+    }
+    return Variable::ofInt(0);
 }
 
 static Variable GetEffectSpellId(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3034,13 +3150,15 @@ static Variable GetEffectSpellId(const std::vector<Variable> &args, const Routin
 
 static Variable GetCreatureHasTalent(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto tTalent = getTalent(args, 0);
+    auto tTalent = getTalentOrNull(args, 0);
     auto oCreature = getObjectOrCaller(args, 1, ctx);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("GetCreatureHasTalent");
+    auto creature = asCreature(oCreature);
+    if (!tTalent || !creature) {
+        return Variable::ofInt(0);
+    }
+    return Variable::ofInt(creatureHasTalent(*creature, tTalent->type(), tTalent->value()) ? 1 : 0);
 }
 
 static Variable GetCreatureTalentRandom(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3049,10 +3167,12 @@ static Variable GetCreatureTalentRandom(const std::vector<Variable> &args, const
     auto oCreature = getObjectOrCaller(args, 1, ctx);
     auto nInclusion = getIntOrElse(args, 2, 0);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("GetCreatureTalentRandom");
+    TalentQuery query;
+    query.category = static_cast<uint32_t>(nCategory);
+    query.mode = TalentSearchMode::Random;
+    query.inclusion = static_cast<uint32_t>(nInclusion);
+    return creatureTalentResult(ctx, oCreature, query);
 }
 
 static Variable GetCreatureTalentBest(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3064,10 +3184,15 @@ static Variable GetCreatureTalentBest(const std::vector<Variable> &args, const R
     auto nExcludeType = getIntOrElse(args, 4, -1);
     auto nExcludeId = getIntOrElse(args, 5, -1);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("GetCreatureTalentBest");
+    TalentQuery query;
+    query.category = static_cast<uint32_t>(nCategory);
+    query.mode = TalentSearchMode::Best;
+    query.crMax = nCRMax;
+    query.inclusion = static_cast<uint32_t>(nInclusion);
+    query.excludeType = nExcludeType;
+    query.excludeId = nExcludeId;
+    return creatureTalentResult(ctx, oCreature, query);
 }
 
 static Variable GetGoldPieceValue(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3483,8 +3608,8 @@ static Variable GetDamageDealtByType(const std::vector<Variable> &args, const Ro
 }
 
 static Variable GetTotalDamageDealt(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    throw RoutineNotImplementedException("GetTotalDamageDealt");
+    auto caller = asCreature(getCaller(ctx));
+    return Variable::ofInt(caller ? caller->lastDamageTotal() : 0);
 }
 
 static Variable GetLastDamager(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3610,23 +3735,13 @@ static Variable GetAttemptedAttackTarget(const std::vector<Variable> &args, cons
 }
 
 static Variable GetTypeFromTalent(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto tTalent = getTalent(args, 0);
-
-    // Transform
-
-    // Execute
-    return Variable::ofInt(static_cast<int>(tTalent->type()));
+    auto tTalent = getTalentOrNull(args, 0);
+    return Variable::ofInt(static_cast<int>(tTalent ? tTalent->type() : TalentType::Invalid));
 }
 
 static Variable GetIdFromTalent(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto tTalent = getTalent(args, 0);
-
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetIdFromTalent");
+    auto tTalent = getTalentOrNull(args, 0);
+    return Variable::ofInt(tTalent ? tTalent->value() : -1);
 }
 
 static Variable PlayPazaak(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3740,8 +3855,8 @@ static Variable SendMessageToPC(const std::vector<Variable> &args, const Routine
 }
 
 static Variable GetAttemptedSpellTarget(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    throw RoutineNotImplementedException("GetAttemptedSpellTarget");
+    auto caller = asCreature(getCaller(ctx));
+    return Variable::ofObject(caller ? caller->getAttemptedSpellTarget() : kObjectInvalid);
 }
 
 static Variable GetLastOpenedBy(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4126,8 +4241,10 @@ static Variable GetIsWeaponEffective(const std::vector<Variable> &args, const Ro
 }
 
 static Variable GetLastSpellHarmful(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    throw RoutineNotImplementedException("GetLastSpellHarmful");
+    if (const Variable *harmful = ctx.execution.findArg(ArgKind::LastSpellHarmful)) {
+        return *harmful;
+    }
+    return Variable::ofInt(0);
 }
 
 static Variable EventActivateItem(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4517,18 +4634,25 @@ static Variable GetNearestTrapToObject(const std::vector<Variable> &args, const 
 }
 
 static Variable GetAttemptedMovementTarget(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    throw RoutineNotImplementedException("GetAttemptedMovementTarget");
+    // The object the caller is currently walking to, if any.
+    auto caller = getCaller(ctx);
+    if (!caller->actions().empty()) {
+        if (auto move = dyn_cast<MoveToObjectAction>(caller->actions().front().get())) {
+            if (move->target() && ctx.game.isRuntimeObjectLive(*move->target())) {
+                return Variable::ofObject(move->target()->id());
+            }
+        }
+    }
+    return Variable::ofObject(kObjectInvalid);
 }
 
 static Variable GetBlockingCreature(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto oTarget = getObjectOrCaller(args, 0, ctx);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("GetBlockingCreature");
+    auto creature = asCreature(oTarget);
+    return Variable::ofObject(creature ? creature->blockingCreature() : kObjectInvalid);
 }
 
 static Variable GetFortitudeSavingThrow(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4575,10 +4699,9 @@ static Variable GetFoundEnemyCreature(const std::vector<Variable> &args, const R
     // Load
     auto oTarget = getObjectOrCaller(args, 0, ctx);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("GetFoundEnemyCreature");
+    auto creature = asCreature(oTarget);
+    return Variable::ofObject(creature ? creature->foundEnemyCreature() : kObjectInvalid);
 }
 
 static Variable GetMovementRate(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5426,10 +5549,13 @@ static Variable AurPostString(const std::vector<Variable> &args, const RoutineCo
     auto nY = getInt(args, 2);
     auto fLife = getFloat(args, 3);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("AurPostString");
+    // A debug overlay in retail. Reone has no free-positioned screen text, so
+    // the text goes to the log and the console, where the harness sees it.
+    std::string line = str(boost::format("AurPostString(%d,%d,%.1f): %s") % nX % nY % fLife % sString);
+    info(line, LogChannel::Script);
+    ctx.game.console().printLine(line);
+    return Variable::ofNull();
 }
 
 static Variable AddJournalWorldEntry(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5457,15 +5583,21 @@ static Variable AddJournalWorldEntryStrref(const std::vector<Variable> &args, co
 
 static Variable BarkString(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
+    auto oCreature = getObjectOrNull(args, 0, ctx);
     auto strRef = getInt(args, 1);
+    // TSL only: bubble position, not modelled.
     auto nBarkX = getIntOrElse(args, 2, -1);
     auto nBarkY = getIntOrElse(args, 3, -1);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("BarkString");
+    std::string text = ctx.services.resource.strings.getText(strRef);
+    if (text.empty()) {
+        return Variable::ofNull();
+    }
+    float duration = std::max(3.0f, 0.07f * static_cast<float>(text.size()));
+    info(str(boost::format("BarkString: %s: %s") % (oCreature ? oCreature->tag() : std::string("(general)")) % text));
+    ctx.game.setBarkBubbleText(text, duration);
+    return Variable::ofNull();
 }
 
 static Variable DeleteJournalWorldAllEntries(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5713,8 +5845,7 @@ static Variable GetIsConversationActive(const std::vector<Variable> &args, const
 }
 
 static Variable GetPartyAIStyle(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    throw RoutineNotImplementedException("GetPartyAIStyle");
+    return Variable::ofInt(ctx.game.party().aiStyle());
 }
 
 static Variable GetNPCAIStyle(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5732,10 +5863,9 @@ static Variable SetPartyAIStyle(const std::vector<Variable> &args, const Routine
     // Load
     auto nStyle = getInt(args, 0);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("SetPartyAIStyle");
+    ctx.game.party().setAIStyle(nStyle);
+    return Variable::ofNull();
 }
 
 static Variable SetNPCAIStyle(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5909,7 +6039,8 @@ static Variable GetLastForcePowerUsed(const std::vector<Variable> &args, const R
     auto oAttacker = getObjectOrCaller(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetLastForcePowerUsed");
+    auto attacker = asCreature(oAttacker);
+    return Variable::ofInt(attacker ? attacker->getLastForcePower() : -1);
 }
 
 static Variable GetLastCombatFeatUsed(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5938,10 +6069,9 @@ static Variable GetWasForcePowerSuccessful(const std::vector<Variable> &args, co
     // Load
     auto oAttacker = getObjectOrCaller(args, 0, ctx);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("GetWasForcePowerSuccessful");
+    auto attacker = asCreature(oAttacker);
+    return Variable::ofInt(attacker && attacker->wasLastForcePowerSuccessful() ? 1 : 0);
 }
 
 static Variable GetFirstAttacker(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6025,13 +6155,13 @@ static Variable SaveNPCState(const std::vector<Variable> &args, const RoutineCon
 }
 
 static Variable GetCategoryFromTalent(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto tTalent = getTalent(args, 0);
-
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetCategoryFromTalent");
+    auto tTalent = getTalentOrNull(args, 0);
+    if (!tTalent) {
+        return Variable::ofInt(0);
+    }
+    uint32_t category = getTalentCategory(
+        ctx.services.game.spells, ctx.services.game.feats, tTalent->type(), tTalent->value());
+    return Variable::ofInt(static_cast<int>(category));
 }
 
 static Variable SurrenderByFaction(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6173,8 +6303,10 @@ static Variable GetIsLiveContentAvailable(const std::vector<Variable> &args, con
 }
 
 static Variable ResetDialogState(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    throw RoutineNotImplementedException("ResetDialogState");
+    // Reone keeps no pending conversation set-up state that a failed OnDialog
+    // script could leave behind, so there is nothing to reset.
+    debug("ResetDialogState", LogChannel::Conversation);
+    return Variable::ofNull();
 }
 
 static Variable SetGoodEvilValue(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6202,10 +6334,9 @@ static Variable GetSpellTarget(const std::vector<Variable> &args, const RoutineC
     // Load
     auto oCreature = getObjectOrCaller(args, 0, ctx);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("GetSpellTarget");
+    auto creature = asCreature(oCreature);
+    return Variable::ofObject(creature ? creature->getAttemptedSpellTarget() : kObjectInvalid);
 }
 
 static Variable SetSoloMode(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6241,10 +6372,9 @@ static Variable NoClicksFor(const std::vector<Variable> &args, const RoutineCont
     // Load
     auto fDuration = getFloat(args, 0);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("NoClicksFor");
+    ctx.game.blockClicksFor(fDuration);
+    return Variable::ofNull();
 }
 
 static Variable HoldWorldFadeInForDialog(const std::vector<Variable> &args, const RoutineContext &ctx) {

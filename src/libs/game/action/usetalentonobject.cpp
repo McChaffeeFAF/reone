@@ -19,6 +19,9 @@
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/usefeat.h"
 #include "reone/game/game.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/item.h"
+#include "reone/game/talents.h"
 
 namespace reone {
 
@@ -38,8 +41,16 @@ void UseTalentOnObjectAction::dispatchToAction() {
         if (!spell) {
             return;
         }
+        // A talent found on an item (GetCreatureTalentBest over medpacs,
+        // droid utilities) casts through that item, consuming its charge.
+        std::optional<std::shared_ptr<Item>> item;
+        if (auto granting = _chosenTalent->item() == script::kObjectSelf
+                                ? nullptr
+                                : _game.getObjectById<Item>(_chosenTalent->item())) {
+            item = std::move(granting);
+        }
         _action = _game.newAction<CastSpellAtObjectAction>(
-            std::move(spell), _target, /*item=*/std::nullopt, /*cheat=*/false);
+            std::move(spell), _target, std::move(item), /*cheat=*/false);
         break;
     }
     default:
@@ -48,6 +59,23 @@ void UseTalentOnObjectAction::dispatchToAction() {
 }
 
 void UseTalentOnObjectAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
+    if (!_itemResolved) {
+        _itemResolved = true;
+        // TalentSpell(n) names no item. When the actor does not know the
+        // spell itself, cast it from an item it carries (k_inc_generic uses
+        // TalentSpell(84) for the droid repair kit, TalentSpell(67) for the
+        // anti-toxin).
+        auto creature = dyn_cast<Creature>(&actor);
+        auto cast = _action ? dyn_cast<CastSpellAtObjectAction>(_action.get()) : nullptr;
+        if (creature && cast && !cast->item() &&
+            !creature->attributes().hasSpell(cast->spell()->type)) {
+            if (auto item = findItemGrantingSpell(*creature, cast->spell()->type)) {
+                _action = _game.newAction<CastSpellAtObjectAction>(
+                    cast->spell(), _target, std::optional<std::shared_ptr<Item>>(std::move(item)), /*cheat=*/false);
+            }
+        }
+    }
+
     if (!_action) {
         complete();
         return;

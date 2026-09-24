@@ -240,6 +240,11 @@ public:
 
     void setCursorType(resource::CursorType type);
     void setPaused(bool paused);
+
+    /** NoClicksFor: ignore player clicks for the given world-clock seconds. */
+    void blockClicksFor(float seconds);
+    IConsole &console() { return _console; }
+    bool areClicksBlocked() const { return _worldTimeMilliseconds < _clicksBlockedUntilMilliseconds; }
     void setRelativeMouseMode(bool relative);
 
     void openMainMenu();
@@ -899,6 +904,7 @@ private:
     CameraType _cameraType {CameraType::ThirdPerson};
     CameraType _savedCameraType {CameraType::ThirdPerson};
     bool _paused {false};
+    uint64_t _clicksBlockedUntilMilliseconds {0};
     bool _timingDiscontinuity {false};
     GlobalFade _globalFade;
     GlobalFade::ArrivalTicket _fadeArrival;

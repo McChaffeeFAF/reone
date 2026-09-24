@@ -50,6 +50,7 @@ private:
     std::shared_ptr<Talent> _chosenTalent;
     std::shared_ptr<Object> _target;
     std::shared_ptr<Action> _action;
+    bool _itemResolved {false};
 };
 
 } // namespace game
