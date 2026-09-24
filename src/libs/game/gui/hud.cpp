@@ -140,6 +140,12 @@ std::vector<std::string> HUD::expectedTags(bool tsl) {
 void HUD::onGUILoaded() {
     bindControls();
 
+    // Both layouts ship the literal placeholder "Combat mode message" in this
+    // label; it only ever shows text the game gives it.
+    if (_controls.LBL_CMBTMODEMSG) {
+        _controls.LBL_CMBTMODEMSG->setTextMessage("");
+    }
+
     // Every branch below keys off the presentation (isTSL()), never the
     // running game: a K1 session can present the K2 layout. Any control the
     // loaded layout lacks is simply skipped.
