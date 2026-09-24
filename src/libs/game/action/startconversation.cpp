@@ -100,6 +100,12 @@ void StartConversationAction::execute(std::shared_ptr<Action> self, Object &acto
             creatureActor->navigateTo(_objectToConverse->position(), true, kMaxConversationDistance, dt);
 
         if (!reached) {
+            if (creatureActor->navigationFailed()) {
+                // The speaker cannot be reached: drop the request, as for a
+                // missing one.
+                cancel(self, actor);
+                complete();
+            }
             return;
         }
     }

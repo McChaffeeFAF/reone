@@ -324,6 +324,9 @@ public:
     // True once repeated path requests toward the current destination have
     // failed. Callers use it to abandon an action instead of waiting forever.
     bool navigationFailed() const { return _pathRequestFailures >= kMaxPathRequestFailures; }
+    // Seconds without getting closer to the destination before navigation
+    // gives up and reports navigationFailed().
+    static constexpr float kNavigationGiveUpSeconds = 6.0f;
     void advanceOnPath(const glm::vec3 &dest, const glm::vec3 &dir, bool run, float distance, float dt);
     glm::vec3 computeSteeringForce(const Uniwalk &uni, const glm::vec3 &next, float dt);
     // Direction of a side-step away from an obstruction: perpendicular to
@@ -750,6 +753,10 @@ private:
     int _sideStepCount {0};
     bool _replanPending {false};
     bool _steeringStarted {false};
+    // Give-up rule: the shortest remaining route this navigation has had,
+    // and how long it has gone without shortening it.
+    float _navBestDistance {FLT_MAX};
+    float _navNoProgressTime {0.0f};
 
     // Distances the walk/run animations cover per second at normal playback
     // (appearance.2da driveanim*); playback is scaled to the actual speed.

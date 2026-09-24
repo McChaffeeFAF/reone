@@ -3467,6 +3467,8 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         _pathRequestDestination = dest;
         _pathRequestFailures = 0;
         _sideStepCount = 0;
+        _navBestDistance = FLT_MAX;
+        _navNoProgressTime = 0.0f;
     }
 
     // Stop if we reached the destination.
@@ -3475,7 +3477,34 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         setMovementType(Creature::MovementType::None);
         clearPath();
         _pathRequestFailures = 0;
+        _navBestDistance = FLT_MAX;
+        _navNoProgressTime = 0.0f;
         return true;
+    }
+
+    // Give up after a while without progress: a route blocked by creatures
+    // or by a door the mover cannot open, or steering that keeps failing.
+    // Progress is getting 0.5 m shorter on the remaining route than it has
+    // been so far, so a detour along the path counts and shuffling at a
+    // blockage does not. This reports like repeated path failures, so actions
+    // finish instead of waiting forever. The window then starts again, so a
+    // caller that keeps trying (a forced move) gets another attempt.
+    constexpr float kProgressStep = 0.5f;
+    if (_path) {
+        float remaining = getRemainingPathLength(pf, *_path, _position);
+        if (remaining < _navBestDistance - kProgressStep) {
+            _navBestDistance = remaining;
+            _navNoProgressTime = 0.0f;
+        }
+    }
+    _navNoProgressTime += dt;
+    if (_navNoProgressTime >= kNavigationGiveUpSeconds) {
+        _navNoProgressTime = 0.0f;
+        _navBestDistance = FLT_MAX;
+        setMovementType(Creature::MovementType::None);
+        clearPath();
+        _pathRequestFailures = kMaxPathRequestFailures;
+        return false;
     }
 
     // A path planned for an earlier destination leads somewhere else, e.g.

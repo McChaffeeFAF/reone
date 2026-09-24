@@ -66,7 +66,9 @@ void MoveToLocationAction::execute(std::shared_ptr<Action> self, Object &actor, 
     }
 
     bool reached = creatureActor->navigateTo(destination, _run, 1.0f, dt);
-    if (reached) {
+    // An unreachable or persistently blocked destination ends an ordinary
+    // move. A forced move keeps trying until its timeout jumps it there.
+    if (reached || (!_force && creatureActor->navigationFailed())) {
         complete();
     }
 }

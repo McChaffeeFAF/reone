@@ -32,7 +32,7 @@ void MoveToPointAction::execute(std::shared_ptr<Action> self, Object &actor, flo
     }
 
     bool reached = creatureActor->navigateTo(_point, true, 1.0f, dt);
-    if (reached) {
+    if (reached || creatureActor->navigationFailed()) {
         complete();
     }
 }
