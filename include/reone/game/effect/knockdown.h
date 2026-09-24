@@ -23,14 +23,14 @@ namespace reone {
 
 namespace game {
 
+/** Knockdown: falls, stays down while the effect lasts, then gets up. */
 class KnockdownEffect : public Effect {
 public:
     KnockdownEffect() :
         Effect(EffectType::Knockdown) {
     }
 
-    void applyTo(Object &object) override {
-    }
+    bool onApply(Object &object, const EffectInstance &instance) override;
 };
 
 } // namespace game

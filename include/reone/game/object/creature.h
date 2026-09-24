@@ -240,6 +240,51 @@ public:
     /** Held in the choke pose by a Choke effect. */
     bool isChoked() const;
 
+    // Knockdown and held poses (eval/spec/c08_effects.md)
+
+    enum class KnockdownPhase {
+        None,
+        Falling,
+        Down,
+        GettingUp
+    };
+
+    /** Throw speed of a knockback, metres per second. */
+    static constexpr float kKnockbackSpeed = 6.0f;
+
+    /**
+     * Knock the creature off its feet: the fall, held down while a knockdown
+     * effect remains, then the get-up. A creature already down is not knocked
+     * down again. Advanced in the simulation tick.
+     */
+    void knockDown();
+
+    /**
+     * Throw the creature along the ground, away along direction, over the
+     * following ticks. Walls, doors and creatures stop the throw unless
+     * ignoreObstacles; it never leaves the walkmesh.
+     */
+    void startKnockback(const glm::vec2 &direction, float distance, bool ignoreObstacles);
+
+    KnockdownPhase knockdownPhase() const { return _knockdown.phase; }
+    bool isKnockedDown() const { return _knockdown.phase != KnockdownPhase::None; }
+    float knockbackRemaining() const { return _knockback.remaining; }
+
+    /** The looping clip a held-state effect (whirlwind, paralysis, ...) keeps, if any. */
+    std::string getHeldPoseAnimation() const;
+
+    /**
+     * Knocked down or held in a pose by an effect: no actions, no movement,
+     * no combat reactions.
+     */
+    bool isHeldInPose() const;
+
+    /** A held-state effect began: stop moving and take its pose. */
+    void enterHeldPose();
+
+    /** A held-state effect ended: take whatever pose the state now calls for. */
+    void leaveHeldPose();
+
     void setAIStyle(NPCAIStyle style) { _aiStyle = style; }
     void setAssignedPuppet(int puppet) { _assignedPuppet = puppet; }
     void setPuppet(bool puppet) { _puppet = puppet; }
@@ -790,6 +835,26 @@ private:
     bool _animDirty {true};
     bool _animFireForget {false};
     std::shared_ptr<graphics::LipAnimation> _lipAnimation;
+
+    struct KnockdownState {
+        KnockdownPhase phase {KnockdownPhase::None};
+        float phaseTime {0.0f};
+        std::string fallAnim;
+        std::string downAnim; /**< empty: hold the fall's last frame */
+        std::string getUpAnim;
+        float fallLength {0.0f};
+        float getUpLength {0.0f};
+    } _knockdown;
+
+    struct KnockbackState {
+        glm::vec2 direction {0.0f};
+        float remaining {0.0f};
+        bool ignoreObstacles {false};
+    } _knockback;
+
+    bool isKnockdownHeld() const;
+    void updateKnockdown(float dt);
+    void setKnockdownPhase(KnockdownPhase phase);
 
     // END Animation
 

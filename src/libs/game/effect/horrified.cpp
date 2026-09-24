@@ -17,12 +17,31 @@
 
 #include "reone/game/effect/horrified.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
-void HorrifiedEffect::applyTo(Object &object) {
-    // TODO: implement
+bool HorrifiedEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead()) {
+        return false;
+    }
+    auto creator = instance.boundCreator();
+    if (creature->hasEffectImmunity(
+            ImmunityType::Fear,
+            creator ? dyn_cast<Creature>(creator.get()) : nullptr)) {
+        return false;
+    }
+    creature->enterHeldPose();
+    return true;
+}
+
+void HorrifiedEffect::onRemove(Object &object, const EffectInstance &) {
+    if (auto *creature = dyn_cast<Creature>(&object)) {
+        creature->leaveHeldPose();
+    }
 }
 
 } // namespace game

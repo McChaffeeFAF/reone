@@ -64,6 +64,7 @@
 #include "reone/game/script/runner.h"
 #include "reone/game/surfaces.h"
 #include "reone/game/twodautil.h"
+#include "reone/graphics/animation.h"
 #include "reone/graphics/context.h"
 #include "reone/graphics/di/services.h"
 #include "reone/graphics/textureregistry.h"
@@ -867,11 +868,162 @@ void Creature::clearHostileActionsAgainst(const Object &object) {
 }
 
 bool Creature::canExecuteActions() const {
-    return !hasEffect(EffectType::Stunned) && !isChoked();
+    return !hasEffect(EffectType::Stunned) &&
+           !hasEffect(EffectType::CutSceneStunned) &&
+           !isChoked() &&
+           !isHeldInPose();
 }
 
 bool Creature::isChoked() const {
     return hasEffect(EffectType::Choke);
+}
+
+std::string Creature::getHeldPoseAnimation() const {
+    if (hasEffect(EffectType::WhirlWind)) {
+        return "whirlwind";
+    }
+    if (hasEffect(EffectType::Paralyze) || hasEffect(EffectType::CutSceneParalyze)) {
+        return "paralyzed";
+    }
+    if (hasEffect(EffectType::Sleep)) {
+        return "sleep";
+    }
+    if (hasEffect(EffectType::Horrified) || hasEffect(EffectType::CutSceneHorrified)) {
+        return "horror";
+    }
+    if (hasEffect(EffectType::DroidStun)) {
+        // Droids shut down; a droid model without the clip twitches instead.
+        auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+        if (model && !model->model().getAnimation("disabled")) {
+            return getFirstIfCreatureModel("cspasm", "spasm");
+        }
+        return "disabled";
+    }
+    return "";
+}
+
+bool Creature::isHeldInPose() const {
+    return isKnockedDown() || !getHeldPoseAnimation().empty();
+}
+
+void Creature::enterHeldPose() {
+    setMovementType(MovementType::None);
+    if (!isKnockedDown()) {
+        resumeStateDrivenAnimation();
+    }
+}
+
+void Creature::leaveHeldPose() {
+    if (!isKnockedDown()) {
+        resumeStateDrivenAnimation();
+    }
+}
+
+bool Creature::isKnockdownHeld() const {
+    return hasEffect(EffectType::Knockdown) ||
+           hasEffect(EffectType::ForcePushed) ||
+           hasEffect(EffectType::ForcePushTargeted);
+}
+
+void Creature::knockDown() {
+    if (_dead || isKnockedDown()) {
+        return;
+    }
+    static constexpr float kDefaultFallLength = 1.0f;
+    static constexpr float kDefaultGetUpLength = 1.5f;
+
+    // Humanoid supermodels fall with g1y1 and get up with g1z1, holding the
+    // last frame of the fall while down. Creature and droid models have a
+    // fall, a lying loop and a get-up of their own.
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    bool humanoid = _modelType == ModelType::Character;
+    if (model) {
+        if (model->model().getAnimation("g1y1")) {
+            humanoid = true;
+        } else if (model->model().getAnimation("ckdbck")) {
+            humanoid = false;
+        }
+    }
+    if (humanoid) {
+        _knockdown.fallAnim = "g1y1";
+        _knockdown.downAnim.clear();
+        _knockdown.getUpAnim = "g1z1";
+    } else {
+        _knockdown.fallAnim = "ckdbck";
+        _knockdown.downAnim = "ckdbcklp";
+        _knockdown.getUpAnim = "cgustandb";
+    }
+    auto clipLength = [&model](const std::string &name, float fallback) {
+        auto anim = model ? model->model().getAnimation(name) : nullptr;
+        return anim && anim->length() > 0.0f ? anim->length() : fallback;
+    };
+    _knockdown.fallLength = clipLength(_knockdown.fallAnim, kDefaultFallLength);
+    _knockdown.getUpLength = clipLength(_knockdown.getUpAnim, kDefaultGetUpLength);
+
+    setMovementType(MovementType::None);
+    setKnockdownPhase(KnockdownPhase::Falling);
+    updateModelAnimation();
+}
+
+void Creature::startKnockback(const glm::vec2 &direction, float distance, bool ignoreObstacles) {
+    if (_dead || distance <= 0.0f || glm::length(direction) < 1e-4f) {
+        return;
+    }
+    _knockback.direction = glm::normalize(direction);
+    _knockback.remaining = distance;
+    _knockback.ignoreObstacles = ignoreObstacles;
+}
+
+void Creature::setKnockdownPhase(KnockdownPhase phase) {
+    _knockdown.phase = phase;
+    _knockdown.phaseTime = 0.0f;
+    _animFireForget = false;
+    _animDirty = true;
+}
+
+void Creature::updateKnockdown(float dt) {
+    if (_dead) {
+        _knockback.remaining = 0.0f;
+        _knockdown.phase = KnockdownPhase::None;
+        return;
+    }
+
+    if (_knockback.remaining > 0.0f) {
+        float step = std::min(kKnockbackSpeed * dt, _knockback.remaining);
+        bool moved = true;
+        auto module = _game.module();
+        auto area = module ? module->area() : nullptr;
+        if (area) {
+            moved = area->knockbackCreature(*this, _knockback.direction, step, _knockback.ignoreObstacles);
+        } else {
+            setPosition(_position + glm::vec3(_knockback.direction * step, 0.0f));
+        }
+        _knockback.remaining = moved ? _knockback.remaining - step : 0.0f;
+    }
+
+    if (_knockdown.phase == KnockdownPhase::None) {
+        return;
+    }
+    _knockdown.phaseTime += dt;
+    switch (_knockdown.phase) {
+    case KnockdownPhase::Falling:
+        if (_knockdown.phaseTime >= _knockdown.fallLength) {
+            setKnockdownPhase(isKnockdownHeld() ? KnockdownPhase::Down : KnockdownPhase::GettingUp);
+        }
+        break;
+    case KnockdownPhase::Down:
+        if (!isKnockdownHeld()) {
+            setKnockdownPhase(KnockdownPhase::GettingUp);
+        }
+        break;
+    case KnockdownPhase::GettingUp:
+        if (_knockdown.phaseTime >= _knockdown.getUpLength) {
+            setKnockdownPhase(KnockdownPhase::None);
+        }
+        break;
+    default:
+        break;
+    }
 }
 
 void Creature::setDestroyable(bool destroyable, bool raiseable, bool selectableWhenDead) {
@@ -926,6 +1078,7 @@ void Creature::update(float dt) {
     if (_movementRestricted && actions().empty()) {
         _movementRestricted = false;
     }
+    updateKnockdown(dt);
     updateModelAnimation();
     updateCombat(dt);
     updateLightsaberSoundPositions();
@@ -948,6 +1101,8 @@ void Creature::updateModelAnimation() {
 
     std::shared_ptr<Animation> anim;
     std::shared_ptr<Animation> talkAnim;
+    // Knockdown fall and get-up play once and hold their last frame.
+    bool playOnce = false;
 
     switch (_movementType) {
     case MovementType::Run:
@@ -959,8 +1114,27 @@ void Creature::updateModelAnimation() {
     default:
         if (_dead) {
             anim = model->model().getAnimation(getDeadAnimation());
+        } else if (isKnockedDown()) {
+            switch (_knockdown.phase) {
+            case KnockdownPhase::Falling:
+                anim = model->model().getAnimation(_knockdown.fallAnim);
+                playOnce = true;
+                break;
+            case KnockdownPhase::Down:
+                // With no lying loop, the last frame of the fall still holds.
+                if (!_knockdown.downAnim.empty()) {
+                    anim = model->model().getAnimation(_knockdown.downAnim);
+                }
+                break;
+            default:
+                anim = model->model().getAnimation(_knockdown.getUpAnim);
+                playOnce = true;
+                break;
+            }
         } else if (isChoked()) {
             anim = model->model().getAnimation("choke");
+        } else if (auto held = getHeldPoseAnimation(); !held.empty()) {
+            anim = model->model().getAnimation(held);
         } else if (_talking) {
             anim = model->model().getAnimation(getTalkNormalAnimation());
             talkAnim = model->model().getAnimation(getHeadTalkAnimation());
@@ -978,8 +1152,9 @@ void Creature::updateModelAnimation() {
             // The corpse pose is a short clip; looping/blending it makes the
             // model jerk and never settle, so play it once and hold the final
             // frame. Living poses keep looping and blending.
-            int animFlags = _dead ? AnimationFlags::propagate
-                                  : (AnimationFlags::loopBlend | AnimationFlags::propagate);
+            int animFlags = (_dead || playOnce)
+                                ? AnimationFlags::propagate
+                                : (AnimationFlags::loopBlend | AnimationFlags::propagate);
             AnimationProperties properties = AnimationProperties::fromFlags(animFlags);
             // Walk/run clips cover driveanim* metres per second; scale playback
             // to the creature's actual speed so the feet match the ground.
@@ -1377,6 +1552,11 @@ void Creature::playAnimation(AnimationType type, AnimationProperties properties)
 }
 
 void Creature::playAnimation(const std::string &name, AnimationProperties properties) {
+    // A knocked-down or held creature keeps its pose: no combat reactions or
+    // other clips over it. Dying still plays.
+    if (!_dead && isHeldInPose()) {
+        return;
+    }
     bool fireForget = !(properties.flags & AnimationFlags::loop);
 
     doPlayAnimation(fireForget, [&]() {
@@ -1401,6 +1581,9 @@ bool Creature::doPlayAnimation(bool fireForget, const std::function<void()> &cal
 }
 
 bool Creature::playAnimation(const std::shared_ptr<Animation> &anim, AnimationProperties properties) {
+    if (!_dead && isHeldInPose()) {
+        return false;
+    }
     bool fireForget = !(properties.flags & AnimationFlags::loop);
 
     return doPlayAnimation(fireForget, [&]() {

@@ -17,62 +17,25 @@
 
 #include "reone/game/effect/forcepushtargeted.h"
 
-#include "reone/game/game.h"
-#include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
-#include "reone/game/object/module.h"
 
 namespace reone {
 
 namespace game {
 
-void ForcePushTargetedEffect::applyTo(Object &object) {
+bool ForcePushTargetedEffect::onApply(Object &object, const EffectInstance &instance) {
     auto *creature = dyn_cast<Creature>(&object);
-    if (!creature || !_centre || creature->isDead()) {
-        return;
+    if (!creature || !_centre) {
+        return false;
     }
-    const glm::vec3 origin(creature->position());
-    const glm::vec3 centre(_centre->position());
-
-    // Straight away from the centre; from the exact centre, backwards.
-    glm::vec2 away(origin.x - centre.x, origin.y - centre.y);
-    if (glm::length(away) < 1e-3f) {
-        float facing = creature->getFacing();
-        away = glm::vec2(std::sin(facing), -std::cos(facing));
-    }
-    away = glm::normalize(away);
-
-    std::optional<glm::vec3> destination;
-    auto module = creature->game().module();
-    auto area = module ? module->area() : nullptr;
-    if (!area) {
-        destination = origin + glm::vec3(away * kPushDistance, 0.0f);
-    } else if (_ignoreTestDirectLine) {
-        // Cutscene pushes cover the full distance whatever is in the way.
-        glm::vec3 target(origin + glm::vec3(away * kPushDistance, 0.0f));
-        destination = area->walkablePointAt(target).value_or(target);
-    } else {
-        // Otherwise the push stops short of whatever blocks it.
-        constexpr float kStep = 0.25f;
-        for (float distance = kPushDistance; distance > 0.0f; distance -= kStep) {
-            glm::vec3 candidate(origin + glm::vec3(away * distance, 0.0f));
-            if (!area->isStraightWalkClear(origin, candidate, creature)) {
-                continue;
-            }
-            if (auto landed = area->walkablePointAt(candidate)) {
-                destination = landed;
-                break;
-            }
-        }
-    }
-
-    if (destination) {
-        creature->setPosition(*destination);
-        if (area) {
-            area->determineObjectRoom(*creature);
-        }
-    }
-    creature->face(centre);
+    // The cutscene form ignores collisions, and immunity with them.
+    auto creator = instance.boundCreator();
+    return ForcePushedEffect::push(
+        *creature,
+        _centre->position(),
+        _ignoreTestDirectLine,
+        _ignoreTestDirectLine,
+        creator ? dyn_cast<Creature>(creator.get()) : nullptr);
 }
 
 } // namespace game

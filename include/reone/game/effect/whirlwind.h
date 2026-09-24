@@ -23,13 +23,15 @@ namespace reone {
 
 namespace game {
 
+/** Caught in a whirlwind: loops the whirlwind clip, cannot act or move. */
 class WhirlWindEffect : public Effect {
 public:
     WhirlWindEffect() :
         Effect(EffectType::WhirlWind) {
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
 };
 
 } // namespace game

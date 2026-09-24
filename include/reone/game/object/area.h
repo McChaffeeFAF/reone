@@ -109,6 +109,15 @@ public:
 
     bool moveCreature(const std::shared_ptr<Creature> &creature, const glm::vec2 &dir, bool run, float dt,
                       float maxDistance = FLT_MAX);
+
+    /**
+     * One step of a knockback throw (Force push): move the creature straight
+     * along dir by distance without turning it. The step must end on walkable
+     * walkmesh; unless ignoreObstacles, walls, doors, placeables and other
+     * creatures in the way block it. Returns false, leaving the creature
+     * where it was, when the step is blocked.
+     */
+    bool knockbackCreature(Creature &creature, const glm::vec2 &dir, float distance, bool ignoreObstacles);
     void determineObjectRoom(Object &object);
 
     bool isUnescapable() const { return _unescapable; }

@@ -487,6 +487,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/effect/immunity.cpp
     ${GAME_SOURCE_DIR}/effect/invisibility.cpp
     ${GAME_SOURCE_DIR}/effect/lightsaberthrow.cpp
+    ${GAME_SOURCE_DIR}/effect/knockdown.cpp
     ${GAME_SOURCE_DIR}/effect/linkeffects.cpp
     ${GAME_SOURCE_DIR}/effect/mindtrick.cpp
     ${GAME_SOURCE_DIR}/effect/modifyattacks.cpp

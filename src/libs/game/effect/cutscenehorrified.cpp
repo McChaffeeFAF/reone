@@ -17,12 +17,25 @@
 
 #include "reone/game/effect/cutscenehorrified.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
-void CutsceneHorrifiedEffect::applyTo(Object &object) {
-    // TODO: implement
+bool CutsceneHorrifiedEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead()) {
+        return false;
+    }
+    creature->enterHeldPose();
+    return true;
+}
+
+void CutsceneHorrifiedEffect::onRemove(Object &object, const EffectInstance &) {
+    if (auto *creature = dyn_cast<Creature>(&object)) {
+        creature->leaveHeldPose();
+    }
 }
 
 } // namespace game

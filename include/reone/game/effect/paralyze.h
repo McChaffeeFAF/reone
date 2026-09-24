@@ -23,13 +23,15 @@ namespace reone {
 
 namespace game {
 
+/** Paralysed: holds the paralyzed pose, cannot act or move. */
 class ParalyzeEffect : public Effect {
 public:
     ParalyzeEffect() :
         Effect(EffectType::Paralyze) {
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
 };
 
 } // namespace game

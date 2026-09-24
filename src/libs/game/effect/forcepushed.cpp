@@ -17,12 +17,56 @@
 
 #include "reone/game/effect/forcepushed.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
-void ForcePushedEffect::applyTo(Object &object) {
-    // TODO: implement
+bool ForcePushedEffect::push(
+    Creature &creature,
+    std::optional<glm::vec3> source,
+    bool ignoreObstacles,
+    bool ignoreImmunity,
+    const Creature *versus) {
+
+    if (creature.isDead()) {
+        return false;
+    }
+    if (!ignoreImmunity && creature.hasEffectImmunity(ImmunityType::Knockdown, versus)) {
+        return false;
+    }
+    const glm::vec3 origin(creature.position());
+    glm::vec2 away(0.0f);
+    if (source) {
+        away = glm::vec2(origin.x - source->x, origin.y - source->y);
+    }
+    if (glm::length(away) < 1e-3f) {
+        // No source, or the source on the spot: straight backwards.
+        float facing = creature.getFacing();
+        away = glm::vec2(std::sin(facing), -std::cos(facing));
+    } else {
+        // Face the source, so the backwards fall goes away from it.
+        creature.face(*source);
+    }
+    creature.startKnockback(away, kPushDistance, ignoreObstacles);
+    creature.knockDown();
+    return true;
+}
+
+bool ForcePushedEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature) {
+        return false;
+    }
+    std::optional<glm::vec3> source;
+    auto creator = instance.boundCreator();
+    const Creature *versus = nullptr;
+    if (creator && creator.get() != &object) {
+        source = creator->position();
+        versus = dyn_cast<Creature>(creator.get());
+    }
+    return push(*creature, source, false, false, versus);
 }
 
 } // namespace game
