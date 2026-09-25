@@ -46,7 +46,8 @@ void Textures::clear() {
 }
 
 std::shared_ptr<Texture> Textures::get(const std::string &resRef, TextureUsage usage) {
-    if (resRef.empty()) {
+    // "null" (MDL) and "****" (2DA) are the data's spellings of "none".
+    if (resRef.empty() || resRef == "null" || resRef == "NULL" || resRef == "****") {
         return nullptr;
     }
     auto maybeTexture = _cache.find(resRef);

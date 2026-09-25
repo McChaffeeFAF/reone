@@ -309,9 +309,10 @@ void ModelSceneNode::playAnimation(const std::string &name, std::shared_ptr<LipA
     auto anim = _model->getAnimation(name);
     if (anim) {
         playAnimation(*anim, std::move(lipAnim), std::move(properties));
-    } else if (!name.empty() && &lightingRoot() == this) {
+    } else if (!name.empty() && name != "default" && &lightingRoot() == this) {
         // Attachments (weapons, heads) are offered every clip of their
-        // carrier and most have none of their own: only roots report.
+        // carrier and most have none of their own: only roots report, and
+        // "default" is asked of every model whether it has one or not.
         renderdiag::report("animation", _model->name() + ":" + name,
                            "Animation " + name + " not found in model " + _model->name() + " or its supermodels");
     }

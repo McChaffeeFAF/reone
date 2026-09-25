@@ -38,7 +38,8 @@ void Models::clear() {
 }
 
 std::shared_ptr<Model> Models::get(const std::string &resRef) {
-    if (resRef.empty()) {
+    // "null" (MDL) and "****" (2DA) are the data's spellings of "none".
+    if (resRef.empty() || resRef == "null" || resRef == "NULL" || resRef == "****") {
         return nullptr;
     }
     auto lcResRef = boost::to_lower_copy(resRef);
