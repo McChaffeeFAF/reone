@@ -52,7 +52,8 @@ bool isDynamicObjectLight(const ObjectLightSource &light) {
 
 std::vector<int> selectObjectLights(const std::vector<ObjectLightSource> &lights,
                                     const glm::vec3 &objectCenter,
-                                    int maxLights) {
+                                    int maxLights,
+                                    bool requireReach) {
     struct Candidate {
         int index;
         float relDistance;
@@ -64,7 +65,7 @@ std::vector<int> selectObjectLights(const std::vector<ObjectLightSource> &lights
             continue;
         }
         float relDistance = glm::distance(light.position, objectCenter) / light.radius;
-        if (relDistance > 1.0f) {
+        if (requireReach && relDistance > 1.0f) {
             continue;
         }
         candidates.push_back(Candidate {static_cast<int>(i), relDistance});

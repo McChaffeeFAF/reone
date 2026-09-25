@@ -17,6 +17,8 @@
 
 #include "reone/scene/node/model.h"
 
+#include "reone/system/renderdiag.h"
+
 #include "reone/graphics/animation.h"
 #include "reone/graphics/context.h"
 #include "reone/graphics/di/services.h"
@@ -218,6 +220,9 @@ bool ModelSceneNode::reattachReference(const std::string &referenceNodeName, Sce
 
 bool ModelSceneNode::usesObjectLighting() const {
     switch (_usage) {
+    // GUI stages light their models the same way (retail look: no hard
+    // light cut-off across a character's face), see selectObjectLights.
+    case ModelUsage::GUI:
     case ModelUsage::Creature:
     case ModelUsage::Placeable:
     case ModelUsage::Door:
@@ -304,6 +309,11 @@ void ModelSceneNode::playAnimation(const std::string &name, std::shared_ptr<LipA
     auto anim = _model->getAnimation(name);
     if (anim) {
         playAnimation(*anim, std::move(lipAnim), std::move(properties));
+    } else if (!name.empty() && &lightingRoot() == this) {
+        // Attachments (weapons, heads) are offered every clip of their
+        // carrier and most have none of their own: only roots report.
+        renderdiag::report("animation", _model->name() + ":" + name,
+                           "Animation " + name + " not found in model " + _model->name() + " or its supermodels");
     }
 }
 

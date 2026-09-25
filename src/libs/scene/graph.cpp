@@ -42,6 +42,7 @@
 #include "reone/scene/node/walkmesh.h"
 #include "reone/scene/render/pipeline.h"
 #include "reone/system/logutil.h"
+#include "reone/system/renderdiag.h"
 
 using namespace reone::graphics;
 
@@ -207,10 +208,18 @@ void SceneGraph::cullRoots() {
 
 void SceneGraph::updateLighting() {
     // Find closest lights and create a lookup
-    auto closestLights = computeClosestLights(kMaxLights, [](auto &light, float distance2) {
+    int inReach = 0;
+    auto closestLights = computeClosestLights(kMaxLights, [&inReach](auto &light, float distance2) {
         float radius = light.radius() + kLightRadiusBias;
-        return distance2 < radius * radius;
+        bool reach = distance2 < radius * radius;
+        inReach += reach ? 1 : 0;
+        return reach;
     });
+    if (inReach > kMaxLights) {
+        renderdiag::report("lights", "scene:" + _name,
+                           str(boost::format("Scene %s has %d lights in reach of the camera, over the budget of %d; the farthest are dropped") %
+                               _name % inReach % kMaxLights));
+    }
     std::set<LightSceneNode *> lookup;
     for (auto &light : closestLights) {
         lookup.insert(light);
@@ -285,7 +294,8 @@ void SceneGraph::updateObjectLighting(float dt) {
         // K2 behaviour: the object keeps its own light set; lights flagged
         // fading fade in and out of it (see updateObjectLightSlots).
         std::vector<const void *> wanted;
-        for (int index : selectObjectLights(sources, center)) {
+        bool requireReach = root->usage() != ModelUsage::GUI;
+        for (int index : selectObjectLights(sources, center, graphics::kMaxObjectLights, requireReach)) {
             wanted.push_back(lightNodes[index]);
         }
         auto indexOf = [&lightNodes](const void *key) {

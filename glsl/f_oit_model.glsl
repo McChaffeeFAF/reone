@@ -20,6 +20,8 @@ in vec4 fragPosWorld;
 in vec3 fragNormalWorld;
 in vec2 fragUV1;
 in vec2 fragUV2;
+in vec3 fragObjectAmbient;
+in vec3 fragObjectDiffuse;
 in mat3 fragTBN;
 
 layout(location = 0) out vec4 fragColor1;
@@ -60,22 +62,13 @@ void main() {
         if (isFeatureEnabled(FEATURE_WATER)) {
             diffuse = mix(vec3(1.0), diffuse, 0.2);
         }
-    } else if (!isFeatureEnabled(FEATURE_STATIC)) {
+    } else if (!isFeatureEnabled(FEATURE_STATIC) && !isFeatureEnabled(FEATURE_OBJECTLIGHTS)) {
         ambient += uAmbientColor.rgb * uWorldAmbientColor.rgb;
     }
     if (isFeatureEnabled(FEATURE_OBJECTLIGHTS)) {
-        for (int i = 0; i < uNumObjectLights; ++i) {
-            vec3 lightPos = uObjectLights[i].position.xyz - fragPosWorld.xyz;
-            float lightDist = length(lightPos);
-            vec3 lightDir = lightPos / max(1e-4, lightDist);
-            float attenuation = objectLightAttenuation(uObjectLights[i].radius, lightDist);
-            vec3 lightColor = uObjectLights[i].multiplier * uObjectLights[i].color.rgb;
-            if (uObjectLights[i].ambientOnly) {
-                ambient += attenuation * uAmbientColor.rgb * lightColor;
-            } else {
-                diffuse += max(0.0, dot(normal, lightDir)) * attenuation * uDiffuseColor.rgb * lightColor;
-            }
-        }
+        // Lit per vertex in v_model (fixed-function look).
+        ambient += fragObjectAmbient;
+        diffuse += fragObjectDiffuse;
     }
     for (int i = 0; i < uNumLights; ++i) {
         if (isFeatureEnabled(FEATURE_OBJECTLIGHTS)) {
@@ -86,7 +79,7 @@ void main() {
         }
         vec3 lightPos = uLights[i].position.xyz - fragPosWorld.xyz;
         float lightDist = length(lightPos);
-        if (lightDist > uLights[i].radius * uLights[i].radius) {
+        if (lightDist > uLights[i].radius) { // reach ends at the radius (was compared with radius squared)
             continue;
         }
         vec3 lightDir = lightPos / max(1e-4, lightDist);

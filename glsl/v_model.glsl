@@ -5,6 +5,7 @@
 #include "u_saber.glsl"
 
 #include "i_hash.glsl"
+#include "i_lighting.glsl"
 
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
@@ -22,6 +23,8 @@ out vec3 fragNormalWorld;
 out vec2 fragUV1;
 out vec2 fragUV2;
 out mat3 fragTBN;
+out vec3 fragObjectAmbient;
+out vec3 fragObjectDiffuse;
 
 void main() {
     vec4 P = vec4(aPosition, 1.0);
@@ -88,6 +91,35 @@ void main() {
         vec3 B = normalize(normalMatrix * aBitangent);
         vec3 TSN = normalize(normalMatrix * aTanSpaceNormal);
         fragTBN = mat3(T, B, TSN);
+    }
+
+    // Dynamic objects are lit per vertex, as the fixed-function lights of the
+    // original: each vertex sums its lights and clamps the sum to 1, and the
+    // result is interpolated across the triangle. A very strong light (the
+    // character-generation key light has multiplier 50) then shades a face
+    // smoothly instead of cutting a hard terminator along every crease.
+    fragObjectAmbient = vec3(0.0);
+    fragObjectDiffuse = vec3(0.0);
+    if (isFeatureEnabled(FEATURE_OBJECTLIGHTS)) {
+        vec3 ambient = vec3(0.0);
+        vec3 diffuse = vec3(0.0);
+        if (!isFeatureEnabled(FEATURE_LIGHTMAP) && !isFeatureEnabled(FEATURE_STATIC)) {
+            ambient += uAmbientColor.rgb * uWorldAmbientColor.rgb;
+        }
+        for (int i = 0; i < uNumObjectLights; ++i) {
+            vec3 lightPos = uObjectLights[i].position.xyz - fragPosWorld.xyz;
+            float lightDist = length(lightPos);
+            vec3 lightDir = lightPos / max(1e-4, lightDist);
+            float attenuation = objectLightAttenuation(uObjectLights[i].radius, lightDist);
+            vec3 lightColor = uObjectLights[i].multiplier * uObjectLights[i].color.rgb;
+            if (uObjectLights[i].ambientOnly) {
+                ambient += attenuation * uAmbientColor.rgb * lightColor;
+            } else {
+                diffuse += max(0.0, dot(fragNormalWorld, lightDir)) * attenuation * uDiffuseColor.rgb * lightColor;
+            }
+        }
+        fragObjectAmbient = clamp(ambient, 0.0, 1.0);
+        fragObjectDiffuse = clamp(diffuse, vec3(0.0), vec3(1.0) - fragObjectAmbient);
     }
 
     gl_Position = uProjection * uView * fragPosWorld;

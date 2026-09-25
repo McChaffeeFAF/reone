@@ -59,10 +59,16 @@ bool isDynamicObjectLight(const ObjectLightSource &light);
 /**
  * Indices into lights of the lights that light an object centred at
  * objectCenter, best first, at most maxLights.
+ *
+ * requireReach false drops the "centre within the radius" test: a GUI stage
+ * (character generation, the main menu) is a small authored scene whose few
+ * lights are all meant for the model on it, so each light is used whatever
+ * the model's centre, with the same fall-off and no cut-off.
  */
 std::vector<int> selectObjectLights(const std::vector<ObjectLightSource> &lights,
                                     const glm::vec3 &objectCenter,
-                                    int maxLights = graphics::kMaxObjectLights);
+                                    int maxLights = graphics::kMaxObjectLights,
+                                    bool requireReach = true);
 
 /**
  * One light in an object's light set, with its weight (0..1). The key names
