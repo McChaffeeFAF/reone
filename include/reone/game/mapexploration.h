@@ -48,6 +48,17 @@ public:
     bool isExplored(int column, int row) const;
     int exploredCount() const;
 
+    /** The party's reveal radius each tick, in grid steps. */
+    static constexpr int kPartyRevealRadius = 1;
+
+    /**
+     * The grid as saved (ARE/GIT "AreaMap"): one bit per cell, row-major,
+     * least significant bit first, packed into 32-bit words.
+     */
+    std::vector<uint32_t> packed() const;
+    /** Restore a packed grid; false (and no change) if the size differs. */
+    bool unpack(int columns, int rows, const std::vector<uint32_t> &words);
+
     int columns() const { return _columns; }
     int rows() const { return _rows; }
 

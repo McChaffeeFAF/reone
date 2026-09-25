@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 
 #include "reone/game/game.h"
+#include "reone/game/mapexploration.h"
 #include "reone/game/stringtokens.h"
 
 using namespace reone;
@@ -154,3 +155,34 @@ TEST(P1GameAutosave, ModuleSaveRules) {
     EXPECT_FALSE(shouldAutosaveOnEnter(AutosaveOnEnter::Missing, true, false));
 }
 
+TEST(P1GameMapFog, PartyRevealIsADiamondOfOne) {
+    MapExploration grid;
+    grid.reset(89, 44);
+    grid.reveal(glm::vec2(0.5f, 0.5f), MapExploration::kPartyRevealRadius);
+    EXPECT_EQ(5, grid.exploredCount());
+    EXPECT_TRUE(grid.isExplored(44, 22));
+    EXPECT_TRUE(grid.isExplored(45, 22));
+    EXPECT_TRUE(grid.isExplored(44, 21));
+    EXPECT_FALSE(grid.isExplored(45, 23));
+}
+
+TEST(P1GameMapFog, PackedGridRoundTrips) {
+    MapExploration grid;
+    grid.reset(89, 44);
+    grid.reveal(glm::vec2(0.1f, 0.9f), 3);
+    grid.reveal(glm::vec2(0.8f, 0.2f), 1);
+    auto words = grid.packed();
+    EXPECT_EQ(89u * 44u / 32u + 1u, words.size());
+
+    MapExploration restored;
+    restored.reset(89, 44);
+    ASSERT_TRUE(restored.unpack(89, 44, words));
+    EXPECT_EQ(grid.exploredCount(), restored.exploredCount());
+    for (int row = 0; row < 44; ++row) {
+        for (int column = 0; column < 89; ++column) {
+            EXPECT_EQ(grid.isExplored(column, row), restored.isExplored(column, row));
+        }
+    }
+    // A grid of another size is refused.
+    EXPECT_FALSE(restored.unpack(40, 20, words));
+}

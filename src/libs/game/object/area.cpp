@@ -191,6 +191,40 @@ void Area::load(
     loadLYT();
     loadGIT(gitParsed, git, identityContext);
     loadVIS();
+    if (identityContext.isSerializedState()) {
+        loadExploredMap(git);
+    }
+}
+
+void Area::loadExploredMap(const Gff &git) {
+    auto areaMap = git.findStruct("AreaMap");
+    if (!areaMap) {
+        return;
+    }
+    int columns = areaMap->getInt("AreaMapResX") + 1;
+    int rows = areaMap->getInt("AreaMapResY") + 1;
+    ByteBuffer data = areaMap->getData("AreaMapData");
+    std::vector<uint32_t> words(data.size() / 4, 0u);
+    for (size_t i = 0; i < words.size(); ++i) {
+        words[i] = static_cast<uint8_t>(data[4 * i]) |
+                   (static_cast<uint8_t>(data[4 * i + 1]) << 8) |
+                   (static_cast<uint8_t>(data[4 * i + 2]) << 16) |
+                   (static_cast<uint32_t>(static_cast<uint8_t>(data[4 * i + 3])) << 24);
+    }
+    if (!_mapExploration.unpack(columns, rows, words)) {
+        warn("Area " + _name + ": saved map grid size differs; the map stays unexplored");
+    }
+}
+
+void Area::revealAroundParty() {
+    // Every party member uncovers the cells around it each tick.
+    auto &party = _game.party();
+    for (int i = 0; i < party.getSize(); ++i) {
+        auto member = party.getMember(i);
+        if (member) {
+            _mapExploration.reveal(worldToMapPoint(glm::vec2(member->position())), MapExploration::kPartyRevealRadius);
+        }
+    }
 }
 
 void Area::activate() {
@@ -289,8 +323,13 @@ void Area::loadScripts(const resource::generated::ARE &are) {
 void Area::loadMap(const resource::generated::ARE &are) {
     _map = are.Map;
     _game.map().load(_name, _map);
-    // The map texture is 2:1; MapResX sizes the explored grid across it.
-    int columns = std::max(1, _map.MapResX + 1);
+    // The map texture is 2:1; MapResX sizes the explored grid across it. It
+    // is at most 88 cells, and 0 means 88.
+    int resX = _map.MapResX;
+    if (resX <= 0 || resX > 88) {
+        resX = 88;
+    }
+    int columns = resX + 1;
     _mapExploration.reset(columns, std::max(1, columns / 2));
 }
 
@@ -1418,6 +1457,7 @@ void Area::update(float dt) {
     }
     updateLeaderTriggerOccupancy();
     events.runDue();
+    revealAroundParty();
     updatePerception(dt);
     events.runDue();
     updateMessageBus();

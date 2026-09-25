@@ -54,6 +54,26 @@ bool MapExploration::isExplored(int column, int row) const {
     return _cells[static_cast<size_t>(row) * _columns + column];
 }
 
+std::vector<uint32_t> MapExploration::packed() const {
+    std::vector<uint32_t> words(_cells.size() / 32 + 1, 0u);
+    for (size_t i = 0; i < _cells.size(); ++i) {
+        if (_cells[i]) {
+            words[i / 32] |= 1u << (i % 32);
+        }
+    }
+    return words;
+}
+
+bool MapExploration::unpack(int columns, int rows, const std::vector<uint32_t> &words) {
+    if (columns != _columns || rows != _rows || words.size() * 32 < _cells.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < _cells.size(); ++i) {
+        _cells[i] = (words[i / 32] >> (i % 32)) & 1u;
+    }
+    return true;
+}
+
 int MapExploration::exploredCount() const {
     return static_cast<int>(std::count(_cells.begin(), _cells.end(), true));
 }
