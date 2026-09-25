@@ -264,6 +264,7 @@ glm::vec3 EmitterSceneNode::p2pTargetAxis() const {
 
 void EmitterSceneNode::updateMotion(float dt) {
     auto &emitter = *_modelNode.emitter();
+    _lastDt = dt;
     glm::vec3 position(_absTransform[3]);
     SceneNode *ownerNode = owner();
     glm::vec3 ownerPosition = ownerNode ? ownerNode->origin() : position;
@@ -276,6 +277,17 @@ void EmitterSceneNode::updateMotion(float dt) {
         glm::vec3 prevPosition(_prevAbsTransform[3]);
         glm::vec3 moved = position - prevPosition;
         _emitterVelocity = dt > 0.0f ? moved / dt : glm::vec3(0.0f);
+        // An emitter moved by the simulation tick may sit still for a render
+        // frame between two moves; hold its last motion briefly for the blur.
+        if (glm::length(_emitterVelocity) > 1e-4f) {
+            _blurVelocity = _emitterVelocity;
+            _blurVelocityAge = 0.0f;
+        } else {
+            _blurVelocityAge += dt;
+            if (_blurVelocityAge > 0.1f) {
+                _blurVelocity = glm::vec3(0.0f);
+            }
+        }
 
         if (_absTransform != _prevAbsTransform || ownerPosition != _prevOwnerPosition) {
             glm::mat4 delta = _absTransform * glm::inverse(_prevAbsTransform);
@@ -636,15 +648,25 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
             spins = true;
             break;
         case ModelNode::Emitter::RenderMode::MotionBlur: {
-            // Particle velocity is already in world space.
+            // Particle velocity is already in world space. A particle that
+            // inherits the emitter's motion (a blaster bolt) moves with it, so
+            // the emitter's motion is part of what the blur shows.
+            glm::vec3 blurVelocity(particle->velocity());
+            if (emitter->inherit && !particle->isStuck()) {
+                blurVelocity += _blurVelocity;
+            }
             auto basis = particleutil::buildMotionBlurBasis(
                 glm::mat4(1.0f),
-                particle->velocity(),
+                blurVelocity,
                 cameraNode.origin() - particle->position(),
                 cameraRight,
                 cameraUp,
                 particles[i].size.y,
-                _blurLength);
+                _blurLength,
+                _lastDt);
+            // The streak runs back from the particle to where it was, not
+            // half ahead of it: shift the centred quad back by half the trail.
+            particles[i].position -= basis.up * (0.5f * particles[i].size.y * (basis.lengthScale - 1.0f));
             particles[i].size.y *= basis.lengthScale;
             right = basis.right;
             up = basis.up;

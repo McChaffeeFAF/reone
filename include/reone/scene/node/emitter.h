@@ -174,6 +174,9 @@ private:
     glm::mat4 _prevAbsTransform {1.0f};
     glm::vec3 _prevOwnerPosition {0.0f};
     glm::vec3 _emitterVelocity {0.0f}; /**< world-space, measured between updates */
+    glm::vec3 _blurVelocity {0.0f};    /**< last non-zero emitter velocity, for motion blur of inherited particles */
+    float _blurVelocityAge {0.0f};
+    float _lastDt {0.0f};
     glm::vec3 _windVelocity {0.0f};
     float _windTime {0.0f};
     std::optional<float> _groundHeight;

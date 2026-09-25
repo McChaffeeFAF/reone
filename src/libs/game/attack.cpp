@@ -32,6 +32,7 @@
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/projectiles.h"
+#include "reone/graphics/animation.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/graph.h"
 #include "reone/system/arrayref.h"
@@ -1103,6 +1104,37 @@ static std::optional<glm::vec3> determineMuzzleFlashOrigin(scene::ModelSceneNode
     return std::nullopt;
 }
 
+// Blaster bolt and muzzle-flash models point along their local +Y (their
+// emitters sit on +Y and emit along it). Turn +Y onto dir, yaw then pitch.
+static glm::mat4 orientAlongY(const glm::vec3 &position, const glm::vec3 &dir) {
+    glm::mat4 transform = glm::translate(glm::mat4(1.0f), position);
+    float length = glm::length(dir);
+    if (length < 1e-5f) {
+        return transform;
+    }
+    glm::vec3 d = dir / length;
+    float yaw = glm::atan(d.y, d.x) - glm::half_pi<float>();
+    float pitch = glm::asin(glm::clamp(d.z, -1.0f, 1.0f));
+    return transform * glm::eulerAngleZ(yaw) * glm::eulerAngleX(pitch);
+}
+
+// Plays an effect model's animation. The scene signals an animation's events
+// only once time has moved past them, so an event at time 0 (a bolt's
+// detonate, a muzzle flash's first burst) is signalled here instead.
+static void playEffectAnimation(scene::ModelSceneNode &model, const std::string &name) {
+    auto anim = model.model().getAnimation(name);
+    if (!anim) {
+        model.signalEvent(kModelEventDetonate);
+        return;
+    }
+    model.playAnimation(*anim, nullptr, scene::AnimationProperties::fromFlags(0));
+    for (const auto &event : anim->events()) {
+        if (event.time <= 0.0f) {
+            model.signalEvent(event.name);
+        }
+    }
+}
+
 void Projectile::fire(Creature &attacker, Object &target, scene::ISceneGraph &sceneGraph) {
     auto attackerModel = std::static_pointer_cast<scene::ModelSceneNode>(attacker.sceneNode());
     auto targetModel = std::static_pointer_cast<scene::ModelSceneNode>(target.sceneNode());
@@ -1129,12 +1161,18 @@ void Projectile::fire(Creature &attacker, Object &target, scene::ISceneGraph &sc
 
     if (_miss) {
         float offsetRadius = 1.5f * glm::length(targetModel->origin() - _target);
-        glm::vec3 offsetDir = glm::normalize(
-            glm::vec3(cosmeticRandomFloat(0.0f, 1.0f),
-                      cosmeticRandomFloat(0.0f, 1.0f),
-                      cosmeticRandomFloat(0.0f, 1.0f)));
-        glm::vec3 offsetTarget = _target + offsetDir * offsetRadius;
-        glm::vec3 dir = _target - projectilePos;
+        // A miss flies past the target, not through it: aim at a point off
+        // to one side (cosmetic stream only) and carry on beyond it.
+        glm::vec3 offsetDir(cosmeticRandomFloat(-1.0f, 1.0f),
+                            cosmeticRandomFloat(-1.0f, 1.0f),
+                            cosmeticRandomFloat(-0.5f, 0.5f));
+        if (glm::length(offsetDir) < 1e-3f) {
+            offsetDir = glm::vec3(1.0f, 0.0f, 0.0f);
+        }
+        // Close enough to read as a near miss, never through the body.
+        offsetRadius = glm::clamp(offsetRadius, 0.5f, 1.0f);
+        glm::vec3 offsetTarget = _target + glm::normalize(offsetDir) * offsetRadius;
+        glm::vec3 dir = offsetTarget - projectilePos;
         _target = projectilePos + dir * 1000.0f;
 
         scene::Collision collision;
@@ -1143,20 +1181,24 @@ void Projectile::fire(Creature &attacker, Object &target, scene::ISceneGraph &sc
         }
     }
 
-    // Create and add a projectile to the scene graph
+    // Create and add a projectile to the scene graph, facing its flight.
+    glm::vec3 flight = _target - projectilePos;
     _model = sceneGraph.newModel(*ammunitionType->model, scene::ModelUsage::Projectile);
-    _model->signalEvent(kModelEventDetonate);
-    _model->setLocalTransform(glm::translate(projectilePos));
+    _model->setLocalTransform(orientAlongY(projectilePos, flight));
     sceneGraph.addRoot(_model);
+    // The bolt's travel animation keys its light colour and detonates the
+    // bolt emitter; a model without one is detonated directly.
+    playEffectAnimation(*_model, "travel01");
 
     if (ammunitionType->muzzleFlash) {
         glm::vec3 origin = determineMuzzleFlashOrigin(*attackerModel, _source)
                                .value_or(projectilePos);
 
         _flash = sceneGraph.newModel(*ammunitionType->muzzleFlash, scene::ModelUsage::Projectile);
-        _flash->setLocalTransform(glm::translate(projectilePos));
-        _flash->signalEvent(kModelEventDetonate);
+        _flash->setLocalTransform(orientAlongY(origin, _target - origin));
         sceneGraph.addRoot(_flash);
+        // The flash's impact animation detonates its emitters in turn.
+        playEffectAnimation(*_flash, "impact");
     }
 
     // Play shot sound, if any
@@ -1180,13 +1222,7 @@ bool Projectile::update(float dt) {
     glm::vec3 dir = vec / length;
     position += dir * dist;
 
-    float facing = glm::half_pi<float>() - glm::atan(dir.x, dir.y);
-
-    glm::mat4 transform(1.0f);
-    transform = glm::translate(transform, position);
-    transform *= glm::eulerAngleZ(facing);
-
-    _model->setLocalTransform(transform);
+    _model->setLocalTransform(orientAlongY(position, dir));
 
     return false;
 }
@@ -1198,8 +1234,10 @@ void Projectile::reset() {
 
     _model->graph().removeRoot(*_model);
     _model.reset();
-    _flash->graph().removeRoot(*_flash);
-    _flash.reset();
+    if (_flash) {
+        _flash->graph().removeRoot(*_flash);
+        _flash.reset();
+    }
 }
 
 void ProjectileSequence::push_back(float time, Projectile::Source source, bool miss) {

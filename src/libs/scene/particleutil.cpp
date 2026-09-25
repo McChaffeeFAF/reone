@@ -33,7 +33,8 @@ MotionBlurBasis buildMotionBlurBasis(
     const glm::vec3 &cameraRight,
     const glm::vec3 &cameraUp,
     float particleLength,
-    float blurLength) {
+    float blurLength,
+    float minTrailTime) {
 
     glm::vec3 worldVelocity(emitterTransform * glm::vec4(localVelocity, 0.0f));
     float speed = glm::length(worldVelocity);
@@ -49,7 +50,10 @@ MotionBlurBasis buildMotionBlurBasis(
     }
     right /= rightLength;
 
-    float trailLength = kMotionBlurTrailTime * speed * glm::max(blurLength, 0.0f);
+    // The trail never falls short of the distance covered since the last
+    // frame: a short blur length (a blaster bolt's 0.01) still streaks.
+    float trailTime = glm::max(kMotionBlurTrailTime * glm::max(blurLength, 0.0f), glm::max(minTrailTime, 0.0f));
+    float trailLength = trailTime * speed;
     return {right, up, 1.0f + trailLength / particleLength};
 }
 
