@@ -1816,12 +1816,22 @@ void Creature::damage(
     }
 }
 
+uint32_t Creature::encounterId() const {
+    if (_encounterId != script::kObjectInvalid) {
+        return _encounterId;
+    }
+    // Loaded from a save: the encounter link travels in ReoneEncounter.
+    auto saved = savedReference("ReoneEncounter");
+    return saved && saved->type() == ObjectType::Encounter ? saved->id() : script::kObjectInvalid;
+}
+
 void Creature::notifyEncounterGone(bool died) {
-    if (_encounterNotified || _encounterId == script::kObjectInvalid) {
+    uint32_t encounterObject = encounterId();
+    if (_encounterNotified || encounterObject == script::kObjectInvalid) {
         return;
     }
     _encounterNotified = true;
-    if (auto encounter = _game.getObjectById<Encounter>(_encounterId)) {
+    if (auto encounter = _game.getObjectById<Encounter>(encounterObject)) {
         encounter->onSpawnedCreatureGone(died);
     }
 }

@@ -227,7 +227,7 @@ public:
      * Encounter provenance (GetIsEncounterCreature): the encounter that
      * spawned this creature, or kObjectInvalid.
      */
-    uint32_t encounterId() const { return _encounterId; }
+    uint32_t encounterId() const;
     void setEncounterId(uint32_t encounterId) {
         _encounterId = encounterId;
         _encounterNotified = false;

@@ -1127,6 +1127,16 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeCreature(
     } else {
         removeSaveField(*result, "ObjectId");
     }
+    // Ours: K2 does not save a spawned creature's link to its encounter.
+    // Reone keeps it, so the encounter still exhausts and resets after a load.
+    {
+        auto encounter = _game.getObjectById(creature.encounterId());
+        if (encounter && ids.contains(*encounter)) {
+            put(*result, Gff::Field::newDword("ReoneEncounter", ids.objectId(*encounter)));
+        } else {
+            removeSaveField(*result, "ReoneEncounter");
+        }
+    }
     putTransform(*result, creature);
     const auto direction = glm::vec3(
         -std::sin(creature.getFacing()), std::cos(creature.getFacing()), 0.0f);
@@ -1444,6 +1454,16 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeEncounter(
                     : kSavedRuntimeInvalidObjectId)).build());
     }
     put(*result, Gff::Field::newList("AreaList", std::move(areaList)));
+
+    // Chosen but unplaced creatures (K2 SpawnList).
+    std::vector<std::shared_ptr<Gff>> spawnList;
+    for (size_t index = 0; index < encounter._pendingSpawns.size(); ++index) {
+        float cr = index < encounter._pendingSpawnCRs.size() ? encounter._pendingSpawnCRs[index] : 0.0f;
+        spawnList.push_back(Gff::Builder().type(0)
+            .field(Gff::Field::newResRef("SpawnResRef", encounter._pendingSpawns[index]))
+            .field(Gff::Field::newFloat("SpawnCR", cr)).build());
+    }
+    put(*result, Gff::Field::newList("SpawnList", std::move(spawnList)));
 
     std::vector<std::shared_ptr<Gff>> creatures;
     for (const auto &creature : encounter._creatures) {
