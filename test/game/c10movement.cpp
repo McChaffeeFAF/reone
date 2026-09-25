@@ -280,7 +280,7 @@ bool anyPathActive(const Pathfinder &pf) {
     return std::any_of(pf.paths.begin(), pf.paths.end(), [](const AStarPath &p) { return p.active; });
 }
 
-TEST(C10GiveUp, a_move_blocked_by_creatures_finishes_after_the_give_up_time) {
+TEST(C10GiveUp, a_move_blocked_by_creatures_gives_up_after_repeated_bumps) {
     MovementHarness harness;
     wallOfCreatures(harness);
     harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
@@ -294,8 +294,8 @@ TEST(C10GiveUp, a_move_blocked_by_creatures_finishes_after_the_give_up_time) {
         maxX = std::max(maxX, harness.pc->position().x);
     }
     ASSERT_TRUE(action->isCompleted());
-    // Walking up to the wall takes a few seconds, then the give-up window.
-    EXPECT_GT(ticks, static_cast<int>(Creature::kNavigationGiveUpSeconds * 30));
+    // K2 behaviour: walking up to the wall takes a few seconds, then the
+    // bumps end the walk well before the no-progress backstop would.
     EXPECT_LT(ticks, static_cast<int>((Creature::kNavigationGiveUpSeconds + 8.0f) * 30));
     EXPECT_LT(maxX, 0.0f);
 
@@ -306,6 +306,28 @@ TEST(C10GiveUp, a_move_blocked_by_creatures_finishes_after_the_give_up_time) {
     EXPECT_EQ(Creature::MovementType::None, harness.pc->movementType());
     EXPECT_FALSE(anyPathActive(harness.area->pathfinder()));
     EXPECT_FALSE(harness.pc->isMovementRestricted());
+}
+
+TEST(C10GiveUp, a_bump_counts_and_flips_the_remembered_pass_side) {
+    MovementHarness harness;
+    auto blocker = harness.spawn(glm::vec3(1.0f, 0.0f, 0.0f));
+    blocker->setFacing(glm::radians(90.0f)); // facing the mover (-x)
+    harness.pc->setFacing(glm::radians(-90.0f)); // facing +x
+    ASSERT_FALSE(harness.pc->passesOnLeft());
+    harness.pc->recordStepBlock(blocker->id(), false);
+    steerWithoutProgress(harness, glm::vec3(0.0f), glm::vec3(5.0f, 0.0f, 0.0f));
+    EXPECT_EQ(1, harness.pc->bumpCount());
+    // K2 behaviour: the walker's side flips; facing each other, the blocker
+    // takes the walker's new side.
+    EXPECT_TRUE(harness.pc->passesOnLeft());
+    EXPECT_TRUE(blocker->passesOnLeft());
+}
+
+TEST(C10GiveUp, a_step_nothing_blocked_is_not_a_bump) {
+    MovementHarness harness;
+    harness.pc->recordStepBlock(script::kObjectInvalid, false);
+    steerWithoutProgress(harness, glm::vec3(0.0f), glm::vec3(5.0f, 0.0f, 0.0f));
+    EXPECT_EQ(0, harness.pc->bumpCount());
 }
 
 TEST(C10GiveUp, a_blockage_that_clears_in_time_does_not_fail_the_move) {

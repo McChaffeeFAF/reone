@@ -116,6 +116,25 @@ void Encounter::deserializeSavedRuntimeState(const resource::Gff &gff) {
     gff.readFloat(_savedRuntimeState.spawnPoolActive, "SpawnPoolActive");
     gff.readBool(_savedRuntimeState.started, "Started");
 
+    // Chosen but unplaced creatures (K2 SpawnList).
+    _pendingSpawns.clear();
+    _pendingSpawnCRs.clear();
+    for (const auto &entry : gff.getList("SpawnList")) {
+        std::string resRef;
+        float cr = 0.0f;
+        entry->readResRef(resRef, "SpawnResRef");
+        entry->readFloat(cr, "SpawnCR");
+        if (!resRef.empty()) {
+            _pendingSpawns.push_back(resRef);
+            _pendingSpawnCRs.push_back(cr);
+        }
+    }
+    _pendingTotal = static_cast<int>(_pendingSpawns.size());
+    _spawnPointIndex = 0;
+    _spawnPointCount = 0;
+    // A saved reset time means the encounter is waiting to re-arm.
+    _resetPending = _savedRuntimeState.lastSpawnDay != 0 || _savedRuntimeState.lastSpawnTime != 0;
+
     size_t index = 0;
     for (const auto &entry : gff.getList("AreaList")) {
         uint32_t id = 0;
@@ -251,7 +270,12 @@ void Encounter::checkTrigger(uint32_t entering) {
     _savedRuntimeState.started = true;
     _pendingSpawns = chooseSpawns();
     _pendingTotal = static_cast<int>(_pendingSpawns.size());
-    _spawnedThisRun = 0;
+    _pendingSpawnCRs.clear();
+    for (const auto &resRef : _pendingSpawns) {
+        _pendingSpawnCRs.push_back(spawnCR(resRef));
+    }
+    _spawnPointIndex = 0;
+    _spawnPointCount = 0;
     debug(str(boost::format("Encounter %s triggered: %d creatures") % _tag % _pendingTotal));
 }
 
@@ -320,22 +344,26 @@ void Encounter::spawnNext() {
     }
     std::string resRef = _pendingSpawns.front();
     _pendingSpawns.erase(_pendingSpawns.begin());
+    if (!_pendingSpawnCRs.empty()) {
+        _pendingSpawnCRs.erase(_pendingSpawnCRs.begin());
+    }
 
-    // Spawn points share the creatures in order: each point takes its share
-    // before the next one starts. With no spawn point, the encounter's own
-    // position is used.
-    glm::vec3 position(_position);
-    float facing = 0.0f;
-    int slot = _spawnedThisRun;
+    // K2 behaviour: each spawn point takes (queue length / points) creatures,
+    // integer division, then the next point is used, wrapping round. With
+    // fewer creatures than points the quota is 0, so the first creature
+    // moves on to the second point and every later one stays there. The
+    // point's Orientation is the creature's facing.
+    const SpawnPoint *point = nullptr;
     if (!_spawnPoints.empty()) {
         int points = static_cast<int>(_spawnPoints.size());
-        int perPoint = std::max(1, _pendingTotal / points);
-        int index = std::min(_spawnedThisRun / perPoint, points - 1);
-        position = _spawnPoints[index].position;
-        facing = _spawnPoints[index].orientation;
-        slot = _spawnedThisRun - index * perPoint;
+        int quota = _pendingTotal / points;
+        if (_spawnPointCount == quota) {
+            _spawnPointIndex = (_spawnPointIndex + 1) % points;
+            _spawnPointCount = 0;
+        }
+        ++_spawnPointCount;
+        point = &_spawnPoints[_spawnPointIndex];
     }
-    ++_spawnedThisRun;
 
     std::shared_ptr<Creature> creature;
     try {
@@ -347,29 +375,23 @@ void Encounter::spawnNext() {
     if (!creature) {
         return;
     }
-    // Creatures sharing a point stand apart: the n-th one goes on a ring
-    // around it (six places per metre of radius), on walkable ground.
-    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
-    scene::Collision collision;
-    glm::vec3 chosen(position);
-    bool placed = false;
-    for (int candidate = slot; candidate < slot + 12 && !placed; ++candidate) {
-        glm::vec3 spot(position);
-        if (candidate > 0) {
-            int ring = (candidate - 1) / 6 + 1;
-            float angle = glm::radians(60.0f * static_cast<float>((candidate - 1) % 6));
-            spot.x += std::cos(angle) * static_cast<float>(ring);
-            spot.y += std::sin(angle) * static_cast<float>(ring);
-        }
-        glm::vec3 probe(spot.x, spot.y, spot.z + 1.0f);
-        if (sceneGraph.testElevation(probe, collision)) {
-            chosen = glm::vec3(spot.x, spot.y, collision.intersection.z);
-            placed = true;
-        }
+    // K2 behaviour: free walkable ground within 20 m of the spawn point;
+    // failing that (or with no spawn point), within 20 m of the encounter's
+    // own position. A creature with nowhere to stand is not spawned.
+    float radius = std::max(0.1f, creature->creaturePersonalSpace());
+    glm::vec3 position(0.0f);
+    bool placed = point && findSpawnSpot(*creature, point->position, radius, position);
+    if (!placed) {
+        placed = findSpawnSpot(*creature, _position, radius, position);
     }
-    position = chosen;
+    if (!placed) {
+        warn(str(boost::format("Encounter %s: no free ground for %s") % _tag % resRef));
+        return;
+    }
     creature->setPosition(position);
-    creature->setFacing(facing);
+    // K2 behaviour: the facing direction is (sin o, cos o), which is a
+    // reone facing of -o.
+    creature->setFacing(point ? -point->orientation : 0.0f);
     creature->setEncounterId(_id);
     area->add(creature);
     ++_savedRuntimeState.numberSpawned;
@@ -387,8 +409,16 @@ void Encounter::onSpawnedCreatureGone(bool died) {
     // Exhausted: every creature it spawned is dead.
     runExhaustedScript();
     if (_reset) {
+        // K2 behaviour: the reset timer starts from the current game time,
+        // kept in LastSpawnDay/LastSpawnTime so that it is saved.
+        uint64_t now = _game.worldTimeMilliseconds();
+        uint32_t perDay = _game.millisecondsPerWorldDay();
+        _savedRuntimeState.lastSpawnDay = static_cast<uint32_t>(now / perDay);
+        _savedRuntimeState.lastSpawnTime = static_cast<uint32_t>(now % perDay);
+        if (_savedRuntimeState.lastSpawnDay == 0 && _savedRuntimeState.lastSpawnTime == 0) {
+            _savedRuntimeState.lastSpawnTime = 1;
+        }
         _resetPending = true;
-        _resetTimer = 0.0f;
     }
     _active = false;
     _savedRuntimeState.started = false;
@@ -398,16 +428,78 @@ void Encounter::updateReset(float dt) {
     if (!_resetPending || _spawnOption != 1 || !_reset) {
         return;
     }
-    _resetTimer += dt;
-    if (_resetTimer < static_cast<float>(_resetTime)) {
+    // K2 behaviour: re-arm once ResetTime seconds of game time have passed
+    // since exhaustion, or the day has changed.
+    uint64_t now = _game.worldTimeMilliseconds();
+    uint32_t perDay = _game.millisecondsPerWorldDay();
+    uint64_t day = now / perDay;
+    uint64_t since = static_cast<uint64_t>(_savedRuntimeState.lastSpawnDay) * perDay + _savedRuntimeState.lastSpawnTime;
+    bool due = day != _savedRuntimeState.lastSpawnDay ||
+               now >= since + static_cast<uint64_t>(std::max(0, _resetTime)) * 1000u;
+    if (!due) {
         return;
     }
     if (_savedRuntimeState.currentSpawns < _respawns || _respawns == -1) {
         ++_savedRuntimeState.currentSpawns;
         _resetPending = false;
-        _resetTimer = 0.0f;
+        _savedRuntimeState.lastSpawnDay = 0;
+        _savedRuntimeState.lastSpawnTime = 0;
         setActive(true);
     }
+}
+
+float Encounter::spawnCR(const std::string &resRef) const {
+    for (const auto &creature : _creatures) {
+        if (creature._resRef == resRef) {
+            return creature._cr;
+        }
+    }
+    return 0.0f;
+}
+
+bool Encounter::findSpawnSpot(const Creature &creature, const glm::vec3 &origin, float radius, glm::vec3 &spot) const {
+    auto module = _game.module();
+    auto area = module ? module->area() : nullptr;
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    auto accept = [&](float x, float y) {
+        scene::Collision collision;
+        glm::vec3 probe(x, y, origin.z + 1.0f);
+        if (!sceneGraph.testElevation(probe, collision)) {
+            return false;
+        }
+        glm::vec3 ground(x, y, collision.intersection.z);
+        // Clear of walls by the creature's radius: ground under each side.
+        for (const glm::vec2 &offset : {glm::vec2(radius, 0.0f), glm::vec2(-radius, 0.0f), glm::vec2(0.0f, radius), glm::vec2(0.0f, -radius)}) {
+            scene::Collision edge;
+            if (!sceneGraph.testElevation(glm::vec3(x + offset.x, y + offset.y, origin.z + 1.0f), edge)) {
+                return false;
+            }
+        }
+        if (area && !area->isPointClearOfCreatures(creature, ground)) {
+            return false;
+        }
+        spot = ground;
+        return true;
+    };
+    if (accept(origin.x, origin.y)) {
+        return true;
+    }
+    constexpr float kFirstRing = 1.0f;
+    constexpr float kSearchRange = 20.0f;
+    for (float d = kFirstRing; d < kSearchRange; d += radius) {
+        // The top and bottom rows, then the two side columns.
+        for (float x = -d; x <= d + 1e-4f; x += radius) {
+            if (accept(origin.x + x, origin.y - d) || accept(origin.x + x, origin.y + d)) {
+                return true;
+            }
+        }
+        for (float y = -d + radius; y < d - 1e-4f; y += radius) {
+            if (accept(origin.x - d, origin.y + y) || accept(origin.x + d, origin.y + y)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void Encounter::runExhaustedScript() {

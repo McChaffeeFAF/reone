@@ -149,6 +149,16 @@ protected:
         _routines = std::make_unique<Routines>(GameID::KotOR, _game.get(), &_engine.services());
         _routines->init();
         ON_CALL(_engine.sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(_sceneGraph));
+        // Walkable ground everywhere except x > 100 (for spawn searches).
+        ON_CALL(_sceneGraph, testElevation(_, _))
+            .WillByDefault(Invoke([](const glm::vec3 &position, scene::Collision &collision) {
+                if (position.x > 100.0f) {
+                    return false;
+                }
+                collision.intersection = glm::vec3(position.x, position.y, 0.0f);
+                collision.user = nullptr;
+                return true;
+            }));
         ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<Faction>(), An<Faction>()))
             .WillByDefault(Invoke([](Faction source, Faction target) {
                 bool sourceHostile = source == Faction::Hostile1;
@@ -359,35 +369,21 @@ TEST_F(C09Test, next_object_in_shape_without_first_is_invalid) {
     EXPECT_EQ(kObjectInvalid, call("GetNextObjectInShape", shapeArgs(kShapeSphere, 5.0f, glm::vec3(0.0f), 0, 1)).objectId);
 }
 
-TEST_F(C09Test, line_of_sight_is_only_checked_when_asked) {
+TEST_F(C09Test, line_of_sight_argument_is_ignored) {
+    // K2 behaviour: bLineOfSight is read but never used.
     auto behindWall = addCreature("hidden", glm::vec3(4.0f, 0.0f, 0.0f));
+    int rays = 0;
     ON_CALL(_sceneGraph, testLineOfSight(_, _, _))
-        .WillByDefault(Invoke([](const glm::vec3 &origin, const glm::vec3 &, scene::Collision &collision) {
+        .WillByDefault(Invoke([&rays](const glm::vec3 &origin, const glm::vec3 &, scene::Collision &collision) {
+            ++rays;
             collision.user = nullptr;
             collision.intersection = origin + glm::vec3(1.0f, 0.0f, 0.0f);
             return true;
         }));
 
     EXPECT_EQ(behindWall->id(), call("GetFirstObjectInShape", shapeArgs(kShapeSphere, 5.0f, glm::vec3(0.0f), 0, 1)).objectId);
-    EXPECT_EQ(kObjectInvalid, call("GetFirstObjectInShape", shapeArgs(kShapeSphere, 5.0f, glm::vec3(0.0f), 1, 1)).objectId);
-}
-
-TEST_F(C09Test, line_of_sight_is_raised_only_vertically) {
-    auto target = addCreature("t", glm::vec3(4.0f, 0.0f, 0.0f));
-    std::vector<std::pair<glm::vec3, glm::vec3>> rays;
-    ON_CALL(_sceneGraph, testLineOfSight(_, _, _))
-        .WillByDefault(Invoke([&rays](const glm::vec3 &origin, const glm::vec3 &dest, scene::Collision &) {
-            rays.emplace_back(origin, dest);
-            return false;
-        }));
-
-    EXPECT_EQ(target->id(), call("GetFirstObjectInShape", shapeArgs(kShapeSphere, 5.0f, glm::vec3(0.0f), 1, 1)).objectId);
-    ASSERT_EQ(1u, rays.size());
-    EXPECT_FLOAT_EQ(0.0f, rays[0].first.x);
-    EXPECT_FLOAT_EQ(0.0f, rays[0].first.y);
-    EXPECT_FLOAT_EQ(1.7f, rays[0].first.z);
-    EXPECT_FLOAT_EQ(4.0f, rays[0].second.x);
-    EXPECT_FLOAT_EQ(1.7f, rays[0].second.z);
+    EXPECT_EQ(behindWall->id(), call("GetFirstObjectInShape", shapeArgs(kShapeSphere, 5.0f, glm::vec3(0.0f), 1, 1)).objectId);
+    EXPECT_EQ(0, rays);
 }
 
 TEST_F(C09Test, spell_cone_starts_at_the_caller_not_vorigin) {
@@ -597,13 +593,86 @@ TEST_F(C09Test, resetting_encounter_rearms_after_reset_time) {
     spawnedBy(*encounter)[0]->notifyEncounterGone(true);
     EXPECT_FALSE(encounter->isActive());
 
-    encounter->update(29.0f);
+    EXPECT_TRUE(encounter->isResetPending());
+    // K2 behaviour: the timer runs on game time from the exhaustion.
+    TestGameModule::advanceWorldTime(*_game, 29.0f);
+    encounter->update(0.0f);
     EXPECT_FALSE(encounter->isActive());
-    encounter->update(2.0f); // re-armed; the player inside sets it off again
+    TestGameModule::advanceWorldTime(*_game, 2.0f);
+    encounter->update(0.0f); // re-armed; the player inside sets it off again
     EXPECT_TRUE(encounter->isActive());
     EXPECT_TRUE(encounter->isStarted());
     encounter->update(0.0f);
     EXPECT_EQ(2u, spawnedBy(*encounter).size());
+}
+
+TEST_F(C09Test, encounter_spawns_stand_on_free_ground_near_their_point) {
+    auto player = addPlayer(glm::vec3(5.0f, 5.0f, 0.0f));
+    auto encounter = addEncounter({
+        Gff::Field::newByte("Active", 1),
+        Gff::Field::newByte("PlayerOnly", 1),
+        Gff::Field::newInt("MaxCreatures", 3),
+        Gff::Field::newInt("RecCreatures", 3),
+        Gff::Field::newList("CreatureList", creatureList({{"g", 1.0f, false}})),
+        Gff::Field::newList("SpawnPointList", spawnPoints({glm::vec3(30.0f, 5.0f, 0.0f)}))});
+    for (int i = 0; i < 4; ++i) {
+        encounter->update(0.0f);
+    }
+    auto spawned = spawnedBy(*encounter);
+    ASSERT_EQ(3u, spawned.size());
+    // K2 behaviour: the point itself, then the nearest free ring spot.
+    EXPECT_FLOAT_EQ(30.0f, spawned[0]->position().x);
+    EXPECT_FLOAT_EQ(5.0f, spawned[0]->position().y);
+    for (size_t i = 1; i < spawned.size(); ++i) {
+        float offset = glm::distance(glm::vec2(spawned[i]->position()), glm::vec2(30.0f, 5.0f));
+        EXPECT_GE(offset, 1.0f);
+        EXPECT_LT(offset, 20.0f * 1.5f);
+        for (size_t j = 0; j < i; ++j) {
+            EXPECT_GT(glm::distance(spawned[i]->position(), spawned[j]->position()), 0.1f);
+        }
+    }
+    (void)player;
+}
+
+TEST_F(C09Test, encounter_with_fewer_creatures_than_points_skips_to_the_second_point) {
+    auto player = addPlayer(glm::vec3(5.0f, 5.0f, 0.0f));
+    auto encounter = addEncounter({
+        Gff::Field::newByte("Active", 1),
+        Gff::Field::newByte("PlayerOnly", 1),
+        Gff::Field::newInt("MaxCreatures", 1),
+        Gff::Field::newInt("RecCreatures", 1),
+        Gff::Field::newList("CreatureList", creatureList({{"g", 1.0f, false}})),
+        Gff::Field::newList("SpawnPointList", spawnPoints({glm::vec3(30.0f, 5.0f, 0.0f), glm::vec3(-30.0f, 5.0f, 0.0f)}))});
+    encounter->update(0.0f);
+    encounter->update(0.0f);
+    auto spawned = spawnedBy(*encounter);
+    ASSERT_EQ(1u, spawned.size());
+    // K2 quirk: the quota is 1 / 2 = 0, so the first creature moves on.
+    EXPECT_FLOAT_EQ(-30.0f, spawned[0]->position().x);
+    (void)player;
+}
+
+TEST_F(C09Test, encounter_spot_search_stays_within_20_m_of_its_origin) {
+    auto encounter = addEncounter({});
+    auto creature = addCreature("g", glm::vec3(-50.0f, 0.0f, 0.0f));
+    glm::vec3 spot(0.0f);
+    // Ground ends at x = 100: from 125 m nothing is in reach; from 110 m the
+    // search finds ground under 100 m.
+    EXPECT_FALSE(encounter->findSpawnSpot(*creature, glm::vec3(125.0f, 0.0f, 0.0f), 0.5f, spot));
+    ASSERT_TRUE(encounter->findSpawnSpot(*creature, glm::vec3(110.0f, 0.0f, 0.0f), 0.5f, spot));
+    EXPECT_LE(spot.x, 100.0f);
+    EXPECT_GE(spot.x, 90.0f);
+}
+
+TEST_F(C09Test, encounter_loads_its_unplaced_creatures_and_reset_time) {
+    auto encounter = addEncounter({
+        Gff::Field::newDword("LastSpawnDay", 0),
+        Gff::Field::newDword("LastSpawnTime", 500),
+        Gff::Field::newList("SpawnList", {
+            Gff::Builder().field(Gff::Field::newResRef("SpawnResRef", "g1")).field(Gff::Field::newFloat("SpawnCR", 2.0f)).build(),
+            Gff::Builder().field(Gff::Field::newResRef("SpawnResRef", "g2")).field(Gff::Field::newFloat("SpawnCR", 3.0f)).build()})});
+    EXPECT_EQ((std::vector<std::string> {"g1", "g2"}), encounter->pendingSpawns());
+    EXPECT_TRUE(encounter->isResetPending());
 }
 
 // --- GetIsInCombat, GetLastAttacker ----------------------------------------------

@@ -7,6 +7,7 @@
  * (at your option) any later version.
  */
 
+#include "reone/game/scripteventqueue.h"
 #include "reone/game/script/savedsituation.h"
 
 #include <cmath>
@@ -90,12 +91,7 @@ std::shared_ptr<Event> eventValue(const SavedScriptEvent &saved) {
     for (const auto &reference : saved.objects) {
         objects.push_back(reference.boundObject());
     }
-    return std::make_shared<Event>(
-        saved.type,
-        saved.integers,
-        saved.floats,
-        saved.strings,
-        std::move(objects));
+    return eventFromSaved(saved, std::move(objects));
 }
 
 EffectInstance runtimeEffectInstance(const EffectInstance &saved) {

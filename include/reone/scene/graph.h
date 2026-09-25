@@ -184,7 +184,7 @@ public:
      * objectlights.h). Runs every frame from update; public for tests.
      * Presentation only: reads light and model state, draws no random numbers.
      */
-    void updateObjectLighting();
+    void updateObjectLighting(float dt);
     void updateModelRoots(float dt) override;
     void updatePresentation(float dt) override;
     graphics::Texture &render(const glm::ivec2 &dim) override;

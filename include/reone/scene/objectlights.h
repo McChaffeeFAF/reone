@@ -19,6 +19,8 @@
 
 #include "reone/graphics/types.h"
 
+#include <functional>
+
 namespace reone {
 
 namespace scene {
@@ -61,6 +63,36 @@ bool isDynamicObjectLight(const ObjectLightSource &light);
 std::vector<int> selectObjectLights(const std::vector<ObjectLightSource> &lights,
                                     const glm::vec3 &objectCenter,
                                     int maxLights = graphics::kMaxObjectLights);
+
+/**
+ * One light in an object's light set, with its weight (0..1). The key names
+ * the light and is only compared, never followed.
+ */
+struct ObjectLightSlot {
+    const void *key {nullptr};
+    float weight {0.0f};
+};
+
+/** Weight change per second of a light flagged fading (K2: 3.0/s). */
+constexpr float kObjectLightFadeRate = 3.0f;
+
+/**
+ * K2 behaviour: advance an object's light set by dt towards the wanted
+ * lights (best first).
+ *
+ * - A light in the set that is still wanted: a fading one gains
+ *   dt * kObjectLightFadeRate (capped at 1); another goes to 1.
+ * - A light in the set that is no longer wanted: a fading one loses
+ *   dt * kObjectLightFadeRate and leaves the set at 0, keeping its place
+ *   until then; another leaves at once.
+ * - Then newly wanted lights join at weight 0, while the set is smaller
+ *   than maxLights.
+ */
+void updateObjectLightSlots(std::vector<ObjectLightSlot> &slots,
+                            const std::vector<const void *> &wanted,
+                            const std::function<bool(const void *)> &isFading,
+                            float dt,
+                            int maxLights = graphics::kMaxObjectLights);
 
 /** Fall-off of an object light of the given radius at distance. */
 float objectLightAttenuation(float radius, float distance);

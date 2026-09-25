@@ -25,6 +25,7 @@
 #include "../animeventlistener.h"
 #include "../animproperties.h"
 #include "../node.h"
+#include "../objectlights.h"
 #include "../types.h"
 
 #include "dummy.h"
@@ -247,6 +248,13 @@ private:
 
     std::vector<graphics::MaterialLight> _objectLights;
     bool _objectLightsValid {false};
+
+public:
+    /** This object's light set with fade weights (see updateObjectLightSlots). */
+    std::vector<ObjectLightSlot> &objectLightSlots() { return _objectLightSlots; }
+
+private:
+    std::vector<ObjectLightSlot> _objectLightSlots;
 
     void buildNodeTree(graphics::ModelNode &node, SceneNode &parent);
 

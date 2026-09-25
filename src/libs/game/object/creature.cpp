@@ -1848,12 +1848,22 @@ void Creature::damage(
     }
 }
 
+uint32_t Creature::encounterId() const {
+    if (_encounterId != script::kObjectInvalid) {
+        return _encounterId;
+    }
+    // Loaded from a save: the encounter link travels in ReoneEncounter.
+    auto saved = savedReference("ReoneEncounter");
+    return saved && saved->type() == ObjectType::Encounter ? saved->id() : script::kObjectInvalid;
+}
+
 void Creature::notifyEncounterGone(bool died) {
-    if (_encounterNotified || _encounterId == script::kObjectInvalid) {
+    uint32_t encounterObject = encounterId();
+    if (_encounterNotified || encounterObject == script::kObjectInvalid) {
         return;
     }
     _encounterNotified = true;
-    if (auto encounter = _game.getObjectById<Encounter>(_encounterId)) {
+    if (auto encounter = _game.getObjectById<Encounter>(encounterObject)) {
         encounter->onSpawnedCreatureGone(died);
     }
 }
@@ -3965,12 +3975,9 @@ glm::vec3 Creature::chooseSideStep(const Uniwalk &uni, const glm::vec3 &desired,
     };
     float leftScore = scoreSide(left);
     float rightScore = scoreSide(right);
-    // Keep right on a tie. A repeated attempt without progress tries the
-    // other side first.
-    bool goRight = rightScore >= leftScore;
-    if (_sideStepCount % 2 == 1) {
-        goRight = !goRight;
-    }
+    // K2 behaviour: the higher score wins, and a tie goes to the side this
+    // creature remembers.
+    bool goRight = rightScore == leftScore ? !_passLeft : rightScore > leftScore;
     glm::vec2 side = goRight ? right : left;
     return glm::vec3(side, 0.0f);
 }
@@ -4044,6 +4051,55 @@ glm::vec3 Creature::computeCreatureAvoidance(const glm::vec3 &forward3) const {
     return glm::vec3(force, 0.0f);
 }
 
+void Creature::registerBump() {
+    // K2 behaviour: count a tick whose step something blocked.
+    if (_stepBlockCreature == script::kObjectInvalid && !_stepBlockStatic) {
+        return;
+    }
+    ++_bumpCount;
+    if (_bumpCount > kMaxBumps) {
+        _bumpGiveUp = true;
+        return;
+    }
+    if (_stepBlockCreature == script::kObjectInvalid) {
+        return;
+    }
+    auto blocker = _game.getObjectById(_stepBlockCreature);
+    if (!blocker) {
+        return;
+    }
+    // The same creature again, still where it was: no way round.
+    constexpr float kSameSpot2 = 0.00001f;
+    if (_stepBlockCreature == _lastBumpCreature &&
+        glm::distance2(blocker->position(), _lastBumpCreaturePosition) <= kSameSpot2) {
+        _bumpGiveUp = true;
+        return;
+    }
+    _lastBumpCreature = _stepBlockCreature;
+    _lastBumpCreaturePosition = blocker->position();
+}
+
+void Creature::rememberPassSide() {
+    // K2 behaviour: after a detour the walker remembers the opposite of the
+    // side it started from. The creature it bumped takes the walker's new
+    // side when the two face each other, and the opposite side when they
+    // face the same way.
+    _passLeft = !_passLeft;
+    if (_stepBlockCreature == script::kObjectInvalid) {
+        return;
+    }
+    auto blocker = _game.getObjectById<Creature>(_stepBlockCreature);
+    if (!blocker) {
+        return;
+    }
+    float mine = getFacing();
+    float theirs = blocker->getFacing();
+    glm::vec2 myHeading(-glm::sin(mine), glm::cos(mine));
+    glm::vec2 theirHeading(-glm::sin(theirs), glm::cos(theirs));
+    bool sameWay = glm::dot(myHeading, theirHeading) >= 0.0f;
+    blocker->setPassesOnLeft(sameWay ? !_passLeft : _passLeft);
+}
+
 glm::vec3 Creature::computeSteeringForce(const Uniwalk &uni, const glm::vec3 &next, float dt) {
     glm::vec3 desiredForce(glm::vec2(next - _position), 0.0f);
     if (glm::length2(desiredForce) > 1e-8f) {
@@ -4067,7 +4123,9 @@ glm::vec3 Creature::computeSteeringForce(const Uniwalk &uni, const glm::vec3 &ne
         }
         desiredForce = glm::vec3(0.0f);
     } else if (noProgress) {
+        registerBump();
         _stuckForce = chooseSideStep(uni, desiredForce, keepoutForce);
+        rememberPassSide();
         _sideStepTime = kSideStepSeconds;
         ++_sideStepCount;
         // Turn at once: the smoothing below would otherwise spend most of the
@@ -4121,6 +4179,27 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         _sideStepCount = 0;
         _navBestDistance = FLT_MAX;
         _navNoProgressTime = 0.0f;
+    }
+    // K2 behaviour: the bump count starts again when the destination moves
+    // 0.1 m or more (K2 replans then).
+    constexpr float kBumpDestinationChange2 = 0.01f;
+    if (glm::distance2(dest, _bumpDestination) >= kBumpDestinationChange2) {
+        _bumpDestination = dest;
+        _bumpCount = 0;
+        _lastBumpCreature = script::kObjectInvalid;
+        _bumpGiveUp = false;
+    }
+    if (_bumpGiveUp) {
+        // Give up the walk, reported like repeated path failures.
+        _bumpGiveUp = false;
+        _bumpCount = 0;
+        _lastBumpCreature = script::kObjectInvalid;
+        _navNoProgressTime = 0.0f;
+        _navBestDistance = FLT_MAX;
+        setMovementType(Creature::MovementType::None);
+        clearPath();
+        _pathRequestFailures = kMaxPathRequestFailures;
+        return false;
     }
 
     // Stop if we reached the destination.

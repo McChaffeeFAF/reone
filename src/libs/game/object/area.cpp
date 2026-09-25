@@ -1404,16 +1404,26 @@ void Area::update(float dt) {
         return;
     }
     Object::update(dt);
+    // K2 behaviour: queued script events run right after each object's
+    // update, so an event signalled by an object's scripts runs before the
+    // next object updates.
+    auto &events = _game.scriptEvents();
+    events.runDue();
 
     refreshPathBarriers();
     // Update can create new objects, so iterate with indices.
     for (size_t i = 0; i < _objects.size(); ++i) {
         _objects[i]->update(dt);
+        events.runDue();
     }
     updateLeaderTriggerOccupancy();
+    events.runDue();
     updatePerception(dt);
+    events.runDue();
     updateMessageBus();
+    events.runDue();
     updateHeartbeat(dt);
+    events.runDue();
     updateCombatMusic(dt);
 }
 
@@ -1527,12 +1537,15 @@ bool Area::moveCreature(const std::shared_ptr<Creature> &creature, const glm::ve
         dest.y += newDir.y * speedDt;
 
         if (sceneGraph.testWalk(origin, dest, creature.get(), collision)) {
+            creature->recordStepBlock(script::kObjectInvalid, true);
             return false;
         }
     }
+    creature->recordStepBlock(script::kObjectInvalid, obstructed);
 
     CreatureCollision creatureCollision;
     if (findCreatureCollision(*creature, origin, dest, creatureCollision)) {
+        creature->recordStepBlock(creatureCollision.creature->id(), obstructed);
         glm::vec2 movement(glm::vec2(dest) - glm::vec2(origin));
         glm::vec2 contact(glm::vec2(origin) + movement * creatureCollision.time);
         glm::vec2 remaining(movement * (1.0f - creatureCollision.time));

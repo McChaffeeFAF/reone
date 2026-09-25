@@ -17,6 +17,7 @@
 
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/cutsceneattack.h"
+#include "reone/game/action/barkstring.h"
 #include "reone/game/action/docommand.h"
 #include "reone/game/action/jumptolocation.h"
 #include "reone/game/action/jumptoobject.h"
@@ -1463,29 +1464,13 @@ struct ObjectsInShape : public EngineType {
     size_t next {0}; // first index Next looks at: one past the last result
 };
 
-static bool checkShapeLineOfSight(const glm::vec3 &from, const Object &object, ISceneGraph &sceneGraph) {
-    const float kLineOfSightHeight = 1.7f;
-    glm::vec3 origin(from);
-    origin.z += kLineOfSightHeight;
-    glm::vec3 dest(object.position());
-    dest.z += kLineOfSightHeight;
-    if (glm::distance2(origin, dest) < 1e-6f) {
-        return true;
-    }
-    Collision collision;
-    if (sceneGraph.testLineOfSight(origin, dest, collision)) {
-        return collision.user == &object ||
-               glm::distance2(origin, dest) <= glm::distance2(origin, collision.intersection);
-    }
-    return true;
-}
-
 static ShapeQuery makeShapeQuery(const std::vector<Variable> &args, const RoutineContext &ctx) {
     ShapeQuery query;
     query.shape = getInt(args, 0);
     query.size = getFloat(args, 1);
     auto lTarget = getLocationArgument(args, 2);
-    query.lineOfSight = getIntOrElse(args, 3, 0) != 0;
+    // K2 behaviour: bLineOfSight (argument 3) is read but never used, so
+    // nothing in a shape is occluded.
     query.objectFilter = getIntOrElse(args, 4, static_cast<int>(ObjectType::Creature));
     query.origin = getVectorOrElse(args, 5, glm::vec3(0.0f, 0.0f, 0.0f));
     query.target = lTarget ? lTarget->position() : glm::vec3(0.0f);
@@ -1523,10 +1508,6 @@ static uint32_t nextObjectInShape(ObjectsInShape &state, const ShapeQuery &query
             continue;
         }
         if (!shapeContains(query, position)) {
-            continue;
-        }
-        if (query.lineOfSight &&
-            !checkShapeLineOfSight(shapeLineOfSightOrigin(query), *object, area.graph())) {
             continue;
         }
         state.next = index + 1;
@@ -1594,55 +1575,22 @@ static Variable GetNextObjectInShape(const std::vector<Variable> &args, const Ro
     return Variable::ofObject(script::kObjectInvalid);
 }
 
-// EventSpellCastAt: run the target's OnSpellCastAt script, which reads the
-// caster, spell and harmfulness back through GetLastSpellCaster and friends.
-static void signalSpellCastAt(const RoutineContext &ctx, Object &target, const Event &event) {
-    std::string script;
-    if (auto creature = dyn_cast<Creature>(&target)) {
-        script = creature->getOnSpellAt();
-    } else if (auto door = dyn_cast<Door>(&target)) {
-        script = door->getOnSpellCastAt();
-    } else if (auto placeable = dyn_cast<Placeable>(&target)) {
-        script = placeable->getOnSpellCastAt();
-    }
-    if (script.empty()) {
-        return;
-    }
-    auto objects = event.objects();
-    uint32_t caster = objects.empty() ? kObjectInvalid : objects.front();
-    if (caster == kObjectSelf) {
-        caster = kObjectInvalid;
-    }
-    const auto &integers = event.integers();
-    int spell = integers.size() > 0 ? integers[0] : -1;
-    int harmful = integers.size() > 1 ? integers[1] : 0;
-    ctx.game.scriptRunner().run(
-        script,
-        {{script::ArgKind::Caller, Variable::ofObject(target.id())},
-         {script::ArgKind::LastSpellCaster, Variable::ofObject(caster)},
-         {script::ArgKind::LastSpell, Variable::ofInt(spell)},
-         {script::ArgKind::LastSpellHarmful, Variable::ofInt(harmful)}});
-}
-
 static Variable SignalEvent(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto oObject = getObject(args, 0, ctx);
     auto evToRun = getEvent(args, 1);
 
-    // Transform
-
     // Execute
+    // K2 behaviour: the event is queued, due now, and runs on the next drain
+    // of the script event queue, after the signalling script has finished.
     debug(str(boost::format("Event signalled: %s %s") % oObject->tag() % evToRun->number()), LogChannel::Script);
-
-    if (evToRun->kind() == EventKind::SpellCastAt) {
-        signalSpellCastAt(ctx, *oObject, *evToRun);
-        return Variable::ofNull();
+    uint32_t caller = kObjectInvalid;
+    if (const Variable *self = ctx.execution.findArg(ArgKind::Caller)) {
+        if (self->objectId != kObjectSelf && ctx.game.getObjectById(self->objectId)) {
+            caller = self->objectId;
+        }
     }
-
-    ctx.game.scriptRunner().run(
-        oObject->getOnUserDefined(),
-        {{script::ArgKind::Caller, Variable::ofObject(oObject->id())},
-         {script::ArgKind::UserDefinedEventNumber, Variable::ofInt(evToRun->number())}});
+    ctx.game.scriptEvents().signal(oObject->id(), caller, evToRun);
 
     return Variable::ofNull();
 }
@@ -4001,7 +3949,11 @@ static Variable GetAttemptedAttackTarget(const std::vector<Variable> &args, cons
 
 static Variable GetTypeFromTalent(const std::vector<Variable> &args, const RoutineContext &ctx) {
     auto tTalent = getTalentOrNull(args, 0);
-    return Variable::ofInt(static_cast<int>(tTalent ? tTalent->type() : TalentType::Invalid));
+    // K2 behaviour: an invalid talent's type is -1.
+    if (!tTalent || tTalent->type() == TalentType::Invalid) {
+        return Variable::ofInt(-1);
+    }
+    return Variable::ofInt(static_cast<int>(tTalent->type()));
 }
 
 static Variable GetIdFromTalent(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6125,7 +6077,7 @@ static Variable BarkString(const std::vector<Variable> &args, const RoutineConte
     if (text.empty()) {
         return Variable::ofNull();
     }
-    float duration = std::max(3.0f, 0.07f * static_cast<float>(text.size()));
+    float duration = barkDuration(text);
     info(str(boost::format("BarkString: %s: %s") % (oCreature ? oCreature->tag() : std::string("(general)")) % text));
     ctx.game.setBarkBubbleText(text, duration);
     return Variable::ofNull();

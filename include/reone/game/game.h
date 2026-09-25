@@ -64,6 +64,7 @@
 #include "journal.h"
 #include "location.h"
 #include "messagelog.h"
+#include "scripteventqueue.h"
 #include "object/area.h"
 #include "object/camera/animated.h"
 #include "object/camera/dialog.h"
@@ -287,6 +288,8 @@ public:
     FloatingText &floatingText() { return _floatingText; }
     VisualEffectPresenter &visualEffectPresenter() { return _visualEffectPresenter; }
     ScriptRunner &scriptRunner() { return *_scriptRunner; }
+    ScriptEventQueue &scriptEvents() { return _scriptEvents; }
+    const ScriptEventQueue &scriptEvents() const { return _scriptEvents; }
     Map &map() { return *_map; }
     script::IRoutines &routines() { return *_routines; }
 
@@ -1203,6 +1206,7 @@ private:
 
     std::unique_ptr<script::IRoutines> _routines;
     std::unique_ptr<ScriptRunner> _scriptRunner;
+    ScriptEventQueue _scriptEvents {*this};
 
     // END Services
 

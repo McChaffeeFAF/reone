@@ -1008,7 +1008,9 @@ void Game::tick(float dt) {
         updatedModule->update(dt);
         _combat.update(dt);
         if (_module == updatedModule && _runtimeSessionGeneration == generation) {
-            // Natural regeneration (eval/spec/regeneration.md).
+            _scriptEvents.runDue();
+            // Natural regeneration (eval/spec/regeneration.md), on the state
+            // this tick's events left.
             _regeneration.update(dt);
         }
         if (_module == updatedModule && _runtimeSessionGeneration == generation) {
@@ -1788,6 +1790,7 @@ void Game::retireRuntimeSession() {
         finalizeSaveRequest(request, std::move(cancelled));
     }
     ++_runtimeSessionGeneration;
+    _scriptEvents.clear();
     _globalFade.resetSession();
     _dialogFade.resetSession();
     disableVideoEffect();
@@ -4618,6 +4621,10 @@ void Game::tickMiniGame(float dt) {
     auto objects = _miniGameObjects;
     for (auto &object : objects) {
         object->update(dt);
+        if (_miniGame.get() != session) {
+            return;
+        }
+        _scriptEvents.runDue();
         if (_miniGame.get() != session) {
             return;
         }

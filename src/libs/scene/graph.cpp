@@ -177,7 +177,7 @@ void SceneGraph::updatePresentation(float dt) {
     cullRoots();
     refresh();
     updateLighting();
-    updateObjectLighting();
+    updateObjectLighting(dt);
     updateShadowLight(dt);
     updateFlareLights();
     updateSounds();
@@ -269,7 +269,7 @@ static void collectObjectLightSources(SceneNode &node,
     }
 }
 
-void SceneGraph::updateObjectLighting() {
+void SceneGraph::updateObjectLighting(float dt) {
     // Every light of every enabled model is a candidate, culled or not: a
     // light in a room behind the camera still lights a character in view.
     std::vector<LightSceneNode *> lightNodes;
@@ -282,12 +282,31 @@ void SceneGraph::updateObjectLighting() {
             continue;
         }
         glm::vec3 center = root->getWorldCenterOfAABB();
-        std::vector<MaterialLight> lights;
+        // K2 behaviour: the object keeps its own light set; lights flagged
+        // fading fade in and out of it (see updateObjectLightSlots).
+        std::vector<const void *> wanted;
         for (int index : selectObjectLights(sources, center)) {
-            const auto &source = sources[index];
+            wanted.push_back(lightNodes[index]);
+        }
+        auto indexOf = [&lightNodes](const void *key) {
+            auto it = std::find(lightNodes.begin(), lightNodes.end(), key);
+            return it == lightNodes.end() ? -1 : static_cast<int>(it - lightNodes.begin());
+        };
+        auto &slots = root->objectLightSlots();
+        // A light that is gone from the scene leaves the set at once.
+        slots.erase(std::remove_if(slots.begin(), slots.end(), [&indexOf](const auto &slot) {
+            return indexOf(slot.key) < 0;
+        }), slots.end());
+        updateObjectLightSlots(slots, wanted, [&](const void *key) {
+            int index = indexOf(key);
+            return index >= 0 && lightNodes[index]->modelNode().light()->fading;
+        }, dt);
+        std::vector<MaterialLight> lights;
+        for (const auto &slot : slots) {
+            const auto &source = sources[indexOf(slot.key)];
             MaterialLight light;
             light.position = source.position;
-            light.color = source.multiplier * source.color;
+            light.color = slot.weight * source.multiplier * source.color;
             light.radius = source.radius;
             light.ambientOnly = source.ambientOnly;
             lights.push_back(std::move(light));

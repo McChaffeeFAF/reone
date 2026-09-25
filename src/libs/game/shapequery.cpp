@@ -138,17 +138,6 @@ bool shapeFilterAccepts(int filter, int objectType) {
     return objectType > 0 && objectType <= 512 && (filter & objectType) != 0;
 }
 
-glm::vec3 shapeLineOfSightOrigin(const ShapeQuery &query) {
-    switch (query.shape) {
-    case kShapeSpellCylinder:
-    case kShapeCone:
-    case kShapeSpellCone:
-        return query.origin;
-    default:
-        return query.target;
-    }
-}
-
 } // namespace game
 
 } // namespace reone

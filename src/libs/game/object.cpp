@@ -288,7 +288,7 @@ void Object::deserializeRuntimeState(
     if (gff.readDword(lastDamagerId, "LastDamager")) {
         _savedLastDamagerId = lastDamagerId;
     }
-    static const std::array<std::string_view, 8> referenceFields {
+    static const std::array<std::string_view, 9> referenceFields {
         "AreaId",
         "CreatorId",
         "LastAttacker",
@@ -296,6 +296,7 @@ void Object::deserializeRuntimeState(
         "LastPerceived",
         "MasterID",
         "OwnerId",
+        "ReoneEncounter",
         "TargetId",
     };
     for (auto field : referenceFields) {

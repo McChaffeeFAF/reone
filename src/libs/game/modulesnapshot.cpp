@@ -7,6 +7,7 @@
  * (at your option) any later version.
  */
 
+#include "reone/game/scripteventqueue.h"
 #include "reone/game/modulesnapshot.h"
 
 #include <cmath>
@@ -697,10 +698,7 @@ std::optional<SerializedScriptSituation> exportScriptSituation(
         case script::VariableType::Event: {
             auto event = std::dynamic_pointer_cast<Event>(value.engineType);
             if (!event) { error = "live VM event has an unsupported engine value"; return std::nullopt; }
-            SavedScriptEvent payload;
-            payload.type = static_cast<uint16_t>(event->number());
-            payload.integers = event->integers(); payload.floats = event->floats(); payload.strings = event->strings();
-            for (auto id : event->objects()) payload.objects.emplace_back(id);
+            SavedScriptEvent payload = savedScriptEventOf(*event);
             saved.type = static_cast<int8_t>(SavedVmStackType::Event); saved.payload = std::move(payload); break;
         }
         case script::VariableType::Location: {
@@ -1135,6 +1133,16 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeCreature(
     } else {
         removeSaveField(*result, "ObjectId");
     }
+    // Ours: K2 does not save a spawned creature's link to its encounter.
+    // Reone keeps it, so the encounter still exhausts and resets after a load.
+    {
+        auto encounter = _game.getObjectById(creature.encounterId());
+        if (encounter && ids.contains(*encounter)) {
+            put(*result, Gff::Field::newDword("ReoneEncounter", ids.objectId(*encounter)));
+        } else {
+            removeSaveField(*result, "ReoneEncounter");
+        }
+    }
     putTransform(*result, creature);
     const auto direction = glm::vec3(
         -std::sin(creature.getFacing()), std::cos(creature.getFacing()), 0.0f);
@@ -1453,6 +1461,16 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeEncounter(
     }
     put(*result, Gff::Field::newList("AreaList", std::move(areaList)));
 
+    // Chosen but unplaced creatures (K2 SpawnList).
+    std::vector<std::shared_ptr<Gff>> spawnList;
+    for (size_t index = 0; index < encounter._pendingSpawns.size(); ++index) {
+        float cr = index < encounter._pendingSpawnCRs.size() ? encounter._pendingSpawnCRs[index] : 0.0f;
+        spawnList.push_back(Gff::Builder().type(0)
+            .field(Gff::Field::newResRef("SpawnResRef", encounter._pendingSpawns[index]))
+            .field(Gff::Field::newFloat("SpawnCR", cr)).build());
+    }
+    put(*result, Gff::Field::newList("SpawnList", std::move(spawnList)));
+
     std::vector<std::shared_ptr<Gff>> creatures;
     for (const auto &creature : encounter._creatures) {
         creatures.push_back(Gff::Builder().type(0)
@@ -1765,6 +1783,20 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildIfo(
     appendOwner(_game._party.player());
     appendOwner(_game._party.actualPlayer());
     for (const auto &creature : module._limboCreatures) appendOwner(creature);
+    // Queued script events (SignalEvent) not yet run.
+    for (const auto &entry : _game._scriptEvents.entries()) {
+        const uint64_t millisecondsPerDay = _game.millisecondsPerWorldDay();
+        SavedEventRecord event;
+        event.day = static_cast<uint32_t>(entry.dueMilliseconds / millisecondsPerDay);
+        event.time = static_cast<uint32_t>(entry.dueMilliseconds % millisecondsPerDay);
+        event.object = SavedObjectReference::fromRuntimeId(entry.target);
+        event.caller = entry.caller == script::kObjectInvalid
+                           ? SavedObjectReference {}
+                           : SavedObjectReference::fromRuntimeId(entry.caller);
+        event.eventId = static_cast<uint32_t>(SavedEventType::SignalEvent);
+        event.payload = savedScriptEventOf(*entry.event);
+        eventSnapshot.push_back(std::move(event));
+    }
     std::stable_sort(
         eventSnapshot.begin(), eventSnapshot.end(),
         [](const SavedEventRecord &left, const SavedEventRecord &right) {

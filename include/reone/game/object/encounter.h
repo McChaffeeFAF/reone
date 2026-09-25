@@ -97,6 +97,15 @@ public:
     int numberSpawned() const { return _savedRuntimeState.numberSpawned; }
     /** Creatures chosen by the trigger but not placed yet. */
     const std::vector<std::string> &pendingSpawns() const { return _pendingSpawns; }
+    /** Whether the reset timer is running (exhausted, waiting to re-arm). */
+    bool isResetPending() const { return _resetPending; }
+
+    /**
+     * K2 behaviour: free walkable ground for a creature near \p origin. The
+     * point itself, then square rings from 1 m out, growing by \p radius,
+     * up to 20 m. Returns false when nothing is free.
+     */
+    bool findSpawnSpot(const Creature &creature, const glm::vec3 &origin, float radius, glm::vec3 &spot) const;
 
     /**
      * A creature this encounter spawned died (died=true) or was removed
@@ -154,11 +163,15 @@ private:
     std::set<uint32_t> _occupants;
 
     // Spawning runtime (not serialized beyond _savedRuntimeState).
+    // The queue of chosen, unplaced creatures is saved (SpawnList); the
+    // spawn-point rotation is not, as in K2.
     std::vector<std::string> _pendingSpawns;
+    std::vector<float> _pendingSpawnCRs;
     int _pendingTotal {0};
-    int _spawnedThisRun {0};
+    int _spawnPointIndex {0};
+    int _spawnPointCount {0};
+    // Reset timer: runs from LastSpawnDay/LastSpawnTime, which are saved.
     bool _resetPending {false};
-    float _resetTimer {0.0f};
 
     void runEnteredScript(uint32_t entering);
     void runExitScript(uint32_t exiting);
@@ -168,6 +181,7 @@ private:
     void checkTrigger(uint32_t entering);
     void spawnNext();
     void updateReset(float dt);
+    float spawnCR(const std::string &resRef) const;
 
     void deserializeAll(
         const resource::Gff &gff,

@@ -188,6 +188,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/equipmentrules.h
     ${GAME_INCLUDE_DIR}/experience.h
     ${GAME_INCLUDE_DIR}/event.h
+    ${GAME_INCLUDE_DIR}/scripteventqueue.h
     ${GAME_INCLUDE_DIR}/runtimeref.h
     ${GAME_INCLUDE_DIR}/footstepsounds.h
     ${GAME_INCLUDE_DIR}/floatingtext.h
@@ -513,6 +514,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/effect.cpp
     ${GAME_SOURCE_DIR}/effect/source.cpp
     ${GAME_SOURCE_DIR}/event.cpp
+    ${GAME_SOURCE_DIR}/scripteventqueue.cpp
     ${GAME_SOURCE_DIR}/equipmentoperation.cpp
     ${GAME_SOURCE_DIR}/equipmentrules.cpp
     ${GAME_SOURCE_DIR}/experience.cpp

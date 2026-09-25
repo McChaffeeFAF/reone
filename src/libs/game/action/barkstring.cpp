@@ -29,7 +29,7 @@ void BarkStringAction::execute(std::shared_ptr<Action> self, Object &actor, floa
     // The bark bubble, timed as BarkString times it.
     std::string text = _services.resource.strings.getText(_strRef);
     if (!text.empty()) {
-        float duration = std::max(3.0f, 0.07f * static_cast<float>(text.size()));
+        float duration = barkDuration(text);
         _game.setBarkBubbleText(text, duration);
     }
     complete();
