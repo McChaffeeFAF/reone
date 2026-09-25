@@ -224,6 +224,15 @@ void Area::loadARE(const resource::generated::ARE &are) {
     // K1 has no day/night cycle (spec/c04_audio.md); IsNight alone selects
     // the night tracks, and no K1 area sets it.
     _musicState.setNightArea(are.IsNight != 0);
+    _roomAmbientScale.clear();
+    for (const auto &room : are.Rooms) {
+        _roomAmbientScale[boost::to_lower_copy(room.RoomName)] = std::clamp(room.AmbientScale, 0.0f, 1.0f);
+    }
+}
+
+float Area::roomAmbientScale(const std::string &room) const {
+    auto it = _roomAmbientScale.find(boost::to_lower_copy(room));
+    return it != _roomAmbientScale.end() ? it->second : 1.0f;
 }
 
 void Area::loadBehaviourFlags(const resource::generated::ARE &are) {
@@ -416,6 +425,13 @@ static AreaMusic::Track trackFromTable(resource::ITwoDAs &twoDas, const char *ta
     std::shared_ptr<TwoDA> twoDa(twoDas.get(table));
     if (twoDa && row < twoDa->getRowCount()) {
         track.resRef = boost::to_lower_copy(twoDa->getString(row, "resource"));
+        for (const char *column : {"stinger1", "stinger2", "stinger3"}) {
+            std::string stinger(boost::to_lower_copy(twoDa->getString(row, column)));
+            if (stinger.empty()) {
+                break;
+            }
+            track.stingers.push_back(std::move(stinger));
+        }
     }
     return track;
 }
@@ -512,6 +528,13 @@ void Area::updateCombatMusic(float dt) {
     if (_musicState.isBattlePlaying()) {
         _musicState.setBattlePlaying(false);
         refreshMusic();
+        // K2 behaviour: the end of battle music plays a stinger, chosen at
+        // random among the battle track's (presentation only).
+        const auto &stingers = _musicState.battleTrack().stingers;
+        if (!stingers.empty() && _game.module() && _game.module()->area().get() == this) {
+            int pick = cosmeticRandomInt(0, static_cast<int>(stingers.size()) - 1);
+            _game.playSoundCue("stinger", stingers[pick], std::nullopt, audio::AudioType::Music);
+        }
     }
 }
 

@@ -17,6 +17,9 @@
 
 #pragma once
 
+#include <deque>
+#include <optional>
+
 #include "presentationpointer.h"
 
 #include "reone/audio/source.h"
@@ -454,6 +457,47 @@ public:
 
     GlobalFade &globalFade() { return _globalFade; }
     const GlobalFade &globalFade() const { return _globalFade; }
+    /**
+     * Presentation sound cue: plays a clip (positional when a position is
+     * given) and records which clip was chosen and at which tick, so headless
+     * runs can check sound selection. Never changes simulation state.
+     */
+    struct SoundCue {
+        uint64_t tick {0};
+        std::string category;
+        std::string resRef;
+    };
+    std::shared_ptr<audio::AudioSource> playSoundCue(
+        const std::string &category,
+        const std::string &resRef,
+        std::optional<glm::vec3> position = std::nullopt,
+        audio::AudioType type = audio::AudioType::Sound,
+        bool loop = false,
+        float gain = 1.0f);
+    /** Records a cue whose clip the caller plays itself. */
+    void recordSoundCue(const std::string &category, const std::string &resRef);
+    const std::deque<SoundCue> &soundCues() const { return _soundCues; }
+    void fadeOutSoundCue(std::shared_ptr<audio::AudioSource> source, float seconds) { fadeOutAudio(std::move(source), seconds); }
+
+    // Video effects (videoeffects.2da): presentation only.
+    struct VideoEffect {
+        int row {-1};
+        bool saturation {false};
+        glm::vec3 modulation {1.0f};
+        float saturationAmount {0.0f};
+        bool scanNoise {false};
+    };
+    /** EnableVideoEffect: sticky until DisableVideoEffect or a conversation end. */
+    void enableVideoEffect(int row);
+    void disableVideoEffect();
+    /** A dialog node's CamVidEffect: a row applies, -1 clears unless a script effect is on. */
+    void applyDialogVideoEffect(int row);
+    const VideoEffect &videoEffect() const { return _videoEffect; }
+    bool scriptVideoEffect() const { return _scriptVideoEffect; }
+
+    /** The conversation's own fade layer, driven by dialog node fades. */
+    GlobalFade &dialogFade() { return _dialogFade; }
+    const GlobalFade &dialogFade() const { return _dialogFade; }
 
     void pauseConversation();
     void resumeConversation();
@@ -481,14 +525,6 @@ public:
      * other way round.
      */
     void refreshAreaMusic();
-
-    /**
-     * EnableVideoEffect / DisableVideoEffect (K2 behaviour, c11_data.md):
-     * the videoeffects.2da row a script holds on the screen, or -1. It is
-     * not saved. Drawing it belongs to the dialog-camera video effects.
-     */
-    int scriptVideoEffect() const { return _scriptVideoEffect; }
-    void setScriptVideoEffect(int row) { _scriptVideoEffect = row < 0 ? -1 : row; }
 
     /** SetMusicVolume: 0.0-1.0 scale on the music from now on. */
     void setMusicVolume(float volume);
@@ -1063,6 +1099,18 @@ private:
     uint64_t _clicksBlockedUntilMilliseconds {0};
     bool _timingDiscontinuity {false};
     GlobalFade _globalFade;
+    GlobalFade _dialogFade;
+    VideoEffect _videoEffect;
+    std::deque<SoundCue> _soundCues;
+    float _ambientRoomScale {1.0f};
+    void updateAmbientRoomScale(float dt);
+
+public:
+    float ambientRoomScale() const { return _ambientRoomScale; }
+
+private:
+    bool _scriptVideoEffect {false};
+    void setVideoEffectRow(int row);
     GlobalFade::ArrivalTicket _fadeArrival;
     std::weak_ptr<Module> _fadeArrivalModule;
     std::set<std::string> _moduleNames;
@@ -1250,7 +1298,6 @@ private:
     std::string _musicResRef;
     std::shared_ptr<audio::AudioSource> _music;
     float _musicVolumeScale {1.0f}; /**< SetMusicVolume */
-    int _scriptVideoEffect {-1};    /**< EnableVideoEffect */
 
     // The area's ambient bed (a looping sound, volume 0-100).
     std::string _ambientResRef;
@@ -1398,7 +1445,7 @@ private:
 
     void renderScene();
     void renderGUI();
-    void renderGlobalFade();
+    void renderFade(const GlobalFade &fade);
     void settleFadeArrival();
     void renderDeveloperOverlay();
     void renderDeveloperBanner();

@@ -45,6 +45,12 @@ std::unique_ptr<Dialog> Dialogs::loadDialog(const resource::generated::DLG &dlg)
     dialog->animatedCutscene = dlg.AnimatedCut;
     dialog->conversationType = static_cast<ConversationType>(dlg.ConversationType);
     dialog->computerType = static_cast<ComputerType>(dlg.ComputerType);
+    dialog->unequipItems = dlg.UnequipItems != 0;
+    dialog->unequipHItem = dlg.UnequipHItem != 0;
+    dialog->oldHitCheck = dlg.OldHitCheck != 0;
+    dialog->delayEntry = dlg.DelayEntry;
+    dialog->delayReply = dlg.DelayReply;
+    dialog->ambientTrack = boost::to_lower_copy(dlg.AmbientTrack);
 
     for (auto &entry : dlg.EntryList) {
         dialog->entries.push_back(getEntryReply(entry));
@@ -103,6 +109,13 @@ Dialog::EntryReply Dialogs::getEntryReply(const resource::generated::DLG_EntryRe
     entry.cameraAngle = dlg.CameraAngle;
     entry.cameraAnimation = dlg.CameraAnimation;
     entry.camFieldOfView = dlg.CamFieldOfView;
+    entry.fadeType = dlg.FadeType;
+    entry.fadeColor = dlg.FadeColor;
+    entry.fadeDelay = dlg.FadeDelay;
+    entry.fadeLength = dlg.FadeLength;
+    entry.camVidEffect = dlg.CamVidEffect;
+    entry.camHeightOffset = dlg.CamHeightOffset;
+    entry.tarHeightOffset = dlg.TarHeightOffset;
 
     boost::to_lower(entry.speaker);
     boost::to_lower(entry.listener);

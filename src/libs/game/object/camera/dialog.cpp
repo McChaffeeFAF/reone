@@ -137,6 +137,14 @@ void DialogCamera::setVariant(Variant variant) {
     }
 }
 
+void DialogCamera::setHeightOffsets(float camera, float target) {
+    if (_cameraHeightOffset != camera || _targetHeightOffset != target) {
+        _cameraHeightOffset = camera;
+        _targetHeightOffset = target;
+        updateSceneNode();
+    }
+}
+
 void DialogCamera::updateSceneNode() {
     static glm::vec3 up(0.0f, 0.0f, 1.0f);
     static glm::vec3 down(0.0f, 0.0f, -1.0f);
@@ -207,6 +215,9 @@ void DialogCamera::updateSceneNode() {
         target += 0.25f * down;
         break;
     }
+    // Node offsets are plain height additions to the camera and its target.
+    eye.z += _cameraHeightOffset;
+    target.z += _targetHeightOffset;
 
     Collision collision;
     auto &scene = _services.scene.graphs.get(_sceneName);

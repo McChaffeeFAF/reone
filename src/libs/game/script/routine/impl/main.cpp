@@ -5300,11 +5300,8 @@ static Variable EnableVideoEffect(const std::vector<Variable> &args, const Routi
     // Load
     auto nEffectType = getInt(args, 0);
 
-    // Transform
-
-    // Execute
-    // The videoeffects.2da row stays on until DisableVideoEffect (c11_data.md).
-    ctx.game.setScriptVideoEffect(nEffectType);
+    // Execute: presentation only (videoeffects.2da row), sticky until disabled.
+    ctx.game.enableVideoEffect(nEffectType);
     return Variable::ofNull();
 }
 
@@ -5346,7 +5343,7 @@ static Variable StartNewModule(const std::vector<Variable> &args, const RoutineC
 
 static Variable DisableVideoEffect(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    ctx.game.setScriptVideoEffect(-1);
+    ctx.game.disableVideoEffect();
     return Variable::ofNull();
 }
 

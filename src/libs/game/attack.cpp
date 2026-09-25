@@ -18,6 +18,7 @@
 #include "reone/game/attack.h"
 
 #include "reone/game/animations.h"
+#include "reone/game/combatsounds.h"
 #include "reone/game/d20/feats.h"
 #include "reone/game/di/services.h"
 #include "reone/game/effect/acdecrease.h"
@@ -637,7 +638,41 @@ void AttackBuffer::signalAttack(
     Object &target) {
 
     addCombatFeedback(game, services, attacker, target, attack);
+    playAttackSounds(attack, game, services, attacker, target);
     applyEffects(attack, attacker, target, game);
+}
+
+void AttackBuffer::playAttackSounds(
+    const Attack &attack,
+    Game &game,
+    ServicesView &services,
+    Creature &attacker,
+    Object &target) {
+    // Presentation (K2 behaviour): a melee hit plays the weapon's sound for
+    // the target's material, a parried or deflected blow the parry sound.
+    // The attacker grunts (leader always, others 20%) and calls a critical.
+    if (attack.result == AttackResultType::CriticalHit) {
+        attacker.bark(resource::SoundSetEntry::CriticalHit, 100);
+    } else {
+        attacker.bark(static_cast<resource::SoundSetEntry>(
+                          static_cast<int>(resource::SoundSetEntry::AttackGrunt1) + cosmeticRandomInt(0, 2)),
+                      20);
+    }
+    if (attack.ranged) {
+        return;
+    }
+    auto &twoDas = services.resource.twoDas;
+    std::string family;
+    if (isAttackSuccessful(attack.result)) {
+        family = combatsounds::targetMaterial(twoDas, target);
+    } else if (attack.result == AttackResultType::Parried || attack.result == AttackResultType::Deflected) {
+        family = "parry";
+    } else {
+        return;
+    }
+    int row = combatsounds::weaponSoundRow(twoDas, attacker);
+    std::string sound(combatsounds::weaponSound(twoDas, row, family, cosmeticRandomInt(0, 1)));
+    game.playSoundCue("hit", sound, target.position() + glm::vec3(0.0f, 0.0f, 1.0f));
 }
 
 void AttackBuffer::signal(

@@ -93,6 +93,8 @@ void Conversation::start(const std::shared_ptr<Dialog> &dialog, const std::share
     }
     auto generation = ++_generation;
     _fadeDialog = std::move(admission);
+    // Each conversation starts with its own fade layer clear.
+    _game.dialogFade().resetSession();
     if (_dialog) {
         auto oldDialog = _dialog;
         auto oldOwner = _owner.resolve();
@@ -125,6 +127,14 @@ void Conversation::start(const std::shared_ptr<Dialog> &dialog, const std::share
         owner->setIsInConversation(true);
     }
 
+    if (_ambientTrack) {
+        _ambientTrack->stop();
+        _ambientTrack.reset();
+    }
+    if (!dialog->ambientTrack.empty()) {
+        // K2 behaviour: plays beside the area music, not instead of it.
+        _ambientTrack = _game.playSoundCue("dialogambient", dialog->ambientTrack, std::nullopt, AudioType::Music, /*loop=*/true);
+    }
     loadConversationBackground();
     loadCameraModel();
     onStart();
@@ -251,6 +261,19 @@ void Conversation::runScripts(const Dialog::EntryReply &node) {
     }
 }
 
+void Conversation::applyNodeFade(const Dialog::EntryReply &node) {
+    if (node.fadeType == 0) {
+        return;
+    }
+    // Types 1 and 4 fade out to the colour; every other type fades in from it.
+    bool out = node.fadeType == 1 || node.fadeType == 4;
+    _game.dialogFade().request(
+        out ? GlobalFade::Direction::Out : GlobalFade::Direction::In,
+        node.fadeDelay,
+        node.fadeLength,
+        node.fadeColor);
+}
+
 void Conversation::applyStatusSummaryEntries(const Dialog::EntryReply &node) {
     if (!node.quest.empty()) {
         _game.journal().addEntry(node.quest, static_cast<int>(node.questEntry));
@@ -295,6 +318,12 @@ void Conversation::end(bool normal) {
     }
     _game.globalFade().finishDialog(_fadeDialog);
     _fadeDialog.reset();
+    _game.dialogFade().resetSession();
+    _game.disableVideoEffect();
+    if (_ambientTrack) {
+        _game.fadeOutSoundCue(std::move(_ambientTrack), 0.5f);
+        _ambientTrack.reset();
+    }
     _paused = false;
     _entryEnded = true;
     _placeableCamera.reset();
@@ -377,6 +406,12 @@ void Conversation::cleanupForModuleTransition() {
     _oneLinerEnding = false;
     _game.globalFade().finishDialog(_fadeDialog);
     _fadeDialog.reset();
+    _game.dialogFade().resetSession();
+    _game.disableVideoEffect();
+    if (_ambientTrack) {
+        _game.fadeOutSoundCue(std::move(_ambientTrack), 0.5f);
+        _ambientTrack.reset();
+    }
     _paused = false;
     _entryEnded = true;
     _placeableCamera.reset();
@@ -418,6 +453,12 @@ void Conversation::loadEntry(int index, bool start) {
     // Entry publication consumes only the current handoff. An entry action
     // below can immediately replace this automatic reveal with its own fade.
     _game.globalFade().revealDialog(_fadeDialog);
+    applyNodeFade(*_currentEntry);
+    // A node framed by the dialog camera applies its video effect; an animated
+    // camera keeps whatever effect is showing.
+    if (_dialog->cameraModel.empty()) {
+        _game.applyDialogVideoEffect(_currentEntry->camVidEffect);
+    }
 
     // Run entry scripts. An entry action can start another conversation, which
     // replaces this one outright. Holding the dialogue keeps this entry and its
@@ -578,6 +619,7 @@ void Conversation::pickReply(int index) {
     const Dialog::EntryReply &reply = *_replies[index];
 
     applyStatusSummaryEntries(reply);
+    applyNodeFade(reply);
 
     // Run reply scripts
     auto dialog = _dialog;

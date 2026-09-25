@@ -501,6 +501,12 @@ std::string Game::dumpStateJson(float radius) const {
         fade["heldForDialog"] = _globalFade.heldForDialog();
         root["fade"] = std::move(fade);
     }
+    if (_dialogFade.opacity() > 0.0f) {
+        root["dialogFade"] = _dialogFade.opacity();
+    }
+    if (_videoEffect.row >= 0) {
+        root["videoEffect"] = _videoEffect.row;
+    }
     root["module"] = _module ? json::value(_module->name()) : json::value(nullptr);
     if (area) {
         root["area"] = area->tag().empty() ? area->name() : area->tag();

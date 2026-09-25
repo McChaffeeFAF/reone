@@ -203,6 +203,7 @@ private:
         int attackThreatBonus,
         int damageBonus);
     void resolveDamage(Object &target);
+    void playAttackSounds(const Attack &attack, Game &game, ServicesView &services, Creature &attacker, Object &target);
     void signalAttack(
         Attack &attack,
         Game &game,

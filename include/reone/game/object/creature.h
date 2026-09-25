@@ -433,6 +433,17 @@ public:
 
     std::shared_ptr<Item> getEquippedItem(int slot) const;
     CreatureWieldType getWieldType() const;
+    /**
+     * Conversation UnequipItems/UnequipHItem: hide the weapon models and the
+     * head item for a scene. Presentation only; equipment is unchanged.
+     */
+    void setSceneHiddenEquipment(bool weapons, bool headItem);
+    /** Plays a sound-set entry: always for the leader, by chance for others within 30 m. */
+    bool bark(resource::SoundSetEntry entry, int othersPercent);
+    /** Swing/clash/parry and body-fall model events; true when handled. */
+    bool playFoleyEvent(const std::string &name);
+    bool sceneHidesWeapons() const { return _sceneHideWeapons; }
+    bool sceneHidesHeadItem() const { return _sceneHideHeadItem; }
 
     const std::map<int, std::shared_ptr<Item>> &equipment() const { return _equipment; }
     std::vector<std::shared_ptr<Object>> ownedRuntimeObjects() const override;
@@ -1026,6 +1037,8 @@ private:
     std::string getBodyTextureName() const;
     std::string getHeadModelName() const;
 
+    bool _sceneHideWeapons {false};
+    bool _sceneHideHeadItem {false};
     std::string getMaskModelName() const;
     std::string getWeaponModelName(int slot) const;
 

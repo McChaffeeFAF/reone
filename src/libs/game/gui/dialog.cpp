@@ -271,9 +271,49 @@ std::shared_ptr<Animation> DialogGUI::getStuntParticipantAnimation(
                : nullptr;
 }
 
+void DialogGUI::hideSceneEquipment(const std::shared_ptr<Creature> &creature) {
+    if (!creature) {
+        return;
+    }
+    creature->setSceneHiddenEquipment(
+        creature->sceneHidesWeapons() || _dialog->unequipItems,
+        creature->sceneHidesHeadItem() || _dialog->unequipHItem);
+    bool listed = std::any_of(_sceneUnequipped.begin(), _sceneUnequipped.end(), [&creature](const auto &ref) {
+        return ref.resolve() == creature;
+    });
+    if (!listed) {
+        _sceneUnequipped.push_back(creature);
+    }
+}
+
+void DialogGUI::hideNodeParticipantsEquipment() {
+    // K2 behaviour: on every node, the owner, speaker and listener and the
+    // node's animated participants put weapons (and head items) away.
+    if (!_dialog->unequipItems && !_dialog->unequipHItem) {
+        return;
+    }
+    hideSceneEquipment(std::dynamic_pointer_cast<Creature>(owner()));
+    hideSceneEquipment(std::dynamic_pointer_cast<Creature>(_currentSpeaker.resolve()));
+    hideSceneEquipment(_game.party().player());
+    for (auto &anim : _currentEntry->animations) {
+        hideSceneEquipment(resolveParticipantCreature(anim.participant));
+    }
+}
+
+void DialogGUI::restoreSceneEquipment() {
+    // Shown again from whatever each creature has equipped now.
+    for (auto &ref : _sceneUnequipped) {
+        if (auto creature = ref.resolve()) {
+            creature->setSceneHiddenEquipment(false, false);
+        }
+    }
+    _sceneUnequipped.clear();
+}
+
 void DialogGUI::onLoadEntry() {
     restoreInactiveStuntParticipants();
     loadCurrentSpeaker();
+    hideNodeParticipantsEquipment();
     updateParticipantAnimations();
     updateCamera();
     repositionMessage();
@@ -404,6 +444,7 @@ void DialogGUI::updateCamera() {
         auto camera = area->getCamera<DialogCamera>(CameraType::Dialog);
         camera->setListenerPosition(listenerPosition);
         camera->setSpeakerPosition(speakerPosition);
+        camera->setHeightOffsets(_currentEntry->camHeightOffset, _currentEntry->tarHeightOffset);
         camera->setVariant(getRandomCameraVariant());
     } else {
         auto camera = area->getCamera<AnimatedCamera>(CameraType::Animated);
@@ -582,6 +623,7 @@ void DialogGUI::onFinish() {
         releaseStuntParticipants();
     }
     releaseHeldCutParticipants();
+    restoreSceneEquipment();
 
     // Make current speaker stop talking, if any
     auto speakerCreature =

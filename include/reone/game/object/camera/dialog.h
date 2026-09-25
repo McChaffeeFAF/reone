@@ -54,6 +54,8 @@ public:
     void setSpeakerPosition(glm::vec3 position);
     void setListenerPosition(glm::vec3 position);
     void setVariant(Variant variant);
+    /** Dialog node CamHeightOffset / TarHeightOffset, metres. */
+    void setHeightOffsets(float camera, float target);
 
 private:
     CameraStyle _style;
@@ -61,6 +63,8 @@ private:
     glm::vec3 _speakerPosition {0.0f};
     glm::vec3 _listenerPosition {0.0f};
     Variant _variant {Variant::Both};
+    float _cameraHeightOffset {0.0f};
+    float _targetHeightOffset {0.0f};
 
     void updateSceneNode();
     float projectionFovy() const override;

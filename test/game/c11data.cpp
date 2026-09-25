@@ -175,11 +175,11 @@ TEST_F(C11Routines, item_cost_multiplier_is_per_base_item_and_replaces) {
 }
 
 TEST_F(C11Routines, video_effect_holds_until_disabled_and_cancel_clears_switch_back) {
-    EXPECT_EQ(-1, game.scriptVideoEffect());
+    EXPECT_FALSE(game.scriptVideoEffect());
     call("EnableVideoEffect", {script::Variable::ofInt(1)});
-    EXPECT_EQ(1, game.scriptVideoEffect());
+    EXPECT_TRUE(game.scriptVideoEffect());
     call("DisableVideoEffect", {});
-    EXPECT_EQ(-1, game.scriptVideoEffect());
+    EXPECT_FALSE(game.scriptVideoEffect());
 
     game.party().setPostDialogSwitchBack(1234);
     call("CancelPostDialogCharacterSwitch", {});

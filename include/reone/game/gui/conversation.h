@@ -154,6 +154,7 @@ protected:
 
 private:
     std::shared_ptr<audio::AudioSource> _currentVoice;
+    std::shared_ptr<audio::AudioSource> _ambientTrack;
     Timer _endEntryTimer;
     // Simulation time the current voice-over has been playing. Compared with
     // the clip length instead of asking the mixer, which runs on wall time.
@@ -195,6 +196,7 @@ private:
     void runScript(const std::string &scriptResRef, const resource::Dialog::EntryReply::ActionParams &params);
     void runScripts(const resource::Dialog::EntryReply &node);
     void applyStatusSummaryEntries(const resource::Dialog::EntryReply &node);
+    void applyNodeFade(const resource::Dialog::EntryReply &node);
 
     virtual void setMessage(std::string message) = 0;
 

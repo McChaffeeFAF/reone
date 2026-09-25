@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <limits>
 
+#include "reone/game/combatsounds.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/script/runner.h"
@@ -212,6 +213,7 @@ void Placeable::damage(
     _dead = true;
     _locked = false;
     _open = true;
+    _game.playSoundCue("placeable", combatsounds::objectSound(_services.resource.twoDas, *this, "destroyed"), _position);
     onOpen(damagerId);
     runDeathScript();
 }
