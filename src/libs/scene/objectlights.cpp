@@ -17,6 +17,8 @@
 
 #include "reone/scene/objectlights.h"
 
+#include <algorithm>
+
 namespace reone {
 
 namespace scene {
@@ -88,6 +90,42 @@ std::vector<int> selectObjectLights(const std::vector<ObjectLightSource> &lights
         selected.push_back(candidate.index);
     }
     return selected;
+}
+
+void updateObjectLightSlots(std::vector<ObjectLightSlot> &slots,
+                            const std::vector<const void *> &wanted,
+                            const std::function<bool(const void *)> &isFading,
+                            float dt,
+                            int maxLights) {
+    auto isWanted = [&wanted](const void *key) {
+        return std::find(wanted.begin(), wanted.end(), key) != wanted.end();
+    };
+    float step = dt * kObjectLightFadeRate;
+    for (auto it = slots.begin(); it != slots.end();) {
+        bool fading = isFading(it->key);
+        if (isWanted(it->key)) {
+            it->weight = fading ? glm::min(1.0f, it->weight + step) : 1.0f;
+            ++it;
+            continue;
+        }
+        if (fading) {
+            it->weight = glm::max(0.0f, it->weight - step);
+            if (it->weight > 0.0f) {
+                ++it;
+                continue;
+            }
+        }
+        it = slots.erase(it);
+    }
+    for (const void *key : wanted) {
+        if (static_cast<int>(slots.size()) >= maxLights) {
+            break;
+        }
+        bool present = std::any_of(slots.begin(), slots.end(), [key](const auto &slot) { return slot.key == key; });
+        if (!present) {
+            slots.push_back(ObjectLightSlot {key, 0.0f});
+        }
+    }
 }
 
 float objectLightAttenuation(float radius, float distance) {

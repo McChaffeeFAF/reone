@@ -175,7 +175,7 @@ TEST(ObjectLights, VC_M_affectdynamic_VC_M_priority_character_is_lit_only_by_dyn
     f.scene->addRoot(creature);
 
     // when
-    f.scene->updateObjectLighting();
+    f.scene->updateObjectLighting(0.0f);
 
     // then
     ASSERT_TRUE(creature->hasObjectLights());

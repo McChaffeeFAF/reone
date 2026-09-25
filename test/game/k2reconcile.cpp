@@ -317,3 +317,35 @@ TEST_F(K2EventSnapshotFixture, a_queued_event_is_saved_and_a_loaded_one_is_queue
     EXPECT_EQ(1001, game.scriptEvents().entries().front().event->number());
     EXPECT_EQ(0u, game.module()->pendingSavedEventCount());
 }
+
+// --- Per-object light fading (K2 behaviour) ------------------------------------
+
+#include "reone/scene/objectlights.h"
+
+TEST(K2ObjectLights, fading_lights_fade_in_and_out_of_an_objects_set) {
+    using reone::scene::ObjectLightSlot;
+    int fadingLight = 0;
+    int plainLight = 0;
+    int newcomer = 0;
+    auto isFading = [&](const void *key) { return key == &fadingLight; };
+    std::vector<ObjectLightSlot> slots;
+
+    reone::scene::updateObjectLightSlots(slots, {&fadingLight, &plainLight}, isFading, 0.1f, 2);
+    ASSERT_EQ(2u, slots.size());
+    EXPECT_FLOAT_EQ(0.0f, slots[0].weight); // joins at 0
+    reone::scene::updateObjectLightSlots(slots, {&fadingLight, &plainLight}, isFading, 0.1f, 2);
+    EXPECT_NEAR(0.3f, slots[0].weight, 1e-5f); // 3.0 per second
+    EXPECT_FLOAT_EQ(1.0f, slots[1].weight); // not fading: full at once
+
+    // Both leave the wanted set; a newcomer waits while the fading light
+    // still holds its place.
+    reone::scene::updateObjectLightSlots(slots, {&newcomer}, isFading, 0.05f, 2);
+    ASSERT_EQ(2u, slots.size());
+    EXPECT_EQ(&fadingLight, slots[0].key);
+    EXPECT_NEAR(0.15f, slots[0].weight, 1e-5f);
+    EXPECT_EQ(&newcomer, slots[1].key);
+    reone::scene::updateObjectLightSlots(slots, {&newcomer}, isFading, 0.1f, 2);
+    ASSERT_EQ(1u, slots.size());
+    EXPECT_EQ(&newcomer, slots[0].key);
+    EXPECT_FLOAT_EQ(1.0f, slots[0].weight);
+}
