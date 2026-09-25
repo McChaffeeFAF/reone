@@ -1514,12 +1514,15 @@ bool Area::moveCreature(const std::shared_ptr<Creature> &creature, const glm::ve
         dest.y += newDir.y * speedDt;
 
         if (sceneGraph.testWalk(origin, dest, creature.get(), collision)) {
+            creature->recordStepBlock(script::kObjectInvalid, true);
             return false;
         }
     }
+    creature->recordStepBlock(script::kObjectInvalid, obstructed);
 
     CreatureCollision creatureCollision;
     if (findCreatureCollision(*creature, origin, dest, creatureCollision)) {
+        creature->recordStepBlock(creatureCollision.creature->id(), obstructed);
         glm::vec2 movement(glm::vec2(dest) - glm::vec2(origin));
         glm::vec2 contact(glm::vec2(origin) + movement * creatureCollision.time);
         glm::vec2 remaining(movement * (1.0f - creatureCollision.time));

@@ -442,8 +442,8 @@ public:
     // True once repeated path requests toward the current destination have
     // failed. Callers use it to abandon an action instead of waiting forever.
     bool navigationFailed() const { return _pathRequestFailures >= kMaxPathRequestFailures; }
-    // Seconds without getting closer to the destination before navigation
-    // gives up and reports navigationFailed().
+    // Backstop (ours): seconds without getting closer to the destination
+    // before navigation gives up even when nothing counted as a bump.
     static constexpr float kNavigationGiveUpSeconds = 6.0f;
     void advanceOnPath(const glm::vec3 &dest, const glm::vec3 &dir, bool run, float distance, float dt);
     glm::vec3 computeSteeringForce(const Uniwalk &uni, const glm::vec3 &next, float dt);
@@ -455,6 +455,8 @@ public:
     // \p forward. Creatures are considered in object-id order; a creature
     // straight ahead is passed on the right.
     glm::vec3 computeCreatureAvoidance(const glm::vec3 &forward) const;
+    void registerBump();
+    void rememberPassSide();
     MovementType movementType() const { return _movementType; }
     // END Pathfinding
 
@@ -472,6 +474,17 @@ public:
     void setBlockingDoor(uint32_t doorId) { _blockingDoorId = doorId; }
 
     void clearBlockingDoor() { _blockingDoorId = script::kObjectInvalid; }
+    // What stopped this tick's step, if anything: another creature, or static
+    // geometry (walls, doors, placeables). Recorded by Area::moveCreature.
+    void recordStepBlock(uint32_t creatureId, bool staticObstruction) {
+        _stepBlockCreature = creatureId;
+        _stepBlockStatic = staticObstruction;
+    }
+    // The side this creature passes a blocker on when both sides score the
+    // same (K2: one remembered flag per creature, flipped by every detour).
+    bool passesOnLeft() const { return _passLeft; }
+    void setPassesOnLeft(bool left) { _passLeft = left; }
+    int bumpCount() const { return _bumpCount; }
 
     uint32_t blockingDoorId() const { return _blockingDoorId; }
 
@@ -894,6 +907,19 @@ private:
     int _sideStepCount {0};
     bool _replanPending {false};
     bool _steeringStarted {false};
+    // K2 give-up rule. A bump is a steering tick that made no progress
+    // because something blocked the step. The walk gives up on the sixth
+    // bump, or on bumping the same creature again when it has not moved.
+    // The count restarts when the destination moves 0.1 m or more.
+    static constexpr int kMaxBumps = 5;
+    int _bumpCount {0};
+    uint32_t _lastBumpCreature {script::kObjectInvalid};
+    glm::vec3 _lastBumpCreaturePosition {0.0f};
+    glm::vec3 _bumpDestination {0.0f};
+    bool _bumpGiveUp {false};
+    uint32_t _stepBlockCreature {script::kObjectInvalid};
+    bool _stepBlockStatic {false};
+    bool _passLeft {false};
     // Give-up rule: the shortest remaining route this navigation has had,
     // and how long it has gone without shortening it.
     float _navBestDistance {FLT_MAX};
