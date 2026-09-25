@@ -272,7 +272,8 @@ public:
     };
 
     /** Throw speed of a knockback, metres per second. */
-    static constexpr float kKnockbackSpeed = 6.0f;
+    // K2 behaviour: a pushed creature slides at 25 m/s (5 m in 0.2 s).
+    static constexpr float kKnockbackSpeed = 25.0f;
 
     /**
      * Knock the creature off its feet: the fall, held down while a knockdown

@@ -40,7 +40,8 @@ public:
     bool onApply(Object &object, const EffectInstance &instance) override;
 
     /** How far a push throws a creature, metres. */
-    static constexpr float kPushDistance = 3.0f;
+    // K2 behaviour: a push throws the target 5 m.
+    static constexpr float kPushDistance = 5.0f;
 
     /**
      * Throw and knock down a creature, away from source (straight backwards

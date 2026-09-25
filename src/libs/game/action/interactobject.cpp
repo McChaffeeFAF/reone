@@ -28,13 +28,16 @@ namespace game {
 void InteractObjectAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
     // Walk up to the placeable, then use it: its OnUsed runs with the actor
     // as the user, as a click by the party leader does.
-    static constexpr float kUseDistance = 1.0f;
+    // K2 behaviour: the user stands within its own body radius + 0.75 m.
+    // Ours: measured to the placeable's origin, not to its use points.
+    static constexpr float kUseReach = 0.75f;
     if (!_placeable || !_placeable->isRuntimeLive()) {
         complete();
         return;
     }
     if (auto *creature = dyn_cast<Creature>(&actor)) {
-        if (!creature->navigateTo(_placeable->position(), false, kUseDistance, dt)) {
+        float useDistance = creature->creaturePersonalSpace() + kUseReach;
+        if (!creature->navigateTo(_placeable->position(), false, useDistance, dt)) {
             return;
         }
         creature->face(*_placeable);

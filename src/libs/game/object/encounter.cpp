@@ -389,7 +389,9 @@ void Encounter::spawnNext() {
         return;
     }
     creature->setPosition(position);
-    creature->setFacing(point ? point->orientation : 0.0f);
+    // K2 behaviour: the facing direction is (sin o, cos o), which is a
+    // reone facing of -o.
+    creature->setFacing(point ? -point->orientation : 0.0f);
     creature->setEncounterId(_id);
     area->add(creature);
     ++_savedRuntimeState.numberSpawned;

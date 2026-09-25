@@ -17,6 +17,7 @@
 
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/cutsceneattack.h"
+#include "reone/game/action/barkstring.h"
 #include "reone/game/action/docommand.h"
 #include "reone/game/action/jumptolocation.h"
 #include "reone/game/action/jumptoobject.h"
@@ -3932,7 +3933,11 @@ static Variable GetAttemptedAttackTarget(const std::vector<Variable> &args, cons
 
 static Variable GetTypeFromTalent(const std::vector<Variable> &args, const RoutineContext &ctx) {
     auto tTalent = getTalentOrNull(args, 0);
-    return Variable::ofInt(static_cast<int>(tTalent ? tTalent->type() : TalentType::Invalid));
+    // K2 behaviour: an invalid talent's type is -1.
+    if (!tTalent || tTalent->type() == TalentType::Invalid) {
+        return Variable::ofInt(-1);
+    }
+    return Variable::ofInt(static_cast<int>(tTalent->type()));
 }
 
 static Variable GetIdFromTalent(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6056,7 +6061,7 @@ static Variable BarkString(const std::vector<Variable> &args, const RoutineConte
     if (text.empty()) {
         return Variable::ofNull();
     }
-    float duration = std::max(3.0f, 0.07f * static_cast<float>(text.size()));
+    float duration = barkDuration(text);
     info(str(boost::format("BarkString: %s: %s") % (oCreature ? oCreature->tag() : std::string("(general)")) % text));
     ctx.game.setBarkBubbleText(text, duration);
     return Variable::ofNull();
