@@ -284,7 +284,7 @@ void OptionsPanel::refresh() {
 
 bool OptionsPanel::toggleDefault(const std::string &tag) const {
     // Check boxes that mirror a running option start as that option.
-    auto &graphics = _game.options().graphics;
+    auto &graphics = _game.options().graphics; // already the setting or its launch value
     if (tag == "CB_GRASS") return graphics.grass;
     if (tag == "CB_SHADOWS") return graphics.shadows;
     if (tag == "CB_VSYNC") return graphics.vsync;

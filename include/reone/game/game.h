@@ -1247,6 +1247,14 @@ private:
     Keymap _keymap;
     float _selectionRadius {kDefaultSelectionRadius};
     bool _fixedActionBar {true};
+    // The command-line values settings fall back to when a key is unset.
+    struct LaunchOptions {
+        audio::AudioOptions audio;
+        uint8_t difficulty {1};
+        bool grass {true};
+        bool shadows {true};
+        bool vsync {true};
+    } _launchOptions;
 
     void loadUserSettings();
     /** Keys the in-game keymap dispatches itself (p1_ui.md, "Key bindings"). */

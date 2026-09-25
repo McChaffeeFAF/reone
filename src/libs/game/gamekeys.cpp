@@ -51,6 +51,12 @@ void Game::loadUserSettings() {
     }
     _keymap.loadDefaults(rows);
 
+    _launchOptions.audio = _options.audio;
+    _launchOptions.difficulty = _options.game.clientDifficulty;
+    _launchOptions.grass = _options.graphics.grass;
+    _launchOptions.shadows = _options.graphics.shadows;
+    _launchOptions.vsync = _options.graphics.vsync;
+
     // Our own file next to reone.cfg, in the build folder; never the install.
     if (!_options.game.configurationPath.empty()) {
         _userSettings.load(_options.game.configurationPath.parent_path() / UserSettings::kFilename);
@@ -60,20 +66,21 @@ void Game::loadUserSettings() {
 
 void Game::applyUserSettings(bool save) {
     auto &s = _userSettings;
-    auto volume = [&s](const char *key, int current) {
-        return std::clamp(s.getInt(key, current), 0, 100);
+    const auto &launch = _launchOptions;
+    auto volume = [&s](const char *key, int launchValue) {
+        return std::clamp(s.getInt(key, launchValue), 0, 100);
     };
-    _options.audio.musicVolume = volume("audio.music", _options.audio.musicVolume);
-    _options.audio.voiceVolume = volume("audio.voice", _options.audio.voiceVolume);
-    _options.audio.soundVolume = volume("audio.sound", _options.audio.soundVolume);
-    _options.audio.movieVolume = volume("audio.movie", _options.audio.movieVolume);
+    _options.audio.musicVolume = volume("audio.music", launch.audio.musicVolume);
+    _options.audio.voiceVolume = volume("audio.voice", launch.audio.voiceVolume);
+    _options.audio.soundVolume = volume("audio.sound", launch.audio.soundVolume);
+    _options.audio.movieVolume = volume("audio.movie", launch.audio.movieVolume);
 
     _options.game.clientDifficulty = static_cast<uint8_t>(
-        std::clamp(s.getInt("gameplay.difficulty", _options.game.clientDifficulty), 0, 2));
+        std::clamp(s.getInt("gameplay.difficulty", launch.difficulty), 0, 2));
 
-    _options.graphics.grass = s.getBool("optgraphics.CB_GRASS", _options.graphics.grass);
-    _options.graphics.shadows = s.getBool("optgraphics.CB_SHADOWS", _options.graphics.shadows);
-    _options.graphics.vsync = s.getBool("optgraphicsadv.CB_VSYNC", _options.graphics.vsync);
+    _options.graphics.grass = s.getBool("optgraphics.CB_GRASS", launch.grass);
+    _options.graphics.shadows = s.getBool("optgraphics.CB_SHADOWS", launch.shadows);
+    _options.graphics.vsync = s.getBool("optgraphicsadv.CB_VSYNC", launch.vsync);
 
     _selectionRadius = std::clamp(s.getFloat("select.radius", kDefaultSelectionRadius),
                                   kMinSelectionRadius, kMaxSelectionRadius);
