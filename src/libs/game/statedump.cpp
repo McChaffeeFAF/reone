@@ -371,6 +371,8 @@ static json::object objectJson(const Object &object,
         auto &creature = static_cast<const Creature &>(object);
         result["hp"] = creature.currentHitPoints();
         result["maxhp"] = creature.maxHitPoints();
+        result["fp"] = creature.currentForce();
+        result["maxfp"] = creature.maxForcePoints();
         result["movementRestricted"] = creature.isMovementRestricted();
         result["xp"] = creature.xp();
         result["level"] = creature.attributes().getAggregateLevel();
