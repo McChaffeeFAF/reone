@@ -29,8 +29,13 @@ constexpr float kDefaultFollowDistance = 5.0f;
 constexpr char kObjectTagPlayer[] = "player";
 constexpr int kNumClasses = 6;
 
+// Upstream reone's pick and keep-selected range, metres from the camera.
 constexpr float kSelectionDistance = 16.0f;
 constexpr float kSelectionDistance2 = kSelectionDistance * kSelectionDistance;
+// The P1 default (option "select.radius", eval/spec/p1_ui.md): 2.5x upstream.
+constexpr float kDefaultSelectionRadius = 40.0f;
+constexpr float kMinSelectionRadius = 8.0f;
+constexpr float kMaxSelectionRadius = 100.0f;
 
 constexpr char kSceneMain[] = "main";
 constexpr char kSceneMainMenu[] = "mainmenu";

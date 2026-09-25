@@ -51,6 +51,10 @@ public:
      */
     void setGainFactor(float factor);
 
+    /** Replace the created gain (the mixer re-applies per-type volume). */
+    void setGain(float gain);
+    float gain() const { return _gain; }
+
     /** Playback-rate multiplier; 1.0 is the recorded rate. */
     void setPitch(float pitch);
 

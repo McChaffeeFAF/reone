@@ -64,11 +64,15 @@ private:
     struct ActiveSource {
         std::shared_ptr<AudioSource> source;
         AudioType type {AudioType::Sound};
+        float gain {1.0f}; // before the per-type volume
     };
 
     AudioOptions &_options;
 
     std::vector<ActiveSource> _sources;
+    // The volumes last applied to the playing sources; a change re-applies.
+    int _appliedVolumes[4] {-1, -1, -1, -1};
+    bool _appliedMuted {false};
 
     float gainByType(AudioType type, float gain) const;
 };

@@ -70,6 +70,12 @@ public:
     virtual void update(float dt);
     virtual void render();
 
+    /**
+     * Escape on a screen without its own handling: press the screen's visible
+     * Back / Cancel / Close / Exit button. False when it has none.
+     */
+    virtual bool activateCancel();
+
     virtual void clearSelection() {
         if (_gui)
             _gui->clearSelection();

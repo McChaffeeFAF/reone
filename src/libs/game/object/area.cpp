@@ -2042,6 +2042,8 @@ void Area::updateObjectSelection() {
         return;
     }
     auto cameraPos = camera->sceneNode()->origin();
+    float radius = _game.selectionRadius();
+    float radius2 = radius * radius;
 
     if (_hilightedObject) {
         if (!_hilightedObject->isSelectable()) {
@@ -2049,7 +2051,7 @@ void Area::updateObjectSelection() {
         } else {
             Collision collision;
             auto objectPos = _hilightedObject->getSelectablePosition();
-            if (glm::distance2(cameraPos, objectPos) > kSelectionDistance2 || (sceneGraph.testLineOfSight(cameraPos, objectPos, collision) && collision.user != _hilightedObject.get())) {
+            if (glm::distance2(cameraPos, objectPos) > radius2 || (sceneGraph.testLineOfSight(cameraPos, objectPos, collision) && collision.user != _hilightedObject.get())) {
                 _hilightedObject.reset();
             }
         }
@@ -2060,7 +2062,7 @@ void Area::updateObjectSelection() {
         } else {
             Collision collision;
             auto objectPos = _selectedObject->getSelectablePosition();
-            if (glm::distance2(cameraPos, objectPos) > kSelectionDistance2 || (sceneGraph.testLineOfSight(cameraPos, objectPos, collision) && collision.user != _selectedObject.get())) {
+            if (glm::distance2(cameraPos, objectPos) > radius2 || (sceneGraph.testLineOfSight(cameraPos, objectPos, collision) && collision.user != _selectedObject.get())) {
                 _selectedObject.reset();
             }
         }
@@ -2334,7 +2336,7 @@ Object *Area::getObjectAt(int x, int y) const {
         return nullptr;
     }
     auto &scene = _services.scene.graphs.get(kSceneMain);
-    auto model = scene.pickModelAt(x, y, partyLeader.get());
+    auto model = scene.pickModelAt(x, y, partyLeader.get(), _game.selectionRadius());
     if (!model) {
         return nullptr;
     }

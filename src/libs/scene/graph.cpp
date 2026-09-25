@@ -1017,10 +1017,11 @@ bool SceneGraph::testWalk(const glm::vec3 &origin, const glm::vec3 &dest, const 
     return minDistance != std::numeric_limits<float>::max();
 }
 
-ModelSceneNode *SceneGraph::pickModelAt(int x, int y, IUser *except) const {
+ModelSceneNode *SceneGraph::pickModelAt(int x, int y, IUser *except, float maxDistance) const {
     if (!_activeCamera) {
         return nullptr;
     }
+    float range = maxDistance > 0.0f ? maxDistance : kMaxCollisionDistanceLineOfSight;
 
     auto camera = _activeCamera->camera();
     glm::vec4 viewport(0.0f, 0.0f, _graphicsOpt.width, _graphicsOpt.height);
@@ -1033,13 +1034,13 @@ ModelSceneNode *SceneGraph::pickModelAt(int x, int y, IUser *except) const {
         if (!model->isPickable() || (except == model->user())) {
             continue;
         }
-        if (model->getSquareDistanceTo(start) > kMaxCollisionDistanceLineOfSight2) {
+        if (model->getSquareDistanceTo(start) > range * range) {
             continue;
         }
         auto objSpaceStart = model->absoluteTransformInverse() * glm::vec4(start, 1.0f);
         auto objSpaceInvDir = 1.0f / (model->absoluteTransformInverse() * glm::vec4(dir, 0.0f));
         float distance;
-        if (model->aabb().raycast(objSpaceStart, objSpaceInvDir, kMaxCollisionDistanceLineOfSight, distance) && distance > 0.0f) {
+        if (model->aabb().raycast(objSpaceStart, objSpaceInvDir, range, distance) && distance > 0.0f) {
             Collision collision;
             if (testLineOfSight(start, start + distance * dir, collision) && collision.user != model->user()) {
                 continue;

@@ -44,6 +44,8 @@ public:
     void init();
 
     bool handle(const input::Event &event);
+    /** Act with a target action slot's current choice, as clicking it does. */
+    bool activateActionSlot(int index);
     void update();
     void render();
 
@@ -97,6 +99,8 @@ private:
     void renderActionIcon(int index);
 
     bool getActionScreenCoords(int index, float &x, float &y) const;
+    /** Screen point the target action frames hang from: the reticle, or the fixed dock. */
+    glm::vec2 actionAnchor() const;
     float layoutScale() const;
     glm::vec3 getColorFromSelectedObject() const;
 };

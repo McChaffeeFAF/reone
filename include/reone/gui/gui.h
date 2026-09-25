@@ -259,6 +259,8 @@ private:
     std::shared_ptr<graphics::Texture> _background;
     std::unordered_map<std::string, ScalingMode> _scalingByControlTag;
     bool _leftMouseDown {false};
+    // The control the left button went down on; it receives drags.
+    Control *_pressedControl {nullptr};
 
     // Controls
 

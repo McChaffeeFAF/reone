@@ -244,16 +244,34 @@ bool GUI::handle(const input::Event &event) {
             auto ctrlCoords = controlCoordinates(_selection->get(), event.motion.x, event.motion.y);
             _selection->get().handleMouseMotion(ctrlCoords.x, ctrlCoords.y);
         }
+        if (_leftMouseDown && _pressedControl) {
+            auto ctrlCoords = controlCoordinates(*_pressedControl, event.motion.x, event.motion.y);
+            if (_pressedControl->handleMouseDrag(ctrlCoords.x, ctrlCoords.y)) {
+                return true;
+            }
+        }
         break;
     }
     case input::EventType::MouseButtonDown:
         if (event.button.button == input::MouseButton::Left) {
             _leftMouseDown = true;
+            auto control = findControlAt(
+                event.button.x, event.button.y,
+                [](const auto &control) { return control.isSelectable(); });
+            // Only sliders take drags; other controls keep click-on-release.
+            _pressedControl = control && control->get().controlType() == ControlType::Slider ? &control->get() : nullptr;
+            if (_pressedControl) {
+                auto ctrlCoords = controlCoordinates(*_pressedControl, event.button.x, event.button.y);
+                if (_pressedControl->handleMouseDrag(ctrlCoords.x, ctrlCoords.y)) {
+                    return true;
+                }
+            }
         }
         break;
     case input::EventType::MouseButtonUp:
         if (_leftMouseDown && event.button.button == input::MouseButton::Left) {
             _leftMouseDown = false;
+            _pressedControl = nullptr;
             auto control = findControlAt(
                 event.button.x, event.button.y,
                 [](const auto &control) { return control.isSelectable(); });

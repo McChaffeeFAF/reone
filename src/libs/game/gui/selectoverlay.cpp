@@ -56,6 +56,8 @@ static constexpr int kActionBarPadding = 3;
 static constexpr int kActionWidth = 35;
 static constexpr int kActionHeight = 59;
 static constexpr int kActionArrowHeight = (kActionHeight - kActionWidth) / 2;
+// Fixed action bar: the frames' bottom edge, layout pixels above the screen edge.
+static constexpr float kFixedActionDock = 130.0f;
 
 static void cycleActionSlot(ActionSlot &slot, bool previous) {
     if (slot.actions.empty())
@@ -168,6 +170,15 @@ bool SelectionOverlay::handleMouseButtonDown(const input::MouseButtonEvent &even
         cycleActionSlot(slot, false);
         return true;
     }
+
+    activateActionSlot(_selectedActionSlot);
+    return true;
+}
+
+bool SelectionOverlay::activateActionSlot(int index) {
+    if (index < 0 || index >= static_cast<int>(_actionSlots.size()))
+        return false;
+    ActionSlot &slot = _actionSlots[index];
 
     std::shared_ptr<Creature> leader(_game.party().getLeader());
     if (!leader)
@@ -484,14 +495,29 @@ void SelectionOverlay::renderActionArrow(int index, bool previous) {
     _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
 }
 
+glm::vec2 SelectionOverlay::actionAnchor() const {
+    const GraphicsOptions &opts = _game.options().graphics;
+    if (_game.fixedActionBar()) {
+        // "Fixed action bar" (p1_ui.md): the target's choices dock at the
+        // bottom centre, their frames' bottom edge kFixedActionDock above the
+        // screen edge, clear of the HUD's own bar.
+        float scale = layoutScale();
+        return {opts.width / 2.0f,
+                opts.height - (kFixedActionDock - _reticleHeight / 2.0f - kOffsetToReticle - kActionBarMargin) * scale};
+    }
+    // Retail: above the target's reticle, following it on screen.
+    return {opts.width * _selectedScreenCoords.x, opts.height * (1.0f - _selectedScreenCoords.y)};
+}
+
 bool SelectionOverlay::getActionScreenCoords(int index, float &x, float &y) const {
     if (!_selectedObject)
         return false;
 
     const GraphicsOptions &opts = _game.options().graphics;
     float scale = layoutScale();
-    x = opts.width * _selectedScreenCoords.x + ((static_cast<float>(index - 1) - 0.5f) * kActionWidth + (index - 1) * kActionBarMargin) * scale;
-    y = opts.height * (1.0f - _selectedScreenCoords.y) - (_reticleHeight / 2.0f + kActionHeight + kOffsetToReticle + kActionBarMargin) * scale;
+    glm::vec2 anchor = actionAnchor();
+    x = anchor.x + ((static_cast<float>(index - 1) - 0.5f) * kActionWidth + (index - 1) * kActionBarMargin) * scale;
+    y = anchor.y - (_reticleHeight / 2.0f + kActionHeight + kOffsetToReticle + kActionBarMargin) * scale;
 
     return true;
 }
@@ -508,7 +534,7 @@ void SelectionOverlay::renderActionIcon(int index) {
 
     const GraphicsOptions &opts = _game.options().graphics;
     float scale = layoutScale();
-    float y = opts.height * (1.0f - _selectedScreenCoords.y) - ((_reticleHeight + kActionHeight + kActionWidth) / 2.0f + kOffsetToReticle + kActionBarMargin) * scale;
+    float y = actionAnchor().y - ((_reticleHeight + kActionHeight + kActionWidth) / 2.0f + kOffsetToReticle + kActionBarMargin) * scale;
 
     glm::mat4 transform(1.0f);
     transform = glm::translate(transform, glm::vec3(frameX, y, 0.0f));

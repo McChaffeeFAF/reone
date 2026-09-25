@@ -55,6 +55,11 @@ public:
 
     BarkBubble &barkBubble() const { return *_barkBubble; }
 
+    /** Keymap 1-3: act with the target's left / middle / right action. */
+    void activateTargetAction(int index);
+    /** Keymap 4-7: act with a personal action slot (power, medical, other, mines). */
+    void activatePersonalAction(int index);
+
     void activateStatusSummaryIndicator(StatusSummaryCategory category);
     /** Acknowledges a visible status summary as its OK button does. */
     bool dismissStatusSummary() {

@@ -696,6 +696,16 @@ void Object::addAction(std::shared_ptr<Action> action) {
     _actions.push_back(std::move(action));
 }
 
+bool Object::cancelLastQueuedAction() {
+    for (auto it = _actions.rbegin(); it != _actions.rend(); ++it) {
+        if ((*it)->isUserAction()) {
+            _actions.erase(std::next(it).base());
+            return true;
+        }
+    }
+    return false;
+}
+
 void Object::addActionOnTop(std::shared_ptr<Action> action) {
     if (!isRuntimeLive()) return;
     if (auto conversation = dyn_cast<StartConversationAction>(action)) {

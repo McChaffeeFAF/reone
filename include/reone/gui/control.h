@@ -129,6 +129,7 @@ public:
 
     bool isVisible() const { return _visible; }
     bool isSelectable() const { return _selectable; }
+    ControlType controlType() const { return _type; }
     bool isSelected() const { return _selected; }
     bool isDisabled() const { return _disabled; }
     bool isHilightOverBorder() const { return _hilightOverBorder; }
@@ -218,6 +219,8 @@ public:
     virtual bool handleMouseMotion(int x, int y);
     virtual bool handleMouseWheel(int x, int y);
     virtual bool handleClick(int x, int y, int clicks = 1);
+    /** The left button moved while held down on this control. */
+    virtual bool handleMouseDrag(int x, int y) { return false; }
 
     // END User input
 
