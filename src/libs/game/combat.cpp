@@ -18,6 +18,7 @@
 #include "reone/game/combat.h"
 
 #include "reone/game/action/attackobject.h"
+#include "reone/game/action/cutsceneattack.h"
 #include "reone/game/action/usefeat.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
@@ -82,6 +83,12 @@ static std::shared_ptr<Object> getTarget(Action &action) {
     }
     if (auto *feat = dyn_cast<UseFeatAction>(&action)) {
         return feat->target();
+    }
+    // A scripted CutsceneAttack names its target too, so the opponent's
+    // reply joins the same round as a duel instead of opening a round of its
+    // own (P1 item 14).
+    if (auto *cutscene = dyn_cast<CutsceneAttackAction>(&action)) {
+        return cutscene->target();
     }
 
     return nullptr;

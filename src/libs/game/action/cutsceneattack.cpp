@@ -52,8 +52,12 @@ static void attack(const CombatRound &round, Creature &attacker, Object &target,
     attacker.playAnimation(attackAnim, animProp);
     attacker.face(target);
 
-    if (round.duel) {
-        auto &targetCreature = cast<Creature>(target);
+    // The script fixed this attack's animation and result: the target always
+    // plays the matching response (parry, dodge or damage), duel or not, so
+    // every exchange reads as one attack/response pair (P1 item 14).
+    auto *responder = dyn_cast<Creature>(&target);
+    if (responder && !responder->isDead()) {
+        auto &targetCreature = *responder;
         CreatureWieldType targetWield = targetCreature.getWieldType();
         targetCreature.face(attacker);
         std::string resultAnim = anims.getAttackResult(attackAnim, targetWield, result);
