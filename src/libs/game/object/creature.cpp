@@ -1832,6 +1832,12 @@ void Creature::damage(
     }
 
     _dead = true;
+    // Blades retract on death, as in retail, whatever held them lit: combat
+    // stays active until the round ends, and a script override no longer
+    // applies to a corpse.
+    _lightsaberIdlePowerDownPending = false;
+    _lightsaberPowerOverride.reset();
+    setLightsabersPowered(false, true);
     // GetLastKiller: recorded with the death, kept after the death script.
     _lastKiller = damager;
     if (auto *killer = damager ? dyn_cast<Creature>(damager.get()) : nullptr) {
@@ -2727,6 +2733,11 @@ void Creature::setLightsabersPowered(bool powered, bool animate) {
     // game-driven change (combat start/end, drawing, idle power-down).
     if (_lightsaberPowerOverride) {
         powered = *_lightsaberPowerOverride;
+    }
+    // A dead creature's blades stay off (a corpse can still be the target of
+    // a round that is starting, which would otherwise light them again).
+    if (_dead) {
+        powered = false;
     }
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
     if (!model) {
@@ -4791,7 +4802,7 @@ void Creature::finalizeModel(ModelSceneNode &body) {
             std::shared_ptr<ModelSceneNode> weaponSceneNode(sceneGraph.newModel(*weaponModel, ModelUsage::Equipment));
             body.attach(g_rightHandNode, *weaponSceneNode);
             if (weaponModel->classification() == MdlClassification::lightsaber) {
-                weaponSceneNode->playAnimation(_combatState.active ? "powered" : "off");
+                weaponSceneNode->playAnimation(_combatState.active && !_dead ? "powered" : "off");
             }
         }
     }
@@ -4805,7 +4816,7 @@ void Creature::finalizeModel(ModelSceneNode &body) {
             std::shared_ptr<ModelSceneNode> weaponSceneNode(sceneGraph.newModel(*weaponModel, ModelUsage::Equipment));
             body.attach(g_leftHandNode, *weaponSceneNode);
             if (weaponModel->classification() == MdlClassification::lightsaber) {
-                weaponSceneNode->playAnimation(_combatState.active ? "powered" : "off");
+                weaponSceneNode->playAnimation(_combatState.active && !_dead ? "powered" : "off");
             }
         }
     }
