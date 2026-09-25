@@ -4743,7 +4743,19 @@ void Creature::setHeadOverride(int headRow) {
     }
 }
 
+void Creature::setSceneHiddenEquipment(bool weapons, bool headItem) {
+    if (_sceneHideWeapons == weapons && _sceneHideHeadItem == headItem) {
+        return;
+    }
+    _sceneHideWeapons = weapons;
+    _sceneHideHeadItem = headItem;
+    updateModel();
+}
+
 std::string Creature::getMaskModelName() const {
+    if (_sceneHideHeadItem) {
+        return "";
+    }
     std::shared_ptr<Item> headItem(getEquippedItem(InventorySlots::head));
     if (!headItem)
         return "";
@@ -4755,6 +4767,9 @@ std::string Creature::getMaskModelName() const {
 }
 
 std::string Creature::getWeaponModelName(int slot) const {
+    if (_sceneHideWeapons) {
+        return "";
+    }
     std::shared_ptr<Item> bodyItem(getEquippedItem(slot));
     if (!bodyItem)
         return "";

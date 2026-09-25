@@ -454,6 +454,25 @@ public:
 
     GlobalFade &globalFade() { return _globalFade; }
     const GlobalFade &globalFade() const { return _globalFade; }
+    // Video effects (videoeffects.2da): presentation only.
+    struct VideoEffect {
+        int row {-1};
+        bool saturation {false};
+        glm::vec3 modulation {1.0f};
+        float saturationAmount {0.0f};
+        bool scanNoise {false};
+    };
+    /** EnableVideoEffect: sticky until DisableVideoEffect or a conversation end. */
+    void enableVideoEffect(int row);
+    void disableVideoEffect();
+    /** A dialog node's CamVidEffect: a row applies, -1 clears unless a script effect is on. */
+    void applyDialogVideoEffect(int row);
+    const VideoEffect &videoEffect() const { return _videoEffect; }
+    bool scriptVideoEffect() const { return _scriptVideoEffect; }
+
+    /** The conversation's own fade layer, driven by dialog node fades. */
+    GlobalFade &dialogFade() { return _dialogFade; }
+    const GlobalFade &dialogFade() const { return _dialogFade; }
 
     void pauseConversation();
     void resumeConversation();
@@ -1055,6 +1074,10 @@ private:
     uint64_t _clicksBlockedUntilMilliseconds {0};
     bool _timingDiscontinuity {false};
     GlobalFade _globalFade;
+    GlobalFade _dialogFade;
+    VideoEffect _videoEffect;
+    bool _scriptVideoEffect {false};
+    void setVideoEffectRow(int row);
     GlobalFade::ArrivalTicket _fadeArrival;
     std::weak_ptr<Module> _fadeArrivalModule;
     std::set<std::string> _moduleNames;
@@ -1389,7 +1412,7 @@ private:
 
     void renderScene();
     void renderGUI();
-    void renderGlobalFade();
+    void renderFade(const GlobalFade &fade);
     void settleFadeArrival();
     void renderDeveloperOverlay();
     void renderDeveloperBanner();

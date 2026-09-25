@@ -195,6 +195,7 @@ private:
     void runScript(const std::string &scriptResRef, const resource::Dialog::EntryReply::ActionParams &params);
     void runScripts(const resource::Dialog::EntryReply &node);
     void applyStatusSummaryEntries(const resource::Dialog::EntryReply &node);
+    void applyNodeFade(const resource::Dialog::EntryReply &node);
 
     virtual void setMessage(std::string message) = 0;
 

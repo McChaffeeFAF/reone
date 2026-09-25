@@ -930,6 +930,7 @@ void Game::tick(float dt) {
     {
         GameplayRandomForbidden fade;
         _globalFade.update(dt);
+        _dialogFade.update(dt);
     }
     updateCameraType();
 
@@ -1693,6 +1694,7 @@ bool Game::loadPreparedModule(
 
 void Game::retireActiveModuleRuntime() {
     _globalFade.invalidateModule();
+    _dialogFade.resetSession();
     _fadeArrival.reset();
     _fadeArrivalModule.reset();
     _lastRenderedSceneOutput = nullptr;
@@ -1758,6 +1760,8 @@ void Game::retireRuntimeSession() {
     }
     ++_runtimeSessionGeneration;
     _globalFade.resetSession();
+    _dialogFade.resetSession();
+    disableVideoEffect();
     _fadeArrival.reset();
     _fadeArrivalModule.reset();
     _runtimeSessionPlayable = false;
@@ -2733,9 +2737,23 @@ void Game::renderScene() {
     }
     _lastRenderedSceneOutput = &output;
     _services.graphics.uniforms.setLocals(std::bind(&LocalUniforms::reset, std::placeholders::_1));
-    _services.graphics.context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::ndcTexture));
+    if (_videoEffect.row >= 0) {
+        _services.graphics.uniforms.setLocals([this](auto &locals) {
+            locals.reset();
+            locals.color = glm::vec4(_videoEffect.modulation, 1.0f);
+            locals.ambientColor = glm::vec4(
+                _videoEffect.saturationAmount,
+                _videoEffect.saturation ? 1.0f : 0.0f,
+                _videoEffect.scanNoise ? 1.0f : 0.0f,
+                static_cast<float>(_frameCount % 100000) / 60.0f);
+        });
+        _services.graphics.context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::videoEffect));
+    } else {
+        _services.graphics.context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::ndcTexture));
+    }
     _services.graphics.context.bindTexture(output);
     _services.graphics.meshRegistry.get(MeshName::quadNDC).draw(_services.graphics.statistic);
+    _services.graphics.uniforms.setLocals(std::bind(&LocalUniforms::reset, std::placeholders::_1));
 }
 
 void Game::toggleInGameCameraType() {
@@ -3472,7 +3490,12 @@ void Game::renderGUI() {
             gui->render();
         }
     }
-    renderGlobalFade();
+    // A conversation's node fades cover the scene under the subtitles and
+    // under the screen fade.
+    if (_screen == Screen::Conversation) {
+        renderFade(_dialogFade);
+    }
+    renderFade(_globalFade);
     if (_screen == Screen::InGame && _cameraType == CameraType::ThirdPerson && _hud) {
         _hud->renderModal();
     }
@@ -3489,8 +3512,49 @@ void Game::renderGUI() {
     renderDeveloperOverlay();
 }
 
-void Game::renderGlobalFade() {
-    float alpha = _globalFade.renderOpacity(tickAlpha());
+void Game::setVideoEffectRow(int row) {
+    VideoEffect effect;
+    auto table = row >= 0 ? _services.resource.twoDas.get("videoeffects") : nullptr;
+    if (table && row < table->getRowCount()) {
+        effect.row = row;
+        effect.saturation = table->getInt(row, "enablesaturation", 0) != 0;
+        // K2 splits the PC and console values; K1 has one set.
+        auto number = [&](const char *k1, const char *k2, float def) {
+            if (auto value = table->getFloatOpt(row, k1)) {
+                return *value;
+            }
+            return table->getFloat(row, k2, def);
+        };
+        effect.modulation = glm::vec3(
+            number("modulationred", "modulationred_pc", 1.0f),
+            number("modulationgreen", "modulationgreen_pc", 1.0f),
+            number("modulationblue", "modulationblue_pc", 1.0f));
+        effect.saturationAmount = number("saturation", "saturation_pc", 0.0f);
+        effect.scanNoise = table->getInt(row, "enablescannoise", 0) != 0;
+    }
+    _videoEffect = effect;
+}
+
+void Game::enableVideoEffect(int row) {
+    _scriptVideoEffect = true;
+    setVideoEffectRow(row);
+}
+
+void Game::disableVideoEffect() {
+    _scriptVideoEffect = false;
+    setVideoEffectRow(-1);
+}
+
+void Game::applyDialogVideoEffect(int row) {
+    if (row >= 0) {
+        setVideoEffectRow(row);
+    } else if (!_scriptVideoEffect) {
+        setVideoEffectRow(-1);
+    }
+}
+
+void Game::renderFade(const GlobalFade &fade) {
+    float alpha = fade.renderOpacity(tickAlpha());
     if (alpha <= 0.0f) {
         return;
     }
@@ -3514,7 +3578,7 @@ void Game::renderGlobalFade() {
                         // Inherit the GUI viewport, including window/drawable
                         // scaling. Logical GUI dimensions need not be pixels.
                         // Compatibility approximation: color, then blackfill.
-                        for (auto color : {_globalFade.color(), glm::vec3(0.0f)}) {
+                        for (auto color : {fade.color(), glm::vec3(0.0f)}) {
                             graphics.uniforms.setLocals([&](auto &locals) {
                                 locals.reset();
                                 locals.model = glm::scale(glm::mat4(1.0f),

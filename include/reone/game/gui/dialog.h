@@ -77,6 +77,11 @@ private:
      * it until another authored animation replaces it or the dialogue ends.
      */
     std::vector<RuntimeObjectRef<Creature>> _heldCutParticipants;
+    std::vector<RuntimeObjectRef<Creature>> _sceneUnequipped;
+
+    void hideSceneEquipment(const std::shared_ptr<Creature> &creature);
+    void hideNodeParticipantsEquipment();
+    void restoreSceneEquipment();
 
     void preload(gui::IGUI &gui) override;
     void onGUILoaded() override;
