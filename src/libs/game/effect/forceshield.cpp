@@ -40,7 +40,7 @@ ForceShieldEffect::ForceShieldEffect(int shield, ServicesView &services) :
     _damageFlags = table->getInt(shield, "damageflags", 0);
     _vulnerFlags = table->getInt(shield, "vulnerflags", 0);
     _amount = table->getInt(shield, "amount", 0);
-    _vulnerabilityPercent = table->getInt(shield, "resistance", 300);
+    _hitCap = table->getInt(shield, "resistance", 300);
     _visualEffect = table->getInt(shield, "visualeffectdef", -1);
     for (int i = 1; i <= 4; ++i) {
         std::string suffix = "_0" + std::to_string(i);
@@ -100,13 +100,17 @@ ForceShieldEffect::Absorption ForceShieldEffect::absorb(const Object &object, in
     if (!vulnerable && (damageFlags & _damageFlags) == 0) {
         return {};
     }
-    // A vulnerable type wears the shield down faster: each point absorbed
-    // costs resistance / 100 points of the shield.
-    int cost = vulnerable ? std::max(1, _vulnerabilityPercent / 100) : 1;
-    int absorbable = (it->second + cost - 1) / cost;
-    int prevented = std::min(damage, absorbable);
-    it->second = std::max(0, it->second - prevented * cost);
-    return {prevented, it->second == 0};
+    // K2 behaviour, owner decision (eval/spec/c08_effects.md): `resistance`
+    // caps what the shield stops from one hit; the pool pays for what is stopped, twice over
+    // for a vulnerable type, and the shield goes once less than 1 is left.
+    int prevented = _hitCap > 0 ? std::min(damage, _hitCap) : damage;
+    int wear = vulnerable ? 2 : 1;
+    it->second -= prevented * wear;
+    bool exhausted = it->second < 1;
+    if (exhausted) {
+        it->second = 0;
+    }
+    return {prevented, exhausted};
 }
 
 int ForceShieldEffect::remaining(const Object &object) const {

@@ -675,6 +675,7 @@ protected:
                          "appearance_01", "visualeffect_01"});
         builder.row({"SHIELD_ENERGY", "-1", "6208", "2048", "300", "20", "", ""});
         builder.row({"SHIELD_MANDALORIAN_MELEE", "-1", "2055", "2048", "300", "20", "", ""});
+        builder.row({"SHIELD_CAPPED", "-1", "6208", "2048", "4", "20", "", ""});
         _shields = std::shared_ptr<TwoDA>(builder.build());
         ON_CALL(_engine.resourceModule().twoDas(), get("forceshields")).WillByDefault(Return(_shields));
     }
@@ -688,7 +689,8 @@ protected:
     std::shared_ptr<TwoDA> _shields;
 };
 
-TEST_F(C08ShieldTest, shield_absorbs_its_types_up_to_its_amount_then_collapses) {
+TEST_F(C08ShieldTest, shield_stops_whole_hits_until_its_pool_runs_out) {
+    // K2 behaviour: resistance 300 is a per-hit cap, in effect the whole hit.
     auto target = creature();
     auto shield = std::make_shared<ForceShieldEffect>(0, _engine.services());
     target->applyEffect(shield, DurationType::Temporary, 200.0f);
@@ -699,18 +701,30 @@ TEST_F(C08ShieldTest, shield_absorbs_its_types_up_to_its_amount_then_collapses) 
     // Not a shielded type: straight through.
     EXPECT_EQ(5, hit(*target, 5, DamageType::Slashing));
     EXPECT_EQ(8, shield->remaining(*target));
-    // The rest of the shield, then the overflow.
-    EXPECT_EQ(2, hit(*target, 10, DamageType::Blaster));
+    // The last hit is stopped in full and the shield goes.
+    EXPECT_EQ(0, hit(*target, 10, DamageType::Blaster));
     EXPECT_FALSE(target->hasEffect(EffectType::ForceShield));
+    EXPECT_EQ(10, hit(*target, 10, DamageType::Blaster));
 }
 
-TEST_F(C08ShieldTest, ion_wears_a_shield_down_three_times_as_fast) {
+TEST_F(C08ShieldTest, resistance_caps_what_one_hit_loses) {
+    auto target = creature();
+    auto shield = std::make_shared<ForceShieldEffect>(2, _engine.services());
+    target->applyEffect(shield, DurationType::Temporary, 200.0f);
+    EXPECT_EQ(6, hit(*target, 10, DamageType::Blaster));
+    EXPECT_EQ(16, shield->remaining(*target));
+}
+
+TEST_F(C08ShieldTest, ion_wears_a_shield_down_twice_as_fast) {
     auto target = creature();
     auto shield = std::make_shared<ForceShieldEffect>(1, _engine.services());
     target->applyEffect(shield, DurationType::Temporary, 200.0f);
     EXPECT_EQ(0, hit(*target, 5, DamageType::Ion));
-    EXPECT_EQ(5, shield->remaining(*target));
-    EXPECT_EQ(3, hit(*target, 5, DamageType::Ion));
+    EXPECT_EQ(10, shield->remaining(*target));
+    EXPECT_EQ(0, hit(*target, 4, DamageType::Ion));
+    EXPECT_EQ(2, shield->remaining(*target));
+    // Less than 1 left: the shield goes.
+    EXPECT_EQ(0, hit(*target, 1, DamageType::Ion));
     EXPECT_FALSE(target->hasEffect(EffectType::ForceShield));
 }
 

@@ -63,7 +63,7 @@ private:
     int _damageFlags {0};
     int _vulnerFlags {0};
     int _amount {0};
-    int _vulnerabilityPercent {300};
+    int _hitCap {300}; // most the shield stops from one hit (forceshields.2da `resistance`)
     int _visualEffect {-1};
     std::vector<std::pair<int, int>> _appearanceVisuals; /**< appearance row, visual */
 
