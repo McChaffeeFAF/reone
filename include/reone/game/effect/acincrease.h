@@ -36,7 +36,7 @@ public:
         setSaveFacingInteger(5, damageType);
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
 
     int bonus() const { return _value; }
     ACBonus modifierType() const { return _modifyType; }

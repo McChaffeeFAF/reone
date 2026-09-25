@@ -16,13 +16,16 @@
  */
 
 #include "reone/game/effect/forcebody.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void ForceBodyEffect::applyTo(Object &object) {
-    // TODO: implement
+// K2. Force powers are paid partly from hit points: Creature::forcePowerCost
+// and Creature::spendForcePoints read the level (0, 1 or 2).
+bool ForceBodyEffect::onApply(Object &object, const EffectInstance &) {
+    return dyn_cast<Creature>(&object) && _level >= 0 && _level <= 2;
 }
 
 } // namespace game

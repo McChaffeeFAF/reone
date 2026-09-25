@@ -22,7 +22,11 @@
 
 namespace reone::game {
 
-/** Transient, client presentation state. Independent of scripts and cameras. */
+/**
+ * Screen fade state. Scripts wait on fades, so the state advances in the
+ * fixed simulation tick (update is called once per tick). Rendering reads
+ * renderOpacity, which only interpolates between the last two ticks.
+ */
 class GlobalFade {
 public:
     enum class Direction { In, Out };
@@ -58,7 +62,10 @@ public:
     /** New game/disk-load retirement, deliberately stronger than locked stop. */
     void resetSession();
 
+    /** Opacity at the last simulation tick (simulation state). */
     float opacity() const { return _opacity; }
+    /** Presentation only: opacity between the previous tick and the last one. */
+    float renderOpacity(float alpha) const;
     const glm::vec3 &color() const { return _color; }
     bool heldForDialog() const { return _hold; }
     bool locked() const { return _locked; }
@@ -72,6 +79,7 @@ private:
     float _wait {0.0f};
     float _length {0.0f};
     float _opacity {0.0f};
+    float _previousOpacity {0.0f};
     bool _active {false};
     bool _hold {false};
     bool _locked {false};

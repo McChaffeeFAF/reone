@@ -16,13 +16,18 @@
  */
 
 #include "reone/game/effect/immunity.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void ImmunityEffect::applyTo(Object &object) {
-    // TODO: implement
+// Queried while applied (Creature::hasEffectImmunity, GetIsImmune): the
+// effects it names are refused when they are applied afterwards. It does not
+// remove effects already on the creature.
+bool ImmunityEffect::onApply(Object &object, const EffectInstance &) {
+    return dyn_cast<Creature>(&object) != nullptr &&
+           _immunityType != ImmunityType::None;
 }
 
 } // namespace game

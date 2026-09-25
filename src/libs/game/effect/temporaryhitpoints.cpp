@@ -17,12 +17,30 @@
 
 #include "reone/game/effect/temporaryhitpoints.h"
 
+#include "reone/game/object/creature.h"
+
 namespace reone {
 
 namespace game {
 
-void TemporaryHitPointsEffect::applyTo(Object &object) {
-    // TODO: implement
+// A separate pool, as for temporary force points: the current hit points
+// include it, the maximum does not. Damage lowers the current value as usual;
+// when the effect ends the pool is taken away again, and a creature left
+// below 1 hit point dies (eval/spec/c08b_effects.md).
+
+bool TemporaryHitPointsEffect::onApply(Object &object, const EffectInstance &) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead() || _hitPoints <= 0) {
+        return false;
+    }
+    creature->addTemporaryHitPoints(_hitPoints);
+    return true;
+}
+
+void TemporaryHitPointsEffect::onRemove(Object &object, const EffectInstance &) {
+    if (auto *creature = dyn_cast<Creature>(&object)) {
+        creature->removeTemporaryHitPoints(_hitPoints);
+    }
 }
 
 } // namespace game

@@ -16,13 +16,16 @@
  */
 
 #include "reone/game/effect/droidscramble.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void DroidScrambleEffect::applyTo(Object &object) {
-    // TODO: implement
+// K2 Droid Trick: the droid form of Mind Trick (Creature::isDistracted).
+bool DroidScrambleEffect::onApply(Object &object, const EffectInstance &) {
+    auto *creature = dyn_cast<Creature>(&object);
+    return creature && !creature->isDead();
 }
 
 } // namespace game

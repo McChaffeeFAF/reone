@@ -21,8 +21,19 @@ namespace reone {
 
 namespace game {
 
-void ForceResistedEffect::applyTo(Object &object) {
-    // TODO: implement
+// Shows the "resisted" visual on the target. As for a fizzle, the caster's
+// power is marked unsuccessful by ApplyEffectToObject.
+bool ForceResistedEffect::onApply(Object &object, const EffectInstance &instance) {
+    if (_visual) {
+        _visual->onApply(object, instance);
+    }
+    return true;
+}
+
+void ForceResistedEffect::onRemove(Object &object, const EffectInstance &instance) {
+    if (_visual) {
+        _visual->onRemove(object, instance);
+    }
 }
 
 } // namespace game

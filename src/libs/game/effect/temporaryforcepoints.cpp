@@ -23,22 +23,21 @@ namespace reone {
 
 namespace game {
 
-// The extra points are part of the derived maximum while the effect is on
-// the creature (Creature::deriveMaxForcePoints); re-deriving moves the
-// current points by the same amount.
+// A separate pool: the current force points include it, the maximum does
+// not (eval/spec/c08b_effects.md).
 
 bool TemporaryForcePointsEffect::onApply(Object &object, const EffectInstance &) {
     auto *creature = dyn_cast<Creature>(&object);
     if (!creature || creature->isDead() || _tempForce <= 0) {
         return false;
     }
-    creature->recalculateForcePoints();
+    creature->addTemporaryForcePoints(_tempForce);
     return true;
 }
 
 void TemporaryForcePointsEffect::onRemove(Object &object, const EffectInstance &) {
     if (auto *creature = dyn_cast<Creature>(&object)) {
-        creature->recalculateForcePoints();
+        creature->removeTemporaryForcePoints(_tempForce);
     }
 }
 

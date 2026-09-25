@@ -31,31 +31,67 @@ void LinkEffectsEffect::applyTo(Object &object) {
     }
 }
 
+// A child the target refuses (immune to it, or an invalid value) stays off on
+// its own; the others still apply. A link whose every child is refused is
+// refused as a whole.
 bool LinkEffectsEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto &refused = _refused[instance.id];
+    refused.clear();
+    bool any = false;
     for (const auto &effect : {_childEffect, _parentEffect}) {
-        if (effect) {
-            effect->onApply(object, instance);
+        if (!effect) {
+            continue;
+        }
+        if (effect->onApply(object, instance)) {
+            any = true;
+        } else {
+            refused.insert(effect.get());
         }
     }
-    return true;
+    if (!any) {
+        _refused.erase(instance.id);
+    }
+    return any;
 }
 
 void LinkEffectsEffect::onRemove(Object &object, const EffectInstance &instance) {
     for (const auto &effect : {_parentEffect, _childEffect}) {
-        if (effect) {
+        if (effect && accepts(instance.id, *effect)) {
             effect->onRemove(object, instance);
         }
     }
+    _refused.erase(instance.id);
 }
 
 bool LinkEffectsEffect::onUpdate(Object &object, const EffectInstance &instance, float dt) {
     bool keep = true;
     for (const auto &effect : {_childEffect, _parentEffect}) {
-        if (effect && !effect->onUpdate(object, instance, dt)) {
+        if (effect && accepts(instance.id, *effect) && !effect->onUpdate(object, instance, dt)) {
             keep = false;
         }
     }
     return keep;
+}
+
+bool LinkEffectsEffect::accepts(EffectId instanceId, const Effect &child) const {
+    auto it = _refused.find(instanceId);
+    return it == _refused.end() || it->second.count(&child) == 0;
+}
+
+bool LinkEffectsEffect::containsType(EffectType type, EffectId instanceId) const {
+    for (const auto &effect : {_childEffect, _parentEffect}) {
+        if (!effect || !accepts(instanceId, *effect)) {
+            continue;
+        }
+        if (effect->type() == type) {
+            return true;
+        }
+        if (auto link = std::dynamic_pointer_cast<LinkEffectsEffect>(effect);
+            link && link->containsType(type, instanceId)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool LinkEffectsEffect::containsType(EffectType type) const {

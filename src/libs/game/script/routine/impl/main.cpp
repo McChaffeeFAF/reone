@@ -1885,13 +1885,25 @@ static Variable GetTag(const std::vector<Variable> &args, const RoutineContext &
 
 static Variable ResistForce(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oSource = getObject(args, 0, ctx);
-    auto oTarget = getObject(args, 1, ctx);
+    auto oSource = getObjectOrNull(args, 0, ctx);
+    auto oTarget = getObjectOrNull(args, 1, ctx);
 
     // Transform
+    auto source = oSource ? dyn_cast<Creature>(oSource.get()) : nullptr;
+    auto target = oTarget ? dyn_cast<Creature>(oTarget.get()) : nullptr;
+    if (!source || !target) {
+        return Variable::ofInt(0);
+    }
 
-    // Execute
-    throw RoutineNotImplementedException("ResistForce");
+    // Execute: the source rolls d20 + its level against the target's Force
+    // resistance; the power is resisted (TRUE) when the roll falls short.
+    // No resistance, no roll (eval/spec/c08b_effects.md).
+    int resistance = target->getForceResistance();
+    if (resistance <= 0) {
+        return Variable::ofInt(0);
+    }
+    int roll = randomInt(1, 20) + source->attributes().getAggregateLevel();
+    return Variable::ofInt(roll < resistance ? 1 : 0);
 }
 
 static Variable GetEffectType(const std::vector<Variable> &args, const RoutineContext &ctx) {

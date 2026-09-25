@@ -28,10 +28,10 @@ public:
     FPRegenModifierEffect(int percent) :
         Effect(EffectType::FPRegenModifier),
         _percent(percent) {
+        setSaveFacingInteger(0, percent);
     }
 
-    void applyTo(Object &object) override {
-    }
+    int percent() const { return _percent; }
 
 private:
     int _percent;

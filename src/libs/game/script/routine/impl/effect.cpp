@@ -615,18 +615,20 @@ static Variable EffectForcePushed(const std::vector<Variable> &args, const Routi
 
 static Variable EffectForceResisted(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oSource = getObject(args, 0, ctx);
+    auto oSource = getObjectOrNull(args, 0, ctx);
 
     // Transform
 
     // Execute
-    auto effect = ctx.game.newEffect<ForceResistedEffect>(*oSource);
+    auto effect = ctx.game.newEffect<ForceResistedEffect>(oSource);
+    effect->setVisual(ctx.game.newEffect<VisualEffect>(ForceResistedEffect::kVisual, false, ctx.services));
     return Variable::ofEffect(std::move(effect));
 }
 
 static Variable EffectForceFizzle(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
     auto effect = ctx.game.newEffect<ForceFizzleEffect>();
+    effect->setVisual(ctx.game.newEffect<VisualEffect>(ForceFizzleEffect::kVisual, false, ctx.services));
     return Variable::ofEffect(std::move(effect));
 }
 

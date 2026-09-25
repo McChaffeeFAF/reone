@@ -16,13 +16,21 @@
  */
 
 #include "reone/game/effect/blasterdeflectionincrease.h"
+#include "reone/game/effect/blasterdeflectiondecrease.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void BlasterDeflectionIncreaseEffect::applyTo(Object &object) {
-    // TODO: implement
+// Read by Creature::getBlasterDeflectionModifier.
+bool BlasterDeflectionIncreaseEffect::onApply(Object &object, const EffectInstance &) {
+    return dyn_cast<Creature>(&object) && _change > 0;
+}
+
+bool BlasterDeflectionDecreaseEffect::onApply(Object &object, const EffectInstance &) {
+    auto *creature = dyn_cast<Creature>(&object);
+    return creature && _change > 0 && !creature->plotFlag();
 }
 
 } // namespace game

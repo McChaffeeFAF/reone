@@ -16,13 +16,22 @@
  */
 
 #include "reone/game/effect/damagedecrease.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void DamageDecreaseEffect::applyTo(Object &object) {
-    // TODO: implement
+// Contributes while applied, plain or linked: read by the creature's damage roll.
+bool DamageDecreaseEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || _penalty <= 0 || creature->plotFlag()) {
+        return false;
+    }
+    auto creator = instance.boundCreator();
+    return !creature->hasEffectImmunity(
+        ImmunityType::DamageDecrease,
+        creator ? dyn_cast<Creature>(creator.get()) : nullptr);
 }
 
 } // namespace game

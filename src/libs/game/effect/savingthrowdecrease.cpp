@@ -16,13 +16,22 @@
  */
 
 #include "reone/game/effect/savingthrowdecrease.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void SavingThrowDecreaseEffect::applyTo(Object &object) {
-    // TODO: implement
+// Contributes while applied, plain or linked: read by Creature::getSavingThrow.
+bool SavingThrowDecreaseEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || _value <= 0 || creature->plotFlag()) {
+        return false;
+    }
+    auto creator = instance.boundCreator();
+    return !creature->hasEffectImmunity(
+        ImmunityType::SavingThrowDecrease,
+        creator ? dyn_cast<Creature>(creator.get()) : nullptr);
 }
 
 } // namespace game

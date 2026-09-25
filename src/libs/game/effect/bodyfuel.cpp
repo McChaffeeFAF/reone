@@ -16,13 +16,41 @@
  */
 
 #include "reone/game/effect/bodyfuel.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void BodyFuelEffect::applyTo(Object &object) {
-    // TODO: implement
+// While on, force points are refilled every round; every Force power the
+// creature pays for also costs it that many hit points (Creature::spendForcePoints).
+bool BodyFuelEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead()) {
+        return false;
+    }
+    _elapsed[instance.id] = 0.0f;
+    return true;
+}
+
+void BodyFuelEffect::onRemove(Object &, const EffectInstance &instance) {
+    _elapsed.erase(instance.id);
+}
+
+bool BodyFuelEffect::onUpdate(Object &object, const EffectInstance &instance, float dt) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature) {
+        return false;
+    }
+    float &elapsed = _elapsed[instance.id];
+    elapsed += dt;
+    while (elapsed >= kRefillInterval) {
+        elapsed -= kRefillInterval;
+        if (!creature->isDead()) {
+            creature->setCurrentForcePoints(creature->maxForcePoints() + creature->temporaryForcePoints());
+        }
+    }
+    return true;
 }
 
 } // namespace game

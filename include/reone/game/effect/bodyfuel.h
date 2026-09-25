@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <map>
+
 #include "../effect.h"
 
 namespace reone {
@@ -29,7 +31,15 @@ public:
         Effect(EffectType::BodyFuel) {
     }
 
-    void applyTo(Object &object) override;
+    /** Force points are refilled every round (3 s) while it lasts. */
+    static constexpr float kRefillInterval = 3.0f;
+
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
+    bool onUpdate(Object &object, const EffectInstance &instance, float dt) override;
+
+private:
+    std::map<EffectId, float> _elapsed;
 };
 
 } // namespace game

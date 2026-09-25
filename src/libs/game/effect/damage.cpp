@@ -57,6 +57,39 @@ static AbsorptionResult absorbDamage(
     return {prevented, effect.integerParameters[limitParameter] == 0};
 }
 
+// Wears down the total limit of the chosen resistance or reduction, plain or
+// linked. A spent one is removed; when it came in a link the whole link goes,
+// as a link applies and ends as one.
+static int absorbSelected(
+    Object &object,
+    const EffectInstance &selected,
+    int damage,
+    size_t amountParameter,
+    size_t limitParameter,
+    int prevented) {
+    if (!selected.effect) {
+        return prevented;
+    }
+    EffectInstance *instance = object.findEffectInstance(*selected.effect);
+    bool linked = false;
+    if (!instance || instance->id != selected.id) {
+        instance = object.findLinkedChildInstance(selected.id, *selected.effect);
+        linked = instance != nullptr;
+    }
+    if (!instance) {
+        return prevented;
+    }
+    AbsorptionResult absorption = absorbDamage(*instance, damage, amountParameter, limitParameter);
+    if (absorption.exhausted) {
+        if (linked) {
+            object.removeEffectsById(selected.id);
+        } else {
+            object.removeEffect(selected.effect);
+        }
+    }
+    return absorption.prevented;
+}
+
 DamageType getPrimaryDamageType(int damageFlags) {
     assert(damageFlags > 0);
 
@@ -167,7 +200,7 @@ static int applyDamageResistance(
         featBonus = creature->getDamageResistanceFeatBonus();
     }
 
-    std::shared_ptr<Effect> selectedEffect;
+    const EffectInstance *selected = nullptr;
     for (const EffectInstance *appliedPtr : object.flatEffects()) {
         const EffectInstance &applied = *appliedPtr;
         if (!applied.hasLiveRuntimeSource()) {
@@ -185,19 +218,12 @@ static int applyDamageResistance(
         }
 
         resistance = amount;
-        selectedEffect = applied.effect;
+        selected = &applied;
     }
 
     int prevented = std::min(damage, resistance);
-    if (selectedEffect) {
-        EffectInstance *instance = object.findEffectInstance(*selectedEffect);
-        if (instance) {
-            AbsorptionResult absorption = absorbDamage(*instance, damage, 1, 2);
-            prevented = absorption.prevented;
-            if (absorption.exhausted) {
-                object.removeEffect(selectedEffect);
-            }
-        }
+    if (selected) {
+        prevented = absorbSelected(object, *selected, damage, 1, 2, prevented);
     }
 
     return std::max(0, damage - prevented - featBonus);
@@ -221,7 +247,7 @@ static int applyDamageReduction(
     int reduction = 0;
     DamagePower requiredPower = DamagePower::Normal;
 
-    std::shared_ptr<Effect> selectedEffect;
+    const EffectInstance *selected = nullptr;
     for (const EffectInstance *appliedPtr : object.flatEffects()) {
         const EffectInstance &applied = *appliedPtr;
         if (!applied.hasLiveRuntimeSource()) {
@@ -238,19 +264,12 @@ static int applyDamageReduction(
         reduction = amount;
         requiredPower = static_cast<DamagePower>(
             applied.integerParameter(1));
-        selectedEffect = applied.effect;
+        selected = &applied;
     }
 
     int prevented = std::min(damage, reduction);
-    if (selectedEffect) {
-        EffectInstance *instance = object.findEffectInstance(*selectedEffect);
-        if (instance) {
-            AbsorptionResult absorption = absorbDamage(*instance, damage, 0, 2);
-            prevented = absorption.prevented;
-            if (absorption.exhausted) {
-                object.removeEffect(selectedEffect);
-            }
-        }
+    if (selected) {
+        prevented = absorbSelected(object, *selected, damage, 0, 2, prevented);
     }
 
     if (static_cast<int>(damagePower) >= static_cast<int>(requiredPower)) {
@@ -259,15 +278,19 @@ static int applyDamageReduction(
     return std::max(0, damage - prevented);
 }
 
-static ForceShieldEffect *findForceShield(const std::shared_ptr<Effect> &effect) {
+static ForceShieldEffect *findForceShield(const std::shared_ptr<Effect> &effect, EffectId instanceId) {
     if (!effect) {
         return nullptr;
     }
     if (auto link = std::dynamic_pointer_cast<LinkEffectsEffect>(effect)) {
-        if (auto *shield = findForceShield(link->childEffect())) {
-            return shield;
+        for (const auto &child : {link->childEffect(), link->parentEffect()}) {
+            if (child && link->accepts(instanceId, *child)) {
+                if (auto *shield = findForceShield(child, instanceId)) {
+                    return shield;
+                }
+            }
         }
-        return findForceShield(link->parentEffect());
+        return nullptr;
     }
     return dynamic_cast<ForceShieldEffect *>(effect.get());
 }
@@ -282,7 +305,7 @@ static int applyForceShields(Object &object, int damageFlags, int damage) {
         if (!applied.hasLiveRuntimeSource()) {
             continue;
         }
-        auto *shield = findForceShield(applied.effect);
+        auto *shield = findForceShield(applied.effect, applied.id);
         if (!shield) {
             continue;
         }

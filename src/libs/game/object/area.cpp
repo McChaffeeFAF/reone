@@ -1582,6 +1582,16 @@ bool Area::isObjectSeen(const Creature &subject, const Object &object) const {
     if (creature && creature->isInvisibleTo(subject)) {
         return false;
     }
+    // C08b: a blind creature sees nothing; a distracted one (Mind Trick)
+    // notices party members only close up.
+    if (subject.isBlind()) {
+        return false;
+    }
+    if (creature && subject.isDistracted() && _game.party().isMember(*creature) &&
+        subject.getSquareDistanceTo(object) >
+            Creature::kDistractedNoticeRange * Creature::kDistractedNoticeRange) {
+        return false;
+    }
 
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
 

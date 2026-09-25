@@ -419,6 +419,19 @@ std::vector<EffectInstance> Object::saveEffectSnapshot() const {
     return result;
 }
 
+EffectInstance *Object::findLinkedChildInstance(EffectId linkId, const Effect &child) {
+    auto it = _linkChildInstances.find(linkId);
+    if (it == _linkChildInstances.end()) {
+        return nullptr;
+    }
+    for (EffectInstance &instance : it->second) {
+        if (instance.effect.get() == &child) {
+            return &instance;
+        }
+    }
+    return nullptr;
+}
+
 EffectInstance *Object::findEffectInstance(const Effect &effect) {
     auto it = std::find_if(
         _effects.begin(),
@@ -1029,8 +1042,13 @@ bool Object::restoreEffect(EffectInstance effect) {
         return true;
     }
     _effects.push_back(std::move(effect));
-    if (_effects.back().effect &&
-        !_effects.back().effect->onApply(*this, _effects.back())) {
+    EffectId appliedId = _effects.back().id;
+    bool applied = !_effects.back().effect ||
+                   _effects.back().effect->onApply(*this, _effects.back());
+    // A query made while a link's children were still being applied may have
+    // cached children that were refused after it.
+    _linkChildInstances.erase(appliedId);
+    if (!applied) {
         _effects.pop_back();
         return false;
     }
@@ -1206,8 +1224,12 @@ void collectLinkChildren(
         return;
     }
     if (auto nested = std::dynamic_pointer_cast<LinkEffectsEffect>(effect)) {
-        collectLinkChildren(link, nested->childEffect(), out);
-        collectLinkChildren(link, nested->parentEffect(), out);
+        // Children the target refused at apply do not count as applied.
+        for (const auto &child : {nested->childEffect(), nested->parentEffect()}) {
+            if (child && nested->accepts(link.id, *child)) {
+                collectLinkChildren(link, child, out);
+            }
+        }
         return;
     }
     EffectInstance child;
@@ -1273,7 +1295,7 @@ bool Object::hasEffect(EffectType type) const {
             // A linked effect carries its children's types (a linked stun
             // still stops the creature acting).
             auto link = std::dynamic_pointer_cast<LinkEffectsEffect>(applied.effect);
-            return link && link->containsType(type);
+            return link && link->containsType(type, applied.id);
         });
 }
 

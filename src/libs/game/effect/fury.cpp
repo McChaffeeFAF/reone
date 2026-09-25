@@ -16,13 +16,30 @@
  */
 
 #include "reone/game/effect/fury.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void FuryEffect::applyTo(Object &object) {
-    // TODO: implement
+// K2. Fury starts its kill counter at 0; each kill while it lasts adds 1 to
+// the damage bonus, up to 6 (Creature::addFuryKill). The counter ends with
+// the last Fury effect.
+bool FuryEffect::onApply(Object &object, const EffectInstance &) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead()) {
+        return false;
+    }
+    if (!creature->isInFury()) {
+        creature->resetFury();
+    }
+    return true;
+}
+
+void FuryEffect::onRemove(Object &object, const EffectInstance &) {
+    if (auto *creature = dyn_cast<Creature>(&object); creature && !creature->isInFury()) {
+        creature->resetFury();
+    }
 }
 
 } // namespace game

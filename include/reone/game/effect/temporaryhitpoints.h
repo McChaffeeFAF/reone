@@ -28,9 +28,13 @@ public:
     TemporaryHitPointsEffect(int hitPoints) :
         Effect(EffectType::TemporaryHitpoints),
         _hitPoints(hitPoints) {
+        setSaveFacingInteger(0, hitPoints);
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
+
+    int amount() const { return _hitPoints; }
 
 private:
     int _hitPoints;

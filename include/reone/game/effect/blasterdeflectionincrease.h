@@ -28,9 +28,12 @@ public:
     BlasterDeflectionIncreaseEffect(int change) :
         Effect(EffectType::BlasterDeflectionIncrease),
         _change(change) {
+        setSaveFacingInteger(0, change);
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+
+    int change() const { return _change; }
 
 private:
     int _change;

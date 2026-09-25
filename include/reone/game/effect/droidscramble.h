@@ -29,7 +29,7 @@ public:
         Effect(EffectType::DroidScramble) {
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
 };
 
 } // namespace game

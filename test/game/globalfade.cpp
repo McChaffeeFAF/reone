@@ -47,6 +47,23 @@ TEST(GlobalFade, delayed_in_replaces_immediate_out_without_a_clear_state) {
     EXPECT_FLOAT_EQ(0.0f, fade.opacity());
 }
 
+TEST(GlobalFade, render_opacity_interpolates_between_ticks_without_changing_state) {
+    GlobalFade fade;
+    fade.request(Direction::Out, 0.0f, 1.0f);
+    // A new request is shown at once, not blended from the old opacity.
+    EXPECT_FLOAT_EQ(fade.opacity(), fade.renderOpacity(0.0f));
+    fade.update(0.4f);
+    float before = fade.opacity() - 0.4f; // opacity at the previous tick
+    EXPECT_NEAR(before, fade.renderOpacity(0.0f), 1e-6f);
+    EXPECT_NEAR(before + 0.2f, fade.renderOpacity(0.5f), 1e-6f);
+    EXPECT_FLOAT_EQ(fade.opacity(), fade.renderOpacity(1.0f));
+    float state = fade.opacity();
+    fade.renderOpacity(0.3f);
+    EXPECT_FLOAT_EQ(state, fade.opacity());
+    fade.stop();
+    EXPECT_FLOAT_EQ(0.0f, fade.renderOpacity(0.5f));
+}
+
 TEST(GlobalFade, replacement_restarts_direction_color_and_wait_not_current_opacity) {
     GlobalFade fade;
     fade.request(Direction::Out, 0, 2, {1, 0, 0});

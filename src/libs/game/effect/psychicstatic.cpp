@@ -16,13 +16,24 @@
  */
 
 #include "reone/game/effect/psychicstatic.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void PsychicStaticEffect::applyTo(Object &object) {
-    // TODO: implement
+// A confusion effect (Creature::isConfused). The per-round choice it makes
+// (act normally, attack the nearest ally, or do nothing) belongs to the
+// creature's combat round and is not wired yet.
+bool PsychicStaticEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead()) {
+        return false;
+    }
+    auto creator = instance.boundCreator();
+    return !creature->hasEffectImmunity(
+        ImmunityType::Confused,
+        creator ? dyn_cast<Creature>(creator.get()) : nullptr);
 }
 
 } // namespace game

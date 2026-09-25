@@ -180,6 +180,11 @@ public:
     std::vector<const EffectInstance *> flatEffects() const;
     /** Find the canonical applied record for an exact executable payload. */
     EffectInstance *findEffectInstance(const Effect &effect);
+    /**
+     * The flattened instance of a linked child (see flatEffects), whose
+     * parameters (a resistance's remaining limit) may be worn down.
+     */
+    EffectInstance *findLinkedChildInstance(EffectId linkId, const Effect &child);
     std::vector<EffectInstance> saveEffectSnapshot() const;
     bool hasEffect(EffectType type) const;
     std::shared_ptr<Effect> getFirstEffect();

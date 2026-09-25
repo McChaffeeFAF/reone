@@ -33,6 +33,14 @@
 #include "reone/game/di/services.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/effect/acdecrease.h"
+#include "reone/game/effect/blasterdeflectiondecrease.h"
+#include "reone/game/effect/blasterdeflectionincrease.h"
+#include "reone/game/effect/factionmodifier.h"
+#include "reone/game/effect/forcebody.h"
+#include "reone/game/effect/forceresistancedecrease.h"
+#include "reone/game/effect/forceresistanceincrease.h"
+#include "reone/game/effect/fpregenmodifier.h"
+#include "reone/game/effect/vpregenmodifier.h"
 #include "reone/game/effect/acincrease.h"
 #include "reone/game/effect/abilitydecrease.h"
 #include "reone/game/effect/abilityincrease.h"
@@ -660,13 +668,17 @@ namespace {
 
 /** Visit an applied effect's payload and, through links, every payload in it. */
 template <class F>
-void forEachPayload(const std::shared_ptr<Effect> &effect, F &&fn) {
+void forEachPayload(const std::shared_ptr<Effect> &effect, EffectId instanceId, F &&fn) {
     if (!effect) {
         return;
     }
     if (auto link = std::dynamic_pointer_cast<LinkEffectsEffect>(effect)) {
-        forEachPayload(link->childEffect(), fn);
-        forEachPayload(link->parentEffect(), fn);
+        // A child the target refused at apply contributes nothing.
+        for (const auto &child : {link->childEffect(), link->parentEffect()}) {
+            if (child && link->accepts(instanceId, *child)) {
+                forEachPayload(child, instanceId, fn);
+            }
+        }
         return;
     }
     fn(*effect);
@@ -678,7 +690,7 @@ void forEachLiveEffect(const std::deque<EffectInstance> &effects, F &&fn) {
         if (!applied.hasLiveRuntimeSource()) {
             continue;
         }
-        forEachPayload(applied.effect, [&fn](Effect &payload) {
+        forEachPayload(applied.effect, applied.id, [&fn](Effect &payload) {
             if (auto *typed = dynamic_cast<T *>(&payload)) {
                 fn(*typed);
             }
@@ -749,6 +761,103 @@ void Creature::surrender(bool retainOwnEffects) {
 
 bool Creature::isEntangled() const {
     return hasEffect(EffectType::Entangle);
+}
+
+bool Creature::isBlind() const {
+    return hasEffect(EffectType::Blindness);
+}
+
+bool Creature::isDistracted() const {
+    return hasEffect(EffectType::MindTrick) || hasEffect(EffectType::DroidScramble);
+}
+
+bool Creature::isConfused() const {
+    return hasEffect(EffectType::PsychicStatic);
+}
+
+bool Creature::hasBodyFuel() const {
+    return hasEffect(EffectType::BodyFuel);
+}
+
+bool Creature::isInFury() const {
+    return hasEffect(EffectType::Fury);
+}
+
+void Creature::addFuryKill() {
+    if (isInFury()) {
+        _furyDamageBonus = std::min(_furyDamageBonus + 1, kMaximumFuryDamageBonus);
+    }
+}
+
+void Creature::refreshFactionModifier() {
+    std::optional<Faction> modified;
+    forEachLiveEffect<FactionModifierEffect>(effects(), [&](const FactionModifierEffect &effect) {
+        modified = static_cast<Faction>(effect.newFaction()); // the latest applied wins
+    });
+    if (modified) {
+        if (!_factionBeforeModifier) {
+            _factionBeforeModifier = _faction;
+        }
+        _faction = *modified;
+    } else if (_factionBeforeModifier) {
+        _faction = *_factionBeforeModifier;
+        _factionBeforeModifier.reset();
+    }
+}
+
+Faction Creature::serializedFaction() const {
+    return _factionBeforeModifier.value_or(_faction);
+}
+
+int Creature::getForceResistance() const {
+    // Resistances do not stack: the best increase counts, every decrease
+    // lowers it.
+    int best = 0;
+    int decrease = 0;
+    forEachLiveEffect<ForceResistanceIncreaseEffect>(effects(), [&](const ForceResistanceIncreaseEffect &effect) {
+        best = std::max(best, effect.value());
+    });
+    forEachLiveEffect<ForceResistanceDecreaseEffect>(effects(), [&](const ForceResistanceDecreaseEffect &effect) {
+        decrease += std::max(0, effect.value());
+    });
+    return std::max(0, best - decrease);
+}
+
+int Creature::getBlasterDeflectionModifier() const {
+    int result = 0;
+    forEachLiveEffect<BlasterDeflectionIncreaseEffect>(effects(), [&](const BlasterDeflectionIncreaseEffect &effect) {
+        result += effect.change();
+    });
+    forEachLiveEffect<BlasterDeflectionDecreaseEffect>(effects(), [&](const BlasterDeflectionDecreaseEffect &effect) {
+        result -= effect.change();
+    });
+    return result;
+}
+
+int Creature::getVitalityRegenPercent() const {
+    int result = 0;
+    forEachLiveEffect<VPRegenModifierEffect>(effects(), [&](const VPRegenModifierEffect &effect) {
+        result += effect.percent();
+    });
+    return result;
+}
+
+int Creature::getForcePointRegenPercent() const {
+    int result = 0;
+    forEachLiveEffect<FPRegenModifierEffect>(effects(), [&](const FPRegenModifierEffect &effect) {
+        result += effect.percent();
+    });
+    return result;
+}
+
+int Creature::getForceBodyLevel() const {
+    int level = -1;
+    forEachLiveEffect<ForceBodyEffect>(effects(), [&](const ForceBodyEffect &effect) {
+        if (effect.level() >= 0 && effect.level() <= 2) {
+            level = std::max(level, effect.level());
+        }
+    });
+    return level;
 }
 
 float Creature::walkSpeed() const {
@@ -983,6 +1092,9 @@ bool Creature::isChoked() const {
 }
 
 std::string Creature::getHeldPoseAnimation() const {
+    if (hasEffect(EffectType::Crush)) {
+        return "forcecrush";
+    }
     if (hasEffect(EffectType::WhirlWind)) {
         return "whirlwind";
     }
@@ -1002,6 +1114,10 @@ std::string Creature::getHeldPoseAnimation() const {
             return getFirstIfCreatureModel("cspasm", "spasm");
         }
         return "disabled";
+    }
+    if (hasEffect(EffectType::LightsaberThrow)) {
+        // The saber is out: the thrower waits, hand raised, for it to return.
+        return "throwsablp";
     }
     return "";
 }
@@ -1328,10 +1444,12 @@ void Creature::restoreSerializedVitality() {
 }
 
 int Creature::serializedCurrentHitPoints() const {
-    if (_currentHitPoints <= 0) {
-        return _currentHitPoints;
+    // The temporary pool is not saved; the effect restores it on load.
+    const int current = _currentHitPoints - _temporaryHitPoints;
+    if (current <= 0) {
+        return current;
     }
-    const int damage = static_cast<int>(_maxHitPoints) - _currentHitPoints;
+    const int damage = static_cast<int>(_maxHitPoints) - current;
     return std::clamp(
         static_cast<int>(_hitPoints) - damage,
         static_cast<int>(std::numeric_limits<int16_t>::min()),
@@ -1440,12 +1558,9 @@ int Creature::deriveMaxForcePoints() const {
     subject.basePoints = _forcePoints;
     subject.droid = _race == RacialType::Droid;
     subject.playerProgression = _isPC;
-    int temporary = 0;
-    forEachLiveEffect<TemporaryForcePointsEffect>(effects(), [&](const TemporaryForcePointsEffect &effect) {
-        temporary += std::max(0, effect.amount());
-    });
+    // Temporary force points are a separate pool, not part of the maximum.
     return std::min(
-        computeMaxForcePoints(_attributes, subject) + temporary,
+        computeMaxForcePoints(_attributes, subject),
         static_cast<int>(std::numeric_limits<int16_t>::max()));
 }
 
@@ -1461,16 +1576,58 @@ void Creature::recalculateForcePoints() {
     _currentForce = static_cast<int16_t>(std::clamp(
         _currentForce + newMaximum - oldMaximum,
         0,
-        newMaximum));
+        static_cast<int>(clampForceShort(newMaximum + _temporaryForce))));
 }
 
 void Creature::setCurrentForcePoints(int value) {
-    _currentForce = static_cast<int16_t>(std::clamp(value, 0, static_cast<int>(_maxForcePoints)));
+    _currentForce = static_cast<int16_t>(std::clamp(
+        value, 0, static_cast<int>(clampForceShort(_maxForcePoints + _temporaryForce))));
+}
+
+void Creature::addTemporaryForcePoints(int amount) {
+    if (amount <= 0) {
+        return;
+    }
+    _temporaryForce += amount;
+    _currentForce = clampForceShort(_currentForce + amount);
+}
+
+void Creature::removeTemporaryForcePoints(int amount) {
+    amount = std::min(std::max(0, amount), _temporaryForce);
+    _temporaryForce -= amount;
+    _currentForce = clampForceShort(_currentForce - amount);
+}
+
+void Creature::addTemporaryHitPoints(int amount) {
+    if (amount <= 0 || _dead) {
+        return;
+    }
+    _temporaryHitPoints += amount;
+    _currentHitPoints = static_cast<int16_t>(std::min(
+        _currentHitPoints + amount,
+        static_cast<int>(std::numeric_limits<int16_t>::max())));
+}
+
+void Creature::removeTemporaryHitPoints(int amount) {
+    amount = std::min(std::max(0, amount), _temporaryHitPoints);
+    _temporaryHitPoints -= amount;
+    if (_dead || amount == 0) {
+        return;
+    }
+    int remaining = _currentHitPoints - amount;
+    if (remaining >= 1 || _minOneHP || _immortal) {
+        _currentHitPoints = static_cast<int16_t>(std::max(1, remaining));
+        return;
+    }
+    // Damage taken while the pool held the creature up is real: losing the
+    // pool kills it.
+    damage(std::numeric_limits<int>::max(), nullptr);
 }
 
 int Creature::serializedCurrentForce() const {
+    // The temporary pool is not saved; the effect restores it on load.
     return std::clamp(
-        _currentForce - (_maxForcePoints - _forcePoints),
+        _currentForce - _temporaryForce - (_maxForcePoints - _forcePoints),
         static_cast<int>(std::numeric_limits<int16_t>::min()),
         static_cast<int>(std::numeric_limits<int16_t>::max()));
 }
@@ -1489,7 +1646,16 @@ int Creature::forcePowerCost(const Spell &spell) const {
     if (spell.forcePoints > 0 && _isPC && (spell.goodEvil == 'G' || spell.goodEvil == 'E')) {
         forceAdjust = _services.resource.twoDas.get("forceadjust");
     }
-    return computeForcePowerCost(spell, payer, forceAdjust.get());
+    int cost = computeForcePowerCost(spell, payer, forceAdjust.get());
+    // Force Body (K2): the force point part of the cost; the same part is
+    // paid in hit points (forceBodyHitPointCost).
+    return forceBodyShare(cost);
+}
+
+int Creature::forceBodyShare(int cost) const {
+    static constexpr int kForceBodyPercent[] {50, 40, 30};
+    int level = getForceBodyLevel();
+    return level < 0 ? cost : cost * kForceBodyPercent[level] / 100;
 }
 
 bool Creature::canAffordForcePower(const Spell &spell) const {
@@ -1497,7 +1663,18 @@ bool Creature::canAffordForcePower(const Spell &spell) const {
 }
 
 void Creature::spendForcePoints(const Spell &spell) {
-    drainForcePoints(forcePowerCost(spell));
+    int cost = forcePowerCost(spell);
+    drainForcePoints(cost);
+    // Force Body pays the same share in hit points; Body Fuel costs hit
+    // points equal to the force points paid. Neither kills: the creature
+    // keeps at least 1 hit point.
+    int hitPointCost = getForceBodyLevel() >= 0 ? cost : 0;
+    if (hasBodyFuel()) {
+        hitPointCost += cost;
+    }
+    if (hitPointCost > 0 && !_dead) {
+        _currentHitPoints = static_cast<int16_t>(std::max(1, _currentHitPoints - hitPointCost));
+    }
 }
 
 bool Creature::addMultiClass(ClassType classType) {
@@ -1569,7 +1746,11 @@ void Creature::damage(
     if (amount < 0) {
         // Heal instead of damage.
         int previousHitPoints = _currentHitPoints;
-        _currentHitPoints = std::min(maxHitPoints(), _currentHitPoints - amount);
+        // Healing restores real hit points only: up to the maximum plus the
+        // temporary pool, and never lowers the current value.
+        _currentHitPoints = static_cast<int16_t>(std::max(
+            static_cast<int>(_currentHitPoints),
+            std::min(maxHitPoints() + _temporaryHitPoints, _currentHitPoints - amount)));
         _game.floatingText().addHeal(*this, _currentHitPoints - previousHitPoints);
         return;
     }
@@ -1608,6 +1789,9 @@ void Creature::damage(
     _dead = true;
     // GetLastKiller: recorded with the death, kept after the death script.
     _lastKiller = damager;
+    if (auto *killer = damager ? dyn_cast<Creature>(damager.get()) : nullptr) {
+        killer->addFuryKill();
+    }
     _name = _services.resource.strings.getText(kStrRefRemains);
     // A creature that dies mid-walk would otherwise hold its path slot.
     clearPath();
@@ -3511,6 +3695,9 @@ void Creature::addPhysicalDamageModifiers(
     for (const auto &[type, amount] :
          effectModifierReducer.increasesBySubtype(kMaximumDamageEffectModifier)) {
         damage.add(amount, static_cast<DamageType>(type));
+    }
+    if (int fury = furyDamageBonus(); fury > 0) {
+        damage.add(criticalMultiplier * fury, DamageType::Universal);
     }
     for (const DamageModifier &modifier : itemBonuses) {
         damage.add(
