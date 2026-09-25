@@ -17,6 +17,10 @@
 
 #pragma once
 
+#include <functional>
+#include <string>
+#include <vector>
+
 #include "runtimeref.h"
 
 namespace reone {
@@ -77,6 +81,41 @@ int colorCrystalModelVariation(const std::string &templateResRef);
 /** The colour crystal template for a lightsaber model variation, or "". */
 std::string colorCrystalForModelVariation(int modelVariation);
 
+/**
+ * upcrystals.2da (c11_data.md): each colour crystal names the saber template
+ * whose blade it gives, per saber kind (shortmdlvar, longmdlvar,
+ * doublemdlvar); the blade is that template's ModelVariation. Without the
+ * table, the five K1 colour crystals above apply to every saber kind.
+ */
+class ColorCrystalTable {
+public:
+    struct Crystal {
+        std::string templateResRef;
+        // model variation for the short, long and double saber, or -1
+        int shortVariation {-1};
+        int longVariation {-1};
+        int doubleVariation {-1};
+    };
+
+    ColorCrystalTable() = default;
+    ColorCrystalTable(
+        const resource::TwoDA &upcrystals,
+        const std::function<int(const std::string &)> &templateModelVariation);
+
+    bool empty() const { return _crystals.empty(); }
+    const std::vector<Crystal> &crystals() const { return _crystals; }
+
+    /** Model variation the crystal gives a saber of that base item, or -1. */
+    int modelVariation(const std::string &crystalResRef, int saberBaseItem) const;
+    /** The crystal that gives a saber of that base item this variation, or "". */
+    std::string crystalFor(int modelVariation, int saberBaseItem) const;
+
+private:
+    std::vector<Crystal> _crystals;
+
+    static int variationFor(const Crystal &crystal, int saberBaseItem);
+};
+
 /** The slots of an item holding the given installed rows (gui_screens.md). */
 std::vector<UpgradeSlot> upgradeSlotsFor(const Item &item, uint32_t installed, const UpgradeTable &table);
 
@@ -99,6 +138,9 @@ public:
     std::shared_ptr<Item> item() const;
 
     const UpgradeTable &table() const { return _table; }
+    const ColorCrystalTable &crystals() const { return _crystals; }
+    /** Colour crystal for a model variation of the item being edited, or "". */
+    std::string colorCrystalFor(int modelVariation) const;
     std::vector<UpgradeSlot> slots() const;
     uint32_t stagedUpgrades() const { return _staged; }
     int stagedModelVariation() const { return _stagedModelVariation; }
@@ -125,6 +167,7 @@ private:
     Game &_game;
     ServicesView &_services;
     UpgradeTable _table;
+    ColorCrystalTable _crystals;
     RuntimeObjectRef<Item> _item;
     uint32_t _staged {0};
     int _stagedModelVariation {-1};

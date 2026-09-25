@@ -21,6 +21,9 @@
 
 #include "reone/resource/2da.h"
 #include "reone/resource/provider/2das.h"
+#include "reone/resource/provider/gffs.h"
+#include "reone/resource/di/services.h"
+#include "reone/resource/gff.h"
 
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
@@ -130,6 +133,66 @@ std::string colorCrystalForModelVariation(int modelVariation) {
     return "";
 }
 
+ColorCrystalTable::ColorCrystalTable(
+    const resource::TwoDA &upcrystals,
+    const std::function<int(const std::string &)> &templateModelVariation) {
+    auto variationOf = [&](int row, const char *column) {
+        auto resRef = boost::to_lower_copy(upcrystals.getString(row, column));
+        return resRef.empty() ? -1 : templateModelVariation(resRef);
+    };
+    for (int row = 0; row < upcrystals.getRowCount(); ++row) {
+        Crystal crystal;
+        crystal.templateResRef = boost::to_lower_copy(upcrystals.getString(row, "template"));
+        if (crystal.templateResRef.empty()) {
+            continue;
+        }
+        crystal.shortVariation = variationOf(row, "shortmdlvar");
+        crystal.longVariation = variationOf(row, "longmdlvar");
+        crystal.doubleVariation = variationOf(row, "doublemdlvar");
+        _crystals.push_back(std::move(crystal));
+    }
+}
+
+// Base items 8, 9 and 10 are the long, double and short lightsaber.
+int ColorCrystalTable::variationFor(const Crystal &crystal, int saberBaseItem) {
+    switch (saberBaseItem) {
+    case 9:
+        return crystal.doubleVariation;
+    case 10:
+        return crystal.shortVariation;
+    default:
+        return crystal.longVariation;
+    }
+}
+
+int ColorCrystalTable::modelVariation(const std::string &crystalResRef, int saberBaseItem) const {
+    if (_crystals.empty()) {
+        return colorCrystalModelVariation(crystalResRef);
+    }
+    auto lower = boost::to_lower_copy(crystalResRef);
+    for (const auto &crystal : _crystals) {
+        if (crystal.templateResRef == lower) {
+            return variationFor(crystal, saberBaseItem);
+        }
+    }
+    return -1;
+}
+
+std::string ColorCrystalTable::crystalFor(int modelVariation, int saberBaseItem) const {
+    if (_crystals.empty()) {
+        return colorCrystalForModelVariation(modelVariation);
+    }
+    if (modelVariation < 0) {
+        return "";
+    }
+    for (const auto &crystal : _crystals) {
+        if (variationFor(crystal, saberBaseItem) == modelVariation) {
+            return crystal.templateResRef;
+        }
+    }
+    return "";
+}
+
 std::vector<UpgradeSlot> upgradeSlotsFor(const Item &item, uint32_t installed, const UpgradeTable &table) {
     std::vector<UpgradeSlot> slots;
     auto rows = item.upgradeRows();
@@ -187,6 +250,14 @@ bool UpgradeBench::begin(const std::shared_ptr<Item> &item) {
     } else {
         _table = UpgradeTable();
     }
+    if (auto upcrystals = _services.resource.twoDas.get("upcrystals")) {
+        _crystals = ColorCrystalTable(*upcrystals, [this](const std::string &resRef) {
+            auto uti = _services.resource.gffs.get(resRef, resource::ResType::Uti);
+            return uti ? uti->getInt("ModelVariation", -1) : -1;
+        });
+    } else {
+        _crystals = ColorCrystalTable();
+    }
     _item = item;
     _staged = item->upgrades();
     _stagedModelVariation = item->modelVariation();
@@ -198,6 +269,11 @@ void UpgradeBench::cancel() {
     _staged = 0;
     _stagedModelVariation = -1;
     _consumed.clear();
+}
+
+std::string UpgradeBench::colorCrystalFor(int modelVariation) const {
+    auto target = _item.resolve();
+    return _crystals.crystalFor(modelVariation, target ? target->baseItemType() : 8);
 }
 
 bool UpgradeBench::isEditing() const {
@@ -246,7 +322,7 @@ std::vector<std::shared_ptr<Item>> UpgradeBench::candidates(int slotIndex) const
             continue;
         }
         if (slot.color) {
-            int variation = colorCrystalModelVariation(candidate->blueprintResRef());
+            int variation = _crystals.modelVariation(candidate->blueprintResRef(), target->baseItemType());
             if (variation >= 0 && variation != _stagedModelVariation) {
                 result.push_back(candidate);
             }
@@ -277,8 +353,9 @@ bool UpgradeBench::install(int slotIndex, const std::shared_ptr<Item> &upgrade) 
                             return entry.first == kColorCrystalKey;
                         }),
                         _consumed.end());
-        _stagedModelVariation = colorCrystalModelVariation(upgrade->blueprintResRef());
         auto target = _item.resolve();
+        _stagedModelVariation = _crystals.modelVariation(
+            upgrade->blueprintResRef(), target ? target->baseItemType() : 8);
         if (target && _stagedModelVariation != target->modelVariation()) {
             _consumed.emplace_back(kColorCrystalKey, RuntimeObjectRef<Item>(upgrade));
         }
@@ -346,7 +423,7 @@ bool UpgradeBench::assemble() {
         }
     }
     if (_stagedModelVariation >= 0 && _stagedModelVariation != originalVariation) {
-        auto oldCrystal = colorCrystalForModelVariation(originalVariation);
+        auto oldCrystal = _crystals.crystalFor(originalVariation, target->baseItemType());
         if (!oldCrystal.empty()) {
             inventory->addItem(oldCrystal, 1, true);
         }

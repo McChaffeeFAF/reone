@@ -257,7 +257,7 @@ void UpgradeSlotsPanel::refresh() {
                     const UpgradeSlot &slot = slots[i];
                     std::string resRef;
                     if (slot.color) {
-                        resRef = colorCrystalForModelVariation(bench.stagedModelVariation());
+                        resRef = bench.colorCrystalFor(bench.stagedModelVariation());
                     } else if (const UpgradeKind *kind = bench.table().kind(slot.installedRow)) {
                         resRef = kind->templateResRef;
                     }
