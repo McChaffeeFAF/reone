@@ -47,6 +47,21 @@ struct Options {
     int controlPort {0};
 
     /**
+     * Co-op networking. Off unless --host or --join is given.
+     */
+    struct Coop {
+        int hostPort {0};        // --host <port>
+        std::string joinAddress; // --join <ip:port>
+        std::string mode {"story"};
+        std::string name;
+        std::string slot;
+    };
+    Coop coop;
+
+    /** The running engine executable; its hash is the co-op build identity. */
+    std::filesystem::path executablePath;
+
+    /**
      * Seconds each headless frame claims to last. Headless runs are not paced
      * by the wall clock; this sets how many frames a simulation tick spans.
      */

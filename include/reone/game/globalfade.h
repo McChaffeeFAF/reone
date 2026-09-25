@@ -59,6 +59,17 @@ public:
     void revealDialog(const DialogTicket &dialog);
     void finishDialog(const DialogTicket &dialog);
 
+    /**
+     * Co-op client: show the host's fade. The host's fade logic decides; the
+     * client only renders its opacity and colour.
+     */
+    void applyReplicated(float opacity, glm::vec3 color) {
+        _previousOpacity = opacity;
+        _opacity = opacity;
+        _color = color;
+        _active = false;
+    }
+
     /** New game/disk-load retirement, deliberately stronger than locked stop. */
     void resetSession();
 

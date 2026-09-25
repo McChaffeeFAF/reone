@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/coopsession.h"
 #include "reone/game/scripteventqueue.h"
 #include "reone/game/object/module.h"
 
@@ -622,6 +623,10 @@ bool Module::clickObject(const std::shared_ptr<Object> &object) {
 }
 
 void Module::onObjectClick(const std::shared_ptr<Object> &object) {
+    // A co-op client's click is a command to the host, never a local action.
+    if (auto *coop = _game.coop(); coop && coop->interceptClick(object)) {
+        return;
+    }
     switch (object->type()) {
     case ObjectType::Creature:
         onCreatureClick(std::static_pointer_cast<Creature>(object));

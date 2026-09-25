@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/coopsession.h"
 #include "reone/game/effect/visual.h"
 #include "reone/audio/clip.h"
 #include "reone/game/di/services.h"
@@ -98,6 +99,9 @@ void VisualEffect::applyTo(Object &object) {
         request->facing = object.getFacing();
     }
     _requests.push_back(request);
+    if (auto *coop = object.game().coop()) {
+        coop->onVisualEffectBegin(request);
+    }
     object.game().visualEffectPresenter().begin(std::move(request));
 }
 

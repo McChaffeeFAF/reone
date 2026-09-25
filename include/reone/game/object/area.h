@@ -394,6 +394,7 @@ public:
     // END Scene
 
 private:
+    friend class CoopSession;
     friend class ModuleSnapshotBuilder;
     friend class TestGameModule;
     std::string _sceneName;

@@ -19,6 +19,7 @@
 // dumpobject console commands). Everything here only reads game state: no
 // selection, no action queue changes and no random draws.
 
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 
 #include <algorithm>
@@ -669,6 +670,11 @@ std::string Game::dumpStateJson(float radius) const {
     rng["draws"] = gameplayRandom().draws();
     rng["violations"] = gameplayRandomViolations();
     root["rng"] = std::move(rng);
+
+    // Co-op only: a client's replicated objects keyed by the host's ids.
+    if (_coop) {
+        root["coop"] = _coop->dumpJson();
+    }
 
     return toCompactString(root);
 }

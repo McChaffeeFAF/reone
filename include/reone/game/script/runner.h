@@ -64,9 +64,17 @@ public:
         const Game &game,
         uint32_t callerId);
 
+    /**
+     * A co-op client runs no game scripts: the host owns every story state.
+     * While suppressed every run returns -1 without executing.
+     */
+    void setSuppressed(bool suppressed) { _suppressed = suppressed; }
+    bool isSuppressed() const { return _suppressed; }
+
 private:
     script::IRoutines &_routines;
     resource::IScripts &_scripts;
+    bool _suppressed {false};
 };
 
 } // namespace game
