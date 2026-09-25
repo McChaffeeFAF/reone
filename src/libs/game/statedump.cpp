@@ -507,17 +507,6 @@ std::string Game::dumpStateJson(float radius) const {
     if (_videoEffect.row >= 0) {
         root["videoEffect"] = _videoEffect.row;
     }
-    if (!_soundCues.empty()) {
-        json::array cues;
-        for (const auto &cue : _soundCues) {
-            json::object c;
-            c["tick"] = cue.tick;
-            c["category"] = cue.category;
-            c["resref"] = cue.resRef;
-            cues.push_back(std::move(c));
-        }
-        root["soundCues"] = std::move(cues);
-    }
     root["module"] = _module ? json::value(_module->name()) : json::value(nullptr);
     if (area) {
         root["area"] = area->tag().empty() ? area->name() : area->tag();

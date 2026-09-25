@@ -669,6 +669,19 @@ void Game::initConsole() {
     registerConsoleCommand("autoskipentries", "add a sequence of entries to skip", &Game::consoleAutoSkipEntries);
     registerConsoleCommand("autoskipreplies", "add a sequence of replies to pick", &Game::consoleAutoSkipReplies);
     registerConsoleCommand("startconversation", "start a conversation with the selected object or a DLG resref", &Game::consoleStartConversation);
+    // Presentation probe: the recorded sound cues, one JSON line. Kept out of
+    // dumpstate, whose body must match across runs; cue choice is cosmetic.
+    _console.registerCommand("soundcues", "print the recorded sound cues as JSON", [this](const ConsoleArgs &args) {
+        std::string out("[");
+        for (const auto &cue : _soundCues) {
+            if (out.size() > 1) {
+                out += ",";
+            }
+            out += str(boost::format("{\"tick\":%u,\"category\":\"%s\",\"resref\":\"%s\"}") % cue.tick % cue.category % cue.resRef);
+        }
+        out += "]";
+        _console.printLine(out);
+    });
     // Presentation probe: EnableVideoEffect/DisableVideoEffect from the console.
     _console.registerCommand("videoeffect", "videoeffect <row>|-1: show a videoeffects.2da row, or clear it", [this](const ConsoleArgs &args) {
         auto row = args.get<int>(1);
