@@ -1454,29 +1454,13 @@ struct ObjectsInShape : public EngineType {
     size_t next {0}; // first index Next looks at: one past the last result
 };
 
-static bool checkShapeLineOfSight(const glm::vec3 &from, const Object &object, ISceneGraph &sceneGraph) {
-    const float kLineOfSightHeight = 1.7f;
-    glm::vec3 origin(from);
-    origin.z += kLineOfSightHeight;
-    glm::vec3 dest(object.position());
-    dest.z += kLineOfSightHeight;
-    if (glm::distance2(origin, dest) < 1e-6f) {
-        return true;
-    }
-    Collision collision;
-    if (sceneGraph.testLineOfSight(origin, dest, collision)) {
-        return collision.user == &object ||
-               glm::distance2(origin, dest) <= glm::distance2(origin, collision.intersection);
-    }
-    return true;
-}
-
 static ShapeQuery makeShapeQuery(const std::vector<Variable> &args, const RoutineContext &ctx) {
     ShapeQuery query;
     query.shape = getInt(args, 0);
     query.size = getFloat(args, 1);
     auto lTarget = getLocationArgument(args, 2);
-    query.lineOfSight = getIntOrElse(args, 3, 0) != 0;
+    // K2 behaviour: bLineOfSight (argument 3) is read but never used, so
+    // nothing in a shape is occluded.
     query.objectFilter = getIntOrElse(args, 4, static_cast<int>(ObjectType::Creature));
     query.origin = getVectorOrElse(args, 5, glm::vec3(0.0f, 0.0f, 0.0f));
     query.target = lTarget ? lTarget->position() : glm::vec3(0.0f);
@@ -1514,10 +1498,6 @@ static uint32_t nextObjectInShape(ObjectsInShape &state, const ShapeQuery &query
             continue;
         }
         if (!shapeContains(query, position)) {
-            continue;
-        }
-        if (query.lineOfSight &&
-            !checkShapeLineOfSight(shapeLineOfSightOrigin(query), *object, area.graph())) {
             continue;
         }
         state.next = index + 1;

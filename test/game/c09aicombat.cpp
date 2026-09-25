@@ -359,35 +359,21 @@ TEST_F(C09Test, next_object_in_shape_without_first_is_invalid) {
     EXPECT_EQ(kObjectInvalid, call("GetNextObjectInShape", shapeArgs(kShapeSphere, 5.0f, glm::vec3(0.0f), 0, 1)).objectId);
 }
 
-TEST_F(C09Test, line_of_sight_is_only_checked_when_asked) {
+TEST_F(C09Test, line_of_sight_argument_is_ignored) {
+    // K2 behaviour: bLineOfSight is read but never used.
     auto behindWall = addCreature("hidden", glm::vec3(4.0f, 0.0f, 0.0f));
+    int rays = 0;
     ON_CALL(_sceneGraph, testLineOfSight(_, _, _))
-        .WillByDefault(Invoke([](const glm::vec3 &origin, const glm::vec3 &, scene::Collision &collision) {
+        .WillByDefault(Invoke([&rays](const glm::vec3 &origin, const glm::vec3 &, scene::Collision &collision) {
+            ++rays;
             collision.user = nullptr;
             collision.intersection = origin + glm::vec3(1.0f, 0.0f, 0.0f);
             return true;
         }));
 
     EXPECT_EQ(behindWall->id(), call("GetFirstObjectInShape", shapeArgs(kShapeSphere, 5.0f, glm::vec3(0.0f), 0, 1)).objectId);
-    EXPECT_EQ(kObjectInvalid, call("GetFirstObjectInShape", shapeArgs(kShapeSphere, 5.0f, glm::vec3(0.0f), 1, 1)).objectId);
-}
-
-TEST_F(C09Test, line_of_sight_is_raised_only_vertically) {
-    auto target = addCreature("t", glm::vec3(4.0f, 0.0f, 0.0f));
-    std::vector<std::pair<glm::vec3, glm::vec3>> rays;
-    ON_CALL(_sceneGraph, testLineOfSight(_, _, _))
-        .WillByDefault(Invoke([&rays](const glm::vec3 &origin, const glm::vec3 &dest, scene::Collision &) {
-            rays.emplace_back(origin, dest);
-            return false;
-        }));
-
-    EXPECT_EQ(target->id(), call("GetFirstObjectInShape", shapeArgs(kShapeSphere, 5.0f, glm::vec3(0.0f), 1, 1)).objectId);
-    ASSERT_EQ(1u, rays.size());
-    EXPECT_FLOAT_EQ(0.0f, rays[0].first.x);
-    EXPECT_FLOAT_EQ(0.0f, rays[0].first.y);
-    EXPECT_FLOAT_EQ(1.7f, rays[0].first.z);
-    EXPECT_FLOAT_EQ(4.0f, rays[0].second.x);
-    EXPECT_FLOAT_EQ(1.7f, rays[0].second.z);
+    EXPECT_EQ(behindWall->id(), call("GetFirstObjectInShape", shapeArgs(kShapeSphere, 5.0f, glm::vec3(0.0f), 1, 1)).objectId);
+    EXPECT_EQ(0, rays);
 }
 
 TEST_F(C09Test, spell_cone_starts_at_the_caller_not_vorigin) {
