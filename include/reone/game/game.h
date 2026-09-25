@@ -30,6 +30,7 @@
 
 #include "action.h"
 #include "combat.h"
+#include "regeneration.h"
 #include "console.h"
 #include "di/services.h"
 #include "effect.h"
@@ -172,6 +173,7 @@ public:
         _console(console),
         _party(*this),
         _combat(*this, services),
+        _regeneration(*this, services),
         _swoopRace(*this, services),
         _turret(*this, services),
         _journal(services.resource.gffs, services.resource.strings),
@@ -276,6 +278,7 @@ public:
     const OptionsView &options() const { return _options; }
     Party &party() { return _party; }
     Combat &combat() { return _combat; }
+    Regeneration &regeneration() { return _regeneration; }
     Journal &journal() { return _journal; }
     MessageLog &messageLog() { return _messageLog; }
     FloatingText &floatingText() { return _floatingText; }
@@ -1131,6 +1134,7 @@ private:
 
     Party _party;
     Combat _combat;
+    Regeneration _regeneration;
     SwoopRace _swoopRace;
     Turret _turret;
     Journal _journal;
@@ -1536,6 +1540,7 @@ private:
     void consoleTickGate(const ConsoleArgs &tokens);
     void consoleStep(const ConsoleArgs &tokens);
     void consoleStepIdle(const ConsoleArgs &tokens);
+    void consoleSetVitals(const ConsoleArgs &tokens);
     void consoleUntilTick(const ConsoleArgs &tokens);
     void consoleTickStatus(const ConsoleArgs &tokens);
     void consoleCosmeticSeed(const ConsoleArgs &tokens);
