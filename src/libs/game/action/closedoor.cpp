@@ -36,6 +36,9 @@ void CloseDoorAction::execute(std::shared_ptr<Action> self, Object &actor, float
             _door->runClosedScript(actor.id());
         }
         complete();
+    } else if (creatureActor->navigationFailed()) {
+        // The door cannot be reached: drop the action.
+        complete();
     }
 }
 

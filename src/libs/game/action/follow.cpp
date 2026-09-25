@@ -17,6 +17,8 @@
 
 #include "reone/game/action/follow.h"
 
+#include <algorithm>
+
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 
@@ -26,17 +28,29 @@ namespace game {
 
 void FollowAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
     auto creatureActor = _game.getObjectById<Creature>(actor.id());
-    if (!creatureActor) {
+    if (!creatureActor || !_follow || !_follow->isRuntimeLive() || _follow.get() == &actor) {
         complete();
         return;
     }
 
+    // ActionForceFollowObject follows until the queue is cleared (nss): the
+    // action never completes on arrival. At rest the follower waits, and sets
+    // off again once the followee has moved away. If the followee cannot be
+    // reached, it keeps trying; each attempt gives up after the navigation
+    // give-up time and the next one plans afresh.
+    float followDistance = std::max(_followDistance, kMinFollowDistance);
     auto dest = _follow->position();
     float distance2 = creatureActor->getSquareDistanceTo(glm::vec2(dest));
+    if (!_moving) {
+        float resume = followDistance + kResumeSlack;
+        if (distance2 <= resume * resume) {
+            return;
+        }
+        _moving = true;
+    }
     bool run = distance2 > kDistanceWalk * kDistanceWalk;
-
-    if (creatureActor->navigateTo(dest, run, _followDistance, dt)) {
-        complete();
+    if (creatureActor->navigateTo(dest, run, followDistance, dt)) {
+        _moving = false;
     }
 }
 

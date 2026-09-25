@@ -1536,6 +1536,7 @@ private:
     void consoleTickGate(const ConsoleArgs &tokens);
     void consoleStep(const ConsoleArgs &tokens);
     void consoleStepIdle(const ConsoleArgs &tokens);
+    void consoleSpawnFollowers(const ConsoleArgs &tokens);
     void consoleUntilTick(const ConsoleArgs &tokens);
     void consoleTickStatus(const ConsoleArgs &tokens);
     void consoleCosmeticSeed(const ConsoleArgs &tokens);

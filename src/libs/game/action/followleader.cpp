@@ -19,6 +19,8 @@
 
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/module.h"
 #include "reone/game/party.h"
 
 namespace reone {
@@ -42,14 +44,43 @@ void FollowLeaderAction::execute(std::shared_ptr<Action> self, Object &actor, fl
         complete();
         return;
     }
+    if (creatureActor == leader) {
+        // The follower was made leader (party switch): nothing to follow.
+        creatureActor->clearPath();
+        complete();
+        return;
+    }
 
     glm::vec3 destination(leader->position());
     float distance2 = creatureActor->getSquareDistanceTo(glm::vec2(destination));
-    bool run = distance2 > kDistanceWalk;
-
+    bool run = distance2 > kDistanceWalk * kDistanceWalk;
     if (creatureActor->navigateTo(destination, run, kDefaultFollowDistance, dt)) {
         complete();
+        return;
     }
+    if (!creatureActor->navigationFailed()) {
+        return;
+    }
+
+    // The leader cannot be reached (no route, a door this member cannot
+    // open, or a blockage that outlasted the give-up time). The henchman
+    // heartbeat re-issues the follow, so the action ends here. As a last
+    // resort, a member far behind and out of the leader's sight rejoins at
+    // its formation slot, as on area entry; never during combat or a
+    // conversation.
+    complete();
+    if (distance2 < kRegroupDistance * kRegroupDistance) {
+        return;
+    }
+    auto module = _game.module();
+    auto area = module ? module->area() : nullptr;
+    if (!area || _game.isConversationActive() || leader->isInCombat() || creatureActor->isInCombat() ||
+        area->isObjectSeen(*leader, *creatureActor)) {
+        return;
+    }
+    creatureActor->clearPath();
+    creatureActor->setMovementType(Creature::MovementType::None);
+    area->regroupWithLeader(creatureActor);
 }
 
 std::optional<SavedActionRecord> FollowLeaderAction::saveFacingState() const {

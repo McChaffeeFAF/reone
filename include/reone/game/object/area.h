@@ -118,6 +118,18 @@ public:
      * where it was, when the step is blocked.
      */
     bool knockbackCreature(Creature &creature, const glm::vec2 &dir, float distance, bool ignoreObstacles);
+
+    /**
+     * True when no living creature that collides with \p mover stands within
+     * their combined personal space of \p point.
+     */
+    bool isPointClearOfCreatures(const Creature &mover, const glm::vec3 &point) const;
+
+    /**
+     * True when \p a and \p b pass through each other: creature collision,
+     * local avoidance and side-step probes skip the pair.
+     */
+    bool ignoresCreatureCollision(const Creature &a, const Creature &b) const;
     void determineObjectRoom(Object &object);
 
     bool isUnescapable() const { return _unescapable; }
@@ -207,6 +219,17 @@ public:
     const glm::vec3 &ambientColor() const { return _ambientColor; }
 
     Pathfinder &pathfinder() { return _pathfinder; }
+    /**
+     * Rebuild the pathfinder's door barriers: every closed door that is
+     * locked or static blocks planning across its doorway.
+     */
+    void refreshPathBarriers();
+
+    /**
+     * Put a follower that fell behind back at its formation slot beside the
+     * leader, or the nearest free spot, as area entry places the party.
+     */
+    void regroupWithLeader(const std::shared_ptr<Creature> &follower);
 
     void setUnescapable(bool value);
 

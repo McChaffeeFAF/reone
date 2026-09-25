@@ -217,6 +217,11 @@ public:
     int serializedCurrentHitPoints() const;
     void setMovementRestricted(bool restricted) { _movementRestricted = restricted; }
     void setImmortal(bool immortal) { _immortal = immortal; }
+    // A friendly player character or companion that is not in the local
+    // party, e.g. another co-op player's. Friendly collision treats it like a
+    // party member.
+    void setCoopPartyCharacter(bool value) { _coopPartyCharacter = value; }
+    bool isCoopPartyCharacter() const { return _coopPartyCharacter; }
 
     /**
      * Encounter provenance (GetIsEncounterCreature): the encounter that
@@ -437,8 +442,20 @@ public:
     // True once repeated path requests toward the current destination have
     // failed. Callers use it to abandon an action instead of waiting forever.
     bool navigationFailed() const { return _pathRequestFailures >= kMaxPathRequestFailures; }
+    // Seconds without getting closer to the destination before navigation
+    // gives up and reports navigationFailed().
+    static constexpr float kNavigationGiveUpSeconds = 6.0f;
     void advanceOnPath(const glm::vec3 &dest, const glm::vec3 &dir, bool run, float distance, float dt);
     glm::vec3 computeSteeringForce(const Uniwalk &uni, const glm::vec3 &next, float dt);
+    // Direction of a side-step away from an obstruction: perpendicular to
+    // \p desired, towards the side that is on the walkmesh and clear of
+    // creatures. Deterministic; attempts alternate sides.
+    glm::vec3 chooseSideStep(const Uniwalk &uni, const glm::vec3 &desired, const glm::vec3 &keepout) const;
+    // Lateral force that steers around creatures standing in the way along
+    // \p forward. Creatures are considered in object-id order; a creature
+    // straight ahead is passed on the right.
+    glm::vec3 computeCreatureAvoidance(const glm::vec3 &forward) const;
+    MovementType movementType() const { return _movementType; }
     // END Pathfinding
 
     // Blocking doors
@@ -861,16 +878,26 @@ private:
     // Destination the current path was planned for. A path planned for an
     // earlier destination is stale and must be replanned.
     glm::vec3 _pathDestination {0.0f};
+    // Door-barrier revision the path was planned against.
+    uint32_t _pathBarrierRevision {0};
     // Consecutive failed path requests toward the same destination.
     static constexpr int kMaxPathRequestFailures = 30;
     int _pathRequestFailures {0};
     glm::vec3 _pathRequestDestination {0.0f};
-    glm::vec3 _pathVelocity;
-    glm::vec3 _previousPosition;
-    // When there is no progress on the path, apply _stuckForce to steer the
-    // creature in a random direction until the timer runs out.
-    Timer _stuckTimer;
-    glm::vec3 _stuckForce;
+    glm::vec3 _pathVelocity {0.0f};
+    glm::vec3 _previousPosition {0.0f};
+    // When steering makes no progress, the creature side-steps along the
+    // walkmesh (_stuckForce) for a moment and then replans. The side is
+    // chosen from the walkmesh and nearby creatures, never at random.
+    glm::vec3 _stuckForce {0.0f};
+    float _sideStepTime {0.0f};
+    int _sideStepCount {0};
+    bool _replanPending {false};
+    bool _steeringStarted {false};
+    // Give-up rule: the shortest remaining route this navigation has had,
+    // and how long it has gone without shortening it.
+    float _navBestDistance {FLT_MAX};
+    float _navNoProgressTime {0.0f};
 
     // Distances the walk/run animations cover per second at normal playback
     // (appearance.2da driveanim*); playback is scaled to the actual speed.
@@ -903,6 +930,7 @@ private:
     int _modifiedAttacks {0};
     bool _assuredHit {false};
     bool _immortal {false};
+    bool _coopPartyCharacter {false};
     std::shared_ptr<resource::SoundSet> _soundSet;
     BodyBag _bodyBag;
     Perception _perception;

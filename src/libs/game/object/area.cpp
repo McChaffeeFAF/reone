@@ -17,6 +17,7 @@
 
 #include "reone/game/object/area.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 
@@ -1381,6 +1382,7 @@ void Area::update(float dt) {
     }
     Object::update(dt);
 
+    refreshPathBarriers();
     // Update can create new objects, so iterate with indices.
     for (size_t i = 0; i < _objects.size(); ++i) {
         _objects[i]->update(dt);
@@ -1390,6 +1392,58 @@ void Area::update(float dt) {
     updateMessageBus();
     updateHeartbeat(dt);
     updateCombatMusic(dt);
+}
+
+void Area::regroupWithLeader(const std::shared_ptr<Creature> &follower) {
+    auto &party = _game.party();
+    int index = static_cast<int>(kPartyFormationOffsets.size()) + 1;
+    for (int i = 1; i < party.getSize(); ++i) {
+        if (party.getMember(i) == follower) {
+            index = i;
+            break;
+        }
+    }
+    repositionPartyMember(follower, index);
+}
+
+void Area::refreshPathBarriers() {
+    std::vector<PathBarrier> barriers;
+    for (const auto &object : _objectsByType[ObjectType::Door]) {
+        auto &door = static_cast<Door &>(*object);
+        if (door.isOpen() || !(door.isLocked() || door.isStatic())) {
+            continue;
+        }
+        auto walkmesh = door.walkmeshClosed();
+        if (!walkmesh) {
+            continue;
+        }
+        // The doorway runs between the two closed-walkmesh vertices that are
+        // farthest apart on the ground plane.
+        const glm::mat4 &transform = walkmesh->localTransform();
+        std::vector<glm::vec2> points;
+        for (const auto &vertex : walkmesh->walkmesh().vertices) {
+            points.push_back(glm::vec2(transform * glm::vec4(vertex, 1.0f)));
+        }
+        float best = 0.0f;
+        PathBarrier barrier {door.id(), glm::vec2(0.0f), glm::vec2(0.0f)};
+        for (size_t i = 0; i < points.size(); ++i) {
+            for (size_t j = i + 1; j < points.size(); ++j) {
+                float d2 = glm::distance2(points[i], points[j]);
+                if (d2 > best) {
+                    best = d2;
+                    barrier.a = points[i];
+                    barrier.b = points[j];
+                }
+            }
+        }
+        if (best > 0.0f) {
+            barriers.push_back(barrier);
+        }
+    }
+    std::sort(barriers.begin(), barriers.end(), [](const PathBarrier &x, const PathBarrier &y) {
+        return x.objectId < y.objectId;
+    });
+    setPathBarriers(_pathfinder, std::move(barriers));
 }
 
 bool Area::moveCreature(const std::shared_ptr<Creature> &creature, const glm::vec2 &dir, bool run, float dt,
@@ -1555,15 +1609,19 @@ bool Area::findCreatureCollision(
 
     for (const auto &object : _objectsByType.at(ObjectType::Creature)) {
         const auto &other = static_cast<const Creature &>(*object);
-        if (&other == &creature || &other == ignoredCreature || other.isDead()) {
+        if (&other == &creature || &other == ignoredCreature || other.isDead() ||
+            ignoresCreatureCollision(creature, other)) {
             continue;
         }
 
         float radius = creature.creaturePersonalSpace() + other.creaturePersonalSpace() + kCreatureCollisionEpsilon;
         float time;
         glm::vec2 normal;
+        // Equal contact times resolve to the lower object id, so the result
+        // does not depend on the order creatures were added to the area.
         if (sweepCircle(glm::vec2(origin), glm::vec2(destination), glm::vec2(other.position()), radius, time, normal) &&
-            (!found || time < outCollision.time)) {
+            (!found || time < outCollision.time ||
+             (time == outCollision.time && other.id() < outCollision.creature->id()))) {
             found = true;
             outCollision.creature = &other;
             outCollision.time = time;
@@ -1572,6 +1630,30 @@ bool Area::findCreatureCollision(
     }
 
     return found;
+}
+
+bool Area::ignoresCreatureCollision(const Creature &a, const Creature &b) const {
+    if (!_game.options().game.friendlyCollisionOff) {
+        return false;
+    }
+    auto friendly = [this](const Creature &creature) {
+        return creature.isCoopPartyCharacter() || _game.party().isMember(creature);
+    };
+    return friendly(a) && friendly(b);
+}
+
+bool Area::isPointClearOfCreatures(const Creature &mover, const glm::vec3 &point) const {
+    for (const auto &object : _objectsByType.at(ObjectType::Creature)) {
+        const auto &other = static_cast<const Creature &>(*object);
+        if (&other == &mover || other.isDead() || ignoresCreatureCollision(mover, other)) {
+            continue;
+        }
+        float radius = mover.creaturePersonalSpace() + other.creaturePersonalSpace();
+        if (glm::distance2(glm::vec2(point), glm::vec2(other.position())) < radius * radius) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool Area::isObjectSeen(const Creature &subject, const Object &object) const {

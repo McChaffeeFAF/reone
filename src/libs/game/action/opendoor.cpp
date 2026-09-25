@@ -34,6 +34,10 @@ void OpenDoorAction::execute(std::shared_ptr<Action> self, Object &actor, float 
         auto &creature = static_cast<Creature &>(actor);
         bool reached = creature.navigateTo(_door->position(), true, kDefaultMaxObjectDistance, dt);
         if (!reached) {
+            if (creature.navigationFailed()) {
+                // The door cannot be reached: drop the action.
+                complete();
+            }
             return;
         }
         creature.face(*_door);

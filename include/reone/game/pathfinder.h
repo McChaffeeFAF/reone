@@ -92,11 +92,29 @@ struct Path {
     int32_t index;
 };
 
+/// A closed door that planning must not route through, as a segment across
+/// the doorway on the ground plane.
+struct PathBarrier {
+    uint32_t objectId;
+    glm::vec2 a;
+    glm::vec2 b;
+};
+
 struct Pathfinder : public boost::noncopyable {
     Uniwalk uni;
     AStarContext astar;
     std::vector<AStarPath> paths;
+
+    /// Doorways that are currently impassable. A path never crosses one,
+    /// unless the barrier is at the path's destination (walking to the door).
+    std::vector<PathBarrier> barriers;
+    /// Changes whenever the barrier set changes, so paths planned against an
+    /// older set can be replanned.
+    uint32_t barrierRevision {0};
 };
+
+/// Replace the barrier set. Bumps the revision only when it changed.
+void setPathBarriers(Pathfinder &pf, std::vector<PathBarrier> barriers);
 
 void uniwalkLoadRoom(struct Uniwalk &wm, graphics::Walkmesh &data, std::set<uint32_t> &walkableMaterial);
 void uniwalkFinalize(struct Uniwalk &uni);
@@ -107,8 +125,14 @@ void releasePath(Pathfinder &pf, Path path);
 
 glm::vec3 getNextPathPoint(Pathfinder &pf, Path path);
 glm::vec3 getLastPathPoint(Pathfinder &pf, Path path);
+/// Rough remaining length of a path on the ground plane: from \p current
+/// through the centres of the faces still ahead to the destination.
+float getRemainingPathLength(Pathfinder &pf, Path path, const glm::vec3 &current);
 
 glm::vec3 computeKeepoutForce(const Uniwalk &uni, const glm::vec3 &position);
+
+/// True when \p position lies over a walkable face of the unified walkmesh.
+bool isOnWalkmesh(const Uniwalk &uni, const glm::vec3 &position);
 
 } // namespace game
 

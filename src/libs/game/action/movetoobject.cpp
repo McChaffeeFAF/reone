@@ -96,7 +96,9 @@ void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
     }
 
     bool reached = creatureActor->navigateTo(dest, _run, _range, dt);
-    if (reached) {
+    // An unreachable or persistently blocked target ends an ordinary move. A
+    // forced move keeps trying until its timeout jumps it there.
+    if (reached || (!_force && creatureActor->navigationFailed())) {
         complete();
     }
 }

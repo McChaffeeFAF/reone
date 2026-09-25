@@ -84,6 +84,11 @@ struct GameOptions {
     // are open. Off by default: in co-op one player's menu must not stop the
     // others, so the world keeps running.
     bool pauseInMenus {false};
+    // Co-op "Friendly collision" off: party members and player characters
+    // pass through each other (collision, avoidance and side-step probes
+    // skip friendly pairs). Hostile and neutral creatures, walls, doors and
+    // placeables still block. Off by default, which is retail collision.
+    bool friendlyCollisionOff {false};
     // Most ticks one frame may run (scaled by game speed); overdue ticks past
     // this are dropped, so a stall cannot snowball.
     int maxTicksPerFrame {5};
