@@ -17,6 +17,9 @@
 
 #pragma once
 
+#include <map>
+#include <set>
+
 #include "../effect.h"
 
 namespace reone {
@@ -41,6 +44,14 @@ public:
 
     /** True when this link, or a link nested in it, carries an effect of `type`. */
     bool containsType(EffectType type) const;
+    /**
+     * As containsType, for the application `instanceId`: a child that the
+     * target refused (immunity, invalid value) does not count.
+     */
+    bool containsType(EffectType type, EffectId instanceId) const;
+
+    /** False when the target refused `child` when application `instanceId` went on. */
+    bool accepts(EffectId instanceId, const Effect &child) const;
 
     const std::shared_ptr<Effect> &childEffect() const { return _childEffect; }
     const std::shared_ptr<Effect> &parentEffect() const { return _parentEffect; }
@@ -48,6 +59,9 @@ public:
 private:
     std::shared_ptr<Effect> _childEffect;
     std::shared_ptr<Effect> _parentEffect;
+    // Per application (a link value can go on several targets): the direct
+    // children that application's target refused.
+    std::map<EffectId, std::set<const Effect *>> _refused;
 };
 
 } // namespace game
