@@ -18,10 +18,14 @@
 #pragma once
 
 #include "../gui.h"
+#include "../keymap.h"
+
+#include <optional>
 
 namespace reone {
 
 namespace gui {
+class Slider;
 class ToggleButton;
 }
 
@@ -48,9 +52,17 @@ private:
     OptionsPanels &_stack;
     std::string _base;
     std::vector<std::shared_ptr<gui::ToggleButton>> _toggles;
+    struct SliderBinding {
+        std::shared_ptr<gui::Slider> control;
+        std::string key;
+    };
+    std::vector<SliderBinding> _sliders;
 
     void onGUILoaded() override;
     std::string settingKey(const gui::Control &control) const;
+    int currentVolume(const std::string &key) const;
+    bool toggleDefault(const std::string &tag) const;
+    void refreshKeyList();
 };
 
 /** A stack of options panels, opened from the main menu or in-game options. */
@@ -65,6 +77,9 @@ public:
     bool open(const std::string &base);
     /** The current panel's Close: back to the previous one, or out. */
     void back();
+    /** Open the key-entry popup; the next key pressed binds the action. */
+    void beginKeyEntry(KeyAction action);
+    const std::optional<KeyAction> &keyEntryAction() const { return _keyEntry; }
     void closeAll();
 
     bool isOpen() const { return !_stack.empty(); }
@@ -87,6 +102,7 @@ private:
     std::map<std::string, std::unique_ptr<OptionsPanel>> _panels;
     std::vector<std::string> _stack;
     std::function<void()> _onClosed;
+    std::optional<KeyAction> _keyEntry;
 };
 
 } // namespace game

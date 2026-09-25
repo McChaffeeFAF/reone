@@ -231,6 +231,8 @@ public:
 
     void addAction(std::shared_ptr<Action> action);
     void addActionOnTop(std::shared_ptr<Action> action);
+    /** Keymap ClearOneAction: drop the newest queued user action. True if one went. */
+    bool cancelLastQueuedAction();
     /** Drop queued random walks: any new command replaces them. */
     void removeRandomWalks(const Action &incoming);
     void delayAction(std::shared_ptr<Action> action, float seconds);

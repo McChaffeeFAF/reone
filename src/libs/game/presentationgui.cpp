@@ -94,6 +94,20 @@ bool PresentationGUI::handle(const input::Event &event) {
     return _gui->handle(event);
 }
 
+bool PresentationGUI::activateCancel() {
+    if (!_gui) {
+        return false;
+    }
+    for (const char *tag : {"BTN_BACK", "BTN_CANCEL", "BTN_Cancel", "BTN_CLOSE", "BTN_EXIT", "BTN_RETURN"}) {
+        auto control = _gui->findControl(tag);
+        if (control && control->isVisible() && !control->isDisabled()) {
+            control->handleClick(0, 0);
+            return true;
+        }
+    }
+    return false;
+}
+
 void PresentationGUI::update(float dt) {
     if (_gui) {
         _gui->update(dt);

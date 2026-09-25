@@ -62,9 +62,11 @@
 #include "gui/upgrade.h"
 #include "hudpresentation.h"
 #include "journal.h"
+#include "keymap.h"
 #include "location.h"
 #include "messagelog.h"
 #include "scripteventqueue.h"
+#include "usersettings.h"
 #include "object/area.h"
 #include "object/camera/animated.h"
 #include "object/camera/dialog.h"
@@ -376,8 +378,17 @@ public:
     void openStore(const std::shared_ptr<Store> &store, const std::shared_ptr<Creature> &customer,
                    int bonusMarkUp, int bonusMarkDown);
     void closeStore();
-    /** Options-panel settings the player set (panel.control -> on). */
-    std::map<std::string, bool> &userSettings() { return _userSettings; }
+    /** The player's settings (options panels, bindings); see usersettings.h. */
+    UserSettings &userSettings() { return _userSettings; }
+    Keymap &keymap() { return _keymap; }
+    /** Push the settings into the running options, then save them. */
+    void applyUserSettings(bool save = true);
+    /** Pick and cycle radius, metres from the camera (p1_ui.md, "Selection radius"). */
+    float selectionRadius() const { return _selectionRadius; }
+    /** The target's action choices dock at a fixed spot on the HUD (p1_ui.md). */
+    bool fixedActionBar() const { return _fixedActionBar; }
+    /** Q / E: select the previous / next selectable object in range. */
+    void cycleSelection(bool previous);
 
     StoreSession &storeSession() { return _storeSession; }
     const StoreSession &storeSession() const { return _storeSession; }
@@ -1232,7 +1243,16 @@ private:
     std::unique_ptr<CreditsGUI> _credits;
 
     StoreSession _storeSession {*this};
-    std::map<std::string, bool> _userSettings;
+    UserSettings _userSettings;
+    Keymap _keymap;
+    float _selectionRadius {kDefaultSelectionRadius};
+    bool _fixedActionBar {true};
+
+    void loadUserSettings();
+    /** Keys the in-game keymap dispatches itself (p1_ui.md, "Key bindings"). */
+    bool dispatchKeyAction(KeyAction action);
+    /** Escape: close the screen, or open the game menu. */
+    bool handleEscape();
 
     // Screens a script asked for; the next tick opens them (gui_screens.md).
     struct PendingStore {
@@ -1642,6 +1662,7 @@ private:
     void consoleUpgrade(const ConsoleArgs &tokens);
     void consoleCredits(const ConsoleArgs &tokens);
     void consoleOptions(const ConsoleArgs &tokens);
+    void consoleKey(const ConsoleArgs &tokens);
 
     // END Console commands
 };

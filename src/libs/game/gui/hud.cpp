@@ -373,6 +373,16 @@ void HUD::resetStatusSummaryPresentation() {
     }
 }
 
+void HUD::activateTargetAction(int index) {
+    _select.activateActionSlot(index);
+}
+
+void HUD::activatePersonalAction(int index) {
+    // Retail key order: power, medical, other, mines; the bar's slots are
+    // power, medical, other (defensive), mines.
+    _actionBar.activateSlot(index);
+}
+
 bool HUD::handle(const input::Event &event) {
     if (_statusSummary && _statusSummary->isVisible()) {
         return _statusSummary->handle(event);

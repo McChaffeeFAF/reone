@@ -179,6 +179,17 @@ void AudioSource::setGainFactor(float factor) {
     }
 }
 
+void AudioSource::setGain(float gain) {
+    gain = std::max(0.0f, gain);
+    if (_gain == gain) {
+        return;
+    }
+    _gain = gain;
+    if (_source) {
+        alSourcef(_source, AL_GAIN, _gain * _gainFactor);
+    }
+}
+
 void AudioSource::setPitch(float pitch) {
     if (pitch <= 0.0f || _pitch == pitch) {
         return;

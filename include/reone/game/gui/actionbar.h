@@ -50,6 +50,8 @@ public:
 
     void update();
     void render(float layoutScale);
+    /** Act with a slot's current choice, as clicking it does. */
+    void activateSlot(int index);
 
 private:
     friend class ActionBarTestAccess;

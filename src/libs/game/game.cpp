@@ -590,6 +590,7 @@ void Game::init() {
     initLocalServices();
     setSceneSurfaces();
     setCursorType(CursorType::Default);
+    loadUserSettings();
 
     _moduleNames = _services.resource.director.moduleNames();
     _saveNames = _services.resource.director.saveNames();
@@ -738,6 +739,7 @@ void Game::initConsole() {
     registerConsoleCommand("store", "trade through the store screen: store [status|open <tag>|list [buy|sell]|buy <item> [n]|sell <item> [n]|close]", &Game::consoleStore);
     registerConsoleCommand("upgrade", "install or remove an item upgrade through the upgrade bench, then Assemble: upgrade [list|open [item]|<item> <upgrade>|remove <item> <upgrade>]", &Game::consoleUpgrade);
     registerConsoleCommand("credits", "the end credits: credits [status|start|skip]", &Game::consoleCredits);
+    registerConsoleCommand("key", "press a key as the keyboard does (keymap applies): key <name> [down|up]", &Game::consoleKey);
     registerConsoleCommand("options", "open an options page over the in-game Options, as its button does: options [status|open <panel>|back]", &Game::consoleOptions);
 
     registerConsoleCommand("setglobal", "set a global as a script does: setglobal number|boolean <name> <value>", &Game::consoleSetGlobal);
@@ -787,10 +789,32 @@ void Game::setSceneSurfaces() {
     }
 }
 
-bool Game::handle(const input::Event &event) {
+bool Game::handle(const input::Event &rawEvent) {
     if (_confirmPopup && _confirmPopup->isVisible()) {
-        _confirmPopup->handle(event);
+        _confirmPopup->handle(rawEvent);
         return true;
+    }
+
+    // In the world, keys go through the player's bindings (keymap.2da
+    // defaults): an action the game performs, or the key the existing
+    // handlers expect for it (eval/spec/p1_ui.md, "Key bindings").
+    input::Event event = rawEvent;
+    bool keyEvent = event.type == input::EventType::KeyDown || event.type == input::EventType::KeyUp;
+    if (keyEvent && !_movie && _screen == Screen::InGame && _cameraType == CameraType::ThirdPerson) {
+        auto translation = _keymap.translate(event.key.code);
+        if (translation.dispatch) {
+            if (event.type == input::EventType::KeyUp) {
+                return true;
+            }
+            if (event.key.repeat || dispatchKeyAction(*translation.dispatch)) {
+                return true;
+            }
+        } else {
+            event.key.code = translation.forward;
+            if (event.key.code == input::KeyCode::Unknown) {
+                return true;
+            }
+        }
     }
 
     switch (event.type) {
@@ -821,6 +845,11 @@ bool Game::handle(const input::Event &event) {
     if (!_movie) {
         auto gui = getScreenGUI();
         if (gui && gui->handle(event)) {
+            return true;
+        }
+        // Escape on a screen that did not take it: close it (keymap "GUI").
+        if (event.type == input::EventType::KeyDown && !event.key.repeat &&
+            event.key.code == input::KeyCode::Escape && handleEscape()) {
             return true;
         }
         switch (_screen) {

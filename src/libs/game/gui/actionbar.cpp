@@ -117,6 +117,13 @@ void ActionBar::handleMouseWheel(ActionSlot &slot, int x, int y) {
     }
 }
 
+void ActionBar::activateSlot(int index) {
+    if (index < 0 || index >= static_cast<int>(_slots.size())) {
+        return;
+    }
+    handleMouseButtonDown(_slots[index].slot);
+}
+
 void ActionBar::handleMouseButtonDown(ActionSlot &slot) {
     if (slot.actions.empty()) {
         return;

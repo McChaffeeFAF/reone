@@ -1077,10 +1077,57 @@ void Game::consoleUpgrade(const ConsoleArgs &args) {
     report(str(boost::format("upgrade %s %s -> %s") % (remove ? "remove" : "install") % upgradeKey % describeItem(item)));
 }
 
+void Game::consoleKey(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.empty() || parsed.positional.size() > 2) {
+        throw std::runtime_error("Usage: key <name> [down|up]");
+    }
+    auto code = parseKeyName(parsed.positional[0]);
+    if (code == input::KeyCode::Unknown) {
+        throw std::runtime_error("key: unknown key " + parsed.positional[0]);
+    }
+    std::string phase = parsed.positional.size() > 1 ? boost::to_lower_copy(parsed.positional[1]) : "press";
+    bool handled = false;
+    if (phase == "press" || phase == "down") {
+        handled = handle(input::Event::newKeyDown(input::KeyEvent(true, code, 0, false)));
+    }
+    if (phase == "press" || phase == "up") {
+        handle(input::Event::newKeyUp(input::KeyEvent(false, code, 0, false)));
+    }
+    std::string line = str(boost::format("key %s handled=%d screen=%d") % keyName(code) % (handled ? 1 : 0) %
+                           static_cast<int>(_screen));
+    _console.printLine(line);
+    info(line);
+}
+
 void Game::consoleOptions(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
     parsed.requireKnown({});
     std::string verb = parsed.positional.empty() ? "status" : boost::to_lower_copy(parsed.positional[0]);
+    // Player settings (p1_ui.md): options set <key> <value> | get <key> | unset <key>.
+    if (verb == "set" || verb == "get" || verb == "unset") {
+        if (parsed.positional.size() != (verb == "set" ? 3u : 2u)) {
+            throw std::runtime_error("Usage: options set <key> <value> | get <key> | unset <key>");
+        }
+        const std::string &key = parsed.positional[1];
+        if (verb == "set") {
+            _userSettings.set(key, parsed.positional[2]);
+        } else if (verb == "unset") {
+            _userSettings.erase(key);
+        }
+        if (verb != "get") {
+            applyUserSettings(true);
+        }
+        std::string line = "options " + key + "=" + _userSettings.get(key).value_or("(default)") +
+                           str(boost::format(" music=%d voice=%d sound=%d movie=%d difficulty=%d radius=%.1f fixedbar=%d") %
+                               _options.audio.musicVolume % _options.audio.voiceVolume % _options.audio.soundVolume %
+                               _options.audio.movieVolume % static_cast<int>(_options.game.clientDifficulty) %
+                               _selectionRadius % (_fixedActionBar ? 1 : 0));
+        _console.printLine(line);
+        info(line);
+        return;
+    }
     if (!_inGame || !_inGame->optionsMenu()) {
         throw std::runtime_error("options: the in-game menu is not loaded");
     }
@@ -1099,7 +1146,7 @@ void Game::consoleOptions(const ConsoleArgs &args) {
     } else if (verb == "back") {
         panels.back();
     } else if (verb != "status") {
-        throw std::runtime_error("Usage: options [status|open <panel>|back]");
+        throw std::runtime_error("Usage: options [status|open <panel>|back|set <key> <value>|get <key>|unset <key>]");
     }
     std::string line = "options panels:";
     for (const auto &panel : panels.stack()) {

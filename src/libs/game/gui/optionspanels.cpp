@@ -19,10 +19,17 @@
 
 #include "reone/gui/control/button.h"
 #include "reone/gui/control/listbox.h"
+#include "reone/gui/control/slider.h"
 #include "reone/gui/control/togglebutton.h"
 #include "reone/system/logutil.h"
 
 #include "reone/game/game.h"
+#include "reone/game/keymap.h"
+#include "reone/resource/2da.h"
+#include "reone/resource/provider/2das.h"
+#include "reone/resource/strings.h"
+
+#include <algorithm>
 
 using namespace reone::gui;
 
@@ -35,6 +42,26 @@ namespace {
 // Buttons that leave a panel, as its Close / OK / Cancel do.
 const char *const kBackTags[] {"BTN_BACK", "BTN_Accept", "BTN_OK", "BTN_Cancel", "BTN_CANCEL", "BTN_EXIT"};
 const char *const kDefaultTags[] {"BTN_DEFAULT", "BTN_Default"};
+
+// Volume sliders and the settings they drive (0..100).
+struct SliderSetting {
+    const char *tag;
+    const char *key;
+};
+const SliderSetting kSliders[] {
+    {"SLI_MUSIC", "audio.music"},
+    {"SLI_VO", "audio.voice"},
+    {"SLI_FX", "audio.sound"},
+    {"SLI_MOVIE", "audio.movie"},
+};
+
+// The panel name without the K2 "_p" / "_x" suffix: settings are shared.
+std::string panelStem(const std::string &base) {
+    if (base.size() > 2 && base[base.size() - 2] == '_') {
+        return base.substr(0, base.size() - 2);
+    }
+    return base;
+}
 
 bool isPopup(const std::string &base) {
     return base.rfind("optresolution", 0) == 0 || base.rfind("optkeyentry", 0) == 0;
@@ -50,7 +77,15 @@ OptionsPanel::OptionsPanel(OptionsPanels &stack, Game &game, ServicesView &servi
 }
 
 std::string OptionsPanel::settingKey(const Control &control) const {
-    return _base + "." + control.tag();
+    return panelStem(_base) + "." + control.tag();
+}
+
+int OptionsPanel::currentVolume(const std::string &key) const {
+    auto &audio = _game.options().audio;
+    if (key == "audio.music") return audio.musicVolume;
+    if (key == "audio.voice") return audio.voiceVolume;
+    if (key == "audio.sound") return audio.soundVolume;
+    return audio.movieVolume;
 }
 
 void OptionsPanel::onGUILoaded() {
@@ -90,13 +125,6 @@ void OptionsPanel::onGUILoaded() {
             });
         }
     }
-    // A key binding is changed in the key-entry popup.
-    if (auto events = findControl<ListBox>("LST_EventList")) {
-        std::string keyEntry = guiResRef("optkeyentry");
-        events->setOnItemDoubleClick([this, keyEntry](const std::string &) {
-            _stack.open(keyEntry);
-        });
-    }
 
     for (const char *tag : kBackTags) {
         if (auto button = findControl<Button>(tag)) {
@@ -119,15 +147,71 @@ void OptionsPanel::onGUILoaded() {
         ToggleButton *raw = toggle.get();
         toggle->setOnClick([this, raw]() {
             raw->toggle();
-            _game.userSettings()[settingKey(*raw)] = raw->isOn();
+            _game.userSettings().setBool(settingKey(*raw), raw->isOn());
+            _game.applyUserSettings(false);
         });
     }
+    // Volume sliders move and apply at once; the file is written on close.
+    for (const auto &setting : kSliders) {
+        auto slider = std::dynamic_pointer_cast<Slider>(_gui->findControl(setting.tag));
+        if (!slider) {
+            continue;
+        }
+        std::string key = setting.key;
+        _sliders.push_back({slider, key});
+        slider->setOnValueChanged([this, key](float value) {
+            _game.userSettings().setInt(key, static_cast<int>(value * 100.0f + 0.5f));
+            _game.applyUserSettings(false);
+        });
+    }
+
+    // Difficulty: the arrows step through difficultyopt.2da's named rows.
+    if (panelStem(_base) == "optgameplay") {
+        auto stepDifficulty = [this](int delta) {
+            int value = _game.userSettings().getInt("gameplay.difficulty", _game.options().game.clientDifficulty);
+            value = std::clamp(value + delta, 0, 2);
+            _game.userSettings().setInt("gameplay.difficulty", value);
+            _game.applyUserSettings(false);
+            refresh();
+        };
+        if (auto left = findControl<Button>("BTN_DIFFLEFT")) {
+            left->setOnClick([stepDifficulty]() { stepDifficulty(-1); });
+        }
+        if (auto right = findControl<Button>("BTN_DIFFRIGHT")) {
+            right->setOnClick([stepDifficulty]() { stepDifficulty(1); });
+        }
+    }
+
+    // Key mapping: the bindable actions and their keys.
+    if (panelStem(_base) == "optkeymapping") {
+        if (auto events = findControl<ListBox>("LST_EventList")) {
+            events->setOnItemDoubleClick([this](const std::string &tag) {
+                auto action = keyActionByName(tag);
+                if (action && keyActionInfo(*action).remappable) {
+                    _stack.beginKeyEntry(*action);
+                }
+            });
+        }
+    }
+
     for (const char *tag : kDefaultTags) {
         if (auto button = findControl<Button>(tag)) {
             button->setOnClick([this]() {
+                auto &settings = _game.userSettings();
                 for (auto &toggle : _toggles) {
-                    _game.userSettings().erase(settingKey(*toggle));
+                    settings.erase(settingKey(*toggle));
                 }
+                for (auto &slider : _sliders) {
+                    settings.erase(slider.key);
+                }
+                if (panelStem(_base) == "optgameplay") {
+                    settings.erase("gameplay.difficulty");
+                }
+                if (panelStem(_base) == "optkeymapping") {
+                    _game.keymap().resetToDefaults();
+                    _game.keymap().storeSettings(settings);
+                }
+                _game.applyUserSettings(false);
                 refresh();
             });
         }
@@ -135,18 +219,90 @@ void OptionsPanel::onGUILoaded() {
     refresh();
 }
 
+void OptionsPanel::refreshKeyList() {
+    auto events = findControl<ListBox>("LST_EventList");
+    if (!events) {
+        return;
+    }
+    std::shared_ptr<resource::TwoDA> table;
+    try {
+        table = _services.resource.twoDas.get("keymap");
+    } catch (const std::exception &) {
+    }
+    events->clearItems();
+    for (const auto &info : keyActionInfos()) {
+        std::string label = info.name;
+        if (table) {
+            for (int row = 0; row < table->getRowCount(); ++row) {
+                if (table->getString(row, "name") == info.name) {
+                    int strref = table->getInt(row, "actionstrref", -1);
+                    if (strref >= 0) {
+                        label = _services.resource.strings.getText(strref);
+                    }
+                    break;
+                }
+            }
+        }
+        ListBox::Item item;
+        item.tag = info.name;
+        item.text = label + ": " + keyName(_game.keymap().keyFor(info.action));
+        events->addItem(std::move(item));
+    }
+}
+
 void OptionsPanel::refresh() {
     auto &settings = _game.userSettings();
     for (auto &toggle : _toggles) {
-        auto it = settings.find(settingKey(*toggle));
-        bool on = it != settings.end() && it->second;
+        bool on = settings.getBool(settingKey(*toggle), toggleDefault(toggle->tag()));
         if (toggle->isOn() != on) {
             toggle->toggle();
         }
     }
+    for (auto &slider : _sliders) {
+        slider.control->setValue(currentVolume(slider.key) / 100.0f);
+    }
+    if (panelStem(_base) == "optgameplay") {
+        if (auto label = findControl<Button>("BTN_DIFFICULTY")) {
+            int value = _game.options().game.clientDifficulty;
+            std::string name;
+            try {
+                if (auto table = _services.resource.twoDas.get("difficultyopt")) {
+                    int strref = table->getInt(value, "name", -1);
+                    if (strref >= 0) {
+                        name = _services.resource.strings.getText(strref);
+                    }
+                }
+            } catch (const std::exception &) {
+            }
+            label->setTextMessage(name.empty() ? std::to_string(value) : name);
+        }
+    }
+    if (panelStem(_base) == "optkeymapping") {
+        refreshKeyList();
+    }
+}
+
+bool OptionsPanel::toggleDefault(const std::string &tag) const {
+    // Check boxes that mirror a running option start as that option.
+    auto &graphics = _game.options().graphics;
+    if (tag == "CB_GRASS") return graphics.grass;
+    if (tag == "CB_SHADOWS") return graphics.shadows;
+    if (tag == "CB_VSYNC") return graphics.vsync;
+    return false;
 }
 
 bool OptionsPanel::handle(const input::Event &event) {
+    // The key-entry popup takes the next key as the new binding.
+    if (_stack.keyEntryAction() && event.type == input::EventType::KeyDown && !event.key.repeat &&
+        panelStem(_base) == "optkeyentry") {
+        if (event.key.code != input::KeyCode::Escape) {
+            _game.keymap().bind(*_stack.keyEntryAction(), event.key.code);
+            _game.keymap().storeSettings(_game.userSettings());
+            _game.applyUserSettings(false);
+        }
+        _stack.back();
+        return true;
+    }
     if (event.type == input::EventType::KeyDown && !event.key.repeat &&
         event.key.code == input::KeyCode::Escape) {
         _stack.back();
@@ -172,11 +328,31 @@ bool OptionsPanels::open(const std::string &base) {
     return true;
 }
 
+void OptionsPanels::beginKeyEntry(KeyAction action) {
+    auto current = active();
+    std::string keyEntry = current && current->base().size() > 2 && current->base()[current->base().size() - 2] == '_'
+                               ? "optkeyentry" + current->base().substr(current->base().size() - 2)
+                               : "optkeyentry";
+    _keyEntry = action;
+    if (!open(keyEntry)) {
+        _keyEntry.reset();
+    }
+}
+
 void OptionsPanels::back() {
     if (_stack.empty()) {
         return;
     }
+    bool leftKeyEntry = panelStem(_stack.back()) == "optkeyentry";
     _stack.pop_back();
+    if (leftKeyEntry) {
+        _keyEntry.reset();
+    }
+    // Leaving a panel keeps what it set.
+    _game.userSettings().save();
+    if (auto panel = active()) {
+        panel->refresh();
+    }
     if (_stack.empty() && _onClosed) {
         _onClosed();
     }
