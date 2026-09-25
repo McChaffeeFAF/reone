@@ -18,6 +18,7 @@
 #include "reone/game/combat.h"
 
 #include "reone/game/action/attackobject.h"
+#include "reone/game/action/cutsceneattack.h"
 #include "reone/game/action/usefeat.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
@@ -82,6 +83,12 @@ static std::shared_ptr<Object> getTarget(Action &action) {
     }
     if (auto *feat = dyn_cast<UseFeatAction>(&action)) {
         return feat->target();
+    }
+    // A scripted CutsceneAttack names its target too, so the opponent's
+    // reply joins the same round as a duel instead of opening a round of its
+    // own (P1 item 14).
+    if (auto *cutscene = dyn_cast<CutsceneAttackAction>(&action)) {
+        return cutscene->target();
     }
 
     return nullptr;
@@ -296,6 +303,23 @@ void Combat::cancelRound(CombatRound &round) {
     }
 }
 
+// A round dropped before it finished (its actions were cleared: a leader
+// switch, Cancel Combat, a script's ClearAllActions) must still let its
+// participants leave combat, as a finished round does. Otherwise they stay in
+// combat mode with nothing to end it (playtest 1, item 11).
+void Combat::releaseParticipants(CombatRound &round) {
+    for (auto &roundAction : round.actions) {
+        if (auto attacker = roundAction.attacker.resolve()) {
+            attacker->deactivateCombat(kDeactivateDelay);
+        }
+        if (auto target = roundAction.target.resolve()) {
+            if (auto *creature = dyn_cast<Creature>(target.get())) {
+                creature->deactivateCombat(kDeactivateDelay);
+            }
+        }
+    }
+}
+
 void Combat::pruneInvalidRounds() {
     for (auto it = _rounds.begin(); it != _rounds.end();) {
         CombatRound &round = **it;
@@ -315,6 +339,7 @@ void Combat::pruneInvalidRounds() {
         if (!bindingsLive ||
             (round.state != CombatRound::Finished && anyActionFinished)) {
             cancelRound(round);
+            releaseParticipants(round);
             it = _rounds.erase(it);
         } else if (round.state == CombatRound::Finished && actionsFinished) {
             it = _rounds.erase(it);
@@ -390,13 +415,17 @@ void Combat::finishRound(CombatRound &round) {
             auto &participant = cast<Creature>(*object);
             if (!leader || participant.id() != leader->id()) {
                 participant.runEndRoundScript();
+            } else if (participant.autoCombat() && !participant.hasUserActionsPending()) {
+                // Auto-combat: the generic AI decides the leader's next round
+                // once the player's own queued actions have run.
+                participant.runAutoCombatRound();
             }
             participant.deactivateCombat(kDeactivateDelay);
         }
     }
 
     if (!leader || !_game.isRuntimeObjectLive(*leader) ||
-        isUnavailableAttackTarget(*leader)) {
+        isUnavailableAttackTarget(*leader) || leader->autoCombat()) {
         return;
     }
 

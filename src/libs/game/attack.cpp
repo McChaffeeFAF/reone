@@ -249,6 +249,13 @@ static AttackResolution computeAttack(
     return resolution;
 }
 
+int weaponBaseDamage(int amount, bool noDamage) {
+    // A weapon with the no-damage property rolls no dice and has no one-point
+    // floor: it hurts only through its bonus-damage properties (the Endar
+    // Spire's end_onedam rifles deal exactly their +1).
+    return noDamage ? std::max(amount, 0) : std::max(amount, 1);
+}
+
 static int rollDamageDice(int numDice, int die) {
     int result = 0;
     for (int i = 0; i < numDice; ++i) {
@@ -278,7 +285,7 @@ static void computeWeaponDamage(
         &weapon, result == AttackResultType::CriticalHit);
 
     DamageType type = getPrimaryDamageType(weapon.damageFlags());
-    damage.add(std::max(amount, 1), type);
+    damage.add(weaponBaseDamage(amount, hasActiveItemProperty(weapon, ItemProperty::NoDamage)), type);
     damage.setDamageFlags(weapon.damageFlags());
     attacker.addPhysicalDamageModifiers(
         damage,
@@ -543,6 +550,15 @@ void AttackBuffer::addPhysicalAttack(
         attackRollBonus,
         criticalThreat,
         damageFlags);
+
+    debug(str(boost::format("attackroll: %s -> %s weapon(%s) roll(%d) bab(%d) str(%d) dex(%d) "
+                            "effect(%d) feat(%d) total(%d) defense(%d) result(%d)") %
+              attacker.tag() % target.tag() % (weapon ? weapon->blueprintResRef() : std::string("unarmed")) %
+              resolution.roll % attackBonusBreakdown.baseAttackBonus %
+              attackBonusBreakdown.strengthModifier % attackBonusBreakdown.dexterityModifier %
+              attackBonusBreakdown.effectBonus % attackBonusBreakdown.featBonus %
+              attackRollBonus % resolution.defense % static_cast<int>(resolution.result)),
+          LogChannel::Combat);
 
     _attacks.emplace_back(
         source,

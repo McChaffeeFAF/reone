@@ -715,6 +715,19 @@ public:
     int scaleDamageForDifficulty(int damage, const Object &target) const;
     bool isRuntimeObjectLive(const Object &object) const;
 
+    /**
+     * Auto-combat toggle for one character (P1 item 10). The setting stays
+     * with the character across leader switches; each co-op player toggles
+     * their own character.
+     */
+    void setAutoCombat(Creature &creature, bool on);
+    void toggleLeaderAutoCombat();
+
+    // While a leader's auto-combat round is being decided, the generic AI
+    // scripts must see it as a follower: they skip party member 0.
+    uint32_t autoCombatScriptCaller() const { return _autoCombatScriptCaller; }
+    void setAutoCombatScriptCaller(uint32_t id) { _autoCombatScriptCaller = id; }
+
     // End the semantic lifetime of this exact object and every runtime object
     // it owns. Registry and saved-identity cleanup are pointer guarded, so a
     // stale owner can never invalidate a newer object using the same number.
@@ -1158,6 +1171,7 @@ public:
     float ambientRoomScale() const { return _ambientRoomScale; }
 
 private:
+    uint32_t _autoCombatScriptCaller {script::kObjectInvalid};
     bool _scriptVideoEffect {false};
     void setVideoEffectRow(int row);
     GlobalFade::ArrivalTicket _fadeArrival;
@@ -1694,6 +1708,8 @@ private:
     void consoleMoveToObject(const ConsoleArgs &tokens);
     void consoleClick(const ConsoleArgs &tokens);
     void consoleClearActions(const ConsoleArgs &tokens);
+    void consoleCancelCombat(const ConsoleArgs &tokens);
+    void consoleAutoCombat(const ConsoleArgs &tokens);
     void consoleWaitIdle(const ConsoleArgs &tokens);
     void consoleIdleStatus(const ConsoleArgs &tokens);
     void consoleCloseScreen(const ConsoleArgs &tokens);

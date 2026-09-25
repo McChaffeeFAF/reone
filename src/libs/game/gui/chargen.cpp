@@ -387,6 +387,7 @@ void CharacterGeneration::finish() {
                 // Retail player characters can die; --immortal-player keeps
                 // the developer shortcut.
                 player->setImmortal(_game.options().game.immortalPlayer);
+                player->setAutoCombat(_game.options().game.autoCombat);
                 player->attributes() = _character.attributes;
                 // Retail saves mark the player character IsPC; its force
                 // points follow the player progression (c03_stats.md).

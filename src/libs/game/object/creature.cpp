@@ -133,6 +133,8 @@ static constexpr int kFortitudeSavingThrow = 1;
 static constexpr int kReflexSavingThrow = 2;
 static constexpr int kWillSavingThrow = 3;
 static constexpr int kSituationalAttackBonus = 10;
+// Auto-combat asks the AI again after this long with nothing queued.
+static constexpr float kAutoCombatRetry = 3.0f;
 static constexpr float kCloseRangeAttackDistance2 = 25.0f;
 static constexpr size_t kACBonusTypeCount = static_cast<size_t>(ACBonus::Deflection) + 1;
 static constexpr float kKeepPathDuration = 1000.0f;
@@ -1344,6 +1346,7 @@ void Creature::update(float dt) {
     updateKnockdown(dt);
     updateModelAnimation();
     updateCombat(dt);
+    updateCombatHandover(dt);
     updateLightsaberSoundPositions();
     updateDecay(dt);
 }
@@ -1929,6 +1932,12 @@ void Creature::damage(
     }
 
     _dead = true;
+    // Blades retract on death, as in retail, whatever held them lit: combat
+    // stays active until the round ends, and a script override no longer
+    // applies to a corpse.
+    _lightsaberIdlePowerDownPending = false;
+    _lightsaberPowerOverride.reset();
+    setLightsabersPowered(false, true);
     // GetLastKiller: recorded with the death, kept after the death script.
     _lastKiller = damager;
     if (auto *killer = damager ? dyn_cast<Creature>(damager.get()) : nullptr) {
@@ -2472,6 +2481,108 @@ void Creature::runBlockedScript(uint32_t blockingDoorId) {
          {script::ArgKind::BlockingDoor, Variable::ofObject(blockingDoorId)}});
 }
 
+void Creature::cancelCombatNow() {
+    // A swing already under way is locked and finishes (its rolls are made);
+    // the cancel then holds until the queue is empty, see updateCombatHandover.
+    clearAllActions();
+    _cancelledActions.clear();
+    for (const auto &action : _actions) {
+        _cancelledActions.push_back(action);
+    }
+    _cancelCombatPending = !_actions.empty();
+    _combatHandoverPending = false;
+    deactivateCombat(0.0f);
+    _combatState.attackTarget.reset();
+    _combatState.attemptedAttackTarget.reset();
+    _combatState.attemptedSpellTarget.reset();
+    _combatState.attackAction = ActionType::QueueEmpty;
+    _combatState.combatFeat = FeatType::Invalid;
+    _combatState.deactivationTimer.reset(0.0f);
+}
+
+bool Creature::seesLiveEnemy() const {
+    for (const auto &[id, reference] : _perception.seen) {
+        auto object = reference.resolve();
+        auto *other = object ? dyn_cast<Creature>(object.get()) : nullptr;
+        if (other && !other->isDead() && _services.game.reputes.getIsEnemy(*this, *other)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Creature::updateCombatHandover(float dt) {
+    if (_cancelCombatPending) {
+        // Drop what was queued at the cancel once its swing unlocks; actions
+        // the player queued since are kept.
+        bool waiting = false;
+        for (const auto &weak : _cancelledActions) {
+            auto action = weak.lock();
+            auto it = action ? std::find(_actions.begin(), _actions.end(), action) : _actions.end();
+            if (it == _actions.end()) {
+                continue;
+            }
+            if (action->locked()) {
+                waiting = true;
+                continue;
+            }
+            action->cancel(action, *this);
+            action->markCancelled();
+            _actions.erase(it);
+        }
+        if (waiting) {
+            return;
+        }
+        _cancelledActions.clear();
+        _cancelCombatPending = false;
+        deactivateCombat(0.0f);
+        _combatState.attackTarget.reset();
+        _combatState.attemptedAttackTarget.reset();
+        _combatState.attackAction = ActionType::QueueEmpty;
+    }
+    // Auto-combat on the leader: with its queue empty and a fight on, ask the
+    // AI for a round, at most once per round length.
+    if (_autoCombat) {
+        _autoCombatIdle += dt;
+    }
+    if (_autoCombat && !_combatHandoverPending && !_dead && _actions.empty() &&
+        _autoCombatIdle >= kAutoCombatRetry &&
+        _game.party().getLeader().get() == this &&
+        (isInCombat() || seesLiveEnemy())) {
+        _combatHandoverPending = true;
+    }
+    if (!_combatHandoverPending) {
+        return;
+    }
+    if (_dead) {
+        _combatHandoverPending = false;
+        return;
+    }
+    if (!_actions.empty()) {
+        return;
+    }
+    auto leader = _game.party().getLeader();
+    if (leader.get() == this && !_autoCombat) {
+        // Back under the player's hand: nothing to hand over.
+        _combatHandoverPending = false;
+        return;
+    }
+    _combatHandoverPending = false;
+    _autoCombatIdle = 0.0f;
+    if (leader.get() == this) {
+        runAutoCombatRound();
+    } else {
+        runEndRoundScript();
+    }
+}
+
+void Creature::runAutoCombatRound() {
+    uint32_t previous = _game.autoCombatScriptCaller();
+    _game.setAutoCombatScriptCaller(_id);
+    runEndRoundScript();
+    _game.setAutoCombatScriptCaller(previous);
+}
+
 void Creature::runEndRoundScript() {
     if (!_onEndRound.empty()) {
         _game.scriptRunner().run(_onEndRound, _id);
@@ -2672,6 +2783,10 @@ void Creature::runDamagedScript() {
          {script::ArgKind::LastDamager, Variable::ofObject(getLastDamager())}});
 }
 
+Faction Creature::reputationFaction() const {
+    return _game.party().isMember(*this) ? Faction::Player : _faction;
+}
+
 void Creature::awardKillExperience() {
     // K2 behaviour (c11_data.md): a death outside the party that the player
     // faction is hostile to (reputation 10 or less) gives the party the
@@ -2820,6 +2935,11 @@ void Creature::setLightsabersPowered(bool powered, bool animate) {
     // game-driven change (combat start/end, drawing, idle power-down).
     if (_lightsaberPowerOverride) {
         powered = *_lightsaberPowerOverride;
+    }
+    // A dead creature's blades stay off (a corpse can still be the target of
+    // a round that is starting, which would otherwise light them again).
+    if (_dead) {
+        powered = false;
     }
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
     if (!model) {
@@ -4884,7 +5004,7 @@ void Creature::finalizeModel(ModelSceneNode &body) {
             std::shared_ptr<ModelSceneNode> weaponSceneNode(sceneGraph.newModel(*weaponModel, ModelUsage::Equipment));
             body.attach(g_rightHandNode, *weaponSceneNode);
             if (weaponModel->classification() == MdlClassification::lightsaber) {
-                weaponSceneNode->playAnimation(_combatState.active ? "powered" : "off");
+                weaponSceneNode->playAnimation(_combatState.active && !_dead ? "powered" : "off");
             }
         }
     }
@@ -4898,7 +5018,7 @@ void Creature::finalizeModel(ModelSceneNode &body) {
             std::shared_ptr<ModelSceneNode> weaponSceneNode(sceneGraph.newModel(*weaponModel, ModelUsage::Equipment));
             body.attach(g_leftHandNode, *weaponSceneNode);
             if (weaponModel->classification() == MdlClassification::lightsaber) {
-                weaponSceneNode->playAnimation(_combatState.active ? "powered" : "off");
+                weaponSceneNode->playAnimation(_combatState.active && !_dead ? "powered" : "off");
             }
         }
     }

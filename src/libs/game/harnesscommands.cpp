@@ -412,6 +412,34 @@ void Game::consoleClick(const ConsoleArgs &args) {
     report(prefix + " -> " + outcome);
 }
 
+void Game::consoleCancelCombat(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (!parsed.positional.empty()) {
+        throw std::runtime_error("Usage: cancelcombat [@id|tag]");
+    }
+    auto actor = findConsoleActor(parsed.actor);
+    actor->cancelCombatNow();
+    std::string line = str(boost::format("cancelcombat id=%u tag=%s inCombat=%d actions=%u") %
+                           actor->id() % actor->tag() % actor->isInCombat() % actor->actions().size());
+    _console.printLine(line);
+    info(line);
+}
+
+void Game::consoleAutoCombat(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() > 1) {
+        throw std::runtime_error("Usage: autocombat [1|0] [@id|tag]");
+    }
+    auto actor = findConsoleActor(parsed.actor);
+    bool on = parsed.positional.empty() ? !actor->autoCombat() : parsed.positional[0] != "0";
+    setAutoCombat(*actor, on);
+    std::string line = str(boost::format("autocombat id=%u tag=%s on=%d") % actor->id() % actor->tag() % on);
+    _console.printLine(line);
+    info(line);
+}
+
 void Game::consoleClearActions(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
     parsed.requireKnown({});

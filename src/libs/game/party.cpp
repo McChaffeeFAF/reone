@@ -556,7 +556,13 @@ void Party::onLeaderChanged() {
     _members[0].creature->playSound(entry, false);
 
     for (auto &member : _members) {
+        bool fighting = member.creature->isInCombat();
         member.creature->clearAllActions();
+        // A member that stops being leader mid-fight hands its combat to the
+        // party AI rather than standing idle until its next heartbeat.
+        if (fighting && member.creature != _members[0].creature) {
+            member.creature->requestCombatHandover();
+        }
     }
 
     _game.module()->area()->onPartyLeaderMoved(true);

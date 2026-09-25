@@ -5996,6 +5996,11 @@ static Variable GetPartyMemberByIndex(const std::vector<Variable> &args, const R
 
     // Execute
     auto member = ctx.game.party().getMember(nIndex);
+    // Auto-combat (P1 item 10): the generic AI skips party member 0, so while
+    // it decides the leader's round, index 0 reads as the next member.
+    if (nIndex == 0 && member && ctx.game.autoCombatScriptCaller() == member->id()) {
+        member = ctx.game.party().getMember(1);
+    }
     return Variable::ofObject(getObjectIdOrInvalid(member));
 }
 

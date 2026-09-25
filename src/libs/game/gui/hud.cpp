@@ -137,8 +137,47 @@ std::vector<std::string> HUD::expectedTags(bool tsl) {
     return tags;
 }
 
+void HUD::addAutoCombatButton() {
+    std::shared_ptr<Control> anchor = isTSL() && _controls.BTN_SWAPWEAPONS
+                                          ? std::static_pointer_cast<Control>(_controls.BTN_SWAPWEAPONS)
+                                          : std::static_pointer_cast<Control>(_controls.BTN_CLEARALL);
+    if (!anchor) {
+        return;
+    }
+    auto button = std::shared_ptr<Control>(_gui->newControl(ControlType::Button, "BTN_AUTOCOMBAT"));
+    button->setBorder(anchor->border());
+    button->setTintBorderFill(isTSL());
+    button->setText(anchor->text());
+    button->setTextMessage("AI");
+    // Authored coordinates, so every layout pass places it as it places the
+    // anchor.
+    auto extent = anchor->authoredExtent();
+    const int gap = std::max(2, extent.width / 8);
+    extent.left -= extent.width + gap;
+    button->setAuthoredExtent(extent);
+    button->setExtent(extent);
+    button->setOnClick([this]() {
+        _game.toggleLeaderAutoCombat();
+    });
+    _gui->addControlToFront(button, IGUI::ControlCoordinates::Authored);
+    _autoCombatButton = std::move(button);
+    _autoCombatButton->setVisible(false);
+}
+
+void HUD::refreshAutoCombatButton(bool visible) {
+    if (!_autoCombatButton) {
+        return;
+    }
+    _autoCombatButton->setVisible(visible);
+    auto leader = _game.party().getLeader();
+    bool on = leader && leader->autoCombat();
+    // Lit while on, dimmed while off.
+    _autoCombatButton->setTextColor(on ? glm::vec3(0.4f, 1.0f, 0.4f) : glm::vec3(0.6f, 0.6f, 0.6f));
+}
+
 void HUD::onGUILoaded() {
     bindControls();
+    addAutoCombatButton();
 
     // Both layouts ship the literal placeholder "Combat mode message" in this
     // label; it only ever shows text the game gives it.
@@ -302,8 +341,9 @@ void HUD::onGUILoaded() {
         }
     });
     setOnClick(_controls.BTN_CLEARALL, [this]() {
+        // Cancel Combat: clear the queue and leave combat mode.
         if (auto leader = _game.party().getLeader()) {
-            leader->clearAllActions();
+            leader->cancelCombatNow();
         }
     });
     setOnClick(_controls.BTN_CLEARONE, [this]() {
@@ -621,6 +661,7 @@ void HUD::renderMinimap() {
 }
 
 void HUD::toggleCombat(bool enabled) {
+    refreshAutoCombatButton(enabled);
     for (auto control : std::initializer_list<std::shared_ptr<Control>> {
              _controls.BTN_CLEARALL, _controls.BTN_CLEARONE, _controls.BTN_CLEARONE2,
              _controls.LBL_CMBTMODEMSG, _controls.LBL_CMBTMSGBG,

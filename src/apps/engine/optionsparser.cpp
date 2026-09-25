@@ -84,6 +84,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("pause-in-menus", value<bool>()->default_value(false)->implicit_value(true), "pause the world in the in-game menus and container screens, as retail does") //
         ("headless-frametime", value<std::string>()->default_value("1/60"), "seconds per headless frame, e.g. 1/144 or 0.01")    //
         ("dev", value<bool>()->default_value(options->game.developer), "enable developer mode")                                 //
+        ("autocombat", value<bool>()->default_value(false)->implicit_value(true), "the player character starts with auto-combat on (the AI fights for it; any input overrides)") //
         ("width", value<int>()->default_value(options->graphics.width), "render width")                                         //
         ("height", value<int>()->default_value(options->graphics.height), "render height")                                      //
         ("winscale", value<int>()->default_value(options->graphics.winScale), "window scale")                                   //
@@ -131,6 +132,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
 
     options->game.path = vars.count("game") > 0 ? std::filesystem::path(vars["game"].as<std::string>()) : std::filesystem::current_path();
     options->game.developer = vars["dev"].as<bool>();
+    options->game.autoCombat = vars["autocombat"].as<bool>();
     if (auto k2game = vars["k2game"].as<std::string>(); !k2game.empty()) {
         options->game.k2Path = std::filesystem::path(k2game);
     }

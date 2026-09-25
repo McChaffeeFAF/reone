@@ -80,6 +80,12 @@ bool isAttackSuccessful(AttackResultType result);
  */
 bool isPhysicalAttackFeat(FeatType feat);
 
+/**
+ * Base physical damage of a weapon hit before item damage properties: at
+ * least 1, or at least 0 for a weapon with the no-damage property.
+ */
+int weaponBaseDamage(int amount, bool noDamage);
+
 struct AttackBonusBreakdown {
     int baseAttackBonus {0};
     int strengthModifier {0};

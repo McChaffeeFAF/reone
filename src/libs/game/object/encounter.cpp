@@ -240,7 +240,7 @@ bool Encounter::qualifiesAsTrigger(const Creature &creature) const {
         return false;
     }
     // Only a creature hostile to the encounter's faction sets it off.
-    if (!_services.game.reputes.getIsEnemy(creature.faction(), _faction)) {
+    if (!_services.game.reputes.getIsEnemy(creature.reputationFaction(), _faction)) {
         return false;
     }
     return !_playerOnly || _game.party().isMember(creature);

@@ -502,7 +502,7 @@ bool canBashDoor(const Door &door, const Creature &actor, const IReputes &repute
            !door.isDead() &&
            !door.plotFlag() &&
            !door.isNotBlastable() &&
-           reputes.getIsEnemy(actor.faction(), door.faction()) &&
+           reputes.getIsEnemy(actor.reputationFaction(), door.faction()) &&
            (door.hitPoints() > 0 || door.currentHitPoints() > 0);
 }
 

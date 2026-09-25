@@ -715,6 +715,8 @@ void Game::initConsole() {
     registerConsoleCommand("movetoobject", "walk a creature to an object through the pathfinder: movetoobject id|tag [run=1] [distance] [@id|tag]", &Game::consoleMoveToObject);
     registerConsoleCommand("click", "click an object as the player does, select then act: click id|tag [now]", &Game::consoleClick);
     registerConsoleCommand("clearactions", "clear a creature's action queue: clearactions [@id|tag]", &Game::consoleClearActions);
+    registerConsoleCommand("cancelcombat", "Cancel Combat as the HUD button does: cancelcombat [@id|tag]", &Game::consoleCancelCombat);
+    registerConsoleCommand("autocombat", "toggle or set a character's auto-combat: autocombat [1|0] [@id|tag]", &Game::consoleAutoCombat);
     registerConsoleCommand("waitidle", "hold command execution until a creature's action queue is empty; prints nothing: waitidle [@id|tag] [maxframes=600]", &Game::consoleWaitIdle);
     registerConsoleCommand("idlestatus", "print whether a creature's action queue is empty: idlestatus [@id|tag]", &Game::consoleIdleStatus);
     registerConsoleCommand("closescreen", "close a container or in-game menu as its Close button does", &Game::consoleCloseScreen);
@@ -1159,6 +1161,14 @@ bool Game::handleKeyDown(const input::KeyEvent &event) {
     case input::KeyCode::F4:
         if (_screen == Screen::InGame) {
             requestQuickSave();
+            return true;
+        }
+        break;
+
+    case input::KeyCode::U:
+        // Auto-combat toggle for the leader (the HUD button does the same).
+        if (_screen == Screen::InGame) {
+            toggleLeaderAutoCombat();
             return true;
         }
         break;
@@ -2900,6 +2910,19 @@ int Game::scaleDamageForDifficulty(
             static_cast<int>(_options.game.clientDifficulty));
     return static_cast<int>(
         static_cast<float>(damage) * difficulty.damageMultiplier);
+}
+
+void Game::setAutoCombat(Creature &creature, bool on) {
+    creature.setAutoCombat(on);
+    if (on) {
+        creature.requestCombatHandover();
+    }
+}
+
+void Game::toggleLeaderAutoCombat() {
+    if (auto leader = _party.getLeader()) {
+        setAutoCombat(*leader, !leader->autoCombat());
+    }
 }
 
 bool Game::isRuntimeObjectLive(const Object &object) const {
