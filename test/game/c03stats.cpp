@@ -31,6 +31,7 @@
 #include "reone/game/d20/forcepoints.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/effect/damage.h"
+#include "reone/game/effect/stunned.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -527,6 +528,45 @@ TEST_F(C03Test, surrender_by_faction_also_clears_actions_and_combat) {
     EXPECT_EQ(Faction::Friendly1, a->faction());
     EXPECT_TRUE(a->actions().empty());
     EXPECT_FALSE(a->isInCombat());
+}
+
+TEST_F(C03Test, surrender_stops_hostiles_within_250_m_not_just_10_m) {
+    // K2 behaviour, owner decision: every creature the caller is hostile to
+    // within 250 m stops fighting and loses its effects.
+    auto &reputes = static_cast<MockReputes &>(_engine.services().game.reputes);
+    ON_CALL(reputes, getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .WillByDefault(Invoke([](const Creature &source, const Creature &target) {
+            return source.faction() != target.faction() &&
+                   source.faction() != Faction::Invalid && target.faction() != Faction::Invalid;
+        }));
+    auto boss = addCreature("boss");
+    boss->setFaction(Faction::Hostile1);
+    auto soldier = addCreature("soldier");
+    soldier->setFaction(Faction::Friendly1);
+    soldier->setPosition(glm::vec3(30.0f, 0.0f, 0.0f));
+    auto ally = addCreature("ally");
+    ally->setFaction(Faction::Hostile1);
+    ally->setPosition(glm::vec3(5.0f, 0.0f, 0.0f));
+    auto distant = addCreature("distant");
+    distant->setFaction(Faction::Friendly1);
+    distant->setPosition(glm::vec3(300.0f, 0.0f, 0.0f));
+    for (const auto &creature : {soldier, ally, distant}) {
+        creature->addAction(_game->newAction<CastSpellAtObjectAction>(makePower(kPowerPush, 0, 0), boss, std::nullopt));
+        creature->activateCombat();
+        creature->applyEffect(std::make_shared<StunnedEffect>(), DurationType::Temporary, 60.0f);
+    }
+
+    call("SurrenderToEnemies", {}, boss);
+    EXPECT_EQ(Faction::Invalid, boss->faction());
+    EXPECT_TRUE(soldier->actions().empty());
+    EXPECT_FALSE(soldier->isInCombat());
+    EXPECT_TRUE(soldier->effects().empty());
+    // Not hostile to the caller, or too far away: untouched.
+    EXPECT_FALSE(ally->actions().empty());
+    EXPECT_TRUE(ally->isInCombat());
+    EXPECT_FALSE(ally->effects().empty());
+    EXPECT_FALSE(distant->actions().empty());
+    EXPECT_FALSE(distant->effects().empty());
 }
 
 // --- GetFactionAverageReputation -------------------------------------------------

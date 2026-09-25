@@ -4983,8 +4983,8 @@ static Variable GetNumStackedItems(const std::vector<Variable> &args, const Rout
 static Variable SurrenderToEnemies(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
 
-    // The caller becomes neutral to all other creatures and everyone near
-    // it stops fighting (eval/spec/c08_effects.md).
+    // K2 behaviour: the caller and every creature it is hostile to within
+    // 250 m stop fighting (eval/spec/c08_effects.md).
     if (auto caller = dyn_cast<Creature>(getCaller(ctx))) {
         caller->surrender(/*retainOwnEffects=*/false);
     }

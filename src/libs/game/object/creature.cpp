@@ -730,40 +730,50 @@ float Creature::getMovementSpeedFactor() const {
 }
 
 void Creature::surrender(bool retainOwnEffects) {
-    static constexpr float kSurrenderRadius = 10.0f;
+    // K2 behaviour, owner decision (eval/spec/c08_effects.md): the caller and
+    // every creature it is hostile to within 250 m stop fighting.
+    static constexpr float kSurrenderRadius = 250.0f;
     if (_isPC || _dead) {
         return;
     }
-    // Invalid faction is neutral to every faction, whatever reputes.2da says.
-    setFaction(Faction::Invalid);
-
+    // Hostility is judged before the caller's faction changes.
+    std::vector<Creature *> affected {this};
     if (auto module = _game.module(); module && module->area()) {
         for (const auto &object : module->area()->getObjectsByType(ObjectType::Creature)) {
             auto *other = static_cast<Creature *>(object.get());
-            if (other->isDead() ||
-                glm::distance2(other->position(), _position) > kSurrenderRadius * kSurrenderRadius) {
+            if (other == this || other->isDead() ||
+                glm::distance2(other->position(), _position) > kSurrenderRadius * kSurrenderRadius ||
+                !_services.game.reputes.getIsEnemy(*this, *other)) {
                 continue;
             }
-            other->clearAllActions();
-            other->clearHostileActionsAgainst(*this);
+            affected.push_back(other);
         }
     }
-    clearAllActions();
-
-    if (!retainOwnEffects) {
-        // What others did to it (stuns, pushes, poisons) ends with the fight.
-        std::vector<EffectId> foreign;
-        for (const EffectInstance &applied : effects()) {
-            auto creator = applied.boundCreator();
-            if (creator && creator.get() != this && dyn_cast<Creature>(creator.get()) &&
-                applied.durationType() != DurationType::Equipped) {
-                foreign.push_back(applied.id);
+    for (Creature *creature : affected) {
+        creature->clearAllActions();
+        creature->cancelCombat();
+        if (creature != this) {
+            creature->clearHostileActionsAgainst(*this);
+        }
+        // Strip temporary and permanent effects; item and innate ones stay.
+        // The retain form keeps what each creature made on itself.
+        std::vector<EffectId> stripped;
+        for (const EffectInstance &applied : creature->effects()) {
+            if (applied.durationType() == DurationType::Equipped ||
+                applied.durationType() == DurationType::Innate) {
+                continue;
             }
+            if (retainOwnEffects && applied.boundCreator().get() == creature) {
+                continue;
+            }
+            stripped.push_back(applied.id);
         }
-        for (EffectId id : foreign) {
-            removeEffectsById(id);
+        for (EffectId id : stripped) {
+            creature->removeEffectsById(id);
         }
     }
+    // Invalid faction is neutral to every faction, whatever reputes.2da says.
+    setFaction(Faction::Invalid);
 }
 
 bool Creature::isEntangled() const {

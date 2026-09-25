@@ -748,7 +748,9 @@ TEST_F(C08Test, get_is_immune_reads_immunity_effects) {
     EXPECT_EQ(0, call("GetIsImmune", {Variable::ofObject(droid->id()), Variable::ofInt(12)}).intValue);
 }
 
-TEST_F(C08Test, surrender_retain_buffs_keeps_effects_but_the_plain_form_strips_foreign_ones) {
+TEST_F(C08Test, surrender_retain_buffs_keeps_own_effects_but_the_plain_form_strips_all) {
+    // K2 behaviour: the plain form strips every temporary and permanent
+    // effect; the retain form keeps what the creature made on itself.
     auto enemy = creature();
     auto malak = creature();
     malak->setFaction(Faction::Hostile1);
@@ -763,13 +765,14 @@ TEST_F(C08Test, surrender_retain_buffs_keeps_effects_but_the_plain_form_strips_f
     call("SurrenderRetainBuffs", {}, malak);
     EXPECT_EQ(Faction::Invalid, malak->faction());
     EXPECT_TRUE(malak->actions().empty());
-    EXPECT_EQ(2u, malak->effects().size());
-
-    malak->setFaction(Faction::Hostile1);
-    call("SurrenderToEnemies", {}, malak);
-    EXPECT_EQ(Faction::Invalid, malak->faction());
     ASSERT_EQ(1u, malak->effects().size());
     EXPECT_EQ(EffectType::AbilityIncrease, malak->effects().front().type());
+
+    malak->setFaction(Faction::Hostile1);
+    malak->applyEffect(stun, DurationType::Permanent);
+    call("SurrenderToEnemies", {}, malak);
+    EXPECT_EQ(Faction::Invalid, malak->faction());
+    EXPECT_TRUE(malak->effects().empty());
 }
 
 TEST_F(C08Test, lock_object_locks_a_placeable) {
