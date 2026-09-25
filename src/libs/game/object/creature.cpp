@@ -857,6 +857,31 @@ int Creature::getForcePointRegenPercent() const {
     return result;
 }
 
+int Creature::getVitalityRegenModifierCount() const {
+    int result = 0;
+    forEachLiveEffect<VPRegenModifierEffect>(effects(), [&](const VPRegenModifierEffect &) {
+        ++result;
+    });
+    return result;
+}
+
+int Creature::getItemRegeneration(bool forcePoints) const {
+    const auto wanted = forcePoints ? ItemProperty::RegenerationForcePoints : ItemProperty::Regeneration;
+    int result = 0;
+    for (const auto &[slot, item] : _equipment) {
+        if (!item || !equippedItemPropertiesAreActive(slot)) {
+            continue;
+        }
+        for (const auto &property : item->properties()) {
+            if (static_cast<ItemProperty>(property.propertyName) != wanted || !item->isPropertyActive(property)) {
+                continue;
+            }
+            result += std::max(0, getItemPropertyValue(_services, property, "value", property.costValue));
+        }
+    }
+    return result;
+}
+
 int Creature::getForceBodyLevel() const {
     int level = -1;
     forEachLiveEffect<ForceBodyEffect>(effects(), [&](const ForceBodyEffect &effect) {

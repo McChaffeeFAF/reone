@@ -730,6 +730,7 @@ void Game::initConsole() {
     registerConsoleCommand("untiltick", "hold command execution until the simulation reaches a tick: untiltick <tick>", &Game::consoleUntilTick);
     registerConsoleCommand("stepidle", "run ticks until a creature's action queue is empty: stepidle [@id|tag] [maxticks=300]", &Game::consoleStepIdle);
     registerConsoleCommand("spawnfollowers", "spawn friendly co-op party characters that follow the leader: spawnfollowers <template> <count>", &Game::consoleSpawnFollowers);
+    registerConsoleCommand("setvitals", "set a creature's current hit points and force points: setvitals [hp=<n>] [fp=<n>] [@id|tag]", &Game::consoleSetVitals);
     registerConsoleCommand("tickstatus", "print the simulation tick, tick gate and gameplay random stream state", &Game::consoleTickStatus);
     registerConsoleCommand("usehealitem", "use a healing item as the action bar does: usehealitem [n|item tag]", &Game::consoleUseHealItem);
     registerConsoleCommand("useattackitem", "use an attacking item (grenade) on a target as the target menu does: useattackitem <item tag> <target id|tag>", &Game::consoleUseAttackItem);
@@ -1006,6 +1007,10 @@ void Game::tick(float dt) {
         auto generation = _runtimeSessionGeneration;
         updatedModule->update(dt);
         _combat.update(dt);
+        if (_module == updatedModule && _runtimeSessionGeneration == generation) {
+            // Natural regeneration (eval/spec/regeneration.md).
+            _regeneration.update(dt);
+        }
         if (_module == updatedModule && _runtimeSessionGeneration == generation) {
             settleFadeArrival();
         }
@@ -1326,6 +1331,8 @@ bool Game::loadModule(
         error("Failed preparing module '" + name + "': " + e.what());
         return false;
     }
+    // Object ids do not carry across modules; neither do regeneration fractions.
+    _regeneration.reset();
     return loadPreparedModule(
         std::move(prepared),
         std::move(entry),

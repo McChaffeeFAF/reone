@@ -96,6 +96,10 @@ struct GameOptions {
     // the frame's own length, as before the fixed step existed. Unit tests of
     // game logic drive time that way; the engine never sets this.
     bool variableStep {false};
+    // Natural regeneration speed (eval/spec/regeneration.md): multiplies the
+    // out-of-combat hit point and force point rates. 1 is retail. In co-op
+    // this becomes a host setting.
+    float regenRate {1.0f};
 };
 
 struct OptionsView {

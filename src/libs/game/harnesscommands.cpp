@@ -1217,6 +1217,29 @@ void Game::consoleSpawnFollowers(const ConsoleArgs &args) {
     info(line);
 }
 
+void Game::consoleSetVitals(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({"hp", "fp"});
+    auto hp = parsed.value(0, "hp");
+    auto fp = parsed.value(1, "fp");
+    if (!hp && !fp) {
+        throw std::runtime_error("Usage: setvitals [hp=<n>] [fp=<n>] [@id|tag]");
+    }
+    auto actor = findConsoleActor(parsed.actor);
+    // A harness input, like kill: sets the current values directly (within
+    // 1..maximum for hit points, 0..maximum for force points).
+    if (hp) {
+        int value = std::stoi(*hp);
+        actor->setCurrentHitPoints(std::clamp(value, 1, std::max(1, static_cast<int>(actor->maxHitPoints()))));
+    }
+    if (fp) {
+        actor->setCurrentForcePoints(std::stoi(*fp));
+    }
+    _console.printLine(str(boost::format("setvitals %s hp=%d/%d fp=%d/%d") % actor->tag() %
+                           actor->currentHitPoints() % actor->maxHitPoints() %
+                           actor->currentForce() % actor->maxForcePoints()));
+}
+
 void Game::consoleTickStatus(const ConsoleArgs &args) {
     if (args.size() != 1) {
         throw std::runtime_error("Usage: tickstatus");

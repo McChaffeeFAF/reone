@@ -7863,10 +7863,9 @@ static Variable DisableHealthRegen(const std::vector<Variable> &args, const Rout
     // Load
     auto nFlag = getIntOrElse(args, 0, 0);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("DisableHealthRegen");
+    // Execute: PT_DISABLEREGEN (eval/spec/regeneration.md)
+    ctx.game.party().setRegenerationDisabled(nFlag != 0);
+    return Variable::ofNull();
 }
 
 static Variable SetCurrentForm(const std::vector<Variable> &args, const RoutineContext &ctx) {
