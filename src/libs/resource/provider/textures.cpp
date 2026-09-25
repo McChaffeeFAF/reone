@@ -17,6 +17,8 @@
 
 #include "reone/resource/provider/textures.h"
 
+#include "reone/system/renderdiag.h"
+
 #include "reone/graphics/format/curreader.h"
 #include "reone/graphics/format/tgareader.h"
 #include "reone/graphics/format/tpcreader.h"
@@ -108,6 +110,7 @@ std::shared_ptr<Texture> Textures::doGet(const std::string &resRef, TextureUsage
         texture->init();
     } else {
         warn("Texture not found: " + resRef, LogChannel::Graphics);
+        renderdiag::report("texture", resRef, "Texture not found: " + resRef);
     }
 
     return texture;

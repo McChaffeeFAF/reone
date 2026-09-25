@@ -112,7 +112,8 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("soundvol", value<int>()->default_value(options->audio.soundVolume), "sound volume in percents")                       //
         ("movievol", value<int>()->default_value(options->audio.movieVolume), "movie volume in percents")                       //
         ("logsev", value<int>()->default_value(static_cast<int>(options->logging.severity)), "minimum log severity")            //
-        ("logch", value<int>()->default_value(defaultLogChannels), "log channel mask");
+        ("logch", value<int>()->default_value(defaultLogChannels), "log channel mask")                                            //
+        ("renderdiag", value<bool>()->default_value(true), "log render diagnostics (once per problem) whatever the channel mask");
 
     options_description descCmdLine {"Usage"};
     descCmdLine.add(descCommon);
@@ -202,6 +203,9 @@ std::unique_ptr<Options> OptionsParser::parse() {
     }
     if ((logChannelsMask & static_cast<int>(LogChannel::Script3)) != 0) {
         logChannels.insert(LogChannel::Script3);
+    }
+    if ((logChannelsMask & static_cast<int>(LogChannel::Render)) != 0 || vars["renderdiag"].as<bool>()) {
+        logChannels.insert(LogChannel::Render);
     }
     options->logging.channels = std::move(logChannels);
 

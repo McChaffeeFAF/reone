@@ -40,7 +40,8 @@ static const std::unordered_map<LogChannel, std::string> kChannelToName {
     {LogChannel::Combat, "combat"},
     {LogChannel::Script, "script"},
     {LogChannel::Script2, "script"},
-    {LogChannel::Script3, "script"}};
+    {LogChannel::Script3, "script"},
+    {LogChannel::Render, "render"}};
 
 static constexpr int kBufferSize = 512;
 

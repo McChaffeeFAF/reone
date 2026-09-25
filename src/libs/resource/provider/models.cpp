@@ -17,6 +17,8 @@
 
 #include "reone/resource/provider/models.h"
 
+#include "reone/system/renderdiag.h"
+
 #include "reone/graphics/format/mdlmdxreader.h"
 #include "reone/graphics/model.h"
 #include "reone/resource/provider/textures.h"
@@ -64,12 +66,21 @@ std::shared_ptr<Model> Models::doGet(const std::string &resRef) {
             model = reader.model();
             if (!model->superModelName().empty()) {
                 auto superModel = get(model->superModelName());
+                if (!superModel && model->superModelName() != "null") {
+                    renderdiag::report("supermodel", resRef + ">" + model->superModelName(),
+                                       "Supermodel " + model->superModelName() + " of " + resRef + " not found");
+                }
                 model->setSuperModel(std::move(superModel));
             }
             model->init();
         } catch (const ValidationException &e) {
             error(str(boost::format("Error loading model %s: %s") % resRef % std::string(e.what())), LogChannel::Graphics);
+            renderdiag::report("model", resRef, "Model " + resRef + " failed to load: " + e.what());
         }
+    } else if (!mdlRes) {
+        renderdiag::report("model", resRef, "Model not found: " + resRef);
+    } else {
+        renderdiag::report("model", resRef, "Model " + resRef + " has no MDX");
     }
 
     return model;

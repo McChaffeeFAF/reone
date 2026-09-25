@@ -57,42 +57,44 @@ void Mesh::init() {
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint16_t), &indices[0], GL_STATIC_DRAW);
     }
 
+    // An empty MDL mesh carries a negative MDX vertex size: GL refuses a
+    // negative stride (GL_INVALID_VALUE), and there is nothing to read anyway.
     glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(0));
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(0));
     if (_vertexLayout.offNormals != -1) {
         glEnableVertexAttribArray(1);
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offNormals)));
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offNormals)));
     }
     if (_vertexLayout.offUV1 != -1) {
         glEnableVertexAttribArray(2);
-        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offUV1)));
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offUV1)));
     }
     if (_vertexLayout.offUV2 != -1) {
         glEnableVertexAttribArray(3);
-        glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offUV2)));
+        glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offUV2)));
     }
     if (_vertexLayout.offTanSpace != -1) {
         // Bitangents
         glEnableVertexAttribArray(4);
-        glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offTanSpace)));
+        glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offTanSpace)));
         // Tangents
         glEnableVertexAttribArray(5);
-        glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offTanSpace + 3 * sizeof(float))));
+        glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offTanSpace + 3 * sizeof(float))));
         // Normals
         glEnableVertexAttribArray(6);
-        glVertexAttribPointer(6, 3, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offTanSpace + 6 * sizeof(float))));
+        glVertexAttribPointer(6, 3, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offTanSpace + 6 * sizeof(float))));
     }
     if (_vertexLayout.offBoneIndices != -1) {
         glEnableVertexAttribArray(7);
-        glVertexAttribPointer(7, 4, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offBoneIndices)));
+        glVertexAttribPointer(7, 4, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offBoneIndices)));
     }
     if (_vertexLayout.offBoneWeights != -1) {
         glEnableVertexAttribArray(8);
-        glVertexAttribPointer(8, 4, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offBoneWeights)));
+        glVertexAttribPointer(8, 4, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offBoneWeights)));
     }
     if (_vertexLayout.offMaterial != -1) {
         glEnableVertexAttribArray(9);
-        glVertexAttribPointer(9, 1, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offMaterial)));
+        glVertexAttribPointer(9, 1, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offMaterial)));
     }
 
     glBindVertexArray(0);

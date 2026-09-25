@@ -189,6 +189,7 @@ Texture &RetroRenderPipeline::render() {
                 _passCallbacks.at(RenderPassName::PointLightShadows)(pass);
             }
         });
+        _context.checkErrors("shadow pass");
     }
 
     glm::ivec4 screenRect {0, 0, _targetSize};
@@ -204,6 +205,7 @@ Texture &RetroRenderPipeline::render() {
             }
             _passCallbacks.at(RenderPassName::OpaqueGeometry)(pass);
         }
+        _context.checkErrors("opaque pass");
 
         // Blur hilights
         GaussianBlurParams blurParams;
@@ -241,6 +243,7 @@ Texture &RetroRenderPipeline::render() {
                     _passCallbacks.at(RenderPassName::TransparentGeometry)(pass);
                 });
             });
+            _context.checkErrors("transparent pass");
         }
 
         // Blend opaque and transparent geometry
@@ -278,6 +281,7 @@ Texture &RetroRenderPipeline::render() {
         if (_passCallbacks.count(RenderPassName::PostProcessing) > 0) {
             _passCallbacks.at(RenderPassName::PostProcessing)(pass);
         }
+        _context.checkErrors("composite and post-processing");
 
         // Draw debug elements (lines, points, etc.)
         _context.bindDrawFramebuffer(*_targets.output, {0});
@@ -287,6 +291,7 @@ Texture &RetroRenderPipeline::render() {
         }
 
         _context.resetDrawFramebuffer();
+        _context.checkErrors("debug pass");
     });
 
     return *_targets.outputColor;

@@ -17,6 +17,8 @@
 
 #include "reone/graphics/shaderprogram.h"
 
+#include "reone/system/renderdiag.h"
+
 #include "reone/graphics/types.h"
 #include "reone/system/threadutil.h"
 
@@ -42,6 +44,8 @@ void ShaderProgram::init() {
         char log[4096];
         GLsizei logSize;
         glGetProgramInfoLog(_nameGL, sizeof(log), &logSize, log);
+        renderdiag::report("shader", "link:" + std::to_string(static_cast<int>(_nameGL)),
+                           "Shader program link failed: " + std::string(log, logSize));
         throw std::runtime_error("Failed linking shader program: " + std::string(log, logSize));
     }
 

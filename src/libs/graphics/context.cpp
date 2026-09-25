@@ -16,11 +16,15 @@
  */
 
 #include "reone/graphics/context.h"
+
+#include "SDL3/SDL_video.h"
+
 #include "reone/graphics/framebuffer.h"
 #include "reone/graphics/shaderprogram.h"
 #include "reone/graphics/texture.h"
 #include "reone/graphics/uniformbuffer.h"
 #include "reone/system/logutil.h"
+#include "reone/system/renderdiag.h"
 #include "reone/system/threadutil.h"
 
 namespace reone {
@@ -36,6 +40,63 @@ static constexpr GLenum kColorAttachments[] {
     GL_COLOR_ATTACHMENT5,
     GL_COLOR_ATTACHMENT6,
     GL_COLOR_ATTACHMENT7};
+
+// KHR_debug is loaded by hand: the bundled GL loader stops at 4.0 core.
+namespace {
+
+constexpr GLenum kGlDebugOutput = 0x92E0;
+constexpr GLenum kGlDebugOutputSynchronous = 0x8242;
+constexpr GLenum kGlDebugTypeError = 0x824C;
+constexpr GLenum kGlDebugTypeUndefinedBehavior = 0x824E;
+constexpr GLenum kGlDebugTypeDeprecated = 0x824D;
+constexpr GLenum kGlDebugTypePortability = 0x824F;
+constexpr GLenum kGlDebugTypePerformance = 0x8250;
+constexpr GLenum kGlDebugSeverityHigh = 0x9146;
+constexpr GLenum kGlDebugSeverityMedium = 0x9147;
+
+using DebugProc = void(GLAD_API_PTR *)(GLenum, GLenum, GLuint, GLenum, GLsizei, const GLchar *, const void *);
+using DebugMessageCallbackProc = void(GLAD_API_PTR *)(DebugProc, const void *);
+
+void GLAD_API_PTR onGlDebugMessage(GLenum source, GLenum type, GLuint id, GLenum severity,
+                               GLsizei length, const GLchar *message, const void *) {
+    // Errors and undefined behaviour always; other types only when severe.
+    bool error = type == kGlDebugTypeError || type == kGlDebugTypeUndefinedBehavior;
+    bool severe = severity == kGlDebugSeverityHigh || severity == kGlDebugSeverityMedium;
+    if (!error && !(severe && (type == kGlDebugTypeDeprecated || type == kGlDebugTypePortability || type == kGlDebugTypePerformance))) {
+        return;
+    }
+    std::string text = message ? std::string(message, length > 0 ? static_cast<size_t>(length) : std::strlen(message)) : std::string();
+    renderdiag::report("gl", "debug:" + std::to_string(id),
+                       "GL debug output (type 0x" + str(boost::format("%x") % type) + ", id " + std::to_string(id) + "): " + text);
+}
+
+} // namespace
+
+void Context::installDebugOutput() {
+    if (!SDL_GL_ExtensionSupported("GL_KHR_debug")) {
+        info("GL_KHR_debug not available: render diagnostics use glGetError only", LogChannel::Render);
+        return;
+    }
+    auto callback = reinterpret_cast<DebugMessageCallbackProc>(SDL_GL_GetProcAddress("glDebugMessageCallback"));
+    if (!callback) {
+        return;
+    }
+    glEnable(kGlDebugOutput);
+    glEnable(kGlDebugOutputSynchronous);
+    callback(&onGlDebugMessage, nullptr);
+}
+
+void Context::checkErrors(const char *where) {
+    for (int i = 0; i < 8; ++i) {
+        GLenum code = glGetError();
+        if (code == GL_NO_ERROR) {
+            return;
+        }
+        auto hex = str(boost::format("0x%04x") % code);
+        renderdiag::report("gl", std::string(where) + ":" + hex,
+                           "glGetError " + hex + " after " + where);
+    }
+}
 
 void Context::init() {
     if (_inited) {
@@ -84,6 +145,8 @@ void Context::init() {
 
     setBlendMode(BlendMode::None);
     _blendModes.push(BlendMode::None);
+
+    installDebugOutput();
 
     _inited = true;
 }

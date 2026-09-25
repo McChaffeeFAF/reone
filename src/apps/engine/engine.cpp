@@ -27,6 +27,7 @@
 #include "reone/resource/exception/notfound.h"
 #include "reone/resource/gameprobe.h"
 #include "reone/resource/presentationresources.h"
+#include "reone/system/renderdiag.h"
 #include "reone/system/stream/fileoutput.h"
 #include "reone/system/stringutil.h"
 
@@ -354,6 +355,9 @@ void Engine::initAutomationCommands() {
     _console->registerCommand("frames", "alias of pause", pause);
     _console->registerCommand("ping", "reply pong", [this](const auto &) {
         _console->printLine("pong");
+    });
+    _console->registerCommand("rdiag", "print the render diagnostics summary as one line of JSON", [this](const auto &) {
+        _console->printLine(renderdiag::summaryJson());
     });
     _console->registerCommand("capture", "capture one or more rendered frames", [this](const auto &args) {
         auto path = args[1];

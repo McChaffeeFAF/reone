@@ -110,6 +110,12 @@ public:
 
     void init();
 
+    /**
+     * Reports pending GL errors (glGetError) on the render diagnostics
+     * channel, keyed by where and error code so each is logged once.
+     */
+    void checkErrors(const char *where);
+
     void clearColor(glm::vec4 color = glm::vec4(0.0f, 0.0f, 0.0f, 0.0f)) override;
     void clearDepth() override;
     void clearColorDepth(glm::vec4 color = glm::vec4(0.0f, 0.0f, 0.0f, 0.0f)) override;
@@ -182,6 +188,7 @@ public:
     void withBlendMode(BlendMode mode, const std::function<void()> &block) override;
 
 private:
+    void installDebugOutput();
     GraphicsOptions &_options;
 
     bool _inited {false};

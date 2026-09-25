@@ -23,6 +23,7 @@
 #include "reone/graphics/statistic.h"
 #include "reone/system/exception/validation.h"
 #include "reone/system/logutil.h"
+#include "reone/system/renderdiag.h"
 
 namespace reone {
 
@@ -169,6 +170,11 @@ std::shared_ptr<ModelNode> MdlMdxReader::readNodes(uint32_t offset, ModelNode *p
 
     if (flags & MdlNodeFlags::mesh) {
         node->setMesh(readMesh(flags));
+        auto mesh = node->mesh();
+        if (mesh && mesh->render && (!mesh->mesh || mesh->mesh->vertexCount() == 0 || mesh->mesh->faces().empty())) {
+            renderdiag::report("mesh", _modelName + ":" + name,
+                               "Empty rendered mesh " + name + " in model " + _modelName);
+        }
     }
     if (flags & MdlNodeFlags::light) {
         node->setLight(readLight());
@@ -644,6 +650,15 @@ std::shared_ptr<ModelNode::Emitter> MdlMdxReader::readEmitterHeader() {
     emitter->updateMode = parseEmitterUpdate(update);
     emitter->renderMode = parseEmitterRender(render);
     emitter->blendMode = parseEmitterBlend(blend);
+    if (emitter->updateMode == ModelNode::Emitter::UpdateMode::Invalid) {
+        renderdiag::report("emitter", "update:" + update, "Unknown emitter update '" + update + "' in model " + _modelName);
+    }
+    if (emitter->renderMode == ModelNode::Emitter::RenderMode::Invalid) {
+        renderdiag::report("emitter", "render:" + render, "Unknown emitter render '" + render + "' in model " + _modelName);
+    }
+    if (emitter->blendMode == ModelNode::Emitter::BlendMode::Invalid) {
+        renderdiag::report("emitter", "blend:" + blend, "Unknown emitter blend '" + blend + "' in model " + _modelName);
+    }
     emitter->spawnType = spawnType == 1 ? ModelNode::Emitter::SpawnType::Trail : ModelNode::Emitter::SpawnType::Normal;
     emitter->textureName = std::move(texture);
     emitter->chunkName = chunkName == "null" ? std::string() : std::move(chunkName);

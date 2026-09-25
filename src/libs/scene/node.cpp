@@ -17,6 +17,8 @@
 
 #include "reone/scene/node.h"
 
+#include "reone/system/renderdiag.h"
+
 namespace reone {
 
 namespace scene {
@@ -100,6 +102,22 @@ glm::vec3 SceneNode::getWorldCenterOfAABB() const {
 }
 
 void SceneNode::setLocalTransform(glm::mat4 transform) {
+    bool finite = true;
+    for (int c = 0; c < 4 && finite; ++c) {
+        for (int r = 0; r < 4; ++r) {
+            if (!std::isfinite(transform[c][r])) {
+                finite = false;
+                break;
+            }
+        }
+    }
+    if (!finite) {
+        // A NaN or infinite transform draws nothing or smears across the
+        // frame; keep the last good one and say so once per node type.
+        renderdiag::report("transform", std::to_string(static_cast<int>(_type)),
+                           "Non-finite local transform refused for a scene node of type " + std::to_string(static_cast<int>(_type)));
+        return;
+    }
     _localTransform = std::move(transform);
     computeAbsoluteTransforms();
 }
