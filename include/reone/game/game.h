@@ -482,6 +482,14 @@ public:
      */
     void refreshAreaMusic();
 
+    /**
+     * EnableVideoEffect / DisableVideoEffect (K2 behaviour, c11_data.md):
+     * the videoeffects.2da row a script holds on the screen, or -1. It is
+     * not saved. Drawing it belongs to the dialog-camera video effects.
+     */
+    int scriptVideoEffect() const { return _scriptVideoEffect; }
+    void setScriptVideoEffect(int row) { _scriptVideoEffect = row < 0 ? -1 : row; }
+
     /** SetMusicVolume: 0.0-1.0 scale on the music from now on. */
     void setMusicVolume(float volume);
     float musicVolume() const { return _musicVolumeScale; }
@@ -1242,6 +1250,7 @@ private:
     std::string _musicResRef;
     std::shared_ptr<audio::AudioSource> _music;
     float _musicVolumeScale {1.0f}; /**< SetMusicVolume */
+    int _scriptVideoEffect {-1};    /**< EnableVideoEffect */
 
     // The area's ambient bed (a looping sound, volume 0-100).
     std::string _ambientResRef;

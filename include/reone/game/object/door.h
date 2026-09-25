@@ -61,6 +61,8 @@ public:
 
     void open();
     void close();
+    /** YavinHackCloseDoor: shut at once, no transition and no events. */
+    void snapClosed();
 
     /**
      * Resting state the door last physically reached. A door in transition

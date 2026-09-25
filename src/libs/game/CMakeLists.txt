@@ -186,6 +186,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/effect/whirlwind.h
     ${GAME_INCLUDE_DIR}/equipmentoperation.h
     ${GAME_INCLUDE_DIR}/equipmentrules.h
+    ${GAME_INCLUDE_DIR}/experience.h
     ${GAME_INCLUDE_DIR}/event.h
     ${GAME_INCLUDE_DIR}/runtimeref.h
     ${GAME_INCLUDE_DIR}/footstepsounds.h
@@ -512,6 +513,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/event.cpp
     ${GAME_SOURCE_DIR}/equipmentoperation.cpp
     ${GAME_SOURCE_DIR}/equipmentrules.cpp
+    ${GAME_SOURCE_DIR}/experience.cpp
     ${GAME_SOURCE_DIR}/footstepsounds.cpp
     ${GAME_SOURCE_DIR}/floatingtext.cpp
     ${GAME_SOURCE_DIR}/galaxymapstate.cpp

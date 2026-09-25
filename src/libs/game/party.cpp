@@ -442,6 +442,8 @@ void Party::reset() {
     _solo = false;
     _gold = 0;
     _xp = 0;
+    _itemCostMultipliers.clear();
+    _postDialogSwitchBack = 0;
     _galaxyMap.clear();
     _pazaakDataValid = false;
     _pazaakCardCounts.fill(0);
@@ -462,6 +464,23 @@ void Party::retireRuntimeSession() {
 
 void Party::clear() {
     _members.clear();
+}
+
+float Party::itemCostMultiplier(int baseItem) const {
+    if (baseItem < 0 || baseItem >= static_cast<int>(_itemCostMultipliers.size())) {
+        return 1.0f;
+    }
+    return _itemCostMultipliers[static_cast<size_t>(baseItem)];
+}
+
+void Party::setItemCostMultiplier(int baseItem, float multiplier) {
+    if (baseItem < 0) {
+        return;
+    }
+    if (baseItem >= static_cast<int>(_itemCostMultipliers.size())) {
+        _itemCostMultipliers.resize(static_cast<size_t>(baseItem) + 1, 1.0f);
+    }
+    _itemCostMultipliers[static_cast<size_t>(baseItem)] = multiplier;
 }
 
 void Party::giveGold(int amount) {

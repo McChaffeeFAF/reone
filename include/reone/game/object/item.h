@@ -192,6 +192,11 @@ public:
     uint32_t owner() const { return _ownerId; }
     void setOwner(uint32_t id) { _ownerId = id; }
 
+    /** SetItemNonEquippable: the item cannot be equipped (again). An item
+     *  already worn stays on; it only cannot be put back on once removed. */
+    bool isNonEquippable() const { return _nonEquippable; }
+    void setNonEquippable(bool value) { _nonEquippable = value; }
+
 private:
     friend class ModuleSnapshotBuilder;
     // Serializable
@@ -211,6 +216,7 @@ private:
     bool _dropable {false};
     bool _infinite {false};
     uint32_t _upgrades {0};
+    bool _nonEquippable {false};
     // END Serializable
 
     uint32_t _ownerId {0};

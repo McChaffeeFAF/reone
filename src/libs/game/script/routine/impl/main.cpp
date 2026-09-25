@@ -50,6 +50,8 @@
 #include "reone/resource/provider/audioclips.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/provider/2das.h"
+#include "reone/resource/provider/gffs.h"
+#include "reone/resource/gff.h"
 #include "reone/resource/strings.h"
 #include "reone/scene/collision.h"
 #include "reone/script/executioncontext.h"
@@ -407,12 +409,19 @@ static Variable GetFacing(const std::vector<Variable> &args, const RoutineContex
 
 static Variable GetItemPossessor(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oItem = getObject(args, 0, ctx);
+    auto oItem = getObjectOrNull(args, 0, ctx);
 
     // Transform
+    auto item = std::dynamic_pointer_cast<Item>(oItem);
 
     // Execute
-    throw RoutineNotImplementedException("GetItemPossessor");
+    // The object whose inventory or equipment holds the item (c11_data.md);
+    // an item on the ground or in nobody's hands has no possessor.
+    if (!item || item->owner() == 0 || item->owner() == kObjectInvalid) {
+        return Variable::ofObject(kObjectInvalid);
+    }
+    auto possessor = ctx.game.getObjectById(item->owner());
+    return Variable::ofObject(getObjectIdOrInvalid(possessor));
 }
 
 static Variable GetItemPossessedBy(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2323,7 +2332,9 @@ static Variable AdjustReputation(const std::vector<Variable> &args, const Routin
 
 static Variable GetModuleFileName(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetModuleFileName");
+    // The resref of the module being played (c11_data.md).
+    auto module = ctx.game.module();
+    return Variable::ofString(module ? module->name() : std::string());
 }
 
 static Variable GetGoingToBeAttackedBy(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2959,13 +2970,18 @@ static Variable ShowLevelUpGUI(const std::vector<Variable> &args, const RoutineC
 
 static Variable SetItemNonEquippable(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oItem = getObject(args, 0, ctx);
+    auto oItem = getObjectOrNull(args, 0, ctx);
     auto bNonEquippable = getInt(args, 1);
 
     // Transform
+    auto item = std::dynamic_pointer_cast<Item>(oItem);
 
     // Execute
-    throw RoutineNotImplementedException("SetItemNonEquippable");
+    // Does nothing for a non-item. A worn item stays on (c11_data.md).
+    if (item) {
+        item->setNonEquippable(bNonEquippable != 0);
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetButtonMashCheck(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5287,7 +5303,9 @@ static Variable EnableVideoEffect(const std::vector<Variable> &args, const Routi
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("EnableVideoEffect");
+    // The videoeffects.2da row stays on until DisableVideoEffect (c11_data.md).
+    ctx.game.setScriptVideoEffect(nEffectType);
+    return Variable::ofNull();
 }
 
 static Variable StartNewModule(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5328,7 +5346,8 @@ static Variable StartNewModule(const std::vector<Variable> &args, const RoutineC
 
 static Variable DisableVideoEffect(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("DisableVideoEffect");
+    ctx.game.setScriptVideoEffect(-1);
+    return Variable::ofNull();
 }
 
 static Variable GetWeaponRanged(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6857,9 +6876,21 @@ static Variable ChangeItemCost(const std::vector<Variable> &args, const RoutineC
     auto fCostMultiplier = getFloat(args, 1);
 
     // Transform
+    auto resRef = boost::to_lower_copy(sItem);
 
     // Execute
-    throw RoutineNotImplementedException("ChangeItemCost");
+    // sItem is an item template: its base item's price multiplier is set,
+    // for every item of that base item (K2 behaviour, c11_data.md).
+    std::shared_ptr<resource::Gff> uti;
+    try {
+        uti = ctx.services.resource.gffs.get(resRef, resource::ResType::Uti);
+    } catch (const std::exception &) {
+        uti.reset();
+    }
+    if (uti) {
+        ctx.game.party().setItemCostMultiplier(uti->getInt("BaseItem", -1), fCostMultiplier);
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetIsLiveContentAvailable(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6869,7 +6900,8 @@ static Variable GetIsLiveContentAvailable(const std::vector<Variable> &args, con
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("GetIsLiveContentAvailable");
+    // The PC release has no downloadable content packages (c11_data.md).
+    return Variable::ofInt(0);
 }
 
 static Variable ResetDialogState(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6924,7 +6956,10 @@ static Variable SetSoloMode(const std::vector<Variable> &args, const RoutineCont
 
 static Variable CancelPostDialogCharacterSwitch(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("CancelPostDialogCharacterSwitch");
+    // The PC keeps control after the conversation (K2 behaviour,
+    // c11_data.md). Harmless when no switch back is pending.
+    ctx.game.party().setPostDialogSwitchBack(0);
+    return Variable::ofNull();
 }
 
 static Variable SetMaxHitPoints(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7005,9 +7040,17 @@ static Variable CreateItemOnFloor(const std::vector<Variable> &args, const Routi
     auto bUseAppearAnimation = getIntOrElse(args, 2, 0);
 
     // Transform
+    auto tmplt = boost::to_lower_copy(sTemplate);
 
     // Execute
-    throw RoutineNotImplementedException("CreateItemOnFloor");
+    // An item lying in the current area at the location (c11_data.md).
+    auto module = ctx.game.module();
+    auto area = module ? module->area() : nullptr;
+    if (!area) {
+        return Variable::ofObject(kObjectInvalid);
+    }
+    auto object = area->createObject(ObjectType::Item, tmplt, lLocation);
+    return Variable::ofObject(getObjectIdOrInvalid(object));
 }
 
 static Variable SetAvailableNPCId(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7344,12 +7387,18 @@ static Variable PlayMovieQueue(const std::vector<Variable> &args, const RoutineC
 
 static Variable YavinHackDoorClose(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
+    auto oDoor = getObjectOrNull(args, 0, ctx);
 
     // Transform
+    auto door = std::dynamic_pointer_cast<Door>(oDoor);
 
     // Execute
-    throw RoutineNotImplementedException("YavinHackDoorClose");
+    // Snaps the door shut with no close action or events (K2 behaviour,
+    // c11_data.md); anything that is not a door is ignored.
+    if (door) {
+        door->snapClosed();
+    }
+    return Variable::ofNull();
 }
 
 static Variable IsStealthed(const std::vector<Variable> &args, const RoutineContext &ctx) {

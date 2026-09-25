@@ -52,7 +52,9 @@ public:
     }
 
     /** Unit value of an item: 0 for plot items, else its cost, at least 1. */
-    static int itemValue(const Item &item);
+    static int itemValue(const Item &item, float costMultiplier = 1.0f);
+    /** itemValue with the party's ChangeItemCost multiplier for its base item. */
+    int partyItemValue(const Item &item) const;
     /** value x percent / 100, integer division, never below 0. */
     static int applyPercent(int value, int percent);
     static const char *describe(Result result);

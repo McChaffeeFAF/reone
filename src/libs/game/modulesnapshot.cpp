@@ -1093,6 +1093,12 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeItem(
     } else {
         removeSaveField(*result, "Infinite");
     }
+    // SetItemNonEquippable (c11_data.md): written only while set.
+    if (item._nonEquippable) {
+        put(*result, Gff::Field::newByte("NonEquippable", 1));
+    } else {
+        removeSaveField(*result, "NonEquippable");
+    }
     return result;
 }
 

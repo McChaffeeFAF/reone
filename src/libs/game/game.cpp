@@ -2203,6 +2203,12 @@ void Game::publishPartyRuntimeState(
             _party.setXP(xp);
         }
 
+        std::vector<float> costMultipliers;
+        for (const auto &entry : ptGff->getList("PT_COST_MULT_LIST")) {
+            costMultipliers.push_back(entry->getFloat("PT_COST_MULT_VALUE", 1.0f));
+        }
+        _party.setItemCostMultipliers(std::move(costMultipliers));
+
         Party::PersistedState partyState = parsePartyTable(*ptGff);
         replacePartyTable(std::move(partyState));
         deserializePazaakPartyTable(*ptGff);

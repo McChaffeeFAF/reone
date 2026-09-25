@@ -346,6 +346,24 @@ public:
 
     int xp() const { return _xp; }
 
+    /**
+     * ChangeItemCost (K2 behaviour, c11_data.md): the price multiplier of
+     * every item of one baseitems.2da row, 1.0 until a script sets it. It
+     * replaces the old value. Saved as PT_COST_MULT_LIST.
+     */
+    float itemCostMultiplier(int baseItem) const;
+
+    /**
+     * The companion who led the party into a conversation the PC took over
+     * (PartyInteract 0), handed control back when it ends; 0 for none.
+     * CancelPostDialogCharacterSwitch clears it (K2 behaviour, c11_data.md).
+     */
+    uint32_t postDialogSwitchBack() const { return _postDialogSwitchBack; }
+    void setPostDialogSwitchBack(uint32_t creatureId) { _postDialogSwitchBack = creatureId; }
+    void setItemCostMultiplier(int baseItem, float multiplier);
+    const std::vector<float> &itemCostMultipliers() const { return _itemCostMultipliers; }
+    void setItemCostMultipliers(std::vector<float> multipliers) { _itemCostMultipliers = std::move(multipliers); }
+
     /** Add to the shared pool and apply feedback appropriate to the award source. */
     void awardXP(int amount, XPSource source);
     void setXP(int xp);
@@ -386,6 +404,8 @@ private:
     int _aiStyle {0};
     int _gold {0};
     int _xp {0};
+    std::vector<float> _itemCostMultipliers;
+    uint32_t _postDialogSwitchBack {0};
     GalaxyMapState _galaxyMap;
     bool _pazaakDataValid {false};
     size_t _pazaakCardCount {kK1PazaakCardCount};

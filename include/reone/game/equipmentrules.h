@@ -50,7 +50,9 @@ enum class EquipmentCandidateReason {
     MainHandWeaponClearsOffHand,
     MissingRequiredFeat,
     WrongBodyType,
-    SubraceDenied
+    SubraceDenied,
+    // SetItemNonEquippable
+    NonEquippable
 };
 
 struct EquipmentCandidateDecision {

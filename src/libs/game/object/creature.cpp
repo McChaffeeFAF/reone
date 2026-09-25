@@ -33,6 +33,7 @@
 #include "reone/game/debug.h"
 #include "reone/game/di/services.h"
 #include "reone/game/equipmentrules.h"
+#include "reone/game/experience.h"
 #include "reone/game/effect/acdecrease.h"
 #include "reone/game/effect/blasterdeflectiondecrease.h"
 #include "reone/game/effect/blasterdeflectionincrease.h"
@@ -77,6 +78,7 @@
 #include "reone/game/object/encounter.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
+#include "reone/game/reputes.h"
 #include "reone/game/portraits.h"
 #include "reone/game/script/runner.h"
 #include "reone/game/surfaces.h"
@@ -1796,6 +1798,7 @@ void Creature::damage(
     if (auto *killer = damager ? dyn_cast<Creature>(damager.get()) : nullptr) {
         killer->addFuryKill();
     }
+    awardKillExperience();
     _name = _services.resource.strings.getText(kStrRefRemains);
     // A creature that dies mid-walk would otherwise hold its path slot.
     clearPath();
@@ -2044,6 +2047,10 @@ bool Creature::canEquip(
         }
     }
     auto previous = getEquippedItem(slot);
+    // SetItemNonEquippable leaves a worn item on, but it cannot go back on.
+    if (previous != item && item->isNonEquippable()) {
+        return false;
+    }
     if (previous != item && item->owner() != 0 &&
         item->owner() != script::kObjectInvalid) {
         return false;
@@ -2286,8 +2293,8 @@ bool Creature::isLevelUpPending() const {
 }
 
 int Creature::getNeededXP() const {
-    int level = _attributes.getAggregateLevel();
-    return level * (level + 1) * 500;
+    // exptable.2da, sized from the data (c11_data.md).
+    return experienceForNextLevel(_services.resource.twoDas, _attributes.getAggregateLevel());
 }
 
 void Creature::runSpawnScript() {
@@ -2460,6 +2467,25 @@ void Creature::runDamagedScript() {
         {{script::ArgKind::Caller, Variable::ofObject(_id)},
          {script::ArgKind::LastAttacker, Variable::ofObject(getLastDamager())},
          {script::ArgKind::LastDamager, Variable::ofObject(getLastDamager())}});
+}
+
+void Creature::awardKillExperience() {
+    // K2 behaviour (c11_data.md): a death outside the party that the player
+    // faction is hostile to (reputation 10 or less) gives the party the
+    // xptable award, read at the level of the party's experience.
+    if (_game.party().isMember(*this)) {
+        return;
+    }
+    int reputation = _services.game.reputes.getReputation(Faction::Player, _faction);
+    if (reputation > 10) {
+        return;
+    }
+    auto &twoDas = _services.resource.twoDas;
+    int level = levelForExperience(twoDas, _game.party().xp());
+    int amount = killExperience(twoDas, level, _challengeRating);
+    if (amount > 0) {
+        _game.party().awardXP(amount, XPSource::Combat);
+    }
 }
 
 void Creature::runDeathScript() {
@@ -5068,7 +5094,10 @@ void Creature::deserializeOwnedItemsAndEquipment(
                         int slot = item->isEquippable(InventorySlots::body)
                                        ? InventorySlots::body
                                        : InventorySlots::rightWeapon;
+                        // SetItemNonEquippable: a flagged item loads into
+                        // the backpack (K2 behaviour, c11_data.md).
                         if (!item->isEquippable(getEquipabilitySlot(slot)) ||
+                            item->isNonEquippable() ||
                             replacementEquipment.count(slot) != 0) {
                             item->setOwner(_id);
                             appendOwnedItemCandidate(

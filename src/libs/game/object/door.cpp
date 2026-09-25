@@ -351,6 +351,11 @@ void Door::close() {
     beginTransition(DoorTransition::Closing);
 }
 
+void Door::snapClosed() {
+    _state = DoorState::Closed;
+    applyRestingState();
+}
+
 void Door::beginTransition(DoorTransition transition) {
     // _state is left alone. It names where the door still physically stands,
     // and everything that can obstruct or admit a creature is read off it, so

@@ -155,6 +155,9 @@ public:
     glm::vec3 getSelectablePosition() const override;
     float getAttackRange() const;
     int getNeededXP() const;
+    float challengeRating() const { return _challengeRating; }
+    /** PartyInteract: a companion leading the party may talk to it itself. */
+    bool isPartyInteract() const { return _partyInteract; }
 
     Gender gender() const { return _gender; }
     ModelType modelType() const { return _modelType; }
@@ -1009,6 +1012,7 @@ private:
     void updateLightsaberSoundPositions();
 
     void runDeathScript();
+    void awardKillExperience();
     void runDamagedScript();
 
     ModelType parseModelType(const std::string &s) const;

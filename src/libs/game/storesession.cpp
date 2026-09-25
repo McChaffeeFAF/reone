@@ -28,15 +28,20 @@ namespace reone {
 
 namespace game {
 
-int StoreSession::itemValue(const Item &item) {
+int StoreSession::itemValue(const Item &item, float costMultiplier) {
     if (item.plotFlag()) {
         return 0;
     }
     // The item's cost (the template's computed Cost, which already holds
-    // AddCost), scaled by the party's per-base-item cost multiplier, which
-    // is 1.0 in K1.
+    // AddCost), scaled by the party's per-base-item cost multiplier that
+    // ChangeItemCost sets (1.0 until then; c11_data.md).
     uint32_t cost = item.cost() > 0 ? item.cost() : item.addCost();
-    return std::max(1, static_cast<int>(cost));
+    auto scaled = static_cast<long long>(std::llround(static_cast<double>(cost) * costMultiplier));
+    return static_cast<int>(std::clamp<long long>(scaled, 1, std::numeric_limits<int>::max()));
+}
+
+int StoreSession::partyItemValue(const Item &item) const {
+    return itemValue(item, _game.party().itemCostMultiplier(item.baseItemType()));
 }
 
 int StoreSession::applyPercent(int value, int percent) {
@@ -98,13 +103,13 @@ std::shared_ptr<Creature> StoreSession::customer() const {
 int StoreSession::buyPrice(const Item &item) const {
     auto store = _store.resolve();
     int markUp = (store ? store->markUp() : 100) + _bonusMarkUp;
-    return applyPercent(itemValue(item), markUp);
+    return applyPercent(partyItemValue(item), markUp);
 }
 
 int StoreSession::sellPrice(const Item &item) const {
     auto store = _store.resolve();
     int markDown = (store ? store->markDown() : 100) + _bonusMarkDown;
-    return applyPercent(itemValue(item), markDown);
+    return applyPercent(partyItemValue(item), markDown);
 }
 
 std::vector<std::shared_ptr<Item>> StoreSession::stock() const {
@@ -124,7 +129,7 @@ std::shared_ptr<Object> StoreSession::partyInventory() const {
 }
 
 bool StoreSession::isSellable(const Item &item) const {
-    return !item.isEquipped() && !item.plotFlag() && !item.isCredits() && itemValue(item) > 0;
+    return !item.isEquipped() && !item.plotFlag() && !item.isCredits() && partyItemValue(item) > 0;
 }
 
 std::vector<std::shared_ptr<Item>> StoreSession::sellable() const {

@@ -40,7 +40,9 @@ void EquipItemAction::execute(std::shared_ptr<Action> self, Object &actor, float
     }
     if (!creature->isRuntimeLive() || !candidate ||
         !candidate->isRuntimeLive() ||
-        !candidate->isEquippable(equipabilitySlot)) {
+        !candidate->isEquippable(equipabilitySlot) ||
+        (candidate->isNonEquippable() &&
+         creature->getEquippedItem(_inventorySlot) != candidate)) {
         complete();
         return;
     }

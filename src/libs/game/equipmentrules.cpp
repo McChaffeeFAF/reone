@@ -33,6 +33,9 @@ namespace reone {
 namespace game {
 
 EquipmentCandidateReason getItemUseRestriction(const Creature &creature, const Item &item) {
+    if (item.isNonEquippable()) {
+        return EquipmentCandidateReason::NonEquippable;
+    }
     for (auto feat : item.requiredFeats()) {
         if (!creature.hasEffectiveFeat(feat)) {
             return EquipmentCandidateReason::MissingRequiredFeat;
