@@ -16,13 +16,23 @@
  */
 
 #include "reone/game/effect/mindtrick.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void MindTrickEffect::applyTo(Object &object) {
-    // TODO: implement
+// K2. Distracted: the target does not notice party members unless they come
+// close (Creature::isDistracted, Area::isObjectSeen).
+bool MindTrickEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead()) {
+        return false;
+    }
+    auto creator = instance.boundCreator();
+    return !creature->hasEffectImmunity(
+        ImmunityType::MindSpells,
+        creator ? dyn_cast<Creature>(creator.get()) : nullptr);
 }
 
 } // namespace game

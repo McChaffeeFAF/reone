@@ -28,9 +28,13 @@ public:
     FactionModifierEffect(int newFaction) :
         Effect(EffectType::FactionModifier),
         _newFaction(newFaction) {
+        setSaveFacingInteger(0, newFaction);
     }
 
-    void applyTo(Object &object) override;
+    int newFaction() const { return _newFaction; }
+
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
 
 private:
     int _newFaction;

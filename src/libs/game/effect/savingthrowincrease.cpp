@@ -16,13 +16,15 @@
  */
 
 #include "reone/game/effect/savingthrowincrease.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void SavingThrowIncreaseEffect::applyTo(Object &object) {
-    // TODO: implement
+// Contributes while applied, plain or linked: read by Creature::getSavingThrow.
+bool SavingThrowIncreaseEffect::onApply(Object &object, const EffectInstance &) {
+    return dyn_cast<Creature>(&object) && _value > 0;
 }
 
 } // namespace game

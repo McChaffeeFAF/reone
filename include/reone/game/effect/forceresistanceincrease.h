@@ -28,9 +28,12 @@ public:
     ForceResistanceIncreaseEffect(int value) :
         Effect(EffectType::ForceResistanceIncrease),
         _value(value) {
+        setSaveFacingInteger(0, value);
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
+
+    int value() const { return _value; }
 
 private:
     int _value;

@@ -16,13 +16,16 @@
  */
 
 #include "reone/game/effect/forcesight.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void ForceSightEffect::applyTo(Object &object) {
-    // TODO: implement
+// K2. Presentation: the creature sees through some obstacles and living
+// beings glow. Nothing in the simulation changes; it is queryable only.
+bool ForceSightEffect::onApply(Object &object, const EffectInstance &) {
+    return dyn_cast<Creature>(&object) != nullptr;
 }
 
 } // namespace game

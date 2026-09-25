@@ -75,6 +75,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/guiscreens.cpp
     ${TESTS_SOURCE_DIR}/game/c04audio.cpp
     ${TESTS_SOURCE_DIR}/game/c08effects.cpp
+    ${TESTS_SOURCE_DIR}/game/c08beffects.cpp
     ${TESTS_SOURCE_DIR}/game/galaxymaproutines.cpp
     ${TESTS_SOURCE_DIR}/game/partycontrol.cpp
     ${TESTS_SOURCE_DIR}/game/galaxymapstate.cpp

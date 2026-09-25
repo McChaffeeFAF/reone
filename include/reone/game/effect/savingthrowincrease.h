@@ -36,7 +36,7 @@ public:
         setSaveFacingInteger(3, static_cast<int>(RacialType::All));
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
 
     int save() const { return _save; }
     int value() const { return _value; }

@@ -531,7 +531,9 @@ TEST_F(C08Test, heal_and_damage_force_points_stay_within_zero_and_the_maximum) {
     auto jedi = creature();
     // No classes here: the pool is all temporary points.
     jedi->applyEffect(std::make_shared<TemporaryForcePointsEffect>(40), DurationType::Permanent);
-    int maximum = jedi->maxForcePoints();
+    // The pool is not part of the maximum; the current value may use it.
+    EXPECT_EQ(0, jedi->maxForcePoints());
+    int maximum = jedi->maxForcePoints() + jedi->temporaryForcePoints();
     ASSERT_EQ(40, maximum);
     jedi->setCurrentForcePoints(10);
     jedi->applyEffect(std::make_shared<HealForcePointsEffect>(5), DurationType::Instant);
@@ -544,7 +546,7 @@ TEST_F(C08Test, heal_and_damage_force_points_stay_within_zero_and_the_maximum) {
     EXPECT_EQ(0, jedi->currentForce());
 }
 
-TEST_F(C08Test, temporary_force_points_raise_maximum_and_current_while_applied) {
+TEST_F(C08Test, temporary_force_points_raise_current_but_not_maximum_while_applied) {
     auto boss = creature();
     boss->addBaseForcePoints(20);
     int maximum = boss->maxForcePoints();
@@ -554,9 +556,11 @@ TEST_F(C08Test, temporary_force_points_raise_maximum_and_current_while_applied) 
         std::make_shared<AbilityIncreaseEffect>(Ability::Wisdom, 4),
         std::make_shared<TemporaryForcePointsEffect>(50));
     boss->applyEffect(buff, DurationType::Permanent);
-    EXPECT_EQ(maximum + 50, boss->maxForcePoints());
+    EXPECT_EQ(maximum, boss->maxForcePoints());
+    EXPECT_EQ(50, boss->temporaryForcePoints());
     EXPECT_EQ(current + 50, boss->currentForce());
     boss->removeEffect(buff);
+    EXPECT_EQ(0, boss->temporaryForcePoints());
     EXPECT_EQ(maximum, boss->maxForcePoints());
     EXPECT_EQ(current, boss->currentForce());
 }

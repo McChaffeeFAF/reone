@@ -28,9 +28,12 @@ public:
     ForceBodyEffect(int level) :
         Effect(EffectType::ForceBody),
         _level(level) {
+        setSaveFacingInteger(0, level);
     }
 
-    void applyTo(Object &object) override;
+    int level() const { return _level; }
+
+    bool onApply(Object &object, const EffectInstance &instance) override;
 
 private:
     int _level;

@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include <array>
 #include <deque>
 
@@ -296,6 +298,45 @@ public:
     /** Held in place by an Entangle effect: it can act, but not move. */
     bool isEntangled() const;
 
+    // Batch C08b effect queries (eval/spec/c08b_effects.md).
+
+    /** Blinded (EffectBlind): the creature sees nothing. */
+    bool isBlind() const;
+    /**
+     * Distracted by Mind Trick or Droid Trick: sees party members only when
+     * they come within kDistractedNoticeRange.
+     */
+    bool isDistracted() const;
+    static constexpr float kDistractedNoticeRange = 2.0f;
+    /** Under Psychic Static (a confusion effect). */
+    bool isConfused() const;
+    /** The best Force resistance increase, less every decrease, never below 0. */
+    int getForceResistance() const;
+    /** Blaster bolt deflection increases less decreases, from effects. */
+    int getBlasterDeflectionModifier() const;
+    /** Vitality / force point regeneration modifiers, percent, summed. */
+    int getVitalityRegenPercent() const;
+    int getForcePointRegenPercent() const;
+    /** Force Body level (0, 1, 2) while one applies, else -1; the best one wins. */
+    int getForceBodyLevel() const;
+    /** Body Fuel is on. */
+    bool hasBodyFuel() const;
+    /** Fury is on; each kill while it is adds 1 to its damage bonus, up to 6. */
+    bool isInFury() const;
+    int furyDamageBonus() const { return isInFury() ? _furyDamageBonus : 0; }
+    void resetFury() { _furyDamageBonus = 0; }
+    void addFuryKill();
+    static constexpr int kMaximumFuryDamageBonus = 6;
+
+    /**
+     * EffectFactionModifier: the creature belongs to another faction while
+     * the effect lasts. The latest modifier wins; with none left the creature
+     * returns to the faction it had before the first one.
+     */
+    void refreshFactionModifier();
+    /** The faction to save: the creature's own, not a modifier's. */
+    Faction serializedFaction() const;
+
     /** A held-state effect began: stop moving and take its pose. */
     void enterHeldPose();
 
@@ -474,14 +515,33 @@ public:
     /** Lowers the current force points, not below zero. */
     void drainForcePoints(int amount);
 
-    /** Sets current force points within 0..maximum. */
+    /** Sets current force points within 0..maximum plus the temporary pool. */
     void setCurrentForcePoints(int value);
 
     /** Current force points on the serialized base axis (CurrentForce). */
     int serializedCurrentForce() const;
 
-    /** What spell costs this creature (spells.2da forcepoints, forceadjust.2da). */
+    /**
+     * Temporary force points and hit points (eval/spec/c08b_effects.md): a
+     * separate pool that the current value includes and the maximum does not.
+     * Adding raises the current value by the amount; removing lowers it by the
+     * amount (never below 0 for force points; hit points that fall below 1
+     * kill the creature).
+     */
+    int temporaryForcePoints() const { return _temporaryForce; }
+    void addTemporaryForcePoints(int amount);
+    void removeTemporaryForcePoints(int amount);
+    int temporaryHitPoints() const { return _temporaryHitPoints; }
+    void addTemporaryHitPoints(int amount);
+    void removeTemporaryHitPoints(int amount);
+
+    /**
+     * What spell costs this creature in force points (spells.2da forcepoints,
+     * forceadjust.2da; under Force Body, only its force point share).
+     */
     int forcePowerCost(const Spell &spell) const;
+    /** Under Force Body, the share of a cost paid in force points (and again in hit points). */
+    int forceBodyShare(int cost) const;
     bool canAffordForcePower(const Spell &spell) const;
     /** Pays for a power at the start of its cast; never fails, clamps at 0. */
     void spendForcePoints(const Spell &spell);
@@ -691,6 +751,8 @@ private:
     int32_t _assignedPuppet {-1};
     bool _puppet {false};
     Faction _faction {Faction::Invalid};
+    std::optional<Faction> _factionBeforeModifier;
+    int _furyDamageBonus {0};
     bool _disarmable {false};
     bool _noPermDeath {false};
     bool _notReorienting {false};
@@ -702,6 +764,8 @@ private:
     uint8_t _naturalAC {0};
     int16_t _forcePoints {0};
     int16_t _currentForce {0};
+    int _temporaryForce {0};
+    int _temporaryHitPoints {0};
     int16_t _maxForcePoints {0};
     // GetDamageDealtByType: amounts per DAMAGE_TYPE_* bit of the last damage
     // event (one damager, one tick).

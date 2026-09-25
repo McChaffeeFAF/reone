@@ -16,13 +16,27 @@
  */
 
 #include "reone/game/effect/crush.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void CrushEffect::applyTo(Object &object) {
-    // TODO: implement
+// K2 Force Crush: the target is held in the crush pose while the effect
+// lasts (the script applies 2 s, the damage at 1.64 s and a push at 2 s).
+bool CrushEffect::onApply(Object &object, const EffectInstance &) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead()) {
+        return false;
+    }
+    creature->enterHeldPose();
+    return true;
+}
+
+void CrushEffect::onRemove(Object &object, const EffectInstance &) {
+    if (auto *creature = dyn_cast<Creature>(&object)) {
+        creature->leaveHeldPose();
+    }
 }
 
 } // namespace game

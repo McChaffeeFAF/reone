@@ -1140,7 +1140,7 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeCreature(
         put(*result, Gff::Field::newInt(
             "AssignedPup", creature._assignedPuppet));
     }
-    put(*result, Gff::Field::newWord("FactionID", static_cast<uint16_t>(creature._faction)));
+    put(*result, Gff::Field::newWord("FactionID", static_cast<uint16_t>(creature.serializedFaction())));
     put(*result, Gff::Field::newWord("Appearance_Type", creature._appearance));
     put(*result, Gff::Field::newByte("Gender", static_cast<uint8_t>(creature._gender)));
     put(*result, Gff::Field::newShort("HitPoints", creature._hitPoints));

@@ -16,13 +16,22 @@
  */
 
 #include "reone/game/effect/blind.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void BlindEffect::applyTo(Object &object) {
-    // TODO: implement
+// K2. A blind creature sees nothing (Area::isObjectSeen); it still hears.
+bool BlindEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || creature->isDead()) {
+        return false;
+    }
+    auto creator = instance.boundCreator();
+    return !creature->hasEffectImmunity(
+        ImmunityType::Blindness,
+        creator ? dyn_cast<Creature>(creator.get()) : nullptr);
 }
 
 } // namespace game

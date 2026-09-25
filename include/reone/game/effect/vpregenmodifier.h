@@ -28,9 +28,12 @@ public:
     VPRegenModifierEffect(int percent) :
         Effect(EffectType::VPRegenModifier),
         _percent(percent) {
+        setSaveFacingInteger(0, percent);
     }
 
-    void applyTo(Object &object) override;
+    int percent() const { return _percent; }
+
+    bool onApply(Object &object, const EffectInstance &instance) override;
 
 private:
     int _percent;

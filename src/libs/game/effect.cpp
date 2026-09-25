@@ -41,6 +41,23 @@
 #include "reone/game/effect/seeinvisible.h"
 #include "reone/game/effect/skilldecrease.h"
 #include "reone/game/effect/skillincrease.h"
+#include "reone/game/effect/blasterdeflectiondecrease.h"
+#include "reone/game/effect/blasterdeflectionincrease.h"
+#include "reone/game/effect/blind.h"
+#include "reone/game/effect/bodyfuel.h"
+#include "reone/game/effect/droidscramble.h"
+#include "reone/game/effect/factionmodifier.h"
+#include "reone/game/effect/forcebody.h"
+#include "reone/game/effect/forcesight.h"
+#include "reone/game/effect/fpregenmodifier.h"
+#include "reone/game/effect/fury.h"
+#include "reone/game/effect/mindtrick.h"
+#include "reone/game/effect/psychicstatic.h"
+#include "reone/game/effect/vpregenmodifier.h"
+#include "reone/game/effect/forceresistancedecrease.h"
+#include "reone/game/effect/forceresistanceincrease.h"
+#include "reone/game/effect/temporaryforcepoints.h"
+#include "reone/game/effect/temporaryhitpoints.h"
 #include "reone/game/effect/trueseeing.h"
 #include "reone/game/effect/ultravision.h"
 #include "reone/game/location.h"
@@ -65,6 +82,10 @@ struct VersusParameterIndices {
 uint16_t retailEffectType(EffectType type) {
     switch (type) {
     case EffectType::DamageResistance: return 2;
+    case EffectType::TemporaryHitpoints: return 15;
+    case EffectType::TemporaryForcePoints: return 91;
+    case EffectType::ForceResistanceIncrease: return 33;
+    case EffectType::ForceResistanceDecrease: return 34;
     case EffectType::AbilityIncrease: return 36;
     case EffectType::AbilityDecrease: return 37;
     case EffectType::AttackIncrease: return 10;
@@ -96,6 +117,10 @@ uint16_t retailEffectType(EffectType type) {
 EffectType runtimeEffectType(uint16_t retailType) {
     switch (retailType) {
     case 2: return EffectType::DamageResistance;
+    case 15: return EffectType::TemporaryHitpoints;
+    case 91: return EffectType::TemporaryForcePoints;
+    case 33: return EffectType::ForceResistanceIncrease;
+    case 34: return EffectType::ForceResistanceDecrease;
     case 36: return EffectType::AbilityIncrease;
     case 37: return EffectType::AbilityDecrease;
     case 10: return EffectType::AttackIncrease;
@@ -202,6 +227,40 @@ std::shared_ptr<Effect> executableEffect(const EffectInstance &instance) {
             static_cast<ImmunityType>(integer(0)));
     case EffectType::Concealment:
         return std::make_shared<ConcealmentEffect>(integer(0));
+    case EffectType::TemporaryHitpoints:
+        return std::make_shared<TemporaryHitPointsEffect>(integer(0));
+    case EffectType::TemporaryForcePoints:
+        return std::make_shared<TemporaryForcePointsEffect>(integer(0));
+    case EffectType::BlasterDeflectionIncrease:
+        return std::make_shared<BlasterDeflectionIncreaseEffect>(integer(0));
+    case EffectType::BlasterDeflectionDecrease:
+        return std::make_shared<BlasterDeflectionDecreaseEffect>(integer(0));
+    case EffectType::ForceBody:
+        return std::make_shared<ForceBodyEffect>(integer(0));
+    case EffectType::FactionModifier:
+        return std::make_shared<FactionModifierEffect>(integer(0));
+    case EffectType::VPRegenModifier:
+        return std::make_shared<VPRegenModifierEffect>(integer(0));
+    case EffectType::FPRegenModifier:
+        return std::make_shared<FPRegenModifierEffect>(integer(0));
+    case EffectType::BodyFuel:
+        return std::make_shared<BodyFuelEffect>();
+    case EffectType::Fury:
+        return std::make_shared<FuryEffect>();
+    case EffectType::Blindness:
+        return std::make_shared<BlindEffect>();
+    case EffectType::MindTrick:
+        return std::make_shared<MindTrickEffect>();
+    case EffectType::DroidScramble:
+        return std::make_shared<DroidScrambleEffect>();
+    case EffectType::PsychicStatic:
+        return std::make_shared<PsychicStaticEffect>();
+    case EffectType::ForceSight:
+        return std::make_shared<ForceSightEffect>();
+    case EffectType::ForceResistanceIncrease:
+        return std::make_shared<ForceResistanceIncreaseEffect>(integer(0));
+    case EffectType::ForceResistanceDecrease:
+        return std::make_shared<ForceResistanceDecreaseEffect>(integer(0));
     case EffectType::DamageImmunityIncrease:
         return std::make_shared<DamageImmunityIncreaseEffect>(
             static_cast<DamageType>(integer(0)), integer(1));

@@ -19,21 +19,35 @@
 
 #include "../effect.h"
 
+#include "visual.h"
+
 namespace reone {
 
 namespace game {
 
 class ForceResistedEffect : public Effect {
 public:
-    ForceResistedEffect(Object &source) :
-        Effect(EffectType::ForceResisted),
-        _source(source) {
+    explicit ForceResistedEffect(const std::shared_ptr<Object> &source) :
+        Effect(EffectType::ForceResisted) {
+        setSaveFacingObject(0, source);
     }
 
-    void applyTo(Object &object) override;
+    static constexpr int kVisual = 4037; // VFX_COM_FORCE_RESISTED
+
+    /** The visual it shows (visualeffects.2da row), set by the routine. */
+    void setVisual(std::shared_ptr<VisualEffect> visual) { _visual = std::move(visual); }
+
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
+    void retireAreaRuntime(
+        const std::set<const Object *> &retainedObjects) override {
+        if (_visual) {
+            _visual->retireAreaRuntime(retainedObjects);
+        }
+    }
 
 private:
-    Object &_source;
+    std::shared_ptr<VisualEffect> _visual;
 };
 
 } // namespace game

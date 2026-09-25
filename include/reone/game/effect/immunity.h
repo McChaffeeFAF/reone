@@ -32,7 +32,7 @@ public:
         setSaveFacingInteger(1, static_cast<int>(RacialType::All));
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
 
     ImmunityType immunityType() const { return _immunityType; }
 

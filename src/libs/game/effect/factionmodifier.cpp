@@ -16,13 +16,28 @@
  */
 
 #include "reone/game/effect/factionmodifier.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void FactionModifierEffect::applyTo(Object &object) {
-    // TODO: implement
+// K2. The creature belongs to another faction while the effect lasts
+// (Creature::refreshFactionModifier).
+bool FactionModifierEffect::onApply(Object &object, const EffectInstance &) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || _newFaction <= static_cast<int>(Faction::Invalid) ||
+        _newFaction >= static_cast<int>(Faction::Last)) {
+        return false;
+    }
+    creature->refreshFactionModifier();
+    return true;
+}
+
+void FactionModifierEffect::onRemove(Object &object, const EffectInstance &) {
+    if (auto *creature = dyn_cast<Creature>(&object)) {
+        creature->refreshFactionModifier();
+    }
 }
 
 } // namespace game

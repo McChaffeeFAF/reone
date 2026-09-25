@@ -21,8 +21,19 @@ namespace reone {
 
 namespace game {
 
-void ForceFizzleEffect::applyTo(Object &object) {
-    // TODO: implement
+// Shows the fizzle visual on the object (normally the caster's hand). The
+// power is marked unsuccessful by ApplyEffectToObject (GetWasForcePowerSuccessful).
+bool ForceFizzleEffect::onApply(Object &object, const EffectInstance &instance) {
+    if (_visual) {
+        _visual->onApply(object, instance);
+    }
+    return true;
+}
+
+void ForceFizzleEffect::onRemove(Object &object, const EffectInstance &instance) {
+    if (_visual) {
+        _visual->onRemove(object, instance);
+    }
 }
 
 } // namespace game

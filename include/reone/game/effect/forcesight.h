@@ -29,7 +29,7 @@ public:
         Effect(EffectType::ForceSight) {
     }
 
-    void applyTo(Object &object) override;
+    bool onApply(Object &object, const EffectInstance &instance) override;
 };
 
 } // namespace game

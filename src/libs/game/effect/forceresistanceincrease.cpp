@@ -16,13 +16,27 @@
  */
 
 #include "reone/game/effect/forceresistanceincrease.h"
+#include "reone/game/effect/forceresistancedecrease.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void ForceResistanceIncreaseEffect::applyTo(Object &object) {
-    // TODO: implement
+// Read by Creature::getForceResistance, which ResistForce rolls against.
+bool ForceResistanceIncreaseEffect::onApply(Object &object, const EffectInstance &) {
+    return dyn_cast<Creature>(&object) && _value > 0;
+}
+
+bool ForceResistanceDecreaseEffect::onApply(Object &object, const EffectInstance &instance) {
+    auto *creature = dyn_cast<Creature>(&object);
+    if (!creature || _value <= 0 || creature->plotFlag()) {
+        return false;
+    }
+    auto creator = instance.boundCreator();
+    return !creature->hasEffectImmunity(
+        ImmunityType::ForceResistanceDecrease,
+        creator ? dyn_cast<Creature>(creator.get()) : nullptr);
 }
 
 } // namespace game

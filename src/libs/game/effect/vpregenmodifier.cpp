@@ -16,13 +16,15 @@
  */
 
 #include "reone/game/effect/vpregenmodifier.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void VPRegenModifierEffect::applyTo(Object &object) {
-    // TODO: implement
+// K2. Scales vitality regeneration (Creature::getVitalityRegenPercent).
+bool VPRegenModifierEffect::onApply(Object &object, const EffectInstance &) {
+    return dyn_cast<Creature>(&object) != nullptr;
 }
 
 } // namespace game

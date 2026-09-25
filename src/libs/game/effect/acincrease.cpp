@@ -16,13 +16,15 @@
  */
 
 #include "reone/game/effect/acincrease.h"
+#include "reone/game/object/creature.h"
 
 namespace reone {
 
 namespace game {
 
-void ACIncreaseEffect::applyTo(Object &object) {
-    // TODO: implement
+// Contributes while applied, plain or linked: read by Creature::getDefense.
+bool ACIncreaseEffect::onApply(Object &object, const EffectInstance &) {
+    return dyn_cast<Creature>(&object) && _value > 0;
 }
 
 } // namespace game

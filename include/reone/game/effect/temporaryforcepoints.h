@@ -28,6 +28,7 @@ public:
     TemporaryForcePointsEffect(int tempForce) :
         Effect(EffectType::TemporaryForcePoints),
         _tempForce(tempForce) {
+        setSaveFacingInteger(0, tempForce);
     }
 
     bool onApply(Object &object, const EffectInstance &instance) override;
