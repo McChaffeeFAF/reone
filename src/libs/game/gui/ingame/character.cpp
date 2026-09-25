@@ -78,7 +78,7 @@ void CharacterMenu::onGUILoaded() {
     if (_controls.LBL_BAR6)
         _lblBar.push_back(_controls.LBL_BAR6);
 
-    if (_game.isTSL()) {
+    if (isTSL()) {
         _controls.LBL_STATSBORDER->setTintBorderFill(true);
         _controls.LBL_XP_BACK->setTintBorderFill(true);
         useK2ShellTitle(_controls.LBL_TITLE);
@@ -98,7 +98,7 @@ void CharacterMenu::onGUILoaded() {
         _game.openLevelUp();
     });
 
-    if (!_game.isTSL()) {
+    if (!isTSL()) {
         // _controls.btnCharLeft->setVisible(false);
         // _controls.btnCharRight->setVisible(false);
 
@@ -109,6 +109,8 @@ void CharacterMenu::onGUILoaded() {
         _controls.LBL_MORE->setVisible(false);
         _controls.BTN_SCRIPTS->setDisabled(true);
     }
+    // K2-only: force mastery has no K1 data.
+    hideK2OnlyControls({"LBL_FORCEMASTERY"});
 }
 
 void CharacterMenu::update(float dt) {
@@ -130,7 +132,7 @@ void CharacterMenu::refreshControls() {
     std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
     CreatureAttributes &attributes = partyLeader->attributes();
 
-    if (!_game.isTSL()) {
+    if (!isTSL()) {
         _controls.LBL_CLASS1->setTextMessage(describeClass(attributes.getClassByPosition(1)));
         _controls.LBL_CLASS2->setTextMessage(describeClass(attributes.getClassByPosition(2)));
         _controls.LBL_LEVEL1->setTextMessage(toStringOrEmptyIfZero(attributes.getLevelByPosition(1)));
@@ -176,7 +178,7 @@ std::string CharacterMenu::describeClass(ClassType clazz) const {
 }
 
 void CharacterMenu::refreshPortraits() {
-    if (_game.isTSL())
+    if (isTSL())
         return;
 
     Party &party = _game.party();

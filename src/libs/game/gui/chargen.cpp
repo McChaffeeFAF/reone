@@ -65,7 +65,7 @@ void CharacterGeneration::onGUILoaded() {
     _controls.LBL_LEVEL_VAL->setVisible(false);
     _controls.LBL_NAME->setTextMessage("");
 
-    if (!_game.isTSL()) {
+    if (!isTSL()) {
         _controls.LBL_LEVEL->setVisible(false);
         _controls.VIT_ARROW_LBL->setVisible(false);
         _controls.DEF_ARROW_LBL->setVisible(false);
@@ -219,7 +219,7 @@ void CharacterGeneration::setAttributesVisible(bool visible) {
         _controls.INT_AB_LBL.get(),
         _controls.WIS_AB_LBL.get(),
         _controls.CHA_AB_LBL.get()};
-    if (!_game.isTSL()) {
+    if (!isTSL()) {
         attributesLabels.push_back(_controls.OLD_FORT_LBL.get());
         attributesLabels.push_back(_controls.OLD_REFL_LBL.get());
         attributesLabels.push_back(_controls.OLD_WILL_LBL.get());
@@ -334,6 +334,9 @@ void CharacterGeneration::openNameEntry() {
 
 void CharacterGeneration::openLevelUp() {
     _levelUp->reset();
+    // A chargen screen shown earlier may have hidden them; level-up always
+    // shows the member's current attributes.
+    setAttributesVisible(true);
     _controls.MODEL_LBL->setVisible(true);
     changeScreen(CharGenScreen::LevelUp);
 }
@@ -507,7 +510,7 @@ void CharacterGeneration::updateAttributes() {
 
     const SavingThrows &throws = clazz->getSavingThrows(1);
 
-    if (_game.isTSL()) {
+    if (isTSL()) {
         _controls.NEW_FORT_LBL->setTextMessage(std::to_string(throws.fortitude));
         _controls.NEW_REFL_LBL->setTextMessage(std::to_string(throws.reflex));
         _controls.NEW_WILL_LBL->setTextMessage(std::to_string(throws.will));

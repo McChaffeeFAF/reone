@@ -250,7 +250,7 @@ void setBoardSlot(
 } // namespace
 
 PazaakWagerGUI::PazaakWagerGUI(Game &game, ServicesView &services) :
-    GameGUI(game, services) {
+    GameGUI(game, services, PresentationFamily::Game) {
     _resRef = guiResRef("pazaakwager");
 }
 
@@ -315,7 +315,7 @@ void PazaakWagerGUI::refresh() {
 }
 
 PazaakSetupGUI::PazaakSetupGUI(Game &game, ServicesView &services) :
-    GameGUI(game, services) {
+    GameGUI(game, services, PresentationFamily::Game) {
     _resRef = guiResRef("pazaaksetup");
 }
 
@@ -489,7 +489,7 @@ void PazaakSetupGUI::refresh() {
 }
 
 PazaakBoardGUI::PazaakBoardGUI(Game &game, ServicesView &services) :
-    GameGUI(game, services) {
+    GameGUI(game, services, PresentationFamily::Game) {
     _resRef = guiResRef("pazaakgame");
 }
 

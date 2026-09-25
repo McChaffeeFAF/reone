@@ -17,6 +17,9 @@
 
 #include "reone/game/gui/loadscreen.h"
 
+#include "reone/resource/di/services.h"
+#include "reone/resource/provider/textures.h"
+
 #include "reone/game/game.h"
 #include "reone/resource/resources.h"
 
@@ -32,13 +35,13 @@ namespace game {
 
 void LoadingScreen::preload(IGUI &gui) {
     GameGUI::preload(gui);
-    if (_game.isTSL()) {
+    if (isTSL()) {
         gui.setResolution(800, 600);
     }
 }
 
 void LoadingScreen::onGUILoaded() {
-    if (!_game.isTSL()) {
+    if (!isTSL()) {
         loadBackground(BackgroundType::Load);
     }
 
@@ -48,7 +51,9 @@ void LoadingScreen::onGUILoaded() {
 }
 
 void LoadingScreen::setImage(const std::string &resRef) {
-    _gui->rootControl().setBorderFill(resRef);
+    // The load image is the module's own art: K1 content in a K1 session,
+    // whatever layout frames it.
+    _gui->rootControl().setBorderFill(_services.resource.textures.get(resRef, TextureUsage::GUI));
 }
 
 void LoadingScreen::setProgress(int progress) {

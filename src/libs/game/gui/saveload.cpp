@@ -127,8 +127,10 @@ SaveBrowserActivation evaluateSaveBrowserActivation(
 } // namespace detail
 
 void SaveLoad::onGUILoaded() {
-    if (!_game.isTSL()) loadBackground(BackgroundType::Menu);
+    if (!isTSL()) loadBackground(BackgroundType::Menu);
     bindControls();
+    // K2-only: cloud saves and the per-character save filter.
+    hideK2OnlyControls({"CB_CLOUDSAVE", "BTN_FILTER"});
     _controls.LBL_PLANETNAME->setVisible(false);
     _controls.LBL_AREANAME->setVisible(false);
     _controls.LB_GAMES->setSelectionMode(ListBox::SelectionMode::OnClick);
@@ -169,8 +171,8 @@ void SaveLoad::onGUILoaded() {
         }
     });
 
-    _saveNameGUI = _services.gui.guis.get(guiResRef("savename"), [this](IGUI &gui) {
-        gui.setResolution(_game.isTSL() ? 800 : 640, _game.isTSL() ? 600 : 480);
+    _saveNameGUI = _presentation.guis.get(guiResRef("savename"), [this](IGUI &gui) {
+        gui.setResolution(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
         gui.setScaling(GUI::ScalingMode::Center);
     });
     if (_saveNameGUI) {

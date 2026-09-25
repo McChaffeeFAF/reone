@@ -29,6 +29,14 @@ namespace game {
 class Game;
 struct ServicesView;
 
+} // namespace game
+
+namespace resource {
+class ITextures;
+}
+
+namespace game {
+
 /** Columns in the feat and power selection grids. */
 constexpr int kIconSelectionColumnCount = 3;
 
@@ -44,8 +52,8 @@ struct IconSelectionCallbacks {
  */
 std::shared_ptr<gui::IconChain> addIconSelectionChain(
     gui::IGUI &gui,
-    Game &game,
-    ServicesView &services,
+    bool tslPresentation,
+    resource::ITextures &textures,
     std::string tag,
     gui::ListBox &sourceList,
     const glm::vec3 &hilightColor,
@@ -57,7 +65,7 @@ std::shared_ptr<gui::IconChain> addIconSelectionChain(
  * panels in separate columns and keeps its original description width.
  */
 void styleChargenTitles(
-    Game &game,
+    bool tslPresentation,
     gui::Label &remainingLabel,
     gui::ListBox &descriptionBox);
 

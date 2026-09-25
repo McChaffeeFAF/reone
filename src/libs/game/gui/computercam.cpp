@@ -17,7 +17,7 @@ namespace reone {
 namespace game {
 
 ComputerCamGUI::ComputerCamGUI(Game &game, ServicesView &services, std::function<void()> onReturn) :
-    GameGUI(game, services),
+    GameGUI(game, services, PresentationFamily::Game),
     _onReturn(std::move(onReturn)) {
     _resRef = game.isTSL() ? guiResRef("computercam") : "computercamera";
 }

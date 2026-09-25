@@ -98,7 +98,7 @@ void CharGenPowers::onGUILoaded() {
     bindControls();
     _defaultPowerNameText = _controls.LBL_POWER->text().text;
 
-    styleChargenTitles(_game, *_controls.SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
+    styleChargenTitles(isTSL(), *_controls.SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
 
     IconSelectionCallbacks callbacks;
     callbacks.onItemFocus = [this](const std::string &item) {
@@ -112,8 +112,8 @@ void CharGenPowers::onGUILoaded() {
     };
     _controls.ICONCHAIN_POWERS = addIconSelectionChain(
         *_gui,
-        _game,
-        _services,
+        isTSL(),
+        _presentation.textures,
         "ICONCHAIN_POWERS",
         *_controls.LB_POWERS,
         _hilightColor,

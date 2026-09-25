@@ -60,7 +60,7 @@ static glm::vec3 g_tslColorAdded = {1.0f, 1.0f, 1.0f};
 PartySelection::PartySelection(Game &game, ServicesView &services) :
     GameGUI(game, services) {
 
-    if (game.isTSL()) {
+    if (isTSL()) {
         _resRef = "partyselect_p";
     } else {
         _resRef = "partyselection";
@@ -72,7 +72,7 @@ void PartySelection::onGUILoaded() {
 
     bindControls();
 
-    if (_game.isTSL()) {
+    if (isTSL()) {
         // LBL_BAR1 and LBL_BAR2 are not a section-title strip here: they are
         // authored twenty pixels apart with the available-slot count centred
         // between them. Collapsing them the way the in-game menus do strands
@@ -94,7 +94,7 @@ void PartySelection::onGUILoaded() {
     for (int i = 0; i < npcCount(); ++i) {
         ToggleButton &button = getNpcButton(i);
         button.setOnColor(g_kotorColorOn);
-        button.setBorderColorOverride(_game.isTSL() ? g_tslColorAdded : g_kotorColorAdded);
+        button.setBorderColorOverride(isTSL() ? g_tslColorAdded : g_kotorColorAdded);
         button.setUseBorderColorOverride(false);
     }
 
@@ -142,7 +142,7 @@ void PartySelection::bindEventHandlers() {
         onNpcButtonClick(8);
     });
 
-    if (_game.isTSL()) {
+    if (isTSL()) {
         _controls.BTN_NPC9->setOnClick([this]() {
             onNpcButtonClick(9);
         });
@@ -204,6 +204,17 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
         _controls.LBL_NA6.get(),
         _controls.LBL_NA7.get(),
         _controls.LBL_NA8.get()};
+    if (isK2LayoutInK1()) {
+        // K1's roster is nine NPCs: K2's last three slots stay empty.
+        for (auto &control : std::initializer_list<std::shared_ptr<Control>> {
+                 _controls.BTN_NPC9, _controls.BTN_NPC10, _controls.BTN_NPC11,
+                 _controls.LBL_CHAR9, _controls.LBL_CHAR10, _controls.LBL_CHAR11,
+                 _controls.LBL_NA9, _controls.LBL_NA10, _controls.LBL_NA11}) {
+            if (control) {
+                control->setVisible(false);
+            }
+        }
+    }
     if (_game.isTSL()) {
         charLabels.push_back(_controls.LBL_CHAR9.get());
         charLabels.push_back(_controls.LBL_CHAR10.get());

@@ -40,7 +40,7 @@ namespace reone {
 namespace game {
 
 void InGameMenu::init() {
-    _host = std::make_unique<InGameMenuHost>(_game.gameId(), _game.options().graphics,
+    _host = std::make_unique<InGameMenuHost>(_gameId, _game.options().graphics,
         _presentation, [this](InGameMenuTab tab) { navigate(tab); }, [this]() { return footer(); });
     _host->init();
     loadEquipment();
@@ -55,7 +55,7 @@ void InGameMenu::init() {
 }
 
 void InGameMenu::loadEquipment() {
-    _equip = std::make_shared<Equipment>(_game.gameId(), _game.options().graphics,
+    _equip = std::make_shared<Equipment>(_gameId, _game.options().graphics,
         _presentation, _services.resource.strings, newEquipmentMenuBacking(_game, _services),
         [this]() { _game.openInGame(); });
     _equip->init();
@@ -63,7 +63,7 @@ void InGameMenu::loadEquipment() {
 }
 
 void InGameMenu::loadInventory() {
-    _inventory = std::make_shared<InventoryMenu>(_game.gameId(), _game.options().graphics,
+    _inventory = std::make_shared<InventoryMenu>(_gameId, _game.options().graphics,
         _presentation, newInventoryMenuBacking(_game, _services),
         [this]() { _game.openInGame(); });
     _inventory->init();
@@ -83,7 +83,8 @@ void InGameMenu::loadAbilities() {
 }
 
 void InGameMenu::loadPartySelection() {
-    if (!_game.isTSL()) {
+    // K2 layouts reach party selection from the menu bar (BTN_MSG).
+    if (!isTSL()) {
         return;
     }
     _partySelect = std::make_shared<PartySelection>(_game, _services);

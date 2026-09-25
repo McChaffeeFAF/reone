@@ -279,9 +279,9 @@ void HUD::onGUILoaded() {
         _game.openInGameMenu(InGameMenuTab::Abilities);
     });
     setOnClick(_controls.BTN_MSG, [this]() {
-        // Data, not presentation: the Party screen exists only for a K2
-        // session's roster. A K2 HUD in a K1 session opens Messages.
-        if (_game.isTSL()) {
+        // K2's menu bar puts Party here; its screen lists K1's roster in a K1
+        // session (p1_k2menus.md). K1's opens Messages.
+        if (isTSL()) {
             _game.openInGameMenu(InGameMenuTab::Party);
         } else {
             _game.openInGameMenu(InGameMenuTab::Messages);

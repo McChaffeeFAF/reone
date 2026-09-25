@@ -60,7 +60,7 @@ static std::map<ClassType, int> g_classDescStrRefs {
     {ClassType::JediGuardian, 48033}};
 
 void ClassSelection::onGUILoaded() {
-    if (!_game.isTSL()) {
+    if (!isTSL()) {
         loadBackground(BackgroundType::Menu);
     }
 

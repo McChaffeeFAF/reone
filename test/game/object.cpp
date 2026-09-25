@@ -2475,7 +2475,7 @@ TEST(CharGenDescriptionLayout, should_preserve_k1_authored_description_width) {
     remaining.setExtent({20, 20, 200, 40});
     description.setExtent({300, 80, 260, 300});
 
-    styleChargenTitles(game, remaining, description);
+    styleChargenTitles(game.isTSL(), remaining, description);
 
     EXPECT_EQ(description.extent().left, 300);
     EXPECT_EQ(description.extent().width, 260);
@@ -2491,7 +2491,7 @@ TEST(CharGenDescriptionLayout, should_align_tsl_description_with_remaining_panel
     remaining.setExtent({300, 20, 320, 40});
     description.setExtent({340, 80, 240, 300});
 
-    styleChargenTitles(game, remaining, description);
+    styleChargenTitles(game.isTSL(), remaining, description);
 
     EXPECT_EQ(description.extent().left, 340);
     EXPECT_EQ(description.extent().width, 280);

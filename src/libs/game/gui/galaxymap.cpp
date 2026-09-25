@@ -81,7 +81,7 @@ private:
 } // namespace
 
 GalaxyMap::GalaxyMap(Game &game, ServicesView &services) :
-    GameGUI(game, services) {
+    GameGUI(game, services, PresentationFamily::Game) {
 
     // The two titles author separate panels; K2 has no galaxymap.
     _resRef = game.isTSL() ? "galaxymap_p" : "galaxymap";
