@@ -709,6 +709,7 @@ void Game::initConsole() {
     registerConsoleCommand("stepidle", "run ticks until a creature's action queue is empty: stepidle [@id|tag] [maxticks=300]", &Game::consoleStepIdle);
     registerConsoleCommand("tickstatus", "print the simulation tick, tick gate and gameplay random stream state", &Game::consoleTickStatus);
     registerConsoleCommand("usehealitem", "use a healing item as the action bar does: usehealitem [n|item tag]", &Game::consoleUseHealItem);
+    registerConsoleCommand("useattackitem", "use an attacking item (grenade) on a target as the target menu does: useattackitem <item tag> <target id|tag>", &Game::consoleUseAttackItem);
     registerConsoleCommand("levelup", "take a pending level through the level-up screen, each step's Recommended pick then Accept: levelup [recommended=1] [@member]", &Game::consoleLevelUp);
     registerConsoleCommand("store", "trade through the store screen: store [status|open <tag>|list [buy|sell]|buy <item> [n]|sell <item> [n]|close]", &Game::consoleStore);
     registerConsoleCommand("upgrade", "install or remove an item upgrade through the upgrade bench, then Assemble: upgrade [list|open [item]|<item> <upgrade>|remove <item> <upgrade>]", &Game::consoleUpgrade);

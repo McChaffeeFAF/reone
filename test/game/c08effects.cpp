@@ -835,3 +835,24 @@ TEST_F(C08Test, linked_damage_increase_adds_to_the_attack_damage) {
     canderous->addPhysicalDamageModifiers(after, nullptr, nullptr, false, 1);
     EXPECT_EQ(before.total() + 2, after.total());
 }
+
+// GetIsLinkImmune (autoplay D1: the grenade scripts test it).
+
+TEST_F(C08Test, link_immune_when_any_linked_effect_is_blocked) {
+    auto target = creature();
+    target->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::Entangle), DurationType::Permanent);
+    auto entangle = std::make_shared<EntangleEffect>();
+    auto slowed = std::make_shared<MovementSpeedDecreaseEffect>(50);
+    auto link = std::make_shared<LinkEffectsEffect>(slowed, entangle);
+    EXPECT_EQ(1, call("GetIsLinkImmune", {Variable::ofObject(target->id()), Variable::ofEffect(link)}).intValue);
+    EXPECT_EQ(0, call("GetIsLinkImmune", {Variable::ofObject(target->id()), Variable::ofEffect(slowed)}).intValue);
+}
+
+TEST_F(C08Test, link_not_immune_without_a_matching_immunity) {
+    auto target = creature();
+    target->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::Poison), DurationType::Permanent);
+    auto link = std::make_shared<LinkEffectsEffect>(std::make_shared<ParalyzeEffect>(), std::make_shared<SleepEffect>());
+    EXPECT_EQ(0, call("GetIsLinkImmune", {Variable::ofObject(target->id()), Variable::ofEffect(link)}).intValue);
+    target->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::Sleep), DurationType::Permanent);
+    EXPECT_EQ(1, call("GetIsLinkImmune", {Variable::ofObject(target->id()), Variable::ofEffect(link)}).intValue);
+}
