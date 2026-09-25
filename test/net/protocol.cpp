@@ -1,0 +1,570 @@
+/* Copyright (c) 2026 The reone project contributors */
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+
+#include <gtest/gtest.h>
+
+#include "reone/net/bytes.h"
+#include "reone/net/fingerprint.h"
+#include "reone/net/protocol.h"
+#include "reone/net/transport.h"
+
+using namespace reone::net;
+
+namespace {
+
+EntityState sampleEntity() {
+    EntityState s;
+    s.id = 42;
+    s.type = 5;
+    s.key = "5:end_sith2:end_sith02:123:456";
+    s.tag = "end_sith2";
+    s.resref = "end_sith02";
+    s.position = {1.5f, -2.25f, 0.125f};
+    s.facing = dequantizeFacing(quantizeFacing(1.0f));
+    s.anim = "g8a1";
+    s.animTime = 0.5f;
+    s.animFlags = 3;
+    s.animSpeed = 1.25f;
+    s.hp = 12;
+    s.maxHp = 20;
+    s.dead = false;
+    s.rightWeapon = "g_w_blstrpstl001";
+    s.leftWeapon = "";
+    s.armor = "g_a_clothes01";
+    s.open = true;
+    s.locked = false;
+    s.doorState = 1;
+    s.doorTransition = 0;
+    s.flags = kFlagVisible | kFlagSelectable;
+    s.attackTarget = 7;
+    return s;
+}
+
+Snapshot sampleSnapshot() {
+    Snapshot snapshot;
+    snapshot.tick = 1234;
+    snapshot.generation = 2;
+    snapshot.full = true;
+    snapshot.worldFields = kWorldAllMask;
+    snapshot.world.screen = 4;
+    snapshot.world.fadeOpacity = 0.5f;
+    snapshot.world.fadeColor = {0.0f, 0.0f, 0.0f};
+    snapshot.world.movie = false;
+    snapshot.world.cameraType = 1;
+    snapshot.world.conversation.active = true;
+    snapshot.world.conversation.dialog = "end_trask01";
+    snapshot.world.conversation.entry = 3;
+    snapshot.world.conversation.owner = 9;
+    snapshot.world.conversation.speaker = "end_trask";
+    snapshot.world.conversation.replies = {90, 92};
+    snapshot.world.conversation.entryEnded = true;
+    snapshot.world.party = {{-1, 3}, {0, 9}};
+    snapshot.world.leader = 3;
+    EntityRecord full;
+    full.fields = static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
+    full.state = sampleEntity();
+    snapshot.entities.push_back(full);
+    EntityRecord moved;
+    moved.fields = kFieldPosition;
+    moved.state.id = 43;
+    moved.state.position = {10.0f, 20.0f, 0.0f};
+    snapshot.entities.push_back(moved);
+    EntityRecord removed;
+    removed.fields = kFieldRemoved;
+    removed.state.id = 44;
+    snapshot.entities.push_back(removed);
+    NetEvent vfx;
+    vfx.kind = EventKind::VfxBegin;
+    vfx.handle = 1;
+    vfx.row = 1007;
+    vfx.a = 42;
+    vfx.location = {1.0f, 2.0f, 3.0f};
+    vfx.facing = 0.5f;
+    snapshot.events.push_back(vfx);
+    NetEvent end;
+    end.kind = EventKind::VfxEnd;
+    end.handle = 1;
+    snapshot.events.push_back(end);
+    NetEvent shot;
+    shot.kind = EventKind::Projectile;
+    shot.a = 42;
+    shot.b = 3;
+    shot.flags = 2;
+    snapshot.events.push_back(shot);
+    return snapshot;
+}
+
+template <class T>
+void expectEveryTruncationRejected(const std::vector<uint8_t> &bytes) {
+    for (size_t length = 0; length < bytes.size(); ++length) {
+        std::vector<uint8_t> prefix(bytes.begin(), bytes.begin() + length);
+        T out;
+        EXPECT_FALSE(decode(prefix, out)) << "a " << length << "-byte prefix of " << bytes.size() << " decoded";
+    }
+    auto longer = bytes;
+    longer.push_back(0);
+    T out;
+    EXPECT_FALSE(decode(longer, out)) << "a trailing byte was accepted";
+}
+
+} // namespace
+
+TEST(NetBytes, round_trips_every_width_little_endian) {
+    ByteWriter w;
+    w.u8(0xab);
+    w.u16(0x1234);
+    w.u32(0xdeadbeef);
+    w.u64(0x0102030405060708ull);
+    w.i16(-2);
+    w.i32(-3);
+    w.f32(1.5f);
+    w.boolean(true);
+    w.str("tag");
+    EXPECT_EQ(0x34, w.bytes()[1]); // little-endian
+    ByteReader r(w.bytes());
+    EXPECT_EQ(0xab, r.u8());
+    EXPECT_EQ(0x1234, r.u16());
+    EXPECT_EQ(0xdeadbeefu, r.u32());
+    EXPECT_EQ(0x0102030405060708ull, r.u64());
+    EXPECT_EQ(-2, r.i16());
+    EXPECT_EQ(-3, r.i32());
+    EXPECT_EQ(1.5f, r.f32());
+    EXPECT_TRUE(r.boolean());
+    EXPECT_EQ("tag", r.str());
+    EXPECT_TRUE(r.ok());
+    EXPECT_TRUE(r.atEnd());
+}
+
+TEST(NetBytes, reading_past_the_end_fails_and_stays_failed) {
+    ByteWriter w;
+    w.u16(7);
+    ByteReader r(w.bytes());
+    EXPECT_EQ(0u, r.u32());
+    EXPECT_FALSE(r.ok());
+    EXPECT_EQ(0, r.u8());
+    EXPECT_FALSE(r.ok());
+}
+
+TEST(NetBytes, rejects_long_strings_non_finite_floats_and_bad_booleans) {
+    ByteWriter w;
+    w.str(std::string(300, 'x'));
+    ByteReader longString(w.bytes(), 256);
+    longString.str();
+    EXPECT_FALSE(longString.ok());
+
+    ByteWriter nan;
+    nan.f32(std::numeric_limits<float>::quiet_NaN());
+    ByteReader nanReader(nan.bytes());
+    nanReader.f32();
+    EXPECT_FALSE(nanReader.ok());
+
+    ByteWriter inf;
+    inf.f32(std::numeric_limits<float>::infinity());
+    ByteReader infReader(inf.bytes());
+    infReader.f32();
+    EXPECT_FALSE(infReader.ok());
+
+    std::vector<uint8_t> two {2};
+    ByteReader boolReader(two);
+    boolReader.boolean();
+    EXPECT_FALSE(boolReader.ok());
+}
+
+TEST(NetBytes, fnv1a_matches_the_reference_vectors) {
+    Fnv1a64 empty;
+    EXPECT_EQ(14695981039346656037ull, empty.value());
+    Fnv1a64 a;
+    a.update("a");
+    EXPECT_EQ(0xaf63dc4c8601ec8cull, a.value());
+}
+
+TEST(NetProtocol, hello_round_trips) {
+    Hello hello;
+    hello.build = "reone-coop/p1/0123456789abcdef";
+    hello.mode = "story";
+    hello.playerName = "Revan";
+    hello.k1 = {true, 1, 2, 3};
+    hello.k2 = {false, 0, 0, 0};
+    auto bytes = encode(hello);
+    Hello out;
+    ASSERT_TRUE(decode(bytes, out));
+    EXPECT_EQ(kProtocolVersion, out.protocol);
+    EXPECT_EQ(hello.build, out.build);
+    EXPECT_EQ("story", out.mode);
+    EXPECT_EQ("Revan", out.playerName);
+    EXPECT_EQ(hello.k1, out.k1);
+    EXPECT_EQ(hello.k2, out.k2);
+    expectEveryTruncationRejected<Hello>(bytes);
+}
+
+TEST(NetProtocol, handshake_replies_round_trip) {
+    Welcome welcome {7, 1000, 30, "story"};
+    Welcome welcomeOut;
+    ASSERT_TRUE(decode(encode(welcome), welcomeOut));
+    EXPECT_EQ(7u, welcomeOut.clientId);
+    EXPECT_EQ(1000u, welcomeOut.hostTick);
+    EXPECT_EQ(30, welcomeOut.tickRate);
+    expectEveryTruncationRejected<Welcome>(encode(welcome));
+
+    Reject reject {RejectReason::FilesMismatchK1, "K1 install differs: tlk"};
+    Reject rejectOut;
+    ASSERT_TRUE(decode(encode(reject), rejectOut));
+    EXPECT_EQ(RejectReason::FilesMismatchK1, rejectOut.reason);
+    EXPECT_EQ(reject.detail, rejectOut.detail);
+
+    SlotRequest request {"end_trask"};
+    SlotRequest requestOut;
+    ASSERT_TRUE(decode(encode(request), requestOut));
+    EXPECT_EQ("end_trask", requestOut.preferredTag);
+
+    SlotAssign slot {SlotStatus::Assigned, 0, 9, "end_trask"};
+    SlotAssign slotOut;
+    ASSERT_TRUE(decode(encode(slot), slotOut));
+    EXPECT_EQ(SlotStatus::Assigned, slotOut.status);
+    EXPECT_EQ(9u, slotOut.creatureId);
+    EXPECT_EQ("end_trask", slotOut.tag);
+    expectEveryTruncationRejected<SlotAssign>(encode(slot));
+}
+
+TEST(NetProtocol, handshake_decoders_reject_invalid_values) {
+    Reject reject {RejectReason::Declined, ""};
+    auto bytes = encode(reject);
+    bytes[1] = 0;
+    Reject rejectOut;
+    EXPECT_FALSE(decode(bytes, rejectOut));
+    bytes[1] = 200;
+    EXPECT_FALSE(decode(bytes, rejectOut));
+
+    // An assignment must name a creature.
+    SlotAssign slot {SlotStatus::Assigned, 0, 0, "end_trask"};
+    SlotAssign slotOut;
+    EXPECT_FALSE(decode(encode(slot), slotOut));
+
+    Welcome welcome {1, 0, 0, "story"};
+    Welcome welcomeOut;
+    EXPECT_FALSE(decode(encode(welcome), welcomeOut));
+
+    // The wrong message type in the first byte.
+    Hello hello;
+    auto helloBytes = encode(hello);
+    Welcome wrong;
+    EXPECT_FALSE(decode(helloBytes, wrong));
+}
+
+TEST(NetProtocol, module_info_accepts_only_resref_names) {
+    ModuleInfo info;
+    info.generation = 3;
+    info.module = "end_m01aa";
+    info.player = {5, 91, 0, "Harness"};
+    ModuleInfo out;
+    ASSERT_TRUE(decode(encode(info), out));
+    EXPECT_EQ(3u, out.generation);
+    EXPECT_EQ("end_m01aa", out.module);
+    EXPECT_EQ(5u, out.player.hostId);
+    EXPECT_EQ(91, out.player.appearance);
+    EXPECT_EQ("Harness", out.player.name);
+    expectEveryTruncationRejected<ModuleInfo>(encode(info));
+
+    for (auto bad : {"", "../../boot", "end m01aa", "a_very_long_module_name", "c:\\x"}) {
+        info.module = bad;
+        EXPECT_FALSE(decode(encode(info), out)) << bad;
+    }
+    info.module = "end_m01aa";
+    info.player.appearance = -1;
+    EXPECT_FALSE(decode(encode(info), out));
+}
+
+TEST(NetProtocol, snapshot_round_trips_every_field) {
+    auto snapshot = sampleSnapshot();
+    auto bytes = encode(snapshot);
+    Snapshot out;
+    ASSERT_TRUE(decode(bytes, out));
+    EXPECT_EQ(1234u, out.tick);
+    EXPECT_EQ(2u, out.generation);
+    EXPECT_TRUE(out.full);
+    EXPECT_EQ(kWorldAllMask, out.worldFields);
+    EXPECT_EQ(4, out.world.screen);
+    EXPECT_EQ(0.5f, out.world.fadeOpacity);
+    EXPECT_EQ(snapshot.world.conversation, out.world.conversation);
+    EXPECT_EQ(snapshot.world.party, out.world.party);
+    EXPECT_EQ(3u, out.world.leader);
+
+    ASSERT_EQ(3u, out.entities.size());
+    const auto &a = out.entities[0].state;
+    auto b = sampleEntity();
+    EXPECT_EQ(0, diffEntity(b, a));
+    EXPECT_EQ(b.key, a.key);
+    EXPECT_EQ(b.animTime, a.animTime);
+    EXPECT_EQ(b.animSpeed, a.animSpeed);
+    EXPECT_EQ(b.armor, a.armor);
+    EXPECT_EQ(kFieldPosition, out.entities[1].fields);
+    EXPECT_EQ(10.0f, out.entities[1].state.position.x);
+    EXPECT_EQ(kFieldRemoved, out.entities[2].fields);
+    EXPECT_EQ(44u, out.entities[2].state.id);
+
+    ASSERT_EQ(3u, out.events.size());
+    EXPECT_EQ(EventKind::VfxBegin, out.events[0].kind);
+    EXPECT_EQ(1007u, out.events[0].row);
+    EXPECT_EQ(42u, out.events[0].a);
+    EXPECT_EQ(EventKind::VfxEnd, out.events[1].kind);
+    EXPECT_EQ(EventKind::Projectile, out.events[2].kind);
+    EXPECT_EQ(2, out.events[2].flags);
+}
+
+TEST(NetProtocol, snapshot_rejects_every_truncation_and_trailing_byte) {
+    expectEveryTruncationRejected<Snapshot>(encode(sampleSnapshot()));
+}
+
+TEST(NetProtocol, snapshot_rejects_invalid_fields) {
+    auto snapshot = sampleSnapshot();
+    Snapshot out;
+
+    auto zeroId = snapshot;
+    zeroId.entities[1].state.id = 0;
+    EXPECT_FALSE(decode(encode(zeroId), out));
+
+    auto unknownField = snapshot;
+    unknownField.entities[1].fields = 0x8000;
+    EXPECT_FALSE(decode(encode(unknownField), out));
+
+    auto badDoor = snapshot;
+    badDoor.entities[0].state.doorState = 9;
+    EXPECT_FALSE(decode(encode(badDoor), out));
+
+    auto badFade = snapshot;
+    badFade.world.fadeOpacity = 2.0f;
+    EXPECT_FALSE(decode(encode(badFade), out));
+
+    auto nanPosition = snapshot;
+    nanPosition.entities[1].state.position.x = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_FALSE(decode(encode(nanPosition), out));
+
+    auto badEvent = snapshot;
+    badEvent.events[2].flags = 7;
+    EXPECT_FALSE(decode(encode(badEvent), out));
+
+    auto tooManyReplies = snapshot;
+    tooManyReplies.world.conversation.replies.assign(kMaxReplies + 1, 1);
+    EXPECT_FALSE(decode(encode(tooManyReplies), out));
+}
+
+TEST(NetProtocol, command_round_trips_and_is_bounded) {
+    Command command;
+    command.seq = 17;
+    command.type = CommandType::UseItem;
+    command.actor = 9;
+    command.target = 42;
+    command.point = {1.0f, 2.0f, 3.0f};
+    command.run = false;
+    command.param = 5;
+    command.item = "g_i_medeqpmnt01";
+    auto bytes = encode(command);
+    Command out;
+    ASSERT_TRUE(decode(bytes, out));
+    EXPECT_EQ(17u, out.seq);
+    EXPECT_EQ(CommandType::UseItem, out.type);
+    EXPECT_EQ(9u, out.actor);
+    EXPECT_EQ(42u, out.target);
+    EXPECT_EQ(command.point, out.point);
+    EXPECT_FALSE(out.run);
+    EXPECT_EQ(5, out.param);
+    EXPECT_EQ("g_i_medeqpmnt01", out.item);
+    expectEveryTruncationRejected<Command>(bytes);
+
+    for (uint8_t type : {0, 9, 255}) {
+        auto bad = bytes;
+        bad[5] = type; // type byte follows the u32 sequence number
+        EXPECT_FALSE(decode(bad, out)) << int(type);
+    }
+    command.point.x = 1e9f;
+    EXPECT_FALSE(decode(encode(command), out));
+    command.point.x = 1.0f;
+    command.item = std::string(100, 'i');
+    EXPECT_FALSE(decode(encode(command), out));
+
+    std::vector<uint8_t> oversized(kMaxClientMessageBytes + 1, 0);
+    oversized[0] = static_cast<uint8_t>(MessageType::Command);
+    EXPECT_FALSE(decode(oversized, out));
+}
+
+TEST(NetProtocol, command_result_must_be_consistent) {
+    CommandResult ok {3, true, CommandReject::None, 100};
+    CommandResult out;
+    ASSERT_TRUE(decode(encode(ok), out));
+    EXPECT_TRUE(out.accepted);
+    CommandResult rejected {4, false, CommandReject::TargetTooFar, 101};
+    ASSERT_TRUE(decode(encode(rejected), out));
+    EXPECT_EQ(CommandReject::TargetTooFar, out.reason);
+    CommandResult contradictory {5, true, CommandReject::Busy, 0};
+    EXPECT_FALSE(decode(encode(contradictory), out));
+    CommandResult unknownReason {6, false, static_cast<CommandReject>(99), 0};
+    EXPECT_FALSE(decode(encode(unknownReason), out));
+}
+
+TEST(NetProtocol, message_directions_partition_the_types) {
+    for (uint8_t value = 1; value <= 10; ++value) {
+        auto type = static_cast<MessageType>(value);
+        if (type == MessageType::Bye) {
+            EXPECT_TRUE(isClientMessage(type) && isHostMessage(type));
+            continue;
+        }
+        EXPECT_NE(isClientMessage(type), isHostMessage(type)) << messageTypeName(type);
+    }
+    EXPECT_FALSE(peekType({}).has_value());
+    EXPECT_FALSE(peekType({0}).has_value());
+    EXPECT_FALSE(peekType({11}).has_value());
+    EXPECT_EQ(MessageType::Snapshot, *peekType({7}));
+}
+
+TEST(NetProtocol, facing_quantizes_within_a_hundredth_of_a_degree) {
+    for (float f : {0.0f, 0.001f, 1.0f, 3.14159f, 6.2f, -1.0f, 7.0f}) {
+        float wrapped = std::fmod(f, 6.28318530718f);
+        if (wrapped < 0.0f) {
+            wrapped += 6.28318530718f;
+        }
+        float back = dequantizeFacing(quantizeFacing(f));
+        float error = std::fabs(back - wrapped);
+        error = std::min(error, 6.28318530718f - error);
+        EXPECT_LT(error, 1e-4f) << f;
+    }
+}
+
+TEST(NetProtocol, diff_names_each_changed_field_and_ignores_noise) {
+    auto base = sampleEntity();
+    EXPECT_EQ(0, diffEntity(base, base));
+
+    auto moved = base;
+    moved.position.x += 0.0005f;
+    EXPECT_EQ(0, diffEntity(base, moved)) << "sub-millimetre motion is noise";
+    moved.position.x += 0.01f;
+    EXPECT_EQ(kFieldPosition, diffEntity(base, moved));
+
+    auto hurt = base;
+    hurt.hp = 3;
+    EXPECT_EQ(kFieldVitals, diffEntity(base, hurt));
+
+    auto dead = base;
+    dead.dead = true;
+    EXPECT_EQ(kFieldVitals, diffEntity(base, dead));
+
+    auto swung = base;
+    swung.anim = "g8a2";
+    EXPECT_EQ(kFieldAnim, diffEntity(base, swung));
+
+    auto rearmed = base;
+    rearmed.armor = "g_a_class4001";
+    EXPECT_EQ(kFieldWeapons, diffEntity(base, rearmed));
+
+    auto opening = base;
+    opening.doorTransition = 1;
+    EXPECT_EQ(kFieldDoor, diffEntity(base, opening));
+
+    auto unlocked = base;
+    unlocked.locked = true;
+    EXPECT_EQ(kFieldOpenLock, diffEntity(base, unlocked));
+
+    auto turned = base;
+    turned.facing += 0.1f;
+    EXPECT_EQ(kFieldFacing, diffEntity(base, turned));
+
+    auto retarget = base;
+    retarget.attackTarget = 8;
+    EXPECT_EQ(kFieldTarget, diffEntity(base, retarget));
+}
+
+TEST(NetProtocol, merge_copies_only_the_masked_fields) {
+    EntityState dst;
+    dst.id = 42;
+    auto src = sampleEntity();
+    mergeEntity(dst, src, kFieldPosition | kFieldVitals);
+    EXPECT_EQ(src.position, dst.position);
+    EXPECT_EQ(src.hp, dst.hp);
+    EXPECT_TRUE(dst.anim.empty());
+    EXPECT_TRUE(dst.tag.empty());
+    mergeEntity(dst, src, kFieldIdentity);
+    EXPECT_EQ(src.tag, dst.tag);
+    EXPECT_EQ(src.key, dst.key);
+}
+
+TEST(NetFingerprint, covers_key_modules_and_tlk) {
+    auto root = std::filesystem::temp_directory_path() / "reone_coop_fingerprint_test";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "Modules");
+    auto write = [](const std::filesystem::path &path, const std::string &text) {
+        std::ofstream out(path, std::ios::binary);
+        out << text;
+    };
+    write(root / "chitin.key", "KEY V1  data");
+    write(root / "dialog.tlk", "TLK V3.0 lines");
+    write(root / "Modules" / "END_M01AA.rim", "rim");
+    write(root / "Modules" / "end_m01ab.rim", "rim2");
+
+    auto a = fingerprintInstall(root);
+    EXPECT_TRUE(a.present);
+    EXPECT_NE(0u, a.key);
+    EXPECT_NE(0u, a.tlk);
+    EXPECT_EQ(a, fingerprintInstall(root)) << "fingerprints are stable";
+    EXPECT_EQ("", fingerprintDifference(a, a));
+
+    write(root / "Modules" / "end_m01ab.rim", "rim22");
+    auto sized = fingerprintInstall(root);
+    EXPECT_EQ(a.key, sized.key);
+    EXPECT_NE(a.modules, sized.modules);
+    EXPECT_EQ("modules", fingerprintDifference(a, sized));
+
+    write(root / "dialog.tlk", "TLK V3.0 other");
+    auto tlk = fingerprintInstall(root);
+    EXPECT_EQ("tlk", fingerprintDifference(sized, tlk));
+
+    write(root / "chitin.key", "KEY V1  more");
+    EXPECT_EQ("key", fingerprintDifference(tlk, fingerprintInstall(root)));
+
+    Fingerprint absent;
+    EXPECT_EQ("presence", fingerprintDifference(a, absent));
+    EXPECT_EQ("absent", describeFingerprint(absent));
+    std::filesystem::remove_all(root);
+}
+
+TEST(NetTransport, loopback_delivers_in_order_and_reports_close) {
+    auto [host, client] = createLoopbackPair();
+    std::vector<TransportEvent> events;
+    host->poll(events);
+    ASSERT_EQ(1u, events.size());
+    EXPECT_EQ(TransportEventType::Connected, events[0].type);
+    auto connection = events[0].connection;
+    events.clear();
+    client->poll(events);
+    ASSERT_EQ(1u, events.size());
+    EXPECT_EQ(TransportEventType::Connected, events[0].type);
+
+    EXPECT_TRUE(client->send(connection, {1, 2}, SendMode::Reliable));
+    EXPECT_TRUE(client->send(connection, {3}, SendMode::Reliable));
+    events.clear();
+    host->poll(events);
+    ASSERT_EQ(2u, events.size());
+    EXPECT_EQ((std::vector<uint8_t> {1, 2}), events[0].data);
+    EXPECT_EQ((std::vector<uint8_t> {3}), events[1].data);
+    EXPECT_EQ(3u, client->stats().bytesSent);
+    EXPECT_EQ(3u, host->stats().bytesReceived);
+
+    host->close(connection, "kicked");
+    events.clear();
+    client->poll(events);
+    ASSERT_EQ(1u, events.size());
+    EXPECT_EQ(TransportEventType::Disconnected, events[0].type);
+    EXPECT_EQ("kicked", events[0].reason);
+    EXPECT_FALSE(client->send(connection, {4}, SendMode::Reliable));
+}
+
+TEST(NetTransport, socket_transport_rejects_a_malformed_address) {
+    if (!socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    std::string error;
+    EXPECT_EQ(nullptr, createClientTransport("not an address", error));
+    EXPECT_FALSE(error.empty());
+}
