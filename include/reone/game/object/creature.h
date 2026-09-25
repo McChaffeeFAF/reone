@@ -332,6 +332,13 @@ public:
     /** Vitality / force point regeneration modifiers, percent, summed. */
     int getVitalityRegenPercent() const;
     int getForcePointRegenPercent() const;
+    /** Live VP regeneration modifier effects, counted (each doubles natural HP regeneration). */
+    int getVitalityRegenModifierCount() const;
+    /**
+     * Summed value of the equipped, active Regeneration (hit points) or
+     * RegenerationForcePoints (force points) item properties.
+     */
+    int getItemRegeneration(bool forcePoints) const;
     /** Force Body level (0, 1, 2) while one applies, else -1; the best one wins. */
     int getForceBodyLevel() const;
     /** Body Fuel is on. */

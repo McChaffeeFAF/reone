@@ -163,6 +163,9 @@ public:
 
     const PersistedState &persistedState() const { return _persistedState; }
 
+    /** PT_DISABLEREGEN (K2 DisableHealthRegen): natural health regeneration off. */
+    void setRegenerationDisabled(bool disabled) { _persistedState.regenerationDisabled = disabled; }
+
     /** Roster index of the actor standing in for the PC, or kNpcPlayer. */
     int controlledNpc() const { return _persistedState.controlledNpc; }
 
