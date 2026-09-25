@@ -1593,6 +1593,10 @@ bool Area::isObjectSeen(const Creature &subject, const Object &object) const {
         return false;
     }
 
+    return hasLineOfSight(subject, object);
+}
+
+bool Area::hasLineOfSight(const Creature &subject, const Object &object) const {
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
 
     glm::vec3 origin(subject.position());

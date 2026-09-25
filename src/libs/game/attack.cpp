@@ -24,9 +24,11 @@
 #include "reone/game/effect/immunity.h"
 #include "reone/game/effect/stunned.h"
 #include "reone/game/game.h"
+#include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
 #include "reone/game/object/item.h"
+#include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/projectiles.h"
 #include "reone/scene/collision.h"
@@ -1285,13 +1287,27 @@ void AttackSchedule::startMelee(int latestImpactMilliseconds) {
     _meleeElapsedRemainderMilliseconds = 0.0f;
 }
 
-bool navigateToAttackTarget(Creature &attacker, Object &target, float dt, bool &reachedOnce) {
+static constexpr float kLineOfFireCloseInDistance = 2.0f;
+
+bool navigateToAttackTarget(Game &game, Creature &attacker, Object &target, float dt, bool &reachedOnce) {
     if (reachedOnce) {
         return true;
     }
 
     if (!attacker.navigateTo(target.position(), true, attacker.getAttackRange(), dt)) {
         return false;
+    }
+
+    // In range is not enough for a ranged attacker: with a wall in the way it
+    // closes in until it has a clear line of fire. Close up it attacks anyway,
+    // so an attack can never wait forever on the sight test.
+    if (isRangedWieldType(attacker.getWieldType())) {
+        auto module = game.module();
+        auto area = module ? module->area() : nullptr;
+        if (area && !area->hasLineOfSight(attacker, target) &&
+            !attacker.navigateTo(target.position(), true, kLineOfFireCloseInDistance, dt)) {
+            return false;
+        }
     }
 
     reachedOnce = true;

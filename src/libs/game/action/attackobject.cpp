@@ -177,7 +177,7 @@ void AttackObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
         return;
     }
 
-    if (!navigateToAttackTarget(attacker, *target, dt, _reachedTarget)) {
+    if (!navigateToAttackTarget(_game, attacker, *target, dt, _reachedTarget)) {
         return;
     }
 

@@ -231,6 +231,8 @@ public:
     bool isObjectPendingDestruction(const Object &object) const;
 
     bool isObjectSeen(const Creature &subject, const Object &object) const;
+    // Geometry only: nothing in the room geometry between the two at eye height.
+    bool hasLineOfSight(const Creature &subject, const Object &object) const;
     void refreshPerceptionFor(Creature &creature);
 
     ObjectList &getObjectsByType(ObjectType type);

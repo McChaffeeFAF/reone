@@ -331,7 +331,7 @@ private:
     float _meleeElapsedRemainderMilliseconds {0.0f};
 };
 
-bool navigateToAttackTarget(Creature &attacker, Object &actor, float dt, bool &reachedOnce);
+bool navigateToAttackTarget(Game &game, Creature &attacker, Object &actor, float dt, bool &reachedOnce);
 
 std::string getRangedAttackAnim(Creature &attacker, int kind);
 
