@@ -7,6 +7,7 @@
  * (at your option) any later version.
  */
 
+#include "reone/game/scripteventqueue.h"
 #include "reone/game/modulesnapshot.h"
 
 #include <cmath>
@@ -697,10 +698,7 @@ std::optional<SerializedScriptSituation> exportScriptSituation(
         case script::VariableType::Event: {
             auto event = std::dynamic_pointer_cast<Event>(value.engineType);
             if (!event) { error = "live VM event has an unsupported engine value"; return std::nullopt; }
-            SavedScriptEvent payload;
-            payload.type = static_cast<uint16_t>(event->number());
-            payload.integers = event->integers(); payload.floats = event->floats(); payload.strings = event->strings();
-            for (auto id : event->objects()) payload.objects.emplace_back(id);
+            SavedScriptEvent payload = savedScriptEventOf(*event);
             saved.type = static_cast<int8_t>(SavedVmStackType::Event); saved.payload = std::move(payload); break;
         }
         case script::VariableType::Location: {
@@ -1759,6 +1757,20 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildIfo(
     appendOwner(_game._party.player());
     appendOwner(_game._party.actualPlayer());
     for (const auto &creature : module._limboCreatures) appendOwner(creature);
+    // Queued script events (SignalEvent) not yet run.
+    for (const auto &entry : _game._scriptEvents.entries()) {
+        const uint64_t millisecondsPerDay = _game.millisecondsPerWorldDay();
+        SavedEventRecord event;
+        event.day = static_cast<uint32_t>(entry.dueMilliseconds / millisecondsPerDay);
+        event.time = static_cast<uint32_t>(entry.dueMilliseconds % millisecondsPerDay);
+        event.object = SavedObjectReference::fromRuntimeId(entry.target);
+        event.caller = entry.caller == script::kObjectInvalid
+                           ? SavedObjectReference {}
+                           : SavedObjectReference::fromRuntimeId(entry.caller);
+        event.eventId = static_cast<uint32_t>(SavedEventType::SignalEvent);
+        event.payload = savedScriptEventOf(*entry.event);
+        eventSnapshot.push_back(std::move(event));
+    }
     std::stable_sort(
         eventSnapshot.begin(), eventSnapshot.end(),
         [](const SavedEventRecord &left, const SavedEventRecord &right) {

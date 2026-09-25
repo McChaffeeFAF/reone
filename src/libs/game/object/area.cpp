@@ -1381,16 +1381,26 @@ void Area::update(float dt) {
         return;
     }
     Object::update(dt);
+    // K2 behaviour: queued script events run right after each object's
+    // update, so an event signalled by an object's scripts runs before the
+    // next object updates.
+    auto &events = _game.scriptEvents();
+    events.runDue();
 
     refreshPathBarriers();
     // Update can create new objects, so iterate with indices.
     for (size_t i = 0; i < _objects.size(); ++i) {
         _objects[i]->update(dt);
+        events.runDue();
     }
     updateLeaderTriggerOccupancy();
+    events.runDue();
     updatePerception(dt);
+    events.runDue();
     updateMessageBus();
+    events.runDue();
     updateHeartbeat(dt);
+    events.runDue();
     updateCombatMusic(dt);
 }
 

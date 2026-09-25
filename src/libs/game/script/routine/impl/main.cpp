@@ -1585,55 +1585,22 @@ static Variable GetNextObjectInShape(const std::vector<Variable> &args, const Ro
     return Variable::ofObject(script::kObjectInvalid);
 }
 
-// EventSpellCastAt: run the target's OnSpellCastAt script, which reads the
-// caster, spell and harmfulness back through GetLastSpellCaster and friends.
-static void signalSpellCastAt(const RoutineContext &ctx, Object &target, const Event &event) {
-    std::string script;
-    if (auto creature = dyn_cast<Creature>(&target)) {
-        script = creature->getOnSpellAt();
-    } else if (auto door = dyn_cast<Door>(&target)) {
-        script = door->getOnSpellCastAt();
-    } else if (auto placeable = dyn_cast<Placeable>(&target)) {
-        script = placeable->getOnSpellCastAt();
-    }
-    if (script.empty()) {
-        return;
-    }
-    auto objects = event.objects();
-    uint32_t caster = objects.empty() ? kObjectInvalid : objects.front();
-    if (caster == kObjectSelf) {
-        caster = kObjectInvalid;
-    }
-    const auto &integers = event.integers();
-    int spell = integers.size() > 0 ? integers[0] : -1;
-    int harmful = integers.size() > 1 ? integers[1] : 0;
-    ctx.game.scriptRunner().run(
-        script,
-        {{script::ArgKind::Caller, Variable::ofObject(target.id())},
-         {script::ArgKind::LastSpellCaster, Variable::ofObject(caster)},
-         {script::ArgKind::LastSpell, Variable::ofInt(spell)},
-         {script::ArgKind::LastSpellHarmful, Variable::ofInt(harmful)}});
-}
-
 static Variable SignalEvent(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto oObject = getObject(args, 0, ctx);
     auto evToRun = getEvent(args, 1);
 
-    // Transform
-
     // Execute
+    // K2 behaviour: the event is queued, due now, and runs on the next drain
+    // of the script event queue, after the signalling script has finished.
     debug(str(boost::format("Event signalled: %s %s") % oObject->tag() % evToRun->number()), LogChannel::Script);
-
-    if (evToRun->kind() == EventKind::SpellCastAt) {
-        signalSpellCastAt(ctx, *oObject, *evToRun);
-        return Variable::ofNull();
+    uint32_t caller = kObjectInvalid;
+    if (const Variable *self = ctx.execution.findArg(ArgKind::Caller)) {
+        if (self->objectId != kObjectSelf && ctx.game.getObjectById(self->objectId)) {
+            caller = self->objectId;
+        }
     }
-
-    ctx.game.scriptRunner().run(
-        oObject->getOnUserDefined(),
-        {{script::ArgKind::Caller, Variable::ofObject(oObject->id())},
-         {script::ArgKind::UserDefinedEventNumber, Variable::ofInt(evToRun->number())}});
+    ctx.game.scriptEvents().signal(oObject->id(), caller, evToRun);
 
     return Variable::ofNull();
 }

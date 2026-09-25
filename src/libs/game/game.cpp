@@ -984,6 +984,9 @@ void Game::tick(float dt) {
         updatedModule->update(dt);
         _combat.update(dt);
         if (_module == updatedModule && _runtimeSessionGeneration == generation) {
+            _scriptEvents.runDue();
+        }
+        if (_module == updatedModule && _runtimeSessionGeneration == generation) {
             settleFadeArrival();
         }
     }
@@ -1757,6 +1760,7 @@ void Game::retireRuntimeSession() {
         finalizeSaveRequest(request, std::move(cancelled));
     }
     ++_runtimeSessionGeneration;
+    _scriptEvents.clear();
     _globalFade.resetSession();
     _fadeArrival.reset();
     _fadeArrivalModule.reset();
@@ -4470,6 +4474,10 @@ void Game::tickMiniGame(float dt) {
     auto objects = _miniGameObjects;
     for (auto &object : objects) {
         object->update(dt);
+        if (_miniGame.get() != session) {
+            return;
+        }
+        _scriptEvents.runDue();
         if (_miniGame.get() != session) {
             return;
         }

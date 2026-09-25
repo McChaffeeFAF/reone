@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/scripteventqueue.h"
 #include "reone/game/object/module.h"
 
 #include "reone/game/action/attackobject.h"
@@ -874,6 +875,23 @@ void Module::deliverSavedEvent(PublishedSavedEvent &published) {
         }
         break;
     }
+    case SavedEventType::SignalEvent: {
+        auto saved = std::get_if<SavedScriptEvent>(&savedEvent.payload);
+        if (!saved) {
+            break;
+        }
+        std::vector<std::shared_ptr<Object>> objects;
+        objects.reserve(saved->objects.size());
+        for (const auto &reference : saved->objects) {
+            objects.push_back(reference.boundObject());
+        }
+        auto caller = savedEvent.caller.boundObject();
+        _game.scriptEvents().signal(
+            target->id(),
+            caller ? caller->id() : script::kObjectInvalid,
+            eventFromSaved(*saved, std::move(objects)));
+        break;
+    }
     default:
         break;
     }
@@ -884,9 +902,14 @@ void Module::update(float dt) {
     // Process the module object's own action queue so delayed/assigned commands
     // scheduled by module scripts (e.g. Mod_OnModLoad) execute. Without this the
     // module is never ticked and its DelayCommand continuations never run.
+    // Script events signalled outside the tick (conversation, GUI, console)
+    // run at the first drain of the next tick.
+    _game.scriptEvents().runDue();
     Object::update(dt);
     dispatchDueSavedEvents();
+    _game.scriptEvents().runDue();
     updateEvents(dt);
+    _game.scriptEvents().runDue();
     if (_game.module().get() != this) {
         return;
     }
