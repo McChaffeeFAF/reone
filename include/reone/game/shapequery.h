@@ -32,6 +32,7 @@ struct ShapeQuery {
     float size {0.0f};
     glm::vec3 target {0.0f};
     glm::vec3 origin {0.0f};
+    bool lineOfSight {false};
     int objectFilter {1};
 
     // Derived by prepareShapeQuery.
@@ -53,6 +54,9 @@ bool shapeContains(const ShapeQuery &query, const glm::vec3 &point);
 
 /** OBJECT_TYPE_* mask test; OBJECT_TYPE_ALL (32767) accepts anything. */
 bool shapeFilterAccepts(int filter, int objectType);
+
+/** Where a line-of-sight check starts: the caster for the aimed shapes. */
+glm::vec3 shapeLineOfSightOrigin(const ShapeQuery &query);
 
 } // namespace game
 
