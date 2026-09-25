@@ -296,6 +296,23 @@ void Combat::cancelRound(CombatRound &round) {
     }
 }
 
+// A round dropped before it finished (its actions were cleared: a leader
+// switch, Cancel Combat, a script's ClearAllActions) must still let its
+// participants leave combat, as a finished round does. Otherwise they stay in
+// combat mode with nothing to end it (playtest 1, item 11).
+void Combat::releaseParticipants(CombatRound &round) {
+    for (auto &roundAction : round.actions) {
+        if (auto attacker = roundAction.attacker.resolve()) {
+            attacker->deactivateCombat(kDeactivateDelay);
+        }
+        if (auto target = roundAction.target.resolve()) {
+            if (auto *creature = dyn_cast<Creature>(target.get())) {
+                creature->deactivateCombat(kDeactivateDelay);
+            }
+        }
+    }
+}
+
 void Combat::pruneInvalidRounds() {
     for (auto it = _rounds.begin(); it != _rounds.end();) {
         CombatRound &round = **it;
@@ -315,6 +332,7 @@ void Combat::pruneInvalidRounds() {
         if (!bindingsLive ||
             (round.state != CombatRound::Finished && anyActionFinished)) {
             cancelRound(round);
+            releaseParticipants(round);
             it = _rounds.erase(it);
         } else if (round.state == CombatRound::Finished && actionsFinished) {
             it = _rounds.erase(it);
@@ -390,13 +408,17 @@ void Combat::finishRound(CombatRound &round) {
             auto &participant = cast<Creature>(*object);
             if (!leader || participant.id() != leader->id()) {
                 participant.runEndRoundScript();
+            } else if (participant.autoCombat() && !participant.hasUserActionsPending()) {
+                // Auto-combat: the generic AI decides the leader's next round
+                // once the player's own queued actions have run.
+                participant.runAutoCombatRound();
             }
             participant.deactivateCombat(kDeactivateDelay);
         }
     }
 
     if (!leader || !_game.isRuntimeObjectLive(*leader) ||
-        isUnavailableAttackTarget(*leader)) {
+        isUnavailableAttackTarget(*leader) || leader->autoCombat()) {
         return;
     }
 

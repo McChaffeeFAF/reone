@@ -23,7 +23,9 @@
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
 
+#include "reone/game/action/attackobject.h"
 #include "reone/game/attack.h"
+#include "reone/game/combat.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/party.h"
@@ -110,4 +112,76 @@ TEST(P1Combat, NoDamageWeaponHasNoBaseFloor) {
     EXPECT_EQ(1, weaponBaseDamage(0, /*noDamage=*/false));
     EXPECT_EQ(1, weaponBaseDamage(-3, /*noDamage=*/false));
     EXPECT_EQ(5, weaponBaseDamage(5, /*noDamage=*/false));
+}
+
+// Item 11: a round dropped before it finished (a leader switch clears every
+// member's queue) left both sides in combat mode for good, with nothing to
+// end it. It now releases its participants as a finished round does.
+TEST(P1Combat, CancelledRoundLetsParticipantsLeaveCombat) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto attacker = game.newCreature();
+    auto target = game.newCreature();
+    auto action = game.newAction<AttackObjectAction>(target);
+    attacker->addAction(action);
+    game.combat().addAction(action, *attacker);
+    ASSERT_TRUE(attacker->isInCombat());
+    ASSERT_TRUE(target->isInCombat());
+
+    attacker->clearAllActions();
+    game.combat().update(0.0f);
+    EXPECT_EQ(0u, game.combat().roundCount());
+
+    attacker->update(9.0f);
+    target->update(9.0f);
+    EXPECT_FALSE(attacker->isInCombat());
+    EXPECT_FALSE(target->isInCombat());
+}
+
+// Item 11: Cancel Combat clears the queue and leaves combat mode at once.
+TEST(P1Combat, CancelCombatLeavesCombatNow) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto attacker = game.newCreature();
+    auto target = game.newCreature();
+    auto action = game.newAction<AttackObjectAction>(target);
+    attacker->addAction(action);
+    game.combat().addAction(action, *attacker);
+    ASSERT_TRUE(attacker->isInCombat());
+
+    attacker->cancelCombatNow();
+    EXPECT_FALSE(attacker->isInCombat());
+    EXPECT_TRUE(attacker->actions().empty());
+    EXPECT_FALSE(attacker->getAttackTarget());
+}
+
+// Item 10: auto-combat is per character and off by default. A leader without
+// it drops a pending hand-over (the player is in charge); with it, the
+// hand-over stays until the queue is empty.
+TEST(P1Combat, AutoCombatIsPerCharacterAndGatesTheLeaderHandover) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto pc = game.newCreature();
+    auto other = game.newCreature();
+    game.party().addMember(kNpcPlayer, pc);
+    ASSERT_EQ(pc, game.party().getLeader());
+    EXPECT_FALSE(pc->autoCombat());
+
+    pc->requestCombatHandover();
+    pc->update(0.1f);
+    EXPECT_FALSE(pc->isCombatHandoverPending());
+
+    game.setAutoCombat(*pc, true);
+    EXPECT_TRUE(pc->autoCombat());
+    EXPECT_FALSE(other->autoCombat());
+    // A queued player action runs first: the hand-over waits for it.
+    pc->addAction(game.newAction<AttackObjectAction>(other));
+    pc->update(0.1f);
+    EXPECT_TRUE(pc->isCombatHandoverPending());
+    pc->clearAllActions();
+    pc->update(0.1f);
+    EXPECT_FALSE(pc->isCombatHandoverPending());
 }

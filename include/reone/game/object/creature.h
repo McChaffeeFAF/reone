@@ -560,6 +560,31 @@ public:
     void activateCombat();
     void deactivateCombat(float delay);
 
+    /**
+     * Hand this creature's combat to its AI: on its next update with an empty
+     * action queue, and while it is not a player-controlled leader, it runs
+     * its end-of-round script once (the generic AI decides its next round).
+     */
+    void requestCombatHandover() { _combatHandoverPending = true; }
+    bool isCombatHandoverPending() const { return _combatHandoverPending; }
+
+    /**
+     * Auto-combat (opt-in, per character; it stays with the character across
+     * leader switches): while this creature leads, its combat rounds are
+     * decided by the same generic AI party members use. Queued player actions
+     * run first.
+     */
+    bool autoCombat() const { return _autoCombat; }
+    void setAutoCombat(bool autoCombat) { _autoCombat = autoCombat; }
+
+    /**
+     * Cancel Combat: clear the queue and leave combat mode now.
+     */
+    void cancelCombatNow();
+
+    /** Run the end-of-round AI for this leader as if it were a follower. */
+    void runAutoCombatRound();
+
     bool isInCombat() const { return _combatState.active; }
     bool isDebilitated() const;
     bool isTemporarilyDead() const;
@@ -736,6 +761,8 @@ public:
     void runSpawnScript();
     void runBlockedScript(uint32_t blockingDoorId);
     void runEndRoundScript();
+    void updateCombatHandover(float dt);
+    bool seesLiveEnemy() const;
     void runDialogueScript(uint32_t speakerId, int32_t listenNumber);
     void runAttackedScript(uint32_t attackerId);
 
@@ -1007,6 +1034,11 @@ private:
 
     uint32_t _encounterId {script::kObjectInvalid};
     bool _encounterNotified {false};
+    bool _combatHandoverPending {false};
+    bool _cancelCombatPending {false};
+    std::vector<std::weak_ptr<Action>> _cancelledActions;
+    bool _autoCombat {false};
+    float _autoCombatIdle {0.0f};
 
     bool _destroyable {true};
     bool _raiseable {true};

@@ -289,6 +289,13 @@ private:
 
     void updatePartyPresentation();
     void toggleCombat(bool enabled);
+
+    // P1 item 10: the auto-combat toggle, built at load beside the weapon-swap
+    // button (K2 layout) or the Cancel Combat button (K1 layout, which has no
+    // weapon-swap button).
+    std::shared_ptr<gui::Control> _autoCombatButton;
+    void addAutoCombatButton();
+    void refreshAutoCombatButton(bool visible);
     void refreshActionQueueItems() const;
     void updateTransitionPresentation();
     std::optional<TransitionPortal> currentTransitionCandidate() const;

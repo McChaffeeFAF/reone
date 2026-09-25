@@ -121,6 +121,7 @@ private:
     void updateRound(CombatRound &round, float dt);
     void finishRound(CombatRound &round);
     void pruneInvalidRounds();
+    void releaseParticipants(CombatRound &round);
     void cancelRound(CombatRound &round);
 
     CombatRound *findRoundForAction(

@@ -67,6 +67,8 @@ struct GameOptions {
     std::filesystem::path k2Path;
     HudProfile hud {HudProfile::Default};
     bool developer {false};
+    /// P1 item 10: the player character starts with auto-combat on (default off).
+    bool autoCombat {false};
     bool neo {false};
     uint8_t clientDifficulty {1}; // Easy=0, Normal=1, Difficult=2, Default=3
     MenuPresentation menuPresentation;
