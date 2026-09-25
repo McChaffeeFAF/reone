@@ -385,7 +385,7 @@ void Module::updatePartyVitality(float dt) {
         case PartyDefeatState::Fading:
             _defeatElapsed += dt;
             if (_defeatElapsed >= kDefeatDelay) {
-                // K1 has no death screen; stand in for its respawn button.
+                // Press the respawn button for the player, as retail does.
                 // The module's script runs next tick and may raise someone.
                 auto presser = party.actualPlayer() ? party.actualPlayer() : fallen.front();
                 raiseRespawnButton(*presser);
@@ -393,8 +393,9 @@ void Module::updatePartyVitality(float dt) {
             }
             break;
         case PartyDefeatState::Ended:
-            if (_moduleEvents.empty()) {
-                _game.requestEndGame();
+            if (_moduleEvents.empty() && !_defeatReported) {
+                _defeatReported = true;
+                _game.onPartyDefeated();
             }
             break;
         }
@@ -404,6 +405,7 @@ void Module::updatePartyVitality(float dt) {
         // Somebody got up (a script resurrected them): the defeat is off.
         _defeat = PartyDefeatState::None;
         _defeatElapsed = 0.0f;
+        _defeatReported = false;
         _game.globalFade().request(GlobalFade::Direction::In, 0.0f, 1.0f);
     }
 

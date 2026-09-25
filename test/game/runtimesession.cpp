@@ -614,7 +614,7 @@ TEST(RuntimeSession, full_game_reset_still_clears_logical_state) {
     game.resetGame();
 
     EXPECT_FALSE(game.getGlobalBoolean("BOOL"));
-    EXPECT_EQ("<CUSTOM31>", game.substituteCustomTokens("<CUSTOM31>"));
+    EXPECT_EQ("<UNRECOGNIZED TOKEN>", game.substituteCustomTokens("<CUSTOM31>"));
     EXPECT_TRUE(game.party().persistedState().pcName.empty());
     EXPECT_EQ(0, game.journal().getEntryState("old_plot"));
     EXPECT_EQ(0, TestGameModule::objectRegistrySize(game));

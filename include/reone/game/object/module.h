@@ -79,7 +79,7 @@ enum class PartyDefeatState {
     None,
     // Everyone is down; the screen is fading to black.
     Fading,
-    // The game is over; Game returns to the main menu at the next tick.
+    // The game is over; Game shows the death screen at the next tick.
     Ended
 };
 
@@ -296,6 +296,7 @@ private:
     ModuleEventRecord _eventRecord;
     float _heartbeatElapsed {0.0f};
     PartyDefeatState _defeat {PartyDefeatState::None};
+    bool _defeatReported {false};
     float _defeatElapsed {0.0f};
 
     void dispatchModuleEvent(const ModuleEvent &event);

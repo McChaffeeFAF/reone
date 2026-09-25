@@ -160,6 +160,8 @@ public:
     bool isPartyInteract() const { return _partyInteract; }
 
     Gender gender() const { return _gender; }
+    const std::string &firstNameText() const { return _firstName.str(); }
+    const std::string &lastNameText() const { return _lastName.str(); }
     ModelType modelType() const { return _modelType; }
     int appearance() const { return _appearance; }
     CreaturePresentation presentation() const;
@@ -400,6 +402,8 @@ public:
     void playOverlayAnimation(AnimationType type);
 
     void updateModelAnimation();
+    void updateDecay(float dt);
+    void spawnBodyBag();
 
     // END Animation
 
@@ -981,6 +985,9 @@ private:
     bool _coopPartyCharacter {false};
     std::shared_ptr<resource::SoundSet> _soundSet;
     BodyBag _bodyBag;
+    // Body decay (eval/spec/p1_game.md "Body decay and body bags").
+    std::optional<float> _decayTimer;
+    bool _decayed {false};
     Perception _perception;
     uint8_t _visibilityCounterBits {0};
     bool _trueSeeingUltravisionQuirk {false};

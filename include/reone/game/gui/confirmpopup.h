@@ -51,6 +51,16 @@ public:
         std::function<void()> onCancel = {});
     void hide();
 
+    /**
+     * Up to three stacked buttons, top to bottom, each running its action
+     * after the popup closes. The death screen uses it.
+     */
+    struct Choice {
+        std::string label;
+        std::function<void()> action;
+    };
+    void showChoices(const std::string &message, std::vector<Choice> choices);
+
     bool isVisible() const { return _visible; }
 
 private:
@@ -64,6 +74,12 @@ private:
     bool _visible {false};
     std::function<void()> _onConfirm;
     std::function<void()> _onCancel;
+    std::function<void()> _onThird;
+    std::shared_ptr<gui::Button> _thirdButton;
+    std::string _okLabel;
+    std::string _cancelLabel;
+    gui::Control::Extent _trimmedRootExtent;
+    gui::Control::Extent _choicesRootExtent;
 
     std::shared_ptr<gui::Control> _icon;
     gui::Control::Extent _messageExtent;
@@ -72,6 +88,7 @@ private:
 
     void preload(gui::IGUI &gui) override;
     void onGUILoaded() override;
+    void createThirdButton(int bottomInset);
 
     void bindControls() {
         _controls.BTN_CANCEL = findControl<gui::Button>("BTN_CANCEL");

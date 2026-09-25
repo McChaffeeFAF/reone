@@ -19,6 +19,9 @@
 
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/module.h"
+#include "reone/graphics/texture.h"
 #include "reone/graphics/context.h"
 #include "reone/graphics/di/services.h"
 #include "reone/graphics/meshregistry.h"
@@ -130,6 +133,7 @@ void Map::renderArea(Mode mode, const glm::vec4 &bounds, float scale) {
         glm::ivec4 scissorBounds(bounds[0], height - (bounds[1] + bounds[3]), bounds[2], bounds[3]);
         _services.graphics.context.withScissorTest(scissorBounds, [&]() {
             _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
+            renderFog(glm::vec4(topLeft.x, topLeft.y, logicalMapWidth * scale, kMapHeight * scale));
         });
 
     } else {
@@ -145,7 +149,71 @@ void Map::renderArea(Mode mode, const glm::vec4 &bounds, float scale) {
         });
         _services.graphics.context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::mvpTexture));
         _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
+
+        float logicalMapWidth = _game.isTSL() ? kTSLMapWidth : kKotorMapWidth;
+        renderFog(glm::vec4(bounds[0], bounds[1],
+                            bounds[2] * logicalMapWidth / static_cast<float>(_areaTexture->width()),
+                            bounds[3] * kMapHeight / static_cast<float>(_areaTexture->height())));
     }
+}
+
+bool Map::updateFogTexture() {
+    auto module = _game.module();
+    if (!module || !module->area()) {
+        return false;
+    }
+    const auto &exploration = module->area()->mapExploration();
+    int columns = exploration.columns();
+    int rows = exploration.rows();
+    int explored = exploration.exploredCount();
+    if (columns <= 0 || rows <= 0) {
+        return false;
+    }
+    if (_fogTexture && columns == _fogColumns && rows == _fogRows && explored == _fogExplored) {
+        return true;
+    }
+    auto pixels = std::make_shared<ByteBuffer>(static_cast<size_t>(columns) * rows * 4, 0);
+    for (int row = 0; row < rows; ++row) {
+        for (int column = 0; column < columns; ++column) {
+            if (!exploration.isExplored(column, row)) {
+                (*pixels)[(static_cast<size_t>(row) * columns + column) * 4 + 3] = static_cast<char>(0xff);
+            }
+        }
+    }
+    bool fresh = !_fogTexture || columns != _fogColumns || rows != _fogRows;
+    if (fresh) {
+        Texture::Properties properties;
+        properties.minFilter = Texture::Filtering::Linear;
+        properties.magFilter = Texture::Filtering::Linear;
+        properties.wrap = Texture::Wrapping::ClampToEdge;
+        _fogTexture = std::make_shared<Texture>("map_fog", TextureType::TwoDim, properties);
+        _fogTexture->setPixels(columns, rows, PixelFormat::RGBA8, Texture::Layer {std::move(pixels)});
+        _fogTexture->init();
+    } else {
+        _fogTexture->setPixels(columns, rows, PixelFormat::RGBA8, Texture::Layer {std::move(pixels)}, true);
+    }
+    _fogColumns = columns;
+    _fogRows = rows;
+    _fogExplored = explored;
+    return true;
+}
+
+void Map::renderFog(const glm::vec4 &logicalRect) {
+    if (!updateFogTexture() || _fogExplored == _fogColumns * _fogRows) {
+        return;
+    }
+    // Each cell covers an equal share of the map's logical rect. The fog is
+    // filtered, so the edge of the explored region is soft.
+    _services.graphics.context.bindTexture(*_fogTexture);
+    glm::mat4 transform(1.0f);
+    transform = glm::translate(transform, glm::vec3(logicalRect[0], logicalRect[1], 0.0f));
+    transform = glm::scale(transform, glm::vec3(logicalRect[2], logicalRect[3], 1.0f));
+    _services.graphics.uniforms.setLocals([transform](auto &locals) {
+        locals.reset();
+        locals.model = transform;
+    });
+    _services.graphics.context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::mvpTexture));
+    _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
 }
 
 void Map::renderNotes(Mode mode, const glm::vec4 &bounds, float scale) {

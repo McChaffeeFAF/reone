@@ -77,6 +77,11 @@ private:
     std::shared_ptr<graphics::Texture> _noteTexture;
 
     std::shared_ptr<Waypoint> _selectedNote;
+    // Fog over unexplored cells (eval/spec/p1_game.md "Map fog of war").
+    std::shared_ptr<graphics::Texture> _fogTexture;
+    int _fogColumns {0};
+    int _fogRows {0};
+    int _fogExplored {-1};
 
     void loadProperties(const resource::generated::ARE_Map &map);
     void loadTextures(const std::string &area);
@@ -84,6 +89,9 @@ private:
     void renderArea(Mode mode, const glm::vec4 &bounds, float scale);
     void renderPartyLeader(Mode mode, const glm::vec4 &bounds, float scale);
     void renderNotes(Mode mode, const glm::vec4 &bounds, float scale);
+    /** Draw the fog over the map's logical rect (x, y, width, height). */
+    void renderFog(const glm::vec4 &logicalRect);
+    bool updateFogTexture();
 
     glm::vec2 getMapPosition(const glm::vec2 &world) const;
 

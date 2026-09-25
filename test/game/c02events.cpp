@@ -374,9 +374,10 @@ TEST_F(C02EventsTest, defeat_every_member_down_fades_presses_respawn_then_ends_t
     EXPECT_LE(ticks, 92);
     EXPECT_EQ(1, module->getLocalNumber(kLocalFirst));
 
-    // Nobody stood up: the game ends at the next tick's start.
+    // Nobody stood up: the host shows the death screen at the next tick.
     EXPECT_EQ(PartyDefeatState::Ended, module->defeatState());
-    EXPECT_TRUE(_game->endGameRequested());
+    EXPECT_TRUE(_game->partyDefeatPending());
+    EXPECT_FALSE(_game->endGameRequested());
 }
 
 TEST_F(C02EventsTest, defeat_is_cancelled_when_somebody_stands_up_again) {

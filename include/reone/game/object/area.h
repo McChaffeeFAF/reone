@@ -537,6 +537,8 @@ private:
     void loadCameraStyle(const resource::generated::ARE &are);
     void loadAmbientColor(const resource::generated::ARE &are);
     void loadScripts(const resource::generated::ARE &are);
+    void loadExploredMap(const resource::Gff &git);
+    void revealAroundParty();
     void loadMap(const resource::generated::ARE &are);
     void loadStealthXP(const resource::generated::ARE &are);
     void loadGrass(const resource::generated::ARE &are);

@@ -27,7 +27,8 @@ namespace reone {
 namespace game {
 
 void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
-    if (!_object || !isa<Creature>(actor)) {
+    // A body that decayed into a body bag is gone; the click is void.
+    if (!_object || !_object->isRuntimeLive() || !isa<Creature>(actor)) {
         complete();
         return;
     }
