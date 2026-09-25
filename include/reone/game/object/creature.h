@@ -435,6 +435,10 @@ public:
      * head item for a scene. Presentation only; equipment is unchanged.
      */
     void setSceneHiddenEquipment(bool weapons, bool headItem);
+    /** Plays a sound-set entry: always for the leader, by chance for others within 30 m. */
+    bool bark(resource::SoundSetEntry entry, int othersPercent);
+    /** Swing/clash/parry and body-fall model events; true when handled. */
+    bool playFoleyEvent(const std::string &name);
     bool sceneHidesWeapons() const { return _sceneHideWeapons; }
     bool sceneHidesHeadItem() const { return _sceneHideHeadItem; }
 

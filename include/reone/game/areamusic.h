@@ -18,6 +18,9 @@
 #pragma once
 
 #include <string>
+#include <vector>
+
+#include <string>
 
 namespace reone {
 
@@ -40,6 +43,8 @@ public:
     struct Track {
         int row {0};
         std::string resRef;
+        // ambientmusic.2da stinger1-3: the non-empty ones, from stinger1 on.
+        std::vector<std::string> stingers;
     };
 
     /** Test/legacy shorthand: the day background and the battle track. */

@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <map>
+
 #include "reone/game/areamusic.h"
 #include "reone/game/mapexploration.h"
 #include "reone/game/messagebus.h"
@@ -168,6 +170,8 @@ public:
     /** The track the area's music controller selects now (may be empty). */
     std::string music() const { return _musicState.current(); }
     AreaMusic &musicState() { return _musicState; }
+    /** are Rooms/AmbientScale of a room (1 when not listed). */
+    float roomAmbientScale(const std::string &room) const;
     const AreaMusic &musicState() const { return _musicState; }
 
     enum class MusicSlot {
@@ -402,6 +406,7 @@ private:
     CameraStyle _camStyleDefault;
     CameraStyle _camStyleCombat;
     AreaMusic _musicState;
+    std::map<std::string, float> _roomAmbientScale;
     float _combatExcitement {0.0f}; /**< seconds of battle music left */
     std::unordered_map<std::string, std::string> _roomScriptLoops;
     MapExploration _mapExploration;

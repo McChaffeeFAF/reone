@@ -24,6 +24,7 @@
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
 
+#include "reone/game/combatsounds.h"
 #include "reone/game/console.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/conversation.h"
@@ -302,4 +303,60 @@ TEST_F(C12Test, enable_and_disable_video_effect_outside_a_conversation) {
     _game->enableVideoEffect(0);
     _game->disableVideoEffect();
     EXPECT_EQ(-1, _game->videoEffect().row);
+}
+
+// --- Foley tables ---------------------------------------------------------------
+
+TEST(C12Foley, model_events_map_to_weaponsounds_column_families) {
+    int variants = 0;
+    EXPECT_EQ("swingshort", combatsounds::eventFamily("Swingshort", variants));
+    EXPECT_EQ(3, variants);
+    EXPECT_EQ("swingtwirl", combatsounds::eventFamily("SwingTwirl", variants));
+    EXPECT_EQ(3, variants);
+    EXPECT_EQ("clash", combatsounds::eventFamily("Clash", variants));
+    EXPECT_EQ(2, variants);
+    EXPECT_EQ("parry", combatsounds::eventFamily("HitParry", variants));
+    EXPECT_EQ(2, variants);
+    EXPECT_EQ("", combatsounds::eventFamily("snd_footstep", variants));
+    EXPECT_EQ(0, variants);
+}
+
+TEST(C12Foley, body_fall_column_follows_the_surface_sound) {
+    EXPECT_EQ("fallwater", combatsounds::fallColumn("WT"));
+    EXPECT_EQ("fallmetal", combatsounds::fallColumn("MT"));
+    EXPECT_EQ("fallhard", combatsounds::fallColumn("ST"));
+    EXPECT_EQ("falldirt", combatsounds::fallColumn("GR"));
+    EXPECT_EQ("falldirt", combatsounds::fallColumn(""));
+}
+
+TEST_F(C12Test, weaponsounds_cells_are_read_by_family_and_variant) {
+    ON_CALL(_engine.resourceModule().twoDas(), get("weaponsounds")).WillByDefault(Return(makeTable(
+        {"label", "leather0", "leather1", "parry0", "parry1", "swingshort0", "swingshort1", "swingshort2"},
+        {{"Unarmed", "cb_ht_unarmleth1", "cb_ht_unarmleth1", "cb_pa_unarm1", "cb_pa_unarm1", "cb_sw_unarmed1", "cb_sw_unarmed1", "cb_sw_unarmed1"},
+         {"Lightsaber", "cb_ls_hitsoft1", "cb_ls_hitsoft1", "cb_pa_saber1", "cb_pa_saber1", "cb_ls_swingshrt1", "cb_ls_swingshrt2", "cb_ls_swingshrt3"}})));
+    auto &twoDas = _engine.services().resource.twoDas;
+    EXPECT_EQ("cb_ls_swingshrt3", combatsounds::weaponSound(twoDas, 1, "swingshort", 2));
+    EXPECT_EQ("cb_pa_saber1", combatsounds::weaponSound(twoDas, 1, "parry", 0));
+    EXPECT_EQ("cb_ht_unarmleth1", combatsounds::weaponSound(twoDas, 0, "leather", 1));
+    EXPECT_EQ("", combatsounds::weaponSound(twoDas, 9, "leather", 0));
+}
+
+TEST_F(C12Test, sound_cues_record_the_chosen_clip_and_tick) {
+    ticks(2);
+    _game->playSoundCue("stinger", "MUS_SBAT_Acad");
+    ASSERT_EQ(1u, _game->soundCues().size());
+    EXPECT_EQ("stinger", _game->soundCues().back().category);
+    EXPECT_EQ("mus_sbat_acad", _game->soundCues().back().resRef);
+    EXPECT_EQ(2u, _game->soundCues().back().tick);
+    _game->playSoundCue("hit", ""); // no cell: nothing recorded
+    EXPECT_EQ(1u, _game->soundCues().size());
+}
+
+TEST_F(C12Test, a_conversation_ambient_track_plays_beside_the_area_music) {
+    auto dialog = makeTwoEntryDialog();
+    dialog->ambientTrack = "31b";
+    _conversation->start(dialog, nullptr);
+    ASSERT_FALSE(_game->soundCues().empty());
+    EXPECT_EQ("dialogambient", _game->soundCues().back().category);
+    EXPECT_EQ("31b", _game->soundCues().back().resRef);
 }

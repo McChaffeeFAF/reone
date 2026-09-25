@@ -71,6 +71,7 @@
 #include "reone/game/d20/forcepoints.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/d20/classes.h"
+#include "reone/game/combatsounds.h"
 #include "reone/game/footstepsounds.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
@@ -1787,6 +1788,9 @@ void Creature::damage(
     runDamagedScript();
 
     if (_immortal || _currentHitPoints > 0) {
+        if (amount > 0 && !deathEffect && damager && dyn_cast<Creature>(damager) && _currentHitPoints > 0) {
+            bark(cosmeticRandomInt(0, 1) == 0 ? SoundSetEntry::PainGrunt1 : SoundSetEntry::PainGrunt2, 20);
+        }
         return;
     }
 
@@ -2421,6 +2425,58 @@ void Creature::setXP(int xp) {
     }
 }
 
+bool Creature::playFoleyEvent(const std::string &name) {
+    // Presentation: swing, clash and parry events on the attack animations
+    // pick a weaponsounds.2da cell; the body-fall event picks the
+    // appearance's fall sound for the surface underfoot.
+    auto &twoDas = _services.resource.twoDas;
+    int variants = 0;
+    std::string family(combatsounds::eventFamily(name, variants));
+    if (!family.empty()) {
+        int row = combatsounds::weaponSoundRow(twoDas, *this);
+        std::string sound(combatsounds::weaponSound(twoDas, row, family, cosmeticRandomInt(0, variants - 1)));
+        _game.playSoundCue(family, sound, _position + glm::vec3(0.0f, 0.0f, 1.0f));
+        return true;
+    }
+    if (!boost::iequals(name, "snd_hitground")) {
+        return false;
+    }
+    auto appearance = twoDas.get("appearance");
+    auto sets = twoDas.get("appearancesndset");
+    if (!appearance || !sets || _appearance < 0 || _appearance >= appearance->getRowCount()) {
+        return true;
+    }
+    int soundSet = appearance->getInt(_appearance, "soundapptype", -1);
+    if (soundSet < 0 || soundSet >= sets->getRowCount()) {
+        return true;
+    }
+    std::string surfaceSound;
+    if (_walkmeshMaterial != -1) {
+        surfaceSound = _services.game.surfaces.getSurface(_walkmeshMaterial).sound;
+    }
+    _game.playSoundCue("fall", sets->getString(soundSet, combatsounds::fallColumn(surfaceSound)), _position);
+    return true;
+}
+
+bool Creature::bark(SoundSetEntry entry, int othersPercent) {
+    // Sound-set barks (K2 behaviour): the controlled leader always barks,
+    // anyone else by chance; only within 30 m of the leader.
+    auto leader = _game.party().getLeader();
+    if (!leader) {
+        return false;
+    }
+    if (leader.get() != this) {
+        if (getSquareDistanceTo(*leader) > 900.0f) {
+            return false;
+        }
+        if (othersPercent < 100 && cosmeticRandomInt(0, 99) >= othersPercent) {
+            return false;
+        }
+    }
+    playSound(entry);
+    return true;
+}
+
 void Creature::playSound(SoundSetEntry entry, bool positional) {
     if (!_soundSet) {
         return;
@@ -2429,6 +2485,11 @@ void Creature::playSound(SoundSetEntry entry, bool positional) {
     if (maybeSound == _soundSet->end()) {
         return;
     }
+    // One bark per creature: a new one cuts off the last.
+    if (_audioSourceVoice) {
+        _audioSourceVoice->stop();
+    }
+    _game.recordSoundCue("bark", str(boost::format("%s:%d") % _tag % static_cast<int>(entry)));
     std::optional<glm::vec3> position;
     if (positional) {
         position = _position + glm::vec3 {0.0f, 0.0f, 1.7f};
@@ -2566,6 +2627,14 @@ void Creature::activateCombat() {
     _combatState.shouldDeactivate = false;
     _animDirty = true;
     setLightsabersPowered(true, true);
+    // Battle cry: party members 75%, others 30%; one of BattleCry1-5.
+    if (!_dead) {
+        int chance = _game.party().isMember(*this) ? 75 : 30;
+        if (cosmeticRandomInt(0, 99) < chance) {
+            auto cry = static_cast<SoundSetEntry>(static_cast<int>(SoundSetEntry::BattleCry1) + cosmeticRandomInt(0, 4));
+            bark(cry, 100);
+        }
+    }
 }
 
 void Creature::setLightsaberPowerOverride(bool override, bool powered, bool showTransition) {
@@ -3755,6 +3824,9 @@ void Creature::onEventSignalled(const std::string &name) {
             _lightsaberIdlePowerDownPending = true;
             _lightsaberIdlePowerDownTimer.reset(8.0f);
         }
+        return;
+    }
+    if (playFoleyEvent(name)) {
         return;
     }
     if (_footstepType == -1 || _walkmeshMaterial == -1 || name != "snd_footstep") {

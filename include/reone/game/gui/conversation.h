@@ -154,6 +154,7 @@ protected:
 
 private:
     std::shared_ptr<audio::AudioSource> _currentVoice;
+    std::shared_ptr<audio::AudioSource> _ambientTrack;
     Timer _endEntryTimer;
     // Simulation time the current voice-over has been playing. Compared with
     // the clip length instead of asking the mixer, which runs on wall time.

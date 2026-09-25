@@ -669,6 +669,15 @@ void Game::initConsole() {
     registerConsoleCommand("autoskipentries", "add a sequence of entries to skip", &Game::consoleAutoSkipEntries);
     registerConsoleCommand("autoskipreplies", "add a sequence of replies to pick", &Game::consoleAutoSkipReplies);
     registerConsoleCommand("startconversation", "start a conversation with the selected object or a DLG resref", &Game::consoleStartConversation);
+    // Presentation probe: EnableVideoEffect/DisableVideoEffect from the console.
+    _console.registerCommand("videoeffect", "videoeffect <row>|-1: show a videoeffects.2da row, or clear it", [this](const ConsoleArgs &args) {
+        auto row = args.get<int>(1);
+        if (!row || *row < 0) {
+            disableVideoEffect();
+        } else {
+            enableVideoEffect(*row);
+        }
+    });
     registerConsoleCommand("cutsceneattack", "attack an object by id with a pre-determined animation and result", &Game::consoleCutsceneAttack);
     registerConsoleCommand("setability", "set ability value (strength, dexterity, etc.)", &Game::consoleSetAbility);
     registerConsoleCommand("setskill", "set skill value (computer use, repair, etc.)", &Game::consoleSetSkill);
@@ -3512,6 +3521,34 @@ void Game::renderGUI() {
     renderDeveloperOverlay();
 }
 
+void Game::recordSoundCue(const std::string &category, const std::string &resRef) {
+    static constexpr size_t kMaxSoundCues = 64;
+    if (_soundCues.size() >= kMaxSoundCues) {
+        _soundCues.pop_front();
+    }
+    _soundCues.push_back(SoundCue {_tickCount, category, resRef});
+    debug("Sound cue " + category + ": " + resRef, LogChannel::Audio);
+}
+
+std::shared_ptr<audio::AudioSource> Game::playSoundCue(
+    const std::string &category,
+    const std::string &resRef,
+    std::optional<glm::vec3> position,
+    audio::AudioType type,
+    bool loop,
+    float gain) {
+    if (resRef.empty()) {
+        return nullptr;
+    }
+    std::string lower(boost::to_lower_copy(resRef));
+    recordSoundCue(category, lower);
+    auto clip = _services.resource.audioClips.get(lower);
+    if (!clip) {
+        return nullptr;
+    }
+    return _services.audio.mixer.play(std::move(clip), type, gain, loop, std::move(position));
+}
+
 void Game::setVideoEffectRow(int row) {
     VideoEffect effect;
     auto table = row >= 0 ? _services.resource.twoDas.get("videoeffects") : nullptr;
@@ -3893,7 +3930,25 @@ void Game::renderDeveloperRect(glm::vec2 position, glm::vec2 size, glm::vec4 col
     _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
 }
 
+void Game::updateAmbientRoomScale(float dt) {
+    // are Rooms/AmbientScale of the leader's room scales the ambient bed,
+    // eased towards the new room's value over 1 s.
+    float target = 1.0f;
+    if (_module && _module->area()) {
+        if (auto leader = _party.getLeader(); leader && leader->room()) {
+            target = _module->area()->roomAmbientScale(leader->room()->name());
+        }
+    }
+    float step = std::max(0.0f, dt);
+    if (_ambientRoomScale < target) {
+        _ambientRoomScale = std::min(target, _ambientRoomScale + step);
+    } else {
+        _ambientRoomScale = std::max(target, _ambientRoomScale - step);
+    }
+}
+
 void Game::updateMusic(float dt) {
+    updateAmbientRoomScale(dt);
     for (auto it = _fadingAudio.begin(); it != _fadingAudio.end();) {
         it->left -= dt;
         if (it->left <= 0.0f || !it->source->isPlaying()) {
@@ -3913,6 +3968,9 @@ void Game::updateMusic(float dt) {
         auto clip = _services.resource.audioClips.get(_ambientResRef);
         _ambient = _services.audio.mixer.play(
             std::move(clip), AudioType::Sound, _ambientVolume / 100.0f, /*loop=*/true);
+    }
+    if (_ambient) {
+        _ambient->setGainFactor(_ambientRoomScale);
     }
     if (_musicResRef.empty()) {
         return;

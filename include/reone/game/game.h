@@ -17,6 +17,9 @@
 
 #pragma once
 
+#include <deque>
+#include <optional>
+
 #include "presentationpointer.h"
 
 #include "reone/audio/source.h"
@@ -454,6 +457,28 @@ public:
 
     GlobalFade &globalFade() { return _globalFade; }
     const GlobalFade &globalFade() const { return _globalFade; }
+    /**
+     * Presentation sound cue: plays a clip (positional when a position is
+     * given) and records which clip was chosen and at which tick, so headless
+     * runs can check sound selection. Never changes simulation state.
+     */
+    struct SoundCue {
+        uint64_t tick {0};
+        std::string category;
+        std::string resRef;
+    };
+    std::shared_ptr<audio::AudioSource> playSoundCue(
+        const std::string &category,
+        const std::string &resRef,
+        std::optional<glm::vec3> position = std::nullopt,
+        audio::AudioType type = audio::AudioType::Sound,
+        bool loop = false,
+        float gain = 1.0f);
+    /** Records a cue whose clip the caller plays itself. */
+    void recordSoundCue(const std::string &category, const std::string &resRef);
+    const std::deque<SoundCue> &soundCues() const { return _soundCues; }
+    void fadeOutSoundCue(std::shared_ptr<audio::AudioSource> source, float seconds) { fadeOutAudio(std::move(source), seconds); }
+
     // Video effects (videoeffects.2da): presentation only.
     struct VideoEffect {
         int row {-1};
@@ -1076,6 +1101,14 @@ private:
     GlobalFade _globalFade;
     GlobalFade _dialogFade;
     VideoEffect _videoEffect;
+    std::deque<SoundCue> _soundCues;
+    float _ambientRoomScale {1.0f};
+    void updateAmbientRoomScale(float dt);
+
+public:
+    float ambientRoomScale() const { return _ambientRoomScale; }
+
+private:
     bool _scriptVideoEffect {false};
     void setVideoEffectRow(int row);
     GlobalFade::ArrivalTicket _fadeArrival;

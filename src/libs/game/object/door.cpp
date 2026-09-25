@@ -35,6 +35,7 @@
 #include "reone/scene/node/model.h"
 #include "reone/scene/types.h"
 
+#include "reone/game/combatsounds.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
@@ -326,6 +327,8 @@ void Door::open() {
         return;
     }
 
+    _game.playSoundCue("door", combatsounds::objectSound(_services.resource.twoDas, *this, _dead ? "destroyed" : "opened"), _position);
+
     // A door that is swinging aside is still in the doorway. Retail K2 will not
     // let the player through one until the opening animation has finished, so
     // the closed walkmesh stays enabled for the whole transition and only comes
@@ -342,6 +345,8 @@ void Door::close() {
         // transition, which would briefly reopen the doorway to collision.
         return;
     }
+
+    _game.playSoundCue("door", combatsounds::objectSound(_services.resource.twoDas, *this, "closed"), _position);
 
     // The mirror image: a door that is swinging shut has not sealed the doorway
     // yet. Scripts routinely close a door behind somebody who is still walking
@@ -416,6 +421,9 @@ void Door::onOpen(uint32_t triggererId) {
 }
 
 void Door::onFailToOpen(const Object &triggerer) {
+    if (_locked) {
+        _game.playSoundCue("door", combatsounds::objectSound(_services.resource.twoDas, *this, "locked"), _position);
+    }
     if (_onFailToOpen.empty()) {
         return;
     }

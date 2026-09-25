@@ -127,6 +127,14 @@ void Conversation::start(const std::shared_ptr<Dialog> &dialog, const std::share
         owner->setIsInConversation(true);
     }
 
+    if (_ambientTrack) {
+        _ambientTrack->stop();
+        _ambientTrack.reset();
+    }
+    if (!dialog->ambientTrack.empty()) {
+        // K2 behaviour: plays beside the area music, not instead of it.
+        _ambientTrack = _game.playSoundCue("dialogambient", dialog->ambientTrack, std::nullopt, AudioType::Music, /*loop=*/true);
+    }
     loadConversationBackground();
     loadCameraModel();
     onStart();
@@ -312,6 +320,10 @@ void Conversation::end(bool normal) {
     _fadeDialog.reset();
     _game.dialogFade().resetSession();
     _game.disableVideoEffect();
+    if (_ambientTrack) {
+        _game.fadeOutSoundCue(std::move(_ambientTrack), 0.5f);
+        _ambientTrack.reset();
+    }
     _paused = false;
     _entryEnded = true;
     _placeableCamera.reset();
@@ -396,6 +408,10 @@ void Conversation::cleanupForModuleTransition() {
     _fadeDialog.reset();
     _game.dialogFade().resetSession();
     _game.disableVideoEffect();
+    if (_ambientTrack) {
+        _game.fadeOutSoundCue(std::move(_ambientTrack), 0.5f);
+        _ambientTrack.reset();
+    }
     _paused = false;
     _entryEnded = true;
     _placeableCamera.reset();
