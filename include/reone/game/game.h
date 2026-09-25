@@ -17,7 +17,9 @@
 
 #pragma once
 
+#include <chrono>
 #include <deque>
+#include <functional>
 #include <optional>
 
 #include "presentationpointer.h"
@@ -34,6 +36,7 @@
 #include "action.h"
 #include "combat.h"
 #include "regeneration.h"
+#include "stringtokens.h"
 #include "console.h"
 #include "di/services.h"
 #include "effect.h"
@@ -138,6 +141,17 @@ struct SavedObjectReference;
 struct SerializedScriptSituation;
 class SavedScriptContinuation;
 class ModuleSnapshotBuilder;
+
+/** modulesave.2da autosaveonenter. */
+enum class AutosaveOnEnter {
+    Force,
+    Yes,
+    No,
+    Missing
+};
+
+AutosaveOnEnter parseAutosaveOnEnter(const std::optional<std::string> &cell);
+bool shouldAutosaveOnEnter(AutosaveOnEnter mode, bool autosaveOption, bool intervalElapsed);
 
 class Game : boost::noncopyable {
 public:
@@ -319,6 +333,19 @@ public:
      * inside the caller's stack.
      */
     void requestEndGame() { _endGameRequested = true; }
+
+    /**
+     * The whole party is down and no script raised anyone. The host decides
+     * what follows: by default the death screen (Load Last Saved Game, Load
+     * Game, Main Menu). A co-op host installs its own handler so that clients
+     * follow the host's choice (eval/CO-OP_DESIGN.md item 10).
+     */
+    void onPartyDefeated() { _partyDefeatPending = true; }
+    void setPartyDefeatHandler(std::function<void()> handler) { _partyDefeatHandler = std::move(handler); }
+    void showDeathScreen();
+    /** Load the most recently written save. False when there is none. */
+    bool loadLastSave();
+    bool partyDefeatPending() const { return _partyDefeatPending; }
     bool endGameRequested() const { return _endGameRequested; }
 
     bool hasPlayableRuntimeSession() const { return _runtimeSessionPlayable; }
@@ -766,6 +793,11 @@ public:
         return newObject<Placeable>(std::move(sceneName), *this, _services);
     }
     std::shared_ptr<Placeable> newPlaceable(const resource::Gff &gff, const SerializedIdentityContext &identityContext, std::string sceneName = kSceneMain);
+    /** A placeable built in code, such as a body bag (no template file). */
+    std::shared_ptr<Placeable> newPlaceableFromGff(
+        const resource::Gff &gff,
+        const std::string &identity,
+        std::string sceneName = kSceneMain);
     std::shared_ptr<Placeable> newPlaceableFromBlueprint(
         const std::string &resRef,
         std::string sceneName = kSceneMain);
@@ -1330,6 +1362,17 @@ private:
     std::map<std::string, int, GVCompare> _globalNumbers;
     std::map<std::string, std::shared_ptr<Location>, GVCompare> _globalLocations;
     std::map<int, std::string> _customTokens;
+    bool _partyDefeatPending {false};
+    std::function<void()> _partyDefeatHandler;
+    bool _autosaveOnEnterPending {false};
+    std::optional<std::chrono::steady_clock::time_point> _lastSaveClock;
+    void queueAutosaveOnEnter(const std::string &moduleName);
+    void processAutosaveOnEnter();
+    mutable StringTokens _stringTokens;
+    mutable bool _stringTokensLoaded {false};
+
+    StringTokenSubject stringTokenSubject() const;
+    std::string resolveTokens(const std::string &str, const std::map<int, std::string> &customTokens) const;
     SaveResourceShadows _saveResourceShadows;
 
     // END Global variables

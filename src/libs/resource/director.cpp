@@ -16,6 +16,7 @@
  */
 
 #include "reone/resource/director.h"
+#include "reone/resource/savesroot.h"
 
 #include "reone/graphics/di/services.h"
 #include "reone/graphics/options.h"
@@ -319,7 +320,11 @@ std::set<std::string> ResourceDirector::moduleNames() {
 
 std::set<std::string> ResourceDirector::saveNames() {
     auto names = std::set<std::string>();
-    auto savesPath = findFileIgnoreCase(_gamePath, kSavesDirectoryName);
+    auto savesPath = savesRootOverride() ? std::optional<std::filesystem::path>(*savesRootOverride())
+                                         : findFileIgnoreCase(_gamePath, kSavesDirectoryName);
+    if (savesPath && !std::filesystem::is_directory(*savesPath)) {
+        return names;
+    }
     if (!savesPath) {
         return names;
     }
@@ -853,7 +858,8 @@ void ResourceDirector::logModuleMount(
  * archive cannot partially replace the active session.
  */
 std::unique_ptr<SaveSessionState> ResourceDirector::buildSaveSession(std::string_view name) {
-    auto allSavesPath = findFileIgnoreCase(_gamePath, kSavesDirectoryName);
+    auto allSavesPath = savesRootOverride() ? std::optional<std::filesystem::path>(*savesRootOverride())
+                                            : findFileIgnoreCase(_gamePath, kSavesDirectoryName);
     if (!allSavesPath) {
         throw ResourceNotFoundException("Saves directory not found");
     }

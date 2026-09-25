@@ -921,13 +921,13 @@ TEST(SavedCustomTokens, a_b_a_and_missing_lists_replace_without_contamination) {
     EXPECT_EQ("a/a-only", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
 
     TestGameModule::deserializeCustomTokens(fixture.game, *b);
-    EXPECT_EQ("b/<CUSTOM32>", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
+    EXPECT_EQ("b/<UNRECOGNIZED TOKEN>", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
 
     TestGameModule::deserializeCustomTokens(fixture.game, *a);
     EXPECT_EQ("a/a-only", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
 
     TestGameModule::deserializeCustomTokens(fixture.game, *missing);
-    EXPECT_EQ("<CUSTOM31>/<CUSTOM32>", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
+    EXPECT_EQ("<UNRECOGNIZED TOKEN>/<UNRECOGNIZED TOKEN>", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
 }
 
 TEST(SavedCustomTokens, direct_script_style_assignment_remains_available) {

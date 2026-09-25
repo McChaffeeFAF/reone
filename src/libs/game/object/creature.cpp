@@ -1345,6 +1345,103 @@ void Creature::update(float dt) {
     updateModelAnimation();
     updateCombat(dt);
     updateLightsaberSoundPositions();
+    updateDecay(dt);
+}
+
+// Body decay and body bags (eval/ENGINE_SPEC.md "Loot on death and body bags").
+static constexpr float kDefaultDestroyObjectDelay = 3.0f;
+static constexpr int kBodyBagFallbackAppearance = 3; // placeables.2da Backpack
+static constexpr char kBodyBagTag[] = "Body Bag";
+static constexpr char kCreditsTemplate[] = "g_i_credits001";
+
+void Creature::updateDecay(float dt) {
+    if (!_dead) {
+        _decayTimer.reset();
+        return;
+    }
+    if (_decayed || !_destroyable || _plot || _game.party().isMember(*this)) {
+        return;
+    }
+    if (!_decayTimer) {
+        // Removal waits appearance.2da DestroyObjectDelay; blank means 3 s.
+        float delay = kDefaultDestroyObjectDelay;
+        if (auto appearances = _services.resource.twoDas.get("appearance")) {
+            if (auto value = appearances->getFloatOpt(static_cast<int>(_appearance), "destroyobjectdelay")) {
+                delay = *value;
+            }
+        }
+        _decayTimer = delay;
+    }
+    *_decayTimer -= dt;
+    if (*_decayTimer > 0.0f) {
+        return;
+    }
+    auto module = _game.module();
+    if (!module || !module->area()) {
+        return;
+    }
+    _decayed = true;
+    spawnBodyBag();
+    module->area()->destroyObject(*this);
+}
+
+void Creature::spawnBodyBag() {
+    auto bodyBags = _services.resource.twoDas.get("bodybag");
+    if (!bodyBags) {
+        return;
+    }
+    // The creature's BodyBag row, else its appearance's.
+    int row = _bodyBagId == 0xFF ? 0 : _bodyBagId;
+    if (row == 0) {
+        if (auto appearances = _services.resource.twoDas.get("appearance")) {
+            row = appearances->getInt(static_cast<int>(_appearance), "body_bag", 0);
+        }
+    }
+    if (row < 0 || row >= bodyBags->getRowCount()) {
+        row = 0;
+    }
+    bool corpse = bodyBags->getBool(row, "corpse");
+    bool loot = _gold > 0 || std::any_of(_items.begin(), _items.end(), [](const auto &item) { return item->isDropable(); });
+    if (!corpse && !loot) {
+        return;
+    }
+    int appearance = bodyBags->getInt(row, "appearance", -1);
+    if (appearance < 0) {
+        appearance = kBodyBagFallbackAppearance;
+    }
+    int nameStrRef = bodyBags->getInt(row, "name", kStrRefRemains);
+    auto gff = Gff::Builder()
+                   .field(Gff::Field::newCExoString("Tag", kBodyBagTag))
+                   .field(Gff::Field::newCExoLocString("LocName", nameStrRef, ""))
+                   .field(Gff::Field::newDword("Appearance", static_cast<uint32_t>(appearance)))
+                   .field(Gff::Field::newByte("Useable", 1))
+                   .field(Gff::Field::newByte("HasInventory", 1))
+                   .field(Gff::Field::newByte("PartyInteract", 1))
+                   .field(Gff::Field::newByte("IsBodyBag", 1))
+                   .field(Gff::Field::newByte("IsCorpse", corpse ? 1 : 0))
+                   .field(Gff::Field::newByte("DieWhenEmpty", corpse ? 0 : 1))
+                   .field(Gff::Field::newByte("Plot", corpse ? 0 : 1))
+                   .field(Gff::Field::newByte("Faction", 1))
+                   .field(Gff::Field::newShort("HP", 15))
+                   .field(Gff::Field::newByte("Hardness", 5))
+                   .field(Gff::Field::newByte("Fort", 16))
+                   .field(Gff::Field::newFloat("Bearing", getFacing()))
+                   .field(Gff::Field::newFloat("X", _position.x))
+                   .field(Gff::Field::newFloat("Y", _position.y))
+                   .field(Gff::Field::newFloat("Z", _position.z))
+                   .build();
+    auto bag = _game.newPlaceableFromGff(*gff, "bodybag", _sceneName);
+    if (!bag) {
+        return;
+    }
+    // The loot moves now: droppable items, then the gold as one credits item.
+    moveDropableItemsTo(*bag);
+    if (_gold > 0) {
+        bag->addItem(kCreditsTemplate, _gold, true);
+        _gold = 0;
+    }
+    _game.module()->area()->add(bag);
+    debug("Creature " + _tag + " left a body bag");
 }
 
 void Creature::updateModelAnimation() {

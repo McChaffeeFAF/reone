@@ -18,6 +18,8 @@
 #include "reone/game/gui/confirmpopup.h"
 
 #include "reone/game/game.h"
+#include "reone/resource/parser/gff/gui.h"
+#include "reone/resource/provider/gffs.h"
 
 #include <algorithm>
 #include <cmath>
@@ -71,8 +73,13 @@ void ConfirmPopup::onGUILoaded() {
     const auto &messageAuthored = _controls.LB_MESSAGE->authoredExtent();
     int topInset = std::max(0, std::min(messageAuthored.top, okAuthored.top));
     rootAuthored.height = std::min(rootAuthored.height, okAuthored.top + okAuthored.height + topInset);
+    _choicesRootExtent = rootAuthored;
     root.setAuthoredExtent(std::move(rootAuthored));
     centerRootInCanvas(kAuthoredCanvasWidth, kAuthoredCanvasHeight);
+    _trimmedRootExtent = root.authoredExtent();
+    _okLabel = _controls.BTN_OK->text().text;
+    _cancelLabel = _controls.BTN_CANCEL->text().text;
+    createThirdButton(topInset);
 
     _messageExtent = _controls.LB_MESSAGE->protoItem().extent();
     _iconSize = std::max(1, static_cast<int>(std::lround(kIconSize * _gui->scale())));
@@ -91,10 +98,76 @@ void ConfirmPopup::onGUILoaded() {
     _gui->addControlToFront(_icon, IGUI::ControlCoordinates::Screen);
 }
 
+void ConfirmPopup::createThirdButton(int bottomInset) {
+    // The authored panel has two button rows. A third one is a copy of the
+    // Cancel button one row further down.
+    auto gff = _presentationResources.gffs.get(_resRef, resource::ResType::Gui);
+    if (!gff) {
+        return;
+    }
+    auto parsed = resource::generated::parseGUI(*gff);
+    auto cancel = std::find_if(parsed.CONTROLS.begin(), parsed.CONTROLS.end(),
+                               [](const auto &control) { return control.TAG == "BTN_CANCEL"; });
+    auto ok = std::find_if(parsed.CONTROLS.begin(), parsed.CONTROLS.end(),
+                           [](const auto &control) { return control.TAG == "BTN_OK"; });
+    if (cancel == parsed.CONTROLS.end() || ok == parsed.CONTROLS.end()) {
+        return;
+    }
+    auto third = *cancel;
+    third.TAG = "BTN_THIRD";
+    third.EXTENT.TOP = cancel->EXTENT.TOP + (cancel->EXTENT.TOP - ok->EXTENT.TOP);
+    auto control = _gui->newControl(ControlType::Button, third.TAG);
+    if (!control) {
+        return;
+    }
+    control->load(third);
+    control->setVisible(false);
+    _thirdButton = std::shared_ptr<Button>(static_cast<Button *>(control.release()));
+    _thirdButton->setOnClick([this]() {
+        auto callback = std::move(_onThird);
+        hide();
+        if (callback) callback();
+    });
+    _gui->addControlToFront(_thirdButton, IGUI::ControlCoordinates::Authored);
+    _choicesRootExtent.height = third.EXTENT.TOP + third.EXTENT.HEIGHT + bottomInset;
+}
+
+void ConfirmPopup::showChoices(const std::string &message, std::vector<Choice> choices) {
+    show(message);
+    std::shared_ptr<Button> buttons[] {_controls.BTN_OK, _controls.BTN_CANCEL, _thirdButton};
+    std::function<void()> *actions[] {&_onConfirm, &_onCancel, &_onThird};
+    for (size_t i = 0; i < 3; ++i) {
+        if (!buttons[i]) {
+            continue;
+        }
+        bool used = i < choices.size();
+        buttons[i]->setVisible(used);
+        if (used) {
+            buttons[i]->setTextMessage(choices[i].label);
+            *actions[i] = std::move(choices[i].action);
+        }
+    }
+    if (choices.size() > 2 && _thirdButton) {
+        _gui->rootControl().setAuthoredExtent(_choicesRootExtent);
+        centerRootInCanvas(kAuthoredCanvasWidth, kAuthoredCanvasHeight);
+    }
+}
+
 void ConfirmPopup::show(const std::string &message, std::shared_ptr<graphics::Texture> icon) {
     _onConfirm = {};
     _onCancel = {};
+    _onThird = {};
     _controls.BTN_CANCEL->setVisible(false);
+    _controls.BTN_OK->setVisible(true);
+    _controls.BTN_OK->setTextMessage(_okLabel);
+    _controls.BTN_CANCEL->setTextMessage(_cancelLabel);
+    if (_thirdButton) {
+        _thirdButton->setVisible(false);
+        if (_gui->rootControl().authoredExtent().height != _trimmedRootExtent.height) {
+            _gui->rootControl().setAuthoredExtent(_trimmedRootExtent);
+            _gui->refreshLayout();
+        }
+    }
     // Reserve a gutter for the icon, if any, before the message is broken
     // into lines.
     bool hasIcon = static_cast<bool>(icon);
@@ -130,6 +203,7 @@ void ConfirmPopup::hide() {
     _visible = false;
     _onConfirm = {};
     _onCancel = {};
+    _onThird = {};
 }
 
 } // namespace game

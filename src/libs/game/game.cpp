@@ -16,6 +16,7 @@
  */
 
 #include "reone/game/game.h"
+#include "reone/game/savedgame.h"
 #include "reone/game/savedruntime.h"
 
 #include <algorithm>
@@ -971,6 +972,17 @@ void Game::tick(float dt) {
         return;
     }
 
+    if (_partyDefeatPending) {
+        _partyDefeatPending = false;
+        info("Game: the party is defeated");
+        if (_partyDefeatHandler) {
+            _partyDefeatHandler();
+        } else {
+            showDeathScreen();
+        }
+    }
+    processAutosaveOnEnter();
+
     if (_screen == Screen::PazaakBoard && _pazaakSession) {
         static constexpr float kPazaakOpponentEventDelay = 0.45f;
         if (_pazaakSession->advanceResultPresentation(dt)) {
@@ -1668,6 +1680,9 @@ bool Game::loadPreparedModule(
             }
 
             info("Module '" + name + "' loaded successfully");
+            if (!initialSaveRestore) {
+                queueAutosaveOnEnter(name);
+            }
 
             if (_loadScreen) {
                 _loadScreen->setProgress(100);
@@ -3285,6 +3300,22 @@ std::shared_ptr<Placeable> Game::newPlaceable(
         gff, identityContext, std::move(sceneName), *this, _services);
 }
 
+std::shared_ptr<Placeable> Game::newPlaceableFromGff(
+    const resource::Gff &gff,
+    const std::string &identity,
+    std::string sceneName) {
+    std::vector<std::shared_ptr<Object>> noObsolete;
+    std::shared_ptr<Placeable> placeable;
+    replaceRuntimeObjectGraph(
+        noObsolete,
+        [&]() {
+            placeable = newPlaceable(std::move(sceneName));
+            placeable->deserialize(gff, SerializedIdentityContext::templateResource(identity));
+        },
+        []() noexcept {});
+    return placeable;
+}
+
 std::shared_ptr<Placeable> Game::newPlaceableFromBlueprint(
     const std::string &resRef,
     std::string sceneName) {
@@ -4221,47 +4252,61 @@ void Game::setCustomToken(int token, std::string value) {
     _customTokens[token] = std::move(value);
 }
 
-static std::string substituteCustomTokensFromMap(
-    std::string str,
-    const std::map<int, std::string> &customTokens) {
-
-    size_t start = 0;
-    while ((start = str.find("<CUSTOM", start)) != std::string::npos) {
-        size_t digitsStart = start + 7;
-        size_t digitsEnd = digitsStart;
-        while (digitsEnd < str.size() && std::isdigit(static_cast<unsigned char>(str[digitsEnd]))) {
-            ++digitsEnd;
-        }
-        if (digitsEnd == digitsStart || digitsEnd >= str.size() || str[digitsEnd] != '>') {
-            start = digitsStart;
-            continue;
-        }
-        int token = 0;
-        try {
-            token = std::stoi(str.substr(digitsStart, digitsEnd - digitsStart));
-        } catch (const std::exception &) {
-            start = digitsEnd + 1;
-            continue;
-        }
-        auto it = customTokens.find(token);
-        if (it == customTokens.end()) {
-            start = digitsEnd + 1;
-            continue;
-        }
-        str.replace(start, digitsEnd - start + 1, it->second);
-        start += it->second.size();
+StringTokenSubject Game::stringTokenSubject() const {
+    StringTokenSubject subject;
+    subject.hour = static_cast<int>(worldTimeOfDay() / (60000u * (minutesPerHour() == 0 ? 5u : minutesPerHour())) % 24);
+    auto player = _party.player();
+    if (!player) {
+        return subject;
     }
-    return str;
+    subject.present = true;
+    subject.fullName = player->name();
+    subject.firstName = player->firstNameText();
+    subject.lastName = player->lastNameText();
+    subject.gender = static_cast<int>(player->gender());
+    subject.goodEvil = player->goodEvil();
+    subject.level = player->attributes().getAggregateLevel();
+    auto &strings = _services.resource.strings;
+    auto strRefText = [&](const std::shared_ptr<TwoDA> &table, int row, const char *column) {
+        if (!table || row < 0 || row >= table->getRowCount()) {
+            return std::string();
+        }
+        int strRef = table->getInt(row, column, -1);
+        return strRef >= 0 ? strings.getText(strRef) : std::string();
+    };
+    auto races = _services.resource.twoDas.get("racialtypes");
+    int race = static_cast<int>(player->racialType());
+    subject.race = strRefText(races, race, "convername");
+    subject.raceLower = strRefText(races, race, "convernamelower");
+    auto classes = _services.resource.twoDas.get("classes");
+    int clazz = static_cast<int>(player->attributes().getEffectiveClass());
+    subject.className = strRefText(classes, clazz, "name");
+    subject.classLower = strRefText(classes, clazz, "lower");
+    return subject;
+}
+
+std::string Game::resolveTokens(const std::string &str, const std::map<int, std::string> &customTokens) const {
+    if (str.find('<') == std::string::npos) {
+        return str;
+    }
+    if (!_stringTokensLoaded) {
+        _stringTokensLoaded = true;
+        if (auto table = _services.resource.twoDas.get("stringtokens")) {
+            _stringTokens.load(*table);
+        }
+    }
+    auto &strings = _services.resource.strings;
+    return _stringTokens.resolve(str, customTokens, stringTokenSubject(), [&strings](int strRef) { return strings.getText(strRef); });
 }
 
 std::string Game::substituteCustomTokens(std::string str) const {
-    return substituteCustomTokensFromMap(std::move(str), _customTokens);
+    return resolveTokens(str, _customTokens);
 }
 
 std::string Game::substituteCustomToken(std::string str, int token, std::string value) const {
     auto customTokens = _customTokens;
     customTokens[token] = std::move(value);
-    return substituteCustomTokensFromMap(std::move(str), customTokens);
+    return resolveTokens(str, customTokens);
 }
 
 void Game::setGlobalBoolean(const std::string &name, bool value) {
@@ -6883,6 +6928,159 @@ HudPresentationServices Game::hudPresentation() const {
         return {id, *_services.gui.k2Guis, *_services.gui.k2Resources};
     }
     return {id, _services.gui.guis, _services.resource};
+}
+
+} // namespace game
+
+} // namespace reone
+
+namespace reone {
+
+namespace game {
+
+// Party death (eval/spec/p1_game.md "Death screen").
+static constexpr int kStrRefPartyKilled = 42351;
+static constexpr int kStrRefNoSavedGames = 42491;
+static constexpr int kStrRefMainMenu = 49466;
+static constexpr int kStrRefLoadLastSave = 49467;
+static constexpr int kStrRefLoadGameList = 49468;
+
+static std::string textOr(resource::IStrings &strings, int strRef, const char *fallback) {
+    std::string text = strings.getText(strRef);
+    return text.empty() ? std::string(fallback) : text;
+}
+
+void Game::showDeathScreen() {
+    if (!_confirmPopup) {
+        _confirmPopup = tryLoadGUI<ConfirmPopup>();
+    }
+    if (!_confirmPopup) {
+        warn("Game: no popup for the death screen; returning to the main menu");
+        openMainMenu();
+        return;
+    }
+    auto &strings = _services.resource.strings;
+    // K1's line adds "Return to Main Menu." on a second line; the buttons
+    // say what happens now.
+    std::string message = textOr(strings, kStrRefPartyKilled, "Your entire party has been killed.");
+    if (auto newline = message.find('\n'); newline != std::string::npos) {
+        message.resize(newline);
+    }
+    setRelativeMouseMode(false);
+    setCursorType(CursorType::Default);
+    _confirmPopup->showChoices(
+        message,
+        {{textOr(strings, kStrRefLoadLastSave, "Load Last Saved Game"),
+          [this]() {
+              if (!loadLastSave()) {
+                  auto &strings = _services.resource.strings;
+                  _confirmPopup->showChoices(
+                      textOr(strings, kStrRefNoSavedGames, "You have no Saved Games."),
+                      {{"OK", [this]() { showDeathScreen(); }}});
+              }
+          }},
+         {textOr(strings, kStrRefLoadGameList, "Go to Load Game List"),
+          [this]() {
+              openMainMenu();
+              if (_saveLoad) {
+                  openSaveLoad(SaveLoadMode::LoadFromMainMenu);
+              }
+          }},
+         {textOr(strings, kStrRefMainMenu, "Main Menu"),
+          [this]() { openMainMenu(); }}});
+}
+
+bool Game::loadLastSave() {
+    auto saves = discoverSavedGames(_path);
+    const SavedGame *latest = nullptr;
+    std::filesystem::file_time_type latestTime;
+    for (const auto &save : saves) {
+        std::error_code ec;
+        auto time = std::filesystem::last_write_time(save.descriptor.directory, ec);
+        if (ec) {
+            continue;
+        }
+        if (!latest || time > latestTime || (time == latestTime && save.slot < latest->slot)) {
+            latest = &save;
+            latestTime = time;
+        }
+    }
+    if (!latest) {
+        return false;
+    }
+    info("Game: loading the last save, slot " + std::to_string(latest->slot));
+    return loadGame(latest->descriptor);
+}
+
+// Autosave on module entry (modulesave.2da; eval/spec/c11_data.md "Autosave").
+static constexpr auto kAutosaveInterval = std::chrono::minutes(15);
+
+AutosaveOnEnter parseAutosaveOnEnter(const std::optional<std::string> &cell) {
+    if (!cell) {
+        return AutosaveOnEnter::Missing;
+    }
+    std::string value = boost::to_lower_copy(*cell);
+    if (value == "force") {
+        return AutosaveOnEnter::Force;
+    }
+    if (value == "no") {
+        return AutosaveOnEnter::No;
+    }
+    if (value == "yes") {
+        return AutosaveOnEnter::Yes;
+    }
+    return AutosaveOnEnter::Missing;
+}
+
+bool shouldAutosaveOnEnter(AutosaveOnEnter mode, bool autosaveOption, bool intervalElapsed) {
+    switch (mode) {
+    case AutosaveOnEnter::Force:
+        return true;
+    case AutosaveOnEnter::No:
+        return false;
+    case AutosaveOnEnter::Yes:
+        return autosaveOption && intervalElapsed;
+    case AutosaveOnEnter::Missing:
+    default:
+        return intervalElapsed;
+    }
+}
+
+void Game::queueAutosaveOnEnter(const std::string &moduleName) {
+    auto table = _services.resource.twoDas.get("modulesave");
+    std::optional<std::string> cell;
+    if (table) {
+        int row = table->indexByLabel(boost::to_lower_copy(moduleName));
+        if (row != -1) {
+            cell = table->getStringOpt(row, "autosaveonenter");
+        }
+    }
+    auto now = std::chrono::steady_clock::now();
+    if (!_lastSaveClock) {
+        // The interval counts from the start of the session.
+        _lastSaveClock = now;
+    }
+    bool elapsed = now - *_lastSaveClock >= kAutosaveInterval;
+    // The AutoSave game option defaults to on; there is no option screen
+    // toggle for it yet.
+    _autosaveOnEnterPending = shouldAutosaveOnEnter(parseAutosaveOnEnter(cell), true, elapsed);
+    if (_autosaveOnEnterPending) {
+        info("Game: autosave queued on entering '" + moduleName + "'");
+    }
+}
+
+void Game::processAutosaveOnEnter() {
+    if (!_autosaveOnEnterPending) {
+        return;
+    }
+    if (saveEligibility(false) != SaveEligibilityReason::None || _nextModule.size() > 0) {
+        return;
+    }
+    _autosaveOnEnterPending = false;
+    auto result = requestAutoSave();
+    if (result.status == SaveStatus::Accepted) {
+        _lastSaveClock = std::chrono::steady_clock::now();
+    }
 }
 
 } // namespace game

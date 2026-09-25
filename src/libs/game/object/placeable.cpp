@@ -23,6 +23,8 @@
 #include "reone/game/combatsounds.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/module.h"
 #include "reone/game/script/runner.h"
 #include "reone/graphics/di/services.h"
 #include "reone/resource/2da.h"
@@ -266,6 +268,12 @@ void Placeable::runOnInvDisturbed(uint32_t triggerrer, InventoryDisturbType type
 void Placeable::signalClosed(uint32_t closer) {
     _open = false;
     _pendingScriptEvents.push_back({PendingScriptEvent::Kind::Closed, closer});
+    // An emptied body bag removes itself.
+    if (_dieWhenEmpty && _items.empty()) {
+        if (auto module = _game.module(); module && module->area()) {
+            module->area()->destroyObject(*this);
+        }
+    }
 }
 
 void Placeable::signalEndDialogue() {
