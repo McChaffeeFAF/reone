@@ -210,7 +210,7 @@ void Reputes::adjustReputation(Faction sourceFaction, Faction targetFaction, int
 }
 
 bool Reputes::getIsEnemy(const Creature &source, const Creature &target) const {
-    return getIsEnemy(source.faction(), target.faction());
+    return getIsEnemy(source.reputationFaction(), target.reputationFaction());
 }
 
 bool Reputes::getIsEnemy(Faction sourceFaction, Faction targetFaction) const {
@@ -218,11 +218,11 @@ bool Reputes::getIsEnemy(Faction sourceFaction, Faction targetFaction) const {
 }
 
 bool Reputes::getIsFriend(const Creature &source, const Creature &target) const {
-    return getReputation(source.faction(), target.faction()) > 50;
+    return getReputation(source.reputationFaction(), target.reputationFaction()) > 50;
 }
 
 bool Reputes::getIsNeutral(const Creature &source, const Creature &target) const {
-    return getReputation(source.faction(), target.faction()) == 50;
+    return getReputation(source.reputationFaction(), target.reputationFaction()) == 50;
 }
 
 } // namespace game

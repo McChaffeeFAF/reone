@@ -179,6 +179,13 @@ public:
     ItemAttributes &itemAttributes() { return _itemAttributes; }
     const ItemAttributes &itemAttributes() const { return _itemAttributes; }
     Faction faction() const { return _faction; }
+
+    /**
+     * Faction used for reputation between creatures: a party member counts
+     * as the player faction whatever its own faction (K2 behaviour; Trask's
+     * template is Neutral). eval/spec/p1_combat.md.
+     */
+    Faction reputationFaction() const;
     int xp() const { return _xp; }
     Alignment alignment() const;
     RacialType racialType() const { return _race; }

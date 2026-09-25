@@ -65,7 +65,7 @@ static bool canBashPlaceable(const Placeable &placeable, const Creature &actor, 
            !placeable.isDead() &&
            !placeable.plotFlag() &&
            !placeable.isNotBlastable() &&
-           reputes.getIsEnemy(actor.faction(), placeable.faction()) &&
+           reputes.getIsEnemy(actor.reputationFaction(), placeable.faction()) &&
            (placeable.hitPoints() > 0 || placeable.currentHitPoints() > 0);
 }
 

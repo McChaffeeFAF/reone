@@ -2575,6 +2575,10 @@ void Creature::runDamagedScript() {
          {script::ArgKind::LastDamager, Variable::ofObject(getLastDamager())}});
 }
 
+Faction Creature::reputationFaction() const {
+    return _game.party().isMember(*this) ? Faction::Player : _faction;
+}
+
 void Creature::awardKillExperience() {
     // K2 behaviour (c11_data.md): a death outside the party that the player
     // faction is hostile to (reputation 10 or less) gives the party the
