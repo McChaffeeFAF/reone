@@ -108,6 +108,7 @@ void writeEntity(ByteWriter &w, const EntityRecord &record) {
         w.f32(s.animTime);
         w.u16(s.animFlags);
         w.f32(s.animSpeed);
+        w.u8(s.animSerial);
     }
     if (f & kFieldVitals) {
         w.i16(s.hp);
@@ -161,6 +162,7 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
         s.animTime = r.f32();
         s.animFlags = r.u16();
         s.animSpeed = r.f32();
+        s.animSerial = r.u8();
         if (s.animTime < 0.0f || s.animTime > 3600.0f || s.animSpeed < 0.0f || s.animSpeed > 100.0f) {
             r.fail();
         }
@@ -342,6 +344,7 @@ bool isClientMessage(MessageType type) {
     case MessageType::SlotRequest:
     case MessageType::Command:
     case MessageType::Bye:
+    case MessageType::SnapshotAck:
         return true;
     default:
         return false;
@@ -360,6 +363,7 @@ bool isHostMessage(MessageType type) {
     case MessageType::Notice:
     case MessageType::ContainerView:
     case MessageType::ReadyCheck:
+    case MessageType::Events:
         return true;
     default:
         return false;
@@ -371,7 +375,7 @@ std::optional<MessageType> peekType(const std::vector<uint8_t> &bytes) {
         return std::nullopt;
     }
     uint8_t value = bytes.front();
-    if (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::ReadyCheck)) {
+    if (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events)) {
         return std::nullopt;
     }
     return static_cast<MessageType>(value);
@@ -405,6 +409,10 @@ const char *messageTypeName(MessageType type) {
         return "container_view";
     case MessageType::ReadyCheck:
         return "ready_check";
+    case MessageType::SnapshotAck:
+        return "snapshot_ack";
+    case MessageType::Events:
+        return "events";
     }
     return "unknown";
 }
@@ -539,6 +547,7 @@ std::vector<uint8_t> encode(const Hello &m) {
     w.str(m.playerName);
     writeFingerprint(w, m.k1);
     writeFingerprint(w, m.k2);
+    w.u64(m.rejoinToken);
     return w.take();
 }
 
@@ -556,6 +565,7 @@ bool decode(const std::vector<uint8_t> &bytes, Hello &out) {
     out.playerName = r.str();
     out.k1 = readFingerprint(r);
     out.k2 = readFingerprint(r);
+    out.rejoinToken = r.u64();
     return finish(r);
 }
 
@@ -567,6 +577,7 @@ std::vector<uint8_t> encode(const Welcome &m) {
     w.u32(m.hostTick);
     w.u16(m.tickRate);
     w.str(m.mode);
+    w.u64(m.rejoinToken);
     return w.take();
 }
 
@@ -579,6 +590,7 @@ bool decode(const std::vector<uint8_t> &bytes, Welcome &out) {
     out.hostTick = r.u32();
     out.tickRate = r.u16();
     out.mode = r.str();
+    out.rejoinToken = r.u64();
     return finish(r) && out.tickRate >= 1 && out.tickRate <= 1000;
 }
 
@@ -702,12 +714,78 @@ std::vector<uint8_t> encode(const Snapshot &m) {
     auto w = begin(MessageType::Snapshot);
     w.u32(m.tick);
     w.u32(m.generation);
-    w.boolean(m.full);
+    w.u32(m.baseTick);
     writeWorld(w, m.worldFields, m.world);
     w.u16(static_cast<uint16_t>(m.entities.size()));
     for (const auto &entity : m.entities) {
         writeEntity(w, entity);
     }
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, Snapshot &out) {
+    if (bytes.size() > kMaxHostMessageBytes) {
+        return false;
+    }
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::Snapshot)) {
+        return false;
+    }
+    out.tick = r.u32();
+    out.generation = r.u32();
+    out.baseTick = r.u32();
+    // A base is an earlier snapshot of the same module visit.
+    if (!r.ok() || out.tick == 0 || out.baseTick >= out.tick) {
+        return false;
+    }
+    out.world = WorldState();
+    if (!readWorld(r, out.worldFields, out.world)) {
+        return false;
+    }
+    uint16_t entityCount = r.u16();
+    if (!r.ok() || entityCount > kMaxEntities) {
+        return false;
+    }
+    out.entities.clear();
+    out.entities.reserve(entityCount);
+    for (uint16_t i = 0; i < entityCount; ++i) {
+        EntityRecord record;
+        if (!readEntity(r, record)) {
+            return false;
+        }
+        out.entities.push_back(std::move(record));
+    }
+    return finish(r);
+}
+
+// SnapshotAck
+
+std::vector<uint8_t> encode(const SnapshotAck &m) {
+    auto w = begin(MessageType::SnapshotAck);
+    w.u32(m.generation);
+    w.u32(m.tick);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, SnapshotAck &out) {
+    if (bytes.size() > kMaxClientMessageBytes) {
+        return false;
+    }
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::SnapshotAck)) {
+        return false;
+    }
+    out.generation = r.u32();
+    out.tick = r.u32();
+    return finish(r) && out.tick != 0;
+}
+
+// Events
+
+std::vector<uint8_t> encode(const EventBatch &m) {
+    auto w = begin(MessageType::Events);
+    w.u32(m.generation);
+    w.u32(m.tick);
     w.u16(static_cast<uint16_t>(m.events.size()));
     for (const auto &event : m.events) {
         w.u8(static_cast<uint8_t>(event.kind));
@@ -731,34 +809,16 @@ std::vector<uint8_t> encode(const Snapshot &m) {
     return w.take();
 }
 
-bool decode(const std::vector<uint8_t> &bytes, Snapshot &out) {
+bool decode(const std::vector<uint8_t> &bytes, EventBatch &out) {
     if (bytes.size() > kMaxHostMessageBytes) {
         return false;
     }
     ByteReader r(bytes, kMaxStringBytes);
-    if (!expect(r, MessageType::Snapshot)) {
+    if (!expect(r, MessageType::Events)) {
         return false;
     }
-    out.tick = r.u32();
     out.generation = r.u32();
-    out.full = r.boolean();
-    out.world = WorldState();
-    if (!readWorld(r, out.worldFields, out.world)) {
-        return false;
-    }
-    uint16_t entityCount = r.u16();
-    if (!r.ok() || entityCount > kMaxEntities) {
-        return false;
-    }
-    out.entities.clear();
-    out.entities.reserve(entityCount);
-    for (uint16_t i = 0; i < entityCount; ++i) {
-        EntityRecord record;
-        if (!readEntity(r, record)) {
-            return false;
-        }
-        out.entities.push_back(std::move(record));
-    }
+    out.tick = r.u32();
     uint16_t eventCount = r.u16();
     if (!r.ok() || eventCount > kMaxEvents) {
         return false;
@@ -1075,6 +1135,8 @@ void mergeEntity(EntityState &dst, const EntityState &src, uint16_t mask) {
         dst.animTime = src.animTime;
         dst.animFlags = src.animFlags;
         dst.animSpeed = src.animSpeed;
+        dst.animSerial = src.animSerial;
+        dst.animSentTick = src.animSentTick;
     }
     if (mask & kFieldVitals) {
         dst.hp = src.hp;
@@ -1100,6 +1162,98 @@ void mergeEntity(EntityState &dst, const EntityState &src, uint16_t mask) {
     }
     if (mask & kFieldTarget) {
         dst.attackTarget = src.attackTarget;
+    }
+}
+
+uint16_t exactDiffEntity(const EntityState &prev, const EntityState &cur) {
+    uint16_t mask = 0;
+    if (prev.type != cur.type || prev.key != cur.key || prev.tag != cur.tag || prev.resref != cur.resref) {
+        mask |= kFieldIdentity;
+    }
+    if (prev.position != cur.position) {
+        mask |= kFieldPosition;
+    }
+    if (prev.facing != cur.facing) {
+        mask |= kFieldFacing;
+    }
+    if (prev.anim != cur.anim || prev.animTime != cur.animTime || prev.animFlags != cur.animFlags ||
+        prev.animSpeed != cur.animSpeed || prev.animSerial != cur.animSerial) {
+        mask |= kFieldAnim;
+    }
+    if (prev.hp != cur.hp || prev.maxHp != cur.maxHp || prev.dead != cur.dead) {
+        mask |= kFieldVitals;
+    }
+    if (prev.rightWeapon != cur.rightWeapon || prev.leftWeapon != cur.leftWeapon || prev.armor != cur.armor ||
+        prev.headgear != cur.headgear) {
+        mask |= kFieldWeapons;
+    }
+    if (prev.open != cur.open || prev.locked != cur.locked) {
+        mask |= kFieldOpenLock;
+    }
+    if (prev.doorState != cur.doorState || prev.doorTransition != cur.doorTransition) {
+        mask |= kFieldDoor;
+    }
+    if (prev.flags != cur.flags) {
+        mask |= kFieldFlags;
+    }
+    if (prev.attackTarget != cur.attackTarget) {
+        mask |= kFieldTarget;
+    }
+    return mask;
+}
+
+uint16_t exactDiffWorld(const WorldState &prev, const WorldState &cur) {
+    uint16_t fields = 0;
+    if (prev.screen != cur.screen) {
+        fields |= kWorldScreen;
+    }
+    if (prev.fadeOpacity != cur.fadeOpacity || prev.fadeColor != cur.fadeColor) {
+        fields |= kWorldFade;
+    }
+    if (prev.movie != cur.movie || prev.movieName != cur.movieName) {
+        fields |= kWorldMovie;
+    }
+    if (prev.cameraType != cur.cameraType || prev.cameraId != cur.cameraId) {
+        fields |= kWorldCamera;
+    }
+    if (prev.conversation != cur.conversation) {
+        fields |= kWorldConversation;
+    }
+    if (!(prev.party == cur.party) || prev.leader != cur.leader) {
+        fields |= kWorldParty;
+    }
+    if (prev.paused != cur.paused || prev.pausedBy != cur.pausedBy) {
+        fields |= kWorldPause;
+    }
+    return fields;
+}
+
+void mergeWorld(WorldState &dst, const WorldState &src, uint16_t mask) {
+    if (mask & kWorldScreen) {
+        dst.screen = src.screen;
+    }
+    if (mask & kWorldFade) {
+        dst.fadeOpacity = src.fadeOpacity;
+        dst.fadeColor = src.fadeColor;
+    }
+    if (mask & kWorldMovie) {
+        dst.movie = src.movie;
+        dst.movieName = src.movieName;
+    }
+    if (mask & kWorldCamera) {
+        dst.cameraType = src.cameraType;
+        dst.cameraId = src.cameraId;
+    }
+    if (mask & kWorldConversation) {
+        dst.conversation = src.conversation;
+    }
+    if (mask & kWorldParty) {
+        dst.party = src.party;
+        dst.leader = src.leader;
+    }
+    if (mask & kWorldPause) {
+        dst.paused = src.paused;
+        dst.pausedBy = src.pausedBy;
     }
 }
 

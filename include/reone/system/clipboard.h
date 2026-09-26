@@ -35,4 +35,10 @@ public:
 
 std::unique_ptr<ClipboardStream> getClipboard();
 
+/** The clipboard's text, or empty when there is none (never throws). */
+std::string clipboardText();
+
+/** Put text on the system clipboard. False when the system refused. */
+bool setClipboardText(const std::string &text);
+
 } // namespace reone

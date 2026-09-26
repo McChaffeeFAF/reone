@@ -33,6 +33,41 @@ enum class SendMode {
     Unreliable // may drop; for state that the next message supersedes
 };
 
+/**
+ * The join-code side of a transport (eval/spec/coop_online.md): the host's
+ * current code, or where a client is in resolving one. Empty for direct
+ * ip:port sessions.
+ */
+struct OnlineStatus {
+    bool online {false};
+    // host: registering, hosted, expired, offline (the service link dropped; retrying)
+    // client: resolving, connecting, connected, failed
+    std::string state;
+    std::string code;   // host: the current code (canonical, no dash)
+    std::string error;  // bad_code, host_full, rate_limited, version, unreachable, server_full, ...
+    std::string detail;
+    std::string service; // host:port of the join-code service
+};
+
+/** What a join-code session needs besides the code. */
+struct OnlineConfig {
+    std::string service;     // --coop-server, "host[:port]"
+    bool relayOnly {false};  // ICE: share and use relay candidates only (TURN-forced tests)
+};
+
+/**
+ * Simulated network trouble for tests (GameNetworkingSockets fake lag and
+ * loss on everything this process sends). All zero: off.
+ */
+struct NetworkSimulation {
+    int lagMs {0};
+    float lossPercent {0.0f};
+    int jitterMs {0};
+};
+
+/** Applies to every GameNetworkingSockets transport in this process, now and later. */
+void setNetworkSimulation(const NetworkSimulation &simulation);
+
 struct TransportStats {
     uint64_t bytesSent {0};
     uint64_t bytesReceived {0};
@@ -59,6 +94,16 @@ public:
     virtual TransportStats stats() const = 0;
     virtual int pingMs(ConnectionId connection) const { return -1; }
     virtual std::string describe() const = 0;
+
+    // Join codes (online transports only)
+
+    virtual OnlineStatus onlineStatus() const { return OnlineStatus(); }
+    /** Host: a new code; the old one stops working at once. */
+    virtual void reissueCode() {}
+    /** Host: a full session refuses joins at the service, before any connection. */
+    virtual void setJoinLocked(bool locked) {}
+    /** How a connection is carried (direct, relayed), for diagnostics. */
+    virtual std::string routeDescription(ConnectionId connection) const { return std::string(); }
 };
 
 /** True when the engine was built with GameNetworkingSockets. */
@@ -71,8 +116,24 @@ bool socketTransportAvailable();
  */
 std::unique_ptr<ITransport> createHostTransport(uint16_t port, int maxClients, std::string &error);
 
+/**
+ * Host a join-code session: register with the service for a code and accept
+ * P2P connections signalled through it (ICE, with a TURN relay fallback).
+ * A port above 0 also listens for direct ip:port joins.
+ */
+std::unique_ptr<ITransport> createOnlineHostTransport(uint16_t port, int maxClients, const OnlineConfig &online,
+                                                      std::string &error);
+
 /** Connect to a host at "ip:port". */
 std::unique_ptr<ITransport> createClientTransport(const std::string &address, std::string &error);
+
+/**
+ * Join by code: resolve it at the service, then connect P2P. Failures to
+ * resolve (bad code, host full, service unreachable) arrive as a
+ * Disconnected event whose reason starts with "service:".
+ */
+std::unique_ptr<ITransport> createCodeClientTransport(const std::string &code, const OnlineConfig &online,
+                                                      std::string &error);
 
 /**
  * Two in-memory transports wired to each other: first is the host, second a

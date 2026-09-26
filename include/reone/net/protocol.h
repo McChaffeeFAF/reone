@@ -21,7 +21,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 2;
+constexpr uint16_t kProtocolVersion = 3;
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -48,7 +48,11 @@ enum class MessageType : uint8_t {
     Bye = 10,          // either way
     Notice = 11,       // host -> client: a line for the player (refusals, who paused)
     ContainerView = 12, // host -> client: a container this client has open, and its contents
-    ReadyCheck = 13    // host -> client: the area-exit ready check
+    ReadyCheck = 13,   // host -> client: the area-exit ready check
+    // N3 (eval/spec/coop_online.md): snapshots travel unreliably, deltas
+    // against the last one the client acknowledged; events stay reliable.
+    SnapshotAck = 14,  // client -> host, unreliable: the newest snapshot the client holds
+    Events = 15        // host -> client, reliable: one tick's VFX and projectile events
 };
 
 /** Message types a host accepts from a client. Anything else is a violation. */
@@ -92,6 +96,10 @@ struct Hello {
     std::string playerName;
     Fingerprint k1;
     Fingerprint k2;
+    // The token a previous Welcome gave this player, 0 on a first join. A
+    // reconnect presenting it replaces a connection the host still thinks
+    // is alive, and gets the same companion back.
+    uint64_t rejoinToken {0};
 };
 
 struct Welcome {
@@ -99,6 +107,7 @@ struct Welcome {
     uint32_t hostTick {0};
     uint16_t tickRate {30};
     std::string mode;
+    uint64_t rejoinToken {0}; // for Hello::rejoinToken after a drop
 };
 
 enum class RejectReason : uint8_t {
@@ -199,6 +208,8 @@ struct EntityState {
     float animTime {0.0f};
     uint16_t animFlags {0}; // scene::AnimationFlags of the playing channel
     float animSpeed {1.0f};
+    uint8_t animSerial {0}; // changes whenever the host (re)starts the clip, so a restart is never mistaken for a resend
+    uint32_t animSentTick {0}; // host bookkeeping, not on the wire: the tick animTime was taken at
     int16_t hp {0};
     int16_t maxHp {0};
     bool dead {false};
@@ -287,13 +298,33 @@ struct NetEvent {
     uint8_t flags {0};
 };
 
+/**
+ * The replicated state at one host tick, as a delta against the snapshot
+ * of baseTick the client acknowledged (0: against nothing, a full one).
+ * Sent unreliably: a lost one is superseded by the next, and the host keeps
+ * sending against the last acknowledged base until a newer ack arrives.
+ */
 struct Snapshot {
     uint32_t tick {0};
     uint32_t generation {0};
-    bool full {false};
+    uint32_t baseTick {0};
     uint16_t worldFields {0};
     WorldState world;
     std::vector<EntityRecord> entities;
+
+    bool full() const { return baseTick == 0; }
+};
+
+/** Client -> host: the newest snapshot the client has decoded and keeps as a base. */
+struct SnapshotAck {
+    uint32_t generation {0};
+    uint32_t tick {0};
+};
+
+/** The events of one host tick, sent reliably next to its snapshot. */
+struct EventBatch {
+    uint32_t generation {0};
+    uint32_t tick {0};
     std::vector<NetEvent> events;
 };
 
@@ -442,6 +473,8 @@ std::vector<uint8_t> encode(const Bye &message);
 std::vector<uint8_t> encode(const Notice &message);
 std::vector<uint8_t> encode(const ContainerView &message);
 std::vector<uint8_t> encode(const ReadyCheck &message);
+std::vector<uint8_t> encode(const SnapshotAck &message);
+std::vector<uint8_t> encode(const EventBatch &message);
 
 // Decoding: false for anything malformed; the output is then unspecified.
 
@@ -458,11 +491,26 @@ bool decode(const std::vector<uint8_t> &bytes, Bye &out);
 bool decode(const std::vector<uint8_t> &bytes, Notice &out);
 bool decode(const std::vector<uint8_t> &bytes, ContainerView &out);
 bool decode(const std::vector<uint8_t> &bytes, ReadyCheck &out);
+bool decode(const std::vector<uint8_t> &bytes, SnapshotAck &out);
+bool decode(const std::vector<uint8_t> &bytes, EventBatch &out);
 
 // Entity deltas
 
 /** Fields of cur that differ from prev beyond the replication tolerances. */
 uint16_t diffEntity(const EntityState &prev, const EntityState &cur);
+
+/**
+ * Fields of cur that differ from prev at all (the anim serial included).
+ * For states that only ever change by whole fields a host sent, such as
+ * two decoded snapshots.
+ */
+uint16_t exactDiffEntity(const EntityState &prev, const EntityState &cur);
+
+/** World fields of cur that differ from prev at all. */
+uint16_t exactDiffWorld(const WorldState &prev, const WorldState &cur);
+
+/** Copy the world fields named in mask from src into dst. */
+void mergeWorld(WorldState &dst, const WorldState &src, uint16_t mask);
 
 /** Copy the fields named in mask from src into dst. */
 void mergeEntity(EntityState &dst, const EntityState &src, uint16_t mask);
