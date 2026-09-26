@@ -17,6 +17,8 @@
 
 #include "reone/game/gui/conversation.h"
 
+#include "reone/game/conversationleader.h"
+
 #include "reone/audio/di/services.h"
 #include "reone/audio/mixer.h"
 #include "reone/graphics/animation.h"
@@ -370,6 +372,7 @@ void Conversation::end(bool normal) {
         if (auto owner = ownerRef.resolve()) {
             owner->setIsInConversation(false);
         }
+        switchBackAfterConversation(_game);
     }
 }
 

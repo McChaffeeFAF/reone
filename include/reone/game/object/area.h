@@ -164,6 +164,14 @@ public:
     // Presentation-active module transitions, for the destination banner.
     // Read-only: no tenants, scripts or transitions are touched.
     std::vector<TransitionPortal> transitionPresentationPortals() const;
+
+    /**
+     * An area transition is refused while any party member is down. The
+     * refusal runs k_trg_transfail as the creature that tried to leave.
+     *
+     * @return true if the transition must not happen
+     */
+    bool refuseTransitionWhilePartyIsDown(const Object &activator);
     glm::vec3 getSelectableScreenCoords(const std::shared_ptr<Object> &object, const glm::mat4 &projection, const glm::mat4 &view) const;
 
     const CameraStyle &camStyleDefault() const { return _camStyleDefault; }
