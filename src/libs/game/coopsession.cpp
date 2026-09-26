@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 
 #include <boost/algorithm/string.hpp>
 
@@ -25,6 +26,7 @@
 #include "reone/game/visualeffects.h"
 #include "reone/net/fingerprint.h"
 #include "reone/resource/dialog.h"
+#include "reone/resource/gff.h"
 #include "reone/resource/provider/dialogs.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
@@ -977,7 +979,33 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
         }
     }
     auto type = static_cast<ObjectType>(s.type);
-    if (!object && !s.resref.empty() && (type == ObjectType::Creature || type == ObjectType::Placeable)) {
+    if (!object && type == ObjectType::Placeable && s.resref.rfind(kAppearancePrefix, 0) == 0) {
+        // A placeable the host built in code (a body bag): build the same shell.
+        int appearance = 0;
+        try {
+            appearance = std::stoi(s.resref.substr(std::strlen(kAppearancePrefix)));
+        } catch (const std::exception &) {
+            appearance = -1;
+        }
+        if (appearance >= 0 && appearance < 100000) {
+            auto gff = resource::Gff::Builder()
+                           .field(resource::Gff::Field::newCExoString("Tag", s.tag))
+                           .field(resource::Gff::Field::newDword("Appearance", static_cast<uint32_t>(appearance)))
+                           .field(resource::Gff::Field::newByte("Useable", 1))
+                           .field(resource::Gff::Field::newByte("HasInventory", 1))
+                           .field(resource::Gff::Field::newFloat("Bearing", s.facing))
+                           .field(resource::Gff::Field::newFloat("X", s.position.x))
+                           .field(resource::Gff::Field::newFloat("Y", s.position.y))
+                           .field(resource::Gff::Field::newFloat("Z", s.position.z))
+                           .build();
+            if (auto placeable = _game.newPlaceableFromGff(*gff, "coopshell")) {
+                module->area()->add(placeable);
+                object = placeable;
+                replica.spawned = true;
+                ++_unmatchedSpawns;
+            }
+        }
+    } else if (!object && !s.resref.empty() && (type == ObjectType::Creature || type == ObjectType::Placeable)) {
         // Created at runtime on the host: spawn our own copy from the same
         // template. Its spawn script does not run (a client runs no scripts).
         auto location = std::make_shared<Location>(glm::vec3(s.position.x, s.position.y, s.position.z), s.facing);

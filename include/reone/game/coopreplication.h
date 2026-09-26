@@ -20,6 +20,9 @@ class Object;
  * state directly, because the setters a simulation uses also run the rules
  * (death handling, door events) that only the host may run.
  */
+/** Template field of a placeable that has none: "@appearance:<placeables.2da row>". */
+constexpr const char *kAppearancePrefix = "@appearance:";
+
 class CoopReplication {
 public:
     /** Host: one object's replicated state. */

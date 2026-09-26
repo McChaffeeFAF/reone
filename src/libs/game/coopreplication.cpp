@@ -130,6 +130,11 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
     }
     case ObjectType::Placeable: {
         auto &placeable = static_cast<const Placeable &>(object);
+        if (s.resref.empty()) {
+            // Built in code (a body bag): no template to name, so the client
+            // builds its own from the appearance row.
+            s.resref = kAppearancePrefix + std::to_string(placeable.appearance());
+        }
         s.open = placeable.isOpen();
         s.locked = placeable.isLocked();
         s.hp = clamp16(placeable.currentHitPoints());

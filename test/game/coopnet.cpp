@@ -9,6 +9,7 @@
 #include "reone/game/action.h"
 #include "reone/game/coopcommand.h"
 #include "reone/game/coopidmap.h"
+#include "reone/game/coopreplication.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
@@ -19,6 +20,7 @@
 #include "reone/game/party.h"
 #include "reone/game/script/runner.h"
 #include "reone/net/protocol.h"
+#include "reone/resource/gff.h"
 #include "reone/net/transport.h"
 #include "reone/scene/collision.h"
 
@@ -523,6 +525,28 @@ TEST_F(CoopSessionTest, snapshots_start_full_then_carry_only_changes) {
         removed |= record.state.id == _sith->id() && record.fields == net::kFieldRemoved;
     }
     EXPECT_TRUE(removed);
+}
+
+TEST_F(CoopSessionTest, placeables_built_in_code_travel_by_appearance) {
+    // Built in code, as a body bag is: no template.
+    auto bag = _game->newPlaceable();
+    bag->setTag("Body Bag");
+    ASSERT_TRUE(bag->blueprintResRef().empty());
+    _area->add(bag);
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    bool found = false;
+    for (auto &record : snapshots[0].entities) {
+        if (record.state.id == bag->id()) {
+            found = true;
+            EXPECT_EQ(std::string(kAppearancePrefix) + std::to_string(bag->appearance()), record.state.resref);
+        }
+    }
+    EXPECT_TRUE(found);
 }
 
 TEST_F(CoopSessionTest, malformed_traffic_gets_a_client_kicked) {
