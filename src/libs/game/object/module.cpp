@@ -707,6 +707,10 @@ void Module::onDoorClick(const std::shared_ptr<Door> &door) {
             door->onFailToOpen(*partyLeader);
             return;
         }
+        // Co-op: the exit starts the party's ready check.
+        if (auto *coop = _game.coop(); coop && coop->interceptTransition(door->linkedToModule(), door->linkedTo(), 0, partyLeader->id())) {
+            return;
+        }
         _game.scheduleModuleTransition(door->linkedToModule(), door->linkedTo());
         return;
     }
@@ -1020,6 +1024,9 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
 bool Module::handleKeyDown(const input::KeyEvent &event) {
     switch (event.code) {
     case input::KeyCode::Space: {
+        if (auto *coop = _game.coop(); coop && coop->handlePauseKey()) {
+            return true;
+        }
         bool paused = !_game.isPaused();
         _game.setPaused(paused);
         return true;

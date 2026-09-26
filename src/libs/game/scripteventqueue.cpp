@@ -19,6 +19,7 @@
 
 #include <algorithm>
 
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
@@ -129,6 +130,10 @@ size_t ScriptEventQueue::runDue() {
 static void dispatchSpellCastAt(Game &game, Object &target, const Event &event) {
     std::string script;
     if (auto creature = dyn_cast<Creature>(&target)) {
+        auto *coop = game.coop();
+        if (coop && coop->isPlayerControlled(creature->id())) {
+            return; // no AI reaction for a co-op player's companion
+        }
         script = creature->getOnSpellAt();
     } else if (auto door = dyn_cast<Door>(&target)) {
         script = door->getOnSpellCastAt();

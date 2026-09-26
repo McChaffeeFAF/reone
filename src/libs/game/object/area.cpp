@@ -17,6 +17,8 @@
 
 #include "reone/game/object/area.h"
 
+#include "reone/game/coopsession.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1944,6 +1946,12 @@ void Area::checkTriggersIntersection(const std::shared_ptr<Object> &triggerrer, 
         trigger->markDebugEntered();
 
         if (transition) {
+            // Co-op: the exit starts the party's ready check.
+            if (auto *coop = _game.coop(); coop && coop->interceptTransition(trigger->linkedToModule(), trigger->linkedTo(),
+                                                                              trigger->hasClickScript() ? trigger->id() : 0,
+                                                                              triggerrer->id())) {
+                return;
+            }
             if (trigger->hasClickScript()) {
                 // An authored OnClick takes the transition in its own way.
                 trigger->runClickScript(triggerrer->id());
@@ -1972,9 +1980,11 @@ void Area::updateHeartbeat(float dt) {
         if (!_onHeartbeat.empty()) {
             _game.scriptRunner().run(_onHeartbeat, _id);
         }
+        auto *coop = _game.coop();
         for (auto &object : _objects) {
             std::string heartbeat(object->getOnHeartbeat());
-            if (!heartbeat.empty()) {
+            // A companion a co-op client controls is not AI-driven.
+            if (!heartbeat.empty() && !(coop && coop->isPlayerControlled(object->id()))) {
                 _game.scriptRunner().run(heartbeat, object->id());
             }
             // Confusion, fear and psychic static run their statescripts.2da

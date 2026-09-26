@@ -26,6 +26,14 @@ namespace reone {
 
 namespace game {
 
+void OpenContainerAction::openAt() {
+    if (_onReached) {
+        _onReached(_object);
+    } else {
+        _game.openContainer(_object);
+    }
+}
+
 void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
     // A body that decayed into a body bag is gone; the click is void.
     if (!_object || !_object->isRuntimeLive() || !isa<Creature>(actor)) {
@@ -42,7 +50,7 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
     auto &creatureActor = cast<Creature>(actor);
     bool reached = creatureActor.navigateTo(_object->position(), true, kDefaultMaxObjectDistance, dt);
     if (reached) {
-        _game.openContainer(_object);
+        openAt();
         complete();
         return;
     }
@@ -53,7 +61,7 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
         constexpr float kUnreachableLootDistance = 4.0f;
         if (creatureActor.getSquareDistanceTo(glm::vec2(_object->position())) <=
             kUnreachableLootDistance * kUnreachableLootDistance) {
-            _game.openContainer(_object);
+            openAt();
         }
         creatureActor.setMovementType(Creature::MovementType::None);
         complete();

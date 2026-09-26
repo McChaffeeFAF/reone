@@ -969,6 +969,31 @@ void Object::faceAwayFrom(const Object &other) {
     updateTransform();
 }
 
+bool Object::moveDropableItemTo(uint32_t itemId, Object &other) {
+    auto it = std::find_if(_items.begin(), _items.end(), [itemId](const auto &item) {
+        return item && item->id() == itemId;
+    });
+    if (it == _items.end() || !(*it)->isDropable()) {
+        return false;
+    }
+    std::shared_ptr<Item> item(*it);
+    _items.erase(it);
+    if (Creature *creature = dyn_cast<Creature>(this)) {
+        creature->itemAttributes().removeItem(item);
+    }
+    if (_game.party().isMember(other) && item->isCredits()) {
+        _game.party().giveGold(item->stackSize());
+        item->setOwner(0);
+        _game.destroyRuntimeObjectGraph(item);
+    } else {
+        std::string tag = item->tag();
+        item->setOwner(0);
+        other.addItem(item);
+        raisePartyItemEvents(_game, tag, item, this, &other);
+    }
+    return true;
+}
+
 void Object::moveDropableItemsTo(Object &other) {
     bool otherInParty = _game.party().isMember(other);
     for (auto it = _items.begin(); it != _items.end();) {

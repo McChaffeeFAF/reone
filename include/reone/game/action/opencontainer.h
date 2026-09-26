@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <functional>
+
 #include "../action.h"
 
 namespace reone {
@@ -41,8 +43,18 @@ public:
 
     const std::shared_ptr<Object> &object() const { return _object; }
 
+    /**
+     * Co-op host: a client's creature reached the container. The client
+     * opens its own screen, so the host's screen stays as it is.
+     */
+    using ReachedHandler = std::function<void(const std::shared_ptr<Object> &container)>;
+    void setOnReached(ReachedHandler handler) { _onReached = std::move(handler); }
+
 private:
     std::shared_ptr<Object> _object;
+    ReachedHandler _onReached;
+
+    void openAt();
 };
 
 } // namespace game

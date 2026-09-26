@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <set>
 
 #include <boost/algorithm/string.hpp>
 
@@ -24,6 +26,10 @@
 #include "reone/game/object/placeable.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
+#include "reone/resource/dialog.h"
+#include "reone/resource/provider/dialogs.h"
+#include "reone/resource/provider/scripts.h"
+#include "reone/script/program.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
@@ -183,23 +189,55 @@ net::CommandReject validateCoopCommand(
             if (door->isStatic()) {
                 return CommandReject::TargetInvalid;
             }
-            // An area transition needs the whole party's ready check (N2).
+            // An area exit: the whole party's ready check (design item 8).
             if (!door->linkedToModule().empty() && door->getOnOpen().empty()) {
-                return CommandReject::NotSupported;
+                targets.use = CoopUse::Transition;
             }
             return CommandReject::None;
         }
         if (command.type == CommandType::OpenDoor) {
             return CommandReject::TargetInvalid;
         }
+        auto talk = [&](const Object &object) {
+            // Design, "Store and minigame prompts": the host leads
+            // conversations; a store or minigame NPC offers its own prompt.
+            if (coopDialogOffersStoreOrMinigame(game, object.conversation())) {
+                return CommandReject::StoreUnavailable;
+            }
+            return CommandReject::HostLeadsConversation;
+        };
         if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
-            if (!creature->isDead() && !game.party().isMember(*creature) &&
-                game.services().game.reputes.getIsEnemy(*actor, *creature)) {
+            if (creature->isDead()) {
+                // Loot on the body (design items 14-15).
+                bool loot = std::any_of(creature->items().begin(), creature->items().end(), [](const auto &item) {
+                    return item && item->isDropable();
+                });
+                if (!loot) {
+                    return CommandReject::TargetInvalid;
+                }
+                targets.use = CoopUse::Container;
+                return CommandReject::None;
+            }
+            if (!game.party().isMember(*creature) && game.services().game.reputes.getIsEnemy(*actor, *creature)) {
                 return CommandReject::None; // using a hostile is attacking it
             }
+            if (!creature->conversation().empty()) {
+                return talk(*creature);
+            }
+            return CommandReject::NotSupported;
         }
-        // Containers, loot and conversations need a client-side screen or
-        // the host-led store/minigame prompt; not in the MVP.
+        if (auto placeable = std::dynamic_pointer_cast<Placeable>(targets.target)) {
+            if (placeable->hasInventory()) {
+                if (placeable->isLocked()) {
+                    return CommandReject::TargetInvalid; // open it with Security first
+                }
+                targets.use = CoopUse::Container;
+                return CommandReject::None;
+            }
+            if (!placeable->conversation().empty()) {
+                return talk(*placeable);
+            }
+        }
         return CommandReject::NotSupported;
     }
 
@@ -289,6 +327,9 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
 
     case CommandType::OpenDoor:
     case CommandType::UseObject: {
+        if (targets.use != CoopUse::Normal) {
+            break; // containers and exits: the session carries them out
+        }
         if (auto door = std::dynamic_pointer_cast<Door>(targets.target)) {
             if (!door->isOpen()) {
                 actor->clearAllActions();
@@ -346,6 +387,66 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         break;
     }
     }
+}
+
+bool coopDialogOffersStoreOrMinigame(Game &game, const std::string &dialogResRef) {
+    // Routine numbers of the K1 script table (nwscript): OpenStore 378,
+    // PlayPazaak 364, StartNewModule 509.
+    static constexpr int kOpenStore = 378;
+    static constexpr int kPlayPazaak = 364;
+    static constexpr int kStartNewModule = 509;
+    static std::map<std::string, bool> cache;
+    if (dialogResRef.empty()) {
+        return false;
+    }
+    auto key = boost::to_lower_copy(dialogResRef);
+    auto cached = cache.find(key);
+    if (cached != cache.end()) {
+        return cached->second;
+    }
+    bool offers = false;
+    try {
+        auto dialog = game.services().resource.dialogs.get(key);
+        std::set<std::string> scripts;
+        if (dialog) {
+            for (const auto *nodes : {&dialog->entries, &dialog->replies}) {
+                for (const auto &node : *nodes) {
+                    if (!node.script.empty()) {
+                        scripts.insert(boost::to_lower_copy(node.script));
+                    }
+                    if (!node.script2.empty()) {
+                        scripts.insert(boost::to_lower_copy(node.script2));
+                    }
+                }
+            }
+        }
+        for (const auto &name : scripts) {
+            auto program = game.services().resource.scripts.get(name);
+            if (!program) {
+                continue;
+            }
+            bool minigameModule = false;
+            for (const auto &instruction : program->instructions()) {
+                if (instruction.type == script::InstructionType::CONSTS) {
+                    auto value = boost::to_lower_copy(instruction.strValue);
+                    minigameModule = minigameModule || (value.size() > 2 && value.compare(value.size() - 2, 2, "mg") == 0);
+                } else if (instruction.type == script::InstructionType::ACTION) {
+                    if (instruction.routine == kOpenStore || instruction.routine == kPlayPazaak ||
+                        (instruction.routine == kStartNewModule && minigameModule)) {
+                        offers = true;
+                        break;
+                    }
+                }
+            }
+            if (offers) {
+                break;
+            }
+        }
+    } catch (const std::exception &) {
+        offers = false;
+    }
+    cache[key] = offers;
+    return offers;
 }
 
 bool CoopRateLimiter::allow(uint64_t tick, int tickRate, int perSecond) {

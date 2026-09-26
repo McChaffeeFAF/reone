@@ -19,6 +19,8 @@
 
 #include "reone/game/game.h"
 
+#include "reone/game/coopsession.h"
+
 #include "reone/game/gui/hud.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
@@ -195,6 +197,10 @@ bool Game::dispatchKeyAction(KeyAction action) {
         openInGameMenu(InGameMenuTab::Options);
         return true;
     case KeyAction::PauseKey:
+        // Co-op: anyone pauses for everyone, shown with who paused.
+        if (_coop && _coop->handlePauseKey()) {
+            return true;
+        }
         setPaused(!isPaused());
         return true;
     case KeyAction::TargetLeftAct:

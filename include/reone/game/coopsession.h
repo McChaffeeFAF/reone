@@ -18,6 +18,7 @@
 #include "reone/net/transport.h"
 
 #include "coopcommand.h"
+#include "coopflow.h"
 #include "coopidmap.h"
 #include "visualeffectpresenter.h"
 
@@ -52,6 +53,11 @@ struct CoopConfig {
     net::Fingerprint k1;
     net::Fingerprint k2;
     int maxClients {2}; // Story Mode: the host plus two companions
+    // Host options (CO-OP_DESIGN.md)
+    bool hostOnlyTransitions {false}; // only the host's exit moves the party
+    bool noPause {false};             // "No pause in co-op"
+    float pauseCooldown {0.0f};       // seconds between one player's pauses
+    float enemyScaling {1.0f};        // strength of the per-player enemy curve; 0 off
 };
 
 /** What the command line asks for: --host, --join, --coop-mode and friends. */
@@ -65,6 +71,10 @@ struct CoopLaunch {
     std::filesystem::path gamePath;
     std::filesystem::path k2Path; // empty unless --k2game
     std::filesystem::path executablePath;
+    bool hostOnlyTransitions {false};
+    bool noPause {false};
+    float pauseCooldown {0.0f};
+    float enemyScaling {1.0f};
 };
 
 /** A join request as the host's Accept/Decline prompt would show it. */
@@ -121,8 +131,39 @@ public:
     void onVisualEffectBegin(const std::shared_ptr<VisualEffectPresenter::Request> &request);
     /** Host: a projectile left a weapon. */
     void onProjectileFired(const Creature &attacker, const Object &target, bool offhand, bool miss);
+    /** Host: a movie started; clients play the same one from their install. */
+    void onMovieStarted(const std::string &name);
+
+    /**
+     * The pause key (design, "Pause"): any player pauses for everyone and any
+     * player resumes. A client asks the host. True when co-op handled it.
+     */
+    bool handlePauseKey();
+
+    /**
+     * Host: a player-initiated area exit (a transition trigger the leader
+     * walked into, a transition door clicked). With clients present it
+     * starts or joins the ready check instead, and returns true; the party
+     * moves when the check passes. False: go ahead as single-player does.
+     */
+    bool interceptTransition(const std::string &module, const std::string &entry, uint32_t clickTrigger, uint32_t triggerer);
+
+    /** Host: damage an enemy deals, scaled for the number of players. */
+    int scaleEnemyDamage(const Object *attacker, const Object &target, int amount) const;
+
+    /** Client: the container screen's buttons. True when the client handled them. */
+    bool clientContainerTakeAll();
+    bool clientContainerClose();
+    bool clientContainerView() const { return isClient() && _clientViewing != 0; }
 
     void setJoinApprover(CoopJoinApprover approver) { _approver = std::move(approver); }
+
+    /**
+     * Host: a connected client controls this creature, so the party AI must
+     * leave it alone (no follow, no combat orders). False once the client
+     * drops: the AI takes the companion over until the player rejoins.
+     */
+    bool isPlayerControlled(uint32_t creatureId) const;
 
     /**
      * Carry out the area's pending object removals now. Area::update does it
@@ -146,6 +187,15 @@ public:
     boost::json::object dumpJson() const;
     /** Last command result the host sent for a sequence number. */
     const net::CommandResult *commandResult(uint32_t seq) const;
+
+    /** Answer the running ready check (host or client). False when none runs. */
+    bool answerReady(bool ready);
+    /** Host: move the party now. */
+    bool forceTransition();
+    /** Client: a session request (Ready, Pause, TakeItem, CloseContainer, PickSlot). */
+    uint32_t submitRequest(net::CommandType type, uint32_t target, int32_t param, const std::string &item = std::string());
+    /** Client: host id of the local copy of an item in the open container. */
+    uint32_t hostItemId(uint32_t localItemId) const;
 
 private:
     struct HostClient {
@@ -172,6 +222,12 @@ private:
         uint64_t snapshotBytes {0};
         uint64_t maxSnapshotBytes {0};
         uint64_t fullSnapshotBytes {0};
+        uint32_t viewing {0}; // container this client has open
+        std::vector<net::ContainerItem> viewSent;
+        uint32_t insideExit {0}; // transition trigger the client's creature stands in
+        uint32_t readySent {0};  // ready check id + state last sent
+        net::ReadyState readyStateSent {net::ReadyState::Idle};
+        uint16_t readySecondsSent {0};
     };
 
     struct Replica {
@@ -199,6 +255,34 @@ private:
     uint32_t _generation {0};
     const void *_hostModule {nullptr};
     std::map<uint32_t, std::string> _hostKeys; // host id -> load key
+    /** Players who dropped: name -> the companion tag they get back on rejoin. */
+    std::map<std::string, std::string> _reservations;
+    // Ready check (area exits)
+    CoopReadyCheck _ready;
+    uint32_t _nextReadyId {1};
+    struct PendingExit {
+        std::string module;
+        std::string entry;
+        uint32_t clickTrigger {0};
+        uint32_t triggerer {0};
+    };
+    PendingExit _pendingExit;
+    bool _hostReadyPrompted {false};
+    uint32_t _readyOutcomeSent {0};
+    // Pause
+    std::string _pausedBy;
+    bool _lastPaused {false};
+    bool _shownPause {false};
+    std::string _shownPausedBy;
+    CoopPauseCooldown _pauseCooldown;
+    // Enemy scaling: creature id -> base hit points before scaling, and the factor applied
+    struct Scaled {
+        int base {0};
+        float factor {1.0f};
+    };
+    std::map<uint32_t, Scaled> _scaled;
+    int _scalePlayers {1};
+    CoopEnemyScale _scale;
     std::vector<net::NetEvent> _pendingEvents;
     struct HostVfx {
         uint32_t handle {0};
@@ -226,6 +310,7 @@ private:
     bool _moduleLoaded {false};
     std::map<std::string, uint32_t> _localKeys; // load key -> local id
     std::map<uint32_t, std::string> _localKeyById;
+    std::map<uint32_t, uint32_t> _carried; // host id -> local party creature from the previous module
     NetIdMap _ids;
     std::map<uint32_t, Replica> _replicas; // host id -> replica
     std::deque<net::Snapshot> _snapshots;
@@ -243,7 +328,16 @@ private:
     uint32_t _idsEqual {0};
     uint32_t _idsBoundByKey {0};
     uint32_t _hostMessageViolations {0};
-    std::string _lastBarkText;
+    std::string _replicaDialog;
+    net::ReadyCheck _clientReady;
+    bool _clientReadyAnswered {false};
+    uint32_t _clientReadyPrompted {0};
+    uint32_t _clientViewing {0}; // host id of the container this client has open
+    std::map<uint32_t, uint32_t> _clientItems; // local item id -> host item id
+    net::SlotStatus _lastSlotStatus {net::SlotStatus::Waiting};
+    std::string _hostMovieName;
+    std::string _lastNotice;
+    std::deque<std::string> _notices;
 
     // Host
     void hostHandleConnected(const net::TransportEvent &event);
@@ -253,6 +347,33 @@ private:
     void hostReject(HostClient &client, net::RejectReason reason, const std::string &detail);
     void hostViolation(HostClient &client, const std::string &what);
     void hostUpdateSlots();
+    bool isReservedForOther(const std::string &tag, const std::string &name) const;
+    void hostTakeControl(Creature &creature);
+    int hostPlayerCount() const;
+    bool showsPrompts() const;
+    void bark(const std::string &text, float duration);
+    float hostNow() const;
+
+    // N2 flows (coopflows.cpp)
+    net::CommandReject hostSessionCommand(HostClient &client, const net::Command &command, bool &handled);
+    void hostCarryOutUse(HostClient &client, const net::Command &command, const CoopCommandTargets &targets);
+    void hostOpenContainer(uint32_t clientId, const std::shared_ptr<Object> &container, uint32_t actor);
+    void hostUpdateContainers();
+    void hostSendContainer(HostClient &client, bool open);
+    void hostStartReadyCheck(uint32_t initiator, const PendingExit &exit);
+    void hostUpdateReadyCheck();
+    void hostSendReady(HostClient &client, bool force);
+    void hostPromptReady();
+    void hostCheckClientExits();
+    void hostUpdatePause();
+    void hostUpdateScaling();
+    void hostNotice(HostClient &client, net::NoticeKind kind, const std::string &text);
+    std::vector<CoopReadyCheck::Player> hostReadyPlayers() const;
+    void clientHandleContainer(const net::ContainerView &view);
+    void clientHandleReady(const net::ReadyCheck &check);
+    void clientPromptReady();
+    void clientHandleNotice(const net::Notice &notice);
+    void clientShowRejection(const net::CommandResult &result);
     void hostSendModuleInfo(HostClient &client);
     void hostDetectModuleChange();
     std::map<uint32_t, net::EntityState> hostCaptureEntities() const;
@@ -273,6 +394,11 @@ private:
     void clientRetireUnbound();
     void clientMirrorParty();
     void clientUpdateProjectiles(float dt);
+    void clientShowConversation(const net::ConversationState &conversation);
+    void clientShowMovie();
+    void clientShowPause();
+    void clientCloseContainerScreen(bool silent);
+    void showNotice(net::NoticeKind kind, const std::string &text);
 };
 
 /**

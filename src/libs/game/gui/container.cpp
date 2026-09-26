@@ -24,6 +24,7 @@
 
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/placeable.h"
@@ -149,6 +150,9 @@ void ContainerGUI::populateItems(Object &source, bool onlyDropable, bool skipCre
 
 void ContainerGUI::open(std::shared_ptr<Object> container) {
     _controls.BTN_GIVEITEMS->setTextMessage(_giveItemMsg);
+    // A co-op client has no party inventory of its own to give from.
+    auto *coop = _game.coop();
+    _controls.BTN_GIVEITEMS->setVisible(!(coop && coop->isClient()));
     _container = container;
     _mode = Mode::ContainerToPlayer;
     populateItems(*container, /*onlyDropable=*/true, /*skipCredits=*/false);
@@ -168,6 +172,10 @@ Object &ContainerGUI::container() const {
 }
 
 void ContainerGUI::close() {
+    // A co-op client tells the host, which owns the container.
+    if (auto *coop = _game.coop(); coop && coop->clientContainerClose()) {
+        return;
+    }
     // Leaving the screen shuts the container; its OnClosed runs in the tick.
     if (auto container = _container.resolve()) {
         if (auto placeable = dyn_cast<Placeable>(container)) {
@@ -180,6 +188,9 @@ void ContainerGUI::close() {
 }
 
 void ContainerGUI::switchMode() {
+    if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        return;
+    }
     switch (_mode) {
     case Mode::ContainerToPlayer: {
         _mode = Mode::PlayerToContainer;
@@ -202,6 +213,10 @@ void ContainerGUI::switchMode() {
 }
 
 void ContainerGUI::takeAll() {
+    // A co-op client asks the host: the first request for an item wins.
+    if (auto *coop = _game.coop(); coop && coop->clientContainerTakeAll()) {
+        return;
+    }
     transferItemsToPlayer();
 }
 

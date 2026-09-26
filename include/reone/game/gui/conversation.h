@@ -83,6 +83,19 @@ public:
     /** True from start() until the conversation has ended either way. */
     bool isRunning() const { return _dialog && !_ended; }
 
+    // Co-op client: a replica of the host's conversation (eval/spec/coop_net.md).
+    // It shows the host's entries, speaker camera, animations and replies, but
+    // runs no condition, action, journal or XP: the host leads, so replies are
+    // shown and never picked here.
+
+    void startReplica(const std::shared_ptr<resource::Dialog> &dialog, const std::shared_ptr<Object> &owner);
+    /** Show entry `entry` with the host's reply list; entryEnded shows the replies. */
+    void showReplicaEntry(int entry, const std::vector<int> &replies, bool entryEnded);
+    void endReplica();
+    bool isReplica() const { return _replica; }
+    /** The dialog entry shown, -1 for none. */
+    int currentEntryIndex() const;
+
     /** How one conversation ended, for diagnostics (dumpstate). */
     struct EndRecord {
         std::string dialog;
@@ -134,6 +147,7 @@ protected:
     std::optional<int> _placeableCamera;
     bool _entryEnded {false};
     bool _paused {false};
+    bool _replica {false};
 
     virtual void loadEntry(int index, bool start = false);
 

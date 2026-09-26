@@ -19,6 +19,7 @@
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
 #include "reone/system/logutil.h"
+#include "reone/system/randomutil.h"
 
 namespace reone {
 
@@ -37,10 +38,17 @@ void Game::tickCoopClient(float dt) {
     if (!_nextModule.empty()) {
         loadNextModule();
     }
+    {
+        // Presentation layers the client runs itself: the conversation's own
+        // fade layer (the host's global fade arrives in the snapshots).
+        GameplayRandomForbidden fade;
+        _dialogFade.update(dt);
+    }
     _coop->clientTick(dt);
     if (!_movie && getActiveCamera()) {
         auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
-        sceneGraph.setUpdateRoots(true);
+        // The host's tactical pause freezes the scene here too.
+        sceneGraph.setUpdateRoots(!_paused);
         sceneGraph.updateModelRoots(dt);
     }
 }
@@ -188,6 +196,71 @@ void Game::initCoopConsole() {
         command.target = target(args, 2);
         submit(command, "use_skill");
     });
+    auto anySession = [this]() -> CoopSession & {
+        if (!_coop) {
+            throw std::runtime_error("no co-op session");
+        }
+        return *_coop;
+    };
+    _console.registerCommand("coopready", "co-op: answer the area-exit ready check: coopready [1|0]", [=](const ConsoleArgs &args) {
+        bool ready = args.size() < 2 || args[1].value() != "0";
+        if (!anySession().answerReady(ready)) {
+            throw std::runtime_error("no ready check is running");
+        }
+        _console.printLine(std::string("coop ready=") + (ready ? "1" : "0"));
+    });
+    _console.registerCommand("coopforce", "co-op host: move the party now, whoever is ready", [=](const ConsoleArgs &) {
+        if (!anySession().forceTransition()) {
+            throw std::runtime_error("no ready check is running");
+        }
+        _console.printLine("coop forced");
+    });
+    _console.registerCommand("cooppause", "co-op: pause or resume for everyone: cooppause [1|0]", [=](const ConsoleArgs &args) {
+        auto &session = anySession();
+        bool pause = args.size() < 2 || args[1].value() != "0";
+        if (session.isClient()) {
+            uint32_t seq = session.submitRequest(net::CommandType::Pause, 0, pause ? 1 : 0);
+            if (!seq) {
+                throw std::runtime_error("not connected to a host");
+            }
+            _console.printLine("coop pause seq=" + std::to_string(seq));
+            return;
+        }
+        if (pause != isPaused() && !session.handlePauseKey()) {
+            setPaused(pause);
+        }
+        _console.printLine(std::string("coop paused=") + (isPaused() ? "1" : "0"));
+    });
+    _console.registerCommand("cooptake", "co-op client: take from the open container: cooptake [all|<host item id>]", [=](const ConsoleArgs &args) {
+        auto &session = clientSession();
+        auto container = session.statusJson().at("viewing").as_uint64();
+        if (!container) {
+            throw std::runtime_error("no container is open");
+        }
+        int32_t item = 0;
+        if (args.size() > 1 && args[1].value() != "all") {
+            auto id = args.get<int>(1);
+            if (!id) {
+                throw std::runtime_error("Usage: cooptake [all|<host item id>]");
+            }
+            item = *id;
+        }
+        uint32_t seq = session.submitRequest(net::CommandType::TakeItem, static_cast<uint32_t>(container), item);
+        _console.printLine("coop take seq=" + std::to_string(seq) + " container=" + std::to_string(container));
+    });
+    _console.registerCommand("coopclose", "co-op client: close the open container screen", [=](const ConsoleArgs &) {
+        if (!clientSession().clientContainerClose()) {
+            throw std::runtime_error("not a co-op client");
+        }
+        _console.printLine("coop closed");
+    });
+    _console.registerCommand("cooppick", "co-op client: pick a free companion: cooppick <tag>", [=](const ConsoleArgs &args) {
+        if (args.size() != 2) {
+            throw std::runtime_error("Usage: cooppick <tag>");
+        }
+        uint32_t seq = clientSession().submitRequest(net::CommandType::PickSlot, 0, 0, std::string(*args[1]));
+        _console.printLine("coop pick seq=" + std::to_string(seq));
+    });
     _console.registerCommand("coopresult", "co-op client: the host's answer to a command: coopresult <seq>", [=](const ConsoleArgs &args) {
         auto seq = args.get<uint32_t>(1);
         if (!seq) {
@@ -223,6 +296,10 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     config.mode = launch.mode;
     config.playerName = launch.playerName.empty() ? std::string(launch.role == CoopRole::Host ? "Host" : "Player") : launch.playerName;
     config.preferredTag = launch.preferredTag;
+    config.hostOnlyTransitions = launch.hostOnlyTransitions;
+    config.noPause = launch.noPause;
+    config.pauseCooldown = launch.pauseCooldown;
+    config.enemyScaling = launch.enemyScaling;
     config.build = coopBuildVersion(launch.executablePath);
     // Bring your own files: only fingerprints cross the wire.
     config.k1 = net::fingerprintInstall(launch.gamePath);

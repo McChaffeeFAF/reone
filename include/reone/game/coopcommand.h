@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <string>
 
 #include "reone/net/protocol.h"
 
@@ -21,11 +22,26 @@ constexpr float kCoopMaxCommandRange = 60.0f;
 /** Commands a client may send per second of simulation. */
 constexpr int kCoopMaxCommandsPerSecond = 15;
 
+/** What a use of an object turns out to be; the session carries out the last two. */
+enum class CoopUse {
+    Normal,     // an action queued on the creature (executeCoopCommand)
+    Container,  // walk there, then the client opens its own container screen
+    Transition  // an area exit: the ready check
+};
+
 /** What a validated command acts on. */
 struct CoopCommandTargets {
     std::shared_ptr<Creature> actor;
     std::shared_ptr<Object> target;
+    CoopUse use {CoopUse::Normal};
 };
+
+/**
+ * Does any node of this dialog open a store, start Pazaak or load a
+ * minigame module (a "*mg" module)? Read from the action scripts' compiled
+ * code, never run. Cached per dialog.
+ */
+bool coopDialogOffersStoreOrMinigame(Game &game, const std::string &dialogResRef);
 
 /**
  * Check one client command against the creature that client controls.
@@ -44,7 +60,8 @@ net::CommandReject validateCoopCommand(
 
 /**
  * Queue a validated command as the normal action a player's input queues:
- * the same actions Module::onObjectClick and the action bar queue.
+ * the same actions Module::onObjectClick and the action bar queue. Uses the
+ * session carries out itself (containers, exits) are left alone.
  */
 void executeCoopCommand(Game &game, const net::Command &command, const CoopCommandTargets &targets);
 

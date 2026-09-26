@@ -148,6 +148,8 @@ public:
     bool removeItem(const std::shared_ptr<Item> &item, bool &last);
     bool removeItemStack(const std::shared_ptr<Item> &item);
     void moveDropableItemsTo(Object &other);
+    /** One dropable item, as moveDropableItemsTo moves each. False when it is not here or not dropable. */
+    bool moveDropableItemTo(uint32_t itemId, Object &other);
 
     std::shared_ptr<Item> getFirstItem();
     std::shared_ptr<Item> getNextItem();

@@ -106,6 +106,7 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         s.rightWeapon = itemRef(creature.getEquippedItem(InventorySlots::rightWeapon));
         s.leftWeapon = itemRef(creature.getEquippedItem(InventorySlots::leftWeapon));
         s.armor = itemRef(creature.getEquippedItem(InventorySlots::body));
+        s.headgear = itemRef(creature.getEquippedItem(InventorySlots::head));
         if (creature.isInCombat()) {
             flags |= kFlagInCombat;
         }
@@ -177,6 +178,7 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         syncSlot(game, creature, InventorySlots::body, state.armor);
         syncSlot(game, creature, InventorySlots::rightWeapon, state.rightWeapon);
         syncSlot(game, creature, InventorySlots::leftWeapon, state.leftWeapon);
+        syncSlot(game, creature, InventorySlots::head, state.headgear);
     }
     if ((fields & kFieldDoor) && object.type() == ObjectType::Door) {
         auto &door = static_cast<Door &>(object);

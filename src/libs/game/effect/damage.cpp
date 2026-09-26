@@ -24,6 +24,7 @@
 #include "reone/game/effect/forceshield.h"
 #include "reone/game/effect/linkeffects.h"
 #include "reone/game/game.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/object.h"
 #include "reone/game/object/creature.h"
 
@@ -407,6 +408,11 @@ bool DamageEffect::onApply(
 
     int amount = object.game().scaleDamageForDifficulty(
         _damage.resolvedDamage(), object);
+    if (auto *coop = object.game().coop()) {
+        // Co-op enemy scaling: damage an enemy deals to the party.
+        auto creator = instance.boundCreator();
+        amount = coop->scaleEnemyDamage(creator.get(), object, amount);
+    }
     debug(str(boost::format("Damage taken: %s %d") % object.tag() % amount));
     if (auto creature = dynamic_cast<Creature *>(&object)) {
         // GetDamageDealtByType reads the typed parts of the last damage event.
