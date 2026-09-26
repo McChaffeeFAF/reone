@@ -500,13 +500,21 @@ void MainMenu::buildThemedScene() {
         // The stage's own character hangs under the dummy...
         dummy->setEnabled(false);
     }
-    // ...and its skinned meshes under the character's hook.
+    // ...and its skinned meshes under the character's hook. Skinned meshes
+    // are not children of the hook in the scene tree, so every node of the
+    // hook's model subtree is disabled by name.
+    std::function<void(const ModelNode &)> hideSubtree = [&](const ModelNode &node) {
+        if (auto sceneNode = environment->getNodeByName(node.name())) {
+            sceneNode->setEnabled(false);
+        }
+        for (const auto &child : node.children()) {
+            hideSubtree(*child);
+        }
+    };
     for (const auto &child : model->rootNode()->children()) {
         auto name = boost::to_lower_copy(child->name());
         if (name != "camerahook" && boost::ends_with(name, "hook")) {
-            if (auto node = environment->getNodeByNumber(child->number())) {
-                node->setEnabled(false);
-            }
+            hideSubtree(*child);
         }
     }
     sceneGraph.setNodeResources(nullptr);
