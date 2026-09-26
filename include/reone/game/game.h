@@ -248,6 +248,13 @@ public:
     float tickAlpha() const { return _simClock.alpha(); }
 
     /**
+     * The tick alpha the frame is drawn at (eval/spec/render_interp.md): 1,
+     * the last tick as simulated, when interpolation is off, headless or the
+     * tick gate is closed.
+     */
+    float presentationAlpha() const;
+
+    /**
      * Co-op session (eval/spec/coop_net.md), or null in single-player. With
      * no session nothing below changes behaviour. A host session applies
      * client commands before each tick and sends snapshots after it; a
@@ -1749,6 +1756,23 @@ private:
     void consoleSetVitals(const ConsoleArgs &tokens);
     void consoleUntilTick(const ConsoleArgs &tokens);
     void consoleTickStatus(const ConsoleArgs &tokens);
+    void consoleInterp(const ConsoleArgs &tokens);
+
+    // Render interpolation (eval/spec/render_interp.md)
+
+    struct InterpTraceSample {
+        uint64_t tick {0};
+        float alpha {1.0f};
+        double time {0.0};
+        glm::vec3 drawn {0.0f};
+        glm::vec3 simulated {0.0f};
+    };
+    uint32_t _interpTraceObject {0};
+    size_t _interpTraceLimit {0};
+    std::vector<InterpTraceSample> _interpTrace;
+
+    void presentInterpolation();
+    void recordInterpTrace(float alpha);
     void consoleCosmeticSeed(const ConsoleArgs &tokens);
     void consoleDumpObject(const ConsoleArgs &tokens);
     void consoleNewGame(const ConsoleArgs &tokens);

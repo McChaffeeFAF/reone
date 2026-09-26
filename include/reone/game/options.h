@@ -94,6 +94,9 @@ struct GameOptions {
     // Most ticks one frame may run (scaled by game speed); overdue ticks past
     // this are dropped, so a stall cannot snowball.
     int maxTicksPerFrame {5};
+    // Draw between the last two ticks (eval/spec/render_interp.md). Off, the
+    // world is drawn as the last tick left it: motion steps at the tick rate.
+    bool interpolate {true};
     // Test hosts only: every Game::update runs exactly one simulation step of
     // the frame's own length, as before the fixed step existed. Unit tests of
     // game logic drive time that way; the engine never sets this.

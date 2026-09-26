@@ -17,11 +17,24 @@
 
 #include "reone/scene/node.h"
 
+#include "reone/scene/interp.h"
 #include "reone/system/renderdiag.h"
 
 namespace reone {
 
 namespace scene {
+
+SceneNode::~SceneNode() {
+    interp::forget(*this);
+}
+
+void SceneNode::initInterpolation() {
+    _interpBorn = interp::inTick() ? interp::tickSerial() : 0;
+}
+
+void SceneNode::snapInterpolation() {
+    interp::snapTree(*this);
+}
 
 void SceneNode::addChild(SceneNode &node) {
     node._parent = this;
@@ -118,6 +131,7 @@ void SceneNode::setLocalTransform(glm::mat4 transform) {
                            "Non-finite local transform refused for a scene node of type " + std::to_string(static_cast<int>(_type)));
         return;
     }
+    interp::onWrite(*this, _localTransform);
     _localTransform = std::move(transform);
     computeAbsoluteTransforms();
 }

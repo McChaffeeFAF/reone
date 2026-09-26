@@ -1377,6 +1377,7 @@ void Object::startStuntMode() {
         _sceneNode->setLocalTransform(glm::mat4(1.0f));
         _sceneNode->setCullingEnabled(false);
     }
+    snapPresentation();
     _stunt = true;
 }
 
@@ -1388,6 +1389,7 @@ void Object::stopStuntMode() {
         _sceneNode->setLocalTransform(_transform);
         _sceneNode->setCullingEnabled(true);
     }
+    snapPresentation();
     _stunt = false;
 }
 

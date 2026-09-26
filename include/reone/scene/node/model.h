@@ -237,6 +237,7 @@ private:
 
     std::deque<AnimationChannel> _animChannels;
     AnimationBlendMode _animBlendMode {AnimationBlendMode::Single};
+    bool _culledLastTick {false}; /**< bone states were not applied last update */
 
     // END Animation
 

@@ -17,6 +17,8 @@
 
 #include "reone/scene/node/emitter.h"
 
+#include "reone/scene/interp.h"
+
 #include "reone/graphics/context.h"
 #include "reone/graphics/di/services.h"
 #include "reone/graphics/mesh.h"
@@ -599,6 +601,12 @@ void EmitterSceneNode::rearmSingle() {
     }
 }
 
+void EmitterSceneNode::onAbsoluteTransformChanged() {
+    if (!interp::applied()) {
+        _simAbsTransform = _absTransform;
+    }
+}
+
 void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNode *> &leafs) {
     if (leafs.empty()) {
         return;
@@ -632,11 +640,33 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
             olderNeighbour[chain[i]] = chain[i + 1];
         }
     }
+    // Render interpolation: the emitter may be drawn between two ticks
+    // (reone/scene/interp.h). Particles that follow it are drawn moved with
+    // it; the others stay where the simulation left them in world space.
+    bool shifted = interp::applied() && _absTransform != _simAbsTransform;
+    glm::mat4 presentDelta(1.0f);
+    glm::vec3 presentShift(0.0f);
+    if (shifted) {
+        presentDelta = _absTransform * glm::inverse(_simAbsTransform);
+        presentShift = glm::vec3(_absTransform[3]) - glm::vec3(_simAbsTransform[3]);
+    }
+    auto presented = [&](const ParticleSceneNode &p) -> glm::vec3 {
+        if (!shifted || p.isStuck()) {
+            return p.position();
+        }
+        if (emitter->inherit) {
+            return glm::vec3(presentDelta * glm::vec4(p.position(), 1.0f));
+        }
+        if (emitter->inheritLocal || emitter->inheritParticle) {
+            return p.position() + presentShift;
+        }
+        return p.position();
+    };
     auto particles = std::vector<ParticleInstance>(leafs.size());
     for (size_t i = 0; i < leafs.size(); ++i) {
         const auto particle = static_cast<ParticleSceneNode *>(leafs[i]);
         particles[i].frame = particle->frame();
-        particles[i].position = particle->position();
+        particles[i].position = presented(*particle);
         particles[i].size = glm::vec2(particle->size());
         particles[i].color = glm::vec4(particle->color(), particle->alpha());
         glm::vec3 right, up;
@@ -658,7 +688,7 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
             auto basis = particleutil::buildMotionBlurBasis(
                 glm::mat4(1.0f),
                 blurVelocity,
-                cameraNode.origin() - particle->position(),
+                cameraNode.origin() - presented(*particle),
                 cameraRight,
                 cameraUp,
                 particles[i].size.y,
@@ -680,7 +710,7 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
         case ModelNode::Emitter::RenderMode::AlignedToWorldZ: {
             // Upright quad turning about world Z to face the camera.
             up = glm::vec3(0.0f, 0.0f, 1.0f);
-            glm::vec3 toCamera(cameraNode.origin() - particle->position());
+            glm::vec3 toCamera(cameraNode.origin() - presented(*particle));
             glm::vec3 side(glm::cross(up, toCamera));
             float sideLength = glm::length(side);
             right = sideLength > 1e-5f ? side / sideLength : cameraRight;
@@ -700,7 +730,7 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
                     up = cameraUp;
                     break;
                 }
-                glm::vec3 span(neighbour->second->position() - particle->position());
+                glm::vec3 span(presented(*neighbour->second) - presented(*particle));
                 float length = glm::length(span);
                 if (length < 1e-5f) {
                     particles[i].size = glm::vec2(0.0f);
@@ -709,7 +739,7 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
                     break;
                 }
                 // The quad is centred on its position: centre it on the link.
-                particles[i].position = particle->position() + 0.5f * span;
+                particles[i].position = presented(*particle) + 0.5f * span;
                 particles[i].size.y = length;
                 up = span / length;
                 glm::vec3 side(glm::cross(up, cameraNode.origin() - particles[i].position));

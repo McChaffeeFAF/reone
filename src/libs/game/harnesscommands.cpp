@@ -55,6 +55,7 @@
 #include "reone/scene/collision.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
+#include "reone/scene/interp.h"
 #include "reone/system/logutil.h"
 
 namespace reone {
@@ -1392,6 +1393,71 @@ void Game::consoleTickStatus(const ConsoleArgs &args) {
                            gameplayRandom().seedValue() %
                            gameplayRandom().draws() %
                            gameplayRandomViolations()));
+}
+
+// Render interpolation (eval/spec/render_interp.md). Presentation only: the
+// trace reads where the frame drew an object, never gameplay state.
+void Game::consoleInterp(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    const auto &pos = parsed.positional;
+    std::string sub = pos.empty() ? std::string("status") : pos[0];
+    if (sub == "0" || sub == "1") {
+        _options.game.interpolate = sub == "1";
+        if (!_options.game.interpolate) {
+            scene::interp::restore();
+        }
+    } else if (sub == "trace") {
+        if (pos.size() != 2) {
+            throw std::runtime_error("Usage: interp trace <frames> [@id|tag]");
+        }
+        auto actor = findConsoleActor(parsed.actor);
+        _interpTraceObject = actor->id();
+        _interpTraceLimit = static_cast<size_t>(parsePositiveIntArg(pos[1], "frames"));
+        _interpTrace.clear();
+        _interpTrace.reserve(_interpTraceLimit);
+    } else if (sub == "dump") {
+        std::ostringstream out;
+        out << "{\"object\":" << _interpTraceObject << ",\"samples\":[";
+        out.precision(15);
+        for (size_t i = 0; i < _interpTrace.size(); ++i) {
+            const auto &t = _interpTrace[i];
+            out << (i ? "," : "") << "[" << t.tick << "," << t.alpha << "," << t.time << ","
+                << t.drawn.x << "," << t.drawn.y << "," << t.drawn.z << ","
+                << t.simulated.x << "," << t.simulated.y << "," << t.simulated.z << "]";
+        }
+        out << "]}";
+        _console.printLine(out.str());
+        return;
+    } else if (sub != "status") {
+        throw std::runtime_error("Usage: interp [status|0|1|trace <frames> [@id|tag]|dump]");
+    }
+    const auto &stats = scene::interp::stats();
+    _console.printLine(str(boost::format("interp on=%d alpha=%.3f headless=%d gate=%d registered=%d blended=%d snapped=%d roots=%d cost.frames=%u cost.avg_us=%.1f trace=%u/%u") %
+                           (_options.game.interpolate ? 1 : 0) %
+                           presentationAlpha() %
+                           (_options.graphics.headless ? 1 : 0) %
+                           (_tickGate ? 1 : 0) %
+                           stats.registered % stats.blended % stats.snapped % stats.roots %
+                           stats.frames % (stats.frames ? stats.microseconds / static_cast<double>(stats.frames) : 0.0) %
+                           _interpTrace.size() % _interpTraceLimit));
+}
+
+void Game::recordInterpTrace(float alpha) {
+    if (_interpTrace.size() >= _interpTraceLimit) {
+        return;
+    }
+    auto object = getObjectById(_interpTraceObject);
+    if (!object || !object->sceneNode()) {
+        return;
+    }
+    InterpTraceSample sample;
+    sample.tick = _tickCount;
+    sample.alpha = alpha;
+    sample.time = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    sample.drawn = object->sceneNode()->origin();
+    sample.simulated = object->position();
+    _interpTrace.push_back(sample);
 }
 
 // Minigames and Pazaak. The minigame commands write the same input seam the

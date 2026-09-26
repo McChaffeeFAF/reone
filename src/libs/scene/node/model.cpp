@@ -30,6 +30,7 @@
 #include "reone/resource/di/services.h"
 #include "reone/resource/provider/models.h"
 #include "reone/scene/graph.h"
+#include "reone/scene/interp.h"
 #include "reone/scene/node/emitter.h"
 #include "reone/scene/node/light.h"
 #include "reone/scene/node/mesh.h"
@@ -332,7 +333,9 @@ void ModelSceneNode::playAnimation(Animation &anim, std::shared_ptr<LipAnimation
 
     switch (blendMode) {
     case AnimationBlendMode::Single:
-        // In Single mode, clear channels and add animation on top
+        // In Single mode, clear channels and add animation on top. The pose
+        // jumps to the new clip: no blend from the old pose (render interp).
+        interp::snapBelow(*this);
         _animChannels.clear();
         _animChannels.push_front(AnimationChannel(anim, lipAnim, properties));
         break;
@@ -366,6 +369,7 @@ void ModelSceneNode::playAnimation(Animation &anim, std::shared_ptr<LipAnimation
         // layered animation leaves alone.
         if (_animBlendMode != AnimationBlendMode::Overlay &&
             !(properties.flags & AnimationFlags::layer)) {
+            interp::snapBelow(*this);
             _animChannels.clear();
         }
         _animChannels.push_front(AnimationChannel(anim, lipAnim, properties));
@@ -446,6 +450,7 @@ bool ModelSceneNode::restartAnimation(const std::string &name) {
     channel->time = 0.0f;
     channel->stateByNodeNumber.clear();
     channel->finished = false;
+    interp::snapBelow(*this);
     return true;
 }
 
@@ -490,8 +495,13 @@ void ModelSceneNode::updateAnimations(float dt) {
 
     // Apply states and compute bone transforms only when this model is not culled
     if (!_culled) {
+        if (_culledLastTick) {
+            // The pose last drawn is stale: do not blend from it.
+            interp::snapBelow(*this);
+        }
         applyAnimationStates(*_model->rootNode());
     }
+    _culledLastTick = _culled;
 }
 
 void ModelSceneNode::updateAnimationChannel(AnimationChannel &channel, float dt) {
@@ -805,6 +815,7 @@ void ModelSceneNode::setAnimationTime(float time) {
     }
     auto &channel = _animChannels.front();
     channel.time = time;
+    interp::snapBelow(*this);
     bool looped = (channel.properties.flags & AnimationFlags::loop) != 0;
     bool frozen = channel.freeze;
     if (looped) {
@@ -831,6 +842,7 @@ std::string ModelSceneNode::activeAnimationName() const {
 }
 
 void ModelSceneNode::setModel(Model &model) {
+    interp::snapTree(*this);
     _children.clear();
 
     _model = &model;
