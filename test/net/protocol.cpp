@@ -35,6 +35,7 @@ EntityState sampleEntity() {
     s.rightWeapon = "g_w_blstrpstl001";
     s.leftWeapon = "";
     s.armor = "g_a_clothes01";
+    s.headgear = "g_i_mask01";
     s.open = true;
     s.locked = false;
     s.doorState = 1;
@@ -64,6 +65,9 @@ Snapshot sampleSnapshot() {
     snapshot.world.conversation.entryEnded = true;
     snapshot.world.party = {{-1, 3}, {0, 9}};
     snapshot.world.leader = 3;
+    snapshot.world.movieName = "01a";
+    snapshot.world.paused = true;
+    snapshot.world.pausedBy = "Guest";
     EntityRecord full;
     full.fields = static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
     full.state = sampleEntity();
@@ -292,6 +296,9 @@ TEST(NetProtocol, snapshot_round_trips_every_field) {
     EXPECT_EQ(snapshot.world.conversation, out.world.conversation);
     EXPECT_EQ(snapshot.world.party, out.world.party);
     EXPECT_EQ(3u, out.world.leader);
+    EXPECT_EQ("01a", out.world.movieName);
+    EXPECT_TRUE(out.world.paused);
+    EXPECT_EQ("Guest", out.world.pausedBy);
 
     ASSERT_EQ(3u, out.entities.size());
     const auto &a = out.entities[0].state;
@@ -301,6 +308,7 @@ TEST(NetProtocol, snapshot_round_trips_every_field) {
     EXPECT_EQ(b.animTime, a.animTime);
     EXPECT_EQ(b.animSpeed, a.animSpeed);
     EXPECT_EQ(b.armor, a.armor);
+    EXPECT_EQ(b.headgear, a.headgear);
     EXPECT_EQ(kFieldPosition, out.entities[1].fields);
     EXPECT_EQ(10.0f, out.entities[1].state.position.x);
     EXPECT_EQ(kFieldRemoved, out.entities[2].fields);
@@ -375,7 +383,7 @@ TEST(NetProtocol, command_round_trips_and_is_bounded) {
     EXPECT_EQ("g_i_medeqpmnt01", out.item);
     expectEveryTruncationRejected<Command>(bytes);
 
-    for (uint8_t type : {0, 10, 255}) {
+    for (uint8_t type : {0, 15, 255}) {
         auto bad = bytes;
         bad[5] = type; // type byte follows the u32 sequence number
         EXPECT_FALSE(decode(bad, out)) << int(type);
@@ -406,7 +414,7 @@ TEST(NetProtocol, command_result_must_be_consistent) {
 }
 
 TEST(NetProtocol, message_directions_partition_the_types) {
-    for (uint8_t value = 1; value <= 10; ++value) {
+    for (uint8_t value = 1; value <= 13; ++value) {
         auto type = static_cast<MessageType>(value);
         if (type == MessageType::Bye) {
             EXPECT_TRUE(isClientMessage(type) && isHostMessage(type));
@@ -416,8 +424,108 @@ TEST(NetProtocol, message_directions_partition_the_types) {
     }
     EXPECT_FALSE(peekType({}).has_value());
     EXPECT_FALSE(peekType({0}).has_value());
-    EXPECT_FALSE(peekType({11}).has_value());
+    EXPECT_FALSE(peekType({14}).has_value());
     EXPECT_EQ(MessageType::Snapshot, *peekType({7}));
+}
+
+TEST(NetProtocol, n2_session_commands_round_trip) {
+    for (auto type : {CommandType::Ready, CommandType::Pause, CommandType::TakeItem, CommandType::CloseContainer,
+                      CommandType::PickSlot}) {
+        Command command;
+        command.seq = 1;
+        command.type = type;
+        command.target = 77;
+        command.param = 1;
+        command.item = "end_trask";
+        Command out;
+        ASSERT_TRUE(decode(encode(command), out)) << commandTypeName(type);
+        EXPECT_EQ(type, out.type);
+        EXPECT_EQ(77u, out.target);
+    }
+    CommandResult refused {9, false, CommandReject::HostLeadsConversation, 5};
+    CommandResult out;
+    ASSERT_TRUE(decode(encode(refused), out));
+    EXPECT_STREQ("host_leads_conversation", commandRejectName(out.reason));
+    CommandResult last {9, false, CommandReject::ContainerNotOpen, 5};
+    EXPECT_TRUE(decode(encode(last), out));
+}
+
+TEST(NetProtocol, notice_round_trips_and_rejects_control_characters) {
+    Notice notice {NoticeKind::Refusal, "The host leads conversations"};
+    auto bytes = encode(notice);
+    Notice out;
+    ASSERT_TRUE(decode(bytes, out));
+    EXPECT_EQ(NoticeKind::Refusal, out.kind);
+    EXPECT_EQ(notice.text, out.text);
+    expectEveryTruncationRejected<Notice>(bytes);
+    notice.text = "bad\nline";
+    EXPECT_FALSE(decode(encode(notice), out));
+    bytes[1] = 9;
+    EXPECT_FALSE(decode(bytes, out));
+}
+
+TEST(NetProtocol, container_view_round_trips_and_is_bounded) {
+    ContainerView view;
+    view.container = 55;
+    view.items.push_back({101, "g_w_blstrpstl001", "G_W_BLSTRPSTL001", 1});
+    view.items.push_back({102, "g_i_medeqpmnt01", "G_I_MEDEQPMNT01", 3});
+    auto bytes = encode(view);
+    ContainerView out;
+    ASSERT_TRUE(decode(bytes, out));
+    EXPECT_EQ(55u, out.container);
+    EXPECT_TRUE(out.open);
+    ASSERT_EQ(2u, out.items.size());
+    EXPECT_EQ(102u, out.items[1].id);
+    EXPECT_EQ(3, out.items[1].stack);
+    expectEveryTruncationRejected<ContainerView>(bytes);
+
+    auto badRef = view;
+    badRef.items[0].resref = "../x";
+    EXPECT_FALSE(decode(encode(badRef), out));
+    auto zeroStack = view;
+    zeroStack.items[0].stack = 0;
+    EXPECT_FALSE(decode(encode(zeroStack), out));
+    auto zeroId = view;
+    zeroId.items[1].id = 0;
+    EXPECT_FALSE(decode(encode(zeroId), out));
+    auto tooMany = view;
+    tooMany.items.assign(kMaxContainerItems + 1, view.items[0]);
+    EXPECT_FALSE(decode(encode(tooMany), out));
+    ContainerView closed;
+    closed.container = 55;
+    closed.open = false;
+    ASSERT_TRUE(decode(encode(closed), out));
+    EXPECT_FALSE(out.open);
+}
+
+TEST(NetProtocol, ready_check_round_trips_and_is_bounded) {
+    ReadyCheck check;
+    check.id = 3;
+    check.state = ReadyState::Active;
+    check.initiator = "Host";
+    check.destination = "end_m01ab";
+    check.secondsLeft = 27;
+    check.players.push_back({"Host", ReadyAnswer::Ready, false});
+    check.players.push_back({"Guest", ReadyAnswer::Pending, true});
+    auto bytes = encode(check);
+    ReadyCheck out;
+    ASSERT_TRUE(decode(bytes, out));
+    EXPECT_EQ(ReadyState::Active, out.state);
+    EXPECT_EQ("end_m01ab", out.destination);
+    EXPECT_EQ(27, out.secondsLeft);
+    ASSERT_EQ(2u, out.players.size());
+    EXPECT_EQ(ReadyAnswer::Pending, out.players[1].answer);
+    EXPECT_TRUE(out.players[1].busy);
+    expectEveryTruncationRejected<ReadyCheck>(bytes);
+    auto badState = check;
+    badState.state = static_cast<ReadyState>(7);
+    EXPECT_FALSE(decode(encode(badState), out));
+    auto badAnswer = check;
+    badAnswer.players[0].answer = static_cast<ReadyAnswer>(5);
+    EXPECT_FALSE(decode(encode(badAnswer), out));
+    auto crowd = check;
+    crowd.players.assign(kMaxReadyPlayers + 1, check.players[0]);
+    EXPECT_FALSE(decode(encode(crowd), out));
 }
 
 TEST(NetProtocol, facing_quantizes_within_a_hundredth_of_a_degree) {

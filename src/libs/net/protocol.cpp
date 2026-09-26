@@ -74,11 +74,11 @@ bool validSlotStatus(uint8_t value) {
 
 bool validCommandType(uint8_t value) {
     return value >= static_cast<uint8_t>(CommandType::MoveTo) &&
-           value <= static_cast<uint8_t>(CommandType::UseSkill);
+           value <= static_cast<uint8_t>(CommandType::PickSlot);
 }
 
 bool validCommandReject(uint8_t value) {
-    return value <= static_cast<uint8_t>(CommandReject::SkillUnavailable);
+    return value <= static_cast<uint8_t>(CommandReject::ContainerNotOpen);
 }
 
 bool validEventKind(uint8_t value) {
@@ -118,6 +118,7 @@ void writeEntity(ByteWriter &w, const EntityRecord &record) {
         w.str(s.rightWeapon);
         w.str(s.leftWeapon);
         w.str(s.armor);
+        w.str(s.headgear);
     }
     if (f & kFieldOpenLock) {
         w.u8(static_cast<uint8_t>((s.open ? 1 : 0) | (s.locked ? 2 : 0)));
@@ -173,6 +174,7 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
         s.rightWeapon = r.str();
         s.leftWeapon = r.str();
         s.armor = r.str();
+        s.headgear = r.str();
     }
     if (f & kFieldOpenLock) {
         uint8_t bits = r.u8();
@@ -212,6 +214,7 @@ void writeWorld(ByteWriter &w, uint16_t fields, const WorldState &s) {
     }
     if (fields & kWorldMovie) {
         w.boolean(s.movie);
+        w.str(s.movieName);
     }
     if (fields & kWorldCamera) {
         w.u8(s.cameraType);
@@ -239,6 +242,10 @@ void writeWorld(ByteWriter &w, uint16_t fields, const WorldState &s) {
         }
         w.u32(s.leader);
     }
+    if (fields & kWorldPause) {
+        w.boolean(s.paused);
+        w.str(s.pausedBy);
+    }
 }
 
 bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
@@ -259,6 +266,7 @@ bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
     }
     if (fields & kWorldMovie) {
         s.movie = r.boolean();
+        s.movieName = r.str();
     }
     if (fields & kWorldCamera) {
         s.cameraType = r.u8();
@@ -298,7 +306,32 @@ bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
         }
         s.leader = r.u32();
     }
+    if (fields & kWorldPause) {
+        s.paused = r.boolean();
+        s.pausedBy = r.str();
+    }
     return r.ok();
+}
+
+bool validText(const std::string &text) {
+    for (char c : text) {
+        if (static_cast<unsigned char>(c) < 0x20) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool validResRef(const std::string &text) {
+    if (text.empty() || text.size() > 16) {
+        return false;
+    }
+    for (char c : text) {
+        if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-')) {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -324,6 +357,9 @@ bool isHostMessage(MessageType type) {
     case MessageType::Snapshot:
     case MessageType::CommandResult:
     case MessageType::Bye:
+    case MessageType::Notice:
+    case MessageType::ContainerView:
+    case MessageType::ReadyCheck:
         return true;
     default:
         return false;
@@ -335,7 +371,7 @@ std::optional<MessageType> peekType(const std::vector<uint8_t> &bytes) {
         return std::nullopt;
     }
     uint8_t value = bytes.front();
-    if (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Bye)) {
+    if (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::ReadyCheck)) {
         return std::nullopt;
     }
     return static_cast<MessageType>(value);
@@ -363,6 +399,12 @@ const char *messageTypeName(MessageType type) {
         return "command_result";
     case MessageType::Bye:
         return "bye";
+    case MessageType::Notice:
+        return "notice";
+    case MessageType::ContainerView:
+        return "container_view";
+    case MessageType::ReadyCheck:
+        return "ready_check";
     }
     return "unknown";
 }
@@ -425,6 +467,16 @@ const char *commandTypeName(CommandType type) {
         return "use_power";
     case CommandType::UseSkill:
         return "use_skill";
+    case CommandType::Ready:
+        return "ready";
+    case CommandType::Pause:
+        return "pause";
+    case CommandType::TakeItem:
+        return "take_item";
+    case CommandType::CloseContainer:
+        return "close_container";
+    case CommandType::PickSlot:
+        return "pick_slot";
     }
     return "unknown";
 }
@@ -459,6 +511,20 @@ const char *commandRejectName(CommandReject reason) {
         return "power_unavailable";
     case CommandReject::SkillUnavailable:
         return "skill_unavailable";
+    case CommandReject::HostLeadsConversation:
+        return "host_leads_conversation";
+    case CommandReject::StoreUnavailable:
+        return "store_unavailable";
+    case CommandReject::PauseDisabled:
+        return "pause_disabled";
+    case CommandReject::PauseCooldown:
+        return "pause_cooldown";
+    case CommandReject::NoReadyCheck:
+        return "no_ready_check";
+    case CommandReject::HostOnlyTransitions:
+        return "host_only_transitions";
+    case CommandReject::ContainerNotOpen:
+        return "container_not_open";
     }
     return "unknown";
 }
@@ -599,6 +665,7 @@ std::vector<uint8_t> encode(const ModuleInfo &m) {
     w.i32(m.player.appearance);
     w.u8(m.player.gender);
     w.str(m.player.name);
+    w.i32(m.player.portrait);
     return w.take();
 }
 
@@ -613,6 +680,10 @@ bool decode(const std::vector<uint8_t> &bytes, ModuleInfo &out) {
     out.player.appearance = r.i32();
     out.player.gender = r.u8();
     out.player.name = r.str();
+    out.player.portrait = r.i32();
+    if (out.player.portrait < -1 || out.player.portrait >= 100000) {
+        return false;
+    }
     if (!finish(r) || out.module.empty() || out.module.size() > 16) {
         return false;
     }
@@ -818,6 +889,120 @@ bool decode(const std::vector<uint8_t> &bytes, Bye &out) {
     return finish(r);
 }
 
+// Notice
+
+std::vector<uint8_t> encode(const Notice &m) {
+    auto w = begin(MessageType::Notice);
+    w.u8(static_cast<uint8_t>(m.kind));
+    w.str(m.text);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, Notice &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::Notice)) {
+        return false;
+    }
+    uint8_t kind = r.u8();
+    out.text = r.str();
+    if (!finish(r) || kind > static_cast<uint8_t>(NoticeKind::Pause) || !validText(out.text)) {
+        return false;
+    }
+    out.kind = static_cast<NoticeKind>(kind);
+    return true;
+}
+
+// ContainerView
+
+std::vector<uint8_t> encode(const ContainerView &m) {
+    auto w = begin(MessageType::ContainerView);
+    w.u32(m.container);
+    w.boolean(m.open);
+    w.u16(static_cast<uint16_t>(m.items.size()));
+    for (const auto &item : m.items) {
+        w.u32(item.id);
+        w.str(item.resref);
+        w.str(item.tag);
+        w.u16(item.stack);
+    }
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, ContainerView &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::ContainerView)) {
+        return false;
+    }
+    out.container = r.u32();
+    out.open = r.boolean();
+    uint16_t count = r.u16();
+    if (!r.ok() || count > kMaxContainerItems || out.container == 0) {
+        return false;
+    }
+    out.items.clear();
+    for (uint16_t i = 0; i < count; ++i) {
+        ContainerItem item;
+        item.id = r.u32();
+        item.resref = r.str();
+        item.tag = r.str();
+        item.stack = r.u16();
+        if (!r.ok() || item.id == 0 || item.stack == 0 || !validResRef(item.resref) || !validText(item.tag)) {
+            return false;
+        }
+        out.items.push_back(std::move(item));
+    }
+    return finish(r);
+}
+
+// ReadyCheck
+
+std::vector<uint8_t> encode(const ReadyCheck &m) {
+    auto w = begin(MessageType::ReadyCheck);
+    w.u32(m.id);
+    w.u8(static_cast<uint8_t>(m.state));
+    w.str(m.initiator);
+    w.str(m.destination);
+    w.u16(m.secondsLeft);
+    w.u8(static_cast<uint8_t>(m.players.size()));
+    for (const auto &player : m.players) {
+        w.str(player.name);
+        w.u8(static_cast<uint8_t>(player.answer));
+        w.boolean(player.busy);
+    }
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, ReadyCheck &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::ReadyCheck)) {
+        return false;
+    }
+    out.id = r.u32();
+    uint8_t state = r.u8();
+    out.initiator = r.str();
+    out.destination = r.str();
+    out.secondsLeft = r.u16();
+    uint8_t count = r.u8();
+    if (!r.ok() || state > static_cast<uint8_t>(ReadyState::Cancelled) || count > kMaxReadyPlayers ||
+        !validText(out.initiator) || !validText(out.destination)) {
+        return false;
+    }
+    out.state = static_cast<ReadyState>(state);
+    out.players.clear();
+    for (uint8_t i = 0; i < count; ++i) {
+        ReadyPlayer player;
+        player.name = r.str();
+        uint8_t answer = r.u8();
+        player.busy = r.boolean();
+        if (!r.ok() || answer > static_cast<uint8_t>(ReadyAnswer::NotReady) || !validText(player.name)) {
+            return false;
+        }
+        player.answer = static_cast<ReadyAnswer>(answer);
+        out.players.push_back(std::move(player));
+    }
+    return finish(r);
+}
+
 // Entity deltas
 
 uint16_t quantizeFacing(float radians) {
@@ -852,7 +1037,8 @@ uint16_t diffEntity(const EntityState &prev, const EntityState &cur) {
     if (prev.hp != cur.hp || prev.maxHp != cur.maxHp || prev.dead != cur.dead) {
         mask |= kFieldVitals;
     }
-    if (prev.rightWeapon != cur.rightWeapon || prev.leftWeapon != cur.leftWeapon || prev.armor != cur.armor) {
+    if (prev.rightWeapon != cur.rightWeapon || prev.leftWeapon != cur.leftWeapon || prev.armor != cur.armor ||
+        prev.headgear != cur.headgear) {
         mask |= kFieldWeapons;
     }
     if (prev.open != cur.open || prev.locked != cur.locked) {
@@ -899,6 +1085,7 @@ void mergeEntity(EntityState &dst, const EntityState &src, uint16_t mask) {
         dst.rightWeapon = src.rightWeapon;
         dst.leftWeapon = src.leftWeapon;
         dst.armor = src.armor;
+        dst.headgear = src.headgear;
     }
     if (mask & kFieldOpenLock) {
         dst.open = src.open;

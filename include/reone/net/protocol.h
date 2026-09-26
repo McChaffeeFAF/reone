@@ -21,7 +21,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 1;
+constexpr uint16_t kProtocolVersion = 2;
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -32,6 +32,8 @@ constexpr size_t kMaxEntities = 4096;
 constexpr size_t kMaxEvents = 1024;
 constexpr size_t kMaxReplies = 64;
 constexpr size_t kMaxPartyEntries = 16;
+constexpr size_t kMaxContainerItems = 256;
+constexpr size_t kMaxReadyPlayers = 16;
 
 enum class MessageType : uint8_t {
     Hello = 1,         // client -> host
@@ -43,7 +45,10 @@ enum class MessageType : uint8_t {
     Snapshot = 7,      // host -> client
     Command = 8,       // client -> host
     CommandResult = 9, // host -> client
-    Bye = 10           // either way
+    Bye = 10,          // either way
+    Notice = 11,       // host -> client: a line for the player (refusals, who paused)
+    ContainerView = 12, // host -> client: a container this client has open, and its contents
+    ReadyCheck = 13    // host -> client: the area-exit ready check
 };
 
 /** Message types a host accepts from a client. Anything else is a violation. */
@@ -142,6 +147,7 @@ struct PlayerLook {
     int32_t appearance {0};
     uint8_t gender {0};
     std::string name;
+    int32_t portrait {-1}; // portraits.2da row, for the client's HUD
 };
 
 /** The host entered a module: the client loads it from its own install. */
@@ -194,6 +200,7 @@ struct EntityState {
     std::string rightWeapon;
     std::string leftWeapon;
     std::string armor;
+    std::string headgear; // head slot: masks and helmets show on the model
     bool open {false};
     bool locked {false};
     uint8_t doorState {0};
@@ -215,7 +222,8 @@ enum WorldField : uint16_t {
     kWorldCamera = 1 << 3,
     kWorldConversation = 1 << 4,
     kWorldParty = 1 << 5,
-    kWorldAllMask = (1 << 6) - 1
+    kWorldPause = 1 << 6, // tactical pause and who paused
+    kWorldAllMask = (1 << 7) - 1
 };
 
 struct ConversationState {
@@ -247,11 +255,14 @@ struct WorldState {
     float fadeOpacity {0.0f};
     Vec3 fadeColor;
     bool movie {false};
+    std::string movieName; // the movie the host is playing, from the client's own install
     uint8_t cameraType {0};
     uint32_t cameraId {0};
     ConversationState conversation;
     std::vector<PartyEntry> party;
     uint32_t leader {0};
+    bool paused {false};
+    std::string pausedBy; // player name
 };
 
 enum class EventKind : uint8_t {
@@ -292,7 +303,13 @@ enum class CommandType : uint8_t {
     UseItem = 6,
     UseFeat = 7,
     UsePower = 8,
-    UseSkill = 9 // param: skill id, on a door, placeable or mine (Security on a locked door)
+    UseSkill = 9, // param: skill id, on a door, placeable or mine (Security on a locked door)
+    // Session requests (N2): not orders for the creature, so they need no slot.
+    Ready = 10,          // param: 1 ready, 0 not ready, for the running area-exit check
+    Pause = 11,          // param: 1 pause, 0 resume
+    TakeItem = 12,       // target: the container this client has open; param: host item id, 0 for all
+    CloseContainer = 13, // target: the container this client has open
+    PickSlot = 14        // item: companion tag wanted when the current one is gone
 };
 
 const char *commandTypeName(CommandType type);
@@ -323,7 +340,14 @@ enum class CommandReject : uint8_t {
     ItemUnavailable = 10,
     FeatUnavailable = 11,
     PowerUnavailable = 12,
-    SkillUnavailable = 13
+    SkillUnavailable = 13,
+    HostLeadsConversation = 14, // "The host leads conversations"
+    StoreUnavailable = 15,      // a store or minigame NPC: no guest flow yet
+    PauseDisabled = 16,         // host option "No pause in co-op"
+    PauseCooldown = 17,         // host's per-player pause cooldown
+    NoReadyCheck = 18,          // an answer with no check running
+    HostOnlyTransitions = 19,   // host option "Host-only transitions"
+    ContainerNotOpen = 20       // take/close for a container this client does not have open
 };
 
 const char *commandRejectName(CommandReject reason);
@@ -339,6 +363,65 @@ struct Bye {
     std::string reason;
 };
 
+enum class NoticeKind : uint8_t {
+    Info = 0,
+    Refusal = 1,
+    Pause = 2
+};
+
+/** A line the client shows its player (a refusal, who paused). */
+struct Notice {
+    NoticeKind kind {NoticeKind::Info};
+    std::string text;
+};
+
+struct ContainerItem {
+    uint32_t id {0}; // host item id
+    std::string resref;
+    std::string tag;
+    uint16_t stack {1};
+};
+
+/**
+ * A container the client has open (design items 14-15). The host owns the
+ * contents; it resends them whenever they change while the screen is open,
+ * so every viewer's list stays live. open false closes the client's screen.
+ */
+struct ContainerView {
+    uint32_t container {0};
+    bool open {true};
+    std::vector<ContainerItem> items;
+};
+
+enum class ReadyState : uint8_t {
+    Idle = 0,      // no check running (the last one ended)
+    Active = 1,    // waiting for answers
+    Passed = 2,    // the party moves
+    Cancelled = 3  // not enough players ready in time, or the exit went away
+};
+
+enum class ReadyAnswer : uint8_t {
+    Pending = 0,
+    Ready = 1,
+    NotReady = 2
+};
+
+struct ReadyPlayer {
+    std::string name;
+    ReadyAnswer answer {ReadyAnswer::Pending};
+    bool busy {false}; // in a menu or conversation: gets the prompt on return
+};
+
+/** The area-exit ready check (design item 8), sent whenever it changes. */
+struct ReadyCheck {
+    uint32_t id {0};
+    ReadyState state {ReadyState::Idle};
+    std::string initiator;
+    std::string destination; // module name
+    uint16_t secondsLeft {0};
+    std::vector<ReadyPlayer> players;
+};
+
 // Encoding. encode* returns the whole message, type byte included.
 
 std::vector<uint8_t> encode(const Hello &message);
@@ -351,6 +434,9 @@ std::vector<uint8_t> encode(const Snapshot &message);
 std::vector<uint8_t> encode(const Command &message);
 std::vector<uint8_t> encode(const CommandResult &message);
 std::vector<uint8_t> encode(const Bye &message);
+std::vector<uint8_t> encode(const Notice &message);
+std::vector<uint8_t> encode(const ContainerView &message);
+std::vector<uint8_t> encode(const ReadyCheck &message);
 
 // Decoding: false for anything malformed; the output is then unspecified.
 
@@ -364,6 +450,9 @@ bool decode(const std::vector<uint8_t> &bytes, Snapshot &out);
 bool decode(const std::vector<uint8_t> &bytes, Command &out);
 bool decode(const std::vector<uint8_t> &bytes, CommandResult &out);
 bool decode(const std::vector<uint8_t> &bytes, Bye &out);
+bool decode(const std::vector<uint8_t> &bytes, Notice &out);
+bool decode(const std::vector<uint8_t> &bytes, ContainerView &out);
+bool decode(const std::vector<uint8_t> &bytes, ReadyCheck &out);
 
 // Entity deltas
 
