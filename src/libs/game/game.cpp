@@ -2943,8 +2943,11 @@ int Game::scaleDamageForDifficulty(
     const DifficultyOption &difficulty =
         _services.game.difficultyOptions.get(
             static_cast<int>(_options.game.clientDifficulty));
-    return static_cast<int>(
+    int scaled = static_cast<int>(
         static_cast<float>(damage) * difficulty.damageMultiplier);
+    // diffsettings MinHP1 (off at the game's fixed "normal" column): damage
+    // never takes a party member below 1 hit point.
+    return applyMinHP1(_services.game.difficultyOptions, scaled, target.currentHitPoints());
 }
 
 void Game::setAutoCombat(Creature &creature, bool on) {

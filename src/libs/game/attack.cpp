@@ -22,6 +22,7 @@
 #include "reone/game/combatsounds.h"
 #include "reone/game/d20/feats.h"
 #include "reone/game/di/services.h"
+#include "reone/game/difficultyoptions.h"
 #include "reone/game/effect/acdecrease.h"
 #include "reone/game/effect/immunity.h"
 #include "reone/game/effect/stunned.h"
@@ -265,6 +266,19 @@ static int rollDamageDice(int numDice, int die) {
     return result;
 }
 
+/**
+ * One roll of damage dice with the diffsettings damage-percent rule applied
+ * (a no-op at the game's fixed "normal" column). "PC" is a party member.
+ */
+static int rollDamageDiceForDifficulty(const Creature &attacker, const Object &target, int numDice, int die) {
+    int roll = rollDamageDice(numDice, die);
+    Game &game = attacker.game();
+    return adjustDamageRollForDifficulty(
+        game.services().game.difficultyOptions, roll, numDice * die,
+        game.party().isMember(attacker), game.party().isMember(target),
+        [](int n) { return n > 0 ? randomInt(0, n - 1) : 0; });
+}
+
 static void computeWeaponDamage(
     const Creature &attacker, const Object &target, const Item &weapon,
     AttackBuffer::Source source, AttackResultType result,
@@ -278,7 +292,7 @@ static void computeWeaponDamage(
     int amount = multiplier * (damageBonus + attacker.getPhysicalDamageBonus(&weapon, offHand));
     if (!hasActiveItemProperty(weapon, ItemProperty::NoDamage)) {
         for (int multiple = 0; multiple < multiplier; ++multiple) {
-            amount += rollDamageDice(weapon.numDice(), weapon.dieToRoll());
+            amount += rollDamageDiceForDifficulty(attacker, target, weapon.numDice(), weapon.dieToRoll());
         }
     }
 
@@ -311,7 +325,7 @@ static void computeUnarmedDamage(
 
     int amount = multiplier * (damageBonus + attacker.getPhysicalDamageBonus(nullptr, false));
     for (int multiple = 0; multiple < multiplier; ++multiple) {
-        amount += randomInt(1, getUnarmedDamageDie(attacker));
+        amount += rollDamageDiceForDifficulty(attacker, target, 1, getUnarmedDamageDie(attacker));
     }
 
     amount += attacker.getMassiveCriticalDamage(

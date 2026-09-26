@@ -44,6 +44,7 @@
 #include "reone/audio/di/services.h"
 #include "reone/audio/mixer.h"
 #include "reone/game/di/services.h"
+#include "reone/game/difficultyoptions.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/sound.h"
@@ -5337,7 +5338,9 @@ static Variable DoSinglePlayerAutoSave(const std::vector<Variable> &args, const 
 
 static Variable GetGameDifficulty(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetGameDifficulty");
+    // The player's difficulty option (difficultyopt.2da row: 0 Easy, 1 Normal,
+    // 2 Difficult), as the game returns it.
+    return Variable::ofInt(static_cast<int>(ctx.game.options().game.clientDifficulty));
 }
 
 static Variable GetUserActionsPending(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5414,7 +5417,10 @@ static Variable GetCurrentAction(const std::vector<Variable> &args, const Routin
 
 static Variable GetDifficultyModifier(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetDifficultyModifier");
+    // The difficultyopt.2da multiplier of the player's difficulty option.
+    return Variable::ofFloat(ctx.services.game.difficultyOptions
+                                 .get(static_cast<int>(ctx.game.options().game.clientDifficulty))
+                                 .damageMultiplier);
 }
 
 static Variable GetAppearanceType(const std::vector<Variable> &args, const RoutineContext &ctx) {
