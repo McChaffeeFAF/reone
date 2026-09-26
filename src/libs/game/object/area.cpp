@@ -81,6 +81,8 @@ namespace reone {
 namespace game {
 
 static constexpr float kDefaultFieldOfView = 75.0f;
+// Runs when a party member is down as somebody tries to leave the area.
+static constexpr char kTransitionFailScript[] = "k_trg_transfail";
 static constexpr float kUpdatePerceptionInterval = 1.0f; // seconds
 static constexpr float kLineOfSightHeight = 1.7f;        // TODO: make it appearance-based
 
@@ -1946,6 +1948,9 @@ void Area::checkTriggersIntersection(const std::shared_ptr<Object> &triggerrer, 
         trigger->markDebugEntered();
 
         if (transition) {
+            if (refuseTransitionWhilePartyIsDown(*triggerrer)) {
+                return;
+            }
             // Co-op: the exit starts the party's ready check.
             if (auto *coop = _game.coop(); coop && coop->interceptTransition(trigger->linkedToModule(), trigger->linkedTo(),
                                                                               trigger->hasClickScript() ? trigger->id() : 0,
@@ -1961,6 +1966,19 @@ void Area::checkTriggersIntersection(const std::shared_ptr<Object> &triggerrer, 
             return;
         }
     }
+}
+
+bool Area::refuseTransitionWhilePartyIsDown(const Object &activator) {
+    const auto &members = _game.party().members();
+    bool anyDown = activator.isDead() || std::any_of(members.begin(), members.end(), [](const auto &member) {
+        return member.creature && member.creature->isDead();
+    });
+    if (!anyDown) {
+        return false;
+    }
+    debug("trigger: transition refused, a party member is down");
+    _game.scriptRunner().run(kTransitionFailScript, activator.id());
+    return true;
 }
 
 void Area::updateLeaderTriggerOccupancy() {

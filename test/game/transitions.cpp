@@ -18,7 +18,7 @@
 // Area transitions: transition doors and walk-over transition triggers
 // (eval/spec/transitions.md).
 //
-// Mock defaults here are ON_CALLs only, so they never shadow another suite's.
+// Each test has its own engine fixture, so no mock state leaks between suites.
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -36,6 +36,9 @@
 #include "reone/resource/gff.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/node/trigger.h"
+#include "reone/script/program.h"
+
+#include <algorithm>
 
 using namespace reone;
 using namespace reone::game;
@@ -44,13 +47,10 @@ using namespace testing;
 
 namespace {
 
-scene::MockSceneGraph &transitionSceneGraph(TestEngine &engine) {
-    static NiceMock<scene::MockSceneGraph> graph;
-    // ON_CALL, not EXPECT_CALL: a default must not outlive this suite and
-    // shadow the ON_CALL defaults later suites install for themselves.
+void transitionSceneGraph(TestEngine &engine, NiceMock<scene::MockSceneGraph> &graph) {
     ON_CALL(engine.sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(graph));
     ON_CALL(graph, newTrigger(_))
-        .WillByDefault(Invoke([&engine](std::vector<glm::vec3> geometry) {
+        .WillByDefault(Invoke([&engine, &graph](std::vector<glm::vec3> geometry) {
             return std::make_shared<scene::TriggerSceneNode>(
                 std::move(geometry),
                 graph,
@@ -67,7 +67,6 @@ scene::MockSceneGraph &transitionSceneGraph(TestEngine &engine) {
             collision.user = nullptr;
             return true;
         }));
-    return graph;
 }
 
 std::shared_ptr<TwoDA> appearanceTable() {
@@ -87,17 +86,19 @@ std::shared_ptr<TwoDA> genericDoorsTable() {
 class TransitionsTest : public Test {
 protected:
     void SetUp() override {
-        transitionSceneGraph(_engine);
+        _engine.init();
+        transitionSceneGraph(_engine, _sceneGraph);
         ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(appearanceTable()));
         ON_CALL(_engine.resourceModule().twoDas(), get("genericdoors")).WillByDefault(Return(genericDoorsTable()));
-        // Other suites may leave expectations on these mocks; the model-less
-        // test door asks for resource "0", which none of them names.
-        EXPECT_CALL(_engine.resourceModule().walkmeshes(), get("0", _)).Times(AnyNumber());
-        EXPECT_CALL(_engine.resourceModule().models(), get("0")).Times(AnyNumber());
 
         _game = std::make_unique<Game>(GameID::KotOR, "", _engine.options(), _engine.services(), _console);
+        _game->initLocalServices();
+        ON_CALL(_engine.resourceModule().scripts(), get(_)).WillByDefault(Invoke([this](const std::string &resRef) {
+            _scriptRequests.push_back(resRef);
+            return std::shared_ptr<script::ScriptProgram>();
+        }));
         _area = _game->newArea();
-        _engine.gameModule().setActiveModuleArea(*_game, _area);
+        TestGameModule::setActiveModuleArea(*_game, _area);
 
         _leader = newCreature();
         _leader->setPosition(glm::vec3(0.0f, -1.5f, 0.0f));
@@ -142,6 +143,39 @@ protected:
         return door;
     }
 
+    /** A walk-over transition line: a 2 m square at the origin, Type 1. */
+    std::shared_ptr<Trigger> addTransitionTrigger() {
+        std::vector<std::shared_ptr<Gff>> geometry;
+        for (const auto &point : std::vector<glm::vec2> {{-1.0f, -1.0f}, {-1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, -1.0f}}) {
+            geometry.push_back(Gff::Builder()
+                                   .field(Gff::Field::newFloat("PointX", point.x))
+                                   .field(Gff::Field::newFloat("PointY", point.y))
+                                   .field(Gff::Field::newFloat("PointZ", 0.0f))
+                                   .build());
+        }
+        auto gff = Gff::Builder()
+                       .field(Gff::Field::newInt("Type", 1))
+                       .field(Gff::Field::newByte("LinkedToFlags", 2))
+                       .field(Gff::Field::newResRef("LinkedToModule", "danm14ab"))
+                       .field(Gff::Field::newCExoString("LinkedTo", "from14aw"))
+                       .field(Gff::Field::newList("Geometry", std::move(geometry)))
+                       .build();
+        auto trigger = _game->newTrigger();
+        trigger->deserialize(*gff, SerializedIdentityContext::templateResource());
+        trigger->setPosition(glm::vec3(0.0f));
+        _area->add(trigger);
+        return trigger;
+    }
+
+    /** One step north, from just below the trigger into it. No click. */
+    bool walkNorth(const std::shared_ptr<Creature> &creature) {
+        return _area->moveCreature(creature, glm::vec2(0.0f, 1.0f), false, 0.75f);
+    }
+
+    static std::pair<std::string, std::string> matale() {
+        return {std::string("danm14ab"), std::string("from14aw")};
+    }
+
     void click(const std::shared_ptr<Object> &object) {
         _game->module()->onObjectClick(object);
     }
@@ -154,7 +188,7 @@ protected:
     }
 
     std::pair<std::string, std::string> scheduled() const {
-        return _engine.gameModule().scheduledTransition(*_game);
+        return TestGameModule::scheduledTransition(*_game);
     }
 
     static std::pair<std::string, std::string> none() {
@@ -165,11 +199,17 @@ protected:
         return {std::string("tar_m03aa"), std::string("tar03_sw03aai")};
     }
 
-    TestEngine &_engine {testEngine()};
+    TestEngine _engine;
+    NiceMock<scene::MockSceneGraph> _sceneGraph;
     StubConsole _console;
     std::unique_ptr<Game> _game;
     std::shared_ptr<Area> _area;
     std::shared_ptr<Creature> _leader;
+    std::vector<std::string> _scriptRequests;
+
+    int requests(const std::string &resRef) const {
+        return static_cast<int>(std::count(_scriptRequests.begin(), _scriptRequests.end(), resRef));
+    }
 };
 
 } // namespace
@@ -237,12 +277,68 @@ TEST_F(TransitionsTest, pending_door_use_is_dropped_when_another_member_leads) {
     auto companion = newCreature();
     _area->add(companion);
     _game->party().addAvailableMember(0, companion);
+    _game->party().addMember(0, companion);
 
     click(door);
-    _game->party().setControlledMember(0, companion);
-    ASSERT_EQ(_game->party().getLeader(), companion);
+    _game->party().setPartyLeader(0);
+    ASSERT_TRUE(_game->party().getLeader() == companion);
     door->open();
     runDoor(*door, 0.5f);
+
+    EXPECT_EQ(scheduled(), none());
+}
+
+// --- Walk-over transition triggers -------------------------------------------
+
+TEST_F(TransitionsTest, leader_walking_into_a_transition_line_moves_the_party_without_a_click) {
+    auto trigger = addTransitionTrigger();
+
+    ASSERT_TRUE(walkNorth(_leader));
+
+    EXPECT_TRUE(trigger->isTenant(_leader));
+    EXPECT_EQ(scheduled(), matale());
+}
+
+TEST_F(TransitionsTest, a_party_member_down_refuses_the_transition_line) {
+    auto trigger = addTransitionTrigger();
+    auto companion = newCreature();
+    companion->setPosition(glm::vec3(5.0f, 5.0f, 0.0f));
+    _area->add(companion);
+    _game->party().addAvailableMember(0, companion);
+    _game->party().addMember(0, companion);
+    companion->setCurrentHitPoints(0); // down
+    ASSERT_TRUE(companion->isDead());
+
+    ASSERT_TRUE(walkNorth(_leader));
+
+    EXPECT_EQ(scheduled(), none());
+    EXPECT_EQ(requests("k_trg_transfail"), 1);
+    // The leader stays inside: standing there does not retry.
+    EXPECT_TRUE(trigger->isTenant(_leader));
+}
+
+TEST_F(TransitionsTest, a_follower_crossing_the_line_does_not_move_the_party) {
+    addTransitionTrigger();
+    auto companion = newCreature();
+    companion->setPosition(glm::vec3(0.0f, -1.5f, 0.0f));
+    _area->add(companion);
+    _game->party().addAvailableMember(0, companion);
+    _game->party().addMember(0, companion);
+
+    ASSERT_TRUE(walkNorth(companion));
+
+    EXPECT_EQ(scheduled(), none());
+}
+
+TEST_F(TransitionsTest, a_party_member_down_refuses_a_transition_door) {
+    auto door = addTransitionDoor(/*locked=*/false);
+    auto companion = newCreature();
+    _area->add(companion);
+    _game->party().addAvailableMember(0, companion);
+    _game->party().addMember(0, companion);
+    companion->setCurrentHitPoints(0); // down
+
+    click(door);
 
     EXPECT_EQ(scheduled(), none());
 }

@@ -270,6 +270,9 @@ void CoopSession::hostCarryOutUse(HostClient &client, const Command &command, co
         if (!door) {
             break;
         }
+        if (auto module = _game.module(); module && module->area() && module->area()->refuseTransitionWhilePartyIsDown(*actor)) {
+            break;
+        }
         actor->clearAllActions();
         actor->addAction(_game.newAction<MoveToLocationAction>(
             std::make_shared<Location>(door->position(), actor->getFacing()), command.run));
@@ -525,6 +528,8 @@ void CoopSession::hostCheckClientExits() {
         if (inside && inside != client.insideExit && exitTrigger) {
             if (_config.hostOnlyTransitions) {
                 hostNotice(client, NoticeKind::Refusal, "Only the host can use exits in this session");
+            } else if (area.refuseTransitionWhilePartyIsDown(*actor)) {
+                // As on the host: nobody leaves while a party member is down.
             } else {
                 PendingExit exit;
                 exit.module = exitTrigger->linkedToModule();

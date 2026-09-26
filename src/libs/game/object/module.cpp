@@ -731,6 +731,9 @@ void Module::useTransitionDoor(const std::shared_ptr<Door> &door, const std::sha
     if (!door || !user || door->linkedToModule().empty()) {
         return;
     }
+    if (_area->refuseTransitionWhilePartyIsDown(*user)) {
+        return;
+    }
     // Co-op: the exit starts the party's ready check.
     if (auto *coop = _game.coop(); coop && coop->interceptTransition(door->linkedToModule(), door->linkedTo(), 0, user->id())) {
         return;
