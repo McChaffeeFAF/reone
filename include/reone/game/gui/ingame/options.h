@@ -45,6 +45,7 @@ public:
     bool handle(const input::Event &event) override;
     void update(float dt) override;
     void render() override;
+    bool coversMenuHost() const override { return isTSL() && _panels.isOpen(); }
 
     /** The sub-panels (Gameplay, Feedback, ...) opened over this page. */
     OptionsPanels &panels() { return _panels; }

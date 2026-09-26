@@ -47,6 +47,14 @@ void LoadingScreen::onGUILoaded() {
 
     bindControls();
 
+    // The loading screen shows the game being loaded: a K1 session keeps
+    // K1's title logo in K2's frame.
+    if (isK2LayoutInK1()) {
+        if (auto logo = _gui->findControl("LBL_LOGO")) {
+            logo->setBorderFill(_services.resource.textures.get("logo_sw_02", TextureUsage::GUI));
+        }
+    }
+
     _controls.LBL_HINT->setTextMessage("");
 }
 
