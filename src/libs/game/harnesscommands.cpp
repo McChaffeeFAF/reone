@@ -47,6 +47,8 @@
 #include "reone/game/gui/partyselect.h"
 #include "reone/game/gui/store.h"
 #include "reone/game/gui/upgrade.h"
+#include "reone/game/gui/ingame.h"
+#include "reone/game/gui/ingame/options.h"
 #include "reone/game/upgradebench.h"
 #include "reone/resource/provider/2das.h"
 #include "reone/game/object/creature.h"
@@ -1144,6 +1146,12 @@ void Game::consoleGuiClick(const ConsoleArgs &args) {
     }
     auto page = gui->inputPage();
     auto control = page->controlByTag(parsed.positional[0]);
+    if (!control && _screen == Screen::InGameMenu && _inGame && _inGame->activeTab() == InGameMenuTab::Options &&
+        _inGame->optionsMenu()) {
+        // The Options page's own buttons (Co-op, and the Co-op page over it).
+        page = _inGame->optionsMenu()->inputPage();
+        control = page->controlByTag(parsed.positional[0]);
+    }
     if (!control) {
         throw std::runtime_error("guiclick: no control " + parsed.positional[0]);
     }
