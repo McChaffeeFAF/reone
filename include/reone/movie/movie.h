@@ -62,13 +62,20 @@ public:
         _audioPlayer(audioPlayer) {
     }
 
+    ~Movie() { deinit(); }
+
     void init();
     void deinit();
 
     void update(float dt) override;
     void render() override;
 
-    void finish() override { _finished = true; }
+    /**
+     * Ends the movie: its audio stops with the picture. The mixer keeps a
+     * playing source alive on its own, so a skipped movie would otherwise go
+     * on being heard after its last frame.
+     */
+    void finish() override;
 
     bool isFinished() const override { return _finished; }
 
@@ -92,6 +99,8 @@ private:
 
     std::shared_ptr<graphics::Texture> _texture;
     std::shared_ptr<audio::AudioSource> _audioSource;
+
+    void stopAudio();
 };
 
 } // namespace movie
