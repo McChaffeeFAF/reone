@@ -254,6 +254,17 @@ const CombatRound &Combat::addAction(const std::shared_ptr<Action> &action, Obje
         action, attacker, target, actorQueueAssociated));
     CombatRound &newRound = *_rounds.back();
 
+    // Two creatures fighting each other duel from the round's first swing. The
+    // opponent's reply is queued by its end-of-round script a moment after
+    // this round opens, so waiting for it to append would play every round's
+    // lead attack as a plain swing with no parry (P2 item 6). An opponent
+    // whose attack target is this attacker replies in this round.
+    if (auto *opponent = target ? dyn_cast<Creature>(target.get()) : nullptr) {
+        if (!isUnavailableAttackTarget(*opponent) && opponent->getAttackTarget().get() == attacker.get()) {
+            newRound.duel = true;
+        }
+    }
+
     if (target) {
         recordCombatAction(actor, target, *action);
         debug(str(boost::format("Start round: %s -> %s") % actor.tag() % target->tag()), LogChannel::Combat);

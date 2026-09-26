@@ -269,6 +269,13 @@ public:
     bool update(float dt);
 
     /**
+     * Presentation when the projectile arrives: a hit shows its damage
+     * types' damagehitvisual rows on \p target, a miss that struck geometry
+     * the ground-impact sparks there.
+     */
+    void presentImpact(Creature &attacker, Object &target);
+
+    /**
      * Remove the projectile model from the scene graph.
      */
     void reset();
@@ -276,6 +283,8 @@ public:
 private:
     Source _source;
     bool _miss;
+    bool _struckGeometry {false};
+    int _damageFlags {0};
     std::shared_ptr<scene::ModelSceneNode> _model;
     std::shared_ptr<scene::ModelSceneNode> _flash;
     glm::vec3 _target {0.0f};

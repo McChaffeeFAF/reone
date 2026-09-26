@@ -410,6 +410,7 @@ void SceneGraph::updateSounds() {
 void SceneGraph::refresh() {
     _opaqueMeshes.clear();
     _transparentMeshes.clear();
+    _glowMeshes.clear();
     _shadowMeshes.clear();
     _lights.clear();
     _emitters.clear();
@@ -445,6 +446,9 @@ void SceneGraph::refreshFromNode(SceneNode &node) {
             // Sort model nodes into transparent and opaque
             if (modelNode.isTransparent()) {
                 _transparentMeshes.push_back(&modelNode);
+                if (modelNode.isGlowMesh()) {
+                    _glowMeshes.push_back(&modelNode);
+                }
             } else {
                 _opaqueMeshes.push_back(&modelNode);
             }
@@ -650,6 +654,11 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
         pipeline.inRenderPass(RenderPassName::OpaqueGeometry, [this](auto &pass) {
             renderOpaque(pass);
         });
+        if (!_glowMeshes.empty()) {
+            pipeline.inRenderPass(RenderPassName::GlowGeometry, [this](auto &pass) {
+                renderGlow(pass);
+            });
+        }
         pipeline.inRenderPass(RenderPassName::TransparentGeometry, [this](auto &pass) {
             renderTransparent(pass);
         });
@@ -729,6 +738,15 @@ void SceneGraph::renderTransparent(IRenderPass &pass) {
     // Draw transparent leafs (incl. meshes)
     for (auto &[node, leafs] : _transparentLeafs) {
         node->renderLeafs(pass, leafs);
+    }
+}
+
+void SceneGraph::renderGlow(IRenderPass &pass) {
+    if (!_activeCamera || _renderWalkmeshes) {
+        return;
+    }
+    for (auto &mesh : _glowMeshes) {
+        mesh->render(pass);
     }
 }
 

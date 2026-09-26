@@ -200,6 +200,7 @@ public:
     void renderShadows(IRenderPass &pass);
     void renderOpaque(IRenderPass &pass);
     void renderTransparent(IRenderPass &pass);
+    void renderGlow(IRenderPass &pass);
     void renderLensFlares(IRenderPass &pass);
 
     const std::string &name() const override {
@@ -358,6 +359,7 @@ private:
 
     std::vector<MeshSceneNode *> _opaqueMeshes;
     std::vector<MeshSceneNode *> _transparentMeshes;
+    std::vector<MeshSceneNode *> _glowMeshes;
     std::vector<MeshSceneNode *> _shadowMeshes;
     std::vector<LightSceneNode *> _lights;
     std::vector<EmitterSceneNode *> _emitters;

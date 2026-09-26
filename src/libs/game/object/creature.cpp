@@ -17,6 +17,7 @@
 
 #include "reone/game/creaturestates.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/hitvisuals.h"
 
 #include "reone/game/coopsession.h"
 
@@ -2710,6 +2711,18 @@ void Creature::setXP(int xp) {
     }
 }
 
+void Creature::presentBladeContact() {
+    auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(_sceneNode);
+    if (!model) {
+        return;
+    }
+    auto hook = model->getNodeByName("lightsaberhook");
+    if (!hook) {
+        return;
+    }
+    hitvisuals::presentAt(_game, _services, hitvisuals::kSparksParry, hook->origin(), getFacing());
+}
+
 bool Creature::playFoleyEvent(const std::string &name) {
     // Presentation: swing, clash and parry events on the attack animations
     // pick a weaponsounds.2da cell; the body-fall event picks the
@@ -4139,6 +4152,11 @@ void Creature::onEventSignalled(const std::string &name) {
             _lightsaberIdlePowerDownPending = true;
             _lightsaberIdlePowerDownTimer.reset(8.0f);
         }
+        return;
+    }
+    if (boost::iequals(name, "contact")) {
+        // Blades meet: parry sparks at the saber hook (P2 item 4).
+        presentBladeContact();
         return;
     }
     if (playFoleyEvent(name)) {

@@ -218,6 +218,12 @@ bool MeshSceneNode::shouldCastShadows() const {
     }
 }
 
+bool MeshSceneNode::isGlowMesh() const {
+    return _nodeTextures.diffuse &&
+           _nodeTextures.diffuse->features().blending == Texture::Blending::Additive &&
+           _model.model().classification() == MdlClassification::lightsaber;
+}
+
 bool MeshSceneNode::isTransparent() const {
     if (!_nodeTextures.diffuse) {
         return false;
