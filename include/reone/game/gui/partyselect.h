@@ -20,6 +20,8 @@
 #include "reone/gui/control/button.h"
 #include "reone/gui/control/label.h"
 #include "reone/gui/control/togglebutton.h"
+#include "reone/scene/graph.h"
+#include "reone/scene/node/model.h"
 
 #include "../gui.h"
 
@@ -33,7 +35,17 @@ constexpr int kMaxNpcCount = kTSLNpcCount;
 
 class PartySelection : public GameGUI {
 public:
-    PartySelection(Game &game, ServicesView &services);
+    /** hosted: shown inside the in-game menu host, which draws the K2 title. */
+    PartySelection(Game &game, ServicesView &services, bool hosted = false);
+
+    /**
+     * The K2 ring seat of an NPC: its own under K2 data, the K1 companion's
+     * K2 counterpart's seat in a K1 session (p3_menus.md), identity for K1.
+     */
+    int slotOf(int npc) const;
+    /** The NPC a seat shows, or -1 for an empty seat. */
+    int npcOfSlot(int slot) const;
+    int selectedNpc() const { return _selectedNpc; }
 
     void prepare(const PartySelectionContext &ctx);
 
@@ -104,6 +116,7 @@ private:
 
     Controls _controls;
 
+    bool _hosted {false};
     PartySelectionContext _context;
     int _selectedNpc {-1};
     bool _added[kMaxNpcCount] {false};
@@ -176,6 +189,12 @@ private:
     void removeNpc(int npc);
 
     gui::ToggleButton &getNpcButton(int npc);
+    gui::ToggleButton *slotButton(int slot) const;
+    gui::Label *slotPortrait(int slot) const;
+    gui::Label *slotUnavailable(int slot) const;
+    int slotCount() const;
+    void refreshPreview();
+    std::shared_ptr<scene::ModelSceneNode> getPreviewModel(scene::ISceneGraph &sceneGraph) const;
     bool isSupportedNpc(int npc) const;
     int npcCount() const;
 

@@ -87,7 +87,7 @@ void InGameMenu::loadPartySelection() {
     if (!isTSL()) {
         return;
     }
-    _partySelect = std::make_shared<PartySelection>(_game, _services);
+    _partySelect = std::make_shared<PartySelection>(_game, _services, true);
     _partySelect->init();
     _host->registerScreen(InGameMenuTab::Party, _partySelect);
 }

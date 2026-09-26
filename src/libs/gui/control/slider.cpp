@@ -51,6 +51,14 @@ int Slider::thumbWidth() const {
     return std::max(2, _extent.height / 2);
 }
 
+int Slider::thumbHeight() const {
+    // On a vertical track the thumb is a marker as wide as the track.
+    if (_thumb && _thumb->width() > 0) {
+        return std::max(2, _extent.width * _thumb->height() / _thumb->width());
+    }
+    return std::max(2, _extent.width / 2);
+}
+
 void Slider::setValue(float value) {
     _value = std::clamp(value, 0.0f, 1.0f);
 }
@@ -64,12 +72,24 @@ float Slider::valueAt(int x) const {
     return std::clamp(local / travel, 0.0f, 1.0f);
 }
 
+float Slider::valueAt(int x, int y) const {
+    if (!isVertical()) {
+        return valueAt(x);
+    }
+    int travel = _extent.height - thumbHeight();
+    if (travel <= 0) {
+        return _value;
+    }
+    float local = static_cast<float>(y - _extent.top - thumbHeight() / 2);
+    return 1.0f - std::clamp(local / travel, 0.0f, 1.0f);
+}
+
 bool Slider::handleClick(int x, int y, int clicks) {
     return handleMouseDrag(x, y);
 }
 
 bool Slider::handleMouseDrag(int x, int y) {
-    float value = valueAt(x);
+    float value = valueAt(x, y);
     if (value != _value) {
         _value = value;
         if (_onValueChanged) {
@@ -85,6 +105,15 @@ void Slider::render(const glm::ivec2 &screenSize, const glm::ivec2 &offset, scen
     }
     Control::render(screenSize, offset, pass);
     if (!_thumb) {
+        return;
+    }
+    if (isVertical()) {
+        // Sized from the track's width: sizing it from the height drew the
+        // marker as a bar many times the screen's width.
+        int height = thumbHeight();
+        float y = _extent.top + offset.y + (1.0f - _value) * (_extent.height - height);
+        pass.drawImage(*_thumb, {static_cast<float>(_extent.left + offset.x), y},
+                       {static_cast<float>(_extent.width), static_cast<float>(height)});
         return;
     }
     int width = thumbWidth();
