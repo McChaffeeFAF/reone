@@ -17,6 +17,7 @@
 
 #include "reone/resource/provider/textures.h"
 
+#include "reone/system/frameperf.h"
 #include "reone/system/renderdiag.h"
 
 #include "reone/graphics/format/curreader.h"
@@ -61,6 +62,7 @@ std::shared_ptr<Texture> Textures::get(const std::string &resRef, TextureUsage u
 }
 
 std::shared_ptr<Texture> Textures::doGet(const std::string &resRef, TextureUsage usage) {
+    frameperf::Scope perfScope(frameperf::Phase::Resource);
     std::shared_ptr<Texture> texture;
     std::optional<Texture::Features> features;
 

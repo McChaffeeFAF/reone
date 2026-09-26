@@ -26,6 +26,9 @@
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/system/fixedstep.h"
+#include "reone/system/frameperf.h"
+
+#include <chrono>
 
 using namespace reone;
 using namespace reone::game;
@@ -149,4 +152,57 @@ TEST(P2Timing, fast_frames_never_double_step) {
             ASSERT_LE(clock.advance(frame), 1) << "frame " << frame << " at " << i;
         }
     }
+}
+
+// Frame-time statistics: nearest-rank percentiles, the 20/33/50 ms counts,
+// load frames kept out, and hitches classified by what took the time.
+TEST(P2Timing, frame_stats_count_slow_frames_and_classify_hitches) {
+    frameperf::reset();
+    auto frame = [](uint64_t n, frameperf::Phase phase, float ms, bool load = false) {
+        frameperf::beginFrame(n);
+        frameperf::addPhaseTime(phase, ms);
+        // A frame's length is measured, so make it take at least ms.
+        auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(static_cast<int>(ms * 1000));
+        while (std::chrono::steady_clock::now() < until) {
+        }
+        frameperf::endFrame();
+        if (load) {
+            frameperf::markLastFrameLoad();
+        }
+    };
+    for (uint64_t i = 1; i <= 20; ++i) {
+        frame(i, frameperf::Phase::Render, 1.0f);
+    }
+    frame(21, frameperf::Phase::Render, 25.0f);
+    frame(22, frameperf::Phase::Resource, 60.0f);
+    frame(23, frameperf::Phase::Swap, 55.0f);
+    frame(24, frameperf::Phase::Sim, 300.0f, true);
+    frame(25, frameperf::Phase::Render, 1.0f); // finalizes frame 24
+
+    frameperf::Stats stats = frameperf::windowStats();
+    EXPECT_EQ(23, stats.frames);
+    EXPECT_EQ(1, stats.loadFrames);
+    EXPECT_EQ(3, stats.over20);
+    EXPECT_EQ(2, stats.over33);
+    EXPECT_EQ(2, stats.over50);
+    EXPECT_GE(stats.maxMs, 60.0f);
+    EXPECT_LT(stats.maxMs, 300.0f);
+
+    std::string json = frameperf::json(true);
+    EXPECT_NE(std::string::npos, json.find("\"resource\":1")) << json;
+    EXPECT_NE(std::string::npos, json.find("\"swap\":1")) << json;
+    EXPECT_NE(std::string::npos, json.find("\"load\":1")) << json;
+    EXPECT_EQ(std::string::npos, frameperf::json(false).find("\"type\":")) << "hitches were consumed";
+    frameperf::reset();
+}
+
+TEST(P2Timing, percentile_is_nearest_rank) {
+    float sorted[100];
+    for (int i = 0; i < 100; ++i) {
+        sorted[i] = static_cast<float>(i + 1);
+    }
+    EXPECT_FLOAT_EQ(95.0f, frameperf::percentile(sorted, 100, 0.95f));
+    EXPECT_FLOAT_EQ(99.0f, frameperf::percentile(sorted, 100, 0.99f));
+    EXPECT_FLOAT_EQ(1.0f, frameperf::percentile(sorted, 100, 0.0f));
+    EXPECT_FLOAT_EQ(0.0f, frameperf::percentile(sorted, 0, 0.5f));
 }

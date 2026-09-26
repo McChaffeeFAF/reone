@@ -17,6 +17,7 @@
 
 #include "reone/graphics/shaderprogram.h"
 
+#include "reone/system/frameperf.h"
 #include "reone/system/renderdiag.h"
 
 #include "reone/graphics/types.h"
@@ -36,6 +37,7 @@ void ShaderProgram::init() {
     for (auto &shader : _shaders) {
         glAttachShader(_nameGL, shader->nameGL());
     }
+    frameperf::Scope perfScope(frameperf::Phase::Shader);
     glLinkProgram(_nameGL);
 
     GLint success;

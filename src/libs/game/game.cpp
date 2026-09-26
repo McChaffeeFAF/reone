@@ -100,6 +100,7 @@
 #include "reone/scene/graphs.h"
 #include "reone/scene/render/pipeline.h"
 #include "reone/script/di/services.h"
+#include "reone/system/frameperf.h"
 #include "reone/system/binarywriter.h"
 #include "reone/system/clock.h"
 #include "reone/system/di/services.h"
@@ -919,6 +920,8 @@ void Game::update(float frameTime) {
         if (_coop) {
             _coop->beforeTick();
         }
+        frameperf::Scope simScope(frameperf::Phase::Sim);
+        frameperf::addTicks(1);
         tick(frameDt);
         if (_coop) {
             _coop->afterTick();
@@ -930,7 +933,9 @@ void Game::update(float frameTime) {
     if (_tickGate) {
         due = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(due), _tickAllowance));
     }
+    uint64_t ticksBefore = _tickCount;
     for (int i = 0; i < due; ++i) {
+        frameperf::Scope simScope(frameperf::Phase::Sim);
         if (_tickGate) {
             --_tickAllowance;
         }
@@ -953,9 +958,12 @@ void Game::update(float frameTime) {
         }
     }
 
+    frameperf::addTicks(static_cast<int>(_tickCount - ticksBefore));
+
     // Per-frame presentation. Nothing below may change simulation state or
     // draw from the gameplay random stream.
     GameplayRandomForbidden presentation;
+    frameperf::Scope presentScope(frameperf::Phase::Present);
     if (_coop) {
         _coop->present(tickAlpha());
     }
@@ -1024,7 +1032,10 @@ void Game::tick(float dt) {
     // update execute only after those call stacks have unwound. This precedes
     // deferred module transition handling, so save+transition in one script
     // deterministically captures the source module first.
-    processPendingSave();
+    {
+        frameperf::Scope perfScope(frameperf::Phase::SimSave);
+        processPendingSave();
+    }
     processPendingScreens();
 
     if (_endGameRequested) {
@@ -1079,9 +1090,16 @@ void Game::tick(float dt) {
         advancePlayedTime(dt);
         auto updatedModule = _module;
         auto generation = _runtimeSessionGeneration;
-        updatedModule->update(dt);
-        _combat.update(dt);
+        {
+            frameperf::Scope perfScope(frameperf::Phase::SimModule);
+            updatedModule->update(dt);
+        }
+        {
+            frameperf::Scope perfScope(frameperf::Phase::SimCombat);
+            _combat.update(dt);
+        }
         if (_module == updatedModule && _runtimeSessionGeneration == generation) {
+            frameperf::Scope perfScope(frameperf::Phase::SimEvents);
             _scriptEvents.runDue();
             // Natural regeneration (eval/spec/regeneration.md), on the state
             // this tick's events left.
@@ -1114,6 +1132,7 @@ void Game::tick(float dt) {
     if (!_movie && getActiveCamera()) {
         auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
         sceneGraph.setUpdateRoots(!_paused);
+        frameperf::Scope perfScope(frameperf::Phase::SimAnimation);
         sceneGraph.updateModelRoots(dt);
     }
 }

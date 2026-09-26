@@ -28,6 +28,7 @@
 #include "reone/resource/exception/notfound.h"
 #include "reone/resource/gameprobe.h"
 #include "reone/resource/presentationresources.h"
+#include "reone/system/frameperf.h"
 #include "reone/system/renderdiag.h"
 #include "reone/system/stream/fileoutput.h"
 #include "reone/system/stringutil.h"
@@ -283,11 +284,15 @@ int Engine::run() {
 
     bool quit = false;
     while (!quit) {
-        processEvents(quit);
+        frameperf::beginFrame(_frame + 1);
+        {
+            frameperf::Scope inputScope(frameperf::Phase::Input);
+            processEvents(quit);
+        }
         if (quit) {
             break;
         }
-        if (!_window->isInFocus() && !_options.graphics.headless) {
+        if (!_window->isInFocus() && !_options.graphics.headless && !_options.runUnfocused) {
             std::this_thread::sleep_for(std::chrono::milliseconds {100});
             continue;
         }
@@ -297,6 +302,7 @@ int Engine::run() {
             // onto now so that interval is not charged to the world as elapsed
             // gameplay time: this frame opens a new epoch and starts at zero.
             _ticks = ticks;
+            frameperf::markLastFrameLoad();
         }
         auto frameTime = (ticks - _ticks) / 10e5f;
         _ticks = ticks;
@@ -310,6 +316,7 @@ int Engine::run() {
             break;
         }
         _profiler->measure(kMainThreadName, kProfilerInputTimeIndex, [this, &quit]() {
+            frameperf::Scope inputScope(frameperf::Phase::Input);
             while (!_events.empty()) {
                 auto event = _events.front();
                 _events.pop();
@@ -341,6 +348,7 @@ int Engine::run() {
             _profiler->update(frameTime);
         });
         _profiler->measure(kMainThreadName, kProfilerRenderGraphicsTimeIndex, [this, &quit]() {
+            frameperf::Scope renderScope(frameperf::Phase::Render);
             _services->graphics.statistic.resetDrawCalls();
             if (_options.graphics.pbr) {
                 _services->graphics.pbrTextures.refresh();
@@ -351,11 +359,14 @@ int Engine::run() {
             _console->render();
             imguiRender();
             captureIfRequested(quit);
+            frameperf::Scope swapScope(frameperf::Phase::Swap);
             _window->swap();
         });
         _profiler->measure(kMainThreadName, kProfilerRenderAudioTimeIndex, [this]() {
+            frameperf::Scope audioScope(frameperf::Phase::Audio);
             _services->audio.mixer.render();
         });
+        frameperf::endFrame();
     }
 
     imguiShutdown();
@@ -374,6 +385,21 @@ void Engine::initAutomationCommands() {
     _console->registerCommand("frames", "alias of pause", pause);
     _console->registerCommand("ping", "reply pong", [this](const auto &) {
         _console->printLine("pong");
+    });
+    _console->registerCommand("perf", "frame-time statistics and hitches as one line of JSON: perf [window|reset]", [this](const auto &args) {
+        auto mode = args[1];
+        if (mode && *mode == "reset") {
+            frameperf::resetWindow();
+            _console->printLine("{}");
+            return;
+        }
+        // "perf window" reports and starts a new window, and hands over the
+        // hitches since the last such call: the playtest recorder's poll.
+        bool window = mode && *mode == "window";
+        _console->printLine(frameperf::json(window));
+        if (window) {
+            frameperf::resetWindow();
+        }
     });
     _console->registerCommand("rdiag", "print the render diagnostics summary as one line of JSON", [this](const auto &) {
         _console->printLine(renderdiag::summaryJson());

@@ -23,6 +23,7 @@
 #include "reone/resource/container/keybif.h"
 #include "reone/resource/container/rim.h"
 #include "reone/resource/exception/notfound.h"
+#include "reone/system/frameperf.h"
 
 namespace reone {
 
@@ -85,12 +86,14 @@ std::optional<Resource> Resources::find(const ResourceId &id) {
 std::optional<Resource> Resources::findExcludingOwners(
     const ResourceId &id,
     const std::set<ResourceOwner> &excludedOwners) {
+    frameperf::Scope scope(frameperf::Phase::Resource);
     for (auto &container : _containers) {
         if (excludedOwners.count(container.owner) != 0) {
             continue;
         }
         auto data = container.provider->findResourceData(id);
         if (data) {
+            frameperf::countResourceLoad();
             return Resource {*data};
         }
     }

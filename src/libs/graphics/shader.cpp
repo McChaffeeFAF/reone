@@ -17,6 +17,7 @@
 
 #include "reone/graphics/shader.h"
 
+#include "reone/system/frameperf.h"
 #include "reone/system/renderdiag.h"
 #include "reone/system/threadutil.h"
 
@@ -49,6 +50,8 @@ void Shader::init() {
     }
     _nameGL = glCreateShader(getShaderTypeGL(_type));
     glShaderSource(_nameGL, static_cast<GLsizei>(sourcePtrs.size()), &sourcePtrs[0], nullptr);
+    frameperf::Scope perfScope(frameperf::Phase::Shader);
+    frameperf::countShaderCompile();
     glCompileShader(_nameGL);
 
     GLint success;
