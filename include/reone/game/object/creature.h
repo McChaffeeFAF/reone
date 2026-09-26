@@ -54,6 +54,13 @@ namespace game {
 
 constexpr float kDefaultAttackRange = 2.0f;
 
+/**
+ * Playback rate of a walk/run clip whose loop covers clipDistance metres in
+ * clipLength seconds, for a creature moving at groundSpeed metres per second.
+ * 1 when any input is missing.
+ */
+float gaitPlaybackRate(float groundSpeed, float clipLength, float clipDistance);
+
 class DamagePacket;
 class Spell;
 class ModuleSnapshotBuilder;
@@ -985,8 +992,8 @@ private:
     float _navBestDistance {FLT_MAX};
     float _navNoProgressTime {0.0f};
 
-    // Distances the walk/run animations cover per second at normal playback
-    // (appearance.2da driveanim*); playback is scaled to the actual speed.
+    // Ground one loop of the walk/run clip covers at normal playback
+    // (appearance.2da walkdist/rundist); playback is scaled to the actual speed.
     float _walkSpeed {0.0f};
     float _runSpeed {0.0f};
     std::string _appearanceMoveRate;

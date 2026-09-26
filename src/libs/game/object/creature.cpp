@@ -647,7 +647,7 @@ void Creature::resolveMovementSpeeds() const {
     }
     _resolvedForRate = _walkRate;
     _resolvedForAppearance = static_cast<int>(_appearance);
-    // Fallback: the animation distances, which is what reone used before.
+    // Fallback: the clip loop distances, which is what reone used before.
     _resolvedWalkSpeed = _walkSpeed;
     _resolvedRunSpeed = _runSpeed;
 
@@ -905,6 +905,13 @@ int Creature::getForceBodyLevel() const {
     return level;
 }
 
+float gaitPlaybackRate(float groundSpeed, float clipLength, float clipDistance) {
+    if (groundSpeed <= 0.0f || clipLength <= 0.0f || clipDistance <= 0.0f) {
+        return 1.0f;
+    }
+    return groundSpeed * clipLength / clipDistance;
+}
+
 float Creature::walkSpeed() const {
     resolveMovementSpeeds();
     return _resolvedWalkSpeed * getMovementSpeedFactor();
@@ -922,10 +929,11 @@ void Creature::loadAppearanceProperties() {
     }
 
     _modelType = parseModelType(appearances->getString(_appearance, "modeltype"));
-    _walkSpeed = appearances->getFloat(_appearance, "driveanimwalk",
-                                       appearances->getFloat(_appearance, "walkdist", 1.0f));
-    _runSpeed = appearances->getFloat(_appearance, "driveanimrun",
-                                      appearances->getFloat(_appearance, "rundist", 1.0f));
+    // walkdist/rundist are the ground one loop of the walk/run clip covers
+    // (eval/spec/p2_timing.md). The driveanim* columns belong to direct
+    // (keyboard) driving and are not the clip distances.
+    _walkSpeed = appearances->getFloat(_appearance, "walkdist", 1.0f);
+    _runSpeed = appearances->getFloat(_appearance, "rundist", 1.0f);
     _appearanceMoveRate = boost::to_lower_copy(appearances->getString(_appearance, "moverate"));
     _resolvedForAppearance = -1;
     float personalSpace = appearances->getFloat(_appearance, "perspace", 0.6f);
@@ -1524,12 +1532,13 @@ void Creature::updateModelAnimation() {
                                 ? AnimationFlags::propagate
                                 : (AnimationFlags::loopBlend | AnimationFlags::propagate);
             AnimationProperties properties = AnimationProperties::fromFlags(animFlags);
-            // Walk/run clips cover driveanim* metres per second; scale playback
-            // to the creature's actual speed so the feet match the ground.
-            if (_movementType == MovementType::Run && _runSpeed > 0.0f) {
-                properties.speed = runSpeed() / _runSpeed;
-            } else if (_movementType == MovementType::Walk && _walkSpeed > 0.0f) {
-                properties.speed = walkSpeed() / _walkSpeed;
+            // One loop of the walk/run clip covers walkdist/rundist metres;
+            // scale playback to the creature's actual speed so the feet match
+            // the ground.
+            if (_movementType == MovementType::Run) {
+                properties.speed = gaitPlaybackRate(runSpeed(), anim->length(), _runSpeed);
+            } else if (_movementType == MovementType::Walk) {
+                properties.speed = gaitPlaybackRate(walkSpeed(), anim->length(), _walkSpeed);
             }
             model->playAnimation(*anim, nullptr, properties);
         }

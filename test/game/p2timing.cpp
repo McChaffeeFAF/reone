@@ -1,0 +1,152 @@
+/*
+ * Copyright (c) 2026 The reone project contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Playtest 1b, batch P2-Timing (eval/spec/p2_timing.md): combat round length,
+// walk/run playback rates and frame-rate independence.
+
+#include <gtest/gtest.h>
+
+#include "../fixtures/engine.h"
+#include "reone/game/action/attackobject.h"
+#include "reone/game/combat.h"
+#include "reone/game/game.h"
+#include "reone/game/object/creature.h"
+#include "reone/system/fixedstep.h"
+
+using namespace reone;
+using namespace reone::game;
+
+namespace {
+
+constexpr float kTick = 1.0f / 30.0f;
+
+struct RoundTicks {
+    int secondAction {-1};
+    int finished {-1};
+};
+
+RoundTicks measureRound(Game &game, const CombatRound &round) {
+    RoundTicks result;
+    for (int tick = 1; tick <= 200 && result.finished < 0; ++tick) {
+        game.combat().update(kTick);
+        if (result.secondAction < 0 && round.state == CombatRound::SecondAction) {
+            result.secondAction = tick;
+        }
+        if (round.state == CombatRound::Finished) {
+            result.finished = tick;
+        }
+    }
+    return result;
+}
+
+} // namespace
+
+// Retail: a round is 3000 ms and each of the two attacks in a duel gets
+// 1500 ms. At 30 Hz that is 45 and 90 ticks, counted from the tick that opens
+// the round.
+TEST(P2Timing, combat_round_is_ninety_ticks_with_the_reply_at_forty_five) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto attacker = game.newCreature();
+    auto target = game.newCreature();
+    auto attack = game.newAction<AttackObjectAction>(target);
+    auto reply = game.newAction<AttackObjectAction>(attacker);
+
+    const CombatRound &round = game.combat().addAction(attack, *attacker);
+    game.combat().addAction(reply, *target);
+    ASSERT_TRUE(round.duel);
+
+    RoundTicks ticks = measureRound(game, round);
+
+    EXPECT_EQ(45, ticks.secondAction);
+    EXPECT_EQ(90, ticks.finished);
+}
+
+TEST(P2Timing, lone_combat_round_is_ninety_ticks) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto attacker = game.newCreature();
+    auto target = game.newCreature();
+    auto attack = game.newAction<AttackObjectAction>(target);
+
+    const CombatRound &round = game.combat().addAction(attack, *attacker);
+    RoundTicks ticks = measureRound(game, round);
+
+    EXPECT_EQ(90, ticks.finished);
+}
+
+// One loop of a walk/run clip covers walkdist/rundist metres (appearance.2da).
+// Playback is ground speed / (loop distance / clip length). Figures are K1
+// data: creaturespeed.2da rows and the clip lengths of the stock models.
+TEST(P2Timing, gait_playback_matches_the_ground_the_clip_covers) {
+    // Human male (S_Male02 run 0.7333 s, rundist 3.96; NORM run 5.4 m/s).
+    EXPECT_NEAR(1.0f, gaitPlaybackRate(5.4f, 0.733333f, 3.96f), 0.01f);
+    // Human male walk (1.0667 s, walkdist 1.813; NORM walk 1.7 m/s).
+    EXPECT_NEAR(1.0f, gaitPlaybackRate(1.7f, 1.06667f, 1.813f), 0.01f);
+    // Human female walk (1.0 s, walkdist 1.6).
+    EXPECT_NEAR(1.0625f, gaitPlaybackRate(1.7f, 1.0f, 1.6f), 0.01f);
+    // Wookiee run (0.7333 s, rundist 5.4): a slower lope than a human.
+    EXPECT_NEAR(0.733f, gaitPlaybackRate(5.4f, 0.733333f, 5.4f), 0.01f);
+    // Rakghoul run (crun 0.7667 s, rundist 5.0; FAST run 6.0 m/s).
+    EXPECT_NEAR(0.92f, gaitPlaybackRate(6.0f, 0.766667f, 5.0f), 0.01f);
+    // Kath hound A run (crun 0.6667 s, rundist 5.1; VFAST run 6.5 m/s).
+    EXPECT_NEAR(0.85f, gaitPlaybackRate(6.5f, 0.666667f, 5.1f), 0.01f);
+    // Astromech run (1.0 s, rundist 5.4).
+    EXPECT_NEAR(1.0f, gaitPlaybackRate(5.4f, 1.0f, 5.4f), 0.01f);
+}
+
+TEST(P2Timing, gait_playback_is_unscaled_without_data) {
+    EXPECT_FLOAT_EQ(1.0f, gaitPlaybackRate(5.4f, 0.0f, 3.96f));
+    EXPECT_FLOAT_EQ(1.0f, gaitPlaybackRate(5.4f, 0.7333f, 0.0f));
+    EXPECT_FLOAT_EQ(1.0f, gaitPlaybackRate(0.0f, 0.7333f, 3.96f));
+}
+
+// Simulated time never runs ahead of wall time, at any frame rate, through a
+// stall, or through a burst of fast frames after one.
+TEST(P2Timing, simulation_never_runs_ahead_of_wall_time) {
+    const double frameTimes[] = {1.0 / 20, 1.0 / 30, 1.0 / 60, 1.0 / 144, 1.0 / 240, 0.0213};
+    for (double frame : frameTimes) {
+        FixedStepClock clock;
+        double wall = 0.0;
+        uint64_t steps = 0;
+        for (int i = 0; i < 20000; ++i) {
+            double dt = frame;
+            if (i == 500) {
+                dt = 1.5; // a stall: a synchronous load or a breakpoint
+            }
+            wall += dt;
+            steps += clock.advance(dt);
+            ASSERT_LE(steps / 30.0, wall + 1e-6) << "frame " << frame << " at " << i;
+        }
+        // Only the clamp loses time: the stall owed 45 steps, 5 were paid.
+        double lost = static_cast<double>(clock.droppedSteps()) / 30.0;
+        EXPECT_NEAR(wall - lost, steps / 30.0, 1.0 / 30.0) << "frame " << frame;
+    }
+}
+
+// A frame never runs more than one tick's worth of catch-up per missed tick,
+// and a steady 60 or 144 Hz stream never runs two ticks in one frame.
+TEST(P2Timing, fast_frames_never_double_step) {
+    for (double frame : {1.0 / 60, 1.0 / 144}) {
+        FixedStepClock clock;
+        for (int i = 0; i < 10000; ++i) {
+            ASSERT_LE(clock.advance(frame), 1) << "frame " << frame << " at " << i;
+        }
+    }
+}
