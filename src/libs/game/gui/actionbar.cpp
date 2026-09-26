@@ -17,6 +17,10 @@
 
 #include "reone/game/gui/actionbar.h"
 #include "reone/game/action/castspellatobject.h"
+#include "reone/game/action/trap.h"
+#include "reone/game/object/item.h"
+#include "reone/game/party.h"
+#include "reone/game/traps.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/game.h"
 #include "reone/gui/control/button.h"
@@ -135,6 +139,16 @@ void ActionBar::handleMouseButtonDown(ActionSlot &slot) {
     }
 
     ContextAction &ctxAction = slot.actions[slot.indexSelected];
+    if (ctxAction.type == ActionType::SetTrap) {
+        // Mines are laid a metre ahead of the leader (eval/spec/c11_data.md).
+        float facing = leader->getFacing();
+        glm::vec3 ahead(-std::sin(facing), std::cos(facing), 0.0f);
+        std::shared_ptr<Action> action = _game.newAction<SetTrapAction>(
+            ctxAction.item, leader->position() + ahead);
+        action->setUserAction(true);
+        leader->addAction(std::move(action));
+        return;
+    }
     assert((ctxAction.type == ActionType::CastSpellAtObject) && "unexpected action");
 
     std::optional<std::shared_ptr<Item>> item = ctxAction.item ? std::optional(ctxAction.item) : std::nullopt;
@@ -146,7 +160,7 @@ void ActionBar::handleMouseButtonDown(ActionSlot &slot) {
 }
 
 static std::string getDescription(const ContextAction &action, const Creature &creature) {
-    if (action.type != ActionType::CastSpellAtObject) {
+    if (action.type != ActionType::CastSpellAtObject && action.type != ActionType::SetTrap) {
         return "";
     }
 
@@ -194,7 +208,15 @@ void ActionBar::update() {
             break;
         }
         case 3: {
-            // TODO: Mines.
+            // Mines: items whose first property is a trap (traps.2da row).
+            auto holder = _game.party().sharedInventoryReceiver(leader);
+            for (const auto &item : (holder ? *holder : static_cast<Object &>(*leader)).items()) {
+                if (item && mineTrapRow(*item) >= 0) {
+                    ContextAction action(ActionType::SetTrap);
+                    action.item = item;
+                    slot.actions.push_back(std::move(action));
+                }
+            }
             break;
         }
         default:

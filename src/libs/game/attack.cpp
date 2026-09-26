@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/onhit.h"
 #include "reone/game/attack.h"
 
 #include "reone/game/animations.h"
@@ -641,6 +642,15 @@ void AttackBuffer::signalAttack(
     addCombatFeedback(game, services, attacker, target, attack);
     playAttackSounds(attack, game, services, attacker, target);
     applyEffects(attack, attacker, target, game);
+    // Weapon on-hit properties (eval/spec/c11_data.md, "Item properties").
+    auto *targetCreature = dyn_cast<Creature>(&target);
+    if (isAttackSuccessful(attack.result) && targetCreature && !targetCreature->isDead()) {
+        auto weapon = attacker.getEquippedItem(
+            attack.source == Source::Offhand ? InventorySlots::leftWeapon : InventorySlots::rightWeapon);
+        if (weapon) {
+            applyOnHitProperties(game, services, attacker, *weapon, *targetCreature);
+        }
+    }
 }
 
 void AttackBuffer::playAttackSounds(

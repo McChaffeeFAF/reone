@@ -52,13 +52,21 @@ void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, S
         }
         break;
     }
+    case ActionType::DisableTrap:
+    case ActionType::RecoverTrap:
     case ActionType::UseSkill: {
-        std::shared_ptr<Skill> skill(services.game.skills.get(action.skill));
+        SkillType skillType = action.type == ActionType::UseSkill ? action.skill : SkillType::Demolitions;
+        std::shared_ptr<Skill> skill(services.game.skills.get(skillType));
         if (skill) {
             texture = skill->icon;
         }
         break;
     }
+    case ActionType::SetTrap:
+        if (action.item) {
+            texture = action.item->icon();
+        }
+        break;
     case ActionType::CastSpellAtObject: {
         if (const auto &spellIcon = action.spell->icon) {
             texture = spellIcon;

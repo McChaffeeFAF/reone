@@ -257,6 +257,7 @@ public:
     static void setOnNotice(Creature &creature, std::string script);
     static void setOnUserDefined(Object &object, std::string script);
     static void updatePerception(Area &area);
+    static void checkTriggers(Area &area, const std::shared_ptr<Object> &object);
     static void publishPartyRuntimeState(
         Game &game,
         resource::Gff &ifoGff,

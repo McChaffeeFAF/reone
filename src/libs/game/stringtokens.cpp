@@ -111,9 +111,17 @@ std::string StringTokens::value(const StringTokenRow &row,
             return "";
         }
         return std::to_string((*subject.hour + 11) % 12 + 1);
+    case 15: // calendar year
+        return subject.year ? std::to_string(*subject.year) : std::string();
+    case 17: // calendar month
+        return subject.month ? std::to_string(*subject.month) : std::string();
+    case 18: // quarter of the day, as the row's string (K1 ships none)
+        return subject.quarterDay >= 0 && subject.quarterDay < 4 ? text(row.strRefs[subject.quarterDay]) : std::string();
+    case 25: // the key bound to a keymap.2da action
+        return subject.keyName ? subject.keyName(row.defaultStrRef, row.strRefs[0]) : std::string();
     default:
-        // Calendar, quarter-day and highlight markers carry no text on PC;
-        // the button codes are Xbox font glyphs.
+        // Highlight markers carry no text on PC; the button codes are Xbox
+        // font glyphs and the mouse-button names are not used by K1 text.
         return "";
     }
 }

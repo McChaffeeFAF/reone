@@ -35,6 +35,7 @@ static const char kDefenseBonusTwoDAResRef[] = "acbonus";
 static const char kFeatTwoDAResRef[] = "feat";
 static const char kFeatGainTwoDAResRef[] = "featgain";
 static const char kPowerGainTwoDAResRef[] = "classpowergain";
+static const char kSpellGainTwoDAResRef[] = "cls_spgn_jedi";
 
 static bool hasColumn(const TwoDA &twoDa, const std::string &column) {
     return std::find(twoDa.columns().begin(), twoDa.columns().end(), column) != twoDa.columns().end();
@@ -222,12 +223,28 @@ void CreatureClass::loadPowerGains(const std::string &powerGainPrefix) {
         return;
     }
 
+    // cls_spgn_jedi gates the gain (K2 behaviour, eval/spec/c11_data.md): a
+    // level whose numspelllevels is 0 gains no power. Every K1 row holds 1.
+    std::shared_ptr<TwoDA> spellGain(_twoDas.get(kSpellGainTwoDAResRef));
     for (int row = 0; row < powerGain->getRowCount(); ++row) {
         auto level = getLevel(*powerGain, row);
         if (level) {
-            _powerGainsByLevel.insert(std::make_pair(*level, powerGain->getInt(row, powerGainPrefix, 0)));
+            int gain = powerGain->getInt(row, powerGainPrefix, 0);
+            if (spellGain && !powerGainAllowed(*spellGain, *level)) {
+                gain = 0;
+            }
+            _powerGainsByLevel.insert(std::make_pair(*level, gain));
         }
     }
+}
+
+bool powerGainAllowed(const TwoDA &spellGain, int level) {
+    for (int row = 0; row < spellGain.getRowCount(); ++row) {
+        if (spellGain.getInt(row, "level", -1) == level) {
+            return spellGain.getInt(row, "numspelllevels", 1) != 0;
+        }
+    }
+    return true;
 }
 
 bool CreatureClass::isClassSkill(SkillType skill) const {

@@ -22,6 +22,10 @@
 #include "reone/resource/provider/cursors.h"
 #include "types.h"
 
+namespace reone::resource {
+class ITwoDAs;
+}
+
 namespace reone::game {
 
 /** One software pointer for a local presentation surface.
@@ -46,5 +50,12 @@ private:
 
 /** Existing cursor decision for an already selected object; performs no picking. */
 resource::CursorType contextualCursor(ObjectType type, bool dead, bool hostile);
+
+/**
+ * The cursor a cursors.2da row names, matched by its cursorid (the cursor
+ * group). Groups reone has no cursor for show the default one; row 0 (None)
+ * and a missing row show none.
+ */
+resource::CursorType cursorTypeForCursorsRow(resource::ITwoDAs &twoDas, int row);
 
 } // namespace reone::game

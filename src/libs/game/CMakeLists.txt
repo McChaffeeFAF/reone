@@ -63,6 +63,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/action/takeitem.h
     ${GAME_INCLUDE_DIR}/action/unequipitem.h
     ${GAME_INCLUDE_DIR}/action/unlockobject.h
+    ${GAME_INCLUDE_DIR}/action/trap.h
     ${GAME_INCLUDE_DIR}/action/usefeat.h
     ${GAME_INCLUDE_DIR}/action/useskill.h
     ${GAME_INCLUDE_DIR}/action/usetalentatlocation.h
@@ -225,6 +226,10 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/gui/store.h
     ${GAME_INCLUDE_DIR}/gui/upgrade.h
     ${GAME_INCLUDE_DIR}/storesession.h
+    ${GAME_INCLUDE_DIR}/creaturestates.h
+    ${GAME_INCLUDE_DIR}/gameclock.h
+    ${GAME_INCLUDE_DIR}/onhit.h
+    ${GAME_INCLUDE_DIR}/traps.h
     ${GAME_INCLUDE_DIR}/upgradebench.h
     ${GAME_INCLUDE_DIR}/gui/conversation.h
     ${GAME_INCLUDE_DIR}/gui/dialog.h
@@ -429,6 +434,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/action.cpp
     ${GAME_SOURCE_DIR}/action/unequipitem.cpp
     ${GAME_SOURCE_DIR}/action/unlockobject.cpp
+    ${GAME_SOURCE_DIR}/action/trap.cpp
     ${GAME_SOURCE_DIR}/action/usefeat.cpp
     ${GAME_SOURCE_DIR}/action/useskill.cpp
     ${GAME_SOURCE_DIR}/action/usetalentonobject.cpp
@@ -557,6 +563,9 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/upgrade.cpp
     ${GAME_SOURCE_DIR}/gamescreens.cpp
     ${GAME_SOURCE_DIR}/storesession.cpp
+    ${GAME_SOURCE_DIR}/creaturestates.cpp
+    ${GAME_SOURCE_DIR}/onhit.cpp
+    ${GAME_SOURCE_DIR}/traps.cpp
     ${GAME_SOURCE_DIR}/upgradebench.cpp
     ${GAME_SOURCE_DIR}/gui/conversation.cpp
     ${GAME_SOURCE_DIR}/gui/dialog.cpp

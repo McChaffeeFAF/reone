@@ -20,6 +20,7 @@
 #include "reone/resource/format/gffreader.h"
 
 #include "../object.h"
+#include "../traps.h"
 
 namespace reone {
 
@@ -96,6 +97,47 @@ public:
      */
     void runClickScript(uint32_t clickerId);
 
+    // Traps (eval/spec/c11_data.md, "Traps")
+
+    bool isTrapTrigger() const { return _triggerType == kTriggerTypeTrap; }
+    bool isTrap() const { return isTrapTrigger() && _trapFlag != 0; }
+    TrapFields trapFields() const;
+    Faction faction() const { return _faction; }
+    uint32_t trapCreatorId() const { return _creatorId; }
+    /** Trap centre: the trigger position plus the mean of its geometry points. */
+    glm::vec3 trapCenter() const;
+
+    bool isTrapDetectedBy(const Object &creature) const;
+    bool isTrapDetectedByParty() const { return _trapDetectedByParty; }
+    /** A party detection is shared by the whole party and shows the trap marker. */
+    void setTrapDetectedBy(uint32_t creatureId, bool byParty);
+    bool isTrapFlagged() const { return _trapFlagged; }
+    void setTrapFlagged(bool flagged) { _trapFlagged = flagged; }
+    uint32_t lastDisarmedBy() const { return _lastDisarmedBy; }
+
+    /** A trap fires on this creature when it enters (hostility rule). */
+    bool trapFiresOn(const Object &creature) const;
+    /** Runs OnTrapTriggered (or the traps.2da script); a one-shot trap is then removed. */
+    void fireTrap(uint32_t victimId);
+    /** Disarmed or recovered: OnDisarm runs, then the trap is removed. */
+    void disarmTrap(uint32_t disarmerId);
+    /** Turns the trap off and removes it (SetTrapDisabled). */
+    void disableTrap();
+
+    /** A mine laid by a creature: a 4 × 4 m trap trigger centred on position. */
+    void configureMine(int trapRow, const glm::vec3 &position, Faction faction,
+                       uint32_t creatorId, int detectDC, int disarmDC);
+    void removeTrapMarker();
+
+    /**
+     * cursors.2da row shown over the trigger: row 1 for a transition (Type 1),
+     * row 10 for a trap (Type 2), otherwise the UTT Cursor.
+     */
+    int cursorRow() const;
+
+    bool isSelectable() const override;
+    glm::vec3 getSelectablePosition() const override;
+
     const std::string &linkedToModule() const { return _linkedToModule; }
     const std::string &linkedTo() const { return _linkedTo; }
     uint8_t linkedToFlags() const { return _linkedToFlags; }
@@ -128,7 +170,18 @@ private:
     resource::LocString _transitionDestin;
     bool _setByPlayerParty {false};
     std::vector<glm::vec3> _geometry;
+    uint8_t _trapFlag {0};
+    uint8_t _trapDetectDC {0};
+    uint8_t _disarmDC {0};
+    uint32_t _creatorId {script::kObjectInvalid};
+    bool _trapDetectedByParty {false};
+    bool _trapFlagged {false};
+    uint8_t _cursor {0};
     // END Serializable
+
+    std::set<uint32_t> _trapDetectedBy;
+    uint32_t _lastDisarmedBy {script::kObjectInvalid};
+    std::shared_ptr<scene::ModelSceneNode> _trapMarker;
 
     std::set<std::shared_ptr<Object>> _tenants;
     RuntimeObjectRef<Door> _linkedDoor;
@@ -143,6 +196,9 @@ private:
     void loadAppearance();
 
     void syncDebugVisual();
+    void showTrapMarker();
+    bool partyHoldsTrapKey() const;
+    void removeTrapFromArea();
 };
 
 } // namespace game

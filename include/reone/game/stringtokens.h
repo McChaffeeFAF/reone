@@ -54,6 +54,12 @@ struct StringTokenSubject {
     int gender {0};
     int goodEvil {50};
     std::optional<int> hour; // 0..23 game hour
+    std::optional<int> year;  // calendar year (eval/spec/c11_data.md, "Clock")
+    std::optional<int> month; // calendar month, 1..12
+    int quarterDay {0};       // 0 outside dawn..dusk, else 1..3
+    // Name of the key bound to keymap.2da row "action<row>", with the suffix
+    // "a" (direction 1) or "b" (direction 2) for a two-way binding.
+    std::function<std::string(int row, int direction)> keyName;
 };
 
 inline constexpr const char *kUnrecognizedToken = "<UNRECOGNIZED TOKEN>";

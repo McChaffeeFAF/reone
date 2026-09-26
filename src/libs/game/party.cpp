@@ -497,7 +497,7 @@ void Party::takeGold(int amount) {
 void Party::awardXP(int amount, XPSource source) {
     // Mod_XPScale applies to the XP the engine works out itself, not to what
     // a script or a conversation awards by name.
-    if (source == XPSource::Combat || source == XPSource::Stealth) {
+    if (source == XPSource::Combat || source == XPSource::Stealth || source == XPSource::Skill) {
         if (auto module = _game.module()) {
             amount = module->scaleEngineXP(amount);
         }
@@ -516,7 +516,8 @@ void Party::awardXP(int amount, XPSource source) {
         _game.submitStatusSummary(StatusSummaryCategory::PlotXP, amount);
         break;
     case XPSource::Combat:
-        // Combat rewards are intentionally silent in the Status Summary.
+    case XPSource::Skill:
+        // Combat and trap-skill rewards are silent in the Status Summary.
         break;
     case XPSource::Stealth:
         _game.submitStatusSummary(StatusSummaryCategory::StealthXP, amount);

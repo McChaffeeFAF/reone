@@ -1363,6 +1363,7 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writePlaceable(
     writeObjectState(*result, placeable, ids);
     putTransform(*result, placeable, true);
     put(*result, Gff::Field::newByte("Open", placeable._open));
+    put(*result, Gff::Field::newByte("AnimationState", static_cast<uint8_t>(placeable._animationState)));
     put(*result, Gff::Field::newByte("Locked", placeable._locked));
     put(*result, Gff::Field::newByte("Lockable", placeable._lockable));
     put(*result, Gff::Field::newShort("HP", placeable._hitPoints));
@@ -1398,6 +1399,14 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeTrigger(
     put(*result, Gff::Field::newByte("TrapOneShot", trigger._trapOneShot));
     put(*result, Gff::Field::newByte("TrapDisarmable", trigger._trapDisarmable));
     put(*result, Gff::Field::newByte("TrapDetectable", trigger._trapDetectable));
+    put(*result, Gff::Field::newByte("TrapFlag", trigger._trapFlag));
+    put(*result, Gff::Field::newByte("TrapDetectDC", trigger._trapDetectDC));
+    put(*result, Gff::Field::newByte("DisarmDC", trigger._disarmDC));
+    put(*result, Gff::Field::newCExoString("KeyName", trigger._keyName));
+    put(*result, Gff::Field::newDword("Faction", static_cast<uint32_t>(trigger._faction)));
+    // reone-only trap state (eval/spec/c11_data.md).
+    put(*result, Gff::Field::newByte("TrapDetected", trigger._trapDetectedByParty));
+    put(*result, Gff::Field::newByte("TrapFlagged", trigger._trapFlagged));
     put(*result, Gff::Field::newInt("Type", trigger._triggerType));
     put(*result, Gff::Field::newByte("SetByPlayerParty", trigger._setByPlayerParty));
     std::vector<std::shared_ptr<Gff>> geometry;

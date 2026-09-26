@@ -21,11 +21,14 @@
 #include "reone/game/action/docommand.h"
 #include "reone/game/action/jumptolocation.h"
 #include "reone/game/action/jumptoobject.h"
+#include "reone/game/action/movetolocation.h"
 #include "reone/game/effect/linkeffects.h"
 #include "reone/game/effect/visual.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/event.h"
 #include "reone/game/game.h"
+#include "reone/game/creaturestates.h"
+#include "reone/game/gameclock.h"
 #include "reone/game/object/door.h"
 #include "reone/game/object/encounter.h"
 #include "reone/game/object/placeable.h"
@@ -293,10 +296,16 @@ static Variable SetTime(const std::vector<Variable> &args, const RoutineContext 
     auto nSecond = getInt(args, 2);
     auto nMillisecond = getInt(args, 3);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("SetTime");
+    // Forward only: an earlier time of day is reached on the next day.
+    int minutesPerHour = ctx.game.minutesPerHour() == 0 ? 5 : ctx.game.minutesPerHour();
+    uint32_t hour = static_cast<uint32_t>(std::clamp(nHour, 0, 23));
+    uint32_t minute = static_cast<uint32_t>(std::clamp(nMinute, 0, minutesPerHour - 1));
+    uint32_t second = static_cast<uint32_t>(std::clamp(nSecond, 0, 59));
+    uint32_t millisecond = static_cast<uint32_t>(std::clamp(nMillisecond, 0, 999));
+    ctx.game.setTimeOfDayForward(
+        hour * static_cast<uint32_t>(minutesPerHour) * 60000u + minute * 60000u + second * 1000u + millisecond);
+    return Variable::ofNull();
 }
 
 static Variable SetPartyLeader(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -335,6 +344,16 @@ static Variable GetAreaUnescapable(const std::vector<Variable> &args, const Rout
 static uint32_t millisecondsPerGameHour(const RoutineContext &ctx) {
     uint32_t minutes = ctx.game.minutesPerHour() == 0 ? 5u : ctx.game.minutesPerHour();
     return minutes * 60u * 1000u;
+}
+
+// Day, night, dawn and dusk from the module's Mod_DawnHour/Mod_DuskHour.
+static DayState currentDayState(const RoutineContext &ctx) {
+    int hour = static_cast<int>(ctx.game.worldTimeOfDay() / millisecondsPerGameHour(ctx));
+    auto module = ctx.game.module();
+    if (!module) {
+        return dayStateAt(hour, 0, 0);
+    }
+    return dayStateAt(hour, module->info().dawnHour, module->info().duskHour);
 }
 
 static Variable GetTimeHour(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3843,9 +3862,28 @@ static Variable GetLastDamager(const std::vector<Variable> &args, const RoutineC
     return Variable::ofObject(object->getLastDamager());
 }
 
+// Trap fields of a trapped trigger, door or placeable (eval/spec/c11_data.md).
+static std::optional<TrapFields> getTrapFields(const std::shared_ptr<Object> &object) {
+    if (auto trigger = std::dynamic_pointer_cast<Trigger>(object)) {
+        if (trigger->isTrapTrigger()) {
+            return trigger->trapFields();
+        }
+        return std::nullopt;
+    }
+    if (auto door = std::dynamic_pointer_cast<Door>(object)) {
+        return door->trapFields();
+    }
+    if (auto placeable = std::dynamic_pointer_cast<Placeable>(object)) {
+        return placeable->trapFields();
+    }
+    return std::nullopt;
+}
+
 static Variable GetLastDisarmed(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetLastDisarmed");
+    // The creature that disarmed the trap whose OnDisarm is running.
+    auto trap = std::dynamic_pointer_cast<Trigger>(getCaller(ctx));
+    return Variable::ofObject(trap ? trap->lastDisarmedBy() : kObjectInvalid);
 }
 
 static Variable GetLastDisturbed(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3933,10 +3971,9 @@ static Variable VersusTrapEffect(const std::vector<Variable> &args, const Routin
     // Load
     auto eEffect = getEffect(args, 0);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("VersusTrapEffect");
+    // K1 content never calls it; the effect is returned unchanged.
+    return Variable::ofEffect(std::move(eEffect));
 }
 
 static Variable GetGender(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4417,22 +4454,22 @@ static Variable ExploreAreaForPlayer(const std::vector<Variable> &args, const Ro
 
 static Variable GetIsDay(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetIsDay");
+    return Variable::ofInt(currentDayState(ctx).day ? 1 : 0);
 }
 
 static Variable GetIsNight(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetIsNight");
+    return Variable::ofInt(currentDayState(ctx).night ? 1 : 0);
 }
 
 static Variable GetIsDawn(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetIsDawn");
+    return Variable::ofInt(currentDayState(ctx).dawn ? 1 : 0);
 }
 
 static Variable GetIsDusk(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetIsDusk");
+    return Variable::ofInt(currentDayState(ctx).dusk ? 1 : 0);
 }
 
 static Variable GetIsEncounterCreature(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5054,10 +5091,13 @@ static Variable GetLastTrapDetected(const std::vector<Variable> &args, const Rou
     // Load
     auto oTarget = getObjectOrCaller(args, 0, ctx);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("GetLastTrapDetected");
+    auto area = ctx.game.module() ? ctx.game.module()->area() : nullptr;
+    if (!area || !oTarget) {
+        return Variable::ofObject(kObjectInvalid);
+    }
+    uint32_t trapId = area->lastTrapDetected(oTarget->id());
+    return Variable::ofObject(getObjectIdOrInvalid(ctx.game.getObjectById(trapId)));
 }
 
 static Variable GetNearestTrapToObject(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5065,10 +5105,25 @@ static Variable GetNearestTrapToObject(const std::vector<Variable> &args, const 
     auto oTarget = getObjectOrCaller(args, 0, ctx);
     auto nTrapDetected = getIntOrElse(args, 1, 1);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("GetNearestTrapToObject");
+    auto area = ctx.game.module() ? ctx.game.module()->area() : nullptr;
+    if (!area || !oTarget) {
+        return Variable::ofObject(kObjectInvalid);
+    }
+    std::shared_ptr<Trigger> nearest;
+    float nearestDistance2 = std::numeric_limits<float>::max();
+    for (const auto &object : area->getObjectsByType(ObjectType::Trigger)) {
+        auto trap = std::static_pointer_cast<Trigger>(object);
+        if (!trap->isTrap() || (nTrapDetected && !trap->isTrapDetectedBy(*oTarget))) {
+            continue;
+        }
+        float distance2 = oTarget->getSquareDistanceTo(trap->trapCenter());
+        if (distance2 < nearestDistance2) {
+            nearestDistance2 = distance2;
+            nearest = trap;
+        }
+    }
+    return Variable::ofObject(getObjectIdOrInvalid(nearest));
 }
 
 static Variable GetAttemptedMovementTarget(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5453,103 +5508,96 @@ static Variable FloatingTextStringOnCreature(const std::vector<Variable> &args, 
 
 static Variable GetTrapDisarmable(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTrapObject = getObject(args, 0, ctx);
-
-    // Transform
+    auto oTrapObject = getObjectOrNull(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetTrapDisarmable");
+    auto fields = getTrapFields(oTrapObject);
+    return Variable::ofInt(fields && fields->disarmable ? 1 : 0);
 }
 
 static Variable GetTrapDetectable(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTrapObject = getObject(args, 0, ctx);
-
-    // Transform
+    auto oTrapObject = getObjectOrNull(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetTrapDetectable");
+    auto fields = getTrapFields(oTrapObject);
+    return Variable::ofInt(fields && fields->detectable ? 1 : 0);
 }
 
 static Variable GetTrapDetectedBy(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTrapObject = getObject(args, 0, ctx);
-    auto oCreature = getObject(args, 1, ctx);
-
-    // Transform
+    auto oTrapObject = getObjectOrNull(args, 0, ctx);
+    auto oCreature = getObjectOrNull(args, 1, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetTrapDetectedBy");
+    auto trap = std::dynamic_pointer_cast<Trigger>(oTrapObject);
+    return Variable::ofInt(trap && oCreature && trap->isTrapDetectedBy(*oCreature) ? 1 : 0);
 }
 
 static Variable GetTrapFlagged(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTrapObject = getObject(args, 0, ctx);
-
-    // Transform
+    auto oTrapObject = getObjectOrNull(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetTrapFlagged");
+    auto trap = std::dynamic_pointer_cast<Trigger>(oTrapObject);
+    return Variable::ofInt(trap && trap->isTrapFlagged() ? 1 : 0);
 }
 
 static Variable GetTrapBaseType(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTrapObject = getObject(args, 0, ctx);
-
-    // Transform
+    auto oTrapObject = getObjectOrNull(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetTrapBaseType");
+    auto fields = getTrapFields(oTrapObject);
+    return Variable::ofInt(fields ? fields->baseType : -1);
 }
 
 static Variable GetTrapOneShot(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTrapObject = getObject(args, 0, ctx);
-
-    // Transform
+    auto oTrapObject = getObjectOrNull(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetTrapOneShot");
+    auto fields = getTrapFields(oTrapObject);
+    return Variable::ofInt(fields && fields->oneShot ? 1 : 0);
 }
 
 static Variable GetTrapCreator(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTrapObject = getObject(args, 0, ctx);
-
-    // Transform
+    auto oTrapObject = getObjectOrNull(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetTrapCreator");
+    auto trap = std::dynamic_pointer_cast<Trigger>(oTrapObject);
+    if (!trap) {
+        return Variable::ofObject(kObjectInvalid);
+    }
+    return Variable::ofObject(getObjectIdOrInvalid(ctx.game.getObjectById(trap->trapCreatorId())));
 }
 
 static Variable GetTrapKeyTag(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTrapObject = getObject(args, 0, ctx);
-
-    // Transform
+    auto oTrapObject = getObjectOrNull(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetTrapKeyTag");
+    auto fields = getTrapFields(oTrapObject);
+    return Variable::ofString(fields ? fields->keyTag : "");
 }
 
 static Variable GetTrapDisarmDC(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTrapObject = getObject(args, 0, ctx);
-
-    // Transform
+    auto oTrapObject = getObjectOrNull(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetTrapDisarmDC");
+    auto fields = getTrapFields(oTrapObject);
+    return Variable::ofInt(fields ? fields->disarmDC : 0);
 }
 
 static Variable GetTrapDetectDC(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTrapObject = getObject(args, 0, ctx);
-
-    // Transform
+    auto oTrapObject = getObjectOrNull(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetTrapDetectDC");
+    auto fields = getTrapFields(oTrapObject);
+    return Variable::ofInt(fields ? fields->detectDC : 0);
 }
 
 static Variable GetLockKeyRequired(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5674,23 +5722,25 @@ static Variable GetNextPC(const std::vector<Variable> &args, const RoutineContex
 
 static Variable SetTrapDetectedBy(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTrap = getObject(args, 0, ctx);
-    auto oDetector = getObject(args, 1, ctx);
-
-    // Transform
+    auto oTrap = getObjectOrNull(args, 0, ctx);
+    auto oDetector = getObjectOrNull(args, 1, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("SetTrapDetectedBy");
+    auto trap = std::dynamic_pointer_cast<Trigger>(oTrap);
+    if (!trap || !oDetector) {
+        return Variable::ofInt(0);
+    }
+    trap->setTrapDetectedBy(oDetector->id(), ctx.game.party().isMember(*oDetector));
+    return Variable::ofInt(1);
 }
 
 static Variable GetIsTrapped(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oObject = getObject(args, 0, ctx);
-
-    // Transform
+    auto oObject = getObjectOrNull(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetIsTrapped");
+    auto fields = getTrapFields(oObject);
+    return Variable::ofInt(fields && fields->trapped ? 1 : 0);
 }
 
 static Variable SetEffectIcon(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5737,12 +5787,17 @@ static Variable PopUpDeathGUIPanel(const std::vector<Variable> &args, const Rout
 
 static Variable SetTrapDisabled(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTrap = getObject(args, 0, ctx);
-
-    // Transform
+    auto oTrap = getObjectOrNull(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("SetTrapDisabled");
+    if (auto trap = std::dynamic_pointer_cast<Trigger>(oTrap)) {
+        trap->disableTrap();
+    } else if (auto door = std::dynamic_pointer_cast<Door>(oTrap)) {
+        door->disableTrap();
+    } else if (auto placeable = std::dynamic_pointer_cast<Placeable>(oTrap)) {
+        placeable->disableTrap();
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetLastHostileActor(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6624,10 +6679,15 @@ static Variable SetFormation(const std::vector<Variable> &args, const RoutineCon
     auto nFormationPattern = getInt(args, 2);
     auto nPosition = getInt(args, 3);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("SetFormation");
+    // The creature walks to its formations.2da slot around the anchor.
+    auto slot = formationSlot(ctx.services.resource.twoDas, nFormationPattern, nPosition,
+                              oAnchor->position(), oAnchor->getFacing());
+    if (slot) {
+        auto destination = std::make_shared<Location>(*slot, oAnchor->getFacing());
+        oCreature->addAction(ctx.game.newAction<MoveToLocationAction>(std::move(destination), true));
+    }
+    return Variable::ofNull();
 }
 
 static Variable SetForcePowerUnsuccessful(const std::vector<Variable> &args, const RoutineContext &ctx) {

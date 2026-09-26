@@ -330,6 +330,10 @@ public:
 
     void updatePerception(float dt);
 
+    /** GetLastTrapDetected: the trap a creature detected last (not saved). */
+    uint32_t lastTrapDetected(uint32_t creatureId) const;
+    void setLastTrapDetected(uint32_t creatureId, uint32_t trapId) { _lastTrapDetected[creatureId] = trapId; }
+
     // END Perception
 
     // Object Selection
@@ -418,6 +422,8 @@ private:
     std::optional<MinigameSpec> _miniGameSpec;
     glm::vec3 _ambientColor {0.0f};
     Timer _perceptionTimer;
+    float _trapDetectAge {0.0f};
+    std::map<uint32_t, uint32_t> _lastTrapDetected;
     std::shared_ptr<Object> _hilightedObject;
     std::shared_ptr<Object> _selectedObject;
     bool _forceSelection {false};

@@ -21,6 +21,7 @@
 #include "reone/scene/node/walkmesh.h"
 
 #include "../object.h"
+#include "../traps.h"
 
 namespace reone {
 
@@ -89,6 +90,20 @@ public:
     bool isLocked() const { return _locked; }
     bool isStatic() const { return _static; }
     bool isKeyRequired() const { return _keyRequired; }
+    /** Trap fields (read by the trap routines; K1 content traps none). */
+    TrapFields trapFields() const {
+        TrapFields fields;
+        fields.trapped = _trapFlag != 0;
+        fields.detectable = _trapDetectable;
+        fields.disarmable = _trapDisarmable;
+        fields.oneShot = _trapOneShot;
+        fields.baseType = _trapType;
+        fields.detectDC = _trapDetectDC;
+        fields.disarmDC = _disarmDC;
+        fields.keyTag = _keyName;
+        return fields;
+    }
+    void disableTrap() { _trapFlag = 0; }
     bool isAutoRemoveKey() const { return _autoRemoveKey; }
     bool isNotBlastable() const { return _notBlastable; }
 

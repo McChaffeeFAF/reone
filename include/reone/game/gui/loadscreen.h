@@ -35,6 +35,7 @@ public:
 
     void setImage(const std::string &resRef);
     void setProgress(int progress);
+    void setHint(const std::string &text);
 
 private:
     struct Controls {
