@@ -33,6 +33,7 @@ namespace game {
 class Area;
 class Creature;
 class Game;
+class Module;
 class Object;
 class Projectile;
 
@@ -264,7 +265,11 @@ private:
     std::map<net::ConnectionId, HostClient> _clients;
     uint32_t _nextClientId {1};
     uint32_t _generation {0};
-    const void *_hostModule {nullptr};
+    // The module the clients were last told about. Held weakly, not by
+    // address: a new module can be allocated where the old one was freed,
+    // and an address compare then misses the change.
+    std::weak_ptr<Module> _hostModule;
+    bool hasHostModule() const { return !_hostModule.expired(); }
     std::map<uint32_t, std::string> _hostKeys; // host id -> load key
     /** Players who dropped: name -> the companion tag they get back on rejoin. */
     std::map<std::string, std::string> _reservations;

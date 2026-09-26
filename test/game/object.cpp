@@ -278,6 +278,16 @@ void reone::game::TestGameModule::setActiveModuleArea(Game &game, std::shared_pt
     game._module->_area = std::move(area);
 }
 
+void reone::game::TestGameModule::replaceActiveModule(Game &game, std::shared_ptr<Area> area) {
+    game._module.reset();
+    game._module = game.newModule();
+    game._module->_area = std::move(area);
+}
+
+const void *reone::game::TestGameModule::activeModuleAddress(const Game &game) {
+    return game._module.get();
+}
+
 void reone::game::TestGameModule::setPerceptionRanges(
     Creature &creature,
     float sight,

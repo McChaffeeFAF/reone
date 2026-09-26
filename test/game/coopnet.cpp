@@ -391,6 +391,46 @@ protected:
     std::shared_ptr<CoopSession> _session;
 };
 
+// The generations of the ModuleInfo messages the client received. Read raw:
+// the test modules have no name, which a client's decoder refuses.
+static std::vector<uint32_t> moduleGenerations(const RawClient &client) {
+    std::vector<uint32_t> result;
+    for (auto &bytes : client.inbox) {
+        if (bytes.size() >= 5 && bytes[0] == static_cast<uint8_t>(net::MessageType::ModuleInfo)) {
+            result.push_back(static_cast<uint32_t>(bytes[1]) | (static_cast<uint32_t>(bytes[2]) << 8) |
+                             (static_cast<uint32_t>(bytes[3]) << 16) | (static_cast<uint32_t>(bytes[4]) << 24));
+        }
+    }
+    return result;
+}
+
+TEST_F(CoopSessionTest, a_new_module_is_announced_even_where_the_old_one_was_freed) {
+    _client.send(hello());
+    exchange();
+    tick();
+    auto first = moduleGenerations(_client);
+    ASSERT_EQ(1u, first.size());
+
+    // A module load frees the old module before making the new one, and the
+    // allocator is free to put the new one at the same address (it did in
+    // coop_n2 at the end_m01aa exit: the client was never told).
+    // Loads in a row; each must reach the client as a new generation,
+    // including the ones that land at an address a freed module had.
+    std::set<const void *> seen {TestGameModule::activeModuleAddress(*_game)};
+    int reused = 0;
+    uint32_t generation = first[0];
+    for (int i = 0; i < 32; ++i) {
+        TestGameModule::replaceActiveModule(*_game, _game->newArea());
+        reused += seen.insert(TestGameModule::activeModuleAddress(*_game)).second ? 0 : 1;
+        _client.inbox.clear();
+        tick();
+        auto next = moduleGenerations(_client);
+        ASSERT_EQ(1u, next.size()) << "load " << i;
+        EXPECT_EQ(++generation, next[0]);
+    }
+    RecordProperty("reused_addresses", reused);
+}
+
 TEST_F(CoopSessionTest, handshake_rejects_other_builds_files_and_modes) {
     auto message = hello();
     message.k1.tlk = 99;

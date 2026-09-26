@@ -213,6 +213,9 @@ public:
     static void initConsole(Game &game);
     static void setActiveModule(Game &game, bool active);
     static void setActiveModuleArea(Game &game, std::shared_ptr<Area> area);
+    /** As a module load does: the old module goes before the new one is made. */
+    static void replaceActiveModule(Game &game, std::shared_ptr<Area> area);
+    static const void *activeModuleAddress(const Game &game);
     static void prepareFadeArrival(Game &game);
     static void cacheActiveModule(Game &game, std::string name);
     static std::pair<glm::vec3, float> resolveModuleEntry(
