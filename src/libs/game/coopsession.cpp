@@ -368,7 +368,7 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         _ready.addPlayer(player);
         hostSendReady(client, true);
     }
-    if (_hostModule) {
+    if (hasHostModule()) {
         hostSendModuleInfo(client);
     }
 }
@@ -399,8 +399,8 @@ void CoopSession::hostSendModuleInfo(HostClient &client) {
 
 void CoopSession::hostDetectModuleChange() {
     auto module = _game.module();
-    const void *current = module && module->area() ? module.get() : nullptr;
-    if (current == _hostModule) {
+    std::shared_ptr<Module> current = module && module->area() ? module : nullptr;
+    if (current == _hostModule.lock()) {
         return;
     }
     _hostModule = current;
@@ -705,7 +705,7 @@ void CoopSession::afterTick() {
     hostUpdateReadyCheck();
     hostUpdatePause();
     hostUpdateScaling();
-    bool anyReady = _hostModule && std::any_of(_clients.begin(), _clients.end(), [this](const auto &entry) {
+    bool anyReady = hasHostModule() && std::any_of(_clients.begin(), _clients.end(), [this](const auto &entry) {
         return entry.second.welcomed && entry.second.moduleGeneration == _generation;
     });
     if (!anyReady) {
