@@ -26,6 +26,7 @@ set(SCENE_HEADERS
     ${SCENE_INCLUDE_DIR}/fogproperties.h
     ${SCENE_INCLUDE_DIR}/graph.h
     ${SCENE_INCLUDE_DIR}/graphs.h
+    ${SCENE_INCLUDE_DIR}/interp.h
     ${SCENE_INCLUDE_DIR}/objectlights.h
     ${SCENE_INCLUDE_DIR}/grassproperties.h
     ${SCENE_INCLUDE_DIR}/node.h
@@ -57,6 +58,7 @@ set(SCENE_SOURCES
     ${SCENE_SOURCE_DIR}/drawdebug.cpp
     ${SCENE_SOURCE_DIR}/graph.cpp
     ${SCENE_SOURCE_DIR}/graphs.cpp
+    ${SCENE_SOURCE_DIR}/interp.cpp
     ${SCENE_SOURCE_DIR}/objectlights.cpp
     ${SCENE_SOURCE_DIR}/node.cpp
     ${SCENE_SOURCE_DIR}/node/camera.cpp

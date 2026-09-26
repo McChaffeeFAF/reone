@@ -47,8 +47,16 @@ class IRenderPass;
 class ISceneGraph;
 class IUser;
 
+namespace interp {
+
+struct Access;
+
+} // namespace interp
+
 class SceneNode : boost::noncopyable {
 public:
+    virtual ~SceneNode();
+
     void addChild(SceneNode &node);
     void removeChild(SceneNode &node);
     void removeAllChildren();
@@ -105,6 +113,17 @@ public:
 
     // END Transformations
 
+    // Render interpolation (reone/scene/interp.h)
+
+    /**
+     * Draw this node and its subtree at its simulated transform for the
+     * current tick: no blend from the previous tick. For warps, model
+     * changes and anything else that is not motion.
+     */
+    void snapInterpolation();
+
+    // END Render interpolation
+
 protected:
     SceneNodeType _type;
     ISceneGraph &_sceneGraph;
@@ -144,6 +163,19 @@ protected:
 
     // END Transformations
 
+    // Render interpolation: bookkeeping of reone/scene/interp.cpp
+
+    friend struct interp::Access;
+
+    uint64_t _interpBorn {0};      /**< tick serial the node was made in, 0 outside a tick */
+    uint64_t _interpSerial {0};    /**< tick serial it is registered for */
+    size_t _interpIndex {0};       /**< its entry in that tick's registry */
+    uint64_t _interpSnapTree {0};  /**< tick serial for which it and its subtree snap */
+    uint64_t _interpSnapBelow {0}; /**< tick serial for which its subtree (not itself) snaps */
+    bool _interpApplied {false};   /**< holds a blended local transform now */
+
+    // END Render interpolation
+
     SceneNode(
         SceneNodeType type,
         ISceneGraph &sceneGraph,
@@ -155,7 +187,10 @@ protected:
         _graphicsSvc(graphicsSvc),
         _audioSvc(audioSvc),
         _resourceSvc(resourceSvc) {
+        initInterpolation();
     }
+
+    void initInterpolation();
 
     void computeAbsoluteTransforms();
 
