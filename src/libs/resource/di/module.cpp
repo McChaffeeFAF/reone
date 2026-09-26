@@ -174,9 +174,58 @@ void ResourceModule::initK2Presentation() {
         *_ltrs,
         *_shaders,
         *_director);
+
+    initK2Scene();
+}
+
+void ResourceModule::initK2Scene() {
+    auto backend = std::make_unique<Resources>();
+    try {
+        mountK2SceneSources(*backend, _k2PresentationPath);
+    } catch (const std::exception &) {
+        // The menu falls back to K1's scene; the GUI set already validated
+        // the install, so this is only a partial copy.
+        return;
+    }
+    _k2SceneResources = std::make_unique<ReplacementResources>(std::move(backend), *_replacements);
+    _k2SceneTextures = std::make_unique<Textures>(_graphicsOpt, *_k2SceneResources);
+    _k2SceneTextures->init();
+    _k2SceneModels = std::make_unique<Models>(*_k2SceneTextures, *_k2SceneResources, _graphics.statistic());
+    _k2SceneTwoDas = std::make_unique<TwoDAs>(*_k2SceneResources);
+    _k2SceneAudioClips = std::make_unique<AudioClips>(*_k2SceneResources, *_k2SceneResources);
+    _k2SceneServices = std::make_unique<ResourceServices>(
+        *_gffs,
+        *_k2SceneResources,
+        *_replacements,
+        *_strings,
+        *_k2SceneTwoDas,
+        *_scripts,
+        *_movies,
+        *_k2SceneAudioClips,
+        *_cursors,
+        *_fonts,
+        *_lips,
+        *_k2SceneModels,
+        *_k2SceneTextures,
+        *_walkmeshes,
+        *_dialogs,
+        *_layouts,
+        *_paths,
+        *_soundSets,
+        *_visibilities,
+        *_ltrs,
+        *_shaders,
+        *_director);
 }
 
 void ResourceModule::deinit() {
+    _k2SceneServices.reset();
+    _k2SceneAudioClips.reset();
+    _k2SceneTwoDas.reset();
+    _k2SceneModels.reset();
+    _k2SceneTextures.reset();
+    _k2SceneResources.reset();
+
     _k2Services.reset();
     _k2Strings.reset();
     _k2Fonts.reset();

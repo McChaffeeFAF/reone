@@ -49,7 +49,7 @@ namespace game {
 static constexpr float kModelScale = 0.2f;
 
 void PortraitSelection::onGUILoaded() {
-    if (!_game.isTSL()) {
+    if (!isTSL()) {
         loadBackground(BackgroundType::Menu);
     }
 

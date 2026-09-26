@@ -62,7 +62,7 @@ static const std::unordered_map<Ability, int> g_descStrRefByAbility {
 void CharGenAbilities::onGUILoaded() {
     bindControls();
 
-    styleChargenTitles(_game, *_controls.SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
+    styleChargenTitles(isTSL(), *_controls.SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
     _controls.LB_DESC->setProtoMatchContent(true);
 
     std::vector<Label *> labels {
@@ -209,7 +209,7 @@ void CharGenAbilities::reset(bool newGame) {
 void CharGenAbilities::refreshControls() {
     _controls.REMAINING_SELECTIONS_LBL->setTextMessage(std::to_string(_points));
     _controls.COST_POINTS_LBL->setTextMessage("");
-    if (!_game.isTSL()) {
+    if (_controls.LBL_ABILITY_MOD) {
         _controls.LBL_ABILITY_MOD->setTextMessage("");
     }
 

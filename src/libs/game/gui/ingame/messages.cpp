@@ -48,13 +48,13 @@ void MessagesMenu::onGUILoaded() {
     tintK2InGameHeader();
 
     _controls.BTN_EXIT->setOnClick([this]() {
-        if (_game.isTSL()) {
+        if (isTSL()) {
             _game.openInGameMenu(InGameMenuTab::Journal);
         } else {
             _game.openInGame();
         }
     });
-    if (!_game.isTSL()) {
+    if (!isTSL()) {
         _controls.BTN_SHOW->setOnClick([this]() {
             toggleMessages();
         });
@@ -90,7 +90,7 @@ void MessagesMenu::onGUILoaded() {
 }
 
 void MessagesMenu::refresh() {
-    if (_game.isTSL()) {
+    if (isTSL()) {
         return;
     }
 
@@ -148,7 +148,7 @@ void MessagesMenu::toggleMessages() {
 }
 
 void MessagesMenu::resetFilter() {
-    if (!_game.isTSL()) {
+    if (!isTSL()) {
         return;
     }
 

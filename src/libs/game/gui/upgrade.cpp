@@ -152,8 +152,20 @@ void UpgradeSlotsPanel::onGUILoaded() {
                            findControl<Label>(str(boost::format("LBL_UPGRADE3%d") % i))});
     }
     for (int i = 1; i <= 4; ++i) {
-        _slots4.push_back({findControl<Button>(str(boost::format("BTN_UPGRADE4%d") % i)),
-                           findControl<Label>(str(boost::format("LBL_UPGRADE4%d") % i))});
+        auto button = findControl<Button>(str(boost::format("BTN_UPGRADE4%d") % i));
+        auto label = findControl<Label>(str(boost::format("LBL_UPGRADE4%d") % i));
+        if (!button) {
+            // K2's layout draws lightsaber slots as its _LS set of six; a K1
+            // lightsaber fills the first four.
+            button = findControl<Button>(str(boost::format("BTN_UPGRADE3%d_LS") % i));
+            label = findControl<Label>(str(boost::format("LBL_UPGRADE3%d_LS") % i));
+        }
+        _slots4.push_back({std::move(button), std::move(label)});
+    }
+    for (const char *tag : {"BTN_UPGRADE35_LS", "LBL_UPGRADE35_LS", "BTN_UPGRADE36_LS", "LBL_UPGRADE36_LS"}) {
+        if (auto control = findControl<Control>(tag)) {
+            control->setVisible(false);
+        }
     }
     for (auto *group : {&_slots3, &_slots4}) {
         for (size_t i = 0; i < group->size(); ++i) {
@@ -176,6 +188,10 @@ void UpgradeSlotsPanel::onGUILoaded() {
     _count = findControl<Label>("LBL_UPGRADE_COUNT");
     _title = findControl<Label>("LBL_TITLE");
     _assemble = findControl<Button>("BTN_ASSEMBLE");
+    // K2 authors OK on top of Assemble; the bench confirms with Assemble.
+    if (auto ok = findControl<Button>("BTN_OK"); ok && _assemble) {
+        ok->setVisible(false);
+    }
     _back = findControl<Button>("BTN_BACK");
     for (const char *tag : {"3D_MODEL", "3D_MODEL_LS"}) {
         if (auto model = findControl<Control>(tag)) {
@@ -284,6 +300,10 @@ void UpgradeSlotsPanel::refresh() {
         _property->setVisible(!saber);
         _property->setTextMessage(saber ? "" : name);
     }
+    if (_title && isTSL()) {
+        // K2's title line is the item name (its bench title is LBL_TITLE2).
+        _title->setTextMessage(item ? item->localizedName() : "");
+    }
     for (auto &control : {std::static_pointer_cast<Control>(_descriptionSaber),
                           std::static_pointer_cast<Control>(_descBackgroundSaber)}) {
         if (control) {
@@ -387,6 +407,9 @@ void UpgradeGUI::init() {
 void UpgradeGUI::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
     centerRootInCanvas(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
+    // K2-only: item creation (the workbench's Create Items) has no K1 rules,
+    // and K1 picks a category rather than filtering one list.
+    hideK2OnlyControls({"BTN_CREATEITEMS", "BTN_ALL"});
     struct Choice {
         const char *tag;
         UpgradeCategory category;

@@ -1129,6 +1129,18 @@ void Game::consoleKey(const ConsoleArgs &args) {
     info(line);
 }
 
+void Game::consoleShowLoadScreen(const ConsoleArgs &args) {
+    if (args.size() > 2) {
+        throw std::runtime_error("Usage: showloadscreen [image resref]");
+    }
+    std::string image = args.size() > 1 ? std::string(args[1].value()) : "load_chargen";
+    // Presentation only: the screen stays up until another screen opens.
+    withLoadingScreen(image, []() {});
+    if (_loadScreen) {
+        _loadScreen->setProgress(40);
+    }
+}
+
 void Game::consoleOptions(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
     parsed.requireKnown({});
@@ -1156,19 +1168,31 @@ void Game::consoleOptions(const ConsoleArgs &args) {
         info(line);
         return;
     }
-    if (!_inGame || !_inGame->optionsMenu()) {
+    // On the main menu, its own Options stack (p1_k2menus.md); else the in-game one.
+    bool mainMenu = _screen == Screen::MainMenu && _mainMenu;
+    if (!mainMenu && (!_inGame || !_inGame->optionsMenu())) {
         throw std::runtime_error("options: the in-game menu is not loaded");
     }
-    OptionsPanels &panels = _inGame->optionsMenu()->panels();
+    OptionsPanels &panels = mainMenu ? _mainMenu->optionsPanels() : _inGame->optionsMenu()->panels();
     if (verb == "open") {
         // The in-game Options page, then a page button (or a sub-page's).
         if (parsed.positional.size() != 2) {
             throw std::runtime_error("Usage: options open <panel resref>");
         }
-        if (_screen != Screen::InGameMenu || _inGame->activeTab() != InGameMenuTab::Options) {
+        auto panel = boost::to_lower_copy(parsed.positional[1]);
+        // K2 menus name their panels with the PC suffix.
+        if (hudPresentationId() == resource::GameID::TSL && !boost::ends_with(panel, "_p")) {
+            panel += "_p";
+        }
+        if (mainMenu) {
+            if (boost::starts_with(panel, "optionsmain")) {
+                _mainMenu->openOptions();
+                return;
+            }
+        } else if (_screen != Screen::InGameMenu || _inGame->activeTab() != InGameMenuTab::Options) {
             openInGameMenu(InGameMenuTab::Options);
         }
-        if (!panels.open(boost::to_lower_copy(parsed.positional[1]))) {
+        if (!panels.open(panel)) {
             throw std::runtime_error("options: panel " + parsed.positional[1] + " did not load");
         }
     } else if (verb == "back") {

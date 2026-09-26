@@ -35,7 +35,7 @@ void JournalMenu::onGUILoaded() {
     tintK2InGameFooter();
     tintK2InGameHeader();
 
-    if (_game.isTSL()) {
+    if (isTSL()) {
         fillK2SectionStrip(_controls.LBL_BAR1, _controls.LBL_BAR2);
         _controls.LB_ITEMS->setTintBorderFill(true);
         _controls.LBL_ITEM_DESCRIPTION->setTintBorderFill(true);
@@ -64,7 +64,7 @@ void JournalMenu::onGUILoaded() {
     });
     _controls.BTN_SWAPTEXT->setDisabled(true);
 
-    if (!_game.isTSL()) {
+    if (!isTSL()) {
         _controls.BTN_QUESTITEMS->setDisabled(true);
         _controls.BTN_SORT->setDisabled(true);
     }

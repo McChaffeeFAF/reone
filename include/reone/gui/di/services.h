@@ -36,13 +36,17 @@ struct GUIServices {
     IGUIs *k2Guis {nullptr};
     /// The K2 GUI resource view the K2 GUIs are built over, when configured.
     resource::ResourceServices *k2Resources {nullptr};
+    /// K2 models, world textures, 2DAs and music for the main-menu scene, when configured.
+    resource::ResourceServices *k2SceneResources {nullptr};
 
     GUIServices(IGUIs &guis,
                 IGUIs *k2Guis = nullptr,
-                resource::ResourceServices *k2Resources = nullptr) :
+                resource::ResourceServices *k2Resources = nullptr,
+                resource::ResourceServices *k2SceneResources = nullptr) :
         guis(guis),
         k2Guis(k2Guis),
-        k2Resources(k2Resources) {
+        k2Resources(k2Resources),
+        k2SceneResources(k2SceneResources) {
     }
 };
 

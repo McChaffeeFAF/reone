@@ -138,10 +138,18 @@ void OptionsPanel::onGUILoaded() {
     for (const char *tag : {"CB_INVERTCAM", "CB_LEVELUP", "CB_AUTOSAVE", "CB_REVERSE", "CB_DISABLEMOVE",
                             "CB_ENEMYSIGHTED", "CB_PARTYKILLED", "CB_ACTIONMENU", "CB_ENDROUND", "CB_TRIGGERS",
                             "CB_MINESIGHTED", "CB_SHADOWS", "CB_GRASS", "CB_FRAMEBUFF", "CB_VSYNC",
-                            "CB_SOFTSHADOWS", "CB_FORCESOFTWARE", "CB_REVBUTTONS"}) {
+                            "CB_SOFTSHADOWS", "CB_FORCESOFTWARE", "CB_REVBUTTONS",
+                            "CB_REVERSE_INGAME", "CB_FORCESPEED"}) {
         auto toggle = std::dynamic_pointer_cast<ToggleButton>(_gui->findControl(tag));
         if (!toggle) {
             continue;
+        }
+        if (isTSL()) {
+            // K2 authors its check-box art as white masks with a white
+            // border colour; tint them with the screen palette like its
+            // other masks, or they draw as grey rings.
+            toggle->setBorderColor(_baseColor);
+            toggle->setHilightColor(_hilightColor);
         }
         _toggles.push_back(toggle);
         ToggleButton *raw = toggle.get();

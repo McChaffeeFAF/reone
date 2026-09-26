@@ -82,7 +82,7 @@ void CharGenFeats::onGUILoaded() {
     bindControls();
     _defaultFeatNameText = _controls.LBL_NAME->text().text;
 
-    styleChargenTitles(_game, *_controls.STD_SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
+    styleChargenTitles(isTSL(), *_controls.STD_SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
 
     IconSelectionCallbacks callbacks;
     callbacks.onItemFocus = [this](const std::string &item) {
@@ -96,8 +96,8 @@ void CharGenFeats::onGUILoaded() {
     };
     _controls.ICONCHAIN_FEATS = addIconSelectionChain(
         *_gui,
-        _game,
-        _services,
+        isTSL(),
+        _presentation.textures,
         "ICONCHAIN_FEATS",
         *_controls.LB_FEATS,
         _hilightColor,

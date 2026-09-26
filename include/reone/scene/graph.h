@@ -139,6 +139,13 @@ public:
 
     // Factory methods
 
+    /**
+     * Resource services that nodes created from now on resolve their textures
+     * through; null restores the graph's own. A GUI stage showing models from
+     * a second install (the K2 main-menu lineup) scopes its K2 nodes with it.
+     */
+    virtual void setNodeResources(resource::ResourceServices *resourceSvc) {}
+
     virtual std::shared_ptr<CameraSceneNode> newCamera() = 0;
     virtual std::shared_ptr<ModelSceneNode> newModel(graphics::Model &model, ModelUsage usage) = 0;
     virtual std::shared_ptr<WalkmeshSceneNode> newWalkmesh(graphics::Walkmesh &walkmesh) = 0;
@@ -297,6 +304,7 @@ public:
     // Factory methods
 
     std::shared_ptr<CameraSceneNode> newCamera() override;
+    void setNodeResources(resource::ResourceServices *resourceSvc) override { _nodeResourceSvc = resourceSvc; }
     std::shared_ptr<ModelSceneNode> newModel(graphics::Model &model, ModelUsage usage) override;
     std::shared_ptr<WalkmeshSceneNode> newWalkmesh(graphics::Walkmesh &walkmesh) override;
     std::shared_ptr<TriggerSceneNode> newTrigger(std::vector<glm::vec3> geometry) override;
@@ -321,6 +329,7 @@ private:
     graphics::GraphicsServices &_graphicsSvc;
     audio::AudioServices &_audioSvc;
     resource::ResourceServices &_resourceSvc;
+    resource::ResourceServices *_nodeResourceSvc {nullptr};
 
     std::unique_ptr<IRenderPipeline> _renderPipeline;
 
@@ -411,7 +420,8 @@ private:
 
     template <class T, class... Params>
     std::shared_ptr<T> newSceneNode(Params... params) {
-        auto node = std::make_shared<T>(params..., *this, _graphicsSvc, _audioSvc, _resourceSvc);
+        auto node = std::make_shared<T>(params..., *this, _graphicsSvc, _audioSvc,
+                                        _nodeResourceSvc ? *_nodeResourceSvc : _resourceSvc);
         _nodes.insert(node);
         return node;
     }

@@ -63,7 +63,7 @@ void AbilitiesMenu::onGUILoaded() {
     _controls.LBL_NAME->setTextMessage("");
 
     _controls.LB_DESC->setProtoMatchContent(true);
-    if (_game.isTSL()) {
+    if (isTSL()) {
         fillK2SectionStrip(_controls.LBL_BAR1, _controls.LBL_BAR2);
         _controls.BTN_SKILLS->setDisabled(false);
         updateK2FilterButton(_controls.BTN_SKILLS, true);
@@ -136,7 +136,7 @@ void AbilitiesMenu::refreshControls() {
 }
 
 void AbilitiesMenu::refreshPortraits() {
-    if (_game.isTSL())
+    if (isTSL())
         return;
 
     Party &party = _game.party();

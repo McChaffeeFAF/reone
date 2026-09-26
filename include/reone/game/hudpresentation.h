@@ -56,10 +56,16 @@ struct HudPresentationServices {
 
 /** Which family a game GUI belongs to, for choosing its presentation. */
 enum class PresentationFamily {
-    /// Full-screen menus and everything else: presented as the running game.
+    /// Menus: the main menu and its sub-menus, options, character generation,
+    /// level-up, the in-game menus, store, container, upgrade bench, party
+    /// selection and the loading screen. Presented per the HUD profile, so a
+    /// K2 HUD brings K2 menus with it (eval/spec/p1_k2menus.md).
     Menu,
     /// The HUD and the screens it opens directly: presented per the HUD profile.
-    Hud
+    Hud,
+    /// Screens whose layout is bound to the running game's content, such as
+    /// conversations, the galaxy map and Pazaak: always the running game.
+    Game
 };
 
 } // namespace game

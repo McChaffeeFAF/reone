@@ -76,6 +76,12 @@ public:
      */
     virtual bool activateCancel();
 
+    /**
+     * True while this in-game menu page shows a full-screen panel of its
+     * own (K2's options pages), which the menu host must not draw over.
+     */
+    virtual bool coversMenuHost() const { return false; }
+
     virtual void clearSelection() {
         if (_gui)
             _gui->clearSelection();

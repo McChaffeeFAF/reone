@@ -47,7 +47,7 @@ static constexpr int kInventoryResRef = 393;
 
 void ContainerGUI::onGUILoaded() {
     bindControls();
-    centerRootInCanvas(_game.isTSL() ? 800 : 640, _game.isTSL() ? 600 : 480);
+    centerRootInCanvas(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
 
     _giveItemMsg = _services.resource.strings.getText(kSwitchToResRef) + " " + _services.resource.strings.getText(kGiveItemResRef);
     _getItemsMsg = _services.resource.strings.getText(kSwitchToResRef) + " " + _services.resource.strings.getText(kGetItemsResRef);

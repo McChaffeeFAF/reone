@@ -59,8 +59,8 @@ static int scalePixels(int pixels, float scale) {
 
 std::shared_ptr<IconChain> addIconSelectionChain(
     IGUI &gui,
-    Game &game,
-    ServicesView &services,
+    bool tslPresentation,
+    resource::ITextures &textures,
     std::string tag,
     ListBox &sourceList,
     const glm::vec3 &hilightColor,
@@ -71,11 +71,11 @@ std::shared_ptr<IconChain> addIconSelectionChain(
     chain->setExtent(sourceList.extent());
     chain->setPadding(sourceList.padding());
     chain->setBorder(sourceList.border());
-    if (!game.isTSL()) {
+    if (!tslPresentation) {
         chain->setHilight(sourceList.border());
         chain->setHilightColor(hilightColor);
     }
-    chain->setTintBorderFill(game.isTSL());
+    chain->setTintBorderFill(tslPresentation);
     float layoutScale = gui.scale();
     auto scrollBar = sourceList.scrollBarOrNull();
     if (scrollBar) {
@@ -102,7 +102,7 @@ std::shared_ptr<IconChain> addIconSelectionChain(
     int contentInsetY = protoExtent.top - listExtent.top;
     int originY = contentInsetY;
     int rowStep = protoExtent.height;
-    if (!game.isTSL()) {
+    if (!tslPresentation) {
         int contentHeight = listExtent.height - 2 * contentInsetY;
         int remainingHeight = contentHeight - kK1VisibleRows * cellSize;
         int gapCount = kK1VisibleRows + 1;
@@ -124,7 +124,7 @@ std::shared_ptr<IconChain> addIconSelectionChain(
     }
     int cellOriginX = protoExtent.left - listExtent.left;
     int cellRangeX = protoExtent.width - cellSize;
-    if (!game.isTSL() && scrollBar) {
+    if (!tslPresentation && scrollBar) {
         // K1 authors the proto row beneath the scroll bar. Keep the square
         // cells and their icons intact, but distribute the columns only over
         // the unobstructed part of the panel.
@@ -138,14 +138,14 @@ std::shared_ptr<IconChain> addIconSelectionChain(
         rowStep);
 
     IconChain::CellStyle cellStyle;
-    if (!game.isTSL()) {
-        cellStyle.backgroundTexture = services.resource.textures.get(kK1CellFill, TextureUsage::GUI);
-        cellStyle.linkTexture = services.resource.textures.get(kK1Arrow, TextureUsage::GUI);
+    if (!tslPresentation) {
+        cellStyle.backgroundTexture = textures.get(kK1CellFill, TextureUsage::GUI);
+        cellStyle.linkTexture = textures.get(kK1Arrow, TextureUsage::GUI);
         int arrowSize = scalePixels(kArrowSize, layoutScale);
         cellStyle.linkSize = {arrowSize, arrowSize};
         cellStyle.itemBorder = std::make_shared<Control::Border>();
-        cellStyle.itemBorder->corner = services.resource.textures.get(kK1CellBorderCorner, TextureUsage::GUI);
-        cellStyle.itemBorder->edge = services.resource.textures.get(kK1CellBorderEdge, TextureUsage::GUI);
+        cellStyle.itemBorder->corner = textures.get(kK1CellBorderCorner, TextureUsage::GUI);
+        cellStyle.itemBorder->edge = textures.get(kK1CellBorderEdge, TextureUsage::GUI);
         cellStyle.itemBorder->dimension = scalePixels(kK1CellBorderDimension, layoutScale);
         cellStyle.borderColors = std::make_shared<IconChain::CellStyle::BorderColors>();
         cellStyle.borderColors->owned = kK1BorderGreenDim;
@@ -157,7 +157,7 @@ std::shared_ptr<IconChain> addIconSelectionChain(
         cellStyle.focusedBorderColors->selected = kK1BorderGreen;
         cellStyle.onlyDrawItemBorderWhenBright = true;
     } else {
-        cellStyle.linkTexture = services.resource.textures.get(kTSLArrow, TextureUsage::GUI);
+        cellStyle.linkTexture = textures.get(kTSLArrow, TextureUsage::GUI);
         int arrowSize = scalePixels(kArrowSize, layoutScale);
         cellStyle.linkSize = {arrowSize, arrowSize};
         cellStyle.borderColors = std::make_shared<IconChain::CellStyle::BorderColors>();
@@ -172,9 +172,9 @@ std::shared_ptr<IconChain> addIconSelectionChain(
         cellStyle.focusedBorderColors->selected = kTSLSelectedBorderColor;
     }
     cellStyle.iconSize = scalePixels(kIconSize, layoutScale);
-    cellStyle.dimLockedBackground = !game.isTSL();
+    cellStyle.dimLockedBackground = !tslPresentation;
     cellStyle.drawItemBorderFill = true;
-    cellStyle.drawItemBorderBeforeIcon = game.isTSL();
+    cellStyle.drawItemBorderBeforeIcon = tslPresentation;
     chain->setCellStyle(std::move(cellStyle));
     chain->setScrollBar(std::move(scrollBar));
     chain->setOnItemFocus(std::move(callbacks.onItemFocus));
@@ -185,7 +185,7 @@ std::shared_ptr<IconChain> addIconSelectionChain(
 }
 
 void styleChargenTitles(
-    Game &game,
+    bool tslPresentation,
     Label &remainingLabel,
     ListBox &descriptionBox) {
 
@@ -193,7 +193,7 @@ void styleChargenTitles(
     // Treating its right edge as the description's boundary collapses the
     // description width to zero. Only TSL authors these controls as aligned
     // right-column panels.
-    if (!game.isTSL()) {
+    if (!tslPresentation) {
         return;
     }
 

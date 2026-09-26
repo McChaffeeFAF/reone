@@ -67,7 +67,7 @@ void CharGenSkills::onGUILoaded() {
         label->setHilightColor(_baseColor);
     }
 
-    styleChargenTitles(_game, *_controls.SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
+    styleChargenTitles(isTSL(), *_controls.SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
     _controls.LB_DESC->setProtoMatchContent(true);
 
     _controls.COMPUTER_USE_POINTS_BTN->setDisabled(true);

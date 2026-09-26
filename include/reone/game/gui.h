@@ -21,6 +21,8 @@
 #include "hudpresentation.h"
 #include "presentationgui.h"
 
+#include <initializer_list>
+
 namespace reone::game {
 
 class Game;
@@ -39,9 +41,17 @@ protected:
 
     GameGUI(Game &game, ServicesView &services);
     GameGUI(Game &game, ServicesView &services, PresentationFamily family);
-
-private:
     GameGUI(Game &game, ServicesView &services, const HudPresentationServices &presentation);
+
+    /** A K2 layout presenting a K1 session (--hud k2). */
+    bool isK2LayoutInK1() const;
+
+    /**
+     * Hide controls that only serve K2 systems (influence, prestige, cloud
+     * saves, ...) when a K2 layout presents a K1 session. The hidden set is
+     * listed in eval/spec/p1_k2menus.md.
+     */
+    void hideK2OnlyControls(std::initializer_list<const char *> tags);
 };
 
 } // namespace reone::game

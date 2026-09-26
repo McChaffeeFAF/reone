@@ -153,6 +153,9 @@ void InGameMenuHost::render() {
     auto tabGui = getActiveTabGUI();
     if (tabGui) {
         tabGui->render();
+        if (tabGui->coversMenuHost()) {
+            return;
+        }
     }
     PresentationGUI::render();
 }

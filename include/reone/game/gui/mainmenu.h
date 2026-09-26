@@ -25,18 +25,46 @@
 #include "reone/scene/node/model.h"
 
 #include "../gui.h"
+#include "../menutheme.h"
 #include "optionspanels.h"
 #include "../types.h"
 
 namespace reone {
 
+namespace resource {
+class IAudioClips;
+}
+
 namespace game {
 
 class Creature;
 
+/**
+ * The campaign a new or loaded game belongs to. K1 is the only campaign; the
+ * K2 campaign adds its row here and a selector in MainMenu::selectedCampaign.
+ */
+enum class Campaign {
+    K1
+};
+
 class MainMenu : public GameGUI {
 public:
     MainMenu(Game &game, ServicesView &services);
+    /**
+     * A themed main menu in a K1 session with K2 GUI resources: the theme
+     * picks the layout, stage, logo and music (eval/spec/p1_k2menus.md).
+     */
+    MainMenu(Game &game, ServicesView &services, MenuTheme theme);
+
+    std::optional<MenuTheme> theme() const { return _theme; }
+    /** The idle rotation has faded out: the host should switch themes now. */
+    bool themeSwitchRequested() const { return _themeSwitchRequested; }
+    /** Start dark and fade in (after an idle switch). */
+    void beginThemeFadeIn() { _themeFade.beginFadeIn(); }
+    /** Music clips for musicResRef(): K2's for the K2 theme, else null (the main clips). */
+    resource::IAudioClips *musicClips() const;
+    /** Lineup names on the stage, for the harness. */
+    const std::vector<std::string> &lineupNames() const { return _lineupNames; }
 
     void onModuleSelected(const std::string &name);
     // Rebuild K2 from the durable options snapshot on every menu entry.
@@ -80,6 +108,11 @@ private:
     std::shared_ptr<Creature> _leader;
     OptionsPanels _optionsPanels;
 
+    std::optional<MenuTheme> _theme;
+    MenuThemeFade _themeFade;
+    bool _themeSwitchRequested {false};
+    std::vector<std::string> _lineupNames;
+
 protected:
     void preload(gui::IGUI &gui) override;
 
@@ -106,6 +139,18 @@ private:
     }
 
     void configureButtons();
+    void buildThemedScene();
+    void addLineup(scene::ISceneGraph &sceneGraph, const glm::mat4 &placement);
+    std::shared_ptr<scene::ModelSceneNode> buildLineupCharacter(scene::ISceneGraph &sceneGraph,
+                                                                resource::ResourceServices &resources,
+                                                                const std::string &appearance);
+    resource::ResourceServices &themeSceneResources() const;
+    void renderThemeFade();
+
+    /** The campaign New Game and Load Game act on. The campaign selector goes here. */
+    Campaign selectedCampaign() const;
+    void startNewGame(Campaign campaign);
+    void openLoadGame(Campaign campaign);
     void setup3DView();
     void setButtonColors(gui::Control &control);
     void startModuleSelection();
