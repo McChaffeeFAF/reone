@@ -31,11 +31,10 @@ namespace reone {
 
 namespace game {
 
-// Authored-space geometry. K1's quick-bar slot is 37x60 with a 33x33 icon
-// 14 px below its top; its slots are 10-11 px apart.
+// Authored-space geometry. K1's quick-bar slot is 37x60; the bar draws its
+// icons 26 px square at the slot centre.
 static constexpr int kGroupGap = 4;
-static constexpr int kIconInset = 2;
-static constexpr int kIconTop = 14;
+static constexpr int kSlotIcon = 26;
 static constexpr int kSetCell = 27;
 static constexpr int kToggleSize = 35;
 
@@ -50,8 +49,9 @@ K1HUDControls::Layout K1HUDControls::layoutFor(const Control::Extent &slot) {
 
     // Swap: one more quick-bar slot, left of slot 0.
     layout.swap = {slot.left - kGroupGap - width, slot.top, width, height};
-    const int iconSize = width - 2 * kIconInset;
-    layout.swapIcon = {layout.swap.left + kIconInset, layout.swap.top + kIconTop, iconSize, iconSize};
+    // The icon at the quick bar's own icon size, centred as the bar draws its.
+    layout.swapIcon = {layout.swap.left + (width - kSlotIcon) / 2, layout.swap.top + (height - kSlotIcon) / 2,
+                       kSlotIcon, kSlotIcon};
 
     // Indicator: a slot-sized frame with the two sets stacked, in hand on top.
     layout.indicator = {layout.swap.left - kGroupGap - width, slot.top, width, height};
@@ -60,11 +60,11 @@ K1HUDControls::Layout K1HUDControls::layoutFor(const Control::Extent &slot) {
     layout.activeSet = {cellLeft, slot.top + spare / 3, kSetCell, kSetCell};
     layout.stowedSet = {cellLeft, slot.top + height - spare / 3 - kSetCell, kSetCell, kSetCell};
 
-    // Auto-combat: a K1 round toggle (35x35, like pause/solo/stealth),
+    // Auto-combat: a 35x35 toggle (the size of K1's pause/solo/stealth),
     // bottom-aligned with the slots.
     layout.autoCombat = {layout.indicator.left - kGroupGap - kToggleSize,
                          slot.top + height - kToggleSize, kToggleSize, kToggleSize};
-    const int ringInset = 8;
+    const int ringInset = 6;
     layout.autoCombatIcon = {layout.autoCombat.left + ringInset, layout.autoCombat.top + ringInset,
                              kToggleSize - 2 * ringInset, kToggleSize - 2 * ringInset};
     return layout;
@@ -115,10 +115,8 @@ void K1HUDControls::build(const Control::Extent &firstQuickSlot,
 
     _autoCombat = std::static_pointer_cast<Button>(std::shared_ptr<Control>(_gui.newControl(ControlType::Button, "BTN_AUTOCOMBAT")));
     _autoCombat->setBorder(Control::Border());
-    _autoCombat->setBorderFill(kToggleRing);
-    _autoCombat->setHilightFill(kToggleRing);
-    _autoCombat->setHilightOverBorder(true);
-    _autoCombat->setTintBorderFill(true);
+    _autoCombat->setBorderFill(kToggleOff);
+    _autoCombat->setHilightFill(kSlotFrameHilight);
     placeAuthored(*_autoCombat, layout.autoCombat);
     _autoCombat->setOnClick(std::move(onAutoCombat));
     _gui.addControlToBack(_autoCombat, IGUI::ControlCoordinates::Authored);
@@ -164,7 +162,10 @@ void K1HUDControls::update(const Creature *character, bool inCombat) {
     _autoCombat->setVisible(showToggle);
     _autoCombatIcon->setVisible(showToggle);
     const bool on = present && character->autoCombat();
-    _autoCombat->setBorderColor(autoCombatRingColor(on));
+    const char *frame = on ? kToggleOn : kToggleOff;
+    if (_autoCombat->borderFillResRef() != frame) {
+        _autoCombat->setBorderFill(frame);
+    }
     _autoCombatIcon->setBorderColor(autoCombatIconColor(on));
 }
 

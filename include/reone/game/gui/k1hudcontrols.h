@@ -40,7 +40,7 @@ class Item;
  * - The weapon-set indicator: the in-hand set's weapon lit, the stowed set's
  *   dimmed. The swap exchanges items, so "the active set" is always what is in
  *   hand; the indicator shows both sets' contents rather than a set number.
- * - The auto-combat toggle, a K1 round toggle.
+ * - The auto-combat toggle: dim K1 slot frame when off, K1 gold frame when on.
  *
  * The controls sit left of the quick bar, in the layout's authored space, so
  * every HUD scaling mode places them as it places the quick bar.
@@ -70,7 +70,8 @@ public:
     static constexpr const char *kSetFrameActive = "lbl_mibox01";
     static constexpr const char *kSetFrameStowed = "lbl_mibox03";
     static constexpr const char *kIndicatorFrame = "lbl_mibox03";
-    static constexpr const char *kToggleRing = "i_notready";
+    static constexpr const char *kToggleOff = "lbl_mibox03";
+    static constexpr const char *kToggleOn = "lbl_mibox02";
     static constexpr const char *kAutoCombatIcon = "i_attack";
 
     /** The combat-queue icon for a queued weapon switch on the K1 HUD. */
@@ -102,11 +103,8 @@ public:
      */
     static std::shared_ptr<Item> setItem(const Creature &creature, bool stowed);
 
-    // Tints (multiplying K1 art). The lit state follows K1's hilight gold.
+    // Tints (multiplying K1 art). Auto-combat on shows K1's gold frame.
     static constexpr float kStowedDim = 0.45f;
-    static glm::vec3 autoCombatRingColor(bool on) {
-        return on ? glm::vec3(1.0f, 0.82f, 0.25f) : glm::vec3(0.55f);
-    }
     static glm::vec3 autoCombatIconColor(bool on) {
         return on ? glm::vec3(1.0f) : glm::vec3(0.5f);
     }

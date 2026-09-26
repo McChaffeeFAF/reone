@@ -210,7 +210,7 @@ TEST_F(K1HUD, layout_sits_left_of_the_quick_bar_without_overlap) {
 TEST_F(K1HUD, new_controls_use_k1_art_only) {
     for (const char *art : {K1HUDControls::kSlotFrame, K1HUDControls::kSlotFrameHilight, K1HUDControls::kSwapIcon,
                             K1HUDControls::kSetFrameActive, K1HUDControls::kSetFrameStowed,
-                            K1HUDControls::kIndicatorFrame, K1HUDControls::kToggleRing,
+                            K1HUDControls::kIndicatorFrame, K1HUDControls::kToggleOff, K1HUDControls::kToggleOn,
                             K1HUDControls::kAutoCombatIcon, K1HUDControls::kQueuedSwapIcon}) {
         EXPECT_TRUE(isK1Art(art)) << art;
     }
@@ -295,11 +295,11 @@ TEST_F(K1HUD, swap_and_toggle_clicks_reach_the_character) {
     k1->autoCombatButton()->handleClick(0, 0);
     EXPECT_TRUE(pc->autoCombat());
     k1->update(pc.get(), true);
-    EXPECT_EQ(K1HUDControls::autoCombatRingColor(true), k1->autoCombatButton()->border().color);
+    EXPECT_EQ(K1HUDControls::kToggleOn, k1->autoCombatButton()->borderFillResRef());
     k1->autoCombatButton()->handleClick(0, 0);
     k1->update(pc.get(), true);
     EXPECT_FALSE(pc->autoCombat());
-    EXPECT_EQ(K1HUDControls::autoCombatRingColor(false), k1->autoCombatButton()->border().color);
+    EXPECT_EQ(K1HUDControls::kToggleOff, k1->autoCombatButton()->borderFillResRef());
 }
 
 TEST_F(K1HUD, indicator_shows_the_in_hand_set_and_the_stowed_set) {
