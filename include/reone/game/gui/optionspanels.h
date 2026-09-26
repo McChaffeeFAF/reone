@@ -75,6 +75,8 @@ public:
 
     /** Open a panel over the current one. False if its GUI will not load. */
     bool open(const std::string &base);
+    /** The GUI a panel request loads under the menu profile ("optionsmain" -> "optionsmain_p"). */
+    std::string panelResRef(const std::string &requested) const;
     /** The current panel's Close: back to the previous one, or out. */
     void back();
     /** Open the key-entry popup; the next key pressed binds the action. */
