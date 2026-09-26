@@ -172,6 +172,7 @@ private:
 
     bool _hasPrevious {false};
     glm::mat4 _prevAbsTransform {1.0f};
+    glm::mat4 _simAbsTransform {1.0f}; /**< the simulated absolute transform, while a blended one is drawn */
     glm::vec3 _prevOwnerPosition {0.0f};
     glm::vec3 _emitterVelocity {0.0f}; /**< world-space, measured between updates */
     glm::vec3 _blurVelocity {0.0f};    /**< last non-zero emitter velocity, for motion blur of inherited particles */
@@ -194,6 +195,7 @@ private:
     void setController(uint16_t type, float value);
     void setController(uint16_t type, const glm::vec3 &value);
     void captureRest();
+    void onAbsoluteTransformChanged() override;
     void updateMotion(float dt);
     SceneNode *owner() const;
 

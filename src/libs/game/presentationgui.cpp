@@ -75,11 +75,13 @@ void PresentationGUI::init() {
 }
 
 void PresentationGUI::preload(IGUI &gui) {
-    // Every game GUI defaults to scaled mode. It preserves the authored
-    // aspect and fits the layout on the limiting screen axis.
+    // K1's GUIs default to scaled mode: the authored aspect, fitted on the
+    // limiting screen axis. K2's fill a wider screen as K2's widescreen
+    // build does (p3_menus.md): frames, strips, lists and buttons stretch,
+    // pictures keep their aspect in place.
     //
     // Subclasses that need edge anchoring override this after the base call.
-    gui.setScaling(IGUI::ScalingMode::Scaled);
+    gui.setScaling(isTSL() ? IGUI::ScalingMode::Widescreen : IGUI::ScalingMode::Scaled);
     if (isTSL()) {
         gui.setResolution(800, 600);
         // TSL's GUI fills are authored as color masks. Their BORDER.COLOR

@@ -746,7 +746,8 @@ void HUD::renderMinimap() {
 }
 
 void HUD::toggleCombat(bool enabled) {
-    refreshAutoCombatButton(enabled);
+    // The auto-combat toggle is usable out of combat too (owner, playtest 3).
+    refreshAutoCombatButton(_game.party().getLeader() != nullptr);
     for (auto control : std::initializer_list<std::shared_ptr<Control>> {
              _controls.BTN_CLEARALL, _controls.BTN_CLEARONE, _controls.BTN_CLEARONE2,
              _controls.LBL_CMBTMODEMSG, _controls.LBL_CMBTMSGBG,

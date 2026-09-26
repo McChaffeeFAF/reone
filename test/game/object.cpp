@@ -824,6 +824,8 @@ std::shared_ptr<Creature> makeMovingCreature(
                    .build();
     auto creature = game.newCreature();
     creature->deserialize(*gff, SerializedIdentityContext::templateResource());
+    // Standing, not down: a party member down refuses area transitions.
+    creature->setCurrentHitPoints(10);
     return creature;
 }
 

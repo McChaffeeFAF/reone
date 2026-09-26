@@ -109,6 +109,10 @@ void CharacterMenu::onGUILoaded() {
         _controls.LBL_MORE->setVisible(false);
         _controls.BTN_SCRIPTS->setDisabled(true);
     }
+    if (_controls.SLD_ALIGN) {
+        // The alignment bar only shows the value; both games make it read-only.
+        _controls.SLD_ALIGN->setSelectable(false);
+    }
     // K2-only: force mastery has no K1 data.
     hideK2OnlyControls({"LBL_FORCEMASTERY"});
 }
@@ -162,6 +166,11 @@ void CharacterMenu::refreshControls() {
     _controls.LBL_FORTITUDE_STAT->setTextMessage(std::to_string(savingThrows.fortitude));
     _controls.LBL_REFLEX_STAT->setTextMessage(std::to_string(savingThrows.reflex));
     _controls.LBL_WILL_STAT->setTextMessage(std::to_string(savingThrows.will));
+
+    if (_controls.SLD_ALIGN) {
+        // Light at the top, as the LBL_LIGHT / LBL_DARK labels read.
+        _controls.SLD_ALIGN->setValue(partyLeader->goodEvil() / 100.0f);
+    }
 
     _controls.LBL_EXPERIENCE_STAT->setTextMessage(std::to_string(partyLeader->xp()));
     _controls.LBL_NEEDED_XP->setTextMessage(std::to_string(partyLeader->getNeededXP()));

@@ -129,6 +129,16 @@ public:
 
     void setRoom(Room *room);
     void setPosition(const glm::vec3 &position);
+
+    /**
+     * Draw this object where the simulation has it this tick, not blended
+     * from the last one (render interpolation): warps and resets.
+     */
+    void snapPresentation() {
+        if (_sceneNode) {
+            _sceneNode->snapInterpolation();
+        }
+    }
     void setFacing(float facing);
     void setVisible(bool visible);
 

@@ -68,6 +68,8 @@ private:
     struct ClassButton {
         gui::Control *control {nullptr};
         glm::ivec2 center {0};
+        gui::Control *model {nullptr};
+        glm::ivec2 modelCenter {0};
         Character character;
     };
 
@@ -97,6 +99,8 @@ private:
 
     glm::ivec2 _defaultButtonSize {0};
     glm::ivec2 _enlargedButtonSize {0};
+    glm::ivec2 _defaultModelSize {0};
+    glm::ivec2 _enlargedModelSize {0};
     std::vector<ClassButton> _classButtons;
 
     void onGUILoaded() override;

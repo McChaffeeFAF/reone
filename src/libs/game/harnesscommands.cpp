@@ -33,6 +33,7 @@
 #include <boost/algorithm/string.hpp>
 #include <boost/format.hpp>
 
+#include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/equipitem.h"
 #include "reone/game/action/follow.h"
@@ -57,6 +58,7 @@
 #include "reone/scene/collision.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
+#include "reone/scene/interp.h"
 #include "reone/system/logutil.h"
 
 namespace reone {
@@ -374,9 +376,10 @@ void Game::consoleClick(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
     parsed.requireKnown({});
     bool now = parsed.positional.size() == 2 && parsed.positional[1] == "now";
+    bool attack = parsed.positional.size() == 2 && parsed.positional[1] == "attack";
     if (parsed.positional.empty() || parsed.positional.size() > 2 || parsed.actor ||
-        (parsed.positional.size() == 2 && !now)) {
-        throw std::runtime_error("Usage: click id|tag [now]");
+        (parsed.positional.size() == 2 && !now && !attack)) {
+        throw std::runtime_error("Usage: click id|tag [now|attack]");
     }
     auto mod = module();
     if (!mod || !mod->area()) {
@@ -393,6 +396,24 @@ void Game::consoleClick(const ConsoleArgs &args) {
     if (!object->isSelectable()) {
         // The mouse cannot pick this object, so neither can a player.
         report(prefix + " -> not selectable");
+        return;
+    }
+
+    if (attack) {
+        // The target menu's attack entry (bash, for a door or placeable), as
+        // SelectionOverlay queues it when the player picks it.
+        auto actions = mod->getContextActions(object);
+        bool offered = std::any_of(actions.begin(), actions.end(), [](const ContextAction &action) {
+            return action.type == ActionType::AttackObject;
+        });
+        if (!offered) {
+            report(prefix + " -> attack not offered");
+            return;
+        }
+        auto action = newAction<AttackObjectAction>(object);
+        action->setUserAction(true);
+        leader->addAction(std::move(action));
+        report(prefix + " -> AttackObjectAction");
         return;
     }
 
@@ -1175,6 +1196,41 @@ void Game::consoleGuiClick(const ConsoleArgs &args) {
     info(line);
 }
 
+void Game::consoleGuiDump(const ConsoleArgs &args) {
+    // One line per named control of the current page: screen extent,
+    // visibility and text, for layout checks.
+    auto gui = getScreenGUI();
+    if (!gui) {
+        throw std::runtime_error("guidump: the current screen has no GUI");
+    }
+    auto page = gui->inputPage();
+    glm::ivec2 offset = page->guiControlOffset();
+    for (size_t i = 1; i < args.size(); ++i) {
+        std::string tag(args[i].value());
+        auto control = page->controlByTag(tag);
+        if (!control) {
+            _console.printLine(tag + " missing");
+            continue;
+        }
+        const auto &e = control->extent();
+        _console.printLine(str(boost::format("%s at=%d,%d size=%dx%d visible=%d text=\"%s\"") % tag %
+                               (offset.x + e.left) % (offset.y + e.top) % e.width % e.height %
+                               (control->isVisible() ? 1 : 0) % control->text().text));
+    }
+}
+
+void Game::consoleGuiShow(const ConsoleArgs &args) {
+    if (args.size() != 3) {
+        throw std::runtime_error("Usage: guishow <control tag> 0|1");
+    }
+    auto gui = getScreenGUI();
+    auto control = gui ? gui->inputPage()->controlByTag(std::string(args[1].value())) : nullptr;
+    if (!control) {
+        throw std::runtime_error("guishow: no control " + std::string(args[1].value()));
+    }
+    control->setVisible(std::string(args[2].value()) != "0");
+}
+
 void Game::consoleShowLoadScreen(const ConsoleArgs &args) {
     if (args.size() > 2) {
         throw std::runtime_error("Usage: showloadscreen [image resref]");
@@ -1400,6 +1456,71 @@ void Game::consoleTickStatus(const ConsoleArgs &args) {
                            gameplayRandom().seedValue() %
                            gameplayRandom().draws() %
                            gameplayRandomViolations()));
+}
+
+// Render interpolation (eval/spec/render_interp.md). Presentation only: the
+// trace reads where the frame drew an object, never gameplay state.
+void Game::consoleInterp(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    const auto &pos = parsed.positional;
+    std::string sub = pos.empty() ? std::string("status") : pos[0];
+    if (sub == "0" || sub == "1") {
+        _options.game.interpolate = sub == "1";
+        if (!_options.game.interpolate) {
+            scene::interp::restore();
+        }
+    } else if (sub == "trace") {
+        if (pos.size() != 2) {
+            throw std::runtime_error("Usage: interp trace <frames> [@id|tag]");
+        }
+        auto actor = findConsoleActor(parsed.actor);
+        _interpTraceObject = actor->id();
+        _interpTraceLimit = static_cast<size_t>(parsePositiveIntArg(pos[1], "frames"));
+        _interpTrace.clear();
+        _interpTrace.reserve(_interpTraceLimit);
+    } else if (sub == "dump") {
+        std::ostringstream out;
+        out << "{\"object\":" << _interpTraceObject << ",\"samples\":[";
+        out.precision(15);
+        for (size_t i = 0; i < _interpTrace.size(); ++i) {
+            const auto &t = _interpTrace[i];
+            out << (i ? "," : "") << "[" << t.tick << "," << t.alpha << "," << t.time << ","
+                << t.drawn.x << "," << t.drawn.y << "," << t.drawn.z << ","
+                << t.simulated.x << "," << t.simulated.y << "," << t.simulated.z << "]";
+        }
+        out << "]}";
+        _console.printLine(out.str());
+        return;
+    } else if (sub != "status") {
+        throw std::runtime_error("Usage: interp [status|0|1|trace <frames> [@id|tag]|dump]");
+    }
+    const auto &stats = scene::interp::stats();
+    _console.printLine(str(boost::format("interp on=%d alpha=%.3f headless=%d gate=%d registered=%d blended=%d snapped=%d roots=%d cost.frames=%u cost.avg_us=%.1f trace=%u/%u") %
+                           (_options.game.interpolate ? 1 : 0) %
+                           presentationAlpha() %
+                           (_options.graphics.headless ? 1 : 0) %
+                           (_tickGate ? 1 : 0) %
+                           stats.registered % stats.blended % stats.snapped % stats.roots %
+                           stats.frames % (stats.frames ? stats.microseconds / static_cast<double>(stats.frames) : 0.0) %
+                           _interpTrace.size() % _interpTraceLimit));
+}
+
+void Game::recordInterpTrace(float alpha) {
+    if (_interpTrace.size() >= _interpTraceLimit) {
+        return;
+    }
+    auto object = getObjectById(_interpTraceObject);
+    if (!object || !object->sceneNode()) {
+        return;
+    }
+    InterpTraceSample sample;
+    sample.tick = _tickCount;
+    sample.alpha = alpha;
+    sample.time = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    sample.drawn = object->sceneNode()->origin();
+    sample.simulated = object->position();
+    _interpTrace.push_back(sample);
 }
 
 // Minigames and Pazaak. The minigame commands write the same input seam the

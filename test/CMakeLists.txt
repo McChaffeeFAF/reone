@@ -71,6 +71,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/p2timing.cpp
     ${TESTS_SOURCE_DIR}/game/p2combat.cpp
     ${TESTS_SOURCE_DIR}/game/p1k2menus.cpp
+    ${TESTS_SOURCE_DIR}/game/p3menus.cpp
     ${TESTS_SOURCE_DIR}/game/interaction.cpp
     ${TESTS_SOURCE_DIR}/game/equipmentoperation.cpp
     ${TESTS_SOURCE_DIR}/game/hudtags.cpp
@@ -83,6 +84,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/galaxymap.cpp
     ${TESTS_SOURCE_DIR}/game/gateg2.cpp
     ${TESTS_SOURCE_DIR}/game/c02events.cpp
+    ${TESTS_SOURCE_DIR}/game/conversationleader.cpp
     ${TESTS_SOURCE_DIR}/game/c03stats.cpp
     ${TESTS_SOURCE_DIR}/game/guiscreens.cpp
     ${TESTS_SOURCE_DIR}/game/c04audio.cpp
@@ -134,6 +136,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/stringroutines.cpp
     ${TESTS_SOURCE_DIR}/game/timingepoch.cpp
     ${TESTS_SOURCE_DIR}/game/transitioncandidate.cpp
+    ${TESTS_SOURCE_DIR}/game/transitions.cpp
     ${TESTS_SOURCE_DIR}/game/turret.cpp
     ${TESTS_SOURCE_DIR}/graphics/aabb.cpp
     ${TESTS_SOURCE_DIR}/graphics/context.cpp
@@ -188,6 +191,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/resource/strings.cpp
     ${TESTS_SOURCE_DIR}/scene/emitter.cpp
     ${TESTS_SOURCE_DIR}/scene/emitterbehaviour.cpp
+    ${TESTS_SOURCE_DIR}/scene/interp.cpp
     ${TESTS_SOURCE_DIR}/scene/mesh.cpp
     ${TESTS_SOURCE_DIR}/scene/meshdetails.cpp
     ${TESTS_SOURCE_DIR}/scene/model.cpp

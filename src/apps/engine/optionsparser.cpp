@@ -79,6 +79,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("control-port", value<int>()->default_value(0), "accept console commands on 127.0.0.1 at this port; 0 disables")       //
         ("tickrate", value<int>()->default_value(options->game.tickRate), "fixed simulation rate, ticks per second")             //
         ("regen-rate", value<float>()->default_value(options->game.regenRate), "natural regeneration speed out of combat; 1 is retail") //
+        ("interpolate", value<bool>()->default_value(options->game.interpolate), "draw between simulation ticks (smooth motion above the tick rate); 0 draws each tick as is") //
         ("tick-gate", value<bool>()->default_value(false), "start with the tick gate closed: ticks run only when granted")       //
         ("immortal-player", value<bool>()->default_value(false)->implicit_value(true), "the player character cannot die (developer)") //
         ("friendly-collision-off", value<bool>()->default_value(false)->implicit_value(true), "party members and player characters pass through each other (co-op friendly collision off)") //
@@ -240,6 +241,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         throw std::invalid_argument("regen-rate must be between 0 and 100");
     }
     options->game.tickGate = vars["tick-gate"].as<bool>();
+    options->game.interpolate = vars["interpolate"].as<bool>();
     options->game.immortalPlayer = vars["immortal-player"].as<bool>();
     options->game.pauseInMenus = vars["pause-in-menus"].as<bool>();
     options->game.friendlyCollisionOff = vars["friendly-collision-off"].as<bool>();

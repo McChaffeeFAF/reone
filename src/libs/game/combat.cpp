@@ -22,6 +22,7 @@
 #include "reone/game/action/usefeat.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/object/door.h"
 #include "reone/game/reputes.h"
 #include "reone/scene/di/services.h"
 #include "reone/scene/graphs.h"
@@ -456,6 +457,15 @@ void Combat::finishRound(CombatRound &round) {
         std::shared_ptr<Module> module = _game.module();
 
         std::shared_ptr<Object> target = action.target.resolve();
+        if (auto door = target ? dyn_cast<Door>(target) : nullptr) {
+            // Bashing: the leader goes on hitting a locked door until it
+            // breaks or the player gives another order.
+            if (isa<AttackObjectAction>(action.action.get()) && leader->getCurrentAction() == action.action &&
+                canBashDoor(*door, *leader, _services.game.reputes)) {
+                leader->addAction(_game.newAction<AttackObjectAction>(std::move(target)));
+            }
+            continue;
+        }
         auto targetCreature = target ? dyn_cast<Creature>(target) : nullptr;
         bool targetUnavailable = !targetCreature || isUnavailableAttackTarget(*targetCreature);
         if (!targetUnavailable) {

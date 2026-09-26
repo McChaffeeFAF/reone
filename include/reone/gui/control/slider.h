@@ -30,8 +30,10 @@ class Texture;
 namespace gui {
 
 /**
- * A horizontal slider (options volume, gamma, ...). Its value is 0..1; a
- * click or a drag along the track sets it, and the thumb is drawn at it.
+ * A slider (options volume, gamma, ...). Its value is 0..1; a click or a
+ * drag along the track sets it, and the thumb is drawn at it. A track taller
+ * than it is wide is vertical (the character screens' alignment bar), with
+ * its maximum at the top.
  */
 class Slider : public Control {
 public:
@@ -62,6 +64,9 @@ public:
 
     /** The value a control-local x position selects. */
     float valueAt(int x) const;
+    /** The value a point selects: x on a horizontal track, y on a vertical one. */
+    float valueAt(int x, int y) const;
+    bool isVertical() const { return _extent.height > _extent.width; }
 
 private:
     std::shared_ptr<graphics::Texture> _thumb;
@@ -69,6 +74,7 @@ private:
     std::function<void(float)> _onValueChanged;
 
     int thumbWidth() const;
+    int thumbHeight() const;
 };
 
 } // namespace gui
