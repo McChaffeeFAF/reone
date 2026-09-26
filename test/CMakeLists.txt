@@ -70,6 +70,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/interaction.cpp
     ${TESTS_SOURCE_DIR}/game/equipmentoperation.cpp
     ${TESTS_SOURCE_DIR}/game/hudtags.cpp
+    ${TESTS_SOURCE_DIR}/game/k1hud.cpp
     ${TESTS_SOURCE_DIR}/game/weaponsets.cpp
     ${TESTS_SOURCE_DIR}/game/effect.cpp
     ${TESTS_SOURCE_DIR}/game/visualeffects.cpp

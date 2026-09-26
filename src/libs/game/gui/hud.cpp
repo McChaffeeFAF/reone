@@ -138,6 +138,23 @@ std::vector<std::string> HUD::expectedTags(bool tsl) {
 }
 
 void HUD::addAutoCombatButton() {
+    if (!isTSL()) {
+        // K1 layout: the toggle joins the weapon-set controls left of the
+        // quick bar, in K1 art (K1HUDControls).
+        auto firstSlot = findControl<gui::Button>("BTN_ACTION0");
+        _k1Controls = std::make_unique<K1HUDControls>(*_gui);
+        _k1Controls->build(
+            firstSlot ? firstSlot->authoredExtent() : K1HUDControls::defaultFirstQuickSlot(),
+            [this]() {
+                if (auto leader = _game.party().getLeader()) {
+                    requestWeaponSwitch(_game, *leader);
+                }
+            },
+            [this]() {
+                _game.toggleLeaderAutoCombat();
+            });
+        return;
+    }
     std::shared_ptr<Control> anchor = isTSL() && _controls.BTN_SWAPWEAPONS
                                           ? std::static_pointer_cast<Control>(_controls.BTN_SWAPWEAPONS)
                                           : std::static_pointer_cast<Control>(_controls.BTN_CLEARALL);
@@ -516,6 +533,9 @@ void HUD::update(float dt) {
     } else {
         toggleCombat(false);
     }
+    if (_k1Controls) {
+        _k1Controls->update(leader.get(), leader && leader->isInCombat());
+    }
 
     _journalIndicator.update(dt);
     _plotXPIndicator.update(dt);
@@ -701,9 +721,9 @@ void HUD::refreshActionQueueItems() const {
                 item.setBorderFill(g_attackIcon);
                 break;
             case ActionType::SwitchWeapons:
-                // A queued weapon switch shows in the combat queue; K1 has no
-                // such art, so a K1 layout draws nothing there.
-                item.setBorderFill(g_switchWeaponsIcon);
+                // A queued weapon switch shows in the combat queue. K1 has no
+                // switch icon; the K1 HUD uses its swap button's K1 art.
+                item.setBorderFill(isTSL() ? g_switchWeaponsIcon : std::string(K1HUDControls::kQueuedSwapIcon));
                 break;
             case ActionType::UseFeat: {
                 auto featAction = std::static_pointer_cast<UseFeatAction>(actions[i]);
