@@ -29,6 +29,7 @@
 #include "actionbar.h"
 #include "areatransition.h"
 #include "barkbubble.h"
+#include "k1hudcontrols.h"
 #include "selectoverlay.h"
 #include "statussummary.h"
 
@@ -87,6 +88,7 @@ public:
 private:
     friend class HUDTestAccess;
     friend class HUDTagTestAccess;
+    friend class K1HUDTestAccess;
 
     struct Controls {
         std::shared_ptr<gui::Button> BTN_ABI;
@@ -299,6 +301,9 @@ private:
     // button (K2 layout) or the Cancel Combat button (K1 layout, which has no
     // weapon-swap button).
     std::shared_ptr<gui::Control> _autoCombatButton;
+    // K1 HUD parity (k1hud_parity.md): weapon-set swap, set indicator and the
+    // K1-art auto-combat toggle. Built on the K1 layout only.
+    std::unique_ptr<K1HUDControls> _k1Controls;
     void addAutoCombatButton();
     void refreshAutoCombatButton(bool visible);
     void refreshActionQueueItems() const;
