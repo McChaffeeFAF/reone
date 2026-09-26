@@ -416,34 +416,6 @@ void MainMenu::onModuleSelected(const std::string &name) {
 
 namespace {
 
-/**
- * Lineup slots on the stage, relative to its placement dummy, in metres:
- * lateral offset, depth away from the camera, and a turn toward the centre in
- * degrees. Characters fill them in order.
- */
-struct LineupSlot {
-    float x;
-    float depth;
-    float turn;
-};
-
-// The stage dummy sits left of the K2 buttons and just left of the K1 panel,
-// so each theme groups the four characters on the free side of its layout:
-// two in front, two a step behind and between them.
-constexpr std::array<LineupSlot, 4> kK2LineupSlots {{
-    {-0.35f, 0.0f, 4.0f},
-    {0.45f, 0.0f, -6.0f},
-    {-0.85f, 0.9f, 8.0f},
-    {0.05f, 0.9f, 0.0f},
-}};
-
-constexpr std::array<LineupSlot, 4> kK1LineupSlots {{
-    {-0.2f, 0.0f, 0.0f},
-    {-1.05f, 0.2f, 8.0f},
-    {-0.65f, 1.0f, 4.0f},
-    {-1.5f, 1.2f, 12.0f},
-}};
-
 // Idle loops tried in order; creature supermodels carry the first.
 constexpr std::array<const char *, 3> kLineupAnimations {{"pause1", "pause2", "default"}};
 
@@ -543,33 +515,36 @@ void MainMenu::buildThemedScene() {
 }
 
 void MainMenu::addLineup(ISceneGraph &sceneGraph, const glm::mat4 &placement) {
+    // One character at a time, on the stage's own spot, rotating through the
+    // lineup: overlapping several in a one-character scene reads as a mix-up.
     auto entries = loadMenuLineup(_game.userSettings().path());
     auto *k2Resources = _services.gui.k2SceneResources;
-    const auto &slots = _theme == MenuTheme::K2 ? kK2LineupSlots : kK1LineupSlots;
-    auto picked = pickMenuLineup(entries, k2Resources != nullptr, slots.size(), cosmeticRandomInt);
-    size_t slot = 0;
-    for (auto index : picked) {
-        const auto &entry = entries[index];
-        auto &resources = entry.source == MenuTheme::K2 ? *k2Resources : _services.resource;
-        std::shared_ptr<ModelSceneNode> character;
+    auto last = _game.userSettings().get(kMenuLastCharacterKey);
+    auto next = nextMenuCharacter(entries, k2Resources != nullptr, last.value_or(""));
+    if (!next) {
+        return;
+    }
+    const auto &entry = entries[*next];
+    _game.userSettings().set(kMenuLastCharacterKey, entry.name);
+    _game.userSettings().save();
+    auto &resources = entry.source == MenuTheme::K2 ? *k2Resources : _services.resource;
+    std::shared_ptr<ModelSceneNode> character;
+    {
         NodeResourcesScope scope(sceneGraph, entry.source == MenuTheme::K2 ? k2Resources : nullptr);
         try {
             character = buildLineupCharacter(sceneGraph, resources, entry.appearance);
         } catch (const std::exception &ex) {
             warn("Main menu lineup: " + entry.name + ": " + ex.what());
         }
-        if (!character) {
-            warn("Main menu lineup: no model for " + entry.name);
-            continue;
-        }
-        const auto &where = slots[slot++];
-        // Menu actors face -Y, toward the camera.
-        auto transform = glm::translate(placement, glm::vec3(where.x, where.depth, 0.0f));
-        transform = glm::rotate(transform, glm::pi<float>() + glm::radians(where.turn), glm::vec3(0.0f, 0.0f, 1.0f));
-        character->setLocalTransform(transform);
-        sceneGraph.addRoot(character);
-        _lineupNames.push_back(entry.name);
     }
+    if (!character) {
+        warn("Main menu lineup: no model for " + entry.name);
+        return;
+    }
+    // Menu actors face -Y, toward the camera.
+    character->setLocalTransform(glm::rotate(placement, glm::pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f)));
+    sceneGraph.addRoot(character);
+    _lineupNames.push_back(entry.name);
 }
 
 std::shared_ptr<ModelSceneNode> MainMenu::buildLineupCharacter(ISceneGraph &sceneGraph,

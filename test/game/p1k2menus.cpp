@@ -175,6 +175,33 @@ TEST(P1K2MenusLineup, default_table_mixes_both_games_with_sion_and_nihilus) {
     EXPECT_TRUE(k2.count("Darth Sion") && k2.count("Darth Nihilus"));
 }
 
+TEST(P1K2MenusLineup, one_character_at_a_time_rotates_through_the_table) {
+    const auto &lineup = defaultMenuLineup();
+    auto first = nextMenuCharacter(lineup, true, "");
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(0u, *first);
+    // Each show continues after the last one, wrapping at the end.
+    std::set<size_t> seen;
+    std::string last;
+    for (size_t i = 0; i < lineup.size(); ++i) {
+        auto next = nextMenuCharacter(lineup, true, last);
+        ASSERT_TRUE(next.has_value());
+        seen.insert(*next);
+        last = lineup[*next].name;
+    }
+    EXPECT_EQ(lineup.size(), seen.size());
+    EXPECT_EQ(0u, *nextMenuCharacter(lineup, true, last));
+    // Without K2 data only K1 characters come up.
+    last.clear();
+    for (int i = 0; i < 10; ++i) {
+        auto next = nextMenuCharacter(lineup, false, last);
+        ASSERT_TRUE(next.has_value());
+        EXPECT_EQ(MenuTheme::K1, lineup[*next].source);
+        last = lineup[*next].name;
+    }
+    EXPECT_FALSE(nextMenuCharacter({}, true, "").has_value());
+}
+
 TEST(P1K2MenusLineup, parse_skips_comments_and_bad_lines) {
     std::istringstream input(
         "# name, game, appearance\n"

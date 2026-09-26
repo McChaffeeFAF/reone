@@ -4587,6 +4587,7 @@ void Game::openMainMenu() {
     resetGame();
     if (menuThemesAvailable()) {
         // Each show of the menu picks the next theme (spec p1_k2menus.md).
+        _menuIdleSwitches = 0;
         _mainMenu = newThemedMainMenu();
     } else if (!_mainMenu) {
         _mainMenu = tryLoadGUI<MainMenu>();
@@ -7122,9 +7123,14 @@ MenuThemeMode Game::menuThemeMode() const {
     return mode.value_or(MenuThemeMode::Rotate);
 }
 
-std::unique_ptr<MainMenu> Game::newThemedMainMenu() {
+std::unique_ptr<MainMenu> Game::newThemedMainMenu(bool advanceTheme) {
     auto last = _userSettings.get(kMenuLastThemeKey);
-    auto theme = nextMenuTheme(menuThemeMode(), menuThemesAvailable(), last ? parseMenuTheme(*last) : std::nullopt);
+    auto lastTheme = last ? parseMenuTheme(*last) : std::nullopt;
+    auto theme = nextMenuTheme(menuThemeMode(), menuThemesAvailable(), lastTheme);
+    if (!advanceTheme && lastTheme && nextMenuTheme(menuThemeMode(), menuThemesAvailable(), theme) == *lastTheme) {
+        // Only the character rotates: keep the theme shown now.
+        theme = *lastTheme;
+    }
     _userSettings.set(kMenuLastThemeKey, menuThemeName(theme));
     _userSettings.save();
     auto menu = std::make_unique<MainMenu>(*this, _services, theme);
@@ -7138,13 +7144,18 @@ std::unique_ptr<MainMenu> Game::newThemedMainMenu() {
 }
 
 void Game::switchMainMenuTheme() {
-    auto menu = newThemedMainMenu();
+    // Idle: the next character every switch, the next theme every few.
+    bool advanceTheme = ++_menuIdleSwitches % MenuThemeFade::kSwitchesPerTheme == 0;
+    auto previousMusic = _mainMenu ? _mainMenu->musicResRef() : std::string();
+    auto menu = newThemedMainMenu(advanceTheme);
     if (!menu) {
         return;
     }
     menu->beginThemeFadeIn();
     _mainMenu = std::move(menu);
-    playMusic(_mainMenu->musicResRef(), _mainMenu->musicClips());
+    if (_mainMenu->musicResRef() != previousMusic) {
+        playMusic(_mainMenu->musicResRef(), _mainMenu->musicClips());
+    }
 }
 
 resource::GameID Game::hudPresentationId() const {

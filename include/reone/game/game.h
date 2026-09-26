@@ -1545,7 +1545,8 @@ private:
     bool loadParty();
     void loadNextModule();
     void playMusic(const std::string &resRef, resource::IAudioClips *clips = nullptr);
-    std::unique_ptr<MainMenu> newThemedMainMenu();
+    std::unique_ptr<MainMenu> newThemedMainMenu(bool advanceTheme = true);
+    int _menuIdleSwitches {0};
     void switchMainMenuTheme();
     void playAmbient(const std::string &resRef, int volume);
     void fadeOutAudio(std::shared_ptr<audio::AudioSource> source, float seconds);

@@ -182,6 +182,26 @@ std::vector<MenuLineupEntry> parseMenuLineup(std::istream &input) {
     return result;
 }
 
+std::optional<size_t> nextMenuCharacter(const std::vector<MenuLineupEntry> &entries,
+                                        bool k2Available,
+                                        const std::string &last) {
+    std::vector<size_t> eligible;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        if (entries[i].source != MenuTheme::K2 || k2Available) {
+            eligible.push_back(i);
+        }
+    }
+    if (eligible.empty()) {
+        return std::nullopt;
+    }
+    for (size_t i = 0; i < eligible.size(); ++i) {
+        if (entries[eligible[i]].name == last) {
+            return eligible[(i + 1) % eligible.size()];
+        }
+    }
+    return eligible.front();
+}
+
 std::vector<size_t> pickMenuLineup(const std::vector<MenuLineupEntry> &entries,
                                    bool k2Available,
                                    size_t count,

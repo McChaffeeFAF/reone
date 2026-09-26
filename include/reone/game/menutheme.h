@@ -54,6 +54,8 @@ const char *menuThemeName(MenuTheme theme);
 /** Settings keys: the mode, and the theme shown last (so launches alternate). */
 constexpr const char *kMenuThemeKey = "menu.theme";
 constexpr const char *kMenuLastThemeKey = "menu.lastTheme";
+/** The lineup character shown last, so the next show continues the rotation. */
+constexpr const char *kMenuLastCharacterKey = "menu.lastCharacter";
 
 /**
  * The theme to show next, given the mode, whether K2 art is available, and the
@@ -69,7 +71,10 @@ MenuTheme nextMenuTheme(MenuThemeMode mode, bool k2Available, std::optional<Menu
  */
 class MenuThemeFade {
 public:
-    static constexpr float kIdleSeconds = 180.0f;
+    /** Idle time before the next character (and every few, the next theme). */
+    static constexpr float kIdleSeconds = 20.0f;
+    /** Idle character switches per theme switch: 9 x 20 s = 180 s. */
+    static constexpr int kSwitchesPerTheme = 9;
     static constexpr float kFadeSeconds = 0.6f;
 
     /** Advances the clock. True on the frame the screen is fully dark: switch now. */
@@ -111,6 +116,15 @@ struct MenuLineupEntry {
     std::string appearance;
     MenuLineupGroup group {MenuLineupGroup::Party};
 };
+
+/**
+ * The one character the menu shows next: the eligible entry after `last` (by
+ * name) in table order, wrapping; the first when `last` is not found. K2
+ * entries are skipped without K2 data. Empty when nothing is eligible.
+ */
+std::optional<size_t> nextMenuCharacter(const std::vector<MenuLineupEntry> &entries,
+                                        bool k2Available,
+                                        const std::string &last);
 
 /** The lineup file, next to reone_settings.ini. Absent: the default table. */
 constexpr const char *kMenuLineupFilename = "menu_lineup.txt";
