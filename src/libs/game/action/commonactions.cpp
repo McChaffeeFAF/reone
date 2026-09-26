@@ -106,6 +106,7 @@ void jumpToPositionFacing(Object &actor, const glm::vec3 &position,
                           float facing, Game &game) {
     actor.setPosition(position);
     actor.setFacing(facing);
+    actor.snapPresentation();
 
     auto module = game.module();
     if (!module) {

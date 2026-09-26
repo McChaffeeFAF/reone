@@ -56,6 +56,7 @@ void MoveToLocationAction::execute(std::shared_ptr<Action> self, Object &actor, 
             _game.worldTimeMilliseconds() >= _forcedState.expiryMilliseconds;
         if (expired) {
             actor.setPosition(destination);
+            actor.snapPresentation();
             if (auto module = _game.module(); module && module->area() &&
                 module->area()->id() == _forcedState.areaId) {
                 module->area()->landObject(actor);

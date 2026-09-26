@@ -98,6 +98,7 @@
 #include "reone/scene/di/services.h"
 #include "reone/scene/drawdebug.h"
 #include "reone/scene/graphs.h"
+#include "reone/scene/interp.h"
 #include "reone/scene/render/pipeline.h"
 #include "reone/script/di/services.h"
 #include "reone/system/frameperf.h"
@@ -740,6 +741,7 @@ void Game::initConsole() {
     registerConsoleCommand("stepidle", "run ticks until a creature's action queue is empty: stepidle [@id|tag] [maxticks=300]", &Game::consoleStepIdle);
     registerConsoleCommand("spawnfollowers", "spawn friendly co-op party characters that follow the leader: spawnfollowers <template> <count>", &Game::consoleSpawnFollowers);
     registerConsoleCommand("setvitals", "set a creature's current hit points and force points: setvitals [hp=<n>] [fp=<n>] [@id|tag]", &Game::consoleSetVitals);
+    registerConsoleCommand("interp", "render interpolation between ticks: interp [status|0|1|trace <frames> [@id|tag]|dump]", &Game::consoleInterp);
     registerConsoleCommand("tickstatus", "print the simulation tick, tick gate and gameplay random stream state", &Game::consoleTickStatus);
     registerConsoleCommand("usehealitem", "use a healing item as the action bar does: usehealitem [n|item tag]", &Game::consoleUseHealItem);
     registerConsoleCommand("useattackitem", "use an attacking item (grenade) on a target as the target menu does: useattackitem <item tag> <target id|tag>", &Game::consoleUseAttackItem);
@@ -897,11 +899,17 @@ bool Game::handle(const input::Event &rawEvent) {
 bool Game::consumeTimingDiscontinuity() {
     bool discontinuity = _timingDiscontinuity;
     _timingDiscontinuity = false;
+    if (discontinuity) {
+        // A load: nothing on screen continues from the last tick drawn.
+        scene::interp::snapAll();
+    }
     return discontinuity;
 }
 
 void Game::update(float frameTime) {
     ++_frameCount;
+    // Last frame's blend is presentation only: gone before anything else runs.
+    scene::interp::restore();
     float frameDt = frameTime * _gameSpeed;
     if (_coop) {
         _coop->pollNetwork();
@@ -963,6 +971,7 @@ void Game::update(float frameTime) {
             // A tick blocked on a load or started a movie: the wall time this
             // frame measured is stale, so do not spend it on further ticks.
             _simClock.reset();
+            scene::interp::snapAll();
             break;
         }
     }
@@ -976,6 +985,7 @@ void Game::update(float frameTime) {
     if (_coop) {
         _coop->present(tickAlpha());
     }
+    presentInterpolation();
     updateCamera(frameDt);
     bool updModule = !_movie && _module && worldRunsOnScreen();
     if (updModule && !_paused) {
@@ -1022,6 +1032,9 @@ bool Game::worldRunsOnScreen() const {
 }
 
 void Game::tick(float dt) {
+    // Scene-node writes from here on are simulation; the first of each node
+    // this tick keeps its previous transform for render interpolation.
+    scene::interp::TickScope interpTick;
     ++_tickCount;
     if (_coop && _coop->isClient()) {
         // A co-op client does not simulate: it plays back the host's state.
@@ -1206,6 +1219,29 @@ void Game::render() {
         }
         renderGUI();
     }
+    // The frame is drawn: put the simulated transforms back.
+    scene::interp::restore();
+}
+
+float Game::presentationAlpha() const {
+    // Headless runs and a closed tick gate draw the last tick as it is, so
+    // captures and harness checkpoints do not depend on the frame rate.
+    if (!_options.game.interpolate || _options.graphics.headless || _tickGate || _options.game.variableStep) {
+        return 1.0f;
+    }
+    return tickAlpha();
+}
+
+void Game::presentInterpolation() {
+    float alpha = presentationAlpha();
+    scene::interp::apply(alpha);
+    recordInterpTrace(alpha);
+    if (!(alpha < 1.0f) || _cameraType != CameraType::ThirdPerson || !_module || !_module->area()) {
+        return;
+    }
+    // The third-person camera follows the leader as drawn this frame (also
+    // when nothing blends, so it settles on the last tick's position).
+    _module->area()->update3rdPersonCameraTarget();
 }
 
 bool Game::handleKeyDown(const input::KeyEvent &event) {

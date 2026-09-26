@@ -1255,6 +1255,7 @@ void Creature::startKnockback(const glm::vec2 &direction, float distance, bool i
         return;
     }
     _knockback.direction = glm::normalize(direction);
+    snapPresentation();
     _knockback.remaining = distance;
     _knockback.ignoreObstacles = ignoreObstacles;
 }
