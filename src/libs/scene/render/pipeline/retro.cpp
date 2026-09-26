@@ -207,6 +207,21 @@ Texture &RetroRenderPipeline::render() {
         }
         _context.checkErrors("opaque pass");
 
+        // Lightsaber blades also light the glow buffer, which is blurred
+        // below and added under the transparent geometry: retail's
+        // frame-buffer glow around a blade (eval/spec/p2_combat.md, item 10).
+        // The transparent shader's first output is its colour times its
+        // weight; added one-to-one it is the blade's own colour.
+        if (_passCallbacks.count(RenderPassName::GlowGeometry) > 0) {
+            _context.bindDrawFramebuffer(*_targets.opaque, {1});
+            _context.withBlendMode(BlendMode::OIT_Transparent, [this, &pass]() {
+                _context.withDepthMask(false, [this, &pass]() {
+                    _passCallbacks.at(RenderPassName::GlowGeometry)(pass);
+                });
+            });
+            _context.checkErrors("glow pass");
+        }
+
         // Blur hilights
         GaussianBlurParams blurParams;
         blurParams.vertical = false;

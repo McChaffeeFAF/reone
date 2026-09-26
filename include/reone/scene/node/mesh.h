@@ -55,6 +55,8 @@ public:
     bool shouldCastShadows() const;
 
     bool isTransparent() const;
+    /** A lightsaber blade plane: additive, and part of the frame-buffer glow. */
+    bool isGlowMesh() const;
 
     ModelSceneNode &model() { return _model; }
     const ModelSceneNode &model() const { return _model; }

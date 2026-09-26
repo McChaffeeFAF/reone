@@ -52,7 +52,20 @@ std::shared_ptr<Model> Models::get(const std::string &resRef) {
     return inserted.first->second;
 }
 
-std::shared_ptr<Model> Models::doGet(const std::string &resRef) {
+std::shared_ptr<Model> Models::getOptional(const std::string &resRef) {
+    if (resRef.empty() || resRef == "null" || resRef == "NULL" || resRef == "****") {
+        return nullptr;
+    }
+    auto lcResRef = boost::to_lower_copy(resRef);
+    auto maybeModel = _cache.find(lcResRef);
+    if (maybeModel != _cache.end()) {
+        return maybeModel->second;
+    }
+    auto inserted = _cache.insert(std::make_pair(lcResRef, doGet(lcResRef, /*reportMissing=*/false)));
+    return inserted.first->second;
+}
+
+std::shared_ptr<Model> Models::doGet(const std::string &resRef, bool reportMissing) {
     std::string perfName = resRef + ".mdl";
     frameperf::Scope perfScope(frameperf::Phase::Resource, perfName);
     debug("Load model " + resRef, LogChannel::Graphics);
@@ -81,7 +94,7 @@ std::shared_ptr<Model> Models::doGet(const std::string &resRef) {
             error(str(boost::format("Error loading model %s: %s") % resRef % std::string(e.what())), LogChannel::Graphics);
             renderdiag::report("model", resRef, "Model " + resRef + " failed to load: " + e.what());
         }
-    } else if (!mdlRes) {
+    } else if (!mdlRes && reportMissing) {
         renderdiag::report("model", resRef, "Model not found: " + resRef);
     } else {
         renderdiag::report("model", resRef, "Model " + resRef + " has no MDX");

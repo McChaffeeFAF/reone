@@ -127,7 +127,10 @@ void VisualEffects::init() {
     }
     _effects = parse(
         *effectsDa,
-        [this](const std::string &resRef) { return _models.get(boost::to_lower_copy(resRef)); },
+        // Some rows name models neither game ships (v_speed_dur, the 14xx
+        // shield impacts): retail draws them through their progfx programmed
+        // effect. Those are not reported as missing (p2_combat.md, item 10).
+        [this](const std::string &resRef) { return _models.getOptional(boost::to_lower_copy(resRef)); },
         [this](const std::string &resRef) { return _audioClips.get(boost::to_lower_copy(resRef)); });
 }
 

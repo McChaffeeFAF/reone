@@ -46,6 +46,8 @@ enum class RenderPassName {
     DirLightShadowsPass,
     PointLightShadows,
     OpaqueGeometry,
+    /** Additive blades added to the opaque pass's glow (hilights) buffer. */
+    GlowGeometry,
     TransparentGeometry,
     PostProcessing,
     Debug
