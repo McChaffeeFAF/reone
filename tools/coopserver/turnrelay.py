@@ -85,7 +85,10 @@ KNOWN_REQUIRED = {A_MAPPED_ADDRESS, A_USERNAME, A_MESSAGE_INTEGRITY, A_ERROR_COD
 
 SOFTWARE = b"kotor-coop relay"
 DEFAULT_LIFETIME = 600
-PERMISSION_LIFETIME = 300
+# RFC 5766 says 300 s, refreshed by CreatePermission. GameNetworkingSockets'
+# ICE client never refreshes one, so a relayed game would stop after five
+# minutes: permissions here last as long as an allocation can.
+PERMISSION_LIFETIME = 3600
 CHANNEL_LIFETIME = 600
 NONCE_LIFETIME = 3600
 
