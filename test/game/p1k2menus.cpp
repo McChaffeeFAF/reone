@@ -224,10 +224,10 @@ TEST(P1K2MenusLineup, a_show_never_mixes_party_members_and_villains) {
             EXPECT_EQ(lineup[picked[0]].group, lineup[index].group);
         }
     }
-    std::istringstream input("Revan, k1, Unique_Darth_Revan, villain
-Carth, k1, Party_NPC_Carth, party
-Odd, k1, X, pirate
-");
+    std::istringstream input(
+        "Revan, k1, Unique_Darth_Revan, villain\n"
+        "Carth, k1, Party_NPC_Carth, party\n"
+        "Odd, k1, X, pirate\n");
     auto parsed = parseMenuLineup(input);
     ASSERT_EQ(2u, parsed.size());
     EXPECT_EQ(MenuLineupGroup::Villain, parsed[0].group);
