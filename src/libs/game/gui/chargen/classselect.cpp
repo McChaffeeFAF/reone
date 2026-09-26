@@ -77,6 +77,11 @@ void ClassSelection::onGUILoaded() {
 void ClassSelection::setupClassButtons() {
     _enlargedButtonSize = glm::vec2(_controls.BTN_SEL1->extent().width, _controls.BTN_SEL1->extent().height);
     _defaultButtonSize = glm::vec2(_controls.BTN_SEL2->extent().width, _controls.BTN_SEL2->extent().height);
+    // The first slot is authored in its enlarged (hovered) state, its 3D view
+    // too. Every view starts at the default size, as every button does, so
+    // the six characters are drawn alike (p3_menus.md, item 24).
+    _enlargedModelSize = glm::vec2(_controls.THREE_D_MODEL1->extent().width, _controls.THREE_D_MODEL1->extent().height);
+    _defaultModelSize = glm::vec2(_controls.THREE_D_MODEL2->extent().width, _controls.THREE_D_MODEL2->extent().height);
 
     setupClassButton(0, Gender::Male, !_game.isTSL() ? ClassType::Scoundrel : ClassType::JediConsular);
     setupClassButton(1, Gender::Male, !_game.isTSL() ? ClassType::Scout : ClassType::JediSentinel);
@@ -131,8 +136,23 @@ void ClassSelection::setupClassButton(int index, Gender gender, ClassType clazz)
     std::string sceneName(kSceneClassSelect);
     sceneName += "." + std::to_string(index);
 
+    std::vector<Label *> models {
+        _controls.THREE_D_MODEL1.get(),
+        _controls.THREE_D_MODEL2.get(),
+        _controls.THREE_D_MODEL3.get(),
+        _controls.THREE_D_MODEL4.get(),
+        _controls.THREE_D_MODEL5.get(),
+        _controls.THREE_D_MODEL6.get(),
+    };
+    glm::ivec2 modelCenter;
+    models[index]->extent().getCenter(modelCenter.x, modelCenter.y);
+    models[index]->setExtent({modelCenter.x - _defaultModelSize.x / 2, modelCenter.y - _defaultModelSize.y / 2,
+                              _defaultModelSize.x, _defaultModelSize.y});
+
     auto &sceneGraph = _services.scene.graphs.get(sceneName);
-    float aspect = extent.width / static_cast<float>(extent.height);
+    // The camera takes the view's own aspect: the button's differs, and
+    // the first view drew its character wider than the others.
+    float aspect = _defaultModelSize.x / static_cast<float>(std::max(1, _defaultModelSize.y));
 
     SceneInitializer(sceneGraph)
         .aspect(aspect)
@@ -155,6 +175,8 @@ void ClassSelection::setupClassButton(int index, Gender gender, ClassType clazz)
     ClassButton classButton;
     classButton.control = &selButton;
     classButton.center = center;
+    classButton.model = models[index];
+    classButton.modelCenter = modelCenter;
     classButton.character = character;
     _classButtons.push_back(std::move(classButton));
 }
@@ -224,6 +246,14 @@ void ClassSelection::setClassButtonEnlarged(int index, bool enlarged) {
 
     Control &control = *button.control;
     control.setExtent(std::move(extent));
+
+    // The character grows with its button, keeping the view's aspect.
+    if (button.model && _defaultModelSize.y > 0) {
+        float grow = enlarged ? _enlargedModelSize.y / static_cast<float>(_defaultModelSize.y) : 1.0f;
+        int width = static_cast<int>(_defaultModelSize.x * grow);
+        int height = static_cast<int>(_defaultModelSize.y * grow);
+        button.model->setExtent({button.modelCenter.x - width / 2, button.modelCenter.y - height / 2, width, height});
+    }
 }
 
 void ClassSelection::onClassButtonSelectionChanged(int index, bool selected) {
