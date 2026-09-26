@@ -158,7 +158,9 @@ void K1HUDControls::update(const Creature *character, bool inCombat) {
         _stowedSet->setBorderColor(glm::vec3(kStowedDim));
     }
 
-    const bool showToggle = present && inCombat;
+    // Usable out of combat too (owner, playtest 3); the U key already was.
+    static_cast<void>(inCombat);
+    const bool showToggle = present;
     _autoCombat->setVisible(showToggle);
     _autoCombatIcon->setVisible(showToggle);
     const bool on = present && character->autoCombat();

@@ -280,8 +280,8 @@ TEST_F(K1HUD, swap_and_toggle_clicks_reach_the_character) {
     k1->update(pc.get(), false);
     EXPECT_TRUE(k1->swapButton()->isVisible());
     EXPECT_TRUE(k1->activeSetIcon()->isVisible());
-    // The toggle shows in combat only, as on the K2 HUD.
-    EXPECT_FALSE(k1->autoCombatButton()->isVisible());
+    // The toggle shows in and out of combat, as on the K2 HUD.
+    EXPECT_TRUE(k1->autoCombatButton()->isVisible());
     k1->update(pc.get(), true);
     EXPECT_TRUE(k1->autoCombatButton()->isVisible());
 
