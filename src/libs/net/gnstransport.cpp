@@ -234,11 +234,9 @@ public:
         _onlineConfig = online;
         _online.online = true;
         _online.service = _serviceHost + ":" + std::to_string(_servicePort);
-        _identity = randomIdentity();
-        SteamNetworkingIdentity identity;
-        identity.Clear();
-        identity.SetGenericString(_identity.c_str());
-        _sockets->ResetIdentity(&identity);
+        if (_identity.empty()) {
+            resetIdentity();
+        }
         if (_host) {
             if (!createPollGroup(error)) {
                 return false;
@@ -250,6 +248,18 @@ public:
         }
         openServiceLink();
         return true;
+    }
+
+    /**
+     * A fresh P2P identity for this process. ResetIdentity closes every
+     * socket, listen socket and poll group, so it comes before any of them.
+     */
+    void resetIdentity() {
+        _identity = randomIdentity();
+        SteamNetworkingIdentity identity;
+        identity.Clear();
+        identity.SetGenericString(_identity.c_str());
+        _sockets->ResetIdentity(&identity);
     }
 
     OnlineStatus onlineStatus() const override { return _online; }
@@ -389,8 +399,13 @@ public:
                     _sockets->CloseConnection(connection, 0, "session full", false);
                     break;
                 }
-                if (_sockets->AcceptConnection(connection) != k_EResultOK ||
-                    !_sockets->SetConnectionPollGroup(connection, _pollGroup)) {
+                auto accepted = _sockets->AcceptConnection(connection);
+                if (accepted != k_EResultOK) {
+                    warn("Co-op: cannot accept " + std::string(info->m_info.m_szConnectionDescription) + ": result " +
+                         std::to_string(static_cast<int>(accepted)));
+                    _sockets->CloseConnection(connection, 0, "accept failed", false);
+                } else if (!_sockets->SetConnectionPollGroup(connection, _pollGroup)) {
+                    warn("Co-op: cannot add a connection to the poll group");
                     _sockets->CloseConnection(connection, 0, "accept failed", false);
                 }
             }
@@ -417,6 +432,8 @@ public:
         case k_ESteamNetworkingConnectionState_ClosedByPeer:
         case k_ESteamNetworkingConnectionState_ProblemDetectedLocally: {
             bool known = _connections.erase(connection) > 0;
+            reone::info(std::string("Co-op: connection ") + info->m_info.m_szConnectionDescription + " closed (" +
+                 std::to_string(info->m_info.m_eEndReason) + "): " + info->m_info.m_szEndDebug);
             if (known || !_host) {
                 TransportEvent event;
                 event.type = TransportEventType::Disconnected;
@@ -766,6 +783,7 @@ std::unique_ptr<ITransport> createOnlineHostTransport(uint16_t port, int maxClie
         return nullptr;
     }
     auto transport = std::make_unique<GnsTransport>(true, maxClients);
+    transport->resetIdentity();
     if (port > 0 && !transport->listen(port, error)) {
         return nullptr;
     }
