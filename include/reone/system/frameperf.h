@@ -59,6 +59,14 @@ constexpr int kPhaseCount = static_cast<int>(Phase::Count);
 /** Frames longer than this are hitches: logged with their breakdown. */
 constexpr float kHitchMilliseconds = 50.0f;
 
+/** A named resource load and how long it took, for the hitch breakdown. */
+struct NamedLoad {
+    std::string name;
+    float milliseconds {0.0f};
+};
+
+constexpr int kSlowestLoads = 3;
+
 struct FrameRecord {
     uint64_t frame {0};
     float milliseconds {0.0f};
@@ -68,6 +76,7 @@ struct FrameRecord {
     int shaderCompiles {0};
     bool load {false}; // a synchronous module load or a movie start
     std::array<float, kPhaseCount> phases {};
+    std::array<NamedLoad, kSlowestLoads> slowestLoads {}; // outermost named loads, slowest first
 };
 
 const char *phaseName(Phase phase);
@@ -86,6 +95,7 @@ void addTicks(int ticks);
 void countResourceLoad();
 void countScriptRun();
 void countShaderCompile();
+void noteLoad(const std::string &name, float milliseconds);
 
 bool isRecordingThread();
 
@@ -99,8 +109,9 @@ void leavePhase(Phase phase);
  */
 class Scope {
 public:
-    explicit Scope(Phase phase) :
+    explicit Scope(Phase phase, const std::string *name = nullptr) :
         _phase(phase),
+        _name(name),
         _recording(isRecordingThread()) {
         if (_recording) {
             _outermost = enterPhase(phase);
@@ -116,9 +127,18 @@ public:
         }
         if (_outermost) {
             auto elapsed = std::chrono::steady_clock::now() - _start;
-            addPhaseTime(_phase, std::chrono::duration<float, std::milli>(elapsed).count());
+            float ms = std::chrono::duration<float, std::milli>(elapsed).count();
+            addPhaseTime(_phase, ms);
+            if (_name) {
+                noteLoad(*_name, ms);
+            }
         }
         leavePhase(_phase);
+    }
+
+    /** A resource scope that names what it loads. */
+    Scope(Phase phase, const std::string &name) :
+        Scope(phase, &name) {
     }
 
     Scope(const Scope &) = delete;
@@ -126,6 +146,7 @@ public:
 
 private:
     Phase _phase;
+    const std::string *_name;
     bool _recording;
     bool _outermost {false};
     std::chrono::steady_clock::time_point _start;

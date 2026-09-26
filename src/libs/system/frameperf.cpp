@@ -144,7 +144,16 @@ std::string recordJson(const FrameRecord &record) {
        << ",\"scriptRuns\":" << record.scriptRuns
        << ",\"shaderCompiles\":" << record.shaderCompiles
        << ",\"load\":" << (record.load ? "true" : "false")
-       << ",\"phases\":{";
+       << ",\"slowest\":[";
+    bool firstLoad = true;
+    for (const NamedLoad &load : record.slowestLoads) {
+        if (load.name.empty()) {
+            continue;
+        }
+        ss << (firstLoad ? "" : ",") << "{\"name\":\"" << load.name << "\",\"ms\":" << load.milliseconds << "}";
+        firstLoad = false;
+    }
+    ss << "],\"phases\":{";
     for (int i = 0; i < kPhaseCount; ++i) {
         if (i > 0) {
             ss << ",";
@@ -166,6 +175,11 @@ std::string profileLine(const FrameRecord &record) {
     ss << "; " << record.resourceLoads << " resource loads, "
        << record.scriptRuns << " script runs, "
        << record.shaderCompiles << " shader compiles";
+    for (const NamedLoad &load : record.slowestLoads) {
+        if (!load.name.empty()) {
+            ss << "; " << load.name << " " << load.milliseconds << " ms";
+        }
+    }
     return ss.str();
 }
 
@@ -354,6 +368,22 @@ void addPhaseTime(Phase phase, float milliseconds) {
 void addTicks(int ticks) {
     if (isRecordingThread()) {
         g_current.ticks += ticks;
+    }
+}
+
+void noteLoad(const std::string &name, float milliseconds) {
+    if (!isRecordingThread()) {
+        return;
+    }
+    auto &slowest = g_current.slowestLoads;
+    for (int i = 0; i < kSlowestLoads; ++i) {
+        if (milliseconds > slowest[i].milliseconds) {
+            for (int j = kSlowestLoads - 1; j > i; --j) {
+                slowest[j] = slowest[j - 1];
+            }
+            slowest[i] = NamedLoad {name, milliseconds};
+            return;
+        }
     }
 }
 

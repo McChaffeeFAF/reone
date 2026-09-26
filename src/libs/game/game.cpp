@@ -910,7 +910,10 @@ void Game::update(float frameTime) {
         updateMovie(frameDt);
         return;
     }
-    updateMusic(frameTime);
+    {
+        frameperf::Scope musicScope(frameperf::Phase::Present);
+        updateMusic(frameTime);
+    }
 
     // Simulation: whole fixed ticks. The developer game speed scales how many
     // ticks a frame runs, never how long a tick is, so the clamp scales too.
@@ -4155,10 +4158,15 @@ void Game::updateMusic(float dt) {
         // requested tracks stay set and play once audio is unmuted.
         return;
     }
+    // Music and ambience decode off the main thread (a whole track is
+    // hundreds of milliseconds of MP3 decoding) and start once ready.
+    bool pending = false;
     if (!_ambientResRef.empty() && _ambientVolume > 0 && !(_ambient && _ambient->isPlaying())) {
-        auto clip = _services.resource.audioClips.get(_ambientResRef);
-        _ambient = _services.audio.mixer.play(
-            std::move(clip), AudioType::Sound, _ambientVolume / 100.0f, /*loop=*/true);
+        auto clip = _services.resource.audioClips.getInBackground(_ambientResRef, pending);
+        if (!pending) {
+            _ambient = _services.audio.mixer.play(
+                std::move(clip), AudioType::Sound, _ambientVolume / 100.0f, /*loop=*/true);
+        }
     }
     if (_ambient) {
         _ambient->setGainFactor(_ambientRoomScale);
@@ -4169,7 +4177,10 @@ void Game::updateMusic(float dt) {
     if (_music && _music->isPlaying()) {
         return;
     }
-    auto clip = (_musicClips ? *_musicClips : _services.resource.audioClips).get(_musicResRef);
+    auto clip = (_musicClips ? *_musicClips : _services.resource.audioClips).getInBackground(_musicResRef, pending);
+    if (pending) {
+        return;
+    }
     _music = _services.audio.mixer.play(std::move(clip), AudioType::Music);
     if (_music && _musicVolumeScale != 1.0f) {
         _music->setGainFactor(_musicVolumeScale);

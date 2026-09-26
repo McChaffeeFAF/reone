@@ -53,7 +53,8 @@ std::shared_ptr<Model> Models::get(const std::string &resRef) {
 }
 
 std::shared_ptr<Model> Models::doGet(const std::string &resRef) {
-    frameperf::Scope perfScope(frameperf::Phase::Resource);
+    std::string perfName = resRef + ".mdl";
+    frameperf::Scope perfScope(frameperf::Phase::Resource, perfName);
     debug("Load model " + resRef, LogChannel::Graphics);
 
     auto mdlRes = _resources.find(ResourceId(resRef, ResType::Mdl));

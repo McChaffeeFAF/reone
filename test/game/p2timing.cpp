@@ -21,6 +21,8 @@
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/resource.h"
+#include "reone/audio/clip.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/combat.h"
 #include "reone/game/game.h"
@@ -29,6 +31,7 @@
 #include "reone/system/frameperf.h"
 
 #include <chrono>
+#include <thread>
 
 using namespace reone;
 using namespace reone::game;
@@ -206,3 +209,71 @@ TEST(P2Timing, percentile_is_nearest_rank) {
     EXPECT_FLOAT_EQ(1.0f, frameperf::percentile(sorted, 100, 0.0f));
     EXPECT_FLOAT_EQ(0.0f, frameperf::percentile(sorted, 0, 0.5f));
 }
+
+namespace {
+
+// One second of 8-bit mono PCM at 8 kHz.
+ByteBuffer makeWav() {
+    const uint32_t samples = 8000;
+    ByteBuffer wav;
+    auto put = [&wav](const void *data, size_t size) {
+        auto bytes = static_cast<const char *>(data);
+        wav.insert(wav.end(), bytes, bytes + size);
+    };
+    auto u32 = [&put](uint32_t v) { put(&v, 4); };
+    auto u16 = [&put](uint16_t v) { put(&v, 2); };
+    put("RIFF", 4);
+    u32(36 + samples);
+    put("WAVE", 4);
+    put("fmt ", 4);
+    u32(16);
+    u16(1);    // PCM
+    u16(1);    // mono
+    u32(8000); // sample rate
+    u32(8000); // byte rate
+    u16(1);    // block align
+    u16(8);    // bits per sample
+    put("data", 4);
+    u32(samples);
+    wav.insert(wav.end(), samples, static_cast<char>(0x80));
+    return wav;
+}
+
+} // namespace
+
+// Music and ambience decode off the main thread: the first calls report the
+// clip as pending, and it arrives whole; a synchronous get then finds it.
+TEST(P2Timing, music_clips_decode_in_the_background) {
+    using namespace testing;
+    resource::MockResources resources;
+    resource::MockResources streamResources;
+    ByteBuffer wav = makeWav();
+    ON_CALL(streamResources, find(_)).WillByDefault(Return(std::nullopt));
+    ON_CALL(resources, find(_)).WillByDefault([&wav](const resource::ResourceId &id) -> std::optional<resource::Resource> {
+        if (id.resRef.value() == "mus_theme" && id.type == resource::ResType::Wav) {
+            return resource::Resource {wav};
+        }
+        return std::nullopt;
+    });
+    resource::AudioClips clips(resources, streamResources);
+
+    bool pending = true;
+    std::shared_ptr<audio::AudioClip> clip;
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < deadline) {
+        clip = clips.getInBackground("mus_theme", pending);
+        if (!pending) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_FALSE(pending);
+    ASSERT_TRUE(clip);
+    EXPECT_NEAR(1.0f, clip->duration(), 0.01f);
+    EXPECT_EQ(clip, clips.get("mus_theme"));
+
+    auto missing = clips.getInBackground("mus_none", pending);
+    EXPECT_FALSE(pending);
+    EXPECT_FALSE(missing);
+}
+
