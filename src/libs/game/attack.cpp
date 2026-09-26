@@ -18,6 +18,8 @@
 #include "reone/game/coopsession.h"
 #include "reone/game/onhit.h"
 #include "reone/game/attack.h"
+#include "reone/game/hitvisuals.h"
+#include "reone/resource/provider/2das.h"
 
 #include "reone/game/animations.h"
 #include "reone/game/combatsounds.h"
@@ -658,6 +660,10 @@ void AttackBuffer::signalAttack(
 
     addCombatFeedback(game, services, attacker, target, attack);
     playAttackSounds(attack, game, services, attacker, target);
+    hitvisuals::presentAttack(game, services, target, attack.ranged,
+                              isAttackSuccessful(attack.result),
+                              attack.result == AttackResultType::Deflected,
+                              attack.damage.damageFlags());
     applyEffects(attack, attacker, target, game);
     // Weapon on-hit properties (eval/spec/c11_data.md, "Item properties").
     auto *targetCreature = dyn_cast<Creature>(&target);
@@ -1177,6 +1183,7 @@ void Projectile::fire(Creature &attacker, Object &target, scene::ISceneGraph &sc
         return;
 
     glm::vec3 projectilePos = determineProjectileOrigin(*attackerModel, _source);
+    _damageFlags = weapon->damageFlags();
 
     // Determine projectile direction
     auto impact = targetModel->getNodeByName("impact");
@@ -1205,6 +1212,7 @@ void Projectile::fire(Creature &attacker, Object &target, scene::ISceneGraph &sc
         scene::Collision collision;
         if (sceneGraph.testLineOfSight(projectilePos, _target, collision)) {
             _target = collision.intersection;
+            _struckGeometry = true;
         }
     }
 
@@ -1258,6 +1266,23 @@ bool Projectile::update(float dt) {
     return false;
 }
 
+void Projectile::presentImpact(Creature &attacker, Object &target) {
+    if (!_model) {
+        return;
+    }
+    Game &game = attacker.game();
+    ServicesView &services = game.services();
+    if (!_miss) {
+        if (auto table = services.resource.twoDas.get("damagehitvisual")) {
+            for (int row : hitvisuals::damageTypeVisuals(*table, _damageFlags, /*ranged=*/true)) {
+                hitvisuals::presentOn(game, services, row, target);
+            }
+        }
+    } else if (_struckGeometry) {
+        hitvisuals::presentAt(game, services, hitvisuals::kBlasterImpactGround, _target, 0.0f);
+    }
+}
+
 void Projectile::reset() {
     if (!_model) {
         return;
@@ -1282,6 +1307,7 @@ void ProjectileSequence::update(float dt, Creature &attacker, Object &target,
     for (Projectile &proj : _projectiles) {
         if (proj.update(dt)) {
             // Projectile hit the target
+            proj.presentImpact(attacker, target);
             proj.reset();
         }
     }

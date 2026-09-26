@@ -468,6 +468,7 @@ public:
     bool bark(resource::SoundSetEntry entry, int othersPercent);
     /** Swing/clash/parry and body-fall model events; true when handled. */
     bool playFoleyEvent(const std::string &name);
+    void presentBladeContact();
     bool sceneHidesWeapons() const { return _sceneHideWeapons; }
     bool sceneHidesHeadItem() const { return _sceneHideHeadItem; }
 

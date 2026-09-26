@@ -24,6 +24,9 @@
 #include "reone/game/action/attackobject.h"
 #include "reone/game/combat.h"
 #include "reone/game/game.h"
+#include "reone/game/hitvisuals.h"
+#include "reone/game/types.h"
+#include "reone/resource/2da.h"
 #include "reone/game/object/creature.h"
 
 using namespace reone;
@@ -72,3 +75,21 @@ TEST(P2Combat, round_against_an_opponent_fighting_someone_else_is_not_a_duel) {
     EXPECT_FALSE(round2.duel);
 }
 
+// Item 4: damagehitvisual.2da, as K1 and K2 ship it: only the blaster row
+// has a visual, and only for ranged attacks (VFX_COM_BLASTER_IMPACT).
+TEST(P2Combat, damage_hit_visuals_come_from_the_damage_types_present) {
+    resource::TwoDA::Builder builder;
+    builder.columns({"label", "visualeffect", "rangedeffect"});
+    for (const char *label : {"Bludgeoning", "Piercing", "Slashing", "Universal", "Acid", "Cold",
+                              "Light_Side", "Electrical", "Fire", "Dark_Side", "Sonic", "Ion"}) {
+        builder.row({label, "****", "****"});
+    }
+    builder.row({"Blaster", "****", "4024"});
+    std::unique_ptr<resource::TwoDA> table(builder.build());
+
+    int blaster = static_cast<int>(DamageType::Blaster);
+    EXPECT_EQ(std::vector<int>({4024}), hitvisuals::damageTypeVisuals(*table, blaster, true));
+    EXPECT_TRUE(hitvisuals::damageTypeVisuals(*table, blaster, false).empty());
+    // Physical damage never shows a damage-type visual.
+    EXPECT_TRUE(hitvisuals::damageTypeVisuals(*table, static_cast<int>(DamageType::Slashing), false).empty());
+}
