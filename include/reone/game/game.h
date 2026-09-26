@@ -327,6 +327,13 @@ public:
     void setRelativeMouseMode(bool relative);
 
     void openMainMenu();
+
+    /**
+     * Main-menu themes (eval/spec/p1_k2menus.md): available in a K1 session
+     * presenting K2 menus. Mode is the `menu.theme` setting.
+     */
+    bool menuThemesAvailable() const;
+    MenuThemeMode menuThemeMode() const;
     void openInGame();
 
     /**
@@ -1365,6 +1372,8 @@ private:
 
     std::string _musicResRef;
     std::shared_ptr<audio::AudioSource> _music;
+    /// Clips the current track is read from; null for the main clips.
+    resource::IAudioClips *_musicClips {nullptr};
     float _musicVolumeScale {1.0f}; /**< SetMusicVolume */
 
     // The area's ambient bed (a looping sound, volume 0-100).
@@ -1473,7 +1482,9 @@ private:
     void loadDefaultParty();
     bool loadParty();
     void loadNextModule();
-    void playMusic(const std::string &resRef);
+    void playMusic(const std::string &resRef, resource::IAudioClips *clips = nullptr);
+    std::unique_ptr<MainMenu> newThemedMainMenu();
+    void switchMainMenuTheme();
     void playAmbient(const std::string &resRef, int volume);
     void fadeOutAudio(std::shared_ptr<audio::AudioSource> source, float seconds);
     void toggleInGameCameraType();
@@ -1713,6 +1724,7 @@ private:
     void consoleUpgrade(const ConsoleArgs &tokens);
     void consoleCredits(const ConsoleArgs &tokens);
     void consoleOptions(const ConsoleArgs &tokens);
+    void consoleShowLoadScreen(const ConsoleArgs &tokens);
     void consoleKey(const ConsoleArgs &tokens);
 
     // END Console commands

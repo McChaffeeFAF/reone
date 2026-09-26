@@ -132,6 +132,13 @@ public:
      */
     ResourceServices *k2PresentationServices() { return _k2Services.get(); }
 
+    /**
+     * The K2 main-menu scene set, when a K2 install is configured: a view over
+     * the main services whose model, texture, 2DA and music lookups read only
+     * K2's models, world texture pack, 2DAs and stream music. Null otherwise.
+     */
+    ResourceServices *k2SceneServices() { return _k2SceneServices.get(); }
+
     /// Read the K2 GUI resource set from this install on init. Empty disables.
     void setK2PresentationPath(std::filesystem::path path) {
         _k2PresentationPath = std::move(path);
@@ -199,9 +206,17 @@ private:
     std::unique_ptr<Strings> _k2Strings;
     std::unique_ptr<ResourceServices> _k2Services;
 
+    std::unique_ptr<IResources> _k2SceneResources;
+    std::unique_ptr<Textures> _k2SceneTextures;
+    std::unique_ptr<Models> _k2SceneModels;
+    std::unique_ptr<TwoDAs> _k2SceneTwoDas;
+    std::unique_ptr<AudioClips> _k2SceneAudioClips;
+    std::unique_ptr<ResourceServices> _k2SceneServices;
+
     // END K2 presentation set
 
     void initK2Presentation();
+    void initK2Scene();
 };
 
 } // namespace resource

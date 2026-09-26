@@ -648,6 +648,7 @@ void Game::initConsole() {
     registerConsoleCommand("cosmeticseed", "reseed the cosmetic (visual/audio) random stream: cosmeticseed <number>", &Game::consoleCosmeticSeed);
     registerConsoleCommand("showhud", "open the third-person gameplay HUD for a scripted capture", &Game::consoleShowHUD);
     registerConsoleCommand("showtransition", "show an area-transition banner for a scripted capture", &Game::consoleShowTransition);
+    registerConsoleCommand("showloadscreen", "hold the loading screen for a scripted capture: showloadscreen [image]", &Game::consoleShowLoadScreen);
     registerConsoleCommand("opencontainer", "open the container screen on the party leader for a scripted capture", &Game::consoleOpenContainer);
     registerConsoleCommand("selectdialogoption", "select a dialog option without activating it for a scripted capture", &Game::consoleSelectDialogOption);
     registerConsoleCommand("kill", "kill selected object", &Game::consoleKill);
@@ -942,6 +943,9 @@ void Game::update(float frameTime) {
     auto gui = getScreenGUI();
     if (gui) {
         gui->update(frameDt);
+    }
+    if (_screen == Screen::MainMenu && _mainMenu && _mainMenu->themeSwitchRequested()) {
+        switchMainMenuTheme();
     }
     if (_confirmPopup && _confirmPopup->isVisible()) {
         _confirmPopup->update(frameDt);
@@ -2739,10 +2743,11 @@ void Game::playVideo(const std::string &name) {
 static constexpr float kMusicFadeSeconds = 0.8f;
 static constexpr float kAmbientFadeSeconds = 6.0f;
 
-void Game::playMusic(const std::string &resRef) {
-    if (_musicResRef == resRef) {
+void Game::playMusic(const std::string &resRef, resource::IAudioClips *clips) {
+    if (_musicResRef == resRef && _musicClips == clips) {
         return;
     }
+    _musicClips = clips;
     if (_music) {
         fadeOutAudio(std::move(_music), kMusicFadeSeconds);
         _music.reset();
@@ -4067,7 +4072,7 @@ void Game::updateMusic(float dt) {
     if (_music && _music->isPlaying()) {
         return;
     }
-    auto clip = _services.resource.audioClips.get(_musicResRef);
+    auto clip = (_musicClips ? *_musicClips : _services.resource.audioClips).get(_musicResRef);
     _music = _services.audio.mixer.play(std::move(clip), AudioType::Music);
     if (_music && _musicVolumeScale != 1.0f) {
         _music->setGainFactor(_musicVolumeScale);
@@ -4426,7 +4431,10 @@ void Game::openMainMenu() {
         }
     }
     resetGame();
-    if (!_mainMenu) {
+    if (menuThemesAvailable()) {
+        // Each show of the menu picks the next theme (spec p1_k2menus.md).
+        _mainMenu = newThemedMainMenu();
+    } else if (!_mainMenu) {
         _mainMenu = tryLoadGUI<MainMenu>();
     } else {
         _mainMenu->refreshScene();
@@ -4437,7 +4445,7 @@ void Game::openMainMenu() {
     if (!_saveLoad) {
         _saveLoad = tryLoadGUI<SaveLoad>();
     }
-    playMusic(_mainMenu->musicResRef());
+    playMusic(_mainMenu->musicResRef(), _mainMenu->musicClips());
     playAmbient("", 0);
     changeScreen(Screen::MainMenu);
 }
@@ -6029,11 +6037,17 @@ void Game::consoleWarp(const ConsoleArgs &args) {
 }
 
 void Game::consoleOpenMenu(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 1, "main|equipment|equipment-items|inventory|character|abilities|party|messages|journal|map|options");
+    consoleCheckUsage(args, 1, 1, "main|save|load|equipment|equipment-items|inventory|character|abilities|party|messages|journal|map|options");
 
     std::string_view name(args[1].value());
     if (boost::iequals(name, "main")) {
         openMainMenu();
+        return;
+    }
+    if (boost::iequals(name, "save") || boost::iequals(name, "load")) {
+        bool save = boost::iequals(name, "save");
+        openSaveLoad(save ? SaveLoadMode::Save
+                          : (_module ? SaveLoadMode::LoadFromInGame : SaveLoadMode::LoadFromMainMenu));
         return;
     }
     if (boost::iequals(name, "equipment-items")) {
@@ -6931,6 +6945,41 @@ void Game::consoleShowPath(const ConsoleArgs &args) {
     consoleCheckUsage(args, 1, 1, "1|0");
     bool show = args.get<int>(1).value();
     setShowPath(show);
+}
+
+bool Game::menuThemesAvailable() const {
+    return _gameId == resource::GameID::KotOR && hudPresentationId() == resource::GameID::TSL;
+}
+
+MenuThemeMode Game::menuThemeMode() const {
+    auto value = _userSettings.get(kMenuThemeKey);
+    auto mode = value ? parseMenuThemeMode(*value) : std::nullopt;
+    return mode.value_or(MenuThemeMode::Rotate);
+}
+
+std::unique_ptr<MainMenu> Game::newThemedMainMenu() {
+    auto last = _userSettings.get(kMenuLastThemeKey);
+    auto theme = nextMenuTheme(menuThemeMode(), menuThemesAvailable(), last ? parseMenuTheme(*last) : std::nullopt);
+    _userSettings.set(kMenuLastThemeKey, menuThemeName(theme));
+    _userSettings.save();
+    auto menu = std::make_unique<MainMenu>(*this, _services, theme);
+    try {
+        menu->init();
+    } catch (const std::exception &e) {
+        error(str(boost::format("Error loading GUI: %s") % std::string(e.what())));
+        return nullptr;
+    }
+    return menu;
+}
+
+void Game::switchMainMenuTheme() {
+    auto menu = newThemedMainMenu();
+    if (!menu) {
+        return;
+    }
+    menu->beginThemeFadeIn();
+    _mainMenu = std::move(menu);
+    playMusic(_mainMenu->musicResRef(), _mainMenu->musicClips());
 }
 
 resource::GameID Game::hudPresentationId() const {

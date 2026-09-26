@@ -27,11 +27,29 @@
 #include "reone/graphics/model.h"
 #include "reone/gui/sceneinitializer.h"
 #include "reone/resource/provider/models.h"
+#include "reone/resource/provider/textures.h"
 #include "reone/scene/di/services.h"
 #include "reone/scene/graphs.h"
 #include "reone/scene/node/camera.h"
 #include "reone/scene/types.h"
 #include "reone/system/logutil.h"
+#include "reone/system/randomutil.h"
+#include "reone/game/usersettings.h"
+#include "reone/graphics/context.h"
+#include "reone/graphics/mesh.h"
+#include "reone/graphics/meshregistry.h"
+#include "reone/graphics/shaderregistry.h"
+#include "reone/graphics/uniforms.h"
+#include "reone/gui/di/services.h"
+#include "reone/resource/2da.h"
+#include "reone/resource/di/services.h"
+#include "reone/resource/provider/2das.h"
+#include "reone/resource/provider/audioclips.h"
+
+#include <boost/algorithm/string.hpp>
+
+#include <array>
+#include <fstream>
 
 using namespace reone::audio;
 
@@ -59,17 +77,66 @@ MainMenu::MainMenu(Game &game, ServicesView &services) :
     }
 }
 
+static HudPresentationServices themePresentation(Game &game, ServicesView &services, MenuTheme theme) {
+    if (theme == MenuTheme::K2 && services.gui.k2Guis && services.gui.k2Resources) {
+        return {GameID::TSL, *services.gui.k2Guis, *services.gui.k2Resources};
+    }
+    return {game.gameId(), services.gui.guis, services.resource};
+}
+
+MainMenu::MainMenu(Game &game, ServicesView &services, MenuTheme theme) :
+    GameGUI(game, services, themePresentation(game, services, theme)),
+    _optionsPanels(game, services),
+    _theme(isTSL() ? MenuTheme::K2 : MenuTheme::K1) {
+
+    // The theme is the whole main-menu presentation of one game: layout,
+    // stage, logo and music. K2's music needs the K2 scene set.
+    _resRef = isTSL() ? "mainmenu8x6_p" : "mainmenu16x12";
+    _musicResRef = isTSL() && _services.gui.k2SceneResources ? "mus_sion" : "mus_theme_cult";
+}
+
+resource::IAudioClips *MainMenu::musicClips() const {
+    if (_theme == MenuTheme::K2 && _services.gui.k2SceneResources) {
+        return &_services.gui.k2SceneResources->audioClips;
+    }
+    return nullptr;
+}
+
+ResourceServices &MainMenu::themeSceneResources() const {
+    if (_theme == MenuTheme::K2 && _services.gui.k2SceneResources) {
+        return *_services.gui.k2SceneResources;
+    }
+    return _services.resource;
+}
+
 void MainMenu::preload(IGUI &gui) {
     GameGUI::preload(gui);
     gui.setResolution(800, 600);
 }
 
 void MainMenu::onGUILoaded() {
-    if (!_game.isTSL()) {
+    bindControls();
+
+    if (_theme) {
+        // K1's theme draws its starfield backdrop behind the stage; K2's
+        // stage room is its own backdrop.
+        if (!isTSL()) {
+            loadBackground(BackgroundType::Menu);
+        }
+        // K2-only: the music player has no K1 content, so it is hidden, and
+        // the buttons below it close the gap.
+        if (_controls.BTN_MUSIC) {
+            _controls.BTN_MUSIC->setVisible(false);
+            int step = _controls.BTN_OPTIONS->extent().top - _controls.BTN_MUSIC->extent().top;
+            for (auto &button : {_controls.BTN_OPTIONS, _controls.BTN_EXIT}) {
+                auto extent = button->extent();
+                extent.top -= step;
+                button->setExtent(extent);
+            }
+        }
+    } else if (!_game.isTSL()) {
         loadBackground(BackgroundType::Menu);
     }
-
-    bindControls();
 
     _controls.LB_MODULES->setVisible(false);
     _controls.LBL_NEWCONTENT->setVisible(false);
@@ -93,10 +160,10 @@ void MainMenu::onGUILoaded() {
     }
 
     _controls.BTN_NEWGAME->setOnClick([this]() {
-        _game.startCharacterGeneration();
+        startNewGame(selectedCampaign());
     });
     _controls.BTN_LOADGAME->setOnClick([this]() {
-        _game.openSaveLoad(SaveLoadMode::LoadFromMainMenu);
+        openLoadGame(selectedCampaign());
     });
     _controls.BTN_EXIT->setOnClick([this]() {
         _game.quit();
@@ -119,8 +186,32 @@ void MainMenu::configureButtons() {
     setButtonColors(*_controls.BTN_NEWGAME);
     setButtonColors(*_controls.BTN_OPTIONS);
 
-    if (_game.isTSL()) {
+    if (_controls.BTN_MUSIC) {
         setButtonColors(*_controls.BTN_MUSIC);
+    }
+}
+
+Campaign MainMenu::selectedCampaign() const {
+    // Campaign selector hook: when the K2 campaign is added, the choice the
+    // player makes on the main menu is returned here. K1 is the only one.
+    return Campaign::K1;
+}
+
+void MainMenu::startNewGame(Campaign campaign) {
+    switch (campaign) {
+    case Campaign::K1:
+    default:
+        _game.startCharacterGeneration();
+        break;
+    }
+}
+
+void MainMenu::openLoadGame(Campaign campaign) {
+    switch (campaign) {
+    case Campaign::K1:
+    default:
+        _game.openSaveLoad(SaveLoadMode::LoadFromMainMenu);
+        break;
     }
 }
 
@@ -130,6 +221,10 @@ void MainMenu::setButtonColors(Control &control) {
 }
 
 void MainMenu::setup3DView() {
+    if (_theme) {
+        buildThemedScene();
+        return;
+    }
     if (_game.isTSL()) {
         refreshScene();
         return;
@@ -151,6 +246,12 @@ void MainMenu::setup3DView() {
 }
 
 void MainMenu::refreshScene() {
+    if (_theme) {
+        if (_controls.LBL_3DVIEW) {
+            buildThemedScene();
+        }
+        return;
+    }
     if (!_game.isTSL() || !_controls.LBL_3DVIEW) return;
 
     if (_controls.LB_MODULES && _controls.LB_MODULES->isVisible()) {
@@ -245,6 +346,8 @@ void MainMenu::openOptions() {
 }
 
 bool MainMenu::handle(const input::Event &event) {
+    // Any input holds off the idle theme rotation.
+    _themeFade.resetIdle();
     if (_optionsPanels.isOpen()) {
         _optionsPanels.handle(event);
         return true;
@@ -253,6 +356,14 @@ bool MainMenu::handle(const input::Event &event) {
 }
 
 void MainMenu::update(float dt) {
+    if (_theme) {
+        bool idleMenu = !_optionsPanels.isOpen() &&
+                        !(_controls.LB_MODULES && _controls.LB_MODULES->isVisible());
+        bool rotate = idleMenu && _game.menuThemeMode() == MenuThemeMode::Rotate;
+        if (_themeFade.update(dt, rotate)) {
+            _themeSwitchRequested = true;
+        }
+    }
     if (_optionsPanels.isOpen()) {
         _optionsPanels.update(dt);
         return;
@@ -266,6 +377,7 @@ void MainMenu::render() {
         return;
     }
     GameGUI::render();
+    renderThemeFade();
 }
 
 void MainMenu::startModuleSelection() {
@@ -281,9 +393,10 @@ void MainMenu::startModuleSelection() {
     _controls.LBL_3DVIEW->setVisible(false);
     _controls.LBL_GAMELOGO->setVisible(false);
 
-    if (_game.isTSL()) {
+    if (_controls.BTN_MUSIC) {
         _controls.BTN_MUSIC->setVisible(false);
-    } else {
+    }
+    if (_controls.LBL_MENUBG) {
         _controls.LBL_MENUBG->setVisible(false);
     }
 }
@@ -299,6 +412,245 @@ void MainMenu::loadModuleNames() {
 
 void MainMenu::onModuleSelected(const std::string &name) {
     _game.loadModule(name);
+}
+
+namespace {
+
+/**
+ * Lineup slots on the stage, relative to its placement dummy, in metres:
+ * lateral offset, depth away from the camera, and a turn toward the centre in
+ * degrees. Characters fill them in order.
+ */
+struct LineupSlot {
+    float x;
+    float depth;
+    float turn;
+};
+
+// The stage dummy sits left of the K2 buttons and just left of the K1 panel,
+// so each theme groups the four characters on the free side of its layout:
+// two in front, two a step behind and between them.
+constexpr std::array<LineupSlot, 4> kK2LineupSlots {{
+    {-0.35f, 0.0f, 4.0f},
+    {0.45f, 0.0f, -6.0f},
+    {-0.85f, 0.9f, 8.0f},
+    {0.05f, 0.9f, 0.0f},
+}};
+
+constexpr std::array<LineupSlot, 4> kK1LineupSlots {{
+    {-0.2f, 0.0f, 0.0f},
+    {-1.05f, 0.2f, 8.0f},
+    {-0.65f, 1.0f, 4.0f},
+    {-1.5f, 1.2f, 12.0f},
+}};
+
+// Idle loops tried in order; creature supermodels carry the first.
+constexpr std::array<const char *, 3> kLineupAnimations {{"pause1", "pause2", "default"}};
+
+std::vector<MenuLineupEntry> loadMenuLineup(const std::filesystem::path &settingsPath) {
+    if (!settingsPath.empty()) {
+        auto path = settingsPath.parent_path() / kMenuLineupFilename;
+        std::ifstream input(path);
+        if (input) {
+            auto parsed = parseMenuLineup(input);
+            if (!parsed.empty()) {
+                return parsed;
+            }
+            warn("Main menu lineup file has no valid rows, using the default: " + path.string());
+        }
+    }
+    return defaultMenuLineup();
+}
+
+/** Scopes the textures of nodes created on a stage to one game's resources. */
+class NodeResourcesScope {
+public:
+    NodeResourcesScope(ISceneGraph &sceneGraph, ResourceServices *resources) :
+        _sceneGraph(sceneGraph) {
+        _sceneGraph.setNodeResources(resources);
+    }
+    ~NodeResourcesScope() { _sceneGraph.setNodeResources(nullptr); }
+
+private:
+    ISceneGraph &_sceneGraph;
+};
+
+} // namespace
+
+void MainMenu::buildThemedScene() {
+    _leader.reset();
+    _lineupNames.clear();
+    _services.scene.graphs.reset(kSceneMainMenu);
+    auto &sceneGraph = _services.scene.graphs.get(kSceneMainMenu);
+
+    // The stage: K2's is its empty menu stage, K1's the menu stage with its
+    // own character hidden. Both carry the camera hook and placement dummy.
+    auto &stageResources = themeSceneResources();
+    bool k2Stage = &stageResources != &_services.resource;
+    NodeResourcesScope stageScope(sceneGraph, k2Stage ? &stageResources : nullptr);
+    auto model = stageResources.models.get(k2Stage ? "mainmenu05" : "mainmenu");
+    if (!model) {
+        return;
+    }
+    auto environment = sceneGraph.newModel(*model, ModelUsage::GUI);
+    if (!environment) {
+        return;
+    }
+    const auto &extent = _controls.LBL_3DVIEW->extent();
+    SceneInitializer(sceneGraph)
+        .aspect(extent.width / static_cast<float>(extent.height))
+        .depth(0.1f, 10000.0f)
+        .perspective(glm::radians(22.7259998f))
+        .modelScale(1.0f)
+        .prewarmEmitters()
+        .modelSupplier([environment](ISceneGraph &) { return environment; })
+        .invoke();
+    if (k2Stage) {
+        if (auto room = stageResources.models.get("gui3d_room")) {
+            sceneGraph.clear();
+            sceneGraph.addRoot(sceneGraph.newModel(*room, ModelUsage::Room));
+            sceneGraph.addRoot(environment);
+        }
+    }
+    if (auto camera = sceneGraph.camera()) {
+        for (const auto &child : model->rootNode()->children()) {
+            if (child->name() == "camerahook") {
+                environment->getNodeByNumber(child->number())->addChild(camera->get());
+                break;
+            }
+        }
+    }
+    environment->playAnimation("default", nullptr, AnimationProperties::fromFlags(AnimationFlags::loop));
+
+    glm::vec3 placement(0.0f, -1.0f, 0.0f);
+    if (auto dummy = environment->getNodeByName("cutscenedummy")) {
+        placement = glm::vec3(dummy->absoluteTransform()[3]);
+        // The stage's own character hangs under the dummy...
+        dummy->setEnabled(false);
+    }
+    // ...and its skinned meshes under the character's hook.
+    for (const auto &child : model->rootNode()->children()) {
+        auto name = boost::to_lower_copy(child->name());
+        if (name != "camerahook" && boost::ends_with(name, "hook")) {
+            if (auto node = environment->getNodeByNumber(child->number())) {
+                node->setEnabled(false);
+            }
+        }
+    }
+    sceneGraph.setNodeResources(nullptr);
+    addLineup(sceneGraph, glm::translate(glm::mat4(1.0f), placement));
+    _controls.LBL_3DVIEW->setSceneName(kSceneMainMenu);
+}
+
+void MainMenu::addLineup(ISceneGraph &sceneGraph, const glm::mat4 &placement) {
+    auto entries = loadMenuLineup(_game.userSettings().path());
+    auto *k2Resources = _services.gui.k2SceneResources;
+    const auto &slots = _theme == MenuTheme::K2 ? kK2LineupSlots : kK1LineupSlots;
+    auto picked = pickMenuLineup(entries, k2Resources != nullptr, slots.size(), cosmeticRandomInt);
+    size_t slot = 0;
+    for (auto index : picked) {
+        const auto &entry = entries[index];
+        auto &resources = entry.source == MenuTheme::K2 ? *k2Resources : _services.resource;
+        std::shared_ptr<ModelSceneNode> character;
+        NodeResourcesScope scope(sceneGraph, entry.source == MenuTheme::K2 ? k2Resources : nullptr);
+        try {
+            character = buildLineupCharacter(sceneGraph, resources, entry.appearance);
+        } catch (const std::exception &ex) {
+            warn("Main menu lineup: " + entry.name + ": " + ex.what());
+        }
+        if (!character) {
+            warn("Main menu lineup: no model for " + entry.name);
+            continue;
+        }
+        const auto &where = slots[slot++];
+        // Menu actors face -Y, toward the camera.
+        auto transform = glm::translate(placement, glm::vec3(where.x, where.depth, 0.0f));
+        transform = glm::rotate(transform, glm::pi<float>() + glm::radians(where.turn), glm::vec3(0.0f, 0.0f, 1.0f));
+        character->setLocalTransform(transform);
+        sceneGraph.addRoot(character);
+        _lineupNames.push_back(entry.name);
+    }
+}
+
+std::shared_ptr<ModelSceneNode> MainMenu::buildLineupCharacter(ISceneGraph &sceneGraph,
+                                                               ResourceServices &resources,
+                                                               const std::string &appearanceLabel) {
+    auto appearance = resources.twoDas.get("appearance");
+    if (!appearance) {
+        return nullptr;
+    }
+    int row = appearance->indexByCellValue("label", appearanceLabel);
+    if (row < 0) {
+        return nullptr;
+    }
+    // Character models (type B) wear their body B, the character's own
+    // clothes; full models carry everything in the race column.
+    bool character = boost::iequals(appearance->getString(row, "modeltype"), "B");
+    std::string bodyName = boost::to_lower_copy(appearance->getString(row, character ? "modelb" : "race"));
+    if (bodyName.empty()) {
+        bodyName = boost::to_lower_copy(appearance->getString(row, "race"));
+    }
+    auto bodyModel = bodyName.empty() ? nullptr : resources.models.get(bodyName);
+    if (!bodyModel) {
+        return nullptr;
+    }
+    auto body = sceneGraph.newModel(*bodyModel, ModelUsage::Creature);
+    if (!body) {
+        return nullptr;
+    }
+    std::string texName = boost::to_lower_copy(appearance->getString(row, character ? "texb" : "racetex"));
+    if (!texName.empty()) {
+        auto texture = resources.textures.get(character ? texName + "01" : texName, TextureUsage::MainTex);
+        if (!texture && character) {
+            texture = resources.textures.get(texName, TextureUsage::MainTex);
+        }
+        if (texture) {
+            body->setMainTexture(texture.get());
+        }
+    }
+    if (character) {
+        int headRow = appearance->getInt(row, "normalhead", -1);
+        auto heads = headRow >= 0 ? resources.twoDas.get("heads") : nullptr;
+        std::string headName = heads ? boost::to_lower_copy(heads->getString(headRow, "head")) : "";
+        if (auto headModel = headName.empty() ? nullptr : resources.models.get(headName)) {
+            auto head = sceneGraph.newModel(*headModel, ModelUsage::Creature);
+            body->attach("headhook", *head);
+        }
+    }
+    for (const char *animation : kLineupAnimations) {
+        if (body->model().getAnimation(animation)) {
+            body->playAnimation(animation, nullptr,
+                                AnimationProperties::fromFlags(AnimationFlags::loop | AnimationFlags::propagate));
+            break;
+        }
+    }
+    return body;
+}
+
+void MainMenu::renderThemeFade() {
+    float alpha = _themeFade.alpha();
+    if (alpha <= 0.0f) {
+        return;
+    }
+    auto &graphics = _services.graphics;
+    const auto &options = _game.options().graphics;
+    graphics.uniforms.setGlobals([&](auto &globals) {
+        globals.reset();
+        globals.projection = glm::ortho(0.0f, static_cast<float>(options.width),
+                                        static_cast<float>(options.height), 0.0f, 0.0f, 100.0f);
+        globals.projectionInv = glm::inverse(globals.projection);
+    });
+    graphics.context.withDepthTestMode(DepthTestMode::None, [&]() {
+        graphics.context.withBlendMode(BlendMode::Normal, [&]() {
+            graphics.uniforms.setLocals([&](auto &locals) {
+                locals.reset();
+                locals.model = glm::scale(glm::mat4(1.0f), glm::vec3(options.width, options.height, 1.0f));
+                locals.color = glm::vec4(0.0f, 0.0f, 0.0f, alpha);
+            });
+            graphics.context.useProgram(graphics.shaderRegistry.get(ShaderProgramId::mvpColor));
+            graphics.meshRegistry.get(MeshName::quad).draw(graphics.statistic);
+        });
+    });
 }
 
 } // namespace game

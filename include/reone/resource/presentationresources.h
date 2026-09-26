@@ -121,6 +121,15 @@ private:
 };
 
 /// True when the directory looks like a K2 install (chitin.key and swkotor2.exe).
+/**
+ * Mount the K2 main-menu scene set: models, their textures, the 2DAs that
+ * pick them, and K2's menu music, read from the player's K2 install.
+ *
+ * Presentation only. It is a standalone set with no fallback, so nothing in it
+ * can answer a K1 lookup, and no K1 file can stand in for a K2 model.
+ */
+void mountK2SceneSources(Resources &set, const std::filesystem::path &k2Path);
+
 bool isK2Install(const std::filesystem::path &path);
 
 /**

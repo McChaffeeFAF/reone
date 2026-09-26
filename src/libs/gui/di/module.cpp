@@ -29,7 +29,7 @@ void GUIModule::init() {
         // two sets cache by bare resref.
         _k2Guis = std::make_unique<GUIs>(_graphicsOpt, _scene.graphs(), _graphics.services(), *k2Resources);
     }
-    _services = std::make_unique<GUIServices>(*_guis, _k2Guis.get(), k2Resources);
+    _services = std::make_unique<GUIServices>(*_guis, _k2Guis.get(), k2Resources, _resource.k2SceneServices());
 }
 
 void GUIModule::deinit() {
