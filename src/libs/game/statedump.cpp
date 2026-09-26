@@ -518,6 +518,17 @@ std::string Game::dumpStateJson(float radius) const {
         const auto &paths = area->pathfinder().paths;
         root["pathSlotsActive"] = std::count_if(paths.begin(), paths.end(), [](const auto &path) { return path.active; });
         root["pathSlots"] = paths.size();
+        // Map fog of war (p2_ui.md): the explored grid and the leader's cell.
+        const auto &exploration = area->mapExploration();
+        json::object map;
+        map["columns"] = exploration.columns();
+        map["rows"] = exploration.rows();
+        map["explored"] = exploration.exploredCount();
+        if (leader) {
+            glm::vec2 point = area->worldToMapPoint(glm::vec2(leader->position()));
+            map["leaderMapPoint"] = json::array {point.x, point.y};
+        }
+        root["map"] = std::move(map);
     } else {
         root["area"] = nullptr;
     }

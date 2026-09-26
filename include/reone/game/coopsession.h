@@ -182,6 +182,17 @@ public:
 
     // Harness
 
+    /** A character the map marks beyond the local party (p2_ui.md). */
+    struct MapMarker {
+        std::shared_ptr<Object> object;
+        bool player {false}; // a player's character; else a party member
+    };
+    /**
+     * Host: the characters connected clients control. Client: the host's
+     * party and the players' characters, less the one this client controls.
+     */
+    std::vector<MapMarker> mapMarkers() const;
+
     boost::json::object statusJson() const;
     /** Client: every replicated object as its host state and local binding. */
     boost::json::object dumpJson() const;

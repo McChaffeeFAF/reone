@@ -75,6 +75,7 @@ private:
     std::shared_ptr<graphics::Texture> _areaTexture;
     std::shared_ptr<graphics::Texture> _arrowTexture;
     std::shared_ptr<graphics::Texture> _noteTexture;
+    std::shared_ptr<graphics::Texture> _memberTexture;
 
     std::shared_ptr<Waypoint> _selectedNote;
     // Fog over unexplored cells (eval/spec/p1_game.md "Map fog of war").
@@ -88,6 +89,10 @@ private:
 
     void renderArea(Mode mode, const glm::vec4 &bounds, float scale);
     void renderPartyLeader(Mode mode, const glm::vec4 &bounds, float scale);
+    /** Party members and co-op players' characters (p2_ui.md, "Party markers"). */
+    void renderPartyMembers(Mode mode, const glm::vec4 &bounds, float scale);
+    /** Where a world point sits on screen in `mode`, relative to the leader on the minimap. */
+    glm::vec2 markerScreenPosition(Mode mode, const glm::vec4 &bounds, float scale, const glm::vec2 &world, const glm::vec2 &leaderWorld) const;
     void renderNotes(Mode mode, const glm::vec4 &bounds, float scale);
     /** Draw the fog over the map's logical rect (x, y, width, height). */
     void renderFog(const glm::vec4 &logicalRect);
