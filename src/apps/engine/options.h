@@ -60,6 +60,15 @@ struct Options {
         bool noPause {false};             // --coop-no-pause
         float pauseCooldown {0.0f};       // --coop-pause-cooldown <seconds>
         float enemyScaling {1.0f};        // --coop-enemy-scaling <strength>, 0 off
+        // Online play (eval/spec/coop_online.md)
+        std::string server;   // --coop-server <host[:port]>: the join-code service
+        std::string joinCode; // --join <code> (joinAddress stays empty)
+        bool relayOnly {false}; // --coop-relay-only: ICE through the TURN relay only
+        int askJoin {-1};       // --coop-ask-join 0|1; -1: ask unless headless
+        int simLagMs {0};       // --coop-sim-lag <ms>
+        float simLossPercent {0.0f}; // --coop-sim-loss <percent>
+        int simJitterMs {0};    // --coop-sim-jitter <ms>
+        std::string recordPath; // --coop-record <file>: the tester's once-a-second state log
     };
     Coop coop;
 

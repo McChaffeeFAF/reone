@@ -19,6 +19,8 @@
 
 #include <chrono>
 #include <deque>
+#include <filesystem>
+#include <iosfwd>
 #include <functional>
 #include <optional>
 
@@ -144,6 +146,7 @@ struct SerializedScriptSituation;
 class SavedScriptContinuation;
 class ModuleSnapshotBuilder;
 class CoopSession;
+struct CoopLaunch;
 
 /** modulesave.2da autosaveonenter. */
 enum class AutosaveOnEnter {
@@ -262,6 +265,24 @@ public:
      */
     void setCoopSession(std::shared_ptr<CoopSession> session);
     CoopSession *coop() const { return _coop.get(); }
+
+    /**
+     * Co-op from the menus (eval/spec/coop_online.md): what every session
+     * this engine starts shares (install paths, the join-code service, the
+     * player name, test settings), then Host and Join. Both return false
+     * with error set when the session cannot start; nothing is left open.
+     */
+    void setCoopDefaults(const CoopLaunch &launch);
+    const CoopLaunch &coopDefaults() const;
+    bool startCoopHost(std::string &error);
+    bool startCoopJoin(const std::string &codeOrAddress, std::string &error);
+    /** Leave co-op: the session closes (a client's world goes back to the main menu). */
+    void endCoopSession();
+    /**
+     * The tester's recorder (--coop-record): once a second, one JSON line
+     * with the screen, module, party and co-op state, for bug reports.
+     */
+    void setCoopRecordPath(const std::filesystem::path &path);
     ServicesView &services() { return _services; }
 
     /**
@@ -1222,6 +1243,11 @@ private:
 
     // Co-op (coopgame.cpp)
     std::shared_ptr<CoopSession> _coop;
+    std::shared_ptr<CoopLaunch> _coopDefaults; // shared: CoopLaunch is incomplete here
+    std::shared_ptr<std::ofstream> _coopRecord;
+    double _coopRecordClock {0.0};
+    double _coopRecordNext {0.0};
+    void recordCoopState(float frameTime);
     void tickCoopClient(float dt);
     void initCoopConsole();
 

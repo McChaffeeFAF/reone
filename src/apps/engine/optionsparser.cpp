@@ -19,6 +19,7 @@
 
 #include <cmath>
 
+#include "reone/net/joincode.h"
 #include "reone/system/types.h"
 
 using namespace boost::program_options;
@@ -84,8 +85,15 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("friendly-collision-off", value<bool>()->default_value(false)->implicit_value(true), "party members and player characters pass through each other (co-op friendly collision off)") //
         ("pause-in-menus", value<bool>()->default_value(false)->implicit_value(true), "pause the world in the in-game menus and container screens, as retail does") //
         ("headless-frametime", value<std::string>()->default_value("1/60"), "seconds per headless frame, e.g. 1/144 or 0.01")    //
-        ("host", value<int>()->default_value(0), "host a co-op session on this UDP port; networking is off without --host or --join") //
-        ("join", value<std::string>()->default_value(""), "join a co-op session at ip:port")                                    //
+        ("host", value<int>()->default_value(0)->implicit_value(27015), "host a co-op session on this UDP port (27015 without a number); with --coop-server it also gets a join code; networking is off without --host or --join") //
+        ("join", value<std::string>()->default_value(""), "join a co-op session by join code (needs --coop-server) or at ip:port") //
+        ("coop-server", value<std::string>()->default_value(""), "co-op join-code service, host[:port] (default port 27200)") //
+        ("coop-relay-only", value<bool>()->default_value(false)->implicit_value(true), "co-op by code: connect through the TURN relay only (tests)") //
+        ("coop-ask-join", value<int>()->default_value(-1), "co-op host: 1 asks Accept/Decline for every new player, 0 never; default asks unless headless") //
+        ("coop-sim-lag", value<int>()->default_value(0), "co-op test: milliseconds of lag added to everything this engine sends") //
+        ("coop-sim-loss", value<float>()->default_value(0.0f), "co-op test: percent of packets this engine drops when sending") //
+        ("coop-sim-jitter", value<int>()->default_value(0), "co-op test: milliseconds of random extra delay on sends") //
+        ("coop-record", value<std::string>()->default_value(""), "write the game and co-op state once a second to this JSON-lines file (bug reports)") //
         ("coop-mode", value<std::string>()->default_value("story"), "co-op session mode: story")                              //
         ("coop-name", value<std::string>()->default_value(""), "co-op player name")                                            //
         ("coop-slot", value<std::string>()->default_value(""), "co-op client: the companion tag to ask for; empty for any")    //
@@ -252,6 +260,27 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->coop.noPause = vars["coop-no-pause"].as<bool>();
     options->coop.pauseCooldown = vars["coop-pause-cooldown"].as<float>();
     options->coop.enemyScaling = vars["coop-enemy-scaling"].as<float>();
+    options->coop.server = vars["coop-server"].as<std::string>();
+    options->coop.relayOnly = vars["coop-relay-only"].as<bool>();
+    options->coop.askJoin = vars["coop-ask-join"].as<int>();
+    options->coop.simLagMs = vars["coop-sim-lag"].as<int>();
+    options->coop.simLossPercent = vars["coop-sim-loss"].as<float>();
+    options->coop.simJitterMs = vars["coop-sim-jitter"].as<int>();
+    options->coop.recordPath = vars["coop-record"].as<std::string>();
+    if (options->coop.askJoin < -1 || options->coop.askJoin > 1) {
+        throw std::invalid_argument("coop-ask-join must be 0 or 1");
+    }
+    if (options->coop.simLagMs < 0 || options->coop.simLagMs > 5000 || options->coop.simJitterMs < 0 || options->coop.simJitterMs > 2000 ||
+        !(options->coop.simLossPercent >= 0.0f && options->coop.simLossPercent <= 90.0f)) {
+        throw std::invalid_argument("coop-sim-lag must be 0-5000 ms, coop-sim-jitter 0-2000 ms and coop-sim-loss 0-90 percent");
+    }
+    if (!options->coop.server.empty()) {
+        std::string host;
+        uint16_t port = 0;
+        if (!net::parseServiceAddress(options->coop.server, host, port)) {
+            throw std::invalid_argument("coop-server must be host or host:port");
+        }
+    }
     if (!(options->coop.pauseCooldown >= 0.0f && options->coop.pauseCooldown <= 3600.0f)) {
         throw std::invalid_argument("coop-pause-cooldown must be between 0 and 3600 seconds");
     }
@@ -261,14 +290,20 @@ std::unique_ptr<Options> OptionsParser::parse() {
     if (options->coop.hostPort < 0 || options->coop.hostPort > 65535) {
         throw std::invalid_argument("host must be a UDP port between 1 and 65535");
     }
-    if (options->coop.hostPort > 0 && !options->coop.joinAddress.empty()) {
+    if (options->coop.hostPort > 0 && !vars["join"].as<std::string>().empty()) {
         throw std::invalid_argument("--host and --join are exclusive");
     }
-    if (!options->coop.joinAddress.empty()) {
-        auto colon = options->coop.joinAddress.rfind(':');
-        if (colon == std::string::npos || colon == 0 || colon + 1 >= options->coop.joinAddress.size()) {
-            throw std::invalid_argument("join must be ip:port");
+    if (!options->coop.joinAddress.empty() && !net::looksLikeAddress(options->coop.joinAddress)) {
+        // Not ip:port, so a join code: XXXX-XXXX, any case, dash optional.
+        auto code = net::normalizeJoinCode(options->coop.joinAddress);
+        if (code.empty()) {
+            throw std::invalid_argument("join must be a join code (8 letters and digits, e.g. K7QM-4TXR) or ip:port");
         }
+        if (options->coop.server.empty()) {
+            throw std::invalid_argument("joining by code needs --coop-server <host[:port]> (or coop-server= in reone.cfg)");
+        }
+        options->coop.joinCode = code;
+        options->coop.joinAddress.clear();
     }
     if (options->coop.mode != "story" && options->coop.mode != "free") {
         throw std::invalid_argument("coop-mode must be story or free");

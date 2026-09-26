@@ -916,6 +916,9 @@ void Game::update(float frameTime) {
     if (_coop) {
         _coop->pollNetwork();
     }
+    if (_coopRecord) {
+        recordCoopState(frameTime);
+    }
     if (_movie) {
         // Movies play on wall time and hold the simulation: no ticks accrue.
         updateMovie(frameDt);

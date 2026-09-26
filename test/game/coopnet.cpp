@@ -317,6 +317,7 @@ struct RawClient {
     std::unique_ptr<net::ITransport> transport;
     net::ConnectionId connection {0};
     std::vector<std::vector<uint8_t>> inbox;
+    bool autoAck {true};
 
     void poll() {
         std::vector<net::TransportEvent> events;
@@ -325,6 +326,14 @@ struct RawClient {
             if (event.type == net::TransportEventType::Connected) {
                 connection = event.connection;
             } else if (event.type == net::TransportEventType::Message) {
+                if (autoAck && !event.data.empty() && event.data[0] == static_cast<uint8_t>(net::MessageType::Snapshot)) {
+                    // As a client does: acknowledge every snapshot decoded.
+                    net::Snapshot snapshot;
+                    if (net::decode(event.data, snapshot)) {
+                        net::SnapshotAck ack {snapshot.generation, snapshot.tick};
+                        transport->send(connection, net::encode(ack), net::SendMode::Unreliable);
+                    }
+                }
                 inbox.push_back(std::move(event.data));
             } else {
                 inbox.push_back({0});
@@ -382,6 +391,8 @@ protected:
     }
 
     void tick() {
+        _session->pollNetwork(); // the client's acks of the last tick
+        TestGameModule::advanceTick(*_game);
         _session->beforeTick();
         _session->afterTick();
         _client.poll();
@@ -516,7 +527,7 @@ TEST_F(CoopSessionTest, snapshots_start_full_then_carry_only_changes) {
     tick();
     auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
     ASSERT_EQ(1u, snapshots.size());
-    EXPECT_TRUE(snapshots[0].full);
+    EXPECT_TRUE(snapshots[0].full());
     EXPECT_EQ(net::kWorldAllMask, snapshots[0].worldFields);
     std::set<uint32_t> ids;
     for (auto &record : snapshots[0].entities) {
@@ -538,7 +549,7 @@ TEST_F(CoopSessionTest, snapshots_start_full_then_carry_only_changes) {
     tick();
     snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
     ASSERT_EQ(1u, snapshots.size());
-    EXPECT_FALSE(snapshots[0].full);
+    EXPECT_FALSE(snapshots[0].full());
     EXPECT_TRUE(snapshots[0].entities.empty());
     EXPECT_EQ(0, snapshots[0].worldFields);
 
@@ -616,6 +627,10 @@ TEST_F(CoopSessionTest, a_client_session_suppresses_scripts) {
     CoopSession session(*game, config, std::move(client));
     EXPECT_TRUE(game->scriptRunner().isSuppressed());
     EXPECT_EQ(-1, game->scriptRunner().run("k_any_script"));
+}
+
+void reone::game::TestGameModule::advanceTick(Game &game) {
+    ++game._tickCount;
 }
 
 void reone::game::TestGameModule::setDoorLink(Door &door, std::string module, std::string entry) {
@@ -780,4 +795,116 @@ TEST_F(CoopSessionTest, a_client_pauses_for_everyone_and_the_host_sees_who) {
     exchange();
     tick();
     EXPECT_FALSE(_game->isPaused()) << "any player resumes";
+}
+
+// N3: unreliable snapshots, deltas against the last acknowledged one
+
+TEST_F(CoopSessionTest, snapshots_are_deltas_against_the_last_acknowledged_one) {
+    _client.autoAck = false;
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    tick();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(2u, snapshots.size());
+    // Nothing acknowledged yet: each one stands alone.
+    EXPECT_TRUE(snapshots[0].full());
+    EXPECT_TRUE(snapshots[1].full());
+
+    // The client acknowledges the first; the host now sends against it.
+    net::SnapshotAck ack {snapshots[0].generation, snapshots[0].tick};
+    _client.transport->send(_client.connection, net::encode(ack), net::SendMode::Unreliable);
+    _sith->setPosition(glm::vec3(12.0f, 0.0f, 0.0f));
+    _client.inbox.clear();
+    tick();
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    EXPECT_EQ(ack.tick, snapshots[0].baseTick);
+    ASSERT_EQ(1u, snapshots[0].entities.size());
+    EXPECT_EQ(_sith->id(), snapshots[0].entities[0].state.id);
+
+    // Its ack is lost: the next snapshot is still against the same base, so
+    // it carries the move again (nothing is lost with a lost packet).
+    _client.inbox.clear();
+    tick();
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    EXPECT_EQ(ack.tick, snapshots[0].baseTick);
+    ASSERT_EQ(1u, snapshots[0].entities.size());
+    EXPECT_EQ(12.0f, snapshots[0].entities[0].state.position.x);
+
+    // An ack for a tick never sent counts against the client.
+    net::SnapshotAck bogus {snapshots[0].generation, snapshots[0].tick + 1000};
+    _client.transport->send(_client.connection, net::encode(bogus), net::SendMode::Unreliable);
+    exchange();
+    auto status = _session->statusJson();
+    EXPECT_EQ(1, status.at("clients").as_array()[0].as_object().at("violations").to_number<int64_t>());
+}
+
+TEST_F(CoopSessionTest, events_go_reliably_beside_the_snapshot_of_their_tick) {
+    _client.send(hello());
+    exchange();
+    tick();
+    _session->onProjectileFired(*_sith, *_player, false, true);
+    _client.inbox.clear();
+    tick();
+    auto batches = _client.take<net::EventBatch>(net::MessageType::Events);
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, batches.size());
+    ASSERT_EQ(1u, snapshots.size());
+    EXPECT_EQ(snapshots[0].tick, batches[0].tick);
+    ASSERT_EQ(1u, batches[0].events.size());
+    EXPECT_EQ(net::EventKind::Projectile, batches[0].events[0].kind);
+    EXPECT_EQ(2, batches[0].events[0].flags);
+}
+
+TEST_F(CoopSessionTest, a_host_that_asks_holds_a_new_player_until_accepted) {
+    traskJoins();
+    _session.reset();
+    auto [host, client] = net::createLoopbackPair();
+    _client = RawClient();
+    _client.transport = std::move(client);
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    config.build = "build-A";
+    config.k1 = {true, 1, 2, 3};
+    config.askToJoin = true;
+    _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
+    exchange();
+    _client.send(hello());
+    exchange();
+    net::SlotRequest request;
+    _client.send(request);
+    exchange();
+    tick();
+    auto players = _session->players();
+    ASSERT_EQ(1u, players.size());
+    EXPECT_TRUE(players[0].waiting);
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id())) << "no companion before the host accepts";
+    ASSERT_TRUE(_session->answerJoin(players[0].clientId, true));
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_FALSE(_session->answerJoin(players[0].clientId, true)) << "answered already";
+
+    // A welcome carries the token a reconnect presents to skip the question.
+    auto welcomes = _client.take<net::Welcome>(net::MessageType::Welcome);
+    ASSERT_EQ(1u, welcomes.size());
+    EXPECT_NE(0u, welcomes[0].rejoinToken);
+}
+
+TEST_F(CoopSessionTest, a_declined_player_is_told_and_let_go) {
+    traskJoins();
+    _session->setJoinApprover([](const CoopJoinRequest &) { return false; });
+    _client.send(hello());
+    exchange();
+    net::SlotRequest request;
+    _client.send(request);
+    exchange();
+    tick();
+    exchange();
+    auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::Declined, rejects[0].reason);
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
 }

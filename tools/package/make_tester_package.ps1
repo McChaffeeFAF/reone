@@ -1,0 +1,80 @@
+<#
+Build the tester's portable co-op package: a zip with engine.exe, the DLLs
+it needs, the launch scripts (Setup, Host, Join, ReportBug) and NO game
+files. The zip is made locally only; nothing is uploaded or sent.
+
+    powershell -ExecutionPolicy Bypass -File tools\package\make_tester_package.ps1
+        [-Bin build\bin] [-Out build\package] [-Server coop.example.org:27200]
+
+-Server is the join-code service address baked into coop-defaults.cfg
+(Setup copies it into the tester's reone.cfg). Leave it out until the owner
+has a public host: the package then plays by ip:port only.
+#>
+param(
+    [string]$Bin = "",
+    [string]$Out = "",
+    [string]$Server = ""
+)
+$ErrorActionPreference = "Stop"
+$repo = Resolve-Path (Join-Path $PSScriptRoot "..\..")
+if (-not $Bin) { $Bin = Join-Path $repo "build\bin" }
+if (-not $Out) { $Out = Join-Path $repo "build\package" }
+$files = Join-Path $PSScriptRoot "files"
+
+$version = (& git -C $repo describe --always --dirty 2>$null)
+if (-not $version) { $version = Get-Date -Format "yyyyMMdd" }
+$name = "kotor-coop-tester-$version"
+$stage = Join-Path $Out $name
+if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+New-Item -ItemType Directory -Force $stage | Out-Null
+
+# The engine and what it loads at run time. Test-only DLLs stay out.
+Copy-Item (Join-Path $Bin "engine.exe") $stage
+Copy-Item (Join-Path $Bin "shaderpack.erf") $stage
+Get-ChildItem $Bin -Filter "*.dll" | Where-Object { $_.Name -notmatch '^(gtest|gmock)' } | Copy-Item -Destination $stage
+
+# The Visual C++ runtime, app-local (Microsoft allows redistributing the
+# Redist folder's DLLs), so the tester needs no installer.
+$vsRoots = @("$env:ProgramFiles\Microsoft Visual Studio", "${env:ProgramFiles(x86)}\Microsoft Visual Studio")
+$crt = $null
+foreach ($root in $vsRoots) {
+    if (-not (Test-Path $root)) { continue }
+    $crt = Get-ChildItem $root -Recurse -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match '\\Redist\\MSVC\\[^\\]+\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+    if ($crt) { break }
+}
+if ($crt) {
+    Get-ChildItem $crt.FullName -Filter "*.dll" | Copy-Item -Destination $stage
+    Write-Host "C++ runtime from $($crt.FullName)"
+} else {
+    Write-Warning "No Visual C++ Redist folder found: the tester needs the VC++ 2015-2026 x64 runtime installed."
+}
+
+Copy-Item (Join-Path $files "*") $stage -Recurse
+$defaults = @("# Written by make_tester_package.ps1. Setup copies coop-server into reone.cfg.")
+if ($Server) { $defaults += "coop-server=$Server" }
+Set-Content -Path (Join-Path $stage "coop-defaults.cfg") -Value $defaults -Encoding ascii
+Set-Content -Path (Join-Path $stage "VERSION.txt") -Value @("build $version", "made $(Get-Date -Format s)",
+    ("engine.exe sha256 " + (Get-FileHash (Join-Path $stage "engine.exe") -Algorithm SHA256).Hash)) -Encoding ascii
+
+# Guard: no game file may be in the package. Game data types by extension,
+# and anything named like an install's key files.
+$gameTypes = '\.(bif|key|tlk|rim|mod|erf|sav|tpc|tga|dds|txi|2da|mdl|mdx|wok|pwk|dwk|lyt|vis|git|are|ifo|dlg|ncs|nss|utc|utd|utp|uti|utm|ute|uts|utt|utw|jrl|fac|gui|ssf|wav|mp3|bik|lip)$'
+$bad = Get-ChildItem $stage -Recurse -File | Where-Object {
+    ($_.Name -match $gameTypes -and $_.Name -ne "shaderpack.erf") -or $_.Name -in @("chitin.key", "dialog.tlk", "swkotor.exe", "swkotor2.exe")
+}
+if ($bad) {
+    $bad | ForEach-Object { Write-Error "game file in the package: $($_.FullName)" }
+    throw "package refused: it would contain game files"
+}
+# shaderpack.erf is reone's own shader archive, built from glsl/ in this repo.
+$foreign = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Length -gt 200MB }
+if ($foreign) { throw "unexpectedly large file in the package: $($foreign.Name)" }
+
+$zip = Join-Path $Out "$name.zip"
+if (Test-Path $zip) { Remove-Item -Force $zip }
+Compress-Archive -Path $stage -DestinationPath $zip
+$size = [math]::Round((Get-Item $zip).Length / 1MB, 1)
+$hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+Write-Host "Package: $zip ($size MB, sha256 $hash)"
+Get-ChildItem $stage -Recurse -File | ForEach-Object { $_.FullName.Substring($stage.Length + 1) }

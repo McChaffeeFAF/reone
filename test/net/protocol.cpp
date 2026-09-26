@@ -9,6 +9,7 @@
 
 #include "reone/net/bytes.h"
 #include "reone/net/fingerprint.h"
+#include "reone/net/joincode.h"
 #include "reone/net/protocol.h"
 #include "reone/net/transport.h"
 
@@ -49,7 +50,7 @@ Snapshot sampleSnapshot() {
     Snapshot snapshot;
     snapshot.tick = 1234;
     snapshot.generation = 2;
-    snapshot.full = true;
+    snapshot.baseTick = 0; // full
     snapshot.worldFields = kWorldAllMask;
     snapshot.world.screen = 4;
     snapshot.world.fadeOpacity = 0.5f;
@@ -81,6 +82,13 @@ Snapshot sampleSnapshot() {
     removed.fields = kFieldRemoved;
     removed.state.id = 44;
     snapshot.entities.push_back(removed);
+    return snapshot;
+}
+
+EventBatch sampleEvents() {
+    EventBatch snapshot;
+    snapshot.generation = 2;
+    snapshot.tick = 1234;
     NetEvent vfx;
     vfx.kind = EventKind::VfxBegin;
     vfx.handle = 1;
@@ -206,9 +214,10 @@ TEST(NetProtocol, hello_round_trips) {
 }
 
 TEST(NetProtocol, handshake_replies_round_trip) {
-    Welcome welcome {7, 1000, 30, "story"};
+    Welcome welcome {7, 1000, 30, "story", 0x1122334455667788ull};
     Welcome welcomeOut;
     ASSERT_TRUE(decode(encode(welcome), welcomeOut));
+    EXPECT_EQ(0x1122334455667788ull, welcomeOut.rejoinToken);
     EXPECT_EQ(7u, welcomeOut.clientId);
     EXPECT_EQ(1000u, welcomeOut.hostTick);
     EXPECT_EQ(30, welcomeOut.tickRate);
@@ -289,7 +298,7 @@ TEST(NetProtocol, snapshot_round_trips_every_field) {
     ASSERT_TRUE(decode(bytes, out));
     EXPECT_EQ(1234u, out.tick);
     EXPECT_EQ(2u, out.generation);
-    EXPECT_TRUE(out.full);
+    EXPECT_TRUE(out.full());
     EXPECT_EQ(kWorldAllMask, out.worldFields);
     EXPECT_EQ(4, out.world.screen);
     EXPECT_EQ(0.5f, out.world.fadeOpacity);
@@ -314,6 +323,25 @@ TEST(NetProtocol, snapshot_round_trips_every_field) {
     EXPECT_EQ(kFieldRemoved, out.entities[2].fields);
     EXPECT_EQ(44u, out.entities[2].state.id);
 
+    // N3: a delta names its base, an earlier tick of the same visit.
+    snapshot.baseTick = 1200;
+    ASSERT_TRUE(decode(encode(snapshot), out));
+    EXPECT_EQ(1200u, out.baseTick);
+    EXPECT_FALSE(out.full());
+    snapshot.baseTick = 1234;
+    EXPECT_FALSE(decode(encode(snapshot), out)) << "a base must be older than the snapshot";
+    snapshot.baseTick = 0;
+    snapshot.tick = 0;
+    EXPECT_FALSE(decode(encode(snapshot), out));
+}
+
+TEST(NetProtocol, events_travel_on_their_own_and_are_checked) {
+    auto batch = sampleEvents();
+    auto bytes = encode(batch);
+    EventBatch out;
+    ASSERT_TRUE(decode(bytes, out));
+    EXPECT_EQ(2u, out.generation);
+    EXPECT_EQ(1234u, out.tick);
     ASSERT_EQ(3u, out.events.size());
     EXPECT_EQ(EventKind::VfxBegin, out.events[0].kind);
     EXPECT_EQ(1007u, out.events[0].row);
@@ -321,6 +349,98 @@ TEST(NetProtocol, snapshot_round_trips_every_field) {
     EXPECT_EQ(EventKind::VfxEnd, out.events[1].kind);
     EXPECT_EQ(EventKind::Projectile, out.events[2].kind);
     EXPECT_EQ(2, out.events[2].flags);
+    expectEveryTruncationRejected<EventBatch>(bytes);
+    batch.events[2].flags = 7;
+    EXPECT_FALSE(decode(encode(batch), out));
+}
+
+TEST(NetProtocol, snapshot_acks_are_small_and_checked) {
+    SnapshotAck ack {3, 99};
+    auto bytes = encode(ack);
+    EXPECT_EQ(9u, bytes.size());
+    SnapshotAck out;
+    ASSERT_TRUE(decode(bytes, out));
+    EXPECT_EQ(3u, out.generation);
+    EXPECT_EQ(99u, out.tick);
+    expectEveryTruncationRejected<SnapshotAck>(bytes);
+    SnapshotAck zero {3, 0};
+    EXPECT_FALSE(decode(encode(zero), out));
+    EXPECT_TRUE(isClientMessage(MessageType::SnapshotAck));
+    EXPECT_TRUE(isHostMessage(MessageType::Events));
+}
+
+TEST(NetProtocol, exact_diffs_see_every_change_and_restarts) {
+    auto a = sampleEntity();
+    auto b = a;
+    EXPECT_EQ(0, exactDiffEntity(a, b));
+    b.position.x += 0.0001f; // below the replication tolerance, but a change
+    EXPECT_EQ(kFieldPosition, exactDiffEntity(a, b));
+    EXPECT_EQ(0, diffEntity(a, b));
+    b = a;
+    b.animSerial = a.animSerial + 1; // the same clip started again
+    EXPECT_EQ(kFieldAnim, exactDiffEntity(a, b));
+    b = a;
+    b.animSentTick = 77; // host bookkeeping only
+    EXPECT_EQ(0, exactDiffEntity(a, b));
+
+    WorldState w;
+    WorldState v = w;
+    EXPECT_EQ(0, exactDiffWorld(w, v));
+    v.fadeOpacity = 0.001f;
+    v.pausedBy = "Guest";
+    EXPECT_EQ(kWorldFade | kWorldPause, exactDiffWorld(w, v));
+    mergeWorld(w, v, kWorldPause);
+    EXPECT_EQ("Guest", w.pausedBy);
+    EXPECT_EQ(0.0f, w.fadeOpacity);
+}
+
+TEST(NetJoinCode, codes_ignore_case_and_one_dash_and_refuse_look_alikes) {
+    EXPECT_EQ("K7QM4TXR", normalizeJoinCode("k7qm-4txr"));
+    EXPECT_EQ("K7QM4TXR", normalizeJoinCode(" K7QM4TXR  "));
+    EXPECT_EQ("K7QM-4TXR", displayJoinCode("K7QM4TXR"));
+    EXPECT_EQ("", normalizeJoinCode("K7QM-4TX"));   // seven characters
+    EXPECT_EQ("", normalizeJoinCode("K7QM-4TXO"));  // O is not in the alphabet
+    EXPECT_EQ("", normalizeJoinCode("K7QM-4TX1"));
+    EXPECT_EQ("", normalizeJoinCode("K7Q-M4-TXR")); // two dashes
+    EXPECT_EQ("", normalizeJoinCode("127.0.0.1:27015"));
+    for (char c : std::string("01OIL")) {
+        EXPECT_EQ(nullptr, std::strchr(kJoinCodeAlphabet, c)) << c;
+    }
+    EXPECT_TRUE(looksLikeAddress("127.0.0.1:27015"));
+    EXPECT_TRUE(looksLikeAddress("host.example:1"));
+    EXPECT_FALSE(looksLikeAddress("K7QM-4TXR"));
+    EXPECT_FALSE(looksLikeAddress("host:"));
+}
+
+TEST(NetJoinCode, service_addresses_and_base64) {
+    std::string host;
+    uint16_t port = 0;
+    ASSERT_TRUE(parseServiceAddress("coop.example.org", host, port));
+    EXPECT_EQ("coop.example.org", host);
+    EXPECT_EQ(kDefaultServicePort, port);
+    ASSERT_TRUE(parseServiceAddress("kc://10.0.0.5:27300/", host, port));
+    EXPECT_EQ("10.0.0.5", host);
+    EXPECT_EQ(27300, port);
+    ASSERT_TRUE(parseServiceAddress("tcp://[::1]:9", host, port));
+    EXPECT_EQ("::1", host);
+    EXPECT_FALSE(parseServiceAddress("", host, port));
+    EXPECT_FALSE(parseServiceAddress("host:0", host, port));
+    EXPECT_FALSE(parseServiceAddress("host:99999", host, port));
+    EXPECT_FALSE(parseServiceAddress("bad host", host, port));
+
+    const uint8_t data[] {0, 1, 2, 250, 251, 252, 253};
+    for (size_t n = 0; n <= sizeof(data); ++n) {
+        auto text = base64Encode(data, n);
+        std::vector<uint8_t> back;
+        ASSERT_TRUE(base64Decode(text, back)) << text;
+        EXPECT_EQ(std::vector<uint8_t>(data, data + n), back);
+    }
+    EXPECT_EQ("aGk=", base64Encode(reinterpret_cast<const uint8_t *>("hi"), 2));
+    std::vector<uint8_t> out;
+    EXPECT_FALSE(base64Decode("aGk", out));
+    EXPECT_FALSE(base64Decode("a=Gk", out));
+    EXPECT_FALSE(base64Decode("aG!k", out));
+    EXPECT_FALSE(base64Decode("aGk=aGk=", out));
 }
 
 TEST(NetProtocol, snapshot_rejects_every_truncation_and_trailing_byte) {
@@ -350,10 +470,6 @@ TEST(NetProtocol, snapshot_rejects_invalid_fields) {
     auto nanPosition = snapshot;
     nanPosition.entities[1].state.position.x = std::numeric_limits<float>::quiet_NaN();
     EXPECT_FALSE(decode(encode(nanPosition), out));
-
-    auto badEvent = snapshot;
-    badEvent.events[2].flags = 7;
-    EXPECT_FALSE(decode(encode(badEvent), out));
 
     auto tooManyReplies = snapshot;
     tooManyReplies.world.conversation.replies.assign(kMaxReplies + 1, 1);
@@ -414,7 +530,7 @@ TEST(NetProtocol, command_result_must_be_consistent) {
 }
 
 TEST(NetProtocol, message_directions_partition_the_types) {
-    for (uint8_t value = 1; value <= 13; ++value) {
+    for (uint8_t value = 1; value <= 15; ++value) {
         auto type = static_cast<MessageType>(value);
         if (type == MessageType::Bye) {
             EXPECT_TRUE(isClientMessage(type) && isHostMessage(type));
@@ -424,7 +540,7 @@ TEST(NetProtocol, message_directions_partition_the_types) {
     }
     EXPECT_FALSE(peekType({}).has_value());
     EXPECT_FALSE(peekType({0}).has_value());
-    EXPECT_FALSE(peekType({14}).has_value());
+    EXPECT_FALSE(peekType({16}).has_value());
     EXPECT_EQ(MessageType::Snapshot, *peekType({7}));
 }
 

@@ -36,6 +36,15 @@ public:
     virtual void clear() = 0;
 
     virtual std::shared_ptr<IGUI> get(const std::string &resRef, std::function<void(IGUI &)> preload = nullptr) = 0;
+
+    /**
+     * A GUI of its own, not the cached one get() shares: for a screen that
+     * relabels and rewires an authored layout another screen also uses (the
+     * Co-op screen on optionsmain).
+     */
+    virtual std::shared_ptr<IGUI> getPrivateCopy(const std::string &resRef, std::function<void(IGUI &)> preload = nullptr) {
+        return get(resRef, std::move(preload));
+    }
 };
 
 class GUIs : public IGUIs, boost::noncopyable {
@@ -61,6 +70,10 @@ public:
         }
         auto gui = doGet(resRef, preload);
         return _guis.insert(make_pair(resRef, std::move(gui))).first->second;
+    }
+
+    std::shared_ptr<IGUI> getPrivateCopy(const std::string &resRef, std::function<void(IGUI &)> preload) override {
+        return doGet(resRef, preload);
     }
 
 private:

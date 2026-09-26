@@ -210,6 +210,8 @@ public:
     static void setConversation(Game &game, Conversation *conversation);
     static void setDialogGUI(Game &game, std::unique_ptr<DialogGUI> dialog);
     static void raiseTimingDiscontinuity(Game &game);
+    /** One simulation tick passes, as far as tickCount() tells (co-op snapshots carry it). */
+    static void advanceTick(Game &game);
     static void initConsole(Game &game);
     static void setActiveModule(Game &game, bool active);
     static void setActiveModuleArea(Game &game, std::shared_ptr<Area> area);
