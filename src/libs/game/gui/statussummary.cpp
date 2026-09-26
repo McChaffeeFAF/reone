@@ -231,10 +231,25 @@ std::string StatusSummary::descriptionText(
     const StatusSummaryEntry &entry,
     const std::string &authoredText) const {
 
-    if (category == StatusSummaryCategory::PlotXP) {
-        return _game.substituteCustomToken(authoredText, 0, std::to_string(entry.amount));
+    // Rows whose authored text carries <CUSTOM0> show the batch's value in
+    // it: the credits, plot XP and stealth XP amounts, and the item names on
+    // K2's item rows (eval/spec/p2_ui.md, "Status summary").
+    if (authoredText.find("<CUSTOM0>") == std::string::npos) {
+        return authoredText;
     }
-    return authoredText;
+    std::string value;
+    if (!entry.items.empty()) {
+        for (const auto &item : entry.items) {
+            if (!value.empty()) {
+                value += '\n';
+            }
+            value += item;
+        }
+    } else {
+        value = std::to_string(entry.amount);
+    }
+    (void)category;
+    return _game.substituteCustomToken(authoredText, 0, value);
 }
 
 } // namespace game

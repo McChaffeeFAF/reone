@@ -27,6 +27,7 @@
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/shaderregistry.h"
 #include "reone/graphics/uniforms.h"
+#include "reone/game/coopsession.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/textures.h"
 #include "reone/system/logutil.h"
@@ -82,6 +83,11 @@ void Map::loadTextures(const std::string &area) {
     if (!_noteTexture) {
         _noteTexture = _services.resource.textures.get("whitetarget", TextureUsage::GUI);
     }
+    if (!_memberTexture) {
+        // Both games ship this 16 px ring for party members.
+        auto presentation = _game.hudPresentation();
+        _memberTexture = presentation.resource.textures.get("lbl_mapcircle", TextureUsage::GUI);
+    }
 }
 
 void Map::render(Mode mode, const glm::vec4 &bounds, float scale) {
@@ -91,6 +97,7 @@ void Map::render(Mode mode, const glm::vec4 &bounds, float scale) {
     _services.graphics.context.withBlendMode(BlendMode::Normal, [this, &mode, &bounds, scale]() {
         renderArea(mode, bounds, scale);
         renderNotes(mode, bounds, scale);
+        renderPartyMembers(mode, bounds, scale);
         renderPartyLeader(mode, bounds, scale);
     });
 }
@@ -176,7 +183,10 @@ bool Map::updateFogTexture() {
     for (int row = 0; row < rows; ++row) {
         for (int column = 0; column < columns; ++column) {
             if (!exploration.isExplored(column, row)) {
-                (*pixels)[(static_cast<size_t>(row) * columns + column) * 4 + 3] = static_cast<char>(0xff);
+                // Texture rows run bottom up on the map quad, like the area
+                // texture's: grid row 0 (the top) is the last texel row.
+                size_t texelRow = static_cast<size_t>(rows - 1 - row);
+                (*pixels)[(texelRow * columns + column) * 4 + 3] = static_cast<char>(0xff);
             }
         }
     }
@@ -190,6 +200,9 @@ bool Map::updateFogTexture() {
         _fogTexture->setPixels(columns, rows, PixelFormat::RGBA8, Texture::Layer {std::move(pixels)});
         _fogTexture->init();
     } else {
+        // The upload goes to the bound texture: bind the fog first, or the
+        // new cells land in whatever was bound last (the area map itself).
+        _services.graphics.context.bindTexture(*_fogTexture);
         _fogTexture->setPixels(columns, rows, PixelFormat::RGBA8, Texture::Layer {std::move(pixels)}, true);
     }
     _fogColumns = columns;
@@ -285,6 +298,87 @@ glm::vec2 Map::getMapPosition(const glm::vec2 &world) const {
     }
 
     return result;
+}
+
+glm::vec2 Map::markerScreenPosition(Mode mode, const glm::vec4 &bounds, float scale, const glm::vec2 &world, const glm::vec2 &leaderWorld) const {
+    glm::vec2 mapPos(getMapPosition(world));
+    if (mode == Mode::Default) {
+        normalizeMapPosition(mapPos);
+        return glm::vec2(bounds[0] + mapPos.x * bounds[2], bounds[1] + mapPos.y * bounds[3]);
+    }
+    // The minimap centres the leader and draws the map at the layout scale
+    // (see renderArea); a marker sits at its offset from the leader.
+    glm::vec2 leaderPos(getMapPosition(leaderWorld));
+    float logicalMapWidth = _game.isTSL() ? kTSLMapWidth : kKotorMapWidth;
+    return glm::vec2(
+        bounds[0] + 0.5f * bounds[2] + (mapPos.x - leaderPos.x) * logicalMapWidth * scale,
+        bounds[1] + 0.5f * bounds[3] + (mapPos.y - leaderPos.y) * _areaTexture->height() * scale);
+}
+
+// K2 rings party members in orange; co-op players' characters take a blue
+// ring of our own (eval/spec/p2_ui.md, "Party markers").
+static const glm::vec3 kPartyMemberMarkerColor(0.98f, 0.45f, 0.0f);
+static const glm::vec3 kCoopPlayerMarkerColor(0.25f, 0.75f, 1.0f);
+static constexpr int kMemberMarkerSize = 16;
+
+void Map::renderPartyMembers(Mode mode, const glm::vec4 &bounds, float scale) {
+    auto leader = _game.party().getLeader();
+    if (!leader || !_memberTexture) {
+        return;
+    }
+    // Party members first, then the co-op markers, which win for a character
+    // that is both.
+    std::vector<std::pair<std::shared_ptr<Object>, bool>> markers;
+    auto addMarker = [&](const std::shared_ptr<Object> &object, bool player) {
+        if (!object || object == leader || object->isDead()) {
+            return;
+        }
+        for (auto &marker : markers) {
+            if (marker.first == object) {
+                marker.second = marker.second || player;
+                return;
+            }
+        }
+        markers.emplace_back(object, player);
+    };
+    auto &party = _game.party();
+    for (int i = 0; i < party.getSize(); ++i) {
+        addMarker(party.getMember(i), false);
+    }
+    if (auto coop = _game.coop()) {
+        for (const auto &marker : coop->mapMarkers()) {
+            addMarker(marker.object, marker.player);
+        }
+    }
+    if (markers.empty()) {
+        return;
+    }
+    const float size = kMemberMarkerSize * scale;
+    auto draw = [&]() {
+        _services.graphics.context.bindTexture(*_memberTexture);
+        for (const auto &[object, player] : markers) {
+            glm::vec2 pos = markerScreenPosition(mode, bounds, scale, glm::vec2(object->position()), glm::vec2(leader->position()));
+            // Off the minimap: no marker. (A scissor pass would clear the
+            // map already drawn there.)
+            if (mode == Mode::Minimap &&
+                (pos.x - 0.5f * size < bounds[0] || pos.x + 0.5f * size > bounds[0] + bounds[2] ||
+                 pos.y - 0.5f * size < bounds[1] || pos.y + 0.5f * size > bounds[1] + bounds[3])) {
+                continue;
+            }
+            glm::mat4 transform(1.0f);
+            transform = glm::translate(transform, glm::vec3(pos.x - 0.5f * size, pos.y - 0.5f * size, 0.0f));
+            transform = glm::scale(transform, glm::vec3(size, size, 1.0f));
+            glm::vec3 color = player ? kCoopPlayerMarkerColor : kPartyMemberMarkerColor;
+            _services.graphics.uniforms.setLocals([&](auto &locals) {
+                locals.reset();
+                locals.model = transform;
+                locals.color = glm::vec4(color, 1.0f);
+            });
+            _services.graphics.context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::mvpIcon));
+            _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
+        }
+    };
+    draw();
 }
 
 void Map::renderPartyLeader(Mode mode, const glm::vec4 &bounds, float scale) {

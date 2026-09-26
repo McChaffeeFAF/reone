@@ -369,8 +369,11 @@ public:
     const std::vector<float> &itemCostMultipliers() const { return _itemCostMultipliers; }
     void setItemCostMultipliers(std::vector<float> multipliers) { _itemCostMultipliers = std::move(multipliers); }
 
-    /** Add to the shared pool and apply feedback appropriate to the award source. */
-    void awardXP(int amount, XPSource source);
+    /**
+     * Add to the shared pool and apply feedback appropriate to the award
+     * source. Returns the XP actually given (after Mod_XPScale).
+     */
+    int awardXP(int amount, XPSource source);
     void setXP(int xp);
 
     // END Experience

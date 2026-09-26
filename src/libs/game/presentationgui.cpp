@@ -57,6 +57,10 @@ PresentationGUI::PresentationGUI(resource::GameID gameId,
     }
 }
 
+glm::ivec2 PresentationGUI::guiControlOffset() const {
+    return _gui ? _gui->controlOffset() : glm::ivec2(0);
+}
+
 void PresentationGUI::init() {
     if (_resRef.empty()) {
         throw std::logic_error("GUI resRef must not be empty");

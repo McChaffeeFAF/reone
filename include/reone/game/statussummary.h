@@ -60,6 +60,13 @@ class StatusSummaryAccumulator {
 public:
     void submit(StatusSummaryCategory category, int amount = 0, std::vector<std::string> items = {});
 
+    /**
+     * An alignment shift (+ light, - dark). Light and dark gains in one batch
+     * net out: the side that gained more shows, and equal gains show neither
+     * (eval/spec/p2_ui.md, "Alignment feedback").
+     */
+    void submitAlignment(int shift);
+
     bool beginPresentation();
     void acknowledge();
     void reset();

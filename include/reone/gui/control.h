@@ -69,8 +69,10 @@ public:
         LeftCenter = 17,
         CenterCenter = 18,
         RightCenter2 = 20,
-
-        CenterBottom = 0x1000
+        // The authored value (horizontal centre 2 | vertical bottom 32): K1's
+        // upgrade bench puts its upper category names at the foot of their
+        // boxes with it (eval/spec/p2_ui.md, "Upgrade bench").
+        CenterBottom = 34
     };
 
     struct Extent {

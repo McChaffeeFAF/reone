@@ -404,22 +404,43 @@ void UpgradeGUI::init() {
     _slotsPanel->init();
 }
 
+struct CategoryChoice {
+    const char *tag;
+    UpgradeCategory category;
+};
+
+static constexpr CategoryChoice kCategoryChoices[] {
+    {"BTN_LIGHTSABER", UpgradeCategory::Lightsaber},
+    {"BTN_RANGED", UpgradeCategory::Ranged},
+    {"BTN_MELEE", UpgradeCategory::Melee},
+    {"BTN_ARMOR", UpgradeCategory::Armor},
+    {"BTN_ALL", UpgradeCategory::None}};
+
 void UpgradeGUI::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
     centerRootInCanvas(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
-    // K2-only: item creation (the workbench's Create Items) has no K1 rules,
-    // and K1 picks a category rather than filtering one list.
-    hideK2OnlyControls({"BTN_CREATEITEMS", "BTN_ALL"});
-    struct Choice {
-        const char *tag;
-        UpgradeCategory category;
-    };
-    static constexpr Choice kChoices[] {
-        {"BTN_LIGHTSABER", UpgradeCategory::Lightsaber},
-        {"BTN_RANGED", UpgradeCategory::Ranged},
-        {"BTN_MELEE", UpgradeCategory::Melee},
-        {"BTN_ARMOR", UpgradeCategory::Armor}};
-    for (const auto &choice : kChoices) {
+    _selectList = findControl<ListBox>("LB_UPGRADELIST");
+    _selectDescription = findControl<ListBox>("LB_DESCRIPTION");
+    // K2-only: item creation (the workbench's Create Items) has no K1 rules.
+    hideK2OnlyControls({"BTN_CREATEITEMS"});
+    if (!_selectList) {
+        hideK2OnlyControls({"BTN_ALL"});
+    }
+    if (_selectList) {
+        configureItemList(*_selectList, _baseColor, _hilightColor);
+        _selectList->setOnItemClick([this](const std::string &) {
+            describeSelectItem();
+        });
+        _selectList->setOnItemDoubleClick([this](const std::string &) {
+            if (auto item = selectedSelectItem()) {
+                openItem(item);
+            }
+        });
+    }
+    if (_selectDescription) {
+        _selectDescription->setProtoMatchContent(true);
+    }
+    for (const auto &choice : kCategoryChoices) {
         auto button = findControl<Button>(choice.tag);
         if (!button) {
             continue;
@@ -427,15 +448,20 @@ void UpgradeGUI::onGUILoaded() {
         UpgradeCategory category = choice.category;
         button->setOnClick([this, category]() {
             _category = category;
-            for (const auto &other : kChoices) {
-                if (auto control = findControl<Button>(other.tag)) {
-                    control->setSelected(other.category == category);
-                }
+            showCategoryChoice();
+            if (_selectList) {
+                refreshSelectList();
             }
         });
     }
     if (auto button = findControl<Button>("BTN_UPGRADEITEMS")) {
         button->setOnClick([this]() {
+            if (_selectList) {
+                if (auto item = selectedSelectItem()) {
+                    openItem(item);
+                }
+                return;
+            }
             openCategory(_category);
         });
     }
@@ -444,6 +470,73 @@ void UpgradeGUI::onGUILoaded() {
             close();
         });
     }
+}
+
+void UpgradeGUI::showCategoryChoice() {
+    // The pick stays marked by its text colour: hover moves the button
+    // selection, so selection alone would not hold it.
+    for (const auto &choice : kCategoryChoices) {
+        auto control = findControl<Button>(choice.tag);
+        if (!control) {
+            continue;
+        }
+        bool chosen = choice.category == _category;
+        if (isTSL()) {
+            updateK2FilterButton(control, chosen);
+        } else {
+            control->setSelected(chosen);
+            control->setTextColor(chosen ? _hilightColor : _baseColor);
+        }
+    }
+}
+
+void UpgradeGUI::refreshSelectList() {
+    _selectItems = _bench.partyItems(_category);
+    if (!_selectList) {
+        return;
+    }
+    _selectList->clearItems();
+    for (const auto &item : _selectItems) {
+        ListBox::Item row;
+        row.tag = std::to_string(item->id());
+        row.text = item->localizedName();
+        row.iconTexture = item->icon();
+        row.iconFrame = itemFrameTexture(item->stackSize());
+        _selectList->addItem(std::move(row));
+    }
+    _selectList->setSelectedItemIndex(_selectItems.empty() ? -1 : 0);
+    if (auto button = findControl<Button>("BTN_UPGRADEITEMS")) {
+        button->setDisabled(_selectItems.empty());
+    }
+    describeSelectItem();
+}
+
+std::shared_ptr<Item> UpgradeGUI::selectedSelectItem() const {
+    int index = _selectList ? _selectList->selectedItemIndex() : -1;
+    if (index < 0 || index >= static_cast<int>(_selectItems.size())) {
+        return nullptr;
+    }
+    return _selectItems[index];
+}
+
+void UpgradeGUI::describeSelectItem() {
+    if (!_selectDescription) {
+        return;
+    }
+    _selectDescription->clearItems();
+    if (auto item = selectedSelectItem()) {
+        _selectDescription->addTextLinesAsItems(joinItemDescriptionLines(buildItemDescriptionLines(*item, _services)));
+    }
+}
+
+void UpgradeGUI::returnToItemList() {
+    if (_selectList) {
+        _page = Page::Select;
+        refreshSelectList();
+        return;
+    }
+    _page = Page::Items;
+    _itemsPanel->refresh();
 }
 
 GameGUI *UpgradeGUI::pageGUI() {
@@ -492,9 +585,17 @@ void UpgradeGUI::open(const std::shared_ptr<Item> &item) {
         return;
     }
     _page = Page::Select;
+    if (_selectList) {
+        // K2 opens its workbench on every item.
+        _category = UpgradeCategory::None;
+        showCategoryChoice();
+        refreshSelectList();
+        return;
+    }
     if (_category == UpgradeCategory::None) {
         _category = UpgradeCategory::Lightsaber;
     }
+    showCategoryChoice();
 }
 
 void UpgradeGUI::openCategory(UpgradeCategory category) {
@@ -520,8 +621,7 @@ void UpgradeGUI::back() {
             close();
             return;
         }
-        _page = Page::Items;
-        _itemsPanel->refresh();
+        returnToItemList();
         break;
     case Page::Items:
         _page = Page::Select;
@@ -538,8 +638,7 @@ bool UpgradeGUI::assemble() {
         close();
         return applied;
     }
-    _page = Page::Items;
-    _itemsPanel->refresh();
+    returnToItemList();
     return applied;
 }
 

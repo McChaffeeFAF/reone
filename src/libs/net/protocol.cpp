@@ -193,7 +193,7 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
     }
     if (f & kFieldFlags) {
         s.flags = r.u8();
-        if (s.flags > 0x0f) {
+        if (s.flags > 0x3f) {
             r.fail();
         }
     }

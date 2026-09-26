@@ -130,6 +130,10 @@ public:
     bool handle(const input::Event &event) override;
     void update(float dt) override;
     void render() override;
+    PresentationGUI *inputPage() override {
+        auto page = pageGUI();
+        return page ? static_cast<PresentationGUI *>(page) : this;
+    }
 
     /** Open on the category page, or straight on an item. */
     void open(const std::shared_ptr<Item> &item);
@@ -155,9 +159,21 @@ private:
     bool _directItem {false};
     std::unique_ptr<UpgradeItemsPanel> _itemsPanel;
     std::unique_ptr<UpgradeSlotsPanel> _slotsPanel;
+    // K2's workbench page lists the items itself, filtered by the category
+    // buttons (and All); K1's picks a category for the items page.
+    std::shared_ptr<gui::ListBox> _selectList;
+    std::shared_ptr<gui::ListBox> _selectDescription;
+    std::vector<std::shared_ptr<Item>> _selectItems;
 
     void onGUILoaded() override;
     GameGUI *pageGUI();
+    /** Mark the chosen category's button; the others plain. */
+    void showCategoryChoice();
+    void refreshSelectList();
+    void describeSelectItem();
+    std::shared_ptr<Item> selectedSelectItem() const;
+    /** Back to the page that lists items: K2's workbench page, K1's items page. */
+    void returnToItemList();
 };
 
 } // namespace game

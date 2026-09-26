@@ -625,6 +625,11 @@ public:
     /** Submit one of vanilla's fixed status-summary categories. */
     void submitStatusSummary(StatusSummaryCategory category, int amount = 0, std::vector<std::string> items = {});
     StatusSummaryAccumulator &statusSummary() { return _statusSummary; }
+    /**
+     * The player's alignment moved by `shift` (+ light, - dark): the status
+     * summary's light/dark row and the HUD's shift flash (p2_ui.md).
+     */
+    void submitAlignmentShift(int shift);
 
     int getPlotXP(const std::string &plotName);
 
@@ -1785,6 +1790,7 @@ private:
     void consoleOptions(const ConsoleArgs &tokens);
     void consoleShowLoadScreen(const ConsoleArgs &tokens);
     void consoleKey(const ConsoleArgs &tokens);
+    void consoleGuiClick(const ConsoleArgs &tokens);
 
     // END Console commands
 };

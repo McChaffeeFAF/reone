@@ -2827,7 +2827,9 @@ void Creature::awardKillExperience() {
     int level = levelForExperience(twoDas, _game.party().xp());
     int amount = killExperience(twoDas, level, _challengeRating);
     if (amount > 0) {
-        _game.party().awardXP(amount, XPSource::Combat);
+        int awarded = _game.party().awardXP(amount, XPSource::Combat);
+        // Floated over the body for the player to see (p2_ui.md).
+        _game.floatingText().addExperience(*this, awarded);
     }
 }
 

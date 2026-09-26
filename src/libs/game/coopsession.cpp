@@ -595,9 +595,44 @@ std::map<uint32_t, EntityState> CoopSession::hostCaptureEntities() const {
         } else if (object == player) {
             key = kPlayerLoadKey;
         }
-        result.emplace(object->id(), CoopReplication::capture(*object, key));
+        auto state = CoopReplication::capture(*object, key);
+        if (object->type() == ObjectType::Creature) {
+            if (_game.party().isMember(*object)) {
+                state.flags |= kFlagPartyMember;
+            }
+            if (object == _game.party().getLeader() || isPlayerControlled(object->id())) {
+                state.flags |= kFlagPlayer;
+            }
+        }
+        result.emplace(object->id(), std::move(state));
     }
     return result;
+}
+
+std::vector<CoopSession::MapMarker> CoopSession::mapMarkers() const {
+    std::vector<MapMarker> markers;
+    if (isHost()) {
+        for (const auto &[connection, client] : _clients) {
+            if (!client.welcomed || client.slot.status != SlotStatus::Assigned) {
+                continue;
+            }
+            if (auto object = _game.getObjectById(client.slot.creatureId)) {
+                markers.push_back({std::move(object), true});
+            }
+        }
+        return markers;
+    }
+    uint32_t controlled = controlledHostId();
+    for (const auto &[hostId, replica] : _replicas) {
+        if (hostId == controlled || replica.localId == 0 ||
+            (replica.state.flags & (kFlagPartyMember | kFlagPlayer)) == 0 || replica.state.dead) {
+            continue;
+        }
+        if (auto object = _game.getObjectById(replica.localId)) {
+            markers.push_back({std::move(object), (replica.state.flags & kFlagPlayer) != 0});
+        }
+    }
+    return markers;
 }
 
 WorldState CoopSession::hostCaptureWorld() const {

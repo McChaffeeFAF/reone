@@ -35,6 +35,16 @@
 
 namespace reone {
 
+namespace audio {
+
+class AudioClip;
+
+}
+
+} // namespace reone
+
+namespace reone {
+
 namespace game {
 
 class HUD : public GameGUI {
@@ -191,8 +201,18 @@ private:
     std::unique_ptr<BarkBubble> _barkBubble;
     std::unique_ptr<StatusSummary> _statusSummary;
     std::unique_ptr<AreaTransition> _areaTransition;
-    StatusSummaryIndicator _journalIndicator;
-    StatusSummaryIndicator _plotXPIndicator;
+    // One HUD flash per status-summary category (LBL_JOURNAL, LBL_CASH,
+    // LBL_PLOTXP, LBL_STEALTHXP, LBL_DARKSHIFT, LBL_LIGHTSHIFT, LBL_ITEMRCVD,
+    // LBL_ITEMLOST), in category order.
+    std::array<StatusSummaryIndicator, kStatusSummaryCategoryCount> _indicators;
+    std::array<gui::Label *, kStatusSummaryCategoryCount> indicatorLabels() const;
+    void updateStatusSummaryIndicators(float dt);
+    std::shared_ptr<audio::AudioClip> guiSound(const std::string &label) const;
+
+    // The combat box's message (LBL_CMBTMODEMSG), eval/spec/p2_ui.md.
+    int _combatMessageStrRef {-1};
+    float _combatMessageHold {0.0f};
+    void updateCombatMessage(float dt, bool inCombat);
     bool _capturePresentation {false};
     bool _captureCombatPresentation {false};
     bool _captureTransitionPresentation {false};

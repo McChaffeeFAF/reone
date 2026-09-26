@@ -51,6 +51,8 @@ public:
     void addDamage(const Object &object, int amount, int adjustedAmount, uint32_t damager);
     void addHeal(const Object &object, int amount);
     void addMiss(const Creature &attacker, const Object &target);
+    /** XP the party got for killing `victim`, floated over it (p2_ui.md). */
+    void addExperience(const Object &victim, int amount);
 
     void update(float dt);
     void render();
@@ -61,6 +63,7 @@ private:
         Damage,
         Heal,
         Miss,
+        Experience,
     };
 
     struct Entry {
@@ -68,6 +71,7 @@ private:
         std::string text;
         Style style;
         float remaining;
+        float duration;
         int stack;
         std::optional<glm::vec2> anchorOffset;
     };
@@ -79,7 +83,7 @@ private:
     std::shared_ptr<graphics::Font> _font;
     std::string _fontResRef;
 
-    void add(const Object &object, std::string text, Style style);
+    void add(const Object &object, std::string text, Style style, float duration);
 };
 
 } // namespace game

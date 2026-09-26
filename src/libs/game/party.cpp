@@ -494,7 +494,7 @@ void Party::takeGold(int amount) {
     }
 }
 
-void Party::awardXP(int amount, XPSource source) {
+int Party::awardXP(int amount, XPSource source) {
     // Mod_XPScale applies to the XP the engine works out itself, not to what
     // a script or a conversation awards by name.
     if (source == XPSource::Combat || source == XPSource::Stealth || source == XPSource::Skill) {
@@ -507,7 +507,7 @@ void Party::awardXP(int amount, XPSource source) {
     // Preserve zero/negative pool semantics, but only positive awards are XP
     // received. Submit the call amount once, not the pool total or per member.
     if (amount <= 0) {
-        return;
+        return amount;
     }
 
     switch (source) {
@@ -523,6 +523,7 @@ void Party::awardXP(int amount, XPSource source) {
         _game.submitStatusSummary(StatusSummaryCategory::StealthXP, amount);
         break;
     }
+    return amount;
 }
 
 void Party::setXP(int xp) {

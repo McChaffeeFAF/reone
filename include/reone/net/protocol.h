@@ -178,7 +178,12 @@ enum EntityFlag : uint8_t {
     kFlagVisible = 1 << 0,
     kFlagSelectable = 1 << 1,
     kFlagInCombat = 1 << 2,
-    kFlagInConversation = 1 << 3
+    kFlagInConversation = 1 << 3,
+    // Map markers (eval/spec/p2_ui.md, "Party markers"): a member of the
+    // host's party, and a player's character (the host's leader or a
+    // connected client's).
+    kFlagPartyMember = 1 << 4,
+    kFlagPlayer = 1 << 5
 };
 
 /** Replicated state of one object, keyed by the host's object id. */
