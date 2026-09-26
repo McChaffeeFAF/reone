@@ -21,6 +21,7 @@
 
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/conversationleader.h"
 #include "reone/game/party.h"
 #include "reone/game/savedruntime.h"
 
@@ -158,8 +159,13 @@ void StartConversationAction::execute(std::shared_ptr<Action> self, Object &acto
         return;
     }
 
+    bool handedOver = handConversationToPlayer(_game, actorPtr, dialogOwner == actorPtr ? _objectToConverse : dialogOwner);
     _game.startDialog(dialogOwner, _dialogResRef.empty() ? dialogOwner->conversation() : _dialogResRef,
                       _fadeDialog);
+    if (handedOver && !_game.isConversationActive()) {
+        // The conversation did not start: the companion keeps control.
+        switchBackAfterConversation(_game);
+    }
     _fadeDialog.reset(); // successful startup is now owned by Conversation
     complete();
 }

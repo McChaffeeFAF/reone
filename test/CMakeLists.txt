@@ -82,6 +82,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/galaxymap.cpp
     ${TESTS_SOURCE_DIR}/game/gateg2.cpp
     ${TESTS_SOURCE_DIR}/game/c02events.cpp
+    ${TESTS_SOURCE_DIR}/game/conversationleader.cpp
     ${TESTS_SOURCE_DIR}/game/c03stats.cpp
     ${TESTS_SOURCE_DIR}/game/guiscreens.cpp
     ${TESTS_SOURCE_DIR}/game/c04audio.cpp
