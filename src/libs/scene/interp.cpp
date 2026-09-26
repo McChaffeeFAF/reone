@@ -19,6 +19,8 @@
 
 #include "reone/scene/node.h"
 
+#include <chrono>
+
 namespace reone {
 
 namespace scene {
@@ -244,9 +246,16 @@ void snapAll() {
     s.entries.clear();
 }
 
+using Clock = std::chrono::steady_clock;
+
+static double microsSince(Clock::time_point start) {
+    return std::chrono::duration<double, std::micro>(Clock::now() - start).count();
+}
+
 void apply(float alpha) {
     auto &s = state();
     restore();
+    auto start = Clock::now();
     s.stats.blended = 0;
     s.stats.snapped = 0;
     s.stats.roots = 0;
@@ -296,6 +305,8 @@ void apply(float alpha) {
         Access::recompute(*root);
     }
     s.stats.roots = static_cast<int>(s.roots.size());
+    ++s.stats.frames;
+    s.stats.microseconds += microsSince(start);
 }
 
 void restore() {
@@ -303,6 +314,7 @@ void restore() {
     if (!s.applied) {
         return;
     }
+    auto start = Clock::now();
     s.applied = false;
     for (auto &entry : s.entries) {
         if (entry.active && entry.node && Access::applied(*entry.node)) {
@@ -327,6 +339,7 @@ void restore() {
         }
     }
     s.roots.clear();
+    s.stats.microseconds += microsSince(start);
 }
 
 bool applied() {

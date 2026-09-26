@@ -1419,7 +1419,7 @@ void Game::consoleInterp(const ConsoleArgs &args) {
     } else if (sub == "dump") {
         std::ostringstream out;
         out << "{\"object\":" << _interpTraceObject << ",\"samples\":[";
-        out.precision(9);
+        out.precision(15);
         for (size_t i = 0; i < _interpTrace.size(); ++i) {
             const auto &t = _interpTrace[i];
             out << (i ? "," : "") << "[" << t.tick << "," << t.alpha << "," << t.time << ","
@@ -1433,12 +1433,13 @@ void Game::consoleInterp(const ConsoleArgs &args) {
         throw std::runtime_error("Usage: interp [status|0|1|trace <frames> [@id|tag]|dump]");
     }
     const auto &stats = scene::interp::stats();
-    _console.printLine(str(boost::format("interp on=%d alpha=%.3f headless=%d gate=%d registered=%d blended=%d snapped=%d roots=%d trace=%u/%u") %
+    _console.printLine(str(boost::format("interp on=%d alpha=%.3f headless=%d gate=%d registered=%d blended=%d snapped=%d roots=%d cost.frames=%u cost.avg_us=%.1f trace=%u/%u") %
                            (_options.game.interpolate ? 1 : 0) %
                            presentationAlpha() %
                            (_options.graphics.headless ? 1 : 0) %
                            (_tickGate ? 1 : 0) %
                            stats.registered % stats.blended % stats.snapped % stats.roots %
+                           stats.frames % (stats.frames ? stats.microseconds / static_cast<double>(stats.frames) : 0.0) %
                            _interpTrace.size() % _interpTraceLimit));
 }
 

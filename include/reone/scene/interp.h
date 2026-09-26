@@ -47,6 +47,8 @@ struct Stats {
     int blended {0};    /**< nodes drawn between two ticks last apply() */
     int snapped {0};    /**< nodes drawn at their tick value by a discontinuity */
     int roots {0};      /**< subtrees recomputed last apply() */
+    uint64_t frames {0};      /**< apply() calls that blended something */
+    double microseconds {0.0}; /**< time spent in those apply() and their restore(), summed */
 };
 
 /** Opens a simulation tick: restores, then forgets the previous tick's moves. */
