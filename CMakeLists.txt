@@ -30,6 +30,7 @@ option(BUILD_UNERF "build unerf application" ON)
 option(BUILD_NCSRUN "build ncsrun application" ON)
 
 option(ENABLE_MOVIE "enable movie playback" ON)
+option(REONE_NETWORK "co-op networking through GameNetworkingSockets (off at runtime unless --host/--join)" ON)
 option(ENABLE_ASAN "enable address sanitizer" OFF)
 
 # END Options
@@ -63,6 +64,19 @@ endif()
 if(BUILD_LAUNCHER OR BUILD_TOOLKIT)
     find_package(wxWidgets REQUIRED core base adv stc gl aui)
     include(${wxWidgets_USE_FILE})
+endif()
+
+# Co-op transport. Optional: without the package the engine builds with the
+# protocol and session code but no socket transport (--host/--join refuse).
+set(REONE_HAVE_GNS OFF)
+if(REONE_NETWORK)
+    find_package(GameNetworkingSockets CONFIG QUIET)
+    if(GameNetworkingSockets_FOUND OR TARGET GameNetworkingSockets::GameNetworkingSockets)
+        set(REONE_HAVE_GNS ON)
+        message(STATUS "Co-op networking: GameNetworkingSockets found")
+    else()
+        message(WARNING "REONE_NETWORK is ON but GameNetworkingSockets was not found; building without a network transport")
+    endif()
 endif()
 
 set(IMGUI_DIR ${CMAKE_SOURCE_DIR}/extern/dearimgui)
@@ -108,6 +122,7 @@ add_subdirectory(src/libs/gui) # gui static library
 add_subdirectory(src/libs/scene) # scene static library
 add_subdirectory(src/libs/movie) # movie static library
 add_subdirectory(src/libs/script) # script static library
+add_subdirectory(src/libs/net) # net static library (co-op protocol and transport)
 add_subdirectory(src/libs/game) # game static library
 add_subdirectory(src/libs/tools) # tools static library
 
@@ -156,6 +171,6 @@ if(UNIX AND NOT APPLE)
 endif()
 
 install(TARGETS ${InstallTargets} DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(TARGETS system resource graphics audio scene movie script gui game tools DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(TARGETS system resource graphics audio scene movie script gui net game tools DESTINATION ${CMAKE_INSTALL_LIBDIR})
 
 # END Installation

@@ -143,6 +143,7 @@ struct SavedObjectReference;
 struct SerializedScriptSituation;
 class SavedScriptContinuation;
 class ModuleSnapshotBuilder;
+class CoopSession;
 
 /** modulesave.2da autosaveonenter. */
 enum class AutosaveOnEnter {
@@ -229,6 +230,16 @@ public:
      * [0, 1). The seam for interpolating presentation between ticks.
      */
     float tickAlpha() const { return _simClock.alpha(); }
+
+    /**
+     * Co-op session (eval/spec/coop_net.md), or null in single-player. With
+     * no session nothing below changes behaviour. A host session applies
+     * client commands before each tick and sends snapshots after it; a
+     * client session replaces the simulation tick with snapshot playback.
+     */
+    void setCoopSession(std::shared_ptr<CoopSession> session);
+    CoopSession *coop() const { return _coop.get(); }
+    ServicesView &services() { return _services; }
 
     /**
      * Tick gate. While closed, the simulation advances only by ticks granted
@@ -1123,6 +1134,7 @@ public:
 private:
     friend class Area;
     friend class Object;
+    friend class CoopSession;
     friend class TestGameModule;
     friend class ModuleSnapshotBuilder;
     friend class SaveWideSnapshotBuilder;
@@ -1173,6 +1185,11 @@ private:
     std::deque<SoundCue> _soundCues;
     float _ambientRoomScale {1.0f};
     void updateAmbientRoomScale(float dt);
+
+    // Co-op (coopgame.cpp)
+    std::shared_ptr<CoopSession> _coop;
+    void tickCoopClient(float dt);
+    void initCoopConsole();
 
 public:
     float ambientRoomScale() const { return _ambientRoomScale; }

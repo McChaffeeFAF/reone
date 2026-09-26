@@ -321,6 +321,7 @@ public:
 
 protected:
     friend class Game;
+    friend class CoopReplication;
     friend class ModuleSnapshotBuilder;
     friend class TestGameModule;
 

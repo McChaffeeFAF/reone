@@ -1,0 +1,921 @@
+/* Copyright (c) 2026 The reone project contributors */
+
+#include "reone/net/protocol.h"
+
+#include <cctype>
+#include <cmath>
+
+#include "reone/net/bytes.h"
+
+namespace reone {
+
+namespace net {
+
+namespace {
+
+constexpr float kTwoPi = 6.28318530717958647692f;
+
+// Replication tolerances: below these a change is not worth a byte.
+constexpr float kPositionEpsilon = 0.001f;
+
+ByteWriter begin(MessageType type) {
+    ByteWriter w;
+    w.u8(static_cast<uint8_t>(type));
+    return w;
+}
+
+bool expect(ByteReader &r, MessageType type) {
+    return r.u8() == static_cast<uint8_t>(type) && r.ok();
+}
+
+bool finish(const ByteReader &r) {
+    return r.ok() && r.atEnd();
+}
+
+void writeVec3(ByteWriter &w, const Vec3 &v) {
+    w.f32(v.x);
+    w.f32(v.y);
+    w.f32(v.z);
+}
+
+Vec3 readVec3(ByteReader &r) {
+    Vec3 v;
+    v.x = r.f32();
+    v.y = r.f32();
+    v.z = r.f32();
+    return v;
+}
+
+void writeFingerprint(ByteWriter &w, const Fingerprint &f) {
+    w.boolean(f.present);
+    w.u64(f.key);
+    w.u64(f.modules);
+    w.u64(f.tlk);
+}
+
+Fingerprint readFingerprint(ByteReader &r) {
+    Fingerprint f;
+    f.present = r.boolean();
+    f.key = r.u64();
+    f.modules = r.u64();
+    f.tlk = r.u64();
+    return f;
+}
+
+bool validRejectReason(uint8_t value) {
+    return value >= static_cast<uint8_t>(RejectReason::ProtocolMismatch) &&
+           value <= static_cast<uint8_t>(RejectReason::Kicked);
+}
+
+bool validSlotStatus(uint8_t value) {
+    return value >= static_cast<uint8_t>(SlotStatus::Assigned) &&
+           value <= static_cast<uint8_t>(SlotStatus::Declined);
+}
+
+bool validCommandType(uint8_t value) {
+    return value >= static_cast<uint8_t>(CommandType::MoveTo) &&
+           value <= static_cast<uint8_t>(CommandType::UseSkill);
+}
+
+bool validCommandReject(uint8_t value) {
+    return value <= static_cast<uint8_t>(CommandReject::SkillUnavailable);
+}
+
+bool validEventKind(uint8_t value) {
+    return value >= static_cast<uint8_t>(EventKind::VfxBegin) &&
+           value <= static_cast<uint8_t>(EventKind::Projectile);
+}
+
+void writeEntity(ByteWriter &w, const EntityRecord &record) {
+    const auto &s = record.state;
+    uint16_t f = record.fields;
+    w.u32(s.id);
+    w.u16(f);
+    if (f & kFieldIdentity) {
+        w.u8(s.type);
+        w.str(s.key);
+        w.str(s.tag);
+        w.str(s.resref);
+    }
+    if (f & kFieldPosition) {
+        writeVec3(w, s.position);
+    }
+    if (f & kFieldFacing) {
+        w.u16(quantizeFacing(s.facing));
+    }
+    if (f & kFieldAnim) {
+        w.str(s.anim);
+        w.f32(s.animTime);
+        w.u16(s.animFlags);
+        w.f32(s.animSpeed);
+    }
+    if (f & kFieldVitals) {
+        w.i16(s.hp);
+        w.i16(s.maxHp);
+        w.boolean(s.dead);
+    }
+    if (f & kFieldWeapons) {
+        w.str(s.rightWeapon);
+        w.str(s.leftWeapon);
+        w.str(s.armor);
+    }
+    if (f & kFieldOpenLock) {
+        w.u8(static_cast<uint8_t>((s.open ? 1 : 0) | (s.locked ? 2 : 0)));
+    }
+    if (f & kFieldDoor) {
+        w.u8(s.doorState);
+        w.u8(s.doorTransition);
+    }
+    if (f & kFieldFlags) {
+        w.u8(s.flags);
+    }
+    if (f & kFieldTarget) {
+        w.u32(s.attackTarget);
+    }
+}
+
+bool readEntity(ByteReader &r, EntityRecord &record) {
+    auto &s = record.state;
+    s.id = r.u32();
+    uint16_t f = r.u16();
+    if (!r.ok() || (f & ~kFieldAllMask) != 0 || s.id == 0) {
+        r.fail();
+        return false;
+    }
+    record.fields = f;
+    if (f & kFieldIdentity) {
+        s.type = r.u8();
+        s.key = r.str();
+        s.tag = r.str();
+        s.resref = r.str();
+    }
+    if (f & kFieldPosition) {
+        s.position = readVec3(r);
+    }
+    if (f & kFieldFacing) {
+        s.facing = dequantizeFacing(r.u16());
+    }
+    if (f & kFieldAnim) {
+        s.anim = r.str();
+        s.animTime = r.f32();
+        s.animFlags = r.u16();
+        s.animSpeed = r.f32();
+        if (s.animTime < 0.0f || s.animTime > 3600.0f || s.animSpeed < 0.0f || s.animSpeed > 100.0f) {
+            r.fail();
+        }
+    }
+    if (f & kFieldVitals) {
+        s.hp = r.i16();
+        s.maxHp = r.i16();
+        s.dead = r.boolean();
+    }
+    if (f & kFieldWeapons) {
+        s.rightWeapon = r.str();
+        s.leftWeapon = r.str();
+        s.armor = r.str();
+    }
+    if (f & kFieldOpenLock) {
+        uint8_t bits = r.u8();
+        if (bits > 3) {
+            r.fail();
+        }
+        s.open = (bits & 1) != 0;
+        s.locked = (bits & 2) != 0;
+    }
+    if (f & kFieldDoor) {
+        s.doorState = r.u8();
+        s.doorTransition = r.u8();
+        if (s.doorState > 3 || s.doorTransition > 2) {
+            r.fail();
+        }
+    }
+    if (f & kFieldFlags) {
+        s.flags = r.u8();
+        if (s.flags > 0x0f) {
+            r.fail();
+        }
+    }
+    if (f & kFieldTarget) {
+        s.attackTarget = r.u32();
+    }
+    return r.ok();
+}
+
+void writeWorld(ByteWriter &w, uint16_t fields, const WorldState &s) {
+    w.u16(fields);
+    if (fields & kWorldScreen) {
+        w.u8(s.screen);
+    }
+    if (fields & kWorldFade) {
+        w.f32(s.fadeOpacity);
+        writeVec3(w, s.fadeColor);
+    }
+    if (fields & kWorldMovie) {
+        w.boolean(s.movie);
+    }
+    if (fields & kWorldCamera) {
+        w.u8(s.cameraType);
+        w.u32(s.cameraId);
+    }
+    if (fields & kWorldConversation) {
+        const auto &c = s.conversation;
+        w.boolean(c.active);
+        w.u8(c.kind);
+        w.str(c.dialog);
+        w.i32(c.entry);
+        w.u32(c.owner);
+        w.str(c.speaker);
+        w.u16(static_cast<uint16_t>(c.replies.size()));
+        for (auto reply : c.replies) {
+            w.i32(reply);
+        }
+        w.boolean(c.entryEnded);
+    }
+    if (fields & kWorldParty) {
+        w.u8(static_cast<uint8_t>(s.party.size()));
+        for (const auto &entry : s.party) {
+            w.u8(static_cast<uint8_t>(entry.npc));
+            w.u32(entry.id);
+        }
+        w.u32(s.leader);
+    }
+}
+
+bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
+    fields = r.u16();
+    if ((fields & ~kWorldAllMask) != 0) {
+        r.fail();
+        return false;
+    }
+    if (fields & kWorldScreen) {
+        s.screen = r.u8();
+    }
+    if (fields & kWorldFade) {
+        s.fadeOpacity = r.f32();
+        s.fadeColor = readVec3(r);
+        if (s.fadeOpacity < 0.0f || s.fadeOpacity > 1.0f) {
+            r.fail();
+        }
+    }
+    if (fields & kWorldMovie) {
+        s.movie = r.boolean();
+    }
+    if (fields & kWorldCamera) {
+        s.cameraType = r.u8();
+        s.cameraId = r.u32();
+    }
+    if (fields & kWorldConversation) {
+        auto &c = s.conversation;
+        c.active = r.boolean();
+        c.kind = r.u8();
+        c.dialog = r.str();
+        c.entry = r.i32();
+        c.owner = r.u32();
+        c.speaker = r.str();
+        uint16_t count = r.u16();
+        if (count > kMaxReplies || c.kind > 1) {
+            r.fail();
+            return false;
+        }
+        c.replies.clear();
+        for (uint16_t i = 0; i < count && r.ok(); ++i) {
+            c.replies.push_back(r.i32());
+        }
+        c.entryEnded = r.boolean();
+    }
+    if (fields & kWorldParty) {
+        uint8_t count = r.u8();
+        if (count > kMaxPartyEntries) {
+            r.fail();
+            return false;
+        }
+        s.party.clear();
+        for (uint8_t i = 0; i < count && r.ok(); ++i) {
+            PartyEntry entry;
+            entry.npc = static_cast<int8_t>(r.u8());
+            entry.id = r.u32();
+            s.party.push_back(entry);
+        }
+        s.leader = r.u32();
+    }
+    return r.ok();
+}
+
+} // namespace
+
+bool isClientMessage(MessageType type) {
+    switch (type) {
+    case MessageType::Hello:
+    case MessageType::SlotRequest:
+    case MessageType::Command:
+    case MessageType::Bye:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool isHostMessage(MessageType type) {
+    switch (type) {
+    case MessageType::Welcome:
+    case MessageType::Reject:
+    case MessageType::SlotAssign:
+    case MessageType::ModuleInfo:
+    case MessageType::Snapshot:
+    case MessageType::CommandResult:
+    case MessageType::Bye:
+        return true;
+    default:
+        return false;
+    }
+}
+
+std::optional<MessageType> peekType(const std::vector<uint8_t> &bytes) {
+    if (bytes.empty()) {
+        return std::nullopt;
+    }
+    uint8_t value = bytes.front();
+    if (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Bye)) {
+        return std::nullopt;
+    }
+    return static_cast<MessageType>(value);
+}
+
+const char *messageTypeName(MessageType type) {
+    switch (type) {
+    case MessageType::Hello:
+        return "hello";
+    case MessageType::Welcome:
+        return "welcome";
+    case MessageType::Reject:
+        return "reject";
+    case MessageType::SlotRequest:
+        return "slot_request";
+    case MessageType::SlotAssign:
+        return "slot_assign";
+    case MessageType::ModuleInfo:
+        return "module_info";
+    case MessageType::Snapshot:
+        return "snapshot";
+    case MessageType::Command:
+        return "command";
+    case MessageType::CommandResult:
+        return "command_result";
+    case MessageType::Bye:
+        return "bye";
+    }
+    return "unknown";
+}
+
+const char *rejectReasonName(RejectReason reason) {
+    switch (reason) {
+    case RejectReason::ProtocolMismatch:
+        return "protocol_mismatch";
+    case RejectReason::BuildMismatch:
+        return "build_mismatch";
+    case RejectReason::FilesMismatchK1:
+        return "files_mismatch_k1";
+    case RejectReason::FilesMismatchK2:
+        return "files_mismatch_k2";
+    case RejectReason::ModeMismatch:
+        return "mode_mismatch";
+    case RejectReason::SessionFull:
+        return "session_full";
+    case RejectReason::Declined:
+        return "declined";
+    case RejectReason::Malformed:
+        return "malformed";
+    case RejectReason::Kicked:
+        return "kicked";
+    }
+    return "unknown";
+}
+
+const char *slotStatusName(SlotStatus status) {
+    switch (status) {
+    case SlotStatus::Assigned:
+        return "assigned";
+    case SlotStatus::Waiting:
+        return "waiting";
+    case SlotStatus::Released:
+        return "released";
+    case SlotStatus::Declined:
+        return "declined";
+    }
+    return "unknown";
+}
+
+const char *commandTypeName(CommandType type) {
+    switch (type) {
+    case CommandType::MoveTo:
+        return "move_to";
+    case CommandType::Attack:
+        return "attack";
+    case CommandType::UseObject:
+        return "use_object";
+    case CommandType::OpenDoor:
+        return "open_door";
+    case CommandType::Cancel:
+        return "cancel";
+    case CommandType::UseItem:
+        return "use_item";
+    case CommandType::UseFeat:
+        return "use_feat";
+    case CommandType::UsePower:
+        return "use_power";
+    case CommandType::UseSkill:
+        return "use_skill";
+    }
+    return "unknown";
+}
+
+const char *commandRejectName(CommandReject reason) {
+    switch (reason) {
+    case CommandReject::None:
+        return "none";
+    case CommandReject::NoSlot:
+        return "no_slot";
+    case CommandReject::NotControlled:
+        return "not_controlled";
+    case CommandReject::ActorUnavailable:
+        return "actor_unavailable";
+    case CommandReject::TargetInvalid:
+        return "target_invalid";
+    case CommandReject::TargetTooFar:
+        return "target_too_far";
+    case CommandReject::PointInvalid:
+        return "point_invalid";
+    case CommandReject::Busy:
+        return "busy";
+    case CommandReject::RateLimited:
+        return "rate_limited";
+    case CommandReject::NotSupported:
+        return "not_supported";
+    case CommandReject::ItemUnavailable:
+        return "item_unavailable";
+    case CommandReject::FeatUnavailable:
+        return "feat_unavailable";
+    case CommandReject::PowerUnavailable:
+        return "power_unavailable";
+    case CommandReject::SkillUnavailable:
+        return "skill_unavailable";
+    }
+    return "unknown";
+}
+
+// Hello
+
+std::vector<uint8_t> encode(const Hello &m) {
+    auto w = begin(MessageType::Hello);
+    w.u16(m.protocol);
+    w.str(m.build);
+    w.str(m.mode);
+    w.str(m.playerName);
+    writeFingerprint(w, m.k1);
+    writeFingerprint(w, m.k2);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, Hello &out) {
+    if (bytes.size() > kMaxClientMessageBytes) {
+        return false;
+    }
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::Hello)) {
+        return false;
+    }
+    out.protocol = r.u16();
+    out.build = r.str();
+    out.mode = r.str();
+    out.playerName = r.str();
+    out.k1 = readFingerprint(r);
+    out.k2 = readFingerprint(r);
+    return finish(r);
+}
+
+// Welcome
+
+std::vector<uint8_t> encode(const Welcome &m) {
+    auto w = begin(MessageType::Welcome);
+    w.u32(m.clientId);
+    w.u32(m.hostTick);
+    w.u16(m.tickRate);
+    w.str(m.mode);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, Welcome &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::Welcome)) {
+        return false;
+    }
+    out.clientId = r.u32();
+    out.hostTick = r.u32();
+    out.tickRate = r.u16();
+    out.mode = r.str();
+    return finish(r) && out.tickRate >= 1 && out.tickRate <= 1000;
+}
+
+// Reject
+
+std::vector<uint8_t> encode(const Reject &m) {
+    auto w = begin(MessageType::Reject);
+    w.u8(static_cast<uint8_t>(m.reason));
+    w.str(m.detail);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, Reject &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::Reject)) {
+        return false;
+    }
+    uint8_t reason = r.u8();
+    out.detail = r.str();
+    if (!validRejectReason(reason)) {
+        return false;
+    }
+    out.reason = static_cast<RejectReason>(reason);
+    return finish(r);
+}
+
+// SlotRequest
+
+std::vector<uint8_t> encode(const SlotRequest &m) {
+    auto w = begin(MessageType::SlotRequest);
+    w.str(m.preferredTag);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, SlotRequest &out) {
+    if (bytes.size() > kMaxClientMessageBytes) {
+        return false;
+    }
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::SlotRequest)) {
+        return false;
+    }
+    out.preferredTag = r.str();
+    return finish(r);
+}
+
+// SlotAssign
+
+std::vector<uint8_t> encode(const SlotAssign &m) {
+    auto w = begin(MessageType::SlotAssign);
+    w.u8(static_cast<uint8_t>(m.status));
+    w.i32(m.npc);
+    w.u32(m.creatureId);
+    w.str(m.tag);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, SlotAssign &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::SlotAssign)) {
+        return false;
+    }
+    uint8_t status = r.u8();
+    out.npc = r.i32();
+    out.creatureId = r.u32();
+    out.tag = r.str();
+    if (!validSlotStatus(status)) {
+        return false;
+    }
+    out.status = static_cast<SlotStatus>(status);
+    if (out.status == SlotStatus::Assigned && out.creatureId == 0) {
+        return false;
+    }
+    return finish(r);
+}
+
+// ModuleInfo
+
+std::vector<uint8_t> encode(const ModuleInfo &m) {
+    auto w = begin(MessageType::ModuleInfo);
+    w.u32(m.generation);
+    w.str(m.module);
+    w.u32(m.player.hostId);
+    w.i32(m.player.appearance);
+    w.u8(m.player.gender);
+    w.str(m.player.name);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, ModuleInfo &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::ModuleInfo)) {
+        return false;
+    }
+    out.generation = r.u32();
+    out.module = r.str();
+    out.player.hostId = r.u32();
+    out.player.appearance = r.i32();
+    out.player.gender = r.u8();
+    out.player.name = r.str();
+    if (!finish(r) || out.module.empty() || out.module.size() > 16) {
+        return false;
+    }
+    // A module name is a resref: letters, digits and underscores.
+    for (char c : out.module) {
+        if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_')) {
+            return false;
+        }
+    }
+    return out.player.appearance >= 0 && out.player.appearance < 100000;
+}
+
+// Snapshot
+
+std::vector<uint8_t> encode(const Snapshot &m) {
+    auto w = begin(MessageType::Snapshot);
+    w.u32(m.tick);
+    w.u32(m.generation);
+    w.boolean(m.full);
+    writeWorld(w, m.worldFields, m.world);
+    w.u16(static_cast<uint16_t>(m.entities.size()));
+    for (const auto &entity : m.entities) {
+        writeEntity(w, entity);
+    }
+    w.u16(static_cast<uint16_t>(m.events.size()));
+    for (const auto &event : m.events) {
+        w.u8(static_cast<uint8_t>(event.kind));
+        w.u32(event.handle);
+        switch (event.kind) {
+        case EventKind::VfxBegin:
+            w.u32(event.row);
+            w.u32(event.a);
+            writeVec3(w, event.location);
+            w.f32(event.facing);
+            break;
+        case EventKind::VfxEnd:
+            break;
+        case EventKind::Projectile:
+            w.u32(event.a);
+            w.u32(event.b);
+            w.u8(event.flags);
+            break;
+        }
+    }
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, Snapshot &out) {
+    if (bytes.size() > kMaxHostMessageBytes) {
+        return false;
+    }
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::Snapshot)) {
+        return false;
+    }
+    out.tick = r.u32();
+    out.generation = r.u32();
+    out.full = r.boolean();
+    out.world = WorldState();
+    if (!readWorld(r, out.worldFields, out.world)) {
+        return false;
+    }
+    uint16_t entityCount = r.u16();
+    if (!r.ok() || entityCount > kMaxEntities) {
+        return false;
+    }
+    out.entities.clear();
+    out.entities.reserve(entityCount);
+    for (uint16_t i = 0; i < entityCount; ++i) {
+        EntityRecord record;
+        if (!readEntity(r, record)) {
+            return false;
+        }
+        out.entities.push_back(std::move(record));
+    }
+    uint16_t eventCount = r.u16();
+    if (!r.ok() || eventCount > kMaxEvents) {
+        return false;
+    }
+    out.events.clear();
+    for (uint16_t i = 0; i < eventCount; ++i) {
+        uint8_t kind = r.u8();
+        if (!validEventKind(kind)) {
+            return false;
+        }
+        NetEvent event;
+        event.kind = static_cast<EventKind>(kind);
+        event.handle = r.u32();
+        switch (event.kind) {
+        case EventKind::VfxBegin:
+            event.row = r.u32();
+            event.a = r.u32();
+            event.location = readVec3(r);
+            event.facing = r.f32();
+            break;
+        case EventKind::VfxEnd:
+            break;
+        case EventKind::Projectile:
+            event.a = r.u32();
+            event.b = r.u32();
+            event.flags = r.u8();
+            if (event.flags > 3) {
+                return false;
+            }
+            break;
+        }
+        if (!r.ok()) {
+            return false;
+        }
+        out.events.push_back(event);
+    }
+    return finish(r);
+}
+
+// Command
+
+std::vector<uint8_t> encode(const Command &m) {
+    auto w = begin(MessageType::Command);
+    w.u32(m.seq);
+    w.u8(static_cast<uint8_t>(m.type));
+    w.u32(m.actor);
+    w.u32(m.target);
+    writeVec3(w, m.point);
+    w.boolean(m.run);
+    w.i32(m.param);
+    w.str(m.item);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, Command &out) {
+    if (bytes.size() > kMaxClientMessageBytes) {
+        return false;
+    }
+    ByteReader r(bytes, 64);
+    if (!expect(r, MessageType::Command)) {
+        return false;
+    }
+    out.seq = r.u32();
+    uint8_t type = r.u8();
+    out.actor = r.u32();
+    out.target = r.u32();
+    out.point = readVec3(r);
+    out.run = r.boolean();
+    out.param = r.i32();
+    out.item = r.str();
+    if (!finish(r) || !validCommandType(type)) {
+        return false;
+    }
+    out.type = static_cast<CommandType>(type);
+    // Points are area coordinates; K1 areas are a few hundred metres across.
+    for (float v : {out.point.x, out.point.y, out.point.z}) {
+        if (std::fabs(v) > 100000.0f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// CommandResult
+
+std::vector<uint8_t> encode(const CommandResult &m) {
+    auto w = begin(MessageType::CommandResult);
+    w.u32(m.seq);
+    w.boolean(m.accepted);
+    w.u8(static_cast<uint8_t>(m.reason));
+    w.u32(m.hostTick);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, CommandResult &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::CommandResult)) {
+        return false;
+    }
+    out.seq = r.u32();
+    out.accepted = r.boolean();
+    uint8_t reason = r.u8();
+    out.hostTick = r.u32();
+    if (!finish(r) || !validCommandReject(reason)) {
+        return false;
+    }
+    out.reason = static_cast<CommandReject>(reason);
+    return out.accepted == (out.reason == CommandReject::None);
+}
+
+// Bye
+
+std::vector<uint8_t> encode(const Bye &m) {
+    auto w = begin(MessageType::Bye);
+    w.str(m.reason);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, Bye &out) {
+    if (bytes.size() > kMaxClientMessageBytes) {
+        return false;
+    }
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::Bye)) {
+        return false;
+    }
+    out.reason = r.str();
+    return finish(r);
+}
+
+// Entity deltas
+
+uint16_t quantizeFacing(float radians) {
+    float wrapped = std::fmod(radians, kTwoPi);
+    if (wrapped < 0.0f) {
+        wrapped += kTwoPi;
+    }
+    auto value = static_cast<uint32_t>(std::lround(wrapped / kTwoPi * 65536.0f));
+    return static_cast<uint16_t>(value & 0xffff);
+}
+
+float dequantizeFacing(uint16_t value) {
+    return static_cast<float>(value) / 65536.0f * kTwoPi;
+}
+
+uint16_t diffEntity(const EntityState &prev, const EntityState &cur) {
+    uint16_t mask = 0;
+    if (prev.type != cur.type || prev.key != cur.key || prev.tag != cur.tag || prev.resref != cur.resref) {
+        mask |= kFieldIdentity;
+    }
+    if (std::fabs(prev.position.x - cur.position.x) > kPositionEpsilon ||
+        std::fabs(prev.position.y - cur.position.y) > kPositionEpsilon ||
+        std::fabs(prev.position.z - cur.position.z) > kPositionEpsilon) {
+        mask |= kFieldPosition;
+    }
+    if (quantizeFacing(prev.facing) != quantizeFacing(cur.facing)) {
+        mask |= kFieldFacing;
+    }
+    if (prev.anim != cur.anim || prev.animFlags != cur.animFlags || prev.animSpeed != cur.animSpeed) {
+        mask |= kFieldAnim;
+    }
+    if (prev.hp != cur.hp || prev.maxHp != cur.maxHp || prev.dead != cur.dead) {
+        mask |= kFieldVitals;
+    }
+    if (prev.rightWeapon != cur.rightWeapon || prev.leftWeapon != cur.leftWeapon || prev.armor != cur.armor) {
+        mask |= kFieldWeapons;
+    }
+    if (prev.open != cur.open || prev.locked != cur.locked) {
+        mask |= kFieldOpenLock;
+    }
+    if (prev.doorState != cur.doorState || prev.doorTransition != cur.doorTransition) {
+        mask |= kFieldDoor;
+    }
+    if (prev.flags != cur.flags) {
+        mask |= kFieldFlags;
+    }
+    if (prev.attackTarget != cur.attackTarget) {
+        mask |= kFieldTarget;
+    }
+    return mask;
+}
+
+void mergeEntity(EntityState &dst, const EntityState &src, uint16_t mask) {
+    dst.id = src.id;
+    if (mask & kFieldIdentity) {
+        dst.type = src.type;
+        dst.key = src.key;
+        dst.tag = src.tag;
+        dst.resref = src.resref;
+    }
+    if (mask & kFieldPosition) {
+        dst.position = src.position;
+    }
+    if (mask & kFieldFacing) {
+        dst.facing = src.facing;
+    }
+    if (mask & kFieldAnim) {
+        dst.anim = src.anim;
+        dst.animTime = src.animTime;
+        dst.animFlags = src.animFlags;
+        dst.animSpeed = src.animSpeed;
+    }
+    if (mask & kFieldVitals) {
+        dst.hp = src.hp;
+        dst.maxHp = src.maxHp;
+        dst.dead = src.dead;
+    }
+    if (mask & kFieldWeapons) {
+        dst.rightWeapon = src.rightWeapon;
+        dst.leftWeapon = src.leftWeapon;
+        dst.armor = src.armor;
+    }
+    if (mask & kFieldOpenLock) {
+        dst.open = src.open;
+        dst.locked = src.locked;
+    }
+    if (mask & kFieldDoor) {
+        dst.doorState = src.doorState;
+        dst.doorTransition = src.doorTransition;
+    }
+    if (mask & kFieldFlags) {
+        dst.flags = src.flags;
+    }
+    if (mask & kFieldTarget) {
+        dst.attackTarget = src.attackTarget;
+    }
+}
+
+} // namespace net
+
+} // namespace reone

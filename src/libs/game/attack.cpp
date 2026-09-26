@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/coopsession.h"
 #include "reone/game/attack.h"
 
 #include "reone/game/animations.h"
@@ -1219,6 +1220,10 @@ void Projectile::fire(Creature &attacker, Object &target, scene::ISceneGraph &sc
 
     // Play shot sound, if any
     weapon->playShotSound(0, projectilePos);
+
+    if (auto *coop = attacker.game().coop()) {
+        coop->onProjectileFired(attacker, target, _source == Offhand, _miss);
+    }
 }
 
 bool Projectile::update(float dt) {

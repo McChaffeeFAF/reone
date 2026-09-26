@@ -83,6 +83,11 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("friendly-collision-off", value<bool>()->default_value(false)->implicit_value(true), "party members and player characters pass through each other (co-op friendly collision off)") //
         ("pause-in-menus", value<bool>()->default_value(false)->implicit_value(true), "pause the world in the in-game menus and container screens, as retail does") //
         ("headless-frametime", value<std::string>()->default_value("1/60"), "seconds per headless frame, e.g. 1/144 or 0.01")    //
+        ("host", value<int>()->default_value(0), "host a co-op session on this UDP port; networking is off without --host or --join") //
+        ("join", value<std::string>()->default_value(""), "join a co-op session at ip:port")                                    //
+        ("coop-mode", value<std::string>()->default_value("story"), "co-op session mode: story")                              //
+        ("coop-name", value<std::string>()->default_value(""), "co-op player name")                                            //
+        ("coop-slot", value<std::string>()->default_value(""), "co-op client: the companion tag to ask for; empty for any")    //
         ("dev", value<bool>()->default_value(options->game.developer), "enable developer mode")                                 //
         ("autocombat", value<bool>()->default_value(false)->implicit_value(true), "the player character starts with auto-combat on (the AI fights for it; any input overrides)") //
         ("width", value<int>()->default_value(options->graphics.width), "render width")                                         //
@@ -228,6 +233,27 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->headlessFrameTime = parseFrameTime(vars["headless-frametime"].as<std::string>());
     if (options->controlPort < 0 || options->controlPort > 65535) {
         throw std::invalid_argument("control-port must be between 0 and 65535");
+    }
+
+    options->coop.hostPort = vars["host"].as<int>();
+    options->coop.joinAddress = vars["join"].as<std::string>();
+    options->coop.mode = vars["coop-mode"].as<std::string>();
+    options->coop.name = vars["coop-name"].as<std::string>();
+    options->coop.slot = vars["coop-slot"].as<std::string>();
+    if (options->coop.hostPort < 0 || options->coop.hostPort > 65535) {
+        throw std::invalid_argument("host must be a UDP port between 1 and 65535");
+    }
+    if (options->coop.hostPort > 0 && !options->coop.joinAddress.empty()) {
+        throw std::invalid_argument("--host and --join are exclusive");
+    }
+    if (!options->coop.joinAddress.empty()) {
+        auto colon = options->coop.joinAddress.rfind(':');
+        if (colon == std::string::npos || colon == 0 || colon + 1 >= options->coop.joinAddress.size()) {
+            throw std::invalid_argument("join must be ip:port");
+        }
+    }
+    if (options->coop.mode != "story" && options->coop.mode != "free") {
+        throw std::invalid_argument("coop-mode must be story or free");
     }
 
     return options;

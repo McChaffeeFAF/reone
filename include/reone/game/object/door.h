@@ -131,6 +131,7 @@ public:
     // END Walkmeshes
 
 private:
+    friend class CoopReplication;
     friend class ModuleSnapshotBuilder;
     friend class TestGameModule;
     // Serializable

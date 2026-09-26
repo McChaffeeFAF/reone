@@ -17,6 +17,10 @@ set(GAME_INCLUDE_DIR ${REONE_INCLUDE_DIR}/reone/game)
 set(GAME_SOURCE_DIR ${CMAKE_SOURCE_DIR}/src/libs/game)
 
 set(GAME_HEADERS
+    ${GAME_INCLUDE_DIR}/coopcommand.h
+    ${GAME_INCLUDE_DIR}/coopidmap.h
+    ${GAME_INCLUDE_DIR}/coopreplication.h
+    ${GAME_INCLUDE_DIR}/coopsession.h
     ${GAME_INCLUDE_DIR}/menupresentation.h
     ${GAME_INCLUDE_DIR}/menutheme.h
     ${GAME_INCLUDE_DIR}/action.h
@@ -649,10 +653,16 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/turret.cpp
     ${GAME_SOURCE_DIR}/twodautil.cpp
     ${GAME_SOURCE_DIR}/visualeffectpresenter.cpp
-    ${GAME_SOURCE_DIR}/visualeffects.cpp)
+    ${GAME_SOURCE_DIR}/visualeffects.cpp
+    ${GAME_SOURCE_DIR}/coopcommand.cpp
+    ${GAME_SOURCE_DIR}/coopgame.cpp
+    ${GAME_SOURCE_DIR}/coopidmap.cpp
+    ${GAME_SOURCE_DIR}/coopreplication.cpp
+    ${GAME_SOURCE_DIR}/coopsession.cpp)
 
 add_library(game STATIC ${GAME_HEADERS} ${GAME_SOURCES} ${CLANG_FORMAT_PATH})
 set_target_properties(game PROPERTIES ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/lib)
 set_target_properties(game PROPERTIES DEBUG_POSTFIX "d")
 target_precompile_headers(game PRIVATE ${CMAKE_SOURCE_DIR}/src/pch.h)
 target_link_libraries(game PRIVATE gui scene resource movie graphics audio script system imgui ${Boost_JSON_LIBRARY})
+target_link_libraries(game PUBLIC net)

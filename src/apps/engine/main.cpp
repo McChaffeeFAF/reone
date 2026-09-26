@@ -45,8 +45,8 @@ int main(int argc, char **argv) {
     markMainThread();
 
     // Saves live beside the executable, never in the game install.
+    std::filesystem::path exe;
     {
-        std::filesystem::path exe;
 #ifdef _WIN32
         wchar_t buffer[MAX_PATH];
         DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
@@ -71,6 +71,7 @@ int main(int argc, char **argv) {
         std::cerr << "Error parsing options: " << ex.what() << std::endl;
         return 1;
     }
+    options->executablePath = exe;
     try {
         Logger::instance.init(options->logging.severity, options->logging.channels, kLogFilename);
         info(kEngineStartupMessage);

@@ -16,6 +16,8 @@
  */
 
 #include "reone/game/game.h"
+
+#include "reone/game/coopsession.h"
 #include "reone/game/savedgame.h"
 #include "reone/game/savedruntime.h"
 
@@ -758,6 +760,7 @@ void Game::initConsole() {
     registerConsoleCommand("pazaakend", "end the player's Pazaak turn", &Game::consolePazaakEnd);
     registerConsoleCommand("pazaakstand", "stand in the current Pazaak set", &Game::consolePazaakStand);
     registerConsoleCommand("pazaakforfeit", "forfeit the Pazaak match", &Game::consolePazaakForfeit);
+    initCoopConsole();
 
     if (_options.game.developer) {
         registerConsoleCommand("minigameinfo", "print minigame metadata for current area", &Game::consoleMiniGameInfo);
@@ -897,6 +900,9 @@ bool Game::consumeTimingDiscontinuity() {
 void Game::update(float frameTime) {
     ++_frameCount;
     float frameDt = frameTime * _gameSpeed;
+    if (_coop) {
+        _coop->pollNetwork();
+    }
     if (_movie) {
         // Movies play on wall time and hold the simulation: no ticks accrue.
         updateMovie(frameDt);
@@ -909,7 +915,13 @@ void Game::update(float frameTime) {
     int speed = std::max(1, static_cast<int>(std::ceil(_gameSpeed)));
     if (_options.game.variableStep) {
         // Test hosts: one step of exactly this frame's length.
+        if (_coop) {
+            _coop->beforeTick();
+        }
         tick(frameDt);
+        if (_coop) {
+            _coop->afterTick();
+        }
         checkTickWait();
         speed = 0; // no fixed-step ticks below
     }
@@ -921,7 +933,13 @@ void Game::update(float frameTime) {
         if (_tickGate) {
             --_tickAllowance;
         }
+        if (_coop) {
+            _coop->beforeTick();
+        }
         tick(_simClock.stepSeconds());
+        if (_coop) {
+            _coop->afterTick();
+        }
         checkTickWait();
         if (_tickGate && _tickAllowance == 0) {
             break;
@@ -937,6 +955,9 @@ void Game::update(float frameTime) {
     // Per-frame presentation. Nothing below may change simulation state or
     // draw from the gameplay random stream.
     GameplayRandomForbidden presentation;
+    if (_coop) {
+        _coop->present(tickAlpha());
+    }
     updateCamera(frameDt);
     bool updModule = !_movie && _module && worldRunsOnScreen();
     if (updModule && !_paused) {
@@ -984,6 +1005,11 @@ bool Game::worldRunsOnScreen() const {
 
 void Game::tick(float dt) {
     ++_tickCount;
+    if (_coop && _coop->isClient()) {
+        // A co-op client does not simulate: it plays back the host's state.
+        tickCoopClient(dt);
+        return;
+    }
     // The screen fade advances once per tick, before this tick's scripts can
     // replace its request, so every frame rate sees the same fade state.
     {
@@ -1661,6 +1687,10 @@ bool Game::loadPreparedModule(
                 restoringSavedWorld);
             if (!stillCurrent()) {
                 return;
+            }
+            if (_coop) {
+                // GIT objects exist and no script has run: co-op load keys.
+                _coop->onModuleStructureLoaded();
             }
             _loadedModules.insert(std::make_pair(name, destination));
 

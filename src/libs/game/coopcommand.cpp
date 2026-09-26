@@ -1,0 +1,365 @@
+/* Copyright (c) 2026 The reone project contributors */
+
+#include "reone/game/coopcommand.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include <boost/algorithm/string.hpp>
+
+#include "reone/game/action/attackobject.h"
+#include "reone/game/action/castspellatobject.h"
+#include "reone/game/action/movetolocation.h"
+#include "reone/game/action/opendoor.h"
+#include "reone/game/action/usefeat.h"
+#include "reone/game/action/useskill.h"
+#include "reone/game/d20/spells.h"
+#include "reone/game/game.h"
+#include "reone/game/location.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/door.h"
+#include "reone/game/object/item.h"
+#include "reone/game/object/module.h"
+#include "reone/game/object/placeable.h"
+#include "reone/game/party.h"
+#include "reone/game/reputes.h"
+#include "reone/scene/collision.h"
+#include "reone/scene/graph.h"
+#include "reone/scene/graphs.h"
+
+using namespace reone::net;
+
+namespace reone {
+
+namespace game {
+
+namespace {
+
+/** Screens on which the world runs and a player may act (menus do not pause co-op). */
+bool acceptsInput(Game::Screen screen) {
+    switch (screen) {
+    case Game::Screen::InGame:
+    case Game::Screen::InGameMenu:
+    case Game::Screen::Container:
+    case Game::Screen::Store:
+    case Game::Screen::Upgrade:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool inArea(const Area &area, const Object &object) {
+    const auto &objects = area.objects();
+    return std::any_of(objects.begin(), objects.end(), [&object](const auto &candidate) {
+        return candidate.get() == &object;
+    });
+}
+
+float distance2d(const glm::vec3 &a, const glm::vec3 &b) {
+    return glm::distance(glm::vec2(a), glm::vec2(b));
+}
+
+
+template <class List>
+auto findItemSpell(const List &list, const std::string &which) {
+    return std::find_if(list.begin(), list.end(), [&which](const auto &entry) {
+        return entry.first && (boost::iequals(entry.first->tag(), which) || boost::iequals(entry.first->blueprintResRef(), which));
+    });
+}
+
+/** The item and the spell it casts, from the healing or attacking slot. */
+bool resolveItemSpell(const Creature &actor, const std::string &which,
+                      std::shared_ptr<Item> &item, std::shared_ptr<Spell> &spell) {
+    if (which.empty()) {
+        return false;
+    }
+    const auto &healing = actor.itemAttributes().healingSpells();
+    auto it = findItemSpell(healing, which);
+    if (it != healing.end()) {
+        item = it->first;
+        spell = it->second;
+        return true;
+    }
+    const auto &attacking = actor.itemAttributes().attackingSpells();
+    auto at = findItemSpell(attacking, which);
+    if (at != attacking.end()) {
+        item = at->first;
+        spell = at->second;
+        return true;
+    }
+    return false;
+}
+
+std::optional<glm::vec3> floorUnder(Game &game, ServicesView &services, const glm::vec3 &point, float actorZ) {
+    auto &sceneGraph = services.scene.graphs.get(kSceneMain);
+    scene::Collision collision;
+    glm::vec3 nearProbe(point.x, point.y, actorZ + 1.0f);
+    glm::vec3 topProbe(point.x, point.y, actorZ + scene::kElevationTestZ);
+    if (sceneGraph.testElevation(nearProbe, collision) || sceneGraph.testElevation(topProbe, collision)) {
+        return glm::vec3(point.x, point.y, collision.intersection.z);
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+net::CommandReject validateCoopCommand(
+    Game &game,
+    const net::Command &command,
+    uint32_t controlledId,
+    CoopCommandTargets &targets) {
+
+    targets = CoopCommandTargets();
+    if (controlledId == 0) {
+        return CommandReject::NoSlot;
+    }
+    if (command.actor != controlledId) {
+        return CommandReject::NotControlled;
+    }
+    auto module = game.module();
+    if (!module || !module->area() || game.movie() || !acceptsInput(game.currentScreen())) {
+        return CommandReject::Busy;
+    }
+    auto &area = *module->area();
+    auto actor = game.getObjectById<Creature>(controlledId);
+    if (!actor || !actor->isRuntimeLive() || actor->isDead() || !inArea(area, *actor) ||
+        !game.party().isMember(*actor)) {
+        return CommandReject::ActorUnavailable;
+    }
+    if (!actor->isCommandable()) {
+        // A script took the creature for a scene (SetCommandable FALSE).
+        return CommandReject::Busy;
+    }
+    targets.actor = actor;
+
+    auto resolveTarget = [&](bool required) -> CommandReject {
+        if (command.target == 0) {
+            return required ? CommandReject::TargetInvalid : CommandReject::None;
+        }
+        auto target = game.getObjectById(command.target);
+        if (!target || !target->isRuntimeLive() || !inArea(area, *target)) {
+            return CommandReject::TargetInvalid;
+        }
+        if (distance2d(actor->position(), target->position()) > kCoopMaxCommandRange) {
+            return CommandReject::TargetTooFar;
+        }
+        targets.target = std::move(target);
+        return CommandReject::None;
+    };
+
+    switch (command.type) {
+    case CommandType::Cancel:
+        return CommandReject::None;
+
+    case CommandType::MoveTo: {
+        glm::vec3 point(command.point.x, command.point.y, command.point.z);
+        if (distance2d(actor->position(), point) > kCoopMaxCommandRange) {
+            return CommandReject::PointInvalid;
+        }
+        return CommandReject::None;
+    }
+
+    case CommandType::Attack: {
+        auto reason = resolveTarget(true);
+        if (reason != CommandReject::None) {
+            return reason;
+        }
+        auto creature = std::dynamic_pointer_cast<Creature>(targets.target);
+        if (!creature || creature == actor || creature->isDead() || game.party().isMember(*creature)) {
+            return CommandReject::TargetInvalid;
+        }
+        return CommandReject::None;
+    }
+
+    case CommandType::OpenDoor:
+    case CommandType::UseObject: {
+        auto reason = resolveTarget(true);
+        if (reason != CommandReject::None) {
+            return reason;
+        }
+        if (auto door = std::dynamic_pointer_cast<Door>(targets.target)) {
+            if (door->isStatic()) {
+                return CommandReject::TargetInvalid;
+            }
+            // An area transition needs the whole party's ready check (N2).
+            if (!door->linkedToModule().empty() && door->getOnOpen().empty()) {
+                return CommandReject::NotSupported;
+            }
+            return CommandReject::None;
+        }
+        if (command.type == CommandType::OpenDoor) {
+            return CommandReject::TargetInvalid;
+        }
+        if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
+            if (!creature->isDead() && !game.party().isMember(*creature) &&
+                game.services().game.reputes.getIsEnemy(*actor, *creature)) {
+                return CommandReject::None; // using a hostile is attacking it
+            }
+        }
+        // Containers, loot and conversations need a client-side screen or
+        // the host-led store/minigame prompt; not in the MVP.
+        return CommandReject::NotSupported;
+    }
+
+    case CommandType::UseItem: {
+        std::shared_ptr<Item> item;
+        std::shared_ptr<Spell> spell;
+        if (!resolveItemSpell(*actor, command.item, item, spell)) {
+            return CommandReject::ItemUnavailable;
+        }
+        return resolveTarget(false);
+    }
+
+    case CommandType::UseFeat: {
+        if (command.param < 0 || !actor->attributes().hasFeat(static_cast<FeatType>(command.param))) {
+            return CommandReject::FeatUnavailable;
+        }
+        auto reason = resolveTarget(true);
+        if (reason != CommandReject::None) {
+            return reason;
+        }
+        auto creature = std::dynamic_pointer_cast<Creature>(targets.target);
+        if (!creature || creature->isDead()) {
+            return CommandReject::TargetInvalid;
+        }
+        return CommandReject::None;
+    }
+
+    case CommandType::UsePower: {
+        if (command.param < 0 || !actor->attributes().hasSpell(static_cast<SpellType>(command.param)) ||
+            !game.services().game.spells.get(static_cast<SpellType>(command.param))) {
+            return CommandReject::PowerUnavailable;
+        }
+        return resolveTarget(false);
+    }
+
+    case CommandType::UseSkill: {
+        // The skills a target menu offers on an object: open a lock, slice
+        // or repair, set or recover a mine. Rolls and outcomes are the host's.
+        auto skill = static_cast<SkillType>(command.param);
+        if (skill != SkillType::Security && skill != SkillType::ComputerUse && skill != SkillType::Repair &&
+            skill != SkillType::Demolitions) {
+            return CommandReject::SkillUnavailable;
+        }
+        auto reason = resolveTarget(true);
+        if (reason != CommandReject::None) {
+            return reason;
+        }
+        auto type = targets.target->type();
+        if (type != ObjectType::Door && type != ObjectType::Placeable && type != ObjectType::Trigger) {
+            return CommandReject::TargetInvalid;
+        }
+        return CommandReject::None;
+    }
+    }
+    return CommandReject::NotSupported;
+}
+
+void executeCoopCommand(Game &game, const net::Command &command, const CoopCommandTargets &targets) {
+    auto &actor = targets.actor;
+    if (!actor) {
+        return;
+    }
+    switch (command.type) {
+    case CommandType::Cancel:
+        actor->clearAllActions();
+        break;
+
+    case CommandType::MoveTo: {
+        glm::vec3 point(command.point.x, command.point.y, command.point.z);
+        if (auto floor = floorUnder(game, game.services(), point, actor->position().z)) {
+            point = *floor;
+        }
+        // As a player click: drop what the creature was doing, then walk.
+        actor->clearAllActions();
+        actor->addAction(game.newAction<MoveToLocationAction>(
+            std::make_shared<Location>(point, actor->getFacing()), command.run));
+        break;
+    }
+
+    case CommandType::Attack: {
+        actor->clearAllActions();
+        auto action = game.newAction<AttackObjectAction>(targets.target);
+        action->setUserAction(true);
+        actor->addAction(std::move(action));
+        break;
+    }
+
+    case CommandType::OpenDoor:
+    case CommandType::UseObject: {
+        if (auto door = std::dynamic_pointer_cast<Door>(targets.target)) {
+            if (!door->isOpen()) {
+                actor->clearAllActions();
+                actor->addAction(game.newAction<OpenDoorAction>(door));
+            }
+            break;
+        }
+        if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
+            actor->clearAllActions();
+            auto action = game.newAction<AttackObjectAction>(creature);
+            action->setUserAction(true);
+            actor->addAction(std::move(action));
+        }
+        break;
+    }
+
+    case CommandType::UseItem: {
+        std::shared_ptr<Item> item;
+        std::shared_ptr<Spell> spell;
+        if (!resolveItemSpell(*actor, command.item, item, spell)) {
+            break;
+        }
+        std::shared_ptr<Object> target = targets.target ? targets.target : std::static_pointer_cast<Object>(actor);
+        auto action = game.newAction<CastSpellAtObjectAction>(spell, target, std::optional<std::shared_ptr<Item>>(item));
+        action->setUserAction(true);
+        actor->addAction(std::move(action));
+        break;
+    }
+
+    case CommandType::UseFeat: {
+        auto action = game.newAction<UseFeatAction>(static_cast<FeatType>(command.param), targets.target);
+        action->setUserAction(true);
+        actor->clearAllActions();
+        actor->addAction(std::move(action));
+        break;
+    }
+
+    case CommandType::UsePower: {
+        auto spell = game.services().game.spells.get(static_cast<SpellType>(command.param));
+        if (!spell) {
+            break;
+        }
+        std::shared_ptr<Object> target = targets.target ? targets.target : std::static_pointer_cast<Object>(actor);
+        auto action = game.newAction<CastSpellAtObjectAction>(spell, target, std::nullopt);
+        action->setUserAction(true);
+        actor->addAction(std::move(action));
+        break;
+    }
+
+    case CommandType::UseSkill: {
+        // As the target menu does (SelectionOverlay): queue after what is running.
+        auto action = game.newAction<UseSkillAction>(static_cast<SkillType>(command.param), targets.target);
+        action->setUserAction(true);
+        actor->addAction(std::move(action));
+        break;
+    }
+    }
+}
+
+bool CoopRateLimiter::allow(uint64_t tick, int tickRate, int perSecond) {
+    uint64_t window = static_cast<uint64_t>(std::max(1, tickRate));
+    while (!_ticks.empty() && _ticks.front() + window <= tick) {
+        _ticks.pop_front();
+    }
+    if (static_cast<int>(_ticks.size()) >= perSecond) {
+        return false;
+    }
+    _ticks.push_back(tick);
+    return true;
+}
+
+} // namespace game
+
+} // namespace reone

@@ -22,6 +22,7 @@
 #include "backends/imgui_impl_sdl3.h"
 #include "imgui.h"
 
+#include "reone/game/coopsession.h"
 #include "reone/graphics/format/tgawriter.h"
 #include "reone/graphics/window.h"
 #include "reone/resource/exception/notfound.h"
@@ -203,6 +204,24 @@ void Engine::init() {
     if (_options.controlPort > 0) {
         _channel = std::make_unique<ControlChannel>();
         _channel->start(_options.controlPort);
+    }
+
+    // Co-op networking stays off unless asked for.
+    if (_options.coop.hostPort > 0 || !_options.coop.joinAddress.empty()) {
+        CoopLaunch launch;
+        launch.role = _options.coop.hostPort > 0 ? CoopRole::Host : CoopRole::Client;
+        launch.port = static_cast<uint16_t>(_options.coop.hostPort);
+        launch.address = _options.coop.joinAddress;
+        launch.mode = _options.coop.mode;
+        launch.playerName = _options.coop.name;
+        launch.preferredTag = _options.coop.slot;
+        launch.gamePath = _options.game.path;
+        launch.k2Path = _options.game.k2Path;
+        launch.executablePath = _options.executablePath;
+        std::string error;
+        if (!startCoopSession(*_game, launch, error)) {
+            throw std::runtime_error("co-op: " + error);
+        }
     }
 }
 
