@@ -614,6 +614,10 @@ bool Conversation::pickReplyAtRow(int row) {
 }
 
 void Conversation::pickReply(int index) {
+    if (_replica) {
+        // A co-op client watches: the host picks.
+        return;
+    }
     auto generation = _generation;
     debug("Pick reply " + std::to_string(index), LogChannel::Conversation);
     const Dialog::EntryReply &reply = *_replies[index];
@@ -661,6 +665,9 @@ bool Conversation::handle(const input::Event &event) {
 }
 
 bool Conversation::handleMouseButtonDown(const input::MouseButtonEvent &event) {
+    if (_replica) {
+        return event.button == input::MouseButton::Left;
+    }
     if (event.button == input::MouseButton::Left && !_entryEnded && isSkippableEntry()) {
         _endEntryTimer.reset(0);
         return true;
@@ -718,6 +725,9 @@ void Conversation::onEntryEnded() {
 }
 
 bool Conversation::handleKeyUp(const input::KeyEvent &event) {
+    if (_replica) {
+        return false;
+    }
     if (!_entryEnded) {
         return false;
     }
@@ -742,6 +752,113 @@ bool Conversation::handleKeyUp(const input::KeyEvent &event) {
 
 void Conversation::update(float dt) {
     GameGUI::update(dt);
+}
+
+// Co-op replica
+
+void Conversation::startReplica(const std::shared_ptr<Dialog> &dialog, const std::shared_ptr<Object> &owner) {
+    if (_dialog && !_ended) {
+        endReplica();
+    }
+    ++_generation;
+    debug("Start replica " + dialog->resRef, LogChannel::Conversation);
+    _replica = true;
+    _paused = false;
+    _ended = false;
+    _oneLinerEnding = false;
+    _dialog = dialog;
+    _owner = owner;
+    _currentEntry = nullptr;
+    _replies.clear();
+    _entryEnded = false;
+    if (owner) {
+        owner->setIsInConversation(true);
+    }
+    if (_ambientTrack) {
+        _ambientTrack->stop();
+        _ambientTrack.reset();
+    }
+    if (!dialog->ambientTrack.empty()) {
+        _ambientTrack = _game.playSoundCue("dialogambient", dialog->ambientTrack, std::nullopt, AudioType::Music, /*loop=*/true);
+    }
+    loadConversationBackground();
+    loadCameraModel();
+    onStart();
+}
+
+int Conversation::currentEntryIndex() const {
+    if (!_dialog || !_currentEntry || _dialog->entries.empty() || _currentEntry < _dialog->entries.data() ||
+        _currentEntry >= _dialog->entries.data() + _dialog->entries.size()) {
+        return -1;
+    }
+    return static_cast<int>(_currentEntry - _dialog->entries.data());
+}
+
+void Conversation::showReplicaEntry(int entry, const std::vector<int> &replies, bool entryEnded) {
+    if (!_replica || !_dialog || entry < 0 || entry >= static_cast<int>(_dialog->entries.size())) {
+        return;
+    }
+    bool newEntry = entry != currentEntryIndex();
+    if (newEntry) {
+        _currentEntry = &_dialog->getEntry(entry);
+        _placeableCamera.reset();
+        _entryEnded = false;
+        setMessage(_game.substituteCustomTokens(_currentEntry->text));
+    }
+    _replies.clear();
+    for (int index : replies) {
+        if (index >= 0 && index < static_cast<int>(_dialog->replies.size())) {
+            _replies.push_back(&_dialog->getReply(index));
+        }
+    }
+    _autoPickFirstReply = _replies.size() == 1ll && _replies.front()->text.empty();
+    refreshReplies();
+    if (newEntry) {
+        loadVoiceOver();
+        if (_dialog->cameraModel.empty()) {
+            _game.applyDialogVideoEffect(_currentEntry->camVidEffect);
+        }
+        onLoadEntry();
+    }
+    if (entryEnded && !_entryEnded) {
+        _entryEnded = true;
+        if (_currentVoice) {
+            _currentVoice->stop();
+            _currentVoice.reset();
+        }
+        onEntryEnded();
+    }
+}
+
+void Conversation::endReplica() {
+    if (!_replica) {
+        return;
+    }
+    ++_generation;
+    _ended = true;
+    _entryEnded = true;
+    _paused = false;
+    _placeableCamera.reset();
+    if (_currentVoice) {
+        _currentVoice->stop();
+        _currentVoice.reset();
+    }
+    _lipAnimation.reset();
+    _game.disableVideoEffect();
+    if (_ambientTrack) {
+        _game.fadeOutSoundCue(std::move(_ambientTrack), 0.5f);
+        _ambientTrack.reset();
+    }
+    if (_dialog) {
+        onFinish();
+    }
+    if (auto owner = _owner.resolve()) {
+        owner->setIsInConversation(false);
+    }
+    _replica = false;
+    if (_game.currentScreen() == Game::Screen::Conversation) {
+        _game.openInGame();
+    }
 }
 
 void Conversation::updateSimulation(float dt) {
@@ -770,6 +887,9 @@ CameraType Conversation::getCamera(int &cameraId) const {
     if (_placeableCamera) {
         cameraId = *_placeableCamera;
         return CameraType::Static;
+    }
+    if (!_dialog || !_currentEntry) {
+        return CameraType::Dialog; // a co-op replica before its first entry
     }
     std::string cameraModel(_dialog->cameraModel);
     if (!cameraModel.empty()) {

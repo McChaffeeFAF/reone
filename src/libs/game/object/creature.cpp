@@ -17,6 +17,8 @@
 
 #include "reone/game/object/creature.h"
 
+#include "reone/game/coopsession.h"
+
 #include "reone/game/d20/skills.h"
 
 #include <algorithm>
@@ -120,6 +122,16 @@ using namespace reone::script;
 namespace reone {
 
 namespace game {
+
+/**
+ * A companion a co-op client controls gets no party AI: no follow from its
+ * heartbeat, no combat orders from perception, attacks or round ends. Never
+ * true without a co-op host session.
+ */
+static bool coopPlayerControlled(const Creature &creature) {
+    auto *coop = creature.game().coop();
+    return coop && coop->isPlayerControlled(creature.id());
+}
 
 // ClassList/KnownList0 SpellFlags: the power is ready for use.
 static constexpr uint8_t kKnownSpellReady = 0x1;
@@ -2571,7 +2583,8 @@ void Creature::updateCombatHandover(float dt) {
     _autoCombatIdle = 0.0f;
     if (leader.get() == this) {
         runAutoCombatRound();
-    } else {
+    } else if (!coopPlayerControlled(*this)) {
+        // A companion a co-op player controls takes no AI combat orders.
         runEndRoundScript();
     }
 }
@@ -2763,7 +2776,7 @@ void Creature::playSound(SoundSetEntry entry, bool positional) {
 }
 
 void Creature::runAttackedScript(uint32_t attackerId) {
-    if (_onAttacked.empty()) {
+    if (_onAttacked.empty() || coopPlayerControlled(*this)) {
         return;
     }
     _game.scriptRunner().run(
@@ -2773,7 +2786,7 @@ void Creature::runAttackedScript(uint32_t attackerId) {
 }
 
 void Creature::runDamagedScript() {
-    if (_onDamaged.empty()) {
+    if (_onDamaged.empty() || coopPlayerControlled(*this)) {
         return;
     }
     _game.scriptRunner().run(
@@ -2886,7 +2899,7 @@ void Creature::runOnNotice(const Object &object, bool heard, bool seen) {
     // differently when an object is just "heard" assuming that it is not
     // "seen".
 
-    if (_onNotice.empty()) {
+    if (_onNotice.empty() || coopPlayerControlled(*this)) {
         return;
     }
 

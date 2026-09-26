@@ -26,6 +26,8 @@
 
 #include "reone/game/game.h"
 
+#include "reone/game/coopsession.h"
+
 #include <boost/format.hpp>
 
 #include "reone/audio/mixer.h"
@@ -312,6 +314,10 @@ bool Game::playNextQueuedMovie() {
 
 void Game::skipMovie() {
     if (!_movie) {
+        return;
+    }
+    if (_coop && _coop->isClient()) {
+        // Design item 7: only the host can skip.
         return;
     }
     if (!_movieSkippable) {

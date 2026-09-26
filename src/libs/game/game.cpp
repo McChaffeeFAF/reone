@@ -906,6 +906,11 @@ void Game::update(float frameTime) {
     if (_movie) {
         // Movies play on wall time and hold the simulation: no ticks accrue.
         updateMovie(frameDt);
+        if (_coop && _coop->isClient() && _movie) {
+            // A co-op client keeps reading the host's state: the host's skip
+            // (or its movie ending) is what ends this one.
+            _coop->clientTick(frameDt);
+        }
         return;
     }
     updateMusic(frameTime);
@@ -4198,6 +4203,9 @@ bool Game::startVideo(const std::string &name) {
 
     _movie = _services.resource.movies.get(name);
     _globalFade.setMovieOverride(static_cast<bool>(_movie));
+    if (_coop && _movie) {
+        _coop->onMovieStarted(name);
+    }
     _timingDiscontinuity = true;
     if (!_movie) {
         return false;
