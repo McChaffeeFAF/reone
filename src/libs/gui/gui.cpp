@@ -152,8 +152,75 @@ void GUI::scaleRelativeToCenter(Control &control) {
     control.setExtent(std::move(extent));
 }
 
+bool GUI::keepsAspect(const Control &control) const {
+    auto overridden = _keepsAspectByControlTag.find(control.tag());
+    if (overridden != _keepsAspectByControlTag.end()) {
+        return overridden->second;
+    }
+    const auto &extent = control.authoredExtent();
+    if (extent.width <= 0 || extent.height <= 0) {
+        return false;
+    }
+    // A vertical track (the alignment bar) is a picture of a bar.
+    if (control.controlType() == ControlType::Slider) {
+        return extent.height > extent.width;
+    }
+    // Small, roughly square or tall controls are pictures - portraits, item
+    // and menu icons, portrait frames, vertical gauges - whether their image
+    // is authored or set later. Wider or larger controls are frames, strips,
+    // lists, buttons and text, whose slices and text stretch cleanly.
+    static constexpr int kMaxPictureSize = 160;
+    float aspect = extent.width / static_cast<float>(extent.height);
+    return std::max(extent.width, extent.height) <= kMaxPictureSize && aspect >= 0.25f && aspect <= 1.67f;
+}
+
+void GUI::layoutWidescreen(Control &control) {
+    float sx = _options.width / static_cast<float>(_resolutionX);
+    float sy = _options.height / static_cast<float>(_resolutionY);
+    float s = std::min(sx, sy);
+    const auto &authored = control.authoredExtent();
+    auto group = _groupByControlTag.find(control.tag());
+    if (&control != &_rootControl->get() && group != _groupByControlTag.end()) {
+        // The group's authored bounds, from every member.
+        int left = authored.left, top = authored.top;
+        int right = authored.left + authored.width, bottom = authored.top + authored.height;
+        for (const auto &other : _controls) {
+            auto it = _groupByControlTag.find(other->tag());
+            if (it == _groupByControlTag.end() || it->second != group->second) {
+                continue;
+            }
+            const auto &e = other->authoredExtent();
+            left = std::min(left, e.left);
+            top = std::min(top, e.top);
+            right = std::max(right, e.left + e.width);
+            bottom = std::max(bottom, e.top + e.height);
+        }
+        float groupX = 0.5f * (left + right);
+        float groupY = 0.5f * (top + bottom);
+        control.setExtent({static_cast<int>(groupX * sx + (authored.left - groupX) * s),
+                           static_cast<int>(groupY * sy + (authored.top - groupY) * s),
+                           static_cast<int>(authored.width * s),
+                           static_cast<int>(authored.height * s)});
+        control.setPresentationScale(s);
+        return;
+    }
+    if (&control == &_rootControl->get() || !keepsAspect(control)) {
+        control.stretch(sx, sy);
+        return;
+    }
+    float centerX = (authored.left + 0.5f * authored.width) * sx;
+    float centerY = (authored.top + 0.5f * authored.height) * sy;
+    int width = static_cast<int>(authored.width * s);
+    int height = static_cast<int>(authored.height * s);
+    control.setExtent({static_cast<int>(centerX - 0.5f * width), static_cast<int>(centerY - 0.5f * height), width, height});
+    control.setPresentationScale(s);
+}
+
 void GUI::applyControlLayout(Control &control) {
     switch (controlScaling(control)) {
+    case ScalingMode::Widescreen:
+        layoutWidescreen(control);
+        break;
     case ScalingMode::PositionRelativeToCenter:
         if (&control != &_rootControl->get()) {
             positionRelativeToCenter(control);

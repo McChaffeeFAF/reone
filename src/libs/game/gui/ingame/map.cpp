@@ -37,6 +37,9 @@ static constexpr int kStrRefMapNote = 349;
 
 void MapMenu::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
+    // The area map is a picture: it keeps its aspect on a wide screen.
+    _gui->setControlKeepsAspect("LBL_Map", true);
+    _gui->refreshLayout();
     bindControls();
 
     _controls.BTN_RETURN->setDisabled(true);

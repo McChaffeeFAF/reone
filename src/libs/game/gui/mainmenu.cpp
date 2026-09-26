@@ -115,6 +115,12 @@ void MainMenu::preload(IGUI &gui) {
 }
 
 void MainMenu::onGUILoaded() {
+    // On a wide screen the logos keep their aspect; the stage, the buttons
+    // and the module list stretch.
+    for (auto tag : {"LBL_GAMELOGO", "LBL_BW", "LBL_LUCAS"}) {
+        _gui->setControlKeepsAspect(tag, true);
+    }
+    _gui->refreshLayout();
     bindControls();
 
     if (_theme) {

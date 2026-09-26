@@ -77,7 +77,10 @@ public:
             generated::GUI_CONTROLS definition;
             definition.CONTROLTYPE = static_cast<int>(entry.type);
             definition.TAG = entry.tag;
-            definition.EXTENT = {entry.extent.left, entry.extent.top, entry.extent.width, entry.extent.height};
+            definition.EXTENT.LEFT = entry.extent.left;
+            definition.EXTENT.TOP = entry.extent.top;
+            definition.EXTENT.WIDTH = entry.extent.width;
+            definition.EXTENT.HEIGHT = entry.extent.height;
             definition.HILIGHT.emplace();
             auto control = std::shared_ptr<Control>(gui->newControl(entry.type, entry.tag));
             control->load(definition);
@@ -226,4 +229,73 @@ TEST_F(P3Menus, vertical_slider_moves_along_its_height) {
     slider.setExtent({0, 0, 200, 20});
     EXPECT_FALSE(slider.isVertical());
     EXPECT_FLOAT_EQ(slider.valueAt(0), slider.valueAt(0, 15));
+}
+
+// Item 25: K2 menus fill a wide screen (Widescreen mode).
+TEST_F(P3Menus, widescreen_stretches_frames_and_keeps_pictures) {
+    auto &graphics = engine.options().graphics;
+    auto saved = std::make_pair(graphics.width, graphics.height);
+    GUI gui(graphics, engine.sceneModule().graphs(), engine.graphicsModule().services(),
+            engine.resourceModule().services());
+    gui.setResolution(800, 600);
+    gui.setScaling(IGUI::ScalingMode::Widescreen);
+    auto extent = Gff::Builder().field(Gff::Field::newInt("WIDTH", 800)).field(Gff::Field::newInt("HEIGHT", 600)).build();
+    auto root = Gff::Builder()
+                    .field(Gff::Field::newInt("CONTROLTYPE", static_cast<int>(ControlType::Panel)))
+                    .field(Gff::Field::newCExoString("TAG", "ROOT"))
+                    .field(Gff::Field::newStruct("EXTENT", extent))
+                    .field(Gff::Field::newStruct("BORDER", Gff::Builder().build()))
+                    .build();
+    graphics.width = 1920;
+    graphics.height = 1080;
+    gui.load(*root);
+    auto add = [&](const char *tag, ControlType type, Control::Extent authored) {
+        generated::GUI_CONTROLS definition;
+        definition.CONTROLTYPE = static_cast<int>(type);
+        definition.TAG = tag;
+        definition.EXTENT.LEFT = authored.left;
+        definition.EXTENT.TOP = authored.top;
+        definition.EXTENT.WIDTH = authored.width;
+        definition.EXTENT.HEIGHT = authored.height;
+        auto control = std::shared_ptr<Control>(gui.newControl(type, tag));
+        control->load(definition);
+        gui.addControlToBack(control, IGUI::ControlCoordinates::Authored);
+        return control;
+    };
+    auto bar = add("LBL_BAR1", ControlType::Label, {61, 105, 678, 14});
+    auto portrait = add("LBL_CHAR0", ControlType::Label, {118, 135, 80, 80});
+    auto alignment = add("SLD_ALIGN", ControlType::Slider, {96, 190, 64, 256});
+    auto logo = add("LBL_GAMELOGO", ControlType::Label, {310, 0, 330, 330});
+
+    // The root fills the screen; a strip stretches on each axis.
+    EXPECT_NEAR(1920, gui.rootControl().extent().width, 1);
+    EXPECT_NEAR(1080, gui.rootControl().extent().height, 1);
+    EXPECT_NEAR(146, bar->extent().left, 1);
+    EXPECT_NEAR(1627, bar->extent().width, 1);
+    EXPECT_NEAR(189, bar->extent().top, 1);
+    // A portrait keeps its aspect at the limiting-axis size, on its place.
+    EXPECT_NEAR(144, portrait->extent().width, 1);
+    EXPECT_NEAR(144, portrait->extent().height, 1);
+    EXPECT_NEAR(307, portrait->extent().left, 1);
+    EXPECT_NEAR(243, portrait->extent().top, 1);
+    // So does a vertical track.
+    EXPECT_NEAR(115, alignment->extent().width, 1);
+    EXPECT_NEAR(460, alignment->extent().height, 1);
+    // A large picture stretches unless its screen says otherwise.
+    EXPECT_NEAR(792, logo->extent().width, 1);
+    gui.setControlKeepsAspect("LBL_GAMELOGO", true);
+    gui.refreshLayout();
+    EXPECT_NEAR(594, logo->extent().width, 1);
+    EXPECT_NEAR(594, logo->extent().height, 1);
+
+    // At the authored aspect the layout is the uniform scaled one.
+    graphics.width = 1600;
+    graphics.height = 1200;
+    gui.refreshLayout();
+    EXPECT_NEAR(236, portrait->extent().left, 1);
+    EXPECT_NEAR(160, portrait->extent().width, 1);
+    EXPECT_NEAR(1356, bar->extent().width, 1);
+
+    graphics.width = saved.first;
+    graphics.height = saved.second;
 }
