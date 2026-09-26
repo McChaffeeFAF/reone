@@ -685,11 +685,11 @@ TEST(CoopEnemyScaling, follows_the_design_steps_per_player) {
     EXPECT_TRUE(near(1.05f, coopEnemyScale(2).damage));
     EXPECT_TRUE(near(2.0f, coopEnemyScale(3).hp));
     EXPECT_TRUE(near(1.10f, coopEnemyScale(3).damage));
-    EXPECT_TRUE(near(2.25f, coopEnemyScale(4).hp));
+    EXPECT_TRUE(near(2.05f, coopEnemyScale(4).hp));
     EXPECT_TRUE(near(1.125f, coopEnemyScale(4).damage));
-    EXPECT_TRUE(near(3.25f, coopEnemyScale(8).hp));
+    EXPECT_TRUE(near(2.25f, coopEnemyScale(8).hp));
     EXPECT_TRUE(near(1.225f, coopEnemyScale(8).damage));
-    EXPECT_TRUE(near(3.25f, coopEnemyScale(12).hp)) << "capped at 8 players";
+    EXPECT_TRUE(near(2.25f, coopEnemyScale(12).hp)) << "capped at 8 players";
     EXPECT_TRUE(near(1.0f, coopEnemyScale(3, 0.0f).hp)) << "the host turned it off";
     EXPECT_TRUE(near(1.5f, coopEnemyScale(3, 0.5f).hp));
 }

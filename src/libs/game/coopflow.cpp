@@ -116,7 +116,8 @@ CoopEnemyScale coopEnemyScale(int players, float strength) {
     int players8 = std::min(players, 8);
     int early = std::min(players8, 3) - 1; // players 2-3
     int late = std::max(players8 - 3, 0);  // players 4-8
-    scale.hp = 1.0f + strength * (0.5f * early + 0.25f * late);
+    // Owner, 2026-09-26: x2.0 at 3 players, x2.25 at 8 (+5% for each of players 4-8).
+    scale.hp = 1.0f + strength * (0.5f * early + 0.05f * late);
     scale.damage = 1.0f + strength * (0.05f * early + 0.025f * late);
     return scale;
 }
