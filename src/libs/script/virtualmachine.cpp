@@ -24,6 +24,7 @@
 #include "reone/script/routines.h"
 #include "reone/script/variable.h"
 #include "reone/system/logger.h"
+#include "reone/system/frameperf.h"
 #include "reone/system/logutil.h"
 
 namespace reone {
@@ -220,6 +221,8 @@ void VirtualMachine::logJump(JumpType type) {
 }
 
 int VirtualMachine::run() {
+    frameperf::Scope perfScope(frameperf::Phase::Script);
+    frameperf::countScriptRun();
     uint32_t insOff = kStartInstructionOffset;
 
     if (_context->savedState) {

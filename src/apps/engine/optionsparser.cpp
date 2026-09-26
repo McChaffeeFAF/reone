@@ -99,6 +99,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("winscale", value<int>()->default_value(options->graphics.winScale), "window scale")                                   //
         ("fullscreen", value<bool>()->default_value(options->graphics.fullscreen), "enable fullscreen")                         //
         ("headless", value<bool>()->default_value(false), "never show the window; for scripted batch runs")                     //
+        ("run-unfocused", value<bool>()->default_value(false), "keep running while the window is not focused")                  //
         ("vsync", value<bool>()->default_value(options->graphics.vsync), "enable v-sync")                                       //
         ("grass", value<bool>()->default_value(options->graphics.grass), "enable grass")                                        //
         ("shadows", value<bool>()->default_value(options->graphics.shadows), "enable shadows")                                  //
@@ -235,6 +236,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->game.pauseInMenus = vars["pause-in-menus"].as<bool>();
     options->game.friendlyCollisionOff = vars["friendly-collision-off"].as<bool>();
     options->headlessFrameTime = parseFrameTime(vars["headless-frametime"].as<std::string>());
+    options->runUnfocused = vars["run-unfocused"].as<bool>();
     if (options->controlPort < 0 || options->controlPort > 65535) {
         throw std::invalid_argument("control-port must be between 0 and 65535");
     }

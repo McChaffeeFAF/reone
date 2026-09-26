@@ -21,6 +21,7 @@
 #include "reone/audio/format/mp3reader.h"
 #include "reone/audio/format/wavreader.h"
 #include "reone/resource/resources.h"
+#include "reone/system/frameperf.h"
 #include "reone/system/stream/memoryinput.h"
 
 using namespace reone::audio;
@@ -48,23 +49,87 @@ std::optional<Resource> AudioClips::findClipData(const std::string &resRef, ResT
     return _resources.find(id);
 }
 
+namespace {
+
+std::shared_ptr<AudioClip> decodeMp3(ByteBuffer &data) {
+    auto stream = MemoryInputStream(data);
+    auto reader = Mp3Reader();
+    reader.load(stream);
+    return reader.stream();
+}
+
+std::shared_ptr<AudioClip> decodeWav(ByteBuffer &data) {
+    auto stream = MemoryInputStream(data);
+    auto mp3ReaderFactory = Mp3ReaderFactory();
+    auto reader = WavReader(stream, mp3ReaderFactory);
+    reader.load();
+    return reader.stream();
+}
+
+} // namespace
+
+std::shared_ptr<AudioClip> AudioClips::get(const std::string &key) {
+    auto maybeObject = _objects.find(key);
+    if (maybeObject != _objects.end()) {
+        return maybeObject->second;
+    }
+    std::shared_ptr<AudioClip> object;
+    auto decoding = _decoding.find(key);
+    if (decoding != _decoding.end()) {
+        // Asked for synchronously while a background decode runs: wait for it.
+        object = decoding->second.get();
+        _decoding.erase(decoding);
+    } else {
+        object = doGet(key);
+    }
+    return _objects.insert(make_pair(key, std::move(object))).first->second;
+}
+
+std::shared_ptr<AudioClip> AudioClips::getInBackground(const std::string &key, bool &pending) {
+    pending = false;
+    auto maybeObject = _objects.find(key);
+    if (maybeObject != _objects.end()) {
+        return maybeObject->second;
+    }
+    auto decoding = _decoding.find(key);
+    if (decoding == _decoding.end()) {
+        // The archive read stays here (the resource containers are not
+        // thread-safe); only the decode, a whole music track through libmad
+        // (hundreds of milliseconds), moves to a worker.
+        std::future<std::shared_ptr<AudioClip>> future;
+        if (auto mp3 = findClipData(key, ResType::Mp3)) {
+            future = std::async(std::launch::async, [data = std::move(mp3->data)]() mutable {
+                return decodeMp3(data);
+            });
+        } else if (auto wav = findClipData(key, ResType::Wav)) {
+            future = std::async(std::launch::async, [data = std::move(wav->data)]() mutable {
+                return decodeWav(data);
+            });
+        } else {
+            return _objects.insert(make_pair(key, nullptr)).first->second;
+        }
+        decoding = _decoding.emplace(key, std::move(future)).first;
+    }
+    if (decoding->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        pending = true;
+        return nullptr;
+    }
+    auto clip = decoding->second.get();
+    _decoding.erase(decoding);
+    return _objects.insert(make_pair(key, std::move(clip))).first->second;
+}
+
 std::shared_ptr<AudioClip> AudioClips::doGet(std::string resRef) {
+    frameperf::Scope perfScope(frameperf::Phase::Resource, resRef);
     std::shared_ptr<AudioClip> clip;
     auto m3pRes = findClipData(resRef, ResType::Mp3);
     if (m3pRes) {
-        auto stream = MemoryInputStream(m3pRes->data);
-        auto reader = Mp3Reader();
-        reader.load(stream);
-        clip = reader.stream();
+        clip = decodeMp3(m3pRes->data);
     }
     if (!clip) {
         auto wavRes = findClipData(resRef, ResType::Wav);
         if (wavRes) {
-            auto stream = MemoryInputStream(wavRes->data);
-            auto mp3ReaderFactory = Mp3ReaderFactory();
-            auto reader = WavReader(stream, mp3ReaderFactory);
-            reader.load();
-            clip = reader.stream();
+            clip = decodeWav(wavRes->data);
         }
     }
     return clip;

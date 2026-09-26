@@ -72,6 +72,12 @@ struct Options {
      */
     float headlessFrameTime {1.0f / 60.0f};
 
+    /**
+     * Keep running while the window is not focused, instead of idling. For
+     * windowed scripted runs (frame-time measurement) behind other windows.
+     */
+    bool runUnfocused {false};
+
     std::unique_ptr<game::OptionsView> toView() {
         return std::make_unique<game::OptionsView>(game, graphics, audio);
     }

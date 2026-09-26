@@ -17,6 +17,7 @@
 
 #include "reone/resource/provider/models.h"
 
+#include "reone/system/frameperf.h"
 #include "reone/system/renderdiag.h"
 
 #include "reone/graphics/format/mdlmdxreader.h"
@@ -52,6 +53,8 @@ std::shared_ptr<Model> Models::get(const std::string &resRef) {
 }
 
 std::shared_ptr<Model> Models::doGet(const std::string &resRef) {
+    std::string perfName = resRef + ".mdl";
+    frameperf::Scope perfScope(frameperf::Phase::Resource, perfName);
     debug("Load model " + resRef, LogChannel::Graphics);
 
     auto mdlRes = _resources.find(ResourceId(resRef, ResType::Mdl));

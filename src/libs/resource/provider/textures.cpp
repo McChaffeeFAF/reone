@@ -17,6 +17,7 @@
 
 #include "reone/resource/provider/textures.h"
 
+#include "reone/system/frameperf.h"
 #include "reone/system/renderdiag.h"
 
 #include "reone/graphics/format/curreader.h"
@@ -50,17 +51,21 @@ std::shared_ptr<Texture> Textures::get(const std::string &resRef, TextureUsage u
     if (resRef.empty() || resRef == "null" || resRef == "NULL" || resRef == "****") {
         return nullptr;
     }
-    auto maybeTexture = _cache.find(resRef);
+    // The cache is keyed lower case, so look up lower case too: a mixed-case
+    // name (environment maps named in material data, for one) used to miss
+    // every time and reload and re-decode the texture on the main thread.
+    std::string lcResRef(boost::to_lower_copy(resRef));
+    auto maybeTexture = _cache.find(lcResRef);
     if (maybeTexture != _cache.end()) {
         return maybeTexture->second;
     }
-    std::string lcResRef(boost::to_lower_copy(resRef));
     auto inserted = _cache.insert(std::make_pair(lcResRef, doGet(lcResRef, usage)));
 
     return inserted.first->second;
 }
 
 std::shared_ptr<Texture> Textures::doGet(const std::string &resRef, TextureUsage usage) {
+    frameperf::Scope perfScope(frameperf::Phase::Resource, resRef);
     std::shared_ptr<Texture> texture;
     std::optional<Texture::Features> features;
 

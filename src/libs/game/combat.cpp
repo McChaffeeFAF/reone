@@ -40,6 +40,10 @@ static constexpr float kRoundDuration = 3.0f;
 static constexpr float kDeactivateDelay = 8.0f;
 static constexpr float kMaxAttackRange = 20.0f;
 static constexpr float kAttackTargetSearchPadding = 2.0f;
+// Round time is a float sum of tick lengths: 90 ticks of 1/30 s come out a
+// hair under 3 s. Reaching a boundary within this counts as reaching it, so a
+// round is exactly 90 ticks and its reply starts on tick 45, not a tick later.
+static constexpr float kRoundTimeEpsilon = 1e-4f;
 
 static bool isUnavailableAttackTarget(const Creature &creature) {
     return creature.isDead() || creature.isTemporarilyDead();
@@ -119,7 +123,7 @@ static void recordCombatAction(
 }
 
 static bool isRoundPastFirstAttack(float time) {
-    return time >= 0.5f * kRoundDuration;
+    return time + kRoundTimeEpsilon >= 0.5f * kRoundDuration;
 }
 
 static float getAttackTargetSearchRange(const Creature &attacker) {
@@ -364,7 +368,7 @@ void Combat::updateRound(CombatRound &round, float dt) {
         return;
     }
     case CombatRound::SecondAction: {
-        if (round.time >= kRoundDuration) {
+        if (round.time + kRoundTimeEpsilon >= kRoundDuration) {
             round.state = CombatRound::Finished;
             finishRound(round);
         }

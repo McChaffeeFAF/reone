@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include "reone/system/frameperf.h"
+
 namespace reone {
 
 template <class Key, class Value, class Comparer = std::less<Key>>
@@ -31,7 +33,12 @@ public:
         if (it != _items.end()) {
             return it->second;
         }
-        auto [inserted, _] = _items.insert(std::make_pair(std::move(key), valueFactory()));
+        std::shared_ptr<Value> value;
+        {
+            frameperf::Scope scope(frameperf::Phase::Resource);
+            value = valueFactory();
+        }
+        auto [inserted, _] = _items.insert(std::make_pair(std::move(key), std::move(value)));
         return inserted->second;
     }
 
