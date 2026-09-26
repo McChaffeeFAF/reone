@@ -23,6 +23,7 @@
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object/door.h"
+#include "reone/game/object/placeable.h"
 #include "reone/game/reputes.h"
 #include "reone/scene/di/services.h"
 #include "reone/scene/graphs.h"
@@ -457,11 +458,14 @@ void Combat::finishRound(CombatRound &round) {
         std::shared_ptr<Module> module = _game.module();
 
         std::shared_ptr<Object> target = action.target.resolve();
-        if (auto door = target ? dyn_cast<Door>(target) : nullptr) {
-            // Bashing: the leader goes on hitting a locked door until it
-            // breaks or the player gives another order.
-            if (isa<AttackObjectAction>(action.action.get()) && leader->getCurrentAction() == action.action &&
-                canBashDoor(*door, *leader, _services.game.reputes)) {
+        auto door = target ? dyn_cast<Door>(target) : nullptr;
+        auto placeable = target ? dyn_cast<Placeable>(target) : nullptr;
+        if (door || placeable) {
+            // Bashing: the leader goes on hitting a locked door or container
+            // until it breaks or the player gives another order.
+            bool bashable = door ? canBashDoor(*door, *leader, _services.game.reputes)
+                                 : canBashPlaceable(*placeable, *leader, _services.game.reputes);
+            if (isa<AttackObjectAction>(action.action.get()) && leader->getCurrentAction() == action.action && bashable) {
                 leader->addAction(_game.newAction<AttackObjectAction>(std::move(target)));
             }
             continue;

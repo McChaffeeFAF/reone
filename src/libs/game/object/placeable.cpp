@@ -17,6 +17,9 @@
 
 #include "reone/game/object/placeable.h"
 
+#include "reone/game/object/creature.h"
+#include "reone/game/reputes.h"
+
 #include <algorithm>
 #include <limits>
 
@@ -404,6 +407,17 @@ void Placeable::updateTransform() {
     if (_walkmesh) {
         _walkmesh->setLocalTransform(_transform);
     }
+}
+
+bool canBashPlaceable(const Placeable &placeable, const Creature &actor, const IReputes &reputes) {
+    return placeable.hasInventory() &&
+           placeable.isLocked() &&
+           placeable.isSelectable() &&
+           !placeable.isDead() &&
+           !placeable.plotFlag() &&
+           !placeable.isNotBlastable() &&
+           reputes.getIsEnemy(actor.reputationFaction(), placeable.faction()) &&
+           (placeable.hitPoints() > 0 || placeable.currentHitPoints() > 0);
 }
 
 } // namespace game

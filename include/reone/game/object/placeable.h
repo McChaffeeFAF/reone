@@ -27,6 +27,9 @@ namespace reone {
 
 namespace game {
 
+class Creature;
+class IReputes;
+
 /** Model animation for a utp AnimationState (0-5) and Open flag. */
 const char *placeableStateAnimation(int animationState, bool open);
 
@@ -208,6 +211,9 @@ private:
 
     void updateTransform() override;
 };
+
+/** A locked, breakable container the actor may attack to open. */
+bool canBashPlaceable(const Placeable &placeable, const Creature &actor, const IReputes &reputes);
 
 } // namespace game
 

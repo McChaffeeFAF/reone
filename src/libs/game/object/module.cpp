@@ -62,17 +62,6 @@ static bool canUseSecurityOnPlaceable(const Placeable &placeable, const Creature
            actor.attributes().hasSkill(SkillType::Security);
 }
 
-static bool canBashPlaceable(const Placeable &placeable, const Creature &actor, const IReputes &reputes) {
-    return placeable.hasInventory() &&
-           placeable.isLocked() &&
-           placeable.isSelectable() &&
-           !placeable.isDead() &&
-           !placeable.plotFlag() &&
-           !placeable.isNotBlastable() &&
-           reputes.getIsEnemy(actor.reputationFaction(), placeable.faction()) &&
-           (placeable.hitPoints() > 0 || placeable.currentHitPoints() > 0);
-}
-
 void Module::load(std::string name, const Gff &ifo, bool restoreSavedWorld) {
     auto parsed = resource::generated::parseIFO(ifo);
     if (parsed.Mod_Entry_Area.empty()) {
