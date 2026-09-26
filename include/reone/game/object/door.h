@@ -115,6 +115,15 @@ public:
     void runClosedScript(uint32_t closerId);
     /** A party member who set out to open the door reached it: OnClick. */
     void runClickScript(uint32_t clickerId);
+
+    /**
+     * The party leader tried to use this transition door while it was shut
+     * and locked. If the door opens within a few seconds (typically its
+     * OnFailToOpen script opens it for a disguised party), the leader goes on
+     * through it, as the leader's retail walk to the door would.
+     */
+    void setPendingTransitionUse(uint32_t userId);
+    uint32_t pendingTransitionUse() const { return _pendingTransitionUser; }
     bool hasClickScript() const { return !_onClick.empty(); }
     /** A creature's physical attack against the door was resolved. */
     void runMeleeAttackedScript(uint32_t attackerId);
@@ -220,6 +229,8 @@ private:
      * which is what stops the superseded transition from ever completing.
      */
     DoorTransition _transition {DoorTransition::None};
+    uint32_t _pendingTransitionUser {0};
+    float _pendingTransitionTimeout {0.0f};
 
     void runDamagedScript();
     void runDeathScript();
@@ -235,6 +246,7 @@ private:
     void enableStateWalkmeshes();
     void beginTransition(DoorTransition transition);
     void finishTransition();
+    void updatePendingTransitionUse(float dt);
     bool isTransitionComplete() const;
     static const char *transitionAnimation(DoorTransition transition);
     static DoorState transitionTarget(DoorTransition transition);

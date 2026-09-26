@@ -700,18 +700,24 @@ void Module::onCreatureClick(const std::shared_ptr<Creature> &creature) {
 void Module::onDoorClick(const std::shared_ptr<Door> &door) {
     if (!door->linkedToModule().empty() && door->getOnOpen().empty()) {
         std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
-        if (door->isLocked()) {
+        // Retail checks the lock only on a shut door. An open transition door
+        // is used as it stands, locked or not: a fail-to-open script may have
+        // opened it without unlocking it (the Taris elevator in a disguise).
+        bool shut = !door->isOpen() || door->isOpening();
+        if (shut && door->isLocked()) {
             tryUnlockDoorWithKey(_game, *door, *partyLeader, _game.party());
         }
-        if (door->isLocked()) {
+        if (shut && door->isLocked()) {
+            door->setPendingTransitionUse(partyLeader->id());
             door->onFailToOpen(*partyLeader);
             return;
         }
-        // Co-op: the exit starts the party's ready check.
-        if (auto *coop = _game.coop(); coop && coop->interceptTransition(door->linkedToModule(), door->linkedTo(), 0, partyLeader->id())) {
+        if (door->isOpening()) {
+            // Unlocked but still swinging open: go through once it is open.
+            door->setPendingTransitionUse(partyLeader->id());
             return;
         }
-        _game.scheduleModuleTransition(door->linkedToModule(), door->linkedTo());
+        useTransitionDoor(door, partyLeader);
         return;
     }
     if (!door->isOpen()) {
@@ -719,6 +725,17 @@ void Module::onDoorClick(const std::shared_ptr<Door> &door) {
         partyLeader->clearAllActions();
         partyLeader->addAction(_game.newAction<OpenDoorAction>(door));
     }
+}
+
+void Module::useTransitionDoor(const std::shared_ptr<Door> &door, const std::shared_ptr<Creature> &user) {
+    if (!door || !user || door->linkedToModule().empty()) {
+        return;
+    }
+    // Co-op: the exit starts the party's ready check.
+    if (auto *coop = _game.coop(); coop && coop->interceptTransition(door->linkedToModule(), door->linkedTo(), 0, user->id())) {
+        return;
+    }
+    _game.scheduleModuleTransition(door->linkedToModule(), door->linkedTo());
 }
 
 void Module::onPlaceableClick(const std::shared_ptr<Placeable> &placeable) {

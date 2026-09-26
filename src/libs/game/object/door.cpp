@@ -39,6 +39,8 @@
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/object/module.h"
+#include "reone/game/party.h"
 #include "reone/game/reputes.h"
 
 using namespace reone::graphics;
@@ -49,6 +51,12 @@ using namespace reone::script;
 namespace reone {
 
 namespace game {
+
+// How long a leader's try at a locked transition door stays good for: long
+// enough for a fail-to-open script to open the door (next update, plus the
+// opening animation), short enough that a much later opening does not move
+// the party unasked.
+static constexpr float kPendingTransitionUseSeconds = 5.0f;
 
 void Door::deserialize(
     const resource::Gff &gff,
@@ -389,6 +397,34 @@ void Door::update(float dt) {
 
     if (_transition != DoorTransition::None && isTransitionComplete()) {
         finishTransition();
+    }
+    updatePendingTransitionUse(dt);
+}
+
+void Door::setPendingTransitionUse(uint32_t userId) {
+    _pendingTransitionUser = userId;
+    _pendingTransitionTimeout = kPendingTransitionUseSeconds;
+}
+
+void Door::updatePendingTransitionUse(float dt) {
+    if (!_pendingTransitionUser) {
+        return;
+    }
+    _pendingTransitionTimeout -= dt;
+    if (isClosing() || _pendingTransitionTimeout <= 0.0f || _linkedToModule.empty()) {
+        _pendingTransitionUser = 0;
+        return;
+    }
+    if (!isOpen() || isOpening()) {
+        return;
+    }
+    uint32_t userId = _pendingTransitionUser;
+    _pendingTransitionUser = 0;
+    auto module = _game.module();
+    auto self = _game.getObjectById<Door>(_id);
+    auto user = _game.getObjectById<Creature>(userId);
+    if (module && self && user && user == _game.party().getLeader()) {
+        module->useTransitionDoor(self, user);
     }
 }
 

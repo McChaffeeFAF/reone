@@ -215,6 +215,12 @@ public:
      */
     void onObjectClick(const std::shared_ptr<Object> &object);
 
+    /**
+     * The party leader goes through a transition door: in co-op this starts
+     * the ready check, otherwise the module transition is scheduled.
+     */
+    void useTransitionDoor(const std::shared_ptr<Door> &door, const std::shared_ptr<Creature> &user);
+
     const std::string &name() const { return _name; }
 
     /**
