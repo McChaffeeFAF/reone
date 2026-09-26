@@ -142,7 +142,14 @@ void MainMenu::onGUILoaded() {
     _controls.LBL_NEWCONTENT->setVisible(false);
     _controls.LBL_BW->setVisible(false);
     _controls.LBL_LUCAS->setVisible(false);
-    _controls.BTN_MOVIES->setDisabled(true);
+    // Co-op (CO-OP_DESIGN.md, "Menus") takes the Movies slot, between Load
+    // Game and Options: this engine has no movie browser, so the slot was a
+    // disabled button.
+    _controls.BTN_MOVIES->setTextMessage("Co-op");
+    _controls.BTN_MOVIES->setDisabled(false);
+    _controls.BTN_MOVIES->setOnClick([this]() {
+        openCoop();
+    });
     _controls.BTN_OPTIONS->setOnClick([this]() {
         openOptions();
     });
@@ -345,6 +352,29 @@ void MainMenu::openOptions() {
     _optionsPanels.open(guiResRef("optionsmain"));
 }
 
+PresentationGUI *MainMenu::inputPage() {
+    if (_coopMenu && _coopMenu->isOpen()) {
+        return _coopMenu->inputPage();
+    }
+    return this;
+}
+
+void MainMenu::openCoop() {
+    if (!_coopMenu) {
+        auto menu = std::make_unique<CoopMenu>(_game, _services, CoopMenu::Place::MainMenu);
+        try {
+            menu->init();
+        } catch (const std::exception &e) {
+            warn(std::string("Co-op screen did not load: ") + e.what());
+            return;
+        }
+        menu->setHostActions([this]() { startNewGame(selectedCampaign()); },
+                             [this]() { openLoadGame(selectedCampaign()); });
+        _coopMenu = std::move(menu);
+    }
+    _coopMenu->open();
+}
+
 bool MainMenu::handle(const input::Event &event) {
     // Any input holds off the idle theme rotation.
     _themeFade.resetIdle();
@@ -352,12 +382,15 @@ bool MainMenu::handle(const input::Event &event) {
         _optionsPanels.handle(event);
         return true;
     }
+    if (_coopMenu && _coopMenu->isOpen()) {
+        return _coopMenu->handle(event);
+    }
     return GameGUI::handle(event);
 }
 
 void MainMenu::update(float dt) {
     if (_theme) {
-        bool idleMenu = !_optionsPanels.isOpen() &&
+        bool idleMenu = !_optionsPanels.isOpen() && !(_coopMenu && _coopMenu->isOpen()) &&
                         !(_controls.LB_MODULES && _controls.LB_MODULES->isVisible());
         bool rotate = idleMenu && _game.menuThemeMode() == MenuThemeMode::Rotate;
         if (_themeFade.update(dt, rotate)) {
@@ -368,12 +401,20 @@ void MainMenu::update(float dt) {
         _optionsPanels.update(dt);
         return;
     }
+    if (_coopMenu && _coopMenu->isOpen()) {
+        _coopMenu->update(dt);
+        return;
+    }
     GameGUI::update(dt);
 }
 
 void MainMenu::render() {
     if (_optionsPanels.isOpen()) {
         _optionsPanels.render();
+        return;
+    }
+    if (_coopMenu && _coopMenu->isOpen()) {
+        _coopMenu->render();
         return;
     }
     GameGUI::render();

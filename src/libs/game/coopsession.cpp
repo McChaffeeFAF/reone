@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <random>
 
 #include <boost/algorithm/string.hpp>
 
@@ -13,6 +14,7 @@
 #include "reone/game/coopreplication.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/computer.h"
+#include "reone/game/gui/confirmpopup.h"
 #include "reone/game/gui/container.h"
 #include "reone/game/gui/conversation.h"
 #include "reone/game/gui/dialog.h"
@@ -28,6 +30,7 @@
 #include "reone/game/script/runner.h"
 #include "reone/game/visualeffects.h"
 #include "reone/net/fingerprint.h"
+#include "reone/net/joincode.h"
 #include "reone/resource/dialog.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/dialogs.h"
@@ -97,12 +100,8 @@ CoopSession::CoopSession(Game &game, CoopConfig config, std::unique_ptr<ITranspo
     _game(game),
     _config(std::move(config)),
     _transport(std::move(transport)) {
-    // MVP: every join is accepted. The hook is where the host's
-    // "<name> wants to join as <companion>" Accept/Decline prompt goes.
-    _approver = [](const CoopJoinRequest &request) {
-        info("Co-op: auto-accepting " + request.playerName + " as " + request.companionTag);
-        return true;
-    };
+    // Joins wait for the host's Accept / Decline when askToJoin is on
+    // (hostPromptJoin); setJoinApprover replaces that with a rule.
     if (isClient()) {
         // A client never runs game scripts: the host owns every story decision.
         _game.scriptRunner().setSuppressed(true);
@@ -130,6 +129,13 @@ CoopSession::~CoopSession() {
             projectile.projectile->reset();
         }
     }
+    if (isClient()) {
+        // Back to single-player: the game's own scripts run again.
+        _game.scriptRunner().setSuppressed(false);
+    }
+    if (_joinPromptClient && _game._confirmPopup && _game._confirmPopup->isVisible()) {
+        _game._confirmPopup->hide();
+    }
 }
 
 void CoopSession::send(ConnectionId connection, const std::vector<uint8_t> &data) {
@@ -141,6 +147,9 @@ void CoopSession::send(ConnectionId connection, const std::vector<uint8_t> &data
 // Network
 
 void CoopSession::pollNetwork() {
+    if (isClient() && _clientState == ClientState::Reconnecting) {
+        clientUpdateReconnect();
+    }
     if (!_transport) {
         return;
     }
@@ -173,31 +182,131 @@ void CoopSession::pollNetwork() {
             case TransportEventType::Connected: {
                 _hostConnection = event.connection;
                 _clientState = ClientState::Handshaking;
-                Hello hello;
-                hello.build = _config.build;
-                hello.mode = _config.mode;
-                hello.playerName = _config.playerName;
-                hello.k1 = _config.k1;
-                hello.k2 = _config.k2;
-                send(_hostConnection, encode(hello));
+                clientSendHello();
                 info("Co-op: connected to host " + event.reason + "; handshaking");
                 break;
             }
             case TransportEventType::Disconnected:
-                if (_clientState != ClientState::Rejected) {
-                    _clientState = ClientState::Disconnected;
-                }
-                _disconnectReason = event.reason;
-                _hostConnection = 0;
-                warn("Co-op: disconnected from host: " + event.reason);
+                clientHandleDisconnect(event.reason);
                 break;
             case TransportEventType::Message:
                 _bytesReceived += event.data.size();
                 clientHandleMessage(event.data);
                 break;
             }
+            if (_clientState == ClientState::Reconnecting && !_transport) {
+                break; // the transport is gone; the rest of its events with it
+            }
         }
     }
+    if (isHost()) {
+        hostResendSnapshots();
+        hostPromptJoin();
+    } else if (_everJoined && !_lostShown && showsPrompts() &&
+               (_clientState == ClientState::Disconnected || _clientState == ClientState::Rejected) &&
+               _game.currentScreen() == Game::Screen::InGame) {
+        // The game is gone for good (the host quit, or the reconnect window
+        // passed): say so, then back to the main menu.
+        if (!_game._confirmPopup) {
+            _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
+        }
+        if (_game._confirmPopup && !_game._confirmPopup->isVisible()) {
+            _lostShown = true;
+            Game &game = _game;
+            _game._confirmPopup->showChoices(failureMessage(), {{"OK", [&game]() { game.endCoopSession(); }}});
+        }
+    }
+}
+
+void CoopSession::clientSendHello() {
+    Hello hello;
+    hello.build = _config.build;
+    hello.mode = _config.mode;
+    hello.playerName = _config.playerName;
+    hello.k1 = _config.k1;
+    hello.k2 = _config.k2;
+    hello.rejoinToken = _rejoinToken;
+    send(_hostConnection, encode(hello));
+}
+
+namespace {
+
+constexpr auto kReconnectWindow = std::chrono::seconds(90);
+constexpr auto kReconnectFirst = std::chrono::milliseconds(1500);
+constexpr auto kReconnectEvery = std::chrono::seconds(4);
+
+/** Service failures that another try cannot fix. */
+bool finalServiceFailure(const std::string &reason) {
+    return reason.rfind("service:bad_code", 0) == 0 || reason.rfind("service:version", 0) == 0 ||
+           reason.rfind("service:bad_request", 0) == 0;
+}
+
+} // namespace
+
+void CoopSession::clientHandleDisconnect(const std::string &reason) {
+    _hostConnection = 0;
+    _disconnectReason = reason;
+    if (_clientState == ClientState::Rejected) {
+        warn("Co-op: disconnected from host after a rejection: " + reason);
+        return;
+    }
+    auto now = std::chrono::steady_clock::now();
+    bool retry = _everJoined && _reconnect && !_hostEnded && !finalServiceFailure(reason);
+    if (!retry) {
+        _clientState = ClientState::Disconnected;
+        _reconnecting = false;
+        warn("Co-op: disconnected from host: " + reason);
+        return;
+    }
+    if (!_reconnecting) {
+        // Design item 10: meanwhile the AI plays the companion on the host.
+        _reconnecting = true;
+        _reconnectDeadline = now + kReconnectWindow;
+        _nextReconnect = now + kReconnectFirst;
+        showNotice(NoticeKind::Info, "Connection to the host lost: reconnecting...");
+        warn("Co-op: lost the host (" + reason + "); reconnecting");
+    } else if (now >= _reconnectDeadline) {
+        _clientState = ClientState::Disconnected;
+        _reconnecting = false;
+        warn("Co-op: giving up on the host: " + reason);
+        return;
+    } else {
+        _nextReconnect = now + kReconnectEvery;
+    }
+    _clientState = ClientState::Reconnecting;
+}
+
+void CoopSession::simulateDrop() {
+    if (isClient() && _transport && _hostConnection) {
+        _transport->close(_hostConnection, "simulated drop");
+    }
+}
+
+void CoopSession::clientUpdateReconnect() {
+    auto now = std::chrono::steady_clock::now();
+    if (now < _nextReconnect) {
+        return;
+    }
+    if (now >= _reconnectDeadline) {
+        _clientState = ClientState::Disconnected;
+        _reconnecting = false;
+        warn("Co-op: could not get back to the host in time");
+        return;
+    }
+    _transport.reset();
+    std::string error;
+    auto transport = _reconnect(error);
+    ++_reconnects;
+    if (!transport) {
+        warn("Co-op: reconnect attempt failed: " + error);
+        _nextReconnect = now + kReconnectEvery;
+        return;
+    }
+    info("Co-op: reconnect attempt " + std::to_string(_reconnects));
+    _transport = std::move(transport);
+    _nextReconnect = now + kReconnectEvery;
+    // Stay Reconnecting until the host welcomes us back; a failed attempt
+    // lands in clientHandleDisconnect and schedules the next one.
 }
 
 // Host
@@ -212,12 +321,22 @@ void CoopSession::hostHandleConnected(const TransportEvent &event) {
 }
 
 void CoopSession::hostHandleDisconnected(const TransportEvent &event) {
-    auto it = _clients.find(event.connection);
+    hostDropClient(event.connection, event.reason);
+}
+
+void CoopSession::hostDropClient(ConnectionId connection, const std::string &reason) {
+    auto it = _clients.find(connection);
     if (it == _clients.end()) {
         return;
     }
     auto &client = it->second;
-    info("Co-op: client " + std::to_string(client.clientId) + " (" + client.name + ") left: " + event.reason);
+    info("Co-op: client " + std::to_string(client.clientId) + " (" + client.name + ") left: " + reason);
+    if (_joinPromptClient == client.clientId) {
+        _joinPromptClient = 0;
+        if (_game._confirmPopup && _game._confirmPopup->isVisible()) {
+            _game._confirmPopup->hide();
+        }
+    }
     if (client.welcomed && client.slot.status == SlotStatus::Assigned) {
         // Design item 10: the AI takes the companion over (it is no longer
         // player-controlled, so its heartbeat and combat scripts run again),
@@ -304,6 +423,15 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
         client.pending.push_back(command);
         break;
     }
+    case MessageType::SnapshotAck: {
+        SnapshotAck ack;
+        if (!client.welcomed || !decode(data, ack)) {
+            hostViolation(client, "a snapshot ack out of turn or malformed");
+            return;
+        }
+        hostHandleAck(client, ack);
+        break;
+    }
     case MessageType::Bye: {
         Bye bye;
         decode(data, bye);
@@ -314,6 +442,23 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
     default:
         break;
     }
+}
+
+void CoopSession::hostHandleAck(HostClient &client, const SnapshotAck &ack) {
+    if (ack.generation != client.moduleGeneration || ack.tick <= client.ackedTick) {
+        return; // an old module visit, or a late duplicate
+    }
+    auto it = std::find_if(client.history.begin(), client.history.end(), [&](const auto &sent) { return sent.tick == ack.tick; });
+    if (it == client.history.end()) {
+        if (client.history.empty() || ack.tick > client.history.back().tick) {
+            hostViolation(client, "an ack for a snapshot never sent");
+        }
+        return; // already dropped from the history: a newer ack has superseded it
+    }
+    client.ackedTick = ack.tick;
+    ++client.acks;
+    // Everything older than the new base is no use as a base any more.
+    client.history.erase(client.history.begin(), it);
 }
 
 void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
@@ -338,6 +483,22 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         hostReject(client, RejectReason::FilesMismatchK2, "K2 install differs: " + fingerprintDifference(_config.k2, hello.k2));
         return;
     }
+    // A player coming back after a drop may still have a connection here the
+    // host has not timed out yet: the token they were given proves it is
+    // theirs, so it goes now and its companion is kept for them.
+    auto token = hello.rejoinToken ? _rejoinTokens.find(hello.rejoinToken) : _rejoinTokens.end();
+    if (token != _rejoinTokens.end()) {
+        std::vector<ConnectionId> stale;
+        for (const auto &[connection, other] : _clients) {
+            if (connection != client.connection && other.welcomed && other.rejoinToken == hello.rejoinToken) {
+                stale.push_back(connection);
+            }
+        }
+        for (auto connection : stale) {
+            _transport->close(connection, "replaced by the same player reconnecting");
+            hostDropClient(connection, "replaced by the same player reconnecting");
+        }
+    }
     int welcomed = static_cast<int>(std::count_if(_clients.begin(), _clients.end(), [](const auto &entry) {
         return entry.second.welcomed;
     }));
@@ -354,11 +515,25 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         client.name = sanitizeName(hello.playerName) + " (" + std::to_string(suffix) + ")";
     }
     client.welcomed = true;
+    if (token != _rejoinTokens.end() && token->second == client.name) {
+        // The same player, back: same token, no Accept / Decline again.
+        client.rejoinToken = token->first;
+        client.trusted = true;
+    } else {
+        std::random_device device;
+        do {
+            client.rejoinToken = (static_cast<uint64_t>(device()) << 32) | device();
+        } while (!client.rejoinToken || _rejoinTokens.count(client.rejoinToken));
+        if (_rejoinTokens.size() < 256) {
+            _rejoinTokens[client.rejoinToken] = client.name;
+        }
+    }
     Welcome welcome;
     welcome.clientId = client.clientId;
     welcome.hostTick = static_cast<uint32_t>(_game.tickCount());
     welcome.tickRate = static_cast<uint16_t>(_game.tickRate());
     welcome.mode = _config.mode;
+    welcome.rejoinToken = client.rejoinToken;
     send(client.connection, encode(welcome));
     info("Co-op: welcomed client " + std::to_string(client.clientId) + " (" + client.name + ")");
     if (_ready.active()) {
@@ -390,9 +565,9 @@ void CoopSession::hostSendModuleInfo(HostClient &client) {
     }
     send(client.connection, encode(message));
     client.moduleGeneration = _generation;
-    client.baseline.clear();
-    client.worldBaseline = WorldState();
-    client.needFull = true;
+    // A new module visit starts from nothing: the first snapshot is full.
+    client.history.clear();
+    client.ackedTick = 0;
     info("Co-op: client " + std::to_string(client.clientId) + " -> module " + message.module + " (generation " +
          std::to_string(_generation) + ")");
 }
@@ -499,12 +674,40 @@ void CoopSession::hostUpdateSlots() {
                     break;
                 }
             }
+            // Design, "Handshake" step 4: the host accepts or declines a new
+            // player before they take a companion. A rule set through
+            // setJoinApprover answers at once; otherwise, with askToJoin,
+            // the request waits for the prompt (hostPromptJoin) or coopapprove.
+            bool waitForHost = false;
+            bool declined = false;
             if (choice) {
                 CoopJoinRequest request {client.clientId, client.name, choice->tag()};
-                if (_approver && !_approver(request)) {
-                    client.slot = SlotAssign();
-                    client.slot.status = SlotStatus::Declined;
-                } else {
+                if (_approver) {
+                    declined = !_approver(request);
+                } else if (_config.askToJoin && !client.trusted && client.approval != HostClient::Approval::Accepted) {
+                    if (client.approval == HostClient::Approval::None) {
+                        client.approval = HostClient::Approval::Pending;
+                        client.approvalTag = choice->tag();
+                        client.approvalName = choice->name();
+                        info("Co-op: " + client.name + " wants to join as " + choice->tag() + "; waiting for the host");
+                    }
+                    waitForHost = client.approval == HostClient::Approval::Pending;
+                    declined = client.approval == HostClient::Approval::Declined;
+                }
+            }
+            if (declined) {
+                client.slot = SlotAssign();
+                client.slot.status = SlotStatus::Declined;
+                send(client.connection, encode(client.slot));
+                hostReject(client, RejectReason::Declined, "the host declined the request");
+                continue;
+            }
+            if (waitForHost) {
+                if (client.slot.status != SlotStatus::Released) {
+                    client.slot.status = SlotStatus::Waiting;
+                }
+            } else if (choice) {
+                {
                     client.slot.status = SlotStatus::Assigned;
                     client.slot.npc = choiceNpc;
                     client.slot.creatureId = choice->id();
@@ -528,6 +731,165 @@ void CoopSession::hostUpdateSlots() {
             }
         }
     }
+}
+
+bool CoopSession::answerJoin(uint32_t clientId, bool accept) {
+    for (auto &[connection, client] : _clients) {
+        if (client.clientId != clientId || client.approval != HostClient::Approval::Pending) {
+            continue;
+        }
+        client.approval = accept ? HostClient::Approval::Accepted : HostClient::Approval::Declined;
+        info("Co-op: the host " + std::string(accept ? "accepted " : "declined ") + client.name);
+        if (_joinPromptClient == clientId) {
+            _joinPromptClient = 0;
+        }
+        hostUpdateSlots();
+        return true;
+    }
+    return false;
+}
+
+void CoopSession::hostPromptJoin() {
+    // One prompt at a time, in the game, when no other prompt is up.
+    if (_joinPromptClient || !showsPrompts() || _game.currentScreen() != Game::Screen::InGame) {
+        return;
+    }
+    for (auto &[connection, client] : _clients) {
+        if (client.approval != HostClient::Approval::Pending) {
+            continue;
+        }
+        if (!_game._confirmPopup) {
+            _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
+        }
+        if (!_game._confirmPopup || _game._confirmPopup->isVisible()) {
+            return;
+        }
+        uint32_t id = client.clientId;
+        _joinPromptClient = id;
+        auto companion = client.approvalName.empty() ? client.approvalTag : client.approvalName;
+        _game._confirmPopup->showChoices(
+            client.name + " wants to join as " + companion + ".",
+            {{"Accept", [this, id]() { answerJoin(id, true); }},
+             {"Decline", [this, id]() { answerJoin(id, false); }}});
+        return;
+    }
+}
+
+void CoopSession::hostUpdateServiceLock() {
+    // Design, "Code rules": the code locks while the session is full, so the
+    // service turns joiners away before they reach the host.
+    int welcomed = static_cast<int>(std::count_if(_clients.begin(), _clients.end(), [](const auto &entry) {
+        return entry.second.welcomed;
+    }));
+    _transport->setJoinLocked(welcomed >= _config.maxClients);
+}
+
+std::vector<CoopSession::PlayerSummary> CoopSession::players() const {
+    std::vector<PlayerSummary> result;
+    for (const auto &[connection, client] : _clients) {
+        if (!client.welcomed) {
+            continue;
+        }
+        PlayerSummary player;
+        player.clientId = client.clientId;
+        player.name = client.name;
+        player.companion = client.slot.status == SlotStatus::Assigned ? client.slot.tag : std::string();
+        player.waiting = client.approval == HostClient::Approval::Pending;
+        result.push_back(std::move(player));
+    }
+    return result;
+}
+
+OnlineStatus CoopSession::onlineStatus() const {
+    return _transport ? _transport->onlineStatus() : OnlineStatus();
+}
+
+void CoopSession::reissueCode() {
+    if (isHost() && _transport) {
+        _transport->reissueCode();
+    }
+}
+
+CoopSession::JoinProgress CoopSession::joinProgress() const {
+    if (_reconnecting) {
+        return JoinProgress::Reconnecting;
+    }
+    switch (_clientState) {
+    case ClientState::Connecting:
+    case ClientState::Handshaking:
+        return JoinProgress::Connecting;
+    case ClientState::Joined:
+        return _slot.status == SlotStatus::Assigned || _moduleLoaded ? JoinProgress::Joined : JoinProgress::Waiting;
+    case ClientState::Reconnecting:
+        return JoinProgress::Reconnecting;
+    default:
+        return JoinProgress::Failed;
+    }
+}
+
+std::string CoopSession::failureMessage() const {
+    if (_clientState == ClientState::Rejected) {
+        switch (_reject.reason) {
+        case RejectReason::ProtocolMismatch:
+        case RejectReason::BuildMismatch:
+            return "Version mismatch: you and the host need the same build of the game.";
+        case RejectReason::FilesMismatchK1:
+        case RejectReason::FilesMismatchK2: {
+            // The detail names what differs: chitin.key, dialog.tlk or the modules folder.
+            std::string game = _reject.reason == RejectReason::FilesMismatchK1 ? "Knights of the Old Republic" : "Knights of the Old Republic II";
+            std::string detail = _reject.detail;
+            auto colon = detail.find(": ");
+            std::string files = colon == std::string::npos ? detail : detail.substr(colon + 2);
+            return "Your " + game + " files differ from the host's (" + files + "). Both players need the same version.";
+        }
+        case RejectReason::ModeMismatch:
+            return "The host is playing a different co-op mode.";
+        case RejectReason::SessionFull:
+            return "The host's game is full.";
+        case RejectReason::Declined:
+            return "The host declined your request to join.";
+        case RejectReason::Kicked:
+            return "The host removed you from the game.";
+        default:
+            return "The host refused the connection (" + std::string(rejectReasonName(_reject.reason)) + ").";
+        }
+    }
+    const auto &reason = _disconnectReason;
+    auto starts = [&](const char *prefix) { return reason.rfind(prefix, 0) == 0; };
+    if (starts("service:bad_code")) {
+        return "No game has that code. Check the code and try again.";
+    }
+    if (starts("service:host_full")) {
+        return "The host's game is full.";
+    }
+    if (starts("service:host_left")) {
+        return "The host closed the game.";
+    }
+    if (starts("service:rate_limited")) {
+        return "Too many attempts. Wait a minute and try again.";
+    }
+    if (starts("service:version")) {
+        return "Version mismatch with the co-op service: update the game.";
+    }
+    if (starts("service:unreachable")) {
+        return "Cannot reach the co-op service. Check your connection.";
+    }
+    if (starts("service:server_full")) {
+        return "The co-op service is busy. Try again later.";
+    }
+    if (starts("service:no_route")) {
+        return "Could not connect to the host (no network path, even through the relay).";
+    }
+    if (_hostEnded) {
+        return "The host ended the game.";
+    }
+    if (_everJoined) {
+        return "Lost the connection to the host.";
+    }
+    if (reason.find("imed out") != std::string::npos || reason.find("imeout") != std::string::npos) {
+        return "Connecting timed out: the host did not answer.";
+    }
+    return reason.empty() ? "Could not connect to the host." : "Could not connect to the host (" + reason + ").";
 }
 
 void CoopSession::beforeTick() {
@@ -734,6 +1096,7 @@ void CoopSession::afterTick() {
     }
     hostDetectModuleChange();
     hostUpdateSlots();
+    hostUpdateServiceLock();
     hostCollectVfxEnds();
     hostUpdateContainers();
     hostCheckClientExits();
@@ -749,111 +1112,199 @@ void CoopSession::afterTick() {
     }
     auto entities = hostCaptureEntities();
     auto world = hostCaptureWorld();
+    EventBatch batch;
+    batch.generation = _generation;
+    batch.tick = static_cast<uint32_t>(_game.tickCount());
+    batch.events = std::move(_pendingEvents);
+    _pendingEvents.clear();
+    std::vector<uint8_t> eventBytes;
+    if (!batch.events.empty()) {
+        if (batch.events.size() > kMaxEvents) {
+            batch.events.resize(kMaxEvents);
+        }
+        eventBytes = encode(batch);
+    }
     for (auto &[connection, client] : _clients) {
         if (client.welcomed && client.moduleGeneration == _generation) {
-            hostSendSnapshot(client, entities, world, _pendingEvents);
+            hostSendSnapshot(client, entities, world);
+            if (!eventBytes.empty()) {
+                // Events are one-shot (a VFX starting, a bolt flying): they
+                // go reliably, and the client plays them at their tick.
+                send(connection, eventBytes);
+            }
         }
     }
-    _pendingEvents.clear();
 }
 
-void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, EntityState> &entities,
-                                   const WorldState &world, const std::vector<NetEvent> &events) {
-    Snapshot snapshot;
-    snapshot.tick = static_cast<uint32_t>(_game.tickCount());
-    snapshot.generation = _generation;
-    snapshot.full = client.needFull;
+namespace {
 
-    uint16_t worldFields = 0;
-    const auto &base = client.worldBaseline;
-    if (snapshot.full) {
-        worldFields = kWorldAllMask;
-    } else {
+/** Snapshots a client may leave unacknowledged before the host starts over with a full one. */
+constexpr size_t kMaxHistory = 90;
+/** Without a newer tick, the latest snapshot goes again this often until acknowledged. */
+constexpr auto kResendInterval = std::chrono::milliseconds(120);
+
+} // namespace
+
+void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, EntityState> &entities,
+                                   const WorldState &world) {
+    uint32_t tick = static_cast<uint32_t>(_game.tickCount());
+    if (tick == 0 || (!client.history.empty() && client.history.back().tick >= tick)) {
+        return; // this tick went out already
+    }
+    const HostClient::Sent *latest = client.history.empty() ? nullptr : &client.history.back();
+
+    // What the client will hold for this tick: the latest state sent, with
+    // every field that changed past the replication tolerances replaced.
+    // Fields within tolerance keep their last sent value, so the delta
+    // against any base the client has is exact.
+    HostClient::Sent next;
+    next.tick = tick;
+    if (latest) {
+        next.world = latest->world;
+        uint16_t fields = 0;
+        const auto &base = latest->world;
         if (base.screen != world.screen) {
-            worldFields |= kWorldScreen;
+            fields |= kWorldScreen;
         }
         if (!sameWorldFade(base, world)) {
-            worldFields |= kWorldFade;
+            fields |= kWorldFade;
         }
         if (base.movie != world.movie || base.movieName != world.movieName) {
-            worldFields |= kWorldMovie;
+            fields |= kWorldMovie;
         }
         if (base.cameraType != world.cameraType || base.cameraId != world.cameraId) {
-            worldFields |= kWorldCamera;
+            fields |= kWorldCamera;
         }
         if (base.conversation != world.conversation) {
-            worldFields |= kWorldConversation;
+            fields |= kWorldConversation;
         }
-        if (base.party != world.party || base.leader != world.leader) {
-            worldFields |= kWorldParty;
+        if (!(base.party == world.party) || base.leader != world.leader) {
+            fields |= kWorldParty;
         }
         if (base.paused != world.paused || base.pausedBy != world.pausedBy) {
-            worldFields |= kWorldPause;
+            fields |= kWorldPause;
         }
+        mergeWorld(next.world, world, fields);
+    } else {
+        next.world = world;
     }
-    snapshot.worldFields = worldFields;
-    snapshot.world = world;
-    if (worldFields & kWorldFade) {
-        client.worldBaseline.fadeOpacity = world.fadeOpacity;
-        client.worldBaseline.fadeColor = world.fadeColor;
-    }
-    auto fadeBase = client.worldBaseline;
-    client.worldBaseline = world;
-    if (!(worldFields & kWorldFade)) {
-        // Keep the last fade actually sent, so slow fades still go out.
-        client.worldBaseline.fadeOpacity = fadeBase.fadeOpacity;
-        client.worldBaseline.fadeColor = fadeBase.fadeColor;
-    }
-
     float dt = _game.tickSeconds();
     for (const auto &[id, current] : entities) {
-        auto it = client.baseline.find(id);
-        if (it == client.baseline.end()) {
-            EntityRecord record;
-            record.fields = static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
-            record.state = current;
-            snapshot.entities.push_back(std::move(record));
-            client.baseline.emplace(id, current);
+        const EntityState *previous = nullptr;
+        if (latest) {
+            auto it = latest->entities.find(id);
+            previous = it != latest->entities.end() ? &it->second : nullptr;
+        }
+        if (!previous) {
+            EntityState state = current;
+            state.animSerial = ++client.animSerials[id];
+            state.animSentTick = tick;
+            next.entities.emplace(id, std::move(state));
             continue;
         }
-        auto &baseline = it->second;
+        EntityState state = *previous;
+        uint16_t mask = diffEntity(state, current);
         // The client advances animation time on its own; resend it only
         // when the host's clip has drifted from where the client will be.
-        baseline.animTime += dt * baseline.animSpeed;
-        uint16_t mask = diffEntity(baseline, current);
-        if (!(mask & kFieldAnim) && !current.anim.empty() && std::fabs(current.animTime - baseline.animTime) > kAnimResync) {
+        float expected = state.animTime + static_cast<float>(tick - state.animSentTick) * dt * state.animSpeed;
+        if (!(mask & kFieldAnim) && !current.anim.empty() && std::fabs(current.animTime - expected) > kAnimResync) {
             mask |= kFieldAnim;
         }
         if (mask) {
-            EntityRecord record;
-            record.fields = mask;
-            record.state = current;
-            snapshot.entities.push_back(std::move(record));
-            mergeEntity(baseline, current, mask);
+            mergeEntity(state, current, mask);
+            if (mask & kFieldAnim) {
+                state.animSerial = ++client.animSerials[id];
+                state.animSentTick = tick;
+            }
+        }
+        next.entities.emplace(id, std::move(state));
+    }
+    client.history.push_back(std::move(next));
+    if (client.history.size() > kMaxHistory) {
+        // Nothing acknowledged for seconds: start over from a full snapshot.
+        bool lostBase = client.history.front().tick == client.ackedTick;
+        client.history.pop_front();
+        if (lostBase) {
+            client.ackedTick = 0;
         }
     }
-    for (auto it = client.baseline.begin(); it != client.baseline.end();) {
-        if (!entities.count(it->first)) {
-            EntityRecord record;
-            record.fields = kFieldRemoved;
-            record.state.id = it->first;
-            snapshot.entities.push_back(std::move(record));
-            it = client.baseline.erase(it);
-        } else {
-            ++it;
-        }
-    }
-    snapshot.events = events;
 
-    auto bytes = encode(snapshot);
-    send(client.connection, bytes);
+    auto bytes = hostEncodeSnapshot(client, client.history.back());
+    if (_transport) {
+        _transport->send(client.connection, bytes, SendMode::Unreliable);
+    }
+    client.lastSnapshotSent = std::chrono::steady_clock::now();
     ++client.snapshotsSent;
     client.snapshotBytes += bytes.size();
     client.maxSnapshotBytes = std::max<uint64_t>(client.maxSnapshotBytes, bytes.size());
-    if (snapshot.full) {
+    if (client.ackedTick == 0) {
         client.fullSnapshotBytes = bytes.size();
     }
-    client.needFull = false;
+}
+
+std::vector<uint8_t> CoopSession::hostEncodeSnapshot(const HostClient &client, const HostClient::Sent &target) const {
+    const HostClient::Sent *base = nullptr;
+    if (client.ackedTick) {
+        for (const auto &sent : client.history) {
+            if (sent.tick == client.ackedTick) {
+                base = &sent;
+                break;
+            }
+        }
+    }
+    Snapshot snapshot;
+    snapshot.tick = target.tick;
+    snapshot.generation = client.moduleGeneration;
+    snapshot.baseTick = base && base->tick < target.tick ? base->tick : 0;
+    if (!snapshot.baseTick) {
+        base = nullptr;
+    }
+    snapshot.worldFields = base ? exactDiffWorld(base->world, target.world) : static_cast<uint16_t>(kWorldAllMask);
+    snapshot.world = target.world;
+    for (const auto &[id, state] : target.entities) {
+        const EntityState *was = nullptr;
+        if (base) {
+            auto it = base->entities.find(id);
+            was = it != base->entities.end() ? &it->second : nullptr;
+        }
+        uint16_t mask = was ? exactDiffEntity(*was, state) : static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
+        if (mask) {
+            EntityRecord record;
+            record.fields = mask;
+            record.state = state;
+            snapshot.entities.push_back(std::move(record));
+        }
+    }
+    if (base) {
+        for (const auto &[id, state] : base->entities) {
+            if (!target.entities.count(id)) {
+                EntityRecord record;
+                record.fields = kFieldRemoved;
+                record.state.id = id;
+                snapshot.entities.push_back(std::move(record));
+            }
+        }
+    }
+    return encode(snapshot);
+}
+
+void CoopSession::hostResendSnapshots() {
+    // An idle host (paused ticks, a tick-gated harness) sends no new
+    // snapshot, so a lost last one would leave the client behind for good:
+    // it goes again until the client acknowledges it.
+    auto now = std::chrono::steady_clock::now();
+    for (auto &[connection, client] : _clients) {
+        if (!client.welcomed || client.moduleGeneration != _generation || client.history.empty() ||
+            client.history.back().tick <= client.ackedTick || now - client.lastSnapshotSent < kResendInterval) {
+            continue;
+        }
+        auto bytes = hostEncodeSnapshot(client, client.history.back());
+        if (_transport) {
+            _transport->send(connection, bytes, SendMode::Unreliable);
+        }
+        client.lastSnapshotSent = now;
+        ++client.resends;
+    }
 }
 
 // Both
@@ -910,10 +1361,19 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         ok = decode(data, _welcome);
         if (ok) {
             _clientState = ClientState::Joined;
-            info("Co-op: joined as client " + std::to_string(_welcome.clientId) + "; asking for a companion");
+            bool back = _reconnecting;
+            _reconnecting = false;
+            _everJoined = true;
+            _rejoinToken = _welcome.rejoinToken;
+            info("Co-op: " + std::string(back ? "rejoined" : "joined") + " as client " + std::to_string(_welcome.clientId) +
+                 "; asking for a companion");
             SlotRequest request;
-            request.preferredTag = _config.preferredTag;
+            // After a drop, the companion this player had (the host kept it for them).
+            request.preferredTag = back && !_slot.tag.empty() ? _slot.tag : _config.preferredTag;
             send(_hostConnection, encode(request));
+            if (back) {
+                showNotice(NoticeKind::Info, "Reconnected to the host");
+            }
         }
         break;
     case MessageType::Reject:
@@ -957,10 +1417,23 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         Snapshot snapshot;
         ok = decode(data, snapshot);
         if (ok) {
-            if (snapshot.generation < _module.generation) {
-                ++_snapshotsDropped;
+            clientReceiveSnapshot(snapshot);
+        }
+        break;
+    }
+    case MessageType::Events: {
+        EventBatch batch;
+        ok = decode(data, batch);
+        if (ok && batch.generation == _module.generation) {
+            if (_applied && batch.tick <= _appliedTick) {
+                for (const auto &event : batch.events) {
+                    clientApplyEvent(event);
+                }
             } else {
-                _snapshots.push_back(std::move(snapshot));
+                _eventQueue.push_back(std::move(batch));
+                while (_eventQueue.size() > 512) {
+                    _eventQueue.pop_front();
+                }
             }
         }
         break;
@@ -985,6 +1458,7 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         ok = decode(data, bye);
         if (ok) {
             _disconnectReason = bye.reason;
+            _hostEnded = true;
             info("Co-op: the host ended the session: " + bye.reason);
         }
         break;
@@ -1024,6 +1498,18 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
 }
 
 void CoopSession::clientEnterModule() {
+    // The host's snapshot history starts over with every ModuleInfo.
+    _recon.clear();
+    _buffer.clear();
+    _eventQueue.clear();
+    if (_moduleLoaded && _loadedGeneration == _module.generation && _game.module() && _game.module()->name() == _module.module) {
+        // Back after a drop, in the same module visit: keep the world. The
+        // host's first snapshot is full and is applied as a delta against
+        // what the world shows now, so nothing jumps.
+        info("Co-op: back in " + _module.module + " (generation " + std::to_string(_module.generation) + "); resyncing");
+        return;
+    }
+    _applied.reset();
     info("Co-op: the host is in " + _module.module + " (generation " + std::to_string(_module.generation) +
          "); loading it from the local install");
     // Party creatures travel with the party into the new module: remember
@@ -1052,10 +1538,6 @@ void CoopSession::clientEnterModule() {
         projectile.projectile->reset();
     }
     _projectiles.clear();
-    _snapshots.erase(std::remove_if(_snapshots.begin(), _snapshots.end(), [this](const Snapshot &s) {
-                         return s.generation < _module.generation;
-                     }),
-                     _snapshots.end());
     _moduleLoaded = false;
     _idsEqual = 0;
     _idsBoundByKey = 0;
@@ -1096,31 +1578,130 @@ void CoopSession::clientEnterModule() {
     }
 }
 
+namespace {
+
+/** Decoded snapshots the client keeps as possible delta bases. */
+constexpr size_t kMaxRecon = 96;
+/** Jitter buffer depth, in host ticks: at least one lost snapshot's worth. */
+constexpr int kMinDelayTicks = 2;
+constexpr int kMaxDelayTicks = 8;
+/** Further behind than this the playhead jumps instead of catching up. */
+constexpr int kSnapTicks = 30;
+
+} // namespace
+
+void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
+    if (snapshot.generation != _module.generation || !_moduleLoaded || _loadedGeneration != _module.generation) {
+        ++_snapshotsDropped; // another module visit, or ours failed to load
+        return;
+    }
+    if (_recon.count(snapshot.tick)) {
+        // A resend of one we hold: the ack was lost, so repeat it.
+        SnapshotAck ack {snapshot.generation, snapshot.tick};
+        _transport->send(_hostConnection, encode(ack), SendMode::Unreliable);
+        ++_acksSent;
+        return;
+    }
+    auto recon = std::make_shared<Recon>();
+    if (!snapshot.full()) {
+        auto base = _recon.find(snapshot.baseTick);
+        if (base == _recon.end()) {
+            // Its base is gone (we dropped it, or its snapshot never came):
+            // the host sends against our newest ack soon.
+            ++_baseMissing;
+            ++_snapshotsDropped;
+            return;
+        }
+        *recon = *base->second;
+    }
+    recon->tick = snapshot.tick;
+    for (const auto &record : snapshot.entities) {
+        uint32_t id = record.state.id;
+        if (record.fields & kFieldRemoved) {
+            recon->entities.erase(id);
+            continue;
+        }
+        auto it = recon->entities.find(id);
+        if (it == recon->entities.end()) {
+            if (!(record.fields & kFieldIdentity) || recon->entities.size() >= kMaxEntities) {
+                ++_hostMessageViolations; // a delta for an object the base does not have
+                ++_snapshotsDropped;
+                return;
+            }
+            EntityState state;
+            mergeEntity(state, record.state, record.fields);
+            recon->entities.emplace(id, std::move(state));
+        } else {
+            mergeEntity(it->second, record.state, record.fields);
+        }
+    }
+    mergeWorld(recon->world, snapshot.world, snapshot.worldFields);
+    _recon.emplace(snapshot.tick, recon);
+    while (_recon.size() > kMaxRecon) {
+        _recon.erase(_recon.begin());
+    }
+    SnapshotAck ack {snapshot.generation, snapshot.tick};
+    _transport->send(_hostConnection, encode(ack), SendMode::Unreliable);
+    ++_acksSent;
+
+    // Jitter: how unevenly snapshots arrive against the ticks they carry.
+    if (_lastArrivalTick && snapshot.tick > _lastArrivalTick) {
+        float arrival = static_cast<float>(_clientTicks - _lastArrivalClientTick);
+        float spacing = static_cast<float>(snapshot.tick - _lastArrivalTick);
+        _jitter += (std::fabs(arrival - spacing) - _jitter) * 0.05f;
+        _delayTicks = std::clamp(kMinDelayTicks + static_cast<int>(std::ceil(_jitter * 2.0f)), kMinDelayTicks, kMaxDelayTicks);
+    }
+    if (snapshot.tick > _lastArrivalTick) {
+        _lastArrivalTick = snapshot.tick;
+        _lastArrivalClientTick = _clientTicks;
+    }
+    if (!_applied || snapshot.tick > _appliedTick) {
+        _buffer.emplace(snapshot.tick, recon);
+    }
+}
+
 void CoopSession::clientTick(float dt) {
     if (!isClient()) {
         return;
     }
+    ++_clientTicks;
     // Interpolation runs from where each object stood at the start of this
-    // tick to where this tick's snapshots put it.
+    // tick to where this tick's state puts it.
     for (auto &[id, replica] : _replicas) {
         replica.previousPosition = replica.state.position;
         replica.previousFacing = replica.state.facing;
         replica.interpolate = false;
     }
-    if (_moduleLoaded) {
-        // One snapshot a tick keeps pace with the host; a backlog (a load, a
-        // stall) is caught up at once, keeping one in hand for smoothing.
-        size_t queued = _snapshots.size();
-        size_t count = queued == 0 ? 0 : (queued > 3 ? queued - 1 : 1);
-        for (size_t i = 0; i < count && !_snapshots.empty(); ++i) {
-            Snapshot snapshot = std::move(_snapshots.front());
-            _snapshots.pop_front();
-            if (snapshot.generation != _loadedGeneration) {
-                ++_snapshotsDropped;
-                continue;
+    if (_moduleLoaded && !_buffer.empty()) {
+        // The jitter buffer: play a few ticks behind the newest state, so a
+        // late or lost snapshot does not stall the picture. The playhead
+        // speeds up when it falls behind and slows down when it runs short,
+        // and never passes the newest state.
+        uint32_t newest = _buffer.rbegin()->first;
+        if (!_applied) {
+            _playTick = newest; // the first state of a visit shows at once
+        } else {
+            int gap = static_cast<int>(newest) - static_cast<int>(_playTick);
+            int advance = 1;
+            if (gap > _delayTicks + kSnapTicks) {
+                _playTick = newest - static_cast<uint32_t>(_delayTicks);
+                advance = 0;
+            } else if (gap > _delayTicks + 2) {
+                advance = 2;
+            } else if (gap < _delayTicks - 1 && (_clientTicks & 1)) {
+                advance = 0;
             }
-            clientApplySnapshot(snapshot);
+            _playTick = std::min(_playTick + static_cast<uint32_t>(advance), newest);
         }
+        auto due = _buffer.upper_bound(_playTick);
+        if (due != _buffer.begin()) {
+            --due;
+            auto recon = due->second;
+            _buffer.erase(_buffer.begin(), std::next(due));
+            clientApplyRecon(recon);
+        }
+    }
+    if (_moduleLoaded) {
         if (auto module = _game.module(); module && module->area()) {
             // What Area::update does for a viewer: removals, room and object
             // visibility, and what the pointer can select. Nothing else.
@@ -1139,25 +1720,60 @@ void CoopSession::clientTick(float dt) {
     clientPromptReady();
 }
 
-void CoopSession::clientApplySnapshot(const Snapshot &snapshot) {
-    for (const auto &record : snapshot.entities) {
-        clientApplyEntity(record);
+void CoopSession::clientApplyRecon(const std::shared_ptr<const Recon> &recon) {
+    bool first = !_applied;
+    // Apply what differs from what the world shows: a snapshot skipped by
+    // the jitter buffer or lost on the way costs nothing but smoothness.
+    for (const auto &[id, state] : recon->entities) {
+        const EntityState *was = nullptr;
+        if (_applied) {
+            auto it = _applied->entities.find(id);
+            was = it != _applied->entities.end() ? &it->second : nullptr;
+        }
+        uint16_t mask = was ? exactDiffEntity(*was, state) : static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
+        if (mask) {
+            EntityRecord record;
+            record.fields = mask;
+            record.state = state;
+            record.state.id = id;
+            clientApplyEntity(record);
+        }
     }
-    if (snapshot.worldFields) {
-        clientApplyWorld(snapshot.worldFields, snapshot.world);
+    if (_applied) {
+        for (const auto &[id, state] : _applied->entities) {
+            if (!recon->entities.count(id)) {
+                EntityRecord record;
+                record.fields = kFieldRemoved;
+                record.state.id = id;
+                clientApplyEntity(record);
+            }
+        }
     }
-    for (const auto &event : snapshot.events) {
-        clientApplyEvent(event);
+    uint16_t worldFields = first ? static_cast<uint16_t>(kWorldAllMask) : exactDiffWorld(_applied->world, recon->world);
+    if (worldFields) {
+        clientApplyWorld(worldFields, recon->world);
     }
-    if (snapshot.full) {
+    _applied = recon;
+    _appliedTick = recon->tick;
+    ++_snapshotsApplied;
+    clientApplyDueEvents();
+    if (first) {
         clientRetireUnbound();
         clientMirrorParty();
-        info("Co-op: full snapshot at host tick " + std::to_string(snapshot.tick) + ": " + std::to_string(_replicas.size()) +
+        info("Co-op: first state at host tick " + std::to_string(recon->tick) + ": " + std::to_string(_replicas.size()) +
              " objects, " + std::to_string(_idsBoundByKey) + " bound by load key (" + std::to_string(_idsEqual) +
              " with the same id), " + std::to_string(_unmatchedSpawns) + " spawned, " + std::to_string(_spawnFailures) + " unmatched");
     }
-    _appliedTick = snapshot.tick;
-    ++_snapshotsApplied;
+}
+
+void CoopSession::clientApplyDueEvents() {
+    while (!_eventQueue.empty() && _eventQueue.front().tick <= _appliedTick) {
+        auto batch = std::move(_eventQueue.front());
+        _eventQueue.pop_front();
+        for (const auto &event : batch.events) {
+            clientApplyEvent(event);
+        }
+    }
 }
 
 std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
@@ -1654,6 +2270,17 @@ json::object CoopSession::statusJson() const {
     root["k2"] = describeFingerprint(_config.k2);
     root["tick"] = _game.tickCount();
     if (_transport) {
+        auto online = _transport->onlineStatus();
+        if (online.online) {
+            json::object code;
+            code["state"] = online.state;
+            code["code"] = online.code;
+            code["display"] = online.code.empty() ? std::string() : displayJoinCode(online.code);
+            code["error"] = online.error;
+            code["detail"] = online.detail;
+            code["service"] = online.service;
+            root["online"] = std::move(code);
+        }
         auto stats = _transport->stats();
         json::object transport;
         transport["bytesSent"] = stats.bytesSent;
@@ -1694,13 +2321,26 @@ json::object CoopSession::statusJson() const {
             entry["avgSnapshotBytes"] = client.snapshotsSent ? static_cast<double>(client.snapshotBytes) / client.snapshotsSent : 0.0;
             entry["maxSnapshotBytes"] = client.maxSnapshotBytes;
             entry["fullSnapshotBytes"] = client.fullSnapshotBytes;
-            entry["baseline"] = client.baseline.size();
+            entry["history"] = client.history.size();
+            entry["ackedTick"] = client.ackedTick;
+            entry["acks"] = client.acks;
+            entry["resends"] = client.resends;
             entry["pingMs"] = _transport ? _transport->pingMs(connection) : -1;
+            static const char *kApproval[] {"none", "pending", "accepted", "declined"};
+            entry["approval"] = kApproval[static_cast<int>(client.approval)];
+            entry["trusted"] = client.trusted;
+            if (_transport) {
+                auto route = _transport->routeDescription(connection);
+                if (!route.empty()) {
+                    entry["route"] = route.substr(0, 1500);
+                }
+            }
             entry["viewing"] = client.viewing;
             entry["controlled"] = isPlayerControlled(client.slot.creatureId);
             clients.push_back(std::move(entry));
         }
         root["clients"] = std::move(clients);
+        root["askToJoin"] = _config.askToJoin;
         json::object reservations;
         for (const auto &[name, tag] : _reservations) {
             reservations[name] = tag;
@@ -1744,8 +2384,15 @@ json::object CoopSession::statusJson() const {
             root["readyCheck"] = std::move(ready);
         }
     } else {
-        static const char *kStates[] {"connecting", "handshaking", "joined", "rejected", "disconnected"};
+        static const char *kStates[] {"connecting", "handshaking", "joined", "rejected", "disconnected", "reconnecting"};
         root["state"] = kStates[static_cast<int>(_clientState)];
+        static const char *kProgress[] {"connecting", "waiting", "joined", "reconnecting", "failed"};
+        root["progress"] = kProgress[static_cast<int>(joinProgress())];
+        if (joinProgress() == JoinProgress::Failed) {
+            root["failure"] = failureMessage();
+        }
+        root["reconnects"] = _reconnects;
+        root["reconnecting"] = _reconnecting;
         if (_clientState == ClientState::Rejected) {
             json::object reject;
             reject["reason"] = rejectReasonName(_reject.reason);
@@ -1766,7 +2413,20 @@ json::object CoopSession::statusJson() const {
         root["generation"] = _module.generation;
         root["loaded"] = _moduleLoaded;
         root["appliedTick"] = _appliedTick;
-        root["queued"] = _snapshots.size();
+        root["queued"] = _buffer.size();
+        root["playTick"] = _playTick;
+        root["delayTicks"] = _delayTicks;
+        root["jitter"] = _jitter;
+        root["baseMissing"] = _baseMissing;
+        root["acksSent"] = _acksSent;
+        root["eventsQueued"] = _eventQueue.size();
+        if (_transport) {
+            auto route = _transport->routeDescription(_hostConnection);
+            if (!route.empty() && _hostConnection) {
+                root["route"] = route.substr(0, 1500);
+            }
+            root["pingMs"] = _hostConnection ? _transport->pingMs(_hostConnection) : -1;
+        }
         root["snapshotsApplied"] = _snapshotsApplied;
         root["snapshotsDropped"] = _snapshotsDropped;
         root["bytesReceived"] = _bytesReceived;

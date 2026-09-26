@@ -207,22 +207,43 @@ void Engine::init() {
         _channel->start(_options.controlPort);
     }
 
-    // Co-op networking stays off unless asked for.
-    if (_options.coop.hostPort > 0 || !_options.coop.joinAddress.empty()) {
-        CoopLaunch launch;
+    // Co-op networking stays off unless asked for: --host / --join here, or
+    // Host / Join on the Co-op screen. What sessions share is set up now.
+    CoopLaunch defaults;
+    defaults.port = static_cast<uint16_t>(_options.coop.hostPort);
+    defaults.mode = _options.coop.mode;
+    defaults.playerName = _options.coop.name;
+    defaults.preferredTag = _options.coop.slot;
+    defaults.hostOnlyTransitions = _options.coop.hostOnlyTransitions;
+    defaults.noPause = _options.coop.noPause;
+    defaults.pauseCooldown = _options.coop.pauseCooldown;
+    defaults.enemyScaling = _options.coop.enemyScaling;
+    defaults.gamePath = _options.game.path;
+    defaults.k2Path = _options.game.k2Path;
+    defaults.executablePath = _options.executablePath;
+    defaults.service = _options.coop.server;
+    defaults.relayOnly = _options.coop.relayOnly;
+    defaults.askToJoin = _options.coop.askJoin;
+    _game->setCoopDefaults(defaults);
+    if (!_options.coop.recordPath.empty()) {
+        _game->setCoopRecordPath(_options.coop.recordPath);
+    }
+    if (_options.coop.simLagMs || _options.coop.simLossPercent > 0.0f || _options.coop.simJitterMs) {
+        net::NetworkSimulation simulation;
+        simulation.lagMs = _options.coop.simLagMs;
+        simulation.lossPercent = _options.coop.simLossPercent;
+        simulation.jitterMs = _options.coop.simJitterMs;
+        net::setNetworkSimulation(simulation);
+    }
+    bool joining = !_options.coop.joinAddress.empty() || !_options.coop.joinCode.empty();
+    if (_options.coop.hostPort > 0 || joining) {
+        CoopLaunch launch = defaults;
         launch.role = _options.coop.hostPort > 0 ? CoopRole::Host : CoopRole::Client;
-        launch.port = static_cast<uint16_t>(_options.coop.hostPort);
         launch.address = _options.coop.joinAddress;
-        launch.mode = _options.coop.mode;
-        launch.playerName = _options.coop.name;
-        launch.preferredTag = _options.coop.slot;
-        launch.hostOnlyTransitions = _options.coop.hostOnlyTransitions;
-        launch.noPause = _options.coop.noPause;
-        launch.pauseCooldown = _options.coop.pauseCooldown;
-        launch.enemyScaling = _options.coop.enemyScaling;
-        launch.gamePath = _options.game.path;
-        launch.k2Path = _options.game.k2Path;
-        launch.executablePath = _options.executablePath;
+        launch.code = _options.coop.joinCode;
+        if (launch.role == CoopRole::Client) {
+            launch.port = 0;
+        }
         std::string error;
         if (!startCoopSession(*_game, launch, error)) {
             throw std::runtime_error("co-op: " + error);

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
@@ -59,13 +60,21 @@ struct CoopConfig {
     bool noPause {false};             // "No pause in co-op"
     float pauseCooldown {0.0f};       // seconds between one player's pauses
     float enemyScaling {1.0f};        // strength of the per-player enemy curve; 0 off
+    // Host: every new player waits for the host's Accept / Decline (design,
+    // "Handshake" step 4). Off in headless runs unless asked for; a player
+    // rejoining with their rejoin token is let back in without asking.
+    bool askToJoin {false};
 };
 
 /** What the command line asks for: --host, --join, --coop-mode and friends. */
 struct CoopLaunch {
     CoopRole role {CoopRole::None};
-    uint16_t port {0};    // host: UDP port to listen on
+    uint16_t port {0};    // host: UDP port to listen on (0 with a join code: P2P only)
     std::string address;  // client: host "ip:port"
+    std::string code;     // client: a join code instead of an address
+    std::string service;  // the join-code service (--coop-server); a host with one gets a code
+    bool relayOnly {false}; // ICE relay candidates only (TURN-forced tests)
+    int askToJoin {-1};   // host: -1 follows the display (ask unless headless), 0 never, 1 always
     std::string mode {"story"};
     std::string playerName;
     std::string preferredTag;
@@ -87,6 +96,9 @@ struct CoopJoinRequest {
 
 /** Returns true to accept. The MVP default accepts everyone. */
 using CoopJoinApprover = std::function<bool(const CoopJoinRequest &)>;
+
+/** Opens a new client transport for a reconnect after a drop, or null with error set. */
+using CoopTransportFactory = std::function<std::unique_ptr<net::ITransport>(std::string &error)>;
 
 /**
  * A co-op session in Story Mode (eval/spec/coop_net.md).
@@ -159,6 +171,43 @@ public:
 
     void setJoinApprover(CoopJoinApprover approver) { _approver = std::move(approver); }
 
+    /** Client: how to reach the host again after a drop (the AI keeps the companion meanwhile). */
+    void setReconnect(CoopTransportFactory factory) { _reconnect = std::move(factory); }
+
+    /** Client test seam: close the connection with no Bye, as a lost network would. */
+    void simulateDrop();
+
+    /** Host: answer a pending join request (the Accept / Decline prompt, or the harness). */
+    bool answerJoin(uint32_t clientId, bool accept);
+
+    // Join codes and the Co-op screens
+
+    /** The transport's join-code state; online false for a direct ip:port session. */
+    net::OnlineStatus onlineStatus() const;
+    /** Host: a new join code; the old one stops working. */
+    void reissueCode();
+
+    /** Client: where joining stands, for the Connecting... screen. */
+    enum class JoinProgress {
+        Connecting,   // resolving the code, opening the connection, handshaking
+        Waiting,      // welcomed; waiting for the host to accept or a companion to free up
+        Joined,       // playing
+        Reconnecting, // the connection dropped; trying to get back in
+        Failed        // for good: failureMessage() says why
+    };
+    JoinProgress joinProgress() const;
+
+    /** Host: the connected players, for the Co-op screen. */
+    struct PlayerSummary {
+        uint32_t clientId {0};
+        std::string name;
+        std::string companion; // tag of the companion they control; empty while waiting
+        bool waiting {false};  // waiting for the host's Accept / Decline
+    };
+    std::vector<PlayerSummary> players() const;
+    /** A sentence for the player: bad code, version mismatch, files mismatch naming the file, host full, timed out... */
+    std::string failureMessage() const;
+
     /**
      * Host: a connected client controls this creature, so the party AI must
      * leave it alone (no follow, no combat orders). False once the client
@@ -221,9 +270,6 @@ private:
         std::string preferredTag;
         net::SlotAssign slot;
         uint32_t moduleGeneration {0};
-        bool needFull {true};
-        std::map<uint32_t, net::EntityState> baseline;
-        net::WorldState worldBaseline;
         CoopRateLimiter limiter;
         std::deque<net::Command> pending;
         uint32_t violations {0};
@@ -240,6 +286,30 @@ private:
         uint32_t readySent {0};  // ready check id + state last sent
         net::ReadyState readyStateSent {net::ReadyState::Idle};
         uint16_t readySecondsSent {0};
+        // N3: the snapshots sent since the last one the client acknowledged,
+        // each as the client will hold it once decoded (the delta base).
+        struct Sent {
+            uint32_t tick {0};
+            std::map<uint32_t, net::EntityState> entities;
+            net::WorldState world;
+        };
+        std::deque<Sent> history;
+        uint32_t ackedTick {0};
+        std::map<uint32_t, uint8_t> animSerials;
+        std::chrono::steady_clock::time_point lastSnapshotSent;
+        uint64_t acks {0};
+        uint64_t resends {0};
+        uint64_t rejoinToken {0};
+        bool trusted {false}; // came back with its rejoin token: no prompt
+        enum class Approval {
+            None,
+            Pending,
+            Accepted,
+            Declined
+        };
+        Approval approval {Approval::None};
+        std::string approvalTag;  // the companion the prompt names
+        std::string approvalName; // and its display name
     };
 
     struct Replica {
@@ -260,6 +330,7 @@ private:
     CoopConfig _config;
     std::unique_ptr<net::ITransport> _transport;
     CoopJoinApprover _approver;
+    CoopTransportFactory _reconnect;
 
     // Host
     std::map<net::ConnectionId, HostClient> _clients;
@@ -273,6 +344,9 @@ private:
     std::map<uint32_t, std::string> _hostKeys; // host id -> load key
     /** Players who dropped: name -> the companion tag they get back on rejoin. */
     std::map<std::string, std::string> _reservations;
+    /** Rejoin tokens handed out this session: token -> player name. */
+    std::map<uint64_t, std::string> _rejoinTokens;
+    uint32_t _joinPromptClient {0}; // the client the visible Accept / Decline prompt is about
     // Ready check (area exits)
     CoopReadyCheck _ready;
     uint32_t _nextReadyId {1};
@@ -313,7 +387,8 @@ private:
         Handshaking,
         Joined,
         Rejected,
-        Disconnected
+        Disconnected,
+        Reconnecting
     };
     ClientState _clientState {ClientState::Connecting};
     net::ConnectionId _hostConnection {0};
@@ -329,7 +404,35 @@ private:
     std::map<uint32_t, uint32_t> _carried; // host id -> local party creature from the previous module
     NetIdMap _ids;
     std::map<uint32_t, Replica> _replicas; // host id -> replica
-    std::deque<net::Snapshot> _snapshots;
+    // N3 snapshots: decoded states by host tick. _recon keeps recent ones as
+    // delta bases; _buffer is the jitter buffer of states not yet applied;
+    // _applied is the state the world shows now.
+    struct Recon {
+        uint32_t tick {0};
+        std::map<uint32_t, net::EntityState> entities;
+        net::WorldState world;
+    };
+    std::map<uint32_t, std::shared_ptr<const Recon>> _recon;
+    std::map<uint32_t, std::shared_ptr<const Recon>> _buffer;
+    std::shared_ptr<const Recon> _applied;
+    std::deque<net::EventBatch> _eventQueue;
+    uint32_t _playTick {0};
+    int _delayTicks {2};
+    float _jitter {0.0f};
+    uint64_t _clientTicks {0};
+    uint64_t _lastArrivalClientTick {0};
+    uint32_t _lastArrivalTick {0};
+    uint64_t _baseMissing {0};
+    uint64_t _acksSent {0};
+    // Reconnect after a drop
+    uint64_t _rejoinToken {0};
+    bool _everJoined {false};
+    bool _reconnecting {false}; // from a drop until the host welcomes us back
+    bool _lostShown {false};    // the "connection lost" popup went up
+    bool _hostEnded {false};
+    std::chrono::steady_clock::time_point _reconnectDeadline;
+    std::chrono::steady_clock::time_point _nextReconnect;
+    int _reconnects {0};
     net::WorldState _world;
     uint32_t _appliedTick {0};
     uint64_t _snapshotsApplied {0};
@@ -395,14 +498,25 @@ private:
     std::map<uint32_t, net::EntityState> hostCaptureEntities() const;
     net::WorldState hostCaptureWorld() const;
     void hostSendSnapshot(HostClient &client, const std::map<uint32_t, net::EntityState> &entities,
-                          const net::WorldState &world, const std::vector<net::NetEvent> &events);
+                          const net::WorldState &world);
+    std::vector<uint8_t> hostEncodeSnapshot(const HostClient &client, const HostClient::Sent &target) const;
+    void hostHandleAck(HostClient &client, const net::SnapshotAck &ack);
+    void hostResendSnapshots();
+    void hostDropClient(net::ConnectionId connection, const std::string &reason);
+    void hostPromptJoin();
+    void hostUpdateServiceLock();
     void hostCollectVfxEnds();
     void send(net::ConnectionId connection, const std::vector<uint8_t> &data);
 
     // Client
     void clientHandleMessage(const std::vector<uint8_t> &data);
     void clientEnterModule();
-    void clientApplySnapshot(const net::Snapshot &snapshot);
+    void clientReceiveSnapshot(const net::Snapshot &snapshot);
+    void clientApplyRecon(const std::shared_ptr<const Recon> &recon);
+    void clientApplyDueEvents();
+    void clientHandleDisconnect(const std::string &reason);
+    void clientUpdateReconnect();
+    void clientSendHello();
     void clientApplyEntity(const net::EntityRecord &record);
     std::shared_ptr<Object> clientBind(Replica &replica);
     void clientApplyWorld(uint16_t fields, const net::WorldState &world);

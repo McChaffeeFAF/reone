@@ -6,16 +6,22 @@
 #include "reone/game/game.h"
 
 #include <cctype>
+#include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <map>
 
 #include <boost/algorithm/string.hpp>
 #include <boost/json.hpp>
 
 #include "reone/game/coopsession.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/module.h"
+#include "reone/game/party.h"
 #include "reone/game/script/runner.h"
 #include "reone/net/bytes.h"
 #include "reone/net/fingerprint.h"
+#include "reone/net/joincode.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
 #include "reone/system/logutil.h"
@@ -27,6 +33,121 @@ namespace game {
 
 void Game::setCoopSession(std::shared_ptr<CoopSession> session) {
     _coop = std::move(session);
+}
+
+void Game::setCoopRecordPath(const std::filesystem::path &path) {
+    std::error_code ec;
+    if (path.has_parent_path()) {
+        std::filesystem::create_directories(path.parent_path(), ec);
+    }
+    auto file = std::make_shared<std::ofstream>(path, std::ios::app);
+    if (!*file) {
+        warn("Co-op: cannot write the recorder file " + path.string());
+        return;
+    }
+    _coopRecord = std::move(file);
+    info("Co-op: recording state to " + path.string());
+}
+
+void Game::recordCoopState(float frameTime) {
+    _coopRecordClock += frameTime;
+    if (_coopRecordClock < _coopRecordNext) {
+        return;
+    }
+    _coopRecordNext = _coopRecordClock + 1.0;
+    boost::json::object line;
+    line["t"] = std::round(_coopRecordClock * 10.0) / 10.0;
+    line["frame"] = _frameCount;
+    line["tick"] = _tickCount;
+    line["screen"] = static_cast<int>(_screen);
+    line["paused"] = _paused;
+    line["module"] = _module ? boost::json::value(_module->name()) : boost::json::value(nullptr);
+    boost::json::array party;
+    for (const auto &member : _party.members()) {
+        if (!member.creature) {
+            continue;
+        }
+        const auto &p = member.creature->position();
+        party.push_back(boost::json::object {{"tag", member.creature->tag()},
+                                             {"pos", boost::json::array {std::round(p.x * 100) / 100, std::round(p.y * 100) / 100, std::round(p.z * 100) / 100}},
+                                             {"hp", member.creature->currentHitPoints()},
+                                             {"leader", member.creature == _party.getLeader()}});
+    }
+    line["party"] = std::move(party);
+    if (_coop) {
+        auto status = _coop->statusJson();
+        status.erase("route");
+        if (auto clients = status.if_contains("clients"); clients && clients->is_array()) {
+            for (auto &client : clients->as_array()) {
+                if (client.is_object()) {
+                    client.as_object().erase("route");
+                }
+            }
+        }
+        line["coop"] = std::move(status);
+    }
+    *_coopRecord << boost::json::serialize(line) << '\n';
+    _coopRecord->flush();
+}
+
+void Game::setCoopDefaults(const CoopLaunch &launch) {
+    _coopDefaults = std::make_shared<CoopLaunch>(launch);
+    _coopDefaults->role = CoopRole::None;
+}
+
+const CoopLaunch &Game::coopDefaults() const {
+    static const CoopLaunch none;
+    return _coopDefaults ? *_coopDefaults : none;
+}
+
+bool Game::startCoopHost(std::string &error) {
+    if (_coop) {
+        error = "a co-op session is already running";
+        return false;
+    }
+    CoopLaunch launch = coopDefaults();
+    launch.role = CoopRole::Host;
+    if (launch.service.empty() && launch.port == 0) {
+        launch.port = 27015; // no join-code service configured: direct ip:port only
+    }
+    return startCoopSession(*this, launch, error) != nullptr;
+}
+
+bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
+    if (_coop) {
+        error = "a co-op session is already running";
+        return false;
+    }
+    CoopLaunch launch = coopDefaults();
+    launch.role = CoopRole::Client;
+    launch.port = 0;
+    if (net::looksLikeAddress(codeOrAddress)) {
+        launch.address = codeOrAddress;
+    } else {
+        launch.code = net::normalizeJoinCode(codeOrAddress);
+        if (launch.code.empty()) {
+            error = "That is not a join code. Codes have 8 letters and digits, like K7QM-4TXR.";
+            return false;
+        }
+        if (launch.service.empty()) {
+            error = "No co-op service is set up (coop-server in reone.cfg), so join codes cannot be used.";
+            return false;
+        }
+    }
+    return startCoopSession(*this, launch, error) != nullptr;
+}
+
+void Game::endCoopSession() {
+    if (!_coop) {
+        return;
+    }
+    bool client = _coop->isClient();
+    _coop.reset();
+    info("Co-op: session closed");
+    if (client && _module) {
+        // The world was the host's: nothing of it is ours to keep playing.
+        openMainMenu();
+    }
 }
 
 void Game::tickCoopClient(float dt) {
@@ -76,6 +197,69 @@ void Game::initCoopConsole() {
             return;
         }
         _console.printLine(compact(_coop->statusJson()));
+    });
+    // The Co-op screen's buttons, for the harness (a headless engine has no screen to click).
+    _console.registerCommand("coophost", "co-op: host from the menus, as the Co-op screen's Host does (a join code with coop-server)", [this](const ConsoleArgs &) {
+        std::string error;
+        if (!startCoopHost(error)) {
+            throw std::runtime_error(error);
+        }
+        _console.printLine("coop hosting");
+    });
+    _console.registerCommand("coopjoin", "co-op: join by code or ip:port, as the Co-op screen's Connect does: coopjoin <code|ip:port>", [this](const ConsoleArgs &args) {
+        auto target = args[1];
+        if (!target) {
+            throw std::runtime_error("Usage: coopjoin <code|ip:port>");
+        }
+        std::string error;
+        if (!startCoopJoin(std::string(*target), error)) {
+            throw std::runtime_error(error);
+        }
+        _console.printLine("coop joining");
+    });
+    _console.registerCommand("coopleave", "co-op: leave the session", [this](const ConsoleArgs &) {
+        endCoopSession();
+        _console.printLine("coop left");
+    });
+    _console.registerCommand("coopdrop", "co-op client test: cut the connection without a goodbye, as a network drop does", [this](const ConsoleArgs &) {
+        if (!_coop || !_coop->isClient()) {
+            throw std::runtime_error("not a co-op client");
+        }
+        _coop->simulateDrop();
+        _console.printLine("coop dropped");
+    });
+    _console.registerCommand("coopcode", "co-op host: print the join code as one line of JSON", [this](const ConsoleArgs &) {
+        if (!_coop) {
+            throw std::runtime_error("no co-op session");
+        }
+        auto online = _coop->onlineStatus();
+        boost::json::object code;
+        code["online"] = online.online;
+        code["state"] = online.state;
+        code["code"] = online.code.empty() ? std::string() : net::displayJoinCode(online.code);
+        code["error"] = online.error;
+        _console.printLine(compact(code));
+    });
+    _console.registerCommand("coopreissue", "co-op host: a new join code (the old one stops working)", [this](const ConsoleArgs &) {
+        if (!_coop || !_coop->isHost()) {
+            throw std::runtime_error("not a co-op host");
+        }
+        _coop->reissueCode();
+        _console.printLine("coop reissue requested");
+    });
+    _console.registerCommand("coopapprove", "co-op host: answer a join request: coopapprove <client id> [1|0]", [this](const ConsoleArgs &args) {
+        if (!_coop || !_coop->isHost()) {
+            throw std::runtime_error("not a co-op host");
+        }
+        auto id = args.get<int>(1);
+        if (!id) {
+            throw std::runtime_error("Usage: coopapprove <client id> [1|0]");
+        }
+        bool accept = args.size() < 3 || args.get<int>(2).value_or(1) != 0;
+        if (!_coop->answerJoin(static_cast<uint32_t>(*id), accept)) {
+            throw std::runtime_error("no pending join request from client " + std::to_string(*id));
+        }
+        _console.printLine(std::string("coop join ") + (accept ? "accepted" : "declined"));
     });
     _console.registerCommand("coopdump", "co-op client: print the replicated objects as one line of JSON", [this](const ConsoleArgs &) {
         if (!_coop) {
@@ -309,16 +493,35 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     info("Co-op: build " + config.build + "; K1 " + net::describeFingerprint(config.k1) +
          (config.k2.present ? "; K2 " + net::describeFingerprint(config.k2) : std::string()));
 
-    std::unique_ptr<net::ITransport> transport;
+    config.askToJoin = launch.askToJoin < 0 ? !game.options().graphics.headless : launch.askToJoin == 1;
+
+    net::OnlineConfig online;
+    online.service = launch.service;
+    online.relayOnly = launch.relayOnly;
+    // The same way in again after a drop (reconnect): a code is resolved anew.
+    CoopTransportFactory open;
     if (launch.role == CoopRole::Host) {
-        transport = net::createHostTransport(launch.port, config.maxClients, error);
+        open = [launch, online, max = config.maxClients](std::string &error) {
+            return launch.service.empty() ? net::createHostTransport(launch.port, max, error)
+                                          : net::createOnlineHostTransport(launch.port, max, online, error);
+        };
+    } else if (!launch.code.empty()) {
+        if (launch.service.empty()) {
+            error = "joining by code needs a join-code service (--coop-server)";
+            return nullptr;
+        }
+        open = [code = launch.code, online](std::string &error) { return net::createCodeClientTransport(code, online, error); };
     } else {
-        transport = net::createClientTransport(launch.address, error);
+        open = [address = launch.address](std::string &error) { return net::createClientTransport(address, error); };
     }
+    auto transport = open(error);
     if (!transport) {
         return nullptr;
     }
     auto session = std::make_shared<CoopSession>(game, std::move(config), std::move(transport));
+    if (launch.role == CoopRole::Client) {
+        session->setReconnect(open);
+    }
     game.setCoopSession(session);
     return session;
 }

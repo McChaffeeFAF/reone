@@ -22,6 +22,7 @@
 #include "reone/gui/control/listbox.h"
 
 #include "../../gui.h"
+#include "../coopmenu.h"
 #include "../optionspanels.h"
 
 namespace reone {
@@ -45,10 +46,16 @@ public:
     bool handle(const input::Event &event) override;
     void update(float dt) override;
     void render() override;
-    bool coversMenuHost() const override { return isTSL() && _panels.isOpen(); }
+    bool coversMenuHost() const override { return isTSL() && (_panels.isOpen() || (_coop && _coop->isOpen())); }
 
     /** The sub-panels (Gameplay, Feedback, ...) opened over this page. */
     OptionsPanels &panels() { return _panels; }
+
+    /** The Co-op page (eval/spec/coop_online.md): the join code, Copy, New code, players. */
+    void openCoop();
+    void closeCoop();
+    CoopMenu *coopMenu() { return _coop.get(); }
+    PresentationGUI *inputPage() override { return _coop && _coop->isOpen() ? _coop->inputPage() : this; }
 
 private:
     struct Controls {
@@ -72,6 +79,10 @@ private:
 
     Controls _controls;
     OptionsPanels _panels;
+    std::unique_ptr<CoopMenu> _coop;
+    std::shared_ptr<gui::Button> _coopButton;
+
+    void addCoopButton();
 
     void onGUILoaded() override;
 

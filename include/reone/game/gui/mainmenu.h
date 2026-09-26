@@ -26,6 +26,7 @@
 
 #include "../gui.h"
 #include "../menutheme.h"
+#include "coopmenu.h"
 #include "optionspanels.h"
 #include "../types.h"
 
@@ -79,6 +80,10 @@ public:
 
     /** The Options button: optionsmain and its pages. */
     void openOptions();
+    /** The Co-op button (in the Movies slot, between Load Game and Options): Host and Join. */
+    void openCoop();
+    CoopMenu *coopMenu() { return _coopMenu.get(); }
+    PresentationGUI *inputPage() override;
     OptionsPanels &optionsPanels() { return _optionsPanels; }
 
 private:
@@ -107,6 +112,7 @@ private:
     std::string _musicResRef;
     std::shared_ptr<Creature> _leader;
     OptionsPanels _optionsPanels;
+    std::unique_ptr<CoopMenu> _coopMenu;
 
     std::optional<MenuTheme> _theme;
     MenuThemeFade _themeFade;
