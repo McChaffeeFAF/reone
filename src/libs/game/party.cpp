@@ -559,6 +559,13 @@ void Party::onLeaderChanged() {
 
     for (auto &member : _members) {
         bool fighting = member.creature->isInCombat();
+        // Retail's leader switch clears no queue: an order the player gave a
+        // character out of combat (Carth picking a lock, walking to a door)
+        // goes on after control moves to someone else. Queues that hold only
+        // automatic actions (following) are reset for the new formation.
+        if (!fighting && member.creature->hasUserActionsPending()) {
+            continue;
+        }
         member.creature->clearAllActions();
         // A member that stops being leader mid-fight hands its combat to the
         // party AI rather than standing idle until its next heartbeat.

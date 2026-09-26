@@ -5468,6 +5468,28 @@ static Variable IsCreditSequenceInProgress(const std::vector<Variable> &args, co
     return Variable::ofInt(ctx.game.isCreditSequenceInProgress() ? 1 : 0);
 }
 
+// Actions that first walk the actor up to a target, then act on it.
+static bool isApproachAction(ActionType type) {
+    switch (type) {
+    case ActionType::OpenDoor:
+    case ActionType::CloseDoor:
+    case ActionType::OpenLock:
+    case ActionType::UseObject:
+    case ActionType::PickUpItem:
+    case ActionType::DisableTrap:
+    case ActionType::RecoverTrap:
+    case ActionType::FlagTrap:
+    case ActionType::ExamineTrap:
+    case ActionType::OpenContainer:
+    case ActionType::UseSkill:
+    case ActionType::InteractObject:
+    case ActionType::StartConversation:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static Variable GetCurrentAction(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto oObject = getObjectOrCaller(args, 0, ctx);
@@ -5476,7 +5498,22 @@ static Variable GetCurrentAction(const std::vector<Variable> &args, const Routin
 
     // Execute
     auto action = oObject->getCurrentAction();
-    return Variable::ofInt(static_cast<int>(action ? action->type() : ActionType::QueueEmpty));
+    if (!action) {
+        return Variable::ofInt(static_cast<int>(ActionType::QueueEmpty));
+    }
+    // Retail walks a creature to its target as a move-to-point step at the
+    // front of its queue, so while it is still on the way the current action
+    // reads ACTION_MOVETOPOINT. The party heartbeat relies on this: it leaves a
+    // companion that is walking somewhere alone and resets anyone else to
+    // follow the leader, which otherwise drops an order the player gave (a
+    // companion sent to pick a lock).
+    if (isApproachAction(action->type())) {
+        if (auto creature = dyn_cast<Creature>(oObject.get());
+            creature && creature->movementType() != Creature::MovementType::None) {
+            return Variable::ofInt(static_cast<int>(ActionType::MoveToPoint));
+        }
+    }
+    return Variable::ofInt(static_cast<int>(action->type()));
 }
 
 static Variable GetDifficultyModifier(const std::vector<Variable> &args, const RoutineContext &ctx) {

@@ -23,6 +23,7 @@
 
 #include "../fixtures/engine.h"
 
+#include "reone/game/action/movetopoint.h"
 #include "reone/game/conversationleader.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
@@ -145,4 +146,30 @@ TEST_F(ConversationLeaderTest, the_pc_leading_keeps_its_conversation) {
 TEST_F(ConversationLeaderTest, a_companion_talking_to_a_party_member_is_not_handed_over) {
     EXPECT_FALSE(handConversationToPlayer(*_game, _carth, _pc));
     EXPECT_EQ(_game->party().getLeader(), _carth);
+}
+
+// --- Leader switch and action queues ------------------------------------------
+
+// The owner's Taris back room (playtest 2, item 33): Carth leads and is sent to
+// pick the lab door; the player switches back to the PC before he gets there.
+// His order must survive the switch, or the door never opens and the scene
+// behind it is lost.
+TEST_F(ConversationLeaderTest, a_players_order_survives_a_leader_switch_out_of_combat) {
+    auto order = _game->newAction<MoveToPointAction>(glm::vec3(20.0f, 0.0f, 0.0f));
+    order->setUserAction(true);
+    _carth->addAction(order);
+
+    _game->party().setPartyLeader(kNpcPlayer);
+
+    ASSERT_EQ(_game->party().getLeader(), _pc);
+    EXPECT_EQ(_carth->getCurrentAction(), order);
+}
+
+TEST_F(ConversationLeaderTest, automatic_actions_are_reset_by_a_leader_switch) {
+    auto automatic = _game->newAction<MoveToPointAction>(glm::vec3(20.0f, 0.0f, 0.0f));
+    _carth->addAction(automatic);
+
+    _game->party().setPartyLeader(kNpcPlayer);
+
+    EXPECT_EQ(_carth->getCurrentAction(), nullptr);
 }
