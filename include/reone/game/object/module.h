@@ -57,6 +57,14 @@ struct ModuleInfo {
     std::string onPlayerRest;
     // Mod_XPScale, in tenths: 10 is 100 %.
     int xpScale {10};
+    // The IFO game clock (eval/spec/c11_data.md, "Clock").
+    int minutesPerHour {0};
+    uint32_t startYear {0};
+    int startMonth {1};
+    int startDay {1};
+    int startHour {0};
+    int dawnHour {0};
+    int duskHour {0};
 };
 
 /**

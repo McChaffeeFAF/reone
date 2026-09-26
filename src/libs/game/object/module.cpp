@@ -23,6 +23,8 @@
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/opendoor.h"
 #include "reone/game/action/startconversation.h"
+#include "reone/game/action/trap.h"
+#include "reone/game/object/trigger.h"
 #include "reone/game/d20/feats.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
@@ -33,6 +35,7 @@
 #include "reone/game/script/runner.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/exception/notfound.h"
+#include "reone/resource/provider/2das.h"
 #include "reone/resource/provider/gffs.h"
 #include "reone/resource/resources.h"
 #include "reone/resource/strings.h"
@@ -169,6 +172,13 @@ void Module::loadInfo(const resource::generated::IFO &ifo) {
     _info.onRespawnButton = boost::to_lower_copy(ifo.Mod_OnSpawnBtnDn);
     _info.onPlayerRest = boost::to_lower_copy(ifo.Mod_OnPlrRest);
     _info.xpScale = ifo.Mod_XPScale;
+    _info.minutesPerHour = ifo.Mod_MinPerHour;
+    _info.startYear = ifo.Mod_StartYear;
+    _info.startMonth = ifo.Mod_StartMonth;
+    _info.startDay = ifo.Mod_StartDay;
+    _info.startHour = ifo.Mod_StartHour;
+    _info.dawnHour = ifo.Mod_DawnHour;
+    _info.duskHour = ifo.Mod_DuskHour;
 }
 
 void Module::runOnActivateItem(const Object &item, const Object &activator, const Object &target) {
@@ -591,6 +601,9 @@ bool Module::handleMouseMotion(const input::MouseMotionEvent &event) {
         bool hostile = object->type() == ObjectType::Creature && !object->isDead()
             ? isHostileToPartyLeader(*static_cast<Creature *>(object)) : false;
         cursor = contextualCursor(object->type(), object->isDead(), hostile);
+        if (auto trigger = dyn_cast<Trigger>(object)) {
+            cursor = cursorTypeForCursorsRow(_services.resource.twoDas, trigger->cursorRow());
+        }
     } else {
         _area->hilightObject(nullptr);
     }
@@ -637,6 +650,18 @@ void Module::onObjectClick(const std::shared_ptr<Object> &object) {
     case ObjectType::Placeable:
         onPlaceableClick(std::static_pointer_cast<Placeable>(object));
         break;
+    case ObjectType::Trigger: {
+        // A detected trap: the default action disables it.
+        auto trap = std::static_pointer_cast<Trigger>(object);
+        auto leader = _game.party().getLeader();
+        if (leader && trap->isTrap() && trap->trapFields().disarmable) {
+            leader->clearAllActions();
+            auto action = _game.newAction<TrapSkillAction>(ActionType::DisableTrap, trap);
+            action->setUserAction(true);
+            leader->addAction(std::move(action));
+        }
+        break;
+    }
     default:
         break;
     }
@@ -974,6 +999,14 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
         }
         if (canUseSecurityOnPlaceable(*placeable, *leader)) {
             actions.push_back(ContextAction(SkillType::Security));
+        }
+        break;
+    }
+    case ObjectType::Trigger: {
+        auto trap = cast<Trigger>(object);
+        if (trap->isTrap() && trap->isTrapDetectedByParty() && trap->trapFields().disarmable) {
+            actions.push_back(ContextAction(ActionType::DisableTrap));
+            actions.push_back(ContextAction(ActionType::RecoverTrap));
         }
         break;
     }

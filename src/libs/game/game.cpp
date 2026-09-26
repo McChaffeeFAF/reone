@@ -50,6 +50,7 @@
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
 #include "reone/game/room.h"
+#include "reone/game/gameclock.h"
 #include "reone/game/savewidesnapshot.h"
 #include "reone/game/script/routines.h"
 #include "reone/game/surfaces.h"
@@ -1576,7 +1577,8 @@ bool Game::loadPreparedModule(
     const auto sourceScreen = _screen;
     bool commitStarted = false;
     try {
-        withLoadingScreen("load_" + name, [this,
+        auto loadscreens = _services.resource.twoDas.get("loadscreens");
+        withLoadingScreen(loadScreenImage(loadscreens.get(), name), [this,
                                             &prepared,
                                             &name,
                                             &entry,
@@ -1694,6 +1696,18 @@ bool Game::loadPreparedModule(
             }
             _loadedModules.insert(std::make_pair(name, destination));
 
+            // The IFO start fields set the clock for the first fresh module
+            // after a new game or a load; later modules carry it on.
+            if (_clockStartPending && context == ModuleLoadContext::FreshModule) {
+                const ModuleInfo &info = destination->info();
+                _minutesPerHour = info.minutesPerHour == 0 ? 5 : static_cast<uint8_t>(info.minutesPerHour);
+                _worldTimeMilliseconds =
+                    calendarDayIndex(info.startYear, info.startMonth, info.startDay) * millisecondsPerWorldDay() +
+                    static_cast<uint64_t>(std::clamp(info.startHour, 0, 23)) * _minutesPerHour * 60000u;
+                _worldTimeFraction = 0.0;
+            }
+            _clockStartPending = false;
+
             // Structural construction is complete and the destination module
             // is now the authoritative script caller. Authored gameplay begins
             // here; failures from this point are terminal rather than rolled
@@ -1753,6 +1767,7 @@ bool Game::loadPreparedModule(
             }
 
             info("Module '" + name + "' loaded successfully");
+            deleteSaveGroupOnEnter(name);
             if (!initialSaveRestore) {
                 queueAutosaveOnEnter(name);
             }
@@ -1961,6 +1976,7 @@ void Game::retireRuntimeSession() {
     _worldTimeMilliseconds = 0;
     _minutesPerHour = 5;
     _worldTimeFraction = 0.0;
+    _clockStartPending = true;
 
     _nextModule.clear();
     _nextEntry.clear();
@@ -3583,6 +3599,15 @@ void Game::publishSavedRuntimeState() {
     _module->publishSavedEventQueue();
 }
 
+void Game::setTimeOfDayForward(uint32_t timeOfDay) {
+    uint64_t day = worldTimeDay();
+    if (timeOfDay <= worldTimeOfDay()) {
+        ++day;
+    }
+    _worldTimeMilliseconds = day * millisecondsPerWorldDay() + timeOfDay % millisecondsPerWorldDay();
+    _worldTimeFraction = 0.0;
+}
+
 void Game::advanceWorldTime(float dt) {
     if (dt <= 0.0f) {
         return;
@@ -4342,6 +4367,30 @@ void Game::setCustomToken(int token, std::string value) {
 StringTokenSubject Game::stringTokenSubject() const {
     StringTokenSubject subject;
     subject.hour = static_cast<int>(worldTimeOfDay() / (60000u * (minutesPerHour() == 0 ? 5u : minutesPerHour())) % 24);
+    uint32_t day = worldTimeDay();
+    subject.year = static_cast<int>(day / (kClockMonthsPerYear * kClockDaysPerMonth));
+    subject.month = static_cast<int>((day / kClockDaysPerMonth) % kClockMonthsPerYear) + 1;
+    if (_module) {
+        int dawn = _module->info().dawnHour;
+        int dusk = _module->info().duskHour;
+        int hour = *subject.hour;
+        subject.quarterDay = (hour < dawn || dusk < hour) ? 0 : ((hour - dawn) * 3) / (dusk - dawn + 1) + 1;
+    }
+    subject.keyName = [this](int row, int direction) {
+        auto keymapTable = _services.resource.twoDas.get("keymap");
+        if (!keymapTable || row < 0) {
+            return std::string();
+        }
+        std::string label = "action" + std::to_string(row) + (direction == 1 ? "a" : (direction == 2 ? "b" : ""));
+        int index = keymapTable->indexByLabel(label);
+        if (index == -1) {
+            return std::string();
+        }
+        if (auto action = keyActionByName(keymapTable->getString(index, "name"))) {
+            return keyName(_keymap.keyFor(*action));
+        }
+        return keymapTable->getString(index, "character");
+    };
     auto player = _party.player();
     if (!player) {
         return subject;
@@ -4444,6 +4493,16 @@ void Game::withLoadingScreen(const std::string &imageResRef, const std::function
     if (_loadScreen) {
         _loadScreen->setImage(imageResRef);
         _loadScreen->setProgress(0);
+        // A gameplay hint from loadscreenhints.2da, picked on the cosmetic
+        // stream (presentation only).
+        std::string hint;
+        if (auto hints = _services.resource.twoDas.get("loadscreenhints"); hints && hints->getRowCount() > 0) {
+            int strref = loadScreenHint(*hints, cosmeticRandomInt(0, hints->getRowCount() - 1));
+            if (strref >= 0) {
+                hint = _services.resource.strings.getText(strref);
+            }
+        }
+        _loadScreen->setHint(hint);
     }
     changeScreen(Screen::Loading);
     render();
@@ -7197,6 +7256,79 @@ void Game::queueAutosaveOnEnter(const std::string &moduleName) {
     _autosaveOnEnterPending = shouldAutosaveOnEnter(parseAutosaveOnEnter(cell), true, elapsed);
     if (_autosaveOnEnterPending) {
         info("Game: autosave queued on entering '" + moduleName + "'");
+    }
+}
+
+std::vector<std::string> modulesDeletedOnEnter(const resource::TwoDA &modulesave, const std::string &moduleName) {
+    std::vector<std::string> result;
+    std::string entered = boost::to_lower_copy(moduleName);
+    int row = modulesave.indexByLabel(entered);
+    if (row == -1) {
+        return result;
+    }
+    auto group = modulesave.getStringOpt(row, "deletesavegrouponenter");
+    if (!group || group->empty()) {
+        return result;
+    }
+    for (int i = 0; i < modulesave.getRowCount(); ++i) {
+        auto savegroup = modulesave.getStringOpt(i, "savegroup");
+        if (!savegroup || *savegroup != *group) {
+            continue;
+        }
+        std::string name = boost::to_lower_copy(
+            modulesave.getString(i, "modulename", modulesave.rows()[i].label));
+        if (!name.empty() && name != entered) {
+            result.push_back(std::move(name));
+        }
+    }
+    return result;
+}
+
+std::string loadScreenImage(const resource::TwoDA *loadscreens, const std::string &moduleName) {
+    std::string name = boost::to_lower_copy(moduleName);
+    if (loadscreens) {
+        int row = loadscreens->indexByLabel(name);
+        if (row != -1) {
+            std::string image = boost::to_lower_copy(loadscreens->getString(row, "bmpresref"));
+            if (!image.empty()) {
+                return image;
+            }
+        }
+    }
+    return "load_" + name;
+}
+
+int loadScreenHint(const resource::TwoDA &hints, int row) {
+    if (row < 0 || row >= hints.getRowCount()) {
+        return -1;
+    }
+    return hints.getInt(row, "gameplayhint", -1);
+}
+
+void Game::deleteSaveGroupOnEnter(const std::string &moduleName) {
+    auto table = _services.resource.twoDas.get("modulesave");
+    if (!table) {
+        return;
+    }
+    auto modules = modulesDeletedOnEnter(*table, moduleName);
+    auto committed = _services.resource.director.committedSaveWorkingState();
+    if (modules.empty() || !committed) {
+        return;
+    }
+    auto candidate = resource::SaveWorkingStateCandidate::fromCommitted(committed);
+    bool changed = false;
+    for (const auto &name : modules) {
+        for (auto type : {ResType::Sav, ResType::Rsv}) {
+            ResourceId id(name, type);
+            if (candidate.contains(id)) {
+                candidate.erase(id);
+                changed = true;
+            }
+        }
+    }
+    if (changed) {
+        info("Game: dropped the cached states of save group entered from '" + moduleName + "'");
+        _services.resource.director.adoptSaveWorkingState(candidate.freeze());
     }
 }
 

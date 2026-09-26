@@ -64,6 +64,10 @@ void LoadingScreen::setImage(const std::string &resRef) {
     _gui->rootControl().setBorderFill(_services.resource.textures.get(resRef, TextureUsage::GUI));
 }
 
+void LoadingScreen::setHint(const std::string &text) {
+    _controls.LBL_HINT->setTextMessage(text);
+}
+
 void LoadingScreen::setProgress(int progress) {
     _controls.PB_PROGRESS->setValue(progress);
 }

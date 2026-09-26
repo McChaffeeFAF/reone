@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/creaturestates.h"
 #include "reone/game/object/creature.h"
 
 #include "reone/game/d20/skills.h"
@@ -1938,6 +1939,8 @@ void Creature::damage(
     _lightsaberIdlePowerDownPending = false;
     _lightsaberPowerOverride.reset();
     setLightsabersPowered(false, true);
+    // Death takes every effect but the equipped, innate and removefxondeath ones.
+    removeEffectsOnDeath(_services.resource.twoDas, *this);
     // GetLastKiller: recorded with the death, kept after the death script.
     _lastKiller = damager;
     if (auto *killer = damager ? dyn_cast<Creature>(damager.get()) : nullptr) {

@@ -84,6 +84,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/c08effects.cpp
     ${TESTS_SOURCE_DIR}/game/c09aicombat.cpp
     ${TESTS_SOURCE_DIR}/game/c11data.cpp
+    ${TESTS_SOURCE_DIR}/game/c11bdata.cpp
     ${TESTS_SOURCE_DIR}/game/p1game.cpp
     ${TESTS_SOURCE_DIR}/game/p1combat.cpp
     ${TESTS_SOURCE_DIR}/game/c08beffects.cpp

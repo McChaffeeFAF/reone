@@ -37,6 +37,7 @@
 #include "reone/resource/strings.h"
 #include "reone/scene/di/services.h"
 #include "reone/scene/graphs.h"
+#include "reone/graphics/model.h"
 #include "reone/scene/node/model.h"
 #include "reone/script/types.h"
 
@@ -69,6 +70,7 @@ void Placeable::deserialize(
     }
     deserializeAll(gff, identityContext);
     loadAppearance();
+    playStateAnimation();
     updateTransform();
 }
 
@@ -117,6 +119,10 @@ void Placeable::deserializeAll(
     gff.readBool(_keyRequired, "KeyRequired");
     gff.readByte(_closeLockDC, "CloseLockDC");
     gff.readBool(_open, "Open");
+    uint8_t animationState = static_cast<uint8_t>(_animationState);
+    if (gff.readByte(animationState, "AnimationState")) {
+        _animationState = animationState;
+    }
     gff.readBool(_partyInteract, "PartyInteract");
     gff.readWord(_portraitId, "PortraitId");
     gff.readResRef(_conversation, "Conversation");
@@ -183,6 +189,42 @@ void Placeable::loadAppearance() {
     if (walkmesh) {
         _walkmesh = sceneGraph.newWalkmesh(*walkmesh);
     }
+}
+
+const char *placeableStateAnimation(int animationState, bool open) {
+    // utp AnimationState (K2 behaviour, eval/spec/c11_data.md): the looping
+    // pose a placeable starts in. An open instance plays open.
+    if (open) {
+        return "open";
+    }
+    switch (animationState) {
+    case 1:
+        return "open";
+    case 2:
+        return "close";
+    case 3:
+        return "dead";
+    case 4:
+        return "on";
+    case 5:
+        return "off";
+    default:
+        return "default";
+    }
+}
+
+void Placeable::playStateAnimation() {
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (!model) {
+        return;
+    }
+    std::string name(placeableStateAnimation(_animationState, _open));
+    if (!model->model().getAnimation(name)) {
+        return;
+    }
+    AnimationProperties properties;
+    properties.flags = AnimationFlags::loop;
+    model->playAnimation(name, nullptr, properties);
 }
 
 void Placeable::damage(

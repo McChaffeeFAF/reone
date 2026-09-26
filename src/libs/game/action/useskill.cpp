@@ -22,6 +22,8 @@
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/object/trigger.h"
+#include "reone/game/traps.h"
 #include "reone/game/script/runner.h"
 #include "reone/system/logutil.h"
 
@@ -57,6 +59,27 @@ void UseSkillAction::execute(std::shared_ptr<Action> self, Object &actor, float 
 
         warn("ActionExecutor: unsupported Security target: " + std::to_string(_target->id()));
         complete();
+        return;
+    }
+    case SkillType::Demolitions: {
+        // On a trap: disarm, or the trap subskills (eval/spec/c11_data.md).
+        auto creature = dyn_cast<Creature>(&actor);
+        auto trap = dyn_cast<Trigger>(_target.get());
+        if (!creature || !trap) {
+            complete();
+            return;
+        }
+        TrapSkill skill = TrapSkill::Disarm;
+        if (_subSkill == static_cast<int>(SubSkill::FlagTrap)) {
+            skill = TrapSkill::Flag;
+        } else if (_subSkill == static_cast<int>(SubSkill::RecoverTrap)) {
+            skill = TrapSkill::Recover;
+        } else if (_subSkill == static_cast<int>(SubSkill::ExamineTrap)) {
+            skill = TrapSkill::Examine;
+        }
+        if (performTrapSkill(_game, _services, *creature, *trap, skill, dt)) {
+            complete();
+        }
         return;
     }
     default:

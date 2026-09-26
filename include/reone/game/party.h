@@ -36,7 +36,9 @@ enum class XPSource {
     Plot,
     Combat,
     Stealth,
-    Console
+    Console,
+    // Disarming or recovering a trap (engine-computed, no feedback line).
+    Skill
 };
 
 enum class RosterKind {

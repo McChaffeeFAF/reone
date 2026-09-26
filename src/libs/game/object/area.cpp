@@ -33,6 +33,8 @@
 #include "reone/game/room.h"
 #include "reone/game/script/runner.h"
 #include "reone/game/surfaces.h"
+#include "reone/game/creaturestates.h"
+#include "reone/game/traps.h"
 #include "reone/game/types.h"
 #include "reone/graphics/di/services.h"
 #include "reone/graphics/mesh.h"
@@ -990,6 +992,9 @@ void Area::detachObjectRuntime(const std::shared_ptr<Object> &object) {
             sceneGraph.removeRoot(*std::static_pointer_cast<TriggerSceneNode>(sceneNode));
         }
     }
+    if (auto trigger = dyn_cast<Trigger>(object)) {
+        trigger->removeTrapMarker();
+    }
     if (object->type() == ObjectType::Placeable) {
         auto placeable = std::static_pointer_cast<Placeable>(object);
         auto walkmesh = placeable->walkmesh();
@@ -1460,6 +1465,12 @@ void Area::update(float dt) {
     revealAroundParty();
     updatePerception(dt);
     events.runDue();
+    // Party members roll to detect nearby traps (eval/spec/c11_data.md).
+    _trapDetectAge += dt;
+    if (_trapDetectAge >= kTrapDetectInterval) {
+        _trapDetectAge = 0.0f;
+        updateTrapDetection(_game, *this);
+    }
     updateMessageBus();
     events.runDue();
     updateHeartbeat(dt);
@@ -1966,6 +1977,16 @@ void Area::updateHeartbeat(float dt) {
             if (!heartbeat.empty()) {
                 _game.scriptRunner().run(heartbeat, object->id());
             }
+            // Confusion, fear and psychic static run their statescripts.2da
+            // script after the heartbeat (eval/spec/c11_data.md).
+            if (auto creature = dyn_cast<Creature>(object.get())) {
+                if (auto row = stateScriptRow(*creature)) {
+                    std::string script(stateScriptName(_services.resource.twoDas, *row));
+                    if (!script.empty()) {
+                        _game.scriptRunner().run(script, creature->id());
+                    }
+                }
+            }
         }
         _heartbeatTimer.reset(kHeartbeatInterval);
     }
@@ -2260,6 +2281,11 @@ std::shared_ptr<Creature> Area::getNearestCreatureToLocation(const Location &loc
     });
 
     return nth < candidates.size() ? candidates[nth].first : nullptr;
+}
+
+uint32_t Area::lastTrapDetected(uint32_t creatureId) const {
+    auto it = _lastTrapDetected.find(creatureId);
+    return it != _lastTrapDetected.end() ? it->second : script::kObjectInvalid;
 }
 
 void Area::updatePerception(float dt) {

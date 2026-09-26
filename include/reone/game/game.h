@@ -156,6 +156,22 @@ enum class AutosaveOnEnter {
 AutosaveOnEnter parseAutosaveOnEnter(const std::optional<std::string> &cell);
 bool shouldAutosaveOnEnter(AutosaveOnEnter mode, bool autosaveOption, bool intervalElapsed);
 
+/**
+ * modulesave.2da deletesavegrouponenter: the modules whose cached states are
+ * dropped on entering moduleName (every row of the named save group, other
+ * than the module entered). Empty when the row names no group.
+ */
+std::vector<std::string> modulesDeletedOnEnter(const resource::TwoDA &modulesave, const std::string &moduleName);
+
+/**
+ * Load screen image for a module: its loadscreens.2da row's bmpresref, or
+ * load_<module> when the table has no row for it.
+ */
+std::string loadScreenImage(const resource::TwoDA *loadscreens, const std::string &moduleName);
+
+/** loadscreenhints.2da gameplayhint of a row, or -1. */
+int loadScreenHint(const resource::TwoDA &hints, int row);
+
 class Game : boost::noncopyable {
 public:
     enum class Screen {
@@ -917,6 +933,12 @@ public:
     uint8_t minutesPerHour() const { return _minutesPerHour; }
 
     /**
+     * SetTime: moves the clock forward to this time of day, into the next
+     * day when it is not later than now (eval/spec/c11_data.md, "Clock").
+     */
+    void setTimeOfDayForward(uint32_t timeOfDay);
+
+    /**
      * Whether the world currently being built came from loading a save from
      * disk, as opposed to a new game or an ordinary module transition.
      *
@@ -1259,6 +1281,9 @@ private:
     TickWait _tickWait;
     uint8_t _minutesPerHour {5};
     double _worldTimeFraction {0.0};
+    // The first fresh module after a new game or load starts the clock from
+    // its IFO start fields.
+    bool _clockStartPending {true};
     double _playedTimeFraction {0.0};
 
     std::optional<SaveRequest> _pendingSave;
@@ -1435,6 +1460,7 @@ private:
     bool _autosaveOnEnterPending {false};
     std::optional<std::chrono::steady_clock::time_point> _lastSaveClock;
     void queueAutosaveOnEnter(const std::string &moduleName);
+    void deleteSaveGroupOnEnter(const std::string &moduleName);
     void processAutosaveOnEnter();
     mutable StringTokens _stringTokens;
     mutable bool _stringTokensLoaded {false};

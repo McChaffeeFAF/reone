@@ -32,6 +32,7 @@
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/usefeat.h"
+#include "reone/game/action/trap.h"
 #include "reone/game/action/useskill.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
@@ -204,6 +205,10 @@ bool SelectionOverlay::activateActionSlot(int index) {
     case ActionType::UseSkill:
         action = _game.newAction<UseSkillAction>(ctxAction.skill, selectedObject);
         break;
+    case ActionType::DisableTrap:
+    case ActionType::RecoverTrap:
+        action = _game.newAction<TrapSkillAction>(ctxAction.type, selectedObject);
+        break;
     case ActionType::CastSpellAtObject: {
         std::optional<std::shared_ptr<Item>> item =
             ctxAction.item ? std::optional(ctxAction.item) : std::nullopt;
@@ -285,6 +290,8 @@ void SelectionOverlay::update() {
                         _actionSlots[0].actions.push_back(action);
                         break;
                     case ActionType::UseSkill:
+                    case ActionType::DisableTrap:
+                    case ActionType::RecoverTrap:
                         _actionSlots[1].actions.push_back(action);
                         break;
                     case ActionType::CastSpellAtObject: {

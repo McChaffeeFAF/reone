@@ -37,6 +37,12 @@ namespace game {
 
 class Classes;
 
+/**
+ * cls_spgn_jedi.2da: whether a level gains Force powers (numspelllevels is
+ * not 0). A level without a row gains them.
+ */
+bool powerGainAllowed(const resource::TwoDA &spellGain, int level);
+
 class CreatureClass {
 public:
     CreatureClass(
