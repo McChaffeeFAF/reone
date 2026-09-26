@@ -1129,6 +1129,44 @@ void Game::consoleKey(const ConsoleArgs &args) {
     info(line);
 }
 
+void Game::consoleGuiClick(const ConsoleArgs &args) {
+    // Click a control of the screen's current page the way the mouse does:
+    // move onto its centre, then press and release the left button. The
+    // events go through Game::handle, so hit testing is the real one.
+    HarnessArgs parsed(args);
+    parsed.requireKnown({"clicks"});
+    if (parsed.positional.size() != 1) {
+        throw std::runtime_error("Usage: guiclick <control tag> [clicks=1|2]");
+    }
+    auto gui = getScreenGUI();
+    if (!gui) {
+        throw std::runtime_error("guiclick: the current screen has no GUI");
+    }
+    auto page = gui->inputPage();
+    auto control = page->controlByTag(parsed.positional[0]);
+    if (!control) {
+        throw std::runtime_error("guiclick: no control " + parsed.positional[0]);
+    }
+    const auto &extent = control->extent();
+    glm::ivec2 offset = page->guiControlOffset();
+    int x = offset.x + extent.left + extent.width / 2;
+    int y = offset.y + extent.top + extent.height / 2;
+    int clicks = 1;
+    if (auto it = parsed.named.find("clicks"); it != parsed.named.end()) {
+        clicks = std::clamp(std::stoi(it->second), 1, 2);
+    }
+    handle(input::Event::newMouseMotion(input::MouseMotionEvent(x, y, 0.0f, 0.0f)));
+    bool handled = false;
+    for (int i = 1; i <= clicks; ++i) {
+        handle(input::Event::newMouseButtonDown(input::MouseButtonEvent(input::MouseButton::Left, true, static_cast<uint8_t>(i), x, y)));
+        handled = handle(input::Event::newMouseButtonUp(input::MouseButtonEvent(input::MouseButton::Left, false, static_cast<uint8_t>(i), x, y))) || handled;
+    }
+    std::string line = str(boost::format("guiclick %s at=%d,%d visible=%d handled=%d screen=%d") % parsed.positional[0] % x % y %
+                           (control->isVisible() ? 1 : 0) % (handled ? 1 : 0) % static_cast<int>(_screen));
+    _console.printLine(line);
+    info(line);
+}
+
 void Game::consoleShowLoadScreen(const ConsoleArgs &args) {
     if (args.size() > 2) {
         throw std::runtime_error("Usage: showloadscreen [image resref]");

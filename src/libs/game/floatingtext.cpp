@@ -43,10 +43,15 @@ static constexpr float kFloatingTextOffsetY = 32.0f;
 static constexpr float kFloatingTextDuration = 1.5f;
 static constexpr int kMaxFloatingTextEntries = 5;
 static constexpr int kMissStrRef = 1373;
+// K2 floats kill XP as "XP <n>" (TLK 38551) for 3 s in magenta
+// (eval/spec/p2_ui.md, "Floating XP").
+static constexpr int kExperienceStrRef = 38551;
+static constexpr float kExperienceTextDuration = 3.0f;
 
 static const glm::vec3 kDamageColor(0.74f, 0.11f, 0.0f);
 static const glm::vec3 kHealColor(0.28f, 0.92f, 0.11f);
 static const glm::vec3 kMissColor(1.0f);
+static const glm::vec3 kExperienceColor(0.95f, 0.0f, 0.85f);
 
 static glm::vec2 projectToScreen(
     const glm::vec3 &position,
@@ -75,9 +80,9 @@ void FloatingText::addDamage(
     }
 
     if (damager == leader->id()) {
-        add(object, std::to_string(amount), Style::Damage);
+        add(object, std::to_string(amount), Style::Damage, kFloatingTextDuration);
     } else if (object.id() == leader->id()) {
-        add(object, std::to_string(adjustedAmount), Style::Damage);
+        add(object, std::to_string(adjustedAmount), Style::Damage, kFloatingTextDuration);
     }
 }
 
@@ -86,7 +91,7 @@ void FloatingText::addHeal(const Object &object, int amount) {
         return;
     }
 
-    add(object, std::to_string(amount), Style::Heal);
+    add(object, std::to_string(amount), Style::Heal, kFloatingTextDuration);
 }
 
 void FloatingText::addMiss(const Creature &attacker, const Object &target) {
@@ -102,10 +107,24 @@ void FloatingText::addMiss(const Creature &attacker, const Object &target) {
     add(
         target,
         _services.resource.strings.getText(kMissStrRef),
-        Style::Miss);
+        Style::Miss,
+        kFloatingTextDuration);
 }
 
-void FloatingText::add(const Object &object, std::string text, Style style) {
+void FloatingText::addExperience(const Object &victim, int amount) {
+    // Shown in both games (K2 floats it too), unlike the K1-only combat
+    // numbers above.
+    if (amount <= 0) {
+        return;
+    }
+    std::string label = _services.resource.strings.getText(kExperienceStrRef);
+    if (label.empty()) {
+        label = "XP";
+    }
+    add(victim, label + " " + std::to_string(amount), Style::Experience, kExperienceTextDuration);
+}
+
+void FloatingText::add(const Object &object, std::string text, Style style, float duration) {
     for (Entry &entry : _entries) {
         if (entry.objectId == object.id()) {
             ++entry.stack;
@@ -144,7 +163,8 @@ void FloatingText::add(const Object &object, std::string text, Style style) {
     _entries.push_back({object.id(),
                         std::move(text),
                         style,
-                        kFloatingTextDuration,
+                        duration,
+                        duration,
                         1,
                         std::move(anchorOffset)});
 }
@@ -161,7 +181,8 @@ void FloatingText::update(float dt) {
 }
 
 void FloatingText::render() {
-    if (_game.isTSL() || _entries.empty()) {
+    // Entries are only added where the running game floats them.
+    if (_entries.empty()) {
         return;
     }
     const auto &options = _game.options().graphics;
@@ -265,13 +286,16 @@ void FloatingText::render() {
                                         case Style::Miss:
                                             color = kMissColor;
                                             break;
+                                        case Style::Experience:
+                                            color = kExperienceColor;
+                                            break;
                                         }
 
                                         float x = screen.x + entry.anchorOffset->x;
                                         float y = screen.y + entry.anchorOffset->y -
                                                   kFloatingTextOffsetY * layoutScale -
                                                   (entry.stack - 0.5f) * lineHeight;
-                                        float alpha = entry.remaining / kFloatingTextDuration;
+                                        float alpha = entry.remaining / entry.duration;
 
                                         _font->render(
                                             entry.text,

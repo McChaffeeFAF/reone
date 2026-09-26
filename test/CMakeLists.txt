@@ -56,6 +56,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/c10movement.cpp
     ${TESTS_SOURCE_DIR}/game/c12audiocine.cpp
     ${TESTS_SOURCE_DIR}/game/p2cine.cpp
+    ${TESTS_SOURCE_DIR}/game/p2ui.cpp
     ${TESTS_SOURCE_DIR}/game/k2reconcile.cpp
     ${TESTS_SOURCE_DIR}/game/assigncommand.cpp
     ${TESTS_SOURCE_DIR}/game/d20/class.cpp

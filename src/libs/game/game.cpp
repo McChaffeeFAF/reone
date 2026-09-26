@@ -746,6 +746,7 @@ void Game::initConsole() {
     registerConsoleCommand("store", "trade through the store screen: store [status|open <tag>|list [buy|sell]|buy <item> [n]|sell <item> [n]|close]", &Game::consoleStore);
     registerConsoleCommand("upgrade", "install or remove an item upgrade through the upgrade bench, then Assemble: upgrade [list|open [item]|<item> <upgrade>|remove <item> <upgrade>]", &Game::consoleUpgrade);
     registerConsoleCommand("credits", "the end credits: credits [status|start|skip]", &Game::consoleCredits);
+    registerConsoleCommand("guiclick", "click a control of the current screen as the mouse does: guiclick <tag> [clicks=1|2]", &Game::consoleGuiClick);
     registerConsoleCommand("key", "press a key as the keyboard does (keymap applies): key <name> [down|up]", &Game::consoleKey);
     registerConsoleCommand("options", "open an options page over the in-game Options, as its button does: options [status|open <panel>|back]", &Game::consoleOptions);
 
@@ -5774,6 +5775,17 @@ void Game::submitStatusSummary(
     _statusSummary.submit(category, amount, std::move(items));
     if (_hud) {
         _hud->activateStatusSummaryIndicator(category);
+    }
+}
+
+void Game::submitAlignmentShift(int shift) {
+    if (shift == 0) {
+        return;
+    }
+    _statusSummary.submitAlignment(shift);
+    if (_hud) {
+        _hud->activateStatusSummaryIndicator(
+            shift > 0 ? StatusSummaryCategory::LightSideShift : StatusSummaryCategory::DarkSideShift);
     }
 }
 

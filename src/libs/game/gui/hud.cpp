@@ -24,9 +24,14 @@
 #include "reone/graphics/shaderregistry.h"
 #include "reone/graphics/uniforms.h"
 #include "reone/gui/control/label.h"
+#include "reone/resource/2da.h"
+#include "reone/resource/di/services.h"
+#include "reone/resource/provider/2das.h"
 #include "reone/resource/provider/audioclips.h"
+#include "reone/resource/strings.h"
 #include "reone/system/logutil.h"
 
+#include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/switchweapons.h"
 #include "reone/game/action/usefeat.h"
@@ -397,33 +402,83 @@ void HUD::onGUILoaded() {
     _areaTransition->init();
 }
 
-void HUD::activateStatusSummaryIndicator(StatusSummaryCategory category) {
+std::shared_ptr<AudioClip> HUD::guiSound(const std::string &label) const {
+    // The running game's guisounds.2da first, then the HUD profile's: K1
+    // ships no alignment rows, K2 does (LightSide, DarkSide).
+    auto presentation = _game.hudPresentation();
+    for (resource::ResourceServices *resources : {&_services.resource, &presentation.resource}) {
+        auto table = resources->twoDas.get("guisounds");
+        if (!table) {
+            continue;
+        }
+        int row = table->indexByCellValue("label", label);
+        if (row == -1) {
+            continue;
+        }
+        if (auto clip = resources->audioClips.get(table->getString(row, "soundresref"))) {
+            return clip;
+        }
+    }
+    return nullptr;
+}
+
+std::array<Label *, kStatusSummaryCategoryCount> HUD::indicatorLabels() const {
+    return {{_controls.LBL_JOURNAL.get(), _controls.LBL_CASH.get(), _controls.LBL_PLOTXP.get(),
+             _controls.LBL_STEALTHXP.get(), _controls.LBL_DARKSHIFT.get(), _controls.LBL_LIGHTSHIFT.get(),
+             _controls.LBL_ITEMRCVD.get(), _controls.LBL_ITEMLOST.get()}};
+}
+
+// Plot and stealth XP share one HUD spot, as do the two alignment flashes:
+// lighting one puts out the other (eval/spec/p2_ui.md, "HUD flashes").
+static std::optional<StatusSummaryCategory> sharedIndicatorSpot(StatusSummaryCategory category) {
     switch (category) {
-    case StatusSummaryCategory::Journal:
-        if (_controls.LBL_JOURNAL) {
-            _journalIndicator.activate();
-            _controls.LBL_JOURNAL->setVisible(true);
-        }
-        break;
     case StatusSummaryCategory::PlotXP:
-        if (_controls.LBL_PLOTXP) {
-            _plotXPIndicator.activate();
-            _controls.LBL_PLOTXP->setVisible(true);
-        }
-        break;
+        return StatusSummaryCategory::StealthXP;
+    case StatusSummaryCategory::StealthXP:
+        return StatusSummaryCategory::PlotXP;
+    case StatusSummaryCategory::DarkSideShift:
+        return StatusSummaryCategory::LightSideShift;
+    case StatusSummaryCategory::LightSideShift:
+        return StatusSummaryCategory::DarkSideShift;
     default:
-        break;
+        return std::nullopt;
+    }
+}
+
+void HUD::activateStatusSummaryIndicator(StatusSummaryCategory category) {
+    auto labels = indicatorLabels();
+    size_t index = static_cast<size_t>(category);
+    if (index >= labels.size() || !labels[index]) {
+        return;
+    }
+    if (auto other = sharedIndicatorSpot(category)) {
+        size_t otherIndex = static_cast<size_t>(*other);
+        _indicators[otherIndex].reset();
+        if (labels[otherIndex]) {
+            labels[otherIndex]->setVisible(false);
+        }
+    }
+    _indicators[index].activate();
+    labels[index]->setVisible(true);
+}
+
+void HUD::updateStatusSummaryIndicators(float dt) {
+    auto labels = indicatorLabels();
+    for (size_t i = 0; i < _indicators.size(); ++i) {
+        _indicators[i].update(dt);
+        if (labels[i]) {
+            labels[i]->setVisible(_indicators[i].visible());
+        }
     }
 }
 
 void HUD::resetStatusSummaryPresentation() {
-    _journalIndicator.reset();
-    _plotXPIndicator.reset();
-    if (_controls.LBL_JOURNAL) {
-        _controls.LBL_JOURNAL->setVisible(false);
-    }
-    if (_controls.LBL_PLOTXP) {
-        _controls.LBL_PLOTXP->setVisible(false);
+    auto labels = indicatorLabels();
+    for (size_t i = 0; i < _indicators.size(); ++i) {
+        _indicators[i].reset();
+        if (labels[i]) {
+            labels[i]->setVisible(false);
+        }
     }
     if (_statusSummary) {
         _statusSummary->reset();
@@ -520,7 +575,19 @@ void HUD::update(float dt) {
     // all status events in that batch one deterministic coalescing boundary,
     // without a user-visible timer or synchronous popup from the mutation.
     if (_statusSummary && _statusSummary->presentPending()) {
-        auto clip = _services.resource.audioClips.get("gui_quest");
+        // An alignment shift in the batch plays its side's sting (guisounds
+        // LightSide / DarkSide); otherwise the summary's notify sound.
+        std::shared_ptr<AudioClip> clip;
+        if (const auto &batch = _game.statusSummary().displayed()) {
+            if (batch->entry(StatusSummaryCategory::LightSideShift).active) {
+                clip = guiSound("LightSide");
+            } else if (batch->entry(StatusSummaryCategory::DarkSideShift).active) {
+                clip = guiSound("DarkSide");
+            }
+        }
+        if (!clip) {
+            clip = _services.resource.audioClips.get("gui_quest");
+        }
         _audioSource = _services.audio.mixer.play(std::move(clip), AudioType::Sound);
     }
 
@@ -533,14 +600,12 @@ void HUD::update(float dt) {
     } else {
         toggleCombat(false);
     }
+    updateCombatMessage(dt, leader && leader->isInCombat());
     if (_k1Controls) {
         _k1Controls->update(leader.get(), leader && leader->isInCombat());
     }
 
-    _journalIndicator.update(dt);
-    _plotXPIndicator.update(dt);
-    setVisible(_controls.LBL_JOURNAL, _journalIndicator.visible());
-    setVisible(_controls.LBL_PLOTXP, _plotXPIndicator.visible());
+    updateStatusSummaryIndicators(dt);
 
     _select.update();
     _actionBar.update();
@@ -696,6 +761,62 @@ void HUD::toggleCombat(bool enabled) {
         setVisible(_controls.LBL_COMBATBG1, enabled);
         setVisible(_controls.LBL_COMBATBG2, enabled);
     }
+}
+
+// TLK: the combat box's messages (K2 behaviour, eval/spec/p2_ui.md).
+static constexpr int kCombatModeEngagedStrRef = 111303;
+static constexpr int kCombatModeActiveStrRef = 37235; // K1's TLK has no 111303 text
+static constexpr int kClosingToAttackRangeStrRef = 42477;
+static constexpr int kPlayerMovingStrRef = 42476;
+static constexpr float kCombatMessageHold = 2.5f;
+
+void HUD::updateCombatMessage(float dt, bool inCombat) {
+    if (!_controls.LBL_CMBTMODEMSG) {
+        return;
+    }
+    _combatMessageHold = std::max(0.0f, _combatMessageHold - dt);
+    if (!inCombat) {
+        if (_combatMessageStrRef != -1) {
+            _combatMessageStrRef = -1;
+            _combatMessageHold = 0.0f;
+            _controls.LBL_CMBTMODEMSG->setTextMessage("");
+        }
+        return;
+    }
+    // The leader's current combat state: closing in on its attack target,
+    // else plain combat mode.
+    int strRef = kCombatModeEngagedStrRef;
+    if (auto leader = _game.party().getLeader()) {
+        const auto &actions = leader->actions();
+        if (!actions.empty() && actions.front()->type() == ActionType::AttackObject) {
+            auto attack = std::static_pointer_cast<AttackObjectAction>(actions.front());
+            if (attack->closingIn()) {
+                strRef = kClosingToAttackRangeStrRef;
+            }
+        } else if (!actions.empty() && actions.front()->type() == ActionType::MoveToPoint &&
+                   actions.front()->isUserAction()) {
+            // The player walks the leader off mid-fight.
+            strRef = kPlayerMovingStrRef;
+        }
+    }
+    if (strRef == _combatMessageStrRef) {
+        return;
+    }
+    // "Closing to attack range." holds the box for 2.5 s against the next
+    // message; combat mode and "Player moving" do not hold.
+    if (_combatMessageHold > 0.0f) {
+        return;
+    }
+    _combatMessageStrRef = strRef;
+    if (strRef == kClosingToAttackRangeStrRef) {
+        _combatMessageHold = kCombatMessageHold;
+    }
+    auto &strings = _services.resource.strings;
+    std::string text = strings.getText(strRef);
+    if (text.empty() && strRef == kCombatModeEngagedStrRef) {
+        text = strings.getText(kCombatModeActiveStrRef);
+    }
+    _controls.LBL_CMBTMODEMSG->setTextMessage(text);
 }
 
 void HUD::refreshActionQueueItems() const {

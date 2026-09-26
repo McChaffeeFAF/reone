@@ -2257,6 +2257,11 @@ static Variable AdjustAlignment(const std::vector<Variable> &args, const Routine
         break;
     }
     creature->adjustGoodEvil(delta);
+    // The player's shifts feed the status summary and the HUD flash
+    // (eval/spec/p2_ui.md, "Alignment feedback").
+    if (delta != 0 && creature == ctx.game.party().player()) {
+        ctx.game.submitAlignmentShift(delta);
+    }
     return Variable::ofNull();
 }
 
@@ -3557,6 +3562,10 @@ static Variable GiveGoldToCreature(const std::vector<Variable> &args, const Rout
     // Execute
     if (creature && ctx.game.party().isMember(*creature)) {
         ctx.game.party().giveGold(nGP);
+        // The party's credits row ("Credits Received: <CUSTOM0>").
+        if (nGP > 0) {
+            ctx.game.submitStatusSummary(StatusSummaryCategory::Credits, nGP);
+        }
     } else {
         creature->giveGold(nGP);
     }

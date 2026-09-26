@@ -53,6 +53,8 @@ public:
     std::shared_ptr<Object> target() const { return _target.resolve(); }
 
     AttackResultType result() const { return _attacks.result(); }
+    /** Still moving into attack range (the HUD's "Closing to attack range."). */
+    bool closingIn() const { return !_reachedTarget; }
 
 private:
     void addProjectiles(const Creature &creature);

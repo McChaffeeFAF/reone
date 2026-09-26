@@ -461,14 +461,22 @@ void Control::getTextPosition(glm::ivec2 &position, int lineCount, const glm::iv
         gravity = TextGravity::CenterCenter;
         break;
     }
-    // Vertical alignment
+    // Vertical alignment. A framed button keeps top- and bottom-aligned text
+    // inside its frame: K1's upgrade bench names sit in the strip under (or
+    // over) the category art, not on the frame line.
+    int framePadding = 0;
+    if (_type == ControlType::Button && _border && (_border->corner || _border->edge)) {
+        framePadding = _border->dimension;
+    }
     switch (_text.align) {
     case TextAlign::LeftTop:
-    case TextAlign::CenterTop:
         position.y = _extent.top;
         break;
+    case TextAlign::CenterTop:
+        position.y = _extent.top + framePadding;
+        break;
     case TextAlign::CenterBottom:
-        position.y = _extent.top + size.y - static_cast<int>(glm::max(0, lineCount - 1) * _text.font->height() * _scale);
+        position.y = _extent.top + size.y - framePadding - static_cast<int>(glm::max(0, lineCount - 1) * _text.font->height() * _scale);
         break;
     case TextAlign::RightCenter:
     case TextAlign::LeftCenter:
