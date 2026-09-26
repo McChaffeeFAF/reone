@@ -55,6 +55,11 @@ struct Options {
         std::string mode {"story"};
         std::string name;
         std::string slot;
+        // Host options (CO-OP_DESIGN.md)
+        bool hostOnlyTransitions {false}; // --coop-host-only-transitions
+        bool noPause {false};             // --coop-no-pause
+        float pauseCooldown {0.0f};       // --coop-pause-cooldown <seconds>
+        float enemyScaling {1.0f};        // --coop-enemy-scaling <strength>, 0 off
     };
     Coop coop;
 

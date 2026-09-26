@@ -88,6 +88,10 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("coop-mode", value<std::string>()->default_value("story"), "co-op session mode: story")                              //
         ("coop-name", value<std::string>()->default_value(""), "co-op player name")                                            //
         ("coop-slot", value<std::string>()->default_value(""), "co-op client: the companion tag to ask for; empty for any")    //
+        ("coop-host-only-transitions", value<bool>()->default_value(false)->implicit_value(true), "co-op host: only the host's exit moves the party (no ready check)") //
+        ("coop-no-pause", value<bool>()->default_value(false)->implicit_value(true), "co-op host: nobody can pause (fully real-time)") //
+        ("coop-pause-cooldown", value<float>()->default_value(0.0f), "co-op host: seconds a player waits between pauses") //
+        ("coop-enemy-scaling", value<float>()->default_value(1.0f), "co-op host: enemy HP/damage scaling per extra player; 1 is the design curve, 0 off") //
         ("dev", value<bool>()->default_value(options->game.developer), "enable developer mode")                                 //
         ("autocombat", value<bool>()->default_value(false)->implicit_value(true), "the player character starts with auto-combat on (the AI fights for it; any input overrides)") //
         ("width", value<int>()->default_value(options->graphics.width), "render width")                                         //
@@ -240,6 +244,16 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->coop.mode = vars["coop-mode"].as<std::string>();
     options->coop.name = vars["coop-name"].as<std::string>();
     options->coop.slot = vars["coop-slot"].as<std::string>();
+    options->coop.hostOnlyTransitions = vars["coop-host-only-transitions"].as<bool>();
+    options->coop.noPause = vars["coop-no-pause"].as<bool>();
+    options->coop.pauseCooldown = vars["coop-pause-cooldown"].as<float>();
+    options->coop.enemyScaling = vars["coop-enemy-scaling"].as<float>();
+    if (!(options->coop.pauseCooldown >= 0.0f && options->coop.pauseCooldown <= 3600.0f)) {
+        throw std::invalid_argument("coop-pause-cooldown must be between 0 and 3600 seconds");
+    }
+    if (!(options->coop.enemyScaling >= 0.0f && options->coop.enemyScaling <= 4.0f)) {
+        throw std::invalid_argument("coop-enemy-scaling must be between 0 and 4");
+    }
     if (options->coop.hostPort < 0 || options->coop.hostPort > 65535) {
         throw std::invalid_argument("host must be a UDP port between 1 and 65535");
     }

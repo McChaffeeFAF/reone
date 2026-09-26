@@ -215,6 +215,10 @@ void Engine::init() {
         launch.mode = _options.coop.mode;
         launch.playerName = _options.coop.name;
         launch.preferredTag = _options.coop.slot;
+        launch.hostOnlyTransitions = _options.coop.hostOnlyTransitions;
+        launch.noPause = _options.coop.noPause;
+        launch.pauseCooldown = _options.coop.pauseCooldown;
+        launch.enemyScaling = _options.coop.enemyScaling;
         launch.gamePath = _options.game.path;
         launch.k2Path = _options.game.k2Path;
         launch.executablePath = _options.executablePath;

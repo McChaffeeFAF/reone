@@ -8,6 +8,7 @@
 #include "../fixtures/scene.h"
 #include "reone/game/action.h"
 #include "reone/game/coopcommand.h"
+#include "reone/game/coopflow.h"
 #include "reone/game/coopidmap.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopsession.h"
@@ -15,6 +16,7 @@
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
+#include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/party.h"
@@ -574,4 +576,168 @@ TEST_F(CoopSessionTest, a_client_session_suppresses_scripts) {
     CoopSession session(*game, config, std::move(client));
     EXPECT_TRUE(game->scriptRunner().isSuppressed());
     EXPECT_EQ(-1, game->scriptRunner().run("k_any_script"));
+}
+
+void reone::game::TestGameModule::setDoorLink(Door &door, std::string module, std::string entry) {
+    door._linkedToModule = std::move(module);
+    door._linkedTo = std::move(entry);
+}
+
+// N2: ready check, enemy scaling, pause cooldown
+
+TEST(CoopReadyCheck, everyone_ready_passes_at_once) {
+    CoopReadyCheck check;
+    check.start(1, 0, "end_m01ab", 10.0f, {{0, "Host"}, {1, "Guest"}});
+    EXPECT_TRUE(check.active());
+    EXPECT_EQ("Host", check.initiatorName());
+    EXPECT_EQ(CoopReadyCheck::Outcome::Pending, check.evaluate(11.0f));
+    EXPECT_EQ(net::ReadyAnswer::Ready, check.players()[0].answer) << "the initiator is ready";
+    EXPECT_TRUE(check.answer(1, true));
+    EXPECT_EQ(CoopReadyCheck::Outcome::Passed, check.evaluate(12.0f));
+    EXPECT_FALSE(check.active());
+    EXPECT_EQ(net::ReadyState::Passed, check.message(12.0f).state);
+    EXPECT_FALSE(check.answer(1, false)) << "an ended check takes no answers";
+}
+
+TEST(CoopReadyCheck, a_majority_carries_after_the_timeout_and_a_tie_does_not) {
+    CoopReadyCheck three;
+    three.start(2, 1, "end_m01ab", 0.0f, {{0, "Host"}, {1, "A"}, {2, "B"}});
+    three.answer(0, true);
+    EXPECT_EQ(CoopReadyCheck::Outcome::Pending, three.evaluate(29.9f));
+    EXPECT_EQ(30, three.secondsLeft(0.0f));
+    EXPECT_EQ(CoopReadyCheck::Outcome::Passed, three.evaluate(30.0f)) << "2 of 3 ready";
+
+    CoopReadyCheck two;
+    two.start(3, 1, "end_m01ab", 0.0f, {{0, "Host"}, {1, "A"}});
+    two.answer(0, false);
+    EXPECT_EQ(CoopReadyCheck::Outcome::Cancelled, two.evaluate(31.0f)) << "1 of 2 is no majority";
+    EXPECT_EQ(net::ReadyState::Cancelled, two.message(31.0f).state);
+}
+
+TEST(CoopReadyCheck, the_host_can_force_and_leavers_stop_counting) {
+    CoopReadyCheck forced;
+    forced.start(4, 1, "end_m01ab", 0.0f, {{0, "Host"}, {1, "A"}, {2, "B"}});
+    forced.answer(2, false);
+    forced.force();
+    EXPECT_EQ(CoopReadyCheck::Outcome::Passed, forced.evaluate(1.0f));
+
+    CoopReadyCheck left;
+    left.start(5, 0, "end_m01ab", 0.0f, {{0, "Host"}, {1, "A"}});
+    left.removePlayer(1);
+    EXPECT_EQ(CoopReadyCheck::Outcome::Passed, left.evaluate(1.0f)) << "only ready players remain";
+
+    CoopReadyCheck busy;
+    busy.start(6, 0, "end_m01ab", 0.0f, {{0, "Host"}, {1, "A"}});
+    busy.setBusy(1, true);
+    auto message = busy.message(0.0f);
+    ASSERT_EQ(2u, message.players.size());
+    EXPECT_TRUE(message.players[1].busy);
+    EXPECT_EQ(net::ReadyState::Active, message.state);
+    busy.addPlayer({2, "Late"});
+    EXPECT_EQ(3u, busy.players().size());
+}
+
+TEST(CoopEnemyScaling, follows_the_design_steps_per_player) {
+    auto near = [](float a, float b) { return std::fabs(a - b) < 1e-4f; };
+    EXPECT_TRUE(near(1.0f, coopEnemyScale(1).hp));
+    EXPECT_TRUE(near(1.0f, coopEnemyScale(1).damage));
+    EXPECT_TRUE(near(1.5f, coopEnemyScale(2).hp));
+    EXPECT_TRUE(near(1.05f, coopEnemyScale(2).damage));
+    EXPECT_TRUE(near(2.0f, coopEnemyScale(3).hp));
+    EXPECT_TRUE(near(1.10f, coopEnemyScale(3).damage));
+    EXPECT_TRUE(near(2.25f, coopEnemyScale(4).hp));
+    EXPECT_TRUE(near(1.125f, coopEnemyScale(4).damage));
+    EXPECT_TRUE(near(3.25f, coopEnemyScale(8).hp));
+    EXPECT_TRUE(near(1.225f, coopEnemyScale(8).damage));
+    EXPECT_TRUE(near(3.25f, coopEnemyScale(12).hp)) << "capped at 8 players";
+    EXPECT_TRUE(near(1.0f, coopEnemyScale(3, 0.0f).hp)) << "the host turned it off";
+    EXPECT_TRUE(near(1.5f, coopEnemyScale(3, 0.5f).hp));
+}
+
+TEST(CoopPauseCooldown, holds_each_player_back_on_their_own_clock) {
+    CoopPauseCooldown none;
+    none.recordPause(1, 0.0f);
+    EXPECT_TRUE(none.mayPause(1, 0.1f));
+    CoopPauseCooldown cooldown(10.0f);
+    EXPECT_TRUE(cooldown.mayPause(1, 0.0f));
+    cooldown.recordPause(1, 0.0f);
+    EXPECT_FALSE(cooldown.mayPause(1, 5.0f));
+    EXPECT_TRUE(cooldown.mayPause(2, 5.0f)) << "another player is not held";
+    EXPECT_TRUE(cooldown.mayPause(1, 10.0f));
+}
+
+TEST_F(CoopNetTest, uses_are_classified_containers_exits_and_conversations) {
+    traskJoins();
+    net::Command use;
+    use.type = net::CommandType::UseObject;
+    use.actor = _trask->id();
+    CoopCommandTargets targets;
+
+    // A dead body with loot opens the client's own container screen.
+    auto body = addCreature("end_sith_dead", glm::vec3(4.0f, 0.0f, 0.0f), Faction::Hostile1);
+    body->addItem(_game->newItem());
+    body->items().back()->setDropable(true);
+    body->setCurrentHitPoints(0);
+    use.target = body->id();
+    EXPECT_EQ(net::CommandReject::None, validateCoopCommand(*_game, use, _trask->id(), targets));
+    EXPECT_EQ(CoopUse::Container, targets.use);
+    executeCoopCommand(*_game, use, targets);
+    EXPECT_TRUE(_trask->actions().empty()) << "the session carries containers out, not executeCoopCommand";
+
+    // A friendly with a conversation: the host leads conversations.
+    auto talker = addCreature("end_talker", glm::vec3(3.0f, 3.0f, 0.0f), Faction::Friendly1);
+    talker->setConversation("end_talk01");
+    use.target = talker->id();
+    EXPECT_EQ(net::CommandReject::HostLeadsConversation, validateCoopCommand(*_game, use, _trask->id(), targets));
+
+    // A transition door is an exit: the ready check.
+    TestGameModule::setDoorLink(*_door, "end_m01ab", "end_wp01");
+    use.target = _door->id();
+    EXPECT_EQ(net::CommandReject::None, validateCoopCommand(*_game, use, _trask->id(), targets));
+    EXPECT_EQ(CoopUse::Transition, targets.use);
+}
+
+TEST_F(CoopSessionTest, a_controlled_companion_leaves_the_ai_until_its_player_drops_and_rejoins) {
+    traskJoins();
+    _client.send(hello());
+    exchange();
+    net::SlotRequest request;
+    _client.send(request);
+    exchange();
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_FALSE(_session->isPlayerControlled(_player->id()));
+
+    // The player drops: the AI takes Trask back, and his slot is kept.
+    _client.transport->close(_client.connection, "gone");
+    exchange();
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    auto status = _session->statusJson();
+    EXPECT_EQ("end_trask", std::string(status.at("reservations").as_object().at("Guest").as_string()));
+}
+
+TEST_F(CoopSessionTest, a_client_pauses_for_everyone_and_the_host_sees_who) {
+    _client.send(hello());
+    exchange();
+    net::Command pause;
+    pause.seq = 1;
+    pause.type = net::CommandType::Pause;
+    pause.param = 1;
+    _client.send(pause);
+    exchange();
+    _client.inbox.clear();
+    tick();
+    EXPECT_TRUE(_game->isPaused());
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_FALSE(snapshots.empty());
+    EXPECT_TRUE(snapshots.back().world.paused);
+    EXPECT_EQ("Guest", snapshots.back().world.pausedBy);
+
+    pause.seq = 2;
+    pause.param = 0;
+    _client.send(pause);
+    exchange();
+    tick();
+    EXPECT_FALSE(_game->isPaused()) << "any player resumes";
 }
