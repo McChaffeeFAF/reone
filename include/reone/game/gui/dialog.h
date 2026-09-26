@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <array>
+
 #include "reone/gui/control/label.h"
 #include "reone/gui/control/listbox.h"
 
@@ -31,6 +33,7 @@ namespace game {
 
 class DialogGUI : public Conversation {
     friend class MixedStuntTestAccess;
+    friend class P2CineTestAccess;
 
 public:
     DialogGUI(Game &game, ServicesView &services) :
@@ -42,6 +45,8 @@ public:
 
     /** Selects, but does not activate, a reply for a scripted visual capture. */
     void selectReplyForCapture(int index);
+
+    PresentationReport presentationReport() const override;
 
 private:
     struct Participant {
@@ -70,6 +75,32 @@ private:
     Controls _controls;
 
     RuntimeObjectRef<Object> _currentSpeaker;
+    RuntimeObjectRef<Object> _currentListener;
+    // The speaker and listener of the node before the current one.
+    RuntimeObjectRef<Object> _previousSpeaker;
+    RuntimeObjectRef<Object> _previousListener;
+    bool _firstNodeShown {false};
+
+    // Dialog camera state for the conversation (eval/spec/p2_cine.md).
+    struct AngleCycle {
+        int index {0};
+        int step {1};
+        bool up {true};
+    };
+    struct PairSide {
+        uint32_t speaker {0};
+        uint32_t listener {0};
+        int side {0};
+    };
+    AngleCycle _angleCycle;
+    std::array<PairSide, 4> _pairSides {};
+    float _closeUpRange {0.0f};
+    bool _haveDialogShot {false};
+    DialogCamera::Angle _lastAngle {DialogCamera::Angle::CloseUp};
+    // The pair the dialog camera frames; follows them every frame.
+    RuntimeObjectRef<Object> _shotSpeaker;
+    RuntimeObjectRef<Object> _shotListener;
+
     std::map<std::string, Participant> _participantByTag;
 
     /**
@@ -96,6 +127,7 @@ private:
     void configureReplies();
     void repositionMessage();
 
+    /** Camera and facing for the node whose camera fields frame the screen. */
     void updateCamera();
     void updateParticipantAnimations();
     void applyCutAnimation(const std::string &participant, const CutAnimation &cut);
@@ -105,7 +137,26 @@ private:
     void leaveMixedStunt(Participant &participant);
 
     glm::vec3 getTalkPosition(const Object &object) const;
-    DialogCamera::Variant getRandomCameraVariant() const;
+    /** Where the dialog camera frames `object`: its camera hook, else its talk point. */
+    glm::vec3 getCameraAnchor(const Object &object) const;
+    /** The player character on the conversation's side: the party leader. */
+    std::shared_ptr<Object> conversationPC() const;
+    std::shared_ptr<Object> resolveListenerTag(const std::string &tag) const;
+    /**
+     * The object a node's Speaker or Listener tag names. A party member wins
+     * over an area object with the same tag: joining the party replaces the
+     * NPC, and the replaced one lingers under the tag until it is removed.
+     */
+    std::shared_ptr<Object> findByTag(const std::string &tag) const;
+    /** Speaker and listener of a shown node; `replyList` frames the reply list. */
+    void setSpeakerAndListener(std::shared_ptr<Object> speaker, std::shared_ptr<Object> listener);
+    void applyFacing();
+    void turnInDialog(Creature &creature, const Object &other);
+    int nextAutoAngle();
+    int sideForPair(const Object &speaker, const Object &listener);
+    float closeUpRangeFor(const resource::Dialog::EntryReply &node);
+    void frameNode(const resource::Dialog::EntryReply &node);
+    void followShotPair();
     static std::optional<CutAnimation> decodeCutAnimation(int ordinal);
     AnimationType getDialogAnimationType(int ordinal) const;
     std::shared_ptr<Creature> resolveParticipantCreature(const std::string &participant) const;

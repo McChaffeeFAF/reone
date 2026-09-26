@@ -582,6 +582,37 @@ std::string Game::dumpStateJson(float radius) const {
             dialog["autoPick"] = state.autoPickFirstReply;
             dialog["entryEnded"] = state.entryEnded;
             dialog["paused"] = state.paused;
+            // Who speaks to whom, and the dialog camera's shot (P2-Cine).
+            auto presentation = _conversation->presentationReport();
+            if (presentation.speaker) {
+                dialog["speakerId"] = idOrNull(presentation.speaker);
+            }
+            if (presentation.listener) {
+                dialog["listener"] = presentation.listener->tag();
+                dialog["listenerId"] = idOrNull(presentation.listener);
+            }
+            int cameraId = 0;
+            switch (_conversation->getCamera(cameraId)) {
+            case CameraType::Animated:
+                dialog["cameraType"] = "animated";
+                break;
+            case CameraType::Static:
+                dialog["cameraType"] = "static";
+                dialog["cameraId"] = cameraId;
+                break;
+            default:
+                dialog["cameraType"] = "dialog";
+                break;
+            }
+            if (presentation.dialogShot) {
+                json::object shot;
+                shot["angle"] = presentation.angle;
+                shot["side"] = presentation.side;
+                shot["closeUpFallback"] = presentation.closeUpFallback;
+                shot["eye"] = vec3Json(presentation.eye);
+                shot["target"] = vec3Json(presentation.target);
+                dialog["camera"] = std::move(shot);
+            }
             conversation = std::move(dialog);
         }
     }

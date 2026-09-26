@@ -59,6 +59,28 @@ public:
     CameraType getCamera(int &cameraId) const;
 
     /**
+     * The node whose camera fields frame the screen: the current entry, or
+     * the first reply while the reply list is shown (eval/spec/p2_cine.md).
+     */
+    const resource::Dialog::EntryReply *cameraNode() const;
+    bool isReplyListShown() const;
+    /** Whether `node` is shown by the conversation's camera animation. */
+    bool usesCameraAnimation(const resource::Dialog::EntryReply *node) const;
+
+    /** Who speaks to whom and how the dialog camera frames it, for dumpstate. */
+    struct PresentationReport {
+        std::shared_ptr<Object> speaker;
+        std::shared_ptr<Object> listener;
+        bool dialogShot {false};
+        int angle {0};
+        int side {0};
+        bool closeUpFallback {false};
+        glm::vec3 eye {0.0f};
+        glm::vec3 target {0.0f};
+    };
+    virtual PresentationReport presentationReport() const { return {}; }
+
+    /**
      * SetDialogPlaceableCamera: show static camera `cameraId` until the next
      * entry loads, whatever the current entry asks for.
      */

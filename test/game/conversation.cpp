@@ -248,6 +248,8 @@ TEST_F(ConversationTest, ordinary_static_dialogue_keeps_its_own_gui) {
 TEST_F(ConversationTest, animated_dialogue_keeps_its_own_gui) {
     auto dialog = makeDialog();
     dialog->cameraModel = "camera_model";
+    // Only an entry naming a camera animation plays the camera model (p2_cine.md).
+    dialog->entries[0].cameraAnimation = 1200;
     auto gui = std::make_shared<NiceMock<gui::MockGUI>>();
     _conversation->setGUIForTest(gui);
     EXPECT_CALL(_engine.guiModule().guis(), get(_, _)).Times(0);

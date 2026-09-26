@@ -456,7 +456,7 @@ void Conversation::loadEntry(int index, bool start) {
     applyNodeFade(*_currentEntry);
     // A node framed by the dialog camera applies its video effect; an animated
     // camera keeps whatever effect is showing.
-    if (_dialog->cameraModel.empty()) {
+    if (!usesCameraAnimation(_currentEntry)) {
         _game.applyDialogVideoEffect(_currentEntry->camVidEffect);
     }
 
@@ -554,7 +554,7 @@ static std::string getCameraAnimationName(int ordinal) {
 void Conversation::scheduleEndOfEntry() {
     float duration = kDefaultEntryDuration;
 
-    if (_cameraModel && (_currentEntry->waitFlags & Dialog::WaitFlags::waitAnimFinish)) {
+    if (_cameraModel && usesCameraAnimation(_currentEntry) && (_currentEntry->waitFlags & Dialog::WaitFlags::waitAnimFinish)) {
         std::string animName(getCameraAnimationName(_currentEntry->cameraAnimation));
         std::shared_ptr<Animation> animation(_cameraModel->getAnimation(animName));
         if (animation) {
@@ -815,7 +815,7 @@ void Conversation::showReplicaEntry(int entry, const std::vector<int> &replies, 
     refreshReplies();
     if (newEntry) {
         loadVoiceOver();
-        if (_dialog->cameraModel.empty()) {
+        if (!usesCameraAnimation(_currentEntry)) {
             _game.applyDialogVideoEffect(_currentEntry->camVidEffect);
         }
         onLoadEntry();
@@ -883,20 +883,43 @@ void Conversation::updateSimulation(float dt) {
     }
 }
 
+// Cut ordinals a camera animation can be named by.
+static constexpr int kMinCameraAnimation = 1000;
+static constexpr int kMaxCameraAnimation = 1727;
+static constexpr int kStaticCameraAngle = 6;
+
+bool Conversation::isReplyListShown() const {
+    return _entryEnded && !_autoPickFirstReply && !_replies.empty();
+}
+
+const resource::Dialog::EntryReply *Conversation::cameraNode() const {
+    if (isReplyListShown()) {
+        return _replies.front();
+    }
+    return _currentEntry;
+}
+
+bool Conversation::usesCameraAnimation(const resource::Dialog::EntryReply *node) const {
+    // Only entries play camera animations, and only in a conversation that
+    // names a camera model; any other node is framed by the dialog camera.
+    return _dialog && node && node == _currentEntry && !_dialog->cameraModel.empty() &&
+           node->cameraAnimation >= kMinCameraAnimation && node->cameraAnimation <= kMaxCameraAnimation;
+}
+
 CameraType Conversation::getCamera(int &cameraId) const {
     if (_placeableCamera) {
         cameraId = *_placeableCamera;
         return CameraType::Static;
     }
-    if (!_dialog || !_currentEntry) {
+    auto node = cameraNode();
+    if (!_dialog || !node) {
         return CameraType::Dialog; // a co-op replica before its first entry
     }
-    std::string cameraModel(_dialog->cameraModel);
-    if (!cameraModel.empty()) {
+    if (usesCameraAnimation(node)) {
         return CameraType::Animated;
     }
-    if (_currentEntry->cameraId != 0) {
-        cameraId = _currentEntry->cameraId;
+    if (node->cameraAngle == kStaticCameraAngle || node->cameraId > 0) {
+        cameraId = node->cameraId;
         return CameraType::Static;
     }
     return CameraType::Dialog;

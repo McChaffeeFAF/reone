@@ -25,14 +25,37 @@ namespace reone {
 
 namespace game {
 
+/**
+ * Conversation camera for nodes without a camera animation or a static
+ * camera: close-up, over-the-shoulder, wide and hold shots framed from the
+ * speaker's and the listener's anchors. Behaviour: eval/spec/p2_cine.md.
+ */
 class DialogCamera : public Camera {
 public:
-    enum class Variant {
-        Both,
-        SpeakerClose,
-        SpeakerFar,
-        ListenerClose,
-        ListenerFar
+    /** Resolved shot kinds (a node's angle 0 is resolved before it gets here). */
+    enum class Angle {
+        CloseUp = 1,
+        OverShoulder = 2,
+        Wide = 3,
+        Hold = 4 // stay put and look at the speaker
+    };
+
+    struct Shot {
+        Angle angle {Angle::CloseUp};
+        /** Side of the speaker/listener line: 1 or 2. */
+        int side {1};
+        /** Blocked by the area: frame the close-up instead, with no range. */
+        bool closeUpFallback {false};
+        /** CU_PB_Range: how much further out the close-up sits, metres. */
+        float closeUpRange {0.0f};
+        /** Node CamHeightOffset / TarHeightOffset, metres. */
+        float cameraHeightOffset {0.0f};
+        float targetHeightOffset {0.0f};
+    };
+
+    struct Framing {
+        glm::vec3 eye {0.0f};
+        glm::vec3 target {0.0f};
     };
 
     DialogCamera(
@@ -51,21 +74,40 @@ public:
 
     void load();
 
-    void setSpeakerPosition(glm::vec3 position);
-    void setListenerPosition(glm::vec3 position);
-    void setVariant(Variant variant);
-    /** Dialog node CamHeightOffset / TarHeightOffset, metres. */
-    void setHeightOffsets(float camera, float target);
+    /** Anchors of the speaker and the listener; the shot follows them. */
+    void setEndpoints(glm::vec3 speaker, glm::vec3 listener);
+    void setShot(const Shot &shot);
+
+    const Shot &shot() const { return _shot; }
+    const Framing &framing() const { return _framing; }
+
+    /**
+     * Where `shot` puts the camera for these anchors. `holdEye` is where a
+     * hold shot keeps the camera.
+     */
+    static Framing frame(const Shot &shot, glm::vec3 speaker, glm::vec3 listener, glm::vec3 holdEye);
+
+    /**
+     * Number of these sight lines the area blocks: each goes from one of
+     * `from` to the camera of `shot`.
+     */
+    int countBlocked(const Shot &shot, glm::vec3 speaker, glm::vec3 listener, std::initializer_list<glm::vec3> from) const;
+
+    /** Whether the area blocks `shot` as a node's shot is checked. */
+    bool isBlocked(const Shot &shot, glm::vec3 speaker, glm::vec3 listener) const;
+
+    /** The side of the line with fewer blocked views for this pair: 1 or 2. */
+    int chooseSide(glm::vec3 speaker, glm::vec3 listener) const;
 
 private:
     CameraStyle _style;
 
     glm::vec3 _speakerPosition {0.0f};
     glm::vec3 _listenerPosition {0.0f};
-    Variant _variant {Variant::Both};
-    float _cameraHeightOffset {0.0f};
-    float _targetHeightOffset {0.0f};
+    Shot _shot;
+    Framing _framing;
 
+    bool blocked(glm::vec3 from, glm::vec3 to) const;
     void updateSceneNode();
     float projectionFovy() const override;
 };
