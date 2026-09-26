@@ -375,7 +375,7 @@ TEST(NetProtocol, command_round_trips_and_is_bounded) {
     EXPECT_EQ("g_i_medeqpmnt01", out.item);
     expectEveryTruncationRejected<Command>(bytes);
 
-    for (uint8_t type : {0, 9, 255}) {
+    for (uint8_t type : {0, 10, 255}) {
         auto bad = bytes;
         bad[5] = type; // type byte follows the u32 sequence number
         EXPECT_FALSE(decode(bad, out)) << int(type);

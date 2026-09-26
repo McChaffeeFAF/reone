@@ -7,6 +7,7 @@
 
 #include <cctype>
 #include <cstdio>
+#include <map>
 
 #include <boost/algorithm/string.hpp>
 #include <boost/json.hpp>
@@ -172,6 +173,20 @@ void Game::initCoopConsole() {
         command.param = *spell;
         command.target = args.size() > 2 ? target(args, 2) : 0;
         submit(command, "use_power");
+    });
+    _console.registerCommand("coopskill", "co-op client: use a skill on an object: coopskill <security|computeruse|repair|demolitions> <host id|tag>", [=](const ConsoleArgs &args) {
+        static const std::map<std::string, int> kSkills {
+            {"computeruse", 0}, {"demolitions", 1}, {"repair", 5}, {"security", 6}};
+        auto name = args[1];
+        auto skill = name ? kSkills.find(boost::to_lower_copy(std::string(*name))) : kSkills.end();
+        if (skill == kSkills.end() || args.size() != 3) {
+            throw std::runtime_error("Usage: coopskill <security|computeruse|repair|demolitions> <target>");
+        }
+        net::Command command;
+        command.type = net::CommandType::UseSkill;
+        command.param = skill->second;
+        command.target = target(args, 2);
+        submit(command, "use_skill");
     });
     _console.registerCommand("coopresult", "co-op client: the host's answer to a command: coopresult <seq>", [=](const ConsoleArgs &args) {
         auto seq = args.get<uint32_t>(1);

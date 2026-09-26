@@ -12,6 +12,7 @@
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/opendoor.h"
 #include "reone/game/action/usefeat.h"
+#include "reone/game/action/useskill.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/game.h"
 #include "reone/game/location.h"
@@ -233,6 +234,25 @@ net::CommandReject validateCoopCommand(
         }
         return resolveTarget(false);
     }
+
+    case CommandType::UseSkill: {
+        // The skills a target menu offers on an object: open a lock, slice
+        // or repair, set or recover a mine. Rolls and outcomes are the host's.
+        auto skill = static_cast<SkillType>(command.param);
+        if (skill != SkillType::Security && skill != SkillType::ComputerUse && skill != SkillType::Repair &&
+            skill != SkillType::Demolitions) {
+            return CommandReject::SkillUnavailable;
+        }
+        auto reason = resolveTarget(true);
+        if (reason != CommandReject::None) {
+            return reason;
+        }
+        auto type = targets.target->type();
+        if (type != ObjectType::Door && type != ObjectType::Placeable && type != ObjectType::Trigger) {
+            return CommandReject::TargetInvalid;
+        }
+        return CommandReject::None;
+    }
     }
     return CommandReject::NotSupported;
 }
@@ -313,6 +333,14 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         }
         std::shared_ptr<Object> target = targets.target ? targets.target : std::static_pointer_cast<Object>(actor);
         auto action = game.newAction<CastSpellAtObjectAction>(spell, target, std::nullopt);
+        action->setUserAction(true);
+        actor->addAction(std::move(action));
+        break;
+    }
+
+    case CommandType::UseSkill: {
+        // As the target menu does (SelectionOverlay): queue after what is running.
+        auto action = game.newAction<UseSkillAction>(static_cast<SkillType>(command.param), targets.target);
         action->setUserAction(true);
         actor->addAction(std::move(action));
         break;

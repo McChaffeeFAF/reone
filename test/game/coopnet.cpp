@@ -252,6 +252,30 @@ TEST_F(CoopNetTest, doors_points_items_feats_and_powers_are_checked) {
     EXPECT_EQ(net::CommandReject::PowerUnavailable, validateCoopCommand(*_game, power, _trask->id(), targets));
 }
 
+TEST_F(CoopNetTest, skills_go_on_objects_and_only_the_object_skills) {
+    traskJoins();
+    net::Command skill;
+    skill.type = net::CommandType::UseSkill;
+    skill.actor = _trask->id();
+    skill.target = _door->id();
+    skill.param = static_cast<int>(SkillType::Security);
+    CoopCommandTargets targets;
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, skill, _trask->id(), targets));
+    executeCoopCommand(*_game, skill, targets);
+    ASSERT_EQ(1u, _trask->actions().size());
+    EXPECT_EQ(ActionType::UseSkill, _trask->actions().front()->type());
+
+    skill.param = static_cast<int>(SkillType::Persuade);
+    EXPECT_EQ(net::CommandReject::SkillUnavailable, validateCoopCommand(*_game, skill, _trask->id(), targets));
+    skill.param = 99;
+    EXPECT_EQ(net::CommandReject::SkillUnavailable, validateCoopCommand(*_game, skill, _trask->id(), targets));
+    skill.param = static_cast<int>(SkillType::Security);
+    skill.target = _sith->id();
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, skill, _trask->id(), targets));
+    skill.target = 0;
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, skill, _trask->id(), targets));
+}
+
 TEST_F(CoopNetTest, validated_commands_queue_the_actions_a_click_queues) {
     traskJoins();
     net::Command attack;

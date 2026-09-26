@@ -291,7 +291,8 @@ enum class CommandType : uint8_t {
     Cancel = 5,
     UseItem = 6,
     UseFeat = 7,
-    UsePower = 8
+    UsePower = 8,
+    UseSkill = 9 // param: skill id, on a door, placeable or mine (Security on a locked door)
 };
 
 const char *commandTypeName(CommandType type);
@@ -304,7 +305,7 @@ struct Command {
     uint32_t target {0}; // host id, 0 for none
     Vec3 point;
     bool run {true};
-    int32_t param {0};  // feat or spell id
+    int32_t param {0};  // feat, spell or skill id
     std::string item;   // item tag or template for UseItem
 };
 
@@ -321,7 +322,8 @@ enum class CommandReject : uint8_t {
     NotSupported = 9,
     ItemUnavailable = 10,
     FeatUnavailable = 11,
-    PowerUnavailable = 12
+    PowerUnavailable = 12,
+    SkillUnavailable = 13
 };
 
 const char *commandRejectName(CommandReject reason);

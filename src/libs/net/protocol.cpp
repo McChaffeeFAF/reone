@@ -74,11 +74,11 @@ bool validSlotStatus(uint8_t value) {
 
 bool validCommandType(uint8_t value) {
     return value >= static_cast<uint8_t>(CommandType::MoveTo) &&
-           value <= static_cast<uint8_t>(CommandType::UsePower);
+           value <= static_cast<uint8_t>(CommandType::UseSkill);
 }
 
 bool validCommandReject(uint8_t value) {
-    return value <= static_cast<uint8_t>(CommandReject::PowerUnavailable);
+    return value <= static_cast<uint8_t>(CommandReject::SkillUnavailable);
 }
 
 bool validEventKind(uint8_t value) {
@@ -423,6 +423,8 @@ const char *commandTypeName(CommandType type) {
         return "use_feat";
     case CommandType::UsePower:
         return "use_power";
+    case CommandType::UseSkill:
+        return "use_skill";
     }
     return "unknown";
 }
@@ -455,6 +457,8 @@ const char *commandRejectName(CommandReject reason) {
         return "feat_unavailable";
     case CommandReject::PowerUnavailable:
         return "power_unavailable";
+    case CommandReject::SkillUnavailable:
+        return "skill_unavailable";
     }
     return "unknown";
 }
