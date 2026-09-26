@@ -1370,6 +1370,11 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             SlotRequest request;
             // After a drop, the companion this player had (the host kept it for them).
             request.preferredTag = back && !_slot.tag.empty() ? _slot.tag : _config.preferredTag;
+            if (back) {
+                // The companion is ours again only when the host says so.
+                _slot.status = SlotStatus::Waiting;
+                _slot.creatureId = 0;
+            }
             send(_hostConnection, encode(request));
             if (back) {
                 showNotice(NoticeKind::Info, "Reconnected to the host");

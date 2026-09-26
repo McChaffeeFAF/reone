@@ -84,6 +84,12 @@ private:
     std::shared_ptr<MapMenu> _map;
     std::shared_ptr<OptionsMenu> _options;
 
+public:
+    /** The in-game Options page (its Co-op page), for the harness. */
+    OptionsMenu *optionsMenu() { return _options.get(); }
+
+private:
+
     InGameMenuFooter footer() const;
     void navigate(InGameMenuTab tab);
 

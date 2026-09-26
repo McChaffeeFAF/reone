@@ -15,6 +15,9 @@
 #include <boost/json.hpp>
 
 #include "reone/game/coopsession.h"
+#include "reone/game/gui/ingame.h"
+#include "reone/game/gui/ingame/options.h"
+#include "reone/game/gui/mainmenu.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
@@ -227,6 +230,16 @@ void Game::initCoopConsole() {
         }
         _coop->simulateDrop();
         _console.printLine("coop dropped");
+    });
+    _console.registerCommand("coopscreen", "co-op: what the Co-op screen shows, as one line of JSON", [this](const ConsoleArgs &) {
+        CoopMenu *menu = _mainMenu ? _mainMenu->coopMenu() : nullptr;
+        if ((!menu || !menu->isOpen()) && _inGame && _inGame->optionsMenu()) {
+            menu = _inGame->optionsMenu()->coopMenu();
+        }
+        boost::json::object screen;
+        screen["open"] = menu && menu->isOpen();
+        screen["text"] = menu ? menu->statusText() : std::string();
+        _console.printLine(compact(screen));
     });
     _console.registerCommand("coopcode", "co-op host: print the join code as one line of JSON", [this](const ConsoleArgs &) {
         if (!_coop) {

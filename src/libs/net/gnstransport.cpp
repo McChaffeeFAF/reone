@@ -336,6 +336,18 @@ public:
                 _stats.bytesReceived += static_cast<uint64_t>(message->m_cbSize);
                 ++_stats.messagesReceived;
                 message->Release();
+                if (!_connections.count(event.connection) && _accepted.count(event.connection)) {
+                    // A peer may send as soon as it is connected, before
+                    // our own Connected callback: the connection counts as
+                    // connected now, or its first reliable message (the
+                    // Hello) would be dropped here for good.
+                    _connections.insert(event.connection);
+                    TransportEvent connected;
+                    connected.type = TransportEventType::Connected;
+                    connected.connection = event.connection;
+                    connected.reason = "p2p (data before the connected callback)";
+                    events.push_back(std::move(connected));
+                }
                 if (_connections.count(event.connection)) {
                     events.push_back(std::move(event));
                 }
@@ -407,11 +419,16 @@ public:
                 } else if (!_sockets->SetConnectionPollGroup(connection, _pollGroup)) {
                     warn("Co-op: cannot add a connection to the poll group");
                     _sockets->CloseConnection(connection, 0, "accept failed", false);
+                } else {
+                    _accepted.insert(connection);
                 }
             }
             break;
         case k_ESteamNetworkingConnectionState_Connected: {
-            _connections.insert(connection);
+            _accepted.erase(connection);
+            if (!_connections.insert(connection).second) {
+                break; // announced already, when its first message came in
+            }
             TransportEvent event;
             event.type = TransportEventType::Connected;
             event.connection = connection;
@@ -432,6 +449,7 @@ public:
         case k_ESteamNetworkingConnectionState_ClosedByPeer:
         case k_ESteamNetworkingConnectionState_ProblemDetectedLocally: {
             bool known = _connections.erase(connection) > 0;
+            _accepted.erase(connection);
             reone::info(std::string("Co-op: connection ") + info->m_info.m_szConnectionDescription + " closed (" +
                  std::to_string(info->m_info.m_eEndReason) + "): " + info->m_info.m_szEndDebug);
             if (known || !_host) {
@@ -469,6 +487,7 @@ private:
     HSteamNetPollGroup _pollGroup {k_HSteamNetPollGroup_Invalid};
     HSteamNetConnection _outgoing {k_HSteamNetConnection_Invalid};
     std::set<HSteamNetConnection> _connections;
+    std::set<HSteamNetConnection> _accepted; // host: accepted, not yet connected
     std::vector<TransportEvent> _pending;
     TransportStats _stats;
     std::string _description;
