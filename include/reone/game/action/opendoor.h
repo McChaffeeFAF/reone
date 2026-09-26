@@ -45,6 +45,7 @@ public:
     const std::shared_ptr<Door> &door() const { return _door; }
 
 private:
+    bool _doorApproach {false};
     std::shared_ptr<Door> _door;
 };
 

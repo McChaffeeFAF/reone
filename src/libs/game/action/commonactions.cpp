@@ -16,6 +16,13 @@
  */
 
 #include "commonactions.h"
+#include "reone/game/pathfinder.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/module.h"
+
+#include <algorithm>
+
+#include <glm/gtx/norm.hpp>
 
 #include "reone/game/action.h"
 #include "reone/game/game.h"
@@ -56,12 +63,61 @@ void tryUnlockDoorWithKey(Game &game, Door &door, Object &actor, Party &party) {
     }
 }
 
-bool unlockDoor(Door &door, Object &actor, float distance, float dt) {
+glm::vec3 doorApproachPoint(Game &game, const Door &door, const Object &actor) {
+    // Where retail walks to: the door walkmesh's use point on the actor's
+    // side. That point can fall in the gap the shut door fills in the area
+    // walkmesh, so step out from the door along the same line until the
+    // ground is walkable.
+    glm::vec2 from(actor.position());
+    glm::vec3 center(door.position());
+    glm::vec3 use(center);
+    auto uses = door.useWorldPositions();
+    if (!uses.empty()) {
+        use = *std::min_element(uses.begin(), uses.end(), [&from](const glm::vec3 &a, const glm::vec3 &b) {
+            return glm::distance2(glm::vec2(a), from) < glm::distance2(glm::vec2(b), from);
+        });
+    }
+    glm::vec2 out(glm::vec2(use) - glm::vec2(center));
+    if (glm::length(out) < 0.01f) {
+        float facing = door.getFacing();
+        out = glm::vec2(-glm::sin(facing), glm::cos(facing));
+        if (glm::dot(out, from - glm::vec2(center)) < 0.0f) {
+            out = -out;
+        }
+    }
+    out = glm::normalize(out);
+    auto module = game.module();
+    auto area = module ? module->area() : nullptr;
+    float start = uses.empty() ? 1.0f : glm::length(glm::vec2(use) - glm::vec2(center));
+    for (float along = start; along <= start + 3.0f; along += 0.5f) {
+        glm::vec3 point(center.x + out.x * along, center.y + out.y * along, use.z);
+        if (!area || isOnWalkmesh(area->pathfinder().uni, point)) {
+            return point;
+        }
+    }
+    return glm::vec3(center.x + out.x * start, center.y + out.y * start, use.z);
+}
+
+bool approachDoor(Game &game, Creature &creature, const Door &door, bool &useApproachPoint, float distance, float dt) {
+    if (!useApproachPoint) {
+        if (creature.navigateTo(door.position(), true, distance, dt)) {
+            return true;
+        }
+        if (!creature.navigationFailed()) {
+            return false;
+        }
+        useApproachPoint = true;
+    }
+    return creature.navigateTo(doorApproachPoint(game, door, creature), true, std::min(distance, 0.5f), dt);
+}
+
+bool unlockDoor(Game &game, Door &door, Object &actor, bool &useApproachPoint, float distance, float dt) {
     if (actor.type() == ObjectType::Creature) {
         auto &creature = static_cast<Creature &>(actor);
-        bool reached = creature.navigateTo(door.position(), true, distance, dt);
+        bool reached = approachDoor(game, creature, door, useApproachPoint, distance, dt);
         if (!reached) {
-            return false;
+            // The door cannot be reached: drop the action.
+            return creature.navigationFailed();
         }
         creature.face(door);
         creature.playAnimation(AnimationType::LoopingUnlockDoor);

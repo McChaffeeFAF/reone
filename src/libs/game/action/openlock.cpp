@@ -31,7 +31,7 @@ namespace game {
 
 void OpenLockAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
     if (_target->type() == ObjectType::Door) {
-        if (unlockDoor(static_cast<Door &>(*_target), actor, kDefaultMaxObjectDistance, dt)) {
+        if (unlockDoor(_game, static_cast<Door &>(*_target), actor, _doorApproach, kDefaultMaxObjectDistance, dt)) {
             complete();
         }
         return;

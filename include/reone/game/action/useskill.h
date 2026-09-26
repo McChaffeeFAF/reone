@@ -50,6 +50,7 @@ public:
     SkillType skill() const { return _skill; }
 
 private:
+    bool _doorApproach {false};
     SkillType _skill;
     std::shared_ptr<Object> _target;
     int _subSkill;

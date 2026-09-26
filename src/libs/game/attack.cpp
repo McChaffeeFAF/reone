@@ -18,6 +18,8 @@
 #include "reone/game/coopsession.h"
 #include "reone/game/onhit.h"
 #include "reone/game/attack.h"
+
+#include "action/commonactions.h"
 #include "reone/game/hitvisuals.h"
 #include "reone/resource/provider/2das.h"
 
@@ -1433,8 +1435,18 @@ void AttackSchedule::startMelee(int latestImpactMilliseconds) {
 
 static constexpr float kLineOfFireCloseInDistance = 2.0f;
 
-bool navigateToAttackTarget(Game &game, Creature &attacker, Object &target, float dt, bool &reachedOnce) {
+bool navigateToAttackTarget(Game &game, Creature &attacker, Object &target, float dt, bool &reachedOnce, bool *doorApproach) {
     if (reachedOnce) {
+        return true;
+    }
+
+    // A shut door stands in its doorway, often off the walkmesh: when no path
+    // leads to it, walk to where the door is used from, as for opening it.
+    if (auto door = dyn_cast<Door>(&target); door && doorApproach) {
+        if (!approachDoor(game, attacker, *door, *doorApproach, attacker.getAttackRange(), dt)) {
+            return false;
+        }
+        reachedOnce = true;
         return true;
     }
 

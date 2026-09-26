@@ -57,6 +57,7 @@ public:
     bool closingIn() const { return !_reachedTarget; }
 
 private:
+    bool _doorApproach {false};
     void addProjectiles(const Creature &creature);
 
     void finish(Creature &attacker);

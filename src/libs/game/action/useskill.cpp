@@ -41,7 +41,7 @@ void UseSkillAction::execute(std::shared_ptr<Action> self, Object &actor, float 
         }
         if (_target->type() == ObjectType::Door) {
             Door &door = static_cast<Door &>(*_target);
-            if (unlockDoor(door, actor, kDefaultMaxObjectDistance, dt)) {
+            if (unlockDoor(_game, door, actor, _doorApproach, kDefaultMaxObjectDistance, dt)) {
                 complete();
             }
             return;

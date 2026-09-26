@@ -52,6 +52,7 @@ public:
     FeatType feat() const { return _feat; }
 
 private:
+    bool _doorApproach {false};
     void addProjectiles(const Creature &creature, FeatType feat);
     void finish(Creature &attacker);
 

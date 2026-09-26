@@ -171,7 +171,7 @@ void UseFeatAction::execute(std::shared_ptr<Action> self, Object &actor, float d
         return;
     }
 
-    if (!navigateToAttackTarget(_game, attacker, *target, dt, _reachedTarget)) {
+    if (!navigateToAttackTarget(_game, attacker, *target, dt, _reachedTarget, &_doorApproach)) {
         return;
     }
 

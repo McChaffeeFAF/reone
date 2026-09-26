@@ -17,11 +17,14 @@
 
 #pragma once
 
+#include <glm/vec3.hpp>
+
 namespace reone {
 
 namespace game {
 
 class Door;
+class Creature;
 class Game;
 class Object;
 class Party;
@@ -32,9 +35,20 @@ class Placeable;
 // consume one key when AutoRemoveKey is set. Leaves the door locked otherwise.
 void tryUnlockDoorWithKey(Game &game, Door &door, Object &actor, Party &party);
 
+// Where a creature stands to use a door: the door walkmesh's use point on the
+// actor's side, stepped out onto walkable ground.
+glm::vec3 doorApproachPoint(Game &game, const Door &door, const Object &actor);
+
+// Walk a creature up to a door. A shut door stands in its doorway, often off
+// the walkmesh, so when no path leads to the door itself the creature walks to
+// a point just in front of it on its own side instead (useApproachPoint then
+// stays set for the action). Returns true once there. When neither can be
+// reached, returns false with creature.navigationFailed() set.
+bool approachDoor(Game &game, Creature &creature, const Door &door, bool &useApproachPoint, float distance, float dt);
+
 // Move an actor to a door, unlock and open it. Returns true when this action is
-// complete.
-bool unlockDoor(Door &door, Object &actor, float distance, float dt);
+// complete (also when the door cannot be reached).
+bool unlockDoor(Game &game, Door &door, Object &actor, bool &useApproachPoint, float distance, float dt);
 
 // Move an actor to a placeable and unlock it. Returns true when this action is
 // complete.

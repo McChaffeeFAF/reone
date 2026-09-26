@@ -140,6 +140,8 @@ public:
     const std::string &transitionDestin() const { return _transitionDestin.str(); }
     const resource::LocString &transitionDestination() const { return _transitionDestin; }
     const std::vector<glm::vec3> &linkedTransitionGeometry() const { return _linkedTransitionGeometry; }
+    /** Where a creature stands to use the door, one per side, in world space (closed DWK use points). */
+    std::vector<glm::vec3> useWorldPositions() const;
 
     void setLocked(bool locked);
     void setOnClosed(std::string script) { _onClosed = std::move(script); }
@@ -215,6 +217,7 @@ private:
     std::shared_ptr<scene::WalkmeshSceneNode> _walkmeshOpen2;
     std::shared_ptr<scene::WalkmeshSceneNode> _walkmeshClosed;
     std::vector<glm::vec3> _linkedTransitionGeometry;
+    std::vector<glm::vec3> _usePositions;
 
     // END Walkmeshes
 

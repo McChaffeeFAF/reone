@@ -32,7 +32,7 @@ namespace game {
 void OpenDoorAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
     if (actor.type() == ObjectType::Creature) {
         auto &creature = static_cast<Creature &>(actor);
-        bool reached = creature.navigateTo(_door->position(), true, kDefaultMaxObjectDistance, dt);
+        bool reached = approachDoor(_game, creature, *_door, _doorApproach, kDefaultMaxObjectDistance, dt);
         if (!reached) {
             if (creature.navigationFailed()) {
                 // The door cannot be reached: drop the action.

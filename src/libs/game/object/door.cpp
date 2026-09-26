@@ -184,9 +184,11 @@ void Door::loadAppearance() {
     std::string modelName(boost::to_lower_copy(doors->getString(_genericType, "modelname")));
 
     _linkedTransitionGeometry.clear();
+    _usePositions.clear();
     auto walkmeshClosed = _services.resource.walkmeshes.get(modelName + "0", ResType::Dwk);
     if (walkmeshClosed) {
         loadLinkedTransitionGeometry(*walkmeshClosed);
+        _usePositions = walkmeshClosed->usePositions;
     }
 
     auto model = _services.resource.models.get(modelName);
@@ -530,6 +532,15 @@ void Door::runDeathScript() {
 
 void Door::setLocked(bool locked) {
     _locked = locked;
+}
+
+std::vector<glm::vec3> Door::useWorldPositions() const {
+    std::vector<glm::vec3> result;
+    result.reserve(_usePositions.size());
+    for (const auto &point : _usePositions) {
+        result.push_back(glm::vec3(_transform * glm::vec4(point, 1.0f)));
+    }
+    return result;
 }
 
 bool canBashDoor(const Door &door, const Creature &actor, const IReputes &reputes) {

@@ -97,6 +97,8 @@ public:
     std::vector<FaceVertices> faces;
     std::vector<glm::vec3> normals;
     std::vector<uint32_t> materials;
+    /** Door and placeable walkmeshes: where a creature stands to use the object, in walkmesh space. */
+    std::vector<glm::vec3> usePositions;
 
 private:
     std::shared_ptr<AABB> _rootAabb;

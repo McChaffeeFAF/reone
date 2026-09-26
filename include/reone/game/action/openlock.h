@@ -40,6 +40,7 @@ public:
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
 
 private:
+    bool _doorApproach {false};
     std::shared_ptr<Object> _target;
 };
 

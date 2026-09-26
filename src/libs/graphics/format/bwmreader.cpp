@@ -65,6 +65,12 @@ void BwmReader::load() {
 
     _walkmesh = std::make_shared<Walkmesh>();
     _walkmesh->_area = _type == WalkmeshType::WOK;
+    for (const auto *use : {&relUsePosition1, &relUsePosition2}) {
+        glm::vec3 point(glm::make_vec3(use->data()));
+        if (point != glm::vec3(0.0f)) {
+            _walkmesh->usePositions.push_back(point);
+        }
+    }
 
     loadVertices();
     loadFaces();
