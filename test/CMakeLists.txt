@@ -67,6 +67,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/globalfade.cpp
     ${TESTS_SOURCE_DIR}/game/p1ui.cpp
     ${TESTS_SOURCE_DIR}/game/p2timing.cpp
+    ${TESTS_SOURCE_DIR}/game/p2combat.cpp
     ${TESTS_SOURCE_DIR}/game/p1k2menus.cpp
     ${TESTS_SOURCE_DIR}/game/interaction.cpp
     ${TESTS_SOURCE_DIR}/game/equipmentoperation.cpp
