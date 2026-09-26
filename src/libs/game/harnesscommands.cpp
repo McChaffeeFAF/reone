@@ -33,6 +33,7 @@
 #include <boost/algorithm/string.hpp>
 #include <boost/format.hpp>
 
+#include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/equipitem.h"
 #include "reone/game/action/follow.h"
@@ -372,9 +373,10 @@ void Game::consoleClick(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
     parsed.requireKnown({});
     bool now = parsed.positional.size() == 2 && parsed.positional[1] == "now";
+    bool attack = parsed.positional.size() == 2 && parsed.positional[1] == "attack";
     if (parsed.positional.empty() || parsed.positional.size() > 2 || parsed.actor ||
-        (parsed.positional.size() == 2 && !now)) {
-        throw std::runtime_error("Usage: click id|tag [now]");
+        (parsed.positional.size() == 2 && !now && !attack)) {
+        throw std::runtime_error("Usage: click id|tag [now|attack]");
     }
     auto mod = module();
     if (!mod || !mod->area()) {
@@ -391,6 +393,24 @@ void Game::consoleClick(const ConsoleArgs &args) {
     if (!object->isSelectable()) {
         // The mouse cannot pick this object, so neither can a player.
         report(prefix + " -> not selectable");
+        return;
+    }
+
+    if (attack) {
+        // The target menu's attack entry (bash, for a door or placeable), as
+        // SelectionOverlay queues it when the player picks it.
+        auto actions = mod->getContextActions(object);
+        bool offered = std::any_of(actions.begin(), actions.end(), [](const ContextAction &action) {
+            return action.type == ActionType::AttackObject;
+        });
+        if (!offered) {
+            report(prefix + " -> attack not offered");
+            return;
+        }
+        auto action = newAction<AttackObjectAction>(object);
+        action->setUserAction(true);
+        leader->addAction(std::move(action));
+        report(prefix + " -> AttackObjectAction");
         return;
     }
 
