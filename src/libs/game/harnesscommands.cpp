@@ -1188,6 +1188,41 @@ void Game::consoleGuiClick(const ConsoleArgs &args) {
     info(line);
 }
 
+void Game::consoleGuiDump(const ConsoleArgs &args) {
+    // One line per named control of the current page: screen extent,
+    // visibility and text, for layout checks.
+    auto gui = getScreenGUI();
+    if (!gui) {
+        throw std::runtime_error("guidump: the current screen has no GUI");
+    }
+    auto page = gui->inputPage();
+    glm::ivec2 offset = page->guiControlOffset();
+    for (size_t i = 1; i < args.size(); ++i) {
+        std::string tag(args[i].value());
+        auto control = page->controlByTag(tag);
+        if (!control) {
+            _console.printLine(tag + " missing");
+            continue;
+        }
+        const auto &e = control->extent();
+        _console.printLine(str(boost::format("%s at=%d,%d size=%dx%d visible=%d text=\"%s\"") % tag %
+                               (offset.x + e.left) % (offset.y + e.top) % e.width % e.height %
+                               (control->isVisible() ? 1 : 0) % control->text().text));
+    }
+}
+
+void Game::consoleGuiShow(const ConsoleArgs &args) {
+    if (args.size() != 3) {
+        throw std::runtime_error("Usage: guishow <control tag> 0|1");
+    }
+    auto gui = getScreenGUI();
+    auto control = gui ? gui->inputPage()->controlByTag(std::string(args[1].value())) : nullptr;
+    if (!control) {
+        throw std::runtime_error("guishow: no control " + std::string(args[1].value()));
+    }
+    control->setVisible(std::string(args[2].value()) != "0");
+}
+
 void Game::consoleShowLoadScreen(const ConsoleArgs &args) {
     if (args.size() > 2) {
         throw std::runtime_error("Usage: showloadscreen [image resref]");

@@ -60,6 +60,15 @@ void InGameMenuHost::preload(IGUI &gui) {
 }
 
 void InGameMenuHost::onGUILoaded() {
+    if (isTSL()) {
+        // On a wide screen the leader's portrait keeps its gauges and
+        // overlays against it: they move as one picture (p3_menus.md).
+        for (auto tag : {"LBL_BACK1", "LBL_CHAR1", "LBL_DISABLE1", "LBL_DEBILATATED1", "LBL_CMBTEFCTINC1",
+                         "LBL_CMBTEFCTRED1", "LBL_LEVELUP1", "PB_VIT1", "PB_FORCE1"}) {
+            _gui->setControlGroup(tag, "leader");
+        }
+        _gui->refreshLayout();
+    }
     bindControls();
 
     configureTopNavigationIcon(_controls.LBLH_EQU);

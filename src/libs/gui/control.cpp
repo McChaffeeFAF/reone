@@ -532,7 +532,9 @@ void Control::stretch(float x, float y, int mask) {
     if (mask & kStretchHeight) {
         _extent.height = static_cast<int>(_authoredExtent.height * y);
     }
-    float frameLayoutScale = x == y ? x : 1.0f;
+    // Frame slices, like text, follow the limiting axis of a non-uniform
+    // stretch (the widescreen layout).
+    float frameLayoutScale = x == y ? x : std::min(x, y);
     setPresentationScale(frameLayoutScale, _gui.textLayoutScale(x, y));
     updateTransform();
 }

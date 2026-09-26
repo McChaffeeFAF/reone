@@ -71,6 +71,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/p2timing.cpp
     ${TESTS_SOURCE_DIR}/game/p2combat.cpp
     ${TESTS_SOURCE_DIR}/game/p1k2menus.cpp
+    ${TESTS_SOURCE_DIR}/game/p3menus.cpp
     ${TESTS_SOURCE_DIR}/game/interaction.cpp
     ${TESTS_SOURCE_DIR}/game/equipmentoperation.cpp
     ${TESTS_SOURCE_DIR}/game/hudtags.cpp

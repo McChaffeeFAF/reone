@@ -750,6 +750,8 @@ void Game::initConsole() {
     registerConsoleCommand("upgrade", "install or remove an item upgrade through the upgrade bench, then Assemble: upgrade [list|open [item]|<item> <upgrade>|remove <item> <upgrade>]", &Game::consoleUpgrade);
     registerConsoleCommand("credits", "the end credits: credits [status|start|skip]", &Game::consoleCredits);
     registerConsoleCommand("guiclick", "click a control of the current screen as the mouse does: guiclick <tag> [clicks=1|2]", &Game::consoleGuiClick);
+    registerConsoleCommand("guidump", "print named controls of the current screen: guidump <tag>...", &Game::consoleGuiDump);
+    registerConsoleCommand("guishow", "show or hide a control of the current screen: guishow <tag> 0|1", &Game::consoleGuiShow);
     registerConsoleCommand("key", "press a key as the keyboard does (keymap applies): key <name> [down|up]", &Game::consoleKey);
     registerConsoleCommand("options", "open an options page over the in-game Options, as its button does: options [status|open <panel>|back]", &Game::consoleOptions);
 
@@ -6239,11 +6241,16 @@ void Game::consoleWarp(const ConsoleArgs &args) {
 }
 
 void Game::consoleOpenMenu(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 1, "main|save|load|equipment|equipment-items|inventory|character|abilities|party|messages|journal|map|options");
+    consoleCheckUsage(args, 1, 1, "main|save|load|equipment|equipment-items|inventory|character|abilities|party|partyselect|messages|journal|map|options");
 
     std::string_view name(args[1].value());
     if (boost::iequals(name, "main")) {
         openMainMenu();
+        return;
+    }
+    if (boost::iequals(name, "partyselect")) {
+        // The stand-alone screen, as ShowPartySelectionGUI opens it.
+        openPartySelection(PartySelectionContext());
         return;
     }
     if (boost::iequals(name, "save") || boost::iequals(name, "load")) {

@@ -37,13 +37,16 @@ void LoadingScreen::preload(IGUI &gui) {
     GameGUI::preload(gui);
     if (isTSL()) {
         gui.setResolution(800, 600);
+        // The panel's fill is the load image, a 4:3 picture: it stays in
+        // its authored aspect, centred on black.
+        gui.setScaling(IGUI::ScalingMode::Scaled);
     }
 }
 
 void LoadingScreen::onGUILoaded() {
-    if (!isTSL()) {
-        loadBackground(BackgroundType::Load);
-    }
+    // K1: its load backdrop. K2: black beside the 4:3 load image, which the
+    // previous frame showed through on a wide screen.
+    loadBackground(BackgroundType::Load);
 
     bindControls();
 

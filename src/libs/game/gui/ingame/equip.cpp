@@ -81,6 +81,20 @@ static void tintK2PanelFill(const std::shared_ptr<ListBox> &listBox, const glm::
 
 void Equipment::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
+    if (isTSL()) {
+        // On a wide screen the slots stay on their configuration art: the
+        // cluster moves as one picture (p3_menus.md).
+        for (auto tag : {"LBL_BACK1", "LBL_INV_HEAD", "LBL_INV_IMPLANT", "LBL_INV_HANDS", "LBL_INV_ARM_L",
+                         "LBL_INV_BODY", "LBL_INV_ARM_R", "LBL_INV_BELT", "LBL_INV_WEAP_L", "LBL_INV_WEAP_R",
+                         "LBL_INV_WEAP_L2", "LBL_INV_WEAP_R2", "BTN_INV_HEAD", "BTN_INV_IMPLANT", "BTN_INV_HANDS",
+                         "BTN_INV_ARM_L", "BTN_INV_BODY", "BTN_INV_ARM_R", "BTN_INV_BELT", "BTN_INV_WEAP_L",
+                         "BTN_INV_WEAP_R", "BTN_INV_WEAP_L2", "BTN_INV_WEAP_R2", "LBL_DEF_BACK", "LBL_DEF",
+                         "LBL_DEF_TEXT", "LBL_ATKL", "LBL_ATKR", "LBL_TOHITL", "LBL_TOHITR", "LBL_TOHIT",
+                         "LBL_DAMAGE", "LBL_ATTACKMOD", "LBL_DAMTEXT"}) {
+            _gui->setControlGroup(tag, "slots");
+        }
+        _gui->refreshLayout();
+    }
     bindControls();
 
     if (_controls.LBL_BAR1)

@@ -111,7 +111,8 @@ void OptionsPanel::onGUILoaded() {
         {"optgameplay", "BTN_KEYMAP", guiResRef("optkeymapping")},
         {"optgameplay", "BTN_MOUSE", guiResRef("optmouse")},
         {"optgraphics", "BTN_RESOLUTION", guiResRef("optresolution")},
-        {"optgraphics", "BTN_ADVANCED", guiResRef("optgraphicsadv")},
+        // K2 names this panel without the "s".
+        {"optgraphics", "BTN_ADVANCED", isTSL() ? guiResRef("optgraphicadv") : guiResRef("optgraphicsadv")},
         {"optsound", "BTN_ADVANCED", guiResRef("optsoundadv")},
     };
     for (const auto &link : links) {
@@ -319,7 +320,18 @@ bool OptionsPanel::handle(const input::Event &event) {
     return GameGUI::handle(event);
 }
 
-bool OptionsPanels::open(const std::string &base) {
+std::string OptionsPanels::panelResRef(const std::string &requested) const {
+    // Panels follow the menu profile, whichever main-menu theme asked: a K1
+    // file served through the K2 loader resolves its K1 strrefs against
+    // K2's TLK ("Gender Required" for Sound).
+    if (_game.hudPresentationId() == resource::GameID::TSL && panelStem(requested) == requested) {
+        return requested + "_p";
+    }
+    return requested;
+}
+
+bool OptionsPanels::open(const std::string &requested) {
+    std::string base = panelResRef(requested);
     auto it = _panels.find(base);
     if (it == _panels.end()) {
         auto panel = std::make_unique<OptionsPanel>(*this, _game, _services, base);

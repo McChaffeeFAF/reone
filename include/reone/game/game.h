@@ -1816,6 +1816,8 @@ private:
     void consoleShowLoadScreen(const ConsoleArgs &tokens);
     void consoleKey(const ConsoleArgs &tokens);
     void consoleGuiClick(const ConsoleArgs &tokens);
+    void consoleGuiDump(const ConsoleArgs &tokens);
+    void consoleGuiShow(const ConsoleArgs &tokens);
 
     // END Console commands
 };

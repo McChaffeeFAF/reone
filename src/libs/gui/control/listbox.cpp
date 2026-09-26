@@ -266,7 +266,9 @@ void ListBox::render(const glm::ivec2 &screenSize,
 void ListBox::stretch(float x, float y, int mask) {
     Control::stretch(x, y, mask);
 
-    float listLayoutScale = x == y ? x : 1.0f;
+    // Rows follow the limiting axis of a non-uniform stretch (the
+    // widescreen layout); their width follows the list.
+    float listLayoutScale = x == y ? x : std::min(x, y);
     _layoutScale = listLayoutScale * _gui.listScale();
 
     if (_protoItem) {
@@ -295,10 +297,15 @@ void ListBox::stretch(float x, float y, int mask) {
                 _scrollBar->setExtent(std::move(extent));
             }
         } else {
-            _scrollBar->stretch(x, y, mask & ~kStretchWidth);
+            _scrollBar->stretch(x, y, mask);
+            if (mask & kStretchWidth) {
+                auto extent = _scrollBar->extent();
+                extent.width = static_cast<int>(_scrollBar->authoredExtent().width * _layoutScale);
+                _scrollBar->setExtent(std::move(extent));
+            }
         }
         if (_border && _border->dimension > 0) {
-            insetScrollBar(*_scrollBar, _extent, _border->dimension, _leftScrollBar, x);
+            insetScrollBar(*_scrollBar, _extent, _border->dimension, _leftScrollBar, listLayoutScale);
         }
     }
     updateItemsLayout();
