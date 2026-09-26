@@ -23,12 +23,15 @@
 #include "../fixtures/engine.h"
 #include "../fixtures/resource.h"
 #include "reone/audio/clip.h"
+#include "reone/graphics/options.h"
+#include "reone/resource/provider/textures.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/combat.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/system/fixedstep.h"
 #include "reone/system/frameperf.h"
+#include "reone/system/renderdiag.h"
 
 #include <chrono>
 #include <thread>
@@ -277,3 +280,22 @@ TEST(P2Timing, music_clips_decode_in_the_background) {
     EXPECT_FALSE(missing);
 }
 
+// A texture asked for in mixed case is loaded once, not on every request.
+TEST(P2Timing, texture_cache_hits_whatever_the_case) {
+    using namespace testing;
+    resource::MockResources resources;
+    graphics::GraphicsOptions options;
+    int lookups = 0;
+    ON_CALL(resources, find(_)).WillByDefault([&lookups](const resource::ResourceId &) -> std::optional<resource::Resource> {
+        ++lookups;
+        return std::nullopt;
+    });
+    resource::Textures textures(options, resources);
+    textures.get("CM_Baremetal", graphics::TextureUsage::EnvironmentMap);
+    int first = lookups;
+    textures.get("CM_Baremetal", graphics::TextureUsage::EnvironmentMap);
+    textures.get("cm_baremetal", graphics::TextureUsage::EnvironmentMap);
+    EXPECT_GT(first, 0);
+    EXPECT_EQ(first, lookups);
+    renderdiag::reset();
+}
