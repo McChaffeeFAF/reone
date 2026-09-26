@@ -123,15 +123,15 @@ const std::vector<MenuLineupEntry> &defaultMenuLineup() {
     static const std::vector<MenuLineupEntry> kLineup {
         {"Bastila", MenuTheme::K1, "Party_NPC_Bastila"},
         {"Carth", MenuTheme::K1, "Party_NPC_Carth"},
-        {"Revan", MenuTheme::K1, "Unique_Darth_Revan"},
-        {"Malak", MenuTheme::K1, "Unique_Darth_Malak"},
         {"HK-47", MenuTheme::K1, "Party_NPC_HK47"},
         {"Kreia", MenuTheme::K2, "Party_NPC_Kreia"},
         {"Atton", MenuTheme::K2, "Party_NPC_Atton"},
         {"Bao-Dur", MenuTheme::K2, "Party_NPC_BaoDur"},
         {"Visas", MenuTheme::K2, "Party_NPC_Visas"},
-        {"Darth Sion", MenuTheme::K2, "Unique_Darth_Sion"},
-        {"Darth Nihilus", MenuTheme::K2, "Unique_Darth_Nihilus"},
+        {"Revan", MenuTheme::K1, "Unique_Darth_Revan", MenuLineupGroup::Villain},
+        {"Malak", MenuTheme::K1, "Unique_Darth_Malak", MenuLineupGroup::Villain},
+        {"Darth Sion", MenuTheme::K2, "Unique_Darth_Sion", MenuLineupGroup::Villain},
+        {"Darth Nihilus", MenuTheme::K2, "Unique_Darth_Nihilus", MenuLineupGroup::Villain},
     };
     return kLineup;
 }
@@ -162,14 +162,22 @@ std::vector<MenuLineupEntry> parseMenuLineup(std::istream &input) {
             }
             rest.remove_prefix(comma + 1);
         }
-        if (fields.size() != 3 || fields[0].empty() || fields[2].empty()) {
+        if ((fields.size() != 3 && fields.size() != 4) || fields[0].empty() || fields[2].empty()) {
             continue;
         }
         auto source = parseMenuTheme(fields[1]);
         if (!source) {
             continue;
         }
-        result.push_back({fields[0], *source, fields[2]});
+        auto group = MenuLineupGroup::Party;
+        if (fields.size() == 4) {
+            if (fields[3] == "villain") {
+                group = MenuLineupGroup::Villain;
+            } else if (fields[3] != "party") {
+                continue;
+            }
+        }
+        result.push_back({fields[0], *source, fields[2], group});
     }
     return result;
 }
@@ -178,9 +186,27 @@ std::vector<size_t> pickMenuLineup(const std::vector<MenuLineupEntry> &entries,
                                    bool k2Available,
                                    size_t count,
                                    const std::function<int(int, int)> &randomInt) {
+    auto eligible = [&](const MenuLineupEntry &entry) {
+        return entry.source != MenuTheme::K2 || k2Available;
+    };
+    // One group per show: party members stand with party members, villains
+    // with villains.
+    std::vector<MenuLineupGroup> groups;
+    for (auto group : {MenuLineupGroup::Party, MenuLineupGroup::Villain}) {
+        if (std::any_of(entries.begin(), entries.end(), [&](const MenuLineupEntry &entry) {
+                return entry.group == group && eligible(entry);
+            })) {
+            groups.push_back(group);
+        }
+    }
+    if (groups.empty()) {
+        return {};
+    }
+    auto group = groups[groups.size() == 1 ? 0 : randomInt(0, static_cast<int>(groups.size()) - 1)];
+
     std::vector<size_t> pools[2];
     for (size_t i = 0; i < entries.size(); ++i) {
-        if (entries[i].source == MenuTheme::K2 && !k2Available) {
+        if (entries[i].group != group || !eligible(entries[i])) {
             continue;
         }
         pools[entries[i].source == MenuTheme::K2 ? 1 : 0].push_back(i);

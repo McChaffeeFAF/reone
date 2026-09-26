@@ -26,6 +26,7 @@
 #include "reone/game/menutheme.h"
 #include "reone/gui/gui.h"
 
+#include <algorithm>
 #include <set>
 #include <sstream>
 
@@ -202,11 +203,33 @@ TEST(P1K2MenusLineup, pick_alternates_games_and_falls_back_to_k1) {
         EXPECT_NE(lineup[picked[i - 1]].source, lineup[picked[i]].source);
     }
 
+    // Without K2 data, only K1 party members: Bastila, Carth, HK-47.
     auto k1Only = pickMenuLineup(lineup, false, 4, first);
-    ASSERT_EQ(4u, k1Only.size());
+    ASSERT_EQ(3u, k1Only.size());
     for (auto index : k1Only) {
         EXPECT_EQ(MenuTheme::K1, lineup[index].source);
     }
-    // More asked than exist: every eligible entry once.
-    EXPECT_EQ(5u, pickMenuLineup(lineup, false, 20, first).size());
+}
+
+TEST(P1K2MenusLineup, a_show_never_mixes_party_members_and_villains) {
+    const auto &lineup = defaultMenuLineup();
+    for (int groupRoll : {0, 1}) {
+        auto roll = [groupRoll, calls = 0](int min, int max) mutable {
+            // The first draw picks the group; later draws pick characters.
+            return calls++ == 0 ? std::clamp(groupRoll, min, max) : min;
+        };
+        auto picked = pickMenuLineup(lineup, true, 4, roll);
+        ASSERT_EQ(4u, picked.size());
+        for (auto index : picked) {
+            EXPECT_EQ(lineup[picked[0]].group, lineup[index].group);
+        }
+    }
+    std::istringstream input("Revan, k1, Unique_Darth_Revan, villain
+Carth, k1, Party_NPC_Carth, party
+Odd, k1, X, pirate
+");
+    auto parsed = parseMenuLineup(input);
+    ASSERT_EQ(2u, parsed.size());
+    EXPECT_EQ(MenuLineupGroup::Villain, parsed[0].group);
+    EXPECT_EQ(MenuLineupGroup::Party, parsed[1].group);
 }

@@ -99,10 +99,17 @@ private:
  * One character in the owner's main-menu lineup: a creature appearance row,
  * named by its appearance.2da label, read from one game's data.
  */
+/** Which lineup a character stands in: one group is shown at a time. */
+enum class MenuLineupGroup {
+    Party,
+    Villain
+};
+
 struct MenuLineupEntry {
     std::string name;
     MenuTheme source {MenuTheme::K1};
     std::string appearance;
+    MenuLineupGroup group {MenuLineupGroup::Party};
 };
 
 /** The lineup file, next to reone_settings.ini. Absent: the default table. */
@@ -112,14 +119,17 @@ constexpr const char *kMenuLineupFilename = "menu_lineup.txt";
 const std::vector<MenuLineupEntry> &defaultMenuLineup();
 
 /**
- * Parse "name, k1|k2, appearance label" lines. Blank lines and lines starting
- * with '#' are skipped, as are malformed lines.
+ * Parse "name, k1|k2, appearance label[, party|villain]" lines (the group
+ * defaults to party). Blank lines and lines starting with '#' are skipped, as
+ * are malformed lines.
  */
 std::vector<MenuLineupEntry> parseMenuLineup(std::istream &input);
 
 /**
- * Pick up to `count` distinct entries to show, alternating K1 and K2
- * characters while both are available. K2 entries are skipped without K2 data.
+ * Pick up to `count` distinct entries to show, all from one group (party
+ * members or villains, chosen at random among groups with an eligible entry),
+ * alternating K1 and K2 characters while both are available. K2 entries are
+ * skipped without K2 data.
  * `randomInt(min, max)` is inclusive; pass the cosmetic random stream.
  */
 std::vector<size_t> pickMenuLineup(const std::vector<MenuLineupEntry> &entries,
