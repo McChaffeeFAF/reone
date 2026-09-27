@@ -87,6 +87,10 @@ public:
         _resRef = guiResRef("upgradeitems");
     }
 
+    /// A private copy of the layout: the items page shares the cached one,
+    /// and this page rewires its list and buttons.
+    void init() override;
+
     void show(Mode mode);
     void refresh();
     Mode mode() const { return _mode; }

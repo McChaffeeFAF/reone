@@ -1237,6 +1237,19 @@ void Game::consoleUpgrade(const ConsoleArgs &args) {
         report(str(boost::format("upgrade category %s items=%u") % it->first % bench.partyItems(it->second).size()));
         return;
     }
+    if (verb == "craft") {
+        // The K2 crafting page (K2 systems merge): create or break down.
+        if (!_upgrade->craftingAvailable()) {
+            throw std::runtime_error("upgrade craft: needs the K2 systems merge (--k2game)");
+        }
+        bool breakDown = parsed.positional.size() == 2 && boost::iequals(parsed.positional[1], "breakdown");
+        if (_screen != Screen::Upgrade) {
+            openUpgradeScreen(nullptr);
+        }
+        _upgrade->openCrafting(breakDown ? CraftingPanel::Mode::BreakDown : CraftingPanel::Mode::Create);
+        report(std::string("upgrade craft ") + (breakDown ? "breakdown" : "create"));
+        return;
+    }
     if (verb == "list") {
         auto items = bench.partyItems(UpgradeCategory::None);
         report(str(boost::format("upgrade list count=%u") % items.size()));

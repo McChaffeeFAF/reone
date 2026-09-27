@@ -57,6 +57,10 @@ public:
         _resRef = guiResRef("ftchrgen");
     }
 
+    /// A private copy of the layout: the feat screen shares the cached one,
+    /// and this screen rewires its buttons and grid.
+    void init() override;
+
     void reset(std::vector<ClassType> offered);
 
     const std::vector<ClassType> &offered() const { return _offered; }

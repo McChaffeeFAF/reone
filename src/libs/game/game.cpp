@@ -6382,7 +6382,7 @@ static std::string joinConsoleArgs(const ConsoleArgs &args, size_t first) {
 }
 
 void Game::consoleOpenCharacterGeneration(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 2, "class|quick-or-custom|quick|portrait|name|custom|abilities|skills|feats|powers|level-up [select]");
+    consoleCheckUsage(args, 1, 2, "class|quick-or-custom|quick|portrait|name|custom|abilities|skills|feats|powers|level-up|prestige [select]");
 
     std::string_view screen(args[1].value());
     bool selectFirst = args.size() > 2 && boost::iequals(std::string(args[2].value()), "select");
@@ -6403,6 +6403,13 @@ void Game::consoleOpenCharacterGeneration(const ConsoleArgs &args) {
     }
     if (boost::iequals(screen, "level-up")) {
         _charGen->openLevelUp();
+        return;
+    }
+    if (boost::iequals(screen, "prestige")) {
+        // The K2 prestige step the level-up opened on (when it is offered).
+        if (!_charGen->isPrestigeScreenOpen()) {
+            throw std::runtime_error("No prestige class is offered to the party leader");
+        }
         return;
     }
 

@@ -21,6 +21,7 @@
 #include <boost/format.hpp>
 
 #include "reone/graphics/texture.h"
+#include "reone/gui/guis.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/2das.h"
@@ -187,6 +188,15 @@ static std::string skillName(ServicesView &services, SkillType skill) {
         return "";
     }
     return services.resource.strings.getText(skills->getInt(static_cast<int>(skill), "name", -1));
+}
+
+void CraftingPanel::init() {
+    _gui = _presentation.guis.getPrivateCopy(_resRef, [this](IGUI &gui) { preload(gui); });
+    if (!_gui) {
+        throw std::runtime_error("GUI not found: " + _resRef);
+    }
+    _gui->setEventListener(*this);
+    onGUILoaded();
 }
 
 void CraftingPanel::onGUILoaded() {

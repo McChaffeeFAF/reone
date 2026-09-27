@@ -25,6 +25,7 @@
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
 #include "reone/gui/control/iconchain.h"
+#include "reone/gui/guis.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/provider/2das.h"
 #include "reone/resource/provider/textures.h"
@@ -36,6 +37,35 @@ using namespace reone::resource;
 namespace reone {
 
 namespace game {
+
+// A feat or power icon for each prestige class (ours).
+static const char *signatureIcon(ClassType type) {
+    switch (type) {
+    case ClassType::JediWeaponMaster:
+        return "if_sfoclsab01"; // Superior Weapon Focus: Lightsaber
+    case ClassType::JediMaster:
+        return "if_lsenlight"; // Light Side Enlightenment
+    case ClassType::JediWatchman:
+        return "ip_forcecamo01"; // Force Camouflage
+    case ClassType::SithMarauder:
+        return "if_incdmg01"; // Increase Combat Damage
+    case ClassType::SithLord:
+        return "if_dscorrupt"; // Dark Side Corruption
+    case ClassType::SithAssassin:
+        return "i_sneak01"; // Sneak Attack
+    default:
+        return "";
+    }
+}
+
+void PrestigeSelection::init() {
+    _gui = _presentation.guis.getPrivateCopy(_resRef, [this](gui::IGUI &gui) { preload(gui); });
+    if (!_gui) {
+        throw std::runtime_error("GUI not found: " + _resRef);
+    }
+    _gui->setEventListener(*this);
+    onGUILoaded();
+}
 
 void PrestigeSelection::onGUILoaded() {
     bindControls();
@@ -109,6 +139,7 @@ void PrestigeSelection::refresh() {
     if (_controls.SUB_TITLE_LBL) {
         _controls.SUB_TITLE_LBL->setTextMessage("Prestige Class");
     }
+    _controls.STD_SELECTIONS_REMAINING_LBL->setTextMessage("Remaining");
     _controls.STD_REMAINING_SELECTIONS_LBL->setTextMessage(_selected == ClassType::Invalid ? "1" : "0");
     _controls.BTN_ACCEPT->setDisabled(_selected == ClassType::Invalid);
 
@@ -141,6 +172,11 @@ void PrestigeSelection::refresh() {
         if (classes && static_cast<int>(type) < classes->getRowCount()) {
             item.iconTexture = _services.resource.textures.get(
                 classes->getString(static_cast<int>(type), "icon"), TextureUsage::GUI);
+        }
+        if (!item.iconTexture) {
+            // classes.2da names IR_* icons that neither game ships: each
+            // class shows the icon of a feat or power it is known for.
+            item.iconTexture = _services.resource.textures.get(signatureIcon(type), TextureUsage::GUI);
         }
         item.state = IconChain::State::Selectable;
         item.selected = type == _selected;
