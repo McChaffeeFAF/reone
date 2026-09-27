@@ -158,6 +158,9 @@ void CoopSession::pollNetwork() {
     if (isClient() && _moduleHeld && _guestSent) {
         _moduleHeld = false;
         clientEnterModule();
+        if (_game.currentScreen() == Game::Screen::CharacterGeneration) {
+            _game.openInGame(); // the guest's character is made: into the host's world
+        }
     }
     if (isClient() && _clientState == ClientState::Reconnecting) {
         clientUpdateReconnect();

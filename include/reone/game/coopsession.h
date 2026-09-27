@@ -268,6 +268,8 @@ public:
     uint32_t pcSpeaker() const { return _pcSpeaker; }
     /** Client: a reply row in the host's terminal session this player operates. True when co-op handled it. */
     bool clientPickReply(int row);
+    /** Harness: show the prompts (Accept / Decline, store) in a headless run, for screenshots. */
+    void setForcePrompts(bool force) { _forcePrompts = force; }
     /** Host test seam: a guest's credits. */
     bool setGuestCredits(uint32_t clientId, int credits);
     /** Host: every XP award the party gets goes to each guest too (design, "XP: mirrors the host"). */
@@ -519,7 +521,8 @@ private:
     bool _offerPrompted {false};
     bool _guestPazaak {false};                   // client: its own Pazaak game from a prompt is on
     uint32_t _pcSpeaker {0};                     // host: a guest's creature running a handed-over terminal
-    bool _clientTerminal {false};                // client: this player makes the terminal's choices
+    bool _clientTerminal {false};
+    bool _forcePrompts {false};                // client: this player makes the terminal's choices
     std::string _terminalRead;                   // client: the info-only terminal last opened here
 
     // Client

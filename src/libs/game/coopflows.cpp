@@ -96,8 +96,9 @@ int CoopSession::hostPlayerCount() const {
 }
 
 bool CoopSession::showsPrompts() const {
-    // Headless harness runs answer prompts through the control channel.
-    return !_game._options.graphics.headless;
+    // Headless harness runs answer prompts through the control channel,
+    // unless a screenshot run asks to see them (coopprompts 1).
+    return !_game._options.graphics.headless || _forcePrompts;
 }
 
 void CoopSession::bark(const std::string &text, float duration) {

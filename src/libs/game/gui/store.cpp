@@ -27,6 +27,8 @@
 #include "reone/game/object/store.h"
 #include "reone/game/party.h"
 
+#include <boost/algorithm/string.hpp>
+
 using namespace reone::gui;
 using namespace reone::resource;
 
@@ -51,6 +53,7 @@ void StoreGUI::bindControls() {
     _controls.LBL_CREDITS_VALUE = findControl<Label>("LBL_CREDITS_VALUE");
     _controls.LBL_STOCK = findControl<Label>("LBL_STOCK");
     _controls.LBL_STOCK_VALUE = findControl<Label>("LBL_STOCK_VALUE");
+    _controls.LBL_ONHAND_VALUE = findControl<Label>("LBL_ONHAND_VALUE");
     _controls.LB_DESCRIPTION = findControl<ListBox>("LB_DESCRIPTION");
     _controls.LB_INVITEMS = findControl<ListBox>("LB_INVITEMS");
     _controls.LB_SHOPITEMS = findControl<ListBox>("LB_SHOPITEMS");
@@ -273,6 +276,22 @@ void StoreGUI::refreshSelection() {
             stock = std::to_string(item->stackSize());
         }
         _controls.LBL_STOCK_VALUE->setTextMessage(stock);
+    }
+    if (_controls.LBL_ONHAND_VALUE) {
+        // How many of the selected item the party holds (the K2 layout's
+        // In Inventory line; it showed its authored placeholder before).
+        int held = 0;
+        if (item) {
+            auto owner = _game.party().sharedInventoryReceiver(_game.party().getLeader());
+            if (owner) {
+                for (const auto &own : owner->items()) {
+                    if (own && boost::iequals(own->blueprintResRef(), item->blueprintResRef())) {
+                        held += own->stackSize();
+                    }
+                }
+            }
+        }
+        _controls.LBL_ONHAND_VALUE->setTextMessage(item ? std::to_string(held) : std::string());
     }
     if (_controls.LB_DESCRIPTION) {
         _controls.LB_DESCRIPTION->clearItems();

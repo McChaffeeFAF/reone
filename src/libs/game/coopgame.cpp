@@ -618,6 +618,17 @@ void Game::initCoopConsole() {
         }
         _console.printLine(std::string("coop offer ") + (yes ? "yes" : "no"));
     });
+    _console.registerCommand("coopprompts", "co-op: show prompts in a headless run (screenshots): coopprompts [1|0]", [this](const ConsoleArgs &args) {
+        if (!_coop) {
+            throw std::runtime_error("no co-op session");
+        }
+        _coop->setForcePrompts(args.size() < 2 || args.get<int>(1).value_or(1) != 0);
+        _console.printLine("coop prompts set");
+    });
+    _console.registerCommand("coopguestscreen", "co-op Free Mode client: open character generation for the guest character", [=](const ConsoleArgs &) {
+        clientSession().clientOpenGuestCreation();
+        _console.printLine("coop guest creation open");
+    });
     _console.registerCommand("coopcredits", "co-op Free Mode host test seam: set a guest's credits: coopcredits <client id> <amount>", [this](const ConsoleArgs &args) {
         auto id = args.get<int>(1);
         auto amount = args.get<int>(2);

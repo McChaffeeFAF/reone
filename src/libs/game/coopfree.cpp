@@ -293,7 +293,8 @@ void CoopSession::hostUpdateGuests() {
         }
         // Guests leave for scenes, as the stand-ins do, and come back beside
         // the host's leader (design, "Cutscenes and conversations").
-        bool out = _standInPause.empty() && leader;
+        // A guest operating a handed-over terminal stays: it is the speaker.
+        bool out = (_standInPause.empty() || (client.terminalControl && existing)) && leader;
         if (!out && existing) {
             hostDespawnGuest(client);
         } else if (out && !existing) {

@@ -78,6 +78,7 @@ private:
         std::shared_ptr<gui::Label> LBL_CREDITS_VALUE;
         std::shared_ptr<gui::Label> LBL_STOCK;
         std::shared_ptr<gui::Label> LBL_STOCK_VALUE;
+        std::shared_ptr<gui::Label> LBL_ONHAND_VALUE; // K2 layout: "In Inventory"
         std::shared_ptr<gui::ListBox> LB_DESCRIPTION;
         std::shared_ptr<gui::ListBox> LB_INVITEMS;
         std::shared_ptr<gui::ListBox> LB_SHOPITEMS;

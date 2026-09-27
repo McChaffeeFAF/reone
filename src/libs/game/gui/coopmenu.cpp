@@ -262,16 +262,16 @@ void CoopMenu::refresh() {
                     {"Host Free Mode", [this]() { host("free"); }},
                     {"Join a game", [this]() { openEntry(); }}},
                    "Back");
-            text += "Play the campaign together.\n\nStory Mode: friends take over your companions (up to 3 players). "
-                    "Free Mode: friends bring their own characters (up to 8 players).\n\nHost: start a new game or load a save; your join code shows here and "
+            text += "Play the campaign together.\n\nStory Mode: friends play your companions (3 players).\n"
+                    "Free Mode: friends bring their own characters (8 players).\n\nHost: start a new game or load a save; your join code shows here and "
                     "on the in-game Co-op page.\n\nJoin: type or paste the code your host gave you.";
         } else {
             layout("idle-game", {{"Host this game", [this]() { host(); }}}, "Close");
             text += "Let friends join this game. You get a join code to give them.";
         }
         if (!service) {
-            text += "\n\nNo co-op service is set up (coop-server in reone.cfg): hosting listens on UDP port 27015 and "
-                    "Join takes ip:port.";
+            text += "\n\nNo co-op service is set up (coop-server in reone.cfg): hosting listens on UDP port 27015, "
+                    "and Join takes an ip:port.";
         }
         showText(text);
         break;

@@ -752,7 +752,7 @@ void HUD::renderGuestList() {
     if (!_guestListFont) {
         return;
     }
-    float scale = std::min(options.width / 800.0f, options.height / 600.0f) * options.guiScale * options.guiTextScale * 0.8f;
+    float scale = std::min(options.width / 800.0f, options.height / 600.0f) * options.guiScale * options.guiTextScale * 1.1f;
     float right = static_cast<float>(options.width) - 12.0f * scale;
     float top = 12.0f * scale;
     if (_controls.LBL_MAPVIEW) {
