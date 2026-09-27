@@ -581,7 +581,9 @@ Game::prepareCurrentModuleWorkingState() {
     CoopSnapshotScope coopScope(_coop.get()); // co-op: no stand-ins, base enemy hit points
     auto captured = _saveSeams.captureModule
                         ? _saveSeams.captureModule(*this, _module->name())
-                        : ModuleSnapshotBuilder(*this, _module->name()).build();
+                        : ModuleSnapshotBuilder(*this, _module->name())
+                              .dropUnsaveableNpcActions()
+                              .build();
     coopScope.end();
     if (!captured) {
         error("Unable to snapshot source module for transition: " + captured.message);

@@ -254,7 +254,9 @@ public:
     std::shared_ptr<Action> getCurrentAction() const;
 
     const std::deque<std::shared_ptr<Action>> &actions() const { return _actions; }
-    std::vector<SavedActionRecord> saveActionSnapshot() const;
+    // dropUnsaveable: leave out a live action with no save form instead of
+    // throwing (a module transition leaving an NPC mid-cast).
+    std::vector<SavedActionRecord> saveActionSnapshot(bool dropUnsaveable = false) const;
 
     /** Drop live execution and object bindings after their Area was captured. */
     void retireAreaRuntimeState(

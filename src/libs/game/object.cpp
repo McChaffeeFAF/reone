@@ -443,7 +443,7 @@ EffectInstance *Object::findEffectInstance(const Effect &effect) {
     return it != _effects.end() ? &*it : nullptr;
 }
 
-std::vector<SavedActionRecord> Object::saveActionSnapshot() const {
+std::vector<SavedActionRecord> Object::saveActionSnapshot(bool dropUnsaveable) const {
     // Loaded slots retain original order. Executed/cancelled actions cease to
     // be live as soon as they leave (or complete within) the runtime queue.
     std::vector<SavedActionRecord> result;
@@ -510,7 +510,7 @@ std::vector<SavedActionRecord> Object::saveActionSnapshot() const {
         }
         if (auto saved = saveAction(*action, queueIndex)) {
             result.push_back(std::move(*saved));
-        } else {
+        } else if (!dropUnsaveable) {
             throw unsupportedAction(*action, queueIndex);
         }
     }
@@ -522,8 +522,10 @@ std::vector<SavedActionRecord> Object::saveActionSnapshot() const {
         }
         if (auto saved = saveAction(*action, index)) {
             result.push_back(std::move(*saved));
-        } else {
+        } else if (!dropUnsaveable) {
             throw unsupportedAction(*action, index);
+        } else {
+            debug(unsupportedAction(*action, index).what() + std::string(" (dropped at a module transition)"));
         }
     }
     return result;

@@ -820,7 +820,10 @@ void ModuleSnapshotBuilder::writeObjectState(
     put(record, Gff::Field::newList("EffectList", std::move(effects)));
 
     std::vector<std::shared_ptr<Gff>> actions;
-    for (auto action : object.saveActionSnapshot()) {
+    bool dropUnsaveable = _dropUnsaveableNpcActions &&
+                          object.type() == ObjectType::Creature &&
+                          !_game._party.isMember(object);
+    for (auto action : object.saveActionSnapshot(dropUnsaveable)) {
         normalizeActionReferences(action, ids);
         actions.push_back(actionToGff(action, &_game));
     }
