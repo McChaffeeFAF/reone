@@ -339,3 +339,25 @@ TEST(RenderInterp, blend_keeps_scale_and_handles_mirroring) {
         }
     }
 }
+
+TEST(RenderInterp, blending_is_only_the_recompute_inside_apply) {
+    // A node placed by presentation code while other nodes are drawn blended
+    // (a visual effect following its target) holds a simulated transform:
+    // emitters must not take that move for a drawn-only one.
+    InterpFixture f;
+    auto walker = f.newModel();
+    auto effect = f.newModel();
+    f.tick([&] { walker->setLocalTransform(glm::translate(glm::vec3(0.0f))); });
+    f.tick([&] { walker->setLocalTransform(glm::translate(glm::vec3(1.0f, 0.0f, 0.0f))); });
+    EXPECT_FALSE(interp::blending());
+
+    interp::apply(0.5f);
+    ASSERT_TRUE(interp::applied());
+    EXPECT_FALSE(interp::blending());
+    effect->setLocalTransform(glm::translate(glm::vec3(5.0f, 0.0f, 0.0f)));
+    EXPECT_FALSE(interp::blending());
+    EXPECT_NEAR(5.0f, effect->absoluteTransform()[3].x, 1e-5f);
+    interp::restore();
+    EXPECT_FALSE(interp::blending());
+    EXPECT_NEAR(5.0f, effect->absoluteTransform()[3].x, 1e-5f);
+}
