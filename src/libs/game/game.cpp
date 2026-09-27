@@ -1613,7 +1613,10 @@ bool Game::loadPreparedModule(
 
                 PartyTransitionRuntimeState state;
                 state.creature = creature;
-                state.actions.actions = creature->saveActionSnapshot();
+                // A party member's in-progress action with no save form (a talent cast)
+                // is dropped rather than refusing the move, as for NPCs; the
+                // AI picks a new action in the destination.
+                state.actions.actions = creature->saveActionSnapshot(true);
                 for (auto &action : state.actions.actions) {
                     // Bind while the source registry is authoritative. Copies of
                     // these references retain exact C4 incarnation handles, never
