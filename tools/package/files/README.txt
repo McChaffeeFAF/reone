@@ -3,25 +3,32 @@ KotOR co-op test build
 
 This folder holds the game engine only. It contains no game files: it
 plays from YOUR copies of Star Wars: Knights of the Old Republic and
-Knights of the Old Republic II (Steam versions), and never changes them.
+Knights of the Old Republic II (Steam versions; GOG copies should work
+but are untested), and never changes them.
 
-1. Double-click Setup.cmd once. It asks where KotOR and KotOR II are
-   installed (it usually finds the Steam folders itself) and for the name
-   other players see. It writes reone.cfg in this folder.
+1. Double-click "Play KotOR Co-op.cmd". The first time, it finds your
+   KotOR and KotOR II installs by itself (Steam, including libraries on
+   other drives, and GOG). If it can't find one, click Change... and pick
+   the folder that has swkotor.exe or swkotor2.exe. Your name defaults to
+   your Windows user name; change it in the box.
 
-2. To host: double-click Host.cmd. On the main menu choose New Game or Load
-   Game as usual. Your join code (like K7QM-4TXR) shows on the main menu's
-   Co-op screen and in game under Options > Co-op, with a Copy button.
-   Send the code to your friend however you like. When they connect you
-   get an Accept / Decline prompt.
+2. To host: click "Host a co-op game", then New Game or Load Game as usual.
+   Your join code (like K7QM-4TXR) shows on the main menu's Co-op screen
+   and in game under Options > Co-op, with a Copy button. Send the code to
+   your friend however you like. When they connect you get an Accept /
+   Decline prompt.
 
-3. To join: double-click Join.cmd and type or paste the code. Or start the
-   game and use Co-op > Join a game on the main menu.
+3. To join: paste the code into the launcher and click Join.
 
-   The first time, Windows may ask whether engine.exe may use the network:
-   allow it, or co-op cannot connect.
+   The first time, Windows may warn that engine.exe is an unrecognised app
+   (it isn't code-signed): click "More info", then "Run anyway". Windows
+   Firewall may ask whether engine.exe may use the network: allow it, or
+   co-op cannot connect.
 
-4. Something went wrong? Double-click ReportBug.cmd right after it happens.
+   Setup.cmd, Host.cmd and Join.cmd do the same from a console window if
+   the launcher won't open.
+
+4. Something went wrong? Click "Report a bug" in the launcher (or ReportBug.cmd) right after it happens.
    It makes a zip in the reports folder with the game's log, the co-op
    state recording and your settings (no game files, no saves), and opens
    the folder. Send that zip to the developer with a line about what

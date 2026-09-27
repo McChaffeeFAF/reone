@@ -1,0 +1,145 @@
+# One-click launcher: on first run it finds the games and writes reone.cfg by
+# itself, then offers Host / Join / Play solo in a small window.
+# Only reads the game folders; never writes to them.
+. (Join-Path $PSScriptRoot "common.ps1")
+. (Join-Path $PSScriptRoot "detect.ps1")
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+
+# Automatic setup: keep what reone.cfg already has when it is still valid,
+# fill in the rest.
+$cfg = Read-Config $Config
+$sources = @{}
+foreach ($pair in @(@("k1", "game"), @("k2", "k2game"))) {
+    $which, $key = $pair
+    if (Test-Install $cfg[$key] $Games[$which].Exe) { $sources[$which] = "saved"; continue }
+    $hit = Find-Install $which
+    if ($hit) { $cfg[$key] = $hit.Path; $sources[$which] = $hit.Source } else { $cfg.Remove($key) }
+}
+if (-not $cfg["coop-name"]) { $cfg["coop-name"] = Get-CleanName $env:USERNAME }
+if (-not $cfg["coop-name"]) { $cfg["coop-name"] = "Player" }
+if ($cfg["hud"] -notin @("k1", "k2")) { $cfg["hud"] = "k2" }
+$server = Get-DefaultServer $Root
+if ($server) { $cfg["coop-server"] = $server }
+Write-Config $Config $cfg
+
+# The window.
+$form = New-Object System.Windows.Forms.Form
+$form.Text = "KotOR Co-op (test build)"
+$form.StartPosition = "CenterScreen"
+$form.FormBorderStyle = "FixedDialog"
+$form.MaximizeBox = $false
+$form.ClientSize = New-Object System.Drawing.Size(560, 330)
+$form.Font = New-Object System.Drawing.Font("Segoe UI", 9)
+$version = Join-Path $Root "VERSION.txt"
+if (Test-Path $version) { $form.Text += " - " + ((Get-Content $version | Select-Object -First 1) -replace '^build ', '') }
+
+function Add-Control($control, $x, $y, $w, $h) {
+    $control.Location = New-Object System.Drawing.Point($x, $y)
+    $control.Size = New-Object System.Drawing.Size($w, $h)
+    $form.Controls.Add($control)
+    return $control
+}
+
+$rows = @{}
+$y = 14
+foreach ($pair in @(@("k1", "game"), @("k2", "k2game"))) {
+    $which, $key = $pair
+    $label = Add-Control (New-Object System.Windows.Forms.Label) 14 $y 440 18
+    $label.Font = New-Object System.Drawing.Font("Segoe UI", 9, [System.Drawing.FontStyle]::Bold)
+    $label.Text = $Games[$which].Title
+    $path = Add-Control (New-Object System.Windows.Forms.Label) 14 ($y + 19) 440 18
+    $change = Add-Control (New-Object System.Windows.Forms.Button) 462 ($y + 6) 84 26
+    $change.Text = "Change..."
+    $change.Tag = @($which, $key)
+    $change.Add_Click({
+        $which, $key = $this.Tag
+        $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+        $dialog.Description = "Select your $($Games[$which].Title) folder (the one with $($Games[$which].Exe))"
+        if ($dialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }
+        if (Test-Install $dialog.SelectedPath $Games[$which].Exe) {
+            $cfg[$key] = $dialog.SelectedPath; $sources[$which] = "chosen"; Write-Config $Config $cfg; Update-Rows
+        } else {
+            [System.Windows.Forms.MessageBox]::Show("That folder has no chitin.key and $($Games[$which].Exe).", "Not a game folder") | Out-Null
+        }
+    })
+    $rows[$which] = @{ Path = $path; Key = $key }
+    $y += 50
+}
+
+$nameLabel = Add-Control (New-Object System.Windows.Forms.Label) 14 ($y + 4) 150 18
+$nameLabel.Text = "Your name in co-op:"
+$nameBox = Add-Control (New-Object System.Windows.Forms.TextBox) 170 $y 180 22
+$nameBox.MaxLength = 24
+$nameBox.Text = $cfg["coop-name"]
+$hudLabel = Add-Control (New-Object System.Windows.Forms.Label) 364 ($y + 4) 40 18
+$hudLabel.Text = "HUD:"
+$hudBox = Add-Control (New-Object System.Windows.Forms.ComboBox) 404 $y 142 22
+$hudBox.DropDownStyle = "DropDownList"
+[void]$hudBox.Items.AddRange(@("KotOR II look", "KotOR look"))
+$hudBox.SelectedIndex = $(if ($cfg["hud"] -eq "k1") { 1 } else { 0 })
+$y += 40
+
+$hostButton = Add-Control (New-Object System.Windows.Forms.Button) 14 $y 532 40
+$hostButton.Text = "Host a co-op game"
+$hostButton.Font = New-Object System.Drawing.Font("Segoe UI", 11, [System.Drawing.FontStyle]::Bold)
+$y += 50
+$codeLabel = Add-Control (New-Object System.Windows.Forms.Label) 14 ($y + 8) 150 18
+$codeLabel.Text = "Join code from your host:"
+$codeBox = Add-Control (New-Object System.Windows.Forms.TextBox) 170 ($y + 4) 180 22
+$codeBox.CharacterCasing = "Upper"
+$joinButton = Add-Control (New-Object System.Windows.Forms.Button) 364 $y 182 32
+$joinButton.Text = "Join"
+$y += 44
+$soloButton = Add-Control (New-Object System.Windows.Forms.Button) 14 $y 170 30
+$soloButton.Text = "Play solo"
+$reportButton = Add-Control (New-Object System.Windows.Forms.Button) 376 $y 170 30
+$reportButton.Text = "Report a bug"
+$status = Add-Control (New-Object System.Windows.Forms.Label) 14 ($y + 38) 532 34
+
+function Update-Rows {
+    $ready = $true
+    foreach ($which in @("k1", "k2")) {
+        $row = $rows[$which]
+        $p = $cfg[$row.Key]
+        if ($p -and (Test-Install $p $Games[$which].Exe)) {
+            $row.Path.Text = "$p  ($($sources[$which]))"
+            $row.Path.ForeColor = [System.Drawing.Color]::DarkGreen
+        } else {
+            $row.Path.Text = "Not found. Click Change... and pick the install folder."
+            $row.Path.ForeColor = [System.Drawing.Color]::Firebrick
+            $ready = $false
+        }
+    }
+    foreach ($b in @($hostButton, $joinButton, $soloButton)) { $b.Enabled = $ready }
+    if (-not $ready) { $status.Text = "Both games are needed: this build plays from your own KotOR and KotOR II installs." }
+    elseif (-not $cfg["coop-server"]) { $status.Text = "This build has no co-op service address: join by ip:port only." }
+    else { $status.Text = "Ready. The first time, allow engine.exe through Windows Firewall or co-op can't connect." }
+}
+
+function Start-Game([string]$Role, [string[]]$EngineArgs) {
+    $name = Get-CleanName $nameBox.Text
+    if (-not $name) { [System.Windows.Forms.MessageBox]::Show("Enter a name for co-op.", "Name") | Out-Null; return }
+    $cfg["coop-name"] = $name
+    $cfg["hud"] = $(if ($hudBox.SelectedIndex -eq 1) { "k1" } else { "k2" })
+    Write-Config $Config $cfg
+    Start-Engine ($EngineArgs + @("--coop-record", (Get-RecordPath $Role)))
+    $form.Close()
+}
+
+$hostButton.Add_Click({ Start-Game "host" @("--host") })
+$joinButton.Add_Click({
+    $code = ($codeBox.Text -replace '[^A-Za-z0-9\-\.:]', '').Trim()
+    if (-not $code) { [System.Windows.Forms.MessageBox]::Show("Paste the join code your host sent (like K7QM-4TXR).", "Join code") | Out-Null; return }
+    Start-Game "join" @("--join", $code)
+})
+$codeBox.Add_KeyDown({ if ($_.KeyCode -eq "Enter" -and $joinButton.Enabled) { $joinButton.PerformClick() } })
+$soloButton.Add_Click({ Start-Game "solo" @() })
+$reportButton.Add_Click({
+    Start-Process -FilePath "powershell" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$(Join-Path $PSScriptRoot 'report.ps1')`"") -WorkingDirectory $Root
+})
+
+Update-Rows
+if ($env:KOTOR_LAUNCHER_SELFTEST) { $rows.Values | ForEach-Object { $_.Path.Text }; $status.Text; "host enabled: $($hostButton.Enabled)"; return }
+[void]$form.ShowDialog()
