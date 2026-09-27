@@ -30,6 +30,7 @@
 #include "reone/game/effect/visual.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/event.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/creaturestates.h"
 #include "reone/game/gameclock.h"
@@ -2685,6 +2686,13 @@ static Variable GetIsNeutral(const std::vector<Variable> &args, const RoutineCon
 
 static Variable GetPCSpeaker(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
+    // Co-op Free Mode: a terminal the host handed to a guest speaks as the
+    // guest's character, so its skills make the checks.
+    if (auto *coop = ctx.game.coop(); coop && coop->pcSpeaker()) {
+        if (auto speaker = ctx.game.getObjectById(coop->pcSpeaker())) {
+            return Variable::ofObject(speaker->id());
+        }
+    }
     auto player = ctx.game.party().player();
     return Variable::ofObject(getObjectIdOrInvalid(player));
 }

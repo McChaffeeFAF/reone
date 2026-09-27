@@ -1024,6 +1024,15 @@ void CoopSession::beforeTick() {
                     uint32_t controlled = hostControlledId(client);
                     bool own = controlled != 0 && (controlled == client.standIn || controlled == client.guestId);
                     reason = validateCoopCommand(_game, command, controlled, targets, own, freeMode());
+                    if (reason == CommandReject::HostLeadsConversation && freeMode() && controlled == client.guestId &&
+                        targets.target && targets.target->type() == ObjectType::Placeable) {
+                        // Free Mode terminals: info-only ones are open to guests;
+                        // story ones only through the host's hand-over.
+                        reason = hostGuestTerminal(client, targets.target);
+                        if (reason == CommandReject::None) {
+                            session = true;
+                        }
+                    }
                     if (reason == CommandReject::StoreUnavailable && freeMode() && controlled == client.guestId &&
                         hostOfferGuest(client, targets.target)) {
                         // Free Mode: a guest gets a prompt ("Browse store", "Play
@@ -1232,6 +1241,7 @@ void CoopSession::afterTick() {
     if (freeMode()) {
         hostUpdateGuests();
         hostSendRoster();
+        hostUpdateTerminals();
     } else {
         hostUpdateStandIns();
     }
@@ -2678,6 +2688,7 @@ json::object CoopSession::statusJson() const {
         root["players"] = hostPlayerCount();
         root["barksSent"] = _barksSent;
         root["partyGold"] = _game.party().gold();
+        root["pcSpeaker"] = _pcSpeaker;
         if (freeMode()) {
             json::array list;
             for (const auto &entry : guestList()) {
@@ -2779,6 +2790,8 @@ json::object CoopSession::statusJson() const {
             offer["target"] = _offer.target;
             offer["name"] = _offer.name;
             offer["pazaak"] = _guestPazaak;
+            offer["terminal"] = _clientTerminal;
+            offer["terminalRead"] = _terminalRead;
             root["offer"] = std::move(offer);
         }
         if (freeMode()) {

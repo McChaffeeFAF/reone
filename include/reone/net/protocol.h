@@ -374,7 +374,8 @@ enum class CommandType : uint8_t {
     StoreClose = 19,
     // Free Mode prompts (design, "Store and minigame prompts for non-hosts")
     OfferAnswer = 20,    // target: the NPC of the pending offer; param: 1 yes, 0 no
-    PazaakResult = 21    // param: the credits the guest won (+) or lost (-) at its own Pazaak table
+    PazaakResult = 21,   // param: the credits the guest won (+) or lost (-) at its own Pazaak table
+    PickReply = 22       // param: the reply row, in a terminal session the host handed to this player
 };
 
 const char *commandTypeName(CommandType type);
@@ -420,7 +421,8 @@ enum class CommandReject : uint8_t {
     NotEnoughCredits = 25,      // Free Mode: the guest's own credits do not cover it
     StoreClosed = 26,           // Free Mode: no store open for this guest, or it does not trade that way
     NoOffer = 27,               // an answer or a result with no matching prompt
-    GuestsCannotRace = 28       // module minigames (swoop races, turrets) are the host's
+    GuestsCannotRace = 28,      // module minigames (swoop races, turrets) are the host's
+    NotYourTerminal = 29        // a reply pick with no terminal session handed to this player
 };
 
 const char *commandRejectName(CommandReject reason);
@@ -440,7 +442,10 @@ enum class NoticeKind : uint8_t {
     Info = 0,
     Refusal = 1,
     Pause = 2,
-    Defeat = 3 // the whole party is down; the host is choosing (text empty: it chose)
+    Defeat = 3, // the whole party is down; the host is choosing (text empty: it chose)
+    // Free Mode terminals (design, "Computer terminals" item 5)
+    TerminalRead = 4,   // read an info-only terminal on your own screen: "<host object id> <dialog>"
+    TerminalControl = 5 // you make the choices in the host's terminal session now ("on"), or no longer ("off")
 };
 
 /** A line the client shows its player (a refusal, who paused). */

@@ -31,6 +31,7 @@
 #include "reone/system/logutil.h"
 
 #include "reone/game/di/services.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -618,7 +619,11 @@ bool Conversation::pickReplyAtRow(int row) {
 
 void Conversation::pickReply(int index) {
     if (_replica) {
-        // A co-op client watches: the host picks.
+        // A co-op client watches: the host picks, unless the host handed
+        // this player the terminal (then the pick goes to the host).
+        if (auto *coop = _game.coop()) {
+            coop->clientPickReply(index);
+        }
         return;
     }
     auto generation = _generation;

@@ -264,6 +264,10 @@ public:
     bool clientAnswerOffer(bool yes);
     /** Client: its own Pazaak game (a prompt's) ended; the credits won or lost go to the host. */
     void clientPazaakFinished(bool won, int wager);
+    /** Host: the creature a handed-over terminal session speaks as (GetPCSpeaker), 0 for the host's own. */
+    uint32_t pcSpeaker() const { return _pcSpeaker; }
+    /** Client: a reply row in the host's terminal session this player operates. True when co-op handled it. */
+    bool clientPickReply(int row);
     /** Host test seam: a guest's credits. */
     bool setGuestCredits(uint32_t clientId, int credits);
     /** Host: every XP award the party gets goes to each guest too (design, "XP: mirrors the host"). */
@@ -406,6 +410,8 @@ private:
         std::map<uint32_t, std::set<size_t>> lootTaken;
         net::Offer offer;          // the prompt this guest has open, or answered with yes (Pazaak)
         bool pazaakPlaying {false};
+        uint32_t terminalControl {0}; // the handed-over terminal whose session this guest runs now
+        uint64_t terminalStartTick {0};
     };
 
     struct Replica {
@@ -512,6 +518,9 @@ private:
     net::Offer _offer;                           // client: the prompt the host offered
     bool _offerPrompted {false};
     bool _guestPazaak {false};                   // client: its own Pazaak game from a prompt is on
+    uint32_t _pcSpeaker {0};                     // host: a guest's creature running a handed-over terminal
+    bool _clientTerminal {false};                // client: this player makes the terminal's choices
+    std::string _terminalRead;                   // client: the info-only terminal last opened here
 
     // Client
     enum class ClientState {
@@ -667,6 +676,10 @@ private:
     bool hostOfferGuest(HostClient &client, const std::shared_ptr<Object> &npc);
     net::CommandReject hostOfferCommand(HostClient &client, const net::Command &command, bool &handled);
     void clientHandleOffer(const net::Offer &offer);
+    // Terminals (design, "Computer terminals")
+    net::CommandReject hostGuestTerminal(HostClient &client, const std::shared_ptr<Object> &terminal);
+    void hostUpdateTerminals();
+    void clientHandleTerminalNotice(const net::Notice &notice);
     void hostCaptureLoot(const Object &container);
     std::vector<net::ContainerItem> hostContainerView(HostClient &client, const Object &container);
     net::CommandReject hostGuestTake(HostClient &client, Object &container, Creature &actor, int32_t param);

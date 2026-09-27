@@ -26,6 +26,8 @@
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
 #include "reone/game/gui/confirmpopup.h"
+#include "reone/game/gui/conversation.h"
+#include "reone/game/object/placeable.h"
 #include "reone/game/location.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -804,6 +806,18 @@ bool CoopSession::hostOfferGuest(HostClient &client, const std::shared_ptr<Objec
 
 CommandReject CoopSession::hostOfferCommand(HostClient &client, const Command &command, bool &handled) {
     handled = true;
+    if (command.type == CommandType::PickReply) {
+        // A reply in the terminal session the host handed this guest.
+        bool active = false;
+        if (client.terminalControl && _game.currentScreen() == Game::Screen::Conversation && _game._conversation) {
+            auto state = _game._conversation->inspectionState();
+            active = state.owner && state.owner->id() == client.terminalControl;
+        }
+        if (!active) {
+            return CommandReject::NotYourTerminal;
+        }
+        return _game._conversation->pickReplyAtRow(command.param) ? CommandReject::None : CommandReject::TargetInvalid;
+    }
     if (command.type != CommandType::OfferAnswer && command.type != CommandType::PazaakResult) {
         handled = false;
         return CommandReject::None;
@@ -897,6 +911,130 @@ void CoopSession::clientPazaakFinished(bool won, int wager) {
     _guestPazaak = false;
     submitRequest(CommandType::PazaakResult, _offer.target, won ? wager : -wager);
     _offer = Offer();
+}
+
+// Computer terminals in Free Mode (design, "Computer terminals" item 5):
+// guests use story terminals only through the host's hand-over; info-only
+// terminals (logs, messages) can be read by anyone at any time. A story
+// terminal is one whose dialog's scripts change story state or journal.
+
+namespace {
+
+/** 0: not a terminal; 1: info-only; 2: a story terminal. Read from the data, never run. */
+int terminalKind(Game &game, const std::string &dialogResRef) {
+    static std::map<std::string, int> cache;
+    auto key = boost::to_lower_copy(dialogResRef);
+    if (key.empty()) {
+        return 0;
+    }
+    auto cached = cache.find(key);
+    if (cached != cache.end()) {
+        return cached->second;
+    }
+    int kind = 0;
+    try {
+        auto dialog = game.services().resource.dialogs.get(key);
+        if (dialog && dialog->conversationType == resource::ConversationType::Computer) {
+            kind = 1;
+            for (const auto *nodes : {&dialog->entries, &dialog->replies}) {
+                for (const auto &node : *nodes) {
+                    if (!node.quest.empty() || coopScriptChangesStory(game, node.script) || coopScriptChangesStory(game, node.script2)) {
+                        kind = 2;
+                    }
+                }
+            }
+        }
+    } catch (const std::exception &) {
+        kind = 0;
+    }
+    cache[key] = kind;
+    return kind;
+}
+
+} // namespace
+
+CommandReject CoopSession::hostGuestTerminal(HostClient &client, const std::shared_ptr<Object> &terminal) {
+    int kind = terminalKind(_game, terminal->conversation());
+    if (kind == 0) {
+        return CommandReject::HostLeadsConversation;
+    }
+    if (kind == 1) {
+        // Changes nothing: the guest reads it on its own screen.
+        hostNotice(client, NoticeKind::TerminalRead, std::to_string(terminal->id()) + " " + boost::to_lower_copy(terminal->conversation()));
+        info("Co-op: " + client.name + " reads " + terminal->tag());
+        return CommandReject::None;
+    }
+    if (!client.handedOver.count(terminal->id())) {
+        hostPromptHandOver(client, *terminal);
+        return CommandReject::NotHandedOver;
+    }
+    if (_game.currentScreen() == Game::Screen::Conversation || client.terminalControl) {
+        return CommandReject::Busy;
+    }
+    // The host's own session of the terminal, shown to everyone as
+    // conversations are; the guest makes the choices and its character's
+    // skills make the checks.
+    _pcSpeaker = client.guestId;
+    client.terminalControl = terminal->id();
+    client.terminalStartTick = _game.tickCount();
+    _game.startDialog(terminal, terminal->conversation());
+    hostNotice(client, NoticeKind::TerminalControl, "on");
+    info("Co-op: " + client.name + " operates " + terminal->tag());
+    return CommandReject::None;
+}
+
+void CoopSession::hostUpdateTerminals() {
+    for (auto &[connection, client] : _clients) {
+        if (!client.terminalControl) {
+            continue;
+        }
+        bool active = false;
+        if (_game.currentScreen() == Game::Screen::Conversation && _game._conversation) {
+            auto state = _game._conversation->inspectionState();
+            active = state.owner && state.owner->id() == client.terminalControl;
+        }
+        if (active || _game.tickCount() < client.terminalStartTick + 30) {
+            continue;
+        }
+        client.terminalControl = 0;
+        _pcSpeaker = 0;
+        hostNotice(client, NoticeKind::TerminalControl, "off");
+    }
+}
+
+void CoopSession::clientHandleTerminalNotice(const Notice &notice) {
+    if (notice.kind == NoticeKind::TerminalControl) {
+        _clientTerminal = notice.text == "on";
+        showNotice(NoticeKind::Info, _clientTerminal ? "You operate the terminal" : "The terminal session ended");
+        return;
+    }
+    auto space = notice.text.find(' ');
+    if (space == std::string::npos) {
+        return;
+    }
+    uint32_t host = 0;
+    try {
+        host = static_cast<uint32_t>(std::stoul(notice.text.substr(0, space)));
+    } catch (const std::exception &) {
+        return;
+    }
+    auto dialog = notice.text.substr(space + 1);
+    auto local = localObjectForHost(host);
+    if (!local || dialog.empty() || dialog.size() > 16) {
+        return;
+    }
+    // An info-only terminal read on this machine: this client runs no
+    // scripts, so reading it changes nothing anywhere.
+    _terminalRead = dialog;
+    _game.startDialog(local, dialog);
+}
+
+bool CoopSession::clientPickReply(int row) {
+    if (!isClient() || !_clientTerminal || row < 0) {
+        return false;
+    }
+    submitRequest(CommandType::PickReply, 0, row);
+    return true;
 }
 
 bool CoopSession::setGuestCredits(uint32_t clientId, int credits) {

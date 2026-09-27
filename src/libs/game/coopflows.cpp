@@ -938,6 +938,10 @@ void CoopSession::clientPromptReady() {
 }
 
 void CoopSession::clientHandleNotice(const Notice &notice) {
+    if (notice.kind == NoticeKind::TerminalRead || notice.kind == NoticeKind::TerminalControl) {
+        clientHandleTerminalNotice(notice);
+        return;
+    }
     showNotice(notice.kind, notice.text);
 }
 
