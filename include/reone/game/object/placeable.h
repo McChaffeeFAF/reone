@@ -90,9 +90,28 @@ public:
     std::shared_ptr<scene::WalkmeshSceneNode> walkmesh() const { return _walkmesh; }
 
     void setLocked(bool locked) { _locked = locked; }
+    void setHasInventory(bool hasInventory) { _hasInventory = hasInventory; }
     void setOnClosed(std::string script) { _onClosed = std::move(script); }
     void setOnMeleeAttacked(std::string script) { _onMeleeAttacked = std::move(script); }
     void setOnEndDialogue(std::string script) { _onEndDialogue = std::move(script); }
+
+    /**
+     * A creature opened the container: the lid swings open (close2open, then
+     * the open pose) and stays open. The state is AnimationState, so saves
+     * and area reloads keep it.
+     */
+    void openContainer(uint32_t opener);
+
+    /**
+     * PlayAnimation on a placeable: open, close, activate, deactivate and the
+     * animloops, through the model's transition animation when it has one.
+     */
+    void playAnimation(AnimationType type, scene::AnimationProperties properties = scene::AnimationProperties()) override;
+
+    /** The model animation PlayAnimation plays first (for ActionPlayAnimation's timer). */
+    std::string getAnimationName(AnimationType type) const override;
+
+    int animationState() const { return _animationState; }
 
     // Scripts
 
@@ -209,6 +228,10 @@ private:
         const SerializedIdentityContext &identityContext);
     void loadAppearance();
     void playStateAnimation();
+    /** Go to a looping state, through its transition animation if any. */
+    void changeAnimationState(int state, const char *transition);
+
+    std::string _transitionAnimation; /**< playing once; then the state loops */
 
     void updateTransform() override;
 };

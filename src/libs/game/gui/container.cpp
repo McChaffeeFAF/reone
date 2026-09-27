@@ -159,7 +159,7 @@ void ContainerGUI::open(std::shared_ptr<Object> container) {
 
     auto placeable = dyn_cast<Placeable>(container);
     if (placeable) {
-        placeable->onOpen(_game.party().getLeader()->id());
+        placeable->openContainer(_game.party().getLeader()->id());
     }
 }
 

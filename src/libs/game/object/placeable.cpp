@@ -23,6 +23,8 @@
 #include <algorithm>
 #include <limits>
 
+#include <boost/format.hpp>
+
 #include "reone/game/combatsounds.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
@@ -230,6 +232,92 @@ void Placeable::playStateAnimation() {
     model->playAnimation(name, nullptr, properties);
 }
 
+// utp AnimationState values (placeableStateAnimation).
+static constexpr int kStateOpen = 1;
+static constexpr int kStateClosed = 2;
+static constexpr int kStateOn = 4;
+static constexpr int kStateOff = 5;
+
+void Placeable::changeAnimationState(int state, const char *transition) {
+    bool changed = _animationState != state;
+    _animationState = state;
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (!model || _dead) {
+        return;
+    }
+    if (changed && transition && model->model().getAnimation(transition)) {
+        _transitionAnimation = transition;
+        model->playAnimation(_transitionAnimation, nullptr, AnimationProperties());
+        return;
+    }
+    if (!changed && !_transitionAnimation.empty()) {
+        return; // already on its way there
+    }
+    _transitionAnimation.clear();
+    playStateAnimation();
+}
+
+void Placeable::openContainer(uint32_t opener) {
+    // K1 and K2: the lid opens as the container is looted and stays open
+    // after its screen closes.
+    changeAnimationState(kStateOpen, "close2open");
+    onOpen(opener);
+}
+
+struct PlaceableAnimationStep {
+    int state;
+    const char *transition;
+    const char *loop;
+};
+
+static std::optional<PlaceableAnimationStep> placeableAnimationStep(AnimationType type) {
+    switch (type) {
+    case AnimationType::PlaceableOpen:
+        return PlaceableAnimationStep {kStateOpen, "close2open", "open"};
+    case AnimationType::PlaceableClose:
+        return PlaceableAnimationStep {kStateClosed, "open2close", "close"};
+    case AnimationType::PlaceableActivate:
+        return PlaceableAnimationStep {kStateOn, "off2on", "on"};
+    case AnimationType::PlaceableDeactivate:
+        return PlaceableAnimationStep {kStateOff, "on2off", "off"};
+    default:
+        return std::nullopt;
+    }
+}
+
+static std::string animloopName(AnimationType type) {
+    int loop = static_cast<int>(type) - static_cast<int>(AnimationType::PlaceableAnimloop01);
+    if (loop < 0 || loop > 9) {
+        return "";
+    }
+    return str(boost::format("animloop%02d") % (loop + 1));
+}
+
+std::string Placeable::getAnimationName(AnimationType type) const {
+    if (auto step = placeableAnimationStep(type)) {
+        auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+        if (model && model->model().getAnimation(step->transition)) {
+            return step->transition;
+        }
+        return step->loop;
+    }
+    return animloopName(type);
+}
+
+void Placeable::playAnimation(AnimationType type, AnimationProperties properties) {
+    if (auto step = placeableAnimationStep(type)) {
+        changeAnimationState(step->state, step->transition);
+        return;
+    }
+    std::string name(animloopName(type));
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    if (!name.empty() && model && model->model().getAnimation(name)) {
+        _transitionAnimation.clear();
+        properties.flags |= AnimationFlags::loop;
+        model->playAnimation(name, nullptr, properties);
+    }
+}
+
 void Placeable::damage(
     int amount,
     const std::shared_ptr<Object> &damager) {
@@ -327,6 +415,13 @@ void Placeable::signalEndDialogue() {
 
 void Placeable::update(float dt) {
     Object::update(dt);
+    if (!_transitionAnimation.empty()) {
+        auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+        if (!model || model->isAnimationFinished()) {
+            _transitionAnimation.clear();
+            playStateAnimation();
+        }
+    }
     if (_pendingScriptEvents.empty()) {
         return;
     }
