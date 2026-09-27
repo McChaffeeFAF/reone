@@ -86,6 +86,8 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/c02events.cpp
     ${TESTS_SOURCE_DIR}/game/conversationleader.cpp
     ${TESTS_SOURCE_DIR}/game/c03stats.cpp
+    ${TESTS_SOURCE_DIR}/game/k2merge.cpp
+    ${TESTS_SOURCE_DIR}/game/k2prestige.cpp
     ${TESTS_SOURCE_DIR}/game/guiscreens.cpp
     ${TESTS_SOURCE_DIR}/game/c04audio.cpp
     ${TESTS_SOURCE_DIR}/game/c08effects.cpp
@@ -159,6 +161,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/resource/moduleloading.cpp
     ${TESTS_SOURCE_DIR}/resource/modulemount.cpp
     ${TESTS_SOURCE_DIR}/resource/modulepolicy.cpp
+    ${TESTS_SOURCE_DIR}/resource/k2merge.cpp
     ${TESTS_SOURCE_DIR}/resource/presentationresources.cpp
     ${TESTS_SOURCE_DIR}/resource/replacements.cpp
     ${TESTS_SOURCE_DIR}/resource/format/2dareader.cpp
