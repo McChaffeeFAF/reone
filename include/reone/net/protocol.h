@@ -68,7 +68,8 @@ enum class MessageType : uint8_t {
     // Free Mode (eval/spec/coop_net.md, "Free Mode")
     GuestCharacter = 23,  // either way: a guest's own character (client: at join; host: its saved state)
     StoreView = 24,       // host -> client: the store a guest trades with, priced for them
-    GuestRoster = 25      // host -> client: every guest's name, hit points and level, for the HUD list
+    GuestRoster = 25,     // host -> client: every guest's name, hit points and level, for the HUD list
+    Offer = 26            // host -> client: a store or minigame prompt instead of a conversation
 };
 
 /** Message types a host accepts from a client. Anything else is a violation. */
@@ -370,7 +371,10 @@ enum class CommandType : uint8_t {
     // Free Mode stores: target the store, param the host item id
     StoreBuy = 17,
     StoreSell = 18,
-    StoreClose = 19
+    StoreClose = 19,
+    // Free Mode prompts (design, "Store and minigame prompts for non-hosts")
+    OfferAnswer = 20,    // target: the NPC of the pending offer; param: 1 yes, 0 no
+    PazaakResult = 21    // param: the credits the guest won (+) or lost (-) at its own Pazaak table
 };
 
 const char *commandTypeName(CommandType type);
@@ -414,7 +418,9 @@ enum class CommandReject : uint8_t {
     EquipRejected = 23,         // the item does not go in that slot for this character
     NotHandedOver = 24,         // a story terminal the host has not handed to this player
     NotEnoughCredits = 25,      // Free Mode: the guest's own credits do not cover it
-    StoreClosed = 26            // Free Mode: no store open for this guest, or it does not trade that way
+    StoreClosed = 26,           // Free Mode: no store open for this guest, or it does not trade that way
+    NoOffer = 27,               // an answer or a result with no matching prompt
+    GuestsCannotRace = 28       // module minigames (swoop races, turrets) are the host's
 };
 
 const char *commandRejectName(CommandReject reason);
@@ -599,6 +605,21 @@ struct GuestRoster {
     std::vector<GuestRosterEntry> entries;
 };
 
+enum class OfferKind : uint8_t {
+    None = 0,
+    Store = 1,   // "Browse store"
+    Pazaak = 2,  // "Play Pazaak"
+    MiniGame = 3 // a minigame module (swoop race, turret): the host's only
+};
+
+/** A prompt a guest gets instead of a conversation (design, "Store and minigame prompts"). */
+struct Offer {
+    OfferKind kind {OfferKind::None};
+    uint32_t target {0}; // the NPC
+    std::string name;    // its name, for the prompt
+    int32_t maximumWager {0};
+};
+
 /** A one-line bark on the host's HUD (BarkString and friends). */
 struct Bark {
     std::string text;
@@ -628,6 +649,7 @@ std::vector<uint8_t> encode(const Bark &message);
 std::vector<uint8_t> encode(const GuestCharacter &message);
 std::vector<uint8_t> encode(const StoreView &message);
 std::vector<uint8_t> encode(const GuestRoster &message);
+std::vector<uint8_t> encode(const Offer &message);
 
 // Decoding: false for anything malformed; the output is then unspecified.
 
@@ -652,6 +674,7 @@ bool decode(const std::vector<uint8_t> &bytes, Bark &out);
 bool decode(const std::vector<uint8_t> &bytes, GuestCharacter &out);
 bool decode(const std::vector<uint8_t> &bytes, StoreView &out);
 bool decode(const std::vector<uint8_t> &bytes, GuestRoster &out);
+bool decode(const std::vector<uint8_t> &bytes, Offer &out);
 
 // Entity deltas
 

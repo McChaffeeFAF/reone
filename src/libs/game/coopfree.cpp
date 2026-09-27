@@ -25,6 +25,7 @@
 #include "reone/game/experience.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
+#include "reone/game/gui/confirmpopup.h"
 #include "reone/game/location.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -715,6 +716,187 @@ void CoopSession::hostSendRoster() {
             send(connection, bytes);
         }
     }
+}
+
+// Store and minigame prompts (design, "Store and minigame prompts for
+// non-hosts"): a guest who clicks an NPC whose conversation leads to a
+// store or a minigame gets a prompt instead. The dialog's own scripts never
+// run, so no story state changes; a guest's Pazaak wagers only its own
+// credits, and module minigames (swoop races, turrets) stay the host's.
+
+namespace {
+
+/** Largest Pazaak wager a guest's own game takes. */
+constexpr int32_t kGuestPazaakMaxWager = 100;
+
+OfferKind offerKindFromDialog(Game &game, const std::string &dialogResRef) {
+    if (dialogResRef.empty()) {
+        return OfferKind::None;
+    }
+    auto &routines = game.routines();
+    int openStore = routines.getIndexByName("OpenStore");
+    int playPazaak = routines.getIndexByName("PlayPazaak");
+    int startNewModule = routines.getIndexByName("StartNewModule");
+    OfferKind kind = OfferKind::None;
+    try {
+        auto dialog = game.services().resource.dialogs.get(boost::to_lower_copy(dialogResRef));
+        if (!dialog) {
+            return OfferKind::None;
+        }
+        for (const auto *nodes : {&dialog->entries, &dialog->replies}) {
+            for (const auto &node : *nodes) {
+                for (const auto *name : {&node.script, &node.script2}) {
+                    if (name->empty()) {
+                        continue;
+                    }
+                    auto program = game.services().resource.scripts.get(boost::to_lower_copy(*name));
+                    if (!program) {
+                        continue;
+                    }
+                    bool minigameModule = false;
+                    for (const auto &instruction : program->instructions()) {
+                        if (instruction.type == script::InstructionType::CONSTS) {
+                            auto value = boost::to_lower_copy(instruction.strValue);
+                            minigameModule = minigameModule || (value.size() > 2 && value.compare(value.size() - 2, 2, "mg") == 0);
+                        } else if (instruction.type == script::InstructionType::ACTION) {
+                            if (instruction.routine == openStore) {
+                                return OfferKind::Store;
+                            }
+                            if (instruction.routine == playPazaak) {
+                                kind = OfferKind::Pazaak;
+                            } else if (instruction.routine == startNewModule && minigameModule && kind == OfferKind::None) {
+                                kind = OfferKind::MiniGame;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } catch (const std::exception &) {
+        return OfferKind::None;
+    }
+    return kind;
+}
+
+} // namespace
+
+bool CoopSession::hostOfferGuest(HostClient &client, const std::shared_ptr<Object> &npc) {
+    if (!npc) {
+        return false;
+    }
+    auto kind = offerKindFromDialog(_game, npc->conversation());
+    if (kind == OfferKind::None) {
+        return false;
+    }
+    auto record = _guests.find(client.name);
+    Offer offer;
+    offer.kind = kind;
+    offer.target = npc->id();
+    offer.name = (npc->name().empty() ? npc->tag() : npc->name()).substr(0, 64);
+    offer.maximumWager = kind == OfferKind::Pazaak && record != _guests.end() ? std::min(record->second.credits, kGuestPazaakMaxWager) : 0;
+    client.offer = offer;
+    client.pazaakPlaying = false;
+    send(client.connection, encode(offer));
+    info("Co-op: offered " + client.name + " a " +
+         (kind == OfferKind::Store ? "store" : kind == OfferKind::Pazaak ? "Pazaak game" : "minigame") + " at " + npc->tag());
+    return true;
+}
+
+CommandReject CoopSession::hostOfferCommand(HostClient &client, const Command &command, bool &handled) {
+    handled = true;
+    if (command.type != CommandType::OfferAnswer && command.type != CommandType::PazaakResult) {
+        handled = false;
+        return CommandReject::None;
+    }
+    if (!freeMode() || client.offer.kind == OfferKind::None || command.target != client.offer.target) {
+        return CommandReject::NoOffer;
+    }
+    if (command.type == CommandType::OfferAnswer) {
+        if (command.param != 1) {
+            client.offer = Offer();
+            return CommandReject::None;
+        }
+        switch (client.offer.kind) {
+        case OfferKind::Store: {
+            auto npc = _game.getObjectById(client.offer.target);
+            client.offer = Offer();
+            return npc && hostOpenGuestStore(client, npc) ? CommandReject::None : CommandReject::StoreClosed;
+        }
+        case OfferKind::Pazaak:
+            client.pazaakPlaying = true;
+            info("Co-op: " + client.name + " plays Pazaak at their own table (no story effect)");
+            return CommandReject::None;
+        default:
+            client.offer = Offer();
+            return CommandReject::GuestsCannotRace;
+        }
+    }
+    // The guest's own Pazaak game ended: settle its own credits, nothing else.
+    if (!client.pazaakPlaying) {
+        return CommandReject::NoOffer;
+    }
+    int32_t delta = command.param;
+    auto record = _guests.find(client.name);
+    if (record == _guests.end() || std::abs(delta) > client.offer.maximumWager || record->second.credits + delta < 0) {
+        client.offer = Offer();
+        client.pazaakPlaying = false;
+        return CommandReject::NoOffer;
+    }
+    record->second.credits += delta;
+    client.offer = Offer();
+    client.pazaakPlaying = false;
+    info("Co-op: " + client.name + (delta >= 0 ? " won " : " lost ") + std::to_string(std::abs(delta)) + " credits at Pazaak");
+    return CommandReject::None;
+}
+
+void CoopSession::clientHandleOffer(const Offer &offer) {
+    _offer = offer;
+    if (offer.kind == OfferKind::MiniGame) {
+        showNotice(NoticeKind::Info, "Only the host plays this minigame in Free Mode");
+        _offer = Offer();
+        return;
+    }
+    if (!showsPrompts()) {
+        return; // headless: coopoffer answers
+    }
+    if (!_game._confirmPopup) {
+        _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
+    }
+    if (!_game._confirmPopup) {
+        return;
+    }
+    bool store = offer.kind == OfferKind::Store;
+    _game._confirmPopup->showChoices(store ? offer.name + " has goods for sale." : offer.name + " offers a game of Pazaak.",
+                                     {{store ? "Browse store" : "Play Pazaak", [this]() { clientAnswerOffer(true); }},
+                                      {"Cancel", [this]() { clientAnswerOffer(false); }}});
+}
+
+bool CoopSession::clientAnswerOffer(bool yes) {
+    if (!isClient() || _offer.kind == OfferKind::None) {
+        return false;
+    }
+    submitRequest(CommandType::OfferAnswer, _offer.target, yes ? 1 : 0);
+    if (yes && _offer.kind == OfferKind::Pazaak) {
+        // A Pazaak game of this guest's own, on its own machine: it runs no
+        // script, so the host's story never hears of it.
+        int wager = std::min<int>(_offer.maximumWager, _game.party().gold());
+        _guestPazaak = _game.startDevelopmentPazaak(_offer.name, std::max(0, wager));
+        if (!_guestPazaak) {
+            _offer = Offer();
+        }
+        return true;
+    }
+    _offer = Offer();
+    return true;
+}
+
+void CoopSession::clientPazaakFinished(bool won, int wager) {
+    if (!_guestPazaak) {
+        return;
+    }
+    _guestPazaak = false;
+    submitRequest(CommandType::PazaakResult, _offer.target, won ? wager : -wager);
+    _offer = Offer();
 }
 
 bool CoopSession::setGuestCredits(uint32_t clientId, int credits) {

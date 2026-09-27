@@ -1015,6 +1015,9 @@ void CoopSession::beforeTick() {
                     reason = hostStoreCommand(client, command, session);
                 }
                 if (!session) {
+                    reason = hostOfferCommand(client, command, session);
+                }
+                if (!session) {
                     reason = hostCompanionCommand(client, command, session);
                 }
                 if (!session) {
@@ -1022,8 +1025,9 @@ void CoopSession::beforeTick() {
                     bool own = controlled != 0 && (controlled == client.standIn || controlled == client.guestId);
                     reason = validateCoopCommand(_game, command, controlled, targets, own, freeMode());
                     if (reason == CommandReject::StoreUnavailable && freeMode() && controlled == client.guestId &&
-                        hostOpenGuestStore(client, targets.target)) {
-                        // Free Mode: a guest trades with its own credits.
+                        hostOfferGuest(client, targets.target)) {
+                        // Free Mode: a guest gets a prompt ("Browse store", "Play
+                        // Pazaak") instead of the conversation.
                         reason = CommandReject::None;
                         session = true;
                     }
@@ -1685,6 +1689,14 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         ok = decode(data, roster);
         if (ok) {
             _roster = std::move(roster.entries);
+        }
+        break;
+    }
+    case MessageType::Offer: {
+        Offer offer;
+        ok = decode(data, offer);
+        if (ok) {
+            clientHandleOffer(offer);
         }
         break;
     }
@@ -2762,6 +2774,12 @@ json::object CoopSession::statusJson() const {
             store["stock"] = std::move(stock);
             store["sellable"] = _storeView.sellable.size();
             root["store"] = std::move(store);
+            json::object offer;
+            offer["kind"] = static_cast<int>(_offer.kind);
+            offer["target"] = _offer.target;
+            offer["name"] = _offer.name;
+            offer["pazaak"] = _guestPazaak;
+            root["offer"] = std::move(offer);
         }
         if (freeMode()) {
             json::array list;

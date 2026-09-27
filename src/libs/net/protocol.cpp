@@ -74,11 +74,11 @@ bool validSlotStatus(uint8_t value) {
 
 bool validCommandType(uint8_t value) {
     return value >= static_cast<uint8_t>(CommandType::MoveTo) &&
-           value <= static_cast<uint8_t>(CommandType::StoreClose);
+           value <= static_cast<uint8_t>(CommandType::PazaakResult);
 }
 
 bool validCommandReject(uint8_t value) {
-    return value <= static_cast<uint8_t>(CommandReject::StoreClosed);
+    return value <= static_cast<uint8_t>(CommandReject::GuestsCannotRace);
 }
 
 bool validEventKind(uint8_t value) {
@@ -371,6 +371,7 @@ bool isHostMessage(MessageType type) {
     case MessageType::GuestCharacter:
     case MessageType::StoreView:
     case MessageType::GuestRoster:
+    case MessageType::Offer:
         return true;
     default:
         return false;
@@ -383,7 +384,7 @@ std::optional<MessageType> peekType(const std::vector<uint8_t> &bytes) {
     }
     uint8_t value = bytes.front();
     bool completeness = value >= static_cast<uint8_t>(MessageType::SharedInventory) &&
-                        value <= static_cast<uint8_t>(MessageType::GuestRoster);
+                        value <= static_cast<uint8_t>(MessageType::Offer);
     if (!completeness && (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
         return std::nullopt;
     }
@@ -434,6 +435,8 @@ const char *messageTypeName(MessageType type) {
         return "store_view";
     case MessageType::GuestRoster:
         return "guest_roster";
+    case MessageType::Offer:
+        return "offer";
     }
     return "unknown";
 }
@@ -520,6 +523,10 @@ const char *commandTypeName(CommandType type) {
         return "store_sell";
     case CommandType::StoreClose:
         return "store_close";
+    case CommandType::OfferAnswer:
+        return "offer_answer";
+    case CommandType::PazaakResult:
+        return "pazaak_result";
     }
     return "unknown";
 }
@@ -580,6 +587,10 @@ const char *commandRejectName(CommandReject reason) {
         return "not_enough_credits";
     case CommandReject::StoreClosed:
         return "store_closed";
+    case CommandReject::NoOffer:
+        return "no_offer";
+    case CommandReject::GuestsCannotRace:
+        return "guests_cannot_race";
     }
     return "unknown";
 }
@@ -1634,6 +1645,31 @@ bool decode(const std::vector<uint8_t> &bytes, StoreView &out) {
     if (!readStoreEntries(r, out.stock) || !readStoreEntries(r, out.sellable)) {
         return false;
     }
+    return finish(r);
+}
+
+std::vector<uint8_t> encode(const Offer &m) {
+    auto w = begin(MessageType::Offer);
+    w.u8(static_cast<uint8_t>(m.kind));
+    w.u32(m.target);
+    w.str(m.name);
+    w.i32(m.maximumWager);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, Offer &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::Offer)) {
+        return false;
+    }
+    uint8_t kind = r.u8();
+    out.target = r.u32();
+    out.name = r.str();
+    out.maximumWager = r.i32();
+    if (!r.ok() || kind < 1 || kind > 3 || out.target == 0 || !validText(out.name) || out.maximumWager < 0) {
+        return false;
+    }
+    out.kind = static_cast<OfferKind>(kind);
     return finish(r);
 }
 

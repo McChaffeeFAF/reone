@@ -611,6 +611,13 @@ void Game::initCoopConsole() {
         auto result = _storeSession.sell(item);
         _console.printLine(std::string("coop sell ") + StoreSession::describe(result));
     });
+    _console.registerCommand("coopoffer", "co-op Free Mode client: answer the store or minigame prompt: coopoffer [1|0]", [=](const ConsoleArgs &args) {
+        bool yes = args.size() < 2 || args.get<int>(1).value_or(1) != 0;
+        if (!clientSession().clientAnswerOffer(yes)) {
+            throw std::runtime_error("no prompt is open");
+        }
+        _console.printLine(std::string("coop offer ") + (yes ? "yes" : "no"));
+    });
     _console.registerCommand("coopcredits", "co-op Free Mode host test seam: set a guest's credits: coopcredits <client id> <amount>", [this](const ConsoleArgs &args) {
         auto id = args.get<int>(1);
         auto amount = args.get<int>(2);

@@ -260,6 +260,10 @@ public:
     void onContainerOpened(const Object &container);
     /** The guests the HUD lists (Free Mode): the host sees all, a guest the others. */
     std::vector<net::GuestRosterEntry> guestList() const;
+    /** Client: answer the store or minigame prompt the host offered. */
+    bool clientAnswerOffer(bool yes);
+    /** Client: its own Pazaak game (a prompt's) ended; the credits won or lost go to the host. */
+    void clientPazaakFinished(bool won, int wager);
     /** Host test seam: a guest's credits. */
     bool setGuestCredits(uint32_t clientId, int credits);
     /** Host: every XP award the party gets goes to each guest too (design, "XP: mirrors the host"). */
@@ -400,6 +404,8 @@ private:
         // Free Mode: the entries of each container's loot this guest took
         // (its own copy: design, "Containers and bodies are instanced").
         std::map<uint32_t, std::set<size_t>> lootTaken;
+        net::Offer offer;          // the prompt this guest has open, or answered with yes (Pazaak)
+        bool pazaakPlaying {false};
     };
 
     struct Replica {
@@ -503,6 +509,9 @@ private:
     uint64_t _guestSaves {0};
     std::vector<net::GuestRosterEntry> _roster;  // client: from the host
     std::vector<uint8_t> _rosterSent;            // host: the last list sent
+    net::Offer _offer;                           // client: the prompt the host offered
+    bool _offerPrompted {false};
+    bool _guestPazaak {false};                   // client: its own Pazaak game from a prompt is on
 
     // Client
     enum class ClientState {
@@ -655,6 +664,9 @@ private:
     net::CommandReject hostStoreCommand(HostClient &client, const net::Command &command, bool &handled);
     void hostSendGuestInventory(HostClient &client);
     void hostSendRoster();
+    bool hostOfferGuest(HostClient &client, const std::shared_ptr<Object> &npc);
+    net::CommandReject hostOfferCommand(HostClient &client, const net::Command &command, bool &handled);
+    void clientHandleOffer(const net::Offer &offer);
     void hostCaptureLoot(const Object &container);
     std::vector<net::ContainerItem> hostContainerView(HostClient &client, const Object &container);
     net::CommandReject hostGuestTake(HostClient &client, Object &container, Creature &actor, int32_t param);

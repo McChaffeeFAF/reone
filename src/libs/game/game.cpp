@@ -5675,6 +5675,10 @@ void Game::finishPazaak(PazaakCompletedResult result) {
                        getObjectById(opponentId) == continuationCaller;
     _lastPazaakResult = result;
 
+    if (_coop && _coop->isClient()) {
+        // Co-op Free Mode: a guest's own game; its credits are the host's to settle.
+        _coop->clientPazaakFinished(result == PazaakCompletedResult::PlayerWon, wager);
+    }
     if (!developmentLaunch && !_pazaakSettlementApplied) {
         if (result == PazaakCompletedResult::PlayerWon) {
             _party.giveGold(wager);
