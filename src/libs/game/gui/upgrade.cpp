@@ -31,7 +31,9 @@
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/itemdescription.h"
+#include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
+#include "reone/game/party.h"
 
 using namespace reone::graphics;
 using namespace reone::gui;
@@ -76,9 +78,7 @@ void UpgradeItemsPanel::onGUILoaded() {
             describeSelection();
         });
         _list->setOnItemDoubleClick([this](const std::string &) {
-            if (auto item = selectedItem()) {
-                _host.openItem(item);
-            }
+            activateSelection();
         });
     }
     if (_description) {
@@ -86,9 +86,7 @@ void UpgradeItemsPanel::onGUILoaded() {
     }
     if (_upgradeButton) {
         _upgradeButton->setOnClick([this]() {
-            if (auto item = selectedItem()) {
-                _host.openItem(item);
-            }
+            activateSelection();
         });
     }
     if (_backButton) {
@@ -117,11 +115,40 @@ void UpgradeItemsPanel::refresh() {
         row.iconFrame = itemFrameTexture(item->stackSize());
         _list->addItem(std::move(row));
     }
-    _list->setSelectedItemIndex(_items.empty() ? -1 : 0);
+    // The K2 workbench's crafting (K2 systems merge): K1's items page has no
+    // spare button, so two rows at the end of its list open it.
+    _craftingRows = _host.craftingAvailable();
+    if (_craftingRows) {
+        for (const char *text : {"[Create items]", "[Break down items]"}) {
+            ListBox::Item row;
+            row.tag = text;
+            row.text = text;
+            _list->addItem(std::move(row));
+        }
+    }
+    bool empty = _items.empty() && !_craftingRows;
+    _list->setSelectedItemIndex(empty ? -1 : 0);
     if (_upgradeButton) {
-        _upgradeButton->setDisabled(_items.empty());
+        _upgradeButton->setDisabled(empty);
     }
     describeSelection();
+}
+
+int UpgradeItemsPanel::selectedCraftingRow() const {
+    int index = _list ? _list->selectedItemIndex() : -1;
+    int row = index - static_cast<int>(_items.size());
+    return _craftingRows && row >= 0 && row < 2 ? row : -1;
+}
+
+void UpgradeItemsPanel::activateSelection() {
+    int crafting = selectedCraftingRow();
+    if (crafting >= 0) {
+        _host.openCrafting(crafting == 0 ? CraftingPanel::Mode::Create : CraftingPanel::Mode::BreakDown);
+        return;
+    }
+    if (auto item = selectedItem()) {
+        _host.openItem(item);
+    }
 }
 
 std::shared_ptr<Item> UpgradeItemsPanel::selectedItem() const {
@@ -137,9 +164,182 @@ void UpgradeItemsPanel::describeSelection() {
         return;
     }
     _description->clearItems();
+    if (int crafting = selectedCraftingRow(); crafting >= 0) {
+        _description->addTextLinesAsItems(crafting == 0
+                                              ? "Make items from components and chemicals."
+                                              : "Break items down into components and chemicals.");
+        return;
+    }
     if (auto item = selectedItem()) {
         _description->addTextLinesAsItems(joinItemDescriptionLines(buildItemDescriptionLines(*item, _services)));
     }
+}
+
+// --- CraftingPanel ---------------------------------------------------------
+
+static const char *materialName(crafting::Material material) {
+    return material == crafting::Material::Chemicals ? "chemicals" : "components";
+}
+
+static std::string skillName(ServicesView &services, SkillType skill) {
+    auto skills = services.resource.twoDas.get("skills");
+    if (!skills || static_cast<int>(skill) < 0 || static_cast<int>(skill) >= skills->getRowCount()) {
+        return "";
+    }
+    return services.resource.strings.getText(skills->getInt(static_cast<int>(skill), "name", -1));
+}
+
+void CraftingPanel::onGUILoaded() {
+    loadBackground(BackgroundType::Menu);
+    centerRootInCanvas(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
+    _list = findControl<ListBox>("LB_ITEMS");
+    _description = findControl<ListBox>("LB_DESCRIPTION");
+    _actionButton = findControl<Button>("BTN_UPGRADEITEM");
+    _backButton = findControl<Button>("BTN_BACK");
+    if (_list) {
+        configureItemList(*_list, _baseColor, _hilightColor);
+        _list->setOnItemClick([this](const std::string &) {
+            describeSelection();
+        });
+        _list->setOnItemDoubleClick([this](const std::string &) {
+            activate(_list->selectedItemIndex());
+        });
+    }
+    if (_description) {
+        _description->setProtoMatchContent(true);
+    }
+    if (_actionButton) {
+        _actionButton->setOnClick([this]() {
+            if (_list) {
+                activate(_list->selectedItemIndex());
+            }
+        });
+    }
+    if (_backButton) {
+        _backButton->setOnClick([this]() {
+            _host.back();
+        });
+    }
+}
+
+std::shared_ptr<Creature> CraftingPanel::crafter() const {
+    return _game.party().getLeader();
+}
+
+void CraftingPanel::show(Mode mode) {
+    _mode = mode;
+    refresh();
+}
+
+void CraftingPanel::refresh() {
+    auto leader = crafter();
+    _recipes.clear();
+    _breakable.clear();
+    if (leader) {
+        if (_mode == Mode::Create) {
+            _recipes = _crafting.recipes(*leader);
+        } else {
+            _breakable = _crafting.breakdownCandidates();
+        }
+    }
+    if (_actionButton) {
+        _actionButton->setTextMessage(_mode == Mode::Create ? "Create Item" : "Break Down");
+    }
+    if (!_list) {
+        return;
+    }
+    _list->clearItems();
+    {
+        ListBox::Item row;
+        row.tag = "mode";
+        row.text = _mode == Mode::Create ? "[Break down items]" : "[Create items]";
+        _list->addItem(std::move(row));
+    }
+    int rows = 1;
+    if (_mode == Mode::Create) {
+        for (size_t i = 0; i < _recipes.size(); ++i) {
+            const auto &entry = _recipes[i];
+            ListBox::Item row;
+            row.tag = std::to_string(i);
+            row.text = str(boost::format("%s%s (%d %s)") %
+                           (entry.skilled && entry.affordable ? "" : "- ") % entry.name % entry.cost %
+                           materialName(entry.recipe.material));
+            _list->addItem(std::move(row));
+            ++rows;
+        }
+    } else if (leader) {
+        for (const auto &item : _breakable) {
+            ListBox::Item row;
+            row.tag = std::to_string(item->id());
+            row.text = str(boost::format("%s (+%d %s)") % item->localizedName() %
+                           _crafting.breakdownYieldFor(*item, *leader) %
+                           materialName(crafting::materialOfBaseItem(item->baseItemType())));
+            row.iconTexture = item->icon();
+            row.iconFrame = itemFrameTexture(item->stackSize());
+            _list->addItem(std::move(row));
+            ++rows;
+        }
+    }
+    _list->setSelectedItemIndex(rows > 1 ? 1 : 0);
+    describeSelection();
+}
+
+bool CraftingPanel::activate(int row) {
+    auto leader = crafter();
+    if (row == 0) {
+        show(_mode == Mode::Create ? Mode::BreakDown : Mode::Create);
+        return true;
+    }
+    if (!leader || row < 1) {
+        return false;
+    }
+    bool done = false;
+    size_t index = static_cast<size_t>(row - 1);
+    if (_mode == Mode::Create && index < _recipes.size()) {
+        done = _crafting.create(_recipes[index].recipe, *leader);
+    } else if (_mode == Mode::BreakDown && index < _breakable.size()) {
+        done = _crafting.breakDown(_breakable[index], *leader);
+    }
+    int rows = 1 + static_cast<int>(_mode == Mode::Create ? _recipes.size() : _breakable.size());
+    refresh();
+    rows = 1 + static_cast<int>(_mode == Mode::Create ? _recipes.size() : _breakable.size());
+    if (_list && row < rows) {
+        _list->setSelectedItemIndex(row);
+        describeSelection();
+    }
+    return done;
+}
+
+void CraftingPanel::describeSelection() {
+    if (!_description || !_list) {
+        return;
+    }
+    _description->clearItems();
+    auto leader = crafter();
+    std::string totals = str(boost::format("Components: %d\nChemicals: %d") %
+                             _crafting.components() % _crafting.chemicals());
+    int row = _list->selectedItemIndex();
+    if (row <= 0 || !leader) {
+        _description->addTextLinesAsItems(totals);
+        return;
+    }
+    size_t index = static_cast<size_t>(row - 1);
+    std::string text;
+    if (_mode == Mode::Create && index < _recipes.size()) {
+        const auto &entry = _recipes[index];
+        text = str(boost::format("%s\n\nCost: %d %s\nRequires %s %d (yours: %d)%s") % entry.name % entry.cost %
+                   materialName(entry.recipe.material) % skillName(_services, entry.recipe.skill) %
+                   entry.recipe.skillRank % leader->getSkillValue(entry.recipe.skill) %
+                   (entry.affordable ? "" : "\nNot enough material."));
+    } else if (_mode == Mode::BreakDown && index < _breakable.size()) {
+        const auto &item = *_breakable[index];
+        auto material = crafting::materialOfBaseItem(item.baseItemType());
+        text = str(boost::format("%s\n\nBreaks down into %d %s (%s %d)") % item.localizedName() %
+                   _crafting.breakdownYieldFor(item, *leader) % materialName(material) %
+                   skillName(_services, crafting::breakdownSkill(material)) %
+                   leader->getSkillValue(crafting::breakdownSkill(material)));
+    }
+    _description->addTextLinesAsItems(text + "\n\n" + totals);
 }
 
 // --- UpgradeSlotsPanel -----------------------------------------------------
@@ -402,6 +602,21 @@ void UpgradeGUI::init() {
     _itemsPanel->init();
     _slotsPanel = std::make_unique<UpgradeSlotsPanel>(*this, _game, _services);
     _slotsPanel->init();
+    _craftingPanel = std::make_unique<CraftingPanel>(*this, _game, _services);
+    _craftingPanel->init();
+}
+
+bool UpgradeGUI::craftingAvailable() const {
+    return _services.resource.k2Merge != nullptr;
+}
+
+void UpgradeGUI::openCrafting(CraftingPanel::Mode mode) {
+    if (!craftingAvailable()) {
+        return;
+    }
+    _bench.cancel();
+    _page = Page::Crafting;
+    _craftingPanel->show(mode);
 }
 
 struct CategoryChoice {
@@ -421,8 +636,15 @@ void UpgradeGUI::onGUILoaded() {
     centerRootInCanvas(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
     _selectList = findControl<ListBox>("LB_UPGRADELIST");
     _selectDescription = findControl<ListBox>("LB_DESCRIPTION");
-    // K2-only: item creation (the workbench's Create Items) has no K1 rules.
-    hideK2OnlyControls({"BTN_CREATEITEMS"});
+    // K2's Create Items: shown with the K2 systems merged (crafting), else
+    // hidden as a K2-only control.
+    if (auto create = findControl<Button>("BTN_CREATEITEMS"); create && craftingAvailable()) {
+        create->setOnClick([this]() {
+            openCrafting(CraftingPanel::Mode::Create);
+        });
+    } else {
+        hideK2OnlyControls({"BTN_CREATEITEMS"});
+    }
     if (!_selectList) {
         hideK2OnlyControls({"BTN_ALL"});
     }
@@ -545,6 +767,8 @@ GameGUI *UpgradeGUI::pageGUI() {
         return _itemsPanel.get();
     case Page::Slots:
         return _slotsPanel.get();
+    case Page::Crafting:
+        return _craftingPanel.get();
     default:
         return nullptr;
     }
@@ -625,6 +849,9 @@ void UpgradeGUI::back() {
         break;
     case Page::Items:
         _page = Page::Select;
+        break;
+    case Page::Crafting:
+        returnToItemList();
         break;
     default:
         close();

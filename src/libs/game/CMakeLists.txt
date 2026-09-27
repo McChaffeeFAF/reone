@@ -84,12 +84,16 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/character.h
     ${GAME_INCLUDE_DIR}/combat.h
     ${GAME_INCLUDE_DIR}/contextaction.h
+    ${GAME_INCLUDE_DIR}/crafting.h
     ${GAME_INCLUDE_DIR}/d20/attributes.h
     ${GAME_INCLUDE_DIR}/d20/class.h
     ${GAME_INCLUDE_DIR}/d20/classes.h
     ${GAME_INCLUDE_DIR}/d20/feat.h
     ${GAME_INCLUDE_DIR}/d20/feats.h
     ${GAME_INCLUDE_DIR}/d20/forcepoints.h
+    ${GAME_INCLUDE_DIR}/d20/forms.h
+    ${GAME_INCLUDE_DIR}/d20/k2feats.h
+    ${GAME_INCLUDE_DIR}/d20/prestige.h
     ${GAME_INCLUDE_DIR}/d20/itemattributes.h
     ${GAME_INCLUDE_DIR}/d20/savingthrows.h
     ${GAME_INCLUDE_DIR}/d20/skill.h
@@ -220,6 +224,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/gui/chargen/nameentry.h
     ${GAME_INCLUDE_DIR}/gui/chargen/portraitselect.h
     ${GAME_INCLUDE_DIR}/gui/chargen/powers.h
+    ${GAME_INCLUDE_DIR}/gui/chargen/prestige.h
     ${GAME_INCLUDE_DIR}/gui/chargen/quick.h
     ${GAME_INCLUDE_DIR}/gui/chargen/quickorcustom.h
     ${GAME_INCLUDE_DIR}/gui/chargen/skills.h
@@ -453,6 +458,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/animationutil.cpp
     ${GAME_SOURCE_DIR}/attack.cpp
     ${GAME_SOURCE_DIR}/combatsounds.cpp
+    ${GAME_SOURCE_DIR}/crafting.cpp
     ${GAME_SOURCE_DIR}/hitvisuals.cpp
     ${GAME_SOURCE_DIR}/camerastyles.cpp
     ${GAME_SOURCE_DIR}/castspell.cpp
@@ -462,6 +468,9 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/d20/classes.cpp
     ${GAME_SOURCE_DIR}/d20/feats.cpp
     ${GAME_SOURCE_DIR}/d20/forcepoints.cpp
+    ${GAME_SOURCE_DIR}/d20/forms.cpp
+    ${GAME_SOURCE_DIR}/d20/k2feats.cpp
+    ${GAME_SOURCE_DIR}/d20/prestige.cpp
     ${GAME_SOURCE_DIR}/d20/itemattributes.cpp
     ${GAME_SOURCE_DIR}/d20/skills.cpp
     ${GAME_SOURCE_DIR}/d20/spells.cpp
@@ -560,6 +569,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/chargen/nameentry.cpp
     ${GAME_SOURCE_DIR}/gui/chargen/portraitselect.cpp
     ${GAME_SOURCE_DIR}/gui/chargen/powers.cpp
+    ${GAME_SOURCE_DIR}/gui/chargen/prestige.cpp
     ${GAME_SOURCE_DIR}/gui/chargen/quick.cpp
     ${GAME_SOURCE_DIR}/gui/chargen/quickorcustom.cpp
     ${GAME_SOURCE_DIR}/gui/chargen/skills.cpp

@@ -99,6 +99,9 @@ struct AttackBonusBreakdown {
     int meleeOnRangedBonus {0};
     int weaponFocusBonus {0};
     int effectBonus {0};
+    /// K2 feats merged into K1 (Targeting, Close Combat, Superior Weapon
+    /// Focus: Lightsaber, Superior Two-Weapon Fighting, Dual Strike).
+    int k2FeatBonus {0};
 
     int total() const {
         return baseAttackBonus +
@@ -111,7 +114,8 @@ struct AttackBonusBreakdown {
                closeProximityRangedBonus +
                meleeOnRangedBonus +
                weaponFocusBonus +
-               effectBonus;
+               effectBonus +
+               k2FeatBonus;
     }
 };
 

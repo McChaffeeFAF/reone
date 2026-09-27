@@ -17,6 +17,8 @@
 
 #include "reone/game/gui/chargen/skills.h"
 
+#include "reone/game/d20/k2feats.h"
+
 #include "reone/game/d20/skills.h"
 
 #include "reone/game/gui/chargen/iconselection.h"
@@ -237,8 +239,8 @@ bool CharGenSkills::canIncreaseSkill(SkillType skill) const {
 
     std::shared_ptr<CreatureClass> creatureClass(_services.game.classes.get(clazz));
     int maxClassSkillRank = _allocationLevel + 3;
-    int maxSkillRank = creatureClass->isClassSkill(skill) ? maxClassSkillRank : maxClassSkillRank / 2;
-    int pointCost = creatureClass->isClassSkill(skill) ? 1 : 2;
+    int maxSkillRank = isClassSkill(*creatureClass, skill) ? maxClassSkillRank : maxClassSkillRank / 2;
+    int pointCost = isClassSkill(*creatureClass, skill) ? 1 : 2;
 
     return _points >= pointCost && _attributes.getSkillRank(skill) < maxSkillRank;
 }
@@ -258,7 +260,7 @@ void CharGenSkills::applyRecommended() {
         [this](SkillType skill) { return getPointCost(skill); },
         [this, &clazz](SkillType skill) {
             int maxClassSkillRank = _allocationLevel + 3;
-            return clazz->isClassSkill(skill) ? maxClassSkillRank : maxClassSkillRank / 2;
+            return isClassSkill(*clazz, skill) ? maxClassSkillRank : maxClassSkillRank / 2;
         });
     for (auto &[skill, rank] : ranks) {
         _attributes.setSkillRank(skill, rank);
@@ -277,7 +279,17 @@ void CharGenSkills::updateCharacter() {
 int CharGenSkills::getPointCost(SkillType skill) const {
     ClassType clazz = _charGen.character().attributes.getEffectiveClass();
     std::shared_ptr<CreatureClass> creatureClass(_services.game.classes.get(clazz));
-    return creatureClass->isClassSkill(skill) ? 1 : 2;
+    return isClassSkill(*creatureClass, skill) ? 1 : 2;
+}
+
+// The class's own skill list, or a Class Skill: <skill> feat (a K2 feat the
+// K2 systems merge adds) the character owns.
+bool CharGenSkills::isClassSkill(const CreatureClass &clazz, SkillType skill) const {
+    if (clazz.isClassSkill(skill)) {
+        return true;
+    }
+    auto feat = k2feats::classSkillFeat(skill);
+    return feat != FeatType::Invalid && _charGen.character().attributes.hasFeat(feat);
 }
 
 void CharGenSkills::onMinusButtonClick(SkillType skill) {

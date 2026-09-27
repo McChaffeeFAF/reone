@@ -17,6 +17,7 @@
 
 #include "reone/game/action/castspellatobject.h"
 #include "reone/audio/mixer.h"
+#include "reone/game/d20/forms.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
@@ -66,6 +67,18 @@ static void runScript(Game &game, const Spell &spell, const Object &caster, cons
 
 void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
     Creature &caster = cast<Creature>(actor);
+
+    // A K2 Force form (the K2 systems merge): using it makes it the active
+    // form at once, with no cost and no cast; using the active form again
+    // drops it (eval/spec/k2_merge.md, "Force forms").
+    if (_spell->userType == forms::kFormUserType && forms::isForm(static_cast<int>(_spell->type))) {
+        int form = static_cast<int>(_spell->type);
+        if (caster.attributes().hasSpell(_spell->type)) {
+            caster.setActiveForm(caster.activeForm() == form ? forms::kNoForm : form);
+        }
+        complete();
+        return;
+    }
 
     if (_target->isDead()) {
         finish(caster);

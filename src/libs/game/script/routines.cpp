@@ -99,9 +99,16 @@ void Routines::insert(
         retType,
         std::move(defRetValue),
         std::move(argTypes),
-        [this, fn, retType, constructsEffect](auto &args, auto &execution) {
+        [this, index, fn, retType, constructsEffect](auto &args, auto &execution) {
             RoutineContext ctx(*_game, *_services, execution);
-            auto result = fn(args, std::move(ctx));
+            Variable result;
+            if (_argumentRemap) {
+                std::vector<Variable> remapped(args);
+                _argumentRemap(index, remapped);
+                result = fn(remapped, std::move(ctx));
+            } else {
+                result = fn(args, std::move(ctx));
+            }
             // Retail stamps VM-created CGameEffect values with OBJECT_SELF.
             // Keep that save-facing creator independently of executable
             // subclass behavior so delayed continuations can serialize it.

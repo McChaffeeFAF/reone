@@ -54,12 +54,22 @@ public:
     int getNumRoutines() const override { return static_cast<int>(_routines.size()); }
     int getIndexByName(const std::string &name) const override;
 
+    /**
+     * Rewrite a call's arguments before the routine runs. The K2 systems
+     * merge uses it on the K2-numbered table that K2 scripts run against:
+     * table rows K2 inserted among K1's (visual effects, effect icons) are
+     * mapped to their merged row. Unset, arguments pass through.
+     */
+    using ArgumentRemap = std::function<void(int routine, std::vector<script::Variable> &args)>;
+    void setArgumentRemap(ArgumentRemap remap) { _argumentRemap = std::move(remap); }
+
 private:
     resource::GameID _gameId;
     Game *_game;
     ServicesView *_services;
 
     std::map<int, script::Routine> _routines;
+    ArgumentRemap _argumentRemap;
 
     void registerKotorRoutines();
     void registerTslRoutines();

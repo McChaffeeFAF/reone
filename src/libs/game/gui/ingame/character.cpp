@@ -141,6 +141,14 @@ void CharacterMenu::refreshControls() {
         _controls.LBL_CLASS2->setTextMessage(describeClass(attributes.getClassByPosition(2)));
         _controls.LBL_LEVEL1->setTextMessage(toStringOrEmptyIfZero(attributes.getLevelByPosition(1)));
         _controls.LBL_LEVEL2->setTextMessage(toStringOrEmptyIfZero(attributes.getLevelByPosition(2)));
+        // A K2 prestige class (the K2 systems merge's third class slot)
+        // shares the second line: "Jedi Sentinel / Jedi Watchman", "8/3".
+        if (attributes.getClassByPosition(3) != ClassType::Invalid) {
+            _controls.LBL_CLASS2->setTextMessage(describeClass(attributes.getClassByPosition(2)) + " / " +
+                                                 describeClass(attributes.getClassByPosition(3)));
+            _controls.LBL_LEVEL2->setTextMessage(std::to_string(attributes.getLevelByPosition(2)) + "/" +
+                                                 std::to_string(attributes.getLevelByPosition(3)));
+        }
     }
 
     _controls.LBL_VITALITY_STAT->setTextMessage(str(boost::format("%d/%d") % partyLeader->currentHitPoints() % partyLeader->maxHitPoints()));

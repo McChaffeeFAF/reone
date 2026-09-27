@@ -17,6 +17,8 @@
 
 #include "reone/game/effect/damage.h"
 
+#include "reone/game/d20/k2feats.h"
+
 #include "reone/system/logutil.h"
 
 #include "reone/game/effect/damageimmunitydecrease.h"
@@ -199,6 +201,12 @@ static int applyDamageResistance(
     int featBonus = 0;
     if (const auto *creature = dyn_cast<Creature>(&object)) {
         featBonus = creature->getDamageResistanceFeatBonus();
+        // K2 feats (Ignore Pain, Inner Strength, Wookiee Toughness II/III)
+        // come off first, as the K2 engine takes them.
+        damage = k2feats::reduceDamage([creature](FeatType feat) { return creature->hasEffectiveFeat(feat); }, damage);
+        if (damage <= 0) {
+            return 0;
+        }
     }
 
     const EffectInstance *selected = nullptr;

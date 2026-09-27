@@ -17,6 +17,11 @@
 
 #include "reone/game/creaturestates.h"
 #include "reone/game/object/creature.h"
+
+#include "reone/game/d20/forms.h"
+#include "reone/game/d20/k2feats.h"
+#include "reone/game/d20/prestige.h"
+#include "reone/resource/k2merge.h"
 #include "reone/game/hitvisuals.h"
 
 #include "reone/game/coopsession.h"
@@ -1808,6 +1813,9 @@ int Creature::forcePowerCost(const Spell &spell) const {
     payer.playerCharacter = _isPC;
     payer.goodEvil = _goodEvil;
     payer.charismaModifier = _attributes.getAbilityModifier(Ability::Charisma);
+    payer.waiveOppositeSurcharge = prestige::waivesOppositeAlignmentSurcharge(
+        _services.resource.k2Merge != nullptr, _goodEvil);
+    payer.formMultiplier = forms::forcePointCostMultiplier(_activeForm);
     std::shared_ptr<TwoDA> forceAdjust;
     if (spell.forcePoints > 0 && _isPC && (spell.goodEvil == 'G' || spell.goodEvil == 'E')) {
         forceAdjust = _services.resource.twoDas.get("forceadjust");
@@ -3575,7 +3583,47 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
         }
     }
 
+    result.k2FeatBonus = getK2FeatAttackBonus(target, weapon, offHand);
+
     result.baseAttackBonus = _attributes.getAggregateAttackBonus();
+    return result;
+}
+
+// K2 feats merged into K1's feat table (eval/spec/k2_merge.md, "Feat
+// effects"): only creatures that own them get anything.
+int Creature::getK2FeatAttackBonus(const Creature *target, const Item *weapon, bool offHand) const {
+    auto hasFeat = [this](FeatType feat) { return hasEffectiveFeat(feat); };
+    int result = 0;
+    if (weapon && weapon->isRanged()) {
+        result += k2feats::targetingAttackBonus(hasFeat);
+        if (target && getSquareDistanceTo(*target) <= k2feats::kCloseCombatRange * k2feats::kCloseCombatRange) {
+            result += k2feats::closeCombatAttackBonus(hasFeat);
+        }
+    }
+    if (weapon && weapon->isLightsaber()) {
+        result += k2feats::superiorLightsaberFocusBonus(hasFeat);
+        // K2 lightsaber forms.
+        bool targetSaber = target && target->wieldsLightsaber();
+        result += forms::attackModifier(saberFormInEffect(), targetSaber);
+    }
+    if (weapon && isTwoWeaponFighting()) {
+        result += k2feats::superiorTwoWeaponBonus(hasFeat, offHand);
+    }
+    if (target) {
+        int dualStrike = k2feats::dualStrikeAttackBonus(hasFeat);
+        if (dualStrike > 0 && _game.party().isMember(*this)) {
+            for (const auto &member : _game.party().members()) {
+                if (!member.creature || member.creature.get() == this) {
+                    continue;
+                }
+                auto memberTarget = member.creature->getAttackTarget();
+                if (memberTarget && memberTarget.get() == target) {
+                    result += dualStrike;
+                    break;
+                }
+            }
+        }
+    }
     return result;
 }
 
@@ -3721,6 +3769,18 @@ int Creature::getDefense(const Creature *attacker, int damageFlags) const {
                   defenseModifier +
                   getDuelingBonus();
 
+    // K2 lightsaber forms: the "current target" is the creature this one is
+    // attacking (or trying to).
+    if (int form = saberFormInEffect(); form != 0) {
+        bool currentTarget = false;
+        if (attacker) {
+            auto target = getAttackTarget();
+            currentTarget = (target && target.get() == attacker) ||
+                            getAttemptedAttackTarget() == attacker->id();
+        }
+        defense += forms::defenseModifier(form, currentTarget);
+    }
+
     return defense - (isDebilitated() ? 4 : 0);
 }
 
@@ -3837,7 +3897,16 @@ int Creature::getSavingThrow(int savingThrow, SavingThrowType savingThrowType) c
         save = base.fortitude + getEffectiveAbilityModifier(Ability::Constitution) + _fortBonus;
         break;
     }
-    return save + conditioningBonus + modifier;
+    // K2 systems merge: Force forms against Force powers, and our Grey feat.
+    int k2Bonus = 0;
+    if (savingThrowType == SavingThrowType::ForcePower) {
+        k2Bonus += forms::forceSaveModifier(_activeForm, wieldsLightsaber());
+    }
+    if (auto *merge = _services.resource.k2Merge) {
+        int grey = merge->ownRowIndex("feat", prestige::kGreyFeatLabel);
+        k2Bonus += prestige::greySavingThrowBonus(grey >= 0 && hasEffectiveFeat(static_cast<FeatType>(grey)), _goodEvil);
+    }
+    return save + conditioningBonus + modifier + k2Bonus;
 }
 
 int Creature::getFortitudeSave(SavingThrowType savingThrowType) const {
@@ -3857,6 +3926,28 @@ bool Creature::rollSavingThrow(
     SavingThrowType savingThrowType) const {
 
     return randomInt(1, 20) + getSavingThrow(savingThrow, savingThrowType) >= difficultyClass;
+}
+
+bool Creature::rollSavingThrowVersus(
+    int savingThrow,
+    int difficultyClass,
+    SavingThrowType savingThrowType,
+    const Creature *versus) const {
+
+    int modifier = 0;
+    if (versus && savingThrowType == SavingThrowType::ForcePower) {
+        modifier = forms::opponentForceSaveModifier(versus->activeForm());
+    }
+    return randomInt(1, 20) + getSavingThrow(savingThrow, savingThrowType) + modifier >= difficultyClass;
+}
+
+bool Creature::wieldsLightsaber() const {
+    auto weapon = getEquippedItem(InventorySlots::rightWeapon);
+    return weapon && weapon->isLightsaber();
+}
+
+int Creature::saberFormInEffect() const {
+    return forms::saberFormInEffect(_activeForm, wieldsLightsaber());
 }
 
 int Creature::getPhysicalDamageBonus(
@@ -3897,7 +3988,18 @@ int Creature::getPhysicalDamageBonus(
         specialization = 2;
     }
 
-    return abilityModifier + specialization;
+    // K2 feats (Increase Combat/Melee Damage, Precise Shot).
+    auto hasFeat = [this](FeatType feat) { return hasEffectiveFeat(feat); };
+    bool ranged = weapon && weapon->isRanged();
+    int k2Feats = k2feats::combatDamageBonus(hasFeat, ranged);
+    if (ranged) {
+        k2Feats += k2feats::preciseShotDamageBonus(hasFeat);
+    }
+    if (weapon && weapon->isLightsaber()) {
+        k2Feats += forms::damageModifier(saberFormInEffect());
+    }
+
+    return abilityModifier + specialization + k2Feats;
 }
 
 int Creature::getMassiveCriticalDamage(
@@ -5345,6 +5447,7 @@ void Creature::deserializeAll(
     gff.readShort(_willBonus, "willbonus");
     gff.readShort(_fortBonus, "fortbonus");
     gff.readByte(_goodEvil, "GoodEvil");
+    gff.readInt(_activeForm, "CurrentForm");
     gff.readFloat(_challengeRating, "ChallengeRating");
     gff.readDword(_xp, "Experience");
 

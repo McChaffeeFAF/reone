@@ -23,12 +23,14 @@
 #include "reone/gui/control/label.h"
 #include "reone/gui/control/listbox.h"
 
+#include "../crafting.h"
 #include "../upgradebench.h"
 
 namespace reone {
 
 namespace game {
 
+class Creature;
 class Item;
 class UpgradeGUI;
 
@@ -50,6 +52,8 @@ private:
     UpgradeGUI &_host;
     UpgradeCategory _category {UpgradeCategory::None};
     std::vector<std::shared_ptr<Item>> _items;
+    // With the K2 systems merged, two rows after the items open crafting.
+    bool _craftingRows {false};
     std::shared_ptr<gui::ListBox> _list;
     std::shared_ptr<gui::ListBox> _description;
     std::shared_ptr<gui::Button> _upgradeButton;
@@ -57,6 +61,53 @@ private:
 
     void onGUILoaded() override;
     void describeSelection();
+    /// The crafting row selected (0 create, 1 break down), or -1.
+    int selectedCraftingRow() const;
+    void activateSelection();
+};
+
+/**
+ * K2 crafting and breakdown at the bench (the K2 systems merge,
+ * eval/spec/k2_merge.md "Crafting"), in the items page's layout
+ * (upgradeitems / upgradeitems_p): the list shows the recipes, or the items
+ * that can be broken down; its first row switches between the two; the
+ * action button makes or breaks down the selection.
+ */
+class CraftingPanel : public GameGUI {
+public:
+    enum class Mode {
+        Create,
+        BreakDown
+    };
+
+    CraftingPanel(UpgradeGUI &host, Game &game, ServicesView &services) :
+        GameGUI(game, services),
+        _host(host),
+        _crafting(game, services) {
+        _resRef = guiResRef("upgradeitems");
+    }
+
+    void show(Mode mode);
+    void refresh();
+    Mode mode() const { return _mode; }
+    CraftingBench &crafting() { return _crafting; }
+    /// Act on list row `row` (0 is the mode switch). False when nothing happened.
+    bool activate(int row);
+
+private:
+    UpgradeGUI &_host;
+    CraftingBench _crafting;
+    Mode _mode {Mode::Create};
+    std::vector<CraftingBench::RecipeEntry> _recipes;
+    std::vector<std::shared_ptr<Item>> _breakable;
+    std::shared_ptr<gui::ListBox> _list;
+    std::shared_ptr<gui::ListBox> _description;
+    std::shared_ptr<gui::Button> _actionButton;
+    std::shared_ptr<gui::Button> _backButton;
+
+    void onGUILoaded() override;
+    void describeSelection();
+    std::shared_ptr<Creature> crafter() const;
 };
 
 /** upgrade.gui: one item's slots and the upgrades that fit them. */
@@ -121,7 +172,8 @@ public:
     enum class Page {
         Select,
         Items,
-        Slots
+        Slots,
+        Crafting
     };
 
     UpgradeGUI(Game &game, ServicesView &services);
@@ -139,6 +191,10 @@ public:
     void open(const std::shared_ptr<Item> &item);
     void openCategory(UpgradeCategory category);
     void openItem(const std::shared_ptr<Item> &item);
+    /** K2 crafting (only with the K2 systems merged). */
+    void openCrafting(CraftingPanel::Mode mode = CraftingPanel::Mode::Create);
+    bool craftingAvailable() const;
+    CraftingPanel &craftingPanel() { return *_craftingPanel; }
     /** Back: from the slots page discards staged changes. */
     void back();
     /** Assemble: apply the staged slots and return. */
@@ -159,6 +215,7 @@ private:
     bool _directItem {false};
     std::unique_ptr<UpgradeItemsPanel> _itemsPanel;
     std::unique_ptr<UpgradeSlotsPanel> _slotsPanel;
+    std::unique_ptr<CraftingPanel> _craftingPanel;
     // K2's workbench page lists the items itself, filtered by the category
     // buttons (and All); K1's picks a category for the items page.
     std::shared_ptr<gui::ListBox> _selectList;

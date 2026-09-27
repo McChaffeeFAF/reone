@@ -82,6 +82,9 @@ int computeForcePowerCost(const Spell &spell, const ForcePowerPayer &payer, cons
         if (row < forceAdjust->getRowCount()) {
             multiplier = forceAdjust->getFloat(row, spell.goodEvil == 'G' ? "goodcost" : "evilcost", 1.0f);
         }
+        if (multiplier > 1.0f && payer.waiveOppositeSurcharge) {
+            multiplier = 1.0f;
+        }
         if (multiplier > 1.0f && payer.charismaModifier > 0) {
             multiplier -= static_cast<float>(payer.charismaModifier) * kCharismaSurchargeRelief;
             if (multiplier < 1.0f) {
@@ -89,6 +92,7 @@ int computeForcePowerCost(const Spell &spell, const ForcePowerPayer &payer, cons
             }
         }
     }
+    multiplier *= payer.formMultiplier;
     int cost = static_cast<int>(static_cast<float>(spell.forcePoints) * multiplier);
     return std::max(1, cost);
 }

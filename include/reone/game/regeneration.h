@@ -75,6 +75,10 @@ struct RegenerationSubject {
     /** Sum of active EffectFPRegenModifier percentages. */
     int forceModifierPercent {0};
     int maxForcePoints {0};
+    /** K2 Force forms (the K2 systems merge): the active form, and whether a
+        lightsaber is wielded (Niman's in-combat regeneration needs one). */
+    int activeForm {0};
+    bool wieldsLightsaber {false};
 };
 
 /** Natural hit points per second, before the regeneration speed option. */

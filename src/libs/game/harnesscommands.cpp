@@ -21,6 +21,11 @@
 
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
+#include "reone/resource/k2merge.h"
+#include "reone/game/d20/prestige.h"
+#include "reone/game/crafting.h"
+#include "reone/game/d20/class.h"
+#include "reone/game/d20/forms.h"
 #include "reone/game/gui/pazaak.h"
 
 #include <algorithm>
@@ -875,12 +880,16 @@ void Game::consoleUseAttackItem(const ConsoleArgs &args) {
 
 void Game::consoleLevelUp(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
-    parsed.requireKnown({"recommended"});
+    parsed.requireKnown({"recommended", "prestige"});
     if (!parsed.positional.empty()) {
-        throw std::runtime_error("Usage: levelup [recommended=1] [@member]");
+        throw std::runtime_error("Usage: levelup [recommended=1] [prestige=<class id>|skip] [@member]");
     }
     auto recommendedArg = parsed.value(0, "recommended");
     bool recommended = recommendedArg ? parseBoolArg(*recommendedArg, "recommended") : true;
+    int prestigeClass = -1;
+    if (auto it = parsed.named.find("prestige"); it != parsed.named.end() && it->second != "skip") {
+        prestigeClass = std::stoi(it->second);
+    }
     auto member = findConsoleActor(parsed.actor);
     if (!member || !member->isLevelUpPending()) {
         throw std::runtime_error("levelup: " + (member ? member->tag() : std::string("the party leader")) +
@@ -891,12 +900,167 @@ void Game::consoleLevelUp(const ConsoleArgs &args) {
     }
     // The level-up screen's own steps: each step's Recommended pick (or, with
     // recommended=0, no skill picks), then Accept.
-    auto line = levelUpThroughScreen(member, recommended);
+    auto line = levelUpThroughScreen(member, recommended, prestigeClass);
     if (line.empty()) {
         throw std::runtime_error("levelup: no level-up screen");
     }
     _console.printLine(line);
     info(line);
+}
+
+// K2 systems merge report (eval/spec/k2_merge.md): one JSON line per merged
+// table, then a summary line.
+void Game::consoleK2Merge(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    auto report = [this](const std::string &line) {
+        _console.printLine(line);
+        info(line);
+    };
+    auto *merge = _services.resource.k2Merge;
+    if (!merge) {
+        report("{\"k2merge\":false}");
+        return;
+    }
+    // Test helpers: add a class as AddMultiClass does, or list the prestige
+    // classes a member would be offered now.
+    if (!parsed.positional.empty() && parsed.positional[0] == "addclass") {
+        auto member = findConsoleActor(parsed.actor);
+        if (!member || parsed.positional.size() != 2) {
+            throw std::runtime_error("Usage: k2merge addclass <class id> [@member]");
+        }
+        bool added = member->addMultiClass(static_cast<ClassType>(std::stoi(parsed.positional[1])));
+        report(str(boost::format("{\"tag\":\"%s\",\"added\":%d,\"classes\":%d}") %
+                   member->tag() % (added ? 1 : 0) % member->attributes().classLevels().size()));
+        return;
+    }
+    // K2 crafting at the bench: status, the recipe list, create, break down.
+    if (!parsed.positional.empty() && parsed.positional[0] == "craft") {
+        auto crafter = findConsoleActor(parsed.actor);
+        if (!crafter) {
+            throw std::runtime_error("Usage: k2merge craft [status|list|create <template>|breakdown <item id>|materials <components> <chemicals>] [@crafter]");
+        }
+        CraftingBench bench(*this, _services);
+        std::string verb = parsed.positional.size() > 1 ? parsed.positional[1] : "status";
+        bool done = true;
+        if (verb == "list") {
+            for (const auto &entry : bench.recipes(*crafter)) {
+                report(str(boost::format("{\"template\":\"%s\",\"name\":\"%s\",\"cost\":%d,\"chemical\":%d,\"skill\":%d,\"rank\":%d,\"skilled\":%d,\"affordable\":%d}") %
+                           entry.recipe.templateResRef % entry.name % entry.cost %
+                           (entry.recipe.material == crafting::Material::Chemicals ? 1 : 0) %
+                           static_cast<int>(entry.recipe.skill) % entry.recipe.skillRank %
+                           (entry.skilled ? 1 : 0) % (entry.affordable ? 1 : 0)));
+            }
+            for (const auto &item : bench.breakdownCandidates()) {
+                report(str(boost::format("{\"breakdown\":%u,\"tag\":\"%s\",\"yield\":%d,\"chemical\":%d}") %
+                           item->id() % item->tag() % bench.breakdownYieldFor(*item, *crafter) %
+                           (crafting::materialOfBaseItem(item->baseItemType()) == crafting::Material::Chemicals ? 1 : 0)));
+            }
+        } else if (verb == "create" && parsed.positional.size() == 3) {
+            done = false;
+            for (const auto &entry : bench.recipes(*crafter)) {
+                if (boost::iequals(entry.recipe.templateResRef, parsed.positional[2])) {
+                    done = bench.create(entry.recipe, *crafter);
+                    break;
+                }
+            }
+        } else if (verb == "breakdown" && parsed.positional.size() == 3) {
+            done = false;
+            for (const auto &item : bench.breakdownCandidates()) {
+                if (std::to_string(item->id()) == parsed.positional[2] || boost::iequals(item->tag(), parsed.positional[2])) {
+                    done = bench.breakDown(item, *crafter);
+                    break;
+                }
+            }
+        } else if (verb == "materials" && parsed.positional.size() == 4) {
+            _party.setCraftingMaterials(static_cast<uint32_t>(std::stoi(parsed.positional[2])),
+                                        static_cast<uint32_t>(std::stoi(parsed.positional[3])));
+        } else if (verb != "status") {
+            throw std::runtime_error("Usage: k2merge craft [status|list|create <template>|breakdown <item id>|materials <components> <chemicals>] [@crafter]");
+        }
+        report(str(boost::format("{\"craft\":\"%s\",\"done\":%d,\"components\":%d,\"chemicals\":%d}") %
+                   verb % (done ? 1 : 0) % bench.components() % bench.chemicals()));
+        return;
+    }
+    if (!parsed.positional.empty() && parsed.positional[0] == "prestige") {
+        auto member = findConsoleActor(parsed.actor);
+        if (!member) {
+            throw std::runtime_error("Usage: k2merge prestige [@member]");
+        }
+        std::string offered;
+        for (auto type : prestigeOffersFor(*member)) {
+            offered += (offered.empty() ? "" : ",") + std::to_string(static_cast<int>(type));
+        }
+        std::string classes;
+        for (const auto &[clazz, level] : member->attributes().classLevels()) {
+            classes += (classes.empty() ? "" : ",") + str(boost::format("%d:%d") % static_cast<int>(clazz->type()) % level);
+        }
+        report(str(boost::format("{\"tag\":\"%s\",\"goodEvil\":%d,\"revealGoodEvil\":%d,\"offered\":[%s],\"classes\":\"%s\"}") %
+                   member->tag() % member->goodEvil() % (getGlobalNumber(prestige::kRevealAlignmentGlobal) - 1) % offered % classes));
+        return;
+    }
+    int appended = 0;
+    int tables = 0;
+    for (const auto &rule : resource::k2MergeRules()) {
+        if (!parsed.positional.empty() && !boost::iequals(parsed.positional[0], rule.table)) {
+            continue;
+        }
+        const auto *map = merge->mergeMap(rule.table);
+        auto table = merge->get(rule.table);
+        if (!map || !table) {
+            report(str(boost::format("{\"table\":\"%s\",\"merged\":false}") % rule.table));
+            continue;
+        }
+        ++tables;
+        appended += map->appendedRows;
+        report(str(boost::format("{\"table\":\"%s\",\"k1Rows\":%d,\"k2Rows\":%d,\"mergedRows\":%d,\"appended\":%d,\"rows\":%d,\"labelMismatches\":%d}") %
+                   rule.table % map->k1Rows % map->k2Rows % map->mergedRows % map->appendedRows % table->getRowCount() % map->labelMismatches));
+    }
+    int grey = merge->ownRowIndex("feat", prestige::kGreyFeatLabel);
+    report(str(boost::format("{\"k2merge\":true,\"tables\":%d,\"appendedRows\":%d,\"greyFeat\":%d,\"k2Routines\":%d}") %
+               tables % appended % grey % (_k2Routines ? 1 : 0)));
+}
+
+// K2 Force forms: list, set, clear or grant.
+void Game::consoleForm(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    auto member = findConsoleActor(parsed.actor);
+    if (!member) {
+        throw std::runtime_error("form: no creature");
+    }
+    std::string verb = parsed.positional.empty() ? "list" : boost::to_lower_copy(parsed.positional[0]);
+    auto report = [this](const std::string &line) {
+        _console.printLine(line);
+        info(line);
+    };
+    if (verb == "set" || verb == "grant") {
+        if (parsed.positional.size() != 2) {
+            throw std::runtime_error("Usage: form set|grant <spell id> [@member]");
+        }
+        int form = std::stoi(parsed.positional[1]);
+        if (!forms::isForm(form)) {
+            throw std::runtime_error("form: not a form: " + parsed.positional[1]);
+        }
+        if (verb == "grant") {
+            member->attributes().addSpell(static_cast<SpellType>(form));
+        } else if (member->attributes().hasSpell(static_cast<SpellType>(form))) {
+            member->setActiveForm(form);
+        } else {
+            throw std::runtime_error("form: " + member->tag() + " does not know form " + parsed.positional[1]);
+        }
+    } else if (verb == "clear") {
+        member->setActiveForm(forms::kNoForm);
+    } else if (verb != "list") {
+        throw std::runtime_error("Usage: form [list|set <spell id>|clear|grant <spell id>] [@member]");
+    }
+    std::string known;
+    for (int form = forms::kShiiCho; form <= forms::kMastery; ++form) {
+        if (member->attributes().hasSpell(static_cast<SpellType>(form))) {
+            known += (known.empty() ? "" : ",") + std::to_string(form);
+        }
+    }
+    report(str(boost::format("{\"tag\":\"%s\",\"active\":%d,\"inEffect\":%d,\"known\":[%s]}") %
+               member->tag() % member->activeForm() %
+               (forms::isInEffect(member->activeForm(), member->activeForm(), member->wieldsLightsaber()) ? 1 : 0) % known));
 }
 
 namespace {

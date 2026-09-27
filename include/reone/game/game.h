@@ -370,6 +370,13 @@ public:
     const std::set<std::string> &saveNames() const { return _saveNames; }
 
     void initLocalServices();
+    void initK2Routines();
+
+    /**
+     * K2 systems merge (eval/spec/k2_merge.md): the prestige classes a
+     * creature may take at its next level-up; empty unless unlocked.
+     */
+    std::vector<ClassType> prestigeOffersFor(const Creature &creature) const;
     void setSceneSurfaces();
 
     void setCursorType(resource::CursorType type);
@@ -456,7 +463,12 @@ public:
      * character screen's Auto button and the harness `levelup` take.
      * Returns a one-line summary, empty when nothing was pending.
      */
-    std::string levelUpThroughScreen(const std::shared_ptr<Creature> &member, bool recommended);
+    /**
+     * Take a pending level through the level-up screen's steps. When the K2
+     * prestige step comes first, `prestigeClass` picks one of the offered
+     * classes; -1 keeps the Jedi class for this level.
+     */
+    std::string levelUpThroughScreen(const std::shared_ptr<Creature> &member, bool recommended, int prestigeClass = -1);
 
     // Store (gui_screens.md, "Store")
 
@@ -1349,6 +1361,7 @@ private:
     std::set<int> _tutorialWindowsShown;
 
     std::unique_ptr<script::IRoutines> _routines;
+    std::unique_ptr<script::IRoutines> _k2Routines; // K2 systems merge only
     std::unique_ptr<ScriptRunner> _scriptRunner;
     ScriptEventQueue _scriptEvents {*this};
 
@@ -1835,6 +1848,8 @@ private:
     void consoleUseHealItem(const ConsoleArgs &tokens);
     void consoleUseAttackItem(const ConsoleArgs &tokens);
     void consoleLevelUp(const ConsoleArgs &tokens);
+    void consoleK2Merge(const ConsoleArgs &tokens);
+    void consoleForm(const ConsoleArgs &tokens);
     void consoleStore(const ConsoleArgs &tokens);
     void consoleUpgrade(const ConsoleArgs &tokens);
     void consoleCredits(const ConsoleArgs &tokens);

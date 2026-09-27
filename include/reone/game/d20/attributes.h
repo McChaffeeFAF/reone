@@ -47,6 +47,14 @@ public:
     bool addMultiClass(CreatureClass *clazz);
 
     /**
+     * Give the creature a prestige class in a third class slot at level 0
+     * (the K2 systems merge, eval/spec/k2_merge.md): base, Jedi, prestige.
+     * @return false for a null class, one the creature already has, or when
+     *         it already has three classes
+     */
+    bool addPrestigeClass(CreatureClass *clazz);
+
+    /**
      * @return class type at the specified position (1-based)
      */
     ClassType getClassByPosition(int position) const;

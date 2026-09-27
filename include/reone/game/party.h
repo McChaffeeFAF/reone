@@ -165,6 +165,13 @@ public:
 
     const PersistedState &persistedState() const { return _persistedState; }
 
+    /** PT_ITEM_COMPONEN / PT_ITEM_CHEMICAL: the K2 crafting materials (the K2
+        systems merge's workbench, eval/spec/k2_merge.md). */
+    void setCraftingMaterials(uint32_t components, uint32_t chemicals) {
+        _persistedState.itemComponent = components;
+        _persistedState.itemChemical = chemicals;
+    }
+
     /** PT_DISABLEREGEN (K2 DisableHealthRegen): natural health regeneration off. */
     void setRegenerationDisabled(bool disabled) { _persistedState.regenerationDisabled = disabled; }
 

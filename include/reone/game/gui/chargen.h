@@ -33,6 +33,7 @@
 #include "chargen/nameentry.h"
 #include "chargen/portraitselect.h"
 #include "chargen/powers.h"
+#include "chargen/prestige.h"
 #include "chargen/quick.h"
 #include "chargen/quickorcustom.h"
 #include "chargen/skills.h"
@@ -60,7 +61,8 @@ enum class CharGenScreen {
     Skills,
     Feats,
     Powers,
-    LevelUp
+    LevelUp,
+    Prestige
 };
 
 class CharacterGeneration : public GameGUI {
@@ -106,6 +108,17 @@ public:
     CharGenSkills &skills() { return *_charGenSkills; }
     CharGenFeats &feats() { return *_charGenFeats; }
     CharGenPowers &powers() { return *_charGenPowers; }
+    PrestigeSelection &prestige() { return *_prestige; }
+    bool isPrestigeScreenOpen() const { return _screen == CharGenScreen::Prestige; }
+
+    /**
+     * The K2 prestige step of a level-up (eval/spec/k2_merge.md): take a
+     * prestige class into the third class slot, so this level and every later
+     * one go into it; or keep the Jedi class for this level.
+     */
+    void choosePrestigeClass(ClassType type);
+    void declinePrestigeClass();
+    void openPrestige();
 
     void openFeats();
     void openPowers();
@@ -208,6 +221,7 @@ private:
     std::unique_ptr<CharGenPowers> _charGenPowers;
     std::unique_ptr<NameEntry> _nameEntry;
     std::unique_ptr<LevelUpMenu> _levelUp;
+    std::unique_ptr<PrestigeSelection> _prestige;
 
     // END Sub GUI
 
@@ -288,8 +302,12 @@ private:
     void loadFeats();
     void loadPowers();
     void loadLevelUp();
+    void loadPrestige();
 
     // END Loading
+
+    /// Force forms due at the member's new Force-class level (K2 merge).
+    void grantDueForms(CreatureAttributes &attributes, int goodEvil) const;
 };
 
 } // namespace game

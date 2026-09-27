@@ -16,6 +16,9 @@
  */
 
 #include "reone/game/gui/chargen.h"
+#include "reone/resource/k2merge.h"
+#include "reone/game/d20/prestige.h"
+#include "reone/game/d20/forms.h"
 
 #include "reone/graphics/di/services.h"
 #include "reone/gui/control/label.h"
@@ -87,6 +90,7 @@ void CharacterGeneration::onGUILoaded() {
     loadFeats();
     loadPowers();
     loadLevelUp();
+    loadPrestige();
 }
 
 void CharacterGeneration::loadClassSelection() {
@@ -144,6 +148,11 @@ void CharacterGeneration::loadLevelUp() {
     _levelUp->init();
 }
 
+void CharacterGeneration::loadPrestige() {
+    _prestige = std::make_unique<PrestigeSelection>(*this, _game, _services);
+    _prestige->init();
+}
+
 bool CharacterGeneration::handle(const input::Event &event) {
     if (getSubGUI()->handle(event)) {
         return true;
@@ -175,6 +184,8 @@ GameGUI *CharacterGeneration::getSubGUI() const {
         return _nameEntry.get();
     case CharGenScreen::LevelUp:
         return _levelUp.get();
+    case CharGenScreen::Prestige:
+        return _prestige.get();
     default:
         throw std::logic_error("Invalid screen: " + std::to_string(static_cast<int>(_screen)));
     }
@@ -263,7 +274,76 @@ void CharacterGeneration::startLevelUp(const std::shared_ptr<Creature> &member) 
     bool hasAttributes = nextLevel % 4 == 0;
     _levelUp->setStep(hasAttributes ? 0 : 1);
 
+    // K2 prestige classes (eval/spec/k2_merge.md): once unlocked, a level-up
+    // starts with the choice.
+    auto offered = _game.prestigeOffersFor(*partyLeader);
+    if (!offered.empty()) {
+        _prestige->reset(std::move(offered));
+        openPrestige();
+        return;
+    }
+
     openSteps();
+}
+
+void CharacterGeneration::openPrestige() {
+    setAttributesVisible(true);
+    _controls.MODEL_LBL->setVisible(false);
+    changeScreen(CharGenScreen::Prestige);
+}
+
+void CharacterGeneration::choosePrestigeClass(ClassType type) {
+    std::shared_ptr<CreatureClass> clazz;
+    try {
+        clazz = _services.game.classes.get(type);
+    } catch (const std::exception &) {
+        clazz.reset();
+    }
+    auto member = levelUpMember();
+    if (!clazz || !member) {
+        declinePrestigeClass();
+        return;
+    }
+    Character character(_character);
+    if (character.attributes.addPrestigeClass(clazz.get())) {
+        // The Grey feat (ours): taken while in the neutral band.
+        if (prestige::grantsGreyFeat(member->goodEvil())) {
+            if (auto *merge = _services.resource.k2Merge) {
+                int grey = merge->ownRowIndex("feat", prestige::kGreyFeatLabel);
+                if (grey >= 0) {
+                    character.attributes.addFeat(static_cast<FeatType>(grey));
+                }
+            }
+        }
+    }
+    setCharacter(std::move(character));
+    int nextLevel = _character.attributes.getAggregateLevel() + 1;
+    _levelUp->setStep(nextLevel % 4 == 0 ? 0 : 1);
+    openSteps();
+}
+
+void CharacterGeneration::declinePrestigeClass() {
+    openSteps();
+}
+
+void CharacterGeneration::grantDueForms(CreatureAttributes &attributes, int goodEvil) const {
+    if (!_services.resource.k2Merge) {
+        return;
+    }
+    ClassType line = ClassType::Invalid;
+    int forceLevel = 0;
+    for (const auto &[clazz, level] : attributes.classLevels()) {
+        if (clazz->forcePointsPerLevel() <= 0) {
+            continue;
+        }
+        forceLevel += level;
+        if (prestige::isPrestigeClass(clazz->type()) || line == ClassType::Invalid) {
+            line = clazz->type();
+        }
+    }
+    for (int form : forms::formsDue(line, forceLevel, goodEvil)) {
+        attributes.addSpell(static_cast<SpellType>(form));
+    }
 }
 
 std::shared_ptr<Creature> CharacterGeneration::levelUpMember() const {
@@ -361,6 +441,8 @@ void CharacterGeneration::finish() {
             _game.openInGame();
             return;
         }
+        // K2 Force forms due at the new Force-class level (K2 merge only).
+        grantDueForms(_character.attributes, partyLeader->goodEvil());
         partyLeader->attributes() = _character.attributes;
         partyLeader->setMaxHitPoints(
             partyLeader->hitPoints() + clazz->hitdie());

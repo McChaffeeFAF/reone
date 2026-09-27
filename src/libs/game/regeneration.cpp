@@ -17,6 +17,8 @@
 
 #include "reone/game/regeneration.h"
 
+#include "reone/game/d20/forms.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -126,7 +128,11 @@ float naturalForcePointsPerSecond(const RegenerationRules &rules, const Regenera
     if (subject.maxForcePoints <= 0) {
         return 0.0f;
     }
-    float base = subject.inCombat ? rules.inCombatForceBase : rules.outOfCombatForceBase;
+    float base = subject.inCombat
+                     ? forms::inCombatForceRegenBase(subject.activeForm, subject.wieldsLightsaber,
+                                                     rules.inCombatForceBase, rules.outOfCombatForceBase)
+                     : rules.outOfCombatForceBase;
+    base += forms::forceRegenBonus(subject.activeForm);
     base += rules.wisdomBonus * static_cast<float>(subject.wisdomModifier);
     if (subject.forceFeat) {
         base += kForceFeatBonus;
@@ -231,10 +237,13 @@ void Regeneration::updateCreature(Creature &creature, float dt, bool partyMember
         subject.wisdomModifier = creature.getEffectiveAbilityModifier(Ability::Wisdom);
         subject.healingSkill = creature.getSkillValue(
             creature.racialType() == RacialType::Droid ? SkillType::Repair : SkillType::TreatInjury);
-        if (_game.isTSL()) {
+        if (_game.isTSL() || _services.resource.k2Merge) {
+            // K2 feats: in K1 only with the K2 systems merged.
             subject.vitalityFeat = creature.hasEffectiveFeat(FeatType::RegenerateVitalityPoints);
             subject.forceFeat = creature.hasEffectiveFeat(FeatType::RegenerateForcePoints);
         }
+        subject.activeForm = creature.activeForm();
+        subject.wieldsLightsaber = creature.wieldsLightsaber();
         subject.vitalityModifierEffects = creature.getVitalityRegenModifierCount();
         subject.forceModifierPercent = creature.getForcePointRegenPercent();
         subject.maxForcePoints = creature.maxForcePoints();
