@@ -26,12 +26,36 @@
 
 namespace reone {
 
+namespace resource {
+class IStrings;
+}
+
 namespace game {
 
 struct ServicesView;
 
 class Game;
 class Object;
+
+/**
+ * The "empty" mark on a looted container's title (a K2 feature, shown in
+ * both games): a container placeable or a dead creature with nothing left
+ * to take.
+ */
+namespace containerlabel {
+
+/** K2 dialog.tlk: "Empty". K1 has no string of its own for it. */
+constexpr int kK2EmptyStrRef = 125550;
+
+bool isEmptyContainer(const Object &object);
+
+/** K2's word (its own game, or the K2 install next to K1), else ours. */
+std::string emptyWord(resource::IStrings &strings, bool tsl);
+
+/** "Footlocker (Empty)" for an empty container, the plain name otherwise. */
+std::string title(const Object &object, const std::string &emptyWord);
+
+} // namespace containerlabel
 
 class SelectionOverlay {
     friend class TestGameModule;

@@ -52,6 +52,7 @@ struct State {
     uint64_t serial {0};
     bool inTick {false};
     bool applied {false};
+    bool blending {false};
     std::vector<Entry> entries;
     std::vector<SceneNode *> roots;
     Stats stats;
@@ -301,9 +302,11 @@ void apply(float alpha) {
     // Set first: nodes that cache their simulated transform
     // (onAbsoluteTransformChanged) tell the two apart by it.
     s.applied = true;
+    s.blending = true;
     for (auto *root : s.roots) {
         Access::recompute(*root);
     }
+    s.blending = false;
     s.stats.roots = static_cast<int>(s.roots.size());
     ++s.stats.frames;
     s.stats.microseconds += microsSince(start);
@@ -344,6 +347,10 @@ void restore() {
 
 bool applied() {
     return state().applied;
+}
+
+bool blending() {
+    return state().blending;
 }
 
 const Stats &stats() {

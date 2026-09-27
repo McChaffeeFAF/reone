@@ -440,6 +440,10 @@ static json::object objectJson(const Object &object,
         result["usable"] = placeable.isUsable();
         result["hasInventory"] = placeable.hasInventory();
         result["itemCount"] = placeable.items().size();
+        result["animState"] = placeable.animationState();
+        if (auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(placeable.sceneNode())) {
+            result["anim"] = model->activeAnimationName();
+        }
         if (!placeable.conversation().empty()) {
             result["dialog"] = placeable.conversation();
         }

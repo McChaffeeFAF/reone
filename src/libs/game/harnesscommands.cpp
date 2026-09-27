@@ -19,6 +19,8 @@
 // player does. Every command queues the same actions the mouse and the
 // scripting layer queue, so pathfinding and interaction behave as in play.
 
+#include "reone/game/hitvisuals.h"
+#include "reone/game/visualeffects.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
 #include "reone/resource/k2merge.h"
@@ -813,6 +815,21 @@ void Game::consoleGiveLoot(const ConsoleArgs &args) {
         throw std::runtime_error("giveloot: could not create " + parsed.positional[1]);
     }
     _console.printLine("giveloot " + item->tag() + " -> " + target->tag());
+}
+
+void Game::consoleVfx(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() != 2 || parsed.actor) {
+        throw std::runtime_error("Usage: vfx <visualeffects row> <id|tag>");
+    }
+    int row = std::stoi(parsed.positional[0]);
+    auto target = findConsoleObject(parsed.positional[1]);
+    if (!_services.game.visualEffects.get(static_cast<uint32_t>(row))) {
+        throw std::runtime_error("vfx: no visualeffects row " + parsed.positional[0]);
+    }
+    hitvisuals::presentOn(*this, _services, row, *target);
+    _console.printLine("vfx " + parsed.positional[0] + " -> " + target->tag());
 }
 
 void Game::consoleUseHealItem(const ConsoleArgs &args) {
@@ -1647,6 +1664,13 @@ void Game::consoleInterp(const ConsoleArgs &args) {
         if (!_options.game.interpolate) {
             scene::interp::restore();
         }
+    } else if (sub == "headless") {
+        // Captures of the path a player's window takes: blend between ticks
+        // in a headless run (and with the tick gate closed).
+        if (pos.size() != 2 || (pos[1] != "0" && pos[1] != "1")) {
+            throw std::runtime_error("Usage: interp headless 0|1");
+        }
+        _interpHeadless = pos[1] == "1";
     } else if (sub == "trace") {
         if (pos.size() != 2) {
             throw std::runtime_error("Usage: interp trace <frames> [@id|tag]");
@@ -1670,7 +1694,7 @@ void Game::consoleInterp(const ConsoleArgs &args) {
         _console.printLine(out.str());
         return;
     } else if (sub != "status") {
-        throw std::runtime_error("Usage: interp [status|0|1|trace <frames> [@id|tag]|dump]");
+        throw std::runtime_error("Usage: interp [status|0|1|headless 0|1|trace <frames> [@id|tag]|dump]");
     }
     const auto &stats = scene::interp::stats();
     _console.printLine(str(boost::format("interp on=%d alpha=%.3f headless=%d gate=%d registered=%d blended=%d snapped=%d roots=%d cost.frames=%u cost.avg_us=%.1f trace=%u/%u") %

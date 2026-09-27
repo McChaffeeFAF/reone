@@ -91,6 +91,13 @@ void restore();
 
 bool applied();
 
+/**
+ * True only while apply() recomputes the blended subtrees. A node told its
+ * absolute transform changed at any other time (a tick, restore(), or
+ * presentation code placing it itself) holds a simulated transform.
+ */
+bool blending();
+
 const Stats &stats();
 
 /**

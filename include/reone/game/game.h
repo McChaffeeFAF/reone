@@ -1826,6 +1826,8 @@ private:
     };
     uint32_t _interpTraceObject {0};
     size_t _interpTraceLimit {0};
+    /** interp headless 1: blend in a headless run too, as a player's window does. */
+    bool _interpHeadless {false};
     std::vector<InterpTraceSample> _interpTrace;
 
     void presentInterpolation();
@@ -1863,6 +1865,7 @@ private:
     void consoleSwitchLeader(const ConsoleArgs &tokens);
     void consoleUseSkill(const ConsoleArgs &tokens);
     void consoleGiveLoot(const ConsoleArgs &tokens);
+    void consoleVfx(const ConsoleArgs &tokens);
     void consoleUseHealItem(const ConsoleArgs &tokens);
     void consoleUseAttackItem(const ConsoleArgs &tokens);
     void consoleLevelUp(const ConsoleArgs &tokens);

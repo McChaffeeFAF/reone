@@ -25,6 +25,7 @@
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/options.h"
 #include "reone/gui/sceneinitializer.h"
+#include "reone/scene/animeventlistener.h"
 #include "reone/scene/graphs.h"
 #include "reone/scene/node/model.h"
 #include "reone/scene/node/modelnode.h"
@@ -1166,4 +1167,54 @@ TEST(ModelSceneNode, should_keep_lip_animation_alive_for_channel_lifetime) {
     ASSERT_TRUE(static_cast<bool>(channels[0].lipAnim));
     EXPECT_EQ(1l, channels[0].lipAnim.use_count());
     EXPECT_NEAR(1.0f, channels[0].lipAnim->length(), 1e-5);
+}
+
+namespace {
+
+struct EventLog : IAnimationEventListener {
+    std::vector<std::string> names;
+    void onEventSignalled(const std::string &name) override { names.push_back(name); }
+};
+
+} // namespace
+
+TEST(ModelSceneNode, event_keyed_at_the_start_fires_once_as_the_animation_starts_and_on_each_loop) {
+    // Visual effect models ("impact") key detonate at 0.0: their explosion
+    // emitters only burst if that event fires.
+    auto graphicsOpt = GraphicsOptions();
+    auto pipelineFactory = MockRenderPipelineFactory();
+    auto graphicsModule = TestGraphicsModule();
+    graphicsModule.init();
+    auto audioModule = TestAudioModule();
+    audioModule.init();
+    auto resourceModule = TestResourceModule();
+    resourceModule.init();
+    auto scene = std::make_unique<SceneGraph>("test", pipelineFactory, graphicsOpt, graphicsModule.services(), audioModule.services(), resourceModule.services());
+
+    auto rootNode = std::make_shared<ModelNode>(0, "root_node", glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true, nullptr);
+    std::vector<Animation::Event> events {{0.0f, "start"}, {0.5f, "middle"}};
+    auto once = std::make_shared<Animation>("once", 1.0f, 0.0f, "root_node", nullptr, events);
+    auto looped = std::make_shared<Animation>("looped", 1.0f, 0.0f, "root_node", nullptr, events);
+    auto model = Model("fx_model", 0, rootNode, std::vector<std::shared_ptr<Animation>> {once, looped}, "", 1.0f);
+    model.init();
+    auto node = scene->newModel(model, ModelUsage::Projectile);
+    node->init();
+    EventLog log;
+    node->setAnimationEventListener(log);
+
+    node->playAnimation("once");
+    node->update(0.0f); // no time passed: nothing yet
+    EXPECT_TRUE(log.names.empty());
+    node->update(0.1f);
+    node->update(0.1f);
+    node->update(0.4f);
+    node->update(0.5f);
+    EXPECT_EQ((std::vector<std::string> {"start", "middle"}), log.names);
+
+    log.names.clear();
+    node->playAnimation("looped", nullptr, AnimationProperties::fromFlags(AnimationFlags::loop));
+    for (int i = 0; i < 20; ++i) {
+        node->update(0.1f); // two full loops
+    }
+    EXPECT_EQ((std::vector<std::string> {"start", "middle", "start", "middle"}), log.names);
 }

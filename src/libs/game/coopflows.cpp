@@ -313,7 +313,7 @@ void CoopSession::hostOpenContainer(uint32_t clientId, const std::shared_ptr<Obj
     auto &client = it->second;
     if (auto placeable = std::dynamic_pointer_cast<Placeable>(container)) {
         // What the container screen does on the host: OnOpen generates loot.
-        placeable->onOpen(actor);
+        placeable->openContainer(actor);
     }
     client.viewing = container->id();
     client.viewSent.clear();

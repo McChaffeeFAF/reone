@@ -602,7 +602,10 @@ void EmitterSceneNode::rearmSingle() {
 }
 
 void EmitterSceneNode::onAbsoluteTransformChanged() {
-    if (!interp::applied()) {
+    // Only apply()'s blend is a drawn-only transform. Presentation code that
+    // places the emitter's model itself (a visual effect following its
+    // target) moves it for real, also while other nodes are blended.
+    if (!interp::blending()) {
         _simAbsTransform = _absTransform;
     }
 }

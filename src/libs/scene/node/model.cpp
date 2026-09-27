@@ -517,9 +517,13 @@ void ModelSceneNode::updateAnimationChannel(AnimationChannel &channel, float dt)
         channel.transition = false;
     }
 
-    // Signal events between previous and current time
+    // Signal events between previous and current time. An event keyed at
+    // the very start (the effect models' "detonate" at 0) fires as the
+    // channel first moves off 0, and again each time a loop comes round.
+    bool fromStart = oldTime == 0.0f && channel.time > oldTime;
     for (auto &event : channel.anim->events()) {
-        if (event.time > oldTime && event.time <= channel.time) {
+        bool after = event.time > oldTime || (fromStart && event.time == 0.0f);
+        if (after && event.time <= channel.time) {
             signalEvent(event.name);
         }
     }

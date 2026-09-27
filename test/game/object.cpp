@@ -46,6 +46,9 @@
 #include "reone/game/gui/mainmenu.h"
 #include "reone/game/gui/conversation.h"
 #include "reone/game/gui/dialog.h"
+#include "reone/game/gui/selectoverlay.h"
+#include "reone/resource/k2merge.h"
+#include "reone/resource/strings.h"
 #include "reone/game/gui/hud.h"
 #include "reone/game/gui/statussummary.h"
 #include "reone/game/object/area.h"
@@ -7047,4 +7050,97 @@ TEST(HarnessMoveToObject, queues_move_to_object_with_run_and_distance) {
     ASSERT_TRUE(move);
     EXPECT_TRUE(move->isRun());
     EXPECT_FLOAT_EQ(1.0f, move->range());
+}
+
+void reone::game::TestGameModule::setDead(Object &object, bool dead) {
+    object._dead = dead;
+}
+
+TEST(ContainerLabel, empty_container_placeable_and_looted_body_carry_the_mark) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(makeBaseItemsTable()));
+    EXPECT_CALL(engine.resourceModule().textures(), get(_, _)).Times(AnyNumber());
+
+    auto footlocker = game.newPlaceable();
+    footlocker->setName("Footlocker");
+    footlocker->setHasInventory(true);
+    footlocker->addItem(makeItem(game, "g_i_medeqpmnt01", 0, 1));
+    EXPECT_EQ("Footlocker", containerlabel::title(*footlocker, "Empty"));
+
+    // Live: the mark shows as soon as the last item is taken.
+    auto thug = game.newCreature();
+    footlocker->moveDropableItemsTo(*thug);
+    EXPECT_TRUE(containerlabel::isEmptyContainer(*footlocker));
+    EXPECT_EQ("Footlocker (Empty)", containerlabel::title(*footlocker, "Empty"));
+
+    // A placeable with no inventory is not a container.
+    auto console2 = game.newPlaceable();
+    console2->setName("Computer Panel");
+    EXPECT_EQ("Computer Panel", containerlabel::title(*console2, "Empty"));
+
+    // Bodies: only the dead, and only once nothing dropable is left.
+    auto body = game.newCreature();
+    body->setName("Sith Soldier");
+    body->addItem(makeItem(game, "g_w_blstrpstl001", 0, 1));
+    EXPECT_EQ("Sith Soldier", containerlabel::title(*body, "Empty"));
+    TestGameModule::setDead(*body, true);
+    EXPECT_EQ("Sith Soldier", containerlabel::title(*body, "Empty"));
+    body->moveDropableItemsTo(*thug);
+    EXPECT_EQ("Sith Soldier (Empty)", containerlabel::title(*body, "Empty"));
+}
+
+namespace {
+
+class TableStrings : public IStrings {
+public:
+    std::map<int, std::string> texts;
+    std::string getText(int strRef) override {
+        auto it = texts.find(strRef);
+        return it != texts.end() ? it->second : std::string();
+    }
+    std::string getSound(int strRef) override { return ""; }
+};
+
+} // namespace
+
+TEST(ContainerLabel, empty_word_prefers_k2s_string_then_our_own) {
+    TableStrings strings;
+    // No K2 talk table: our own word.
+    EXPECT_EQ("Empty", containerlabel::emptyWord(strings, false));
+    // K2 is the game: its own strref.
+    strings.texts[containerlabel::kK2EmptyStrRef] = "Leer";
+    EXPECT_EQ("Leer", containerlabel::emptyWord(strings, true));
+    // K1 with the K2 install next to it: the K2 talk table's string, never
+    // K1's row of the same number.
+    EXPECT_EQ("Empty", containerlabel::emptyWord(strings, false));
+    strings.texts[toK2StrRef(containerlabel::kK2EmptyStrRef)] = "Vide";
+    EXPECT_EQ("Vide", containerlabel::emptyWord(strings, false));
+}
+
+TEST(Placeable, opening_a_container_keeps_the_lid_open_after_its_screen_closes) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+
+    auto player = game.newCreature();
+    auto footlocker = game.newPlaceable();
+    footlocker->setHasInventory(true);
+    EXPECT_EQ(0, footlocker->animationState());
+
+    footlocker->openContainer(player->id());
+    EXPECT_EQ(1, footlocker->animationState()); // AnimationState open (saved)
+    footlocker->signalClosed(player->id());
+    EXPECT_FALSE(footlocker->isOpen());
+    EXPECT_EQ(1, footlocker->animationState());
+
+    footlocker->playAnimation(AnimationType::PlaceableClose);
+    EXPECT_EQ(2, footlocker->animationState());
+    footlocker->playAnimation(AnimationType::PlaceableActivate);
+    EXPECT_EQ(4, footlocker->animationState());
+    footlocker->playAnimation(AnimationType::PlaceableDeactivate);
+    EXPECT_EQ(5, footlocker->animationState());
 }
