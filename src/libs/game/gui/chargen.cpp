@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/coopsession.h"
 #include "reone/game/gui/chargen.h"
 #include "reone/resource/k2merge.h"
 #include "reone/game/d20/prestige.h"
@@ -431,6 +432,16 @@ void CharacterGeneration::cancel() {
 
 void CharacterGeneration::finish() {
     if (_type == Type::LevelUp) {
+        if (auto *coop = _game.coop(); coop && coop->isClient()) {
+            // Co-op (design item 5): the host checks the choices and applies
+            // the level; the companion's sheet comes back with it.
+            if (auto member = levelUpMember()) {
+                coop->clientLevelUp(member->attributes(), _character.attributes,
+                                    static_cast<int>(_character.attributes.getEffectiveClass()));
+            }
+            _game.openInGame();
+            return;
+        }
         ClassType classType = _character.attributes.getEffectiveClass();
         std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(classType));
         _character.attributes.addClassLevels(clazz.get(), 1);

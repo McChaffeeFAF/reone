@@ -98,6 +98,7 @@ public:
 
     void onOpen(uint32_t triggererId);
     void runOnUsed(std::shared_ptr<Object> usedBy);
+    const std::string &getOnUsed() const { return _onUsed; }
     void runOnInvDisturbed(uint32_t triggerrer, InventoryDisturbType type, uint32_t item);
 
     /**

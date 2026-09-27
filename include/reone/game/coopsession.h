@@ -33,6 +33,8 @@ namespace game {
 
 class Area;
 class Creature;
+class CreatureAttributes;
+class Item;
 class Game;
 class Module;
 class Object;
@@ -218,6 +220,35 @@ public:
      */
     bool isPlayerControlled(uint32_t creatureId) const;
 
+    /** Host: a player's stand-in (design item 12): outside the party, driven by its player. */
+    bool isStandIn(uint32_t creatureId) const;
+
+    /**
+     * Host: a module snapshot (a save, or leaving the module) is about to be
+     * taken, and has been. In between, stand-ins are gone and scaled enemies
+     * carry their base hit points, so neither reaches the saved state.
+     */
+    void beginModuleSnapshot();
+    void endModuleSnapshot();
+
+    // Co-op completeness (coopinventory.cpp)
+
+    /** Host: a one-line bark on the host's HUD; clients show it too. */
+    void onBark(const std::string &text, float duration);
+    /** Host: hand a story terminal or console to a player, or take it back ("Hand over terminal"). */
+    bool handOver(uint32_t clientId, uint32_t objectId, bool on);
+
+    /** Client: the action bar used an item from the shared inventory. True when co-op handled it. */
+    bool clientUseItem(const std::shared_ptr<Item> &localItem, uint32_t targetHostId);
+    /** Client: the equipment screen put an item in a slot of the companion (null clears it). */
+    bool clientEquip(const std::shared_ptr<Item> &localItem, int slot);
+    /** Client: the host's sheet allows a level-up now (a level is due, within the host's level). */
+    bool clientMayLevelUp() const;
+    /** Client: the level-up screens finished: the host checks and applies the choices. */
+    bool clientLevelUp(const CreatureAttributes &before, const CreatureAttributes &after, int clazz);
+    /** Client: the host id of a local copy of a shared inventory item, 0 for none. */
+    uint32_t clientHostItemId(uint32_t localItemId) const;
+
     /**
      * Carry out the area's pending object removals now. Area::update does it
      * on the host; a client never updates its area, so it flushes them.
@@ -228,7 +259,9 @@ public:
 
     /** Send a command for the controlled creature. Returns its sequence number. */
     uint32_t submitCommand(net::Command command);
-    uint32_t controlledHostId() const { return _slot.status == net::SlotStatus::Assigned ? _slot.creatureId : 0; }
+    uint32_t controlledHostId() const {
+        return _slot.status == net::SlotStatus::Assigned || _slot.status == net::SlotStatus::StandIn ? _slot.creatureId : 0;
+    }
     /** Client: a host id from a host id or a tag of a replicated object. */
     uint32_t resolveHostId(const std::string &idOrTag) const;
     std::shared_ptr<Object> localObjectForHost(uint32_t hostId) const;
@@ -313,6 +346,18 @@ private:
         Approval approval {Approval::None};
         std::string approvalTag;  // the companion the prompt names
         std::string approvalName; // and its display name
+        // Stand-in (design item 12): the host id of this player's stand-in, 0
+        // while there is none, and its hit points when it last went away in
+        // this module visit (a conversation, a save), so a respawn keeps wounds.
+        uint32_t standIn {0};
+        int standInHp {0};
+        net::SlotAssign slotSent; // the slot as this client was last told it
+        bool slotSentValid {false};
+        // Completeness: the inventory and sheet this client was last sent,
+        // and the story terminals the host handed it.
+        std::vector<uint8_t> inventorySent;
+        std::vector<uint8_t> sheetSent;
+        std::set<uint32_t> handedOver;
     };
 
     struct Replica {
@@ -383,6 +428,15 @@ private:
     };
     std::vector<HostVfx> _hostVfx;
     uint32_t _nextVfxHandle {1};
+    // Stand-ins: stand-in id -> the solo character it copies
+    std::map<uint32_t, uint32_t> _standInSource;
+    std::string _standInPause; // why stand-ins are away now (status); empty when they may be out
+    struct SnapshotHp {
+        int base {0};
+        int current {0};
+    };
+    std::map<uint32_t, SnapshotHp> _snapshotHp;
+    bool _inModuleSnapshot {false};
 
     // Client
     enum class ClientState {
@@ -459,6 +513,20 @@ private:
     uint32_t _clientViewing {0}; // host id of the container this client has open
     std::map<uint32_t, uint32_t> _clientItems; // local item id -> host item id
     net::SlotStatus _lastSlotStatus {net::SlotStatus::Waiting};
+    uint32_t _lastSlotCreature {0};
+    uint32_t _standInSpawns {0};
+    // Completeness (client)
+    std::map<uint32_t, uint32_t> _invLocal; // local item id -> host item id
+    std::map<uint32_t, uint32_t> _invHost;  // host item id -> local item id
+    int32_t _inventoryCredits {0};
+    uint64_t _inventoryUpdates {0};
+    net::CharacterSheet _sheet;
+    bool _sheetValid {false};
+    uint64_t _sheetUpdates {0};
+    std::map<int, uint32_t> _equipHostIds; // slot -> host item id
+    uint64_t _barksReceived {0};
+    std::string _lastBark;
+    uint64_t _barksSent {0}; // host
     std::string _hostMovieName;
     std::string _lastNotice;
     std::deque<std::string> _notices;
@@ -491,6 +559,24 @@ private:
     void hostCheckClientExits();
     void hostUpdatePause();
     void hostUpdateScaling();
+    // Stand-ins (coopstandin.cpp)
+    uint32_t hostControlledId(const HostClient &client) const;
+    net::SlotAssign hostEffectiveSlot(const HostClient &client) const;
+    void hostSendSlot(HostClient &client, bool force);
+    void hostUpdateStandIns();
+    std::string hostStandInPause() const;
+    std::shared_ptr<Creature> hostSpawnStandIn(HostClient &client, const Creature &source, int index);
+    void hostDespawnStandIn(HostClient &client, bool remember);
+    std::shared_ptr<Object> clientSpawnStandIn(Replica &replica);
+    // Completeness (coopinventory.cpp)
+    net::CommandReject hostCompanionCommand(HostClient &client, const net::Command &command, bool &handled);
+    void hostSendInventories();
+    void hostSendSheets();
+    void hostUsePlaceable(HostClient &client, const std::shared_ptr<Creature> &actor, const std::shared_ptr<Object> &target);
+    void hostPromptHandOver(HostClient &client, const Object &object);
+    void clientHandleInventory(const net::SharedInventory &inventory);
+    void clientHandleSheet(const net::CharacterSheet &sheet);
+    void clientHandleBark(const net::Bark &bark);
     void hostNotice(HostClient &client, net::NoticeKind kind, const std::string &text);
     std::vector<CoopReadyCheck::Player> hostReadyPlayers() const;
     void clientHandleContainer(const net::ContainerView &view);

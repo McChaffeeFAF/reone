@@ -30,6 +30,8 @@
 #include "reone/resource/provider/dialogs.h"
 #include "reone/resource/provider/scripts.h"
 #include "reone/script/program.h"
+#include "reone/script/routine.h"
+#include "reone/script/routines.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
@@ -77,6 +79,33 @@ auto findItemSpell(const List &list, const std::string &which) {
 
 /** The item and the spell it casts, from the healing or attacking slot. */
 bool resolveItemSpell(const Creature &actor, const std::string &which,
+                      std::shared_ptr<Item> &item, std::shared_ptr<Spell> &spell);
+
+/**
+ * An item by its host id: the actor's own, or one in the shared party
+ * inventory (design item 4, Story Mode) for the party's creatures and the
+ * players' stand-ins. It must have an Activate Item power.
+ */
+bool resolveItemById(Game &game, const Creature &actor, uint32_t itemId, bool shared,
+                     std::shared_ptr<Item> &item, std::shared_ptr<Spell> &spell) {
+    item = game.getObjectById<Item>(itemId);
+    if (!item || !item->isRuntimeLive()) {
+        return false;
+    }
+    auto holds = [&item](const Object &owner) {
+        const auto &items = owner.items();
+        return std::find(items.begin(), items.end(), item) != items.end();
+    };
+    auto owner = game.party().actualPlayer();
+    if (!holds(actor) && !(shared && owner && holds(*owner))) {
+        return false;
+    }
+    auto type = item->activateSpell();
+    spell = type ? game.services().game.spells.get(*type) : nullptr;
+    return spell != nullptr;
+}
+
+bool resolveItemSpell(const Creature &actor, const std::string &which,
                       std::shared_ptr<Item> &item, std::shared_ptr<Spell> &spell) {
     if (which.empty()) {
         return false;
@@ -115,7 +144,8 @@ net::CommandReject validateCoopCommand(
     Game &game,
     const net::Command &command,
     uint32_t controlledId,
-    CoopCommandTargets &targets) {
+    CoopCommandTargets &targets,
+    bool standIn) {
 
     targets = CoopCommandTargets();
     if (controlledId == 0) {
@@ -131,7 +161,7 @@ net::CommandReject validateCoopCommand(
     auto &area = *module->area();
     auto actor = game.getObjectById<Creature>(controlledId);
     if (!actor || !actor->isRuntimeLive() || actor->isDead() || !inArea(area, *actor) ||
-        !game.party().isMember(*actor)) {
+        !(standIn || game.party().isMember(*actor))) {
         return CommandReject::ActorUnavailable;
     }
     if (!actor->isCommandable()) {
@@ -173,7 +203,7 @@ net::CommandReject validateCoopCommand(
             return reason;
         }
         auto creature = std::dynamic_pointer_cast<Creature>(targets.target);
-        if (!creature || creature == actor || creature->isDead() || game.party().isMember(*creature)) {
+        if (!creature || creature == actor || creature->isDead() || game.party().isMember(*creature) || creature->isPuppet()) {
             return CommandReject::TargetInvalid;
         }
         return CommandReject::None;
@@ -237,6 +267,13 @@ net::CommandReject validateCoopCommand(
             if (!placeable->conversation().empty()) {
                 return talk(*placeable);
             }
+            // A console with no conversation (the terminal design): its
+            // OnUsed script decides whether it is a story use.
+            if (placeable->isUsable() && !placeable->getOnUsed().empty()) {
+                targets.use = CoopUse::Placeable;
+                targets.story = coopScriptChangesStory(game, placeable->getOnUsed());
+                return CommandReject::None;
+            }
         }
         return CommandReject::NotSupported;
     }
@@ -244,7 +281,10 @@ net::CommandReject validateCoopCommand(
     case CommandType::UseItem: {
         std::shared_ptr<Item> item;
         std::shared_ptr<Spell> spell;
-        if (!resolveItemSpell(*actor, command.item, item, spell)) {
+        bool shared = standIn || game.party().isMember(*actor);
+        bool found = command.param > 0 ? resolveItemById(game, *actor, static_cast<uint32_t>(command.param), shared, item, spell)
+                                       : resolveItemSpell(*actor, command.item, item, spell);
+        if (!found) {
             return CommandReject::ItemUnavailable;
         }
         return resolveTarget(false);
@@ -349,7 +389,9 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
     case CommandType::UseItem: {
         std::shared_ptr<Item> item;
         std::shared_ptr<Spell> spell;
-        if (!resolveItemSpell(*actor, command.item, item, spell)) {
+        bool found = command.param > 0 ? resolveItemById(game, *actor, static_cast<uint32_t>(command.param), true, item, spell)
+                                       : resolveItemSpell(*actor, command.item, item, spell);
+        if (!found) {
             break;
         }
         std::shared_ptr<Object> target = targets.target ? targets.target : std::static_pointer_cast<Object>(actor);
@@ -447,6 +489,64 @@ bool coopDialogOffersStoreOrMinigame(Game &game, const std::string &dialogResRef
     }
     cache[key] = offers;
     return offers;
+}
+
+bool coopScriptChangesStory(Game &game, const std::string &script) {
+    // Script table routines that change what the story or the world holds.
+    // Reads (Get*, Is*), sounds, animations, camera and text do not.
+    static const std::set<std::string> changes {
+        "SetGlobalNumber", "SetGlobalBoolean", "SetGlobalString", "SetGlobalLocation", "SetGlobalFadeIn",
+        "SetLocalInt", "SetLocalFloat", "SetLocalString", "SetLocalObject", "SetLocalLocation",
+        "SetLocalNumber", "SetLocalBoolean", "DeleteLocalInt", "DeleteLocalFloat", "DeleteLocalString",
+        "CreateObject", "DestroyObject", "CreateItemOnObject", "GiveItem", "ActionGiveItem", "ActionTakeItem",
+        "ActionPickUpItem", "ActionPutDownItem", "ActionEquipItem", "ActionUnequipItem",
+        "GiveXPToCreature", "SetXP", "GiveGoldToCreature", "TakeGoldFromCreature",
+        "StartNewModule", "SetLocked", "ActionOpenDoor", "ActionCloseDoor", "ActionLockObject", "ActionUnlockObject",
+        "SetPlotFlag", "ChangeFaction", "ChangeToStandardFaction", "SetCommandable", "ApplyEffectToObject",
+        "ApplyEffectAtLocation", "AddJournalQuestEntry", "RemoveJournalQuestEntry", "AddPartyMember",
+        "RemovePartyMember", "RemoveFromParty", "SetPartyLeader", "AddAvailableNPCByTemplate",
+        "AddAvailableNPCByObject", "RemoveAvailableNPC", "SetNPCSelectability", "ShowPartySelectionGUI",
+        "ActionStartConversation", "BeginConversation", "ExecuteScript", "SignalEvent", "AssignCommand",
+        "SetTransitionTarget", "SetAreaUnescapable", "SetMapPinEnabled", "SetPlanetAvailable", "SetPlanetSelectable",
+        "AwardStealthXP", "SetTrapDisabled", "SetPlaceableIllumination", "ActionCastSpellAtObject",
+        "ActionCastSpellAtLocation", "ActionAttack", "SetIsDestroyable", "SetMinOneHP", "SetMaxHitPoints",
+        "ChangeObjectAppearance", "AddBonusForcePoints", "SetPlayerRestrictMode", "SetSoloMode", "PlayMovie",
+        "ShowGalaxyMap", "SetFacing", "JumpToLocation", "JumpToObject", "ActionJumpToObject", "ActionJumpToLocation"};
+    static std::map<std::string, bool> cache;
+    auto key = boost::to_lower_copy(script);
+    if (key.empty()) {
+        return false;
+    }
+    auto cached = cache.find(key);
+    if (cached != cache.end()) {
+        return cached->second;
+    }
+    bool story = false;
+    try {
+        auto program = game.services().resource.scripts.get(key);
+        if (!program) {
+            story = true; // unknown: the host keeps it
+        } else {
+            auto &routines = game.routines();
+            for (const auto &instruction : program->instructions()) {
+                if (instruction.type != script::InstructionType::ACTION) {
+                    continue;
+                }
+                if (instruction.routine < 0 || instruction.routine >= routines.getNumRoutines()) {
+                    story = true;
+                    break;
+                }
+                if (changes.count(routines.get(instruction.routine).name())) {
+                    story = true;
+                    break;
+                }
+            }
+        }
+    } catch (const std::exception &) {
+        story = true;
+    }
+    cache[key] = story;
+    return story;
 }
 
 bool CoopRateLimiter::allow(uint64_t tick, int tickRate, int perSecond) {

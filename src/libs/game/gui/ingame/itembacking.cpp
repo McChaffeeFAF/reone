@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/coopsession.h"
 #include "reone/game/gui/ingame/itembacking.h"
 #include "reone/game/di/services.h"
 #include "reone/game/equipmentoperation.h"
@@ -308,6 +309,13 @@ public:
         // Invalidate all selections before calling authority, including on failure.
         ++_revision;
         _items.clear();
+        if (auto *coop = _game.coop(); coop && coop->isClient()) {
+            // Co-op: the host is the authority. The request goes to it and
+            // the screen follows the sheet the host sends back.
+            coop->clientEquip(item, slot);
+            _result = EquipmentRequestResult {revision, EquipmentRequestOutcome::Unchanged};
+            return;
+        }
         auto outcome = applyEquipmentOperation(_game, *subject, *owner, item, slot);
         EquipmentRequestOutcome result;
         switch (outcome) {
