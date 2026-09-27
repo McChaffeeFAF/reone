@@ -256,6 +256,8 @@ public:
     // Free Mode (coopfree.cpp)
 
     bool freeMode() const { return _config.mode == "free"; }
+    /** Host: a container screen opened on the host (Free Mode keeps a copy of what it held for the guests). */
+    void onContainerOpened(const Object &container);
     /** Host test seam: a guest's credits. */
     bool setGuestCredits(uint32_t clientId, int credits);
     /** Host: every XP award the party gets goes to each guest too (design, "XP: mirrors the host"). */
@@ -393,6 +395,9 @@ private:
         std::vector<uint8_t> guestSent;
         uint64_t guestSyncTick {0};
         bool levelFloorChecked {false};
+        // Free Mode: the entries of each container's loot this guest took
+        // (its own copy: design, "Containers and bodies are instanced").
+        std::map<uint32_t, std::set<size_t>> lootTaken;
     };
 
     struct Replica {
@@ -472,6 +477,17 @@ private:
     };
     std::map<uint32_t, SnapshotHp> _snapshotHp;
     bool _inModuleSnapshot {false};
+    // Free Mode: each container's contents when a player first opened it,
+    // the copy every guest loots from.
+    struct LootEntry {
+        uint32_t item {0};
+        std::string resref;
+        std::string tag;
+        uint16_t stack {1};
+        bool plot {false};
+        bool credits {false};
+    };
+    std::map<uint32_t, std::vector<LootEntry>> _lootBaseline;
     // Free Mode, host: each guest's character by player name, kept current
     // from its creature, so it survives transitions, drops and rejoins.
     std::map<std::string, net::GuestCharacter> _guests;
@@ -634,6 +650,9 @@ private:
     void hostSendStore(HostClient &client, bool open);
     net::CommandReject hostStoreCommand(HostClient &client, const net::Command &command, bool &handled);
     void hostSendGuestInventory(HostClient &client);
+    void hostCaptureLoot(const Object &container);
+    std::vector<net::ContainerItem> hostContainerView(HostClient &client, const Object &container);
+    net::CommandReject hostGuestTake(HostClient &client, Object &container, Creature &actor, int32_t param);
     void clientHandleGuest(const net::GuestCharacter &guest);
     void clientHandleStore(const net::StoreView &view);
     void clientSaveGuest() const;

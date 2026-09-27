@@ -638,11 +638,13 @@ void CoopSession::hostDetectModuleChange() {
         client.standInHp = 0;
         client.guestId = 0;
         client.storeOpen = 0;
+        client.lootTaken.clear();
         // The client loads the new module: resend what its screens show.
         client.inventorySent.clear();
         client.sheetSent.clear();
     }
     _standInSource.clear();
+    _lootBaseline.clear();
     if (_ready.active()) {
         _ready.reset();
     }

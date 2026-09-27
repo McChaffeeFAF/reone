@@ -174,6 +174,9 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
         if (!actor || actor->isDead()) {
             return CommandReject::ActorUnavailable;
         }
+        if (freeMode() && client.guestId == actor->id()) {
+            return hostGuestTake(client, *container, *actor, command.param);
+        }
         // The loot goes into the shared party inventory (design item 4). The
         // host owns the contents: whoever's request arrives first gets the
         // item, a later request for it finds it gone.
@@ -323,7 +326,7 @@ void CoopSession::hostSendContainer(HostClient &client, bool open) {
     view.open = open;
     if (open) {
         if (auto container = _game.getObjectById(client.viewing)) {
-            view.items = containerItems(*container);
+            view.items = hostContainerView(client, *container);
         }
         client.viewSent = view.items;
     }
@@ -353,10 +356,132 @@ void CoopSession::hostUpdateContainers() {
             continue;
         }
         // Live: an item another player took disappears from every list.
-        if (!sameItems(containerItems(*container), client.viewSent)) {
+        if (!sameItems(hostContainerView(client, *container), client.viewSent)) {
             hostSendContainer(client, true);
         }
     }
+}
+
+// Free Mode loot: every guest loots its own copy of a container (design,
+// "Containers and bodies are instanced per player"). Plot items are real and
+// shared, and always go to the host (story scripts check the PC's
+// inventory). The host's own looting takes the real contents.
+
+namespace {
+
+constexpr uint32_t kVirtualLoot = 0x40000000;
+
+} // namespace
+
+void CoopSession::onContainerOpened(const Object &container) {
+    if (isHost() && freeMode()) {
+        hostCaptureLoot(container);
+    }
+}
+
+void CoopSession::hostCaptureLoot(const Object &container) {
+    if (_lootBaseline.count(container.id())) {
+        return;
+    }
+    auto &entries = _lootBaseline[container.id()];
+    for (const auto &item : container.items()) {
+        if (!item || !item->isDropable()) {
+            continue;
+        }
+        LootEntry entry;
+        entry.item = item->id();
+        entry.resref = boost::to_lower_copy(item->blueprintResRef());
+        entry.tag = item->tag().substr(0, kMaxStringBytes);
+        entry.stack = static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535));
+        entry.plot = item->plotFlag();
+        entry.credits = item->isCredits();
+        entries.push_back(std::move(entry));
+    }
+}
+
+std::vector<ContainerItem> CoopSession::hostContainerView(HostClient &client, const Object &container) {
+    if (!freeMode() || !client.guestId) {
+        return containerItems(container);
+    }
+    hostCaptureLoot(container);
+    std::vector<ContainerItem> result;
+    const auto &entries = _lootBaseline[container.id()];
+    const auto &taken = client.lootTaken[container.id()];
+    for (size_t i = 0; i < entries.size() && result.size() < kMaxContainerItems; ++i) {
+        const auto &entry = entries[i];
+        if (entry.resref.empty() || entry.resref.size() > 16 || taken.count(i)) {
+            continue;
+        }
+        if (entry.plot) {
+            // Shared: listed while the real item is still there.
+            bool there = std::any_of(container.items().begin(), container.items().end(), [&entry](const auto &item) {
+                return item && item->id() == entry.item;
+            });
+            if (there) {
+                result.push_back({entry.item, entry.resref, entry.tag, entry.stack});
+            }
+            continue;
+        }
+        result.push_back({kVirtualLoot + static_cast<uint32_t>(i), entry.resref, entry.tag, entry.stack});
+    }
+    return result;
+}
+
+CommandReject CoopSession::hostGuestTake(HostClient &client, Object &container, Creature &actor, int32_t param) {
+    std::vector<uint32_t> ids;
+    if (param == 0) {
+        for (const auto &item : hostContainerView(client, container)) {
+            ids.push_back(item.id);
+        }
+    } else {
+        ids.push_back(static_cast<uint32_t>(param));
+    }
+    auto &entries = _lootBaseline[container.id()];
+    auto &taken = client.lootTaken[container.id()];
+    auto record = _guests.find(client.name);
+    auto host = _game.party().player();
+    int count = 0;
+    for (uint32_t id : ids) {
+        if (id >= kVirtualLoot) {
+            size_t index = id - kVirtualLoot;
+            if (index >= entries.size() || taken.count(index) || entries[index].plot) {
+                continue;
+            }
+            const auto &entry = entries[index];
+            if (entry.credits) {
+                if (record != _guests.end()) {
+                    record->second.credits = std::min<int32_t>(record->second.credits + entry.stack, 10000000);
+                }
+            } else if (auto item = _game.newItemFromBlueprint(entry.resref)) {
+                item->setStackSize(entry.stack);
+                actor.addItem(item);
+            } else {
+                continue;
+            }
+            taken.insert(index);
+            ++count;
+            continue;
+        }
+        // A plot item: the real one, to the host (design, "Plot items always go to the host").
+        auto live = std::find_if(entries.begin(), entries.end(), [id](const LootEntry &entry) { return entry.item == id && entry.plot; });
+        if (live == entries.end() || !host || !container.moveDropableItemTo(id, *host)) {
+            continue;
+        }
+        taken.insert(static_cast<size_t>(live - entries.begin()));
+        ++count;
+        if (auto creature = dynamic_cast<Creature *>(&container)) {
+            creature->signalInventoryDisturbed(InventoryDisturbType::Removed, actor.id(), id);
+        }
+        if (auto placeable = dynamic_cast<Placeable *>(&container)) {
+            placeable->runOnInvDisturbed(actor.id(), InventoryDisturbType::Removed, script::kObjectInvalid);
+        }
+        info("Co-op: " + client.name + " found a plot item in " + container.tag() + "; it goes to the host");
+    }
+    if (count == 0) {
+        return CommandReject::ItemUnavailable;
+    }
+    info("Co-op: " + client.name + " took " + std::to_string(count) + " item(s) from their copy of " + container.tag());
+    return CommandReject::None;
 }
 
 // Ready check (design item 8)
