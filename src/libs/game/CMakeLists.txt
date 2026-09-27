@@ -22,6 +22,8 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/coopidmap.h
     ${GAME_INCLUDE_DIR}/coopreplication.h
     ${GAME_INCLUDE_DIR}/coopsession.h
+    ${GAME_INCLUDE_DIR}/coopprogress.h
+    ${GAME_INCLUDE_DIR}/coopstandin.h
     ${GAME_INCLUDE_DIR}/menupresentation.h
     ${GAME_INCLUDE_DIR}/menutheme.h
     ${GAME_INCLUDE_DIR}/action.h
@@ -687,7 +689,10 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/coopgame.cpp
     ${GAME_SOURCE_DIR}/coopidmap.cpp
     ${GAME_SOURCE_DIR}/coopreplication.cpp
-    ${GAME_SOURCE_DIR}/coopsession.cpp)
+    ${GAME_SOURCE_DIR}/coopsession.cpp
+    ${GAME_SOURCE_DIR}/coopinventory.cpp
+    ${GAME_SOURCE_DIR}/coopprogress.cpp
+    ${GAME_SOURCE_DIR}/coopstandin.cpp)
 
 add_library(game STATIC ${GAME_HEADERS} ${GAME_SOURCES} ${CLANG_FORMAT_PATH})
 set_target_properties(game PROPERTIES ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/lib)

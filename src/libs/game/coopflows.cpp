@@ -15,6 +15,7 @@
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/game.h"
+#include "reone/game/gui/hud.h"
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/game/gui/container.h"
 #include "reone/game/location.h"
@@ -101,8 +102,10 @@ bool CoopSession::showsPrompts() const {
 
 void CoopSession::bark(const std::string &text, float duration) {
     // The HUD owns the bubble; there is none before the first module loads.
+    // Straight to it: a session notice is this player's own, never a bark
+    // for the others.
     if (_game._hud) {
-        _game.setBarkBubbleText(text, duration);
+        _game._hud->barkBubble().setBarkText(text, duration);
     }
 }
 
@@ -160,7 +163,7 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
         }
         auto container = _game.getObjectById(client.viewing);
         auto player = _game.party().player();
-        auto actor = client.slot.status == SlotStatus::Assigned ? _game.getObjectById<Creature>(client.slot.creatureId) : nullptr;
+        auto actor = hostControlledId(client) ? _game.getObjectById<Creature>(hostControlledId(client)) : nullptr;
         if (!container || !container->isRuntimeLive() || !player) {
             return CommandReject::TargetInvalid;
         }
@@ -210,8 +213,8 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
         }
         auto container = _game.getObjectById(client.viewing);
         if (auto placeable = std::dynamic_pointer_cast<Placeable>(container)) {
-            if (client.slot.status == SlotStatus::Assigned) {
-                placeable->signalClosed(client.slot.creatureId);
+            if (uint32_t actor = hostControlledId(client)) {
+                placeable->signalClosed(actor);
             }
         }
         client.viewing = 0;
@@ -265,6 +268,9 @@ void CoopSession::hostCarryOutUse(HostClient &client, const Command &command, co
         actor->addAction(std::move(action));
         break;
     }
+    case CoopUse::Placeable:
+        hostUsePlaceable(client, actor, target);
+        break;
     case CoopUse::Transition: {
         auto door = std::dynamic_pointer_cast<Door>(target);
         if (!door) {
@@ -332,7 +338,7 @@ void CoopSession::hostUpdateContainers() {
             continue;
         }
         auto container = _game.getObjectById(client.viewing);
-        auto actor = client.slot.status == SlotStatus::Assigned ? _game.getObjectById<Creature>(client.slot.creatureId) : nullptr;
+        auto actor = hostControlledId(client) ? _game.getObjectById<Creature>(hostControlledId(client)) : nullptr;
         auto module = _game.module();
         bool gone = !container || !container->isRuntimeLive() || !isContainer(*container) || !actor || actor->isDead() ||
                     !module || !module->area() || glm::distance(glm::vec2(actor->position()), glm::vec2(container->position())) > kContainerReach;
@@ -504,11 +510,11 @@ void CoopSession::hostCheckClientExits() {
     }
     auto &area = *module->area();
     for (auto &[connection, client] : _clients) {
-        if (!client.welcomed || client.slot.status != SlotStatus::Assigned) {
+        if (!client.welcomed || !hostControlledId(client)) {
             client.insideExit = 0;
             continue;
         }
-        auto actor = _game.getObjectById<Creature>(client.slot.creatureId);
+        auto actor = _game.getObjectById<Creature>(hostControlledId(client));
         if (!actor || actor->isDead()) {
             client.insideExit = 0;
             continue;
@@ -622,7 +628,7 @@ void CoopSession::hostUpdateScaling() {
     auto &reputes = _game.services().game.reputes;
     for (auto &object : module->area()->getObjectsByType(ObjectType::Creature)) {
         auto creature = std::static_pointer_cast<Creature>(object);
-        if (creature->isDead() || !creature->isRuntimeLive() || _game.party().isMember(*creature)) {
+        if (creature->isDead() || !creature->isRuntimeLive() || _game.party().isMember(*creature) || isStandIn(creature->id())) {
             continue;
         }
         auto it = _scaled.find(creature->id());
@@ -652,7 +658,8 @@ void CoopSession::hostUpdateScaling() {
 }
 
 int CoopSession::scaleEnemyDamage(const Object *attacker, const Object &target, int amount) const {
-    if (!isHost() || amount <= 0 || !attacker || _scale.damage == 1.0f || !_game.party().isMember(target)) {
+    if (!isHost() || amount <= 0 || !attacker || _scale.damage == 1.0f ||
+        !(_game.party().isMember(target) || isStandIn(target.id()))) {
         return amount;
     }
     if (!_scaled.count(attacker->id())) {
@@ -824,6 +831,18 @@ void CoopSession::clientShowRejection(const CommandResult &result) {
         break;
     case CommandReject::ItemUnavailable:
         showNotice(NoticeKind::Refusal, "Someone else took it first");
+        break;
+    case CommandReject::NotHandedOver:
+        showNotice(NoticeKind::Refusal, "The host operates this: ask the host to hand it over");
+        break;
+    case CommandReject::EquipRejected:
+        showNotice(NoticeKind::Refusal, "That does not go there");
+        break;
+    case CommandReject::LevelUpUnavailable:
+        showNotice(NoticeKind::Refusal, "No level-up now: a companion never out-levels the host");
+        break;
+    case CommandReject::LevelUpInvalid:
+        showNotice(NoticeKind::Refusal, "The host could not apply that level-up");
         break;
     default:
         break;

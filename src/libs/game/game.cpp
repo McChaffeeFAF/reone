@@ -5752,6 +5752,10 @@ void Game::openLevelUp() {
 }
 
 void Game::openLevelUp(const std::shared_ptr<Creature> &member) {
+    if (_coop && _coop->isClient() && !_coop->clientMayLevelUp()) {
+        // Co-op: only the companion's own level, within the host's level.
+        return;
+    }
     if (!_charGen) {
         _charGen = tryLoadGUI<CharacterGeneration>();
     }
@@ -5920,6 +5924,10 @@ GameGUI *Game::getScreenGUI() const {
 }
 
 void Game::setBarkBubbleText(std::string text, float duration) {
+    if (_coop && _coop->isHost()) {
+        // Co-op: the host's barks show on every player's screen.
+        _coop->onBark(text, duration);
+    }
     _hud->barkBubble().setBarkText(text, duration);
 }
 

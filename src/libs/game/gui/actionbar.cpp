@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/coopsession.h"
 #include "reone/game/gui/actionbar.h"
 
 #include "reone/game/d20/forms.h"
@@ -142,6 +143,16 @@ void ActionBar::handleMouseButtonDown(ActionSlot &slot) {
     }
 
     ContextAction &ctxAction = slot.actions[slot.indexSelected];
+    if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        // A co-op client asks the host: an item from the shared inventory,
+        // or a power of its own creature. The host checks and carries it out.
+        if (ctxAction.type == ActionType::CastSpellAtObject && ctxAction.item) {
+            coop->clientUseItem(ctxAction.item, 0);
+        } else if (ctxAction.type == ActionType::CastSpellAtObject && ctxAction.spell) {
+            coop->submitRequest(net::CommandType::UsePower, coop->controlledHostId(), static_cast<int32_t>(ctxAction.spell->type));
+        }
+        return;
+    }
     if (ctxAction.type == ActionType::SetTrap) {
         // Mines are laid a metre ahead of the leader (eval/spec/c11_data.md).
         float facing = leader->getFacing();
@@ -189,7 +200,15 @@ void ActionBar::update() {
     if (!leader) {
         return;
     }
-    const ItemAttributes &itemAttrs = leader->itemAttributes();
+    // A co-op client's companion uses the shared party inventory, which the
+    // host's player character holds: its usable items are the ones listed.
+    const ItemAttributes *sharedAttrs = nullptr;
+    if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        if (auto holder = std::dynamic_pointer_cast<Creature>(_game.party().sharedInventoryReceiver(leader))) {
+            sharedAttrs = &holder->itemAttributes();
+        }
+    }
+    const ItemAttributes &itemAttrs = sharedAttrs ? *sharedAttrs : leader->itemAttributes();
 
     for (size_t i = 0; i < _slots.size(); ++i) {
         Slot &guiSlot = _slots[i];

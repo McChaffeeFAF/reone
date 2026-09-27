@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 The reone project contributors */
 
 #include "reone/game/game.h"
+#include "reone/game/coopsession.h"
 
 #include <algorithm>
 #include <chrono>
@@ -21,6 +22,35 @@
 
 namespace reone {
 namespace game {
+
+namespace {
+
+/**
+ * A co-op host's module snapshot leaves out what co-op adds to the world:
+ * stand-ins are removed and scaled enemies carry their base hit points while
+ * it is taken (CoopSession::beginModuleSnapshot). No session: nothing.
+ */
+class CoopSnapshotScope {
+public:
+    explicit CoopSnapshotScope(CoopSession *coop) :
+        _coop(coop) {
+        if (_coop) {
+            _coop->beginModuleSnapshot();
+        }
+    }
+    ~CoopSnapshotScope() { end(); }
+    void end() {
+        if (_coop) {
+            _coop->endModuleSnapshot();
+            _coop = nullptr;
+        }
+    }
+
+private:
+    CoopSession *_coop;
+};
+
+} // namespace
 
 ByteBuffer encodeSaveScreenshot(
     uint32_t width,
@@ -475,9 +505,11 @@ SaveResult Game::executeSave(SaveRequest request) {
         }
     }
 
+    CoopSnapshotScope coopScope(_coop.get()); // co-op: no stand-ins, base enemy hit points
     auto moduleResult = _saveSeams.captureModule
                             ? _saveSeams.captureModule(*this, _module->name())
                             : ModuleSnapshotBuilder(*this, _module->name()).build();
+    coopScope.end();
     if (!moduleResult) {
         return {SaveStatus::SnapshotFailure, SaveEligibilityReason::None,
                 SaveSlotPublishError::None, moduleResult.message};
@@ -546,9 +578,11 @@ Game::prepareCurrentModuleWorkingState() {
         error("Module transition has no committed save working state");
         return nullptr;
     }
+    CoopSnapshotScope coopScope(_coop.get()); // co-op: no stand-ins, base enemy hit points
     auto captured = _saveSeams.captureModule
                         ? _saveSeams.captureModule(*this, _module->name())
                         : ModuleSnapshotBuilder(*this, _module->name()).build();
+    coopScope.end();
     if (!captured) {
         error("Unable to snapshot source module for transition: " + captured.message);
         return nullptr;

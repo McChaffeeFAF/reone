@@ -69,16 +69,16 @@ bool validRejectReason(uint8_t value) {
 
 bool validSlotStatus(uint8_t value) {
     return value >= static_cast<uint8_t>(SlotStatus::Assigned) &&
-           value <= static_cast<uint8_t>(SlotStatus::Declined);
+           value <= static_cast<uint8_t>(SlotStatus::StandIn);
 }
 
 bool validCommandType(uint8_t value) {
     return value >= static_cast<uint8_t>(CommandType::MoveTo) &&
-           value <= static_cast<uint8_t>(CommandType::PickSlot);
+           value <= static_cast<uint8_t>(CommandType::LevelUp);
 }
 
 bool validCommandReject(uint8_t value) {
-    return value <= static_cast<uint8_t>(CommandReject::ContainerNotOpen);
+    return value <= static_cast<uint8_t>(CommandReject::NotHandedOver);
 }
 
 bool validEventKind(uint8_t value) {
@@ -364,6 +364,9 @@ bool isHostMessage(MessageType type) {
     case MessageType::ContainerView:
     case MessageType::ReadyCheck:
     case MessageType::Events:
+    case MessageType::SharedInventory:
+    case MessageType::CharacterSheet:
+    case MessageType::Bark:
         return true;
     default:
         return false;
@@ -375,7 +378,9 @@ std::optional<MessageType> peekType(const std::vector<uint8_t> &bytes) {
         return std::nullopt;
     }
     uint8_t value = bytes.front();
-    if (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events)) {
+    bool completeness = value >= static_cast<uint8_t>(MessageType::SharedInventory) &&
+                        value <= static_cast<uint8_t>(MessageType::Bark);
+    if (!completeness && (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
         return std::nullopt;
     }
     return static_cast<MessageType>(value);
@@ -413,6 +418,12 @@ const char *messageTypeName(MessageType type) {
         return "snapshot_ack";
     case MessageType::Events:
         return "events";
+    case MessageType::SharedInventory:
+        return "shared_inventory";
+    case MessageType::CharacterSheet:
+        return "character_sheet";
+    case MessageType::Bark:
+        return "bark";
     }
     return "unknown";
 }
@@ -451,6 +462,8 @@ const char *slotStatusName(SlotStatus status) {
         return "released";
     case SlotStatus::Declined:
         return "declined";
+    case SlotStatus::StandIn:
+        return "standin";
     }
     return "unknown";
 }
@@ -485,6 +498,10 @@ const char *commandTypeName(CommandType type) {
         return "close_container";
     case CommandType::PickSlot:
         return "pick_slot";
+    case CommandType::Equip:
+        return "equip";
+    case CommandType::LevelUp:
+        return "level_up";
     }
     return "unknown";
 }
@@ -533,6 +550,14 @@ const char *commandRejectName(CommandReject reason) {
         return "host_only_transitions";
     case CommandReject::ContainerNotOpen:
         return "container_not_open";
+    case CommandReject::LevelUpUnavailable:
+        return "level_up_unavailable";
+    case CommandReject::LevelUpInvalid:
+        return "level_up_invalid";
+    case CommandReject::EquipRejected:
+        return "equip_rejected";
+    case CommandReject::NotHandedOver:
+        return "not_handed_over";
     }
     return "unknown";
 }
@@ -1255,6 +1280,164 @@ void mergeWorld(WorldState &dst, const WorldState &src, uint16_t mask) {
         dst.paused = src.paused;
         dst.pausedBy = src.pausedBy;
     }
+}
+
+// Co-op completeness: shared inventory, character sheet, bark
+
+std::vector<uint8_t> encode(const SharedInventory &m) {
+    auto w = begin(MessageType::SharedInventory);
+    w.u32(m.owner);
+    w.i32(m.credits);
+    w.u16(static_cast<uint16_t>(m.items.size()));
+    for (const auto &item : m.items) {
+        w.u32(item.id);
+        w.str(item.resref);
+        w.u16(item.stack);
+        w.u8(item.flags);
+    }
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, SharedInventory &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::SharedInventory)) {
+        return false;
+    }
+    out.owner = r.u32();
+    out.credits = r.i32();
+    uint16_t count = r.u16();
+    if (!r.ok() || count > kMaxInventoryItems || out.credits < 0) {
+        return false;
+    }
+    out.items.clear();
+    for (uint16_t i = 0; i < count; ++i) {
+        InventoryItem item;
+        item.id = r.u32();
+        item.resref = r.str();
+        item.stack = r.u16();
+        item.flags = r.u8();
+        if (!r.ok() || item.id == 0 || item.stack == 0 || !validResRef(item.resref) || (item.flags & ~kInventoryUsable)) {
+            return false;
+        }
+        out.items.push_back(std::move(item));
+    }
+    return finish(r);
+}
+
+std::vector<uint8_t> encode(const CharacterSheet &m) {
+    auto w = begin(MessageType::CharacterSheet);
+    w.u32(m.creature);
+    w.i32(m.xp);
+    w.boolean(m.levelUp);
+    w.u8(static_cast<uint8_t>(m.classes.size()));
+    for (const auto &entry : m.classes) {
+        w.i16(entry.clazz);
+        w.i16(entry.level);
+    }
+    for (uint8_t value : m.abilities) {
+        w.u8(value);
+    }
+    for (uint8_t value : m.skills) {
+        w.u8(value);
+    }
+    w.u16(static_cast<uint16_t>(m.feats.size()));
+    for (uint16_t feat : m.feats) {
+        w.u16(feat);
+    }
+    w.u16(static_cast<uint16_t>(m.spells.size()));
+    for (uint16_t spell : m.spells) {
+        w.u16(spell);
+    }
+    w.i16(m.baseHp);
+    w.i16(m.baseFp);
+    w.u8(static_cast<uint8_t>(m.equipment.size()));
+    for (const auto &entry : m.equipment) {
+        w.u8(entry.slot);
+        w.u32(entry.id);
+        w.str(entry.resref);
+    }
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, CharacterSheet &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::CharacterSheet)) {
+        return false;
+    }
+    out = CharacterSheet();
+    out.creature = r.u32();
+    out.xp = r.i32();
+    out.levelUp = r.boolean();
+    uint8_t classes = r.u8();
+    if (!r.ok() || out.creature == 0 || out.xp < 0 || classes > 3) {
+        return false;
+    }
+    for (uint8_t i = 0; i < classes; ++i) {
+        SheetClass entry;
+        entry.clazz = r.i16();
+        entry.level = r.i16();
+        if (!r.ok() || entry.clazz < 0 || entry.level < 0 || entry.level > 60) {
+            return false;
+        }
+        out.classes.push_back(entry);
+    }
+    for (auto &value : out.abilities) {
+        value = r.u8();
+    }
+    for (auto &value : out.skills) {
+        value = r.u8();
+    }
+    uint16_t feats = r.u16();
+    if (!r.ok() || feats > kMaxSheetEntries) {
+        return false;
+    }
+    for (uint16_t i = 0; i < feats; ++i) {
+        out.feats.push_back(r.u16());
+    }
+    uint16_t spells = r.u16();
+    if (!r.ok() || spells > kMaxSheetEntries) {
+        return false;
+    }
+    for (uint16_t i = 0; i < spells; ++i) {
+        out.spells.push_back(r.u16());
+    }
+    out.baseHp = r.i16();
+    out.baseFp = r.i16();
+    uint8_t equipment = r.u8();
+    if (!r.ok() || equipment > kMaxSheetEquipment) {
+        return false;
+    }
+    for (uint8_t i = 0; i < equipment; ++i) {
+        SheetEquipment entry;
+        entry.slot = r.u8();
+        entry.id = r.u32();
+        entry.resref = r.str();
+        if (!r.ok() || entry.slot > 30 || entry.id == 0 || !validResRef(entry.resref)) {
+            return false;
+        }
+        out.equipment.push_back(std::move(entry));
+    }
+    return finish(r);
+}
+
+std::vector<uint8_t> encode(const Bark &m) {
+    auto w = begin(MessageType::Bark);
+    w.str(m.text);
+    w.f32(m.duration);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, Bark &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::Bark)) {
+        return false;
+    }
+    out.text = r.str();
+    out.duration = r.f32();
+    if (!r.ok() || !validText(out.text) || !std::isfinite(out.duration) || out.duration < 0.0f || out.duration > 600.0f) {
+        return false;
+    }
+    return finish(r);
 }
 
 } // namespace net

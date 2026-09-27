@@ -21,6 +21,7 @@
 #include "reone/game/d20/spells.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/party.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
@@ -133,7 +134,17 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
 
         bool lastItem = false;
         if (!_cheat && _item && _item.value()->activateSpellCost()) {
-            if (!caster.removeItem(_item.value(), lastItem)) {
+            bool removed = caster.removeItem(_item.value(), lastItem);
+            if (!removed) {
+                // Co-op: a companion or stand-in a client drives uses an
+                // item from the shared party inventory, which the player
+                // character holds. Single-player is unchanged.
+                auto owner = _game.party().actualPlayer();
+                if (_game.coop() && owner && owner.get() != &caster && _item.value()->owner() == owner->id()) {
+                    removed = owner->removeItem(_item.value(), lastItem);
+                }
+            }
+            if (!removed) {
                 // Ran out of items since this action was enqueued. This may happen
                 // in case of shared inventory (not implemented yet).
                 //

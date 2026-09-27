@@ -12,6 +12,8 @@
 #include "reone/game/coopidmap.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopsession.h"
+#include "reone/game/coopprogress.h"
+#include "reone/game/coopstandin.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -907,4 +909,390 @@ TEST_F(CoopSessionTest, a_declined_player_is_told_and_let_go) {
     ASSERT_EQ(1u, rejects.size());
     EXPECT_EQ(net::RejectReason::Declined, rejects[0].reason);
     EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+}
+
+// Stand-ins (design item 12, eval/spec/coop_standins.md)
+
+TEST(CoopStandIn, rules_come_from_the_section_table) {
+    EXPECT_EQ(CoopStandInRule::Play, coopStandInRule("end_m01ab"));
+    EXPECT_EQ(CoopStandInRule::Play, coopStandInRule("lev_m40ac"));
+    EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("sta_m45ac"));
+    EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("UNK_M44AC"));
+    EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("stunt_34"));
+    EXPECT_EQ(CoopStandInRule::Play, coopStandInRule("stunt"));
+    EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("tar_m02ae"));
+}
+
+TEST(CoopStandIn, the_template_field_round_trips_and_refuses_junk) {
+    auto resref = coopStandInResRef(91, 1, 7);
+    int appearance = 0;
+    int gender = 0;
+    uint32_t source = 0;
+    ASSERT_TRUE(parseCoopStandInResRef(resref, appearance, gender, source));
+    EXPECT_EQ(91, appearance);
+    EXPECT_EQ(1, gender);
+    EXPECT_EQ(7u, source);
+    for (const char *junk : {"@standin:", "@standin:1:2", "@standin:1:2:3:4", "@standin:-1:0:3", "@standin:1:9:3",
+                             "@standin:1:0:0", "@standin:x:0:3", "@appearance:4", "p_carth"}) {
+        EXPECT_FALSE(parseCoopStandInResRef(junk, appearance, gender, source)) << junk;
+    }
+}
+
+TEST(CoopStandIn, places_behind_and_beside_never_ahead) {
+    for (int index = 0; index < 4; ++index) {
+        auto offsets = coopStandInOffsets(0.0f, index); // facing +x
+        ASSERT_FALSE(offsets.empty());
+        EXPECT_LT(offsets.front().x, 0.0f) << "the first choice is behind";
+        for (const auto &offset : offsets) {
+            EXPECT_LE(offset.x, 0.01f);
+            EXPECT_GT(glm::length(offset), 1.0f);
+        }
+    }
+    // Two players stand on opposite sides.
+    EXPECT_LT(coopStandInOffsets(0.0f, 0).front().y * coopStandInOffsets(0.0f, 1).front().y, 0.0f);
+}
+
+class CoopStandInSessionTest : public CoopSessionTest {
+protected:
+    void join() {
+        _client.send(hello());
+        exchange();
+        net::SlotRequest request;
+        _client.send(request);
+        exchange();
+    }
+
+    uint32_t standInId() const {
+        auto status = _session->statusJson();
+        const auto &clients = status.at("clients").as_array();
+        if (clients.empty() || clients[0].as_object().at("standIn").is_null()) {
+            return 0;
+        }
+        return static_cast<uint32_t>(clients[0].as_object().at("standIn").as_object().at("id").to_number<int64_t>());
+    }
+
+    std::vector<net::SlotAssign> slots() { return _client.take<net::SlotAssign>(net::MessageType::SlotAssign); }
+};
+
+TEST_F(CoopStandInSessionTest, a_player_with_no_companion_plays_a_stand_in_outside_the_party) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    _client.inbox.clear();
+    tick();
+    uint32_t id = standInId();
+    ASSERT_NE(0u, id) << boost::json::serialize(_session->statusJson());
+    auto standIn = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(standIn);
+    EXPECT_FALSE(_game->party().isMember(*standIn)) << "party counts still see the solo character";
+    EXPECT_EQ(1, _game->party().getSize());
+    EXPECT_TRUE(standIn->isPuppet());
+    EXPECT_TRUE(_session->isStandIn(id));
+    EXPECT_TRUE(_session->isPlayerControlled(id));
+    EXPECT_EQ(30, standIn->maxHitPoints());
+    EXPECT_LT(glm::distance(standIn->position(), _player->position()), 3.0f);
+    EXPECT_GT(glm::distance(standIn->position(), _player->position()), 0.5f);
+    auto sent = slots();
+    ASSERT_EQ(1u, sent.size());
+    EXPECT_EQ(net::SlotStatus::StandIn, sent[0].status);
+    EXPECT_EQ(id, sent[0].creatureId);
+
+    // Its player drives it with ordinary, validated commands.
+    net::Command move;
+    move.seq = 1;
+    move.type = net::CommandType::MoveTo;
+    move.actor = id;
+    move.point = {-3.0f, 2.0f, 0.0f};
+    _client.send(move);
+    _session->pollNetwork();
+    _client.inbox.clear();
+    tick();
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    EXPECT_TRUE(results[0].accepted);
+    ASSERT_FALSE(standIn->actions().empty());
+    EXPECT_EQ(ActionType::MoveToLocation, standIn->actions().front()->type());
+}
+
+TEST_F(CoopStandInSessionTest, a_stand_in_leaves_for_conversations_and_comes_back_with_its_wounds) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    tick();
+    uint32_t first = standInId();
+    ASSERT_NE(0u, first);
+    _game->getObjectById<Creature>(first)->setCurrentHitPoints(12);
+
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    _client.inbox.clear();
+    tick();
+    EXPECT_EQ(0u, standInId());
+    EXPECT_FALSE(_game->getObjectById(first)) << "gone from the world, not hidden";
+    auto sent = slots();
+    ASSERT_EQ(1u, sent.size());
+    EXPECT_NE(net::SlotStatus::StandIn, sent[0].status);
+    EXPECT_EQ("conversation", std::string(_session->statusJson().at("standIns").as_object().at("pause").as_string()));
+
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    tick();
+    uint32_t second = standInId();
+    ASSERT_NE(0u, second);
+    auto standIn = _game->getObjectById<Creature>(second);
+    ASSERT_TRUE(standIn);
+    EXPECT_EQ(12, standIn->currentHitPoints());
+    EXPECT_LT(glm::distance(standIn->position(), _player->position()), 3.0f);
+}
+
+TEST_F(CoopStandInSessionTest, a_free_companion_replaces_the_stand_in) {
+    join();
+    tick();
+    uint32_t id = standInId();
+    ASSERT_NE(0u, id);
+    traskJoins();
+    _client.inbox.clear();
+    tick();
+    EXPECT_EQ(0u, standInId());
+    EXPECT_FALSE(_game->getObjectById(id));
+    auto sent = slots();
+    ASSERT_EQ(1u, sent.size());
+    EXPECT_EQ(net::SlotStatus::Assigned, sent[0].status);
+    EXPECT_EQ(_trask->id(), sent[0].creatureId);
+}
+
+TEST_F(CoopStandInSessionTest, solo_mode_and_a_dropped_player_leave_no_stand_in) {
+    _game->party().setSoloMode(true);
+    join();
+    tick();
+    EXPECT_EQ(0u, standInId());
+    EXPECT_EQ("solo_mode", std::string(_session->statusJson().at("standIns").as_object().at("pause").as_string()));
+    _game->party().setSoloMode(false);
+    tick();
+    uint32_t id = standInId();
+    ASSERT_NE(0u, id);
+    _client.transport->close(_client.connection, "gone");
+    exchange();
+    tick();
+    EXPECT_FALSE(_game->getObjectById(id));
+    EXPECT_FALSE(_session->isStandIn(id));
+}
+
+TEST_F(CoopStandInSessionTest, module_snapshots_see_no_stand_in_and_base_enemy_hit_points) {
+    _sith->setMaxHitPoints(20);
+    _sith->setCurrentHitPoints(20);
+    join();
+    tick();
+    uint32_t id = standInId();
+    ASSERT_NE(0u, id);
+    int scaledMax = _sith->maxHitPoints();
+    _sith->setCurrentHitPoints(scaledMax - 3);
+
+    _session->beginModuleSnapshot();
+    EXPECT_FALSE(_game->getObjectById(id)) << "a save never holds a stand-in";
+    EXPECT_EQ(20, _sith->maxHitPoints());
+    if (scaledMax != 20) {
+        EXPECT_LT(_sith->currentHitPoints(), 20);
+    }
+    _session->endModuleSnapshot();
+    EXPECT_EQ(scaledMax, _sith->maxHitPoints());
+    EXPECT_EQ(scaledMax - 3, _sith->currentHitPoints());
+    tick();
+    EXPECT_NE(0u, standInId()) << "back beside the solo character after the save";
+}
+
+TEST_F(CoopStandInSessionTest, enemy_damage_to_a_stand_in_is_scaled_like_the_partys) {
+    _sith->setMaxHitPoints(20);
+    _sith->setCurrentHitPoints(20);
+    join();
+    tick();
+    auto standIn = _game->getObjectById<Creature>(standInId());
+    ASSERT_TRUE(standIn);
+    int toStandIn = _session->scaleEnemyDamage(_sith.get(), *standIn, 20);
+    int toPlayer = _session->scaleEnemyDamage(_sith.get(), *_player, 20);
+    EXPECT_EQ(toPlayer, toStandIn);
+}
+
+// Co-op completeness: shared inventory, character sheet, barks, level-up, equipment
+
+TEST(CoopCompleteness, inventory_sheet_and_bark_round_trip) {
+    net::SharedInventory inventory;
+    inventory.owner = 1;
+    inventory.credits = 250;
+    inventory.items.push_back({42, "g_i_medeqpmnt01", 3, net::kInventoryUsable});
+    inventory.items.push_back({43, "g_a_clothes01", 1, 0});
+    net::SharedInventory inventoryBack;
+    ASSERT_TRUE(net::decode(net::encode(inventory), inventoryBack));
+    ASSERT_EQ(2u, inventoryBack.items.size());
+    EXPECT_EQ(42u, inventoryBack.items[0].id);
+    EXPECT_EQ(3, inventoryBack.items[0].stack);
+    EXPECT_EQ(net::kInventoryUsable, inventoryBack.items[0].flags);
+    EXPECT_EQ(250, inventoryBack.credits);
+
+    net::CharacterSheet sheet;
+    sheet.creature = 342;
+    sheet.xp = 1500;
+    sheet.levelUp = true;
+    sheet.classes.push_back({2, 3});
+    sheet.abilities[0] = 14;
+    sheet.skills[6] = 4;
+    sheet.feats = {1, 2, 3};
+    sheet.spells = {7};
+    sheet.baseHp = 30;
+    sheet.equipment.push_back({4, 99, "g_w_blstrpstl001"});
+    net::CharacterSheet sheetBack;
+    ASSERT_TRUE(net::decode(net::encode(sheet), sheetBack));
+    EXPECT_EQ(342u, sheetBack.creature);
+    EXPECT_TRUE(sheetBack.levelUp);
+    ASSERT_EQ(1u, sheetBack.classes.size());
+    EXPECT_EQ(3, sheetBack.classes[0].level);
+    EXPECT_EQ(14, sheetBack.abilities[0]);
+    EXPECT_EQ(4, sheetBack.skills[6]);
+    EXPECT_EQ(3u, sheetBack.feats.size());
+    ASSERT_EQ(1u, sheetBack.equipment.size());
+    EXPECT_EQ("g_w_blstrpstl001", sheetBack.equipment[0].resref);
+
+    net::Bark bark {"Die, Republic dog!", 4.0f};
+    net::Bark barkBack;
+    ASSERT_TRUE(net::decode(net::encode(bark), barkBack));
+    EXPECT_EQ(bark.text, barkBack.text);
+    EXPECT_FLOAT_EQ(4.0f, barkBack.duration);
+    EXPECT_EQ(net::MessageType::Bark, *net::peekType(net::encode(bark)));
+    EXPECT_TRUE(net::isHostMessage(net::MessageType::SharedInventory));
+    EXPECT_FALSE(net::isClientMessage(net::MessageType::CharacterSheet));
+}
+
+TEST(CoopCompleteness, decoders_refuse_what_a_host_never_sends) {
+    net::SharedInventory inventory;
+    inventory.items.push_back({42, "bad resref!", 1, 0});
+    net::SharedInventory inventoryBack;
+    EXPECT_FALSE(net::decode(net::encode(inventory), inventoryBack));
+    inventory.items[0] = {42, "g_i_medeqpmnt01", 1, 0x80};
+    EXPECT_FALSE(net::decode(net::encode(inventory), inventoryBack)) << "unknown flags";
+    inventory.items[0] = {0, "g_i_medeqpmnt01", 1, 0};
+    EXPECT_FALSE(net::decode(net::encode(inventory), inventoryBack)) << "no id";
+
+    net::CharacterSheet sheet;
+    sheet.creature = 1;
+    sheet.xp = -5;
+    net::CharacterSheet sheetBack;
+    EXPECT_FALSE(net::decode(net::encode(sheet), sheetBack));
+    sheet.xp = 0;
+    sheet.classes = {{1, 1}, {2, 1}, {3, 1}, {4, 1}};
+    EXPECT_FALSE(net::decode(net::encode(sheet), sheetBack)) << "four classes";
+
+    net::Bark bark {"ok", 1.0e9f};
+    net::Bark barkBack;
+    EXPECT_FALSE(net::decode(net::encode(bark), barkBack));
+    auto truncated = net::encode(net::Bark {"line", 2.0f});
+    truncated.pop_back();
+    EXPECT_FALSE(net::decode(truncated, barkBack));
+}
+
+TEST(CoopCompleteness, level_up_choices_round_trip_and_refuse_junk) {
+    CoopLevelUpChoice choice;
+    choice.clazz = 2;
+    choice.ability = 3;
+    choice.skills = {{0, 1}, {6, 2}};
+    choice.feats = {12, 40};
+    choice.powers = {5};
+    auto text = encodeCoopLevelUp(choice);
+    CoopLevelUpChoice back;
+    ASSERT_TRUE(decodeCoopLevelUp(text, back)) << text;
+    EXPECT_TRUE(back == choice);
+    CoopLevelUpChoice none;
+    none.clazz = 1;
+    ASSERT_TRUE(decodeCoopLevelUp(encodeCoopLevelUp(none), back));
+    EXPECT_TRUE(back == none);
+    for (const char *junk : {"", "c2", "c2|a0|s|f|", "c2|a7|s|f|p", "c2|a0|s9:1|f|p", "c2|a0|s1:0|f|p", "c2|a0|s1:1,1:1|f|p",
+                             "c2|a0|s|fx|p", "c2|a0|s|f1,2,3,4,5,6,7,8,9,10,11,12,13|p", "c-1|a0|s|f|p"}) {
+        EXPECT_FALSE(decodeCoopLevelUp(junk, back)) << junk;
+    }
+}
+
+TEST_F(CoopStandInSessionTest, the_client_s_companion_orders_are_checked_on_the_host) {
+    traskJoins();
+    join();
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    uint32_t seq = 1;
+    auto send = [&](net::CommandType type, int32_t param, const std::string &item) {
+        net::Command command;
+        command.seq = seq++;
+        command.type = type;
+        command.actor = _trask->id();
+        command.param = param;
+        command.item = item;
+        _client.send(command);
+    };
+    send(net::CommandType::Equip, 0, "99");          // no such slot
+    send(net::CommandType::Equip, 123456, "4");      // not in the shared inventory
+    send(net::CommandType::Equip, 0, "4");           // nothing to clear
+    send(net::CommandType::LevelUp, 0, "c1|a-1|s|f|p"); // no XP for a level
+    send(net::CommandType::LevelUp, 0, "not a level");
+    send(net::CommandType::UseItem, 123456, "g_i_medeqpmnt01"); // not the party's
+    _session->pollNetwork();
+    _client.inbox.clear();
+    tick();
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(6u, results.size());
+    EXPECT_EQ(net::CommandReject::TargetInvalid, results[0].reason);
+    EXPECT_EQ(net::CommandReject::ItemUnavailable, results[1].reason);
+    EXPECT_EQ(net::CommandReject::ItemUnavailable, results[2].reason);
+    EXPECT_EQ(net::CommandReject::LevelUpUnavailable, results[3].reason);
+    EXPECT_EQ(net::CommandReject::LevelUpInvalid, results[4].reason);
+    EXPECT_EQ(net::CommandReject::ItemUnavailable, results[5].reason);
+}
+
+TEST_F(CoopStandInSessionTest, a_stand_in_has_no_equipment_or_level_of_its_own_to_change) {
+    join();
+    tick();
+    uint32_t id = standInId();
+    ASSERT_NE(0u, id);
+    net::Command command;
+    command.seq = 1;
+    command.type = net::CommandType::LevelUp;
+    command.actor = id;
+    command.item = "c1|a-1|s|f|p";
+    _client.send(command);
+    _session->pollNetwork();
+    _client.inbox.clear();
+    tick();
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    EXPECT_EQ(net::CommandReject::NotSupported, results[0].reason);
+}
+
+TEST_F(CoopStandInSessionTest, the_shared_inventory_and_the_companion_sheet_reach_the_client) {
+    traskJoins();
+    _player->addItem("g_i_medeqpmnt01", 2);
+    join();
+    _client.inbox.clear();
+    tick();
+    auto inventories = _client.take<net::SharedInventory>(net::MessageType::SharedInventory);
+    auto sheets = _client.take<net::CharacterSheet>(net::MessageType::CharacterSheet);
+    // The fixture's items have no template file; what matters is that the
+    // host tells the client its companion's sheet, and says it only again
+    // when something changes.
+    ASSERT_EQ(1u, sheets.size());
+    EXPECT_EQ(_trask->id(), sheets[0].creature);
+    EXPECT_FALSE(sheets[0].levelUp);
+    EXPECT_LE(inventories.size(), 1u);
+    _client.inbox.clear();
+    tick();
+    EXPECT_TRUE(_client.take<net::CharacterSheet>(net::MessageType::CharacterSheet).empty());
+    EXPECT_TRUE(_client.take<net::SharedInventory>(net::MessageType::SharedInventory).empty());
+}
+
+TEST_F(CoopStandInSessionTest, host_barks_go_to_every_client) {
+    join();
+    _client.inbox.clear();
+    _session->onBark("Halt!", 3.0f);
+    exchange();
+    auto barks = _client.take<net::Bark>(net::MessageType::Bark);
+    ASSERT_EQ(1u, barks.size());
+    EXPECT_EQ("Halt!", barks[0].text);
+}
+
+TEST_F(CoopNetTest, a_console_script_that_cannot_be_read_counts_as_story) {
+    EXPECT_TRUE(coopScriptChangesStory(*_game, "k_no_such_script"));
+    EXPECT_FALSE(coopScriptChangesStory(*_game, ""));
 }

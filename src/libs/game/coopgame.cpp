@@ -18,7 +18,9 @@
 #include "reone/game/gui/ingame.h"
 #include "reone/game/gui/ingame/options.h"
 #include "reone/game/gui/mainmenu.h"
+#include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
 #include "reone/game/script/runner.h"
@@ -474,6 +476,85 @@ void Game::initCoopConsole() {
         }
         uint32_t seq = clientSession().submitRequest(net::CommandType::PickSlot, 0, 0, std::string(*args[1]));
         _console.printLine("coop pick seq=" + std::to_string(seq));
+    });
+    // Co-op completeness: the client's own inventory, equipment and level-up,
+    // through the same calls its action bar, equipment and level-up screens make.
+    auto sharedItem = [this](const std::string &which) -> std::shared_ptr<Item> {
+        auto player = _party.player();
+        if (!player) {
+            return nullptr;
+        }
+        for (const auto &item : player->items()) {
+            if (item && (boost::iequals(item->blueprintResRef(), which) || boost::iequals(item->tag(), which))) {
+                return item;
+            }
+        }
+        return nullptr;
+    };
+    _console.registerCommand("coopuseitem", "co-op client: use a shared inventory item as the action bar does: coopuseitem <template|tag> [host id|tag]", [=](const ConsoleArgs &args) {
+        if (args.size() < 2) {
+            throw std::runtime_error("Usage: coopuseitem <item> [target]");
+        }
+        auto &session = clientSession();
+        auto item = sharedItem(std::string(*args[1]));
+        if (!item) {
+            throw std::runtime_error("no shared inventory item " + std::string(*args[1]));
+        }
+        uint32_t targetId = args.size() > 2 ? target(args, 2) : 0;
+        session.clientUseItem(item, targetId);
+        _console.printLine("coop use_item host_item=" + std::to_string(session.clientHostItemId(item->id())));
+    });
+    _console.registerCommand("coopequip", "co-op client: equip a shared inventory item on the companion as the equipment screen does: coopequip <template|tag|none> <slot>", [=](const ConsoleArgs &args) {
+        auto slot = args.get<int>(2);
+        if (args.size() != 3 || !slot) {
+            throw std::runtime_error("Usage: coopequip <item|none> <slot>");
+        }
+        auto &session = clientSession();
+        std::shared_ptr<Item> item;
+        if (!boost::iequals(std::string(*args[1]), "none")) {
+            item = sharedItem(std::string(*args[1]));
+            if (!item) {
+                throw std::runtime_error("no shared inventory item " + std::string(*args[1]));
+            }
+        }
+        session.clientEquip(item, *slot);
+        _console.printLine("coop equip slot=" + std::to_string(*slot) + " host_item=" + std::to_string(item ? session.clientHostItemId(item->id()) : 0));
+    });
+    _console.registerCommand("cooplevelup", "co-op client: level up the companion through the level-up screens (Recommended): cooplevelup", [=](const ConsoleArgs &) {
+        auto &session = clientSession();
+        auto member = std::dynamic_pointer_cast<Creature>(session.localObjectForHost(session.controlledHostId()));
+        if (!member) {
+            throw std::runtime_error("no companion");
+        }
+        if (!session.clientMayLevelUp()) {
+            throw std::runtime_error("no level-up allowed now");
+        }
+        auto outcome = levelUpThroughScreen(member, true);
+        _console.printLine("coop levelup " + (outcome.empty() ? std::string("(screens did not run)") : outcome));
+    });
+    _console.registerCommand("coophandover", "co-op host: hand a terminal or console to a player: coophandover <client id> <object id|tag> [1|0]", [this](const ConsoleArgs &args) {
+        if (!_coop || !_coop->isHost()) {
+            throw std::runtime_error("not a co-op host");
+        }
+        auto client = args.get<int>(1);
+        if (!client || args.size() < 3) {
+            throw std::runtime_error("Usage: coophandover <client id> <object id|tag> [1|0]");
+        }
+        std::string which(*args[2]);
+        std::shared_ptr<Object> object;
+        if (std::all_of(which.begin(), which.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) {
+            object = getObjectById(static_cast<uint32_t>(std::stoul(which)));
+        } else if (_module && _module->area()) {
+            object = _module->area()->getObjectByTag(which);
+        }
+        if (!object) {
+            throw std::runtime_error("no object " + which);
+        }
+        bool on = args.size() < 4 || args.get<int>(3).value_or(1) != 0;
+        if (!_coop->handOver(static_cast<uint32_t>(*client), object->id(), on)) {
+            throw std::runtime_error("no client " + std::to_string(*client));
+        }
+        _console.printLine("coop handover " + std::string(on ? "on " : "off ") + std::to_string(object->id()));
     });
     _console.registerCommand("coopresult", "co-op client: the host's answer to a command: coopresult <seq>", [=](const ConsoleArgs &args) {
         auto seq = args.get<uint32_t>(1);

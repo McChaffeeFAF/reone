@@ -26,7 +26,8 @@ constexpr int kCoopMaxCommandsPerSecond = 15;
 enum class CoopUse {
     Normal,     // an action queued on the creature (executeCoopCommand)
     Container,  // walk there, then the client opens its own container screen
-    Transition  // an area exit: the ready check
+    Transition, // an area exit: the ready check
+    Placeable   // a placeable with no conversation (a console): walk there and use it
 };
 
 /** What a validated command acts on. */
@@ -34,7 +35,17 @@ struct CoopCommandTargets {
     std::shared_ptr<Creature> actor;
     std::shared_ptr<Object> target;
     CoopUse use {CoopUse::Normal};
+    bool story {false}; // a placeable use that changes story state (the terminal design)
 };
+
+/**
+ * Does this compiled script change story state: set globals or locals,
+ * change objects (doors, creatures, placeables), give or take items, XP or
+ * credits, touch the party or the journal, or start a module? Read from its
+ * ACTION instructions (routine names from the script table), never run.
+ * Anything unknown counts as story. Cached per script.
+ */
+bool coopScriptChangesStory(Game &game, const std::string &script);
 
 /**
  * Does any node of this dialog open a store, start Pazaak or load a
@@ -50,13 +61,16 @@ bool coopDialogOffersStoreOrMinigame(Game &game, const std::string &dialogResRef
  * while it is alive and in the current area, only at targets that exist in
  * that area within reach, and only with items, feats and powers that
  * creature actually has. Story state the host owns (a conversation or a
- * cutscene in progress, a load) blocks input for everyone.
+ * cutscene in progress, a load) blocks input for everyone. A stand-in
+ * (standIn, design item 12) is the player's creature though it is not in
+ * the party.
  */
 net::CommandReject validateCoopCommand(
     Game &game,
     const net::Command &command,
     uint32_t controlledId,
-    CoopCommandTargets &targets);
+    CoopCommandTargets &targets,
+    bool standIn = false);
 
 /**
  * Queue a validated command as the normal action a player's input queues:

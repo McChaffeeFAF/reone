@@ -34,6 +34,9 @@ constexpr size_t kMaxReplies = 64;
 constexpr size_t kMaxPartyEntries = 16;
 constexpr size_t kMaxContainerItems = 256;
 constexpr size_t kMaxReadyPlayers = 16;
+constexpr size_t kMaxInventoryItems = 1024;
+constexpr size_t kMaxSheetEntries = 1024; // feats or powers on a character sheet
+constexpr size_t kMaxSheetEquipment = 24;
 
 enum class MessageType : uint8_t {
     Hello = 1,         // client -> host
@@ -52,7 +55,12 @@ enum class MessageType : uint8_t {
     // N3 (eval/spec/coop_online.md): snapshots travel unreliably, deltas
     // against the last one the client acknowledged; events stay reliable.
     SnapshotAck = 14,  // client -> host, unreliable: the newest snapshot the client holds
-    Events = 15        // host -> client, reliable: one tick's VFX and projectile events
+    Events = 15,       // host -> client, reliable: one tick's VFX and projectile events
+    // Co-op completeness (eval/spec/coop_net.md): numbered apart from the
+    // online work's so the two can grow side by side.
+    SharedInventory = 20, // host -> client: the shared party inventory (Story Mode), when it changes
+    CharacterSheet = 21,  // host -> client: the sheet of the creature the client controls
+    Bark = 22             // host -> client: a one-line bark the host's HUD shows
 };
 
 /** Message types a host accepts from a client. Anything else is a violation. */
@@ -138,7 +146,8 @@ enum class SlotStatus : uint8_t {
     Assigned = 1, // the client controls creatureId
     Waiting = 2,  // accepted, but no companion is free yet
     Released = 3, // the companion left the party; waiting again
-    Declined = 4  // the host declined the request
+    Declined = 4, // the host declined the request
+    StandIn = 5   // no companion is free: the client controls creatureId, a stand-in outside the party
 };
 
 const char *slotStatusName(SlotStatus status);
@@ -345,7 +354,10 @@ enum class CommandType : uint8_t {
     Pause = 11,          // param: 1 pause, 0 resume
     TakeItem = 12,       // target: the container this client has open; param: host item id, 0 for all
     CloseContainer = 13, // target: the container this client has open
-    PickSlot = 14        // item: companion tag wanted when the current one is gone
+    PickSlot = 14,       // item: companion tag wanted when the current one is gone
+    // Orders for the companion itself (co-op completeness)
+    Equip = 15,          // param: host item id from the shared inventory, 0 to clear; item: the slot number
+    LevelUp = 16         // item: the level's choices (coopprogress.h)
 };
 
 const char *commandTypeName(CommandType type);
@@ -383,7 +395,11 @@ enum class CommandReject : uint8_t {
     PauseCooldown = 17,         // host's per-player pause cooldown
     NoReadyCheck = 18,          // an answer with no check running
     HostOnlyTransitions = 19,   // host option "Host-only transitions"
-    ContainerNotOpen = 20       // take/close for a container this client does not have open
+    ContainerNotOpen = 20,      // take/close for a container this client does not have open
+    LevelUpUnavailable = 21,    // no level due, or the host's level is the cap
+    LevelUpInvalid = 22,        // a choice the rules do not allow
+    EquipRejected = 23,         // the item does not go in that slot for this character
+    NotHandedOver = 24          // a story terminal the host has not handed to this player
 };
 
 const char *commandRejectName(CommandReject reason);
@@ -459,6 +475,59 @@ struct ReadyCheck {
     std::vector<ReadyPlayer> players;
 };
 
+/** InventoryItem::flags */
+constexpr uint8_t kInventoryUsable = 1 << 0; // has an Activate Item power (medpacs, grenades, shields)
+
+struct InventoryItem {
+    uint32_t id {0}; // host item id
+    std::string resref;
+    uint16_t stack {1};
+    uint8_t flags {0};
+};
+
+/** The shared party inventory (design item 4), resent whenever it changes. */
+struct SharedInventory {
+    uint32_t owner {0}; // the host creature holding it (the player character)
+    int32_t credits {0};
+    std::vector<InventoryItem> items;
+};
+
+struct SheetClass {
+    int16_t clazz {0};
+    int16_t level {0};
+};
+
+struct SheetEquipment {
+    uint8_t slot {0};
+    uint32_t id {0}; // host item id
+    std::string resref;
+};
+
+/**
+ * What the client's character, equipment and level-up screens need of the
+ * creature it controls, resent whenever it changes. levelUp: a level is
+ * due and the host's cap allows it (design item 5).
+ */
+struct CharacterSheet {
+    uint32_t creature {0};
+    int32_t xp {0};
+    bool levelUp {false};
+    std::vector<SheetClass> classes;
+    uint8_t abilities[6] {};
+    uint8_t skills[8] {};
+    std::vector<uint16_t> feats;
+    std::vector<uint16_t> spells;
+    int16_t baseHp {0};
+    int16_t baseFp {0};
+    std::vector<SheetEquipment> equipment;
+};
+
+/** A one-line bark on the host's HUD (BarkString and friends). */
+struct Bark {
+    std::string text;
+    float duration {0.0f};
+};
+
 // Encoding. encode* returns the whole message, type byte included.
 
 std::vector<uint8_t> encode(const Hello &message);
@@ -476,6 +545,9 @@ std::vector<uint8_t> encode(const ContainerView &message);
 std::vector<uint8_t> encode(const ReadyCheck &message);
 std::vector<uint8_t> encode(const SnapshotAck &message);
 std::vector<uint8_t> encode(const EventBatch &message);
+std::vector<uint8_t> encode(const SharedInventory &message);
+std::vector<uint8_t> encode(const CharacterSheet &message);
+std::vector<uint8_t> encode(const Bark &message);
 
 // Decoding: false for anything malformed; the output is then unspecified.
 
@@ -494,6 +566,9 @@ bool decode(const std::vector<uint8_t> &bytes, ContainerView &out);
 bool decode(const std::vector<uint8_t> &bytes, ReadyCheck &out);
 bool decode(const std::vector<uint8_t> &bytes, SnapshotAck &out);
 bool decode(const std::vector<uint8_t> &bytes, EventBatch &out);
+bool decode(const std::vector<uint8_t> &bytes, SharedInventory &out);
+bool decode(const std::vector<uint8_t> &bytes, CharacterSheet &out);
+bool decode(const std::vector<uint8_t> &bytes, Bark &out);
 
 // Entity deltas
 
