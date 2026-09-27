@@ -77,7 +77,17 @@ if ($foreign) { throw "unexpectedly large file in the package: $($foreign.Name)"
 
 $zip = Join-Path $Out "$name.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
-Compress-Archive -Path $stage -DestinationPath $zip
+# Entries are named with forward slashes by hand: Windows PowerShell's
+# Compress-Archive and ZipFile both write backslashes, which unzip tools mangle.
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [System.IO.Compression.ZipFile]::Open($zip, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($file in Get-ChildItem $stage -Recurse -File) {
+        $entry = $name + "/" + ($file.FullName.Substring($stage.Length + 1) -replace '\\', '/')
+        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, $entry, [System.IO.Compression.CompressionLevel]::Optimal)
+    }
+} finally { $archive.Dispose() }
 $size = [math]::Round((Get-Item $zip).Length / 1MB, 1)
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
 Write-Host "Package: $zip ($size MB, sha256 $hash)"
