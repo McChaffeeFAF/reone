@@ -23,6 +23,7 @@
 #include "reone/gui/control/togglebutton.h"
 #include "reone/system/logutil.h"
 
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/keymap.h"
 #include "reone/resource/2da.h"
@@ -41,6 +42,7 @@ namespace {
 
 // Buttons that leave a panel, as its Close / OK / Cancel do.
 const char *const kBackTags[] {"BTN_BACK", "BTN_Accept", "BTN_OK", "BTN_Cancel", "BTN_CANCEL", "BTN_EXIT"};
+const char *const kSmartCompanionsTag = "CB_SMARTCOMPANIONS";
 const char *const kDefaultTags[] {"BTN_DEFAULT", "BTN_Default"};
 
 // Volume sliders and the settings they drive (0..100).
@@ -65,6 +67,78 @@ std::string panelStem(const std::string &base) {
 
 bool isPopup(const std::string &base) {
     return base.rfind("optresolution", 0) == 0 || base.rfind("optkeyentry", 0) == 0;
+}
+
+// "Smarter companions" (C13): a check box of our own at the foot of the
+// gameplay panel's column, styled as its neighbours. Both layouts are full,
+// so the column makes room: K1 moves its two buttons into the space below
+// them; K2, which has none, closes the gaps between its check boxes.
+void addSmartCompanionsToggle(IGUI &gui, bool disabled) {
+    std::vector<std::shared_ptr<Control>> column;
+    for (const char *tag : {"CB_LEVELUP", "CB_INVERTCAM", "CB_AUTOSAVE", "CB_REVERSE_INGAME", "CB_REVERSE", "CB_DISABLEMOVE"}) {
+        if (auto control = gui.findControl(tag)) {
+            column.push_back(std::move(control));
+        }
+    }
+    if (column.empty() || gui.findControl(kSmartCompanionsTag)) {
+        return;
+    }
+    std::stable_sort(column.begin(), column.end(), [](const auto &a, const auto &b) {
+        return a->authoredExtent().top < b->authoredExtent().top;
+    });
+    const Control &last = *column.back();
+    int pitch = column.size() >= 2
+                    ? last.authoredExtent().top - column[column.size() - 2]->authoredExtent().top
+                    : last.authoredExtent().height;
+    Control::Extent extent = last.authoredExtent();
+    extent.top += pitch;
+
+    auto mouse = gui.findControl("BTN_MOUSE");
+    auto keymap = gui.findControl("BTN_KEYMAP");
+    if (mouse && extent.top + extent.height > mouse->authoredExtent().top) {
+        int need = extent.top + extent.height - mouse->authoredExtent().top;
+        int bottom = mouse->authoredExtent().top + mouse->authoredExtent().height;
+        if (keymap) {
+            bottom = std::max(bottom, keymap->authoredExtent().top + keymap->authoredExtent().height);
+        }
+        int floor = std::numeric_limits<int>::max();
+        for (const char *tag : {"BTN_BACK", "BTN_DEFAULT", "LBL_BAR3"}) {
+            if (auto control = gui.findControl(tag); control && control->authoredExtent().top >= bottom) {
+                floor = std::min(floor, control->authoredExtent().top);
+            }
+        }
+        if (floor != std::numeric_limits<int>::max() && bottom + need <= floor) {
+            for (const auto &button : {mouse, keymap}) {
+                if (button) {
+                    auto moved = button->authoredExtent();
+                    moved.top += need;
+                    button->setAuthoredExtent(moved);
+                }
+            }
+        } else {
+            int top = column.front()->authoredExtent().top;
+            for (const auto &control : column) {
+                auto moved = control->authoredExtent();
+                moved.top = top;
+                control->setAuthoredExtent(moved);
+                top += moved.height;
+            }
+            extent.top = top;
+        }
+    }
+
+    auto toggle = std::shared_ptr<Control>(gui.newControl(ControlType::ToggleButton, kSmartCompanionsTag));
+    toggle->setBorder(last.border());
+    toggle->setHilight(last.hilight());
+    toggle->setText(last.text());
+    toggle->setTextMessage("Smarter companions");
+    toggle->setPadding(last.padding());
+    toggle->setTintBorderFill(gui.tintBorderFills()); // as loaded controls are
+    toggle->setAuthoredExtent(extent);
+    toggle->setExtent(extent);
+    toggle->setDisabled(disabled);
+    gui.addControlToBack(toggle, IGUI::ControlCoordinates::Authored);
+    gui.refreshLayout();
 }
 
 } // namespace
@@ -135,8 +209,14 @@ void OptionsPanel::onGUILoaded() {
         }
     }
 
+    if (panelStem(_base) == "optgameplay") {
+        // A host setting in co-op: a client sees it but cannot change it.
+        auto *coop = _game.coop();
+        addSmartCompanionsToggle(*_gui, coop && coop->isClient());
+    }
+
     // Check boxes are toggle buttons; each remembers its setting.
-    for (const char *tag : {"CB_INVERTCAM", "CB_LEVELUP", "CB_AUTOSAVE", "CB_REVERSE", "CB_DISABLEMOVE",
+    for (const char *tag : {kSmartCompanionsTag, "CB_INVERTCAM", "CB_LEVELUP", "CB_AUTOSAVE", "CB_REVERSE", "CB_DISABLEMOVE",
                             "CB_ENEMYSIGHTED", "CB_PARTYKILLED", "CB_ACTIONMENU", "CB_ENDROUND", "CB_TRIGGERS",
                             "CB_MINESIGHTED", "CB_SHADOWS", "CB_GRASS", "CB_FRAMEBUFF", "CB_VSYNC",
                             "CB_SOFTSHADOWS", "CB_FORCESOFTWARE", "CB_REVBUTTONS",
@@ -297,6 +377,7 @@ bool OptionsPanel::toggleDefault(const std::string &tag) const {
     if (tag == "CB_GRASS") return graphics.grass;
     if (tag == "CB_SHADOWS") return graphics.shadows;
     if (tag == "CB_VSYNC") return graphics.vsync;
+    if (tag == kSmartCompanionsTag) return _game.options().game.smartCompanions;
     return false;
 }
 
