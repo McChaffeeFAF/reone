@@ -766,6 +766,23 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::objectBase(
     std::shared_ptr<Gff> result;
     if (object._saveRecordProvenance && object._saveRecordProvenance->shadow) {
         result = object._saveRecordProvenance->shadow.cloneForMerge();
+        // A door or placeable read from a module GIT carries only its instance
+        // fields; name, conversation and scripts live in its template. The
+        // record is restored without the template (it is serialized state), so
+        // lay the instance over the template here, as a retail save's GIT
+        // holds the whole object. A record that is already whole is unchanged.
+        if (templateType == ResType::Utd || templateType == ResType::Utp) {
+            std::string templateRes = result->getString("TemplateResRef");
+            if (!templateRes.empty()) {
+                if (auto blueprint = _game._services.resource.gffs.get(templateRes, templateType)) {
+                    auto whole = blueprint->deepCopy();
+                    for (const auto &field : result->fields()) {
+                        replaceSaveField(*whole, field.deepCopy());
+                    }
+                    result = std::move(whole);
+                }
+            }
+        }
     } else if (!object._blueprintResRef.empty()) {
         if (auto blueprint = _game._services.resource.gffs.get(
                 object._blueprintResRef, templateType)) {

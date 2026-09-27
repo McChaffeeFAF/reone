@@ -62,6 +62,9 @@ void Door::deserialize(
     const resource::Gff &gff,
     const SerializedIdentityContext &identityContext) {
     std::string templateRes;
+    // Remember the template: the module snapshot writes the object over it,
+    // so a revisit keeps what only the template holds (name, scripts).
+    gff.readResRef(_blueprintResRef, "TemplateResRef");
     if (!identityContext.isSerializedState() &&
         gff.readResRef(templateRes, "TemplateResRef")) {
         if (auto utd = _services.resource.gffs.get(templateRes, ResType::Utd)) {
