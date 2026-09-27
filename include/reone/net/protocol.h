@@ -67,7 +67,8 @@ enum class MessageType : uint8_t {
     Bark = 22,            // host -> client: a one-line bark the host's HUD shows
     // Free Mode (eval/spec/coop_net.md, "Free Mode")
     GuestCharacter = 23,  // either way: a guest's own character (client: at join; host: its saved state)
-    StoreView = 24        // host -> client: the store a guest trades with, priced for them
+    StoreView = 24,       // host -> client: the store a guest trades with, priced for them
+    GuestRoster = 25      // host -> client: every guest's name, hit points and level, for the HUD list
 };
 
 /** Message types a host accepts from a client. Anything else is a violation. */
@@ -585,6 +586,19 @@ struct StoreView {
     std::vector<StoreEntry> sellable;
 };
 
+struct GuestRosterEntry {
+    std::string name;
+    int16_t hp {0};
+    int16_t maxHp {0};
+    uint8_t level {1};
+    bool present {true}; // in the world now (not away for a scene)
+};
+
+/** Free Mode: the guests the HUD lists beside the party portraits (design, "HUD"). */
+struct GuestRoster {
+    std::vector<GuestRosterEntry> entries;
+};
+
 /** A one-line bark on the host's HUD (BarkString and friends). */
 struct Bark {
     std::string text;
@@ -613,6 +627,7 @@ std::vector<uint8_t> encode(const CharacterSheet &message);
 std::vector<uint8_t> encode(const Bark &message);
 std::vector<uint8_t> encode(const GuestCharacter &message);
 std::vector<uint8_t> encode(const StoreView &message);
+std::vector<uint8_t> encode(const GuestRoster &message);
 
 // Decoding: false for anything malformed; the output is then unspecified.
 
@@ -636,6 +651,7 @@ bool decode(const std::vector<uint8_t> &bytes, CharacterSheet &out);
 bool decode(const std::vector<uint8_t> &bytes, Bark &out);
 bool decode(const std::vector<uint8_t> &bytes, GuestCharacter &out);
 bool decode(const std::vector<uint8_t> &bytes, StoreView &out);
+bool decode(const std::vector<uint8_t> &bytes, GuestRoster &out);
 
 // Entity deltas
 

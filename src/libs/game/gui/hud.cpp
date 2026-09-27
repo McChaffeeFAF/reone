@@ -18,7 +18,10 @@
 #include "reone/game/gui/hud.h"
 
 #include "reone/audio/mixer.h"
+#include "reone/game/coopsession.h"
 #include "reone/graphics/context.h"
+#include "reone/graphics/font.h"
+#include "reone/resource/provider/fonts.h"
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/shaderregistry.h"
@@ -711,6 +714,7 @@ void HUD::render() {
     _gui->render();
 
     renderMinimap();
+    renderGuestList();
 
 
     _barkBubble->render();
@@ -726,6 +730,57 @@ void HUD::renderModal() {
     if (_statusSummary && _statusSummary->isVisible()) {
         _statusSummary->render();
     }
+}
+
+void HUD::renderGuestList() {
+    // Co-op Free Mode (design, "HUD"): the guests as a compact list of
+    // names, level and hit points, under the minimap. Text only, so it is
+    // the same on the K1 and K2 layouts and carries no layout's art.
+    auto *coop = _game.coop();
+    if (!coop || !coop->freeMode()) {
+        return;
+    }
+    auto guests = coop->guestList();
+    if (guests.empty()) {
+        return;
+    }
+    const auto &options = _game.options().graphics;
+    std::string fontResRef(options.width > 1279 ? "fnt_d16x16b" : "fnt_d16x16a");
+    if (!_guestListFont) {
+        _guestListFont = _services.resource.fonts.get(fontResRef);
+    }
+    if (!_guestListFont) {
+        return;
+    }
+    float scale = std::min(options.width / 800.0f, options.height / 600.0f) * options.guiScale * options.guiTextScale * 0.8f;
+    float right = static_cast<float>(options.width) - 12.0f * scale;
+    float top = 12.0f * scale;
+    if (_controls.LBL_MAPVIEW) {
+        const auto &extent = _controls.LBL_MAPVIEW->extent();
+        right = static_cast<float>(_gui->controlOffset().x + extent.left + extent.width);
+        top = static_cast<float>(_gui->controlOffset().y + extent.top + extent.height) + 8.0f * scale;
+    }
+    float lineHeight = _guestListFont->height() * scale * 1.15f;
+    _services.graphics.uniforms.setGlobals([&options](auto &globals) {
+        globals.reset();
+        globals.projection = glm::ortho(0.0f, static_cast<float>(options.width), static_cast<float>(options.height), 0.0f, 0.0f, 100.0f);
+        globals.projectionInv = glm::inverse(globals.projection);
+    });
+    _services.graphics.context.withBlendMode(graphics::BlendMode::Normal, [&]() {
+        float y = top;
+        for (const auto &guest : guests) {
+            float share = guest.maxHp > 0 ? std::clamp(static_cast<float>(guest.hp) / guest.maxHp, 0.0f, 1.0f) : 0.0f;
+            // Green when well, yellow when hurt, red when near death; grey while away.
+            glm::vec3 color = !guest.present ? glm::vec3(0.6f) :
+                              share > 0.5f  ? glm::vec3(0.55f, 0.95f, 0.55f) :
+                              share > 0.25f ? glm::vec3(0.95f, 0.85f, 0.4f) :
+                                              glm::vec3(0.95f, 0.4f, 0.35f);
+            std::string line = guest.name + "  Lv " + std::to_string(guest.level) + "  " + std::to_string(std::max(0, static_cast<int>(guest.hp))) +
+                               "/" + std::to_string(guest.maxHp);
+            _guestListFont->render(line, glm::vec3(right, y, 0.0f), color, graphics::TextGravity::LeftCenter, scale);
+            y += lineHeight;
+        }
+    });
 }
 
 void HUD::renderMinimap() {

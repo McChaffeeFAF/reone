@@ -1227,6 +1227,7 @@ void CoopSession::afterTick() {
     hostUpdateSlots();
     if (freeMode()) {
         hostUpdateGuests();
+        hostSendRoster();
     } else {
         hostUpdateStandIns();
     }
@@ -1676,6 +1677,14 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         ok = decode(data, view);
         if (ok) {
             clientHandleStore(view);
+        }
+        break;
+    }
+    case MessageType::GuestRoster: {
+        GuestRoster roster;
+        ok = decode(data, roster);
+        if (ok) {
+            _roster = std::move(roster.entries);
         }
         break;
     }
@@ -2657,6 +2666,14 @@ json::object CoopSession::statusJson() const {
         root["players"] = hostPlayerCount();
         root["barksSent"] = _barksSent;
         root["partyGold"] = _game.party().gold();
+        if (freeMode()) {
+            json::array list;
+            for (const auto &entry : guestList()) {
+                list.push_back(json::object {{"name", entry.name}, {"hp", entry.hp}, {"maxHp", entry.maxHp}, {"level", entry.level},
+                                             {"present", entry.present}});
+            }
+            root["guestList"] = std::move(list);
+        }
         {
             json::object standIns;
             auto module = _game.module();
@@ -2745,6 +2762,14 @@ json::object CoopSession::statusJson() const {
             store["stock"] = std::move(stock);
             store["sellable"] = _storeView.sellable.size();
             root["store"] = std::move(store);
+        }
+        if (freeMode()) {
+            json::array list;
+            for (const auto &entry : guestList()) {
+                list.push_back(json::object {{"name", entry.name}, {"hp", entry.hp}, {"maxHp", entry.maxHp}, {"level", entry.level},
+                                             {"present", entry.present}});
+            }
+            root["guestList"] = std::move(list);
         }
         {
             json::object inventory;

@@ -258,6 +258,8 @@ public:
     bool freeMode() const { return _config.mode == "free"; }
     /** Host: a container screen opened on the host (Free Mode keeps a copy of what it held for the guests). */
     void onContainerOpened(const Object &container);
+    /** The guests the HUD lists (Free Mode): the host sees all, a guest the others. */
+    std::vector<net::GuestRosterEntry> guestList() const;
     /** Host test seam: a guest's credits. */
     bool setGuestCredits(uint32_t clientId, int credits);
     /** Host: every XP award the party gets goes to each guest too (design, "XP: mirrors the host"). */
@@ -499,6 +501,8 @@ private:
     std::shared_ptr<Object> _localStore;
     std::map<uint32_t, uint32_t> _storeLocal; // local store item id -> host item id
     uint64_t _guestSaves {0};
+    std::vector<net::GuestRosterEntry> _roster;  // client: from the host
+    std::vector<uint8_t> _rosterSent;            // host: the last list sent
 
     // Client
     enum class ClientState {
@@ -650,6 +654,7 @@ private:
     void hostSendStore(HostClient &client, bool open);
     net::CommandReject hostStoreCommand(HostClient &client, const net::Command &command, bool &handled);
     void hostSendGuestInventory(HostClient &client);
+    void hostSendRoster();
     void hostCaptureLoot(const Object &container);
     std::vector<net::ContainerItem> hostContainerView(HostClient &client, const Object &container);
     net::CommandReject hostGuestTake(HostClient &client, Object &container, Creature &actor, int32_t param);

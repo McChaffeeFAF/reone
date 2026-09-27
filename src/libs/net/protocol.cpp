@@ -370,6 +370,7 @@ bool isHostMessage(MessageType type) {
     case MessageType::Bark:
     case MessageType::GuestCharacter:
     case MessageType::StoreView:
+    case MessageType::GuestRoster:
         return true;
     default:
         return false;
@@ -382,7 +383,7 @@ std::optional<MessageType> peekType(const std::vector<uint8_t> &bytes) {
     }
     uint8_t value = bytes.front();
     bool completeness = value >= static_cast<uint8_t>(MessageType::SharedInventory) &&
-                        value <= static_cast<uint8_t>(MessageType::StoreView);
+                        value <= static_cast<uint8_t>(MessageType::GuestRoster);
     if (!completeness && (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
         return std::nullopt;
     }
@@ -431,6 +432,8 @@ const char *messageTypeName(MessageType type) {
         return "guest_character";
     case MessageType::StoreView:
         return "store_view";
+    case MessageType::GuestRoster:
+        return "guest_roster";
     }
     return "unknown";
 }
@@ -1630,6 +1633,44 @@ bool decode(const std::vector<uint8_t> &bytes, StoreView &out) {
     }
     if (!readStoreEntries(r, out.stock) || !readStoreEntries(r, out.sellable)) {
         return false;
+    }
+    return finish(r);
+}
+
+std::vector<uint8_t> encode(const GuestRoster &m) {
+    auto w = begin(MessageType::GuestRoster);
+    w.u8(static_cast<uint8_t>(m.entries.size()));
+    for (const auto &entry : m.entries) {
+        w.str(entry.name);
+        w.i16(entry.hp);
+        w.i16(entry.maxHp);
+        w.u8(entry.level);
+        w.boolean(entry.present);
+    }
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, GuestRoster &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::GuestRoster)) {
+        return false;
+    }
+    out = GuestRoster();
+    uint8_t count = r.u8();
+    if (!r.ok() || count > 16) {
+        return false;
+    }
+    for (uint8_t i = 0; i < count; ++i) {
+        GuestRosterEntry entry;
+        entry.name = r.str();
+        entry.hp = r.i16();
+        entry.maxHp = r.i16();
+        entry.level = r.u8();
+        entry.present = r.boolean();
+        if (!r.ok() || entry.name.empty() || entry.name.size() > 32 || !validText(entry.name) || entry.level > 50) {
+            return false;
+        }
+        out.entries.push_back(std::move(entry));
     }
     return finish(r);
 }

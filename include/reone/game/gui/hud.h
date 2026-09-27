@@ -331,6 +331,8 @@ private:
     std::optional<TransitionPortal> currentTransitionCandidate() const;
 
     void renderMinimap();
+    void renderGuestList();
+    std::shared_ptr<graphics::Font> _guestListFont;
 };
 
 } // namespace game

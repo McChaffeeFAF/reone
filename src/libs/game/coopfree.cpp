@@ -661,6 +661,62 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
     return CommandReject::None;
 }
 
+std::vector<GuestRosterEntry> CoopSession::guestList() const {
+    std::vector<GuestRosterEntry> result;
+    if (!freeMode()) {
+        return result;
+    }
+    if (isClient()) {
+        for (const auto &entry : _roster) {
+            if (entry.name != _guest.name) {
+                result.push_back(entry);
+            }
+        }
+        return result;
+    }
+    for (const auto &[connection, client] : _clients) {
+        auto record = _guests.find(client.name);
+        if (!client.welcomed || !client.guestReceived || record == _guests.end()) {
+            continue;
+        }
+        GuestRosterEntry entry;
+        entry.name = record->second.name.substr(0, 32);
+        int level = 0;
+        for (const auto &clazz : record->second.classes) {
+            level += clazz.level;
+        }
+        entry.hp = record->second.currentHp > 0 ? record->second.currentHp : record->second.baseHp;
+        entry.maxHp = record->second.baseHp;
+        entry.present = false;
+        if (auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr) {
+            entry.hp = static_cast<int16_t>(std::clamp(creature->currentHitPoints(), -32768, 32767));
+            entry.maxHp = static_cast<int16_t>(std::clamp(creature->maxHitPoints(), 0, 32767));
+            level = creature->attributes().getAggregateLevel();
+            entry.present = true;
+        }
+        entry.level = static_cast<uint8_t>(std::clamp(level, 1, 50));
+        if (result.size() < 16) {
+            result.push_back(std::move(entry));
+        }
+    }
+    return result;
+}
+
+void CoopSession::hostSendRoster() {
+    GuestRoster roster;
+    roster.entries = guestList();
+    auto bytes = encode(roster);
+    if (bytes == _rosterSent) {
+        return;
+    }
+    _rosterSent = bytes;
+    for (auto &[connection, client] : _clients) {
+        if (client.welcomed) {
+            send(connection, bytes);
+        }
+    }
+}
+
 bool CoopSession::setGuestCredits(uint32_t clientId, int credits) {
     for (auto &[connection, client] : _clients) {
         auto record = _guests.find(client.name);
