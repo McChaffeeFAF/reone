@@ -1383,6 +1383,7 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writePlaceable(
     auto result = objectBase(placeable, ResType::Utp, 9);
     writeObjectState(*result, placeable, ids);
     putTransform(*result, placeable, true);
+    put(*result, Gff::Field::newDword("Appearance", placeable._appearance));
     put(*result, Gff::Field::newByte("Open", placeable._open));
     put(*result, Gff::Field::newByte("AnimationState", static_cast<uint8_t>(placeable._animationState)));
     put(*result, Gff::Field::newByte("Locked", placeable._locked));
