@@ -22,6 +22,7 @@
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/feats.h"
 #include "reone/game/d20/spells.h"
+#include "reone/game/experience.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
 #include "reone/game/location.h"
@@ -254,6 +255,33 @@ void CoopSession::hostUpdateGuests() {
         if (!client.welcomed || !client.guestReceived) {
             continue;
         }
+        // Design, "Handshake" step 4: the host accepts or declines a new
+        // player before their character enters the world, as in Story Mode.
+        if (client.approval == HostClient::Approval::None && !client.trusted) {
+            auto record = _guests.find(client.name);
+            std::string character = record != _guests.end() ? record->second.name : client.name;
+            if (_approver) {
+                bool accept = _approver(CoopJoinRequest {client.clientId, client.name, std::string()});
+                client.approval = accept ? HostClient::Approval::Accepted : HostClient::Approval::Declined;
+            } else if (_config.askToJoin) {
+                client.approval = HostClient::Approval::Pending;
+                client.approvalTag.clear();
+                client.approvalName = character + ", their own character";
+                info("Co-op: " + client.name + " wants to join as " + client.approvalName + "; waiting for the host");
+            }
+        }
+        if (client.approval == HostClient::Approval::Declined) {
+            if (client.slot.status != SlotStatus::Declined) {
+                client.slot = SlotAssign();
+                client.slot.status = SlotStatus::Declined;
+                send(client.connection, encode(client.slot));
+                hostReject(client, RejectReason::Declined, "the host declined the request");
+            }
+            continue;
+        }
+        if (client.approval == HostClient::Approval::Pending) {
+            continue;
+        }
         std::shared_ptr<Creature> existing = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
         if (client.guestId && (!existing || !existing->isRuntimeLive())) {
             _standInSource.erase(client.guestId);
@@ -282,6 +310,26 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
     auto record = _guests.find(client.name);
     if (!module || !module->area() || record == _guests.end()) {
         return nullptr;
+    }
+    if (!client.levelFloorChecked) {
+        // Design, "Guest characters": a character arrives at the host's level.
+        // A lower one gets the XP for it and takes the levels through its own
+        // level-up screens (the host checks each); a higher one keeps its own.
+        client.levelFloorChecked = true;
+        auto pc = _game.party().actualPlayer();
+        int hostLevel = pc ? pc->attributes().getAggregateLevel() : 0;
+        int guestLevel = 0;
+        for (const auto &entry : record->second.classes) {
+            guestLevel += entry.level;
+        }
+        if (hostLevel > guestLevel && hostLevel > 1) {
+            int floor = experienceForNextLevel(_game.services().resource.twoDas, std::min(hostLevel, kCoopGuestLevelCap) - 1);
+            if (record->second.xp < floor) {
+                record->second.xp = floor;
+                info("Co-op: " + client.name + "'s " + record->second.name + " starts at the host's level " + std::to_string(hostLevel) +
+                     " (" + std::to_string(floor) + " XP)");
+            }
+        }
     }
     const auto &guest = record->second;
     auto &area = *module->area();

@@ -392,6 +392,7 @@ private:
         std::vector<uint8_t> storeSent;
         std::vector<uint8_t> guestSent;
         uint64_t guestSyncTick {0};
+        bool levelFloorChecked {false};
     };
 
     struct Replica {
