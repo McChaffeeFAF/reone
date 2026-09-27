@@ -1595,6 +1595,27 @@ TEST_F(SnapshotFixture, deleted_reference_targets_are_written_as_retail_invalid)
     EXPECT_TRUE(saved.snapshot->git->getList("Door List").empty());
 }
 
+TEST_F(SnapshotFixture, transition_drops_an_npc_action_with_no_save_form) {
+    // An NPC mid-cast (a talent dispatching a spell has no save form) must not
+    // hold the party in the module: a transition drops the action; a save
+    // still refuses it.
+    auto npc = game.newCreature();
+    npc->setTag("caster");
+    TestGameModule::addSnapshotObject(*area, npc);
+    npc->addAction(game.newAction<UnserializableAction>());
+
+    auto save = ModuleSnapshotBuilder(game, "module007").build();
+    EXPECT_FALSE(save);
+    EXPECT_EQ(save.error, ModuleSnapshotError::UnsupportedLiveState);
+
+    auto transition = ModuleSnapshotBuilder(game, "module007").dropUnsaveableNpcActions().build();
+    ASSERT_TRUE(transition) << transition.message;
+    auto record = recordById(*transition.snapshot->git, "Creature List", npc->id());
+    ASSERT_TRUE(record);
+    EXPECT_TRUE(record->getList("ActionList").empty());
+    EXPECT_EQ(npc->actions().size(), 1u); // the live world is not touched
+}
+
 TEST_F(SnapshotFixture, unsupported_live_action_fails_without_mutating_runtime_or_shadows) {
     player->addAction(game.newAction<UnserializableAction>());
     auto actionCount = player->actions().size();

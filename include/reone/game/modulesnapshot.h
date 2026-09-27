@@ -103,11 +103,23 @@ public:
 
     ModuleSnapshotResult build() const noexcept;
 
+    /**
+     * A module transition, not a save: an in-progress action of a creature
+     * outside the party that has no save form (a spell cast through a talent)
+     * is dropped from its record instead of refusing the snapshot. The NPC's
+     * AI picks a new action when the module is entered again.
+     */
+    ModuleSnapshotBuilder &dropUnsaveableNpcActions(bool drop = true) {
+        _dropUnsaveableNpcActions = drop;
+        return *this;
+    }
+
 private:
     friend class SaveWideSnapshotBuilder;
 
     const Game &_game;
     std::string _saveGroup;
+    bool _dropUnsaveableNpcActions {false};
 
     ModuleObjectIdContext buildObjectIdContext(
         const Module &module, const Area &area) const;
