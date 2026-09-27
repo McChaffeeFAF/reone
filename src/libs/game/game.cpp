@@ -6161,6 +6161,14 @@ void Game::consolePlayAnim(const ConsoleArgs &args) {
 
 void Game::consoleKill(const ConsoleArgs &args) {
     auto object = getConsoleTargetObject();
+    if (args.size() > 1 && args[1] && *args[1] == "force") {
+        // Harness: past Min1HP and immortality too (a party wipe where the
+        // story keeps the party at 1 HP, as on the Endar Spire).
+        object->setMinOneHP(false);
+        if (auto creature = std::dynamic_pointer_cast<Creature>(object)) {
+            creature->setImmortal(false);
+        }
+    }
     auto effect = newEffect<DamageEffect>(
         100000,
         DamageType::Universal,
