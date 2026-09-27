@@ -22,7 +22,11 @@ enum class SaveKind {
     Quick,
     Auto,
     Developer,
+    Checkpoint, // the area checkpoint (CO-OP_DESIGN.md "Party wipe"), slot kAreaCheckpointSlot
 };
+
+/** The "Area checkpoint" slot: written on every area entry, overwriting itself. */
+constexpr uint32_t kAreaCheckpointSlot = 999999;
 
 enum class SaveEligibilityReason {
     None,

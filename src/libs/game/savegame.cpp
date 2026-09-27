@@ -186,6 +186,7 @@ const char *saveKindName(SaveKind kind) {
     case SaveKind::Quick: return "Quick";
     case SaveKind::Auto: return "Auto";
     case SaveKind::Developer: return "Developer";
+    case SaveKind::Checkpoint: return "Checkpoint";
     }
     return "Unknown";
 }
@@ -215,6 +216,10 @@ SaveResult Game::requestSave(SaveRequest request) {
     } else if (request.kind == SaveKind::Auto) {
         request.slot = kAutoSaveSlot;
         request.displayName = "AUTOSAVE";
+    } else if (request.kind == SaveKind::Checkpoint) {
+        request.slot = kAreaCheckpointSlot;
+        request.displayName = "Area checkpoint";
+        request.captureScreenshot = false;
     }
     if (request.slot > kMaxSemanticSlot) {
         return {SaveStatus::NotAllowed, SaveEligibilityReason::InvalidSlot,
@@ -402,9 +407,9 @@ resource::SaveSlotDescriptor Game::saveTarget(const SaveRequest &request) const 
     // Retail keeps the user-entered title in SAVEGAMENAME. Manual directory
     // suffixes use the allocation sequence after reserved quick/autosave slots.
     // Existing exact slot directories are retained below for overwrite identity.
-    auto suffix = request.slot >= 2
-                      ? "Game" + std::to_string(request.slot - 1)
-                      : request.displayName;
+    auto suffix = request.slot == kAreaCheckpointSlot ? std::string("AREACHECKPOINT")
+                  : request.slot >= 2               ? "Game" + std::to_string(request.slot - 1)
+                                                    : request.displayName;
     auto directory = saves / (prefix.str() + " - " + suffix);
     // Durable storage identity is the numeric slot. Reuse an existing complete slot
     // even if its directory suffix differs from the newly entered display

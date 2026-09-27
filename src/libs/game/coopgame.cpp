@@ -241,6 +241,23 @@ void Game::initCoopConsole() {
         screen["text"] = menu ? menu->statusText() : std::string();
         _console.printLine(compact(screen));
     });
+    _console.registerCommand("checkpoint", "write the area checkpoint now (area entry does this)", [this](const ConsoleArgs &) {
+        requestAreaCheckpoint();
+        _console.printLine("checkpoint requested");
+    });
+    _console.registerCommand("defeatchoice", "party wipe: pick a death-screen choice: defeatchoice <retry|last|load|menu>", [this](const ConsoleArgs &args) {
+        auto choice = args[1];
+        if (!choice) {
+            throw std::runtime_error("Usage: defeatchoice <retry|last|load|menu>");
+        }
+        std::string name(*choice);
+        if (name != "retry" && name != "last" && name != "load" && name != "menu") {
+            throw std::runtime_error("defeatchoice: retry, last, load or menu");
+        }
+        bool done = chooseDefeatOption(name);
+        _console.printLine("defeatchoice " + name + (done ? " ok" : " unavailable") +
+                           (canRetryArea() ? " checkpoint=1" : " checkpoint=0"));
+    });
     _console.registerCommand("coopcode", "co-op host: print the join code as one line of JSON", [this](const ConsoleArgs &) {
         if (!_coop) {
             throw std::runtime_error("no co-op session");

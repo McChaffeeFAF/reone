@@ -105,6 +105,10 @@ CoopSession::CoopSession(Game &game, CoopConfig config, std::unique_ptr<ITranspo
     if (isClient()) {
         // A client never runs game scripts: the host owns every story decision.
         _game.scriptRunner().setSuppressed(true);
+    } else if (isHost()) {
+        // Party wipe (CO-OP_DESIGN.md): the host chooses; clients are told and
+        // follow whatever the host loads.
+        _game.setPartyDefeatHandler([this]() { hostPartyDefeated(); });
     }
     _pauseCooldown.setSeconds(_config.pauseCooldown);
     _scale = coopEnemyScale(1, _config.enemyScaling);
@@ -132,6 +136,8 @@ CoopSession::~CoopSession() {
     if (isClient()) {
         // Back to single-player: the game's own scripts run again.
         _game.scriptRunner().setSuppressed(false);
+    } else if (isHost()) {
+        _game.setPartyDefeatHandler(nullptr); // the single-player death screen again
     }
     if (_joinPromptClient && _game._confirmPopup && _game._confirmPopup->isVisible()) {
         _game._confirmPopup->hide();
@@ -583,6 +589,11 @@ void CoopSession::hostDetectModuleChange() {
         return;
     }
     ++_generation;
+    if (_hostDefeated) {
+        // The host chose a load: everyone follows it (the ModuleInfo below).
+        _hostDefeated = false;
+        info("Co-op: the host loaded after the party wipe; clients follow");
+    }
     _hostVfx.clear();
     _pendingEvents.clear();
     _scaled.clear();
@@ -645,6 +656,24 @@ void CoopSession::hostUpdateSlots() {
         auto previous = client.slot;
         if (client.slot.status == SlotStatus::Assigned) {
             auto creature = _game.getObjectById<Creature>(client.slot.creatureId);
+            if (!creature || !party.isMember(*creature)) {
+                // A load (a retry after a party wipe) makes new objects of
+                // the same companions: the player keeps theirs.
+                for (const auto &member : party.members()) {
+                    if (member.npc != kNpcPlayer && member.creature && !taken.count(member.creature->id()) &&
+                        boost::iequals(member.creature->tag(), client.slot.tag)) {
+                        creature = member.creature;
+                        taken.erase(client.slot.creatureId);
+                        client.slot.creatureId = creature->id();
+                        client.slot.npc = member.npc;
+                        taken.insert(creature->id());
+                        hostTakeControl(*creature);
+                        info("Co-op: client " + std::to_string(client.clientId) + " keeps " + client.slot.tag +
+                             " (now id " + std::to_string(creature->id()) + ")");
+                        break;
+                    }
+                }
+            }
             if (!creature || !party.isMember(*creature)) {
                 taken.erase(client.slot.creatureId);
                 client.slot = SlotAssign();
@@ -773,6 +802,17 @@ void CoopSession::hostPromptJoin() {
              {"Decline", [this, id]() { answerJoin(id, false); }}});
         return;
     }
+}
+
+void CoopSession::hostPartyDefeated() {
+    _hostDefeated = true;
+    info("Co-op: the party is defeated; the host is choosing");
+    for (auto &[connection, client] : _clients) {
+        if (client.welcomed) {
+            hostNotice(client, NoticeKind::Defeat, "Party defeated: the host is choosing...");
+        }
+    }
+    _game.showDeathScreen();
 }
 
 void CoopSession::hostUpdateServiceLock() {
@@ -1503,6 +1543,13 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
 }
 
 void CoopSession::clientEnterModule() {
+    if (_defeatShown) {
+        _defeatShown = false;
+        if (_game._confirmPopup && _game._confirmPopup->isVisible()) {
+            _game._confirmPopup->hide();
+        }
+        showNotice(NoticeKind::Info, "The host loaded: back in the game");
+    }
     // The host's snapshot history starts over with every ModuleInfo.
     _recon.clear();
     _buffer.clear();
@@ -2090,6 +2137,19 @@ void CoopSession::clientShowPause() {
 
 void CoopSession::showNotice(NoticeKind kind, const std::string &text) {
     _lastNotice = text;
+    if (kind == NoticeKind::Defeat) {
+        // Party wipe: the host is choosing. The message stays until the
+        // host's load arrives (clientEnterModule takes it down).
+        _defeatShown = !text.empty();
+        if (_defeatShown && showsPrompts()) {
+            if (!_game._confirmPopup) {
+                _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
+            }
+            if (_game._confirmPopup) {
+                _game._confirmPopup->showChoices(text, {});
+            }
+        }
+    }
     if (kind == NoticeKind::Pause) {
         // Held while the pause lasts; cleared on resume.
         bark(text, text.empty() ? 0.0f : 1.0e6f);
@@ -2274,6 +2334,7 @@ json::object CoopSession::statusJson() const {
     root["k1"] = describeFingerprint(_config.k1);
     root["k2"] = describeFingerprint(_config.k2);
     root["tick"] = _game.tickCount();
+    root["partyDefeated"] = partyDefeated();
     if (_transport) {
         auto online = _transport->onlineStatus();
         if (online.online) {

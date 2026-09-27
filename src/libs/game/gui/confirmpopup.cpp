@@ -113,30 +113,41 @@ void ConfirmPopup::createThirdButton(int bottomInset) {
     if (cancel == parsed.CONTROLS.end() || ok == parsed.CONTROLS.end()) {
         return;
     }
+    int step = cancel->EXTENT.TOP - ok->EXTENT.TOP;
     auto third = *cancel;
     third.TAG = "BTN_THIRD";
-    third.EXTENT.TOP = cancel->EXTENT.TOP + (cancel->EXTENT.TOP - ok->EXTENT.TOP);
-    auto control = _gui->newControl(ControlType::Button, third.TAG);
-    if (!control) {
-        return;
-    }
-    control->load(third);
-    control->setVisible(false);
-    _thirdButton = std::shared_ptr<Button>(static_cast<Button *>(control.release()));
-    _thirdButton->setOnClick([this]() {
-        auto callback = std::move(_onThird);
-        hide();
-        if (callback) callback();
-    });
-    _gui->addControlToFront(_thirdButton, IGUI::ControlCoordinates::Authored);
+    third.EXTENT.TOP = cancel->EXTENT.TOP + step;
+    auto fourth = third;
+    fourth.TAG = "BTN_FOURTH";
+    fourth.EXTENT.TOP = third.EXTENT.TOP + step;
+    auto make = [this](const resource::generated::GUI_CONTROLS &authored, std::function<void()> &action) -> std::shared_ptr<Button> {
+        auto control = _gui->newControl(ControlType::Button, authored.TAG);
+        if (!control) {
+            return nullptr;
+        }
+        control->load(authored);
+        control->setVisible(false);
+        auto button = std::shared_ptr<Button>(static_cast<Button *>(control.release()));
+        button->setOnClick([this, &action]() {
+            auto callback = std::move(action);
+            hide();
+            if (callback) callback();
+        });
+        _gui->addControlToFront(button, IGUI::ControlCoordinates::Authored);
+        return button;
+    };
+    _thirdButton = make(third, _onThird);
+    _fourthButton = _thirdButton ? make(fourth, _onFourth) : nullptr;
     _choicesRootExtent.height = third.EXTENT.TOP + third.EXTENT.HEIGHT + bottomInset;
+    _fourChoicesRootExtent = _choicesRootExtent;
+    _fourChoicesRootExtent.height = fourth.EXTENT.TOP + fourth.EXTENT.HEIGHT + bottomInset;
 }
 
 void ConfirmPopup::showChoices(const std::string &message, std::vector<Choice> choices) {
     show(message);
-    std::shared_ptr<Button> buttons[] {_controls.BTN_OK, _controls.BTN_CANCEL, _thirdButton};
-    std::function<void()> *actions[] {&_onConfirm, &_onCancel, &_onThird};
-    for (size_t i = 0; i < 3; ++i) {
+    std::shared_ptr<Button> buttons[] {_controls.BTN_OK, _controls.BTN_CANCEL, _thirdButton, _fourthButton};
+    std::function<void()> *actions[] {&_onConfirm, &_onCancel, &_onThird, &_onFourth};
+    for (size_t i = 0; i < 4; ++i) {
         if (!buttons[i]) {
             continue;
         }
@@ -147,7 +158,10 @@ void ConfirmPopup::showChoices(const std::string &message, std::vector<Choice> c
             *actions[i] = std::move(choices[i].action);
         }
     }
-    if (choices.size() > 2 && _thirdButton) {
+    if (choices.size() > 3 && _fourthButton) {
+        _gui->rootControl().setAuthoredExtent(_fourChoicesRootExtent);
+        centerRootInCanvas(kAuthoredCanvasWidth, kAuthoredCanvasHeight);
+    } else if (choices.size() > 2 && _thirdButton) {
         _gui->rootControl().setAuthoredExtent(_choicesRootExtent);
         centerRootInCanvas(kAuthoredCanvasWidth, kAuthoredCanvasHeight);
     }
@@ -157,10 +171,14 @@ void ConfirmPopup::show(const std::string &message, std::shared_ptr<graphics::Te
     _onConfirm = {};
     _onCancel = {};
     _onThird = {};
+    _onFourth = {};
     _controls.BTN_CANCEL->setVisible(false);
     _controls.BTN_OK->setVisible(true);
     _controls.BTN_OK->setTextMessage(_okLabel);
     _controls.BTN_CANCEL->setTextMessage(_cancelLabel);
+    if (_fourthButton) {
+        _fourthButton->setVisible(false);
+    }
     if (_thirdButton) {
         _thirdButton->setVisible(false);
         if (_gui->rootControl().authoredExtent().height != _trimmedRootExtent.height) {
@@ -204,6 +222,7 @@ void ConfirmPopup::hide() {
     _onConfirm = {};
     _onCancel = {};
     _onThird = {};
+    _onFourth = {};
 }
 
 } // namespace game

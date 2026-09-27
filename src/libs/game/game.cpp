@@ -1082,6 +1082,7 @@ void Game::tick(float dt) {
         }
     }
     processAutosaveOnEnter();
+    processCheckpointOnEnter();
 
     if (_screen == Screen::PazaakBoard && _pazaakSession) {
         static constexpr float kPazaakOpponentEventDelay = 0.45f;
@@ -1840,6 +1841,10 @@ bool Game::loadPreparedModule(
             if (!initialSaveRestore) {
                 queueAutosaveOnEnter(name);
             }
+            // The area checkpoint (CO-OP_DESIGN.md "Party wipe"): every area
+            // entry, loads included, so "Retry this area" always has one.
+            // Not for a co-op client, whose world is the host's.
+            _checkpointOnEnterPending = !(_coop && _coop->isClient());
 
             if (_loadScreen) {
                 _loadScreen->setProgress(100);
@@ -7268,26 +7273,85 @@ void Game::showDeathScreen() {
     }
     setRelativeMouseMode(false);
     setCursorType(CursorType::Default);
-    _confirmPopup->showChoices(
-        message,
-        {{textOr(strings, kStrRefLoadLastSave, "Load Last Saved Game"),
-          [this]() {
-              if (!loadLastSave()) {
-                  auto &strings = _services.resource.strings;
-                  _confirmPopup->showChoices(
-                      textOr(strings, kStrRefNoSavedGames, "You have no Saved Games."),
-                      {{"OK", [this]() { showDeathScreen(); }}});
-              }
-          }},
-         {textOr(strings, kStrRefLoadGameList, "Go to Load Game List"),
-          [this]() {
-              openMainMenu();
-              if (_saveLoad) {
-                  openSaveLoad(SaveLoadMode::LoadFromMainMenu);
-              }
-          }},
-         {textOr(strings, kStrRefMainMenu, "Main Menu"),
-          [this]() { openMainMenu(); }}});
+    std::vector<ConfirmPopup::Choice> choices;
+    // Party wipe (CO-OP_DESIGN.md): the area checkpoint first.
+    if (canRetryArea()) {
+        choices.push_back({"Retry this area", [this]() { chooseDefeatOption("retry"); }});
+    }
+    choices.push_back({textOr(strings, kStrRefLoadLastSave, "Load Last Saved Game"), [this]() { chooseDefeatOption("last"); }});
+    choices.push_back({textOr(strings, kStrRefLoadGameList, "Go to Load Game List"), [this]() { chooseDefeatOption("load"); }});
+    choices.push_back({textOr(strings, kStrRefMainMenu, "Main Menu"), [this]() { chooseDefeatOption("menu"); }});
+    _confirmPopup->showChoices(message, std::move(choices));
+}
+
+namespace {
+
+const SavedGame *areaCheckpoint(const std::vector<SavedGame> &saves) {
+    for (const auto &save : saves) {
+        if (save.slot == kAreaCheckpointSlot) {
+            return &save;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+bool Game::canRetryArea() const {
+    if (!_module) {
+        return false;
+    }
+    auto saves = discoverSavedGames(_path);
+    return areaCheckpoint(saves) != nullptr;
+}
+
+bool Game::retryArea() {
+    if (!_module) {
+        return false;
+    }
+    auto saves = discoverSavedGames(_path);
+    auto save = areaCheckpoint(saves);
+    if (!save) {
+        return false;
+    }
+    info("Game: retrying from the area checkpoint (" + save->metadata.lastModule + ")");
+    return loadGame(save->descriptor);
+}
+
+bool Game::chooseDefeatOption(const std::string &choice) {
+    if (_confirmPopup && _confirmPopup->isVisible()) {
+        _confirmPopup->hide();
+    }
+    auto &strings = _services.resource.strings;
+    if (choice == "retry" || choice == "last") {
+        bool loaded = choice == "retry" ? retryArea() : loadLastSave();
+        if (!loaded && _confirmPopup) {
+            _confirmPopup->showChoices(
+                choice == "retry" ? std::string("There is no area checkpoint yet.")
+                                  : textOr(strings, kStrRefNoSavedGames, "You have no Saved Games."),
+                {{"OK", [this]() { showDeathScreen(); }}});
+        }
+        return loaded;
+    }
+    if (choice == "load") {
+        if (_coop && _coop->isHost()) {
+            // Keep the session: the load list over the game, and the
+            // clients follow whatever loads.
+            openSaveLoad(SaveLoadMode::LoadFromInGame);
+            return true;
+        }
+        openMainMenu();
+        if (_saveLoad) {
+            openSaveLoad(SaveLoadMode::LoadFromMainMenu);
+        }
+        return true;
+    }
+    if (choice == "menu") {
+        endCoopSession();
+        openMainMenu();
+        return true;
+    }
+    return false;
 }
 
 bool Game::loadLastSave() {
@@ -7299,6 +7363,9 @@ bool Game::loadLastSave() {
         auto time = std::filesystem::last_write_time(save.descriptor.directory, ec);
         if (ec) {
             continue;
+        }
+        if (save.slot == kAreaCheckpointSlot) {
+            continue; // "Load last save" is the player's saves; Retry is the checkpoint
         }
         if (!latest || time > latestTime || (time == latestTime && save.slot < latest->slot)) {
             latest = &save;
@@ -7454,6 +7521,19 @@ void Game::processAutosaveOnEnter() {
     if (result.status == SaveStatus::Accepted) {
         _lastSaveClock = std::chrono::steady_clock::now();
     }
+}
+
+void Game::processCheckpointOnEnter() {
+    // After the retail autosave (one save request at a time), never instead
+    // of it. It does not count as a save for the autosave interval.
+    if (!_checkpointOnEnterPending || _autosaveOnEnterPending || _pendingSave || _saveInProgress) {
+        return;
+    }
+    if (saveEligibility(false) != SaveEligibilityReason::None || _nextModule.size() > 0) {
+        return;
+    }
+    _checkpointOnEnterPending = false;
+    requestSave({SaveKind::Checkpoint, kAreaCheckpointSlot, "Area checkpoint", false});
 }
 
 } // namespace game

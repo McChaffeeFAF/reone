@@ -174,6 +174,9 @@ public:
     /** Client: how to reach the host again after a drop (the AI keeps the companion meanwhile). */
     void setReconnect(CoopTransportFactory factory) { _reconnect = std::move(factory); }
 
+    /** Party wipe: host, the party is down and not yet reloaded; client, the host is choosing. */
+    bool partyDefeated() const { return isHost() ? _hostDefeated : _defeatShown; }
+
     /** Client test seam: close the connection with no Bye, as a lost network would. */
     void simulateDrop();
 
@@ -429,6 +432,8 @@ private:
     bool _everJoined {false};
     bool _reconnecting {false}; // from a drop until the host welcomes us back
     bool _lostShown {false};    // the "connection lost" popup went up
+    bool _defeatShown {false};  // client: "Party defeated: the host is choosing..." is up
+    bool _hostDefeated {false}; // host: the party is down and the host has not chosen yet
     bool _hostEnded {false};
     std::chrono::steady_clock::time_point _reconnectDeadline;
     std::chrono::steady_clock::time_point _nextReconnect;
@@ -505,6 +510,7 @@ private:
     void hostDropClient(net::ConnectionId connection, const std::string &reason);
     void hostPromptJoin();
     void hostUpdateServiceLock();
+    void hostPartyDefeated();
     void hostCollectVfxEnds();
     void send(net::ConnectionId connection, const std::vector<uint8_t> &data);
 

@@ -409,6 +409,21 @@ public:
     void showDeathScreen();
     /** Load the most recently written save. False when there is none. */
     bool loadLastSave();
+
+    /**
+     * Party wipe (CO-OP_DESIGN.md "Party wipe"): the autosave taken on
+     * entering this area (slot 1, when its last module is this one).
+     */
+    bool canRetryArea() const;
+    bool retryArea();
+    /**
+     * The death screen's choices, for its buttons and the harness:
+     * "retry", "last", "load" or "menu". False when the choice cannot be
+     * carried out (no save for it).
+     */
+    bool chooseDefeatOption(const std::string &choice);
+    /** Write the area checkpoint at the next stable point (area entry does this; harness too). */
+    void requestAreaCheckpoint() { _checkpointOnEnterPending = true; }
     bool partyDefeatPending() const { return _partyDefeatPending; }
     bool endGameRequested() const { return _endGameRequested; }
 
@@ -1496,6 +1511,8 @@ private:
     bool _partyDefeatPending {false};
     std::function<void()> _partyDefeatHandler;
     bool _autosaveOnEnterPending {false};
+    bool _checkpointOnEnterPending {false}; // the area checkpoint, after any retail autosave
+    void processCheckpointOnEnter();
     std::optional<std::chrono::steady_clock::time_point> _lastSaveClock;
     void queueAutosaveOnEnter(const std::string &moduleName);
     void deleteSaveGroupOnEnter(const std::string &moduleName);

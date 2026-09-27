@@ -52,8 +52,9 @@ public:
     void hide();
 
     /**
-     * Up to three stacked buttons, top to bottom, each running its action
-     * after the popup closes. The death screen uses it.
+     * Up to four stacked buttons, top to bottom, each running its action
+     * after the popup closes. The death screen uses it. No choices: the
+     * message alone, until hide().
      */
     struct Choice {
         std::string label;
@@ -75,7 +76,10 @@ private:
     std::function<void()> _onConfirm;
     std::function<void()> _onCancel;
     std::function<void()> _onThird;
+    std::function<void()> _onFourth;
     std::shared_ptr<gui::Button> _thirdButton;
+    std::shared_ptr<gui::Button> _fourthButton;
+    gui::Control::Extent _fourChoicesRootExtent;
     std::string _okLabel;
     std::string _cancelLabel;
     gui::Control::Extent _trimmedRootExtent;

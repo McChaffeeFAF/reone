@@ -402,7 +402,8 @@ struct Bye {
 enum class NoticeKind : uint8_t {
     Info = 0,
     Refusal = 1,
-    Pause = 2
+    Pause = 2,
+    Defeat = 3 // the whole party is down; the host is choosing (text empty: it chose)
 };
 
 /** A line the client shows its player (a refusal, who paused). */
