@@ -719,6 +719,44 @@ TEST_F(SnapshotFixture, authoritative_membership_omits_deleted_shadow_records) {
     EXPECT_TRUE(deleted.snapshot->git->getList("Door List").empty());
 }
 
+TEST_F(SnapshotFixture, git_door_record_is_written_whole_over_its_template) {
+    // A GIT door instance names its template; its scripts and name are only
+    // in the template. The saved record must carry them, or a revisited
+    // module restores the door without its OnFailToOpen.
+    auto utd = Gff::Builder().type(0xffffffff)
+        .field(Gff::Field::newCExoString("Tag", "template_tag"))
+        .field(Gff::Field::newResRef("OnFailToOpen", "k_fail_open"))
+        .field(Gff::Field::newResRef("OnHeartbeat", "k_door_hb"))
+        .field(Gff::Field::newByte("Locked", 0))
+        .build();
+    ON_CALL(engine.resourceModule().gffs(), get("tpl_door", ResType::Utd))
+        .WillByDefault(Return(utd));
+    auto door = game.newDoor();
+    door->setTag("instance_tag");
+    auto source = Gff::Builder().type(8)
+        .field(Gff::Field::newDword("ObjectId", door->id()))
+        .field(Gff::Field::newCExoString("Tag", "instance_tag"))
+        .field(Gff::Field::newResRef("TemplateResRef", "tpl_door"))
+        .field(Gff::Field::newCExoString("FutureDoor", "preserve-door"))
+        .build();
+    door->captureSaveRecord(
+        *source,
+        SerializedIdentityContext::moduleGraph("tat_m17ab"),
+        {SaveRecordOriginKind::ActiveGitObject, "tat_m17ab"});
+    door->setLocked(true);
+    TestGameModule::addSnapshotObject(*area, door);
+
+    auto saved = ModuleSnapshotBuilder(game, "module005").build();
+    ASSERT_TRUE(saved) << saved.message;
+    auto record = recordById(*saved.snapshot->git, "Door List", door->id());
+    ASSERT_TRUE(record);
+    EXPECT_EQ(record->getString("OnFailToOpen"), "k_fail_open");
+    EXPECT_EQ(record->getString("OnHeartbeat"), "k_door_hb");
+    EXPECT_EQ(record->getString("Tag"), "instance_tag");
+    EXPECT_EQ(record->getString("FutureDoor"), "preserve-door");
+    EXPECT_EQ(record->getUint("Locked"), 1u);
+}
+
 TEST_F(SnapshotFixture, writes_creature_vitality_on_the_retail_base_axis) {
     NiceMock<MockStrings> strings;
     NiceMock<MockTwoDAs> twoDas;
