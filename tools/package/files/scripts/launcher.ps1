@@ -33,7 +33,7 @@ $form.MaximizeBox = $false
 $form.ClientSize = New-Object System.Drawing.Size(560, 330)
 $form.Font = New-Object System.Drawing.Font("Segoe UI", 9)
 $version = Join-Path $Root "VERSION.txt"
-if (Test-Path $version) { $form.Text += " - " + ((Get-Content $version | Select-Object -First 1) -replace '^build ', '') }
+if (Test-Path $version) { $form.Text += " - " + ((Get-Content $version | Select-Object -First 1) -replace '^(build|release) ', '') }
 
 function Add-Control($control, $x, $y, $w, $h) {
     $control.Location = New-Object System.Drawing.Point($x, $y)

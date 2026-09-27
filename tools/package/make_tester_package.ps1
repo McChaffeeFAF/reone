@@ -9,11 +9,13 @@ files. The zip is made locally only; nothing is uploaded or sent.
 -Server is the join-code service address baked into coop-defaults.cfg
 (Setup copies it into the tester's reone.cfg). Leave it out until the owner
 has a public host: the package then plays by ip:port only.
+-Release names a release (the folder and zip become KotOR-Coop-<release>).
 #>
 param(
     [string]$Bin = "",
     [string]$Out = "",
-    [string]$Server = ""
+    [string]$Server = "",
+    [string]$Release = ""
 )
 $ErrorActionPreference = "Stop"
 $repo = Resolve-Path (Join-Path $PSScriptRoot "..\..")
@@ -23,7 +25,7 @@ $files = Join-Path $PSScriptRoot "files"
 
 $version = (& git -C $repo describe --always --dirty 2>$null)
 if (-not $version) { $version = Get-Date -Format "yyyyMMdd" }
-$name = "kotor-coop-tester-$version"
+$name = if ($Release) { "KotOR-Coop-$Release" } else { "kotor-coop-tester-$version" }
 $stage = Join-Path $Out $name
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
@@ -54,8 +56,10 @@ Copy-Item (Join-Path $files "*") $stage -Recurse
 $defaults = @("# Written by make_tester_package.ps1. Setup copies coop-server into reone.cfg.")
 if ($Server) { $defaults += "coop-server=$Server" }
 Set-Content -Path (Join-Path $stage "coop-defaults.cfg") -Value $defaults -Encoding ascii
-Set-Content -Path (Join-Path $stage "VERSION.txt") -Value @("build $version", "made $(Get-Date -Format s)",
-    ("engine.exe sha256 " + (Get-FileHash (Join-Path $stage "engine.exe") -Algorithm SHA256).Hash)) -Encoding ascii
+$versionLines = @()
+if ($Release) { $versionLines += "release $Release" }
+Set-Content -Path (Join-Path $stage "VERSION.txt") -Value ($versionLines + @("build $version", "made $(Get-Date -Format s)",
+    ("engine.exe sha256 " + (Get-FileHash (Join-Path $stage "engine.exe") -Algorithm SHA256).Hash))) -Encoding ascii
 
 # Guard: no game file may be in the package. Game data types by extension,
 # and anything named like an install's key files.
