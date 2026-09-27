@@ -27,7 +27,9 @@
 #include "reone/graphics/uniforms.h"
 #include "reone/resource/provider/fonts.h"
 #include "reone/resource/provider/textures.h"
+#include "reone/resource/k2merge.h"
 #include "reone/resource/resources.h"
+#include "reone/resource/strings.h"
 
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
@@ -37,6 +39,8 @@
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/gui.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/placeable.h"
 #include "reone/game/party.h"
 
 using namespace reone::graphics;
@@ -47,6 +51,41 @@ namespace reone {
 namespace game {
 
 static constexpr int kOffsetToReticle = 8;
+namespace containerlabel {
+
+bool isEmptyContainer(const Object &object) {
+    if (auto *placeable = dyn_cast<const Placeable>(&object)) {
+        return placeable->hasInventory() && placeable->items().empty();
+    }
+    if (auto *creature = dyn_cast<const Creature>(&object)) {
+        if (!creature->isDead()) {
+            return false;
+        }
+        for (auto &item : creature->items()) {
+            if (item->isDropable()) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+std::string emptyWord(IStrings &strings, bool tsl) {
+    std::string word = strings.getText(tsl ? kK2EmptyStrRef : toK2StrRef(kK2EmptyStrRef));
+    return word.empty() ? std::string("Empty") : word;
+}
+
+std::string title(const Object &object, const std::string &emptyWord) {
+    const std::string &name = object.name();
+    if (name.empty() || emptyWord.empty() || !isEmptyContainer(object)) {
+        return name;
+    }
+    return name + " (" + emptyWord + ")";
+}
+
+} // namespace containerlabel
+
 static constexpr int kTitleBarWidth = 250;
 static constexpr int kTitleBarPadding = 6;
 static constexpr int kHealthBarHeight = 6;
@@ -396,7 +435,9 @@ void SelectionOverlay::renderTitleBar() {
             y -= actionHeight + 2 * actionMargin;
         }
         glm::vec3 position(x, y, 0.0f);
-        _font->render(_selectedObject->name(), position, getColorFromSelectedObject(), TextGravity::CenterCenter, fontScale);
+        // Re-read each frame: the mark appears as the last item is taken.
+        std::string text(containerlabel::title(*_selectedObject, containerlabel::emptyWord(_services.resource.strings, _game.isTSL())));
+        _font->render(text, position, getColorFromSelectedObject(), TextGravity::CenterCenter, fontScale);
     }
 }
 
