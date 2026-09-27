@@ -24,6 +24,7 @@ namespace reone {
 namespace resource {
 
 class TwoDAs;
+class ITwoDAs;
 
 }
 
@@ -45,7 +46,7 @@ public:
 
 class Surfaces : public ISurfaces, boost::noncopyable {
 public:
-    Surfaces(resource::TwoDAs &twoDas) :
+    Surfaces(resource::ITwoDAs &twoDas) :
         _twoDas(twoDas) {
     }
 
@@ -61,7 +62,7 @@ public:
     std::set<uint32_t> getLineOfSightSurfaces() const override;
 
 private:
-    resource::TwoDAs &_twoDas;
+    resource::ITwoDAs &_twoDas;
 
     std::vector<Surface> _surfaces;
 

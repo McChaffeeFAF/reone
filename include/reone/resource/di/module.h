@@ -36,6 +36,7 @@
 #include "../provider/textures.h"
 #include "../provider/visibilities.h"
 #include "../provider/walkmeshes.h"
+#include "../k2merge.h"
 #include "../presentationresources.h"
 #include "../replacements.h"
 #include "../resources.h"
@@ -109,7 +110,7 @@ public:
     IResources &resources() { return *_resources; }
     IResourceReplacements &replacements() { return *_replacements; }
     Strings &strings() { return *_strings; }
-    TwoDAs &twoDas() { return *_twoDas; }
+    ITwoDAs &twoDas() { return _mergedTwoDas ? static_cast<ITwoDAs &>(*_mergedTwoDas) : *_twoDas; }
     Scripts &scripts() { return *_scripts; }
     Movies &movies() { return *_movies; }
     AudioClips &audioClips() { return *_audioClips; }
@@ -138,6 +139,17 @@ public:
      * K2's models, world texture pack, 2DAs and stream music. Null otherwise.
      */
     ResourceServices *k2SceneServices() { return _k2SceneServices.get(); }
+
+    /// The K2 systems merge, when a K2 data path is set. Null otherwise.
+    K2MergedTwoDAs *k2Merge() { return _mergedTwoDas.get(); }
+
+    /**
+     * Merge K2's systems (feats, powers, classes, forms, the 50-level table,
+     * crafting) into K1's data from this K2 install on init. Empty disables.
+     */
+    void setK2DataPath(std::filesystem::path path) {
+        _k2DataPath = std::move(path);
+    }
 
     /// Read the K2 GUI resource set from this install on init. Empty disables.
     void setK2PresentationPath(std::filesystem::path path) {
@@ -195,6 +207,15 @@ private:
     std::unique_ptr<ResourceDirector> _director;
 
     std::unique_ptr<ResourceServices> _services;
+
+    // K2 systems merge (data)
+
+    std::filesystem::path _k2DataPath;
+    std::unique_ptr<Resources> _k2DataResources;
+    std::unique_ptr<TwoDAs> _k2DataTwoDas;
+    std::unique_ptr<K2MergedTwoDAs> _mergedTwoDas;
+
+    // END K2 systems merge (data)
 
     // K2 presentation set
 

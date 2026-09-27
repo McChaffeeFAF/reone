@@ -133,6 +133,7 @@ void Engine::init() {
         *_audioModule,
         *_scriptModule);
     configureHudPresentation(gameId);
+    configureK2Merge(gameId);
     _sceneModule = std::make_unique<SceneModule>(
         _options.graphics,
         *_resourceModule,
@@ -272,6 +273,22 @@ void Engine::configureHudPresentation(resource::GameID gameId) {
         throw std::runtime_error("--k2game is not a K2 install (chitin.key and swkotor2.exe expected): " + k2Path.string());
     }
     _resourceModule->setK2PresentationPath(k2Path);
+}
+
+/**
+ * The K2 systems merge (eval/spec/k2_merge.md) needs a K2 install; it is on
+ * whenever a K1 session names one, unless --k2merge 0. A named install that
+ * is not a K2 install is an error at startup, not a half-merged game.
+ */
+void Engine::configureK2Merge(resource::GameID gameId) {
+    const auto &k2Path = _options.game.k2Path;
+    if (gameId != resource::GameID::KotOR || k2Path.empty() || !_options.game.k2Merge) {
+        return;
+    }
+    if (!resource::isK2Install(k2Path)) {
+        throw std::runtime_error("--k2game is not a K2 install (chitin.key and swkotor2.exe expected): " + k2Path.string());
+    }
+    _resourceModule->setK2DataPath(k2Path);
 }
 
 void Engine::deinit() {

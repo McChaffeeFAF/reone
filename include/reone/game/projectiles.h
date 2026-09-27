@@ -24,6 +24,7 @@ namespace reone {
 namespace resource {
 
 class TwoDAs;
+class ITwoDAs;
 class TwoDA;
 
 } // namespace resource
@@ -53,7 +54,7 @@ public:
 
 class Projectiles : public IProjectiles {
 public:
-    Projectiles(resource::TwoDAs &twoDas) :
+    Projectiles(resource::ITwoDAs &twoDas) :
         _twoDas(twoDas) {}
 
     void init();
@@ -68,7 +69,7 @@ private:
                                    resource::TwoDA &droidDa,
                                    resource::TwoDA &animDa);
 
-    resource::TwoDAs &_twoDas;
+    resource::ITwoDAs &_twoDas;
 
     std::map<std::pair<CreatureWieldType, ProjectileAttackType>,
              ProjectileSpec>

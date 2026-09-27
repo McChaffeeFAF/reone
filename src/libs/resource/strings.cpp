@@ -18,6 +18,7 @@
 #include "reone/resource/strings.h"
 
 #include "reone/resource/exception/notfound.h"
+#include "reone/resource/k2merge.h"
 #include "reone/resource/format/tlkreader.h"
 #include "reone/resource/talktable.h"
 #include "reone/system/fileutil.h"
@@ -58,9 +59,39 @@ bool Strings::loadTalkTable(std::size_t slot, const std::filesystem::path &path)
     }
 }
 
+bool Strings::loadK2TalkTable(const std::filesystem::path &gameDir) {
+    auto tlkPath = findFileIgnoreCase(gameDir, "dialog.tlk");
+    if (!tlkPath) {
+        return false;
+    }
+    try {
+        auto tlk = FileInputStream(*tlkPath);
+        auto tlkReader = TlkReader(tlk);
+        tlkReader.load();
+        _k2Table = tlkReader.table();
+        return true;
+    } catch (const std::exception &) {
+        return false;
+    }
+}
+
 const TalkTable::String *Strings::findString(int strRef) const {
     if (strRef == -1) {
         return nullptr;
+    }
+    if (isOwnStrRef(strRef)) {
+        auto row = static_cast<std::uint32_t>(strRef & ~kOwnStrRefFlag) & 0x00ffffff;
+        if (!_ownTable || row >= static_cast<std::uint32_t>(_ownTable->getStringCount())) {
+            return nullptr;
+        }
+        return &_ownTable->getString(static_cast<int>(row));
+    }
+    if (isK2StrRef(strRef)) {
+        auto row = static_cast<std::uint32_t>(strRef & ~kK2StrRefFlag) & 0x00ffffff;
+        if (!_k2Table || row >= static_cast<std::uint32_t>(_k2Table->getStringCount())) {
+            return nullptr;
+        }
+        return &_k2Table->getString(static_cast<int>(row));
     }
 
     auto row = static_cast<std::uint32_t>(strRef) & 0x00ffffff;

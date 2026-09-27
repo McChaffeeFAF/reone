@@ -27,6 +27,7 @@ namespace resource {
 
 class Strings;
 class TwoDAs;
+class ITwoDAs;
 class Textures;
 
 } // namespace resource
@@ -59,7 +60,7 @@ public:
     Skills(
         resource::Textures &textures,
         resource::Strings &strings,
-        resource::TwoDAs &twoDas) :
+        resource::ITwoDAs &twoDas) :
         _textures(textures),
         _strings(strings),
         _twoDas(twoDas) {
@@ -76,7 +77,7 @@ private:
 
     resource::Textures &_textures;
     resource::Strings &_strings;
-    resource::TwoDAs &_twoDas;
+    resource::ITwoDAs &_twoDas;
 
     // END Services
 };

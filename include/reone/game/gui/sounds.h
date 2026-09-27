@@ -24,6 +24,7 @@ namespace resource {
 class AudioClips;
 class TwoDA;
 class TwoDAs;
+class ITwoDAs;
 
 } // namespace resource
 
@@ -46,7 +47,7 @@ public:
 
 class GUISounds : public IGUISounds, boost::noncopyable {
 public:
-    GUISounds(resource::AudioClips &audioClips, resource::TwoDAs &twoDas) :
+    GUISounds(resource::AudioClips &audioClips, resource::ITwoDAs &twoDas) :
         _audioClips(audioClips),
         _twoDas(twoDas) {
     }
@@ -62,7 +63,7 @@ public:
 
 private:
     resource::AudioClips &_audioClips;
-    resource::TwoDAs &_twoDas;
+    resource::ITwoDAs &_twoDas;
 
     std::shared_ptr<audio::AudioClip> _onClick;
     std::shared_ptr<audio::AudioClip> _onEnter;

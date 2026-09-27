@@ -24,6 +24,7 @@ namespace reone {
 namespace resource {
 
 class TwoDAs;
+class ITwoDAs;
 
 }
 
@@ -39,7 +40,7 @@ public:
 
 class CameraStyles : public ICameraStyles, boost::noncopyable {
 public:
-    CameraStyles(resource::TwoDAs &twoDas) :
+    CameraStyles(resource::ITwoDAs &twoDas) :
         _twoDas(twoDas) {
     }
 
@@ -49,7 +50,7 @@ public:
     std::shared_ptr<CameraStyle> get(const std::string &name) const override;
 
 private:
-    resource::TwoDAs &_twoDas;
+    resource::ITwoDAs &_twoDas;
 
     std::vector<std::shared_ptr<CameraStyle>> _styles;
 };
