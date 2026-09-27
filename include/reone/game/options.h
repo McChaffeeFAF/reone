@@ -61,6 +61,9 @@ inline HudProfile parseHudProfile(const std::string &value) {
     throw std::invalid_argument("--hud must be k1 or k2, got \"" + value + "\"");
 }
 
+/** User setting (reone_settings.ini) behind the "Smarter companions" check box. */
+constexpr const char *kSmartCompanionsSetting = "optgameplay.CB_SMARTCOMPANIONS";
+
 struct GameOptions {
     std::filesystem::path path;
     /// Optional K2 install: its GUI resources for the K2 HUD, and the data
@@ -108,6 +111,11 @@ struct GameOptions {
     // out-of-combat hit point and force point rates. 1 is retail. In co-op
     // this becomes a host setting.
     float regenRate {1.0f};
+    // "Smarter companions" (C13, opt-in): an engine-side brain decides the
+    // combat rounds of AI-controlled party members that run the generic
+    // combat scripts, and of the player character under auto-combat. Off,
+    // those rounds run the retail scripts as before. A host setting in co-op.
+    bool smartCompanions {false};
 };
 
 struct OptionsView {

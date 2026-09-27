@@ -103,6 +103,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("coop-pause-cooldown", value<float>()->default_value(0.0f), "co-op host: seconds a player waits between pauses") //
         ("coop-enemy-scaling", value<float>()->default_value(1.0f), "co-op host: enemy HP/damage scaling per extra player; 1 is the design curve, 0 off") //
         ("dev", value<bool>()->default_value(options->game.developer), "enable developer mode")                                 //
+        ("smart-companions", value<bool>()->default_value(false)->implicit_value(true), "Smarter companions: an engine-side brain fights for AI-controlled party members on the generic combat scripts (and for the player under auto-combat)") //
         ("autocombat", value<bool>()->default_value(false)->implicit_value(true), "the player character starts with auto-combat on (the AI fights for it; any input overrides)") //
         ("width", value<int>()->default_value(options->graphics.width), "render width")                                         //
         ("height", value<int>()->default_value(options->graphics.height), "render height")                                      //
@@ -153,6 +154,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->game.path = vars.count("game") > 0 ? std::filesystem::path(vars["game"].as<std::string>()) : std::filesystem::current_path();
     options->game.developer = vars["dev"].as<bool>();
     options->game.autoCombat = vars["autocombat"].as<bool>();
+    options->game.smartCompanions = vars["smart-companions"].as<bool>();
     if (auto k2game = vars["k2game"].as<std::string>(); !k2game.empty()) {
         options->game.k2Path = std::filesystem::path(k2game);
     }

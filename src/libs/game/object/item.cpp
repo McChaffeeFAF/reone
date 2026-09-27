@@ -160,6 +160,7 @@ void Item::deserializeBase(const resource::Gff &gff) {
 
     auto baseItems = getRequiredTwoDA(_services.resource.twoDas, "baseitems");
     _attackRange = baseItems->getFloat(_baseItem, "maxattackrange", 0.0f);
+    _preferredAttackDistance = baseItems->getFloat(_baseItem, "prefattackdist", 0.0f);
     _baseDefense = baseItems->getInt(_baseItem, "baseac", 0);
     _criticalHitMultiplier = baseItems->getInt(_baseItem, "crithitmult", 0);
     _criticalThreat = baseItems->getInt(_baseItem, "critthreat", 0);

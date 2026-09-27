@@ -115,6 +115,8 @@ public:
     const std::string &itemClass() const { return _itemClass; }
     const std::string &localizedName() const { return _localizedName.str(); }
     float attackRange() const { return _attackRange; }
+    /** baseitems.2da prefattackdist: the distance a wielder prefers to attack from. */
+    float preferredAttackDistance() const { return _preferredAttackDistance; }
     int bodyVariation() const { return _bodyVariation; }
     int damageFlags() const {
         return _damageFlags != 0
@@ -231,6 +233,7 @@ private:
     std::shared_ptr<graphics::Texture> _icon;
     uint32_t _equipableSlots {0};
     float _attackRange {0.0f};
+    float _preferredAttackDistance {0.0f};
     int _numDice {0};
     int _dieToRoll {0};
     int _damageFlags {0};

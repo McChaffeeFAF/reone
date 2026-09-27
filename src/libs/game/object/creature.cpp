@@ -24,6 +24,7 @@
 #include "reone/resource/k2merge.h"
 #include "reone/game/hitvisuals.h"
 
+#include "reone/game/companionbrain.h"
 #include "reone/game/coopsession.h"
 
 #include "reone/game/d20/skills.h"
@@ -2612,6 +2613,10 @@ void Creature::updateCombatHandover(float dt) {
 }
 
 void Creature::runAutoCombatRound() {
+    if (companion::usesBrain(_game, *this)) {
+        companion::runCompanionBrainRound(_game, *this);
+        return;
+    }
     uint32_t previous = _game.autoCombatScriptCaller();
     _game.setAutoCombatScriptCaller(_id);
     runEndRoundScript();
@@ -2619,6 +2624,12 @@ void Creature::runAutoCombatRound() {
 }
 
 void Creature::runEndRoundScript() {
+    // Smarter companions (C13, opt-in): the brain decides the round instead
+    // of the generic script, for AI-controlled party members only.
+    if (companion::usesBrain(_game, *this)) {
+        companion::runCompanionBrainRound(_game, *this);
+        return;
+    }
     if (!_onEndRound.empty()) {
         _game.scriptRunner().run(_onEndRound, _id);
     }

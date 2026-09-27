@@ -588,6 +588,8 @@ public:
      */
     bool autoCombat() const { return _autoCombat; }
     void setAutoCombat(bool autoCombat) { _autoCombat = autoCombat; }
+    bool brainRepositioned() const { return _brainRepositioned; }
+    void setBrainRepositioned(bool value) { _brainRepositioned = value; }
 
     /**
      * Cancel Combat: clear the queue and leave combat mode now.
@@ -825,6 +827,7 @@ public:
     void setOnDeath(std::string onDeath) { _onDeath = onDeath; }
     void setOnNotice(std::string onNotice) { _onNotice = onNotice; }
     void setOnEndRound(std::string onEndRound) { _onEndRound = onEndRound; }
+    const std::string &getOnEndRound() const { return _onEndRound; }
     void setOnSpellAt(std::string onSpellAt) { _onSpellAt = onSpellAt; }
     const std::string &getOnSpellAt() const { return _onSpellAt; }
     void setOnAttacked(std::string onAttacked) { _onAttacked = onAttacked; }
@@ -1068,6 +1071,8 @@ private:
     bool _cancelCombatPending {false};
     std::vector<std::weak_ptr<Action>> _cancelledActions;
     bool _autoCombat {false};
+    // Smarter companions: the brain moved this creature last round (C13).
+    bool _brainRepositioned {false};
     float _autoCombatIdle {0.0f};
 
     bool _destroyable {true};

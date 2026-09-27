@@ -58,6 +58,7 @@ void Game::loadUserSettings() {
     _launchOptions.grass = _options.graphics.grass;
     _launchOptions.shadows = _options.graphics.shadows;
     _launchOptions.vsync = _options.graphics.vsync;
+    _launchOptions.smartCompanions = _options.game.smartCompanions;
 
     // Our own file next to reone.cfg, in the build folder; never the install.
     if (!_options.game.configurationPath.empty()) {
@@ -83,6 +84,7 @@ void Game::applyUserSettings(bool save) {
     _options.graphics.grass = s.getBool("optgraphics.CB_GRASS", launch.grass);
     _options.graphics.shadows = s.getBool("optgraphics.CB_SHADOWS", launch.shadows);
     _options.graphics.vsync = s.getBool("optgraphicsadv.CB_VSYNC", launch.vsync);
+    _options.game.smartCompanions = s.getBool(kSmartCompanionsSetting, launch.smartCompanions);
 
     _selectionRadius = std::clamp(s.getFloat("select.radius", kDefaultSelectionRadius),
                                   kMinSelectionRadius, kMaxSelectionRadius);

@@ -1415,6 +1415,7 @@ private:
         bool grass {true};
         bool shadows {true};
         bool vsync {true};
+        bool smartCompanions {false};
     } _launchOptions;
 
     void loadUserSettings();

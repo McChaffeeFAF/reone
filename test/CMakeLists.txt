@@ -126,6 +126,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/partyroutines.cpp
     ${TESTS_SOURCE_DIR}/game/gateg1.cpp
     ${TESTS_SOURCE_DIR}/game/talents.cpp
+    ${TESTS_SOURCE_DIR}/game/companionbrain.cpp
     ${TESTS_SOURCE_DIR}/game/pathfinder.cpp
     ${TESTS_SOURCE_DIR}/game/regeneration.cpp
     ${TESTS_SOURCE_DIR}/game/reputes.cpp

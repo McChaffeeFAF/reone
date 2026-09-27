@@ -399,6 +399,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/mapexploration.h
     ${GAME_INCLUDE_DIR}/shapequery.h
     ${GAME_INCLUDE_DIR}/talents.h
+    ${GAME_INCLUDE_DIR}/companionbrain.h
     ${GAME_INCLUDE_DIR}/weaponchoice.h
     ${GAME_INCLUDE_DIR}/conversationleader.h
     ${GAME_INCLUDE_DIR}/transitioncandidate.h
@@ -675,6 +676,8 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/fakecast.cpp
     ${GAME_SOURCE_DIR}/mapexploration.cpp
     ${GAME_SOURCE_DIR}/shapequery.cpp
+    ${GAME_SOURCE_DIR}/companionbrain.cpp
+    ${GAME_SOURCE_DIR}/companionbrainrunner.cpp
     ${GAME_SOURCE_DIR}/talents.cpp
     ${GAME_SOURCE_DIR}/weaponchoice.cpp
     ${GAME_SOURCE_DIR}/conversationleader.cpp
