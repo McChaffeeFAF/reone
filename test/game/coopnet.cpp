@@ -1498,3 +1498,41 @@ TEST_F(CoopFreeSessionTest, a_guest_leaves_for_conversations_and_comes_back_with
     ASSERT_TRUE(back);
     EXPECT_EQ(5000, static_cast<int>(back->xp()));
 }
+
+TEST_F(CoopFreeSessionTest, a_host_that_asks_holds_a_guest_until_accepted) {
+    _session.reset();
+    _game->setCoopSession(nullptr);
+    auto [host, client] = net::createLoopbackPair();
+    _client = RawClient();
+    _client.transport = std::move(client);
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    config.mode = "free";
+    config.maxClients = 7;
+    config.build = "build-A";
+    config.k1 = {true, 1, 2, 3};
+    config.askToJoin = true;
+    _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
+    _game->setCoopSession(_session);
+    exchange();
+    join(sampleGuest());
+    tick();
+    EXPECT_EQ(0u, guestId()) << "no character in the world before the host accepts";
+    auto players = _session->players();
+    ASSERT_EQ(1u, players.size());
+    EXPECT_TRUE(players[0].waiting);
+    ASSERT_TRUE(_session->answerJoin(players[0].clientId, true));
+    tick();
+    EXPECT_NE(0u, guestId());
+}
+
+TEST_F(CoopFreeSessionTest, a_declined_guest_is_told_and_let_go) {
+    _session->setJoinApprover([](const CoopJoinRequest &) { return false; });
+    join(sampleGuest());
+    tick();
+    exchange();
+    EXPECT_EQ(0u, guestId());
+    auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::Declined, rejects[0].reason);
+}
