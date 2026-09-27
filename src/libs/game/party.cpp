@@ -19,6 +19,7 @@
 
 #include <algorithm>
 
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
@@ -504,6 +505,10 @@ int Party::awardXP(int amount, XPSource source) {
     }
     _xp += amount;
     syncMembersXP();
+    if (auto *coop = _game.coop(); coop && amount > 0) {
+        // Co-op Free Mode: every award the host gets goes to each guest too.
+        coop->onPartyXP(amount);
+    }
     // Preserve zero/negative pool semantics, but only positive awards are XP
     // received. Submit the call amount once, not the pool total or per member.
     if (amount <= 0) {

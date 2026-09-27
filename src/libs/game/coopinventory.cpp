@@ -61,7 +61,10 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
     }
     // Orders for the companion itself, not actions in the world: its own
     // equipment and its level-up. A stand-in has neither.
-    uint32_t controlled = client.slot.status == SlotStatus::Assigned ? client.slot.creatureId : 0;
+    // A Free Mode guest's own character equips from its own bag and levels
+    // up to the level cap by itself (design, "Guest characters").
+    bool guest = client.guestId != 0 && client.slot.status != SlotStatus::Assigned;
+    uint32_t controlled = client.slot.status == SlotStatus::Assigned ? client.slot.creatureId : client.guestId;
     if (!controlled) {
         return client.standIn ? CommandReject::NotSupported : CommandReject::NoSlot;
     }
@@ -70,8 +73,8 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
     }
     auto &party = _game.party();
     auto actor = _game.getObjectById<Creature>(controlled);
-    auto owner = party.actualPlayer(); // holds the shared inventory
-    if (!actor || !actor->isRuntimeLive() || actor->isDead() || !party.isMember(*actor) || !owner) {
+    std::shared_ptr<Creature> owner = guest ? actor : party.actualPlayer(); // holds the items it equips from
+    if (!actor || !actor->isRuntimeLive() || actor->isDead() || !(guest || party.isMember(*actor)) || !owner) {
         return CommandReject::ActorUnavailable;
     }
     if (_game.movie() || _game.currentScreen() == Game::Screen::Conversation) {
@@ -111,7 +114,7 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
     if (!decodeCoopLevelUp(command.item, choice)) {
         return CommandReject::LevelUpInvalid;
     }
-    int hostLevel = owner->attributes().getAggregateLevel();
+    int hostLevel = guest ? kCoopGuestLevelCap : owner->attributes().getAggregateLevel();
     CreatureAttributes result;
     auto reason = validateCoopLevelUp(_game, *actor, hostLevel, choice, result);
     if (reason != CommandReject::None) {
@@ -125,7 +128,10 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
 }
 
 void CoopSession::hostSendInventories() {
-    if (_config.mode != "story") {
+    if (freeMode()) {
+        for (auto &[connection, client] : _clients) {
+            hostSendGuestInventory(client);
+        }
         return;
     }
     auto owner = _game.party().actualPlayer();
@@ -172,7 +178,8 @@ void CoopSession::hostSendSheets() {
             continue;
         }
         bool companion = client.slot.status == SlotStatus::Assigned;
-        bool allowed = companion && creature->attributes().getAggregateLevel() < hostLevel;
+        bool allowed = companion ? creature->attributes().getAggregateLevel() < hostLevel
+                                 : client.guestId == id && creature->attributes().getAggregateLevel() < kCoopGuestLevelCap;
         auto bytes = encode(coopCharacterSheet(*creature, allowed));
         if (client.sheetSent == bytes) {
             continue;
@@ -260,6 +267,12 @@ void CoopSession::onBark(const std::string &text, float duration) {
 void CoopSession::clientHandleInventory(const SharedInventory &inventory) {
     ++_inventoryUpdates;
     _inventoryCredits = inventory.credits;
+    if (freeMode()) {
+        // A guest's own credits, as the local party's: the store screen reads them.
+        auto &party = _game.party();
+        party.takeGold(party.gold());
+        party.giveGold(inventory.credits);
+    }
     auto player = _game.party().player();
     if (!player) {
         return;
@@ -373,7 +386,7 @@ bool CoopSession::clientEquip(const std::shared_ptr<Item> &localItem, int slot) 
 }
 
 bool CoopSession::clientMayLevelUp() const {
-    return isClient() && _sheetValid && _slot.status == SlotStatus::Assigned && _sheet.creature == _slot.creatureId &&
+    return isClient() && _sheetValid && (_slot.status == SlotStatus::Assigned || _slot.status == SlotStatus::Guest) && _sheet.creature == _slot.creatureId &&
            _sheet.levelUp;
 }
 

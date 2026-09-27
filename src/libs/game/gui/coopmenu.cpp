@@ -257,8 +257,13 @@ void CoopMenu::refresh() {
             text = _message + "\n\n";
         }
         if (_place == Place::MainMenu) {
-            layout("idle-main", {{"Host a game", [this]() { host(); }}, {"Join a game", [this]() { openEntry(); }}}, "Back");
-            text += "Play the campaign together.\n\nHost: start a new game or load a save; your join code shows here and "
+            layout("idle-main-modes",
+                   {{"Host Story Mode", [this]() { host("story"); }},
+                    {"Host Free Mode", [this]() { host("free"); }},
+                    {"Join a game", [this]() { openEntry(); }}},
+                   "Back");
+            text += "Play the campaign together.\n\nStory Mode: friends take over your companions (up to 3 players). "
+                    "Free Mode: friends bring their own characters (up to 8 players).\n\nHost: start a new game or load a save; your join code shows here and "
                     "on the in-game Co-op page.\n\nJoin: type or paste the code your host gave you.";
         } else {
             layout("idle-game", {{"Host this game", [this]() { host(); }}}, "Close");
@@ -315,10 +320,10 @@ void CoopMenu::refresh() {
     }
 }
 
-void CoopMenu::host() {
+void CoopMenu::host(const std::string &mode) {
     std::string error;
     _message.clear();
-    if (!_game.startCoopHost(error)) {
+    if (!_game.startCoopHost(error, mode)) {
         _message = "Cannot host: " + error;
     }
     refresh();

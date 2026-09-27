@@ -32,6 +32,7 @@ class ModelSceneNode;
 namespace game {
 
 class Area;
+struct Character;
 class Creature;
 class CreatureAttributes;
 class Item;
@@ -39,6 +40,9 @@ class Game;
 class Module;
 class Object;
 class Projectile;
+
+/** Free Mode: guests level up to the game's cap, independently of the host. */
+constexpr int kCoopGuestLevelCap = 50;
 
 enum class CoopRole {
     None,
@@ -249,6 +253,25 @@ public:
     /** Client: the host id of a local copy of a shared inventory item, 0 for none. */
     uint32_t clientHostItemId(uint32_t localItemId) const;
 
+    // Free Mode (coopfree.cpp)
+
+    bool freeMode() const { return _config.mode == "free"; }
+    /** Host test seam: a guest's credits. */
+    bool setGuestCredits(uint32_t clientId, int credits);
+    /** Host: every XP award the party gets goes to each guest too (design, "XP: mirrors the host"). */
+    void onPartyXP(int amount);
+    /** Client: the character this player brings (made with character generation, or loaded). Saved locally and sent. */
+    void clientSetGuest(const net::GuestCharacter &guest);
+    /** Client: a guest character is needed and none is loaded yet. */
+    bool clientNeedsGuest() const { return isClient() && freeMode() && !_guestSent; }
+    /** Client: the store screen's buttons for a guest's store. True when co-op handled them. */
+    bool clientStoreBuy(uint32_t localItemId);
+    bool clientStoreSell(uint32_t localItemId);
+    bool clientStoreClosed();
+    bool clientStoreOpen() const { return isClient() && _storeView.store != 0 && _storeView.open; }
+    /** Where this player's guest character file lives. */
+    std::filesystem::path guestPath() const;
+
     /**
      * Carry out the area's pending object removals now. Area::update does it
      * on the host; a client never updates its area, so it flushes them.
@@ -260,7 +283,10 @@ public:
     /** Send a command for the controlled creature. Returns its sequence number. */
     uint32_t submitCommand(net::Command command);
     uint32_t controlledHostId() const {
-        return _slot.status == net::SlotStatus::Assigned || _slot.status == net::SlotStatus::StandIn ? _slot.creatureId : 0;
+        return _slot.status == net::SlotStatus::Assigned || _slot.status == net::SlotStatus::StandIn ||
+                       _slot.status == net::SlotStatus::Guest
+                   ? _slot.creatureId
+                   : 0;
     }
     /** Client: a host id from a host id or a tag of a replicated object. */
     uint32_t resolveHostId(const std::string &idOrTag) const;
@@ -358,6 +384,14 @@ private:
         std::vector<uint8_t> inventorySent;
         std::vector<uint8_t> sheetSent;
         std::set<uint32_t> handedOver;
+        // Free Mode: the guest's own character, its creature in this module
+        // (0 while away), the store it trades with, and what it was last sent.
+        bool guestReceived {false};
+        uint32_t guestId {0};
+        uint32_t storeOpen {0};
+        std::vector<uint8_t> storeSent;
+        std::vector<uint8_t> guestSent;
+        uint64_t guestSyncTick {0};
     };
 
     struct Replica {
@@ -437,6 +471,17 @@ private:
     };
     std::map<uint32_t, SnapshotHp> _snapshotHp;
     bool _inModuleSnapshot {false};
+    // Free Mode, host: each guest's character by player name, kept current
+    // from its creature, so it survives transitions, drops and rejoins.
+    std::map<std::string, net::GuestCharacter> _guests;
+    // Free Mode, client
+    bool _guestSent {false};
+    bool _moduleHeld {false}; // a ModuleInfo waiting for the guest character
+    net::GuestCharacter _guest;
+    net::StoreView _storeView;
+    std::shared_ptr<Object> _localStore;
+    std::map<uint32_t, uint32_t> _storeLocal; // local store item id -> host item id
+    uint64_t _guestSaves {0};
 
     // Client
     enum class ClientState {
@@ -577,6 +622,26 @@ private:
     void clientHandleInventory(const net::SharedInventory &inventory);
     void clientHandleSheet(const net::CharacterSheet &sheet);
     void clientHandleBark(const net::Bark &bark);
+    // Free Mode (coopfree.cpp)
+    std::string hostCheckGuest(const net::GuestCharacter &guest) const;
+    void hostHandleGuest(HostClient &client, const net::GuestCharacter &guest);
+    void hostUpdateGuests();
+    std::shared_ptr<Creature> hostSpawnGuest(HostClient &client, const Creature &leader, int index);
+    void hostSyncGuest(HostClient &client, bool send);
+    void hostDespawnGuest(HostClient &client);
+    bool hostOpenGuestStore(HostClient &client, const std::shared_ptr<Object> &merchant);
+    void hostSendStore(HostClient &client, bool open);
+    net::CommandReject hostStoreCommand(HostClient &client, const net::Command &command, bool &handled);
+    void hostSendGuestInventory(HostClient &client);
+    void clientHandleGuest(const net::GuestCharacter &guest);
+    void clientHandleStore(const net::StoreView &view);
+    void clientSaveGuest() const;
+    void clientAfterWelcomeFree();
+public:
+    /** Client: open character generation for this player's guest character. */
+    void clientOpenGuestCreation();
+
+private:
     void hostNotice(HostClient &client, net::NoticeKind kind, const std::string &text);
     std::vector<CoopReadyCheck::Player> hostReadyPlayers() const;
     void clientHandleContainer(const net::ContainerView &view);
@@ -628,6 +693,9 @@ private:
  * hash of the engine executable, so only identical builds play together.
  */
 std::string coopBuildVersion(const std::filesystem::path &executable);
+
+/** Free Mode: a new guest character from what character generation made. */
+net::GuestCharacter coopGuestFromCharacter(Game &game, const Character &character);
 
 /**
  * Fingerprint the installs, open the transport and start a session on game.

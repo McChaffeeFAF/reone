@@ -155,6 +155,10 @@ void CoopSession::send(ConnectionId connection, const std::vector<uint8_t> &data
 // Network
 
 void CoopSession::pollNetwork() {
+    if (isClient() && _moduleHeld && _guestSent) {
+        _moduleHeld = false;
+        clientEnterModule();
+    }
     if (isClient() && _clientState == ClientState::Reconnecting) {
         clientUpdateReconnect();
     }
@@ -177,7 +181,8 @@ void CoopSession::pollNetwork() {
                 if (it == _clients.end()) {
                     break;
                 }
-                if (event.data.size() > kMaxClientMessageBytes) {
+                bool guest = !event.data.empty() && event.data[0] == static_cast<uint8_t>(MessageType::GuestCharacter);
+                if (event.data.size() > (guest ? kMaxGuestCharacterBytes : kMaxClientMessageBytes)) {
                     hostViolation(it->second, "oversized message (" + std::to_string(event.data.size()) + " bytes)");
                     break;
                 }
@@ -367,6 +372,10 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
         // The stand-in goes with its player; a rejoin brings a new one.
         hostDespawnStandIn(client, false);
     }
+    if (client.guestId) {
+        // A guest's character leaves with its player; the host keeps its state for a rejoin.
+        hostDespawnGuest(client);
+    }
     if (client.viewing) {
         if (auto placeable = _game.getObjectById<Placeable>(client.viewing); placeable && client.slot.status == SlotStatus::Assigned) {
             placeable->signalClosed(client.slot.creatureId);
@@ -452,6 +461,15 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
         hostHandleAck(client, ack);
         break;
     }
+    case MessageType::GuestCharacter: {
+        GuestCharacter guest;
+        if (!client.welcomed || !freeMode() || !decode(data, guest)) {
+            hostViolation(client, "a guest character out of turn or malformed");
+            return;
+        }
+        hostHandleGuest(client, guest);
+        break;
+    }
     case MessageType::Bye: {
         Bye bye;
         decode(data, bye);
@@ -491,7 +509,7 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         hostReject(client, RejectReason::BuildMismatch, "host build " + _config.build);
         return;
     }
-    if (hello.mode != _config.mode) {
+    if (!hello.mode.empty() && hello.mode != _config.mode) {
         hostReject(client, RejectReason::ModeMismatch, "host mode " + _config.mode);
         return;
     }
@@ -523,7 +541,7 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         return entry.second.welcomed;
     }));
     if (welcomed >= _config.maxClients) {
-        hostReject(client, RejectReason::SessionFull, "Story Mode takes " + std::to_string(_config.maxClients + 1) + " players");
+        hostReject(client, RejectReason::SessionFull, std::string(freeMode() ? "Free Mode" : "Story Mode") + " takes " + std::to_string(_config.maxClients + 1) + " players");
         return;
     }
     client.name = sanitizeName(hello.playerName);
@@ -615,9 +633,11 @@ void CoopSession::hostDetectModuleChange() {
         client.viewing = 0;
         client.viewSent.clear();
         client.insideExit = 0;
-        // The stand-in stayed with the old module's objects.
+        // The stand-in and a guest's creature stayed with the old module's objects.
         client.standIn = 0;
         client.standInHp = 0;
+        client.guestId = 0;
+        client.storeOpen = 0;
         // The client loads the new module: resend what its screens show.
         client.inventorySent.clear();
         client.sheetSent.clear();
@@ -641,7 +661,7 @@ bool CoopSession::isPlayerControlled(uint32_t creatureId) const {
         if (client.welcomed && client.slot.status == SlotStatus::Assigned && client.slot.creatureId == creatureId) {
             return true;
         }
-        if (client.welcomed && client.standIn == creatureId) {
+        if (client.welcomed && (client.standIn == creatureId || client.guestId == creatureId)) {
             return true;
         }
     }
@@ -675,6 +695,16 @@ void CoopSession::hostUpdateSlots() {
     }
     for (auto &[connection, client] : _clients) {
         if (!client.welcomed || !client.slotRequested || client.slot.status == SlotStatus::Declined) {
+            continue;
+        }
+        if (freeMode()) {
+            // Free Mode: guests play their own characters and never take the
+            // host's companions (design, "Party and scripts").
+            if (!client.slotAnswered) {
+                client.slotAnswered = true;
+                client.slot.status = SlotStatus::Waiting;
+                hostSendSlot(client, false);
+            }
             continue;
         }
         auto previous = client.slot;
@@ -980,11 +1010,21 @@ void CoopSession::beforeTick() {
             } else {
                 reason = hostSessionCommand(client, command, session);
                 if (!session) {
+                    reason = hostStoreCommand(client, command, session);
+                }
+                if (!session) {
                     reason = hostCompanionCommand(client, command, session);
                 }
                 if (!session) {
                     uint32_t controlled = hostControlledId(client);
-                    reason = validateCoopCommand(_game, command, controlled, targets, controlled != 0 && controlled == client.standIn);
+                    bool own = controlled != 0 && (controlled == client.standIn || controlled == client.guestId);
+                    reason = validateCoopCommand(_game, command, controlled, targets, own, freeMode());
+                    if (reason == CommandReject::StoreUnavailable && freeMode() && controlled == client.guestId &&
+                        hostOpenGuestStore(client, targets.target)) {
+                        // Free Mode: a guest trades with its own credits.
+                        reason = CommandReject::None;
+                        session = true;
+                    }
                     if (reason == CommandReject::None && targets.use == CoopUse::Transition && _config.hostOnlyTransitions) {
                         reason = CommandReject::HostOnlyTransitions;
                     }
@@ -1183,7 +1223,11 @@ void CoopSession::afterTick() {
     }
     hostDetectModuleChange();
     hostUpdateSlots();
-    hostUpdateStandIns();
+    if (freeMode()) {
+        hostUpdateGuests();
+    } else {
+        hostUpdateStandIns();
+    }
     hostUpdateServiceLock();
     hostCollectVfxEnds();
     hostUpdateContainers();
@@ -1455,6 +1499,9 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             _reconnecting = false;
             _everJoined = true;
             _rejoinToken = _welcome.rejoinToken;
+            if (_config.mode.empty()) {
+                _config.mode = _welcome.mode; // the host's mode
+            }
             info("Co-op: " + std::string(back ? "rejoined" : "joined") + " as client " + std::to_string(_welcome.clientId) +
                  "; asking for a companion");
             SlotRequest request;
@@ -1466,6 +1513,9 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
                 _slot.creatureId = 0;
             }
             send(_hostConnection, encode(request));
+            if (freeMode()) {
+                clientAfterWelcomeFree();
+            }
             if (back) {
                 showNotice(NoticeKind::Info, "Reconnected to the host");
             }
@@ -1489,6 +1539,8 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
                 // Design, "Lost companion": a stand-in until a companion is
                 // free, or watching where the section says so.
                 showNotice(NoticeKind::Info, "Your companion left the party");
+            } else if (slot.status == SlotStatus::Guest && _lastSlotStatus != SlotStatus::Guest) {
+                showNotice(NoticeKind::Info, "You play " + _guest.name);
             } else if (slot.status == SlotStatus::StandIn && _lastSlotStatus != SlotStatus::StandIn) {
                 showNotice(NoticeKind::Info, "You play a stand-in until a companion is free");
             } else if (slot.status == SlotStatus::Assigned && _lastSlotStatus != SlotStatus::Assigned) {
@@ -1509,7 +1561,13 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         ok = decode(data, module);
         if (ok) {
             _module = module;
-            clientEnterModule();
+            if (freeMode() && !_guestSent) {
+                // Free Mode: character generation first; the host's module
+                // loads once this player's character exists.
+                _moduleHeld = true;
+            } else {
+                clientEnterModule();
+            }
         }
         break;
     }
@@ -1600,6 +1658,22 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         ok = decode(data, bark);
         if (ok) {
             clientHandleBark(bark);
+        }
+        break;
+    }
+    case MessageType::GuestCharacter: {
+        GuestCharacter guest;
+        ok = decode(data, guest);
+        if (ok) {
+            clientHandleGuest(guest);
+        }
+        break;
+    }
+    case MessageType::StoreView: {
+        StoreView view;
+        ok = decode(data, view);
+        if (ok) {
+            clientHandleStore(view);
         }
         break;
     }
@@ -2302,7 +2376,7 @@ void CoopSession::clientMirrorParty() {
                 party.removeMember(npc);
             }
         }
-        if (controlled && _slot.status == SlotStatus::StandIn) {
+        if (controlled && (_slot.status == SlotStatus::StandIn || _slot.status == SlotStatus::Guest)) {
             // A stand-in is outside the host's party; in this presentation
             // party it takes a free roster number so it can lead.
             if (!party.isMember(*controlled)) {
@@ -2526,6 +2600,26 @@ json::object CoopSession::statusJson() const {
                 }
                 entry["handedOver"] = std::move(handed);
             }
+            if (client.guestReceived) {
+                json::object guest;
+                auto record = _guests.find(client.name);
+                guest["id"] = client.guestId;
+                guest["store"] = client.storeOpen;
+                if (record != _guests.end()) {
+                    guest["name"] = record->second.name;
+                    guest["xp"] = record->second.xp;
+                    guest["credits"] = record->second.credits;
+                    guest["items"] = record->second.items.size();
+                }
+                if (auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr) {
+                    guest["position"] = json::array {creature->position().x, creature->position().y, creature->position().z};
+                    guest["hp"] = creature->currentHitPoints();
+                    guest["level"] = creature->attributes().getAggregateLevel();
+                    guest["inParty"] = _game.party().isMember(*creature);
+                    guest["puppet"] = creature->isPuppet();
+                }
+                entry["guest"] = std::move(guest);
+            }
             if (client.standIn) {
                 json::object standIn;
                 standIn["id"] = client.standIn;
@@ -2560,6 +2654,7 @@ json::object CoopSession::statusJson() const {
         root["controlled"] = std::move(controlled);
         root["players"] = hostPlayerCount();
         root["barksSent"] = _barksSent;
+        root["partyGold"] = _game.party().gold();
         {
             json::object standIns;
             auto module = _game.module();
@@ -2620,6 +2715,35 @@ json::object CoopSession::statusJson() const {
         }
         root["clientId"] = _welcome.clientId;
         root["standInSpawns"] = _standInSpawns;
+        if (freeMode()) {
+            json::object guest;
+            guest["sent"] = _guestSent;
+            guest["name"] = _guest.name;
+            guest["xp"] = _guest.xp;
+            guest["credits"] = _guest.credits;
+            int level = 0;
+            for (const auto &entry : _guest.classes) {
+                level += entry.level;
+            }
+            guest["level"] = level;
+            guest["items"] = _guest.items.size();
+            guest["saves"] = _guestSaves;
+            guest["file"] = guestPath().string();
+            root["guest"] = std::move(guest);
+            json::object store;
+            store["id"] = _storeView.store;
+            store["open"] = _storeView.open;
+            store["credits"] = _storeView.credits;
+            json::array stock;
+            for (const auto &entry : _storeView.stock) {
+                if (stock.size() < 40) {
+                    stock.push_back(json::value(entry.resref + "@" + std::to_string(entry.price)));
+                }
+            }
+            store["stock"] = std::move(stock);
+            store["sellable"] = _storeView.sellable.size();
+            root["store"] = std::move(store);
+        }
         {
             json::object inventory;
             inventory["items"] = _invHost.size();

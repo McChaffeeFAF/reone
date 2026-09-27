@@ -274,7 +274,7 @@ public:
      */
     void setCoopDefaults(const CoopLaunch &launch);
     const CoopLaunch &coopDefaults() const;
-    bool startCoopHost(std::string &error);
+    bool startCoopHost(std::string &error, const std::string &mode = std::string());
     bool startCoopJoin(const std::string &codeOrAddress, std::string &error);
     /** Leave co-op: the session closes (a client's world goes back to the main menu). */
     void endCoopSession();

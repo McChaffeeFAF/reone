@@ -123,10 +123,20 @@ uint32_t CoopSession::hostControlledId(const HostClient &client) const {
     if (client.slot.status == SlotStatus::Assigned) {
         return client.slot.creatureId;
     }
-    return client.standIn;
+    return client.guestId ? client.guestId : client.standIn;
 }
 
 SlotAssign CoopSession::hostEffectiveSlot(const HostClient &client) const {
+    if (client.guestId) {
+        SlotAssign slot;
+        slot.status = SlotStatus::Guest;
+        slot.npc = -1;
+        slot.creatureId = client.guestId;
+        if (auto object = _game.getObjectById(client.guestId)) {
+            slot.tag = object->tag().substr(0, kMaxStringBytes);
+        }
+        return slot;
+    }
     if (client.standIn && client.slot.status != SlotStatus::Assigned && client.slot.status != SlotStatus::Declined) {
         SlotAssign slot;
         slot.status = SlotStatus::StandIn;
@@ -350,6 +360,10 @@ void CoopSession::beginModuleSnapshot() {
     _standInPause = "snapshot";
     for (auto &[connection, client] : _clients) {
         hostDespawnStandIn(client, true);
+        if (client.guestId) {
+            // Guests keep their state in the host's record, never in the save.
+            hostDespawnGuest(client);
+        }
     }
     _standInPause = pause;
     // Scaled enemies are saved with their base hit points (design item 6:

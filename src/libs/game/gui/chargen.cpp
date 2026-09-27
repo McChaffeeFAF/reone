@@ -461,6 +461,15 @@ void CharacterGeneration::finish() {
         partyLeader->addBaseForcePoints(clazz->forcePointsPerLevel());
         _game.openInGame();
     } else {
+        if (auto *coop = _game.coop(); coop && coop->clientNeedsGuest()) {
+            // Co-op Free Mode: this is the guest's own character. It is saved
+            // on this machine and brought to the host's game.
+            coop->clientSetGuest(coopGuestFromCharacter(_game, _character));
+            if (_game.module()) {
+                _game.openInGame();
+            } // else the host's module loads next and opens the game
+            return;
+        }
         // Character preview objects belong to the pre-playable character-
         // generation runtime. Retire them before publishing the new game.
         _game.retireRuntimeSession();

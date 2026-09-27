@@ -5,7 +5,10 @@
 
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
+#include "../fixtures/resource.h"
 #include "../fixtures/scene.h"
+#include "reone/game/d20/class.h"
+#include "reone/game/d20/classes.h"
 #include "reone/game/action.h"
 #include "reone/game/coopcommand.h"
 #include "reone/game/coopflow.h"
@@ -1295,4 +1298,203 @@ TEST_F(CoopStandInSessionTest, host_barks_go_to_every_client) {
 TEST_F(CoopNetTest, a_console_script_that_cannot_be_read_counts_as_story) {
     EXPECT_TRUE(coopScriptChangesStory(*_game, "k_no_such_script"));
     EXPECT_FALSE(coopScriptChangesStory(*_game, ""));
+}
+
+// Free Mode
+
+static net::GuestCharacter sampleGuest() {
+    net::GuestCharacter guest;
+    guest.name = "Alice";
+    guest.appearance = 91;
+    guest.gender = 1;
+    guest.classes.push_back({0, 2});
+    for (auto &value : guest.abilities) {
+        value = 12;
+    }
+    guest.skills[6] = 3;
+    guest.xp = 1200;
+    guest.credits = 40;
+    guest.baseHp = 20;
+    guest.baseFp = 0;
+    guest.items.push_back({"g_a_clothes01", 1, 1});
+    guest.items.push_back({"g_i_medeqpmnt01", 3, net::kGuestInventory});
+    return guest;
+}
+
+TEST(CoopFree, guest_characters_and_store_views_round_trip_and_refuse_junk) {
+    auto guest = sampleGuest();
+    net::GuestCharacter back;
+    ASSERT_TRUE(net::decode(net::encode(guest), back));
+    EXPECT_EQ("Alice", back.name);
+    EXPECT_EQ(2, back.classes[0].level);
+    EXPECT_EQ(1200, back.xp);
+    ASSERT_EQ(2u, back.items.size());
+    EXPECT_EQ(net::kGuestInventory, back.items[1].slot);
+    EXPECT_TRUE(net::isClientMessage(net::MessageType::GuestCharacter));
+    EXPECT_TRUE(net::isHostMessage(net::MessageType::GuestCharacter));
+
+    auto bad = guest;
+    bad.classes.clear();
+    EXPECT_FALSE(net::decode(net::encode(bad), back)) << "no class";
+    bad = guest;
+    bad.classes[0].level = 51;
+    EXPECT_FALSE(net::decode(net::encode(bad), back)) << "over the level cap";
+    bad = guest;
+    bad.items[0].resref = "not a resref!";
+    EXPECT_FALSE(net::decode(net::encode(bad), back));
+    bad = guest;
+    bad.credits = -1;
+    EXPECT_FALSE(net::decode(net::encode(bad), back));
+
+    net::StoreView view;
+    view.store = 9;
+    view.credits = 100;
+    view.stock.push_back({11, "g_w_blstrpstl001", 1, 60});
+    view.sellable.push_back({12, "g_i_medeqpmnt01", 2, 5});
+    net::StoreView viewBack;
+    ASSERT_TRUE(net::decode(net::encode(view), viewBack));
+    EXPECT_EQ(60, viewBack.stock[0].price);
+    EXPECT_EQ(12u, viewBack.sellable[0].id);
+    view.stock[0].price = -1;
+    EXPECT_FALSE(net::decode(net::encode(view), viewBack));
+}
+
+class CoopFreeSessionTest : public CoopNetTest {
+protected:
+    void SetUp() override {
+        CoopNetTest::SetUp();
+        auto [host, client] = net::createLoopbackPair();
+        _client.transport = std::move(client);
+        CoopConfig config;
+        config.role = CoopRole::Host;
+        config.mode = "free";
+        config.maxClients = 7;
+        config.build = "build-A";
+        config.k1 = {true, 1, 2, 3};
+        // Any class the guest names is a plain class of that type.
+        _classes = std::make_unique<Classes>(_strings, _twoDas);
+        ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([this](ClassType type) {
+            auto &made = _made[type];
+            if (!made) {
+                made = std::make_shared<CreatureClass>(type, *_classes, _strings, _twoDas);
+            }
+            return made;
+        }));
+        _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
+        _game->setCoopSession(_session);
+        _session->pollNetwork();
+        _client.poll();
+    }
+
+    void TearDown() override {
+        _game->setCoopSession(nullptr);
+    }
+
+    void exchange() {
+        _session->pollNetwork();
+        _client.poll();
+    }
+
+    void tick() {
+        _session->pollNetwork();
+        TestGameModule::advanceTick(*_game);
+        _session->beforeTick();
+        _session->afterTick();
+        _client.poll();
+    }
+
+    void join(const net::GuestCharacter &guest) {
+        net::Hello hello;
+        hello.build = "build-A";
+        hello.mode = "free";
+        hello.playerName = "Alice";
+        hello.k1 = {true, 1, 2, 3};
+        _client.send(hello);
+        exchange();
+        net::SlotRequest request;
+        _client.send(request);
+        _client.send(guest);
+        exchange();
+    }
+
+    uint32_t guestId() const {
+        auto status = _session->statusJson();
+        const auto &clients = status.at("clients").as_array();
+        if (clients.empty() || !clients[0].as_object().contains("guest")) {
+            return 0;
+        }
+        return static_cast<uint32_t>(clients[0].as_object().at("guest").as_object().at("id").to_number<int64_t>());
+    }
+
+    NiceMock<MockStrings> _strings;
+    NiceMock<MockTwoDAs> _twoDas;
+    std::unique_ptr<Classes> _classes;
+    std::map<ClassType, std::shared_ptr<CreatureClass>> _made;
+    RawClient _client;
+    std::shared_ptr<CoopSession> _session;
+};
+
+TEST_F(CoopFreeSessionTest, a_guest_plays_its_own_character_outside_the_party_and_never_a_companion) {
+    traskJoins();
+    join(sampleGuest());
+    _client.inbox.clear();
+    tick();
+    uint32_t id = guestId();
+    ASSERT_NE(0u, id) << boost::json::serialize(_session->statusJson());
+    auto guest = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(guest);
+    EXPECT_EQ("Alice", guest->name());
+    EXPECT_TRUE(guest->isPuppet());
+    EXPECT_FALSE(_game->party().isMember(*guest));
+    EXPECT_EQ(2, _game->party().getSize()) << "the host keeps its AI party";
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id())) << "guests never take companions";
+    EXPECT_TRUE(_session->isPlayerControlled(id));
+    EXPECT_EQ(1200, static_cast<int>(guest->xp()));
+    EXPECT_EQ(2, guest->attributes().getAggregateLevel());
+    auto slots = _client.take<net::SlotAssign>(net::MessageType::SlotAssign);
+    ASSERT_FALSE(slots.empty());
+    EXPECT_EQ(net::SlotStatus::Guest, slots.back().status);
+    EXPECT_EQ(id, slots.back().creatureId);
+}
+
+TEST_F(CoopFreeSessionTest, xp_the_host_gets_goes_to_each_guest) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    _game->party().awardXP(300, XPSource::Plot);
+    EXPECT_EQ(1500, static_cast<int>(guest->xp()));
+}
+
+TEST_F(CoopFreeSessionTest, an_impossible_character_is_refused) {
+    auto guest = sampleGuest();
+    guest.skills[0] = 30; // far above level + 3
+    join(guest);
+    tick();
+    exchange();
+    EXPECT_EQ(0u, guestId());
+    auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::Malformed, rejects[0].reason);
+}
+
+TEST_F(CoopFreeSessionTest, a_guest_leaves_for_conversations_and_comes_back_with_its_state) {
+    join(sampleGuest());
+    tick();
+    uint32_t first = guestId();
+    ASSERT_NE(0u, first);
+    _game->getObjectById<Creature>(first)->setXP(5000);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    _client.inbox.clear();
+    tick();
+    EXPECT_EQ(0u, guestId());
+    EXPECT_FALSE(_game->getObjectById(first));
+    auto saved = _client.take<net::GuestCharacter>(net::MessageType::GuestCharacter);
+    ASSERT_FALSE(saved.empty()) << "the guest's machine keeps the character";
+    EXPECT_EQ(5000, saved.back().xp);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    tick();
+    auto back = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(back);
+    EXPECT_EQ(5000, static_cast<int>(back->xp()));
 }

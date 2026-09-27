@@ -106,7 +106,7 @@ private:
     std::string hostText();
     std::string connectingText();
 
-    void host();
+    void host(const std::string &mode = std::string());
     void openEntry();
     void closeEntry();
     void connect();

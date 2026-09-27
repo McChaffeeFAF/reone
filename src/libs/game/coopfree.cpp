@@ -1,0 +1,780 @@
+/* Copyright (c) 2026 The reone project contributors */
+
+// Co-op Free Mode (CO-OP_DESIGN.md, "Session modes: Free Mode";
+// eval/spec/coop_net.md, "Free Mode"). Each guest plays their own character,
+// made with character generation and saved on the guest's machine. On the
+// host it is a puppet outside the party table, as the stand-ins are; the
+// host keeps its full AI party and owns the story. Guests get every XP award
+// the host gets and trade with their own credits.
+
+#include "reone/game/coopsession.h"
+
+#include <algorithm>
+#include <fstream>
+#include <iterator>
+
+#include <boost/algorithm/string.hpp>
+
+#include "reone/game/character.h"
+#include "reone/game/coopstandin.h"
+#include "reone/game/d20/attributes.h"
+#include "reone/game/d20/class.h"
+#include "reone/game/d20/classes.h"
+#include "reone/game/d20/feats.h"
+#include "reone/game/d20/spells.h"
+#include "reone/game/game.h"
+#include "reone/game/gui/chargen.h"
+#include "reone/game/location.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/item.h"
+#include "reone/game/object/module.h"
+#include "reone/game/object/store.h"
+#include "reone/game/party.h"
+#include "reone/game/storesession.h"
+#include "reone/resource/dialog.h"
+#include "reone/resource/provider/dialogs.h"
+#include "reone/resource/provider/scripts.h"
+#include "reone/script/program.h"
+#include "reone/script/routines.h"
+#include "reone/system/logutil.h"
+
+using namespace reone::net;
+
+namespace reone {
+
+namespace game {
+
+namespace {
+
+constexpr int kSkillCount = 8;
+constexpr int kAbilityCount = 6;
+/** Ticks between refreshing a guest's saved state from its creature. */
+constexpr uint64_t kGuestSyncTicks = 30;
+constexpr int32_t kMaxGuestCredits = 10000000;
+
+CreatureAttributes guestAttributes(Game &game, const GuestCharacter &guest) {
+    auto &classes = game.services().game.classes;
+    CreatureAttributes attributes;
+    for (const auto &entry : guest.classes) {
+        if (auto clazz = classes.get(static_cast<ClassType>(entry.clazz))) {
+            attributes.addClassLevels(clazz.get(), entry.level);
+        }
+    }
+    for (int ability = 0; ability < kAbilityCount; ++ability) {
+        attributes.setAbilityScore(static_cast<Ability>(ability), guest.abilities[ability]);
+    }
+    for (int skill = 0; skill < kSkillCount; ++skill) {
+        attributes.setSkillRank(static_cast<SkillType>(skill), guest.skills[skill]);
+    }
+    for (auto feat : guest.feats) {
+        attributes.addFeat(static_cast<FeatType>(feat));
+    }
+    for (auto spell : guest.spells) {
+        attributes.addSpell(static_cast<SpellType>(spell));
+    }
+    return attributes;
+}
+
+void writeAttributes(const CreatureAttributes &attributes, GuestCharacter &guest) {
+    guest.classes.clear();
+    for (const auto &[clazz, level] : attributes.classLevels()) {
+        if (clazz && level > 0 && guest.classes.size() < 3) {
+            guest.classes.push_back({static_cast<int16_t>(clazz->type()), static_cast<int16_t>(level)});
+        }
+    }
+    for (int ability = 0; ability < kAbilityCount; ++ability) {
+        guest.abilities[ability] = static_cast<uint8_t>(std::clamp(attributes.getAbilityScore(static_cast<Ability>(ability)), 0, 255));
+    }
+    for (int skill = 0; skill < kSkillCount; ++skill) {
+        guest.skills[skill] = static_cast<uint8_t>(std::clamp(attributes.getSkillRank(static_cast<SkillType>(skill)), 0, 255));
+    }
+    guest.feats.clear();
+    for (auto feat : attributes.feats()) {
+        if (static_cast<int>(feat) >= 0 && guest.feats.size() < kMaxSheetEntries) {
+            guest.feats.push_back(static_cast<uint16_t>(feat));
+        }
+    }
+    guest.spells.clear();
+    for (auto spell : attributes.spells()) {
+        if (static_cast<int>(spell) >= 0 && guest.spells.size() < kMaxSheetEntries) {
+            guest.spells.push_back(static_cast<uint16_t>(spell));
+        }
+    }
+}
+
+std::string itemResRef(const Item &item) {
+    auto resref = boost::to_lower_copy(item.blueprintResRef());
+    return resref.size() <= 16 ? resref : std::string();
+}
+
+/**
+ * The store a merchant's conversation opens: the tag its action script looks
+ * up just before OpenStore (OpenStore(GetObjectByTag("..."), ...)). Read
+ * from the compiled code, never run.
+ */
+std::string storeTagFromDialog(Game &game, const std::string &dialogResRef) {
+    if (dialogResRef.empty()) {
+        return std::string();
+    }
+    auto &routines = game.routines();
+    int getObjectByTag = routines.getIndexByName("GetObjectByTag");
+    int openStore = routines.getIndexByName("OpenStore");
+    try {
+        auto dialog = game.services().resource.dialogs.get(boost::to_lower_copy(dialogResRef));
+        if (!dialog) {
+            return std::string();
+        }
+        for (const auto *nodes : {&dialog->entries, &dialog->replies}) {
+            for (const auto &node : *nodes) {
+                for (const auto *name : {&node.script, &node.script2}) {
+                    if (name->empty()) {
+                        continue;
+                    }
+                    auto program = game.services().resource.scripts.get(boost::to_lower_copy(*name));
+                    if (!program) {
+                        continue;
+                    }
+                    std::string lastString;
+                    std::string lastTag;
+                    for (const auto &instruction : program->instructions()) {
+                        if (instruction.type == script::InstructionType::CONSTS) {
+                            lastString = instruction.strValue;
+                        } else if (instruction.type == script::InstructionType::ACTION) {
+                            if (instruction.routine == getObjectByTag) {
+                                lastTag = lastString;
+                            } else if (instruction.routine == openStore && !lastTag.empty()) {
+                                return boost::to_lower_copy(lastTag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } catch (const std::exception &) {
+    }
+    return std::string();
+}
+
+} // namespace
+
+GuestCharacter coopGuestFromCharacter(Game &game, const Character &character) {
+    GuestCharacter guest;
+    guest.name = character.name.substr(0, 32);
+    if (guest.name.empty()) {
+        guest.name = "Guest";
+    }
+    guest.appearance = character.appearance;
+    guest.gender = static_cast<uint8_t>(character.gender);
+    writeAttributes(character.attributes, guest);
+    // As a new player character: hit and force points from the class dice.
+    guest.baseHp = static_cast<int16_t>(std::clamp(character.attributes.getAggregateHitDie(), 1, 32767));
+    guest.currentHp = 0; // full
+    guest.baseFp = static_cast<int16_t>(std::clamp(character.attributes.getAggregateForceDie(), 0, 32767));
+    guest.goodEvil = 50;
+    guest.items.push_back({"g_a_clothes01", 1, static_cast<uint8_t>(InventorySlots::body)});
+    return guest;
+}
+
+// Host
+
+std::string CoopSession::hostCheckGuest(const GuestCharacter &guest) const {
+    // Design, "Guest characters": level within the cap, valid items, stats
+    // consistent with its class and level.
+    auto &services = _game.services().game;
+    int level = 0;
+    for (const auto &entry : guest.classes) {
+        if (!services.classes.get(static_cast<ClassType>(entry.clazz))) {
+            return "unknown class " + std::to_string(entry.clazz);
+        }
+        level += entry.level;
+    }
+    if (level < 1 || level > kCoopGuestLevelCap) {
+        return "level " + std::to_string(level) + " is outside 1-" + std::to_string(kCoopGuestLevelCap);
+    }
+    for (int ability = 0; ability < kAbilityCount; ++ability) {
+        // 3-18 at creation, one point every fourth level, and item-free.
+        if (guest.abilities[ability] < 3 || guest.abilities[ability] > 18 + level / 4 + 2) {
+            return "ability score out of range";
+        }
+    }
+    for (int skill = 0; skill < kSkillCount; ++skill) {
+        if (guest.skills[skill] > level + 3) {
+            return "skill rank above level + 3";
+        }
+    }
+    for (auto feat : guest.feats) {
+        if (!services.feats.get(static_cast<FeatType>(feat))) {
+            return "unknown feat " + std::to_string(feat);
+        }
+    }
+    for (auto spell : guest.spells) {
+        if (!services.spells.get(static_cast<SpellType>(spell))) {
+            return "unknown power " + std::to_string(spell);
+        }
+    }
+    if (guest.baseHp > 30 * level + 30 || guest.credits > kMaxGuestCredits) {
+        return "hit points or credits out of range";
+    }
+    return std::string();
+}
+
+void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &guest) {
+    if (client.guestReceived) {
+        return; // the host's record is the character from here on
+    }
+    auto known = _guests.find(client.name);
+    if (known != _guests.end()) {
+        // A rejoin: the host's copy is the current one.
+        client.guestReceived = true;
+        info("Co-op: " + client.name + " rejoins as " + known->second.name);
+        return;
+    }
+    auto why = hostCheckGuest(guest);
+    if (!why.empty()) {
+        warn("Co-op: refused " + client.name + "'s character: " + why);
+        hostReject(client, RejectReason::Malformed, "character: " + why);
+        return;
+    }
+    _guests[client.name] = guest;
+    client.guestReceived = true;
+    info("Co-op: " + client.name + " brings " + guest.name + " (" + std::to_string(guest.items.size()) + " items, " +
+         std::to_string(guest.credits) + " credits)");
+}
+
+void CoopSession::hostUpdateGuests() {
+    if (_inModuleSnapshot) {
+        return;
+    }
+    _standInPause = hostStandInPause();
+    auto leader = _game.party().getLeader();
+    uint64_t tick = _game.tickCount();
+    int index = 0;
+    for (auto &[connection, client] : _clients) {
+        if (!client.welcomed || !client.guestReceived) {
+            continue;
+        }
+        std::shared_ptr<Creature> existing = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+        if (client.guestId && (!existing || !existing->isRuntimeLive())) {
+            _standInSource.erase(client.guestId);
+            client.guestId = 0;
+            existing.reset();
+        }
+        // Guests leave for scenes, as the stand-ins do, and come back beside
+        // the host's leader (design, "Cutscenes and conversations").
+        bool out = _standInPause.empty() && leader;
+        if (!out && existing) {
+            hostDespawnGuest(client);
+        } else if (out && !existing) {
+            hostSpawnGuest(client, *leader, index);
+        } else if (existing && tick >= client.guestSyncTick + kGuestSyncTicks) {
+            hostSyncGuest(client, true);
+        }
+        ++index;
+        if (client.slotAnswered) {
+            hostSendSlot(client, false);
+        }
+    }
+}
+
+std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const Creature &leader, int index) {
+    auto module = _game.module();
+    auto record = _guests.find(client.name);
+    if (!module || !module->area() || record == _guests.end()) {
+        return nullptr;
+    }
+    const auto &guest = record->second;
+    auto &area = *module->area();
+    std::shared_ptr<Creature> creature;
+    try {
+        creature = _game.newCreature();
+        creature->setTag("coop_guest_" + std::to_string(client.clientId));
+        creature->setName(guest.name);
+        creature->setGender(static_cast<Gender>(guest.gender));
+        creature->setAppearance(guest.appearance);
+        try {
+            creature->loadAppearance();
+        } catch (const std::exception &e) {
+            warn(std::string("Co-op: a guest's appearance did not load: ") + e.what());
+        }
+        creature->setFaction(Faction::Player);
+        creature->attributes() = guestAttributes(_game, guest);
+        creature->setGoodEvil(guest.goodEvil);
+        creature->setMaxHitPoints(guest.baseHp);
+        int maximum = creature->maxHitPoints();
+        creature->setCurrentHitPoints(guest.currentHp > 0 ? std::min<int>(guest.currentHp, maximum) : maximum);
+        creature->addBaseForcePoints(guest.baseFp);
+        creature->setCurrentForcePoints(creature->maxForcePoints());
+        creature->setXP(guest.xp);
+        for (const auto &entry : guest.items) {
+            auto item = _game.newItemFromBlueprint(entry.resref);
+            if (!item) {
+                continue;
+            }
+            item->setStackSize(entry.stack);
+            if (entry.slot != kGuestInventory) {
+                if (!creature->equip(entry.slot, item)) {
+                    creature->addItem(item);
+                }
+            } else {
+                creature->addItem(item);
+            }
+        }
+        // Outside the party table (K2's puppet mechanism): scripts that count
+        // or check the party still see the host's party.
+        creature->setPuppet(true);
+    } catch (const std::exception &e) {
+        warn(std::string("Co-op: cannot build a guest's character: ") + e.what());
+        return nullptr;
+    }
+    bool placed = false;
+    for (const auto &offset : coopStandInOffsets(leader.getFacing(), index)) {
+        creature->setPosition(leader.position() + glm::vec3(offset, 0.0f));
+        if (area.landObject(*creature)) {
+            placed = true;
+            break;
+        }
+    }
+    if (!placed) {
+        creature->setPosition(leader.position());
+    }
+    creature->setFacing(leader.getFacing());
+    area.add(creature);
+    client.guestId = creature->id();
+    client.guestSyncTick = _game.tickCount();
+    _standInSource[creature->id()] = creature->id();
+    info("Co-op: " + client.name + "'s " + guest.name + " is in " + module->name() + " (id " + std::to_string(creature->id()) + ")");
+    return creature;
+}
+
+void CoopSession::hostSyncGuest(HostClient &client, bool sendIt) {
+    auto record = _guests.find(client.name);
+    auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+    if (record == _guests.end()) {
+        return;
+    }
+    auto &guest = record->second;
+    if (creature) {
+        writeAttributes(creature->attributes(), guest);
+        guest.xp = static_cast<int32_t>(creature->xp());
+        guest.baseHp = static_cast<int16_t>(std::clamp(creature->hitPoints(), 1, 32767));
+        guest.currentHp = creature->isDead() ? 1 : static_cast<int16_t>(std::clamp(creature->currentHitPoints(), 1, 32767));
+        guest.baseFp = static_cast<int16_t>(std::clamp(creature->forcePoints(), 0, 32767));
+        guest.goodEvil = static_cast<uint8_t>(creature->goodEvil());
+        guest.items.clear();
+        for (const auto &[slot, item] : creature->equipment()) {
+            auto resref = item ? itemResRef(*item) : std::string();
+            if (!resref.empty() && slot >= 0 && slot <= 30 && guest.items.size() < kMaxGuestItems) {
+                guest.items.push_back({resref, static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535)), static_cast<uint8_t>(slot)});
+            }
+        }
+        for (const auto &item : creature->items()) {
+            auto resref = item ? itemResRef(*item) : std::string();
+            if (!resref.empty() && guest.items.size() < kMaxGuestItems) {
+                guest.items.push_back({resref, static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535)), kGuestInventory});
+            }
+        }
+    }
+    client.guestSyncTick = _game.tickCount();
+    if (sendIt) {
+        // The guest's machine keeps the character (Diablo-style): it saves
+        // what the host sends.
+        auto bytes = encode(guest);
+        if (bytes != client.guestSent && bytes.size() <= kMaxGuestCharacterBytes) {
+            client.guestSent = bytes;
+            send(client.connection, bytes);
+        }
+    }
+}
+
+void CoopSession::hostDespawnGuest(HostClient &client) {
+    if (!client.guestId) {
+        return;
+    }
+    hostSyncGuest(client, true);
+    if (client.storeOpen) {
+        hostSendStore(client, false);
+        client.storeOpen = 0;
+    }
+    if (client.viewing) {
+        hostSendContainer(client, false);
+        client.viewing = 0;
+        client.viewSent.clear();
+    }
+    uint32_t id = client.guestId;
+    client.guestId = 0;
+    _standInSource.erase(id);
+    auto creature = _game.getObjectById<Creature>(id);
+    auto module = _game.module();
+    if (creature && module && module->area()) {
+        creature->clearAllActions();
+        module->area()->destroyObject(*creature);
+        flushDestroyedObjects(*module->area());
+    }
+}
+
+void CoopSession::onPartyXP(int amount) {
+    if (!isHost() || !freeMode() || amount <= 0) {
+        return;
+    }
+    // Design, "XP: mirrors the host": each guest gets the same award.
+    for (auto &[connection, client] : _clients) {
+        auto record = _guests.find(client.name);
+        if (!client.guestReceived || record == _guests.end()) {
+            continue;
+        }
+        record->second.xp = static_cast<int32_t>(std::min<int64_t>(static_cast<int64_t>(record->second.xp) + amount, INT32_MAX));
+        if (auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr) {
+            creature->setXP(record->second.xp);
+        }
+    }
+}
+
+void CoopSession::hostSendGuestInventory(HostClient &client) {
+    auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+    auto record = _guests.find(client.name);
+    if (!client.welcomed || client.moduleGeneration != _generation || !creature || record == _guests.end()) {
+        return;
+    }
+    // A guest's own bag and credits (design, "separate per player").
+    SharedInventory inventory;
+    inventory.owner = creature->id();
+    inventory.credits = record->second.credits;
+    for (const auto &item : creature->items()) {
+        auto resref = item ? itemResRef(*item) : std::string();
+        if (resref.empty() || inventory.items.size() >= kMaxInventoryItems) {
+            continue;
+        }
+        InventoryItem entry;
+        entry.id = item->id();
+        entry.resref = resref;
+        entry.stack = static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535));
+        entry.flags = item->activateSpell() ? kInventoryUsable : 0;
+        inventory.items.push_back(std::move(entry));
+    }
+    auto bytes = encode(inventory);
+    if (bytes != client.inventorySent) {
+        client.inventorySent = bytes;
+        send(client.connection, bytes);
+    }
+}
+
+// Stores (design, "Stores": guests buy and sell with their own credits; the
+// stock is shared, so a unique item one player buys is gone for everyone)
+
+bool CoopSession::hostOpenGuestStore(HostClient &client, const std::shared_ptr<Object> &merchant) {
+    auto module = _game.module();
+    if (!merchant || !module || !module->area()) {
+        return false;
+    }
+    auto &area = *module->area();
+    std::shared_ptr<Store> store;
+    auto tag = storeTagFromDialog(_game, merchant->conversation());
+    if (!tag.empty()) {
+        store = std::dynamic_pointer_cast<Store>(area.getObjectByTag(tag));
+    }
+    if (!store) {
+        auto stores = area.getObjectsByType(ObjectType::Store);
+        if (stores.size() == 1) {
+            store = std::static_pointer_cast<Store>(stores.front());
+        }
+    }
+    if (!store) {
+        warn("Co-op: no store found for " + merchant->tag() + (tag.empty() ? std::string() : " (tag " + tag + ")"));
+        return false;
+    }
+    client.storeOpen = store->id();
+    client.storeSent.clear();
+    info("Co-op: " + client.name + " browses " + store->tag());
+    hostSendStore(client, true);
+    return true;
+}
+
+void CoopSession::hostSendStore(HostClient &client, bool open) {
+    StoreView view;
+    view.store = client.storeOpen;
+    view.open = open;
+    auto record = _guests.find(client.name);
+    view.credits = record != _guests.end() ? record->second.credits : 0;
+    auto store = open ? _game.getObjectById<Store>(client.storeOpen) : nullptr;
+    auto guest = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+    if (!view.store) {
+        return;
+    }
+    if (store && guest) {
+        StoreSession session(_game);
+        session.open(store, guest, 0, 0);
+        for (const auto &item : store->items()) {
+            auto resref = item ? itemResRef(*item) : std::string();
+            if (resref.empty() || view.stock.size() >= kMaxStoreItems) {
+                continue;
+            }
+            view.stock.push_back({item->id(), resref, static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535)),
+                                  session.buyPrice(*item)});
+        }
+        for (const auto &item : guest->items()) {
+            auto resref = item ? itemResRef(*item) : std::string();
+            if (resref.empty() || !session.isSellable(*item) || view.sellable.size() >= kMaxStoreItems) {
+                continue;
+            }
+            view.sellable.push_back({item->id(), resref, static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535)),
+                                     session.sellPrice(*item)});
+        }
+    } else {
+        view.open = false;
+    }
+    auto bytes = encode(view);
+    if (bytes != client.storeSent) {
+        client.storeSent = bytes;
+        send(client.connection, bytes);
+    }
+}
+
+CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &command, bool &handled) {
+    handled = true;
+    if (command.type != CommandType::StoreBuy && command.type != CommandType::StoreSell && command.type != CommandType::StoreClose) {
+        handled = false;
+        return CommandReject::None;
+    }
+    if (!freeMode() || !client.storeOpen || command.target != client.storeOpen) {
+        return CommandReject::StoreClosed;
+    }
+    if (command.type == CommandType::StoreClose) {
+        hostSendStore(client, false);
+        client.storeOpen = 0;
+        return CommandReject::None;
+    }
+    auto store = _game.getObjectById<Store>(client.storeOpen);
+    auto guest = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+    auto record = _guests.find(client.name);
+    if (!store || !guest || guest->isDead() || record == _guests.end()) {
+        return CommandReject::StoreClosed;
+    }
+    auto &credits = record->second.credits;
+    StoreSession session(_game);
+    session.open(store, guest, 0, 0);
+    auto item = _game.getObjectById<Item>(static_cast<uint32_t>(command.param));
+    if (command.type == CommandType::StoreBuy) {
+        const auto &stock = store->items();
+        if (!store->sellsToPlayer()) {
+            return CommandReject::StoreClosed;
+        }
+        if (!item || std::find(stock.begin(), stock.end(), item) == stock.end()) {
+            return CommandReject::ItemUnavailable; // someone else bought it first
+        }
+        int price = session.buyPrice(*item);
+        if (credits < price) {
+            return CommandReject::NotEnoughCredits;
+        }
+        credits -= price;
+        auto bought = _game.newItemClone(*item);
+        bought->setStackSize(1);
+        bought->setInfinite(false);
+        bought->setOwner(0);
+        guest->addItem(bought);
+        if (!item->isInfinite()) {
+            bool last = false;
+            store->removeItem(item, last);
+            if (last) {
+                _game.destroyRuntimeObjectGraph(item);
+            }
+        }
+        info("Co-op: " + client.name + " bought " + bought->tag() + " for " + std::to_string(price) + " (" + std::to_string(credits) +
+             " left)");
+    } else {
+        const auto &owned = guest->items();
+        if (!store->buysFromPlayer()) {
+            return CommandReject::StoreClosed;
+        }
+        if (!item || std::find(owned.begin(), owned.end(), item) == owned.end() || !session.isSellable(*item)) {
+            return CommandReject::ItemUnavailable;
+        }
+        int price = session.sellPrice(*item);
+        auto sold = _game.newItemClone(*item);
+        sold->setStackSize(1);
+        sold->setInfinite(false);
+        sold->setOwner(0);
+        store->addItem(sold);
+        bool last = false;
+        guest->removeItem(item, last);
+        if (last) {
+            _game.destroyRuntimeObjectGraph(item);
+        }
+        credits = std::min(kMaxGuestCredits, credits + price);
+        info("Co-op: " + client.name + " sold " + sold->tag() + " for " + std::to_string(price));
+    }
+    hostSendStore(client, true);
+    // Every other guest trading here sees the stock change.
+    for (auto &[connection, other] : _clients) {
+        if (&other != &client && other.storeOpen == client.storeOpen) {
+            hostSendStore(other, true);
+        }
+    }
+    return CommandReject::None;
+}
+
+bool CoopSession::setGuestCredits(uint32_t clientId, int credits) {
+    for (auto &[connection, client] : _clients) {
+        auto record = _guests.find(client.name);
+        if (client.clientId == clientId && record != _guests.end()) {
+            record->second.credits = std::clamp(credits, 0, kMaxGuestCredits);
+            return true;
+        }
+    }
+    return false;
+}
+
+// Client
+
+std::filesystem::path CoopSession::guestPath() const {
+    std::string name;
+    for (char c : _config.playerName) {
+        name += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
+    }
+    return std::filesystem::current_path() / ("coop_guest_" + (name.empty() ? std::string("player") : name) + ".bin");
+}
+
+void CoopSession::clientSaveGuest() const {
+    auto bytes = encode(_guest);
+    try {
+        auto path = guestPath();
+        auto temp = path;
+        temp += ".tmp";
+        {
+            std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+            out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        }
+        std::filesystem::rename(temp, path);
+    } catch (const std::exception &e) {
+        warn(std::string("Co-op: could not save the guest character: ") + e.what());
+    }
+}
+
+void CoopSession::clientAfterWelcomeFree() {
+    if (_guestSent) {
+        // A reconnect: the host keeps our character; say who we are again.
+        send(_hostConnection, encode(_guest));
+        return;
+    }
+    std::vector<uint8_t> bytes;
+    try {
+        std::ifstream in(guestPath(), std::ios::binary);
+        if (in) {
+            bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+    } catch (const std::exception &) {
+        bytes.clear();
+    }
+    GuestCharacter guest;
+    if (!bytes.empty() && decode(bytes, guest)) {
+        info("Co-op: bringing " + guest.name + " from " + guestPath().string());
+        clientSetGuest(guest);
+        return;
+    }
+    // First join: full character generation (design, "Created with the full
+    // K1 character creation"). Headless runs use the newgame command.
+    info("Co-op: no guest character yet; character generation makes one");
+    if (!_game._options.graphics.headless) {
+        clientOpenGuestCreation();
+    }
+}
+
+void CoopSession::clientOpenGuestCreation() {
+    // Character generation without starting a new game: nothing of the
+    // host's world is touched, and finishing hands the character to co-op.
+    if (!_game._charGen) {
+        _game._charGen = _game.tryLoadGUI<CharacterGeneration>();
+    }
+    if (_game._charGen) {
+        _game.changeScreen(Game::Screen::CharacterGeneration);
+    }
+}
+
+void CoopSession::clientSetGuest(const GuestCharacter &guest) {
+    _guest = guest;
+    clientSaveGuest();
+    ++_guestSaves;
+    if (_hostConnection && _clientState == ClientState::Joined) {
+        send(_hostConnection, encode(_guest));
+        _guestSent = true;
+    }
+    info("Co-op: playing " + guest.name);
+    // The held module loads on the next network poll, not from inside the
+    // character generation screen that called this.
+}
+
+void CoopSession::clientHandleGuest(const GuestCharacter &guest) {
+    _guest = guest;
+    clientSaveGuest();
+    ++_guestSaves;
+}
+
+void CoopSession::clientHandleStore(const StoreView &view) {
+    _storeView = view;
+    if (!view.open) {
+        _storeView.open = false;
+        if (_game.currentScreen() == Game::Screen::Store) {
+            _game.closeStore();
+        }
+        return;
+    }
+    auto store = std::dynamic_pointer_cast<Store>(_localStore);
+    if (!store || !store->isRuntimeLive()) {
+        store = _game.newStore();
+        store->setTag("coop_store");
+        _localStore = store;
+    }
+    // The local shell holds the host's stock, from this install's templates.
+    std::vector<std::shared_ptr<Item>> old(store->items().begin(), store->items().end());
+    for (auto &item : old) {
+        store->removeItemStack(item);
+        _game.destroyRuntimeObjectGraph(item);
+    }
+    _storeLocal.clear();
+    for (const auto &entry : view.stock) {
+        auto item = _game.newItemFromBlueprint(entry.resref);
+        if (!item) {
+            continue;
+        }
+        item->setStackSize(entry.stack);
+        store->addItem(item);
+        _storeLocal[item->id()] = entry.id;
+    }
+    if (_game.currentScreen() != Game::Screen::Store) {
+        auto leader = _game.party().getLeader();
+        _game.openStore(store, leader, 0, 0);
+    }
+}
+
+bool CoopSession::clientStoreBuy(uint32_t localItemId) {
+    auto it = _storeLocal.find(localItemId);
+    if (!clientStoreOpen() || it == _storeLocal.end()) {
+        return clientStoreOpen();
+    }
+    submitRequest(CommandType::StoreBuy, _storeView.store, static_cast<int32_t>(it->second));
+    return true;
+}
+
+bool CoopSession::clientStoreSell(uint32_t localItemId) {
+    uint32_t host = clientHostItemId(localItemId);
+    if (!clientStoreOpen()) {
+        return false;
+    }
+    if (host) {
+        submitRequest(CommandType::StoreSell, _storeView.store, static_cast<int32_t>(host));
+    }
+    return true;
+}
+
+bool CoopSession::clientStoreClosed() {
+    if (!clientStoreOpen()) {
+        return false;
+    }
+    _storeView.open = false;
+    submitRequest(CommandType::StoreClose, _storeView.store, 0);
+    return true;
+}
+
+} // namespace game
+
+} // namespace reone

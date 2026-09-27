@@ -15,6 +15,7 @@
 #include <boost/json.hpp>
 
 #include "reone/game/coopsession.h"
+#include "reone/game/gui/chargen.h"
 #include "reone/game/gui/ingame.h"
 #include "reone/game/gui/ingame/options.h"
 #include "reone/game/gui/mainmenu.h"
@@ -105,13 +106,16 @@ const CoopLaunch &Game::coopDefaults() const {
     return _coopDefaults ? *_coopDefaults : none;
 }
 
-bool Game::startCoopHost(std::string &error) {
+bool Game::startCoopHost(std::string &error, const std::string &mode) {
     if (_coop) {
         error = "a co-op session is already running";
         return false;
     }
     CoopLaunch launch = coopDefaults();
     launch.role = CoopRole::Host;
+    if (!mode.empty()) {
+        launch.mode = mode; // the Co-op screen's choice: Story Mode or Free Mode
+    }
     if (launch.service.empty() && launch.port == 0) {
         launch.port = 27015; // no join-code service configured: direct ip:port only
     }
@@ -126,6 +130,7 @@ bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
     CoopLaunch launch = coopDefaults();
     launch.role = CoopRole::Client;
     launch.port = 0;
+    launch.mode.clear(); // a joiner from the Co-op screen plays the host's mode
     if (net::looksLikeAddress(codeOrAddress)) {
         launch.address = codeOrAddress;
     } else {
@@ -556,6 +561,67 @@ void Game::initCoopConsole() {
         }
         _console.printLine("coop handover " + std::string(on ? "on " : "off ") + std::to_string(object->id()));
     });
+    // Free Mode
+    _console.registerCommand("coopnewguest", "co-op Free Mode client: make the guest character with quick character generation: coopnewguest [class slot 0-5] [name]", [=](const ConsoleArgs &args) {
+        auto &session = clientSession();
+        if (!session.clientNeedsGuest()) {
+            throw std::runtime_error("no guest character is needed");
+        }
+        int slot = args.size() > 1 ? args.get<int>(1).value_or(2) : 2;
+        std::string name = args.size() > 2 ? std::string(*args[2]) : std::string();
+        if (!_charGen) {
+            _charGen = tryLoadGUI<CharacterGeneration>();
+        }
+        if (!_charGen) {
+            throw std::runtime_error("Character generation GUI is unavailable");
+        }
+        _charGen->finishQuickForAutomation(slot, name);
+        _console.printLine("coop guest " + session.guestPath().string());
+    });
+    auto storeItem = [this](bool buying, const std::string &which) -> std::shared_ptr<Item> {
+        auto items = buying ? _storeSession.stock() : _storeSession.sellable();
+        for (const auto &item : items) {
+            if (item && (boost::iequals(item->blueprintResRef(), which) || boost::iequals(item->tag(), which))) {
+                return item;
+            }
+        }
+        return nullptr;
+    };
+    _console.registerCommand("coopbuy", "co-op client: buy from the open store as its Buy button does: coopbuy <template|tag>", [=](const ConsoleArgs &args) {
+        if (args.size() != 2) {
+            throw std::runtime_error("Usage: coopbuy <item>");
+        }
+        clientSession();
+        auto item = storeItem(true, std::string(*args[1]));
+        if (!item) {
+            throw std::runtime_error("the store has no " + std::string(*args[1]));
+        }
+        auto result = _storeSession.buy(item);
+        _console.printLine(std::string("coop buy ") + StoreSession::describe(result));
+    });
+    _console.registerCommand("coopsell", "co-op client: sell to the open store as its Sell button does: coopsell <template|tag>", [=](const ConsoleArgs &args) {
+        if (args.size() != 2) {
+            throw std::runtime_error("Usage: coopsell <item>");
+        }
+        clientSession();
+        auto item = storeItem(false, std::string(*args[1]));
+        if (!item) {
+            throw std::runtime_error("nothing to sell called " + std::string(*args[1]));
+        }
+        auto result = _storeSession.sell(item);
+        _console.printLine(std::string("coop sell ") + StoreSession::describe(result));
+    });
+    _console.registerCommand("coopcredits", "co-op Free Mode host test seam: set a guest's credits: coopcredits <client id> <amount>", [this](const ConsoleArgs &args) {
+        auto id = args.get<int>(1);
+        auto amount = args.get<int>(2);
+        if (!_coop || !_coop->isHost() || !id || !amount) {
+            throw std::runtime_error("Usage (host): coopcredits <client id> <amount>");
+        }
+        if (!_coop->setGuestCredits(static_cast<uint32_t>(*id), *amount)) {
+            throw std::runtime_error("no guest for client " + std::to_string(*id));
+        }
+        _console.printLine("coop credits " + std::to_string(*amount));
+    });
     _console.registerCommand("coopresult", "co-op client: the host's answer to a command: coopresult <seq>", [=](const ConsoleArgs &args) {
         auto seq = args.get<uint32_t>(1);
         if (!seq) {
@@ -582,13 +648,15 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     if (launch.role == CoopRole::None) {
         return nullptr;
     }
-    if (launch.mode != "story") {
-        error = "only --coop-mode story is available in this build (Free Mode comes later)";
+    if (launch.mode != "story" && launch.mode != "free" && !(launch.role == CoopRole::Client && launch.mode.empty())) {
+        error = "--coop-mode must be story or free";
         return nullptr;
     }
     CoopConfig config;
     config.role = launch.role;
     config.mode = launch.mode;
+    // Story Mode: the host plus two companions. Free Mode: up to 8 players.
+    config.maxClients = launch.mode == "free" ? 7 : 2;
     config.playerName = launch.playerName.empty() ? std::string(launch.role == CoopRole::Host ? "Host" : "Player") : launch.playerName;
     config.preferredTag = launch.preferredTag;
     config.hostOnlyTransitions = launch.hostOnlyTransitions;

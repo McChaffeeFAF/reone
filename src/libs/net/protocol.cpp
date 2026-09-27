@@ -69,16 +69,16 @@ bool validRejectReason(uint8_t value) {
 
 bool validSlotStatus(uint8_t value) {
     return value >= static_cast<uint8_t>(SlotStatus::Assigned) &&
-           value <= static_cast<uint8_t>(SlotStatus::StandIn);
+           value <= static_cast<uint8_t>(SlotStatus::Guest);
 }
 
 bool validCommandType(uint8_t value) {
     return value >= static_cast<uint8_t>(CommandType::MoveTo) &&
-           value <= static_cast<uint8_t>(CommandType::LevelUp);
+           value <= static_cast<uint8_t>(CommandType::StoreClose);
 }
 
 bool validCommandReject(uint8_t value) {
-    return value <= static_cast<uint8_t>(CommandReject::NotHandedOver);
+    return value <= static_cast<uint8_t>(CommandReject::StoreClosed);
 }
 
 bool validEventKind(uint8_t value) {
@@ -345,6 +345,7 @@ bool isClientMessage(MessageType type) {
     case MessageType::Command:
     case MessageType::Bye:
     case MessageType::SnapshotAck:
+    case MessageType::GuestCharacter:
         return true;
     default:
         return false;
@@ -367,6 +368,8 @@ bool isHostMessage(MessageType type) {
     case MessageType::SharedInventory:
     case MessageType::CharacterSheet:
     case MessageType::Bark:
+    case MessageType::GuestCharacter:
+    case MessageType::StoreView:
         return true;
     default:
         return false;
@@ -379,7 +382,7 @@ std::optional<MessageType> peekType(const std::vector<uint8_t> &bytes) {
     }
     uint8_t value = bytes.front();
     bool completeness = value >= static_cast<uint8_t>(MessageType::SharedInventory) &&
-                        value <= static_cast<uint8_t>(MessageType::Bark);
+                        value <= static_cast<uint8_t>(MessageType::StoreView);
     if (!completeness && (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
         return std::nullopt;
     }
@@ -424,6 +427,10 @@ const char *messageTypeName(MessageType type) {
         return "character_sheet";
     case MessageType::Bark:
         return "bark";
+    case MessageType::GuestCharacter:
+        return "guest_character";
+    case MessageType::StoreView:
+        return "store_view";
     }
     return "unknown";
 }
@@ -464,6 +471,8 @@ const char *slotStatusName(SlotStatus status) {
         return "declined";
     case SlotStatus::StandIn:
         return "standin";
+    case SlotStatus::Guest:
+        return "guest";
     }
     return "unknown";
 }
@@ -502,6 +511,12 @@ const char *commandTypeName(CommandType type) {
         return "equip";
     case CommandType::LevelUp:
         return "level_up";
+    case CommandType::StoreBuy:
+        return "store_buy";
+    case CommandType::StoreSell:
+        return "store_sell";
+    case CommandType::StoreClose:
+        return "store_close";
     }
     return "unknown";
 }
@@ -558,6 +573,10 @@ const char *commandRejectName(CommandReject reason) {
         return "equip_rejected";
     case CommandReject::NotHandedOver:
         return "not_handed_over";
+    case CommandReject::NotEnoughCredits:
+        return "not_enough_credits";
+    case CommandReject::StoreClosed:
+        return "store_closed";
     }
     return "unknown";
 }
@@ -1435,6 +1454,181 @@ bool decode(const std::vector<uint8_t> &bytes, Bark &out) {
     out.text = r.str();
     out.duration = r.f32();
     if (!r.ok() || !validText(out.text) || !std::isfinite(out.duration) || out.duration < 0.0f || out.duration > 600.0f) {
+        return false;
+    }
+    return finish(r);
+}
+
+// Free Mode: guest characters and guest stores
+
+std::vector<uint8_t> encode(const GuestCharacter &m) {
+    auto w = begin(MessageType::GuestCharacter);
+    w.str(m.name);
+    w.i32(m.appearance);
+    w.u8(m.gender);
+    w.i32(m.portrait);
+    w.u8(static_cast<uint8_t>(m.classes.size()));
+    for (const auto &entry : m.classes) {
+        w.i16(entry.clazz);
+        w.i16(entry.level);
+    }
+    for (uint8_t value : m.abilities) {
+        w.u8(value);
+    }
+    for (uint8_t value : m.skills) {
+        w.u8(value);
+    }
+    w.u16(static_cast<uint16_t>(m.feats.size()));
+    for (uint16_t feat : m.feats) {
+        w.u16(feat);
+    }
+    w.u16(static_cast<uint16_t>(m.spells.size()));
+    for (uint16_t spell : m.spells) {
+        w.u16(spell);
+    }
+    w.i32(m.xp);
+    w.i32(m.credits);
+    w.i16(m.baseHp);
+    w.i16(m.currentHp);
+    w.i16(m.baseFp);
+    w.u8(m.goodEvil);
+    w.u16(static_cast<uint16_t>(m.items.size()));
+    for (const auto &item : m.items) {
+        w.str(item.resref);
+        w.u16(item.stack);
+        w.u8(item.slot);
+    }
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, GuestCharacter &out) {
+    if (bytes.size() > kMaxGuestCharacterBytes) {
+        return false;
+    }
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::GuestCharacter)) {
+        return false;
+    }
+    out = GuestCharacter();
+    out.name = r.str();
+    out.appearance = r.i32();
+    out.gender = r.u8();
+    out.portrait = r.i32();
+    uint8_t classes = r.u8();
+    if (!r.ok() || out.name.empty() || out.name.size() > 32 || !validText(out.name) || out.appearance < 0 ||
+        out.appearance > 100000 || out.gender > 4 || out.portrait < -1 || out.portrait > 100000 || classes == 0 || classes > 3) {
+        return false;
+    }
+    for (uint8_t i = 0; i < classes; ++i) {
+        SheetClass entry;
+        entry.clazz = r.i16();
+        entry.level = r.i16();
+        if (!r.ok() || entry.clazz < 0 || entry.level < 1 || entry.level > 50) {
+            return false;
+        }
+        out.classes.push_back(entry);
+    }
+    for (auto &value : out.abilities) {
+        value = r.u8();
+    }
+    for (auto &value : out.skills) {
+        value = r.u8();
+    }
+    uint16_t feats = r.u16();
+    if (!r.ok() || feats > kMaxSheetEntries) {
+        return false;
+    }
+    for (uint16_t i = 0; i < feats; ++i) {
+        out.feats.push_back(r.u16());
+    }
+    uint16_t spells = r.u16();
+    if (!r.ok() || spells > kMaxSheetEntries) {
+        return false;
+    }
+    for (uint16_t i = 0; i < spells; ++i) {
+        out.spells.push_back(r.u16());
+    }
+    out.xp = r.i32();
+    out.credits = r.i32();
+    out.baseHp = r.i16();
+    out.currentHp = r.i16();
+    out.baseFp = r.i16();
+    out.goodEvil = r.u8();
+    uint16_t items = r.u16();
+    if (!r.ok() || out.xp < 0 || out.credits < 0 || out.baseHp < 1 || out.baseFp < 0 || out.goodEvil > 100 ||
+        items > kMaxGuestItems) {
+        return false;
+    }
+    for (uint16_t i = 0; i < items; ++i) {
+        GuestItem item;
+        item.resref = r.str();
+        item.stack = r.u16();
+        item.slot = r.u8();
+        if (!r.ok() || !validResRef(item.resref) || item.stack == 0 || (item.slot > 30 && item.slot != kGuestInventory)) {
+            return false;
+        }
+        out.items.push_back(std::move(item));
+    }
+    return finish(r);
+}
+
+namespace {
+
+void writeStoreEntries(ByteWriter &w, const std::vector<StoreEntry> &entries) {
+    w.u16(static_cast<uint16_t>(entries.size()));
+    for (const auto &entry : entries) {
+        w.u32(entry.id);
+        w.str(entry.resref);
+        w.u16(entry.stack);
+        w.i32(entry.price);
+    }
+}
+
+bool readStoreEntries(ByteReader &r, std::vector<StoreEntry> &entries) {
+    uint16_t count = r.u16();
+    if (!r.ok() || count > kMaxStoreItems) {
+        return false;
+    }
+    entries.clear();
+    for (uint16_t i = 0; i < count; ++i) {
+        StoreEntry entry;
+        entry.id = r.u32();
+        entry.resref = r.str();
+        entry.stack = r.u16();
+        entry.price = r.i32();
+        if (!r.ok() || entry.id == 0 || !validResRef(entry.resref) || entry.stack == 0 || entry.price < 0) {
+            return false;
+        }
+        entries.push_back(std::move(entry));
+    }
+    return true;
+}
+
+} // namespace
+
+std::vector<uint8_t> encode(const StoreView &m) {
+    auto w = begin(MessageType::StoreView);
+    w.u32(m.store);
+    w.boolean(m.open);
+    w.i32(m.credits);
+    writeStoreEntries(w, m.stock);
+    writeStoreEntries(w, m.sellable);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, StoreView &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::StoreView)) {
+        return false;
+    }
+    out = StoreView();
+    out.store = r.u32();
+    out.open = r.boolean();
+    out.credits = r.i32();
+    if (!r.ok() || out.store == 0 || out.credits < 0) {
+        return false;
+    }
+    if (!readStoreEntries(r, out.stock) || !readStoreEntries(r, out.sellable)) {
         return false;
     }
     return finish(r);

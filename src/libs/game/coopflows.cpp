@@ -162,8 +162,12 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
             return CommandReject::ContainerNotOpen;
         }
         auto container = _game.getObjectById(client.viewing);
-        auto player = _game.party().player();
         auto actor = hostControlledId(client) ? _game.getObjectById<Creature>(hostControlledId(client)) : nullptr;
+        // Story Mode: loot goes to the shared inventory. Free Mode: a guest
+        // keeps its own (plot items still to come: the host's, per design).
+        std::shared_ptr<Object> player = freeMode() && actor && client.guestId == actor->id()
+                                             ? std::static_pointer_cast<Object>(actor)
+                                             : std::static_pointer_cast<Object>(_game.party().player());
         if (!container || !container->isRuntimeLive() || !player) {
             return CommandReject::TargetInvalid;
         }

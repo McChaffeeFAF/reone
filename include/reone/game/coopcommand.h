@@ -70,7 +70,8 @@ net::CommandReject validateCoopCommand(
     const net::Command &command,
     uint32_t controlledId,
     CoopCommandTargets &targets,
-    bool standIn = false);
+    bool standIn = false,
+    bool ownItemsOnly = false);
 
 /**
  * Queue a validated command as the normal action a player's input queues:

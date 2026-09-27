@@ -145,7 +145,8 @@ net::CommandReject validateCoopCommand(
     const net::Command &command,
     uint32_t controlledId,
     CoopCommandTargets &targets,
-    bool standIn) {
+    bool standIn,
+    bool ownItemsOnly) {
 
     targets = CoopCommandTargets();
     if (controlledId == 0) {
@@ -281,7 +282,8 @@ net::CommandReject validateCoopCommand(
     case CommandType::UseItem: {
         std::shared_ptr<Item> item;
         std::shared_ptr<Spell> spell;
-        bool shared = standIn || game.party().isMember(*actor);
+        // Free Mode guests use only their own items (ownItemsOnly).
+        bool shared = !ownItemsOnly && (standIn || game.party().isMember(*actor));
         bool found = command.param > 0 ? resolveItemById(game, *actor, static_cast<uint32_t>(command.param), shared, item, spell)
                                        : resolveItemSpell(*actor, command.item, item, spell);
         if (!found) {

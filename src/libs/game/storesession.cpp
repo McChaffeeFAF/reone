@@ -17,6 +17,7 @@
 
 #include "reone/game/storesession.h"
 
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
@@ -158,6 +159,10 @@ bool StoreSession::mayTransact(const Creature *requester) const {
 }
 
 StoreSession::Result StoreSession::buy(const std::shared_ptr<Item> &storeItem, const Creature *requester) {
+    if (auto *coop = _game.coop(); coop && coop->isClient() && storeItem && coop->clientStoreBuy(storeItem->id())) {
+        // Co-op Free Mode: the host sells to the guest and sends the result.
+        return Result::Ok;
+    }
     auto store = _store.resolve();
     if (!store) {
         return Result::NotOpen;
@@ -214,6 +219,9 @@ StoreSession::Result StoreSession::buy(const std::shared_ptr<Item> &storeItem, c
 }
 
 StoreSession::Result StoreSession::sell(const std::shared_ptr<Item> &partyItem, const Creature *requester) {
+    if (auto *coop = _game.coop(); coop && coop->isClient() && partyItem && coop->clientStoreSell(partyItem->id())) {
+        return Result::Ok;
+    }
     auto store = _store.resolve();
     if (!store) {
         return Result::NotOpen;

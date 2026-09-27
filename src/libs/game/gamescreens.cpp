@@ -196,6 +196,9 @@ void Game::openStore(const std::shared_ptr<Store> &store, const std::shared_ptr<
 }
 
 void Game::closeStore() {
+    if (_coop && _coop->isClient()) {
+        _coop->clientStoreClosed();
+    }
     _storeSession.close();
     if (_screen == Screen::Store) {
         openInGame();

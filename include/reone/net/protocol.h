@@ -37,6 +37,10 @@ constexpr size_t kMaxReadyPlayers = 16;
 constexpr size_t kMaxInventoryItems = 1024;
 constexpr size_t kMaxSheetEntries = 1024; // feats or powers on a character sheet
 constexpr size_t kMaxSheetEquipment = 24;
+/** Free Mode: a guest's character travels whole, so it may be larger than a client's other messages. */
+constexpr size_t kMaxGuestCharacterBytes = 16384;
+constexpr size_t kMaxGuestItems = 400;
+constexpr size_t kMaxStoreItems = 400;
 
 enum class MessageType : uint8_t {
     Hello = 1,         // client -> host
@@ -60,7 +64,10 @@ enum class MessageType : uint8_t {
     // online work's so the two can grow side by side.
     SharedInventory = 20, // host -> client: the shared party inventory (Story Mode), when it changes
     CharacterSheet = 21,  // host -> client: the sheet of the creature the client controls
-    Bark = 22             // host -> client: a one-line bark the host's HUD shows
+    Bark = 22,            // host -> client: a one-line bark the host's HUD shows
+    // Free Mode (eval/spec/coop_net.md, "Free Mode")
+    GuestCharacter = 23,  // either way: a guest's own character (client: at join; host: its saved state)
+    StoreView = 24        // host -> client: the store a guest trades with, priced for them
 };
 
 /** Message types a host accepts from a client. Anything else is a violation. */
@@ -147,7 +154,8 @@ enum class SlotStatus : uint8_t {
     Waiting = 2,  // accepted, but no companion is free yet
     Released = 3, // the companion left the party; waiting again
     Declined = 4, // the host declined the request
-    StandIn = 5   // no companion is free: the client controls creatureId, a stand-in outside the party
+    StandIn = 5,  // no companion is free: the client controls creatureId, a stand-in outside the party
+    Guest = 6     // Free Mode: the client controls creatureId, its own character, outside the party
 };
 
 const char *slotStatusName(SlotStatus status);
@@ -357,7 +365,11 @@ enum class CommandType : uint8_t {
     PickSlot = 14,       // item: companion tag wanted when the current one is gone
     // Orders for the companion itself (co-op completeness)
     Equip = 15,          // param: host item id from the shared inventory, 0 to clear; item: the slot number
-    LevelUp = 16         // item: the level's choices (coopprogress.h)
+    LevelUp = 16,        // item: the level's choices (coopprogress.h)
+    // Free Mode stores: target the store, param the host item id
+    StoreBuy = 17,
+    StoreSell = 18,
+    StoreClose = 19
 };
 
 const char *commandTypeName(CommandType type);
@@ -399,7 +411,9 @@ enum class CommandReject : uint8_t {
     LevelUpUnavailable = 21,    // no level due, or the host's level is the cap
     LevelUpInvalid = 22,        // a choice the rules do not allow
     EquipRejected = 23,         // the item does not go in that slot for this character
-    NotHandedOver = 24          // a story terminal the host has not handed to this player
+    NotHandedOver = 24,         // a story terminal the host has not handed to this player
+    NotEnoughCredits = 25,      // Free Mode: the guest's own credits do not cover it
+    StoreClosed = 26            // Free Mode: no store open for this guest, or it does not trade that way
 };
 
 const char *commandRejectName(CommandReject reason);
@@ -522,6 +536,55 @@ struct CharacterSheet {
     std::vector<SheetEquipment> equipment;
 };
 
+/** A guest's item: slot is an equipment slot, or kGuestInventory for the bag. */
+constexpr uint8_t kGuestInventory = 255;
+
+struct GuestItem {
+    std::string resref;
+    uint16_t stack {1};
+    uint8_t slot {kGuestInventory};
+};
+
+/**
+ * Free Mode: a guest's own character (design, "Guest characters"), saved on
+ * the guest's machine in this same encoding. The host checks it on join and
+ * sends it back as it changes, so the guest's file stays current.
+ */
+struct GuestCharacter {
+    std::string name;
+    int32_t appearance {0};
+    uint8_t gender {0};
+    int32_t portrait {-1};
+    std::vector<SheetClass> classes;
+    uint8_t abilities[6] {};
+    uint8_t skills[8] {};
+    std::vector<uint16_t> feats;
+    std::vector<uint16_t> spells;
+    int32_t xp {0};
+    int32_t credits {0};
+    int16_t baseHp {0};
+    int16_t currentHp {0};
+    int16_t baseFp {0};
+    uint8_t goodEvil {50};
+    std::vector<GuestItem> items;
+};
+
+struct StoreEntry {
+    uint32_t id {0}; // host item id: the store's, or the guest's for selling
+    std::string resref;
+    uint16_t stack {1};
+    int32_t price {0};
+};
+
+/** Free Mode: the store a guest trades with, resent after each trade; open false closes it. */
+struct StoreView {
+    uint32_t store {0};
+    bool open {true};
+    int32_t credits {0};
+    std::vector<StoreEntry> stock;
+    std::vector<StoreEntry> sellable;
+};
+
 /** A one-line bark on the host's HUD (BarkString and friends). */
 struct Bark {
     std::string text;
@@ -548,6 +611,8 @@ std::vector<uint8_t> encode(const EventBatch &message);
 std::vector<uint8_t> encode(const SharedInventory &message);
 std::vector<uint8_t> encode(const CharacterSheet &message);
 std::vector<uint8_t> encode(const Bark &message);
+std::vector<uint8_t> encode(const GuestCharacter &message);
+std::vector<uint8_t> encode(const StoreView &message);
 
 // Decoding: false for anything malformed; the output is then unspecified.
 
@@ -569,6 +634,8 @@ bool decode(const std::vector<uint8_t> &bytes, EventBatch &out);
 bool decode(const std::vector<uint8_t> &bytes, SharedInventory &out);
 bool decode(const std::vector<uint8_t> &bytes, CharacterSheet &out);
 bool decode(const std::vector<uint8_t> &bytes, Bark &out);
+bool decode(const std::vector<uint8_t> &bytes, GuestCharacter &out);
+bool decode(const std::vector<uint8_t> &bytes, StoreView &out);
 
 // Entity deltas
 
