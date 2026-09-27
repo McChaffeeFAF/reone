@@ -16,6 +16,9 @@
  */
 
 #include "reone/game/gui/actionbar.h"
+
+#include "reone/game/d20/forms.h"
+#include "reone/game/d20/spells.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/trap.h"
 #include "reone/game/object/item.h"
@@ -173,6 +176,11 @@ static std::string getDescription(const ContextAction &action, const Creature &c
         return str(boost::format("%s (%d)") % name % stackSize);
     }
 
+    // A K2 Force form: marked while it is the active form.
+    if (action.spell && action.spell->userType == forms::kFormUserType &&
+        creature.activeForm() == static_cast<int>(action.spell->type)) {
+        return action.spell->name + " *";
+    }
     return action.spell->name;
 }
 
@@ -190,6 +198,19 @@ void ActionBar::update() {
         switch (i) {
         case 0: {
             // TODO: Force powers.
+            // K2 Force forms (the K2 systems merge): the forms the leader
+            // knows; using one makes it the active form (eval/spec/k2_merge.md).
+            if (_services.resource.k2Merge) {
+                for (int form = forms::kShiiCho; form <= forms::kMastery; ++form) {
+                    auto type = static_cast<SpellType>(form);
+                    if (!leader->attributes().hasSpell(type)) {
+                        continue;
+                    }
+                    if (auto spell = _services.game.spells.get(type)) {
+                        slot.actions.push_back(ContextAction(nullptr, spell));
+                    }
+                }
+            }
             break;
         }
         case 1: {

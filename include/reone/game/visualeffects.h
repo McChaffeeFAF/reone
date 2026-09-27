@@ -31,6 +31,7 @@ class AudioClip;
 
 namespace resource {
 class TwoDAs;
+class ITwoDAs;
 class TwoDA;
 class AudioClips;
 class Models;
@@ -97,7 +98,7 @@ public:
     using ModelLoader = std::function<std::shared_ptr<graphics::Model>(const std::string &)>;
     using SoundLoader = std::function<std::shared_ptr<audio::AudioClip>(const std::string &)>;
 
-    VisualEffects(resource::TwoDAs &twoDas,
+    VisualEffects(resource::ITwoDAs &twoDas,
                   resource::AudioClips &audioClips,
                   resource::Models &models) :
         _twoDas(twoDas),
@@ -119,7 +120,7 @@ public:
         const SoundLoader &loadSound);
 
 private:
-    resource::TwoDAs &_twoDas;
+    resource::ITwoDAs &_twoDas;
     resource::AudioClips &_audioClips;
     resource::Models &_models;
     std::map<uint32_t, VisualEffectDesc> _effects;

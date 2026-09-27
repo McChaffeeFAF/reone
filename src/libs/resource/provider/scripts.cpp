@@ -37,6 +37,26 @@ std::shared_ptr<ScriptProgram> Scripts::doGet(std::string resRef) {
     return reader.program();
 }
 
+std::shared_ptr<ScriptProgram> Scripts::getK2(const std::string &name) {
+    if (!_k2Resources) {
+        return nullptr;
+    }
+    ResRef resRef(name);
+    auto cached = _k2Objects.find(resRef);
+    if (cached != _k2Objects.end()) {
+        return cached->second;
+    }
+    std::shared_ptr<ScriptProgram> program;
+    if (auto res = _k2Resources->find(ResourceId(resRef, ResType::Ncs))) {
+        auto stream = MemoryInputStream(res->data);
+        auto reader = NcsReader(stream, "k2:" + resRef.value());
+        reader.load();
+        program = reader.program();
+    }
+    _k2Objects[resRef] = program;
+    return program;
+}
+
 } // namespace resource
 
 } // namespace reone

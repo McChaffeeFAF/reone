@@ -46,14 +46,27 @@ public:
 
     void clear() override {
         _cache.clear();
+        _k2Cache.clear();
     }
 
     std::shared_ptr<Gff> get(const std::string &resRef, ResType type) override;
 
+    /**
+     * K2's GFF resources (item templates for the K2 systems merge's
+     * crafting). A name with the "k2:" prefix is read from this set only;
+     * null makes such names resolve to nothing.
+     */
+    void setK2Resources(IResources *resources) {
+        _k2Resources = resources;
+        _k2Cache.clear();
+    }
+
 private:
     IResources &_resources;
+    IResources *_k2Resources {nullptr};
 
     Cache<ResourceId, Gff> _cache;
+    Cache<ResourceId, Gff> _k2Cache;
 };
 
 } // namespace resource

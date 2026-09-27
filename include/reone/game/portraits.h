@@ -24,6 +24,7 @@ namespace reone {
 namespace resource {
 
 class TwoDAs;
+class ITwoDAs;
 class Textures;
 
 } // namespace resource
@@ -49,7 +50,7 @@ public:
 
 class Portraits : public IPortraits, boost::noncopyable {
 public:
-    Portraits(resource::Textures &textures, resource::TwoDAs &twoDas) :
+    Portraits(resource::Textures &textures, resource::ITwoDAs &twoDas) :
         _textures(textures), _twoDas(twoDas) {
     }
 
@@ -62,7 +63,7 @@ public:
 
 private:
     resource::Textures &_textures;
-    resource::TwoDAs &_twoDas;
+    resource::ITwoDAs &_twoDas;
 
     std::vector<Portrait> _portraits;
 

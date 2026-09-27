@@ -54,6 +54,10 @@ struct ForcePowerPayer {
     bool playerCharacter {false}; // alignment scaling applies to the PC only
     int goodEvil {50};            // 0..100
     int charismaModifier {0};
+    /// The K2 systems merge's neutral bonus: no forceadjust surcharge.
+    bool waiveOppositeSurcharge {false};
+    /// Force forms: Potency and Mastery raise the cost by 20%.
+    float formMultiplier {1.0f};
 };
 
 /**

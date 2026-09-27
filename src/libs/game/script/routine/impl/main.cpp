@@ -15,6 +15,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/d20/forms.h"
+#include "reone/resource/k2merge.h"
+#include "reone/game/d20/k2feats.h"
+#include "reone/game/d20/prestige.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/cutsceneattack.h"
 #include "reone/game/action/barkstring.h"
@@ -218,6 +222,12 @@ static Variable ExecuteScript(const std::vector<Variable> &args, const RoutineCo
     // GetLastPerception and other perception arguments.
     for (const Argument &origArg : ctx.execution.args) {
         scriptArgs.emplace_back(origArg);
+    }
+
+    // A K2 program (the K2 systems merge) runs K2's script of that name.
+    if (ctx.execution.routines && ctx.execution.routines != &ctx.game.routines() &&
+        !resource::isK2ScriptName(sScript)) {
+        sScript = std::string(resource::kK2ScriptPrefix) + sScript;
     }
 
     ctx.game.scriptRunner().run(sScript, scriptArgs);
@@ -1320,7 +1330,7 @@ static Variable FortitudeSave(const std::vector<Variable> &args, const RoutineCo
 
     // Execute: 1 if the save succeeds, 0 if it fails. Immunity to the save
     // type (return value 2) is not modelled yet.
-    return Variable::ofInt(creature->rollSavingThrow(1, nDC, saveType) ? 1 : 0);
+    return Variable::ofInt(creature->rollSavingThrowVersus(1, nDC, saveType, asCreature(oSaveVersus).get()) ? 1 : 0);
 }
 
 static Variable ReflexSave(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1336,7 +1346,7 @@ static Variable ReflexSave(const std::vector<Variable> &args, const RoutineConte
 
     // Execute: 1 if the save succeeds, 0 if it fails. Immunity to the save
     // type (return value 2) is not modelled yet.
-    return Variable::ofInt(creature->rollSavingThrow(2, nDC, saveType) ? 1 : 0);
+    return Variable::ofInt(creature->rollSavingThrowVersus(2, nDC, saveType, asCreature(oSaveVersus).get()) ? 1 : 0);
 }
 
 static Variable WillSave(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1352,12 +1362,38 @@ static Variable WillSave(const std::vector<Variable> &args, const RoutineContext
 
     // Execute: 1 if the save succeeds, 0 if it fails. Immunity to the save
     // type (return value 2) is not modelled yet.
-    return Variable::ofInt(creature->rollSavingThrow(3, nDC, saveType) ? 1 : 0);
+    return Variable::ofInt(creature->rollSavingThrowVersus(3, nDC, saveType, asCreature(oSaveVersus).get()) ? 1 : 0);
 }
 
+// K2 behaviour (eval/spec/k2_merge.md): the caster's save DC for the power it
+// is casting: 5 + its character level + its Wisdom and Charisma modifiers,
+// +5 for the Force Scream powers, +2/+3/+4 for Force Focus / Advanced /
+// Mastery. Outside a cast, 14.
 static Variable GetSpellSaveDC(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    throw RoutineNotImplementedException("GetSpellSaveDC");
+    static constexpr int kNoCastDC = 14;
+    auto caller = asCreature(ctx.execution.findArg(ArgKind::Caller)
+                                 ? ctx.game.getObjectById(ctx.execution.findArg(ArgKind::Caller)->objectId)
+                                 : nullptr);
+    auto spell = ctx.execution.findArg(ArgKind::SpellId);
+    if (!caller || !spell) {
+        return Variable::ofInt(kNoCastDC);
+    }
+    const auto &attributes = caller->attributes();
+    int dc = 5 + attributes.getAggregateLevel() +
+             caller->getEffectiveAbilityModifier(Ability::Wisdom) +
+             caller->getEffectiveAbilityModifier(Ability::Charisma);
+    int spellId = spell->intValue;
+    if (spellId >= 159 && spellId <= 161) {
+        dc += 5;
+    }
+    if (caller->hasEffectiveFeat(static_cast<FeatType>(90))) {
+        dc += 4;
+    } else if (caller->hasEffectiveFeat(static_cast<FeatType>(89))) {
+        dc += 3;
+    } else if (caller->hasEffectiveFeat(static_cast<FeatType>(88))) {
+        dc += 2;
+    }
+    return Variable::ofInt(dc);
 }
 
 static Variable MagicalEffect(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1464,10 +1500,15 @@ static Variable GetAlignmentGoodEvil(const std::vector<Variable> &args, const Ro
     // Load
     auto oCreature = getObject(args, 0, ctx);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetAlignmentGoodEvil");
+    // Execute (K2 behaviour, eval/spec/k2_merge.md): the band of the
+    // creature's GoodEvil: below 41 ALIGNMENT_DARK_SIDE, 60 and above
+    // ALIGNMENT_LIGHT_SIDE, otherwise ALIGNMENT_NEUTRAL; -1 for anything
+    // that is not a creature.
+    auto creature = asCreature(oCreature);
+    if (!creature) {
+        return Variable::ofInt(-1);
+    }
+    return Variable::ofInt(prestige::alignmentConstant(prestige::alignmentBand(creature->goodEvil())));
 }
 
 // Get{First,Next}ObjectInShape. Behaviour notes: eval/spec/c09_ai_combat.md,
@@ -3259,9 +3300,18 @@ static Variable GetReflexAdjustedDamage(const std::vector<Variable> &args, const
     auto oSaveVersus = getObjectOrCaller(args, 4, ctx);
 
     // Transform
+    auto creature = asCreature(oTarget);
 
-    // Execute
-    throw RoutineNotImplementedException("GetReflexAdjustedDamage");
+    // Execute (K2 behaviour, eval/spec/k2_merge.md): the target makes a
+    // Reflex save against nDC. A success halves the damage, or avoids it all
+    // with Evasion (a K2 feat); a failure takes it all. A target that is not
+    // a creature makes no save.
+    if (!creature) {
+        return Variable::ofInt(nDamage);
+    }
+    bool saved = creature->rollSavingThrowVersus(2, nDC, static_cast<SavingThrowType>(nSaveType), asCreature(oSaveVersus).get());
+    bool evasion = k2feats::hasEvasion([&creature](FeatType feat) { return creature->hasEffectiveFeat(feat); });
+    return Variable::ofInt(k2feats::reflexAdjustedDamage(nDamage, saved, evasion));
 }
 
 static Variable PlayAnimation(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4070,10 +4120,10 @@ static Variable DisplayFeedBackText(const std::vector<Variable> &args, const Rou
     auto oCreature = getObject(args, 0, ctx);
     auto nTextConstant = getInt(args, 1);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("DisplayFeedBackText");
+    // Execute: feedback text is presentation only (feedbacktext.2da); the
+    // message log does not show it yet, and nothing in the game state moves.
+    debug(str(boost::format("DisplayFeedBackText: %d") % nTextConstant), LogChannel::Script);
+    return Variable::ofNull();
 }
 
 static Variable AddJournalQuestEntry(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5053,10 +5103,10 @@ static Variable GetCreatureSize(const std::vector<Variable> &args, const Routine
     // Load
     auto oCreature = getObject(args, 0, ctx);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetCreatureSize");
+    // Execute: CREATURE_SIZE_* (appearance.2da sizecategory); 0 (invalid)
+    // for anything that is not a creature.
+    auto creature = asCreature(oCreature);
+    return Variable::ofInt(creature ? static_cast<int>(creature->size()) : 0);
 }
 
 static Variable AwardStealthXP(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5528,10 +5578,9 @@ static Variable GetAppearanceType(const std::vector<Variable> &args, const Routi
     // Load
     auto oCreature = getObject(args, 0, ctx);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetAppearanceType");
+    // Execute: the appearance.2da row; 0 when not a creature.
+    auto creature = asCreature(oCreature);
+    return Variable::ofInt(creature ? creature->appearance() : 0);
 }
 
 static Variable FloatingTextStrRefOnCreature(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5949,10 +5998,11 @@ static Variable GetCreatureMovmentType(const std::vector<Variable> &args, const 
     // Load
     auto oidCreature = getObject(args, 0, ctx);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetCreatureMovmentType");
+    // Execute: the creature's MOVEMENT_SPEED_* rate (its template's
+    // MovementRate); MOVEMENT_SPEED_IMMOBILE (1) when not a creature.
+    static constexpr int kMovementSpeedImmobile = 1;
+    auto creature = asCreature(oidCreature);
+    return Variable::ofInt(creature ? creature->walkRate() : kMovementSpeedImmobile);
 }
 
 static Variable AmbientSoundSetDayVolume(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7013,10 +7063,8 @@ static Variable GetIsPoisoned(const std::vector<Variable> &args, const RoutineCo
     // Load
     auto oObject = getObject(args, 0, ctx);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetIsPoisoned");
+    // Execute: TRUE while a poison effect is on the object.
+    return Variable::ofInt(oObject && oObject->hasEffect(EffectType::Poison) ? 1 : 0);
 }
 
 static Variable GetSpellTarget(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7223,9 +7271,20 @@ static Variable GetChemicalPieceValue(const std::vector<Variable> &args, const R
     throw RoutineNotImplementedException("GetChemicalPieceValue");
 }
 
+// K2: the Force points the power being cast cost its caster (the cost rule of
+// c03_stats.md). 0 outside a cast, and for a cast that costs nothing.
 static Variable GetSpellForcePointCost(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute
-    throw RoutineNotImplementedException("GetSpellForcePointCost");
+    auto callerArg = ctx.execution.findArg(ArgKind::Caller);
+    auto spellArg = ctx.execution.findArg(ArgKind::SpellId);
+    if (!callerArg || !spellArg) {
+        return Variable::ofInt(0);
+    }
+    auto caller = asCreature(ctx.game.getObjectById(callerArg->objectId));
+    auto spell = ctx.services.game.spells.get(static_cast<SpellType>(spellArg->intValue));
+    if (!caller || !spell) {
+        return Variable::ofInt(0);
+    }
+    return Variable::ofInt(caller->forcePowerCost(*spell));
 }
 
 static Variable GetFeatAcquired(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7233,10 +7292,10 @@ static Variable GetFeatAcquired(const std::vector<Variable> &args, const Routine
     auto nFeat = getInt(args, 0);
     auto oCreature = getObjectOrCaller(args, 1, ctx);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetFeatAcquired");
+    // Execute (K2): the creature owns the feat, whether or not it has uses
+    // left today.
+    auto creature = asCreature(oCreature);
+    return Variable::ofInt(creature && creature->attributes().hasFeat(static_cast<FeatType>(nFeat)) ? 1 : 0);
 }
 
 static Variable GetSpellAcquired(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7244,10 +7303,10 @@ static Variable GetSpellAcquired(const std::vector<Variable> &args, const Routin
     auto nSpell = getInt(args, 0);
     auto oCreature = getObjectOrCaller(args, 1, ctx);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetSpellAcquired");
+    // Execute (K2): the creature knows the power, even if it cannot afford
+    // it right now.
+    auto creature = asCreature(oCreature);
+    return Variable::ofInt(creature && creature->attributes().hasSpell(static_cast<SpellType>(nSpell)) ? 1 : 0);
 }
 
 static Variable ShowSwoopUpgradeScreen(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7554,30 +7613,31 @@ static Variable IsFormActive(const std::vector<Variable> &args, const RoutineCon
     auto oCreature = getObject(args, 0, ctx);
     auto nFormID = getInt(args, 1);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("IsFormActive");
+    // Execute (K2): the creature's active form is nFormID, and for a
+    // lightsaber form it wields a lightsaber.
+    auto creature = asCreature(oCreature);
+    return Variable::ofInt(creature && forms::isInEffect(creature->activeForm(), nFormID, creature->wieldsLightsaber()) ? 1 : 0);
 }
 
 static Variable GetSpellFormMask(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nSpellID = getInt(args, 0);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetSpellFormMask");
+    // Execute (K2): spells.2da formmask, the forms a power works with.
+    auto spells = ctx.services.resource.twoDas.get("spells");
+    if (!spells || nSpellID < 0 || nSpellID >= spells->getRowCount()) {
+        return Variable::ofInt(0);
+    }
+    return Variable::ofInt(static_cast<int>(spells->getHexInt(nSpellID, "formmask", 0)));
 }
 
 static Variable GetSpellBaseForcePointCost(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nSpellID = getInt(args, 0);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetSpellBaseForcePointCost");
+    // Execute (K2): spells.2da forcepoints, before any modifier.
+    auto spell = ctx.services.game.spells.get(static_cast<SpellType>(nSpellID));
+    return Variable::ofInt(spell ? spell->forcePoints : 0);
 }
 
 static Variable SetKeepStealthInDialog(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7962,10 +8022,12 @@ static Variable SetCurrentForm(const std::vector<Variable> &args, const RoutineC
     auto oCreature = getObject(args, 0, ctx);
     auto nFormID = getInt(args, 1);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("SetCurrentForm");
+    // Execute (K2): a form the creature knows becomes its active form.
+    auto creature = asCreature(oCreature);
+    if (creature && forms::isForm(nFormID) && creature->attributes().hasSpell(static_cast<SpellType>(nFormID))) {
+        creature->setActiveForm(nFormID);
+    }
+    return Variable::ofNull();
 }
 
 static Variable SetDisableTransit(const std::vector<Variable> &args, const RoutineContext &ctx) {

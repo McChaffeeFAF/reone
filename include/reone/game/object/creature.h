@@ -703,6 +703,15 @@ public:
         return enemy ? enemy->id() : script::kObjectInvalid;
     }
     int goodEvil() const { return _goodEvil; }
+
+    // K2 Force forms (eval/spec/k2_merge.md): the active form, a spells.2da
+    // row of user type 6, or 0. Saved as "CurrentForm", only while set.
+    int activeForm() const { return _activeForm; }
+    void setActiveForm(int form) { _activeForm = form; }
+    /// True when the right-hand weapon (or a double-bladed one) is a lightsaber.
+    bool wieldsLightsaber() const;
+    /// The lightsaber form in effect (form and lightsaber both), or 0.
+    int saberFormInEffect() const;
     FeatType getLastCombatFeat() const { return _lastCombatFeat; }
     AttackResultType getLastAttackResult() const { return _lastAttackResult; }
     int modifiedAttacks() const { return _modifiedAttacks; }
@@ -711,6 +720,8 @@ public:
         const Creature *target,
         const Item *weapon,
         bool offHand) const;
+    /// Attack bonus from the K2 feats the K2 systems merge adds (0 without).
+    int getK2FeatAttackBonus(const Creature *target, const Item *weapon, bool offHand) const;
     int getAttackBonus(bool offHand = false) const;
     bool hasEffectImmunity(
         ImmunityType immunityType,
@@ -725,6 +736,9 @@ public:
     // savingThrow: 1 = Fortitude, 2 = Reflex, 3 = Will (nwscript SAVING_THROW_*).
     int getSavingThrow(int savingThrow, SavingThrowType savingThrowType = SavingThrowType::All) const;
     bool rollSavingThrow(int savingThrow, int difficultyClass, SavingThrowType savingThrowType = SavingThrowType::All) const;
+    /// A save against a Force power (or anything) cast by `versus`, whose
+    /// active form can lower it (Force Mastery).
+    bool rollSavingThrowVersus(int savingThrow, int difficultyClass, SavingThrowType savingThrowType, const Creature *versus) const;
     bool rollFortitudeSave(
         int difficultyClass,
         SavingThrowType savingThrowType = SavingThrowType::All) const;
@@ -891,6 +905,7 @@ private:
     int16_t _willBonus {0};
     int16_t _fortBonus {0};
     uint8_t _goodEvil {0};
+    int32_t _activeForm {0};
     float _challengeRating {0};
     uint32_t _xp {0};
 

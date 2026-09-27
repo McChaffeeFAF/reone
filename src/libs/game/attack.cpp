@@ -19,6 +19,9 @@
 #include "reone/game/onhit.h"
 #include "reone/game/attack.h"
 
+#include "reone/game/d20/forms.h"
+#include "reone/game/d20/k2feats.h"
+
 #include "action/commonactions.h"
 #include "reone/game/hitvisuals.h"
 #include "reone/resource/provider/2das.h"
@@ -232,7 +235,9 @@ static AttackResolution computeAttack(
     if (resolution.roll >= (21 - criticalThreat)) {
         // Critical confirmation
         int confirmationRoll = randomInt(1, 20);
-        if ((confirmationRoll + attackBonus) >= resolution.defense) {
+        // Juyo (a K2 lightsaber form): +4 to confirm.
+        int confirmationBonus = forms::criticalConfirmationBonus(attacker.saberFormInEffect());
+        if ((confirmationRoll + attackBonus + confirmationBonus) >= resolution.defense) {
             bool criticalHitImmune =
                 targetCreature && hasCriticalHitImmunity(*targetCreature);
             if (!criticalHitImmune) {
@@ -292,6 +297,10 @@ static void computeWeaponDamage(
     int multiplier = result == AttackResultType::CriticalHit
                          ? weapon.criticalHitMultiplier()
                          : 1;
+    if (result == AttackResultType::CriticalHit && weapon.isLightsaber()) {
+        // Shien (a K2 lightsaber form): +1 critical multiplier.
+        multiplier += forms::criticalMultiplierModifier(attacker.saberFormInEffect());
+    }
     bool offHand = source == AttackBuffer::Source::Offhand;
 
     int amount = multiplier * (damageBonus + attacker.getPhysicalDamageBonus(&weapon, offHand));
@@ -329,8 +338,13 @@ static void computeUnarmedDamage(
     int multiplier = (result == AttackResultType::CriticalHit) ? 2 : 1;
 
     int amount = multiplier * (damageBonus + attacker.getPhysicalDamageBonus(nullptr, false));
+    // Unarmed Specialist (a K2 feat): the highest tier N adds Nd4.
+    int specialistDice = k2feats::unarmedSpecialistDice([&attacker](FeatType feat) { return attacker.hasEffectiveFeat(feat); });
     for (int multiple = 0; multiple < multiplier; ++multiple) {
         amount += rollDamageDiceForDifficulty(attacker, target, 1, getUnarmedDamageDie(attacker));
+        if (specialistDice > 0) {
+            amount += rollDamageDiceForDifficulty(attacker, target, specialistDice, 4);
+        }
     }
 
     amount += attacker.getMassiveCriticalDamage(
@@ -450,6 +464,8 @@ void AttackBuffer::addPhysicalAttacks(const Creature &attacker, const Object &ta
     if (grantsExtraMainHandAttack(feat)) {
         ++mainHandAttacks;
     }
+    // Juyo (a K2 lightsaber form): one more attack per round.
+    mainHandAttacks += forms::extraAttacks(attacker.saberFormInEffect());
 
     int attackRollBonus = getSpecialAttackRollBonus(feat);
     int damageBonus = getSpecialAttackDamageBonus(feat);
@@ -559,6 +575,10 @@ void AttackBuffer::addPhysicalAttack(
                         ? std::shared_ptr<Item>()
                         : attacker.getEquippedItem(InventorySlots::hands);
     const Item *criticalWeapon = weapon ? weapon : handItem.get();
+    if (weapon && weapon->isLightsaber()) {
+        // Soresu / Ataru (K2 lightsaber forms): threat range -1 / +1.
+        attackThreatBonus += forms::threatRangeModifier(attacker.saberFormInEffect());
+    }
     int criticalThreat = getCriticalThreat(criticalWeapon, attackThreatBonus);
     int damageFlags = weapon
                           ? weapon->damageFlags()

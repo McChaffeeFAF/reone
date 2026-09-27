@@ -1169,6 +1169,10 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeCreature(
     put(*result, Gff::Field::newShort("MaxForcePoints", creature._maxForcePoints));
     put(*result, Gff::Field::newDword("Experience", creature._xp));
     put(*result, Gff::Field::newByte("GoodEvil", creature._goodEvil));
+    if (creature._activeForm != 0) {
+        // K2 systems merge: the active Force form, as K2 saves name it.
+        put(*result, Gff::Field::newInt("CurrentForm", creature._activeForm));
+    }
     put(*result, Gff::Field::newByte("Race", static_cast<uint8_t>(creature._race)));
     put(*result, Gff::Field::newByte("SubraceIndex", static_cast<uint8_t>(creature._subrace)));
     put(*result, Gff::Field::newByte("Disarmable", creature._disarmable));

@@ -45,9 +45,25 @@ public:
 
     void clear() override {
         _objects.clear();
+        _k2Objects.clear();
+    }
+
+    /**
+     * K2's compiled scripts, for the rows the K2 systems merge appends. A
+     * name with the "k2:" prefix is read from this set only (never from K1),
+     * and the program keeps the prefixed name so the runner picks K2's
+     * routine numbering for it. Null disables the prefix: such names then
+     * resolve to nothing.
+     */
+    void setK2Resources(IResources *resources) {
+        _k2Resources = resources;
+        _k2Objects.clear();
     }
 
     std::shared_ptr<script::ScriptProgram> get(const std::string &key) override {
+        if (key.size() > 3 && key.compare(0, 3, "k2:") == 0) {
+            return getK2(key.substr(3));
+        }
         ResRef resRef(key);
         ResourceId id(resRef, ResType::Ncs);
         uint64_t revision = _replacements.revision(id);
@@ -68,10 +84,13 @@ private:
 
     IResources &_resources;
     IResourceReplacements &_replacements;
+    IResources *_k2Resources {nullptr};
 
     std::unordered_map<ResRef, CachedProgram> _objects;
+    std::unordered_map<ResRef, std::shared_ptr<script::ScriptProgram>> _k2Objects;
 
     std::shared_ptr<script::ScriptProgram> doGet(std::string resRef);
+    std::shared_ptr<script::ScriptProgram> getK2(const std::string &name);
 };
 
 } // namespace resource

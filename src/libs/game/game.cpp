@@ -53,6 +53,9 @@
 #include "reone/game/gameclock.h"
 #include "reone/game/savewidesnapshot.h"
 #include "reone/game/script/routines.h"
+#include "reone/game/d20/class.h"
+#include "reone/game/d20/prestige.h"
+#include "reone/resource/k2merge.h"
 #include "reone/game/surfaces.h"
 #include "reone/graphics/context.h"
 #include "reone/graphics/di/services.h"
@@ -745,6 +748,8 @@ void Game::initConsole() {
     registerConsoleCommand("tickstatus", "print the simulation tick, tick gate and gameplay random stream state", &Game::consoleTickStatus);
     registerConsoleCommand("usehealitem", "use a healing item as the action bar does: usehealitem [n|item tag]", &Game::consoleUseHealItem);
     registerConsoleCommand("useattackitem", "use an attacking item (grenade) on a target as the target menu does: useattackitem <item tag> <target id|tag>", &Game::consoleUseAttackItem);
+    registerConsoleCommand("k2merge", "K2 systems merge report, one JSON line per merged table: k2merge [table] | addclass <class id> [@member] | prestige [@member] | craft [status|list|create <template>|breakdown <item>|materials <c> <ch>] [@crafter]", &Game::consoleK2Merge);
+    registerConsoleCommand("form", "K2 Force forms: form [list|set <spell id>|clear|grant <spell id>] [@member]", &Game::consoleForm);
     registerConsoleCommand("levelup", "take a pending level through the level-up screen, each step's Recommended pick then Accept: levelup [recommended=1] [@member]", &Game::consoleLevelUp);
     registerConsoleCommand("store", "trade through the store screen: store [status|open <tag>|list [buy|sell]|buy <item> [n]|sell <item> [n]|close]", &Game::consoleStore);
     registerConsoleCommand("upgrade", "install or remove an item upgrade through the upgrade bench, then Assemble: upgrade [list|open [item]|<item> <upgrade>|remove <item> <upgrade>]", &Game::consoleUpgrade);
@@ -781,6 +786,7 @@ void Game::initLocalServices() {
     _routines = std::move(routines);
 
     _scriptRunner = std::make_unique<ScriptRunner>(*_routines, _services.resource.scripts);
+    initK2Routines();
 
     if (!_saveSeams.captureScreenshot) {
         _saveSeams.captureScreenshot = [this]() {
@@ -789,6 +795,45 @@ void Game::initLocalServices() {
     }
 
     _map = std::make_unique<Map>(*this, _services);
+}
+
+/**
+ * K2 programs that the K2 systems merge runs (appended power rows, forms)
+ * call routines by K2's numbering; they get K2's routine table. The rows K2
+ * inserted among K1's in visualeffects.2da and effecticon.2da are mapped to
+ * their merged rows on the way in (eval/spec/k2_merge.md).
+ */
+void Game::initK2Routines() {
+    auto *merge = _services.resource.k2Merge;
+    if (!merge) {
+        return;
+    }
+    auto routines = std::make_unique<Routines>(GameID::TSL, this, &_services);
+    routines->init();
+    routines->setArgumentRemap([merge](int routine, std::vector<script::Variable> &args) {
+        auto remapInt = [&](size_t index, const char *table) {
+            if (index < args.size() && args[index].type == script::VariableType::Int) {
+                int mapped = merge->mapK2Row(table, args[index].intValue);
+                if (mapped >= 0) {
+                    args[index].intValue = mapped;
+                }
+            }
+        };
+        switch (routine) {
+        case 180: // EffectVisualEffect
+        case 207: // EffectBeam
+        case 677: // PlayVisualAreaEffect
+            remapInt(0, "visualeffects");
+            break;
+        case 552: // SetEffectIcon
+            remapInt(1, "effecticon");
+            break;
+        default:
+            break;
+        }
+    });
+    _k2Routines = std::move(routines);
+    _scriptRunner->setK2Routines(_k2Routines.get());
 }
 
 void Game::setSceneSurfaces() {
@@ -4534,7 +4579,43 @@ std::string Game::substituteCustomToken(std::string str, int token, std::string 
 }
 
 void Game::setGlobalBoolean(const std::string &name, bool value) {
+    // K2 systems merge: the prestige classes are offered by the PC's
+    // alignment at the Revan reveal, so it is recorded the first time K1's
+    // reveal flag is set (eval/spec/k2_merge.md, "Prestige classes").
+    if (value && _services.resource.k2Merge && name == prestige::kRevealGlobal &&
+        !getGlobalBoolean(name) && getGlobalNumber(prestige::kRevealAlignmentGlobal) <= 0) {
+        if (auto pc = _party.actualPlayer()) {
+            setGlobalNumber(prestige::kRevealAlignmentGlobal, pc->goodEvil() + 1);
+        }
+    }
     _globalBooleans[name] = value;
+}
+
+std::vector<ClassType> Game::prestigeOffersFor(const Creature &creature) const {
+    prestige::Facts facts;
+    facts.k2Merged = _services.resource.k2Merge != nullptr;
+    if (!facts.k2Merged) {
+        return {};
+    }
+    auto pc = _party.actualPlayer();
+    facts.playerCharacter = pc.get() == &creature;
+    facts.revealed = getGlobalBoolean(prestige::kRevealGlobal);
+    int recorded = getGlobalNumber(prestige::kRevealAlignmentGlobal);
+    if (recorded > 0) {
+        facts.revealGoodEvil = recorded - 1;
+    }
+    facts.goodEvil = creature.goodEvil();
+    for (const auto &[clazz, level] : creature.attributes().classLevels()) {
+        facts.classes.push_back(clazz->type());
+    }
+    auto offered = prestige::offeredClasses(facts);
+    // Only classes the merged classes.2da defines.
+    auto classes = _services.resource.twoDas.get("classes");
+    offered.erase(std::remove_if(offered.begin(), offered.end(), [&classes](ClassType type) {
+                      return !classes || static_cast<int>(type) >= classes->getRowCount();
+                  }),
+                  offered.end());
+    return offered;
 }
 
 void Game::setGlobalNumber(const std::string &name, int value) {
@@ -6314,7 +6395,7 @@ static std::string joinConsoleArgs(const ConsoleArgs &args, size_t first) {
 }
 
 void Game::consoleOpenCharacterGeneration(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 2, "class|quick-or-custom|quick|portrait|name|custom|abilities|skills|feats|powers|level-up [select]");
+    consoleCheckUsage(args, 1, 2, "class|quick-or-custom|quick|portrait|name|custom|abilities|skills|feats|powers|level-up|prestige [select]");
 
     std::string_view screen(args[1].value());
     bool selectFirst = args.size() > 2 && boost::iequals(std::string(args[2].value()), "select");
@@ -6335,6 +6416,13 @@ void Game::consoleOpenCharacterGeneration(const ConsoleArgs &args) {
     }
     if (boost::iequals(screen, "level-up")) {
         _charGen->openLevelUp();
+        return;
+    }
+    if (boost::iequals(screen, "prestige")) {
+        // The K2 prestige step the level-up opened on (when it is offered).
+        if (!_charGen->isPrestigeScreenOpen()) {
+            throw std::runtime_error("No prestige class is offered to the party leader");
+        }
         return;
     }
 

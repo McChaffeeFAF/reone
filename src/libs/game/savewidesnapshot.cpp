@@ -234,6 +234,11 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildPartyTable() const {
             "PT_ITEM_CHEMICAL", "PT_SWOOP1", "PT_SWOOP2", "PT_SWOOP3",
             "PT_NUM_PUPPETS", "PT_PUPPETS", "PT_AVAIL_PUPS"};
         for (const char *field : k2Only) removeSaveField(*result, field);
+        if (_game._services.resource.k2Merge) {
+            // The K2 systems merge's workbench materials, under K2's labels.
+            put(*result, Gff::Field::newDword("PT_ITEM_COMPONEN", state.itemComponent));
+            put(*result, Gff::Field::newDword("PT_ITEM_CHEMICAL", state.itemChemical));
+        }
         removeSaveField(*result, "PT_INFLUENCE");
         removeSaveField(*result, "PT_COM_MSG_LIST");
         removeSaveField(*result, "PT_DISABLEMAP");

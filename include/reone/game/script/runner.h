@@ -25,6 +25,7 @@ namespace reone {
 namespace script {
 
 class IRoutines;
+class ScriptProgram;
 
 }
 
@@ -71,9 +72,20 @@ public:
     void setSuppressed(bool suppressed) { _suppressed = suppressed; }
     bool isSuppressed() const { return _suppressed; }
 
+    /**
+     * K2's routine table, for K2 programs (names with the "k2:" prefix) that
+     * the K2 systems merge runs in a K1 session. Null: K2 programs run
+     * nothing.
+     */
+    void setK2Routines(script::IRoutines *routines) { _k2Routines = routines; }
+
+    /// The routine table a program runs against.
+    script::IRoutines *routinesFor(const script::ScriptProgram &program);
+
 private:
     script::IRoutines &_routines;
     resource::IScripts &_scripts;
+    script::IRoutines *_k2Routines {nullptr};
     bool _suppressed {false};
 };
 

@@ -98,6 +98,23 @@ bool CreatureAttributes::addMultiClass(CreatureClass *clazz) {
     return true;
 }
 
+bool CreatureAttributes::addPrestigeClass(CreatureClass *clazz) {
+    if (!clazz) {
+        return false;
+    }
+    for (const auto &classLevel : _classLevels) {
+        if (classLevel.first == clazz) {
+            return false;
+        }
+    }
+    constexpr size_t kMaxClassSlotsWithPrestige = 3;
+    if (_classLevels.size() >= kMaxClassSlotsWithPrestige) {
+        return false;
+    }
+    _classLevels.push_back(std::make_pair(clazz, 0));
+    return true;
+}
+
 ClassType CreatureAttributes::getClassByPosition(int position) const {
     return position > 0 && (position - 1) < static_cast<int>(_classLevels.size()) ? _classLevels[static_cast<size_t>(position) - 1].first->type() : ClassType::Invalid;
 }

@@ -63,8 +63,11 @@ inline HudProfile parseHudProfile(const std::string &value) {
 
 struct GameOptions {
     std::filesystem::path path;
-    /// Optional K2 install. Only its GUI resources are read, for the K2 HUD.
+    /// Optional K2 install: its GUI resources for the K2 HUD, and the data
+    /// the K2 systems merge reads (eval/spec/k2_merge.md).
     std::filesystem::path k2Path;
+    /// With a K2 install, merge K2's systems into K1's data (default on).
+    bool k2Merge {true};
     HudProfile hud {HudProfile::Default};
     bool developer {false};
     /// P1 item 10: the player character starts with auto-combat on (default off).

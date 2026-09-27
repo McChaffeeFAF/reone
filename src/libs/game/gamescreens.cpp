@@ -91,7 +91,7 @@ bool Game::requestLevelUpScreen() {
     return true;
 }
 
-std::string Game::levelUpThroughScreen(const std::shared_ptr<Creature> &member, bool recommended) {
+std::string Game::levelUpThroughScreen(const std::shared_ptr<Creature> &member, bool recommended, int prestigeClass) {
     if (!member || !member->isLevelUpPending()) {
         return "";
     }
@@ -105,6 +105,16 @@ std::string Game::levelUpThroughScreen(const std::shared_ptr<Creature> &member, 
     CharacterGeneration &charGen = *_charGen;
     LevelUpMenu &menu = charGen.levelUpMenu();
     std::string steps;
+    // The K2 prestige step (K2 systems merge), when the level-up opens on it.
+    if (charGen.isPrestigeScreenOpen()) {
+        auto &prestige = charGen.prestige();
+        if (prestigeClass >= 0 && prestige.select(static_cast<ClassType>(prestigeClass)) && prestige.accept()) {
+            steps += str(boost::format(" prestige=%d") % prestigeClass);
+        } else {
+            prestige.skip();
+            steps += " prestige=declined";
+        }
+    }
     // Each step as a player takes it: open it, Recommended, Accept.
     if (menu.hasAttributes()) {
         charGen.openAbilities();

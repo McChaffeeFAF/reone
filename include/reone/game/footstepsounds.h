@@ -25,6 +25,7 @@ namespace resource {
 
 class AudioClips;
 class TwoDAs;
+class ITwoDAs;
 
 } // namespace resource
 
@@ -54,7 +55,7 @@ class FootstepSounds : public IFootstepSounds {
 public:
     FootstepSounds(
         resource::AudioClips &audioClips,
-        resource::TwoDAs &twoDas) :
+        resource::ITwoDAs &twoDas) :
         _audioClips(audioClips),
         _twoDas(twoDas) {
     }
@@ -74,7 +75,7 @@ public:
 
 private:
     resource::AudioClips &_audioClips;
-    resource::TwoDAs &_twoDas;
+    resource::ITwoDAs &_twoDas;
 
     std::unordered_map<uint32_t, std::shared_ptr<FootstepTypeSounds>> _objects;
 

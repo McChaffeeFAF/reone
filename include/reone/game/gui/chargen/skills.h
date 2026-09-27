@@ -36,6 +36,8 @@ class ListBox;
 
 namespace game {
 
+class CreatureClass;
+
 class CharacterGeneration;
 
 class CharGenSkills : public GameGUI {
@@ -175,6 +177,7 @@ private:
     bool canIncreaseSkill(SkillType skill) const;
 
     int getPointCost(SkillType skill) const;
+    bool isClassSkill(const CreatureClass &clazz, SkillType skill) const;
 
     void onMinusButtonClick(SkillType skill);
     void onPlusButtonClick(SkillType skill);
