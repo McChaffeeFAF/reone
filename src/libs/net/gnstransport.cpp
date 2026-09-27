@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cstdio>
 #include <map>
 #include <mutex>
@@ -71,7 +72,16 @@ bool acquireLibrary(std::string &error) {
             error = std::string("GameNetworkingSockets_Init failed: ") + message;
             return false;
         }
-        SteamNetworkingUtils()->SetDebugOutputFunction(k_ESteamNetworkingSocketsDebugOutputType_Warning, debugOutput);
+        // REONE_GNS_VERBOSE=1: GameNetworkingSockets' own P2P and ICE trace in
+        // engine.log (diagnosing a relay or NAT problem on a tester's machine).
+        const char *verbose = std::getenv("REONE_GNS_VERBOSE");
+        bool trace = verbose && *verbose && *verbose != '0';
+        SteamNetworkingUtils()->SetDebugOutputFunction(
+            trace ? k_ESteamNetworkingSocketsDebugOutputType_Verbose : k_ESteamNetworkingSocketsDebugOutputType_Warning, debugOutput);
+        if (trace) {
+            SteamNetworkingUtils()->SetGlobalConfigValueInt32(k_ESteamNetworkingConfig_LogLevel_P2PRendezvous,
+                                                              k_ESteamNetworkingSocketsDebugOutputType_Verbose);
+        }
         applySimulation();
     }
     ++g_initCount;

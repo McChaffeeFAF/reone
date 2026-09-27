@@ -240,6 +240,12 @@ namespace {
 constexpr auto kReconnectWindow = std::chrono::seconds(90);
 constexpr auto kReconnectFirst = std::chrono::milliseconds(1500);
 constexpr auto kReconnectEvery = std::chrono::seconds(4);
+/**
+ * How long one attempt may take before the next replaces it. A relayed ICE
+ * connection takes several seconds to come up (a TURN allocation, then the
+ * checks through it); GNS gives up on its own after 20 s.
+ */
+constexpr auto kReconnectAttemptBudget = std::chrono::seconds(25);
 
 /** Service failures that another try cannot fix. */
 bool finalServiceFailure(const std::string &reason) {
@@ -277,7 +283,7 @@ void CoopSession::clientHandleDisconnect(const std::string &reason) {
         warn("Co-op: giving up on the host: " + reason);
         return;
     } else {
-        _nextReconnect = now + kReconnectEvery;
+        _nextReconnect = now + kReconnectEvery; // this attempt failed: the next one soon
     }
     _clientState = ClientState::Reconnecting;
 }
@@ -310,7 +316,9 @@ void CoopSession::clientUpdateReconnect() {
     }
     info("Co-op: reconnect attempt " + std::to_string(_reconnects));
     _transport = std::move(transport);
-    _nextReconnect = now + kReconnectEvery;
+    // The attempt runs until it connects or fails (clientHandleDisconnect
+    // brings the next one forward); only a stuck one is replaced.
+    _nextReconnect = now + kReconnectAttemptBudget;
     // Stay Reconnecting until the host welcomes us back; a failed attempt
     // lands in clientHandleDisconnect and schedules the next one.
 }
