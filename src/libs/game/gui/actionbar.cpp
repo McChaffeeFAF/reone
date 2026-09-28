@@ -146,7 +146,16 @@ void ActionBar::handleMouseButtonDown(ActionSlot &slot) {
     if (auto *coop = _game.coop(); coop && coop->isClient()) {
         // A co-op client asks the host: an item from the shared inventory,
         // or a power of its own creature. The host checks and carries it out.
-        if (ctxAction.type == ActionType::CastSpellAtObject && ctxAction.item) {
+        if (ctxAction.type == ActionType::SetTrap && ctxAction.item) {
+            // Mines: laid a metre ahead, as below, by the host.
+            float facing = leader->getFacing();
+            glm::vec3 at = leader->position() + glm::vec3(-std::sin(facing), std::cos(facing), 0.0f);
+            net::Command command;
+            command.type = net::CommandType::SetMine;
+            command.param = static_cast<int32_t>(coop->clientHostItemId(ctxAction.item->id()));
+            command.point = {at.x, at.y, at.z};
+            coop->submitCommand(command);
+        } else if (ctxAction.type == ActionType::CastSpellAtObject && ctxAction.item) {
             coop->clientUseItem(ctxAction.item, 0);
         } else if (ctxAction.type == ActionType::CastSpellAtObject && ctxAction.spell) {
             coop->submitRequest(net::CommandType::UsePower, coop->controlledHostId(), static_cast<int32_t>(ctxAction.spell->type));

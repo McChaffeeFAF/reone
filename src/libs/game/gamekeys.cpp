@@ -169,6 +169,9 @@ bool Game::dispatchKeyAction(KeyAction action) {
         if (_options.game.developer) {
             return false; // developer builds keep V for the camera toggle
         }
+        if (_coop && _coop->isClient()) {
+            return true; // co-op: the party's follow mode is the host's
+        }
         _party.setSoloMode(!_party.isSoloMode());
         return true;
     case KeyAction::Freelook:
@@ -228,12 +231,16 @@ bool Game::dispatchKeyAction(KeyAction action) {
         }
         return true;
     case KeyAction::CancelCombat:
-        if (leader) {
+        if (_coop && _coop->isClient()) {
+            _coop->submitRequest(net::CommandType::Cancel, 0, 1);
+        } else if (leader) {
             leader->cancelCombat();
         }
         return true;
     case KeyAction::ClearOneAction:
-        if (leader) {
+        if (_coop && _coop->isClient()) {
+            _coop->submitRequest(net::CommandType::Cancel, 0, 2);
+        } else if (leader) {
             leader->cancelLastQueuedAction();
         }
         return true;

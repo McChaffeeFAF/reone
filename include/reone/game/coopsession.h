@@ -280,6 +280,8 @@ public:
      * test GetFirstPC fire for it.
      */
     uint32_t scriptActor(uint32_t objectId) const;
+    /** Client: the host says this local creature is in combat. */
+    bool clientInCombat(uint32_t localId) const;
     /** Host test seam: a guest's credits. */
     bool setGuestCredits(uint32_t clientId, int credits);
     /** Host: every XP award the party gets goes to each guest too (design, "XP: mirrors the host"). */

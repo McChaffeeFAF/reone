@@ -256,6 +256,11 @@ SaveResult Game::requestSave(SaveRequest request) {
                 SaveSlotPublishError::None, "Save slot is outside 0..999999"};
     }
     request.displayName = safeDisplayName(std::move(request.displayName), request.slot);
+    if (_coop && _coop->isClient()) {
+        // Co-op (design item 6): only the host saves; a client's world is a view.
+        return {SaveStatus::NotAllowed, SaveEligibilityReason::NoPlayableSession,
+                SaveSlotPublishError::None, "Only the host saves in co-op"};
+    }
     if (_pendingSave || _saveInProgress) {
         return {SaveStatus::Busy, SaveEligibilityReason::SaveInProgress,
                 SaveSlotPublishError::None, "Another save request is pending"};

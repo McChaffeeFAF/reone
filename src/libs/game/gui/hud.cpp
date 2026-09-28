@@ -104,6 +104,10 @@ static void completeFirstAttack(Creature *leader) {
     if (!leader) {
         return;
     }
+    if (auto *coop = leader->game().coop(); coop && coop->isClient()) {
+        coop->submitRequest(net::CommandType::Cancel, 0, 2); // the host clears it
+        return;
+    }
     for (auto &action : leader->actions()) {
         if (action->type() == ActionType::AttackObject) {
             action->complete();
@@ -367,6 +371,10 @@ void HUD::onGUILoaded() {
     });
     setOnClick(_controls.BTN_CLEARALL, [this]() {
         // Cancel Combat: clear the queue and leave combat mode.
+        if (auto *coop = _game.coop(); coop && coop->isClient()) {
+            coop->submitRequest(net::CommandType::Cancel, 0, 1);
+            return;
+        }
         if (auto leader = _game.party().getLeader()) {
             leader->cancelCombatNow();
         }
@@ -597,13 +605,19 @@ void HUD::update(float dt) {
     updatePartyPresentation();
 
     auto leader = _game.party().getLeader();
-    if (leader && leader->isInCombat()) {
+    // A co-op client's creature fights on the host: its combat state is the
+    // replicated one, so the combat box (Cancel Combat, clear) shows for it.
+    bool inCombat = leader && leader->isInCombat();
+    if (auto *coop = _game.coop(); coop && coop->isClient() && leader) {
+        inCombat = inCombat || coop->clientInCombat(leader->id());
+    }
+    if (inCombat) {
         toggleCombat(true);
         refreshActionQueueItems();
     } else {
         toggleCombat(false);
     }
-    updateCombatMessage(dt, leader && leader->isInCombat());
+    updateCombatMessage(dt, inCombat);
     if (_k1Controls) {
         _k1Controls->update(leader.get(), leader && leader->isInCombat());
     }

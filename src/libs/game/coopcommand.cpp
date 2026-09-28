@@ -13,6 +13,9 @@
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/opendoor.h"
+#include "reone/game/action/switchweapons.h"
+#include "reone/game/action/trap.h"
+#include "reone/game/traps.h"
 #include "reone/game/action/usefeat.h"
 #include "reone/game/action/useskill.h"
 #include "reone/game/d20/spells.h"
@@ -188,7 +191,34 @@ net::CommandReject validateCoopCommand(
 
     switch (command.type) {
     case CommandType::Cancel:
+        // param 0: clear the queue; 1: Cancel Combat; 2: clear the queued action.
+        return command.param >= 0 && command.param <= 2 ? CommandReject::None : CommandReject::PointInvalid;
+
+    case CommandType::SwitchWeapons:
         return CommandReject::None;
+
+    case CommandType::AutoCombat:
+        return command.param == 0 || command.param == 1 ? CommandReject::None : CommandReject::PointInvalid;
+
+    case CommandType::SetMine: {
+        std::shared_ptr<Item> item;
+        std::shared_ptr<Spell> spell;
+        bool shared = !ownItemsOnly && (standIn || game.party().isMember(*actor));
+        item = command.param > 0 ? game.getObjectById<Item>(static_cast<uint32_t>(command.param)) : nullptr;
+        auto holds = [&item](const Object &owner) {
+            const auto &items = owner.items();
+            return item && std::find(items.begin(), items.end(), item) != items.end();
+        };
+        auto owner = game.party().actualPlayer();
+        if (!item || mineTrapRow(*item) < 0 || !(holds(*actor) || (shared && owner && holds(*owner)))) {
+            return CommandReject::ItemUnavailable;
+        }
+        glm::vec3 point(command.point.x, command.point.y, command.point.z);
+        if (distance2d(actor->position(), point) > 5.0f) {
+            return CommandReject::PointInvalid;
+        }
+        return CommandReject::None;
+    }
 
     case CommandType::MoveTo: {
         glm::vec3 point(command.point.x, command.point.y, command.point.z);
@@ -271,6 +301,11 @@ net::CommandReject validateCoopCommand(
             // A console with no conversation (the terminal design): its
             // OnUsed script decides whether it is a story use.
             if (placeable->isUsable() && !placeable->getOnUsed().empty()) {
+                // A workbench or lab opens a screen on whoever runs its
+                // script: the host's, so a client cannot use one yet.
+                if (coopScriptOpensScreen(game, placeable->getOnUsed())) {
+                    return CommandReject::NotSupported;
+                }
                 targets.use = CoopUse::Placeable;
                 targets.story = coopScriptChangesStory(game, placeable->getOnUsed());
                 return CommandReject::None;
@@ -344,8 +379,32 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
     }
     switch (command.type) {
     case CommandType::Cancel:
-        actor->clearAllActions();
+        if (command.param == 1) {
+            actor->cancelCombatNow(); // Cancel Combat: the queue and combat mode
+        } else if (command.param == 2) {
+            actor->cancelLastQueuedAction();
+        } else {
+            actor->clearAllActions();
+        }
         break;
+
+    case CommandType::SwitchWeapons:
+        requestWeaponSwitch(game, *actor);
+        break;
+
+    case CommandType::AutoCombat:
+        game.setAutoCombat(*actor, command.param == 1);
+        break;
+
+    case CommandType::SetMine: {
+        auto item = game.getObjectById<Item>(static_cast<uint32_t>(command.param));
+        if (item) {
+            auto action = game.newAction<SetTrapAction>(item, glm::vec3(command.point.x, command.point.y, command.point.z));
+            action->setUserAction(true);
+            actor->addAction(std::move(action));
+        }
+        break;
+    }
 
     case CommandType::MoveTo: {
         glm::vec3 point(command.point.x, command.point.y, command.point.z);
@@ -491,6 +550,36 @@ bool coopDialogOffersStoreOrMinigame(Game &game, const std::string &dialogResRef
     }
     cache[key] = offers;
     return offers;
+}
+
+bool coopScriptOpensScreen(Game &game, const std::string &script) {
+    static std::map<std::string, bool> cache;
+    auto key = boost::to_lower_copy(script);
+    auto cached = cache.find(key);
+    if (cached != cache.end()) {
+        return cached->second;
+    }
+    bool opens = false;
+    try {
+        if (auto program = game.services().resource.scripts.get(key)) {
+            auto &routines = game.routines();
+            for (const auto &instruction : program->instructions()) {
+                if (instruction.type == script::InstructionType::ACTION && instruction.routine >= 0 &&
+                    instruction.routine < routines.getNumRoutines()) {
+                    const auto &name = routines.get(instruction.routine).name();
+                    if (name == "ShowUpgradeScreen" || name == "OpenStore" || name == "ShowPartySelectionGUI" ||
+                        name == "ShowGalaxyMap" || name == "PlayPazaak") {
+                        opens = true;
+                        break;
+                    }
+                }
+            }
+        }
+    } catch (const std::exception &) {
+        opens = false;
+    }
+    cache[key] = opens;
+    return opens;
 }
 
 bool coopScriptChangesStory(Game &game, const std::string &script) {

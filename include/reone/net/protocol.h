@@ -375,7 +375,11 @@ enum class CommandType : uint8_t {
     // Free Mode prompts (design, "Store and minigame prompts for non-hosts")
     OfferAnswer = 20,    // target: the NPC of the pending offer; param: 1 yes, 0 no
     PazaakResult = 21,   // param: the credits the guest won (+) or lost (-) at its own Pazaak table
-    PickReply = 22       // param: the reply row, in a terminal session the host handed to this player
+    PickReply = 22,      // param: the reply row, in a terminal session the host handed to this player
+    // Orders from the HUD and key binds (input audit, eval/spec/coop_input_audit.md)
+    SwitchWeapons = 23,  // the weapon-set swap
+    AutoCombat = 24,     // param: 1 on, 0 off (the HUD's AI toggle)
+    SetMine = 25         // param: host item id of the mine; point: where to lay it
 };
 
 const char *commandTypeName(CommandType type);

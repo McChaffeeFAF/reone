@@ -47,6 +47,9 @@ struct CoopCommandTargets {
  */
 bool coopScriptChangesStory(Game &game, const std::string &script);
 
+/** Does this compiled script open a screen (workbench, store, party selection, galaxy map, Pazaak)? */
+bool coopScriptOpensScreen(Game &game, const std::string &script);
+
 /**
  * Does any node of this dialog open a store, start Pazaak or load a
  * minigame module (a "*mg" module)? Read from the action scripts' compiled

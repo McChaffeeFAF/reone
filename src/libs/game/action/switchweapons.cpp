@@ -18,6 +18,7 @@
 #include "reone/game/action/switchweapons.h"
 
 #include "reone/game/action/attackobject.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 
@@ -53,6 +54,11 @@ void SwitchWeaponsAction::execute(std::shared_ptr<Action> self, Object &actor, f
 }
 
 void requestWeaponSwitch(Game &game, Creature &creature) {
+    if (auto *coop = game.coop(); coop && coop->isClient()) {
+        // Co-op: the host swaps the player's creature's weapons.
+        coop->submitRequest(net::CommandType::SwitchWeapons, 0, 0);
+        return;
+    }
     if (!creature.isRuntimeLive() || creature.isDead() || game.isConversationActive()) {
         return;
     }

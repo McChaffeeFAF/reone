@@ -74,7 +74,7 @@ bool validSlotStatus(uint8_t value) {
 
 bool validCommandType(uint8_t value) {
     return value >= static_cast<uint8_t>(CommandType::MoveTo) &&
-           value <= static_cast<uint8_t>(CommandType::PickReply);
+           value <= static_cast<uint8_t>(CommandType::SetMine);
 }
 
 bool validCommandReject(uint8_t value) {
@@ -529,6 +529,12 @@ const char *commandTypeName(CommandType type) {
         return "pazaak_result";
     case CommandType::PickReply:
         return "pick_reply";
+    case CommandType::SwitchWeapons:
+        return "switch_weapons";
+    case CommandType::AutoCombat:
+        return "auto_combat";
+    case CommandType::SetMine:
+        return "set_mine";
     }
     return "unknown";
 }

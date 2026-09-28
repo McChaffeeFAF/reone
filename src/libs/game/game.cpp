@@ -3100,6 +3100,14 @@ void Game::setAutoCombat(Creature &creature, bool on) {
 }
 
 void Game::toggleLeaderAutoCombat() {
+    if (_coop && _coop->isClient()) {
+        // Co-op: the host switches the player's creature's AI.
+        if (auto leader = _party.getLeader()) {
+            _coop->submitRequest(net::CommandType::AutoCombat, 0, leader->autoCombat() ? 0 : 1);
+            leader->setAutoCombat(!leader->autoCombat()); // the button's look until the host's sheet says so
+        }
+        return;
+    }
     if (auto leader = _party.getLeader()) {
         setAutoCombat(*leader, !leader->autoCombat());
     }
