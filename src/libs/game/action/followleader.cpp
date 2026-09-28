@@ -54,7 +54,7 @@ void FollowLeaderAction::execute(std::shared_ptr<Action> self, Object &actor, fl
     glm::vec3 destination(leader->position());
     float distance2 = creatureActor->getSquareDistanceTo(glm::vec2(destination));
     bool run = distance2 > kDistanceWalk * kDistanceWalk;
-    if (creatureActor->navigateTo(destination, run, kDefaultFollowDistance, dt)) {
+    if (creatureActor->navigateTo(destination, run, kPartyFollowDistance, dt)) {
         complete();
         return;
     }

@@ -459,8 +459,8 @@ TEST(C10Follow, follow_leader_walks_to_the_follow_distance_and_completes) {
     }
     EXPECT_TRUE(action->isCompleted());
     float gap = glm::distance(glm::vec2(follower->position()), glm::vec2(harness.pc->position()));
-    EXPECT_LE(gap, kDefaultFollowDistance + 0.1f);
-    EXPECT_GE(gap, kDefaultFollowDistance - 1.0f);
+    EXPECT_LE(gap, FollowLeaderAction::kPartyFollowDistance + 0.1f);
+    EXPECT_GE(gap, FollowLeaderAction::kPartyFollowDistance - 1.0f);
 }
 
 TEST(C10Follow, follow_leader_on_the_leader_itself_ends) {

@@ -25,6 +25,13 @@ namespace game {
 
 class FollowLeaderAction : public Action {
 public:
+    /**
+     * How close party members keep to the leader. Retail companions trail a
+     * couple of metres behind (KotOR 2's follow keeps them within about
+     * 2-3 m); 5 m left them noticeably far back.
+     */
+    static constexpr float kPartyFollowDistance = 2.5f;
+
     FollowLeaderAction(Game &game, ServicesView &services) :
         Action(game, services, ActionType::FollowLeader) {
     }
