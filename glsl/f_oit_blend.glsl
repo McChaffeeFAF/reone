@@ -20,5 +20,9 @@ void main() {
     float alpha = 1.0 - revealage;
     vec3 color = alpha * (accumColor.rgb / max(0.0001, accumWeight)) + (1.0 - alpha) * (mainTexSample.rgb + hilightsSample.rgb);
 
+    // Additive particle light (see f_oit_particles), over everything.
+    vec3 glow4 = vec3(oitRevealageSample.g, oitRevealageSample.b, -log(max(oitRevealageSample.a, 1e-6)));
+    color += pow(max(glow4, vec3(0.0)), vec3(0.25));
+
     fragColor = vec4(color, alpha + mainTexSample.a);
 }

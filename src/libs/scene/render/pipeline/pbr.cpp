@@ -220,7 +220,7 @@ void PBRRenderPipeline::initRenderTargets() {
         "transparent_geometry_color2",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.cbTransparentGeometry2->clear(_targetSize.x, _targetSize.y, PixelFormat::R16F);
+    _targets.cbTransparentGeometry2->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA16F);
     _targets.cbTransparentGeometry2->init();
 
     _targets.fbTransparentGeometry = std::make_shared<Framebuffer>();

@@ -7,6 +7,48 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
+# The primary display's modes in real pixels (EnumDisplaySettings is not
+# DPI-scaled, unlike Screen.Bounds).
+Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class KotorDisplay {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct DEVMODE {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+        public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+        public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+        public short dmLogPixels;
+        public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+        public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE dm);
+    public static int[] Current() {
+        var dm = new DEVMODE(); dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+        if (!EnumDisplaySettings(null, -1, ref dm)) return new int[] { 1920, 1080 };
+        return new int[] { dm.dmPelsWidth, dm.dmPelsHeight };
+    }
+    public static List<string> Modes() {
+        var seen = new SortedSet<long>();
+        var dm = new DEVMODE(); dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+        for (int i = 0; EnumDisplaySettings(null, i, ref dm); i++) {
+            if (dm.dmPelsWidth >= 800 && dm.dmPelsHeight >= 600) seen.Add((long)dm.dmPelsWidth * 100000 + dm.dmPelsHeight);
+        }
+        var list = new List<string>();
+        foreach (var m in seen) list.Insert(0, (m / 100000) + " x " + (m % 100000));
+        return list;
+    }
+}
+"@
+$desktop = [KotorDisplay]::Current()
+$desktopText = "{0} x {1}" -f $desktop[0], $desktop[1]
+$modes = @([KotorDisplay]::Modes())
+if ($modes -notcontains $desktopText) { $modes = @($desktopText) + $modes }
+
 # Automatic setup: keep what reone.cfg already has when it is still valid,
 # fill in the rest.
 $cfg = Read-Config $Config
@@ -20,6 +62,11 @@ foreach ($pair in @(@("k1", "game"), @("k2", "k2game"))) {
 if (-not $cfg["coop-name"]) { $cfg["coop-name"] = Get-CleanName $env:USERNAME }
 if (-not $cfg["coop-name"]) { $cfg["coop-name"] = "Player" }
 if ($cfg["hud"] -notin @("k1", "k2")) { $cfg["hud"] = "k2" }
+# First run: fullscreen windowed at the desktop resolution.
+if (-not $cfg.Contains("fullscreen") -and -not $cfg.Contains("borderless")) {
+    $cfg["borderless"] = "1"; $cfg["fullscreen"] = "0"
+}
+if (-not $cfg["width"] -or -not $cfg["height"]) { $cfg["width"] = $desktop[0]; $cfg["height"] = $desktop[1] }
 $server = Get-DefaultServer $Root
 if ($server) { $cfg["coop-server"] = $server }
 Write-Config $Config $cfg
@@ -30,7 +77,7 @@ $form.Text = "KotOR Co-op (test build)"
 $form.StartPosition = "CenterScreen"
 $form.FormBorderStyle = "FixedDialog"
 $form.MaximizeBox = $false
-$form.ClientSize = New-Object System.Drawing.Size(560, 330)
+$form.ClientSize = New-Object System.Drawing.Size(560, 366)
 $form.Font = New-Object System.Drawing.Font("Segoe UI", 9)
 $version = Join-Path $Root "VERSION.txt"
 if (Test-Path $version) { $form.Text += " - " + ((Get-Content $version | Select-Object -First 1) -replace '^(build|release) ', '') }
@@ -79,6 +126,27 @@ $hudBox = Add-Control (New-Object System.Windows.Forms.ComboBox) 404 $y 142 22
 $hudBox.DropDownStyle = "DropDownList"
 [void]$hudBox.Items.AddRange(@("KotOR II look", "KotOR look"))
 $hudBox.SelectedIndex = $(if ($cfg["hud"] -eq "k1") { 1 } else { 0 })
+$y += 36
+
+$displayLabel = Add-Control (New-Object System.Windows.Forms.Label) 14 ($y + 4) 150 18
+$displayLabel.Text = "Display:"
+$displayBox = Add-Control (New-Object System.Windows.Forms.ComboBox) 170 $y 180 22
+$displayBox.DropDownStyle = "DropDownList"
+[void]$displayBox.Items.AddRange(@("Fullscreen windowed", "Fullscreen", "Windowed"))
+$displayBox.SelectedIndex = $(if ($cfg["borderless"] -eq "1") { 0 } elseif ($cfg["fullscreen"] -eq "1") { 1 } else { 2 })
+$resLabel = Add-Control (New-Object System.Windows.Forms.Label) 364 ($y + 4) 40 18
+$resLabel.Text = "Size:"
+$resBox = Add-Control (New-Object System.Windows.Forms.ComboBox) 404 $y 142 22
+$resBox.DropDownStyle = "DropDownList"
+[void]$resBox.Items.AddRange([object[]]$modes)
+$saved = "{0} x {1}" -f $cfg["width"], $cfg["height"]
+$resBox.SelectedIndex = [Math]::Max(0, $(if ($modes -contains $saved) { [array]::IndexOf($modes, $saved) } else { [array]::IndexOf($modes, $desktopText) }))
+$displayBox.Add_SelectedIndexChanged({
+    # Fullscreen windowed always covers the desktop at its own resolution.
+    $resBox.Enabled = $displayBox.SelectedIndex -ne 0
+    if ($displayBox.SelectedIndex -eq 0) { $resBox.SelectedIndex = [array]::IndexOf($modes, $desktopText) }
+})
+$resBox.Enabled = $displayBox.SelectedIndex -ne 0
 $y += 40
 
 $hostButton = Add-Control (New-Object System.Windows.Forms.Button) 14 $y 532 40
@@ -123,6 +191,10 @@ function Start-Game([string]$Role, [string[]]$EngineArgs) {
     if (-not $name) { [System.Windows.Forms.MessageBox]::Show("Enter a name for co-op.", "Name") | Out-Null; return }
     $cfg["coop-name"] = $name
     $cfg["hud"] = $(if ($hudBox.SelectedIndex -eq 1) { "k1" } else { "k2" })
+    $size = $(if ($displayBox.SelectedIndex -eq 0) { $desktop } else { $resBox.SelectedItem -split ' x ' })
+    $cfg["width"] = $size[0]; $cfg["height"] = $size[1]
+    $cfg["borderless"] = $(if ($displayBox.SelectedIndex -eq 0) { "1" } else { "0" })
+    $cfg["fullscreen"] = $(if ($displayBox.SelectedIndex -eq 1) { "1" } else { "0" })
     Write-Config $Config $cfg
     Start-Engine ($EngineArgs + @("--coop-record", (Get-RecordPath $Role)))
     $form.Close()
@@ -141,5 +213,5 @@ $reportButton.Add_Click({
 })
 
 Update-Rows
-if ($env:KOTOR_LAUNCHER_SELFTEST) { $rows.Values | ForEach-Object { $_.Path.Text }; $status.Text; "host enabled: $($hostButton.Enabled)"; return }
+if ($env:KOTOR_LAUNCHER_SELFTEST) { $rows.Values | ForEach-Object { $_.Path.Text }; $status.Text; "host enabled: $($hostButton.Enabled)"; "display: $($displayBox.SelectedItem) / $($resBox.SelectedItem) (desktop $desktopText; $($modes.Count) modes)"; return }
 [void]$form.ShowDialog()

@@ -31,8 +31,24 @@ void main() {
     vec3 mainTexColor = mainTexSample.rgb;
     float mainTexAlpha = mainTexSample.a;
     if (isFeatureEnabled(FEATURE_PREMULALPHA)) {
-        mainTexAlpha = rgbToLuma(mainTexSample.rgb);
-        mainTexColor *= 1.0 / max(0.0001, mainTexAlpha);
+        // "Lighten" particles (flares, glows, sparks) add light and hide
+        // nothing. They go to a glow sum in the revealage target and leave the
+        // weighted average and the revealage alone. (As see-through layers,
+        // overlapping flares resolved to an opaque white burst.) That target
+        // adds r, g and b but multiplies a (cleared to 1), so blue goes in as
+        // 1 - exp(-b): the product of those terms is exp(-sum of b).
+        vec3 glow = uParticles[fragInstanceID].color.rgb * mainTexColor * mainTexSample.a * uParticles[fragInstanceID].color.a;
+        if (max(glow.r, max(glow.g, glow.b)) <= 0.0) {
+            discard;
+        }
+        fragColor1 = vec4(0.0);
+        // Lighten keeps the brightest light rather than the sum (the retail
+        // blend is a max), so overlapping glows don't pile up to white. It is
+        // approximated by a 4-norm: the sum of glow^4 here, its 4th root in
+        // f_oit_blend.
+        glow = glow * glow * glow * glow;
+        fragColor2 = vec4(0.0, glow.r, glow.g, 1.0 - exp(-glow.b));
+        return;
     }
     vec3 objectColor = uParticles[fragInstanceID].color.rgb * mainTexColor;
     float objectAlpha = uParticles[fragInstanceID].color.a * mainTexAlpha;
@@ -42,5 +58,5 @@ void main() {
 
     float w = OIT_weight(gl_FragCoord.z, objectAlpha);
     fragColor1 = vec4(objectColor * w, objectAlpha);
-    fragColor2 = vec4(w);
+    fragColor2 = vec4(w, 0.0, 0.0, 0.0);
 }

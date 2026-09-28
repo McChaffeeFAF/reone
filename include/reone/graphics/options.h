@@ -27,7 +27,13 @@ struct GraphicsOptions {
     int width {1024};
     int height {768};
     int winScale {100};
+    /** Exclusive fullscreen: the display switches to the closest mode to width x height. */
     bool fullscreen {false};
+    /**
+     * Fullscreen windowed: a borderless window covering the desktop at its own
+     * resolution. Takes precedence over fullscreen.
+     */
+    bool borderless {false};
     /** Hide the presentation window while retaining a renderable surface. */
     bool headless {false};
     /** Draw 3D scene content: the world and scene-backed GUI panels. */

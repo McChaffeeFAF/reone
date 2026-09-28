@@ -109,6 +109,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("height", value<int>()->default_value(options->graphics.height), "render height")                                      //
         ("winscale", value<int>()->default_value(options->graphics.winScale), "window scale")                                   //
         ("fullscreen", value<bool>()->default_value(options->graphics.fullscreen), "enable fullscreen")                         //
+        ("borderless", value<bool>()->default_value(options->graphics.borderless), "fullscreen windowed: a borderless window over the desktop (overrides fullscreen; set width and height to the desktop resolution)") //
         ("headless", value<bool>()->default_value(false), "never show the window; for scripted batch runs")                     //
         ("run-unfocused", value<bool>()->default_value(false), "keep running while the window is not focused")                  //
         ("vsync", value<bool>()->default_value(options->graphics.vsync), "enable v-sync")                                       //
@@ -166,6 +167,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.height = vars["height"].as<int>();
     options->graphics.winScale = vars["winscale"].as<int>();
     options->graphics.fullscreen = vars["fullscreen"].as<bool>();
+    options->graphics.borderless = vars["borderless"].as<bool>();
     options->graphics.headless = vars["headless"].as<bool>();
     options->graphics.vsync = vars["vsync"].as<bool>();
     options->graphics.grass = vars["grass"].as<bool>();

@@ -32,7 +32,11 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 
 # The engine and what it loads at run time. Test-only DLLs stay out.
 Copy-Item (Join-Path $Bin "engine.exe") $stage
-Copy-Item (Join-Path $Bin "shaderpack.erf") $stage
+# The shader pack is rebuilt from glsl/ every time: the build doesn't
+# regenerate it, and a stale copy in bin shipped old shaders once.
+& (Join-Path $Bin "shaderpack.exe") (Join-Path $repo "glsl") $stage
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $stage "shaderpack.erf"))) { throw "shaderpack.exe failed" }
+Copy-Item (Join-Path $stage "shaderpack.erf") (Join-Path $Bin "shaderpack.erf") -Force
 Get-ChildItem $Bin -Filter "*.dll" | Where-Object { $_.Name -notmatch '^(gtest|gmock)' } | Copy-Item -Destination $stage
 
 # The Visual C++ runtime, app-local (Microsoft allows redistributing the

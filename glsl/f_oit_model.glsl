@@ -118,5 +118,5 @@ void main() {
 
     float w = OIT_weight(gl_FragCoord.z, objectAlpha);
     fragColor1 = vec4(objectColor * w, objectAlpha);
-    fragColor2 = vec4(w);
+    fragColor2 = vec4(w, 0.0, 0.0, 0.0);
 }

@@ -107,7 +107,7 @@ void RetroRenderPipeline::initRenderTargets() {
         "retro_transparent_revealage",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.transparentRevealage->clear(_targetSize.x, _targetSize.y, PixelFormat::R16F);
+    _targets.transparentRevealage->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA16F);
     _targets.transparentRevealage->init();
 
     _targets.transparentDepth = std::make_unique<Renderbuffer>();

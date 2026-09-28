@@ -11,6 +11,9 @@ but are untested), and never changes them.
    other drives, and GOG). If it can't find one, click Change... and pick
    the folder that has swkotor.exe or swkotor2.exe. Your name defaults to
    your Windows user name; change it in the box.
+   Display: "Fullscreen windowed" (the default: a borderless window at
+   your desktop resolution, easy to Alt+Tab), "Fullscreen" (switches the
+   screen to the Size you pick) or "Windowed" (a window of that Size).
 
 2. To host: click "Host a co-op game", then New Game or Load Game as usual.
    Your join code (like K7QM-4TXR) shows on the main menu's Co-op screen
