@@ -37,6 +37,7 @@
 
 #include "reone/game/combatsounds.h"
 #include "reone/game/di/services.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
@@ -458,6 +459,9 @@ void Door::onOpen(uint32_t triggererId) {
     if (_onOpen.empty()) {
         return;
     }
+    if (auto *coop = _game.coop()) {
+        triggererId = coop->scriptActor(triggererId); // a player's creature counts as the PC
+    }
     _game.scriptRunner().run(
         _onOpen,
         {{script::ArgKind::Caller, Variable::ofObject(_id)},
@@ -474,10 +478,14 @@ void Door::onFailToOpen(const Object &triggerer) {
         return;
     }
 
+    uint32_t clicker = triggerer.id();
+    if (auto *coop = _game.coop()) {
+        clicker = coop->scriptActor(clicker);
+    }
     _game.scriptRunner().run(
         _onFailToOpen,
         {{script::ArgKind::Caller, Variable::ofObject(_id)},
-         {script::ArgKind::ClickingObject, Variable::ofObject(triggerer.id())}});
+         {script::ArgKind::ClickingObject, Variable::ofObject(clicker)}});
 }
 
 void Door::runClosedScript(uint32_t closerId) {

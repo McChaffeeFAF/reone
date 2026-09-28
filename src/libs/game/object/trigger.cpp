@@ -20,6 +20,7 @@
 #include <algorithm>
 
 #include "reone/game/di/services.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -250,11 +251,15 @@ void Trigger::addTenant(const std::shared_ptr<Object> &object) {
         return;
     }
 
+    uint32_t entering = object->id();
+    if (auto *coop = _game.coop()) {
+        entering = coop->scriptActor(entering); // a player's creature counts as the PC
+    }
     _game.scriptRunner().run(
         _onEnter,
         {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
          {script::ArgKind::EnteringObject,
-          script::Variable::ofObject(object->id())}});
+          script::Variable::ofObject(entering)}});
 }
 
 void Trigger::runClickScript(uint32_t clickerId) {

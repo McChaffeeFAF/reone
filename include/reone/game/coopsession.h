@@ -33,6 +33,7 @@ namespace game {
 
 class Area;
 struct Character;
+struct ContextAction;
 class Creature;
 class CreatureAttributes;
 class Item;
@@ -270,6 +271,15 @@ public:
     bool clientPickReply(int row);
     /** Harness: show the prompts (Accept / Decline, store) in a headless run, for screenshots. */
     void setForcePrompts(bool force) { _forcePrompts = force; }
+    /** Client: the target menu's action on the selected object, as a command. True when co-op handled it. */
+    bool clientContextAction(const ContextAction &action, const std::shared_ptr<Object> &target);
+    /**
+     * Host: the object a door or trigger script sees as the one entering or
+     * opening. A player-controlled creature (a companion, stand-in or guest)
+     * counts as the PC, as the party leader does in KotOR 2, so scripts that
+     * test GetFirstPC fire for it.
+     */
+    uint32_t scriptActor(uint32_t objectId) const;
     /** Host test seam: a guest's credits. */
     bool setGuestCredits(uint32_t clientId, int credits);
     /** Host: every XP award the party gets goes to each guest too (design, "XP: mirrors the host"). */
@@ -522,7 +532,10 @@ private:
     bool _guestPazaak {false};                   // client: its own Pazaak game from a prompt is on
     uint32_t _pcSpeaker {0};                     // host: a guest's creature running a handed-over terminal
     bool _clientTerminal {false};
-    bool _forcePrompts {false};                // client: this player makes the terminal's choices
+    bool _forcePrompts {false};
+    bool _steering {false};     // client: movement keys held, MoveTo commands going out
+    float _steerTimer {0.0f};
+    uint64_t _steerCommands {0};                // client: this player makes the terminal's choices
     std::string _terminalRead;                   // client: the info-only terminal last opened here
 
     // Client
@@ -689,6 +702,7 @@ private:
     void clientHandleGuest(const net::GuestCharacter &guest);
     void clientHandleStore(const net::StoreView &view);
     void clientSaveGuest() const;
+    void clientSteer(float dt);
     void clientAfterWelcomeFree();
 public:
     /** Client: open character generation for this player's guest character. */

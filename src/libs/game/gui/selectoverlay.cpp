@@ -37,6 +37,7 @@
 #include "reone/game/action/trap.h"
 #include "reone/game/action/useskill.h"
 #include "reone/game/di/services.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/gui.h"
 #include "reone/game/object/creature.h"
@@ -233,6 +234,10 @@ bool SelectionOverlay::activateActionSlot(int index) {
         return false;
 
     const ContextAction &ctxAction = slot.actions[slot.indexSelected];
+    if (auto *coop = _game.coop(); coop && coop->clientContextAction(ctxAction, selectedObject)) {
+        // A co-op client: the host carries it out on the player's creature.
+        return true;
+    }
     std::shared_ptr<Action> action;
     switch (ctxAction.type) {
     case ActionType::AttackObject:

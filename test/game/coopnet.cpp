@@ -1536,3 +1536,13 @@ TEST_F(CoopFreeSessionTest, a_declined_guest_is_told_and_let_go) {
     ASSERT_EQ(1u, rejects.size());
     EXPECT_EQ(net::RejectReason::Declined, rejects[0].reason);
 }
+
+TEST_F(CoopStandInSessionTest, a_player_s_creature_counts_as_the_pc_for_door_and_trigger_scripts) {
+    traskJoins();
+    join();
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_EQ(_player->id(), _session->scriptActor(_trask->id()));
+    EXPECT_EQ(_sith->id(), _session->scriptActor(_sith->id())) << "anyone else is themselves";
+    EXPECT_EQ(_player->id(), _session->scriptActor(_player->id()));
+}

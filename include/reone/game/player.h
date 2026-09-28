@@ -47,6 +47,9 @@ public:
     void stopMovement();
 
     bool isMovementRequested() const;
+
+    /** The direction the keys ask for (camera-relative, as update() moves), and walk or run. False when no key is held. */
+    bool requestedMove(float &facing, bool &walk) const;
     bool isRestrictMode() const { return _restrictMode; }
 
     void setRestrictMode(bool value) { _restrictMode = value; }

@@ -168,6 +168,22 @@ void Player::stopMovement() {
     }
 }
 
+bool Player::requestedMove(float &facing, bool &walk) const {
+    walk = _walk;
+    if (_moveForward) {
+        facing = _camera.facing();
+    } else if (_moveBackward) {
+        facing = _camera.facing() + glm::pi<float>();
+    } else if (_moveLeft) {
+        facing = _camera.facing() + glm::half_pi<float>();
+    } else if (_moveRight) {
+        facing = _camera.facing() - glm::half_pi<float>();
+    } else {
+        return false;
+    }
+    return true;
+}
+
 bool Player::isMovementRequested() const {
     return _moveForward || _moveLeft || _moveBackward || _moveRight;
 }

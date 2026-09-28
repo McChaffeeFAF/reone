@@ -27,6 +27,9 @@
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/party.h"
+#include "reone/game/d20/spell.h"
+#include "reone/game/contextaction.h"
+#include "reone/game/player.h"
 #include "reone/system/logutil.h"
 
 using namespace reone::net;
@@ -400,6 +403,93 @@ bool CoopSession::clientLevelUp(const CreatureAttributes &before, const Creature
     command.item = encodeCoopLevelUp(choice);
     uint32_t seq = submitCommand(command);
     info("Co-op: asked the host to level up (" + command.item + ", seq " + std::to_string(seq) + ")");
+    return true;
+}
+
+
+// Live-session fixes (alpha 0.2.1 playtest)
+
+uint32_t CoopSession::scriptActor(uint32_t objectId) const {
+    if (!isHost() || !isPlayerControlled(objectId)) {
+        return objectId;
+    }
+    auto pc = _game.party().player();
+    return pc ? pc->id() : objectId;
+}
+
+void CoopSession::clientSteer(float dt) {
+    // A client's movement keys (WASD, or the mouse-look walk): the host
+    // walks the player's creature, point by point, as a stream of MoveTo
+    // commands; letting go stops it. The client never moves it itself.
+    auto module = _game.module();
+    uint32_t controlled = controlledHostId();
+    auto actor = controlled ? localObjectForHost(controlled) : nullptr;
+    float facing = 0.0f;
+    bool walk = false;
+    bool moving = module && actor && _game.currentScreen() == Game::Screen::InGame && !_world.paused &&
+                  module->player().requestedMove(facing, walk);
+    if (!moving) {
+        if (_steering) {
+            _steering = false;
+            _steerTimer = 0.0f;
+            Command stop;
+            stop.type = CommandType::Cancel;
+            submitCommand(stop);
+        }
+        return;
+    }
+    _steerTimer -= dt;
+    if (_steering && _steerTimer > 0.0f) {
+        return;
+    }
+    _steering = true;
+    _steerTimer = 0.15f; // about 7 commands a second, under the host's limit
+    glm::vec2 dir(-std::sin(facing), std::cos(facing));
+    Command move;
+    move.type = CommandType::MoveTo;
+    move.point = {actor->position().x + dir.x * 3.0f, actor->position().y + dir.y * 3.0f, actor->position().z};
+    move.run = !walk;
+    submitCommand(move);
+    ++_steerCommands;
+}
+
+bool CoopSession::clientContextAction(const ContextAction &action, const std::shared_ptr<Object> &target) {
+    if (!isClient()) {
+        return false;
+    }
+    auto host = target ? _ids.host(target->id()) : std::nullopt;
+    if (!host) {
+        return true;
+    }
+    Command command;
+    command.target = *host;
+    switch (action.type) {
+    case ActionType::AttackObject:
+        command.type = CommandType::Attack;
+        break;
+    case ActionType::UseFeat:
+        command.type = CommandType::UseFeat;
+        command.param = static_cast<int32_t>(action.feat);
+        break;
+    case ActionType::UseSkill:
+        command.type = CommandType::UseSkill;
+        command.param = static_cast<int32_t>(action.skill);
+        break;
+    case ActionType::CastSpellAtObject:
+        if (action.item) {
+            return clientUseItem(action.item, *host);
+        }
+        if (!action.spell) {
+            return true;
+        }
+        command.type = CommandType::UsePower;
+        command.param = static_cast<int32_t>(action.spell->type);
+        break;
+    default:
+        showNotice(NoticeKind::Refusal, "The host does that");
+        return true;
+    }
+    submitCommand(command);
     return true;
 }
 

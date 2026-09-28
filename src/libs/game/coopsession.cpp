@@ -1907,6 +1907,7 @@ void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
 }
 
 void CoopSession::clientTick(float dt) {
+    clientSteer(dt);
     if (!isClient()) {
         return;
     }
@@ -2765,6 +2766,8 @@ json::object CoopSession::statusJson() const {
         }
         root["clientId"] = _welcome.clientId;
         root["standInSpawns"] = _standInSpawns;
+        root["steering"] = _steering;
+        root["steerCommands"] = _steerCommands;
         if (freeMode()) {
             json::object guest;
             guest["sent"] = _guestSent;
