@@ -520,9 +520,14 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         hostReject(client, RejectReason::FilesMismatchK1, "K1 install differs: " + fingerprintDifference(_config.k1, hello.k1));
         return;
     }
-    if ((_config.k2.present || hello.k2.present) && hello.k2 != _config.k2) {
-        hostReject(client, RejectReason::FilesMismatchK2, "K2 install differs: " + fingerprintDifference(_config.k2, hello.k2));
-        return;
+    // K2 only supplies names, menus and the merged feat and power tables here;
+    // the host simulates and validates everything, and no K2 module is ever
+    // loaded. A different K2 install (a mod, another language, another store
+    // build) therefore joins with a warning instead of being refused.
+    bool k2Differs = (_config.k2.present || hello.k2.present) && hello.k2 != _config.k2;
+    if (k2Differs) {
+        warn("Co-op: " + hello.playerName + "'s K2 install differs (" + fingerprintDifference(_config.k2, hello.k2) +
+             "); joining anyway");
     }
     // A player coming back after a drop may still have a connection here the
     // host has not timed out yet: the token they were given proves it is
