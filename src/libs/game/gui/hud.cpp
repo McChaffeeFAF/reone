@@ -381,10 +381,10 @@ void HUD::onGUILoaded() {
         _game.openInGameMenu(InGameMenuTab::Equipment);
     });
     setOnClick(_controls.BTN_CHAR2, [this]() {
-        _game.party().setPartyLeaderByIndex(1);
+        _game.party().playerSetLeaderByIndex(1);
     });
     setOnClick(_controls.BTN_CHAR3, [this]() {
-        _game.party().setPartyLeaderByIndex(2);
+        _game.party().playerSetLeaderByIndex(2);
     });
 
     _select.init();

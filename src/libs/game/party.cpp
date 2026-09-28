@@ -96,7 +96,7 @@ bool Party::handleKeyDown(const input::KeyEvent &event) {
 
     switch (event.code) {
     case input::KeyCode::Tab:
-        switchLeader();
+        playerSwitchLeader();
         return true;
     }
 
@@ -544,6 +544,38 @@ void Party::syncMembersXP() {
             member.creature->setXP(_xp);
         }
     }
+}
+
+bool Party::canPlayerLead(const Creature &creature) const {
+    auto coop = _game.coop();
+    if (!coop) {
+        return true;
+    }
+    if (coop->isClient()) {
+        return false;
+    }
+    return !(coop->isHost() && coop->isPlayerControlled(creature.id()));
+}
+
+void Party::playerSwitchLeader() {
+    // Rotate as Tab always has, past members the player may not lead.
+    for (size_t turn = 1; turn < _members.size(); ++turn) {
+        switchLeader();
+        if (_members[0].creature && canPlayerLead(*_members[0].creature)) {
+            return;
+        }
+    }
+    if (_members.size() > 1) {
+        switchLeader(); // all the way round: back to where it started
+    }
+}
+
+void Party::playerSetLeaderByIndex(int index) {
+    if (index < 0 || index >= static_cast<int>(_members.size()) || !_members[index].creature ||
+        !canPlayerLead(*_members[index].creature)) {
+        return;
+    }
+    setPartyLeaderByIndex(index);
 }
 
 void Party::switchLeader() {

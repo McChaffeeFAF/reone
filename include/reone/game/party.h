@@ -149,6 +149,16 @@ public:
     void clear();
     void switchLeader();
 
+    /**
+     * The player's own leader switch (Tab, a HUD portrait). In co-op, the host
+     * can't take a creature another player controls, and a client only ever
+     * leads its own creature, so these do nothing there. Scripts and
+     * conversations keep using setPartyLeader.
+     */
+    bool canPlayerLead(const Creature &creature) const;
+    void playerSwitchLeader();
+    void playerSetLeaderByIndex(int index);
+
     bool isEmpty() const;
     bool isSoloMode() const { return _solo; }
 
