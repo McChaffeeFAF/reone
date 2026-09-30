@@ -206,7 +206,7 @@ InGameMenuFooter InGameMenu::footer() const {
     view.subjectPresent = true;
     view.name = leader->name();
     auto &attributes = leader->attributes();
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 3; ++i) {
         auto clazz = attributes.getClassByPosition(i + 1);
         auto level = attributes.getLevelByPosition(i + 1);
         view.classes[i] = clazz == ClassType::Invalid ? std::string() : _services.game.classes.get(clazz)->name();
