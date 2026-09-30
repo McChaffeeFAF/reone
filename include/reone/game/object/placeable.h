@@ -69,6 +69,8 @@ public:
     const std::string &getOnSpellCastAt() const { return _onSpellCastAt; }
     bool isLocked() const { return _locked; }
     bool isKeyRequired() const { return _keyRequired; }
+    /** The Security check DC to pick this lock (retail OpenLockDCk). */
+    int openLockDC() const { return _openLockDC; }
     /** Trap fields (read by the trap routines; K1 content traps none). */
     TrapFields trapFields() const {
         TrapFields fields;

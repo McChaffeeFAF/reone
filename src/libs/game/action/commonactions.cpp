@@ -26,12 +26,14 @@
 
 #include "reone/game/action.h"
 #include "reone/game/game.h"
+#include "reone/game/messagelog.h"
 #include "reone/game/object.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/party.h"
+#include "reone/system/randomutil.h"
 
 namespace reone {
 
@@ -111,6 +113,34 @@ bool approachDoor(Game &game, Creature &creature, const Door &door, bool &useApp
     return creature.navigateTo(doorApproachPoint(game, door, creature), true, std::min(distance, 0.5f), dt);
 }
 
+int securityRoll(const Creature &creature, bool &tookTwenty) {
+    tookTwenty = !creature.isInCombat();
+    return tookTwenty ? 20 : randomInt(1, 20);
+}
+
+bool securityCheckSucceeds(int total, int openLockDC) {
+    return total >= openLockDC;
+}
+
+/**
+ * Rolls Security (the d20/take-20 part plus the creature's Security skill
+ * value) against a lock's Open Lock DC. On failure, shows feedback so the
+ * player understands the attempt did not open it; the caller leaves the lock
+ * untouched, so issuing the same order again is the retry.
+ */
+static bool attemptSecurityCheck(Game &game, Creature &creature, int openLockDC) {
+    bool tookTwenty = false;
+    int total = securityRoll(creature, tookTwenty) + creature.getSkillValue(SkillType::Security);
+    if (securityCheckSucceeds(total, openLockDC)) {
+        return true;
+    }
+    game.messageLog().add(
+        MessageLog::kFeedbackMessageType,
+        MessageLog::Style::Normal,
+        "You have failed to unlock it.");
+    return false;
+}
+
 bool unlockDoor(Game &game, Door &door, Object &actor, bool &useApproachPoint, float distance, float dt) {
     if (actor.type() == ObjectType::Creature) {
         auto &creature = static_cast<Creature &>(actor);
@@ -130,7 +160,16 @@ bool unlockDoor(Game &game, Door &door, Object &actor, bool &useApproachPoint, f
         return true;
     }
 
-    door.setLocked(false);
+    if (door.isLocked()) {
+        if (auto *creature = dyn_cast<Creature>(&actor)) {
+            if (!attemptSecurityCheck(game, *creature, door.openLockDC())) {
+                door.onFailToOpen(actor);
+                return true;
+            }
+        }
+        door.setLocked(false);
+    }
+
     door.open();
     door.onOpen(actor.id());
 
@@ -153,7 +192,14 @@ bool unlockPlaceable(Placeable &placeable, Object &actor, float distance, float 
         return true;
     }
 
-    placeable.setLocked(false);
+    if (placeable.isLocked()) {
+        if (auto *creature = dyn_cast<Creature>(&actor)) {
+            if (!attemptSecurityCheck(actor.game(), *creature, placeable.openLockDC())) {
+                return true;
+            }
+        }
+        placeable.setLocked(false);
+    }
 
     return true;
 }

@@ -27,6 +27,7 @@
 
 #include "../../src/libs/game/action/commonactions.h"
 #include "reone/game/game.h"
+#include "reone/game/messagelog.h"
 #include "reone/graphics/walkmesh.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -138,6 +139,23 @@ protected:
                        .field(Gff::Field::newByte("LinkedToFlags", 1))
                        .field(Gff::Field::newResRef("LinkedToModule", "tar_m03aa"))
                        .field(Gff::Field::newCExoString("LinkedTo", "tar03_sw03aai"))
+                       .build();
+        auto door = _game->newDoor();
+        door->deserialize(*gff, SerializedIdentityContext::templateResource());
+        _area->add(door);
+        return door;
+    }
+
+    /** A plain locked (non-plot, non-transition) door, close enough to use without walking. */
+    std::shared_ptr<Door> addSecurityDoor(int openLockDC) {
+        auto gff = Gff::Builder()
+                       .field(Gff::Field::newByte("GenericType", 0))
+                       .field(Gff::Field::newByte("Static", 0))
+                       .field(Gff::Field::newByte("Locked", 1))
+                       .field(Gff::Field::newByte("OpenLockDC", static_cast<uint8_t>(openLockDC)))
+                       .field(Gff::Field::newFloat("X", 0.0f))
+                       .field(Gff::Field::newFloat("Y", 0.0f))
+                       .field(Gff::Field::newFloat("Z", 0.0f))
                        .build();
         auto door = _game->newDoor();
         door->deserialize(*gff, SerializedIdentityContext::templateResource());
@@ -369,3 +387,79 @@ TEST_F(TransitionsTest, a_door_is_approached_at_the_use_point_on_the_actors_side
     EXPECT_NEAR(approach.x, 0.0f, 1e-4f);
     EXPECT_NEAR(approach.y, 5.0f - 0.85f, 1e-4f);
 }
+
+// --- Security: the retail lock roll -----------------------------------------
+
+// Security no longer always succeeds: it rolls d20 (take 20 outside combat,
+// as Demolitions does) plus skill rank against the lock's Open Lock DC
+// (eval/local_data/briefs/security_roll.md).
+
+TEST_F(TransitionsTest, security_roll_fails_below_the_lock_dc_and_leaves_it_locked) {
+    auto door = addSecurityDoor(/*openLockDC=*/25); // take 20 + rank 0 = 20, short of 25
+    _leader->attributes().setSkillRank(SkillType::Security, 0);
+    bool doorApproach = false;
+
+    EXPECT_TRUE(unlockDoor(*_game, *door, *_leader, doorApproach, 2.0f, 1.0f / 30.0f));
+
+    EXPECT_TRUE(door->isLocked());
+    EXPECT_FALSE(door->isOpen());
+    EXPECT_THAT(_game->messageLog().entries(), Not(IsEmpty()));
+}
+
+TEST_F(TransitionsTest, security_roll_succeeds_at_or_above_the_lock_dc) {
+    auto door = addSecurityDoor(/*openLockDC=*/20); // take 20 + rank 0 = 20, meets 20
+    _leader->attributes().setSkillRank(SkillType::Security, 0);
+    bool doorApproach = false;
+
+    EXPECT_TRUE(unlockDoor(*_game, *door, *_leader, doorApproach, 2.0f, 1.0f / 30.0f));
+
+    EXPECT_FALSE(door->isLocked());
+    EXPECT_TRUE(door->isOpen());
+}
+
+// A failed attempt does not consume anything: raising Security and trying
+// again (the retry the brief asks for) can still open the same lock.
+TEST_F(TransitionsTest, security_roll_can_be_retried_after_a_failure) {
+    auto door = addSecurityDoor(/*openLockDC=*/25);
+    _leader->attributes().setSkillRank(SkillType::Security, 0);
+    bool doorApproach = false;
+
+    ASSERT_TRUE(unlockDoor(*_game, *door, *_leader, doorApproach, 2.0f, 1.0f / 30.0f));
+    ASSERT_TRUE(door->isLocked());
+
+    _leader->attributes().setSkillRank(SkillType::Security, 10); // take 20 + 10 = 30 >= 25
+    doorApproach = false;
+
+    EXPECT_TRUE(unlockDoor(*_game, *door, *_leader, doorApproach, 2.0f, 1.0f / 30.0f));
+
+    EXPECT_FALSE(door->isLocked());
+    EXPECT_TRUE(door->isOpen());
+}
+
+// A door requiring a named key is untouched by the Security roll (K1's
+// scripted/key-gated plot doors, doorpass_sweep's "key" and "script" classes).
+TEST_F(TransitionsTest, a_key_required_door_bypasses_the_security_roll) {
+    auto gff = Gff::Builder()
+                   .field(Gff::Field::newByte("GenericType", 0))
+                   .field(Gff::Field::newByte("Static", 0))
+                   .field(Gff::Field::newByte("Locked", 1))
+                   .field(Gff::Field::newByte("KeyRequired", 1))
+                   .field(Gff::Field::newCExoString("KeyName", "test_key"))
+                   .field(Gff::Field::newByte("OpenLockDC", 100))
+                   .field(Gff::Field::newFloat("X", 0.0f))
+                   .field(Gff::Field::newFloat("Y", 0.0f))
+                   .field(Gff::Field::newFloat("Z", 0.0f))
+                   .build();
+    auto door = _game->newDoor();
+    door->deserialize(*gff, SerializedIdentityContext::templateResource());
+    _area->add(door);
+    bool doorApproach = false;
+
+    EXPECT_TRUE(unlockDoor(*_game, *door, *_leader, doorApproach, 2.0f, 1.0f / 30.0f));
+
+    // Neither opened nor failed-with-feedback: a key-gated door is simply
+    // left alone by Security (unaffected by this change).
+    EXPECT_TRUE(door->isLocked());
+    EXPECT_THAT(_game->messageLog().entries(), IsEmpty());
+}
+

@@ -86,6 +86,27 @@ bool isPhysicalAttackFeat(FeatType feat);
  */
 int weaponBaseDamage(int amount, bool noDamage);
 
+/**
+ * Whether a creature can attempt to deflect an incoming blaster bolt: a
+ * lightsaber equipped in either hand, and Weapon Proficiency (Lightsaber).
+ * True in both K1 and K2 (K2 additionally grants a bonus through the Deflect
+ * feat; see blasterDeflectionFeatBonus).
+ */
+bool canAttemptBlasterDeflection(const Creature &target);
+
+/**
+ * K2's Deflect feat (Weapon Master's capstone; not present in K1's
+ * feat.2da): +1 at level 1, plus 1 more every 2 levels after (+2 at 3rd, +3
+ * at 5th, etc).
+ */
+int blasterDeflectionFeatBonus(const Creature &target);
+
+/**
+ * A lightsaber wielder's deflect roll (a d20 plus their Deflect feat bonus)
+ * against the attacker's total ranged attack roll (roll plus attack bonus).
+ */
+bool resolveBlasterDeflection(int deflectRoll, int deflectBonus, int attackTotal);
+
 struct AttackBonusBreakdown {
     int baseAttackBonus {0};
     int strengthModifier {0};

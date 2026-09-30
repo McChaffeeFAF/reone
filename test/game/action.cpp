@@ -31,10 +31,13 @@
 #include "reone/game/action/usefeat.h"
 #include "reone/game/game.h"
 #include "reone/game/attack.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/item.h"
 #include "reone/game/party.h"
 #include "reone/game/script/routines.h"
 #include "reone/resource/types.h"
 #include "reone/resource/2da.h"
+#include "reone/resource/gff.h"
 #include "reone/script/executioncontext.h"
 #include "reone/system/randomutil.h"
 
@@ -714,6 +717,110 @@ TEST(PhysicalAttackResolution, critical_threat_requires_confirmation) {
     EXPECT_EQ(
         AttackResultType::HitSuccessful,
         rollUnarmedAttack(*attacker, *target, 20, 9));
+}
+
+namespace {
+
+constexpr int kTestPistol = 12;
+constexpr int kTestSaber = 8;
+
+std::shared_ptr<resource::TwoDA> deflectionBaseItemsTable() {
+    resource::TwoDA::Builder builder;
+    builder.columns({"maxattackrange", "crithitmult", "critthreat", "damageflags", "dietoroll",
+                     "equipableslots", "itemclass", "numdice", "weapontype", "weaponwield",
+                     "ammunitiontype", "bodyvar"});
+    for (int i = 0; i <= kTestPistol; ++i) {
+        if (i == kTestSaber) {
+            builder.row({"1.5", "2", "2", "2", "8", "48", "w_lghtsbr", "1", "1", "2", "-1", ""});
+        } else if (i == kTestPistol) {
+            builder.row({"23", "2", "2", "2", "6", "48", "w_blstrpstl", "1", "4", "4", "-1", ""});
+        } else {
+            builder.row({"", "", "", "", "", "", "", "", "", "", "", ""});
+        }
+    }
+    return std::shared_ptr<resource::TwoDA>(builder.build());
+}
+
+std::shared_ptr<Item> makeDeflectionTestItem(Game &game, std::string tag, int baseItem) {
+    auto gff = resource::Gff::Builder()
+                   .field(resource::Gff::Field::newCExoString("Tag", std::move(tag)))
+                   .field(resource::Gff::Field::newInt("BaseItem", baseItem))
+                   .field(resource::Gff::Field::newWord("StackSize", 1))
+                   .build();
+    auto item = game.newItem();
+    item->deserialize(*gff, SerializedIdentityContext::templateResource());
+    return item;
+}
+
+} // namespace
+
+TEST(BlasterDeflection, a_lightsaber_wielder_with_proficiency_can_deflect_a_blaster_bolt) {
+    TestEngine &engine = testEngine();
+    ON_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(deflectionBaseItemsTable()));
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto attacker = game.newCreature();
+    auto target = game.newCreature();
+    attacker->attributes().setAbilityScore(Ability::Dexterity, 10);
+    target->attributes().setAbilityScore(Ability::Dexterity, 10);
+    target->setObjectSeen(attacker, true);
+    // Apart, so ranged combat's close-proximity bonus does not confound the roll.
+    attacker->setPosition(glm::vec3(0.0f, 0.0f, 0.0f));
+    target->setPosition(glm::vec3(0.0f, 50.0f, 0.0f));
+
+    EXPECT_TRUE(attacker->equip(InventorySlots::rightWeapon, makeDeflectionTestItem(game, "pistol", kTestPistol)));
+    EXPECT_TRUE(target->equip(InventorySlots::rightWeapon, makeDeflectionTestItem(game, "saber", kTestSaber)));
+    target->attributes().addFeat(FeatType::WeaponProficiencyLightsaber);
+
+    // Attack roll 15 beats the target's baseline defense (10) without
+    // reaching the weapon's critical threat (19+); the deflect roll (also a
+    // d20, no Deflect feat bonus) then needs to clear that same total (15).
+    EXPECT_EQ(AttackResultType::Deflected, rollUnarmedAttack(*attacker, *target, 15, 15));
+    EXPECT_EQ(AttackResultType::HitSuccessful, rollUnarmedAttack(*attacker, *target, 15, 14));
+}
+
+TEST(BlasterDeflection, a_target_without_a_lightsaber_or_proficiency_cannot_deflect) {
+    TestEngine &engine = testEngine();
+    ON_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(deflectionBaseItemsTable()));
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto attacker = game.newCreature();
+    auto target = game.newCreature();
+    attacker->attributes().setAbilityScore(Ability::Dexterity, 10);
+    target->attributes().setAbilityScore(Ability::Dexterity, 10);
+    target->setObjectSeen(attacker, true);
+    attacker->setPosition(glm::vec3(0.0f, 0.0f, 0.0f));
+    target->setPosition(glm::vec3(0.0f, 50.0f, 0.0f));
+
+    EXPECT_TRUE(attacker->equip(InventorySlots::rightWeapon, makeDeflectionTestItem(game, "pistol", kTestPistol)));
+    // No lightsaber equipped, and no Weapon Proficiency (Lightsaber) feat.
+
+    EXPECT_EQ(AttackResultType::HitSuccessful, rollUnarmedAttack(*attacker, *target, 15));
+
+    target->attributes().addFeat(FeatType::WeaponProficiencyLightsaber);
+    // Has the feat now, but still no lightsaber equipped.
+    EXPECT_EQ(AttackResultType::HitSuccessful, rollUnarmedAttack(*attacker, *target, 15));
+}
+
+TEST(BlasterDeflection, resolve_and_feat_bonus_pure_functions) {
+    EXPECT_TRUE(resolveBlasterDeflection(/*deflectRoll=*/15, /*deflectBonus=*/0, /*attackTotal=*/15));
+    EXPECT_FALSE(resolveBlasterDeflection(/*deflectRoll=*/14, /*deflectBonus=*/0, /*attackTotal=*/15));
+    EXPECT_TRUE(resolveBlasterDeflection(/*deflectRoll=*/10, /*deflectBonus=*/5, /*attackTotal=*/15));
+
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto creature = game.newCreature();
+
+    // No Deflect feat (K1, or a K2 creature without Weapon Master): no bonus.
+    EXPECT_EQ(0, blasterDeflectionFeatBonus(*creature));
+
+    // K2's Deflect feat (Weapon Master's capstone; not present in K1's
+    // feat.2da): a flat +1 with no aggregate class levels recorded.
+    creature->attributes().addFeat(FeatType::Deflect);
+    EXPECT_EQ(1, blasterDeflectionFeatBonus(*creature));
 }
 
 TEST(AttackImpactTiming, uses_retail_combat_animation_hit_columns) {

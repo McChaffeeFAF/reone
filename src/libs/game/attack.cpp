@@ -171,6 +171,31 @@ static bool hasCriticalHitImmunity(const Creature &target) {
     return hasEffectImmunity(target, ImmunityType::CriticalHit);
 }
 
+bool canAttemptBlasterDeflection(const Creature &target) {
+    if (!target.hasEffectiveFeat(FeatType::WeaponProficiencyLightsaber)) {
+        return false;
+    }
+    for (int slot : {InventorySlots::rightWeapon, InventorySlots::leftWeapon}) {
+        auto weapon = target.getEquippedItem(slot);
+        if (weapon && weapon->isLightsaber()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int blasterDeflectionFeatBonus(const Creature &target) {
+    if (!target.hasEffectiveFeat(FeatType::Deflect)) {
+        return 0;
+    }
+    int level = target.attributes().getAggregateLevel();
+    return 1 + std::max(0, (level - 1) / 2);
+}
+
+bool resolveBlasterDeflection(int deflectRoll, int deflectBonus, int attackTotal) {
+    return (deflectRoll + deflectBonus) >= attackTotal;
+}
+
 static int getBaseCriticalThreat(const Item *weapon) {
     return weapon ? weapon->criticalThreat() : kUnarmedCriticalThreat;
 }
@@ -190,12 +215,41 @@ struct AttackResolution {
     bool assuredHit {false};
 };
 
+/**
+ * A ranged hit against a lightsaber wielder gets an independent deflect
+ * roll; on success the shot misses instead (attack.cpp's blaster_deflect,
+ * eval/local_data/briefs/blaster_deflect.md).
+ */
+static void applyBlasterDeflection(
+    AttackResolution &resolution,
+    bool ranged,
+    const Creature *targetCreature,
+    int attackBonus) {
+
+    if (!ranged || !targetCreature || !isAttackSuccessful(resolution.result)) {
+        return;
+    }
+    if (!canAttemptBlasterDeflection(*targetCreature)) {
+        return;
+    }
+    int deflectRoll = randomInt(1, 20);
+    int deflectBonus = blasterDeflectionFeatBonus(*targetCreature);
+    int attackTotal = resolution.roll + attackBonus;
+    if (resolveBlasterDeflection(deflectRoll, deflectBonus, attackTotal)) {
+        resolution.result = AttackResultType::Deflected;
+        debug(str(boost::format("computeAttack: deflected: roll(%d), bonus(%d), attackTotal(%d)") %
+                  deflectRoll % deflectBonus % attackTotal),
+              LogChannel::Combat);
+    }
+}
+
 static AttackResolution computeAttack(
     const Creature &attacker,
     const Object &target,
     int attackBonus,
     int criticalThreat,
-    int damageFlags) {
+    int damageFlags,
+    bool ranged) {
 
     AttackResolution resolution;
 
@@ -213,6 +267,7 @@ static AttackResolution computeAttack(
         resolution.assuredHit = true;
         debug(str(boost::format("computeAttack: assured hit: roll(%d)") % resolution.roll),
               LogChannel::Combat);
+        applyBlasterDeflection(resolution, ranged, targetCreature, attackBonus);
         return resolution;
     }
 
@@ -247,6 +302,7 @@ static AttackResolution computeAttack(
                           resolution.roll % confirmationRoll % attackBonus %
                           resolution.defense % criticalThreat),
                       LogChannel::Combat);
+                applyBlasterDeflection(resolution, ranged, targetCreature, attackBonus);
                 return resolution;
             }
         }
@@ -258,6 +314,7 @@ static AttackResolution computeAttack(
               resolution.roll % attackBonus % resolution.defense % criticalThreat),
           LogChannel::Combat);
 
+    applyBlasterDeflection(resolution, ranged, targetCreature, attackBonus);
     return resolution;
 }
 
@@ -589,7 +646,8 @@ void AttackBuffer::addPhysicalAttack(
         target,
         attackRollBonus,
         criticalThreat,
-        damageFlags);
+        damageFlags,
+        weapon && weapon->isRanged());
 
     debug(str(boost::format("attackroll: %s -> %s weapon(%s) roll(%d) bab(%d) str(%d) dex(%d) "
                             "effect(%d) feat(%d) total(%d) defense(%d) result(%d)") %

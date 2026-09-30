@@ -49,6 +49,39 @@ static void configureTopNavigationIcon(const std::shared_ptr<ImageButton> &butto
     button->setSharpenBorderFillAlpha(true);
 }
 
+// Retail's K2 top.gui authors only two class-line labels; a third class slot
+// (the K2 systems merge's prestige classes) needs a third, cloned from the
+// second and placed one line's pitch below it (eval/local_data/briefs/third_class_line.md).
+static std::shared_ptr<Label> addThirdClassLabel(
+    IGUI &gui,
+    const std::shared_ptr<Label> &line1,
+    const std::shared_ptr<Label> &line2,
+    const std::string &tag) {
+
+    if (auto existing = gui.findControl(tag)) {
+        return std::static_pointer_cast<Label>(existing);
+    }
+    if (!line1 || !line2) {
+        return nullptr;
+    }
+
+    int pitch = line2->authoredExtent().top - line1->authoredExtent().top;
+    Control::Extent extent = line2->authoredExtent();
+    extent.top += pitch;
+
+    auto control = std::shared_ptr<Control>(gui.newControl(ControlType::Label, tag));
+    control->setBorder(line2->border());
+    control->setText(line2->text());
+    control->setTextMessage(std::string());
+    control->setPadding(line2->padding());
+    control->setTintBorderFill(gui.tintBorderFills());
+    control->setAuthoredExtent(extent);
+    control->setExtent(extent);
+    gui.addControlToBack(control, IGUI::ControlCoordinates::Authored);
+
+    return std::static_pointer_cast<Label>(control);
+}
+
 void InGameMenuHost::preload(IGUI &gui) {
     // Chain the base: without it this GUI - the top navigation icon strip
     // among it - missed the game-wide scaled mode and floated unscaled over
@@ -92,6 +125,10 @@ void InGameMenuHost::onGUILoaded() {
         _controls.LBL_SECTITLE->setBorderFill(std::string());
         updateK2SectionTitle();
         _controls.LBL_BACK1->setTintBorderFill(true);
+        _controls.LBL_TOP_CLASS3 = addThirdClassLabel(
+            *_gui, _controls.LBL_TOP_CLASS1, _controls.LBL_TOP_CLASS2, "LBL_TOP_CLASS3");
+        _controls.LBL_TOP_CLASS3LEVEL = addThirdClassLabel(
+            *_gui, _controls.LBL_TOP_CLASS1LEVEL, _controls.LBL_TOP_CLASS2LEVEL, "LBL_TOP_CLASS3LEVEL");
         refreshK2Footer();
     }
 
@@ -268,6 +305,8 @@ void InGameMenuHost::refreshK2Footer() {
         hide(_controls.LBL_TOP_CLASS1LEVEL);
         hide(_controls.LBL_TOP_CLASS2);
         hide(_controls.LBL_TOP_CLASS2LEVEL);
+        hide(_controls.LBL_TOP_CLASS3);
+        hide(_controls.LBL_TOP_CLASS3LEVEL);
         hide(_controls.PB_VIT1);
         return;
     }
@@ -283,6 +322,17 @@ void InGameMenuHost::refreshK2Footer() {
     _controls.LBL_TOP_CLASS2->setTextMessage(footer.classes[1]);
     _controls.LBL_TOP_CLASS2LEVEL->setVisible(true);
     _controls.LBL_TOP_CLASS2LEVEL->setTextMessage(footer.levels[1]);
+
+    // A K2 prestige class (the K2 systems merge's third class slot).
+    bool hasThirdClass = !footer.classes[2].empty();
+    if (_controls.LBL_TOP_CLASS3) {
+        _controls.LBL_TOP_CLASS3->setVisible(hasThirdClass);
+        _controls.LBL_TOP_CLASS3->setTextMessage(footer.classes[2]);
+    }
+    if (_controls.LBL_TOP_CLASS3LEVEL) {
+        _controls.LBL_TOP_CLASS3LEVEL->setVisible(hasThirdClass);
+        _controls.LBL_TOP_CLASS3LEVEL->setTextMessage(footer.levels[2]);
+    }
 
     _controls.PB_VIT1->setVisible(true);
     _controls.PB_VIT1->setValue(footer.vitalityPercent);
