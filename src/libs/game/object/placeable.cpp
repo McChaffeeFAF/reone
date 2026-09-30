@@ -366,19 +366,6 @@ void Placeable::onOpen(uint32_t triggererId) {
          {script::ArgKind::LastOpenedBy, Variable::ofObject(triggererId)}});
 }
 
-Placeable::ClickAction Placeable::clickAction() const {
-    if (_hasInventory) {
-        return isLocked() ? ClickAction::None : ClickAction::OpenContainer;
-    }
-    if (!_onUsed.empty()) {
-        return ClickAction::Use;
-    }
-    if (!conversation().empty()) {
-        return ClickAction::Converse;
-    }
-    return ClickAction::None;
-}
-
 void Placeable::runOnUsed(std::shared_ptr<Object> usedBy) {
     if (_onUsed.empty()) {
         return;

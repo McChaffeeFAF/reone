@@ -7145,29 +7145,3 @@ TEST(Placeable, opening_a_container_keeps_the_lid_open_after_its_screen_closes) 
     footlocker->playAnimation(AnimationType::PlaceableDeactivate);
     EXPECT_EQ(5, footlocker->animationState());
 }
-
-TEST(Object, placeable_click_uses_onused_before_its_own_conversation) {
-    TestEngine &engine = testEngine();
-    StubConsole console;
-    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
-
-    // tar05_ffcontrol: conversation tar05_ff_dlg and OnUsed k_ptar_startconv,
-    // which starts Mission's tar05_ff_dlg2 when she is in the party.
-    auto terminal = game.newPlaceable();
-    terminal->setConversation("tar05_ff_dlg");
-    terminal->setOnUsed("k_ptar_startconv");
-    EXPECT_EQ(terminal->clickAction(), Placeable::ClickAction::Use);
-
-    auto talker = game.newPlaceable();
-    talker->setConversation("k_transabort");
-    EXPECT_EQ(talker->clickAction(), Placeable::ClickAction::Converse);
-
-    auto chest = game.newPlaceable();
-    chest->setHasInventory(true);
-    chest->setOnUsed("k_something");
-    EXPECT_EQ(chest->clickAction(), Placeable::ClickAction::OpenContainer);
-    chest->setLocked(true);
-    EXPECT_EQ(chest->clickAction(), Placeable::ClickAction::None);
-
-    EXPECT_EQ(game.newPlaceable()->clickAction(), Placeable::ClickAction::None);
-}
