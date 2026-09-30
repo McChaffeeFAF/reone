@@ -26,6 +26,7 @@
 #include "../fixtures/engine.h"
 
 #include "../../src/libs/game/action/commonactions.h"
+#include "reone/game/action/opendoor.h"
 #include "reone/game/game.h"
 #include "reone/graphics/walkmesh.h"
 #include "reone/game/object/area.h"
@@ -182,6 +183,19 @@ protected:
         _game->module()->onObjectClick(object);
     }
 
+    /**
+     * The player clicks a door and the leader walks up to it: the walk is
+     * cut short by standing the leader a metre from the door, then the
+     * queued action runs.
+     */
+    void clickAndArrive(const std::shared_ptr<Door> &door) {
+        click(door);
+        _leader->setPosition(door->position() - glm::vec3(0.0f, 1.0f, 0.0f));
+        for (int i = 0; i < 3; ++i) {
+            _leader->update(1.0f / 30.0f);
+        }
+    }
+
     /** Door updates for the given simulation time, in 1/30 s steps. */
     void runDoor(Door &door, float seconds) {
         for (float t = 0.0f; t < seconds; t += 1.0f / 30.0f) {
@@ -221,7 +235,7 @@ protected:
 TEST_F(TransitionsTest, unlocked_transition_door_click_moves_the_party) {
     auto door = addTransitionDoor(/*locked=*/false);
 
-    click(door);
+    clickAndArrive(door);
 
     EXPECT_EQ(scheduled(), lowerCity());
 }
@@ -229,7 +243,7 @@ TEST_F(TransitionsTest, unlocked_transition_door_click_moves_the_party) {
 TEST_F(TransitionsTest, locked_transition_door_click_does_not_move_the_party) {
     auto door = addTransitionDoor(/*locked=*/true);
 
-    click(door);
+    clickAndArrive(door);
     runDoor(*door, 1.0f);
 
     EXPECT_EQ(scheduled(), none());
@@ -241,7 +255,7 @@ TEST_F(TransitionsTest, locked_transition_door_click_does_not_move_the_party) {
 TEST_F(TransitionsTest, locked_transition_door_opened_by_its_fail_script_moves_the_party) {
     auto door = addTransitionDoor(/*locked=*/true);
 
-    click(door);
+    clickAndArrive(door);
     ASSERT_EQ(scheduled(), none());
     door->open(); // what the fail-to-open script's ActionOpenDoor(OBJECT_SELF) does
     runDoor(*door, 0.5f);
@@ -258,7 +272,7 @@ TEST_F(TransitionsTest, open_locked_transition_door_click_moves_the_party) {
     runDoor(*door, 0.5f);
     ASSERT_TRUE(door->isOpen());
 
-    click(door);
+    clickAndArrive(door);
 
     EXPECT_EQ(scheduled(), lowerCity());
 }
@@ -266,7 +280,7 @@ TEST_F(TransitionsTest, open_locked_transition_door_click_moves_the_party) {
 TEST_F(TransitionsTest, locked_transition_door_opened_long_after_the_click_does_not_move_the_party) {
     auto door = addTransitionDoor(/*locked=*/true);
 
-    click(door);
+    clickAndArrive(door);
     runDoor(*door, 6.0f);
     door->open();
     runDoor(*door, 0.5f);
@@ -281,13 +295,54 @@ TEST_F(TransitionsTest, pending_door_use_is_dropped_when_another_member_leads) {
     _game->party().addAvailableMember(0, companion);
     _game->party().addMember(0, companion);
 
-    click(door);
+    clickAndArrive(door);
     _game->party().setPartyLeader(0);
     ASSERT_TRUE(_game->party().getLeader() == companion);
     door->open();
     runDoor(*door, 0.5f);
 
     EXPECT_EQ(scheduled(), none());
+}
+
+// Retail walks the leader to the exit first: a click from afar leaves nothing
+// behind until the leader arrives (SWEEP_FINDINGS F3).
+TEST_F(TransitionsTest, transition_door_click_from_afar_walks_before_it_moves_the_party) {
+    auto door = addTransitionDoor(/*locked=*/false);
+
+    click(door);
+
+    EXPECT_EQ(scheduled(), none());
+    ASSERT_FALSE(_leader->actions().empty());
+    auto action = std::dynamic_pointer_cast<OpenDoorAction>(_leader->actions().front());
+    ASSERT_TRUE(action);
+    EXPECT_TRUE(action->usesTransition());
+    EXPECT_EQ(action->door(), door);
+}
+
+// Nor does a locked exit's fail-to-open run until the leader stands at it.
+TEST_F(TransitionsTest, locked_transition_door_fail_script_waits_for_the_leader) {
+    auto door = addTransitionDoor(/*locked=*/true, "k_fail_open");
+    _scriptRequests.clear();
+
+    click(door);
+    EXPECT_EQ(requests("k_fail_open"), 0);
+
+    _leader->setPosition(door->position() - glm::vec3(0.0f, 1.0f, 0.0f));
+    for (int i = 0; i < 3; ++i) {
+        _leader->update(1.0f / 30.0f);
+    }
+    EXPECT_EQ(requests("k_fail_open"), 1);
+    EXPECT_EQ(scheduled(), none());
+}
+
+// Test harness escape hatch: instantdoors takes the exit where the leader stands.
+TEST_F(TransitionsTest, instant_door_transitions_skip_the_walk) {
+    auto door = addTransitionDoor(/*locked=*/false);
+    _game->setInstantDoorTransitions(true);
+
+    click(door);
+
+    EXPECT_EQ(scheduled(), lowerCity());
 }
 
 // --- Walk-over transition triggers -------------------------------------------
@@ -340,7 +395,7 @@ TEST_F(TransitionsTest, a_party_member_down_refuses_a_transition_door) {
     _game->party().addMember(0, companion);
     companion->setCurrentHitPoints(0); // down
 
-    click(door);
+    clickAndArrive(door);
 
     EXPECT_EQ(scheduled(), none());
 }

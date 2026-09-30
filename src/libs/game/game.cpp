@@ -723,6 +723,7 @@ void Game::initConsole() {
     registerConsoleCommand("moveto", "walk a creature to a point through the pathfinder: moveto x y [z] [run=1] [@id|tag]", &Game::consoleMoveTo);
     registerConsoleCommand("movetoobject", "walk a creature to an object through the pathfinder: movetoobject id|tag [run=1] [distance] [@id|tag]", &Game::consoleMoveToObject);
     registerConsoleCommand("click", "click an object as the player does, select then act: click id|tag [now|attack]", &Game::consoleClick);
+    registerConsoleCommand("instantdoors", "harness only: a transition door click leaves at once, with no walk to the door: instantdoors [1|0]", &Game::consoleInstantDoors);
     registerConsoleCommand("clearactions", "clear a creature's action queue: clearactions [@id|tag]", &Game::consoleClearActions);
     registerConsoleCommand("cancelcombat", "Cancel Combat as the HUD button does: cancelcombat [@id|tag]", &Game::consoleCancelCombat);
     registerConsoleCommand("autocombat", "toggle or set a character's auto-combat: autocombat [1|0] [@id|tag]", &Game::consoleAutoCombat);

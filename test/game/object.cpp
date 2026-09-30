@@ -2791,7 +2791,8 @@ TEST(LinkedDoorTransition, should_derive_threshold_from_closed_dwk_and_follow_do
     door->open();
 
     EXPECT_TRUE(trigger->isActive());
-    EXPECT_FALSE(door->isSelectable());
+    // An open area exit stays clickable (SWEEP_FINDINGS F4).
+    EXPECT_TRUE(door->isSelectable());
     EXPECT_TRUE(trigger->isIn(glm::vec2(door->position())));
     EXPECT_EQ(scheduledTransition(engine, game), std::make_pair(std::string(), std::string()));
 
@@ -2802,7 +2803,7 @@ TEST(LinkedDoorTransition, should_derive_threshold_from_closed_dwk_and_follow_do
     door->open();
 
     EXPECT_TRUE(trigger->isActive());
-    EXPECT_FALSE(door->isSelectable());
+    EXPECT_TRUE(door->isSelectable());
 }
 
 TEST(LinkedDoorTransition, should_destroy_generated_threshold_with_its_source_door) {

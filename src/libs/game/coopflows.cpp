@@ -11,7 +11,8 @@
 
 #include <boost/algorithm/string.hpp>
 
-#include "reone/game/action/movetolocation.h"
+#include "action/commonactions.h"
+#include "reone/game/action/opendoor.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/game.h"
@@ -287,13 +288,40 @@ void CoopSession::hostCarryOutUse(HostClient &client, const Command &command, co
         if (auto module = _game.module(); module && module->area() && module->area()->refuseTransitionWhilePartyIsDown(*actor)) {
             break;
         }
+        // The host's own click path: walk to the exit, then use it. On
+        // arrival a shut, locked door runs its fail-to-open; otherwise this
+        // client's ready check starts.
+        uint32_t clientId = client.clientId;
+        auto arrive = [this, clientId](const std::shared_ptr<Door> &door, Creature &creature) {
+            if (!door->isRuntimeLive() || !door->isAreaExit()) {
+                return;
+            }
+            if (auto module = _game.module(); module && module->area() && module->area()->refuseTransitionWhilePartyIsDown(creature)) {
+                return;
+            }
+            bool shut = !door->isOpen() || door->isOpening();
+            if (shut && door->isLocked()) {
+                tryUnlockDoorWithKey(_game, *door, creature, _game.party());
+            }
+            if (shut && door->isLocked()) {
+                door->onFailToOpen(creature);
+                return;
+            }
+            PendingExit exit;
+            exit.module = door->linkedToModule();
+            exit.entry = door->linkedTo();
+            hostStartReadyCheck(clientId, exit);
+        };
+        if (_game.instantDoorTransitions()) {
+            arrive(door, *actor);
+            break;
+        }
         actor->clearAllActions();
-        actor->addAction(_game.newAction<MoveToLocationAction>(
-            std::make_shared<Location>(door->position(), actor->getFacing()), command.run));
-        PendingExit exit;
-        exit.module = door->linkedToModule();
-        exit.entry = door->linkedTo();
-        hostStartReadyCheck(client.clientId, exit);
+        auto action = _game.newAction<OpenDoorAction>(door);
+        action->setUserAction(true);
+        action->setUseTransition(true);
+        action->setOnArrival(std::move(arrive));
+        actor->addAction(std::move(action));
         break;
     }
     default:

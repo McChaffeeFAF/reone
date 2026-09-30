@@ -322,6 +322,13 @@ public:
 
     bool isPaused() const { return _paused; }
 
+    /**
+     * Test harness escape hatch: a click on a transition door takes the exit
+     * from wherever the leader stands, instead of the retail walk to the door.
+     */
+    bool instantDoorTransitions() const { return _instantDoorTransitions; }
+    void setInstantDoorTransitions(bool instant) { _instantDoorTransitions = instant; }
+
     /** Number of Game::update calls so far, including movie frames. */
     uint64_t frameCount() const { return _frameCount; }
 
@@ -1250,6 +1257,7 @@ private:
     MiniGameInput _miniGameInput;
     bool _swoopAutopilot {false};
     bool _turretAutopilot {false};
+    bool _instantDoorTransitions {false};
     std::string _miniGameModule;
 
     std::shared_ptr<movie::IMovie> _movie;
@@ -1852,6 +1860,7 @@ private:
     void consoleClick(const ConsoleArgs &tokens);
     void consoleClearActions(const ConsoleArgs &tokens);
     void consoleCancelCombat(const ConsoleArgs &tokens);
+    void consoleInstantDoors(const ConsoleArgs &tokens);
     void consoleAutoCombat(const ConsoleArgs &tokens);
     void consoleWaitIdle(const ConsoleArgs &tokens);
     void consoleIdleStatus(const ConsoleArgs &tokens);

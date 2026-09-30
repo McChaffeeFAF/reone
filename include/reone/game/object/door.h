@@ -135,6 +135,8 @@ public:
     int genericType() const { return _genericType; }
     Faction faction() const { return _faction; }
     const std::string &linkedToModule() const { return _linkedToModule; }
+    /** An area exit: a door that leads to another module and has no OnOpen of its own. */
+    bool isAreaExit() const { return !_linkedToModule.empty() && _onOpen.empty(); }
     const std::string &linkedTo() const { return _linkedTo; }
     uint8_t linkedToFlags() const { return _linkedToFlags; }
     const std::string &transitionDestin() const { return _transitionDestin.str(); }

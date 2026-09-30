@@ -22,6 +22,7 @@
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object/door.h"
+#include "reone/game/object/module.h"
 #include "reone/game/party.h"
 #include "reone/game/script/runner.h"
 
@@ -62,6 +63,22 @@ void OpenDoorAction::execute(std::shared_ptr<Action> self, Object &actor, float 
             complete();
             return;
         }
+    }
+
+    if (_useTransition && actor.type() == ObjectType::Creature) {
+        // The walk to an area exit is over: go through it, as the retail
+        // click does once the leader stands at the door.
+        auto door = _door;
+        auto &creature = static_cast<Creature &>(actor);
+        complete();
+        if (_onArrival) {
+            _onArrival(door, creature);
+        } else if (auto module = _game.module()) {
+            if (auto user = _game.getObjectById<Creature>(creature.id())) {
+                module->useTransitionDoorOnArrival(door, user);
+            }
+        }
+        return;
     }
 
     tryUnlockDoorWithKey(_game, *_door, actor, _game.party());
