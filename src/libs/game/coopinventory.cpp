@@ -475,6 +475,9 @@ bool CoopSession::clientContextAction(const ContextAction &action, const std::sh
         command.type = CommandType::UseSkill;
         command.param = static_cast<int32_t>(action.skill);
         break;
+    case ActionType::DisableTrap:
+        command.type = CommandType::DisarmTrap;
+        break;
     case ActionType::CastSpellAtObject:
         if (action.item) {
             return clientUseItem(action.item, *host);

@@ -27,6 +27,7 @@
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
 #include "reone/resource/dialog.h"
@@ -368,6 +369,21 @@ net::CommandReject validateCoopCommand(
         }
         return CommandReject::None;
     }
+
+    case CommandType::DisarmTrap: {
+        // The target menu's direct "Disarm Trap" item (as opposed to
+        // selecting the Demolitions skill first, which is CommandType::UseSkill).
+        auto reason = resolveTarget(true);
+        if (reason != CommandReject::None) {
+            return reason;
+        }
+        auto trap = std::dynamic_pointer_cast<Trigger>(targets.target);
+        if (!trap || !trap->isTrap() ||
+            !(trap->isTrapDetectedByParty() || trap->isTrapDetectedBy(*actor))) {
+            return CommandReject::TargetInvalid;
+        }
+        return CommandReject::None;
+    }
     }
     return CommandReject::NotSupported;
 }
@@ -485,6 +501,14 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
     case CommandType::UseSkill: {
         // As the target menu does (SelectionOverlay): queue after what is running.
         auto action = game.newAction<UseSkillAction>(static_cast<SkillType>(command.param), targets.target);
+        action->setUserAction(true);
+        actor->addAction(std::move(action));
+        break;
+    }
+
+    case CommandType::DisarmTrap: {
+        // As the target menu's direct disarm item does (SelectionOverlay).
+        auto action = game.newAction<TrapSkillAction>(ActionType::DisableTrap, targets.target);
         action->setUserAction(true);
         actor->addAction(std::move(action));
         break;

@@ -24,6 +24,7 @@
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
 #include "reone/game/script/runner.h"
 #include "reone/net/protocol.h"
@@ -283,6 +284,50 @@ TEST_F(CoopNetTest, skills_go_on_objects_and_only_the_object_skills) {
     EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, skill, _trask->id(), targets));
     skill.target = 0;
     EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, skill, _trask->id(), targets));
+}
+
+TEST_F(CoopNetTest, disarm_trap_requires_control_detection_and_reach) {
+    traskJoins();
+    auto trap = _game->newTrigger();
+    trap->setTag("trap01");
+    trap->configureMine(3, glm::vec3(3.0f, 1.0f, 0.0f), Faction::Hostile1, _sith->id(), 20, 20);
+    _area->add(trap);
+
+    net::Command command;
+    command.type = net::CommandType::DisarmTrap;
+    command.target = trap->id();
+    command.actor = _trask->id();
+    CoopCommandTargets targets;
+
+    // Not detected yet: the target menu would not even offer it.
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, command, _trask->id(), targets));
+
+    trap->setTrapDetectedBy(_trask->id(), true);
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, command, _trask->id(), targets));
+    executeCoopCommand(*_game, command, targets);
+    ASSERT_EQ(1u, _trask->actions().size());
+    EXPECT_EQ(ActionType::DisableTrap, _trask->actions().front()->type());
+
+    // A trigger that is not a trap at all.
+    auto plain = _game->newTrigger();
+    plain->setTag("plain01");
+    plain->setPosition(glm::vec3(3.0f, 1.0f, 0.0f));
+    _area->add(plain);
+    command.target = plain->id();
+    EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, command, _trask->id(), targets));
+
+    // Too far to reach.
+    auto farTrap = _game->newTrigger();
+    farTrap->setTag("trap02");
+    farTrap->configureMine(3, glm::vec3(500.0f, 0.0f, 0.0f), Faction::Hostile1, _sith->id(), 20, 20);
+    farTrap->setTrapDetectedBy(_trask->id(), true);
+    _area->add(farTrap);
+    command.target = farTrap->id();
+    EXPECT_EQ(net::CommandReject::TargetTooFar, validateCoopCommand(*_game, command, _trask->id(), targets));
+
+    // A client may only drive its own creature.
+    command.target = trap->id();
+    EXPECT_EQ(net::CommandReject::NotControlled, check(net::CommandType::DisarmTrap, trap->id(), _trask->id(), _player->id()));
 }
 
 TEST_F(CoopNetTest, validated_commands_queue_the_actions_a_click_queues) {

@@ -379,7 +379,8 @@ enum class CommandType : uint8_t {
     // Orders from the HUD and key binds (input audit, eval/spec/coop_input_audit.md)
     SwitchWeapons = 23,  // the weapon-set swap
     AutoCombat = 24,     // param: 1 on, 0 off (the HUD's AI toggle)
-    SetMine = 25         // param: host item id of the mine; point: where to lay it
+    SetMine = 25,        // param: host item id of the mine; point: where to lay it
+    DisarmTrap = 26      // target: the detected trap trigger to disarm
 };
 
 const char *commandTypeName(CommandType type);

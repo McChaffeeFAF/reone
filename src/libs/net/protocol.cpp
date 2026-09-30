@@ -74,7 +74,7 @@ bool validSlotStatus(uint8_t value) {
 
 bool validCommandType(uint8_t value) {
     return value >= static_cast<uint8_t>(CommandType::MoveTo) &&
-           value <= static_cast<uint8_t>(CommandType::SetMine);
+           value <= static_cast<uint8_t>(CommandType::DisarmTrap);
 }
 
 bool validCommandReject(uint8_t value) {
@@ -535,6 +535,8 @@ const char *commandTypeName(CommandType type) {
         return "auto_combat";
     case CommandType::SetMine:
         return "set_mine";
+    case CommandType::DisarmTrap:
+        return "disarm_trap";
     }
     return "unknown";
 }
