@@ -54,6 +54,14 @@ bool unlockDoor(Game &game, Door &door, Object &actor, bool &useApproachPoint, f
 // complete.
 bool unlockPlaceable(Placeable &placeable, Object &actor, float distance, float dt);
 
+// The d20 part of a Security roll: 20 out of combat (take 20, as Demolitions
+// does), else a d20.
+int securityRoll(const Creature &creature, bool &tookTwenty);
+
+// True when a roll total (the d20 or take-20 part plus the Security skill
+// value) clears the lock's Open Lock DC.
+bool securityCheckSucceeds(int total, int openLockDC);
+
 // Set position and facing of an actor, and update area visibility.
 void jumpToPositionFacing(Object &actor, const glm::vec3 &position,
                           float facing, Game &game);

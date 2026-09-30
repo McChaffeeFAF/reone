@@ -108,6 +108,8 @@ public:
     bool isNotBlastable() const { return _notBlastable; }
 
     const std::string &keyName() const { return _keyName; }
+    /** The Security check DC to pick this lock (retail OpenLockDC). */
+    int openLockDC() const { return _openLockDC; }
 
     void onOpen(uint32_t triggererId);
     void onFailToOpen(const Object &triggerer);
