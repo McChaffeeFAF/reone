@@ -24,6 +24,8 @@
 
 #include <gtest/gtest.h>
 
+#include <map>
+
 #include "reone/resource/k2merge.h"
 #include "reone/resource/provider/scripts.h"
 #include "reone/resource/replacements.h"
@@ -137,6 +139,99 @@ TEST(K2Merge, label_matched_maps_shared_labels_and_appends_the_rest) {
     // K2 row 1 (inserted by K2) lands after K1's rows; K2 row 2 is K1's row 1.
     EXPECT_EQ(std::vector<int>({0, 2, 1}), map.k2ToMerged);
     EXPECT_EQ(1, map.appendedRows);
+}
+
+// visualeffects: scripts pass the row label. K2-only rows keep their K2 label
+// (Force Body is 9011 in both the K2 script and the merged table); a K2 label
+// that a different K1 row already holds moves to a free label, and the K2 id
+// is remapped to it.
+TEST(K2Merge, label_matched_by_row_label_keeps_k2_labels_and_remaps_collisions) {
+    auto build = [](std::vector<std::pair<std::string, std::vector<std::string>>> rows) {
+        TwoDA::Builder builder;
+        builder.columns({"label", "imp_impact_node"});
+        for (auto &[label, values] : rows) {
+            builder.row(label, values);
+        }
+        return std::shared_ptr<TwoDA>(builder.build());
+    };
+    auto k1 = build({{"1001", {"VFX_IMP_HEALING_SMALL", "k1heal"}},
+                     {"1049", {"VFX_K1_ONLY", "k1only"}},
+                     {"8002", {"VFX_DUR_STEALTH_FIELD", "k1stealth"}}});
+    auto k2 = build({{"1001", {"VFX_IMP_HEALING_SMALL", "k2heal"}},
+                     {"1049", {"VFX_IMP_POSION", "k2poison"}},        // collides with K1's 1049
+                     {"8002", {"VFX_DUR_STEALTH_FIELD", "k2stealth"}},
+                     {"9011", {"VFX_IMP_FORCE_BODY_I", "k2body"}}});
+    auto byLabel = rule(TwoDAMergeKind::LabelMatched);
+    byLabel.idsAreRowLabels = true;
+
+    TwoDAMergeMap map;
+    auto merged = mergeTwoDA(k1.get(), *k2, byLabel, map);
+
+    ASSERT_EQ(5, merged->getRowCount());
+    std::map<std::string, std::string> nodeByLabel;
+    for (int row = 0; row < merged->getRowCount(); ++row) {
+        nodeByLabel[merged->rows()[row].label] = merged->getString(row, "imp_impact_node");
+    }
+    EXPECT_EQ("k1heal", nodeByLabel["1001"]);
+    EXPECT_EQ("k1only", nodeByLabel["1049"]);
+    EXPECT_EQ("k1stealth", nodeByLabel["8002"]);
+    EXPECT_EQ("k2body", nodeByLabel["9011"]);   // kept its K2 label
+    EXPECT_EQ("k2poison", nodeByLabel["9012"]); // next label free after both tables
+    EXPECT_EQ(2, map.appendedRows);
+    EXPECT_EQ(1, map.relabelledRows);
+
+    EXPECT_EQ(1001, map.mapK2Label(1001));
+    EXPECT_EQ(8002, map.mapK2Label(8002));
+    EXPECT_EQ(9011, map.mapK2Label(9011));
+    EXPECT_EQ(9012, map.mapK2Label(1049));
+    EXPECT_EQ(-1, map.mapK2Label(4242));
+}
+
+// A K2 row matched to a K1 row by name under a different label maps to K1's.
+TEST(K2Merge, label_matched_by_row_label_maps_shared_rows_to_k1_labels) {
+    TwoDA::Builder a;
+    a.columns({"label"});
+    a.row("2000", {"VFX_SHARED"});
+    TwoDA::Builder b;
+    b.columns({"label"});
+    b.row("2005", {"VFX_SHARED"});
+    auto k1 = std::shared_ptr<TwoDA>(a.build());
+    auto k2 = std::shared_ptr<TwoDA>(b.build());
+    auto byLabel = rule(TwoDAMergeKind::LabelMatched);
+    byLabel.idsAreRowLabels = true;
+
+    TwoDAMergeMap map;
+    auto merged = mergeTwoDA(k1.get(), *k2, byLabel, map);
+
+    ASSERT_EQ(1, merged->getRowCount());
+    EXPECT_EQ(2000, map.mapK2Label(2005));
+    EXPECT_EQ(0, map.appendedRows);
+}
+
+TEST(K2Merge, merged_set_maps_k2_ids_by_label_for_visualeffects_and_by_index_otherwise) {
+    FakeTwoDAs k1;
+    FakeTwoDAs k2;
+    TwoDA::Builder k1Vfx;
+    k1Vfx.columns({"label"});
+    k1Vfx.row("1001", {"VFX_IMP_HEALING_SMALL"});
+    TwoDA::Builder k2Vfx;
+    k2Vfx.columns({"label"});
+    k2Vfx.row("1001", {"VFX_IMP_HEALING_SMALL"});
+    k2Vfx.row("9005", {"VFX_IMP_FORCE_SCREAM_I"});
+    k1.tables["visualeffects"] = std::shared_ptr<TwoDA>(k1Vfx.build());
+    k2.tables["visualeffects"] = std::shared_ptr<TwoDA>(k2Vfx.build());
+    k1.tables["effecticon"] = table({"label"}, {{"a"}, {"c"}});
+    k2.tables["effecticon"] = table({"label"}, {{"a"}, {"b"}, {"c"}});
+    K2MergedTwoDAs merged(k1, k2);
+
+    EXPECT_EQ(9005, merged.mapK2Id("visualeffects", 9005));
+    EXPECT_EQ(1001, merged.mapK2Id("visualeffects", 1001));
+    EXPECT_EQ("9005", merged.get("visualeffects")->rows()[1].label);
+    // effecticon is read by row index: K2's row 1 was appended at 2.
+    EXPECT_EQ(2, merged.mapK2Id("effecticon", 1));
+    EXPECT_EQ(1, merged.mapK2Id("effecticon", 2));
+    // A table with no merge: the id as it is.
+    EXPECT_EQ(7, merged.mapK2Id("appearance", 7));
 }
 
 TEST(K2Merge, k2_wins_serves_k2_table_whole) {

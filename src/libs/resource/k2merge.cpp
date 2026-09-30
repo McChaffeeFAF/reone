@@ -17,6 +17,8 @@
 
 #include "reone/resource/k2merge.h"
 
+#include <optional>
+
 #include "reone/resource/container/erf.h"
 #include "reone/resource/container/folder.h"
 #include "reone/resource/container/keybif.h"
@@ -78,7 +80,9 @@ const std::vector<TwoDAMergeRule> &k2MergeRules() {
         {"cls_st_sithlord", K::K2Only, {}, {}},
         {"cls_st_sithass", K::K2Only, {}, {}},
         // K2 inserted rows among K1's: matched by label.
-        {"visualeffects", K::LabelMatched, {}, {}},
+        // Scripts pass the row label (VFX_IMP_FORCE_BODY_I is 9011), so K2's
+        // appended rows keep their labels.
+        {"visualeffects", K::LabelMatched, {}, {}, true},
         {"effecticon", K::LabelMatched, {"description", "namestrref"}, {}},
         // Lightsaber crystals (upgrade bench).
         {"upcrystals", K::IndexAligned, {}, {}},
@@ -131,6 +135,21 @@ static int findColumn(const std::vector<std::string> &columns, const std::string
         }
     }
     return -1;
+}
+
+/// A row label that is a plain non-negative decimal number.
+static std::optional<int> parseNumericLabel(const std::string &label) {
+    if (label.empty() || label.size() > 9) {
+        return std::nullopt;
+    }
+    int value = 0;
+    for (char ch : label) {
+        if (ch < '0' || ch > '9') {
+            return std::nullopt;
+        }
+        value = value * 10 + (ch - '0');
+    }
+    return value;
 }
 
 static bool isBlankCell(const std::string &value) {
@@ -307,11 +326,54 @@ std::shared_ptr<TwoDA> mergeTwoDA(
         for (int row = 0; row < k1->getRowCount(); ++row) {
             rows.push_back(TwoDA::newRow(k1->rows()[row].label, convertK1Row(*k1, row, k2, k2ForK1[row], columns, rule)));
         }
+        // Row labels in use; with idsAreRowLabels an appended K2 row keeps
+        // its own label unless it is taken, and then gets the next free one.
+        std::set<int> usedLabels;
+        int nextFree = 0;
+        if (rule.idsAreRowLabels) {
+            for (int row = 0; row < k1->getRowCount(); ++row) {
+                if (auto label = parseNumericLabel(k1->rows()[row].label)) {
+                    usedLabels.insert(*label);
+                }
+            }
+            for (int row = 0; row < k2.getRowCount(); ++row) {
+                if (auto label = parseNumericLabel(k2.rows()[row].label)) {
+                    nextFree = std::max(nextFree, *label + 1);
+                }
+            }
+            if (!usedLabels.empty()) {
+                nextFree = std::max(nextFree, *usedLabels.rbegin() + 1);
+            }
+            // Shared rows: a K2 id means K1's row.
+            for (int row = 0; row < k2.getRowCount(); ++row) {
+                auto k2Label = parseNumericLabel(k2.rows()[row].label);
+                int merged = map.k2ToMerged[row];
+                if (!k2Label || merged < 0) {
+                    continue;
+                }
+                if (auto k1Label = parseNumericLabel(k1->rows()[merged].label)) {
+                    map.k2LabelToMerged[*k2Label] = *k1Label;
+                }
+            }
+        }
         for (int row = 0; row < k2.getRowCount(); ++row) {
             if (map.k2ToMerged[row] >= 0) {
                 continue;
             }
-            rows.push_back(TwoDA::newRow(std::to_string(rows.size()), convertK2Row(k2, row, columns, rule)));
+            std::string label = std::to_string(rows.size());
+            if (rule.idsAreRowLabels) {
+                auto k2Label = parseNumericLabel(k2.rows()[row].label);
+                int merged = k2Label && usedLabels.count(*k2Label) == 0 ? *k2Label : nextFree++;
+                if (!k2Label || merged != *k2Label) {
+                    ++map.relabelledRows;
+                }
+                usedLabels.insert(merged);
+                if (k2Label) {
+                    map.k2LabelToMerged[*k2Label] = merged;
+                }
+                label = std::to_string(merged);
+            }
+            rows.push_back(TwoDA::newRow(std::move(label), convertK2Row(k2, row, columns, rule)));
             map.k2ToMerged[row] = static_cast<int>(rows.size()) - 1;
             ++map.appendedRows;
         }
@@ -409,6 +471,15 @@ const TwoDAMergeMap *K2MergedTwoDAs::mergeMap(const std::string &table) {
 int K2MergedTwoDAs::mapK2Row(const std::string &table, int k2Row) {
     const auto *map = mergeMap(table);
     return map ? map->mapK2Row(k2Row) : k2Row;
+}
+
+int K2MergedTwoDAs::mapK2Id(const std::string &table, int k2Id) {
+    const auto *map = mergeMap(table);
+    if (!map) {
+        return k2Id;
+    }
+    const auto *rule = findK2MergeRule(table);
+    return rule && rule->idsAreRowLabels ? map->mapK2Label(k2Id) : map->mapK2Row(k2Id);
 }
 
 int K2MergedTwoDAs::k1RowCount(const std::string &table) {

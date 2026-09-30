@@ -801,9 +801,9 @@ void Game::initLocalServices() {
 
 /**
  * K2 programs that the K2 systems merge runs (appended power rows, forms)
- * call routines by K2's numbering; they get K2's routine table. The rows K2
- * inserted among K1's in visualeffects.2da and effecticon.2da are mapped to
- * their merged rows on the way in (eval/spec/k2_merge.md).
+ * call routines by K2's numbering; they get K2's routine table. K2's ids for
+ * rows of visualeffects.2da (row labels) and effecticon.2da (row indices) are
+ * mapped to the merged table's on the way in (eval/spec/k2_merge.md).
  */
 void Game::initK2Routines() {
     auto *merge = _services.resource.k2Merge;
@@ -815,7 +815,7 @@ void Game::initK2Routines() {
     routines->setArgumentRemap([merge](int routine, std::vector<script::Variable> &args) {
         auto remapInt = [&](size_t index, const char *table) {
             if (index < args.size() && args[index].type == script::VariableType::Int) {
-                int mapped = merge->mapK2Row(table, args[index].intValue);
+                int mapped = merge->mapK2Id(table, args[index].intValue);
                 if (mapped >= 0) {
                     args[index].intValue = mapped;
                 }
