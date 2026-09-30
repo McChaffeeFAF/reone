@@ -820,9 +820,13 @@ void ModuleSnapshotBuilder::writeObjectState(
     put(record, Gff::Field::newList("EffectList", std::move(effects)));
 
     std::vector<std::shared_ptr<Gff>> actions;
+    // Live actions with no save-facing representation (a talent dispatching
+    // a spell mid-cast, say) must not block a save or a module transition:
+    // both drop the action from the record and leave the live queue intact.
+    // This applies to every creature, party members included, or a mid-cast
+    // party member would still refuse the save the transition path fixed.
     bool dropUnsaveable = _dropUnsaveableNpcActions &&
-                          object.type() == ObjectType::Creature &&
-                          !_game._party.isMember(object);
+                          object.type() == ObjectType::Creature;
     for (auto action : object.saveActionSnapshot(dropUnsaveable)) {
         normalizeActionReferences(action, ids);
         actions.push_back(actionToGff(action, &_game));

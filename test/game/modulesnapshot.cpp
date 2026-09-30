@@ -1597,16 +1597,24 @@ TEST_F(SnapshotFixture, deleted_reference_targets_are_written_as_retail_invalid)
 
 TEST_F(SnapshotFixture, transition_drops_an_npc_action_with_no_save_form) {
     // An NPC mid-cast (a talent dispatching a spell has no save form) must not
-    // hold the party in the module: a transition drops the action; a save
-    // still refuses it.
+    // hold the party in the module: a transition drops the action, and a
+    // save (which now applies the same drop as Game::executeSave) succeeds
+    // too instead of refusing.
     auto npc = game.newCreature();
     npc->setTag("caster");
     TestGameModule::addSnapshotObject(*area, npc);
     npc->addAction(game.newAction<UnserializableAction>());
 
-    auto save = ModuleSnapshotBuilder(game, "module007").build();
-    EXPECT_FALSE(save);
-    EXPECT_EQ(save.error, ModuleSnapshotError::UnsupportedLiveState);
+    auto withoutDrop = ModuleSnapshotBuilder(game, "module007").build();
+    EXPECT_FALSE(withoutDrop);
+    EXPECT_EQ(withoutDrop.error, ModuleSnapshotError::UnsupportedLiveState);
+
+    auto save = ModuleSnapshotBuilder(game, "module007").dropUnsaveableNpcActions().build();
+    ASSERT_TRUE(save) << save.message;
+    auto saveRecord = recordById(*save.snapshot->git, "Creature List", npc->id());
+    ASSERT_TRUE(saveRecord);
+    EXPECT_TRUE(saveRecord->getList("ActionList").empty());
+    EXPECT_EQ(npc->actions().size(), 1u); // the live world is not touched
 
     auto transition = ModuleSnapshotBuilder(game, "module007").dropUnsaveableNpcActions().build();
     ASSERT_TRUE(transition) << transition.message;
@@ -1614,6 +1622,23 @@ TEST_F(SnapshotFixture, transition_drops_an_npc_action_with_no_save_form) {
     ASSERT_TRUE(record);
     EXPECT_TRUE(record->getList("ActionList").empty());
     EXPECT_EQ(npc->actions().size(), 1u); // the live world is not touched
+}
+
+TEST_F(SnapshotFixture, save_drops_a_party_members_action_with_no_save_form) {
+    // The party leader/actual-player creature is itself a party member; the
+    // drop must reach it too, or a mid-cast party member would still fail
+    // the save the transition path already handles for NPCs.
+    player->addAction(game.newAction<UnserializableAction>());
+
+    auto withoutDrop = ModuleSnapshotBuilder(game, "module007").build();
+    EXPECT_FALSE(withoutDrop);
+    EXPECT_EQ(withoutDrop.error, ModuleSnapshotError::UnsupportedLiveState);
+
+    auto save = ModuleSnapshotBuilder(game, "module007").dropUnsaveableNpcActions().build();
+    ASSERT_TRUE(save) << save.message;
+    const auto &playerRecord = save.snapshot->ifo->getList("Mod_PlayerList").front();
+    EXPECT_TRUE(playerRecord->getList("ActionList").empty());
+    EXPECT_EQ(player->actions().size(), 1u); // the live world is not touched
 }
 
 TEST_F(SnapshotFixture, unsupported_live_action_fails_without_mutating_runtime_or_shadows) {

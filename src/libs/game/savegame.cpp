@@ -513,7 +513,9 @@ SaveResult Game::executeSave(SaveRequest request) {
     CoopSnapshotScope coopScope(_coop.get()); // co-op: no stand-ins, base enemy hit points
     auto moduleResult = _saveSeams.captureModule
                             ? _saveSeams.captureModule(*this, _module->name())
-                            : ModuleSnapshotBuilder(*this, _module->name()).build();
+                            : ModuleSnapshotBuilder(*this, _module->name())
+                                  .dropUnsaveableNpcActions()
+                                  .build();
     coopScope.end();
     if (!moduleResult) {
         return {SaveStatus::SnapshotFailure, SaveEligibilityReason::None,
