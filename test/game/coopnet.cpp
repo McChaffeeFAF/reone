@@ -13,6 +13,7 @@
 #include "reone/game/coopcommand.h"
 #include "reone/game/coopflow.h"
 #include "reone/game/coopidmap.h"
+#include "reone/game/cooploot.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/coopprogress.h"
@@ -1590,4 +1591,28 @@ TEST_F(CoopStandInSessionTest, a_player_s_creature_counts_as_the_pc_for_door_and
     EXPECT_EQ(_player->id(), _session->scriptActor(_trask->id()));
     EXPECT_EQ(_sith->id(), _session->scriptActor(_sith->id())) << "anyone else is themselves";
     EXPECT_EQ(_player->id(), _session->scriptActor(_player->id()));
+}
+
+TEST(CoopLootLedgerTest, what_a_guest_took_survives_leaving_and_coming_back) {
+    CoopLootLedger ledger;
+    std::vector<CoopLootLedger::Entry> baseline {{"g_w_blstrpstl01", "", 1, false, false}, {"geno_datapad", "", 1, true, false}};
+    auto first = CoopLootLedger::key("end_locker01", glm::vec3(10.2f, -3.1f, 0.0f));
+    ledger.capture("end_m01aa", first, baseline);
+    ledger.markTaken("end_m01aa", first, "Alice", 0);
+
+    // The revisit: new object ids, the same tag and place.
+    auto again = CoopLootLedger::key("end_locker01", glm::vec3(10.2f, -3.1f, 0.0f));
+    EXPECT_EQ(first, again);
+    EXPECT_TRUE(ledger.isTaken("end_m01aa", again, "Alice", 0));
+    EXPECT_FALSE(ledger.isTaken("end_m01aa", again, "Alice", 1));
+    EXPECT_FALSE(ledger.isTaken("end_m01aa", again, "Bob", 0)) << "each guest has its own copy";
+    EXPECT_FALSE(ledger.isTaken("tar_m02aa", again, "Alice", 0)) << "per module";
+    EXPECT_NE(first, CoopLootLedger::key("end_locker01", glm::vec3(40.0f, 7.0f, 0.0f))) << "same tag elsewhere is another container";
+
+    // Opening it again keeps the first copy, even if the real contents changed.
+    ledger.capture("end_m01aa", again, {});
+    ASSERT_NE(nullptr, ledger.find("end_m01aa", again));
+    EXPECT_EQ(2u, ledger.find("end_m01aa", again)->baseline.size());
+    ledger.clear();
+    EXPECT_EQ(nullptr, ledger.find("end_m01aa", again));
 }
