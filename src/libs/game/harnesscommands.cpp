@@ -1896,6 +1896,15 @@ void Game::consoleMiniGameInputCommand(const ConsoleArgs &args) {
                            % in.steer % static_cast<int>(in.fire) % in.pitchRate % in.yawRate % in.pitchDelta % in.yawDelta));
 }
 
+void Game::consoleInstantDoors(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    _instantDoorTransitions = parseOnOff(parsed, _instantDoorTransitions);
+    std::string line = str(boost::format("instantdoors %d") % static_cast<int>(_instantDoorTransitions));
+    _console.printLine(line);
+    info(line);
+}
+
 void Game::consoleSwoopAuto(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
     parsed.requireKnown({});

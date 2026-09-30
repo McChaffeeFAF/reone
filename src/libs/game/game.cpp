@@ -723,6 +723,7 @@ void Game::initConsole() {
     registerConsoleCommand("moveto", "walk a creature to a point through the pathfinder: moveto x y [z] [run=1] [@id|tag]", &Game::consoleMoveTo);
     registerConsoleCommand("movetoobject", "walk a creature to an object through the pathfinder: movetoobject id|tag [run=1] [distance] [@id|tag]", &Game::consoleMoveToObject);
     registerConsoleCommand("click", "click an object as the player does, select then act: click id|tag [now|attack]", &Game::consoleClick);
+    registerConsoleCommand("instantdoors", "harness only: a transition door click leaves at once, with no walk to the door: instantdoors [1|0]", &Game::consoleInstantDoors);
     registerConsoleCommand("clearactions", "clear a creature's action queue: clearactions [@id|tag]", &Game::consoleClearActions);
     registerConsoleCommand("cancelcombat", "Cancel Combat as the HUD button does: cancelcombat [@id|tag]", &Game::consoleCancelCombat);
     registerConsoleCommand("autocombat", "toggle or set a character's auto-combat: autocombat [1|0] [@id|tag]", &Game::consoleAutoCombat);
@@ -800,9 +801,9 @@ void Game::initLocalServices() {
 
 /**
  * K2 programs that the K2 systems merge runs (appended power rows, forms)
- * call routines by K2's numbering; they get K2's routine table. The rows K2
- * inserted among K1's in visualeffects.2da and effecticon.2da are mapped to
- * their merged rows on the way in (eval/spec/k2_merge.md).
+ * call routines by K2's numbering; they get K2's routine table. K2's ids for
+ * rows of visualeffects.2da (row labels) and effecticon.2da (row indices) are
+ * mapped to the merged table's on the way in (eval/spec/k2_merge.md).
  */
 void Game::initK2Routines() {
     auto *merge = _services.resource.k2Merge;
@@ -814,7 +815,7 @@ void Game::initK2Routines() {
     routines->setArgumentRemap([merge](int routine, std::vector<script::Variable> &args) {
         auto remapInt = [&](size_t index, const char *table) {
             if (index < args.size() && args[index].type == script::VariableType::Int) {
-                int mapped = merge->mapK2Row(table, args[index].intValue);
+                int mapped = merge->mapK2Id(table, args[index].intValue);
                 if (mapped >= 0) {
                     args[index].intValue = mapped;
                 }

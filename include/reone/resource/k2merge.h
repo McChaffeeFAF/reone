@@ -23,6 +23,7 @@
 #include "provider/2das.h"
 #include "resources.h"
 
+#include <map>
 #include <set>
 
 namespace reone {
@@ -101,6 +102,12 @@ struct TwoDAMergeRule {
     TwoDAMergeKind kind {TwoDAMergeKind::IndexAligned};
     std::vector<std::string> strRefColumns;
     std::vector<std::string> scriptColumns;
+    /**
+     * Scripts refer to a row by its row label, not its index (visualeffects:
+     * 1001, 9011, ...). Appended K2 rows then keep K2's label unless a K1 row
+     * already has it, and K2 ids are mapped label to label.
+     */
+    bool idsAreRowLabels {false};
 };
 
 /// The tables the merge builds, and how.
@@ -114,10 +121,20 @@ struct TwoDAMergeMap {
     int appendedRows {0};
     int labelMismatches {0}; // IndexAligned: shared rows whose labels differ
     std::vector<int> k2ToMerged;
+    /// idsAreRowLabels: K2 row label -> merged row label, for every K2 row
+    /// with a numeric label. Equal unless the label collided with a K1 row.
+    std::map<int, int> k2LabelToMerged;
+    int relabelledRows {0}; // appended K2 rows given a new label (a collision)
 
     /// Merged row for a K2 row, or -1 when K2 has no such row.
     int mapK2Row(int k2Row) const {
         return k2Row >= 0 && k2Row < static_cast<int>(k2ToMerged.size()) ? k2ToMerged[k2Row] : -1;
+    }
+
+    /// Merged row label for a K2 row label, or -1 when K2 has no such row.
+    int mapK2Label(int k2Label) const {
+        auto it = k2LabelToMerged.find(k2Label);
+        return it != k2LabelToMerged.end() ? it->second : -1;
     }
 };
 
@@ -151,6 +168,13 @@ public:
 
     /// Merged row of a K2 row of a table; the row itself for unmerged tables.
     int mapK2Row(const std::string &table, int k2Row);
+
+    /**
+     * What a K2 script's id for a row of this table is in the merged table:
+     * the row label for a table whose ids are row labels (visualeffects),
+     * else the row index. -1 when K2 has no such row.
+     */
+    int mapK2Id(const std::string &table, int k2Id);
 
     /// Row count of K1's own table (before appending), or -1.
     int k1RowCount(const std::string &table);

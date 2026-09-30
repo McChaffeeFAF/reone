@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <functional>
+
 #include "../action.h"
 #include "../object/door.h"
 
@@ -44,8 +46,24 @@ public:
 
     const std::shared_ptr<Door> &door() const { return _door; }
 
+    /**
+     * A click on an area exit: on arrival the creature uses the door's
+     * transition (or its fail-to-open) instead of just opening it.
+     */
+    void setUseTransition(bool val) { _useTransition = val; }
+    bool usesTransition() const { return _useTransition; }
+
+    /**
+     * Co-op host: a client's creature reached the exit. Replaces the local
+     * transition use, so the session can run the client's ready check.
+     */
+    using ArrivalHandler = std::function<void(const std::shared_ptr<Door> &door, Creature &creature)>;
+    void setOnArrival(ArrivalHandler handler) { _onArrival = std::move(handler); }
+
 private:
     bool _doorApproach {false};
+    bool _useTransition {false};
+    ArrivalHandler _onArrival;
     std::shared_ptr<Door> _door;
 };
 

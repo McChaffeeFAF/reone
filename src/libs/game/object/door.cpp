@@ -294,6 +294,12 @@ void Door::loadLinkedTransitionGeometry(const Walkmesh &walkmesh) {
 bool Door::isSelectable() const {
     // A door already swinging open is on its way out of reach even though it is
     // not open yet, and offering it again would only re-run OnOpen.
+    // An open area exit stays selectable (SWEEP_FINDINGS F4): a click walks
+    // the leader through it rather than leaving the doorway trigger as the
+    // only way out.
+    if (!_static && _open && isAreaExit()) {
+        return true;
+    }
     return !_static && !_open && !isOpening();
 }
 
@@ -556,6 +562,7 @@ std::vector<glm::vec3> Door::useWorldPositions() const {
 
 bool canBashDoor(const Door &door, const Creature &actor, const IReputes &reputes) {
     return door.isLocked() &&
+           !door.isOpen() &&
            door.isSelectable() &&
            !door.isDead() &&
            !door.plotFlag() &&

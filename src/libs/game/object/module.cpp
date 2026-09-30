@@ -687,33 +687,50 @@ void Module::onCreatureClick(const std::shared_ptr<Creature> &creature) {
 }
 
 void Module::onDoorClick(const std::shared_ptr<Door> &door) {
-    if (!door->linkedToModule().empty() && door->getOnOpen().empty()) {
-        std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
-        // Retail checks the lock only on a shut door. An open transition door
-        // is used as it stands, locked or not: a fail-to-open script may have
-        // opened it without unlocking it (the Taris elevator in a disguise).
-        bool shut = !door->isOpen() || door->isOpening();
-        if (shut && door->isLocked()) {
-            tryUnlockDoorWithKey(_game, *door, *partyLeader, _game.party());
-        }
-        if (shut && door->isLocked()) {
-            door->setPendingTransitionUse(partyLeader->id());
-            door->onFailToOpen(*partyLeader);
+    std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
+    if (door->isAreaExit()) {
+        if (_game.instantDoorTransitions()) {
+            // Harness escape hatch: leave from where the leader stands.
+            useTransitionDoorOnArrival(door, partyLeader);
             return;
         }
-        if (door->isOpening()) {
-            // Unlocked but still swinging open: go through once it is open.
-            door->setPendingTransitionUse(partyLeader->id());
-            return;
-        }
-        useTransitionDoor(door, partyLeader);
+        // Retail walks the leader to the exit first; the transition, or the
+        // door's fail-to-open, happens on arrival.
+        partyLeader->clearAllActions();
+        auto action = _game.newAction<OpenDoorAction>(door);
+        action->setUserAction(true);
+        action->setUseTransition(true);
+        partyLeader->addAction(std::move(action));
         return;
     }
     if (!door->isOpen()) {
-        std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
         partyLeader->clearAllActions();
         partyLeader->addAction(_game.newAction<OpenDoorAction>(door));
     }
+}
+
+void Module::useTransitionDoorOnArrival(const std::shared_ptr<Door> &door, const std::shared_ptr<Creature> &user) {
+    if (!door || !user || !door->isAreaExit() || !door->isRuntimeLive()) {
+        return;
+    }
+    // Retail checks the lock only on a shut door. An open transition door
+    // is used as it stands, locked or not: a fail-to-open script may have
+    // opened it without unlocking it (the Taris elevator in a disguise).
+    bool shut = !door->isOpen() || door->isOpening();
+    if (shut && door->isLocked()) {
+        tryUnlockDoorWithKey(_game, *door, *user, _game.party());
+    }
+    if (shut && door->isLocked()) {
+        door->setPendingTransitionUse(user->id());
+        door->onFailToOpen(*user);
+        return;
+    }
+    if (door->isOpening()) {
+        // Unlocked but still swinging open: go through once it is open.
+        door->setPendingTransitionUse(user->id());
+        return;
+    }
+    useTransitionDoor(door, user);
 }
 
 void Module::useTransitionDoor(const std::shared_ptr<Door> &door, const std::shared_ptr<Creature> &user) {
@@ -999,7 +1016,7 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
         if (canBashDoor(*door, *leader, _services.game.reputes)) {
             actions.push_back(ContextAction(ActionType::AttackObject));
         }
-        if (door->isLocked() && !door->isKeyRequired() && leader->attributes().hasSkill(SkillType::Security)) {
+        if (!door->isOpen() && door->isLocked() && !door->isKeyRequired() && leader->attributes().hasSkill(SkillType::Security)) {
             actions.push_back(ContextAction(SkillType::Security));
         }
         break;

@@ -221,6 +221,12 @@ public:
      */
     void useTransitionDoor(const std::shared_ptr<Door> &door, const std::shared_ptr<Creature> &user);
 
+    /**
+     * The party leader reached a transition door it was sent to: a shut,
+     * locked door runs its fail-to-open; otherwise the leader goes through.
+     */
+    void useTransitionDoorOnArrival(const std::shared_ptr<Door> &door, const std::shared_ptr<Creature> &user);
+
     const std::string &name() const { return _name; }
 
     /**
