@@ -64,6 +64,7 @@ struct CoopConfig {
     int maxClients {2}; // Story Mode: the host plus two companions
     // Host options (CO-OP_DESIGN.md)
     bool hostOnlyTransitions {false}; // only the host's exit moves the party
+    bool hostOnlyTrading {false};     // Story Mode: only the host may open stores
     bool noPause {false};             // "No pause in co-op"
     float pauseCooldown {0.0f};       // seconds between one player's pauses
     float enemyScaling {1.0f};        // strength of the per-player enemy curve; 0 off
@@ -89,6 +90,7 @@ struct CoopLaunch {
     std::filesystem::path k2Path; // empty unless --k2game
     std::filesystem::path executablePath;
     bool hostOnlyTransitions {false};
+    bool hostOnlyTrading {false};
     bool noPause {false};
     float pauseCooldown {0.0f};
     float enemyScaling {1.0f};
@@ -686,6 +688,9 @@ private:
     std::shared_ptr<Creature> hostSpawnGuest(HostClient &client, const Creature &leader, int index);
     void hostSyncGuest(HostClient &client, bool send);
     void hostDespawnGuest(HostClient &client);
+    // Stores: opening one is mode-agnostic (an area lookup); hostSendStore and
+    // hostStoreCommand trade against the guest's own wallet/items in Free
+    // Mode, or the shared party pool/inventory in Story Mode.
     bool hostOpenGuestStore(HostClient &client, const std::shared_ptr<Object> &merchant);
     void hostSendStore(HostClient &client, bool open);
     net::CommandReject hostStoreCommand(HostClient &client, const net::Command &command, bool &handled);

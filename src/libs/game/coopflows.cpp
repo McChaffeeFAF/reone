@@ -952,7 +952,9 @@ void CoopSession::clientShowRejection(const CommandResult &result) {
         showNotice(NoticeKind::Refusal, "The host leads conversations");
         break;
     case CommandReject::StoreUnavailable:
-        showNotice(NoticeKind::Refusal, "Guests cannot trade here yet: ask the host to open the store");
+        showNotice(NoticeKind::Refusal,
+                   freeMode() ? "Guests cannot trade here yet: ask the host to open the store"
+                              : "Only the host may trade here");
         break;
     case CommandReject::PauseDisabled:
         showNotice(NoticeKind::Refusal, "Pause is off in this session");

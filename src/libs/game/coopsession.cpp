@@ -1048,6 +1048,14 @@ void CoopSession::beforeTick() {
                         reason = CommandReject::None;
                         session = true;
                     }
+                    if (reason == CommandReject::StoreUnavailable && !freeMode() && !_config.hostOnlyTrading &&
+                        hostOpenGuestStore(client, targets.target)) {
+                        // Story Mode: any player may open a store directly
+                        // (the "host-only trading" option, off by default,
+                        // restricts it to the host).
+                        reason = CommandReject::None;
+                        session = true;
+                    }
                     if (reason == CommandReject::None && targets.use == CoopUse::Transition && _config.hostOnlyTransitions) {
                         reason = CommandReject::HostOnlyTransitions;
                     }
@@ -2723,6 +2731,7 @@ json::object CoopSession::statusJson() const {
         root["enemyScale"] = std::move(scale);
         json::object options;
         options["hostOnlyTransitions"] = _config.hostOnlyTransitions;
+        options["hostOnlyTrading"] = _config.hostOnlyTrading;
         options["noPause"] = _config.noPause;
         options["pauseCooldown"] = _config.pauseCooldown;
         options["enemyScaling"] = _config.enemyScaling;
@@ -2783,6 +2792,19 @@ json::object CoopSession::statusJson() const {
             guest["saves"] = _guestSaves;
             guest["file"] = guestPath().string();
             root["guest"] = std::move(guest);
+            json::object offer;
+            offer["kind"] = static_cast<int>(_offer.kind);
+            offer["target"] = _offer.target;
+            offer["name"] = _offer.name;
+            offer["pazaak"] = _guestPazaak;
+            offer["terminal"] = _clientTerminal;
+            offer["terminalRead"] = _terminalRead;
+            root["offer"] = std::move(offer);
+        }
+        {
+            // Stores: Free Mode (a guest's own wallet) and Story Mode (the
+            // shared party pool, "host-only trading" permitting) both open
+            // through the same StoreView.
             json::object store;
             store["id"] = _storeView.store;
             store["open"] = _storeView.open;
@@ -2796,14 +2818,6 @@ json::object CoopSession::statusJson() const {
             store["stock"] = std::move(stock);
             store["sellable"] = _storeView.sellable.size();
             root["store"] = std::move(store);
-            json::object offer;
-            offer["kind"] = static_cast<int>(_offer.kind);
-            offer["target"] = _offer.target;
-            offer["name"] = _offer.name;
-            offer["pazaak"] = _guestPazaak;
-            offer["terminal"] = _clientTerminal;
-            offer["terminalRead"] = _terminalRead;
-            root["offer"] = std::move(offer);
         }
         if (freeMode()) {
             json::array list;

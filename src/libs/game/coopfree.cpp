@@ -546,16 +546,21 @@ void CoopSession::hostSendStore(HostClient &client, bool open) {
     StoreView view;
     view.store = client.storeOpen;
     view.open = open;
+    // Free Mode: the guest's own wallet. Story Mode: the shared party pool.
     auto record = _guests.find(client.name);
-    view.credits = record != _guests.end() ? record->second.credits : 0;
+    view.credits = freeMode() ? (record != _guests.end() ? record->second.credits : 0) : _game.party().gold();
     auto store = open ? _game.getObjectById<Store>(client.storeOpen) : nullptr;
-    auto guest = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+    auto actor = hostControlledId(client) ? _game.getObjectById<Creature>(hostControlledId(client)) : nullptr;
+    // Story Mode: the actor's non-equipped items are the shared party
+    // inventory (Party::sharedInventoryReceiver), not just what this one
+    // companion happens to be carrying.
+    auto inventoryOwner = actor ? _game.party().sharedInventoryReceiver(actor) : nullptr;
     if (!view.store) {
         return;
     }
-    if (store && guest) {
+    if (store && actor && inventoryOwner) {
         StoreSession session(_game);
-        session.open(store, guest, 0, 0);
+        session.open(store, actor, 0, 0);
         for (const auto &item : store->items()) {
             auto resref = item ? itemResRef(*item) : std::string();
             if (resref.empty() || view.stock.size() >= kMaxStoreItems) {
@@ -564,7 +569,7 @@ void CoopSession::hostSendStore(HostClient &client, bool open) {
             view.stock.push_back({item->id(), resref, static_cast<uint16_t>(std::clamp(item->stackSize(), 1, 65535)),
                                   session.buyPrice(*item)});
         }
-        for (const auto &item : guest->items()) {
+        for (const auto &item : inventoryOwner->items()) {
             auto resref = item ? itemResRef(*item) : std::string();
             if (resref.empty() || !session.isSellable(*item) || view.sellable.size() >= kMaxStoreItems) {
                 continue;
@@ -588,7 +593,7 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
         handled = false;
         return CommandReject::None;
     }
-    if (!freeMode() || !client.storeOpen || command.target != client.storeOpen) {
+    if (!client.storeOpen || command.target != client.storeOpen) {
         return CommandReject::StoreClosed;
     }
     if (command.type == CommandType::StoreClose) {
@@ -596,15 +601,18 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
         client.storeOpen = 0;
         return CommandReject::None;
     }
+    bool story = !freeMode();
     auto store = _game.getObjectById<Store>(client.storeOpen);
-    auto guest = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+    auto actor = hostControlledId(client) ? _game.getObjectById<Creature>(hostControlledId(client)) : nullptr;
     auto record = _guests.find(client.name);
-    if (!store || !guest || guest->isDead() || record == _guests.end()) {
+    if (!store || !actor || actor->isDead() || (!story && record == _guests.end())) {
         return CommandReject::StoreClosed;
     }
-    auto &credits = record->second.credits;
+    // Story Mode debits/credits the shared party pool and inventory
+    // (Party::sharedInventoryReceiver); Free Mode uses the guest's own.
+    auto inventoryOwner = story ? _game.party().sharedInventoryReceiver(actor) : actor;
     StoreSession session(_game);
-    session.open(store, guest, 0, 0);
+    session.open(store, actor, 0, 0);
     auto item = _game.getObjectById<Item>(static_cast<uint32_t>(command.param));
     if (command.type == CommandType::StoreBuy) {
         const auto &stock = store->items();
@@ -615,15 +623,20 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
             return CommandReject::ItemUnavailable; // someone else bought it first
         }
         int price = session.buyPrice(*item);
+        int credits = story ? _game.party().gold() : record->second.credits;
         if (credits < price) {
             return CommandReject::NotEnoughCredits;
         }
-        credits -= price;
+        if (story) {
+            _game.party().takeGold(price);
+        } else {
+            record->second.credits -= price;
+        }
         auto bought = _game.newItemClone(*item);
         bought->setStackSize(1);
         bought->setInfinite(false);
         bought->setOwner(0);
-        guest->addItem(bought);
+        inventoryOwner->addItem(bought);
         if (!item->isInfinite()) {
             bool last = false;
             store->removeItem(item, last);
@@ -631,10 +644,10 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
                 _game.destroyRuntimeObjectGraph(item);
             }
         }
-        info("Co-op: " + client.name + " bought " + bought->tag() + " for " + std::to_string(price) + " (" + std::to_string(credits) +
-             " left)");
+        info("Co-op: " + client.name + " bought " + bought->tag() + " for " + std::to_string(price) + " (" +
+             std::to_string(credits - price) + " left)");
     } else {
-        const auto &owned = guest->items();
+        const auto &owned = inventoryOwner->items();
         if (!store->buysFromPlayer()) {
             return CommandReject::StoreClosed;
         }
@@ -648,11 +661,15 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
         sold->setOwner(0);
         store->addItem(sold);
         bool last = false;
-        guest->removeItem(item, last);
+        inventoryOwner->removeItem(item, last);
         if (last) {
             _game.destroyRuntimeObjectGraph(item);
         }
-        credits = std::min(kMaxGuestCredits, credits + price);
+        if (story) {
+            _game.party().giveGold(price);
+        } else {
+            record->second.credits = std::min(kMaxGuestCredits, record->second.credits + price);
+        }
         info("Co-op: " + client.name + " sold " + sold->tag() + " for " + std::to_string(price));
     }
     hostSendStore(client, true);
