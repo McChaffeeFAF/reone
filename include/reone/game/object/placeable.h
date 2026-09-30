@@ -96,6 +96,21 @@ public:
     void setOnClosed(std::string script) { _onClosed = std::move(script); }
     void setOnMeleeAttacked(std::string script) { _onMeleeAttacked = std::move(script); }
     void setOnEndDialogue(std::string script) { _onEndDialogue = std::move(script); }
+    void setOnUsed(std::string script) { _onUsed = std::move(script); }
+
+    /// What a click on this placeable does. A container opens. A placeable
+    /// with an OnUsed script is used (walk up, then OnUsed): its script
+    /// picks the conversation, as 234 of the 248 K1 placeables that have
+    /// both a conversation and OnUsed do (k_ptar_startconv, tar05_ffcontrol:
+    /// Mission's line or the terminal). Only without OnUsed does a click
+    /// start the placeable's own conversation.
+    enum class ClickAction {
+        OpenContainer,
+        Use,
+        Converse,
+        None
+    };
+    ClickAction clickAction() const;
 
     /**
      * A creature opened the container: the lid swings open (close2open, then
