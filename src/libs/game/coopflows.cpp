@@ -408,11 +408,42 @@ void CoopSession::onContainerOpened(const Object &container) {
     }
 }
 
+std::string CoopSession::lootModule() const {
+    auto module = _game.module();
+    return module ? boost::to_lower_copy(module->name()) : std::string();
+}
+
 void CoopSession::hostCaptureLoot(const Object &container) {
     if (_lootBaseline.count(container.id())) {
         return;
     }
     auto &entries = _lootBaseline[container.id()];
+    auto module = lootModule();
+    auto key = CoopLootLedger::key(container.tag(), container.position());
+    if (auto saved = _lootLedger.find(module, key)) {
+        // A revisit: the copy taken on the first opening, with the shared
+        // plot items pointed at this visit's objects.
+        std::set<uint32_t> used;
+        for (const auto &stored : saved->baseline) {
+            LootEntry entry;
+            entry.resref = stored.resref;
+            entry.tag = stored.tag;
+            entry.stack = stored.stack;
+            entry.plot = stored.plot;
+            entry.credits = stored.credits;
+            if (entry.plot) {
+                for (const auto &item : container.items()) {
+                    if (item && !used.count(item->id()) && boost::to_lower_copy(item->blueprintResRef()) == entry.resref) {
+                        entry.item = item->id();
+                        used.insert(entry.item);
+                        break;
+                    }
+                }
+            }
+            entries.push_back(std::move(entry));
+        }
+        return;
+    }
     for (const auto &item : container.items()) {
         if (!item || !item->isDropable()) {
             continue;
@@ -426,6 +457,11 @@ void CoopSession::hostCaptureLoot(const Object &container) {
         entry.credits = item->isCredits();
         entries.push_back(std::move(entry));
     }
+    std::vector<CoopLootLedger::Entry> lite;
+    for (const auto &entry : entries) {
+        lite.push_back({entry.resref, entry.tag, entry.stack, entry.plot, entry.credits});
+    }
+    _lootLedger.capture(module, key, lite);
 }
 
 std::vector<ContainerItem> CoopSession::hostContainerView(HostClient &client, const Object &container) {
@@ -435,10 +471,11 @@ std::vector<ContainerItem> CoopSession::hostContainerView(HostClient &client, co
     hostCaptureLoot(container);
     std::vector<ContainerItem> result;
     const auto &entries = _lootBaseline[container.id()];
-    const auto &taken = client.lootTaken[container.id()];
+    const auto module = lootModule();
+    const auto key = CoopLootLedger::key(container.tag(), container.position());
     for (size_t i = 0; i < entries.size() && result.size() < kMaxContainerItems; ++i) {
         const auto &entry = entries[i];
-        if (entry.resref.empty() || entry.resref.size() > 16 || taken.count(i)) {
+        if (entry.resref.empty() || entry.resref.size() > 16 || _lootLedger.isTaken(module, key, client.name, i)) {
             continue;
         }
         if (entry.plot) {
@@ -466,14 +503,16 @@ CommandReject CoopSession::hostGuestTake(HostClient &client, Object &container, 
         ids.push_back(static_cast<uint32_t>(param));
     }
     auto &entries = _lootBaseline[container.id()];
-    auto &taken = client.lootTaken[container.id()];
+    const auto module = lootModule();
+    const auto key = CoopLootLedger::key(container.tag(), container.position());
+    auto taken = [&](size_t index) { return _lootLedger.isTaken(module, key, client.name, index); };
     auto record = _guests.find(client.name);
     auto host = _game.party().player();
     int count = 0;
     for (uint32_t id : ids) {
         if (id >= kVirtualLoot) {
             size_t index = id - kVirtualLoot;
-            if (index >= entries.size() || taken.count(index) || entries[index].plot) {
+            if (index >= entries.size() || taken(index) || entries[index].plot) {
                 continue;
             }
             const auto &entry = entries[index];
@@ -487,7 +526,7 @@ CommandReject CoopSession::hostGuestTake(HostClient &client, Object &container, 
             } else {
                 continue;
             }
-            taken.insert(index);
+            _lootLedger.markTaken(module, key, client.name, index);
             ++count;
             continue;
         }
@@ -496,7 +535,7 @@ CommandReject CoopSession::hostGuestTake(HostClient &client, Object &container, 
         if (live == entries.end() || !host || !container.moveDropableItemTo(id, *host)) {
             continue;
         }
-        taken.insert(static_cast<size_t>(live - entries.begin()));
+        _lootLedger.markTaken(module, key, client.name, static_cast<size_t>(live - entries.begin()));
         ++count;
         if (auto creature = dynamic_cast<Creature *>(&container)) {
             creature->signalInventoryDisturbed(InventoryDisturbType::Removed, actor.id(), id);

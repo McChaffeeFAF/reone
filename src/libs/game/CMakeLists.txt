@@ -19,6 +19,7 @@ set(GAME_SOURCE_DIR ${CMAKE_SOURCE_DIR}/src/libs/game)
 set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/coopcommand.h
     ${GAME_INCLUDE_DIR}/coopflow.h
+    ${GAME_INCLUDE_DIR}/cooploot.h
     ${GAME_INCLUDE_DIR}/coopidmap.h
     ${GAME_INCLUDE_DIR}/coopreplication.h
     ${GAME_INCLUDE_DIR}/coopsession.h
@@ -690,6 +691,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/coopflow.cpp
     ${GAME_SOURCE_DIR}/coopflows.cpp
     ${GAME_SOURCE_DIR}/coopgame.cpp
+    ${GAME_SOURCE_DIR}/cooploot.cpp
     ${GAME_SOURCE_DIR}/coopidmap.cpp
     ${GAME_SOURCE_DIR}/coopreplication.cpp
     ${GAME_SOURCE_DIR}/coopsession.cpp

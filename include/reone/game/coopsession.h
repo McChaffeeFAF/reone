@@ -19,6 +19,7 @@
 #include "reone/net/transport.h"
 
 #include "coopcommand.h"
+#include "cooploot.h"
 #include "coopflow.h"
 #include "coopidmap.h"
 #include "visualeffectpresenter.h"
@@ -421,9 +422,6 @@ private:
         std::vector<uint8_t> guestSent;
         uint64_t guestSyncTick {0};
         bool levelFloorChecked {false};
-        // Free Mode: the entries of each container's loot this guest took
-        // (its own copy: design, "Containers and bodies are instanced").
-        std::map<uint32_t, std::set<size_t>> lootTaken;
         net::Offer offer;          // the prompt this guest has open, or answered with yes (Pazaak)
         bool pazaakPlaying {false};
         uint32_t terminalControl {0}; // the handed-over terminal whose session this guest runs now
@@ -518,6 +516,10 @@ private:
         bool credits {false};
     };
     std::map<uint32_t, std::vector<LootEntry>> _lootBaseline;
+    // What each guest took, per module and container, for the session: a
+    // revisit restores it (object ids change, the ledger keys by tag and place).
+    CoopLootLedger _lootLedger;
+    std::string lootModule() const;
     // Free Mode, host: each guest's character by player name, kept current
     // from its creature, so it survives transitions, drops and rejoins.
     std::map<std::string, net::GuestCharacter> _guests;
