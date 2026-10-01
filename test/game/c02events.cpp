@@ -755,3 +755,23 @@ TEST_F(C02EventsTest, rested_is_refused_with_a_hostile_creature_near) {
     EXPECT_TRUE(action->isCompleted());
     EXPECT_EQ(0, requests("c02_rested"));
 }
+
+// tar_m03ad k_ptar_puzzlebox reads GetLocked(OBJECT_SELF) on the puzzle box,
+// and k_ptar_openbox / tar03_holo* lock and unlock placeables: SetLocked and
+// GetLocked take a door or a placeable.
+TEST_F(C02EventsTest, set_and_get_locked_work_on_placeables) {
+    auto box = _game->newPlaceable();
+    box->setHasInventory(true);
+    _area->add(box);
+    script::ExecutionContext ctx;
+    auto &setLocked = _routines->get(_routines->getIndexByName("SetLocked"));
+    auto &getLocked = _routines->get(_routines->getIndexByName("GetLocked"));
+
+    setLocked.invoke({script::Variable::ofObject(box->id()), script::Variable::ofInt(1)}, ctx);
+    EXPECT_TRUE(box->isLocked());
+    EXPECT_EQ(1, getLocked.invoke({script::Variable::ofObject(box->id())}, ctx).intValue);
+
+    setLocked.invoke({script::Variable::ofObject(box->id()), script::Variable::ofInt(0)}, ctx);
+    EXPECT_FALSE(box->isLocked());
+    EXPECT_EQ(0, getLocked.invoke({script::Variable::ofObject(box->id())}, ctx).intValue);
+}

@@ -3651,10 +3651,16 @@ static Variable SetLocked(const std::vector<Variable> &args, const RoutineContex
     auto bLocked = getInt(args, 1);
 
     // Transform
-    auto target = checkDoor(oTarget);
     bool locked = static_cast<bool>(bLocked);
 
     // Execute
+    // Doors and placeables: tar03_box's puzzle, the tar_m09aa wall puzzle and
+    // the Star Forge armour container lock and unlock placeables.
+    if (oTarget && oTarget->type() == ObjectType::Placeable) {
+        std::static_pointer_cast<Placeable>(oTarget)->setLocked(locked);
+        return Variable::ofNull();
+    }
+    auto target = checkDoor(oTarget);
     target->setLocked(locked);
     return Variable::ofNull();
 }
@@ -3663,10 +3669,11 @@ static Variable GetLocked(const std::vector<Variable> &args, const RoutineContex
     // Load
     auto oTarget = getObject(args, 0, ctx);
 
-    // Transform
-    auto target = checkDoor(oTarget);
-
     // Execute
+    if (oTarget && oTarget->type() == ObjectType::Placeable) {
+        return Variable::ofInt(static_cast<int>(std::static_pointer_cast<Placeable>(oTarget)->isLocked()));
+    }
+    auto target = checkDoor(oTarget);
     return Variable::ofInt(static_cast<int>(target->isLocked()));
 }
 
