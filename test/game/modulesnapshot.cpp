@@ -1636,7 +1636,7 @@ TEST_F(SnapshotFixture, save_drops_a_party_members_action_with_no_save_form) {
 
     auto save = ModuleSnapshotBuilder(game, "module007").dropUnsaveableNpcActions().build();
     ASSERT_TRUE(save) << save.message;
-    const auto &playerRecord = save.snapshot->ifo->getList("Mod_PlayerList").front();
+    const auto playerRecord = save.snapshot->ifo->getList("Mod_PlayerList").front();
     EXPECT_TRUE(playerRecord->getList("ActionList").empty());
     EXPECT_EQ(player->actions().size(), 1u); // the live world is not touched
 }
