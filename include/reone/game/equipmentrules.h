@@ -138,6 +138,20 @@ bool transferItemAndSignalDisturbed(
     uint32_t actorId);
 
 /**
+ * The retail container "give": one item (one from a stack) leaves giver's
+ * inventory for the container's, merging into a stack there with the same tag
+ * or becoming a one-item clone. Raises the module's item-lost event and the
+ * container's inventory-disturbed event (ADDED, disturber giver). Returns the
+ * id of the item now in the container, or kObjectInvalid when giver does not
+ * hold the item.
+ */
+uint32_t giveItemToContainer(
+    Game &game,
+    Creature &giver,
+    const std::shared_ptr<Item> &item,
+    Object &container);
+
+/**
  * The module's item events for an item that moved during play from `from`
  * to `to` (either may be null): item-acquired when it came into a party
  * member's hands from outside the party, item-lost when it left the party.

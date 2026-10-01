@@ -386,6 +386,54 @@ bool transferItemAndSignalDisturbed(
     return true;
 }
 
+uint32_t giveItemToContainer(
+    Game &game,
+    Creature &giver,
+    const std::shared_ptr<Item> &item,
+    Object &container) {
+    bool last = false;
+    if (!item || !giver.removeItem(item, last)) {
+        return script::kObjectInvalid;
+    }
+
+    // Add item to the container if it does not exist.
+    uint32_t itemId = script::kObjectInvalid;
+    for (const std::shared_ptr<Item> &containerItem : container.items()) {
+        if (containerItem->tag() == item->tag()) {
+            container.addItem(containerItem);
+            itemId = containerItem->id();
+            break;
+        }
+    }
+    if (itemId == script::kObjectInvalid) {
+        // No existing item in the container. Clone the item instead of
+        // adding it directly.
+        std::shared_ptr<Item> newItem = game.newItemClone(*item);
+        newItem->setStackSize(1);
+        container.addItem(newItem);
+        itemId = newItem->id();
+    }
+    // The item left the party for the container.
+    if (auto module = game.module()) {
+        if (auto given = game.getObjectById(itemId)) {
+            module->raiseItemLost(*given, giver.id());
+        }
+    }
+    if (last) {
+        game.destroyRuntimeObjectGraph(item);
+    }
+
+    // Execute a script for every item individually, because it only
+    // supports a single InventoryDisturbItem.
+    if (auto placeable = dyn_cast<Placeable>(&container)) {
+        placeable->runOnInvDisturbed(giver.id(), InventoryDisturbType::Added, itemId);
+    }
+    if (auto creature = dyn_cast<Creature>(&container)) {
+        creature->signalInventoryDisturbed(InventoryDisturbType::Added, giver.id(), itemId);
+    }
+    return itemId;
+}
+
 namespace {
 
 // Base item 86 (baseitems.2da "Pazaak_Card"): a side-deck card. Content

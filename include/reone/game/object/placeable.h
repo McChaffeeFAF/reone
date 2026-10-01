@@ -94,6 +94,7 @@ public:
     void setLocked(bool locked) { _locked = locked; }
     void setHasInventory(bool hasInventory) { _hasInventory = hasInventory; }
     void setOnClosed(std::string script) { _onClosed = std::move(script); }
+    void setOnInvDisturbed(std::string script) { _onInvDisturbed = std::move(script); }
     void setOnMeleeAttacked(std::string script) { _onMeleeAttacked = std::move(script); }
     void setOnEndDialogue(std::string script) { _onEndDialogue = std::move(script); }
     void setOnUsed(std::string script) { _onUsed = std::move(script); }

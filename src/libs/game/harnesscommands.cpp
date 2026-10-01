@@ -40,6 +40,7 @@
 #include <boost/algorithm/string.hpp>
 #include <boost/format.hpp>
 
+#include "reone/game/equipmentrules.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/equipitem.h"
@@ -622,6 +623,43 @@ void Game::consoleTakeAll(const ConsoleArgs &args) {
     }
     _container->takeAll();
     _console.printLine("takeall: done");
+}
+
+void Game::consoleContainerGive(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() != 2 || parsed.actor) {
+        throw std::runtime_error("Usage: containergive <item resref> <container tag>");
+    }
+    auto leader = _party.getLeader();
+    if (!leader) {
+        throw std::runtime_error("containergive: no party leader");
+    }
+    const std::string &resRef = parsed.positional[0];
+    std::shared_ptr<Item> item;
+    for (auto &candidate : leader->items()) {
+        if (boost::iequals(candidate->blueprintResRef(), resRef) || boost::iequals(candidate->tag(), resRef)) {
+            item = candidate;
+            break;
+        }
+    }
+    if (!item) {
+        throw std::runtime_error("containergive: " + leader->tag() + " holds no item " + resRef);
+    }
+    std::shared_ptr<Object> container;
+    for (auto &object : getConsoleArea()->objects()) {
+        if (object->type() == ObjectType::Placeable && boost::iequals(object->tag(), parsed.positional[1])) {
+            container = object;
+            break;
+        }
+    }
+    if (!container) {
+        throw std::runtime_error("containergive: no placeable with tag " + parsed.positional[1]);
+    }
+    if (giveItemToContainer(*this, *leader, item, *container) == script::kObjectInvalid) {
+        throw std::runtime_error("containergive: could not give " + resRef);
+    }
+    _console.printLine("containergive " + item->tag() + " -> " + container->tag());
 }
 
 void Game::consoleEquipAuto(const ConsoleArgs &args) {
