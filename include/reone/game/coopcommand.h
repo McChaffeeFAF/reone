@@ -4,10 +4,12 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 
 #include "reone/net/protocol.h"
+#include "reone/resource/dialog.h"
 
 namespace reone {
 
@@ -56,6 +58,28 @@ bool coopScriptOpensScreen(Game &game, const std::string &script);
  * code, never run. Cached per dialog.
  */
 bool coopDialogOffersStoreOrMinigame(Game &game, const std::string &dialogResRef);
+
+/**
+ * Would the retail conversation reach a node isTarget accepts? Walks it as
+ * Conversation does: the first active start entry, every active reply of an
+ * entry (the player may pick any), then the first active entry after a
+ * reply. A link is active as Conversation::isLinkActive has it (Active and
+ * Active2, their Not flags and Logic); condition evaluates one Active
+ * script. No action script runs.
+ */
+bool coopDialogReaches(
+    const resource::Dialog &dialog,
+    const std::function<bool(const std::string &, const resource::Dialog::EntryReplyLink::ConditionParams &)> &condition,
+    const std::function<bool(const resource::Dialog::EntryReply &)> &isTarget);
+
+/**
+ * On the host, as the game stands now: would npc's conversation reach the
+ * node whose action script opens a store (OfferKind::Store: OpenStore) or
+ * starts Pazaak (OfferKind::Pazaak: PlayPazaak)? The Active conditions run
+ * (StartingConditional, caller the NPC); the action scripts never do.
+ * Other kinds are always reachable.
+ */
+bool coopDialogReachesOffer(Game &game, const Object &npc, net::OfferKind kind);
 
 /**
  * Check one client command against the creature that client controls.

@@ -798,7 +798,29 @@ OfferKind offerKindFromDialog(Game &game, const std::string &dialogResRef) {
     return kind;
 }
 
+std::string refusalText(const Object &npc, OfferKind kind) {
+    auto name = npc.name().empty() ? npc.tag() : npc.name();
+    return name.substr(0, 64) + (kind == OfferKind::Pazaak ? " won't play Pazaak right now" : " won't trade right now");
+}
+
 } // namespace
+
+bool CoopSession::hostDialogReaches(HostClient &client, const Object &npc, OfferKind kind) {
+    uint32_t saved = _pcSpeaker;
+    _pcSpeaker = hostControlledId(client);
+    bool reaches = coopDialogReachesOffer(_game, npc, kind);
+    _pcSpeaker = saved;
+    return reaches;
+}
+
+bool CoopSession::hostRefusesTrade(HostClient &client, const Object &merchant) {
+    if (offerKindFromDialog(_game, merchant.conversation()) != OfferKind::Store || hostDialogReaches(client, merchant, OfferKind::Store)) {
+        return false;
+    }
+    hostNotice(client, NoticeKind::Refusal, refusalText(merchant, OfferKind::Store));
+    info("Co-op: " + merchant.tag() + " won't trade with " + client.name + " right now");
+    return true;
+}
 
 bool CoopSession::hostOfferGuest(HostClient &client, const std::shared_ptr<Object> &npc) {
     if (!npc) {
@@ -807,6 +829,18 @@ bool CoopSession::hostOfferGuest(HostClient &client, const std::shared_ptr<Objec
     auto kind = offerKindFromDialog(_game, npc->conversation());
     if (kind == OfferKind::None) {
         return false;
+    }
+    if ((kind == OfferKind::Store || kind == OfferKind::Pazaak) && !hostDialogReaches(client, *npc, kind)) {
+        // The retail conversation would not get there now (a quest not done,
+        // a merchant who refuses): no prompt, a notice instead.
+        if (kind == OfferKind::Store && hostDialogReaches(client, *npc, OfferKind::Pazaak)) {
+            kind = OfferKind::Pazaak;
+        } else {
+            hostNotice(client, NoticeKind::Refusal, refusalText(*npc, kind));
+            client.offer = Offer();
+            info("Co-op: " + npc->tag() + " won't " + (kind == OfferKind::Store ? "trade" : "play Pazaak") + " with " + client.name + " right now");
+            return true;
+        }
     }
     auto record = _guests.find(client.name);
     Offer offer;

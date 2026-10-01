@@ -699,6 +699,13 @@ private:
     void hostSendGuestInventory(HostClient &client);
     void hostSendRoster();
     bool hostOfferGuest(HostClient &client, const std::shared_ptr<Object> &npc);
+    // Would npc's conversation, as things stand, reach its store (or Pazaak)
+    // node? Its Active conditions run with the client's creature as the PC
+    // speaker; its action scripts never run.
+    bool hostDialogReaches(HostClient &client, const Object &npc, net::OfferKind kind);
+    // Story Mode: a merchant whose conversation would not open its store now
+    // refuses with a notice (true) instead of opening it.
+    bool hostRefusesTrade(HostClient &client, const Object &merchant);
     net::CommandReject hostOfferCommand(HostClient &client, const net::Command &command, bool &handled);
     void clientHandleOffer(const net::Offer &offer);
     // Terminals (design, "Computer terminals")

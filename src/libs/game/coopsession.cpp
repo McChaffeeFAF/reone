@@ -1048,6 +1048,13 @@ void CoopSession::beforeTick() {
                         session = true;
                     }
                     if (reason == CommandReject::StoreUnavailable && !freeMode() && !_config.hostOnlyTrading &&
+                        targets.target && hostRefusesTrade(client, *targets.target)) {
+                        // Story Mode: the merchant's conversation would not
+                        // open the store now; the refusal notice went out.
+                        reason = CommandReject::None;
+                        session = true;
+                    }
+                    if (reason == CommandReject::StoreUnavailable && !freeMode() && !_config.hostOnlyTrading &&
                         hostOpenGuestStore(client, targets.target)) {
                         // Story Mode: any player may open a store directly
                         // (the "host-only trading" option, off by default,

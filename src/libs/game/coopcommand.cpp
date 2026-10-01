@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <set>
 
 #include <boost/algorithm/string.hpp>
@@ -20,6 +21,7 @@
 #include "reone/game/action/useskill.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/game.h"
+#include "reone/game/script/runner.h"
 #include "reone/game/location.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -41,6 +43,7 @@
 #include "reone/scene/graphs.h"
 
 using namespace reone::net;
+using reone::resource::Dialog;
 
 namespace reone {
 
@@ -574,6 +577,121 @@ bool coopDialogOffersStoreOrMinigame(Game &game, const std::string &dialogResRef
     }
     cache[key] = offers;
     return offers;
+}
+
+bool coopDialogReaches(
+    const Dialog &dialog,
+    const std::function<bool(const std::string &, const Dialog::EntryReplyLink::ConditionParams &)> &condition,
+    const std::function<bool(const Dialog::EntryReply &)> &isTarget) {
+    auto active = [&](const Dialog::EntryReplyLink &link) {
+        std::optional<bool> first;
+        std::optional<bool> second;
+        if (!link.active.empty()) {
+            first = condition(link.active, link.params) != link.notActive;
+        }
+        if (!link.active2.empty()) {
+            second = condition(link.active2, link.params2) != link.notActive2;
+        }
+        if (first && second) {
+            return link.logic == 1 ? (*first || *second) : (*first && *second);
+        }
+        return first ? *first : second ? *second : true;
+    };
+    auto firstActive = [&](const std::vector<Dialog::EntryReplyLink> &links) {
+        for (const auto &link : links) {
+            if (active(link)) {
+                return link.index >= 0 && link.index < static_cast<int>(dialog.entries.size()) ? link.index : -1;
+            }
+        }
+        return -1;
+    };
+    // Conditions are taken as fixed for the walk, so an entry seen once
+    // leads nowhere new the second time.
+    std::set<int> seen;
+    std::vector<int> pending;
+    if (int start = firstActive(dialog.startEntries); start >= 0) {
+        pending.push_back(start);
+    }
+    while (!pending.empty()) {
+        int index = pending.back();
+        pending.pop_back();
+        if (!seen.insert(index).second) {
+            continue;
+        }
+        const auto &entry = dialog.entries[index];
+        if (isTarget(entry)) {
+            return true;
+        }
+        for (const auto &link : entry.replies) {
+            if (link.index < 0 || link.index >= static_cast<int>(dialog.replies.size()) || !active(link)) {
+                continue;
+            }
+            const auto &reply = dialog.replies[link.index];
+            if (isTarget(reply)) {
+                return true;
+            }
+            if (int next = firstActive(reply.entries); next >= 0) {
+                pending.push_back(next);
+            }
+        }
+    }
+    return false;
+}
+
+bool coopDialogReachesOffer(Game &game, const Object &npc, OfferKind kind) {
+    if (kind != OfferKind::Store && kind != OfferKind::Pazaak) {
+        return true;
+    }
+    if (npc.conversation().empty()) {
+        return false;
+    }
+    int routine = game.routines().getIndexByName(kind == OfferKind::Store ? "OpenStore" : "PlayPazaak");
+    try {
+        auto dialog = game.services().resource.dialogs.get(boost::to_lower_copy(npc.conversation()));
+        if (!dialog) {
+            return false;
+        }
+        std::map<std::string, bool> opens;
+        auto scriptOpens = [&](const std::string &name) {
+            if (name.empty()) {
+                return false;
+            }
+            auto key = boost::to_lower_copy(name);
+            auto known = opens.find(key);
+            if (known != opens.end()) {
+                return known->second;
+            }
+            bool found = false;
+            if (auto program = game.services().resource.scripts.get(key)) {
+                for (const auto &instruction : program->instructions()) {
+                    if (instruction.type == script::InstructionType::ACTION && instruction.routine == routine) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            opens[key] = found;
+            return found;
+        };
+        uint32_t caller = npc.id();
+        auto condition = [&](const std::string &script, const Dialog::EntryReplyLink::ConditionParams &params) {
+            // As Conversation::evaluateCondition: the NPC is OBJECT_SELF.
+            static const script::ArgKind kParams[] {script::ArgKind::ScriptParam1, script::ArgKind::ScriptParam2,
+                                                    script::ArgKind::ScriptParam3, script::ArgKind::ScriptParam4,
+                                                    script::ArgKind::ScriptParam5};
+            std::vector<script::Argument> args;
+            args.emplace_back(script::ArgKind::Caller, script::Variable::ofObject(caller));
+            for (size_t i = 0; i < params.ints.size(); ++i) {
+                args.emplace_back(kParams[i], script::Variable::ofInt(params.ints[i]));
+            }
+            args.emplace_back(script::ArgKind::ScriptStringParam, script::Variable::ofString(params.str));
+            return game.scriptRunner().run(boost::to_lower_copy(script), args) != 0;
+        };
+        return coopDialogReaches(
+            *dialog, condition, [&](const Dialog::EntryReply &node) { return scriptOpens(node.script) || scriptOpens(node.script2); });
+    } catch (const std::exception &) {
+        return false;
+    }
 }
 
 bool coopScriptOpensScreen(Game &game, const std::string &script) {

@@ -1632,3 +1632,80 @@ TEST(CoopLootLedgerTest, what_a_guest_took_survives_leaving_and_coming_back) {
     ledger.clear();
     EXPECT_EQ(nullptr, ledger.find("end_m01aa", again));
 }
+
+namespace {
+
+Dialog::EntryReplyLink dialogLink(int index, const std::string &active = std::string()) {
+    Dialog::EntryReplyLink link;
+    link.index = index;
+    link.active = active;
+    return link;
+}
+
+} // namespace
+
+TEST(CoopDialogReaches, store_node_only_through_an_active_condition) {
+    // Entry 0 greets; reply 0 (gated by c_false) leads to entry 1, which opens
+    // the store; reply 1 (gated by c_true) leads to entry 2, which also does.
+    Dialog dialog;
+    dialog.startEntries.push_back(dialogLink(0));
+    dialog.entries.resize(3);
+    dialog.replies.resize(2);
+    dialog.entries[0].replies = {dialogLink(0, "c_false"), dialogLink(1, "c_true")};
+    dialog.replies[0].entries = {dialogLink(1)};
+    dialog.replies[1].entries = {dialogLink(2)};
+    dialog.entries[1].script = "a_openstore_false";
+    dialog.entries[2].script = "a_openstore_true";
+
+    std::vector<std::string> evaluated;
+    auto condition = [&](const std::string &script, const Dialog::EntryReplyLink::ConditionParams &) {
+        evaluated.push_back(script);
+        return script == "c_true";
+    };
+    auto opens = [](const std::string &script) {
+        return [script](const Dialog::EntryReply &node) { return node.script == script; };
+    };
+
+    // The true-gated path reaches its store node; the false-gated one does not.
+    EXPECT_TRUE(coopDialogReaches(dialog, condition, opens("a_openstore_true")));
+    EXPECT_FALSE(coopDialogReaches(dialog, condition, opens("a_openstore_false")));
+    EXPECT_THAT(evaluated, Contains(std::string("c_false")));
+
+    // Not flags and Logic as Conversation::isLinkActive: NOT c_false is active.
+    dialog.entries[0].replies[0].notActive = true;
+    EXPECT_TRUE(coopDialogReaches(dialog, condition, opens("a_openstore_false")));
+    dialog.entries[0].replies[0].notActive = false;
+    dialog.entries[0].replies[0].active2 = "c_true";
+    dialog.entries[0].replies[0].logic = 1; // OR
+    EXPECT_TRUE(coopDialogReaches(dialog, condition, opens("a_openstore_false")));
+    dialog.entries[0].replies[0].logic = 0; // AND
+    EXPECT_FALSE(coopDialogReaches(dialog, condition, opens("a_openstore_false")));
+}
+
+TEST(CoopDialogReaches, only_the_first_active_entry_is_taken) {
+    // Start entries: a refusal (active) before the store entry: the
+    // conversation shows the refusal, so the store is out of reach. A cycle
+    // back to the refusal must not loop.
+    Dialog dialog;
+    dialog.startEntries = {dialogLink(0, "c_true"), dialogLink(1)};
+    dialog.entries.resize(2);
+    dialog.replies.resize(1);
+    dialog.entries[0].replies = {dialogLink(0)};
+    dialog.replies[0].entries = {dialogLink(0)};
+    dialog.entries[1].script = "a_openstore";
+    auto condition = [](const std::string &script, const Dialog::EntryReplyLink::ConditionParams &) { return script == "c_true"; };
+    auto opens = [](const Dialog::EntryReply &node) { return node.script == "a_openstore"; };
+    EXPECT_FALSE(coopDialogReaches(dialog, condition, opens));
+
+    // Once the refusal's condition is false, the store entry is the first active one.
+    dialog.startEntries[0].active = "c_false";
+    EXPECT_TRUE(coopDialogReaches(dialog, condition, opens));
+
+    // A store opened by a reply's own action script (Script2) counts too.
+    dialog.entries[1].script.clear();
+    dialog.startEntries = {dialogLink(0)};
+    EXPECT_FALSE(coopDialogReaches(dialog, condition, opens));
+    dialog.replies[0].script2 = "a_openstore";
+    auto opensEither = [](const Dialog::EntryReply &node) { return node.script == "a_openstore" || node.script2 == "a_openstore"; };
+    EXPECT_TRUE(coopDialogReaches(dialog, condition, opensEither));
+}
