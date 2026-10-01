@@ -3242,6 +3242,45 @@ TEST(CreatureNavigation, a_locked_container_with_onused_is_used) {
     EXPECT_EQ(1, spawnRuns("k_box_used"));
 }
 
+TEST(CreatureNavigation, using_an_unreachable_placeable_gives_up) {
+    NavigationHarness harness;
+    countSpawnRuns(harness.engine, {"k_far_used"});
+    auto panel = harness.game->newPlaceable();
+    panel->setOnUsed("k_far_used");
+    panel->setPosition(glm::vec3(50.0f, 0.0f, 0.0f));
+    harness.area->add(panel);
+    auto action = harness.game->newAction<InteractObjectAction>(panel);
+    harness.pc->addAction(action);
+
+    for (int i = 0; i < 60 && !action->isCompleted(); ++i) {
+        harness.pc->update(1.0f / 60.0f);
+    }
+
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_EQ(0, spawnRuns("k_far_used"));
+}
+
+// tar_m09aa wall1-5: the walk stops short of a wall-mounted placeable's
+// origin. Close enough, it is used from where the walk gave up.
+TEST(CreatureNavigation, a_placeable_the_walk_cannot_quite_reach_is_used_from_close_by) {
+    NavigationHarness harness;
+    harness.game->initLocalServices();
+    countSpawnRuns(harness.engine, {"k_wall_used"});
+    auto wall = harness.game->newPlaceable();
+    wall->setOnUsed("k_wall_used");
+    wall->setPosition(glm::vec3(2.5f, 0.0f, 0.0f));
+    harness.area->add(wall);
+    auto action = harness.game->newAction<InteractObjectAction>(wall);
+    harness.pc->addAction(action);
+
+    for (int i = 0; i < 60 && !action->isCompleted(); ++i) {
+        harness.pc->update(1.0f / 60.0f);
+    }
+
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_EQ(1, spawnRuns("k_wall_used"));
+}
+
 TEST(CreatureNavigation, movement_restriction_does_not_outlive_the_action_queue) {
     NavigationHarness harness;
     harness.pc->setMovementRestricted(true);

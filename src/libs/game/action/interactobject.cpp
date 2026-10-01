@@ -38,7 +38,20 @@ void InteractObjectAction::execute(std::shared_ptr<Action> self, Object &actor, 
     if (auto *creature = dyn_cast<Creature>(&actor)) {
         float useDistance = creature->creaturePersonalSpace() + kUseReach;
         if (!creature->navigateTo(_placeable->position(), false, useDistance, dt)) {
-            return;
+            if (!creature->navigationFailed()) {
+                return;
+            }
+            // The walk can get no closer. Wall-mounted placeables (tar_m09aa
+            // wall1-5) have their origin beyond the walkmesh, where retail's
+            // use points are not: use it from here when close, else drop the
+            // order instead of holding the queue forever.
+            constexpr float kUnreachableUseDistance = 4.0f;
+            creature->setMovementType(Creature::MovementType::None);
+            if (creature->getSquareDistanceTo(glm::vec2(_placeable->position())) >
+                kUnreachableUseDistance * kUnreachableUseDistance) {
+                complete();
+                return;
+            }
         }
         creature->face(*_placeable);
     }
