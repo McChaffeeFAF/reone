@@ -7228,3 +7228,62 @@ TEST(Object, placeable_click_uses_onused_before_its_own_conversation) {
     EXPECT_EQ(game.newPlaceable()->clickAction(), Placeable::ClickAction::None);
 }
 
+
+TEST(CreatureScriptAnimation, dead_prone_request_resolves_and_survives_the_first_state_refresh) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+
+    auto model = makeModel("creature", {makeAnimation("cpause1"), makeAnimation("cdead")});
+    graphics::GraphicsOptions graphicsOptions;
+    scene::SceneGraph graph(
+        "test",
+        engine.sceneModule().renderPipelineFactory(),
+        graphicsOptions,
+        engine.services().graphics,
+        engine.services().audio,
+        engine.services().resource);
+    auto modelNode = graph.newModel(*model, scene::ModelUsage::Creature);
+    TestCreature creature(1, "test", game, engine.services());
+    creature.setSceneNode(modelNode);
+    creature.resumeStateDrivenAnimation();
+
+    // An infinite-duration looping request installs the clip, and the first
+    // creature update must not hand the channel back to the idle refresh.
+    scene::AnimationProperties properties;
+    properties.duration = -1.0f;
+    creature.playAnimation(AnimationType::LoopingDeadProne, properties);
+    EXPECT_EQ("cdead", modelNode->activeAnimationName());
+    creature.update(0.0f);
+    modelNode->update(0.25f);
+    ASSERT_EQ(1u, modelNode->animationChannelCount());
+    EXPECT_EQ("cdead", modelNode->activeAnimationName());
+    EXPECT_FLOAT_EQ(0.25f, modelNode->animationChannels().front().time);
+    EXPECT_TRUE(modelNode->animationChannels().front().properties.flags & scene::AnimationFlags::loop);
+}
+
+TEST(CreatureScriptAnimation, a_missing_clip_leaves_the_pending_state_refresh_intact) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+
+    auto model = makeModel("creature", {makeAnimation("cpause1")});
+    graphics::GraphicsOptions graphicsOptions;
+    scene::SceneGraph graph(
+        "test",
+        engine.sceneModule().renderPipelineFactory(),
+        graphicsOptions,
+        engine.services().graphics,
+        engine.services().audio,
+        engine.services().resource);
+    auto modelNode = graph.newModel(*model, scene::ModelUsage::Creature);
+    TestCreature creature(1, "test", game, engine.services());
+    creature.setSceneNode(modelNode);
+
+    scene::AnimationProperties properties;
+    properties.flags = scene::AnimationFlags::loop;
+    creature.playAnimation(std::string("missing"), properties);
+    creature.update(0.0f);
+    modelNode->update(0.25f);
+    EXPECT_EQ("cpause1", modelNode->activeAnimationName());
+}

@@ -2077,14 +2077,15 @@ void Creature::playAnimation(const std::string &name, AnimationProperties proper
     if (!_dead && isHeldInPose()) {
         return;
     }
-    bool fireForget = !(properties.flags & AnimationFlags::loop);
-
-    doPlayAnimation(fireForget, [&]() {
-        auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
-        if (model) {
-            model->playAnimation(name, nullptr, properties);
-        }
-    });
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    auto animation = model ? model->model().getAnimation(name) : nullptr;
+    if (animation) {
+        playAnimation(animation, std::move(properties));
+    } else if (model) {
+        // Unknown clip: only the scene node's missing-animation report runs,
+        // so a pending state refresh and the current pose stay intact.
+        model->playAnimation(name, nullptr, properties);
+    }
 }
 
 bool Creature::doPlayAnimation(bool fireForget, const std::function<void()> &callback) {
@@ -2094,13 +2095,18 @@ bool Creature::doPlayAnimation(bool fireForget, const std::function<void()> &cal
 
     callback();
 
-    if (fireForget) {
-        _animFireForget = true;
-    }
+    // An accepted explicit request owns the channel until a later state
+    // change or its own fire-and-forget completion. Do not let an older
+    // pending idle refresh (or an older clip's completion) replace it.
+    _animDirty = false;
+    _animFireForget = fireForget;
     return true;
 }
 
 bool Creature::playAnimation(const std::shared_ptr<Animation> &anim, AnimationProperties properties) {
+    if (!anim) {
+        return false;
+    }
     if (!_dead && isHeldInPose()) {
         return false;
     }
@@ -4781,6 +4787,8 @@ std::string Creature::getAnimationName(AnimationType anim) const {
         return "weld";
     case AnimationType::LoopingDead:
         return getDeadAnimation();
+    case AnimationType::LoopingDeadProne:
+        return getFirstIfCreatureModel("cdead", "dead3");
     case AnimationType::LoopingTalkInjured:
         return "talkinj";
     case AnimationType::LoopingListenInjured:
@@ -4833,7 +4841,6 @@ std::string Creature::getAnimationName(AnimationType anim) const {
     case AnimationType::LoopingGetLow:
     case AnimationType::LoopingGetMid:
     case AnimationType::LoopingPauseDrunk:
-    case AnimationType::LoopingDeadProne:
     case AnimationType::LoopingKneelTalkAngry:
     case AnimationType::LoopingKneelTalkSad:
     case AnimationType::LoopingCheckBody:
