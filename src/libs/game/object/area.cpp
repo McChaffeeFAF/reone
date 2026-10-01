@@ -1944,7 +1944,15 @@ void Area::checkTriggersIntersection(const std::shared_ptr<Object> &triggerrer, 
         if (transition && !trigger->acceptsTransitionActivator(triggerrer)) {
             continue;
         }
-        trigger->addTenant(triggerrer);
+        {
+            // The step that carried the creature in is its executing action,
+            // but OnEnter is the trigger's script, not that action's: a
+            // ClearAllActions on the creature clears the action too, as in
+            // retail, where OnEnter runs as an event after the move
+            // (k_ptar_henstr_en stops the walk to Trewin for Hester's scene).
+            Object::ForeignScriptScope foreign(*triggerrer);
+            trigger->addTenant(triggerrer);
+        }
         trigger->markDebugEntered();
 
         if (transition) {

@@ -100,6 +100,11 @@ void StartConversationAction::execute(std::shared_ptr<Action> self, Object &acto
             _ignoreStartRange ||
             creatureActor->navigateTo(_objectToConverse->position(), true, kMaxConversationDistance, dt);
 
+        if (isCancelled()) {
+            // A trigger the walk crossed cleared this action (ClearAllActions
+            // from its OnEnter): the conversation does not start.
+            return;
+        }
         if (!reached) {
             if (creatureActor->navigationFailed()) {
                 // The speaker cannot be reached: drop the request, as for a

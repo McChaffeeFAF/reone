@@ -868,3 +868,71 @@ TEST(AttackImpactTiming, melee_damage_waits_for_the_authored_impact) {
         500, game, engine.services(), *attacker, *target));
     EXPECT_LT(target->currentHitPoints(), 20);
 }
+
+namespace {
+
+// An action whose step runs a script on its actor, as a walk runs the OnEnter
+// of a trigger it crosses. The script clears the actor's actions.
+class ClearingStepAction : public game::Action {
+public:
+    ClearingStepAction(Game &game, ServicesView &services, bool foreign) :
+        game::Action(game, services, ActionType::Wait), _foreign(foreign) {}
+
+    void execute(std::shared_ptr<game::Action> self, Object &actor, float dt) override {
+        if (_foreign) {
+            Object::ForeignScriptScope scope(actor);
+            actor.clearAllActions();
+        } else {
+            actor.clearAllActions();
+        }
+    }
+
+private:
+    bool _foreign;
+};
+
+} // namespace
+
+// The action's own script (an ActionDoCommand(ClearAllActions())) keeps the
+// executing action and the continuation it hands off to.
+TEST(Action, clear_all_actions_from_the_executing_action_keeps_that_action) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto actor = game.newCreature();
+    auto step = game.newAction<ClearingStepAction>(/*foreign=*/false);
+    actor->addAction(step);
+
+    actor->update(1.0f);
+
+    ASSERT_EQ(1u, actor->actions().size());
+    EXPECT_EQ(step, actor->actions().front());
+    EXPECT_FALSE(step->isCancelled());
+}
+
+// k_ptar_henstr_en (tar_m04aa): the PC walking to Trewin crosses tar04_henstr,
+// whose OnEnter clears the PC's actions and has Hester start her scene. The
+// OnEnter is not the walk's own script, so the walk is cleared with its
+// conversation admission, and Hester's conversation can be admitted.
+TEST(Action, clear_all_actions_from_a_trigger_crossed_by_the_executing_action_clears_it) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto actor = game.newCreature();
+    auto listener = game.newCreature();
+    auto walk = game.newAction<StartConversationAction>(
+        listener, "", false, resource::ConversationType::Cinematic, false);
+    walk->admit();
+    ASSERT_TRUE(game.globalFade().dialogPending());
+    auto step = game.newAction<ClearingStepAction>(/*foreign=*/true);
+    actor->addAction(step);
+    actor->addAction(walk);
+
+    actor->update(1.0f);
+
+    EXPECT_TRUE(actor->actions().empty());
+    EXPECT_TRUE(step->isCancelled());
+    EXPECT_TRUE(walk->isCancelled());
+    EXPECT_FALSE(game.globalFade().dialogPending());
+    EXPECT_TRUE(game.globalFade().admitDialog());
+}

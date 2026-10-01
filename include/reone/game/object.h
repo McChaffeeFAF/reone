@@ -18,6 +18,7 @@
 #pragma once
 
 #include <map>
+#include <utility>
 
 #include "reone/scene/animproperties.h"
 #include "reone/scene/graph.h"
@@ -240,6 +241,24 @@ public:
     // Actions
 
     virtual void clearAllActions(bool force = false);
+
+    /**
+     * While alive, the object's executing action no longer counts as the
+     * caller of ClearAllActions: a script the action did not run itself (a
+     * trigger's OnEnter fired by the action's own step) clears it too.
+     */
+    class ForeignScriptScope {
+    public:
+        explicit ForeignScriptScope(Object &object) :
+            _object(object), _saved(std::exchange(object._executingAction, std::weak_ptr<Action>())) {}
+        ~ForeignScriptScope() { _object._executingAction = _saved; }
+        ForeignScriptScope(const ForeignScriptScope &) = delete;
+        ForeignScriptScope &operator=(const ForeignScriptScope &) = delete;
+
+    private:
+        Object &_object;
+        std::weak_ptr<Action> _saved;
+    };
 
     void addAction(std::shared_ptr<Action> action);
     void addActionOnTop(std::shared_ptr<Action> action);
