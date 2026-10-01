@@ -37,7 +37,7 @@ void StartConversationAction::admit() {
     }
     _admitted = true;
     if (!_game.isConversationActive()) {
-        _fadeDialog = _game.globalFade().admitDialog();
+        _fadeDialog = _game.globalFade().admitDialog(/*replace=*/false, _playerOrder);
     }
     if (!_fadeDialog) {
         complete();

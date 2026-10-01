@@ -682,7 +682,9 @@ void Module::onCreatureClick(const std::shared_ptr<Creature> &creature) {
             partyLeader->addAction(std::move(action));
         } else if (!creature->conversation().empty()) {
             partyLeader->clearAllActions();
-            partyLeader->addAction(_game.newAction<StartConversationAction>(creature, ""));
+            auto action = _game.newAction<StartConversationAction>(creature, "");
+            action->setPlayerOrder(true);
+            partyLeader->addAction(std::move(action));
         }
     }
 }
@@ -763,7 +765,11 @@ void Module::onPlaceableClick(const std::shared_ptr<Placeable> &placeable) {
         break;
     case Placeable::ClickAction::Converse:
         partyLeader->clearAllActions();
-        partyLeader->addAction(_game.newAction<StartConversationAction>(placeable, ""));
+        {
+            auto action = _game.newAction<StartConversationAction>(placeable, "");
+            action->setPlayerOrder(true);
+            partyLeader->addAction(std::move(action));
+        }
         break;
     case Placeable::ClickAction::None:
         if (placeable->hasInventory()) {

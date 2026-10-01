@@ -422,3 +422,27 @@ TEST(GlobalFadeGame, movie_execution_suspends_global_time_and_rebases_both_bound
 }
 
 } // namespace
+
+// tat_m17ab: the player clicks a mechanic across tat17_jorul_trig; the walk
+// crosses the trigger and k_ptat_jorul has Jorul start his scene. The
+// player's pending click-to-talk yields to the scripted conversation (retail
+// starts whichever executes first and clears the participants' actions), and
+// a scripted request still refuses a later one.
+TEST(GlobalFade, pending_player_order_yields_to_a_scripted_dialog_request) {
+    GlobalFade fade;
+    auto click = fade.admitDialog(false, /*playerOrder=*/true);
+    ASSERT_TRUE(fade.isCurrentDialog(click));
+
+    auto secondClick = fade.admitDialog(false, /*playerOrder=*/true);
+    EXPECT_FALSE(secondClick);
+    EXPECT_TRUE(fade.isCurrentDialog(click));
+
+    auto scene = fade.admitDialog();
+    ASSERT_TRUE(scene);
+    EXPECT_TRUE(fade.isCurrentDialog(scene));
+    EXPECT_FALSE(fade.isCurrentDialog(click));
+
+    EXPECT_FALSE(fade.admitDialog());
+    EXPECT_FALSE(fade.admitDialog(false, /*playerOrder=*/true));
+    EXPECT_TRUE(fade.isCurrentDialog(scene));
+}

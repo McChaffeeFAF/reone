@@ -54,7 +54,14 @@ public:
     void settleArrival(const ArrivalTicket &arrival);
     void invalidateModule();
 
-    DialogTicket admitDialog(bool replace = false);
+    /**
+     * Admit a dialog request. A pending request refuses later ones, except
+     * that a pending player order (click-to-talk still walking) yields to a
+     * scripted request: retail starts whichever conversation executes first
+     * and clears the participants' actions, so a cutscene a trigger, door or
+     * placeable starts is not lost to the player's earlier click.
+     */
+    DialogTicket admitDialog(bool replace = false, bool playerOrder = false);
     bool isCurrentDialog(const DialogTicket &dialog) const;
     void revealDialog(const DialogTicket &dialog);
     void finishDialog(const DialogTicket &dialog);
@@ -96,6 +103,7 @@ private:
     bool _locked {false};
     bool _movieOverride {false};
     bool _hasDialog {false};
+    bool _dialogPlayerOrder {false};
     std::weak_ptr<const DialogIdentity> _dialog;
     ArrivalTicket _arrival;
     bool _arrivalConsumed {false};

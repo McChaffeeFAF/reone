@@ -120,13 +120,14 @@ void GlobalFade::invalidateModule() {
     _hasDialog = false;
 }
 
-GlobalFade::DialogTicket GlobalFade::admitDialog(bool replace) {
-    if (dialogPending() && !replace) {
+GlobalFade::DialogTicket GlobalFade::admitDialog(bool replace, bool playerOrder) {
+    if (dialogPending() && !replace && (playerOrder || !_dialogPlayerOrder)) {
         return {};
     }
     auto dialog = std::make_shared<DialogIdentity>();
     _dialog = dialog;
     _hasDialog = true;
+    _dialogPlayerOrder = playerOrder;
     if (_arrival && !_arrivalConsumed) {
         _hold = true;
     }
