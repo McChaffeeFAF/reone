@@ -19,6 +19,7 @@
 #include "reone/game/scripteventqueue.h"
 #include "reone/game/object/module.h"
 
+#include "reone/game/action/interactobject.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/opendoor.h"
@@ -750,16 +751,26 @@ void Module::useTransitionDoor(const std::shared_ptr<Door> &door, const std::sha
 void Module::onPlaceableClick(const std::shared_ptr<Placeable> &placeable) {
     std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
 
-    if (placeable->hasInventory()) {
+    switch (placeable->clickAction()) {
+    case Placeable::ClickAction::OpenContainer:
         partyLeader->clearAllActions();
-        if (!placeable->isLocked()) {
-            partyLeader->addAction(_game.newAction<OpenContainerAction>(placeable));
-        }
-    } else if (!placeable->conversation().empty()) {
+        partyLeader->addAction(_game.newAction<OpenContainerAction>(placeable));
+        break;
+    case Placeable::ClickAction::Use:
+        // Walk up, then OnUsed, which may start the conversation itself.
+        partyLeader->clearAllActions();
+        partyLeader->addAction(_game.newAction<InteractObjectAction>(placeable));
+        break;
+    case Placeable::ClickAction::Converse:
         partyLeader->clearAllActions();
         partyLeader->addAction(_game.newAction<StartConversationAction>(placeable, ""));
-    } else {
-        placeable->runOnUsed(std::move(partyLeader));
+        break;
+    case Placeable::ClickAction::None:
+        if (placeable->hasInventory()) {
+            // A locked container: the click only stops what the leader did.
+            partyLeader->clearAllActions();
+        }
+        break;
     }
 }
 

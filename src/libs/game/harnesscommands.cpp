@@ -313,7 +313,7 @@ void Game::consoleMoveTo(const ConsoleArgs &args) {
         throw std::runtime_error("Usage: moveto x y [z] [run=1] [@id|tag]");
     }
     auto actor = findConsoleActor(parsed.actor);
-    getConsoleArea();
+    auto area = getConsoleArea();
 
     glm::vec3 dest(parseFloatArg(parsed.positional[0], "x"),
                    parseFloatArg(parsed.positional[1], "y"),
@@ -335,6 +335,11 @@ void Game::consoleMoveTo(const ConsoleArgs &args) {
         if (sceneGraph.testElevation(nearProbe, collision) || sceneGraph.testElevation(topProbe, collision)) {
             dest.z = collision.intersection.z;
             zSource = "walkmesh";
+        } else if (auto z = walkmeshElevationAt(area->pathfinder().uni, glm::vec2(dest), actor->position().z)) {
+            // The scene graph holds only the rooms near the camera; the
+            // pathfinder's walkmesh has them all (a far room on another level).
+            dest.z = *z;
+            zSource = "uniwalk";
         } else {
             zSource = "offmesh";
         }

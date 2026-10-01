@@ -134,6 +134,11 @@ glm::vec3 computeKeepoutForce(const Uniwalk &uni, const glm::vec3 &position);
 /// True when \p position lies over a walkable face of the unified walkmesh.
 bool isOnWalkmesh(const Uniwalk &uni, const glm::vec3 &position);
 
+/// Height of the walkable face under (x, y) that lies nearest to \p nearZ,
+/// searched over every room of the unified walkmesh (the scene graph only
+/// holds the rooms near the camera). Empty when no face lies under (x, y).
+std::optional<float> walkmeshElevationAt(const Uniwalk &uni, const glm::vec2 &xy, float nearZ);
+
 } // namespace game
 
 } // namespace reone
