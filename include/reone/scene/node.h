@@ -19,6 +19,7 @@
 
 #include "reone/graphics/aabb.h"
 
+#include "childlist.h"
 #include "types.h"
 
 namespace reone {
@@ -85,7 +86,7 @@ public:
     SceneNodeType type() const { return _type; }
     SceneNode *parent() { return _parent; }
     const SceneNode *parent() const { return _parent; }
-    const std::unordered_set<SceneNode *> &children() const { return _children; }
+    const ChildList<SceneNode> &children() const { return _children; }
     const graphics::AABB &aabb() const { return _aabb; }
     IUser *user() { return _user; }
     const IUser *user() const { return _user; }
@@ -132,7 +133,7 @@ protected:
     resource::ResourceServices &_resourceSvc;
 
     SceneNode *_parent {nullptr};
-    std::unordered_set<SceneNode *> _children;
+    ChildList<SceneNode> _children; /**< in insertion order: update and draw order must not follow pointer values */
 
     graphics::AABB _aabb;
 

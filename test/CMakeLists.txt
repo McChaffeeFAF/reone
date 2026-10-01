@@ -193,6 +193,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/resource/sourcebuckets.cpp
     ${TESTS_SOURCE_DIR}/resource/sourcelifetimes.cpp
     ${TESTS_SOURCE_DIR}/resource/strings.cpp
+    ${TESTS_SOURCE_DIR}/scene/childorder.cpp
     ${TESTS_SOURCE_DIR}/scene/emitter.cpp
     ${TESTS_SOURCE_DIR}/scene/emitterbehaviour.cpp
     ${TESTS_SOURCE_DIR}/scene/interp.cpp

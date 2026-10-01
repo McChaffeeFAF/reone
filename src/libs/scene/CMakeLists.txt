@@ -29,6 +29,7 @@ set(SCENE_HEADERS
     ${SCENE_INCLUDE_DIR}/interp.h
     ${SCENE_INCLUDE_DIR}/objectlights.h
     ${SCENE_INCLUDE_DIR}/grassproperties.h
+    ${SCENE_INCLUDE_DIR}/childlist.h
     ${SCENE_INCLUDE_DIR}/node.h
     ${SCENE_INCLUDE_DIR}/node/camera.h
     ${SCENE_INCLUDE_DIR}/node/dummy.h
