@@ -5172,7 +5172,9 @@ void Game::openContainer(const std::shared_ptr<Object> &container) {
     stopMovement();
     setRelativeMouseMode(false);
     setCursorType(CursorType::Default);
-    _container->open(container);
+    if (_container) {
+        _container->open(container);
+    }
     if (_coop) {
         _coop->onContainerOpened(*container);
     }

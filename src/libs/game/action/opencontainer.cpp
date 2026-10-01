@@ -26,11 +26,19 @@ namespace reone {
 
 namespace game {
 
-void OpenContainerAction::openAt() {
+void OpenContainerAction::openAt(Object &actor) {
     if (_onReached) {
         _onReached(_object);
-    } else {
-        _game.openContainer(_object);
+        return;
+    }
+    auto container = _object;
+    _game.openContainer(container);
+    // Retail: the container window opens, then the container's OnUsed fires
+    // with the opener as the user (ENGINE_SPEC, body bags). K1 containers
+    // carry OnUsed scripts that must run on the click: the Tusken bins'
+    // k_ptat_tuskcont, manm27aa's BroknDrd journal entry.
+    if (auto placeable = std::dynamic_pointer_cast<Placeable>(container)) {
+        placeable->runOnUsed(_game.getObjectById(actor.id()));
     }
 }
 
@@ -50,7 +58,7 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
     auto &creatureActor = cast<Creature>(actor);
     bool reached = creatureActor.navigateTo(_object->position(), true, kDefaultMaxObjectDistance, dt);
     if (reached) {
-        openAt();
+        openAt(actor);
         complete();
         return;
     }
@@ -61,7 +69,7 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
         constexpr float kUnreachableLootDistance = 4.0f;
         if (creatureActor.getSquareDistanceTo(glm::vec2(_object->position())) <=
             kUnreachableLootDistance * kUnreachableLootDistance) {
-            openAt();
+            openAt(actor);
         }
         creatureActor.setMovementType(Creature::MovementType::None);
         complete();

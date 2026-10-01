@@ -18,6 +18,7 @@
 #include "reone/game/action.h"
 #include "reone/game/action/castfakespellatobject.h"
 #include "reone/game/action/equipitem.h"
+#include "reone/game/action/interactobject.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/randomwalk.h"
 #include "reone/game/effect.h"
@@ -3214,6 +3215,31 @@ TEST(CreatureNavigation, open_container_gives_up_when_the_container_is_unreachab
     // Completed actions are removed at the start of the next update.
     harness.pc->update(1.0f / 60.0f);
     EXPECT_TRUE(harness.pc->actions().empty());
+}
+
+// tar_m03ab StrongBox / tar_m03ad tar03_box: a locked container whose OnUsed
+// answers the click (k_ptar_boxused, k_ptar_puzzlebox). A click uses it: walk
+// up, then OnUsed with the clicker as the user.
+TEST(CreatureNavigation, a_locked_container_with_onused_is_used) {
+    NavigationHarness harness;
+    harness.game->initLocalServices(); // OnUsed runs through the game's script runner
+    countSpawnRuns(harness.engine, {"k_box_used"});
+    auto box = harness.game->newPlaceable();
+    box->setHasInventory(true);
+    box->setLocked(true);
+    box->setOnUsed("k_box_used");
+    box->setPosition(harness.pc->position());
+    harness.area->add(box);
+    ASSERT_EQ(Placeable::ClickAction::Use, box->clickAction());
+    auto action = harness.game->newAction<InteractObjectAction>(box);
+    harness.pc->addAction(action);
+
+    for (int i = 0; i < 10 && !action->isCompleted(); ++i) {
+        harness.pc->update(1.0f / 60.0f);
+    }
+
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_EQ(1, spawnRuns("k_box_used"));
 }
 
 TEST(CreatureNavigation, movement_restriction_does_not_outlive_the_action_queue) {

@@ -368,7 +368,13 @@ void Placeable::onOpen(uint32_t triggererId) {
 
 Placeable::ClickAction Placeable::clickAction() const {
     if (_hasInventory) {
-        return isLocked() ? ClickAction::None : ClickAction::OpenContainer;
+        if (!isLocked()) {
+            return ClickAction::OpenContainer;
+        }
+        // A locked container with OnUsed is still used: its script answers
+        // the click (tar03_box's k_ptar_puzzlebox starts the puzzle, the
+        // spice crates' k_pebn_spice barks or talks).
+        return _onUsed.empty() ? ClickAction::None : ClickAction::Use;
     }
     if (!_onUsed.empty()) {
         return ClickAction::Use;

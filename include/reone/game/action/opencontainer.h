@@ -54,7 +54,7 @@ private:
     std::shared_ptr<Object> _object;
     ReachedHandler _onReached;
 
-    void openAt();
+    void openAt(Object &actor);
 };
 
 } // namespace game

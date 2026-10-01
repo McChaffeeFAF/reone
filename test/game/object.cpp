@@ -27,6 +27,7 @@
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetoobject.h"
 #include "reone/game/action/movetopoint.h"
+#include "reone/game/action/opencontainer.h"
 #include "reone/game/action/opendoor.h"
 #include "reone/game/action/startconversation.h"
 #include "reone/game/action/unlockobject.h"
@@ -7167,7 +7168,13 @@ TEST(Object, placeable_click_uses_onused_before_its_own_conversation) {
     chest->setOnUsed("k_something");
     EXPECT_EQ(chest->clickAction(), Placeable::ClickAction::OpenContainer);
     chest->setLocked(true);
-    EXPECT_EQ(chest->clickAction(), Placeable::ClickAction::None);
+    // A locked container is still used when it has OnUsed (tar03_box).
+    EXPECT_EQ(chest->clickAction(), Placeable::ClickAction::Use);
+    auto lockedChest = game.newPlaceable();
+    lockedChest->setHasInventory(true);
+    lockedChest->setLocked(true);
+    EXPECT_EQ(lockedChest->clickAction(), Placeable::ClickAction::None);
 
     EXPECT_EQ(game.newPlaceable()->clickAction(), Placeable::ClickAction::None);
 }
+
