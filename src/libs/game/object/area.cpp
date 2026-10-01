@@ -1787,6 +1787,27 @@ bool Area::hasLineOfSight(const Creature &subject, const Object &object) const {
     return true;
 }
 
+Door *Area::closedDoorOnLineOfSight(const Creature &subject, const Object &object) const {
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+
+    glm::vec3 origin(subject.position());
+    origin.z += kLineOfSightHeight;
+
+    glm::vec3 dest(object.position());
+    dest.z += kLineOfSightHeight;
+
+    Collision collision;
+    if (!sceneGraph.testLineOfSight(origin, dest, collision)) {
+        return nullptr;
+    }
+    auto *door = dynamic_cast<Door *>(collision.user);
+    if (!door || door == &object || door->isOpen() ||
+        subject.getSquareDistanceTo(object) < glm::distance2(origin, collision.intersection)) {
+        return nullptr;
+    }
+    return door;
+}
+
 void Area::runSpawnScripts() {
     for (auto &creature : _objectsByType[ObjectType::Creature]) {
         static_cast<Creature &>(*creature).runSpawnScript();

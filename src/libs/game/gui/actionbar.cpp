@@ -217,7 +217,11 @@ void ActionBar::update() {
             sharedAttrs = &holder->itemAttributes();
         }
     }
-    const ItemAttributes &itemAttrs = sharedAttrs ? *sharedAttrs : leader->itemAttributes();
+    // Otherwise a companion the player controls has its own items and the
+    // party's: K1 has one party inventory, held by the player character.
+    auto usable = [&](ItemAttributes::Kind kind) {
+        return sharedAttrs ? sharedAttrs->spells(kind) : _game.party().usableItemSpells(*leader, kind);
+    };
 
     for (size_t i = 0; i < _slots.size(); ++i) {
         Slot &guiSlot = _slots[i];
@@ -243,7 +247,7 @@ void ActionBar::update() {
         }
         case 1: {
             // Healing items: medpacks, stimulants.
-            for (const auto &[item, spell] : itemAttrs.healingSpells()) {
+            for (const auto &[item, spell] : usable(ItemAttributes::Kind::Healing)) {
                 slot.actions.push_back(ContextAction(item, spell));
             }
 
@@ -251,7 +255,7 @@ void ActionBar::update() {
         }
         case 2: {
             // Defensive items: shields.
-            for (const auto &[item, spell] : itemAttrs.defensiveSpells()) {
+            for (const auto &[item, spell] : usable(ItemAttributes::Kind::Defensive)) {
                 slot.actions.push_back(ContextAction(item, spell));
             }
             break;

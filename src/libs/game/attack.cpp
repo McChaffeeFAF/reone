@@ -1512,6 +1512,8 @@ void AttackSchedule::startMelee(int latestImpactMilliseconds) {
 }
 
 static constexpr float kLineOfFireCloseInDistance = 2.0f;
+// How near the attacker comes to a shut door between it and its target to open it.
+static constexpr float kDoorOpenDistance = 2.0f;
 
 bool navigateToAttackTarget(Game &game, Creature &attacker, Object &target, float dt, bool &reachedOnce, bool *doorApproach) {
     if (reachedOnce) {
@@ -1528,7 +1530,47 @@ bool navigateToAttackTarget(Game &game, Creature &attacker, Object &target, floa
         return true;
     }
 
-    if (!attacker.navigateTo(target.position(), true, attacker.getAttackRange(), dt)) {
+    auto module = game.module();
+    auto area = module ? module->area() : nullptr;
+    float range = attacker.getAttackRange();
+
+    // A shut door between the two stops blows and bolts alike. In range, the
+    // attacker opens an unlocked one, as a player's click on it and the AI's
+    // OnBlocked (k_ai_master: DoDoorAction) do, and attacks once it stands
+    // open; behind a locked one the target is out of reach. Before, the
+    // close-in rule below let an attack land through a shut door (the
+    // tar_m10aa patrol droids, shot through ptar_secdoor from 2 m). Tested
+    // before the walk to the target: that walk ends (and drops its path) at
+    // once in range, which would undo the walk to the door every frame.
+    Door *door = nullptr;
+    if (area && attacker.getSquareDistanceTo(target) <= range * range) {
+        door = area->closedDoorOnLineOfSight(attacker, target);
+    }
+    if (door) {
+        if (door->isLocked() || door->isStatic()) {
+            return false;
+        }
+        // Walk to where the door is used from, on the ground at the
+        // attacker's level: the use point's own height can lie off the
+        // walkmesh (ptar_highdoor in tar_m05aa, 0.2 m low), and a walk there
+        // plans no path and never starts.
+        glm::vec3 use = doorApproachPoint(game, *door, attacker);
+        if (auto z = walkmeshElevationAt(area->pathfinder().uni, glm::vec2(use), attacker.position().z)) {
+            use.z = *z;
+        }
+        if (!attacker.navigateTo(use, true, 0.5f, dt) &&
+            attacker.getSquareDistanceTo(glm::vec2(door->position())) > kDoorOpenDistance * kDoorOpenDistance) {
+            return false;
+        }
+        if (!door->isOpening()) {
+            attacker.face(*door);
+            door->open();
+            door->onOpen(attacker.id());
+        }
+        return false;
+    }
+
+    if (!attacker.navigateTo(target.position(), true, range, dt)) {
         return false;
     }
 
@@ -1536,8 +1578,6 @@ bool navigateToAttackTarget(Game &game, Creature &attacker, Object &target, floa
     // closes in until it has a clear line of fire. Close up it attacks anyway,
     // so an attack can never wait forever on the sight test.
     if (isRangedWieldType(attacker.getWieldType())) {
-        auto module = game.module();
-        auto area = module ? module->area() : nullptr;
         if (area && !area->hasLineOfSight(attacker, target) &&
             !attacker.navigateTo(target.position(), true, kLineOfFireCloseInDistance, dt)) {
             return false;

@@ -1020,8 +1020,8 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
                 actions.push_back(ContextAction(feat));
             }
 
-            auto &itemAttrs = _game.party().getLeader()->itemAttributes();
-            for (const auto &[item, spell] : itemAttrs.attackingSpells()) {
+            // The leader's own items and, for a companion, the party's.
+            for (const auto &[item, spell] : _game.party().usableItemSpells(*leader, ItemAttributes::Kind::Attacking)) {
                 actions.push_back(ContextAction(item, spell));
             }
         }
