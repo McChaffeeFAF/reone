@@ -1512,6 +1512,8 @@ void AttackSchedule::startMelee(int latestImpactMilliseconds) {
 }
 
 static constexpr float kLineOfFireCloseInDistance = 2.0f;
+// How near the attacker comes to a shut door between it and its target to open it.
+static constexpr float kDoorOpenDistance = 2.0f;
 
 bool navigateToAttackTarget(Game &game, Creature &attacker, Object &target, float dt, bool &reachedOnce, bool *doorApproach) {
     if (reachedOnce) {
@@ -1532,12 +1534,36 @@ bool navigateToAttackTarget(Game &game, Creature &attacker, Object &target, floa
         return false;
     }
 
+    auto module = game.module();
+    auto area = module ? module->area() : nullptr;
+
+    // A shut door between the two stops blows and bolts alike. In range, the
+    // attacker opens an unlocked one, as a player's click on it and the AI's
+    // OnBlocked (k_ai_master: DoDoorAction) do, and attacks once it stands
+    // open; behind a locked one the target is out of reach. Before, the
+    // close-in rule below let an attack land through a shut door (the
+    // tar_m10aa patrol droids, shot through ptar_secdoor from 2 m).
+    if (Door *door = area ? area->closedDoorOnLineOfSight(attacker, target) : nullptr) {
+        if (door->isLocked() || door->isStatic()) {
+            return false;
+        }
+        bool useApproachPoint = false;
+        if (!approachDoor(game, attacker, *door, doorApproach ? *doorApproach : useApproachPoint,
+                          kDoorOpenDistance, dt)) {
+            return false;
+        }
+        if (!door->isOpening()) {
+            attacker.face(*door);
+            door->open();
+            door->onOpen(attacker.id());
+        }
+        return false;
+    }
+
     // In range is not enough for a ranged attacker: with a wall in the way it
     // closes in until it has a clear line of fire. Close up it attacks anyway,
     // so an attack can never wait forever on the sight test.
     if (isRangedWieldType(attacker.getWieldType())) {
-        auto module = game.module();
-        auto area = module ? module->area() : nullptr;
         if (area && !area->hasLineOfSight(attacker, target) &&
             !attacker.navigateTo(target.position(), true, kLineOfFireCloseInDistance, dt)) {
             return false;

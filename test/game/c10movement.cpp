@@ -24,6 +24,7 @@
 
 #include "../fixtures/engine.h"
 
+#include "reone/game/action/attackobject.h"
 #include "reone/game/action/follow.h"
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/movetolocation.h"
@@ -32,6 +33,7 @@
 #include "reone/game/location.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/object/door.h"
 #include "reone/game/party.h"
 #include "reone/game/pathfinder.h"
 #include "reone/graphics/walkmesh.h"
@@ -584,3 +586,71 @@ TEST(C10FriendlyCollision, option_off_lets_the_leader_walk_through_a_companion) 
 }
 
 } // namespace
+
+// --- 7. A shut door between attacker and target --------------------------------
+
+namespace {
+
+// The sight line from anywhere meets door first while it is shut.
+void blockSightWith(MovementHarness &harness, const std::shared_ptr<Door> &door) {
+    ON_CALL(harness.sceneGraph, testLineOfSight(_, _, _))
+        .WillByDefault(Invoke([door](const glm::vec3 &origin, const glm::vec3 &dest, scene::Collision &collision) {
+            if (door->isOpen()) {
+                return false;
+            }
+            collision.user = door.get();
+            collision.intersection = 0.5f * (origin + dest);
+            return true;
+        }));
+}
+
+} // namespace
+
+// Blows do not pass a shut door: in range, the attacker opens an unlocked
+// one first (as the OnBlocked AI and a player's click do) and the target
+// takes no damage while the door is shut. Before, the close-in rule let the
+// attack land through it (tar_m10aa, patrol droids behind ptar_secdoor).
+TEST(C10DoorBetween, an_attacker_opens_an_unlocked_door_before_it_attacks) {
+    MovementHarness harness;
+    auto target = harness.spawn(glm::vec3(1.5f, 0.0f, 0.0f));
+    target->setFaction(Faction::Hostile1);
+    target->setMaxHitPoints(40);
+    target->setCurrentHitPoints(40);
+    auto door = harness.game->newDoor();
+    door->setPosition(glm::vec3(0.75f, 0.0f, 0.0f));
+    harness.area->add(door);
+    blockSightWith(harness, door);
+    int hp = target->currentHitPoints();
+
+    auto action = harness.game->newAction<AttackObjectAction>(target);
+    harness.pc->addAction(action);
+    for (int tick = 0; tick < 30 && !door->isOpening() && !door->isOpen(); ++tick) {
+        harness.pc->update(kTick);
+        harness.game->combat().update(kTick);
+    }
+    EXPECT_TRUE(door->isOpening() || door->isOpen());
+    EXPECT_EQ(hp, target->currentHitPoints());
+}
+
+TEST(C10DoorBetween, no_attack_lands_through_a_locked_door) {
+    MovementHarness harness;
+    auto target = harness.spawn(glm::vec3(1.5f, 0.0f, 0.0f));
+    target->setFaction(Faction::Hostile1);
+    target->setMaxHitPoints(40);
+    target->setCurrentHitPoints(40);
+    auto door = harness.game->newDoor();
+    door->setPosition(glm::vec3(0.75f, 0.0f, 0.0f));
+    door->setLocked(true);
+    harness.area->add(door);
+    blockSightWith(harness, door);
+    int hp = target->currentHitPoints();
+
+    auto action = harness.game->newAction<AttackObjectAction>(target);
+    harness.pc->addAction(action);
+    for (int tick = 0; tick < 30 * 12; ++tick) {
+        harness.pc->update(kTick);
+        harness.game->combat().update(kTick);
+    }
+    EXPECT_FALSE(door->isOpening() || door->isOpen());
+    EXPECT_EQ(hp, target->currentHitPoints());
+}

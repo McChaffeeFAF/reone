@@ -49,6 +49,7 @@ namespace game {
 const float kHeartbeatInterval = 6.0f;
 
 class Creature;
+class Door;
 class Location;
 class Object;
 class Room;
@@ -268,6 +269,8 @@ public:
     bool isObjectSeen(const Creature &subject, const Object &object) const;
     // Geometry only: nothing in the room geometry between the two at eye height.
     bool hasLineOfSight(const Creature &subject, const Object &object) const;
+    /** The shut door the sight line from subject to object meets first, if that is what blocks it. */
+    Door *closedDoorOnLineOfSight(const Creature &subject, const Object &object) const;
     void refreshPerceptionFor(Creature &creature);
 
     ObjectList &getObjectsByType(ObjectType type);
