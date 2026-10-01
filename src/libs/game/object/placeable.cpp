@@ -27,6 +27,7 @@
 
 #include "reone/game/combatsounds.h"
 #include "reone/game/di/services.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/module.h"
@@ -360,6 +361,9 @@ void Placeable::onOpen(uint32_t triggererId) {
     if (_onOpen.empty()) {
         return;
     }
+    if (auto *coop = _game.coop()) {
+        triggererId = coop->scriptActor(triggererId); // a player's creature counts as the PC
+    }
     _game.scriptRunner().run(
         _onOpen,
         {{script::ArgKind::Caller, Variable::ofObject(_id)},
@@ -394,8 +398,11 @@ void Placeable::runOnUsed(std::shared_ptr<Object> usedBy) {
     args.emplace_back(script::ArgKind::Caller, Variable::ofObject(_id));
 
     if (usedBy) {
-        args.emplace_back(script::ArgKind::LastUsedBy,
-                          Variable::ofObject(usedBy->id()));
+        uint32_t user = usedBy->id();
+        if (auto *coop = _game.coop()) {
+            user = coop->scriptActor(user); // a player's creature counts as the PC
+        }
+        args.emplace_back(script::ArgKind::LastUsedBy, Variable::ofObject(user));
     }
 
     _game.scriptRunner().run(_onUsed, args);

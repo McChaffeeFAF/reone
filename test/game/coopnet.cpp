@@ -1591,6 +1591,22 @@ TEST_F(CoopStandInSessionTest, a_player_s_creature_counts_as_the_pc_for_door_and
     EXPECT_EQ(_player->id(), _session->scriptActor(_trask->id()));
     EXPECT_EQ(_sith->id(), _session->scriptActor(_sith->id())) << "anyone else is themselves";
     EXPECT_EQ(_player->id(), _session->scriptActor(_player->id()));
+
+    // Every event that hands a script a clicker or user goes through the same
+    // mapping: door and trigger OnClick, placeable OnUsed and OnOpen. The
+    // scripts do not exist here, so the runs are no-ops that must not throw.
+    auto door = _game->newDoor();
+    door->setOnClick("k_missing_click");
+    EXPECT_NO_THROW(door->runClickScript(_trask->id()));
+    auto trigger = _game->newTrigger();
+    trigger->setOnClick("k_missing_click");
+    EXPECT_NO_THROW(trigger->runClickScript(_trask->id()));
+    auto box = _game->newPlaceable();
+    box->setOnUsed("k_missing_used");
+    EXPECT_NO_THROW(box->runOnUsed(_trask));
+    EXPECT_NO_THROW(box->onOpen(_trask->id()));
+    EXPECT_EQ(_player->id(), _session->scriptActor(_trask->id())) << "clicker, user and opener all read as the PC";
+    EXPECT_NE(_trask->id(), _session->scriptActor(_trask->id())) << "traps pass the real creature and skip the mapping";
 }
 
 TEST(CoopLootLedgerTest, what_a_guest_took_survives_leaving_and_coming_back) {

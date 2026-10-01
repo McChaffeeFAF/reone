@@ -266,6 +266,9 @@ void Trigger::runClickScript(uint32_t clickerId) {
     if (_onClick.empty()) {
         return;
     }
+    if (auto *coop = _game.coop()) {
+        clickerId = coop->scriptActor(clickerId); // a player's creature counts as the PC
+    }
     _game.scriptRunner().run(
         _onClick,
         {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
