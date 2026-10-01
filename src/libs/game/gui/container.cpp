@@ -23,6 +23,7 @@
 #include "reone/system/exception/validation.h"
 
 #include "reone/game/di/services.h"
+#include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/object/creature.h"
@@ -270,34 +271,7 @@ void ContainerGUI::onItemDoubleClick(const std::string &tag) {
         return;
     }
 
-    bool last = false;
-    player->removeItem(item, last);
-
-    // Add item to the container if it does not exist.
-    uint32_t itemId = script::kObjectInvalid;
-    for (const std::shared_ptr<Item> &containerItem : container->items()) {
-        if (containerItem->tag() == item->tag()) {
-            container->addItem(containerItem);
-            itemId = containerItem->id();
-        }
-    }
-    if (itemId == script::kObjectInvalid) {
-        // No existing item in the container. Clone the item instead of
-        // adding it directly.
-        std::shared_ptr<Item> newItem = _game.newItemClone(*item);
-        newItem->setStackSize(1);
-        container->addItem(newItem);
-        itemId = newItem->id();
-    }
-    // The item left the party for the container.
-    if (auto module = _game.module()) {
-        if (auto given = _game.getObjectById(itemId)) {
-            module->raiseItemLost(*given, player->id());
-        }
-    }
-    if (last) {
-        _game.destroyRuntimeObjectGraph(item);
-    }
+    giveItemToContainer(_game, *player, item, *container);
 
     // Repopulate the list after the number of items changes.
     int offset = _controls.LB_ITEMS->getItemOffset();
@@ -305,16 +279,6 @@ void ContainerGUI::onItemDoubleClick(const std::string &tag) {
 
     // Try to keep scroll offset the same.
     _controls.LB_ITEMS->setItemOffset(offset);
-
-    // Execute a script for every item individually, because it only
-    // supports a single InventoryDisturbItem.
-    auto placeable = dyn_cast<Placeable>(container);
-    if (placeable) {
-        placeable->runOnInvDisturbed(player->id(), InventoryDisturbType::Added, itemId);
-    }
-    if (auto creature = dyn_cast<Creature>(container)) {
-        creature->signalInventoryDisturbed(InventoryDisturbType::Added, player->id(), itemId);
-    }
 }
 
 } // namespace game

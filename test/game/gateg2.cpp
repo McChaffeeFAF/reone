@@ -32,6 +32,7 @@
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
+#include "reone/game/object/placeable.h"
 #include "reone/game/party.h"
 #include "reone/game/script/routines.h"
 #include "reone/resource/dialog.h"
@@ -295,6 +296,49 @@ TEST_F(GateG2Test, disturbed_give_item_action_reports_added_to_the_receiver) {
     EXPECT_EQ(static_cast<int>(InventoryDisturbType::Added), receiver->getLocalNumber(kLocalThird));
     // The giver moved its own item: nothing disturbed it.
     EXPECT_EQ(0, requests("g2_giver_disturbed"));
+}
+
+TEST_F(GateG2Test, container_give_moves_one_of_a_stack_and_disturbs_the_container) {
+    auto leader = addCreature("leader");
+    auto crate = _game->newPlaceable();
+    crate->setTag("crate");
+    _area->add(crate);
+    crate->setOnInvDisturbed("g2_crate_disturbed");
+    auto item = addItemTo(*leader, "thing");
+    item->setStackSize(3);
+    probe("g2_crate_disturbed", {{"GetLastDisturbed", leader->id(), kLocalFirst},
+                                 {"GetInventoryDisturbType", std::nullopt, kLocalThird}});
+
+    uint32_t given = giveItemToContainer(*_game, *leader, item, *crate);
+
+    ASSERT_NE(script::kObjectInvalid, given);
+    EXPECT_EQ(2, item->stackSize());
+    ASSERT_EQ(1u, crate->items().size());
+    EXPECT_EQ(given, crate->items()[0]->id());
+    EXPECT_EQ(1, crate->items()[0]->stackSize());
+    EXPECT_EQ(1, requests("g2_crate_disturbed"));
+    EXPECT_EQ(1, crate->getLocalNumber(kLocalFirst));
+    EXPECT_EQ(static_cast<int>(InventoryDisturbType::Added), crate->getLocalNumber(kLocalThird));
+
+    // A second give merges into the crate's stack; the last one empties the giver.
+    giveItemToContainer(*_game, *leader, item, *crate);
+    giveItemToContainer(*_game, *leader, item, *crate);
+    EXPECT_TRUE(leader->items().empty());
+    ASSERT_EQ(1u, crate->items().size());
+    EXPECT_EQ(3, crate->items()[0]->stackSize());
+    EXPECT_EQ(3, requests("g2_crate_disturbed"));
+}
+
+TEST_F(GateG2Test, container_give_refuses_an_item_the_giver_does_not_hold) {
+    auto leader = addCreature("leader");
+    auto other = addCreature("other");
+    auto crate = _game->newPlaceable();
+    _area->add(crate);
+    auto item = addItemTo(*other, "thing");
+
+    EXPECT_EQ(script::kObjectInvalid, giveItemToContainer(*_game, *leader, item, *crate));
+    EXPECT_TRUE(crate->items().empty());
+    EXPECT_EQ(1u, other->items().size());
 }
 
 TEST_F(GateG2Test, disturbed_is_not_raised_by_the_owner_moving_its_own_item) {
