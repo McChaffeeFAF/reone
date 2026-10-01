@@ -4298,6 +4298,56 @@ TEST(AreaReputationSearch, treats_the_creature_being_searched_around_as_the_sour
 
 namespace {
 
+struct NearestAliveFixture {
+    TestEngine &engine;
+    StubConsole console;
+    Game game;
+    std::shared_ptr<Area> area;
+    std::shared_ptr<Creature> searching, deadNear, liveFar;
+
+    NearestAliveFixture() :
+        engine(testEngine()),
+        game(GameID::KotOR, "", engine.options(), engine.services(), console) {
+        testSceneGraph(engine);
+        area = game.newArea();
+        searching = game.newCreature();
+        searching->setPosition(glm::vec3(0.0f));
+        deadNear = game.newCreature();
+        deadNear->setPosition(glm::vec3(1.0f, 0.0f, 0.0f));
+        deadNear->setCurrentHitPoints(0);
+        liveFar = game.newCreature();
+        liveFar->setPosition(glm::vec3(5.0f, 0.0f, 0.0f));
+        area->add(deadNear);
+        area->add(liveFar);
+        auto &reputes = static_cast<MockReputes &>(engine.services().game.reputes);
+        ON_CALL(reputes, getIsNeutral(_, _)).WillByDefault(Return(true));
+    }
+};
+
+} // namespace
+
+TEST(AreaNearestCreature, skips_dead_creatures_for_neutral_reputation_search) {
+    NearestAliveFixture f;
+    ASSERT_TRUE(f.deadNear->isDead());
+    Area::SearchCriteriaList criterias {
+        {CreatureType::Reputation, static_cast<int>(ReputationType::Neutral)}};
+    EXPECT_EQ(f.liveFar, f.area->getNearestCreature(f.searching, criterias));
+}
+
+TEST(AreaNearestCreature, skips_dead_creatures_for_non_reputation_search) {
+    NearestAliveFixture f;
+    Area::SearchCriteriaList criterias {{CreatureType::PlayerChar, 0}};
+    EXPECT_EQ(f.liveFar, f.area->getNearestCreature(f.searching, criterias));
+}
+
+TEST(AreaNearestCreature, returns_dead_creatures_when_is_alive_is_false) {
+    NearestAliveFixture f;
+    Area::SearchCriteriaList criterias {{CreatureType::IsAlive, 0}};
+    EXPECT_EQ(f.deadNear, f.area->getNearestCreature(f.searching, criterias));
+}
+
+namespace {
+
 // Script execution counts, keyed by resref. Static so the stub registered on the
 // shared scripts mock stays valid past the test that installed it.
 std::map<std::string, int> &scriptRunCounts() {

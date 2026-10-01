@@ -2225,10 +2225,7 @@ static bool matchesReputation(const Creature &candidate, const Object *target,
     case ReputationType::Friend:
         return reputes.getIsFriend(searching, candidate);
     case ReputationType::Enemy: {
-        // Do not consider dead enemies as enemies. Scripts use
-        // GetNearestCreature to find a new target, and targeting dead bodies is
-        // a poor tactic.
-        return !candidate.isDead() && reputes.getIsEnemy(searching, candidate);
+        return reputes.getIsEnemy(searching, candidate);
     }
     case ReputationType::Neutral:
         return reputes.getIsNeutral(searching, candidate);
@@ -2274,6 +2271,19 @@ bool Area::matchesCriterias(const Creature &creature, const SearchCriteriaList &
     }
 
     Creature &targetCreature = *std::static_pointer_cast<Creature>(target);
+
+    // Retail skips dead creatures for every search unless the criteria
+    // explicitly ask for CREATURE_TYPE_IS_ALIVE with FALSE (then only dead
+    // ones match). Scripts use GetNearestCreature to find live targets.
+    bool wantDead = false;
+    for (auto &criteria : criterias) {
+        if (criteria.first == CreatureType::IsAlive) {
+            wantDead = criteria.second == 0;
+        }
+    }
+    if (creature.isDead() != wantDead) {
+        return false;
+    }
 
     for (auto &criteria : criterias) {
         switch (criteria.first) {
