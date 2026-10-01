@@ -38,6 +38,8 @@
 #include "reone/game/pathfinder.h"
 #include "reone/graphics/walkmesh.h"
 #include "reone/resource/2da.h"
+#include "reone/resource/gff.h"
+#include "reone/game/object/item.h"
 #include "reone/scene/collision.h"
 #include "reone/system/randomutil.h"
 
@@ -653,4 +655,63 @@ TEST(C10DoorBetween, no_attack_lands_through_a_locked_door) {
     }
     EXPECT_FALSE(door->isOpening() || door->isOpen());
     EXPECT_EQ(hp, target->currentHitPoints());
+}
+
+namespace {
+
+constexpr int kDoorTestPistol = 12;
+
+std::shared_ptr<resource::TwoDA> pistolBaseItems() {
+    resource::TwoDA::Builder builder;
+    builder.columns({"maxattackrange", "crithitmult", "critthreat", "damageflags", "dietoroll",
+                     "equipableslots", "itemclass", "numdice", "weapontype", "weaponwield",
+                     "ammunitiontype", "bodyvar"});
+    for (int i = 0; i <= kDoorTestPistol; ++i) {
+        if (i == kDoorTestPistol) {
+            builder.row({"23", "2", "2", "2", "6", "48", "w_blstrpstl", "1", "4", "4", "-1", ""});
+        } else {
+            builder.row({"", "", "", "", "", "", "", "", "", "", "", ""});
+        }
+    }
+    return std::shared_ptr<resource::TwoDA>(builder.build());
+}
+
+} // namespace
+
+// A ranged attacker in range with a shut door well ahead walks to the door
+// and opens it. Before, the walk to the target ended at once (in range) and
+// dropped the path each frame, so the attacker never moved (tar_m05aa:
+// Carth stood for 2500 ticks with the Gamorrean raid behind ptar_highdoor).
+TEST(C10DoorBetween, a_ranged_attacker_walks_to_a_door_ahead_and_opens_it) {
+    MovementHarness harness;
+    ON_CALL(harness.engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(pistolBaseItems()));
+    auto gff = resource::Gff::Builder()
+                   .field(resource::Gff::Field::newCExoString("Tag", "pistol"))
+                   .field(resource::Gff::Field::newInt("BaseItem", kDoorTestPistol))
+                   .field(resource::Gff::Field::newWord("StackSize", 1))
+                   .build();
+    auto pistol = harness.game->newItem();
+    pistol->deserialize(*gff, SerializedIdentityContext::templateResource());
+    ASSERT_TRUE(harness.pc->equip(InventorySlots::rightWeapon, pistol));
+    ASSERT_GT(harness.pc->getAttackRange(), 10.0f);
+
+    auto target = harness.spawn(glm::vec3(10.0f, 0.0f, 0.0f));
+    target->setFaction(Faction::Hostile1);
+    target->setMaxHitPoints(40);
+    target->setCurrentHitPoints(40);
+    auto door = harness.game->newDoor();
+    door->setPosition(glm::vec3(5.0f, 0.0f, 0.0f));
+    harness.area->add(door);
+    blockSightWith(harness, door);
+
+    auto action = harness.game->newAction<AttackObjectAction>(target);
+    harness.pc->addAction(action);
+    for (int tick = 0; tick < 30 * 8 && !door->isOpening() && !door->isOpen(); ++tick) {
+        harness.pc->update(kTick);
+        harness.game->combat().update(kTick);
+    }
+    EXPECT_TRUE(door->isOpening() || door->isOpen());
+    EXPECT_LT(glm::distance(glm::vec2(harness.pc->position()), glm::vec2(door->position())), 3.0f);
+    EXPECT_EQ(40, target->currentHitPoints());
 }
