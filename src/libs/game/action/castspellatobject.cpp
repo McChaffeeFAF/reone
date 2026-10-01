@@ -136,12 +136,12 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
         if (!_cheat && _item && _item.value()->activateSpellCost()) {
             bool removed = caster.removeItem(_item.value(), lastItem);
             if (!removed) {
-                // Co-op: a companion or stand-in a client drives uses an
-                // item from the shared party inventory, which the player
-                // character holds. So does a companion under "Smarter
-                // companions" (C13); single-player without it is unchanged.
-                auto owner = _game.party().actualPlayer();
-                if ((_game.coop() || _game.options().game.smartCompanions) && owner && owner.get() != &caster && _item.value()->owner() == owner->id()) {
+                // A party member uses an item from the shared party
+                // inventory, which the player character holds (K1 has one
+                // party inventory): a companion the player controls, a
+                // co-op client's companion or stand-in, a C13 companion.
+                auto owner = _game.party().sharedItemHolder(caster);
+                if (owner && _item.value()->owner() == owner->id()) {
                     removed = owner->removeItem(_item.value(), lastItem);
                 }
             }

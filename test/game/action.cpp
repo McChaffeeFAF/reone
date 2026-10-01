@@ -25,6 +25,7 @@
 #include "../fixtures/engine.h"
 #include "reone/game/animations.h"
 #include "reone/game/action/attackobject.h"
+#include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/startconversation.h"
 #include "reone/game/action/usetalentonobject.h"
@@ -935,4 +936,95 @@ TEST(Action, clear_all_actions_from_a_trigger_crossed_by_the_executing_action_cl
     EXPECT_TRUE(walk->isCancelled());
     EXPECT_FALSE(game.globalFade().dialogPending());
     EXPECT_TRUE(game.globalFade().admitDialog());
+}
+
+namespace {
+
+// A single-use medpac: ActivateItem (spell subtype), one charge.
+std::shared_ptr<Item> makeMedpac(Game &game, SpellType spell) {
+    auto property = resource::Gff::Builder()
+                        .field(resource::Gff::Field::newWord("PropertyName", static_cast<int>(ItemProperty::ActivateItem)))
+                        .field(resource::Gff::Field::newWord("Subtype", static_cast<int>(spell)))
+                        .field(resource::Gff::Field::newByte("CostTable", 3))
+                        .field(resource::Gff::Field::newWord("CostValue", 1))
+                        .build();
+    auto gff = resource::Gff::Builder()
+                   .field(resource::Gff::Field::newCExoString("Tag", "g_i_medeqpmnt01"))
+                   .field(resource::Gff::Field::newInt("BaseItem", kTestPistol))
+                   .field(resource::Gff::Field::newWord("StackSize", 1))
+                   .field(resource::Gff::Field::newList("PropertiesList", {std::move(property)}))
+                   .build();
+    auto item = game.newItem();
+    item->deserialize(*gff, SerializedIdentityContext::templateResource());
+    return item;
+}
+
+std::shared_ptr<Spell> stubHealingSpell(TestEngine &engine, SpellType type) {
+    auto spell = std::make_shared<Spell>();
+    spell->type = type;
+    spell->castTime = 1.0f;
+    spell->conjTime = 1.0f;
+    EXPECT_CALL(engine.gameModule().spells(), get(_)).Times(AnyNumber()).WillRepeatedly(Return(spell));
+    return spell;
+}
+
+} // namespace
+
+// K1 has one party inventory, which the player character holds: a companion
+// the player leads is offered the party's medpacs, and using one takes it out
+// of that inventory. Before, single-player offered a companion leader only
+// its own items, so with Carth leading the party's medpacs were out of reach
+// (the tar_m05aa raid wipe), and an item use from the shared inventory was
+// dropped at the conjure step unless co-op or Smarter companions was on.
+TEST(Action, a_companion_uses_a_medpac_from_the_shared_party_inventory) {
+    TestEngine &engine = testEngine();
+    ON_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(deflectionBaseItemsTable()));
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto spell = stubHealingSpell(engine, SpellType::LightSaberThrow);
+
+    auto player = game.newCreature();
+    auto carth = game.newCreature();
+    game.party().addMember(kNpcPlayer, player);
+    game.party().setPlayer(player);
+    game.party().addAvailableMember(2, carth);
+    game.party().addMember(2, carth);
+    auto medpac = makeMedpac(game, SpellType::LightSaberThrow);
+    player->addItem(medpac);
+    ASSERT_EQ(1u, player->itemAttributes().healingSpells().size());
+
+    EXPECT_EQ(player, game.party().sharedItemHolder(*carth));
+    EXPECT_EQ(nullptr, game.party().sharedItemHolder(*player));
+    auto offered = game.party().usableItemSpells(*carth, ItemAttributes::Kind::Healing);
+    ASSERT_EQ(1u, offered.size());
+    EXPECT_EQ(medpac, offered.begin()->first);
+
+    auto action = game.newAction<CastSpellAtObjectAction>(spell, carth, std::optional<std::shared_ptr<Item>>(medpac));
+    for (int i = 0; i < 10 && !action->isCompleted(); ++i) {
+        action->execute(action, *carth, 1.0f);
+        game.combat().update(2.0f);
+    }
+    EXPECT_TRUE(player->items().empty());
+    EXPECT_TRUE(player->itemAttributes().healingSpells().empty());
+}
+
+// A creature outside the party has no claim on the party's items.
+TEST(Action, a_creature_outside_the_party_is_not_offered_the_party_inventory) {
+    TestEngine &engine = testEngine();
+    ON_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(deflectionBaseItemsTable()));
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    stubHealingSpell(engine, SpellType::LightSaberThrow);
+
+    auto player = game.newCreature();
+    game.party().addMember(kNpcPlayer, player);
+    game.party().setPlayer(player);
+    player->addItem(makeMedpac(game, SpellType::LightSaberThrow));
+    auto stranger = game.newCreature();
+
+    EXPECT_EQ(nullptr, game.party().sharedItemHolder(*stranger));
+    EXPECT_TRUE(game.party().usableItemSpells(*stranger, ItemAttributes::Kind::Healing).empty());
+    EXPECT_EQ(1u, game.party().usableItemSpells(*player, ItemAttributes::Kind::Healing).size());
 }

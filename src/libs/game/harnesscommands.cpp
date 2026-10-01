@@ -883,7 +883,7 @@ void Game::consoleUseHealItem(const ConsoleArgs &args) {
     }
     auto leader = _party.getLeader();
     // Same source and action as the action bar's healing slot.
-    auto healing = leader->itemAttributes().healingSpells();
+    auto healing = _party.usableItemSpells(*leader, ItemAttributes::Kind::Healing);
     auto it = healing.begin();
     const std::string which = parsed.positional.empty() ? std::string("0") : parsed.positional[0];
     if (!which.empty() && std::all_of(which.begin(), which.end(), [](unsigned char c) { return std::isdigit(c); })) {
@@ -923,7 +923,7 @@ void Game::consoleUseAttackItem(const ConsoleArgs &args) {
     }
     // Same source and action as the target menu's item slot on a hostile
     // creature (grenades): the leader's attacking items.
-    const auto &attacking = leader->itemAttributes().attackingSpells();
+    const auto attacking = _party.usableItemSpells(*leader, ItemAttributes::Kind::Attacking);
     const std::string &which = parsed.positional[0];
     auto it = std::find_if(attacking.begin(), attacking.end(), [&which](const auto &entry) {
         return boost::iequals(entry.first->tag(), which) || boost::iequals(entry.first->blueprintResRef(), which);

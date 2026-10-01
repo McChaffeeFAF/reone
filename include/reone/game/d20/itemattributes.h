@@ -17,6 +17,9 @@
 
 #pragma once
 
+#include <map>
+#include <memory>
+
 #include "../types.h"
 
 namespace reone {
@@ -42,6 +45,16 @@ public:
     const ItemSpells &healingSpells() const { return _healingSpells; }
     const ItemSpells &defensiveSpells() const { return _defensiveSpells; }
     const ItemSpells &attackingSpells() const { return _attackingSpells; }
+
+    enum class Kind {
+        Healing,
+        Defensive,
+        Attacking
+    };
+    const ItemSpells &spells(Kind kind) const;
+
+    /** own and, when given, shared in one list (still ordered by item id). */
+    static ItemSpells merge(const ItemSpells &own, const ItemSpells *shared);
 
 private:
     ItemSpells _healingSpells;

@@ -60,5 +60,24 @@ void ItemAttributes::removeItem(std::shared_ptr<Item> item) {
     _attackingSpells.erase(item);
 }
 
+const ItemAttributes::ItemSpells &ItemAttributes::spells(Kind kind) const {
+    switch (kind) {
+    case Kind::Healing:
+        return _healingSpells;
+    case Kind::Defensive:
+        return _defensiveSpells;
+    default:
+        return _attackingSpells;
+    }
+}
+
+ItemAttributes::ItemSpells ItemAttributes::merge(const ItemSpells &own, const ItemSpells *shared) {
+    ItemSpells result(own);
+    if (shared) {
+        result.insert(shared->begin(), shared->end());
+    }
+    return result;
+}
+
 } // namespace game
 } // namespace reone

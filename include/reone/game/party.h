@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "reone/game/d20/itemattributes.h"
 #include "reone/game/galaxymapstate.h"
 #include "reone/input/event.h"
 
@@ -171,6 +172,17 @@ public:
 
     std::shared_ptr<Creature> player() const { return _player; }
     std::shared_ptr<Creature> actualPlayer() const { return _actualPlayer ? _actualPlayer : _player; }
+
+    /**
+     * The holder of the shared party inventory (the actual player) for a
+     * party member other than it; nullptr for the holder itself and for a
+     * creature outside the party. K1 has one party inventory: a companion
+     * the player controls uses the party's medpacs and grenades.
+     */
+    std::shared_ptr<Creature> sharedItemHolder(const Creature &member) const;
+
+    /** The item spells of a kind a creature can use: its own, and the shared inventory's for a party member. */
+    ItemAttributes::ItemSpells usableItemSpells(const Creature &member, ItemAttributes::Kind kind) const;
     const std::vector<Member> &members() const { return _members; }
 
     const PersistedState &persistedState() const { return _persistedState; }

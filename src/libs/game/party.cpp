@@ -774,6 +774,21 @@ std::shared_ptr<Object> Party::sharedInventoryReceiver(const std::shared_ptr<Obj
     return receiver;
 }
 
+std::shared_ptr<Creature> Party::sharedItemHolder(const Creature &member) const {
+    auto holder = actualPlayer();
+    if (!holder || holder.get() == &member || !isMember(member)) {
+        return nullptr;
+    }
+    return holder;
+}
+
+ItemAttributes::ItemSpells Party::usableItemSpells(const Creature &member, ItemAttributes::Kind kind) const {
+    auto holder = sharedItemHolder(member);
+    return ItemAttributes::merge(
+        member.itemAttributes().spells(kind),
+        holder ? &holder->itemAttributes().spells(kind) : nullptr);
+}
+
 std::shared_ptr<Creature> Party::getLeader() const {
     return !_members.empty() ? _members[0].creature : nullptr;
 }
