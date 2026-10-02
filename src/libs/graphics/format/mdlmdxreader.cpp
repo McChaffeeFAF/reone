@@ -377,6 +377,10 @@ std::shared_ptr<ModelNode::TriangleMesh> MdlMdxReader::readMesh(int flags) {
                 vertexIdx = i - 20 * 4;
             }
 
+            if (vertexIdx < 0 || vertexIdx >= numVertices) {
+                throw ValidationException("MDL saber mesh has fewer vertices than its layout needs");
+            }
+
             // Vertex coordinates
             float *vertexCoordsPtr = &saberVertices[3 * vertexIdx];
             *(verticesPtr++) = vertexCoordsPtr[0];
@@ -500,7 +504,7 @@ std::shared_ptr<ModelNode::TriangleMesh> MdlMdxReader::readMesh(int flags) {
         fits(vertexLayout.offMaterial, 1, false, "material");
     }
 
-    if (!(flags & MdlNodeFlags::saber)) {
+    {
         size_t vertexCount = vertices.empty() ? 0 : vertices.size() / (static_cast<size_t>(vertexLayout.stride) / sizeof(float));
         for (const auto &face : faces) {
             for (uint16_t index : face.vertices) {
@@ -551,6 +555,20 @@ std::shared_ptr<ModelNode::TriangleMesh> MdlMdxReader::readMesh(int flags) {
 }
 
 std::shared_ptr<ModelNode::AABBTree> MdlMdxReader::readAABBTree(uint32_t offset) {
+    // Each tree node is read once and the depth is bounded, so child offsets that
+    // loop back (or share nodes) cannot recurse without limit.
+    if (_aabbDepth == 0) {
+        _visitedAabbNodes.clear();
+    }
+    if (!_visitedAabbNodes.insert(offset).second || _aabbDepth >= kMaxNodeDepth) {
+        throw ValidationException("MDL AABB tree node is referenced more than once or nested too deeply");
+    }
+    struct DepthGuard {
+        int &depth;
+        explicit DepthGuard(int &d) : depth(d) { ++depth; }
+        ~DepthGuard() { --depth; }
+    } depthGuard(_aabbDepth);
+
     _mdl.seek(kMdlDataOffset + offset);
 
     std::vector<float> boundingBox(_mdl.readFloatArray(6));

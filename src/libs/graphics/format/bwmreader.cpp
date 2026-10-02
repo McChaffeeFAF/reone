@@ -162,6 +162,29 @@ void BwmReader::loadAABB() {
         aabbChildren[i] = std::make_pair(childIdx1, childIdx2);
     }
 
+    // The nodes must form a tree below the first one. Linking a cycle, or a node
+    // reachable twice, would leak (shared_ptr cycle) and send every later walk
+    // of the tree into an endless loop, so check the indices before linking.
+    if (!aabbs.empty()) {
+        std::vector<bool> reached(_numAabb, false);
+        std::vector<uint32_t> pending {0};
+        reached[0] = true;
+        while (!pending.empty()) {
+            uint32_t i = pending.back();
+            pending.pop_back();
+            if (aabbs[i]->faceIdx != -1) {
+                continue;
+            }
+            for (uint32_t child : {aabbChildren[i].first, aabbChildren[i].second}) {
+                if (child >= _numAabb || reached[child]) {
+                    throw ValidationException("BWM AABB nodes do not form a tree");
+                }
+                reached[child] = true;
+                pending.push_back(child);
+            }
+        }
+    }
+
     for (uint32_t i = 0; i < _numAabb; ++i) {
         if (aabbs[i]->faceIdx != -1) {
             continue;

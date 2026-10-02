@@ -75,6 +75,8 @@ private:
     static constexpr int kMaxNodeDepth = 256;
     std::unordered_set<uint64_t> _visitedNodes;
     int _nodeDepth {0};
+    std::unordered_set<uint32_t> _visitedAabbNodes;
+    int _aabbDepth {0};
     BinaryReader _mdx;
     IStatistic &_statistic;
 
