@@ -87,6 +87,9 @@ struct GlobalUniforms {
     float shadowSoftness {0.0f};   /**< 0: retail PCF; above 0: soft shadows (PCSS) at this scale */
     float shadowNoiseFrame {0.0f}; /**< soft-shadow noise offset, per frame under TAA */
     float lightClamp {1.0f};       /**< retro lighting saturates here: 1 is retail, above with tone mapping */
+    alignas(16) glm::vec4 volumeParams {0.0f}; /**< density (1/m), intensity, phase g, max distance */
+    glm::vec4 volumeTint {0.0f};               /**< medium colour, steps */
+    glm::vec4 volumeShadow {0.0f};             /**< shadow type (0 none, 1 sun, 2 point), noise frame, ambient weight */
 
     void reset() {
         projection = glm::mat4(1.0f);

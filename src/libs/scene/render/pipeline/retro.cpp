@@ -305,6 +305,20 @@ Texture &RetroRenderPipeline::render() {
         _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
         gputimer::end("composite");
 
+        // Volumetric light over the composed frame, before bloom and tone
+        // mapping, so its glow blooms and rolls off with the rest.
+        if (_options.volumetrics && _volume.texture && _targets.opaqueDepthTexture) {
+            gputimer::Scope timer("volumetrics");
+            if (dirLightShadows) {
+                _context.bindTexture(*_targets.dirLightShadowsDepth, TextureUnits::shadowMapArray);
+            } else if (pointLightShadows) {
+                _context.bindTexture(*_targets.pointLightShadowsDepth, TextureUnits::shadowMapCube);
+            }
+            int shadowType = dirLightShadows ? 1 : (pointLightShadows ? 2 : 0);
+            applyVolumetrics(*_targets.outputColor, *_targets.opaqueDepthTexture, shadowType, *_targets.ping);
+            _context.blitFramebuffer(*_targets.ping, *_targets.output, screenRect, screenRect, 0, 0);
+        }
+
         if (_options.bloom && !_bloom.down.empty()) {
             gputimer::Scope timer("bloom");
             applyBloom(*_targets.outputColor, *_targets.opaqueHilights, *_targets.transparentRevealage, *_targets.ping);

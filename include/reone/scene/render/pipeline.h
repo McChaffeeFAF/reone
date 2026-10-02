@@ -232,6 +232,15 @@ protected:
     };
 
     ToneTargets _tone;
+
+    ColorTarget _volume; /**< half resolution RGBA16F: in-scattered light, transmittance */
+    uint32_t _volumeFrame {0};
+
+    /**
+     * Volumetric light over `scene` (the composed frame) into `dst`, from
+     * the opaque `depth`; `shadowType` is 0 (none), 1 (sun) or 2 (point).
+     */
+    void applyVolumetrics(graphics::Texture &scene, graphics::Texture &depth, int shadowType, graphics::Framebuffer &dst);
     float _frameTime {0.0f};
 
     /**

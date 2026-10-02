@@ -91,6 +91,12 @@ struct GraphicsOptions {
     int tonemapOperator {1};
     /** Eye adaptation: a metered, clamped and eased exposure (also without tone mapping). */
     bool autoExposure {false};
+    /**
+     * Volumetric light: a half-resolution ray march through a thin medium
+     * lit by the scene lights and the sun (shadowed by the shadow light),
+     * denser and tinted where the area has fog.
+     */
+    bool volumetrics {false};
     TextureQuality textureQuality {TextureQuality::High};
     int shadowResolution {2048};
     /** log2 of the anisotropy: 0 is off, 2 is 4x, 4 is 16x. */

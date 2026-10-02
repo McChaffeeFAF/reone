@@ -99,6 +99,9 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
         {"autoexposure", "CB_AUTOEXPOSURE", "Eye Adaptation",
          "auto exposure: the frame is metered and the exposure eases toward a clamped target",
          &GraphicsOptions::autoExposure, false},
+        {"volumetrics", "CB_VOLUMETRICS", "Volumetric Light",
+         "volumetric light: light shafts and haze from the scene lights and the sun, denser where the area has fog",
+         &GraphicsOptions::volumetrics, false},
     };
     return toggles;
 }

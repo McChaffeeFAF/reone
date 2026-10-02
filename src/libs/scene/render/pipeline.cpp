@@ -47,6 +47,7 @@ std::string renderPipelineKey(const GraphicsOptions &options) {
     key += options.taa ? 'T' : '-';
     key += options.reshade ? 'D' : '-';
     key += hdrSceneTargets(options) ? 'H' : '-';
+    key += options.volumetrics ? 'V' : '-';
     key += std::to_string(options.shadowResolution);
     return key;
 }
@@ -56,7 +57,7 @@ bool hdrSceneTargets(const GraphicsOptions &options) {
 }
 
 bool sceneDepthTextureNeeded(const GraphicsOptions &options) {
-    return options.taa || options.gtao || options.reshade;
+    return options.taa || options.gtao || options.reshade || options.volumetrics;
 }
 
 void RenderPipelineBase::applyBoxBlur(Texture &srcTexture, Framebuffer &dst, const glm::ivec2 &size) {
@@ -167,6 +168,19 @@ static constexpr float kExposureMaxEV = 1.0f;
 static constexpr float kExposureSpeedBrighten = 1.2f;
 static constexpr float kExposureSpeedDarken = 2.5f;
 
+// Volumetric light: 20 steps over at most 40 m of a thin haze; an area with
+// fog gets a denser medium in the fog's colour (density from the distance
+// at which the retail fog is total). Intensity scales the in-scattered light.
+static constexpr int kVolumeSteps = 20;
+static constexpr float kVolumeMaxDistance = 40.0f;
+static constexpr float kVolumeHazeDensity = 0.012f;
+static constexpr float kVolumeFogDensityScale = 1.5f; // density = scale / fog far
+static constexpr float kVolumeMinFogDensity = 0.008f;
+static constexpr float kVolumeMaxFogDensity = 0.06f;
+static constexpr float kVolumeIntensity = 0.35f;
+static constexpr float kVolumePhaseG = 0.35f;
+static constexpr float kVolumeAmbientWeight = 0.15f;
+
 static float halton(uint32_t index, uint32_t base) {
     float f = 1.0f;
     float r = 0.0f;
@@ -216,6 +230,9 @@ void RenderPipelineBase::initEnhancedTargets() {
             _tone.adapted[i] = makeColorTarget("exposure_adapted" + std::to_string(i), glm::ivec2(1), PixelFormat::RGBA16F);
         }
     }
+    if (_options.volumetrics) {
+        _volume = makeColorTarget("volume", glm::max(_targetSize / 2, glm::ivec2(1)), PixelFormat::RGBA16F);
+    }
     if (_options.smaa) {
         _smaa.edges = makeColorTarget("smaa_edges", _targetSize, PixelFormat::RG8);
         _smaa.weights = makeColorTarget("smaa_weights", _targetSize, PixelFormat::RGBA8);
@@ -251,6 +268,30 @@ void RenderPipelineBase::applyToneMapping(Texture &src, Framebuffer &dst) {
         _context.bindTexture(*_tone.adapted[_tone.current].texture, TextureUnits::hilights);
     }
     drawFullscreen(ShaderProgramId::postToneMap, dst, _targetSize);
+}
+
+void RenderPipelineBase::applyVolumetrics(Texture &scene, Texture &depth, int shadowType, Framebuffer &dst) {
+    // The medium: the area's fog where it has one, else a faint neutral haze.
+    float density = kVolumeHazeDensity;
+    glm::vec3 tint(1.0f);
+    _uniforms.setGlobals([&](auto &globals) {
+        if (globals.fogFar > globals.fogNear && globals.fogFar > 0.0f) {
+            density = glm::clamp(kVolumeFogDensityScale / globals.fogFar, kVolumeMinFogDensity, kVolumeMaxFogDensity);
+            glm::vec3 fog(globals.fogColor);
+            float peak = glm::max(fog.r, glm::max(fog.g, fog.b));
+            tint = peak > 0.0f ? glm::mix(glm::vec3(1.0f), fog / peak, 0.6f) : glm::vec3(1.0f);
+        }
+        globals.volumeParams = glm::vec4(density, kVolumeIntensity, kVolumePhaseG, kVolumeMaxDistance);
+        globals.volumeTint = glm::vec4(tint, static_cast<float>(kVolumeSteps));
+        globals.volumeShadow = glm::vec4(static_cast<float>(shadowType), static_cast<float>(_volumeFrame % 64), kVolumeAmbientWeight, 0.0f);
+    });
+    ++_volumeFrame;
+    _context.bindTexture(depth, TextureUnits::gBufDepth);
+    drawFullscreen(ShaderProgramId::postVolumetric, *_volume.framebuffer, _volume.size);
+    _context.bindTexture(scene);
+    _context.bindTexture(*_volume.texture, TextureUnits::hilights);
+    _context.bindTexture(depth, TextureUnits::gBufDepth);
+    drawFullscreen(ShaderProgramId::postVolumeComposite, dst, _targetSize);
 }
 
 void RenderPipelineBase::setCamera(const glm::mat4 &projection, const glm::mat4 &view) {

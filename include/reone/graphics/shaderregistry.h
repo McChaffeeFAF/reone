@@ -71,6 +71,8 @@ struct ShaderProgramId {
     static constexpr char postLumMeter[] = "post_lum_meter";
     static constexpr char postExposure[] = "post_exposure";
     static constexpr char postToneMap[] = "post_tonemap";
+    static constexpr char postVolumetric[] = "post_volumetric";
+    static constexpr char postVolumeComposite[] = "post_volume_composite";
     static constexpr char text[] = "text";
     static constexpr char textBillboard[] = "textBillboard";
     static constexpr char pbrIrradiance[] = "pbr_irradiance";

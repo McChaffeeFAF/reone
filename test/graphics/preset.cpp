@@ -210,3 +210,12 @@ TEST(GraphicsTier2, tone_mapping_and_auto_exposure_use_half_float_targets) {
     EXPECT_THROW(setGraphicsOption(options, "tonemapop", "reinhard"), std::invalid_argument);
     EXPECT_EQ("aces", toneMapOperatorName(*parseToneMapOperator("aces")));
 }
+
+TEST(GraphicsTier2, volumetrics_keep_a_depth_texture_and_make_a_new_pipeline) {
+    GraphicsOptions options;
+    auto key = scene::renderPipelineKey(options);
+    setGraphicsOption(options, "volumetrics", "1");
+    EXPECT_TRUE(options.volumetrics);
+    EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
+    EXPECT_NE(key, scene::renderPipelineKey(options));
+}
