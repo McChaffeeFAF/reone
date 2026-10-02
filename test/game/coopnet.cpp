@@ -14,6 +14,9 @@
 #include "reone/game/coopflow.h"
 #include "reone/game/coopidmap.h"
 #include "reone/game/cooploot.h"
+#include "reone/game/action/attackobject.h"
+#include "reone/game/combat.h"
+#include "reone/game/effect.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/coopprogress.h"
@@ -821,6 +824,191 @@ TEST_F(CoopSessionTest, a_controlled_companion_leaves_the_ai_until_its_player_dr
     EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
     auto status = _session->statusJson();
     EXPECT_EQ("end_trask", std::string(status.at("reservations").as_object().at("Guest").as_string()));
+}
+
+// Co-op companion combat: a creature a client controls is a player's hand,
+// like the host's leader. It takes no party-AI orders, so the engine itself
+// must keep it fighting.
+class CoopCompanionCombatTest : public CoopSessionTest {
+protected:
+    void SetUp() override {
+        CoopSessionTest::SetUp();
+        ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+            .WillByDefault(Invoke([](const Creature &source, const Creature &target) {
+                return (source.faction() == Faction::Hostile1) != (target.faction() == Faction::Hostile1);
+            }));
+        _game->setCoopSession(_session);
+    }
+
+    void TearDown() override {
+        _game->setCoopSession(nullptr);
+        CoopSessionTest::TearDown();
+    }
+
+    void traskTaken() {
+        traskJoins();
+        _client.send(hello());
+        exchange();
+        net::SlotRequest request;
+        _client.send(request);
+        exchange();
+        tick();
+        ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    }
+
+    // A round the Sith fights against the PC: the party is under attack.
+    void sithAttacksPlayer() {
+        auto attack = _game->newAction<AttackObjectAction>(_player);
+        _sith->addAction(attack);
+        _game->combat().addAction(attack, *_sith);
+        ASSERT_EQ(_player, _sith->getAttackTarget());
+    }
+
+    void finishRounds() {
+        _game->combat().update(0.0f);
+        _game->combat().update(1.5f);
+        _game->combat().update(1.5f);
+    }
+
+    void idle(float seconds) {
+        for (float t = 0.0f; t < seconds; t += 0.25f) {
+            _trask->updateCombatHandover(0.25f);
+        }
+    }
+
+    std::shared_ptr<Object> traskTarget() const {
+        auto action = _trask->getCurrentAction();
+        auto *attack = action ? dyn_cast<AttackObjectAction>(action.get()) : nullptr;
+        return attack ? attack->target() : nullptr;
+    }
+};
+
+TEST_F(CoopCompanionCombatTest, a_client_s_companion_keeps_attacking_at_the_end_of_a_round_as_the_leader_does) {
+    traskTaken();
+    auto attack = _game->newAction<AttackObjectAction>(_sith);
+    _trask->addAction(attack);
+    _game->combat().addAction(attack, *_trask);
+    finishRounds();
+    // The round's action is still running: the end of the round queues the
+    // next attack on the same target (no OnEndRound script for this hand).
+    ASSERT_EQ(2u, _trask->actions().size());
+    auto *next = dyn_cast<AttackObjectAction>(_trask->actions().back().get());
+    ASSERT_TRUE(next);
+    EXPECT_EQ(_sith, next->target());
+
+    // Cancel Combat holds the continuation back.
+    _trask->clearAllActions();
+    auto again = _game->newAction<AttackObjectAction>(_sith);
+    _trask->addAction(again);
+    _game->combat().addAction(again, *_trask);
+    _trask->cancelCombatNow();
+    _trask->addAction(again); // as if the swing were still locked in
+    EXPECT_TRUE(_trask->isCombatHeld());
+    finishRounds();
+    EXPECT_LE(_trask->actions().size(), 1u);
+}
+
+TEST_F(CoopCompanionCombatTest, a_companion_without_a_player_gets_no_continuation) {
+    traskJoins(); // the AI's companion: OnEndRound decides its next round
+    auto attack = _game->newAction<AttackObjectAction>(_sith);
+    _trask->addAction(attack);
+    _game->combat().addAction(attack, *_trask);
+    finishRounds();
+    EXPECT_EQ(1u, _trask->actions().size());
+}
+
+TEST_F(CoopCompanionCombatTest, a_client_s_auto_combat_companion_retries_the_ai_when_idle) {
+    traskTaken();
+    _trask->setOnEndRound("k_ai_test_round");
+    _trask->setObjectSeen(_sith, true);
+    // Auto-combat off: the player's hand, no AI round.
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("k_ai_test_round")).Times(0);
+    idle(3.5f);
+    Mock::VerifyAndClearExpectations(&_engine.resourceModule().scripts());
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(std::shared_ptr<script::ScriptProgram>()));
+    // Auto-combat on: with nothing queued and an enemy in sight, the AI is
+    // asked for a round, as it is for the host's leader.
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("k_ai_test_round"))
+        .Times(AtLeast(1))
+        .WillRepeatedly(Return(std::shared_ptr<script::ScriptProgram>()));
+    _game->setAutoCombat(*_trask, true);
+    idle(3.5f);
+    Mock::VerifyAndClearExpectations(&_engine.resourceModule().scripts());
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(std::shared_ptr<script::ScriptProgram>()));
+    EXPECT_FALSE(_trask->isCombatHandoverPending());
+    _game->setAutoCombat(*_trask, false);
+    _trask->requestCombatHandover();
+    idle(0.25f);
+    EXPECT_FALSE(_trask->isCombatHandoverPending()) << "under the player's hand: nothing to hand over";
+}
+
+TEST_F(CoopCompanionCombatTest, an_idle_client_s_companion_joins_a_fight_against_the_party) {
+    traskTaken();
+    _trask->setObjectSeen(_sith, true);
+    _trask->setObjectSeen(_farSith, true);
+
+    // An enemy in sight that fights nobody: no fight to join.
+    idle(2.0f);
+    EXPECT_TRUE(_trask->actions().empty());
+
+    sithAttacksPlayer();
+    idle(0.5f);
+    EXPECT_TRUE(_trask->actions().empty()) << "a moment's idle first";
+    idle(0.75f);
+    EXPECT_EQ(_sith, traskTarget()) << "the nearest hostile, not the far one";
+    EXPECT_FALSE(_trask->getCurrentAction()->isUserAction());
+}
+
+TEST_F(CoopCompanionCombatTest, idle_engage_stays_out_of_the_player_s_way) {
+    traskTaken();
+    _trask->setObjectSeen(_sith, true);
+    sithAttacksPlayer();
+
+    // An order of the player's own runs untouched.
+    auto order = _game->newAction<AttackObjectAction>(_farSith);
+    order->setUserAction(true);
+    _trask->addAction(order);
+    idle(2.0f);
+    ASSERT_EQ(1u, _trask->actions().size());
+    EXPECT_EQ(_farSith, traskTarget());
+    _trask->clearAllActions();
+
+    // Cancel Combat: held while the enemy is in sight and no new order came.
+    _trask->cancelCombatNow();
+    idle(2.0f);
+    EXPECT_TRUE(_trask->actions().empty());
+    EXPECT_TRUE(_trask->isCombatHeld());
+    // A new order from the player releases the hold.
+    order = _game->newAction<AttackObjectAction>(_sith);
+    order->setUserAction(true);
+    _trask->addAction(order);
+    idle(0.25f);
+    EXPECT_FALSE(_trask->isCombatHeld());
+    _trask->clearAllActions();
+
+    // Solo mode keeps the other characters still.
+    _game->party().setSoloMode(true);
+    idle(2.0f);
+    EXPECT_TRUE(_trask->actions().empty());
+    _game->party().setSoloMode(false);
+
+    // So does stealth.
+    auto stealth = std::make_shared<Effect>(EffectType::Invisibility);
+    _trask->applyEffect(stealth, DurationType::Permanent);
+    idle(2.0f);
+    EXPECT_TRUE(_trask->actions().empty());
+}
+
+TEST_F(CoopCompanionCombatTest, the_host_s_own_companions_and_leader_do_not_idle_engage) {
+    traskJoins(); // no client: the party AI's companion
+    _trask->setObjectSeen(_sith, true);
+    sithAttacksPlayer();
+    idle(2.0f);
+    EXPECT_TRUE(_trask->actions().empty());
 }
 
 TEST_F(CoopSessionTest, a_client_pauses_for_everyone_and_the_host_sees_who) {

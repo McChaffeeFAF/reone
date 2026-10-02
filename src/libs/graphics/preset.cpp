@@ -1,0 +1,216 @@
+/*
+ * Copyright (c) 2020-2023 The reone project contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#include "reone/graphics/preset.h"
+
+#include <cmath>
+#include <sstream>
+
+namespace reone {
+
+namespace graphics {
+
+namespace {
+
+// What a preset sets. Shadow-map resolution and anisotropic filtering are
+// separate choices: 4096 shadow maps cost VRAM, and neither preset touches
+// them.
+struct PresetValues {
+    bool bloom;
+    AntiAliasing aa;
+    bool softShadows;
+    bool gtao;
+    bool sharpen;
+    float sharpenAmount;
+};
+
+PresetValues presetValues(GraphicsPreset preset) {
+    GraphicsOptions defaults;
+    if (preset == GraphicsPreset::Enhanced) {
+        return PresetValues {true, AntiAliasing::SMAA, true, true, defaults.sharpen, defaults.sharpenAmount};
+    }
+    return PresetValues {defaults.bloom, antiAliasing(defaults), defaults.softShadows, defaults.gtao,
+                         defaults.sharpen, defaults.sharpenAmount};
+}
+
+bool parseBool(const std::string &value) {
+    if (value == "1" || value == "on" || value == "true") {
+        return true;
+    }
+    if (value == "0" || value == "off" || value == "false") {
+        return false;
+    }
+    throw std::invalid_argument("expected 0 or 1, got '" + value + "'");
+}
+
+int parseInt(const std::string &value, int lo, int hi) {
+    size_t used = 0;
+    int result = 0;
+    try {
+        result = std::stoi(value, &used);
+    } catch (const std::exception &) {
+        used = 0;
+    }
+    if (used != value.size() || value.empty() || result < lo || result > hi) {
+        throw std::invalid_argument("expected an integer in [" + std::to_string(lo) + ", " + std::to_string(hi) + "], got '" + value + "'");
+    }
+    return result;
+}
+
+float parseFloat(const std::string &value, float lo, float hi) {
+    size_t used = 0;
+    float result = 0.0f;
+    try {
+        result = std::stof(value, &used);
+    } catch (const std::exception &) {
+        used = 0;
+    }
+    if (used != value.size() || value.empty() || !std::isfinite(result) || result < lo || result > hi) {
+        throw std::invalid_argument("expected a number in [" + std::to_string(lo) + ", " + std::to_string(hi) + "], got '" + value + "'");
+    }
+    return result;
+}
+
+} // namespace
+
+AntiAliasing antiAliasing(const GraphicsOptions &options) {
+    if (options.taa) {
+        return AntiAliasing::TAA;
+    }
+    if (options.smaa) {
+        return AntiAliasing::SMAA;
+    }
+    return options.fxaa ? AntiAliasing::FXAA : AntiAliasing::None;
+}
+
+void setAntiAliasing(GraphicsOptions &options, AntiAliasing mode) {
+    options.fxaa = mode == AntiAliasing::FXAA;
+    options.smaa = mode == AntiAliasing::SMAA;
+    options.taa = mode == AntiAliasing::TAA;
+}
+
+std::optional<AntiAliasing> parseAntiAliasing(const std::string &name) {
+    if (name == "none" || name == "off" || name == "0") return AntiAliasing::None;
+    if (name == "fxaa") return AntiAliasing::FXAA;
+    if (name == "smaa") return AntiAliasing::SMAA;
+    if (name == "taa") return AntiAliasing::TAA;
+    return std::nullopt;
+}
+
+std::string antiAliasingName(AntiAliasing mode) {
+    switch (mode) {
+    case AntiAliasing::FXAA:
+        return "fxaa";
+    case AntiAliasing::SMAA:
+        return "smaa";
+    case AntiAliasing::TAA:
+        return "taa";
+    default:
+        return "none";
+    }
+}
+
+void applyGraphicsPreset(GraphicsOptions &options, GraphicsPreset preset) {
+    auto values = presetValues(preset);
+    options.bloom = values.bloom;
+    setAntiAliasing(options, values.aa);
+    options.softShadows = values.softShadows;
+    options.gtao = values.gtao;
+    options.sharpen = values.sharpen;
+    options.sharpenAmount = values.sharpenAmount;
+}
+
+bool matchesGraphicsPreset(const GraphicsOptions &options, GraphicsPreset preset) {
+    auto values = presetValues(preset);
+    return options.bloom == values.bloom &&
+           antiAliasing(options) == values.aa &&
+           options.softShadows == values.softShadows &&
+           options.gtao == values.gtao &&
+           options.sharpen == values.sharpen &&
+           options.sharpenAmount == values.sharpenAmount;
+}
+
+void setGraphicsOption(GraphicsOptions &options, const std::string &name, const std::string &value) {
+    if (name == "preset") {
+        if (value == "retail") {
+            applyGraphicsPreset(options, GraphicsPreset::Retail);
+        } else if (value == "enhanced") {
+            applyGraphicsPreset(options, GraphicsPreset::Enhanced);
+        } else {
+            throw std::invalid_argument("preset is retail or enhanced, got '" + value + "'");
+        }
+    } else if (name == "aa") {
+        auto mode = parseAntiAliasing(value);
+        if (!mode) {
+            throw std::invalid_argument("aa is none, fxaa, smaa or taa, got '" + value + "'");
+        }
+        setAntiAliasing(options, *mode);
+    } else if (name == "bloom") {
+        options.bloom = parseBool(value);
+    } else if (name == "fxaa") {
+        options.fxaa = parseBool(value);
+    } else if (name == "smaa") {
+        options.smaa = parseBool(value);
+    } else if (name == "taa") {
+        options.taa = parseBool(value);
+    } else if (name == "softshadows") {
+        options.softShadows = parseBool(value);
+    } else if (name == "shadowres") {
+        int resolution = parseInt(value, 512, 8192);
+        if ((resolution & (resolution - 1)) != 0) {
+            throw std::invalid_argument("shadowres is a power of two, got '" + value + "'");
+        }
+        options.shadowResolution = resolution;
+    } else if (name == "gtao") {
+        options.gtao = parseBool(value);
+    } else if (name == "anisotropy") {
+        options.anisotropicFiltering = parseInt(value, 0, 4);
+    } else if (name == "sharpen") {
+        options.sharpen = parseBool(value);
+    } else if (name == "sharpenamount") {
+        options.sharpenAmount = parseFloat(value, 0.0f, 2.0f);
+    } else if (name == "bloomintensity") {
+        options.bloomIntensity = parseFloat(value, 0.0f, 4.0f);
+    } else {
+        throw std::invalid_argument("unknown graphics option '" + name + "'");
+    }
+}
+
+std::string graphicsOptionsJson(const GraphicsOptions &options) {
+    std::ostringstream out;
+    const char *preset = matchesGraphicsPreset(options, GraphicsPreset::Enhanced)
+                             ? "enhanced"
+                             : (matchesGraphicsPreset(options, GraphicsPreset::Retail) ? "retail" : "custom");
+    out << "{\"preset\":\"" << preset << "\""
+        << ",\"pbr\":" << (options.pbr ? 1 : 0)
+        << ",\"bloom\":" << (options.bloom ? 1 : 0)
+        << ",\"bloomintensity\":" << options.bloomIntensity
+        << ",\"aa\":\"" << antiAliasingName(antiAliasing(options)) << "\""
+        << ",\"softshadows\":" << (options.softShadows ? 1 : 0)
+        << ",\"shadowres\":" << options.shadowResolution
+        << ",\"gtao\":" << (options.gtao ? 1 : 0)
+        << ",\"ssao\":" << (options.ssao ? 1 : 0)
+        << ",\"anisotropy\":" << options.anisotropicFiltering
+        << ",\"sharpen\":" << (options.sharpen ? 1 : 0)
+        << ",\"sharpenamount\":" << options.sharpenAmount
+        << "}";
+    return out.str();
+}
+
+} // namespace graphics
+
+} // namespace reone

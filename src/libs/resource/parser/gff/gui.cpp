@@ -182,6 +182,14 @@ static GUI_CONTROLS parseGUI_CONTROLS(const Gff &gff) {
     if (SCROLLBAR) {
         strct.SCROLLBAR = parseGUI_CONTROLS_SCROLLBAR(*SCROLLBAR);
     }
+    auto SELECTED = gff.findStruct("SELECTED");
+    if (SELECTED) {
+        strct.SELECTED = parseGUI_BORDER(*SELECTED);
+    }
+    auto HILIGHTSELECTED = gff.findStruct("HILIGHTSELECTED");
+    if (HILIGHTSELECTED) {
+        strct.HILIGHTSELECTED = parseGUI_BORDER(*HILIGHTSELECTED);
+    }
     strct.STARTFROMLEFT = gff.getUint("STARTFROMLEFT");
     strct.TAG = gff.getString("TAG");
     auto TEXT = gff.findStruct("TEXT");

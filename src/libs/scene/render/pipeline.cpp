@@ -18,6 +18,9 @@
 #include "reone/scene/render/pipeline.h"
 
 #include "reone/graphics/context.h"
+#include "reone/graphics/gputimer.h"
+#include "reone/graphics/preset.h"
+#include "reone/graphics/textureutil.h"
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/pbrtextures.h"
 #include "reone/graphics/shaderregistry.h"
@@ -32,6 +35,19 @@ using namespace reone::graphics;
 namespace reone {
 
 namespace scene {
+
+std::string renderPipelineKey(const GraphicsOptions &options) {
+    std::string key;
+    key += options.pbr ? 'P' : 'R';
+    key += options.ssao ? 'O' : '-';
+    key += options.ssr ? 'S' : '-';
+    key += options.gtao ? 'G' : '-';
+    key += options.bloom ? 'B' : '-';
+    key += options.smaa ? 'M' : '-';
+    key += options.taa ? 'T' : '-';
+    key += std::to_string(options.shadowResolution);
+    return key;
+}
 
 void RenderPipelineBase::applyBoxBlur(Texture &srcTexture, Framebuffer &dst, const glm::ivec2 &size) {
     _context.useProgram(_shaderRegistry.get(ShaderProgramId::postBoxBlur4));
@@ -108,6 +124,228 @@ void RenderPipelineBase::applySharpen(Texture &tex,
         _context.clearColorDepth();
         _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
     });
+}
+
+// Bloom tuning: a soft knee around a high threshold, so only the brightest
+// parts of the LDR frame and the glow channel spread.
+static constexpr float kBloomThreshold = 0.75f;
+static constexpr float kBloomKnee = 0.25f;
+static constexpr float kBloomGlowWeight = 1.0f;
+static constexpr int kMaxBloomLevels = 6;
+
+// TAA: 8 Halton (2, 3) jitter positions; 0.9 of the history kept per frame;
+// a camera jump beyond these limits starts the history again (a cut).
+static constexpr int kTAASamples = 8;
+static constexpr float kTAAHistoryWeight = 0.9f;
+static constexpr float kTAACutDistance = 2.0f;
+static constexpr float kTAACutCosine = 0.85f;
+
+// GTAO: a 1 m radius (KotOR units are metres) fading over its outer 40%;
+// strength is how far the retro look's colour is scaled down by it.
+static constexpr float kGTAORadius = 1.0f;
+static constexpr float kGTAOFalloff = 0.4f;
+static constexpr float kGTAOStrength = 0.85f;
+
+static float halton(uint32_t index, uint32_t base) {
+    float f = 1.0f;
+    float r = 0.0f;
+    while (index > 0) {
+        f /= static_cast<float>(base);
+        r += f * static_cast<float>(index % base);
+        index /= base;
+    }
+    return r;
+}
+
+RenderPipelineBase::ColorTarget RenderPipelineBase::makeColorTarget(const std::string &name, glm::ivec2 size, PixelFormat format) {
+    ColorTarget target;
+    target.size = glm::max(size, glm::ivec2(1));
+    target.texture = std::make_shared<Texture>(name, TextureType::TwoDim, getTextureProperties(TextureUsage::ColorBuffer));
+    target.texture->clear(target.size.x, target.size.y, format);
+    target.texture->init();
+    target.framebuffer = std::make_shared<Framebuffer>();
+    target.framebuffer->attachColorDepth(target.texture, nullptr);
+    target.framebuffer->init();
+    return target;
+}
+
+void RenderPipelineBase::initEnhancedTargets() {
+    if (_options.bloom) {
+        glm::ivec2 size = _targetSize / 2;
+        for (int i = 0; i < kMaxBloomLevels && size.x >= 4 && size.y >= 4; ++i) {
+            _bloom.down.push_back(makeColorTarget("bloom_down" + std::to_string(i), size, PixelFormat::RGBA16F));
+            size /= 2;
+        }
+        for (size_t i = 0; i + 1 < _bloom.down.size(); ++i) {
+            _bloom.up.push_back(makeColorTarget("bloom_up" + std::to_string(i), _bloom.down[i].size, PixelFormat::RGBA16F));
+        }
+    }
+    if (_options.taa) {
+        for (int i = 0; i < 2; ++i) {
+            _taa.history[i] = makeColorTarget("taa_history" + std::to_string(i), _targetSize, PixelFormat::RGBA16F);
+        }
+    }
+    if (_options.gtao) {
+        _ao.raw = makeColorTarget("gtao_raw", _targetSize, PixelFormat::RG16F);
+        _ao.blur = makeColorTarget("gtao_blur", _targetSize, PixelFormat::RG16F);
+    }
+    if (_options.smaa) {
+        _smaa.edges = makeColorTarget("smaa_edges", _targetSize, PixelFormat::RG8);
+        _smaa.weights = makeColorTarget("smaa_weights", _targetSize, PixelFormat::RGBA8);
+    }
+}
+
+void RenderPipelineBase::setCamera(const glm::mat4 &projection, const glm::mat4 &view) {
+    if (!_options.taa || !_taa.history[0].texture) {
+        _taa.jitter = glm::vec2(0.0f);
+        return;
+    }
+    _taa.viewProjection = projection * view;
+    glm::mat4 viewInv = glm::inverse(view);
+    _taa.cameraPosition = glm::vec3(viewInv[3]);
+    _taa.cameraForward = -glm::normalize(glm::vec3(viewInv[2]));
+    uint32_t index = (_taa.frame % kTAASamples) + 1;
+    _taa.jitter = glm::vec2(halton(index, 2) - 0.5f, halton(index, 3) - 0.5f);
+}
+
+void RenderPipelineBase::applyTAA(Texture &src, Texture &depth, Framebuffer &dst) {
+    bool cut = glm::distance(_taa.cameraPosition, _taa.previousCameraPosition) > kTAACutDistance ||
+               glm::dot(_taa.cameraForward, _taa.previousCameraForward) < kTAACutCosine;
+    bool valid = _taa.valid && !cut;
+    glm::mat4 reprojection = _taa.previousViewProjection * glm::inverse(_taa.viewProjection);
+    _uniforms.setScreenEffect([&](auto &se) {
+        se.screenResolution = glm::vec2(_targetSize);
+        se.screenResolutionRcp = 1.0f / se.screenResolution;
+        se.taaParams = glm::vec4(kTAAHistoryWeight, valid ? 1.0f : 0.0f, 0.0f, 0.0f);
+        se.reprojection = reprojection;
+    });
+    auto &previous = _taa.history[_taa.current];
+    auto &next = _taa.history[1 - _taa.current];
+    _context.bindTexture(src);
+    _context.bindTexture(*previous.texture, TextureUnits::hilights);
+    _context.bindTexture(depth, TextureUnits::gBufDepth);
+    drawFullscreen(ShaderProgramId::postTAA, *next.framebuffer, _targetSize);
+    glm::ivec4 rect {0, 0, _targetSize};
+    _context.blitFramebuffer(*next.framebuffer, dst, rect, rect, 0, 0);
+
+    _taa.current = 1 - _taa.current;
+    _taa.valid = true;
+    _taa.previousViewProjection = _taa.viewProjection;
+    _taa.previousCameraPosition = _taa.cameraPosition;
+    _taa.previousCameraForward = _taa.cameraForward;
+    ++_taa.frame;
+}
+
+Texture &RenderPipelineBase::applyGTAO(Texture &depth) {
+    float noiseFrame = temporalNoiseFrame();
+    _uniforms.setScreenEffect([&](auto &se) {
+        se.screenResolution = glm::vec2(_targetSize);
+        se.screenResolutionRcp = 1.0f / se.screenResolution;
+        se.aoParams = glm::vec4(kGTAORadius, kGTAOFalloff, noiseFrame, kGTAOStrength);
+    });
+    _context.bindTexture(depth, TextureUnits::gBufDepth);
+    drawFullscreen(ShaderProgramId::postGTAO, *_ao.raw.framebuffer, _targetSize);
+    for (int pass = 0; pass < 2; ++pass) {
+        bool vertical = pass == 1;
+        _uniforms.setScreenEffect([&](auto &se) {
+            se.blurDirection = vertical ? glm::vec2(0.0f, 1.0f) : glm::vec2(1.0f, 0.0f);
+        });
+        _context.bindTexture(vertical ? *_ao.blur.texture : *_ao.raw.texture);
+        drawFullscreen(ShaderProgramId::postAOBlur, vertical ? *_ao.raw.framebuffer : *_ao.blur.framebuffer, _targetSize);
+    }
+    return *_ao.raw.texture;
+}
+
+void RenderPipelineBase::applySMAA(Texture &src, Framebuffer &dst) {
+    _uniforms.setScreenEffect([this](auto &se) {
+        se.screenResolution = glm::vec2(_targetSize);
+        se.screenResolutionRcp = 1.0f / se.screenResolution;
+    });
+    _context.bindTexture(src);
+    drawFullscreen(ShaderProgramId::postSMAAEdge, *_smaa.edges.framebuffer, _targetSize);
+    _context.bindTexture(*_smaa.edges.texture);
+    drawFullscreen(ShaderProgramId::postSMAAWeights, *_smaa.weights.framebuffer, _targetSize);
+    _context.bindTexture(src);
+    _context.bindTexture(*_smaa.weights.texture, TextureUnits::hilights);
+    drawFullscreen(ShaderProgramId::postSMAABlend, dst, _targetSize);
+}
+
+bool RenderPipelineBase::applyEnhancedAntiAliasing(Texture *depth,
+                                                   Texture &outputColor,
+                                                   Framebuffer &output,
+                                                   Texture &pingColor,
+                                                   Framebuffer &ping,
+                                                   Texture &pongColor,
+                                                   Framebuffer &pong) {
+    auto mode = antiAliasing(_options);
+    bool taa = mode == AntiAliasing::TAA && _taa.history[0].texture && depth;
+    bool smaa = mode == AntiAliasing::SMAA && _smaa.edges.texture;
+    if (!taa && !smaa) {
+        return false; // the retail chain runs
+    }
+    glm::ivec4 rect {0, 0, _targetSize};
+    if (taa) {
+        gputimer::Scope timer("taa");
+        applyTAA(outputColor, *depth, ping);
+    } else {
+        gputimer::Scope timer("smaa");
+        applySMAA(outputColor, ping);
+    }
+    if (_options.sharpen) {
+        gputimer::Scope timer("sharpen");
+        applySharpen(pingColor, pong, _targetSize, _options.sharpenAmount);
+        _context.blitFramebuffer(pong, output, rect, rect, 0, 0);
+    } else {
+        _context.blitFramebuffer(ping, output, rect, rect, 0, 0);
+    }
+    return true;
+}
+
+void RenderPipelineBase::drawFullscreen(const std::string &program, Framebuffer &dst, const glm::ivec2 &size) {
+    _context.useProgram(_shaderRegistry.get(program));
+    _context.bindDrawFramebuffer(dst, {0});
+    _context.withViewport(glm::ivec4(0, 0, size), [this]() {
+        _context.withDepthTestMode(DepthTestMode::None, [this]() {
+            _context.clearColor();
+            _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+        });
+    });
+}
+
+void RenderPipelineBase::applyBloom(Texture &scene, Texture &hilights, Texture &revealage, Framebuffer &dst) {
+    if (_bloom.down.empty()) {
+        return;
+    }
+    int levels = static_cast<int>(_bloom.down.size());
+    auto setTexel = [this](glm::ivec2 sourceSize, float bloomLevels) {
+        _uniforms.setScreenEffect([&](auto &se) {
+            se.screenResolution = glm::vec2(sourceSize);
+            se.screenResolutionRcp = 1.0f / se.screenResolution;
+            se.bloomParams = glm::vec4(kBloomThreshold, kBloomKnee, _options.bloomIntensity, kBloomGlowWeight);
+            se.bloomLevels = bloomLevels;
+        });
+    };
+    setTexel(_targetSize, 0.0f);
+    _context.bindTexture(scene);
+    _context.bindTexture(hilights, TextureUnits::hilights);
+    _context.bindTexture(revealage, TextureUnits::oitRevealage);
+    drawFullscreen(ShaderProgramId::postBloomExtract, *_bloom.down[0].framebuffer, _bloom.down[0].size);
+    for (int i = 1; i < levels; ++i) {
+        setTexel(_bloom.down[i - 1].size, 0.0f);
+        _context.bindTexture(*_bloom.down[i - 1].texture);
+        drawFullscreen(ShaderProgramId::postBloomDown, *_bloom.down[i].framebuffer, _bloom.down[i].size);
+    }
+    for (int i = levels - 2; i >= 0; --i) {
+        auto &smaller = (i == levels - 2) ? _bloom.down[i + 1] : _bloom.up[i + 1];
+        setTexel(smaller.size, 0.0f);
+        _context.bindTexture(*smaller.texture);
+        _context.bindTexture(*_bloom.down[i].texture, TextureUnits::hilights);
+        drawFullscreen(ShaderProgramId::postBloomUp, *_bloom.up[i].framebuffer, _bloom.up[i].size);
+    }
+    setTexel(_targetSize, static_cast<float>(levels));
+    _context.bindTexture(scene);
+    _context.bindTexture(levels >= 2 ? *_bloom.up[0].texture : *_bloom.down[0].texture, TextureUnits::hilights);
+    drawFullscreen(ShaderProgramId::postBloomCombine, dst, _targetSize);
 }
 
 std::unique_ptr<IRenderPipeline> RenderPipelineFactory::create(RendererType type, glm::ivec2 targetSize) {

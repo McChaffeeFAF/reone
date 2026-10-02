@@ -59,8 +59,23 @@ struct GraphicsOptions {
     bool ssr {false};
     bool fxaa {true};
     bool sharpen {true};
+    // Enhanced preset (reone/graphics/preset.h). Every default is the
+    // retail look: with all of these off a frame is what it was before.
+    /** Bloom: bright parts of the frame and the glow channel, blurred over a mip chain. */
+    bool bloom {false};
+    float bloomIntensity {0.6f};
+    /** Morphological anti-aliasing (SMAA 1x style); takes precedence over fxaa. */
+    bool smaa {false};
+    /** Temporal anti-aliasing with a jittered projection; takes precedence over smaa. */
+    bool taa {false};
+    /** Percentage-closer soft shadows (blocker search, variable penumbra). */
+    bool softShadows {false};
+    /** Ground-truth ambient occlusion; in the PBR pipeline it replaces ssao. */
+    bool gtao {false};
+    float sharpenAmount {0.25f};
     TextureQuality textureQuality {TextureQuality::High};
     int shadowResolution {2048};
+    /** log2 of the anisotropy: 0 is off, 2 is 4x, 4 is 16x. */
     int anisotropicFiltering {2};
     float drawDistance {kDefaultObjectDrawDistance};
     float guiScale {1.0f};

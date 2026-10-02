@@ -20,6 +20,8 @@
 #include "reone/game/game.h"
 
 #include "reone/game/coopsession.h"
+#include "reone/graphics/preset.h"
+#include "reone/resource/provider/textures.h"
 
 #include "reone/game/gui/hud.h"
 #include "reone/game/object/creature.h"
@@ -59,6 +61,7 @@ void Game::loadUserSettings() {
     _launchOptions.shadows = _options.graphics.shadows;
     _launchOptions.vsync = _options.graphics.vsync;
     _launchOptions.smartCompanions = _options.game.smartCompanions;
+    _launchOptions.graphics = _options.graphics;
 
     // Our own file next to reone.cfg, in the build folder; never the install.
     if (!_options.game.configurationPath.empty()) {
@@ -85,6 +88,23 @@ void Game::applyUserSettings(bool save) {
     _options.graphics.shadows = s.getBool("optgraphics.CB_SHADOWS", launch.shadows);
     _options.graphics.vsync = s.getBool("optgraphicsadv.CB_VSYNC", launch.vsync);
     _options.game.smartCompanions = s.getBool(kSmartCompanionsSetting, launch.smartCompanions);
+
+    // Enhanced preset features (Options > Graphics > Advanced); unset keys
+    // keep the launch values, so with no settings the look is unchanged.
+    auto &gfx = _options.graphics;
+    const auto &launchGfx = launch.graphics;
+    int previousAnisotropy = gfx.anisotropicFiltering;
+    gfx.bloom = s.getBool(kGraphicsBloomSetting, launchGfx.bloom);
+    gfx.gtao = s.getBool(kGraphicsAOSetting, launchGfx.gtao);
+    gfx.softShadows = s.getBool(kGraphicsSoftShadowsSetting, launchGfx.softShadows);
+    gfx.sharpen = s.getBool(kGraphicsSharpenSetting, launchGfx.sharpen);
+    gfx.shadowResolution = s.getBool(kGraphicsHiResShadowsSetting, launchGfx.shadowResolution > 2048) ? std::max(4096, launchGfx.shadowResolution) : std::min(2048, launchGfx.shadowResolution);
+    int aa = std::clamp(s.getInt(kGraphicsAntiAliasingSetting, static_cast<int>(graphics::antiAliasing(launchGfx))), 0, 3);
+    graphics::setAntiAliasing(gfx, static_cast<graphics::AntiAliasing>(aa));
+    gfx.anisotropicFiltering = std::clamp(s.getInt(kGraphicsAnisotropySetting, launchGfx.anisotropicFiltering), 0, 4);
+    if (gfx.anisotropicFiltering != previousAnisotropy) {
+        _services.resource.textures.applyAnisotropy();
+    }
 
     _selectionRadius = std::clamp(s.getFloat("select.radius", kDefaultSelectionRadius),
                                   kMinSelectionRadius, kMaxSelectionRadius);

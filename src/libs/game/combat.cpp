@@ -448,17 +448,39 @@ void Combat::finishRound(CombatRound &round) {
         }
     }
 
-    if (!leader || !_game.isRuntimeObjectLive(*leader) ||
-        isUnavailableAttackTarget(*leader) || leader->autoCombat()) {
+    // The player's hands keep fighting: the host's leader and every creature
+    // a co-op client controls take no OnEndRound orders, so the round's end
+    // carries their attack on.
+    SmallVector<std::shared_ptr<Creature>, 4> hands;
+    if (leader) {
+        hands.push_back(leader);
+    }
+    if (auto *coop = _game.coop()) {
+        for (const auto &reference : objects) {
+            auto object = reference.resolve();
+            auto creature = object ? dyn_cast<Creature>(object) : nullptr;
+            if (creature && creature != leader && coop->isPlayerControlled(creature->id())) {
+                hands.push_back(std::move(creature));
+            }
+        }
+    }
+    for (const auto &hand : hands) {
+        continuePlayerAttack(round, hand);
+    }
+}
+
+void Combat::continuePlayerAttack(CombatRound &round, const std::shared_ptr<Creature> &hand) {
+    if (!hand || !_game.isRuntimeObjectLive(*hand) ||
+        isUnavailableAttackTarget(*hand) || hand->autoCombat() || hand->isCombatHeld()) {
         return;
     }
 
     for (CombatRound::RoundAction &action : round.actions) {
-        if (action.attacker.resolve().get() != leader.get()) {
+        if (action.attacker.resolve().get() != hand.get()) {
             continue;
         }
 
-        if (leader->hasUserActionsPending(action.action.get())) {
+        if (hand->hasUserActionsPending(action.action.get())) {
             continue;
         }
 
@@ -468,26 +490,26 @@ void Combat::finishRound(CombatRound &round) {
         auto door = target ? dyn_cast<Door>(target) : nullptr;
         auto placeable = target ? dyn_cast<Placeable>(target) : nullptr;
         if (door || placeable) {
-            // Bashing: the leader goes on hitting a locked door or container
+            // Bashing: the hand goes on hitting a locked door or container
             // until it breaks or the player gives another order.
-            bool bashable = door ? canBashDoor(*door, *leader, _services.game.reputes)
-                                 : canBashPlaceable(*placeable, *leader, _services.game.reputes);
-            if (isa<AttackObjectAction>(action.action.get()) && leader->getCurrentAction() == action.action && bashable) {
-                leader->addAction(_game.newAction<AttackObjectAction>(std::move(target)));
+            bool bashable = door ? canBashDoor(*door, *hand, _services.game.reputes)
+                                 : canBashPlaceable(*placeable, *hand, _services.game.reputes);
+            if (isa<AttackObjectAction>(action.action.get()) && hand->getCurrentAction() == action.action && bashable) {
+                hand->addAction(_game.newAction<AttackObjectAction>(std::move(target)));
             }
             continue;
         }
         auto targetCreature = target ? dyn_cast<Creature>(target) : nullptr;
         bool targetUnavailable = !targetCreature || isUnavailableAttackTarget(*targetCreature);
         if (!targetUnavailable) {
-            if (leader->getCurrentAction() != action.action) {
+            if (hand->getCurrentAction() != action.action) {
                 continue;
             }
-            if (!module || !module->isHostileToPartyLeader(*targetCreature)) {
+            if (!_services.game.reputes.getIsEnemy(*targetCreature, *hand)) {
                 continue;
             }
 
-            leader->addAction(_game.newAction<AttackObjectAction>(std::move(target)));
+            hand->addAction(_game.newAction<AttackObjectAction>(std::move(target)));
             continue;
         }
 
@@ -499,11 +521,11 @@ void Combat::finishRound(CombatRound &round) {
         std::shared_ptr<Creature> enemy;
         std::shared_ptr<Area> area = module ? module->area() : nullptr;
         if (area) {
-            float searchRange = getAttackTargetSearchRange(*leader);
+            float searchRange = getAttackTargetSearchRange(*hand);
             if (targetCreature) {
                 enemy = findNearestEnemy(
                     *area,
-                    *leader,
+                    *hand,
                     *targetCreature,
                     searchRange,
                     _services.game.reputes);
@@ -511,17 +533,16 @@ void Combat::finishRound(CombatRound &round) {
             if (!enemy) {
                 enemy = findNearestEnemy(
                     *area,
-                    *leader,
-                    *leader,
+                    *hand,
+                    *hand,
                     searchRange,
                     _services.game.reputes);
             }
         }
-
         if (enemy) {
-            leader->addAction(_game.newAction<AttackObjectAction>(std::move(enemy)));
+            hand->addAction(_game.newAction<AttackObjectAction>(std::move(enemy)));
         } else {
-            leader->deactivateCombat(0.0f);
+            hand->deactivateCombat(0.0f);
         }
     }
 }

@@ -67,7 +67,26 @@ public:
     virtual void inRenderPass(RenderPassName name, std::function<void(IRenderPass &)> block) = 0;
 
     virtual graphics::Texture &render() = 0;
+
+    /**
+     * This frame's camera, before render(). Temporal effects keep it for
+     * reprojection; it never feeds back into the camera or the simulation.
+     */
+    virtual void setCamera(const glm::mat4 &projection, const glm::mat4 &view) {}
+
+    /** Sub-pixel offset (in pixels) to add to this frame's projection; zero without TAA. */
+    virtual glm::vec2 projectionJitter() const { return glm::vec2(0.0f); }
+
+    /** A frame number for screen-space noise that TAA averages; 0 without TAA. */
+    virtual float temporalNoiseFrame() const { return 0.0f; }
 };
+
+/**
+ * The options a pipeline's render targets depend on, as a string: a scene
+ * graph makes a new pipeline when it changes. Options read per frame
+ * (sharpen, soft shadows, intensities) are not part of it.
+ */
+std::string renderPipelineKey(const graphics::GraphicsOptions &options);
 
 class IRenderPipelineFactory {
 public:
@@ -82,6 +101,12 @@ public:
 
     void reset() override {
         _passCallbacks.clear();
+    }
+
+    void setCamera(const glm::mat4 &projection, const glm::mat4 &view) override;
+    glm::vec2 projectionJitter() const override { return _taa.jitter; }
+    float temporalNoiseFrame() const override {
+        return _taa.history[0].texture ? static_cast<float>(_taa.frame % 64) : 0.0f;
     }
 
     void inRenderPass(RenderPassName name, RenderPassCallback callback) override {
@@ -134,6 +159,91 @@ protected:
     void applyMedianFilter(graphics::Texture &tex, graphics::Framebuffer &dst, const glm::ivec2 &size, bool strong = false);
     void applyFXAA(graphics::Texture &tex, graphics::Framebuffer &dst, const glm::ivec2 &size);
     void applySharpen(graphics::Texture &tex, graphics::Framebuffer &dst, const glm::ivec2 &size, float amount);
+
+    // Enhanced preset post-processing, shared by both pipelines. Each init
+    // makes targets only for the features on (renderPipelineKey).
+
+    struct ColorTarget {
+        std::shared_ptr<graphics::Texture> texture;
+        std::shared_ptr<graphics::Framebuffer> framebuffer;
+        glm::ivec2 size {0};
+    };
+
+    struct BloomTargets {
+        std::vector<ColorTarget> down; /**< half resolution, then halving */
+        std::vector<ColorTarget> up;   /**< up[i] = down[i] + upsampled up[i + 1] */
+    };
+
+    BloomTargets _bloom;
+
+    struct SMAATargets {
+        ColorTarget edges;   /**< RG8: left and top edges */
+        ColorTarget weights; /**< RGBA8: blending weights */
+    };
+
+    SMAATargets _smaa;
+
+    struct TAAState {
+        ColorTarget history[2]; /**< RGBA16F, ping-ponged */
+        int current {0};
+        bool valid {false};
+        uint32_t frame {0};
+        glm::vec2 jitter {0.0f};
+        glm::mat4 viewProjection {1.0f};
+        glm::mat4 previousViewProjection {1.0f};
+        glm::vec3 cameraPosition {0.0f};
+        glm::vec3 previousCameraPosition {0.0f};
+        glm::vec3 cameraForward {0.0f, 0.0f, -1.0f};
+        glm::vec3 previousCameraForward {0.0f, 0.0f, -1.0f};
+    };
+
+    TAAState _taa;
+
+    struct AOTargets {
+        ColorTarget raw;  /**< RG16F: AO, linear depth; also the blurred result */
+        ColorTarget blur; /**< RG16F: the horizontal blur */
+        ColorTarget white; /**< 1x1 white, for an AO-enabled shader with AO off */
+    };
+
+    AOTargets _ao;
+
+    static ColorTarget makeColorTarget(const std::string &name, glm::ivec2 size, graphics::PixelFormat format);
+
+    void initEnhancedTargets();
+
+    /**
+     * Bloom: the bright part of `scene` plus the glow channel (`hilights`,
+     * the blurred hilights buffer, and the particle glow in `revealage`),
+     * through a downsample/upsample chain; `dst` gets scene + bloom.
+     */
+    void applyBloom(graphics::Texture &scene, graphics::Texture &hilights, graphics::Texture &revealage, graphics::Framebuffer &dst);
+
+    /**
+     * TAA resolve of `src` against the history, reprojected with `depth`
+     * (the opaque depth); the result is the new history, also blitted to `dst`.
+     */
+    void applyTAA(graphics::Texture &src, graphics::Texture &depth, graphics::Framebuffer &dst);
+
+    /** GTAO from `depth`, blurred; returns the AO texture (r). */
+    graphics::Texture &applyGTAO(graphics::Texture &depth);
+
+    /** SMAA 1x-style morphological AA of `src` into `dst` (full resolution). */
+    void applySMAA(graphics::Texture &src, graphics::Framebuffer &dst);
+
+    /**
+     * The anti-aliasing and sharpening at the end of the frame, in place on
+     * `output` (via `ping`/`pong`): false for the retail FXAA/sharpen chain;
+     * true after SMAA or TAA (which needs `depth`) and sharpening.
+     */
+    bool applyEnhancedAntiAliasing(graphics::Texture *depth,
+                                   graphics::Texture &outputColor,
+                                   graphics::Framebuffer &output,
+                                   graphics::Texture &pingColor,
+                                   graphics::Framebuffer &ping,
+                                   graphics::Texture &pongColor,
+                                   graphics::Framebuffer &pong);
+
+    void drawFullscreen(const std::string &program, graphics::Framebuffer &dst, const glm::ivec2 &size);
 };
 
 class RenderPipelineFactory : public IRenderPipelineFactory, boost::noncopyable {

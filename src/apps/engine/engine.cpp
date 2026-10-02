@@ -24,6 +24,8 @@
 
 #include "reone/game/coopsession.h"
 #include "reone/graphics/format/tgawriter.h"
+#include "reone/graphics/gputimer.h"
+#include "reone/graphics/preset.h"
 #include "reone/graphics/window.h"
 #include "reone/resource/exception/notfound.h"
 #include "reone/resource/gameprobe.h"
@@ -397,11 +399,14 @@ int Engine::run() {
                 _services->graphics.pbrTextures.refresh();
             }
             _services->graphics.context.clearColorDepth();
+            graphics::gputimer::begin("frame");
             _game->render();
             _profiler->render();
             _console->render();
             imguiRender();
             captureIfRequested(quit);
+            graphics::gputimer::end("frame");
+            graphics::gputimer::endFrame();
             frameperf::Scope swapScope(frameperf::Phase::Swap);
             _window->swap();
         });
@@ -443,6 +448,35 @@ void Engine::initAutomationCommands() {
         if (window) {
             frameperf::resetWindow();
         }
+    });
+    // Rendering only: none of this reaches the simulation.
+    _console->registerCommand("gfx", "graphics options: gfx [preset retail|enhanced | <option> <value>], as one line of JSON", [this](const auto &args) {
+        auto name = args[1];
+        if (name) {
+            auto value = args[2];
+            if (!value) {
+                throw std::invalid_argument("usage: gfx <option> <value>");
+            }
+            int anisotropy = _options.graphics.anisotropicFiltering;
+            graphics::setGraphicsOption(_options.graphics, std::string(*name), std::string(*value));
+            if (_options.graphics.anisotropicFiltering != anisotropy) {
+                _services->resource.textures.applyAnisotropy();
+            }
+        }
+        _console->printLine(graphics::graphicsOptionsJson(_options.graphics));
+    });
+    _console->registerCommand("gfxperf", "GPU milliseconds per render pass as one line of JSON: gfxperf [on|off|reset]", [this](const auto &args) {
+        auto mode = args[1];
+        if (mode && *mode == "on") {
+            graphics::gputimer::setEnabled(true);
+            graphics::gputimer::reset();
+        } else if (mode && *mode == "off") {
+            graphics::gputimer::setEnabled(false);
+        } else if (mode && *mode == "reset") {
+            graphics::gputimer::setEnabled(true);
+            graphics::gputimer::reset();
+        }
+        _console->printLine(graphics::gputimer::json());
     });
     _console->registerCommand("rdiag", "print the render diagnostics summary as one line of JSON", [this](const auto &) {
         _console->printLine(renderdiag::summaryJson());

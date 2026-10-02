@@ -6881,6 +6881,44 @@ TEST_P(GlobalFadeAdmission, area_retirement_discards_admission_without_waiting_f
     EXPECT_EQ(game.isTSL(), game.globalFade().locked());
 }
 
+// An NPC's ActionStartConversation stops the listener (retail ClearAllActions,
+// K2's bDontClearAllActions defaulting to FALSE): a walk the PC had queued
+// does not carry it on through the conversation. tar_m04aa: the PC walked on
+// into tar04_killsith, which destroyed the paused tar04_sithpatrol speaker.
+TEST_P(GlobalFadeAdmission, npc_conversation_start_clears_the_listeners_queued_walk) {
+    auto &game = fixture->game;
+    auto area = game.module()->area();
+    auto speaker = makeMovingCreature(game, fixture->engine);
+    area->add(speaker);
+    auto walk = game.newAction<MoveToPointAction>(leader->position() + glm::vec3(50.0f, 0.0f, 0.0f));
+    leader->addAction(walk);
+    auto start = game.newAction<StartConversationAction>(
+        leader, "fade_admission", false, ConversationType::Cinematic, /*ignoreStartRange=*/true);
+    speaker->addAction(start);
+    speaker->update(.1f);
+    ASSERT_TRUE(game.isConversationActive());
+    EXPECT_TRUE(walk->isCancelled());
+    EXPECT_TRUE(leader->actions().empty());
+}
+
+// K2 lets a script opt out with bDontClearAllActions: the listener keeps its walk.
+TEST_P(GlobalFadeAdmission, dont_clear_all_actions_keeps_the_listeners_queued_walk) {
+    auto &game = fixture->game;
+    auto area = game.module()->area();
+    auto speaker = makeMovingCreature(game, fixture->engine);
+    area->add(speaker);
+    auto walk = game.newAction<MoveToPointAction>(leader->position() + glm::vec3(50.0f, 0.0f, 0.0f));
+    leader->addAction(walk);
+    auto start = game.newAction<StartConversationAction>(
+        leader, "fade_admission", false, ConversationType::Cinematic, /*ignoreStartRange=*/true,
+        std::vector<std::string> {}, false, -1, -1, /*dontClearAllActions=*/true);
+    speaker->addAction(start);
+    speaker->update(.1f);
+    ASSERT_TRUE(game.isConversationActive());
+    EXPECT_FALSE(walk->isCancelled());
+    EXPECT_EQ(walk, leader->getCurrentAction());
+}
+
 // Between resetting the game and the destination module coming up there is no
 // module to stop anything on. Nothing is halted because nothing is moving, and
 // no state is conjured to stand in for the absent module.

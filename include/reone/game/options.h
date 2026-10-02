@@ -64,6 +64,17 @@ inline HudProfile parseHudProfile(const std::string &value) {
 /** User setting (reone_settings.ini) behind the "Smarter companions" check box. */
 constexpr const char *kSmartCompanionsSetting = "optgameplay.CB_SMARTCOMPANIONS";
 
+// User settings behind the Enhanced preset's controls (Options > Graphics >
+// Advanced). K1's panel is optgraphicsadv and K2's optgraphicadv; both
+// store under optgraphicsadv.
+constexpr const char *kGraphicsBloomSetting = "optgraphicsadv.CB_BLOOM";
+constexpr const char *kGraphicsAOSetting = "optgraphicsadv.CB_AMBIENTOCC";
+constexpr const char *kGraphicsSoftShadowsSetting = "optgraphicsadv.CB_SOFTSHADOWS";
+constexpr const char *kGraphicsHiResShadowsSetting = "optgraphicsadv.CB_HIRESSHADOWS";
+constexpr const char *kGraphicsSharpenSetting = "optgraphicsadv.CB_SHARPEN";
+constexpr const char *kGraphicsAntiAliasingSetting = "graphics.antialiasing"; /**< 0 none, 1 FXAA, 2 SMAA, 3 TAA */
+constexpr const char *kGraphicsAnisotropySetting = "graphics.anisotropy";     /**< log2: 0 off .. 4 16x */
+
 struct GameOptions {
     std::filesystem::path path;
     /// Optional K2 install: its GUI resources for the K2 HUD, and the data
