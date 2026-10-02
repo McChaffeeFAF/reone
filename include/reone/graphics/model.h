@@ -83,7 +83,7 @@ private:
     float _animationScale;
 
     AABB _aabb;
-    bool _affectedByFog;
+    bool _affectedByFog {false};
     std::shared_ptr<Model> _superModel;
 
     std::unordered_map<uint16_t, std::shared_ptr<ModelNode>> _nodeByNumber;

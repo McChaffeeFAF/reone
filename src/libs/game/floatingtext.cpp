@@ -275,7 +275,7 @@ void FloatingText::render() {
                                             options.width,
                                             options.height);
 
-                                        glm::vec3 color;
+                                        glm::vec3 color(kDamageColor);
                                         switch (entry.style) {
                                         case Style::Damage:
                                             color = kDamageColor;
