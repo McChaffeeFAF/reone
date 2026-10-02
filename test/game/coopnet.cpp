@@ -1777,6 +1777,11 @@ protected:
         return slots.back();
     }
 
+    int64_t stat(const std::string &name, const char *key) {
+        auto status = clientStatus(name);
+        return status.empty() ? -1 : status.at(key).to_number<int64_t>();
+    }
+
     boost::json::object clientStatus(const std::string &name) {
         auto status = _session->statusJson();
         for (const auto &entry : status.at("clients").as_array()) {
@@ -1836,7 +1841,7 @@ TEST_F(CoopHostileTest, a_second_hello_is_a_violation_and_changes_nothing) {
     exchange();
 
     EXPECT_EQ(1u, _fake->received<net::Welcome>(1, net::MessageType::Welcome).size());
-    EXPECT_EQ(2u, clientStatus("Guest").at("violations").as_int64());
+    EXPECT_EQ(2u, stat("Guest", "violations"));
     EXPECT_EQ(1u, _session->players().size());
 }
 
@@ -1983,8 +1988,8 @@ TEST_F(CoopHostileTest, oversized_empty_and_wrong_direction_messages_are_violati
 
     // Eight violations get a client kicked; the exact count does not matter,
     // only that nothing was accepted and the host is still standing.
-    EXPECT_GE(clientStatus("Guest").at("violations").as_int64(), 0);
-    EXPECT_EQ(0, clientStatus("Guest").at("commandsAccepted").as_int64());
+    EXPECT_GE(stat("Guest", "violations"), 0);
+    EXPECT_EQ(0, stat("Guest", "commandsAccepted"));
     tick();
 }
 
@@ -2027,21 +2032,21 @@ TEST_F(CoopHostileTest, acks_that_arrive_late_twice_or_for_snapshots_never_sent_
 
     say(1, net::SnapshotAck {generation, newest});
     exchange();
-    EXPECT_EQ(newest, clientStatus("Guest").at("ackedTick").as_int64());
+    EXPECT_EQ(newest, stat("Guest", "ackedTick"));
 
     // The same ack again, an older one arriving late, and one from another module visit.
     say(1, net::SnapshotAck {generation, newest});
     say(1, net::SnapshotAck {generation, older});
     say(1, net::SnapshotAck {generation + 7, newest + 1});
     exchange();
-    EXPECT_EQ(newest, clientStatus("Guest").at("ackedTick").as_int64());
-    EXPECT_EQ(0, clientStatus("Guest").at("violations").as_int64());
+    EXPECT_EQ(newest, stat("Guest", "ackedTick"));
+    EXPECT_EQ(0, stat("Guest", "violations"));
 
     // An ack for a tick the host never sent is a violation, and also moves nothing.
     say(1, net::SnapshotAck {generation, newest + 1000});
     exchange();
-    EXPECT_EQ(newest, clientStatus("Guest").at("ackedTick").as_int64());
-    EXPECT_EQ(1, clientStatus("Guest").at("violations").as_int64());
+    EXPECT_EQ(newest, stat("Guest", "ackedTick"));
+    EXPECT_EQ(1, stat("Guest", "violations"));
 }
 
 TEST_F(CoopHostileTest, a_replayed_or_reordered_command_is_not_run_a_second_time) {
@@ -2073,7 +2078,7 @@ TEST_F(CoopHostileTest, a_replayed_or_reordered_command_is_not_run_a_second_time
     exchange();
     tick();
     EXPECT_TRUE(_trask->actions().empty()) << "a replay must not run again";
-    EXPECT_EQ(2, clientStatus("Guest").at("violations").as_int64());
+    EXPECT_EQ(2, stat("Guest", "violations"));
 
     // The next in order still works.
     say(1, moveTo(6, 5.0f));
