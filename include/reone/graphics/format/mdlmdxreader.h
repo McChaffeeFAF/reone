@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <unordered_set>
+
 #include "reone/graphics/modelnode.h"
 #include "reone/system/binaryreader.h"
 #include "reone/system/stream/input.h"
@@ -69,6 +71,10 @@ private:
     using MaterialMap = std::unordered_map<uint32_t, std::vector<uint32_t>>;
 
     BinaryReader _mdl;
+
+    static constexpr int kMaxNodeDepth = 256;
+    std::unordered_set<uint64_t> _visitedNodes;
+    int _nodeDepth {0};
     BinaryReader _mdx;
     IStatistic &_statistic;
 

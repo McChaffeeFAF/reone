@@ -77,9 +77,7 @@ void BwmReader::load() {
     loadMaterials();
     loadNormals();
 
-#ifndef _NDEBUG
     _walkmesh->verify();
-#endif
 
     if (_type == WalkmeshType::WOK) {
         loadAABB();

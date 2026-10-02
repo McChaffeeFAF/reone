@@ -134,6 +134,19 @@ void MdlMdxReader::readNodeNames(const std::vector<uint32_t> &offsets) {
 }
 
 std::shared_ptr<ModelNode> MdlMdxReader::readNodes(uint32_t offset, ModelNode *parent, bool animated, bool animNode) {
+    // A node is read once, wherever it is referenced from, and the tree is
+    // bounded in depth: child offsets that loop back would otherwise recurse
+    // until the stack is gone.
+    uint64_t visitKey = (static_cast<uint64_t>(animNode) << 32) | offset;
+    if (!_visitedNodes.insert(visitKey).second || _nodeDepth >= kMaxNodeDepth) {
+        throw ValidationException("MDL node is referenced more than once or nested too deeply");
+    }
+    struct DepthGuard {
+        int &depth;
+        explicit DepthGuard(int &d) : depth(d) { ++depth; }
+        ~DepthGuard() { --depth; }
+    } depthGuard(_nodeDepth);
+
     _mdl.seek(kMdlDataOffset + offset);
     if (!animated && offset == _offAnimRoot) {
         animated = true;
@@ -351,7 +364,7 @@ std::shared_ptr<ModelNode::TriangleMesh> MdlMdxReader::readMesh(int flags) {
         std::vector<float> normals(_mdl.readFloatArray(3 * numVertices));
 
         vertices.resize((3 + 2 + 3) * numVertices);
-        float *verticesPtr = &vertices[0];
+        float *verticesPtr = vertices.data();
         for (int i = 0; i < numVertices; ++i) {
             int vertexIdx;
             if (i < 20 * 4) {
@@ -487,6 +500,17 @@ std::shared_ptr<ModelNode::TriangleMesh> MdlMdxReader::readMesh(int flags) {
         fits(vertexLayout.offMaterial, 1, false, "material");
     }
 
+    if (!(flags & MdlNodeFlags::saber)) {
+        size_t vertexCount = vertices.empty() ? 0 : vertices.size() / (static_cast<size_t>(vertexLayout.stride) / sizeof(float));
+        for (const auto &face : faces) {
+            for (uint16_t index : face.vertices) {
+                if (index >= vertexCount) {
+                    throw ValidationException("MDL face refers to a vertex that does not exist");
+                }
+            }
+        }
+    }
+
     auto mesh = std::make_unique<Mesh>(
         std::move(vertices),
         std::move(vertexLayout),
@@ -573,6 +597,7 @@ std::shared_ptr<ModelNode::Light> MdlMdxReader::readLight() {
     light->flareRadius = flareRadius;
     light->fading = static_cast<bool>(fading);
 
+    _mdl.checkCount(flareTexturesArrayDef.count);
     int numFlares = static_cast<int>(flareTexturesArrayDef.count);
     if (numFlares > 0) {
         std::vector<float> flareSizes(_mdl.readFloatArrayAt(kMdlDataOffset + flareSizesArrayDef.offset, flareSizesArrayDef.count));
@@ -584,6 +609,10 @@ std::shared_ptr<ModelNode::Light> MdlMdxReader::readLight() {
             _mdl.seek(kMdlDataOffset + flareColorShiftsArrayDef.offset + 12 * i);
             glm::vec3 colorShift(_mdl.readFloat(), _mdl.readFloat(), _mdl.readFloat());
             colorShifts.push_back(std::move(colorShift));
+        }
+
+        if (flareSizes.size() < static_cast<size_t>(numFlares) || flarePositions.size() < static_cast<size_t>(numFlares)) {
+            throw ValidationException("MDL light flare arrays are shorter than the flare count");
         }
 
         std::vector<std::string> flareTextures;
@@ -856,6 +885,14 @@ std::unique_ptr<Animation> MdlMdxReader::readAnimation(uint32_t offset) {
         std::move(events));
 }
 
+// The time and value rows of a controller must lie inside the controller data.
+static void checkControllerBounds(size_t dataSize, uint32_t timeIndex, uint32_t dataIndex, uint32_t numRows, uint32_t valuesPerRow) {
+    if (static_cast<uint64_t>(timeIndex) + numRows > dataSize ||
+        static_cast<uint64_t>(dataIndex) + static_cast<uint64_t>(valuesPerRow) * numRows > dataSize) {
+        throw ValidationException("MDL controller rows are outside the controller data");
+    }
+}
+
 static inline void ensureNumColumnsEquals(int type, int expected, int actual) {
     if (actual != expected) {
         throw ValidationException(str(boost::format("Controller %d: number of columns is %d, expected %d") % type % actual % expected));
@@ -869,6 +906,7 @@ void MdlMdxReader::readFloatController(const ControllerKey &key,
     bool bezier = key.numColumns & kFlagBezier;
     int numColumns = key.numColumns & ~kFlagBezier;
     ensureNumColumnsEquals(key.type, 1, numColumns);
+    checkControllerBounds(data.size(), key.timeIndex, key.dataIndex, key.numRows, bezier ? 3 : 1);
     for (uint16_t i = 0; i < key.numRows; ++i) {
         float time = data[key.timeIndex + i];
         float value = data[key.dataIndex + (bezier ? 3 : 1) * i];
@@ -888,6 +926,7 @@ void MdlMdxReader::readVectorController(const ControllerKey &key,
         numColumns = 3;
     }
     ensureNumColumnsEquals(key.type, 3, numColumns);
+    checkControllerBounds(data.size(), key.timeIndex, key.dataIndex, key.numRows, bezier ? 9 : 3);
     for (uint16_t i = 0; i < key.numRows; ++i) {
         float time = data[key.timeIndex + i];
         glm::vec3 value(glm::make_vec3(&data[key.dataIndex + (bezier ? 9 : 3) * i]));
@@ -902,6 +941,7 @@ void MdlMdxReader::readQuaternionController(const ControllerKey &key,
                                             KeyframeTrack<glm::quat> &track) {
     switch (key.numColumns) {
     case 2:
+        checkControllerBounds(data.size(), key.timeIndex, key.dataIndex, key.numRows, 1);
         for (uint16_t i = 0; i < key.numRows; ++i) {
             int rowTimeIdx = key.timeIndex + i;
             int rowDataIdx = key.dataIndex + i;
@@ -928,6 +968,7 @@ void MdlMdxReader::readQuaternionController(const ControllerKey &key,
         }
         break;
     case 4:
+        checkControllerBounds(data.size(), key.timeIndex, key.dataIndex, key.numRows, 4);
         for (uint16_t i = 0; i < key.numRows; ++i) {
             int rowTimeIdx = key.timeIndex + i;
             int rowDataIdx = key.dataIndex + 4 * i;
