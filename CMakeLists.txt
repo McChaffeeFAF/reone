@@ -32,6 +32,7 @@ option(BUILD_NCSRUN "build ncsrun application" ON)
 option(ENABLE_MOVIE "enable movie playback" ON)
 option(REONE_NETWORK "co-op networking through GameNetworkingSockets (off at runtime unless --host/--join)" ON)
 option(ENABLE_ASAN "enable address sanitizer" OFF)
+option(REONE_FUZZ "build libFuzzer targets for the file-format readers (Clang only; see fuzz/)" OFF)
 
 # END Options
 
@@ -108,6 +109,16 @@ if(ENABLE_ASAN)
     endif()
 endif()
 
+if(REONE_FUZZ)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "REONE_FUZZ needs Clang (libFuzzer)")
+    endif()
+    # Instrument everything for coverage; undefined behaviour is a finding, so
+    # make it abort instead of just printing.
+    add_compile_options(-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g1)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
 # END Compile options
 
 # Libraries
@@ -160,6 +171,10 @@ endif()
 if(BUILD_TESTS)
     enable_testing()
     add_subdirectory(test) # tests executable
+endif()
+
+if(REONE_FUZZ)
+    add_subdirectory(fuzz) # libFuzzer targets
 endif()
 
 # END Applications
