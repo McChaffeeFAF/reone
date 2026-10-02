@@ -26,6 +26,8 @@
 #include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/keymap.h"
+#include "reone/game/options.h"
+#include "reone/graphics/preset.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/provider/2das.h"
 #include "reone/resource/strings.h"
@@ -141,6 +143,123 @@ void addSmartCompanionsToggle(IGUI &gui, bool disabled) {
     gui.refreshLayout();
 }
 
+// Enhanced preset controls (eval/spec/graphics_scope.md, Tier 1).
+const char *const kEnhancedTag = "CB_ENHANCED";
+struct AddedToggle {
+    const char *tag;
+    const char *text;
+};
+const AddedToggle kGraphicsToggles[] {{kEnhancedTag, "Enhanced Graphics"}};
+const AddedToggle kAdvancedToggles[] {
+    {"CB_BLOOM", "Bloom"},
+    {"CB_AMBIENTOCC", "Ambient Occlusion"},
+    {"CB_HIRESSHADOWS", "High-Res Shadows"},
+    {"CB_SHARPEN", "Sharpening"},
+};
+const char *const kAntiAliasingNames[] {"Off", "FXAA", "SMAA", "TAA"};
+const char *const kAnisotropyNames[] {"Off", "2x", "4x", "8x", "16x"};
+
+bool isAdvancedGraphics(const std::string &stem) {
+    return stem == "optgraphicsadv" || stem == "optgraphicadv";
+}
+
+// Add check boxes of our own under a panel's column of options (check boxes
+// and arrow selectors), styled as its last check box. When the column would
+// run into what is below it, every row moves up to an even, closer pitch.
+void addColumnToggles(IGUI &gui, const std::vector<AddedToggle> &additions) {
+    static const char *const kColumnTags[] {
+        "CB_SHADOWS", "CB_GRASS", "CB_FORCESPEED", "BTN_TEXQUAL", "BTN_ANTIALIAS", "BTN_ANISOTROPY",
+        "CB_FRAMEBUFF", "CB_SOFTSHADOWS", "CB_VSYNC", "CB_FORCESOFTWARE"};
+    static const char *const kLimitTags[] {
+        "BTN_RESOLUTION", "BTN_ADVANCED", "LBL_BAR3", "LBL_BAR4", "BTN_BACK", "BTN_DEFAULT", "BTN_CANCEL"};
+    std::vector<std::shared_ptr<Control>> rows;
+    std::shared_ptr<Control> lastToggle;
+    for (const char *tag : kColumnTags) {
+        if (auto control = gui.findControl(tag)) {
+            rows.push_back(control);
+        }
+    }
+    if (rows.empty() || gui.findControl(additions.front().tag)) {
+        return;
+    }
+    std::stable_sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) {
+        return a->authoredExtent().top < b->authoredExtent().top;
+    });
+    for (auto &row : rows) {
+        if (row->controlType() == ControlType::ToggleButton) {
+            lastToggle = row;
+        }
+    }
+    if (!lastToggle) {
+        return;
+    }
+    const auto first = rows.front()->authoredExtent();
+    int pitch = rows.size() >= 2
+                    ? (rows.back()->authoredExtent().top - first.top) / static_cast<int>(rows.size() - 1)
+                    : first.height + 4;
+    int rowHeight = lastToggle->authoredExtent().height;
+    int lastBottom = rows.back()->authoredExtent().top + rows.back()->authoredExtent().height;
+    int limit = std::numeric_limits<int>::max();
+    for (const char *tag : kLimitTags) {
+        auto control = gui.findControl(tag);
+        if (!control) {
+            continue;
+        }
+        const auto &e = control->authoredExtent();
+        bool overlapsColumn = e.left < first.left + first.width && e.left + e.width > first.left;
+        if (!overlapsColumn) {
+            continue;
+        }
+        if (e.top >= lastBottom) {
+            limit = std::min(limit, e.top);
+        } else if (e.top + e.height > lastBottom) {
+            limit = std::min(limit, e.top + e.height); // a frame around the column
+        }
+    }
+    // New rows keep the authored check-box height, so their art matches the
+    // rows above; the authored rows already overlap their neighbours.
+    int count = static_cast<int>(rows.size() + additions.size());
+    if (limit != std::numeric_limits<int>::max() && first.top + (count - 1) * pitch + rowHeight > limit) {
+        pitch = std::max(1, (limit - first.top - rowHeight) / std::max(1, count - 1));
+    }
+    // Lay out the column again: each row with its arrows, then the new rows.
+    int top = first.top;
+    for (auto &row : rows) {
+        int dy = top - row->authoredExtent().top;
+        for (const char *suffix : {"", "LEFT", "RIGHT"}) {
+            auto control = suffix[0] == 0 ? row : gui.findControl(row->tag() + suffix);
+            if (!control) {
+                continue;
+            }
+            auto moved = control->authoredExtent();
+            moved.top += dy;
+            control->setAuthoredExtent(moved);
+        }
+        top += pitch;
+    }
+    for (const auto &addition : additions) {
+        Control::Extent extent = lastToggle->authoredExtent();
+        extent.top = top;
+        extent.height = rowHeight;
+        auto toggle = std::shared_ptr<Control>(gui.newControl(ControlType::ToggleButton, addition.tag));
+        toggle->setBorder(lastToggle->border());
+        toggle->setHilight(lastToggle->hilight());
+        toggle->setText(lastToggle->text());
+        toggle->setTextMessage(addition.text);
+        toggle->setPadding(lastToggle->padding());
+        toggle->setTintBorderFill(gui.tintBorderFills());
+        toggle->setAuthoredExtent(extent);
+        toggle->setExtent(extent);
+        auto added = std::static_pointer_cast<ToggleButton>(toggle);
+        if (auto source = std::dynamic_pointer_cast<ToggleButton>(lastToggle)) {
+            added->copyCheckedFill(*source);
+        }
+        gui.addControlToBack(toggle, IGUI::ControlCoordinates::Authored);
+        top += pitch;
+    }
+    gui.refreshLayout();
+}
+
 } // namespace
 
 OptionsPanel::OptionsPanel(OptionsPanels &stack, Game &game, ServicesView &services, std::string base) :
@@ -151,7 +270,11 @@ OptionsPanel::OptionsPanel(OptionsPanels &stack, Game &game, ServicesView &servi
 }
 
 std::string OptionsPanel::settingKey(const Control &control) const {
-    return panelStem(_base) + "." + control.tag();
+    std::string stem = panelStem(_base);
+    if (isAdvancedGraphics(stem)) {
+        stem = "optgraphicsadv"; // K2's panel drops the "s"; one setting for both
+    }
+    return stem + "." + control.tag();
 }
 
 int OptionsPanel::currentVolume(const std::string &key) const {
@@ -215,8 +338,67 @@ void OptionsPanel::onGUILoaded() {
         addSmartCompanionsToggle(*_gui, coop && coop->isClient());
     }
 
+    if (panelStem(_base) == "optgraphics") {
+        addColumnToggles(*_gui, std::vector<AddedToggle>(std::begin(kGraphicsToggles), std::end(kGraphicsToggles)));
+        if (auto toggle = std::dynamic_pointer_cast<ToggleButton>(_gui->findControl(kEnhancedTag))) {
+            if (isTSL()) {
+                toggle->setBorderColor(_baseColor);
+                toggle->setHilightColor(_hilightColor);
+                toggle->setOnColor(_baseColor);
+            }
+            toggle->setShowCheckedFill(true);
+            _toggles.push_back(toggle);
+            // The preset writes the feature settings it covers; the box shows
+            // whether they all match it (it is not a setting of its own).
+            toggle->setOnClick([this]() {
+                bool enhanced = !graphics::matchesGraphicsPreset(_game.options().graphics, graphics::GraphicsPreset::Enhanced);
+                graphics::GraphicsOptions preset;
+                graphics::applyGraphicsPreset(preset, enhanced ? graphics::GraphicsPreset::Enhanced : graphics::GraphicsPreset::Retail);
+                auto &settings = _game.userSettings();
+                settings.setBool(kGraphicsBloomSetting, preset.bloom);
+                settings.setBool(kGraphicsAOSetting, preset.gtao);
+                settings.setBool(kGraphicsSoftShadowsSetting, preset.softShadows);
+                settings.setBool(kGraphicsSharpenSetting, preset.sharpen);
+                settings.setInt(kGraphicsAntiAliasingSetting, static_cast<int>(graphics::antiAliasing(preset)));
+                // High-res shadows and anisotropy are not part of a preset.
+                _game.applyUserSettings(false);
+                refresh();
+            });
+        }
+    }
+    if (isAdvancedGraphics(panelStem(_base))) {
+        addColumnToggles(*_gui, std::vector<AddedToggle>(std::begin(kAdvancedToggles), std::end(kAdvancedToggles)));
+        auto stepper = [this](const char *key, int count, int current, int delta) {
+            int value = std::clamp(_game.userSettings().getInt(key, current) + delta, 0, count - 1);
+            _game.userSettings().setInt(key, value);
+            _game.applyUserSettings(false);
+            refresh();
+        };
+        auto aaNow = [this]() { return static_cast<int>(graphics::antiAliasing(_game.options().graphics)); };
+        auto anisoNow = [this]() { return _game.options().graphics.anisotropicFiltering; };
+        if (auto left = findControl<Button>("BTN_ANTIALIASLEFT")) {
+            left->setOnClick([stepper, aaNow]() { stepper(kGraphicsAntiAliasingSetting, 4, aaNow(), -1); });
+        }
+        if (auto right = findControl<Button>("BTN_ANTIALIASRIGHT")) {
+            right->setOnClick([stepper, aaNow]() { stepper(kGraphicsAntiAliasingSetting, 4, aaNow(), 1); });
+        }
+        if (auto left = findControl<Button>("BTN_ANISOTROPYLEFT")) {
+            left->setOnClick([stepper, anisoNow]() { stepper(kGraphicsAnisotropySetting, 5, anisoNow(), -1); });
+        }
+        if (auto right = findControl<Button>("BTN_ANISOTROPYRIGHT")) {
+            right->setOnClick([stepper, anisoNow]() { stepper(kGraphicsAnisotropySetting, 5, anisoNow(), 1); });
+        }
+        for (const char *tag : {"BTN_ANTIALIAS", "BTN_ANISOTROPY"}) {
+            if (auto button = findControl<Button>(tag)) {
+                _stepperLabels[tag] = button->text().text;
+                // K2 authors the label across its arrows: clicks go to the arrows.
+                button->setSelectable(false);
+            }
+        }
+    }
+
     // Check boxes are toggle buttons; each remembers its setting.
-    for (const char *tag : {kSmartCompanionsTag, "CB_INVERTCAM", "CB_LEVELUP", "CB_AUTOSAVE", "CB_REVERSE", "CB_DISABLEMOVE",
+    for (const char *tag : {kSmartCompanionsTag, "CB_BLOOM", "CB_AMBIENTOCC", "CB_HIRESSHADOWS", "CB_SHARPEN", "CB_INVERTCAM", "CB_LEVELUP", "CB_AUTOSAVE", "CB_REVERSE", "CB_DISABLEMOVE",
                             "CB_ENEMYSIGHTED", "CB_PARTYKILLED", "CB_ACTIONMENU", "CB_ENDROUND", "CB_TRIGGERS",
                             "CB_MINESIGHTED", "CB_SHADOWS", "CB_GRASS", "CB_FRAMEBUFF", "CB_VSYNC",
                             "CB_SOFTSHADOWS", "CB_FORCESOFTWARE", "CB_REVBUTTONS",
@@ -231,7 +413,9 @@ void OptionsPanel::onGUILoaded() {
             // other masks, or they draw as grey rings.
             toggle->setBorderColor(_baseColor);
             toggle->setHilightColor(_hilightColor);
+            toggle->setOnColor(_baseColor); // the checked art too
         }
+        toggle->setShowCheckedFill(true);
         _toggles.push_back(toggle);
         ToggleButton *raw = toggle.get();
         toggle->setOnClick([this, raw]() {
@@ -295,6 +479,10 @@ void OptionsPanel::onGUILoaded() {
                 }
                 if (panelStem(_base) == "optgameplay") {
                     settings.erase("gameplay.difficulty");
+                }
+                if (isAdvancedGraphics(panelStem(_base))) {
+                    settings.erase(kGraphicsAntiAliasingSetting);
+                    settings.erase(kGraphicsAnisotropySetting);
                 }
                 if (panelStem(_base) == "optkeymapping") {
                     _game.keymap().resetToDefaults();
@@ -369,6 +557,18 @@ void OptionsPanel::refresh() {
     if (panelStem(_base) == "optkeymapping") {
         refreshKeyList();
     }
+    if (isAdvancedGraphics(panelStem(_base))) {
+        const auto &gfx = _game.options().graphics;
+        auto label = [this](const char *tag, const std::string &value) {
+            auto button = findControl<Button>(tag);
+            auto authored = _stepperLabels.find(tag);
+            if (button && authored != _stepperLabels.end()) {
+                button->setTextMessage(authored->second + ": " + value);
+            }
+        };
+        label("BTN_ANTIALIAS", kAntiAliasingNames[static_cast<int>(graphics::antiAliasing(gfx))]);
+        label("BTN_ANISOTROPY", kAnisotropyNames[std::clamp(gfx.anisotropicFiltering, 0, 4)]);
+    }
 }
 
 bool OptionsPanel::toggleDefault(const std::string &tag) const {
@@ -377,6 +577,12 @@ bool OptionsPanel::toggleDefault(const std::string &tag) const {
     if (tag == "CB_GRASS") return graphics.grass;
     if (tag == "CB_SHADOWS") return graphics.shadows;
     if (tag == "CB_VSYNC") return graphics.vsync;
+    if (tag == kEnhancedTag) return graphics::matchesGraphicsPreset(graphics, graphics::GraphicsPreset::Enhanced);
+    if (tag == "CB_BLOOM") return graphics.bloom;
+    if (tag == "CB_AMBIENTOCC") return graphics.gtao;
+    if (tag == "CB_SOFTSHADOWS") return graphics.softShadows;
+    if (tag == "CB_HIRESSHADOWS") return graphics.shadowResolution > 2048;
+    if (tag == "CB_SHARPEN") return graphics.sharpen;
     if (tag == kSmartCompanionsTag) return _game.options().game.smartCompanions;
     return false;
 }

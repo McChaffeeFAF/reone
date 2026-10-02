@@ -55,6 +55,18 @@ struct ShaderProgramId {
     static constexpr char postMedianFilter3[] = "post_median_filter3";
     static constexpr char postMedianFilter5[] = "post_median_filter5";
     static constexpr char postSharpen[] = "post_sharpen";
+    // Enhanced preset
+    static constexpr char postBloomExtract[] = "post_bloom_extract";
+    static constexpr char postBloomDown[] = "post_bloom_down";
+    static constexpr char postBloomUp[] = "post_bloom_up";
+    static constexpr char postBloomCombine[] = "post_bloom_combine";
+    static constexpr char postSMAAEdge[] = "post_smaa_edge";
+    static constexpr char postSMAAWeights[] = "post_smaa_weights";
+    static constexpr char postSMAABlend[] = "post_smaa_blend";
+    static constexpr char postTAA[] = "post_taa";
+    static constexpr char postGTAO[] = "post_gtao";
+    static constexpr char postAOBlur[] = "post_ao_blur";
+    static constexpr char postAOApply[] = "post_ao_apply";
     static constexpr char text[] = "text";
     static constexpr char textBillboard[] = "textBillboard";
     static constexpr char pbrIrradiance[] = "pbr_irradiance";

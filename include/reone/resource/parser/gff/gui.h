@@ -108,6 +108,9 @@ struct GUI_CONTROLS : public GUI_BASECONTROL {
     std::optional<GUI_BORDER> PROGRESS;
     std::optional<GUI_CONTROLS_PROTOITEM> PROTOITEM;
     std::optional<GUI_CONTROLS_SCROLLBAR> SCROLLBAR;
+    /** A check box's art while checked, plain and under the cursor. */
+    std::optional<GUI_BORDER> SELECTED;
+    std::optional<GUI_BORDER> HILIGHTSELECTED;
     uint8_t STARTFROMLEFT {0};
     std::optional<GUI_TEXT> TEXT;
     /** A slider's thumb (sliders only). */

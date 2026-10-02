@@ -1411,6 +1411,19 @@ void Game::consoleGuiClick(const ConsoleArgs &args) {
         control = page->controlByTag(parsed.positional[0]);
     }
     if (!control) {
+        // An options panel open over the main menu or the in-game Options.
+        OptionsPanels *panels = nullptr;
+        if (_screen == Screen::MainMenu && _mainMenu) {
+            panels = &_mainMenu->optionsPanels();
+        } else if (_screen == Screen::InGameMenu && _inGame && _inGame->optionsMenu()) {
+            panels = &_inGame->optionsMenu()->panels();
+        }
+        if (panels && panels->active()) {
+            page = panels->active()->inputPage();
+            control = page->controlByTag(parsed.positional[0]);
+        }
+    }
+    if (!control) {
         throw std::runtime_error("guiclick: no control " + parsed.positional[0]);
     }
     const auto &extent = control->extent();
@@ -1441,6 +1454,17 @@ void Game::consoleGuiDump(const ConsoleArgs &args) {
         throw std::runtime_error("guidump: the current screen has no GUI");
     }
     auto page = gui->inputPage();
+    // An options panel open over the main menu or the in-game Options is
+    // what the screen shows.
+    OptionsPanels *panels = nullptr;
+    if (_screen == Screen::MainMenu && _mainMenu) {
+        panels = &_mainMenu->optionsPanels();
+    } else if (_screen == Screen::InGameMenu && _inGame && _inGame->optionsMenu()) {
+        panels = &_inGame->optionsMenu()->panels();
+    }
+    if (panels && panels->active()) {
+        page = panels->active()->inputPage();
+    }
     glm::ivec2 offset = page->guiControlOffset();
     for (size_t i = 1; i < args.size(); ++i) {
         std::string tag(args[i].value());

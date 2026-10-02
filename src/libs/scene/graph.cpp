@@ -584,10 +584,19 @@ void SceneGraph::prepareTransparentLeafs() {
 }
 
 Texture &SceneGraph::render(const glm::ivec2 &dim) {
+    // Options that change render targets make a new pipeline (Options >
+    // Graphics applies at once). The same options keep the same pipeline.
+    auto key = renderPipelineKey(_graphicsOpt);
+    if (_renderPipeline && key != _renderPipelineKey) {
+        _graphicsSvc.context.resetDrawFramebuffer();
+        _graphicsSvc.context.resetReadFramebuffer();
+        _renderPipeline.reset();
+    }
     if (!_renderPipeline) {
         auto rendererType = _graphicsOpt.pbr ? RendererType::PBR : RendererType::Retro;
         _renderPipeline = _renderPipelineFactory.create(rendererType, dim);
         _renderPipeline->init();
+        _renderPipelineKey = std::move(key);
     }
     auto &pipeline = *_renderPipeline;
     pipeline.reset();
@@ -595,9 +604,22 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
     auto cameraNode = this->camera();
     if (cameraNode) {
         auto camera = cameraNode->get().camera();
-        _graphicsSvc.uniforms.setGlobals([this, &camera](auto &globals) {
+        // TAA jitters the projection of the draw only: the camera itself,
+        // picking and everything the simulation sees keep the plain one.
+        pipeline.setCamera(camera->projection(), camera->view());
+        glm::vec2 jitter = pipeline.projectionJitter();
+        float noiseFrame = pipeline.temporalNoiseFrame();
+        _graphicsSvc.uniforms.setGlobals([this, &camera, &jitter, &dim, &noiseFrame](auto &globals) {
+            // Soft shadows (PCSS) or the retail filter; read per frame.
+            globals.shadowSoftness = _graphicsOpt.softShadows ? 1.0f : 0.0f;
+            globals.shadowNoiseFrame = noiseFrame;
             globals.projection = camera->projection();
             globals.projectionInv = camera->projectionInv();
+            if (jitter != glm::vec2(0.0f)) {
+                globals.projection[2][0] += 2.0f * jitter.x / static_cast<float>(dim.x);
+                globals.projection[2][1] += 2.0f * jitter.y / static_cast<float>(dim.y);
+                globals.projectionInv = glm::inverse(globals.projection);
+            }
             globals.view = camera->view();
             globals.viewInv = camera->viewInv();
             globals.cameraPosition = glm::vec4(camera->position(), 1.0f);

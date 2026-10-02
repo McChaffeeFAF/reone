@@ -1424,6 +1424,7 @@ private:
         bool shadows {true};
         bool vsync {true};
         bool smartCompanions {false};
+        graphics::GraphicsOptions graphics; // Enhanced preset settings at launch
     } _launchOptions;
 
     void loadUserSettings();

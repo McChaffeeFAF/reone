@@ -18,10 +18,36 @@
 #include "reone/gui/control/togglebutton.h"
 
 #include "reone/graphics/renderbuffer.h"
+#include "reone/graphics/texture.h"
+#include "reone/resource/parser/gff/gui.h"
+#include "reone/resource/provider/textures.h"
+#include "reone/resource/di/services.h"
 
 namespace reone {
 
 namespace gui {
+
+void ToggleButton::load(const resource::generated::GUI_BASECONTROL &gui, bool protoItem) {
+    Button::load(gui, protoItem);
+    if (protoItem) {
+        return;
+    }
+    const auto &controlStruct = *static_cast<const resource::generated::GUI_CONTROLS *>(&gui);
+    auto texture = [this](const std::string &resRef) -> std::shared_ptr<graphics::Texture> {
+        if (resRef.empty() || resRef == "0") {
+            return nullptr;
+        }
+        return _resourceSvc.textures.get(resRef, graphics::TextureUsage::GUI);
+    };
+    _offFill = _border ? _border->fill : nullptr;
+    _offHilightFill = _hilight ? _hilight->fill : nullptr;
+    if (controlStruct.SELECTED) {
+        _onFill = texture(controlStruct.SELECTED->FILL);
+    }
+    if (controlStruct.HILIGHTSELECTED) {
+        _onHilightFill = texture(controlStruct.HILIGHTSELECTED->FILL);
+    }
+}
 
 const glm::vec3 &ToggleButton::getBorderColor() const {
     return _on ? _onColor : Button::getBorderColor();
@@ -29,6 +55,35 @@ const glm::vec3 &ToggleButton::getBorderColor() const {
 
 void ToggleButton::toggle() {
     _on = !_on;
+    applyCheckedFill();
+}
+
+void ToggleButton::setShowCheckedFill(bool show) {
+    _showCheckedFill = show;
+    applyCheckedFill();
+}
+
+void ToggleButton::copyCheckedFill(const ToggleButton &other) {
+    _offFill = other._offFill;
+    _offHilightFill = other._offHilightFill;
+    _onFill = other._onFill;
+    _onHilightFill = other._onHilightFill;
+    setShowCheckedFill(other._showCheckedFill);
+}
+
+void ToggleButton::applyCheckedFill() {
+    if (!_showCheckedFill || !_onFill) {
+        return;
+    }
+    if (_border) {
+        _border->fill = _on ? _onFill : _offFill;
+    }
+    if (_hilight) {
+        auto fill = _on ? (_onHilightFill ? _onHilightFill : _onFill) : _offHilightFill;
+        if (fill) {
+            _hilight->fill = fill;
+        }
+    }
 }
 
 void ToggleButton::setOnColor(const glm::vec3 &color) {

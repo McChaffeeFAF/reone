@@ -84,6 +84,8 @@ struct GlobalUniforms {
     float shadowRadius {0.0f};
     float fogNear {0.0f};
     float fogFar {0.0f};
+    float shadowSoftness {0.0f};   /**< 0: retail PCF; above 0: soft shadows (PCSS) at this scale */
+    float shadowNoiseFrame {0.0f}; /**< soft-shadow noise offset, per frame under TAA */
 
     void reset() {
         projection = glm::mat4(1.0f);
@@ -102,6 +104,8 @@ struct GlobalUniforms {
         shadowRadius = 0.0f;
         fogNear = 0.0f;
         fogFar = 0.0f;
+        shadowSoftness = 0.0f;
+        shadowNoiseFrame = 0.0f;
     }
 };
 
@@ -217,7 +221,16 @@ struct ScreenEffectUniforms {
     float ssrPixelStride {4.0f};
     float ssrMaxSteps {32.0f};
     float sharpenAmount {0.25f};
+    float bloomLevels {0.0f};
+    alignas(16) glm::vec4 bloomParams {0.0f}; /**< threshold, knee, intensity, glow weight */
+    glm::vec4 taaParams {0.0f};               /**< history weight, history valid */
+    glm::vec4 aoParams {0.0f};                /**< radius (m), falloff, noise frame, strength */
+    glm::mat4 reprojection {1.0f};            /**< current unjittered clip space to the previous frame's */
 };
+
+// Must match the std140 layout of the ScreenEffect block in u_screeneffect.glsl.
+static_assert(offsetof(ScreenEffectUniforms, bloomParams) % 16 == 0, "ScreenEffect layout");
+static_assert(offsetof(ScreenEffectUniforms, reprojection) == offsetof(ScreenEffectUniforms, bloomParams) + 48, "ScreenEffect layout");
 
 class Context;
 

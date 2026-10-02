@@ -1,0 +1,142 @@
+/*
+ * Copyright (c) 2020-2023 The reone project contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Graphics preset plumbing through the engine command line and reone.cfg
+// (eval/spec/graphics_preset.md).
+
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <fstream>
+
+#include "../../src/apps/engine/optionsparser.h"
+
+#include "reone/graphics/preset.h"
+
+using namespace reone;
+using namespace reone::graphics;
+
+namespace {
+
+std::unique_ptr<Options> parseArgs(std::vector<std::string> args) {
+    args.insert(args.begin(), "engine");
+    std::vector<char *> argv;
+    for (auto &arg : args) {
+        argv.push_back(arg.data());
+    }
+    OptionsParser parser(static_cast<int>(argv.size()), argv.data());
+    return parser.parse();
+}
+
+// Each test runs in a scratch directory, so any reone.cfg there is its own.
+class GraphicsOptionsParse : public testing::Test {
+protected:
+    void SetUp() override {
+        _previous = std::filesystem::current_path();
+        _dir = std::filesystem::temp_directory_path() /
+               (std::string("reone_gfxopts_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+        std::filesystem::remove_all(_dir);
+        std::filesystem::create_directories(_dir);
+        std::filesystem::current_path(_dir);
+    }
+
+    void TearDown() override {
+        std::filesystem::current_path(_previous);
+        std::error_code ec;
+        std::filesystem::remove_all(_dir, ec);
+    }
+
+    void writeConfig(const std::string &text) {
+        std::ofstream(_dir / "reone.cfg") << text;
+    }
+
+private:
+    std::filesystem::path _previous;
+    std::filesystem::path _dir;
+};
+
+} // namespace
+
+TEST_F(GraphicsOptionsParse, no_flags_is_the_retail_look) {
+    auto options = parseArgs({});
+    const auto &g = options->graphics;
+    EXPECT_TRUE(matchesGraphicsPreset(g, GraphicsPreset::Retail));
+    EXPECT_EQ(AntiAliasing::FXAA, antiAliasing(g));
+    EXPECT_FALSE(g.bloom || g.smaa || g.taa || g.softShadows || g.gtao);
+    EXPECT_EQ(2048, g.shadowResolution);
+    EXPECT_EQ(2, g.anisotropicFiltering);
+}
+
+TEST_F(GraphicsOptionsParse, enhanced_sets_the_preset_and_leaves_shadow_resolution_alone) {
+    auto options = parseArgs({"--enhanced", "1"});
+    const auto &g = options->graphics;
+    EXPECT_TRUE(matchesGraphicsPreset(g, GraphicsPreset::Enhanced));
+    EXPECT_TRUE(g.bloom);
+    EXPECT_EQ(AntiAliasing::SMAA, antiAliasing(g));
+    EXPECT_TRUE(g.softShadows);
+    EXPECT_TRUE(g.gtao);
+    EXPECT_EQ(2048, g.shadowResolution);
+    EXPECT_EQ(2, g.anisotropicFiltering);
+}
+
+TEST_F(GraphicsOptionsParse, flags_given_with_enhanced_override_it) {
+    auto options = parseArgs({"--enhanced", "1", "--gtao", "0", "--aa", "taa", "--shadowres", "2", "--anisofilter", "4"});
+    const auto &g = options->graphics;
+    EXPECT_FALSE(g.gtao);
+    EXPECT_EQ(AntiAliasing::TAA, antiAliasing(g));
+    EXPECT_TRUE(g.bloom);
+    EXPECT_TRUE(g.softShadows);
+    EXPECT_EQ(4096, g.shadowResolution);
+    EXPECT_EQ(4, g.anisotropicFiltering);
+
+    auto noBloom = parseArgs({"--bloom", "0", "--enhanced", "1"});
+    EXPECT_FALSE(noBloom->graphics.bloom);
+    EXPECT_TRUE(noBloom->graphics.smaa);
+}
+
+TEST_F(GraphicsOptionsParse, single_features_without_the_preset) {
+    auto options = parseArgs({"--softshadows", "1", "--bloom", "1", "--bloom-intensity", "1.5", "--sharpen-amount", "0.5"});
+    const auto &g = options->graphics;
+    EXPECT_TRUE(g.softShadows);
+    EXPECT_TRUE(g.bloom);
+    EXPECT_FLOAT_EQ(1.5f, g.bloomIntensity);
+    EXPECT_FLOAT_EQ(0.5f, g.sharpenAmount);
+    EXPECT_FALSE(g.gtao);
+    EXPECT_EQ(AntiAliasing::FXAA, antiAliasing(g));
+    EXPECT_EQ(AntiAliasing::None, antiAliasing(parseArgs({"--aa", "none"})->graphics));
+}
+
+TEST_F(GraphicsOptionsParse, bad_values_are_rejected) {
+    EXPECT_THROW(parseArgs({"--aa", "msaa"}), std::invalid_argument);
+    EXPECT_THROW(parseArgs({"--bloom-intensity", "-1"}), std::invalid_argument);
+    EXPECT_ANY_THROW(parseArgs({"--softshadows", "maybe"}));
+}
+
+TEST_F(GraphicsOptionsParse, config_file_keys_match_the_flags_and_the_command_line_wins) {
+    writeConfig("enhanced=1\naa=taa\nshadowres=2\ngtao=0\n");
+    auto options = parseArgs({});
+    const auto &g = options->graphics;
+    EXPECT_TRUE(g.bloom);
+    EXPECT_TRUE(g.softShadows);
+    EXPECT_FALSE(g.gtao);
+    EXPECT_EQ(AntiAliasing::TAA, antiAliasing(g));
+    EXPECT_EQ(4096, g.shadowResolution);
+
+    auto overridden = parseArgs({"--aa", "smaa", "--gtao", "1"});
+    EXPECT_EQ(AntiAliasing::SMAA, antiAliasing(overridden->graphics));
+    EXPECT_TRUE(overridden->graphics.gtao);
+}

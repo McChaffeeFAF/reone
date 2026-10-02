@@ -18,6 +18,7 @@
 #include "reone/scene/render/pipeline/retro.h"
 
 #include "reone/graphics/context.h"
+#include "reone/graphics/gputimer.h"
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/pbrtextures.h"
 #include "reone/graphics/shaderregistry.h"
@@ -34,13 +35,12 @@ namespace reone {
 
 namespace scene {
 
-static constexpr float kSharpenAmount = 0.25f;
-
 void RetroRenderPipeline::init() {
     checkThat(!_inited, "Pipeline already initialized");
     checkMainThread();
 
     initRenderTargets();
+    initEnhancedTargets();
 
     _inited = true;
 }
@@ -91,7 +91,19 @@ void RetroRenderPipeline::initRenderTargets() {
     _targets.opaqueDepth->init();
 
     _targets.opaque = std::make_unique<Framebuffer>();
-    _targets.opaque->attachColorsDepth({_targets.opaqueColor, _targets.opaqueHilights}, _targets.opaqueDepth);
+    if (_options.taa || _options.gtao) {
+        // Enhanced effects read the opaque depth: a texture in place of the
+        // renderbuffer, the same format, so the depth blits stay valid.
+        _targets.opaqueDepthTexture = std::make_shared<Texture>(
+            "retro_opaque_depth",
+            TextureType::TwoDim,
+            getTextureProperties(TextureUsage::DepthBuffer));
+        _targets.opaqueDepthTexture->clear(_targetSize.x, _targetSize.y, PixelFormat::Depth24);
+        _targets.opaqueDepthTexture->init();
+        _targets.opaque->attachColorsDepth({_targets.opaqueColor, _targets.opaqueHilights}, _targets.opaqueDepthTexture);
+    } else {
+        _targets.opaque->attachColorsDepth({_targets.opaqueColor, _targets.opaqueHilights}, _targets.opaqueDepth);
+    }
     _targets.opaque->init();
 
     // Transparent framebuffer
@@ -175,9 +187,11 @@ Texture &RetroRenderPipeline::render() {
                                  _textureRegistry,
                                  _uniforms};
 
+    gputimer::Scope pipelineTimer("pipeline");
     bool dirLightShadows = _passCallbacks.count(RenderPassName::DirLightShadowsPass) > 0;
     bool pointLightShadows = _passCallbacks.count(RenderPassName::PointLightShadows) > 0;
     if (dirLightShadows || pointLightShadows) {
+        gputimer::Scope timer("shadows");
         _context.bindDrawFramebuffer(*_targets.shadows, {});
         _context.withViewport(glm::ivec4 {0, 0, _options.shadowResolution, _options.shadowResolution}, [this, &pass, &dirLightShadows]() {
             _context.clearDepth();
@@ -195,6 +209,7 @@ Texture &RetroRenderPipeline::render() {
     glm::ivec4 screenRect {0, 0, _targetSize};
     _context.withViewport(screenRect, [this, &pass, &dirLightShadows, &pointLightShadows, &screenRect]() {
         // Render opaque geometry
+        gputimer::begin("opaque");
         _context.bindDrawFramebuffer(*_targets.opaque, {0, 1});
         _context.clearColorDepth();
         if (_passCallbacks.count(RenderPassName::OpaqueGeometry) > 0) {
@@ -206,6 +221,18 @@ Texture &RetroRenderPipeline::render() {
             _passCallbacks.at(RenderPassName::OpaqueGeometry)(pass);
         }
         _context.checkErrors("opaque pass");
+        gputimer::end("opaque");
+
+        // Ambient occlusion darkens the opaque colour before the glow and
+        // the transparent geometry go on top.
+        if (_options.gtao && _ao.raw.texture && _targets.opaqueDepthTexture) {
+            gputimer::Scope timer("gtao");
+            auto &ao = applyGTAO(*_targets.opaqueDepthTexture);
+            _context.bindTexture(*_targets.opaqueColor);
+            _context.bindTexture(ao, TextureUnits::ssao);
+            drawFullscreen(ShaderProgramId::postAOApply, *_targets.ping, _targetSize);
+            _context.blitFramebuffer(*_targets.ping, *_targets.opaque, screenRect, screenRect, 0, 0);
+        }
 
         // Lightsaber blades also light the glow buffer, which is blurred
         // below and added under the transparent geometry: retail's
@@ -223,6 +250,7 @@ Texture &RetroRenderPipeline::render() {
         }
 
         // Blur hilights
+        gputimer::begin("glow");
         GaussianBlurParams blurParams;
         blurParams.vertical = false;
         blurParams.strong = true;
@@ -242,9 +270,11 @@ Texture &RetroRenderPipeline::render() {
             *_targets.opaque,
             screenRect, screenRect,
             0, 1);
+        gputimer::end("glow");
 
         // Render transparent geometry
         if (_passCallbacks.count(RenderPassName::TransparentGeometry) > 0) {
+            gputimer::Scope timer("transparent");
             _context.blitFramebuffer(
                 *_targets.opaque,
                 *_targets.transparent,
@@ -262,6 +292,7 @@ Texture &RetroRenderPipeline::render() {
         }
 
         // Blend opaque and transparent geometry
+        gputimer::begin("composite");
         _context.bindDrawFramebuffer(*_targets.output, {0});
         _context.useProgram(_shaderRegistry.get(ShaderProgramId::oitBlend));
         _context.bindTexture(*_targets.opaqueColor, TextureUnits::mainTex);
@@ -270,10 +301,23 @@ Texture &RetroRenderPipeline::render() {
         _context.bindTexture(*_targets.transparentRevealage, TextureUnits::oitRevealage);
         _context.clearColorDepth();
         _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
+        gputimer::end("composite");
 
-        if (_options.fxaa && _options.sharpen) {
+        if (_options.bloom && !_bloom.down.empty()) {
+            gputimer::Scope timer("bloom");
+            applyBloom(*_targets.outputColor, *_targets.opaqueHilights, *_targets.transparentRevealage, *_targets.ping);
+            _context.blitFramebuffer(*_targets.ping, *_targets.output, screenRect, screenRect, 0, 0);
+        }
+
+        gputimer::begin("aa_sharpen");
+        if (applyEnhancedAntiAliasing(_targets.opaqueDepthTexture.get(),
+                                      *_targets.outputColor, *_targets.output,
+                                      *_targets.pingColor, *_targets.ping,
+                                      *_targets.pongColor, *_targets.pong)) {
+            // SMAA or TAA, then sharpening
+        } else if (_options.fxaa && _options.sharpen) {
             applyFXAA(*_targets.outputColor, *_targets.ping, _targetSize);
-            applySharpen(*_targets.pingColor, *_targets.pong, _targetSize, kSharpenAmount);
+            applySharpen(*_targets.pingColor, *_targets.pong, _targetSize, _options.sharpenAmount);
             _context.blitFramebuffer(
                 *_targets.pong,
                 *_targets.output,
@@ -283,7 +327,7 @@ Texture &RetroRenderPipeline::render() {
             if (_options.fxaa) {
                 applyFXAA(*_targets.outputColor, *_targets.ping, _targetSize);
             } else if (_options.sharpen) {
-                applySharpen(*_targets.outputColor, *_targets.ping, _targetSize, kSharpenAmount);
+                applySharpen(*_targets.outputColor, *_targets.ping, _targetSize, _options.sharpenAmount);
             }
             _context.blitFramebuffer(
                 *_targets.ping,
@@ -291,6 +335,7 @@ Texture &RetroRenderPipeline::render() {
                 screenRect, screenRect,
                 0, 0);
         }
+        gputimer::end("aa_sharpen");
 
         // Post-processing effects
         if (_passCallbacks.count(RenderPassName::PostProcessing) > 0) {

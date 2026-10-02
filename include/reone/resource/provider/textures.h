@@ -40,6 +40,9 @@ public:
     virtual void clear() = 0;
 
     virtual std::shared_ptr<graphics::Texture> get(const std::string &resRef, graphics::TextureUsage usage = graphics::TextureUsage::Default) = 0;
+
+    /** Give every loaded texture the anisotropy the options now ask for. */
+    virtual void applyAnisotropy() {}
 };
 
 class Textures : public ITextures, boost::noncopyable {
@@ -54,6 +57,8 @@ public:
     void clear() override;
 
     std::shared_ptr<graphics::Texture> get(const std::string &resRef, graphics::TextureUsage usage = graphics::TextureUsage::Default) override;
+
+    void applyAnisotropy() override;
 
 private:
     int _activeUnit {0};

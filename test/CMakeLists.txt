@@ -41,6 +41,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/audio/mixer.cpp
     ${TESTS_SOURCE_DIR}/audio/format/wavreader.cpp
     ${TESTS_SOURCE_DIR}/engine/controlprotocol.cpp
+    ${TESTS_SOURCE_DIR}/engine/graphicsoptions.cpp
     ${TESTS_SOURCE_DIR}/extract/capsule.cpp
     ${TESTS_SOURCE_DIR}/extract/chitin.cpp
     ${TESTS_SOURCE_DIR}/extract/fileresource.cpp
@@ -152,6 +153,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/shadersemantics.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/txireader.cpp
     ${TESTS_SOURCE_DIR}/graphics/keyframetrack.cpp
+    ${TESTS_SOURCE_DIR}/graphics/preset.cpp
     ${TESTS_SOURCE_DIR}/graphics/walkmesh.cpp
     ${TESTS_SOURCE_DIR}/gui/control/progressbar.cpp
     ${TESTS_SOURCE_DIR}/gui/controlrender.cpp
@@ -237,13 +239,14 @@ set(TESTS_SOURCES
 # Engine app code has no library of its own; compile the socket-free pieces
 # under test directly.
 list(APPEND TESTS_SOURCES ${CMAKE_SOURCE_DIR}/src/apps/engine/controlprotocol.cpp)
+list(APPEND TESTS_SOURCES ${CMAKE_SOURCE_DIR}/src/apps/engine/optionsparser.cpp)
 
 add_executable(tests ${TESTS_HEADERS} ${TESTS_SOURCES} ${CLANG_FORMAT_PATH})
 set_target_properties(tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/bin)
 target_include_directories(tests PRIVATE ${GTEST_INCLUDE_DIRS})
 
 target_precompile_headers(tests PRIVATE ${CMAKE_SOURCE_DIR}/src/pch.h)
-target_link_libraries(tests PRIVATE tools json ${Boost_JSON_LIBRARY} GTest::gmock_main)
+target_link_libraries(tests PRIVATE tools json ${Boost_JSON_LIBRARY} ${Boost_PROGRAM_OPTIONS_LIBRARY} GTest::gmock_main)
 
 if(MSVC)
     target_compile_options(tests PRIVATE /bigobj)

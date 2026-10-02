@@ -18,6 +18,7 @@
 #include "reone/scene/render/pipeline/pbr.h"
 
 #include "reone/graphics/context.h"
+#include "reone/graphics/gputimer.h"
 #include "reone/graphics/meshregistry.h"
 #include "reone/graphics/pbrtextures.h"
 #include "reone/graphics/shaderregistry.h"
@@ -42,13 +43,18 @@ static constexpr float kSSRBias = 0.25f;
 static constexpr float kSSRPixelStride = 4.0f;
 static constexpr float kSSRMaxSteps = 64.0f;
 
-static constexpr float kSharpenAmount = 0.25f;
-
 void PBRRenderPipeline::init() {
     checkThat(!_inited, "Pipeline already initialized");
     checkMainThread();
 
     initRenderTargets();
+    initEnhancedTargets();
+    // The combine shader samples AO when built with it (ssao or gtao at
+    // launch); with both off now, it samples white.
+    _ao.white = makeColorTarget("ao_white", glm::ivec2(1), PixelFormat::R8);
+    _context.bindDrawFramebuffer(*_ao.white.framebuffer, {0});
+    _context.clearColor(glm::vec4(1.0f));
+    _context.resetDrawFramebuffer();
     if (_options.ssao) {
         initSSAOSamples();
     }
@@ -296,6 +302,7 @@ Texture &PBRRenderPipeline::render() {
                                _textureRegistry,
                                _uniforms};
 
+    gputimer::Scope pipelineTimer("pipeline");
     glm::ivec4 screenRect {0, 0, _targetSize.x, _targetSize.y};
     _context.withViewport(screenRect, [this, &pass, &screenRect]() {
         // Shadows pass
@@ -315,9 +322,13 @@ Texture &PBRRenderPipeline::render() {
             _passCallbacks.at(RenderPassName::OpaqueGeometry)(pass);
         }
         endOpaqueGeometryPass();
+        if (_options.gtao && _ao.raw.texture) {
+            gputimer::Scope timer("gtao");
+            applyGTAO(*_targets.dbGBuffer); // replaces SSAO
+        }
         if (_options.ssao || _options.ssr) {
             auto halfSize = _targetSize / 2;
-            if (_options.ssao) {
+            if (_options.ssao && !_options.gtao) {
                 renderSSAO(kSSAOSampleRadius, kSSAOBias);
                 applyBoxBlur(*_targets.cbSSAO, *_targets.fbPingHalf, halfSize);
                 _context.blitFramebuffer(
@@ -373,6 +384,11 @@ Texture &PBRRenderPipeline::render() {
         }
         endTransparentGeometryPass();
         blendTransparentGeometry();
+        if (_options.bloom && !_bloom.down.empty()) {
+            gputimer::Scope timer("bloom");
+            applyBloom(*_targets.cbOutput, *_targets.cbDeferredOpaque2, *_targets.cbTransparentGeometry2, *_targets.fbPing);
+            _context.blitFramebuffer(*_targets.fbPing, *_targets.fbOutput, screenRect, screenRect);
+        }
 
         // Post-processing pass
         beginPostProcessingPass();
@@ -380,14 +396,19 @@ Texture &PBRRenderPipeline::render() {
             _passCallbacks.at(RenderPassName::PostProcessing)(pass);
         }
         endPostProcessingPass();
-        if (_options.fxaa && _options.sharpen) {
+        if (applyEnhancedAntiAliasing(_targets.dbGBuffer.get(),
+                                      *_targets.cbOutput, *_targets.fbOutput,
+                                      *_targets.cbPing, *_targets.fbPing,
+                                      *_targets.cbPong, *_targets.fbPong)) {
+            // SMAA or TAA, then sharpening
+        } else if (_options.fxaa && _options.sharpen) {
             applyFXAA(*_targets.cbOutput, *_targets.fbPing, _targetSize);
-            applySharpen(*_targets.cbPing, *_targets.fbOutput, _targetSize, kSharpenAmount);
+            applySharpen(*_targets.cbPing, *_targets.fbOutput, _targetSize, _options.sharpenAmount);
         } else if (_options.fxaa || _options.sharpen) {
             if (_options.fxaa) {
                 applyFXAA(*_targets.cbOutput, *_targets.fbPing, _targetSize);
             } else {
-                applySharpen(*_targets.cbOutput, *_targets.fbPing, _targetSize, kSharpenAmount);
+                applySharpen(*_targets.cbOutput, *_targets.fbPing, _targetSize, _options.sharpenAmount);
             }
             _context.blitFramebuffer(
                 *_targets.fbPing,
@@ -489,8 +510,12 @@ void PBRRenderPipeline::combineOpaqueGeometry() {
     _context.bindTexture(_pbrTextures.brdf(), TextureUnits::brdfLUT);
     _context.bindTexture(_pbrTextures.irradianceMapArray(), TextureUnits::irradianceMapArray);
     _context.bindTexture(_pbrTextures.prefilteredEnvMapArray(), TextureUnits::prefilteredEnvMapArray);
-    if (_options.ssao) {
+    if (_options.gtao && _ao.raw.texture) {
+        _context.bindTexture(*_ao.raw.texture, TextureUnits::ssao);
+    } else if (_options.ssao) {
         _context.bindTexture(*_targets.cbSSAO, TextureUnits::ssao);
+    } else if (_ao.white.texture) {
+        _context.bindTexture(*_ao.white.texture, TextureUnits::ssao);
     }
     if (_options.ssr) {
         _context.bindTexture(*_targets.cbSSR, TextureUnits::ssr);
