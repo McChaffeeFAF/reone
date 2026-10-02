@@ -26,6 +26,7 @@
 #include <limits>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/resource.h"
 
 #include "reone/game/game.h"
 #include "reone/game/location.h"
@@ -33,6 +34,7 @@
 #include "reone/game/object/item.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/script/routines.h"
+#include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
 #include "reone/script/executioncontext.h"
 #include "reone/script/variable.h"
@@ -50,7 +52,23 @@ protected:
     Tranche1Routines() :
         game(GetParam(), "", engine.options(), engine.services(), console),
         routines(GetParam(), &game, &engine.services()) {
+        // Doors and placeables look their model up by appearance row; one model-less row each.
+        for (const char *table : {"genericdoors", "placeables"}) {
+            TwoDA::Builder builder;
+            builder.columns({"modelname"});
+            builder.row({""});
+            ON_CALL(engine.resourceModule().twoDas(), get(std::string(table)))
+                .WillByDefault(Return(std::shared_ptr<TwoDA>(builder.build())));
+        }
         routines.init();
+    }
+
+    ~Tranche1Routines() override {
+        // The engine is shared by every test: leave the tables as they were found.
+        for (const char *table : {"genericdoors", "placeables"}) {
+            ON_CALL(engine.resourceModule().twoDas(), get(std::string(table)))
+                .WillByDefault(Return(std::shared_ptr<TwoDA>()));
+        }
     }
 
     Variable call(const std::string &name, std::vector<Variable> args = {}) {
@@ -276,6 +294,16 @@ TEST_P(Tranche1Routines, identified_reads_and_writes_an_items_flag) {
     call("SetIdentified", {id, i(1)});
     EXPECT_EQ(1, integer("GetIdentified", {id}));
     EXPECT_TRUE(item->isIdentified());
+}
+
+TEST_P(Tranche1Routines, print_routines_only_write_to_the_log_and_return_nothing) {
+    auto creature = game.newCreature();
+    EXPECT_EQ(VariableType::Void, call("PrintInteger", {i(-7)}).type);
+    EXPECT_EQ(VariableType::Void, call("PrintFloat", {f(1.5f), i(8), i(3)}).type);
+    EXPECT_EQ(VariableType::Void, call("PrintFloat", {f(-1e30f), i(1000), i(1000)}).type) << "oversized width and decimals are bounded";
+    EXPECT_EQ(VariableType::Void, call("PrintObject", {Variable::ofObject(creature->id())}).type);
+    EXPECT_EQ(VariableType::Void, call("PrintVector", {Variable::ofVector(glm::vec3(1.0f, 2.0f, 3.0f)), i(1)}).type);
+    EXPECT_EQ(VariableType::Void, call("PrintVector", {Variable::ofVector(glm::vec3(0.0f)), i(0)}).type);
 }
 
 INSTANTIATE_TEST_SUITE_P(RetailGames, Tranche1Routines, Values(GameID::KotOR, GameID::TSL));

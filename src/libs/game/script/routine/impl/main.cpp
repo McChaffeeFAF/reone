@@ -134,7 +134,11 @@ static Variable PrintFloat(const std::vector<Variable> &args, const RoutineConte
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("PrintFloat");
+    // Debug output only: width and decimals as documented, to the log like PrintString.
+    char text[128];
+    std::snprintf(text, sizeof(text), "%*.*f", std::clamp(nWidth, 0, 64), std::clamp(nDecimals, 0, 32), fFloat);
+    info(text);
+    return Variable::ofNull();
 }
 
 static Variable FloatToString(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -156,7 +160,8 @@ static Variable PrintInteger(const std::vector<Variable> &args, const RoutineCon
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("PrintInteger");
+    info(std::to_string(nInteger));
+    return Variable::ofNull();
 }
 
 static Variable PrintObject(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -166,7 +171,8 @@ static Variable PrintObject(const std::vector<Variable> &args, const RoutineCont
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("PrintObject");
+    info("Object " + std::to_string(oObject ? oObject->id() : kObjectInvalid));
+    return Variable::ofNull();
 }
 
 static Variable AssignCommand(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1750,7 +1756,10 @@ static Variable PrintVector(const std::vector<Variable> &args, const RoutineCont
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("PrintVector");
+    char text[160];
+    std::snprintf(text, sizeof(text), "%s(%f, %f, %f)", bPrepend ? "PRINTVECTOR:" : "", vVector.x, vVector.y, vVector.z);
+    info(text);
+    return Variable::ofNull();
 }
 
 static Variable Vector(const std::vector<Variable> &args, const RoutineContext &ctx) {
