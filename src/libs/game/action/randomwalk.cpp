@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/system/portablemath.h"
 #include "reone/game/action/randomwalk.h"
 
 #include "reone/game/game.h"
@@ -41,7 +42,7 @@ std::optional<glm::vec3> RandomWalkAction::chooseDestination() {
         // Gameplay stream: this runs in the simulation tick.
         float angle = randomFloat(0.0f, 6.28318531f);
         float distance = randomFloat(kMinLeg, kRadius);
-        glm::vec3 candidate(*_anchor + glm::vec3(std::cos(angle) * distance, std::sin(angle) * distance, 0.0f));
+        glm::vec3 candidate(*_anchor + glm::vec3(portable::cosf(angle) * distance, portable::sinf(angle) * distance, 0.0f));
         if (!area) {
             return candidate;
         }

@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/system/portablemath.h"
 #include "reone/game/creaturestates.h"
 #include "reone/game/object/creature.h"
 
@@ -1026,7 +1027,7 @@ void Creature::loadTransformFromGIT(const resource::generated::GIT_Creature_List
 
     float cosine = git.XOrientation;
     float sine = git.YOrientation;
-    _orientation = glm::quat(glm::vec3(0.0f, 0.0f, -glm::atan(cosine, sine)));
+    _orientation = yawQuat(-portable::atan2f(cosine, sine));
 
     updateTransform();
 }
@@ -4429,7 +4430,7 @@ glm::vec3 Creature::chooseSideStep(const Uniwalk &uni, const glm::vec3 &desired,
     glm::vec2 forward(desired);
     if (glm::length2(forward) < 1e-8f) {
         // No direction to go around: use the facing.
-        forward = glm::vec2(-glm::sin(getFacing()), glm::cos(getFacing()));
+        forward = glm::vec2(-portable::sinf(getFacing()), portable::cosf(getFacing()));
     }
     forward = glm::normalize(forward);
     const glm::vec2 left(-forward.y, forward.x);
@@ -4515,7 +4516,7 @@ glm::vec3 Creature::computeCreatureAvoidance(const glm::vec3 &forward3) const {
         if (other->movementType() != MovementType::None) {
             // Moving the same way: it is not an obstacle.
             float facing = other->getFacing();
-            glm::vec2 heading(-glm::sin(facing), glm::cos(facing));
+            glm::vec2 heading(-portable::sinf(facing), portable::cosf(facing));
             if (glm::dot(heading, forward) > 0.5f) {
                 continue;
             }
@@ -4572,8 +4573,8 @@ void Creature::rememberPassSide() {
     }
     float mine = getFacing();
     float theirs = blocker->getFacing();
-    glm::vec2 myHeading(-glm::sin(mine), glm::cos(mine));
-    glm::vec2 theirHeading(-glm::sin(theirs), glm::cos(theirs));
+    glm::vec2 myHeading(-portable::sinf(mine), portable::cosf(mine));
+    glm::vec2 theirHeading(-portable::sinf(theirs), portable::cosf(theirs));
     bool sameWay = glm::dot(myHeading, theirHeading) >= 0.0f;
     blocker->setPassesOnLeft(sameWay ? !_passLeft : _passLeft);
 }

@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/system/portablemath.h"
 #include "reone/game/object/area.h"
 
 #include "reone/game/coopsession.h"
@@ -1197,7 +1198,7 @@ bool Area::landObject(Object &object) {
     // Test elevations in a circle around object position
     for (int i = 0; i < 4; ++i) {
         float angle = i * glm::half_pi<float>();
-        position = object.position() + glm::vec3(glm::sin(angle), glm::cos(angle), 0.0f);
+        position = object.position() + glm::vec3(portable::sinf(angle), portable::cosf(angle), 0.0f);
 
         if (sceneGraph.testElevation(position, collision)) {
             object.setPosition(collision.intersection);
@@ -1237,7 +1238,7 @@ glm::vec3 Area::findPartyPosition(const Creature &member, const glm::vec3 &posit
     for (float radius = kPartyPositionSearchStep; radius <= kPartyPositionSearchRadius; radius += kPartyPositionSearchStep) {
         for (int i = 0; i < kPartyPositionSearchDirections; ++i) {
             float angle = i * glm::two_pi<float>() / kPartyPositionSearchDirections;
-            glm::vec3 candidate(position.x + radius * glm::sin(angle), position.y + radius * glm::cos(angle), position.z);
+            glm::vec3 candidate(position.x + radius * portable::sinf(angle), position.y + radius * portable::cosf(angle), position.z);
             if (tryPosition(candidate, result)) {
                 return result;
             }
@@ -1549,7 +1550,7 @@ bool Area::moveCreature(const std::shared_ptr<Creature> &creature, const glm::ve
 
     // Set creature facing
 
-    float facing = -glm::atan(dir.x, dir.y);
+    float facing = -portable::atan2f(dir.x, dir.y);
     creature->setFacing(facing);
 
     // Test obstacle between origin and destination

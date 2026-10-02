@@ -4,6 +4,7 @@
 // host decides when a player gets one, builds it, and removes it; a client
 // only builds the look of the stand-in the host announced.
 
+#include "reone/system/portablemath.h"
 #include "reone/game/coopstandin.h"
 
 #include <algorithm>
@@ -98,7 +99,7 @@ bool parseCoopStandInResRef(const std::string &resref, int &appearance, int &gen
 std::vector<glm::vec2> coopStandInOffsets(float facing, int index) {
     // Forward and right of the solo character. Players alternate sides; a
     // later pair stands a step further back.
-    glm::vec2 forward(std::cos(facing), std::sin(facing));
+    glm::vec2 forward(portable::cosf(facing), portable::sinf(facing));
     glm::vec2 right(forward.y, -forward.x);
     float side = (index % 2 == 0) ? 1.0f : -1.0f;
     float back = 1.5f + 1.0f * static_cast<float>(index / 2);

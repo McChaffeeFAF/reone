@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/system/portablemath.h"
 #include "reone/game/effect/forcepushed.h"
 
 #include "reone/game/object/creature.h"
@@ -44,7 +45,7 @@ bool ForcePushedEffect::push(
     if (glm::length(away) < 1e-3f) {
         // No source, or the source on the spot: straight backwards.
         float facing = creature.getFacing();
-        away = glm::vec2(std::sin(facing), -std::cos(facing));
+        away = glm::vec2(portable::sinf(facing), -portable::cosf(facing));
     } else {
         // Face the source, so the backwards fall goes away from it.
         creature.face(*source);
