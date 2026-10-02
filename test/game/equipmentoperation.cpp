@@ -233,3 +233,19 @@ TEST_F(EquipmentOperation, equip_action_with_a_one_handed_weapon_keeps_the_off_h
     EXPECT_EQ(other, subject->getEquippedItem(InventorySlots::rightWeapon));
     EXPECT_EQ(off, subject->getEquippedItem(InventorySlots::leftWeapon));
 }
+
+TEST_F(EquipmentOperation, equip_action_refuses_an_off_hand_weapon_beside_a_two_handed_one) {
+    auto subject = game.newCreature();
+    auto twoHanded = makeItem(game, "two_handed", 6, 1);
+    auto pistol = makeItem(game, "pistol", 12, 1);
+    ASSERT_TRUE(subject->equip(InventorySlots::rightWeapon, twoHanded));
+    subject->addItem(pistol);
+    auto action = game.newAction<EquipItemAction>(pistol, InventorySlots::leftWeapon, true);
+
+    action->execute(action, *subject, 0.0f);
+
+    EXPECT_EQ(twoHanded, subject->getEquippedItem(InventorySlots::rightWeapon));
+    EXPECT_FALSE(subject->getEquippedItem(InventorySlots::leftWeapon));
+    EXPECT_FALSE(pistol->isEquipped());
+    EXPECT_EQ(subject->id(), pistol->owner());
+}

@@ -67,6 +67,15 @@ void EquipItemAction::execute(std::shared_ptr<Action> self, Object &actor, float
     // (EquipAndClearOffHand). The harness's equipslot and a script's
     // ActionEquipItem otherwise left a rifle with a pistol in the off hand,
     // and the creature fought with both.
+    // Nothing goes in the off hand beside a two-handed main weapon (the
+    // equipment screen refuses it: IncompatibleWithMainHand).
+    if (isOffHandWeaponSlot(_inventorySlot)) {
+        auto mainHand = creature->getEquippedItem(getPairedMainHandSlot(_inventorySlot));
+        if (mainHand && mainHand != candidate && weaponRequiresEmptyPairedSlot(*mainHand)) {
+            complete();
+            return;
+        }
+    }
     std::shared_ptr<Item> offHandToClear;
     if (isMainHandWeaponSlot(_inventorySlot) && weaponRequiresEmptyPairedSlot(*candidate)) {
         auto offHand = creature->getEquippedItem(getPairedOffHandSlot(_inventorySlot));
