@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Lists the NWScript routines the engine registers but does not implement.
+
+A routine is "missing" when its function body throws RoutineNotImplementedException
+(the engine logs "Routine not implemented" and returns a default). The inventory is
+read from the sources only: src/libs/game/script/routine/impl/*.cpp.
+
+    tools/cloud/routine_inventory.py            # write docs/routines_missing.md
+    tools/cloud/routine_inventory.py --check    # exit 1 if the doc is out of date
+"""
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+IMPL = ROOT / "src/libs/game/script/routine/impl"
+DOC = ROOT / "docs/routines_missing.md"
+
+REGISTRATION = re.compile(r'insert\(\s*(\d+)\s*,\s*"(\w+)"\s*,\s*(R_\w+)\s*,\s*\{([^}]*)\}\s*,\s*&(\w+)\s*\)')
+REGISTER_FUNC = re.compile(r'void Routines::register(\w+?)(Kotor|Tsl)Routines\(\)\s*\{')
+
+
+def function_bodies(text):
+    """name -> body text of every `static Variable Name(...) { ... }`."""
+    bodies = {}
+    for m in re.finditer(r'static Variable (\w+)\(const std::vector<Variable> &args, const RoutineContext &ctx\)\s*\{', text):
+        depth, i = 1, m.end()
+        while depth and i < len(text):
+            depth += {'{': 1, '}': -1}.get(text[i], 0)
+            i += 1
+        bodies[m.group(1)] = text[m.end():i]
+    return bodies
+
+
+def registrations(text):
+    """[(game, index, name, ret, args, function)] from the register*Routines functions."""
+    result = []
+    starts = [(m.start(), m.group(2)) for m in REGISTER_FUNC.finditer(text)]
+    for n, (start, kind) in enumerate(starts):
+        end = starts[n + 1][0] if n + 1 < len(starts) else len(text)
+        for r in REGISTRATION.finditer(text[start:end]):
+            index, name, ret, args, fn = r.groups()
+            result.append(("K1" if kind == "Kotor" else "K2", int(index), name, ret[2:].lower(),
+                           [a.strip()[2:].lower() for a in args.split(",") if a.strip()], fn))
+    return result
+
+
+# Missing routines at the start of this work (the base branch), for before/after counts.
+BASELINE = {"K1": (772, 138), "K2": (877, 203)}
+
+# Routines whose behaviour could not be established from public documentation or from
+# behaviour already in the repository. They stay missing until someone can settle the
+# question; each needs a one-line reason.
+NEEDS_RESEARCH = {
+    "InsertString": "behaviour when nPosition is negative or past the end of the string is not documented",
+    "IntToHexString": "exact format (prefix, width, case) is not documented",
+    "TestStringAgainstPattern": "the pattern syntax (and how GetMatchedSubstring numbers its groups) is not documented",
+    "GetMatchedSubstring": "depends on TestStringAgainstPattern",
+    "GetMatchedSubstringsCount": "depends on TestStringAgainstPattern",
+    "RandomName": "the name tables it draws from are not documented",
+    "TouchAttackMelee": "attack-roll rules (and whether it consumes a round) are not documented",
+    "TouchAttackRanged": "attack-roll rules (and whether it consumes a round) are not documented",
+    "GetHasInventory": "which object types count as having an inventory is not documented",
+    "GetItemACValue": "which item properties contribute to an item's AC value is not documented",
+    "GetItemHasItemProperty": "needs the item-property model, which the engine does not keep per item yet",
+    "GetCasterLevel": "needs the effect/spell source model of the running script",
+    "GetMetaMagicFeat": "metamagic does not exist in KotOR; the routine's result is not documented",
+    "SetCameraFacing": "camera control is presentation state that needs the camera model",
+    "GetStartingLocation": "which entry point counts as the module's starting location is not documented",
+}
+
+# Implemented in this tranche (queries and pure functions); checked against the source
+# so the list cannot drift from reality.
+TRANCHE_1 = [
+    "fabs", "cos", "sin", "tan", "acos", "asin", "atan", "log", "pow", "sqrt",
+    "GetStringUpperCase", "GetStringLowerCase", "StringToFloat",
+    "VectorMagnitude", "VectorToAngle",
+    "FeetToMeters", "YardsToMeters", "TurnsToSeconds",
+    "GetDistanceBetweenLocations", "GetDistanceBetweenLocations2D",
+    "GetLockKeyRequired", "GetLockKeyTag", "GetLockLockable", "GetLockUnlockDC", "GetLockLockDC",
+    "GetIdentified", "SetIdentified",
+    "PrintFloat", "PrintInteger", "PrintObject", "PrintVector",
+]
+
+CATEGORIES = [
+    ("minigames", r"^SWMG_"),
+    ("effects", r"^(Effect|Magical|Supernatural|Extraordinary|Ignore|Set(Effect)|Get(Effect)|Apply|Remove|GetFirstEffect|GetNextEffect|Is(Effect)|Versus|Set(Is)?EffectCreator)"),
+    ("math/string/utility", r"^(Random|Print|FloatToString|IntToString|StringTo|GetStringLength|GetStringUpperCase|GetStringLowerCase|GetStringRight|GetStringLeft|InsertString|GetSubString|FindSubString|Abs|fabs|cos|sin|tan|acos|asin|atan|log|pow|sqrt|Vector|Angle|GetDistance|Get(Vector|Squared)|IntToFloat|FloatToInt|ObjectToString|StringToInt|StringToFloat|GetStringByStrRef|SpeakString|Sort|GetSkillRankBasedOn|d\d|GetMatchedSubstring|GetMatchedSubstringsCount|Min|Max|Reflexive|GetLocation|Location|Get(Position|Facing|Area)From|GetCreatureTalentCount)"),
+    ("party/global state", r"^(Get|Set)(Global|Local)|^(Get|Set)(PartyMember|NPC|Party|Player|Journal|Plot|Time|Calendar|Xp|XP|Galaxy|StealthXP|Credits|Reputation|Karma)|^(Add|Remove|Is)Party|^(Add|Remove|Show|Hide)Journal|^(Add|Remove)(Available)?NPC|^(Add|Remove)Quest|Journal|^Get(Gold|PCLevel|PC|Global)|^Delete(Global|Local)|^Set(Global|Local)|^(Get|Set|Is)(Available|Selectable|Solo)|^(Adjust)|^(Give|Take|Add)(Item|Xp|XP|Gold|Credits)|^Get(Is)?(Day|Night)|PartyAI|Alignment|Reputation|Faction|^ChangeFaction|^SetStandard"),
+    ("GUI/presentation", r"(Cutscene|Camera|Movie|Fade|Music|Sound|Ambient|Voice|DisplayMessage|Dialog|Conversation|Screen|Cinematic|Gui|GUI|Interface|Bark|Popup|OpenStore|OpenInventory|Map|Tutorial|Hint|Show|Hide|Audio|Soundset|Lip|Pazaak|Terminal|Mini|Speak|Overlay|Highlight|Move(Camera|Fog)|Fog|Weather|Sky|Light|Particle|Visual|Animat|Pause|Wait)"),
+    ("actions", r"^(Action|Assign|Delay|Clear|Cancel|Execute|Signal|Play(Animation)?|Jump|Take|Surrender|Equip|Unequip|Use|Cast|Attack|Do|Pick|Speak(OneLiner)?|Open|Close|Lock|Unlock|Rest|Follow|Move|Wait|Sit|Stand|Flee|Interact|Set(Commandable|Facing)|Get(Is)?Commandable|Pause|Resume|Surrender|Barter)"),
+    ("object queries", r"^(Get|Is|Has|Object|Valid|Create|Destroy|Find|Count|Nearest|First|Next|Set)"),
+]
+
+
+def categorize(name):
+    for label, pattern in CATEGORIES:
+        if re.search(pattern, name):
+            return label
+    return "other"
+
+
+def collect():
+    entries = {}
+    for source in sorted(IMPL.glob("*.cpp")):
+        text = source.read_text()
+        bodies = function_bodies(text)
+        for game, index, name, ret, args, fn in registrations(text):
+            body = bodies.get(fn, "")
+            missing = "RoutineNotImplementedException" in body
+            entries[(game, index)] = dict(game=game, index=index, name=name, ret=ret, args=args, fn=fn,
+                                          file=source.name, missing=missing)
+    return entries
+
+
+def render(entries):
+    lines = ["# Missing NWScript routines", "",
+             "Routines the engine registers but does not implement: calling one logs",
+             "\"Routine not implemented\" and returns the default for its type. Generated by",
+             "`tools/cloud/routine_inventory.py` from `src/libs/game/script/routine/impl/*.cpp`;",
+             "regenerate it after changing a routine. A routine is missing when its function",
+             "body throws `RoutineNotImplementedException`.", ""]
+    for game, label in (("K1", "KotOR 1"), ("K2", "KotOR 2 (TSL)")):
+        rows = sorted((e for e in entries.values() if e["game"] == game), key=lambda e: e["index"])
+        missing = [e for e in rows if e["missing"]]
+        before = BASELINE[game]
+        lines += [f"## {label}: {len(missing)} of {len(rows)} registered routines missing", "",
+                  f"Before tranche 1: {before[1]} of {before[0]} missing. Now: {len(missing)}.", ""]
+        by_cat = {}
+        for e in missing:
+            by_cat.setdefault(categorize(e["name"]), []).append(e)
+        for cat in ["math/string/utility", "object queries", "effects", "actions", "party/global state",
+                    "GUI/presentation", "minigames", "other"]:
+            items = by_cat.get(cat, [])
+            if not items:
+                continue
+            lines += [f"### {label}: {cat} ({len(items)})", "", "| # | routine | signature | status |", "|---|---|---|---|"]
+            for e in items:
+                signature = f"{e['ret']} {e['name']}({', '.join(e['args'])})"
+                status = NEEDS_RESEARCH.get(e["name"])
+                status = f"needs research: {status}" if status else "missing"
+                lines.append(f"| {e['index']} | `{e['name']}` | `{signature}` | {status} |")
+            lines.append("")
+    done = [n for n in TRANCHE_1 if not any(e["name"] == n and e["missing"] for e in entries.values())]
+    stale = [n for n in TRANCHE_1 if n not in done]
+    lines += ["## Done: tranche 1", "",
+              "Pure functions and queries whose behaviour is documented. Each has tests in",
+              "`test/game/routines1.cpp`, run against K1 and K2.", "",
+              ", ".join(f"`{n}`" for n in done), ""]
+    if stale:
+        lines += ["Listed in tranche 1 but still throwing: " + ", ".join(stale), ""]
+    lines += ["## Notes for later tranches", "",
+              "- `needs research` routines above stay missing until their behaviour can be settled; the",
+              "  reason is recorded next to each.",
+              "- `GetDistanceBetweenLocations` and `...2D` are documented to give -1.0 for locations in",
+              "  different areas; a `Location` carries no area, so they measure every pair as one area.",
+              "- Existing routines that look wrong next to the documentation (not changed here):",
+              "  `AngleToVector` takes radians although scripts pass degrees (compare `GetFacing`, which",
+              "  returns degrees); `RoundsToSeconds` divides by 6 where a round is 6 seconds;",
+              "  `HoursToSeconds` is declared to return a float but returns an int.",
+              "- Regenerate this file with `tools/cloud/routine_inventory.py`; `--check` fails if stale.", ""]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def main():
+    entries = collect()
+    text = render(entries)
+    if "--check" in sys.argv:
+        sys.exit(0 if DOC.exists() and DOC.read_text() == text else 1)
+    if "--counts" in sys.argv:
+        for game in ("K1", "K2"):
+            rows = [e for e in entries.values() if e["game"] == game]
+            print(game, "registered", len(rows), "missing", sum(e["missing"] for e in rows))
+        return
+    DOC.parent.mkdir(exist_ok=True)
+    DOC.write_text(text)
+    print("wrote", DOC)
+
+
+if __name__ == "__main__":
+    main()

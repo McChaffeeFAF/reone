@@ -18,6 +18,7 @@
 #include "reone/graphics/walkmesh.h"
 
 #include <cmath>
+#include "reone/system/exception/validation.h"
 
 namespace reone {
 
@@ -168,11 +169,14 @@ bool Walkmesh::contains(const glm::vec2 &point) const {
 }
 
 void Walkmesh::verify() const {
-    assert(faces.size() == normals.size());
-    assert(faces.size() == materials.size());
+    if (faces.size() != normals.size() || faces.size() != materials.size()) {
+        throw ValidationException("Walkmesh face, normal and material counts differ");
+    }
     for (const FaceVertices &face : faces) {
         for (uint32_t index : face.indices) {
-            assert(vertices.size() > index);
+            if (index >= vertices.size()) {
+                throw ValidationException("Walkmesh face refers to a vertex that does not exist");
+            }
         }
     }
 }

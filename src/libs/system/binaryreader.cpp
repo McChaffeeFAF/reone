@@ -104,7 +104,10 @@ double BinaryReader::readDouble() {
     return *reinterpret_cast<double *>(&val);
 }
 
+static constexpr int kMaxCStringLength = 1 << 20;
+
 std::string BinaryReader::readString(int len) {
+    checkCount(len);
     std::vector<char> buf;
     buf.resize(len + 1, '\0');
     if (_stream.read(&buf[0], len) != len) {
@@ -114,6 +117,9 @@ std::string BinaryReader::readString(int len) {
 }
 
 std::string BinaryReader::readCString(int maxlen) {
+    if (maxlen < 0 || maxlen > kMaxCStringLength) {
+        throw ValidationException("Invalid string length limit: " + std::to_string(maxlen));
+    }
     auto pos = _stream.position();
 
     std::vector<char> buf;
@@ -131,6 +137,7 @@ std::string BinaryReader::readCString(int maxlen) {
 }
 
 ByteBuffer BinaryReader::readBytes(int count) {
+    checkCount(count);
     ByteBuffer buf;
     buf.resize(count);
     if (_stream.read(reinterpret_cast<char *>(&buf[0]), count) != count) {

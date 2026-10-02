@@ -35,10 +35,12 @@ std::optional<std::string> TextReader::readLine() {
             break;
         }
     }
-    if (buf[len] == '\r') {
+    if (len < static_cast<size_t>(numRead) && buf[len] == '\r') {
+        // CRLF is one terminator; a lone CR is its own.
+        bool crlf = len + 1 < static_cast<size_t>(numRead) && buf[len + 1] == '\n';
         buf[len] = '\0';
-        _stream.seek(pos + len + 2);
-    } else if (buf[len] == '\n') {
+        _stream.seek(pos + len + (crlf ? 2 : 1));
+    } else if (len < static_cast<size_t>(numRead) && buf[len] == '\n') {
         buf[len] = '\0';
         _stream.seek(pos + len + 1);
     } else {

@@ -238,7 +238,7 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
             if (member.npc == kNpcPlayer || !member.creature || !boost::iequals(member.creature->tag(), command.item)) {
                 continue;
             }
-            if (isPlayerControlled(member.creature->id()) || isReservedForOther(member.creature->tag(), client.name)) {
+            if (isPlayerControlled(member.creature->id()) || isReservedForOther(member.creature->tag(), client)) {
                 return CommandReject::TargetInvalid;
             }
             client.preferredTag = member.creature->tag();

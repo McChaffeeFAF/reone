@@ -38,15 +38,26 @@ public:
     }
 
     void seek(int64_t off, SeekOrigin origin) override {
+        int64_t base;
         if (origin == SeekOrigin::Begin) {
-            _position = off;
+            base = 0;
         } else if (origin == SeekOrigin::Current) {
-            _position += off;
+            base = static_cast<int64_t>(_position);
         } else if (origin == SeekOrigin::End) {
-            _position = _length - off;
+            base = static_cast<int64_t>(_length);
+            off = -off;
         } else {
             throw std::invalid_argument("Invalid origin: " + std::to_string(static_cast<int>(origin)));
         }
+        // Positions outside the buffer are clamped to it, so a later read sees
+        // end of stream instead of an out-of-range offset.
+        int64_t target = base + off;
+        if (target < 0) {
+            target = 0;
+        } else if (static_cast<uint64_t>(target) > _length) {
+            target = static_cast<int64_t>(_length);
+        }
+        _position = static_cast<size_t>(target);
     }
 
     int readByte() override {

@@ -2108,7 +2108,9 @@ void Game::retireRuntimeSession() {
     // allocated, but every exact runtime incarnation becomes semantically dead
     // before the registry is emptied and numeric IDs may restart.
     while (!_objectById.empty()) {
-        unregisterRuntimeObject(_objectById.begin()->second);
+        // Copy: unregistering erases the map node that owns the reference.
+        auto object = _objectById.begin()->second;
+        unregisterRuntimeObject(object);
     }
     retireSavedObjectGraph();
     _publishedRuntimeObjectIds.clear();
@@ -3167,6 +3169,18 @@ bool Game::isRuntimeObjectAttachable(const Object &object) const {
     auto found = _stagedRuntimeObjectGraph->objectById.find(object.id());
     return found != _stagedRuntimeObjectGraph->objectById.end() &&
            found->second.get() == &object;
+}
+
+Game::~Game() {
+    // An object owns its queued actions and an action can own its target, so
+    // an object that converses with itself (or two that target each other) is
+    // a shared_ptr cycle nothing else breaks. Drop the queues, without running
+    // any callback, so the registry's objects can be freed with the game.
+    for (auto &[id, object] : _objectById) {
+        object->_actions.clear();
+        object->_delayed.clear();
+        object->_executingAction.reset();
+    }
 }
 
 void Game::unregisterRuntimeObject(const std::shared_ptr<Object> &object) {

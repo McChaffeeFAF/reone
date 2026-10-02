@@ -19,6 +19,7 @@
 
 #include "reone/system/logutil.h"
 #include "reone/system/stream/input.h"
+#include "reone/system/textparse.h"
 #include "reone/system/textreader.h"
 
 namespace reone {
@@ -60,51 +61,51 @@ void TxiReader::processLine(const std::vector<std::string> &tokens) {
     case State::None:
         key = boost::to_lower_copy(tokens[0]);
         if (key == "blending") {
-            _features.blending = parseBlending(tokens[1]);
+            _features.blending = parseBlending(tokenAt(tokens, 1));
         } else if (key == "wateralpha") {
-            _features.waterAlpha = stof(tokens[1]);
+            _features.waterAlpha = parseFloat(tokenAt(tokens, 1));
         } else if (key == "cube") {
-            _features.cube = stoi(tokens[1]) != 0;
+            _features.cube = parseInt(tokenAt(tokens, 1)) != 0;
         } else if (key == "envmaptexture") {
-            _features.envmapTexture = tokens[1];
+            _features.envmapTexture = tokenAt(tokens, 1);
         } else if (key == "bumpyshinytexture") {
-            _features.bumpyShinyTexture = tokens[1];
+            _features.bumpyShinyTexture = tokenAt(tokens, 1);
         } else if (key == "bumpmaptexture") {
-            _features.bumpmapTexture = tokens[1];
+            _features.bumpmapTexture = tokenAt(tokens, 1);
         } else if (key == "bumpmapscaling") {
-            _features.bumpMapScaling = stof(tokens[1]);
+            _features.bumpMapScaling = parseFloat(tokenAt(tokens, 1));
         } else if (key == "numchars") {
-            _features.numChars = stoi(tokens[1]);
+            _features.numChars = parseInt(tokenAt(tokens, 1));
         } else if (key == "fontheight") {
-            _features.fontHeight = stof(tokens[1]);
+            _features.fontHeight = parseFloat(tokenAt(tokens, 1));
         } else if (key == "spacingr") {
-            _features.spacingR = stof(tokens[1]);
+            _features.spacingR = parseFloat(tokenAt(tokens, 1));
         } else if (key == "upperleftcoords") {
-            _upperLeftCoordCount = stoi(tokens[1]);
-            _features.upperLeftCoords.reserve(_upperLeftCoordCount);
+            _upperLeftCoordCount = parseInt(tokenAt(tokens, 1));
+            reserveBounded(_features.upperLeftCoords, _upperLeftCoordCount);
             _state = State::UpperLeftCoords;
         } else if (key == "lowerrightcoords") {
-            _lowerRightCoordCount = stoi(tokens[1]);
-            _features.lowerRightCoords.reserve(_lowerRightCoordCount);
+            _lowerRightCoordCount = parseInt(tokenAt(tokens, 1));
+            reserveBounded(_features.lowerRightCoords, _lowerRightCoordCount);
             _state = State::LowerRightCoords;
         } else if (key == "proceduretype") {
-            _features.procedureType = parseProcedureType(tokens[1]);
+            _features.procedureType = parseProcedureType(tokenAt(tokens, 1));
         } else if (key == "numx") {
-            _features.numX = stoi(tokens[1]);
+            _features.numX = parseInt(tokenAt(tokens, 1));
         } else if (key == "numy") {
-            _features.numY = stoi(tokens[1]);
+            _features.numY = parseInt(tokenAt(tokens, 1));
         } else if (key == "fps") {
-            _features.fps = stoi(tokens[1]);
+            _features.fps = parseInt(tokenAt(tokens, 1));
         } else if (key == "decal") {
-            _features.decal = stoi(tokens[1]) != 0;
+            _features.decal = parseInt(tokenAt(tokens, 1)) != 0;
         }
         break;
 
     case State::UpperLeftCoords:
         vec = glm::vec3(
-            stod(tokens[0]),
-            stod(tokens[1]),
-            stod(tokens[2]));
+            parseDouble(tokenAt(tokens, 0)),
+            parseDouble(tokenAt(tokens, 1)),
+            parseDouble(tokenAt(tokens, 2)));
 
         _features.upperLeftCoords.push_back(vec);
         if (_features.upperLeftCoords.size() == _upperLeftCoordCount) {
@@ -114,9 +115,9 @@ void TxiReader::processLine(const std::vector<std::string> &tokens) {
 
     case State::LowerRightCoords:
         vec = glm::vec3(
-            stod(tokens[0]),
-            stod(tokens[1]),
-            stod(tokens[2]));
+            parseDouble(tokenAt(tokens, 0)),
+            parseDouble(tokenAt(tokens, 1)),
+            parseDouble(tokenAt(tokens, 2)));
 
         _features.lowerRightCoords.push_back(vec);
         if (_features.lowerRightCoords.size() == _lowerRightCoordCount) {

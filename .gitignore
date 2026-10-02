@@ -2,3 +2,9 @@
 .vs/
 .vscode/
 build/
+build-*/
+build-fuzz/
+fuzz-corpus/
+__pycache__/
+*.pyc
+coop_rejoin.json

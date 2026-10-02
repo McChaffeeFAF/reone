@@ -39,6 +39,7 @@ void BifReader::loadHeader() {
 }
 
 void BifReader::loadResources() {
+    _bif.checkCount(_numResources);
     _resources.reserve(_numResources);
     _bif.seek(_offResources);
 

@@ -36,6 +36,7 @@ void KeyReader::load() {
 }
 
 void KeyReader::loadFiles() {
+    _key.checkCount(_numBifs);
     _files.reserve(_numBifs);
 
     _key.seek(_offFiles);
@@ -59,6 +60,7 @@ KeyReader::FileEntry KeyReader::readFileEntry() {
 }
 
 void KeyReader::loadKeys() {
+    _key.checkCount(_numKeys);
     _keys.reserve(_numKeys);
     _key.seek(_offKeys);
 

@@ -691,6 +691,10 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     info("Co-op: build " + config.build + "; K1 " + net::describeFingerprint(config.k1) +
          (config.k2.present ? "; K2 " + net::describeFingerprint(config.k2) : std::string()));
 
+    if (launch.role == CoopRole::Client && !game.options().game.configurationPath.empty()) {
+        config.rejoinStore = game.options().game.configurationPath.parent_path() / "coop_rejoin.json";
+        config.sessionKey = !launch.code.empty() ? "code:" + launch.code : "addr:" + launch.address;
+    }
     config.askToJoin = launch.askToJoin < 0 ? !game.options().graphics.headless : launch.askToJoin == 1;
 
     net::OnlineConfig online;

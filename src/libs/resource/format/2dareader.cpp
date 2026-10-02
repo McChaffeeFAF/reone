@@ -42,6 +42,7 @@ void TwoDAReader::loadRows() {
     if (_rowCount == 0) {
         return;
     }
+    _reader.checkCount(_rowCount);
     _rows.reserve(_rowCount);
 
     int columnCount = static_cast<int>(_columns.size());

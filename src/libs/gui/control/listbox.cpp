@@ -43,6 +43,15 @@ namespace reone {
 
 namespace gui {
 
+// A list whose prototype has no font cannot measure text; keep each item on a
+// single line rather than binding a reference to a null font.
+static std::vector<std::string> breakItemText(const std::string &text, const std::shared_ptr<graphics::Font> &font, int maxWidth, float scale) {
+    if (!font) {
+        return {text};
+    }
+    return graphics::breakText(text, *font, maxWidth, scale);
+}
+
 static constexpr glm::vec3 kInvalidItemBorderColor {1.0f, 0.0f, 0.0f};
 
 void ListBox::clearItems() {
@@ -55,7 +64,7 @@ void ListBox::addItem(Item &&item) {
     if (!_protoItem)
         return;
 
-    item._textLines = breakText(item.text, *_protoItem->text().font, getItemTextWidth(), _protoItem->scale());
+    item._textLines = breakItemText(item.text, _protoItem->text().font, getItemTextWidth(), _protoItem->scale());
     _items.push_back(item);
 
     updateItemSlots();
@@ -72,7 +81,7 @@ void ListBox::addTextLinesAsItems(const std::string &text) {
         if (logicalLine.empty()) {
             lines.push_back("");
         } else {
-            lines = breakText(logicalLine, *_protoItem->text().font, getItemTextWidth(), _protoItem->scale());
+            lines = breakItemText(logicalLine, _protoItem->text().font, getItemTextWidth(), _protoItem->scale());
         }
 
         for (auto &line : lines) {
@@ -439,7 +448,7 @@ void ListBox::updateItemsLayout() {
 
     int textWidth = getItemTextWidth();
     for (auto &item : _items) {
-        item._textLines = breakText(item.text, *_protoItem->text().font, textWidth, _protoItem->scale());
+        item._textLines = breakItemText(item.text, _protoItem->text().font, textWidth, _protoItem->scale());
     }
     updateItemSlots();
 }

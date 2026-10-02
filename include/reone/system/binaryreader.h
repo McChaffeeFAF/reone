@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include "reone/system/exception/endofstream.h"
+#include "reone/system/exception/validation.h"
 #include "reone/system/stream/input.h"
 #include "reone/system/types.h"
 
@@ -72,6 +74,7 @@ public:
     }
 
     std::vector<uint16_t> readUint16Array(int size) {
+        checkCount(size);
         std::vector<uint16_t> elems;
         elems.reserve(size);
         for (int i = 0; i < size; ++i) {
@@ -129,6 +132,7 @@ public:
 
     template <class T>
     std::vector<T> readArray(int size, std::function<T()> read) {
+        checkCount(size);
         std::vector<T> array;
         array.reserve(size);
         for (int i = 0; i < size; ++i) {
@@ -142,6 +146,21 @@ public:
         return readAt<std::vector<T>>(off, [this, &size, &read]() {
             return readArray<T>(size, read);
         });
+    }
+
+    /// Rejects a count read from the file that cannot fit in the bytes left, so
+    /// that a corrupt length field never sizes an allocation. Every element
+    /// occupies at least one byte.
+    void checkCount(int64_t count) {
+        if (count < 0) {
+            throw ValidationException("Negative element count: " + std::to_string(count));
+        }
+        size_t pos = _stream.position();
+        size_t len = _stream.length();
+        size_t remaining = pos < len ? len - pos : 0;
+        if (static_cast<uint64_t>(count) > remaining) {
+            throw EndOfStreamException();
+        }
     }
 
 private:

@@ -134,7 +134,11 @@ static Variable PrintFloat(const std::vector<Variable> &args, const RoutineConte
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("PrintFloat");
+    // Debug output only: width and decimals as documented, to the log like PrintString.
+    char text[128];
+    std::snprintf(text, sizeof(text), "%*.*f", std::clamp(nWidth, 0, 64), std::clamp(nDecimals, 0, 32), fFloat);
+    info(text);
+    return Variable::ofNull();
 }
 
 static Variable FloatToString(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -156,7 +160,8 @@ static Variable PrintInteger(const std::vector<Variable> &args, const RoutineCon
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("PrintInteger");
+    info(std::to_string(nInteger));
+    return Variable::ofNull();
 }
 
 static Variable PrintObject(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -166,7 +171,8 @@ static Variable PrintObject(const std::vector<Variable> &args, const RoutineCont
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("PrintObject");
+    info("Object " + std::to_string(oObject ? oObject->id() : kObjectInvalid));
+    return Variable::ofNull();
 }
 
 static Variable AssignCommand(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -719,7 +725,7 @@ static Variable GetStringUpperCase(const std::vector<Variable> &args, const Rout
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("GetStringUpperCase");
+    return Variable::ofString(boost::to_upper_copy(sString, std::locale::classic()));
 }
 
 static Variable GetStringLowerCase(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -729,7 +735,7 @@ static Variable GetStringLowerCase(const std::vector<Variable> &args, const Rout
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("GetStringLowerCase");
+    return Variable::ofString(boost::to_lower_copy(sString, std::locale::classic()));
 }
 
 static Variable GetStringRight(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -814,7 +820,7 @@ static Variable fabs(const std::vector<Variable> &args, const RoutineContext &ct
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("fabs");
+    return Variable::ofFloat(std::fabs(fValue));
 }
 
 static Variable cos(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -824,7 +830,7 @@ static Variable cos(const std::vector<Variable> &args, const RoutineContext &ctx
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("cos");
+    return Variable::ofFloat(std::cos(fValue));
 }
 
 static Variable sin(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -834,7 +840,7 @@ static Variable sin(const std::vector<Variable> &args, const RoutineContext &ctx
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("sin");
+    return Variable::ofFloat(std::sin(fValue));
 }
 
 static Variable tan(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -844,7 +850,7 @@ static Variable tan(const std::vector<Variable> &args, const RoutineContext &ctx
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("tan");
+    return Variable::ofFloat(std::tan(fValue));
 }
 
 static Variable acos(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -854,7 +860,8 @@ static Variable acos(const std::vector<Variable> &args, const RoutineContext &ct
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("acos");
+    // Zero outside [-1, 1], as documented, rather than NaN.
+    return Variable::ofFloat(fValue > 1.0f || fValue < -1.0f ? 0.0f : std::acos(fValue));
 }
 
 static Variable asin(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -864,7 +871,8 @@ static Variable asin(const std::vector<Variable> &args, const RoutineContext &ct
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("asin");
+    // Zero outside [-1, 1], as documented, rather than NaN.
+    return Variable::ofFloat(fValue > 1.0f || fValue < -1.0f ? 0.0f : std::asin(fValue));
 }
 
 static Variable atan(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -874,7 +882,7 @@ static Variable atan(const std::vector<Variable> &args, const RoutineContext &ct
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("atan");
+    return Variable::ofFloat(std::atan(fValue));
 }
 
 static Variable log(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -884,7 +892,8 @@ static Variable log(const std::vector<Variable> &args, const RoutineContext &ctx
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("log");
+    // The natural logarithm; zero for fValue <= 0, as documented.
+    return Variable::ofFloat(fValue <= 0.0f ? 0.0f : std::log(fValue));
 }
 
 static Variable pow(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -895,7 +904,11 @@ static Variable pow(const std::vector<Variable> &args, const RoutineContext &ctx
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("pow");
+    // Zero where the result would be undefined (0 to a negative power), as documented.
+    if (fValue == 0.0f && fExponent < 0.0f) {
+        return Variable::ofFloat(0.0f);
+    }
+    return Variable::ofFloat(std::pow(fValue, fExponent));
 }
 
 static Variable sqrt(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -905,7 +918,8 @@ static Variable sqrt(const std::vector<Variable> &args, const RoutineContext &ct
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("sqrt");
+    // Zero for a negative argument, as documented, rather than NaN.
+    return Variable::ofFloat(fValue < 0.0f ? 0.0f : std::sqrt(fValue));
 }
 
 static Variable abs(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1289,7 +1303,7 @@ static Variable VectorMagnitude(const std::vector<Variable> &args, const Routine
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("VectorMagnitude");
+    return Variable::ofFloat(glm::length(vVector));
 }
 
 static Variable GetMetaMagicFeat(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1465,7 +1479,8 @@ static Variable TurnsToSeconds(const std::vector<Variable> &args, const RoutineC
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("TurnsToSeconds");
+    // A turn is always 60 seconds, as a round is always 6.
+    return Variable::ofFloat(nTurns * 60.0f);
 }
 
 static Variable SoundObjectSetFixedVariance(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1741,7 +1756,10 @@ static Variable PrintVector(const std::vector<Variable> &args, const RoutineCont
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("PrintVector");
+    char text[160];
+    std::snprintf(text, sizeof(text), "%s(%f, %f, %f)", bPrepend ? "PRINTVECTOR:" : "", vVector.x, vVector.y, vVector.z);
+    info(text);
+    return Variable::ofNull();
 }
 
 static Variable Vector(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1786,7 +1804,13 @@ static Variable VectorToAngle(const std::vector<Variable> &args, const RoutineCo
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("VectorToAngle");
+    // Degrees in [0, 360), counter-clockwise from the +X axis (east), the
+    // inverse of the facing GetFacing reports.
+    float angle = glm::degrees(std::atan2(vVector.y, vVector.x));
+    if (angle < 0.0f) {
+        angle += 360.0f;
+    }
+    return Variable::ofFloat(angle);
 }
 
 static Variable TouchAttackMelee(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2454,7 +2478,7 @@ static Variable FeetToMeters(const std::vector<Variable> &args, const RoutineCon
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("FeetToMeters");
+    return Variable::ofFloat(fFeet * 0.3048f);
 }
 
 static Variable YardsToMeters(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2464,7 +2488,7 @@ static Variable YardsToMeters(const std::vector<Variable> &args, const RoutineCo
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("YardsToMeters");
+    return Variable::ofFloat(fYards * 0.9144f);
 }
 
 static Variable ApplyEffectToObject(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2638,7 +2662,14 @@ static Variable StringToFloat(const std::vector<Variable> &args, const RoutineCo
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("StringToFloat");
+    // Like StringToInt: what does not read as a number is zero.
+    std::istringstream stream(sNumber);
+    stream.imbue(std::locale::classic());
+    float value = 0.0f;
+    if (!(stream >> value)) {
+        value = 0.0f;
+    }
+    return Variable::ofFloat(value);
 }
 
 static Variable GetIsEnemy(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3296,7 +3327,8 @@ static Variable GetDistanceBetweenLocations(const std::vector<Variable> &args, c
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("GetDistanceBetweenLocations");
+    // A location carries no area, so every pair is measured as one area.
+    return Variable::ofFloat(glm::distance(lLocationA->position(), lLocationB->position()));
 }
 
 static Variable GetReflexAdjustedDamage(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3733,7 +3765,7 @@ static Variable GetIdentified(const std::vector<Variable> &args, const RoutineCo
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("GetIdentified");
+    return Variable::ofInt(static_cast<int>(checkItem(oItem)->isIdentified()));
 }
 
 static Variable SetIdentified(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3744,7 +3776,8 @@ static Variable SetIdentified(const std::vector<Variable> &args, const RoutineCo
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("SetIdentified");
+    checkItem(oItem)->setIdentified(static_cast<bool>(bIdentified));
+    return Variable::ofNull();
 }
 
 static Variable GetDistanceBetweenLocations2D(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3755,7 +3788,7 @@ static Variable GetDistanceBetweenLocations2D(const std::vector<Variable> &args,
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("GetDistanceBetweenLocations2D");
+    return Variable::ofFloat(glm::distance(glm::vec2(lLocationA->position()), glm::vec2(lLocationB->position())));
 }
 
 static Variable GetDistanceToObject2D(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5723,7 +5756,13 @@ static Variable GetLockKeyRequired(const std::vector<Variable> &args, const Rout
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("GetLockKeyRequired");
+    if (auto door = std::dynamic_pointer_cast<Door>(oObject)) {
+        return Variable::ofInt(static_cast<int>(door->isKeyRequired()));
+    }
+    if (auto placeable = std::dynamic_pointer_cast<Placeable>(oObject)) {
+        return Variable::ofInt(static_cast<int>(placeable->isKeyRequired()));
+    }
+    return Variable::ofInt(0);
 }
 
 static Variable GetLockKeyTag(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5733,7 +5772,13 @@ static Variable GetLockKeyTag(const std::vector<Variable> &args, const RoutineCo
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("GetLockKeyTag");
+    if (auto door = std::dynamic_pointer_cast<Door>(oObject)) {
+        return Variable::ofString(door->keyName());
+    }
+    if (auto placeable = std::dynamic_pointer_cast<Placeable>(oObject)) {
+        return Variable::ofString(placeable->keyName());
+    }
+    return Variable::ofString("");
 }
 
 static Variable GetLockLockable(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5743,7 +5788,13 @@ static Variable GetLockLockable(const std::vector<Variable> &args, const Routine
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("GetLockLockable");
+    if (auto door = std::dynamic_pointer_cast<Door>(oObject)) {
+        return Variable::ofInt(static_cast<int>(door->isLockable()));
+    }
+    if (auto placeable = std::dynamic_pointer_cast<Placeable>(oObject)) {
+        return Variable::ofInt(static_cast<int>(placeable->isLockable()));
+    }
+    return Variable::ofInt(0);
 }
 
 static Variable GetLockUnlockDC(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5753,7 +5804,13 @@ static Variable GetLockUnlockDC(const std::vector<Variable> &args, const Routine
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("GetLockUnlockDC");
+    if (auto door = std::dynamic_pointer_cast<Door>(oObject)) {
+        return Variable::ofInt(door->openLockDC());
+    }
+    if (auto placeable = std::dynamic_pointer_cast<Placeable>(oObject)) {
+        return Variable::ofInt(placeable->openLockDC());
+    }
+    return Variable::ofInt(0);
 }
 
 static Variable GetLockLockDC(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5763,7 +5820,13 @@ static Variable GetLockLockDC(const std::vector<Variable> &args, const RoutineCo
     // Transform
 
     // Execute
-    throw RoutineNotImplementedException("GetLockLockDC");
+    if (auto door = std::dynamic_pointer_cast<Door>(oObject)) {
+        return Variable::ofInt(door->closeLockDC());
+    }
+    if (auto placeable = std::dynamic_pointer_cast<Placeable>(oObject)) {
+        return Variable::ofInt(placeable->closeLockDC());
+    }
+    return Variable::ofInt(0);
 }
 
 static Variable GetPCLevellingUp(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -8685,7 +8748,7 @@ void Routines::registerMainKotorRoutines() {
     insert(535, "GetTrapDisarmDC", R_INT, {R_OBJECT}, &GetTrapDisarmDC);
     insert(536, "GetTrapDetectDC", R_INT, {R_OBJECT}, &GetTrapDetectDC);
     insert(537, "GetLockKeyRequired", R_INT, {R_OBJECT}, &GetLockKeyRequired);
-    insert(538, "GetLockKeyTag", R_INT, {R_OBJECT}, &GetLockKeyTag);
+    insert(538, "GetLockKeyTag", R_STRING, {R_OBJECT}, &GetLockKeyTag);
     insert(539, "GetLockLockable", R_INT, {R_OBJECT}, &GetLockLockable);
     insert(540, "GetLockUnlockDC", R_INT, {R_OBJECT}, &GetLockUnlockDC);
     insert(541, "GetLockLockDC", R_INT, {R_OBJECT}, &GetLockLockDC);
@@ -9241,7 +9304,7 @@ void Routines::registerMainTslRoutines() {
     insert(535, "GetTrapDisarmDC", R_INT, {R_OBJECT}, &GetTrapDisarmDC);
     insert(536, "GetTrapDetectDC", R_INT, {R_OBJECT}, &GetTrapDetectDC);
     insert(537, "GetLockKeyRequired", R_INT, {R_OBJECT}, &GetLockKeyRequired);
-    insert(538, "GetLockKeyTag", R_INT, {R_OBJECT}, &GetLockKeyTag);
+    insert(538, "GetLockKeyTag", R_STRING, {R_OBJECT}, &GetLockKeyTag);
     insert(539, "GetLockLockable", R_INT, {R_OBJECT}, &GetLockLockable);
     insert(540, "GetLockUnlockDC", R_INT, {R_OBJECT}, &GetLockUnlockDC);
     insert(541, "GetLockLockDC", R_INT, {R_OBJECT}, &GetLockLockDC);

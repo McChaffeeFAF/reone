@@ -17,6 +17,7 @@
 
 #include "reone/resource/format/gffreader.h"
 
+#include <algorithm>
 #include <limits>
 
 #include "reone/system/exception/validation.h"
@@ -42,11 +43,28 @@ void GffReader::load() {
     _listIndicesOffset = _gff.readUint32();
     _listIndicesCount = _gff.readUint32();
 
+    // Each struct, field and label takes 12, 12 and 16 bytes of the file.
+    _gff.checkCount(static_cast<int64_t>(_structCount) * 12);
+    _gff.checkCount(static_cast<int64_t>(_fieldCount) * 12);
+    _gff.checkCount(static_cast<int64_t>(_labelCount) * 16);
+
     _root = std::move(readStruct(0));
     _root->setSignature(signature);
 }
 
 std::unique_ptr<Gff> GffReader::readStruct(int idx) {
+    // A well-formed file reads each struct once. Counting visits bounds the work
+    // done on a file whose lists point at each other or at their own ancestors,
+    // and the depth limit bounds the recursion that follows from it.
+    if (++_structsRead > std::max(_structCount, 1) || _depth >= kMaxDepth) {
+        throw ValidationException("GFF structs are nested too deeply or referenced more than once");
+    }
+    struct DepthGuard {
+        int &depth;
+        explicit DepthGuard(int &d) : depth(d) { ++depth; }
+        ~DepthGuard() { --depth; }
+    } guard(_depth);
+
     _gff.seek(_structOffset + 12ll * idx);
 
     uint32_t type = _gff.readUint32();
@@ -158,7 +176,7 @@ Gff::Field GffReader::readField(int idx) {
 }
 
 std::string GffReader::readLabel(int idx) {
-    uint32_t off = _labelOffset + 16 * idx;
+    size_t off = _labelOffset + 16ull * static_cast<uint32_t>(idx);
     return _gff.readStringAt(off, 16);
 }
 
