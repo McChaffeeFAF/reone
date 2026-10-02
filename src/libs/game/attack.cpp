@@ -1611,7 +1611,11 @@ std::string getRangedAttackAnim(Creature &attacker, int kind) {
     CreatureWieldType wield = attacker.getWieldType();
     assert(isRangedWieldType(wield) && "invalid wield");
 
+    // A headless creature (dedicated server, tests) has no model to animate.
     auto attackerModel = std::static_pointer_cast<scene::ModelSceneNode>(attacker.sceneNode());
+    if (!attackerModel) {
+        return "";
+    }
     const graphics::Model &model = attackerModel->model();
 
     std::string animByWield = str(boost::format("b%da%d") % static_cast<int>(wield) % kind);
