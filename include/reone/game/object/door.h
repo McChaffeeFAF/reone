@@ -90,6 +90,9 @@ public:
     bool isLocked() const { return _locked; }
     bool isStatic() const { return _static; }
     bool isKeyRequired() const { return _keyRequired; }
+    bool isLockable() const { return _lockable; }
+    /** The Security check DC to lock it again (retail CloseLockDC). */
+    int closeLockDC() const { return _closeLockDC; }
     /** Trap fields (read by the trap routines; K1 content traps none). */
     TrapFields trapFields() const {
         TrapFields fields;
