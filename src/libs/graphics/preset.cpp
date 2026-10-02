@@ -17,6 +17,7 @@
 
 #include "reone/graphics/preset.h"
 
+#include <algorithm>
 #include <cmath>
 #include <sstream>
 
@@ -87,6 +88,15 @@ float parseFloat(const std::string &value, float lo, float hi) {
 
 } // namespace
 
+const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
+    static const std::vector<GraphicsFeatureToggle> toggles {
+        {"reshade", "CB_RESHADE", "ReShade Depth",
+         "ReShade-friendly mode: the scene depth stays in the window's depth buffer and the GUI is drawn after a debug-group hook without touching depth",
+         &GraphicsOptions::reshade, false},
+    };
+    return toggles;
+}
+
 AntiAliasing antiAliasing(const GraphicsOptions &options) {
     if (options.taa) {
         return AntiAliasing::TAA;
@@ -132,6 +142,9 @@ void applyGraphicsPreset(GraphicsOptions &options, GraphicsPreset preset) {
     options.gtao = values.gtao;
     options.sharpen = values.sharpen;
     options.sharpenAmount = values.sharpenAmount;
+    for (const auto &toggle : graphicsFeatureToggles()) {
+        options.*toggle.field = preset == GraphicsPreset::Enhanced && toggle.enhanced;
+    }
 }
 
 bool matchesGraphicsPreset(const GraphicsOptions &options, GraphicsPreset preset) {
@@ -141,7 +154,10 @@ bool matchesGraphicsPreset(const GraphicsOptions &options, GraphicsPreset preset
            options.softShadows == values.softShadows &&
            options.gtao == values.gtao &&
            options.sharpen == values.sharpen &&
-           options.sharpenAmount == values.sharpenAmount;
+           options.sharpenAmount == values.sharpenAmount &&
+           std::all_of(graphicsFeatureToggles().begin(), graphicsFeatureToggles().end(), [&](const auto &toggle) {
+               return options.*toggle.field == (preset == GraphicsPreset::Enhanced && toggle.enhanced);
+           });
 }
 
 void setGraphicsOption(GraphicsOptions &options, const std::string &name, const std::string &value) {
@@ -186,6 +202,12 @@ void setGraphicsOption(GraphicsOptions &options, const std::string &name, const 
     } else if (name == "bloomintensity") {
         options.bloomIntensity = parseFloat(value, 0.0f, 4.0f);
     } else {
+        for (const auto &toggle : graphicsFeatureToggles()) {
+            if (name == toggle.name) {
+                options.*toggle.field = parseBool(value);
+                return;
+            }
+        }
         throw std::invalid_argument("unknown graphics option '" + name + "'");
     }
 }
@@ -206,8 +228,11 @@ std::string graphicsOptionsJson(const GraphicsOptions &options) {
         << ",\"ssao\":" << (options.ssao ? 1 : 0)
         << ",\"anisotropy\":" << options.anisotropicFiltering
         << ",\"sharpen\":" << (options.sharpen ? 1 : 0)
-        << ",\"sharpenamount\":" << options.sharpenAmount
-        << "}";
+        << ",\"sharpenamount\":" << options.sharpenAmount;
+    for (const auto &toggle : graphicsFeatureToggles()) {
+        out << ",\"" << toggle.name << "\":" << (options.*toggle.field ? 1 : 0);
+    }
+    out << "}";
     return out.str();
 }
 

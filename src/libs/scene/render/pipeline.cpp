@@ -45,8 +45,13 @@ std::string renderPipelineKey(const GraphicsOptions &options) {
     key += options.bloom ? 'B' : '-';
     key += options.smaa ? 'M' : '-';
     key += options.taa ? 'T' : '-';
+    key += options.reshade ? 'D' : '-';
     key += std::to_string(options.shadowResolution);
     return key;
+}
+
+bool sceneDepthTextureNeeded(const GraphicsOptions &options) {
+    return options.taa || options.gtao || options.reshade;
 }
 
 void RenderPipelineBase::applyBoxBlur(Texture &srcTexture, Framebuffer &dst, const glm::ivec2 &size) {

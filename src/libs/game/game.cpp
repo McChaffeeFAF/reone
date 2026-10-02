@@ -1271,7 +1271,20 @@ void Game::render() {
         if (!blackCredits) {
             renderScene();
         }
-        renderGUI();
+        if (_options.graphics.reshade && _lastRenderedSceneOutput) {
+            // ReShade-friendly mode (eval/spec/graphics_preset.md): the GUI
+            // goes inside a "reone.ui" debug group, the hook point for a
+            // ReShade add-on that renders effects before the UI, and the
+            // scene depth is written again after it, so whatever the GUI
+            // drew to depth never reaches ReShade.
+            writeSceneDepthToWindow();
+            _services.graphics.context.pushDebugGroup("reone.ui");
+            renderGUI();
+            _services.graphics.context.popDebugGroup();
+            writeSceneDepthToWindow();
+        } else {
+            renderGUI();
+        }
     }
     // The frame is drawn: put the simulated transforms back.
     scene::interp::restore();
@@ -3025,6 +3038,26 @@ void Game::renderScene() {
     _services.graphics.context.bindTexture(output);
     _services.graphics.meshRegistry.get(MeshName::quadNDC).draw(_services.graphics.statistic);
     _services.graphics.uniforms.setLocals(std::bind(&LocalUniforms::reset, std::placeholders::_1));
+}
+
+void Game::writeSceneDepthToWindow() {
+    auto *depth = _services.scene.graphs.get(kSceneMain).sceneDepth();
+    if (!depth) {
+        return;
+    }
+    auto &context = _services.graphics.context;
+    context.resetDrawFramebuffer();
+    context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::postDepthCopy));
+    context.bindTexture(*depth, TextureUnits::gBufDepth);
+    context.withViewport(glm::ivec4(0, 0, _options.graphics.width, _options.graphics.height), [this, &context]() {
+        context.withDepthTestMode(DepthTestMode::Always, [this, &context]() {
+            context.withDepthMask(true, [this, &context]() {
+                context.withColorWrites(false, [this]() {
+                    _services.graphics.meshRegistry.get(MeshName::quadNDC).draw(_services.graphics.statistic);
+                });
+            });
+        });
+    });
 }
 
 void Game::toggleInGameCameraType() {

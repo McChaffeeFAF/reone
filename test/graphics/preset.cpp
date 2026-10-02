@@ -17,6 +17,8 @@
 
 #include <gtest/gtest.h>
 
+#include <set>
+
 #include "reone/graphics/options.h"
 #include "reone/graphics/preset.h"
 #include "reone/scene/render/pipeline.h"
@@ -136,4 +138,55 @@ TEST(GraphicsPreset, pipeline_key_changes_only_with_options_that_change_render_t
     }
     options.shadowResolution = 4096;
     EXPECT_NE(key, scene::renderPipelineKey(options));
+}
+
+// Tier 2: every feature toggle is off by default and by Retail, Enhanced
+// sets exactly its chosen ones, and each is reachable by name and in JSON.
+TEST(GraphicsTier2, feature_toggles_default_off_and_follow_the_presets) {
+    ASSERT_FALSE(graphicsFeatureToggles().empty());
+    GraphicsOptions options;
+    for (const auto &toggle : graphicsFeatureToggles()) {
+        EXPECT_FALSE(options.*toggle.field) << toggle.name;
+    }
+    applyGraphicsPreset(options, GraphicsPreset::Enhanced);
+    for (const auto &toggle : graphicsFeatureToggles()) {
+        EXPECT_EQ(toggle.enhanced, options.*toggle.field) << toggle.name;
+    }
+    applyGraphicsPreset(options, GraphicsPreset::Retail);
+    for (const auto &toggle : graphicsFeatureToggles()) {
+        EXPECT_FALSE(options.*toggle.field) << toggle.name;
+    }
+}
+
+TEST(GraphicsTier2, feature_toggles_set_by_name_and_show_in_json) {
+    std::set<std::string> names;
+    std::set<std::string> tags;
+    for (const auto &toggle : graphicsFeatureToggles()) {
+        EXPECT_TRUE(names.insert(toggle.name).second) << toggle.name;
+        EXPECT_TRUE(tags.insert(toggle.settingTag).second) << toggle.settingTag;
+        EXPECT_EQ(0u, std::string(toggle.settingTag).rfind("CB_", 0)) << toggle.settingTag;
+        GraphicsOptions options;
+        setGraphicsOption(options, toggle.name, "1");
+        EXPECT_TRUE(options.*toggle.field) << toggle.name;
+        EXPECT_NE(std::string::npos, graphicsOptionsJson(options).find(std::string("\"") + toggle.name + "\":1")) << toggle.name;
+        // A feature Enhanced leaves off makes Enhanced custom when on.
+        applyGraphicsPreset(options, GraphicsPreset::Enhanced);
+        options.*toggle.field = !toggle.enhanced;
+        EXPECT_FALSE(matchesGraphicsPreset(options, GraphicsPreset::Enhanced)) << toggle.name;
+        setGraphicsOption(options, toggle.name, "off");
+        EXPECT_FALSE(options.*toggle.field) << toggle.name;
+        EXPECT_THROW(setGraphicsOption(options, toggle.name, "maybe"), std::invalid_argument);
+    }
+}
+
+TEST(GraphicsTier2, reshade_mode_keeps_a_depth_texture_and_is_not_part_of_enhanced) {
+    GraphicsOptions options;
+    EXPECT_FALSE(scene::sceneDepthTextureNeeded(options));
+    auto key = scene::renderPipelineKey(options);
+    setGraphicsOption(options, "reshade", "1");
+    EXPECT_TRUE(options.reshade);
+    EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
+    EXPECT_NE(key, scene::renderPipelineKey(options));
+    applyGraphicsPreset(options, GraphicsPreset::Enhanced);
+    EXPECT_FALSE(options.reshade);
 }

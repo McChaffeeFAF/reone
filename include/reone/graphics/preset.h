@@ -45,6 +45,23 @@ enum class AntiAliasing {
     TAA
 };
 
+/**
+ * The Tier 2 on/off features, one row each (eval/spec/graphics_preset.md):
+ * the `gfx` name (also the command-line and reone.cfg key), the check box on
+ * Options > Graphics > Advanced (stored as optgraphicsadv.<tag>), and whether
+ * Enhanced turns it on. Every one defaults to off.
+ */
+struct GraphicsFeatureToggle {
+    const char *name;
+    const char *settingTag;
+    const char *label;
+    const char *help;
+    bool GraphicsOptions::*field;
+    bool enhanced;
+};
+
+const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles();
+
 void applyGraphicsPreset(GraphicsOptions &options, GraphicsPreset preset);
 
 /** True when every preset-controlled setting has the preset's value. */

@@ -83,6 +83,9 @@ public:
     virtual void updatePresentation(float dt) = 0;
     virtual graphics::Texture &render(const glm::ivec2 &dim) = 0;
 
+    /** The opaque depth of the last render() as a texture, when the pipeline keeps one. */
+    virtual graphics::Texture *sceneDepth() { return nullptr; }
+
     virtual void clear() = 0;
 
     virtual bool testElevation(const glm::vec3 &position, Collision &outCollision) const = 0;
@@ -196,6 +199,7 @@ public:
     void updateModelRoots(float dt) override;
     void updatePresentation(float dt) override;
     graphics::Texture &render(const glm::ivec2 &dim) override;
+    graphics::Texture *sceneDepth() override { return _renderPipeline ? _renderPipeline->sceneDepth() : nullptr; }
 
     void renderShadows(IRenderPass &pass);
     void renderOpaque(IRenderPass &pass);

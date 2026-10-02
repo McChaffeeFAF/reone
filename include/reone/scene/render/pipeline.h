@@ -79,7 +79,16 @@ public:
 
     /** A frame number for screen-space noise that TAA averages; 0 without TAA. */
     virtual float temporalNoiseFrame() const { return 0.0f; }
+
+    /**
+     * The opaque scene depth of the last render() as a texture, when the
+     * options keep one (sceneDepthTextureNeeded); nullptr otherwise.
+     */
+    virtual graphics::Texture *sceneDepth() { return nullptr; }
 };
+
+/** True when the options need the opaque depth as a texture (TAA, GTAO, ReShade mode). */
+bool sceneDepthTextureNeeded(const graphics::GraphicsOptions &options);
 
 /**
  * The options a pipeline's render targets depend on, as a string: a scene

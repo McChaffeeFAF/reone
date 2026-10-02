@@ -140,3 +140,20 @@ TEST_F(GraphicsOptionsParse, config_file_keys_match_the_flags_and_the_command_li
     EXPECT_EQ(AntiAliasing::SMAA, antiAliasing(overridden->graphics));
     EXPECT_TRUE(overridden->graphics.gtao);
 }
+
+TEST_F(GraphicsOptionsParse, tier2_feature_flags_on_the_command_line_and_in_the_config) {
+    for (const auto &toggle : graphicsFeatureToggles()) {
+        auto options = parseArgs({std::string("--") + toggle.name, "1"});
+        EXPECT_TRUE(options->graphics.*toggle.field) << toggle.name;
+        // Given with --enhanced, the flag wins over the preset either way.
+        auto off = parseArgs({"--enhanced", "1", std::string("--") + toggle.name, "0"});
+        EXPECT_FALSE(off->graphics.*toggle.field) << toggle.name;
+        auto on = parseArgs({"--enhanced", "1", std::string("--") + toggle.name, "1"});
+        EXPECT_TRUE(on->graphics.*toggle.field) << toggle.name;
+        auto preset = parseArgs({"--enhanced", "1"});
+        EXPECT_EQ(toggle.enhanced, preset->graphics.*toggle.field) << toggle.name;
+    }
+    writeConfig("reshade=1\n");
+    EXPECT_TRUE(parseArgs({})->graphics.reshade);
+    EXPECT_FALSE(parseArgs({"--reshade", "0"})->graphics.reshade);
+}

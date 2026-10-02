@@ -67,6 +67,7 @@ struct ShaderProgramId {
     static constexpr char postGTAO[] = "post_gtao";
     static constexpr char postAOBlur[] = "post_ao_blur";
     static constexpr char postAOApply[] = "post_ao_apply";
+    static constexpr char postDepthCopy[] = "post_depth_copy";
     static constexpr char text[] = "text";
     static constexpr char textBillboard[] = "textBillboard";
     static constexpr char pbrIrradiance[] = "pbr_irradiance";

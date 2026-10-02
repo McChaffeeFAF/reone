@@ -91,7 +91,7 @@ void RetroRenderPipeline::initRenderTargets() {
     _targets.opaqueDepth->init();
 
     _targets.opaque = std::make_unique<Framebuffer>();
-    if (_options.taa || _options.gtao) {
+    if (sceneDepthTextureNeeded(_options)) {
         // Enhanced effects read the opaque depth: a texture in place of the
         // renderbuffer, the same format, so the depth blits stay valid.
         _targets.opaqueDepthTexture = std::make_shared<Texture>(

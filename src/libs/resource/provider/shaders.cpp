@@ -88,6 +88,7 @@ static const std::string kFragPostAOApply = "f_pp_aoapply";
 static const std::string kFragText = "f_text";
 static const std::string kFragTexture = "f_texture";
 static const std::string kFragTextureNoPerspective = "f_texnoper";
+static const std::string kFragPostDepthCopy = "f_pp_depthcopy";
 static const std::string kFragVideoEffect = "f_videofx";
 static const std::string kFragPBRIrradiance = "f_pbr_irradiance";
 static const std::string kFragPBRBRDF = "f_pbr_brdf";
@@ -155,6 +156,7 @@ void Shaders::init() {
     auto fragText = initShader(ShaderType::Fragment, kFragText);
     auto fragTexture = initShader(ShaderType::Fragment, kFragTexture);
     auto fragTextureNoPerspective = initShader(ShaderType::Fragment, kFragTextureNoPerspective);
+    auto fragPostDepthCopy = initShader(ShaderType::Fragment, kFragPostDepthCopy);
     auto fragVideoEffect = initShader(ShaderType::Fragment, kFragVideoEffect);
     auto fragIrradiance = initShader(ShaderType::Fragment, kFragPBRIrradiance);
     auto fragPBRBRDF = initShader(ShaderType::Fragment, kFragPBRBRDF);
@@ -203,6 +205,7 @@ void Shaders::init() {
     _shaderRegistry.add(ShaderProgramId::postGTAO, initShaderProgram({vertPassthrough, fragPostGTAO}));
     _shaderRegistry.add(ShaderProgramId::postAOBlur, initShaderProgram({vertPassthrough, fragPostAOBlur}));
     _shaderRegistry.add(ShaderProgramId::postAOApply, initShaderProgram({vertPassthrough, fragPostAOApply}));
+    _shaderRegistry.add(ShaderProgramId::postDepthCopy, initShaderProgram({vertPassthrough, fragPostDepthCopy}));
     _shaderRegistry.add(ShaderProgramId::text, initShaderProgram({vertText, fragText}));
     _shaderRegistry.add(ShaderProgramId::textBillboard, initShaderProgram({vertTextBillboard, fragText}));
     _shaderRegistry.add(ShaderProgramId::pbrIrradiance, initShaderProgram({vertMVP, fragIrradiance}));

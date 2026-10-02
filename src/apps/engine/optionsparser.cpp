@@ -149,6 +149,11 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("logch", value<int>()->default_value(defaultLogChannels), "log channel mask")                                            //
         ("renderdiag", value<bool>()->default_value(true), "log render diagnostics (once per problem) whatever the channel mask");
 
+    // Tier 2 features: one boolean key each (graphicsFeatureToggles).
+    for (const auto &toggle : graphicsFeatureToggles()) {
+        descCommon.add_options()(toggle.name, value<bool>()->default_value(options->graphics.*toggle.field), toggle.help);
+    }
+
     options_description descCmdLine {"Usage"};
     descCmdLine.add(descCommon);
 
@@ -200,6 +205,9 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.softShadows = vars["softshadows"].as<bool>();
     options->graphics.gtao = vars["gtao"].as<bool>();
     options->graphics.sharpenAmount = vars["sharpen-amount"].as<float>();
+    for (const auto &toggle : graphicsFeatureToggles()) {
+        options->graphics.*toggle.field = vars[toggle.name].as<bool>();
+    }
     if (vars["enhanced"].as<bool>()) {
         // The preset, then whatever was given explicitly on top of it.
         auto explicitOptions = options->graphics;
@@ -215,6 +223,9 @@ std::unique_ptr<Options> OptionsParser::parse() {
         if (given("gtao")) options->graphics.gtao = explicitOptions.gtao;
         if (given("sharpen")) options->graphics.sharpen = explicitOptions.sharpen;
         if (given("sharpen-amount")) options->graphics.sharpenAmount = explicitOptions.sharpenAmount;
+        for (const auto &toggle : graphicsFeatureToggles()) {
+            if (given(toggle.name)) options->graphics.*toggle.field = explicitOptions.*toggle.field;
+        }
     }
     if (auto aa = vars["aa"].as<std::string>(); !aa.empty()) {
         auto mode = parseAntiAliasing(aa);

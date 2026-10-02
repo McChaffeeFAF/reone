@@ -73,6 +73,14 @@ struct GraphicsOptions {
     /** Ground-truth ambient occlusion; in the PBR pipeline it replaces ssao. */
     bool gtao {false};
     float sharpenAmount {0.25f};
+    // Tier 2 (graphicsFeatureToggles() in reone/graphics/preset.h).
+    /**
+     * ReShade-friendly mode: the final scene depth is written to the
+     * window's depth buffer, and the GUI is drawn after a "reone.ui" debug
+     * group starts, with depth writes off, so a player-installed ReShade
+     * gets clean depth. Nothing is bundled.
+     */
+    bool reshade {false};
     TextureQuality textureQuality {TextureQuality::High};
     int shadowResolution {2048};
     /** log2 of the anisotropy: 0 is off, 2 is 4x, 4 is 16x. */

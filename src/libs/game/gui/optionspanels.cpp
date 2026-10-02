@@ -260,6 +260,47 @@ void addColumnToggles(IGUI &gui, const std::vector<AddedToggle> &additions) {
     gui.refreshLayout();
 }
 
+// The Tier 2 check boxes go in a second column where the panel's (unused)
+// description box is, styled as the first column's last check box and at its
+// pitch. The box is hidden.
+void addSideColumnToggles(IGUI &gui, const std::vector<AddedToggle> &additions) {
+    auto box = gui.findControl("LB_DESC");
+    auto upper = gui.findControl("CB_BLOOM");
+    auto lower = gui.findControl("CB_AMBIENTOCC");
+    if (additions.empty() || !box || !upper || !lower || gui.findControl(additions.front().tag)) {
+        return;
+    }
+    auto style = std::dynamic_pointer_cast<ToggleButton>(lower);
+    const auto boxExtent = box->authoredExtent();
+    const auto rowExtent = lower->authoredExtent();
+    int pitch = std::max(1, rowExtent.top - upper->authoredExtent().top);
+    int top = boxExtent.top;
+    if (auto first = gui.findControl("BTN_TEXQUAL")) {
+        top = std::max(top, first->authoredExtent().top); // level with the first column
+    }
+    for (const auto &addition : additions) {
+        Control::Extent extent = rowExtent;
+        extent.left = boxExtent.left + (boxExtent.width - rowExtent.width) / 2;
+        extent.top = top;
+        auto toggle = std::shared_ptr<Control>(gui.newControl(ControlType::ToggleButton, addition.tag));
+        toggle->setBorder(lower->border());
+        toggle->setHilight(lower->hilight());
+        toggle->setText(lower->text());
+        toggle->setTextMessage(addition.text);
+        toggle->setPadding(lower->padding());
+        toggle->setTintBorderFill(gui.tintBorderFills());
+        toggle->setAuthoredExtent(extent);
+        toggle->setExtent(extent);
+        if (style) {
+            std::static_pointer_cast<ToggleButton>(toggle)->copyCheckedFill(*style);
+        }
+        gui.addControlToBack(toggle, IGUI::ControlCoordinates::Authored);
+        top += pitch;
+    }
+    box->setVisible(false);
+    gui.refreshLayout();
+}
+
 } // namespace
 
 OptionsPanel::OptionsPanel(OptionsPanels &stack, Game &game, ServicesView &services, std::string base) :
@@ -360,6 +401,9 @@ void OptionsPanel::onGUILoaded() {
                 settings.setBool(kGraphicsSoftShadowsSetting, preset.softShadows);
                 settings.setBool(kGraphicsSharpenSetting, preset.sharpen);
                 settings.setInt(kGraphicsAntiAliasingSetting, static_cast<int>(graphics::antiAliasing(preset)));
+                for (const auto &feature : graphics::graphicsFeatureToggles()) {
+                    settings.setBool(graphicsFeatureSetting(feature.settingTag), preset.*feature.field);
+                }
                 // High-res shadows and anisotropy are not part of a preset.
                 _game.applyUserSettings(false);
                 refresh();
@@ -368,6 +412,11 @@ void OptionsPanel::onGUILoaded() {
     }
     if (isAdvancedGraphics(panelStem(_base))) {
         addColumnToggles(*_gui, std::vector<AddedToggle>(std::begin(kAdvancedToggles), std::end(kAdvancedToggles)));
+        std::vector<AddedToggle> tier2;
+        for (const auto &feature : graphics::graphicsFeatureToggles()) {
+            tier2.push_back({feature.settingTag, feature.label});
+        }
+        addSideColumnToggles(*_gui, tier2);
         auto stepper = [this](const char *key, int count, int current, int delta) {
             int value = std::clamp(_game.userSettings().getInt(key, current) + delta, 0, count - 1);
             _game.userSettings().setInt(key, value);
@@ -398,11 +447,17 @@ void OptionsPanel::onGUILoaded() {
     }
 
     // Check boxes are toggle buttons; each remembers its setting.
-    for (const char *tag : {kSmartCompanionsTag, "CB_BLOOM", "CB_AMBIENTOCC", "CB_HIRESSHADOWS", "CB_SHARPEN", "CB_INVERTCAM", "CB_LEVELUP", "CB_AUTOSAVE", "CB_REVERSE", "CB_DISABLEMOVE",
-                            "CB_ENEMYSIGHTED", "CB_PARTYKILLED", "CB_ACTIONMENU", "CB_ENDROUND", "CB_TRIGGERS",
-                            "CB_MINESIGHTED", "CB_SHADOWS", "CB_GRASS", "CB_FRAMEBUFF", "CB_VSYNC",
-                            "CB_SOFTSHADOWS", "CB_FORCESOFTWARE", "CB_REVBUTTONS",
-                            "CB_REVERSE_INGAME", "CB_FORCESPEED"}) {
+    std::vector<const char *> toggleTags {kSmartCompanionsTag, "CB_BLOOM", "CB_AMBIENTOCC", "CB_HIRESSHADOWS", "CB_SHARPEN", "CB_INVERTCAM", "CB_LEVELUP", "CB_AUTOSAVE", "CB_REVERSE", "CB_DISABLEMOVE",
+                                          "CB_ENEMYSIGHTED", "CB_PARTYKILLED", "CB_ACTIONMENU", "CB_ENDROUND", "CB_TRIGGERS",
+                                          "CB_MINESIGHTED", "CB_SHADOWS", "CB_GRASS", "CB_FRAMEBUFF", "CB_VSYNC",
+                                          "CB_SOFTSHADOWS", "CB_FORCESOFTWARE", "CB_REVBUTTONS",
+                                          "CB_REVERSE_INGAME", "CB_FORCESPEED"};
+    if (isAdvancedGraphics(panelStem(_base))) {
+        for (const auto &feature : graphics::graphicsFeatureToggles()) {
+            toggleTags.push_back(feature.settingTag);
+        }
+    }
+    for (const char *tag : toggleTags) {
         auto toggle = std::dynamic_pointer_cast<ToggleButton>(_gui->findControl(tag));
         if (!toggle) {
             continue;
@@ -584,6 +639,9 @@ bool OptionsPanel::toggleDefault(const std::string &tag) const {
     if (tag == "CB_HIRESSHADOWS") return graphics.shadowResolution > 2048;
     if (tag == "CB_SHARPEN") return graphics.sharpen;
     if (tag == kSmartCompanionsTag) return _game.options().game.smartCompanions;
+    for (const auto &feature : graphics::graphicsFeatureToggles()) {
+        if (tag == feature.settingTag) return graphics.*feature.field;
+    }
     return false;
 }
 
