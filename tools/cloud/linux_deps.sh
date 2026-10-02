@@ -8,7 +8,7 @@
 JOBS="${JOBS:-$(nproc)}"
 SDL3_VERSION="${SDL3_VERSION:-3.4.8}"
 SDL3_PREFIX="${SDL3_PREFIX:-/opt/sdl3}"
-GNS_VERSION="${GNS_VERSION:-1.4.1}"
+GNS_VERSION="${GNS_VERSION:-1.6.0}"
 GNS_PREFIX="${GNS_PREFIX:-/opt/gns}"
 SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO="sudo"
 
