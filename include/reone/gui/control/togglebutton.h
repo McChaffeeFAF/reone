@@ -38,6 +38,8 @@ public:
             resourceSvc) {
     }
 
+    void load(const resource::generated::GUI_BASECONTROL &gui, bool protoItem = false) override;
+
     const glm::vec3 &getBorderColor() const override;
 
     void toggle();
@@ -46,9 +48,25 @@ public:
 
     void setOnColor(const glm::vec3 &color);
 
+    /**
+     * Show the authored check-box art: the SELECTED and HILIGHTSELECTED
+     * fills while on, the BORDER and HILIGHT fills while off. Off by
+     * default; screens whose toggles mark their state otherwise keep it off.
+     */
+    void setShowCheckedFill(bool show);
+    /** Copy the checked art (and whether it shows) from another toggle. */
+    void copyCheckedFill(const ToggleButton &other);
+
 private:
     bool _on {false};
     glm::vec3 _onColor {1.0f};
+    bool _showCheckedFill {false};
+    std::shared_ptr<graphics::Texture> _offFill;
+    std::shared_ptr<graphics::Texture> _offHilightFill;
+    std::shared_ptr<graphics::Texture> _onFill;
+    std::shared_ptr<graphics::Texture> _onHilightFill;
+
+    void applyCheckedFill();
 };
 
 } // namespace gui
