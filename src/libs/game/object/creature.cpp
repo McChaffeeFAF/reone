@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <array>
+#include <set>
 
 #include "reone/audio/di/services.h"
 #include "reone/audio/mixer.h"
@@ -2531,6 +2532,8 @@ void Creature::cancelCombatNow() {
         _cancelledActions.push_back(action);
     }
     _cancelCombatPending = !_actions.empty();
+    _combatHeld = true;
+    _engageIdle = 0.0f;
     _combatHandoverPending = false;
     deactivateCombat(0.0f);
     _combatState.attackTarget.reset();
@@ -2581,16 +2584,27 @@ void Creature::updateCombatHandover(float dt) {
         _combatState.attemptedAttackTarget.reset();
         _combatState.attackAction = ActionType::QueueEmpty;
     }
-    // Auto-combat on the leader: with its queue empty and a fight on, ask the
-    // AI for a round, at most once per round length.
+    // Cancel Combat's hold lasts until the player orders something again or
+    // the fight is out of sight.
+    if (_combatHeld && (hasUserActionsPending() || _dead || !seesLiveEnemy())) {
+        _combatHeld = false;
+    }
+    // A player's hand: the host's leader, or a creature a co-op client
+    // controls. Neither takes the party AI's orders.
+    bool leading = _game.party().getLeader().get() == this;
+    bool playerHand = leading || coopPlayerControlled(*this);
+    // Auto-combat on a player's hand: with its queue empty and a fight on,
+    // ask the AI for a round, at most once per round length.
     if (_autoCombat) {
         _autoCombatIdle += dt;
     }
     if (_autoCombat && !_combatHandoverPending && !_dead && _actions.empty() &&
-        _autoCombatIdle >= kAutoCombatRetry &&
-        _game.party().getLeader().get() == this &&
+        _autoCombatIdle >= kAutoCombatRetry && playerHand &&
         (isInCombat() || seesLiveEnemy())) {
         _combatHandoverPending = true;
+    }
+    if (!leading && coopPlayerControlled(*this)) {
+        updateIdleEngage(dt);
     }
     if (!_combatHandoverPending) {
         return;
@@ -2602,20 +2616,92 @@ void Creature::updateCombatHandover(float dt) {
     if (!_actions.empty()) {
         return;
     }
-    auto leader = _game.party().getLeader();
-    if (leader.get() == this && !_autoCombat) {
-        // Back under the player's hand: nothing to hand over.
+    if (playerHand && !_autoCombat) {
+        // Under the player's hand: nothing to hand over.
         _combatHandoverPending = false;
         return;
     }
     _combatHandoverPending = false;
     _autoCombatIdle = 0.0f;
-    if (leader.get() == this) {
+    if (playerHand) {
         runAutoCombatRound();
-    } else if (!coopPlayerControlled(*this)) {
-        // A companion a co-op player controls takes no AI combat orders.
+    } else {
         runEndRoundScript();
     }
+}
+
+// Co-op idle engage: a client's character joins a fight it stands in.
+static constexpr float kIdleEngageDelay = 1.0f;
+static constexpr float kIdleEngageRange = 15.0f;
+
+void Creature::updateIdleEngage(float dt) {
+    // Only a character with nothing to do: any order of its own (a walk, an
+    // attack, a skill, a following step) is left to run.
+    if (!_actions.empty() || _dead || isTemporarilyDead()) {
+        _engageIdle = 0.0f;
+        return;
+    }
+    _engageIdle += dt;
+    if (_engageIdle < kIdleEngageDelay) {
+        return;
+    }
+    _engageIdle = 0.0f;
+    // Auto-combat decides its rounds itself; Cancel Combat holds it back;
+    // solo mode and stealth keep the party's other characters still.
+    if (_autoCombat || isCombatHeld() || _combatHandoverPending || _game.party().isSoloMode() ||
+        hasEffect(EffectType::Invisibility) || hasEffect(EffectType::ImprovedInvisibility) ||
+        _game.isConversationActive()) {
+        return;
+    }
+    auto module = _game.module();
+    auto area = module ? module->area() : nullptr;
+    if (!area) {
+        return;
+    }
+    auto *coop = _game.coop();
+    auto ownSide = [&](const Object *object) {
+        auto *creature = object ? dyn_cast<Creature>(object) : nullptr;
+        return creature && !creature->isDead() &&
+               (creature == this || _game.party().isMember(*creature) ||
+                (coop && coop->isPlayerControlled(creature->id())));
+    };
+    // The party is fighting nearby: an enemy in sight is attacking one of
+    // the players' characters, or one of the party is attacking it.
+    std::set<uint32_t> partyTargets;
+    for (const auto &member : _game.party().members()) {
+        if (member.creature && !member.creature->isDead()) {
+            if (auto target = member.creature->getAttackTarget()) {
+                partyTargets.insert(target->id());
+            }
+        }
+    }
+    std::shared_ptr<Creature> nearest;
+    float nearestDistance = kIdleEngageRange;
+    bool fighting = false;
+    for (const auto &[id, reference] : _perception.seen) {
+        auto object = reference.resolve();
+        auto enemy = object ? std::dynamic_pointer_cast<Creature>(object) : nullptr;
+        if (!enemy || enemy->isDead() || enemy->isTemporarilyDead() ||
+            !_services.game.reputes.getIsEnemy(*this, *enemy)) {
+            continue;
+        }
+        float distance = getDistanceTo(*enemy);
+        if (distance > kIdleEngageRange) {
+            continue;
+        }
+        if (ownSide(enemy->getAttackTarget().get()) || partyTargets.count(enemy->id()) > 0) {
+            fighting = true;
+        }
+        if (distance < nearestDistance) {
+            nearest = enemy;
+            nearestDistance = distance;
+        }
+    }
+    if (!fighting || !nearest) {
+        return;
+    }
+    debug("Co-op: idle " + tag() + " engages " + nearest->tag(), LogChannel::Combat);
+    addAction(_game.newAction<AttackObjectAction>(std::move(nearest)));
 }
 
 void Creature::runAutoCombatRound() {

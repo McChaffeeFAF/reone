@@ -165,6 +165,27 @@ void StartConversationAction::execute(std::shared_ptr<Action> self, Object &acto
     }
 
     bool handedOver = handConversationToPlayer(_game, actorPtr, dialogOwner == actorPtr ? _objectToConverse : dialogOwner);
+    // The listener stops what it was doing when the conversation starts, as
+    // in retail: K2 exposes this as ActionStartConversation's
+    // bDontClearAllActions (default FALSE: ClearAllActions is called); K1 has
+    // no such flag and always clears. Without it a walk the PC queued just
+    // before the start carries it on through the conversation - in tar_m04aa
+    // into tar04_killsith, whose OnEnter destroys the Sith patrol while
+    // tar04_sithpatrol is paused at E0, aborting it. Done before the start, so
+    // actions the first entry's script gives the listener survive.
+    // Only the listener of a conversation its caller owns (an NPC talking to
+    // the PC) is cleared here; when the target owns the dialog (the PC clicked
+    // it) its queue is left alone, which is the behaviour this engine had.
+    if (!_dontClearAllActions && _objectToConverse && _objectToConverse.get() != &actor &&
+        dialogOwner != _objectToConverse) {
+        if (!_objectToConverse->actions().empty()) {
+            debug("StartConversation: clearing " + std::to_string(_objectToConverse->actions().size()) +
+                      " queued action(s) of listener " + _objectToConverse->tag() + " (front type " +
+                      std::to_string(static_cast<int>(_objectToConverse->actions().front()->type())) + ")",
+                  LogChannel::Conversation);
+        }
+        _objectToConverse->clearAllActions();
+    }
     _game.startDialog(dialogOwner, _dialogResRef.empty() ? dialogOwner->conversation() : _dialogResRef,
                       _fadeDialog);
     if (handedOver && !_game.isConversationActive()) {

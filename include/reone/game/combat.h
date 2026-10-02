@@ -120,6 +120,7 @@ private:
 
     void updateRound(CombatRound &round, float dt);
     void finishRound(CombatRound &round);
+    void continuePlayerAttack(CombatRound &round, const std::shared_ptr<Creature> &hand);
     void pruneInvalidRounds();
     void releaseParticipants(CombatRound &round);
     void cancelRound(CombatRound &round);

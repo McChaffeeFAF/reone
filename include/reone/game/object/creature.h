@@ -596,6 +596,13 @@ public:
      */
     void cancelCombatNow();
 
+    /**
+     * Cancel Combat holds a player's character back: no automatic attack is
+     * queued for it (end-of-round continuation, co-op idle engage) until its
+     * player gives another order or no enemy is in sight.
+     */
+    bool isCombatHeld() const { return _cancelCombatPending || _combatHeld; }
+
     /** Run the end-of-round AI for this leader as if it were a follower. */
     void runAutoCombatRound();
 
@@ -790,6 +797,7 @@ public:
     void runBlockedScript(uint32_t blockingDoorId);
     void runEndRoundScript();
     void updateCombatHandover(float dt);
+    void updateIdleEngage(float dt);
     bool seesLiveEnemy() const;
     void runDialogueScript(uint32_t speakerId, int32_t listenNumber);
     void runAttackedScript(uint32_t attackerId);
@@ -1074,6 +1082,10 @@ private:
     // Smarter companions: the brain moved this creature last round (C13).
     bool _brainRepositioned {false};
     float _autoCombatIdle {0.0f};
+    // Cancel Combat's hold, see isCombatHeld.
+    bool _combatHeld {false};
+    // Co-op: how long a client's character has stood with nothing queued.
+    float _engageIdle {0.0f};
 
     bool _destroyable {true};
     bool _raiseable {true};
