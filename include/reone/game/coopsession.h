@@ -364,6 +364,8 @@ private:
         CoopRateLimiter limiter;
         std::deque<net::Command> pending;
         uint32_t violations {0};
+        bool sawCommand {false};
+        uint32_t lastCommandSeq {0}; // commands arrive in order, so a seq at or below this is a replay
         uint64_t commandsAccepted {0};
         uint64_t commandsRejected {0};
         std::map<uint8_t, uint64_t> rejectCounts;
@@ -462,6 +464,8 @@ private:
     std::map<std::string, std::string> _reservations;
     /** Rejoin tokens handed out this session: token -> player name. */
     std::map<uint64_t, std::string> _rejoinTokens;
+    /** The order tokens were issued in, oldest first, for evicting when the table is full. */
+    std::deque<uint64_t> _rejoinTokenOrder;
     uint32_t _joinPromptClient {0}; // the client the visible Accept / Decline prompt is about
     // Ready check (area exits)
     CoopReadyCheck _ready;
@@ -645,7 +649,10 @@ private:
     void hostReject(HostClient &client, net::RejectReason reason, const std::string &detail);
     void hostViolation(HostClient &client, const std::string &what);
     void hostUpdateSlots();
-    bool isReservedForOther(const std::string &tag, const std::string &name) const;
+    /** A companion held for a player who dropped: only that player, proving it with their rejoin token, may take it. */
+    bool isReservedForOther(const std::string &tag, const HostClient &client) const;
+    void hostIssueRejoinToken(HostClient &client);
+    void hostForgetRejoinToken(const HostClient &client);
     void hostTakeControl(Creature &creature);
     int hostPlayerCount() const;
     bool showsPrompts() const;

@@ -51,6 +51,7 @@ namespace game {
 namespace {
 
 constexpr uint32_t kMaxViolations = 8;
+constexpr size_t kMaxRejoinTokens = 256;
 constexpr size_t kMaxPendingCommands = 32;
 constexpr size_t kMaxResults = 64;
 /** Animation drift, in seconds, past which the host resends the time. */
@@ -64,6 +65,21 @@ std::string sanitizeName(const std::string &name) {
         }
     }
     return result.empty() ? std::string("Player") : result;
+}
+
+/** A name without the " (2)" suffix the host adds when two players share one. */
+std::string baseName(const std::string &name) {
+    auto open = name.rfind(" (");
+    if (open != std::string::npos && name.size() > open + 3 && name.back() == ')') {
+        bool digits = true;
+        for (size_t i = open + 2; i + 1 < name.size(); ++i) {
+            digits = digits && std::isdigit(static_cast<unsigned char>(name[i]));
+        }
+        if (digits) {
+            return name.substr(0, open);
+        }
+    }
+    return name;
 }
 
 json::array vec3Json(const Vec3 &v) {
@@ -367,6 +383,14 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
         // and the same player gets it back on rejoin.
         _reservations[client.name] = client.slot.tag;
         info("Co-op: the AI takes over " + client.slot.tag + " until " + client.name + " rejoins");
+    } else if (client.welcomed) {
+        // Nothing here is worth coming back for, so the token is not kept: joining
+        // and leaving over and over cannot fill the table real players need.
+        bool keep = client.approval == HostClient::Approval::Accepted || client.guestId ||
+                    client.slot.status == SlotStatus::StandIn || client.slot.status == SlotStatus::Guest;
+        if (!keep) {
+            hostForgetRejoinToken(client);
+        }
     }
     if (_ready.active()) {
         _ready.removePlayer(client.clientId);
@@ -445,6 +469,14 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
             hostViolation(client, "a command out of turn or malformed");
             return;
         }
+        // Commands arrive in order, so one at or below the last is a replay or a
+        // stray old packet: running it again would redo what the player already did.
+        if (client.sawCommand && command.seq <= client.lastCommandSeq) {
+            hostViolation(client, "a replayed or out-of-order command");
+            return;
+        }
+        client.sawCommand = true;
+        client.lastCommandSeq = command.seq;
         if (client.pending.size() >= kMaxPendingCommands) {
             CommandResult result {command.seq, false, CommandReject::RateLimited, static_cast<uint32_t>(_game.tickCount())};
             send(client.connection, encode(result));
@@ -531,9 +563,13 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     }
     // A player coming back after a drop may still have a connection here the
     // host has not timed out yet: the token they were given proves it is
-    // theirs, so it goes now and its companion is kept for them.
+    // theirs, so it goes now and its companion is kept for them. The token is
+    // theirs only under the name it was issued to; anyone else presenting it
+    // gets no say over that player's connection.
+    std::string requestedName = sanitizeName(hello.playerName);
     auto token = hello.rejoinToken ? _rejoinTokens.find(hello.rejoinToken) : _rejoinTokens.end();
-    if (token != _rejoinTokens.end()) {
+    bool owner = token != _rejoinTokens.end() && baseName(token->second) == requestedName;
+    if (owner) {
         std::vector<ConnectionId> stale;
         for (const auto &[connection, other] : _clients) {
             if (connection != client.connection && other.welcomed && other.rejoinToken == hello.rejoinToken) {
@@ -541,6 +577,8 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
             }
         }
         for (auto connection : stale) {
+            // Its token stays: the same player is taking the connection over.
+            _clients[connection].trusted = true;
             _transport->close(connection, "replaced by the same player reconnecting");
             hostDropClient(connection, "replaced by the same player reconnecting");
         }
@@ -552,27 +590,42 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         hostReject(client, RejectReason::SessionFull, std::string(freeMode() ? "Free Mode" : "Story Mode") + " takes " + std::to_string(_config.maxClients + 1) + " players");
         return;
     }
-    client.name = sanitizeName(hello.playerName);
+    auto nameTaken = [&](const std::string &name) {
+        return std::any_of(_clients.begin(), _clients.end(), [&](const auto &entry) {
+            return entry.second.welcomed && entry.second.name == name;
+        });
+    };
+    // A name belongs to the player a token was issued to for as long as that
+    // player is away: nobody else is given it, so they can still come back to it.
+    auto heldForAbsentPlayer = [&](const std::string &name) {
+        for (const auto &[issued, owned] : _rejoinTokens) {
+            if (owned != name || (owner && issued == hello.rejoinToken)) {
+                continue;
+            }
+            bool here = std::any_of(_clients.begin(), _clients.end(), [&](const auto &entry) {
+                return entry.second.welcomed && entry.second.rejoinToken == issued;
+            });
+            if (!here) {
+                return true;
+            }
+        }
+        return false;
+    };
+    client.name = requestedName;
+    if (owner && !nameTaken(token->second)) {
+        client.name = token->second; // the name the token was issued to, suffix and all
+    }
     // Names identify a player on rejoin, so two connected players never share one.
-    for (int suffix = 2; std::any_of(_clients.begin(), _clients.end(), [&](const auto &entry) {
-             return entry.second.welcomed && entry.second.name == client.name;
-         });
-         ++suffix) {
-        client.name = sanitizeName(hello.playerName) + " (" + std::to_string(suffix) + ")";
+    for (int suffix = 2; nameTaken(client.name) || heldForAbsentPlayer(client.name); ++suffix) {
+        client.name = requestedName + " (" + std::to_string(suffix) + ")";
     }
     client.welcomed = true;
-    if (token != _rejoinTokens.end() && token->second == client.name) {
+    if (owner && token->second == client.name) {
         // The same player, back: same token, no Accept / Decline again.
         client.rejoinToken = token->first;
         client.trusted = true;
     } else {
-        std::random_device device;
-        do {
-            client.rejoinToken = (static_cast<uint64_t>(device()) << 32) | device();
-        } while (!client.rejoinToken || _rejoinTokens.count(client.rejoinToken));
-        if (_rejoinTokens.size() < 256) {
-            _rejoinTokens[client.rejoinToken] = client.name;
-        }
+        hostIssueRejoinToken(client);
     }
     Welcome welcome;
     welcome.clientId = client.clientId;
@@ -677,13 +730,60 @@ bool CoopSession::isPlayerControlled(uint32_t creatureId) const {
     return false;
 }
 
-bool CoopSession::isReservedForOther(const std::string &tag, const std::string &name) const {
+bool CoopSession::isReservedForOther(const std::string &tag, const HostClient &client) const {
     for (const auto &[player, reserved] : _reservations) {
-        if (player != name && boost::iequals(reserved, tag)) {
+        if (!boost::iequals(reserved, tag)) {
+            continue;
+        }
+        // Names are not identities: only the client that proved itself with the
+        // rejoin token issued to that name may take its companion back.
+        if (player != client.name || !client.trusted) {
             return true;
         }
     }
     return false;
+}
+
+void CoopSession::hostIssueRejoinToken(HostClient &client) {
+    std::random_device device;
+    do {
+        client.rejoinToken = (static_cast<uint64_t>(device()) << 32) | device();
+    } while (!client.rejoinToken || _rejoinTokens.count(client.rejoinToken));
+    if (_rejoinTokens.size() >= kMaxRejoinTokens) {
+        // Make room by forgetting the oldest token whose player is not here now.
+        for (auto it = _rejoinTokenOrder.begin(); it != _rejoinTokenOrder.end(); ++it) {
+            uint64_t oldest = *it;
+            bool inUse = std::any_of(_clients.begin(), _clients.end(), [&](const auto &entry) {
+                return entry.second.welcomed && entry.second.rejoinToken == oldest;
+            });
+            if (inUse) {
+                continue;
+            }
+            if (auto name = _rejoinTokens.find(oldest); name != _rejoinTokens.end()) {
+                _reservations.erase(name->second);
+                _rejoinTokens.erase(name);
+            }
+            _rejoinTokenOrder.erase(it);
+            break;
+        }
+    }
+    if (_rejoinTokens.size() < kMaxRejoinTokens) {
+        _rejoinTokens[client.rejoinToken] = client.name;
+        _rejoinTokenOrder.push_back(client.rejoinToken);
+    }
+}
+
+void CoopSession::hostForgetRejoinToken(const HostClient &client) {
+    if (!client.rejoinToken || client.trusted) {
+        return;
+    }
+    auto token = _rejoinTokens.find(client.rejoinToken);
+    if (token == _rejoinTokens.end()) {
+        return;
+    }
+    _reservations.erase(token->second);
+    _rejoinTokens.erase(token);
+    _rejoinTokenOrder.erase(std::remove(_rejoinTokenOrder.begin(), _rejoinTokenOrder.end(), client.rejoinToken), _rejoinTokenOrder.end());
 }
 
 void CoopSession::hostTakeControl(Creature &creature) {
@@ -748,13 +848,14 @@ void CoopSession::hostUpdateSlots() {
             std::shared_ptr<Creature> choice;
             int choiceNpc = -1;
             // A rejoining player gets their companion back first.
-            auto reserved = _reservations.find(client.name);
+            // Only the player who proves it with the rejoin token gets theirs back.
+            auto reserved = client.trusted ? _reservations.find(client.name) : _reservations.end();
             std::string wanted = reserved != _reservations.end() ? reserved->second : client.preferredTag;
             for (const auto &member : party.members()) {
                 if (member.npc == kNpcPlayer || !member.creature || taken.count(member.creature->id())) {
                     continue;
                 }
-                if (isReservedForOther(member.creature->tag(), client.name)) {
+                if (isReservedForOther(member.creature->tag(), client)) {
                     continue;
                 }
                 bool preferred = !wanted.empty() && boost::iequals(member.creature->tag(), wanted);
@@ -812,7 +913,9 @@ void CoopSession::hostUpdateSlots() {
                     client.slot.creatureId = choice->id();
                     client.slot.tag = choice->tag();
                     taken.insert(choice->id());
-                    _reservations.erase(client.name);
+                    if (client.trusted) {
+                        _reservations.erase(client.name);
+                    }
                     hostTakeControl(*choice);
                     info("Co-op: client " + std::to_string(client.clientId) + " (" + client.name + ") controls " +
                          choice->tag() + " (id " + std::to_string(choice->id()) + ")");
