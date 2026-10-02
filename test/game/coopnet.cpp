@@ -2280,3 +2280,69 @@ TEST_F(CoopHostileTest, a_storm_of_mutated_messages_never_gets_a_client_anything
     EXPECT_TRUE(_sith->actions().empty());
     EXPECT_TRUE(_farSith->actions().empty());
 }
+
+// The client end: a host that replays, or sends what a host never sends.
+
+class CoopClientHostileTest : public CoopNetTest {
+protected:
+    void SetUp() override {
+        CoopNetTest::SetUp();
+        auto [host, client] = net::createLoopbackPair();
+        _host = std::move(host);
+        CoopConfig config;
+        config.role = CoopRole::Client;
+        config.build = "build-A";
+        _clientGame = std::make_unique<Game>(GameID::KotOR, std::filesystem::path {}, _engine.options(), _engine.services(), _console);
+        _clientGame->initLocalServices();
+        _session = std::make_unique<CoopSession>(*_clientGame, config, std::move(client));
+        _session->pollNetwork();
+    }
+
+    void hostSends(const std::vector<uint8_t> &bytes) {
+        std::vector<net::TransportEvent> events;
+        _host->poll(events);
+        _host->send(1, bytes, net::SendMode::Reliable);
+        _session->pollNetwork();
+    }
+
+    boost::json::object status() {
+        return _session->statusJson();
+    }
+
+    std::unique_ptr<net::ITransport> _host;
+    std::unique_ptr<Game> _clientGame;
+    std::unique_ptr<CoopSession> _session;
+};
+
+TEST_F(CoopClientHostileTest, snapshots_for_a_module_visit_the_client_is_not_in_are_dropped_and_never_acknowledged) {
+    for (uint32_t tick : {10u, 11u, 10u, 9u}) { // new, newer, a replay, an older one
+        net::Snapshot snapshot;
+        snapshot.tick = tick;
+        snapshot.generation = 4;
+        snapshot.worldFields = 0;
+        hostSends(net::encode(snapshot));
+    }
+
+    auto root = status();
+    EXPECT_EQ(4, root.at("snapshotsDropped").to_number<int64_t>());
+    EXPECT_EQ(0, root.at("snapshotsApplied").to_number<int64_t>());
+    EXPECT_EQ(0, root.at("acksSent").to_number<int64_t>()) << "a snapshot the client cannot use is not acknowledged";
+    EXPECT_EQ(0, root.at("appliedTick").to_number<int64_t>());
+}
+
+TEST_F(CoopClientHostileTest, messages_a_host_never_sends_are_counted_and_change_nothing) {
+    hostSends(net::encode(net::Hello {}));
+    hostSends(net::encode(net::SlotRequest {"end_trask"}));
+    hostSends(net::encode(net::SnapshotAck {1, 1}));
+    net::Command command;
+    command.type = net::CommandType::MoveTo;
+    hostSends(net::encode(command));
+    hostSends({});
+    hostSends({0});
+    hostSends(std::vector<uint8_t>(net::kMaxHostMessageBytes + 1, 7));
+
+    auto root = status();
+    EXPECT_EQ(0, root.at("snapshotsApplied").to_number<int64_t>());
+    EXPECT_EQ(0, root.at("acksSent").to_number<int64_t>());
+    EXPECT_FALSE(root.at("loaded").as_bool());
+}
