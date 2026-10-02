@@ -169,6 +169,7 @@ static constexpr float kToneMappedLightClamp = 2.0f;
 
 void SceneGraph::updatePresentation(float dt) {
     _presentationTime = dt;
+    _trailFrameTime = dt;
     if (_updateRoots) {
         for (auto &root : _grassRoots) {
             root->update(dt);
@@ -189,6 +190,14 @@ void SceneGraph::updatePresentation(float dt) {
     updateSounds();
     prepareOpaqueLeafs();
     prepareTransparentLeafs();
+    // Lightsaber trails follow the blades as drawn (presentation only).
+    for (auto *mesh : _glowMeshes) {
+        if (_graphicsOpt.saberFx) {
+            mesh->recordTrail(_trailFrameTime);
+        } else {
+            mesh->clearTrail();
+        }
+    }
 }
 
 void SceneGraph::cullRoots() {
@@ -588,6 +597,44 @@ void SceneGraph::prepareTransparentLeafs() {
     }
 }
 
+void SceneGraph::captureReflectionProbe(const glm::vec3 &position, const glm::ivec2 &dim) {
+    if (!_activeCamera) {
+        return;
+    }
+    render(dim); // makes the pipeline for these options
+    if (!_renderPipeline) {
+        return;
+    }
+    if (!_probeCamera) {
+        _probeCamera = newCamera();
+        // 90 degrees both ways: rendered into the wide target stretched,
+        // and squeezed back square when the face is stored.
+        _probeCamera->setPerspectiveProjection(glm::radians(90.0f), 1.0f, graphics::kDefaultClipPlaneNear, graphics::kDefaultClipPlaneFar);
+    }
+    CameraSceneNode *previous = _activeCamera;
+    auto prepare = [this]() {
+        cullRoots();
+        refresh();
+        updateLighting();
+        updateFlareLights();
+        prepareOpaqueLeafs();
+        prepareTransparentLeafs();
+    };
+    for (int face = 0; face < 6; ++face) {
+        glm::vec3 dir = probeFaceDirection(face);
+        glm::mat4 view = glm::lookAt(position, position + dir, probeFaceUp(face));
+        _probeCamera->setLocalTransform(glm::inverse(view));
+        _activeCamera = _probeCamera.get();
+        prepare();
+        render(dim);
+        _renderPipeline->storeProbeFace(face);
+    }
+    _activeCamera = previous;
+    prepare();
+    _renderPipeline->setProbeValid(true);
+    _renderPipeline->resetTemporal();
+}
+
 Texture &SceneGraph::render(const glm::ivec2 &dim) {
     // Options that change render targets make a new pipeline (Options >
     // Graphics applies at once). The same options keep the same pipeline.
@@ -620,6 +667,8 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
             globals.shadowSoftness = _graphicsOpt.softShadows ? 1.0f : 0.0f;
             globals.shadowNoiseFrame = noiseFrame;
             globals.lightClamp = _graphicsOpt.tonemap ? kToneMappedLightClamp : 1.0f;
+            globals.particleParams.y = _graphicsOpt.reflections ? 1.0f : 0.0f;
+            globals.particleParams.z = _graphicsOpt.saberFx ? 1.0f : 0.0f;
             globals.projection = camera->projection();
             globals.projectionInv = camera->projectionInv();
             if (jitter != glm::vec2(0.0f)) {
@@ -770,12 +819,34 @@ void SceneGraph::renderTransparent(IRenderPass &pass) {
     }
 }
 
+// Lightsaber glow: the halo is the glow buffer at this strength, and each
+// trail interval is filled with this many interpolated blades.
+static constexpr float kSaberHaloBoost = 1.35f;
+static constexpr int kSaberTrailSubsteps = 4;
+static constexpr float kSaberTrailAlpha = 0.55f;
+
 void SceneGraph::renderGlow(IRenderPass &pass) {
     if (!_activeCamera || _renderWalkmeshes) {
         return;
     }
     for (auto &mesh : _glowMeshes) {
-        mesh->render(pass);
+        if (!_graphicsOpt.saberFx) {
+            mesh->render(pass);
+            continue;
+        }
+        mesh->renderAt(pass, mesh->absoluteTransform(), kSaberHaloBoost, 1.0f);
+        // The arc: blades between the remembered placements, fading out.
+        const auto &trail = mesh->trail();
+        int intervals = static_cast<int>(trail.size()) - 1;
+        for (int i = 0; i < intervals; ++i) {
+            for (int s = 1; s <= kSaberTrailSubsteps; ++s) {
+                float f = static_cast<float>(s) / kSaberTrailSubsteps;
+                glm::mat4 t = trail[i] * (1.0f - f) + trail[i + 1] * f;
+                float age = (static_cast<float>(i) + f) / static_cast<float>(intervals);
+                float fade = (1.0f - age) * (1.0f - age);
+                mesh->renderAt(pass, t, 1.0f, kSaberTrailAlpha * fade);
+            }
+        }
     }
 }
 

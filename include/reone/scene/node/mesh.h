@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <deque>
+
 #include "modelnode.h"
 
 namespace reone {
@@ -49,6 +51,16 @@ public:
     void update(float dt) override;
 
     void render(IRenderPass &pass);
+
+    /**
+     * Lightsaber trails (rendering only): remember where the blade was
+     * drawn, and draw it again at a past placement with a colour scale and
+     * alpha. clearTrail forgets the history.
+     */
+    void recordTrail(float dt);
+    void clearTrail() { _trail.clear(); }
+    const std::deque<glm::mat4> &trail() const { return _trail; }
+    void renderAt(IRenderPass &pass, const glm::mat4 &transform, float colorScale, float alpha);
     void renderShadow(IRenderPass &pass);
 
     bool shouldRender() const;
@@ -67,6 +79,10 @@ public:
     void setSelfIllumColor(glm::vec3 color) { _selfIllumColor = std::move(color); }
 
 private:
+    std::deque<glm::mat4> _trail; /**< newest first; presentation frames */
+    float _renderColorScale {1.0f};
+
+
     struct NodeTextures {
         graphics::Texture *diffuse {nullptr};
         graphics::Texture *lightmap {nullptr};

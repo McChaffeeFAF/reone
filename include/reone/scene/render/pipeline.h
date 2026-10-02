@@ -88,7 +88,17 @@ public:
 
     /** Seconds since the last frame, for eye adaptation; it never reaches the simulation. */
     virtual void setFrameTime(float dt) {}
+
+    /** Reflection probe faces (reflections on): the last render() becomes face `face` (0-5). */
+    virtual void storeProbeFace(int face) {}
+    virtual void setProbeValid(bool valid) {}
+    /** Forget temporal history (TAA, eye adaptation) after off-screen renders. */
+    virtual void resetTemporal() {}
 };
+
+/** Reflection probe faces: direction and up of face i (world, Z up), shared with f_pp_ssr. */
+glm::vec3 probeFaceDirection(int face);
+glm::vec3 probeFaceUp(int face);
 
 /** True when the options draw the scene into half-float targets (tone mapping, auto exposure). */
 bool hdrSceneTargets(const graphics::GraphicsOptions &options);
@@ -125,6 +135,11 @@ public:
     }
 
     void setFrameTime(float dt) override { _frameTime = dt; }
+    void setProbeValid(bool valid) override { _probeValid = valid && _probe.texture; }
+    void resetTemporal() override {
+        _taa.valid = false;
+        _tone.valid = false;
+    }
 
     void inRenderPass(RenderPassName name, RenderPassCallback callback) override {
         _passCallbacks[name] = std::move(callback);
@@ -235,6 +250,23 @@ protected:
 
     ColorTarget _volume; /**< half resolution RGBA16F: in-scattered light, transmittance */
     ColorTarget _gi;     /**< half resolution RGBA16F: gathered bounce light */
+    ColorTarget _probe;  /**< reflection probe: six square faces side by side */
+    std::shared_ptr<graphics::Texture> _gradeLUT;
+    std::string _gradeLUTProfile;
+
+    /** The grading profile in effect: the override, else the module's; empty is neutral. */
+    std::string activeGradingProfile() const;
+    /** Conversation depth of field of `src` into `dst` from `depth`. */
+    void applyDOF(graphics::Texture &src, graphics::Texture &depth, graphics::Framebuffer &dst);
+
+    /** Colour grading of `src` into `dst`; false (nothing drawn) when neutral. */
+    bool applyGrading(graphics::Texture &src, graphics::Framebuffer &dst);
+    bool _probeValid {false};
+    uint32_t _ssrFrame {0};
+    glm::mat4 _view {1.0f};
+
+    /** SSR (and the probe) over `opaque`, whose alpha is the reflectivity, into `dst`. */
+    void applySSR(graphics::Texture &opaque, graphics::Texture &depth, graphics::Framebuffer &dst);
     uint32_t _giFrame {0};
 
     /** One-bounce SSGI over `opaque` (colour) from `depth`, into `dst`. */

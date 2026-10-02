@@ -123,7 +123,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("ssr", value<bool>()->default_value(options->graphics.ssr), "enable screen-space reflections")                         //
         ("fxaa", value<bool>()->default_value(options->graphics.fxaa), "enable anti-aliasing")                                  //
         ("sharpen", value<bool>()->default_value(options->graphics.sharpen), "enable image sharpening")                         //
-        ("enhanced", value<bool>()->default_value(false), "Enhanced graphics preset: bloom, SMAA, soft shadows, GTAO, eye adaptation and soft particles; flags given with it override its values (shadowres and anisofilter are separate)") //
+        ("enhanced", value<bool>()->default_value(false), "Enhanced graphics preset: bloom, SMAA, soft shadows, GTAO, ACES tone mapping, eye adaptation and soft particles; flags given with it override its values (shadowres and anisofilter are separate)") //
         ("bloom", value<bool>()->default_value(options->graphics.bloom), "enable bloom (bright parts and the glow channel)") //
         ("bloom-intensity", value<float>()->default_value(options->graphics.bloomIntensity), "bloom intensity") //
         ("smaa", value<bool>()->default_value(options->graphics.smaa), "enable SMAA anti-aliasing (over FXAA)")       //

@@ -17,6 +17,8 @@
 
 #include "reone/graphics/preset.h"
 
+#include "reone/graphics/grading.h"
+
 #include <algorithm>
 #include <cmath>
 #include <sstream>
@@ -95,7 +97,7 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
          &GraphicsOptions::reshade, false},
         {"tonemap", "CB_TONEMAP", "Tone Mapping",
          "tone mapping: half-float scene targets, lighting past 1.0, and a filmic curve (tonemap-op aces or agx)",
-         &GraphicsOptions::tonemap, false},
+         &GraphicsOptions::tonemap, true},
         {"autoexposure", "CB_AUTOEXPOSURE", "Eye Adaptation",
          "auto exposure: the frame is metered and the exposure eases toward a clamped target",
          &GraphicsOptions::autoExposure, true},
@@ -108,6 +110,18 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
         {"ssgi", "CB_SSGI", "Indirect Light",
          "screen-space global illumination: one bounce of coloured light from nearby surfaces",
          &GraphicsOptions::ssgi, false},
+        {"reflections", "CB_REFLECTIONS", "Reflections",
+         "screen-space reflections on reflective surfaces, with a reflection probe captured on entering an area",
+         &GraphicsOptions::reflections, false},
+        {"grading", "CB_GRADING", "Planet Colour Grading",
+         "per-planet colour grading: a small, neutral-leaning look per planet, picked by module",
+         &GraphicsOptions::grading, false},
+        {"saberfx", "CB_SABERFX", "Lightsaber Glow",
+         "lightsaber glow and trails: core-and-halo blades and a short glowing arc behind swings",
+         &GraphicsOptions::saberFx, true},
+        {"dof", "CB_DOF", "Conversation Depth of Field",
+         "depth of field in conversations: focus on the speaker, a soft background blur that fades with the dialog camera",
+         &GraphicsOptions::dof, true},
     };
     return toggles;
 }
@@ -170,6 +184,9 @@ void applyGraphicsPreset(GraphicsOptions &options, GraphicsPreset preset) {
     for (const auto &toggle : graphicsFeatureToggles()) {
         options.*toggle.field = preset == GraphicsPreset::Enhanced && toggle.enhanced;
     }
+    if (preset == GraphicsPreset::Enhanced) {
+        options.tonemapOperator = 1; // Enhanced tone-maps with ACES; AgX stays an option
+    }
 }
 
 bool matchesGraphicsPreset(const GraphicsOptions &options, GraphicsPreset preset) {
@@ -230,6 +247,11 @@ void setGraphicsOption(GraphicsOptions &options, const std::string &name, const 
             throw std::invalid_argument("tonemapop is aces or agx, got '" + value + "'");
         }
         options.tonemapOperator = *op;
+    } else if (name == "gradeprofile") {
+        if (value != "auto" && value != "neutral" && !colorGrade(value)) {
+            throw std::invalid_argument("gradeprofile is auto, neutral or a planet profile, got '" + value + "'");
+        }
+        options.gradingOverride = value;
     } else if (name == "bloomintensity") {
         options.bloomIntensity = parseFloat(value, 0.0f, 4.0f);
     } else {
@@ -261,6 +283,7 @@ std::string graphicsOptionsJson(const GraphicsOptions &options) {
         << ",\"sharpen\":" << (options.sharpen ? 1 : 0)
         << ",\"sharpenamount\":" << options.sharpenAmount;
     out << ",\"tonemapop\":\"" << toneMapOperatorName(options.tonemapOperator) << "\"";
+    out << ",\"gradeprofile\":\"" << options.gradingOverride << "\"";
     for (const auto &toggle : graphicsFeatureToggles()) {
         out << ",\"" << toggle.name << "\":" << (options.*toggle.field ? 1 : 0);
     }

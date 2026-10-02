@@ -43,6 +43,7 @@ set(GRAPHICS_HEADERS
     ${GRAPHICS_INCLUDE_DIR}/framebuffer.h
     ${GRAPHICS_INCLUDE_DIR}/gputimer.h
     ${GRAPHICS_INCLUDE_DIR}/preset.h
+    ${GRAPHICS_INCLUDE_DIR}/grading.h
     ${GRAPHICS_INCLUDE_DIR}/keyframetrack.h
     ${GRAPHICS_INCLUDE_DIR}/lipanimation.h
     ${GRAPHICS_INCLUDE_DIR}/lumautil.h
@@ -92,6 +93,7 @@ set(GRAPHICS_SOURCES
     ${GRAPHICS_SOURCE_DIR}/framebuffer.cpp
     ${GRAPHICS_SOURCE_DIR}/gputimer.cpp
     ${GRAPHICS_SOURCE_DIR}/preset.cpp
+    ${GRAPHICS_SOURCE_DIR}/grading.cpp
     ${GRAPHICS_SOURCE_DIR}/lipanimation.cpp
     ${GRAPHICS_SOURCE_DIR}/mesh.cpp
     ${GRAPHICS_SOURCE_DIR}/meshregistry.cpp

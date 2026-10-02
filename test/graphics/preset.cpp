@@ -229,12 +229,17 @@ TEST(GraphicsTier2, soft_particles_read_the_opaque_depth_and_are_part_of_enhance
     EXPECT_TRUE(enhanced.softParticles);
 }
 
-TEST(GraphicsTier2, enhanced_adds_eye_adaptation_and_soft_particles_only) {
+TEST(GraphicsTier2, enhanced_adds_aces_tone_mapping_eye_adaptation_and_soft_particles) {
     GraphicsOptions options;
+    options.tonemapOperator = 2; // AgX chosen before
     applyGraphicsPreset(options, GraphicsPreset::Enhanced);
     EXPECT_TRUE(options.autoExposure);
     EXPECT_TRUE(options.softParticles);
-    EXPECT_FALSE(options.tonemap);
+    EXPECT_TRUE(options.tonemap);
+    EXPECT_EQ(1, options.tonemapOperator); // ACES
+    // AgX on top of Enhanced is still Enhanced (the operator is a style choice).
+    setGraphicsOption(options, "tonemapop", "agx");
+    EXPECT_TRUE(matchesGraphicsPreset(options, GraphicsPreset::Enhanced));
     EXPECT_FALSE(options.volumetrics);
     EXPECT_FALSE(options.reshade);
 }
@@ -246,4 +251,48 @@ TEST(GraphicsTier2, ssgi_keeps_a_depth_texture_and_makes_a_new_pipeline) {
     EXPECT_TRUE(options.ssgi);
     EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
     EXPECT_NE(key, scene::renderPipelineKey(options));
+}
+
+TEST(GraphicsTier3, reflections_keep_a_depth_texture_and_probe_faces_are_orthonormal) {
+    GraphicsOptions options;
+    auto key = scene::renderPipelineKey(options);
+    setGraphicsOption(options, "reflections", "1");
+    EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
+    EXPECT_NE(key, scene::renderPipelineKey(options));
+    for (int face = 0; face < 6; ++face) {
+        auto d = scene::probeFaceDirection(face);
+        auto u = scene::probeFaceUp(face);
+        EXPECT_FLOAT_EQ(1.0f, glm::length(d)) << face;
+        EXPECT_FLOAT_EQ(0.0f, glm::dot(d, u)) << face;
+    }
+    // Six distinct directions covering both signs of every axis.
+    glm::vec3 sum(0.0f);
+    for (int face = 0; face < 6; ++face) {
+        sum += scene::probeFaceDirection(face);
+    }
+    EXPECT_EQ(glm::vec3(0.0f), sum);
+}
+
+TEST(GraphicsTier3, saber_fx_is_part_of_enhanced_and_needs_no_new_pipeline) {
+    GraphicsOptions options;
+    auto key = scene::renderPipelineKey(options);
+    setGraphicsOption(options, "saberfx", "1");
+    EXPECT_TRUE(options.saberFx);
+    EXPECT_EQ(key, scene::renderPipelineKey(options)); // drawn in the existing glow pass
+    GraphicsOptions enhanced;
+    applyGraphicsPreset(enhanced, GraphicsPreset::Enhanced);
+    EXPECT_TRUE(enhanced.saberFx);
+}
+
+TEST(GraphicsTier3, conversation_dof_reads_depth_and_is_part_of_enhanced) {
+    GraphicsOptions options;
+    auto key = scene::renderPipelineKey(options);
+    setGraphicsOption(options, "dof", "1");
+    EXPECT_TRUE(options.dof);
+    EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
+    EXPECT_NE(key, scene::renderPipelineKey(options));
+    EXPECT_FLOAT_EQ(0.0f, options.dofAmount); // nothing until a conversation sets it
+    GraphicsOptions enhanced;
+    applyGraphicsPreset(enhanced, GraphicsPreset::Enhanced);
+    EXPECT_TRUE(enhanced.dof);
 }

@@ -86,6 +86,13 @@ public:
     /** The opaque depth of the last render() as a texture, when the pipeline keeps one. */
     virtual graphics::Texture *sceneDepth() { return nullptr; }
 
+    /**
+     * Reflections: render the six probe faces from `position` (at size
+     * `dim`) into the pipeline's probe, then restore the active camera.
+     * Rendering only.
+     */
+    virtual void captureReflectionProbe(const glm::vec3 &position, const glm::ivec2 &dim) {}
+
     virtual void clear() = 0;
 
     virtual bool testElevation(const glm::vec3 &position, Collision &outCollision) const = 0;
@@ -200,6 +207,7 @@ public:
     void updatePresentation(float dt) override;
     graphics::Texture &render(const glm::ivec2 &dim) override;
     graphics::Texture *sceneDepth() override { return _renderPipeline ? _renderPipeline->sceneDepth() : nullptr; }
+    void captureReflectionProbe(const glm::vec3 &position, const glm::ivec2 &dim) override;
 
     void renderShadows(IRenderPass &pass);
     void renderOpaque(IRenderPass &pass);
@@ -339,8 +347,10 @@ private:
     std::unique_ptr<IRenderPipeline> _renderPipeline;
     /** The options the pipeline's render targets were made for (renderPipelineKey). */
     std::string _renderPipelineKey;
+    std::shared_ptr<CameraSceneNode> _probeCamera;
     /** The last presentation step (seconds), for eye adaptation. */
     float _presentationTime {0.0f};
+    float _trailFrameTime {0.0f};
 
     bool _updateRoots {true};
 

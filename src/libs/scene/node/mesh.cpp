@@ -289,7 +289,7 @@ void MeshSceneNode::render(IRenderPass &pass) {
         glm::vec4(1.0f, 0.0f, 0.0f, 0.0f),
         glm::vec4(0.0f, 1.0f, 0.0f, 0.0f),
         glm::vec4(_uvOffset.x, _uvOffset.y, 0.0f, 0.0f));
-    material.color = glm::vec4(1.0f, 1.0f, 1.0f, _alpha);
+    material.color = glm::vec4(glm::vec3(_renderColorScale), _alpha);
     material.ambientColor = mesh->ambient;
     material.diffuseColor = mesh->diffuse;
     material.selfIllumColor = _selfIllumColor;
@@ -356,6 +356,37 @@ void MeshSceneNode::render(IRenderPass &pass) {
     } else {
         pass.draw(*mesh->mesh, material, _absTransform, _absTransformInv);
     }
+}
+
+// Lightsaber trails: four presentation frames of history.
+static constexpr size_t kSaberTrailLength = 4;
+
+void MeshSceneNode::recordTrail(float dt) {
+    if (dt <= 0.0f) {
+        return; // a frozen frame keeps the trail it had
+    }
+    if (!_trail.empty() && glm::distance(glm::vec3(_trail.front()[3]), glm::vec3(_absTransform[3])) > 1.0f) {
+        _trail.clear(); // a jump, not a swing
+    }
+    _trail.push_front(_absTransform);
+    while (_trail.size() > kSaberTrailLength + 1) {
+        _trail.pop_back();
+    }
+}
+
+void MeshSceneNode::renderAt(IRenderPass &pass, const glm::mat4 &transform, float colorScale, float alpha) {
+    glm::mat4 absTransform = _absTransform;
+    glm::mat4 absTransformInv = _absTransformInv;
+    float previousAlpha = _alpha;
+    _absTransform = transform;
+    _absTransformInv = glm::inverse(transform);
+    _alpha = previousAlpha * alpha;
+    _renderColorScale = colorScale;
+    render(pass);
+    _absTransform = absTransform;
+    _absTransformInv = absTransformInv;
+    _alpha = previousAlpha;
+    _renderColorScale = 1.0f;
 }
 
 void MeshSceneNode::renderShadow(IRenderPass &pass) {

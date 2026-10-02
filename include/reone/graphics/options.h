@@ -101,6 +101,32 @@ struct GraphicsOptions {
     bool softParticles {false};
     /** Screen-space GI: one bounce of light from nearby surfaces, gathered from the opaque frame. */
     bool ssgi {false};
+    /**
+     * Reflections: screen-space reflections on env-mapped (reflective)
+     * surfaces in the retro pipeline, falling back to a static reflection
+     * probe captured when an area is entered.
+     */
+    bool reflections {false};
+    /** Per-planet colour grading: a small neutral-leaning LUT per planet, by module prefix. */
+    bool grading {false};
+    /**
+     * Lightsaber glow and trails: a whiter blade core with a stronger halo
+     * in the blade's colour, and a short glowing arc behind a swing (past
+     * blade positions drawn into the glow buffer). Rendering only.
+     */
+    bool saberFx {false};
+    /** Conversation depth of field: the speaker sharp, the background softly blurred. */
+    bool dof {false};
+    /** Presentation state, set by the game each frame: focus distance (m) and blur amount (0-1). */
+    float dofFocus {0.0f};
+    float dofAmount {0.0f};
+    /**
+     * Presentation state, not a setting: the grading profile of the current
+     * module (set by the game each frame), and a `gfx gradeprofile` override
+     * for captures ("auto" follows the module).
+     */
+    std::string gradingProfile;
+    std::string gradingOverride {"auto"};
     TextureQuality textureQuality {TextureQuality::High};
     int shadowResolution {2048};
     /** log2 of the anisotropy: 0 is off, 2 is 4x, 4 is 16x. */
