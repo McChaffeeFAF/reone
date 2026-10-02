@@ -21,4 +21,8 @@ layout(std140) uniform ScreenEffect {
     vec4 uTAAParams;
     vec4 uAOParams;
     mat4 uReprojection;
+    vec4 uToneParams;
+    vec4 uExposureParams;
+    vec4 uExposureRange;
+    vec4 uGIParams;
 };

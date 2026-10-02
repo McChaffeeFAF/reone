@@ -79,7 +79,22 @@ public:
 
     /** A frame number for screen-space noise that TAA averages; 0 without TAA. */
     virtual float temporalNoiseFrame() const { return 0.0f; }
+
+    /**
+     * The opaque scene depth of the last render() as a texture, when the
+     * options keep one (sceneDepthTextureNeeded); nullptr otherwise.
+     */
+    virtual graphics::Texture *sceneDepth() { return nullptr; }
+
+    /** Seconds since the last frame, for eye adaptation; it never reaches the simulation. */
+    virtual void setFrameTime(float dt) {}
 };
+
+/** True when the options draw the scene into half-float targets (tone mapping, auto exposure). */
+bool hdrSceneTargets(const graphics::GraphicsOptions &options);
+
+/** True when the options need the opaque depth as a texture (TAA, GTAO, ReShade mode). */
+bool sceneDepthTextureNeeded(const graphics::GraphicsOptions &options);
 
 /**
  * The options a pipeline's render targets depend on, as a string: a scene
@@ -108,6 +123,8 @@ public:
     float temporalNoiseFrame() const override {
         return _taa.history[0].texture ? static_cast<float>(_taa.frame % 64) : 0.0f;
     }
+
+    void setFrameTime(float dt) override { _frameTime = dt; }
 
     void inRenderPass(RenderPassName name, RenderPassCallback callback) override {
         _passCallbacks[name] = std::move(callback);
@@ -206,6 +223,37 @@ protected:
     };
 
     AOTargets _ao;
+
+    struct ToneTargets {
+        ColorTarget meter;      /**< RG16F: per tile, weighted log2 luma and weight */
+        ColorTarget adapted[2]; /**< 1x1 RGBA16F: the eased EV, ping-ponged */
+        int current {0};
+        bool valid {false};
+    };
+
+    ToneTargets _tone;
+
+    ColorTarget _volume; /**< half resolution RGBA16F: in-scattered light, transmittance */
+    ColorTarget _gi;     /**< half resolution RGBA16F: gathered bounce light */
+    uint32_t _giFrame {0};
+
+    /** One-bounce SSGI over `opaque` (colour) from `depth`, into `dst`. */
+    void applySSGI(graphics::Texture &opaque, graphics::Texture &depth, graphics::Framebuffer &dst);
+    uint32_t _volumeFrame {0};
+
+    /**
+     * Volumetric light over `scene` (the composed frame) into `dst`, from
+     * the opaque `depth`; `shadowType` is 0 (none), 1 (sun) or 2 (point).
+     */
+    void applyVolumetrics(graphics::Texture &scene, graphics::Texture &depth, int shadowType, graphics::Framebuffer &dst);
+    float _frameTime {0.0f};
+
+    /**
+     * Eye adaptation and tone mapping of `src` (the HDR frame) into `dst`;
+     * either may be off (auto exposure alone clamps to 1.0, tone mapping
+     * alone uses no exposure change).
+     */
+    void applyToneMapping(graphics::Texture &src, graphics::Framebuffer &dst);
 
     static ColorTarget makeColorTarget(const std::string &name, glm::ivec2 size, graphics::PixelFormat format);
 

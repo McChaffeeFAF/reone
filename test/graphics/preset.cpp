@@ -17,6 +17,8 @@
 
 #include <gtest/gtest.h>
 
+#include <set>
+
 #include "reone/graphics/options.h"
 #include "reone/graphics/preset.h"
 #include "reone/scene/render/pipeline.h"
@@ -135,5 +137,113 @@ TEST(GraphicsPreset, pipeline_key_changes_only_with_options_that_change_render_t
         EXPECT_NE(key, scene::renderPipelineKey(changed)) << change;
     }
     options.shadowResolution = 4096;
+    EXPECT_NE(key, scene::renderPipelineKey(options));
+}
+
+// Tier 2: every feature toggle is off by default and by Retail, Enhanced
+// sets exactly its chosen ones, and each is reachable by name and in JSON.
+TEST(GraphicsTier2, feature_toggles_default_off_and_follow_the_presets) {
+    ASSERT_FALSE(graphicsFeatureToggles().empty());
+    GraphicsOptions options;
+    for (const auto &toggle : graphicsFeatureToggles()) {
+        EXPECT_FALSE(options.*toggle.field) << toggle.name;
+    }
+    applyGraphicsPreset(options, GraphicsPreset::Enhanced);
+    for (const auto &toggle : graphicsFeatureToggles()) {
+        EXPECT_EQ(toggle.enhanced, options.*toggle.field) << toggle.name;
+    }
+    applyGraphicsPreset(options, GraphicsPreset::Retail);
+    for (const auto &toggle : graphicsFeatureToggles()) {
+        EXPECT_FALSE(options.*toggle.field) << toggle.name;
+    }
+}
+
+TEST(GraphicsTier2, feature_toggles_set_by_name_and_show_in_json) {
+    std::set<std::string> names;
+    std::set<std::string> tags;
+    for (const auto &toggle : graphicsFeatureToggles()) {
+        EXPECT_TRUE(names.insert(toggle.name).second) << toggle.name;
+        EXPECT_TRUE(tags.insert(toggle.settingTag).second) << toggle.settingTag;
+        EXPECT_EQ(0u, std::string(toggle.settingTag).rfind("CB_", 0)) << toggle.settingTag;
+        GraphicsOptions options;
+        setGraphicsOption(options, toggle.name, "1");
+        EXPECT_TRUE(options.*toggle.field) << toggle.name;
+        EXPECT_NE(std::string::npos, graphicsOptionsJson(options).find(std::string("\"") + toggle.name + "\":1")) << toggle.name;
+        // A feature Enhanced leaves off makes Enhanced custom when on.
+        applyGraphicsPreset(options, GraphicsPreset::Enhanced);
+        options.*toggle.field = !toggle.enhanced;
+        EXPECT_FALSE(matchesGraphicsPreset(options, GraphicsPreset::Enhanced)) << toggle.name;
+        setGraphicsOption(options, toggle.name, "off");
+        EXPECT_FALSE(options.*toggle.field) << toggle.name;
+        EXPECT_THROW(setGraphicsOption(options, toggle.name, "maybe"), std::invalid_argument);
+    }
+}
+
+TEST(GraphicsTier2, reshade_mode_keeps_a_depth_texture_and_is_not_part_of_enhanced) {
+    GraphicsOptions options;
+    EXPECT_FALSE(scene::sceneDepthTextureNeeded(options));
+    auto key = scene::renderPipelineKey(options);
+    setGraphicsOption(options, "reshade", "1");
+    EXPECT_TRUE(options.reshade);
+    EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
+    EXPECT_NE(key, scene::renderPipelineKey(options));
+    applyGraphicsPreset(options, GraphicsPreset::Enhanced);
+    EXPECT_FALSE(options.reshade);
+}
+
+TEST(GraphicsTier2, tone_mapping_and_auto_exposure_use_half_float_targets) {
+    GraphicsOptions options;
+    EXPECT_FALSE(scene::hdrSceneTargets(options));
+    EXPECT_EQ(1, options.tonemapOperator); // ACES
+    auto key = scene::renderPipelineKey(options);
+    for (auto name : {"tonemap", "autoexposure"}) {
+        GraphicsOptions changed;
+        setGraphicsOption(changed, name, "1");
+        EXPECT_TRUE(scene::hdrSceneTargets(changed)) << name;
+        EXPECT_NE(key, scene::renderPipelineKey(changed)) << name;
+    }
+    // The curve is read per frame: no new pipeline.
+    setGraphicsOption(options, "tonemapop", "agx");
+    EXPECT_EQ(2, options.tonemapOperator);
+    EXPECT_EQ(key, scene::renderPipelineKey(options));
+    EXPECT_NE(std::string::npos, graphicsOptionsJson(options).find("\"tonemapop\":\"agx\""));
+    EXPECT_THROW(setGraphicsOption(options, "tonemapop", "reinhard"), std::invalid_argument);
+    EXPECT_EQ("aces", toneMapOperatorName(*parseToneMapOperator("aces")));
+}
+
+TEST(GraphicsTier2, volumetrics_keep_a_depth_texture_and_make_a_new_pipeline) {
+    GraphicsOptions options;
+    auto key = scene::renderPipelineKey(options);
+    setGraphicsOption(options, "volumetrics", "1");
+    EXPECT_TRUE(options.volumetrics);
+    EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
+    EXPECT_NE(key, scene::renderPipelineKey(options));
+}
+
+TEST(GraphicsTier2, soft_particles_read_the_opaque_depth_and_are_part_of_enhanced) {
+    GraphicsOptions options;
+    setGraphicsOption(options, "softparticles", "1");
+    EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
+    GraphicsOptions enhanced;
+    applyGraphicsPreset(enhanced, GraphicsPreset::Enhanced);
+    EXPECT_TRUE(enhanced.softParticles);
+}
+
+TEST(GraphicsTier2, enhanced_adds_eye_adaptation_and_soft_particles_only) {
+    GraphicsOptions options;
+    applyGraphicsPreset(options, GraphicsPreset::Enhanced);
+    EXPECT_TRUE(options.autoExposure);
+    EXPECT_TRUE(options.softParticles);
+    EXPECT_FALSE(options.tonemap);
+    EXPECT_FALSE(options.volumetrics);
+    EXPECT_FALSE(options.reshade);
+}
+
+TEST(GraphicsTier2, ssgi_keeps_a_depth_texture_and_makes_a_new_pipeline) {
+    GraphicsOptions options;
+    auto key = scene::renderPipelineKey(options);
+    setGraphicsOption(options, "ssgi", "1");
+    EXPECT_TRUE(options.ssgi);
+    EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
     EXPECT_NE(key, scene::renderPipelineKey(options));
 }

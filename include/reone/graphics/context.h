@@ -69,6 +69,19 @@ public:
     /** Reads the back buffer before presentation for automated screenshots. */
     virtual std::shared_ptr<Texture> captureScreen(int width, int height) = 0;
 
+    /** The window's depth buffer, bottom row first, as floats in [0, 1]; empty when unreadable. */
+    virtual std::vector<float> captureScreenDepth(int width, int height) { return {}; }
+
+    /**
+     * A KHR_debug group around a stretch of draws, visible to capture tools
+     * and ReShade add-ons; no-ops without the extension.
+     */
+    virtual void pushDebugGroup(const std::string &name) {}
+    virtual void popDebugGroup() {}
+
+    /** Run `block` with colour writes on or off (depth-only passes). */
+    virtual void withColorWrites(bool enabled, const std::function<void()> &block) { block(); }
+
     virtual void bindUniformBuffer(UniformBuffer &buffer, int index) = 0;
     virtual void bindTexture(Texture &texture, int unit = TextureUnits::mainTex) = 0;
 
@@ -137,6 +150,10 @@ public:
                          FramebufferBlitFilter filter = FramebufferBlitFilter::Nearest) override;
 
     std::shared_ptr<Texture> captureScreen(int width, int height) override;
+    std::vector<float> captureScreenDepth(int width, int height) override;
+    void pushDebugGroup(const std::string &name) override;
+    void popDebugGroup() override;
+    void withColorWrites(bool enabled, const std::function<void()> &block) override;
 
     void bindUniformBuffer(UniformBuffer &buffer, int index) override;
     void bindTexture(Texture &texture, int unit = TextureUnits::mainTex) override;

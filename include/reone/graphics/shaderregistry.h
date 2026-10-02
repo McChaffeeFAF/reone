@@ -67,6 +67,14 @@ struct ShaderProgramId {
     static constexpr char postGTAO[] = "post_gtao";
     static constexpr char postAOBlur[] = "post_ao_blur";
     static constexpr char postAOApply[] = "post_ao_apply";
+    static constexpr char postDepthCopy[] = "post_depth_copy";
+    static constexpr char postLumMeter[] = "post_lum_meter";
+    static constexpr char postExposure[] = "post_exposure";
+    static constexpr char postToneMap[] = "post_tonemap";
+    static constexpr char postVolumetric[] = "post_volumetric";
+    static constexpr char postVolumeComposite[] = "post_volume_composite";
+    static constexpr char postSSGI[] = "post_ssgi";
+    static constexpr char postSSGIApply[] = "post_ssgi_apply";
     static constexpr char text[] = "text";
     static constexpr char textBillboard[] = "textBillboard";
     static constexpr char pbrIrradiance[] = "pbr_irradiance";

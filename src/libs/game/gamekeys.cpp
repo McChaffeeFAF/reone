@@ -98,6 +98,9 @@ void Game::applyUserSettings(bool save) {
     gfx.gtao = s.getBool(kGraphicsAOSetting, launchGfx.gtao);
     gfx.softShadows = s.getBool(kGraphicsSoftShadowsSetting, launchGfx.softShadows);
     gfx.sharpen = s.getBool(kGraphicsSharpenSetting, launchGfx.sharpen);
+    for (const auto &toggle : graphics::graphicsFeatureToggles()) {
+        gfx.*toggle.field = s.getBool(graphicsFeatureSetting(toggle.settingTag), launchGfx.*toggle.field);
+    }
     gfx.shadowResolution = s.getBool(kGraphicsHiResShadowsSetting, launchGfx.shadowResolution > 2048) ? std::max(4096, launchGfx.shadowResolution) : std::min(2048, launchGfx.shadowResolution);
     int aa = std::clamp(s.getInt(kGraphicsAntiAliasingSetting, static_cast<int>(graphics::antiAliasing(launchGfx))), 0, 3);
     graphics::setAntiAliasing(gfx, static_cast<graphics::AntiAliasing>(aa));

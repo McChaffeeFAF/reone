@@ -1670,6 +1670,8 @@ private:
     // Rendering
 
     void renderScene();
+    /** ReShade-friendly mode: the main scene's opaque depth into the window's depth buffer. */
+    void writeSceneDepthToWindow();
     void renderGUI();
     void renderFade(const GlobalFade &fade);
     void settleFadeArrival();

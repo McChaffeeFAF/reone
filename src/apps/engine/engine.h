@@ -60,6 +60,7 @@ private:
         std::filesystem::path path;
         int count {1};
         int index {0};
+        bool depth {false}; /**< the window's depth buffer, not its colour */
     };
 
     struct FrameStates {
@@ -116,6 +117,7 @@ private:
     void executeChannelCommand(const ControlRequest &request);
     void sendReply(const ControlReply &reply);
     void captureIfRequested(bool &quit);
+    void captureDepth(const std::filesystem::path &path);
     void captureFrame(const std::filesystem::path &path);
     std::filesystem::path numberedCapturePath(const CaptureRequest &request) const;
 

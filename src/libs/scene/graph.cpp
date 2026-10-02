@@ -163,7 +163,12 @@ void SceneGraph::updateModelRoots(float dt) {
     }
 }
 
+// With tone mapping, retro lighting may reach twice the retail saturation;
+// the curve rolls the excess off instead of clipping it.
+static constexpr float kToneMappedLightClamp = 2.0f;
+
 void SceneGraph::updatePresentation(float dt) {
+    _presentationTime = dt;
     if (_updateRoots) {
         for (auto &root : _grassRoots) {
             root->update(dt);
@@ -600,6 +605,7 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
     }
     auto &pipeline = *_renderPipeline;
     pipeline.reset();
+    pipeline.setFrameTime(_presentationTime);
 
     auto cameraNode = this->camera();
     if (cameraNode) {
@@ -613,6 +619,7 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
             // Soft shadows (PCSS) or the retail filter; read per frame.
             globals.shadowSoftness = _graphicsOpt.softShadows ? 1.0f : 0.0f;
             globals.shadowNoiseFrame = noiseFrame;
+            globals.lightClamp = _graphicsOpt.tonemap ? kToneMappedLightClamp : 1.0f;
             globals.projection = camera->projection();
             globals.projectionInv = camera->projectionInv();
             if (jitter != glm::vec2(0.0f)) {

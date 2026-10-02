@@ -27,8 +27,8 @@ namespace graphics {
  * Graphics presets (eval/spec/graphics_scope.md, Tier 1).
  *
  * Retail is the default look and the defaults of GraphicsOptions. Enhanced
- * turns on the opt-in features: bloom, SMAA (over FXAA), soft shadows (PCSS)
- * and GTAO, and keeps sharpening as it is. Neither touches the shadow-map
+ * turns on the opt-in features: bloom, SMAA (over FXAA), soft shadows (PCSS),
+ * GTAO, eye adaptation and soft particles, and keeps sharpening as it is. Neither touches the shadow-map
  * resolution (4096 maps are a separate opt-in for their VRAM), anisotropic
  * filtering, pbr, ssao or ssr, nor anything outside rendering
  * (eval/spec/graphics_preset.md).
@@ -45,6 +45,23 @@ enum class AntiAliasing {
     TAA
 };
 
+/**
+ * The Tier 2 on/off features, one row each (eval/spec/graphics_preset.md):
+ * the `gfx` name (also the command-line and reone.cfg key), the check box on
+ * Options > Graphics > Advanced (stored as optgraphicsadv.<tag>), and whether
+ * Enhanced turns it on. Every one defaults to off.
+ */
+struct GraphicsFeatureToggle {
+    const char *name;
+    const char *settingTag;
+    const char *label;
+    const char *help;
+    bool GraphicsOptions::*field;
+    bool enhanced;
+};
+
+const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles();
+
 void applyGraphicsPreset(GraphicsOptions &options, GraphicsPreset preset);
 
 /** True when every preset-controlled setting has the preset's value. */
@@ -55,6 +72,10 @@ AntiAliasing antiAliasing(const GraphicsOptions &options);
 void setAntiAliasing(GraphicsOptions &options, AntiAliasing mode);
 
 std::optional<AntiAliasing> parseAntiAliasing(const std::string &name);
+
+/** Tone-mapping operators: "aces" (1) and "agx" (2). */
+std::optional<int> parseToneMapOperator(const std::string &name);
+std::string toneMapOperatorName(int op);
 std::string antiAliasingName(AntiAliasing mode);
 
 /**

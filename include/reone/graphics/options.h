@@ -73,6 +73,34 @@ struct GraphicsOptions {
     /** Ground-truth ambient occlusion; in the PBR pipeline it replaces ssao. */
     bool gtao {false};
     float sharpenAmount {0.25f};
+    // Tier 2 (graphicsFeatureToggles() in reone/graphics/preset.h).
+    /**
+     * ReShade-friendly mode: the final scene depth is written to the
+     * window's depth buffer, and the GUI is drawn after a "reone.ui" debug
+     * group starts, with depth writes off, so a player-installed ReShade
+     * gets clean depth. Nothing is bundled.
+     */
+    bool reshade {false};
+    /**
+     * Tone mapping: the scene is drawn into half-float targets, lighting may
+     * pass 1.0 (up to 2.0), and a filmic curve (tonemapOperator) maps the
+     * result to the display.
+     */
+    bool tonemap {false};
+    /** 1: ACES (filmic fit), 2: AgX. */
+    int tonemapOperator {1};
+    /** Eye adaptation: a metered, clamped and eased exposure (also without tone mapping). */
+    bool autoExposure {false};
+    /**
+     * Volumetric light: a half-resolution ray march through a thin medium
+     * lit by the scene lights and the sun (shadowed by the shadow light),
+     * denser and tinted where the area has fog.
+     */
+    bool volumetrics {false};
+    /** Soft particles: particle edges fade where they meet geometry. */
+    bool softParticles {false};
+    /** Screen-space GI: one bounce of light from nearby surfaces, gathered from the opaque frame. */
+    bool ssgi {false};
     TextureQuality textureQuality {TextureQuality::High};
     int shadowResolution {2048};
     /** log2 of the anisotropy: 0 is off, 2 is 4x, 4 is 16x. */

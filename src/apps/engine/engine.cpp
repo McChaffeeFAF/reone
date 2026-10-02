@@ -36,6 +36,8 @@
 #include "reone/system/stringutil.h"
 
 #include <iomanip>
+#include <set>
+#include <sstream>
 
 using namespace reone::audio;
 using namespace reone::game;
@@ -489,6 +491,13 @@ void Engine::initAutomationCommands() {
         }
         _captureRequest = CaptureRequest {std::filesystem::path(std::string(*path)), count, 0};
     });
+    _console->registerCommand("capturedepth", "capture the window's depth buffer as a grey image, with its range as JSON: capturedepth <path>", [this](const auto &args) {
+        auto path = args[1];
+        if (!path) {
+            throw std::invalid_argument("usage: capturedepth <path>");
+        }
+        _captureRequest = CaptureRequest {std::filesystem::path(std::string(*path)), 1, 0, true};
+    });
     _console->registerCommand("quit", "end the engine run", [this](const auto &) {
         _scriptQuitRequested = true;
     });
@@ -591,11 +600,62 @@ void Engine::sendReply(const ControlReply &reply) {
 
 void Engine::captureIfRequested(bool &quit) {
     if (_captureRequest) {
-        captureFrame(numberedCapturePath(*_captureRequest));
+        if (_captureRequest->depth) {
+            captureDepth(_captureRequest->path);
+        } else {
+            captureFrame(numberedCapturePath(*_captureRequest));
+        }
         ++_captureRequest->index;
         if (_captureRequest->index >= _captureRequest->count) {
             _captureRequest.reset();
         }
+    }
+}
+
+void Engine::captureDepth(const std::filesystem::path &path) {
+    int w = _options.graphics.width;
+    int h = _options.graphics.height;
+    auto depth = _services->graphics.context.captureScreenDepth(w, h);
+    if (depth.empty()) {
+        warn("capturedepth: the window's depth buffer cannot be read");
+        if (_pendingReply) {
+            _pendingReply->output.push_back("{\"error\":\"depth unreadable\"}");
+        }
+        return;
+    }
+    // Stretch the range below the clear value (1.0) to grey, near is white.
+    float lo = 1.0f;
+    float hi = 0.0f;
+    size_t cleared = 0;
+    std::set<int> levels;
+    for (float d : depth) {
+        if (d >= 1.0f) {
+            ++cleared;
+            continue;
+        }
+        lo = std::min(lo, d);
+        hi = std::max(hi, d);
+        levels.insert(static_cast<int>(d * 65536.0f));
+    }
+    auto pixels = std::make_shared<ByteBuffer>(static_cast<size_t>(3) * w * h);
+    float range = std::max(hi - lo, 1e-6f);
+    for (size_t i = 0; i < depth.size(); ++i) {
+        float t = depth[i] >= 1.0f ? 0.0f : 1.0f - (depth[i] - lo) / range;
+        auto v = static_cast<uint8_t>(std::clamp(t, 0.0f, 1.0f) * 235.0f + (depth[i] >= 1.0f ? 0.0f : 20.0f));
+        (*pixels)[3 * i] = (*pixels)[3 * i + 1] = (*pixels)[3 * i + 2] = v;
+    }
+    auto texture = std::make_shared<graphics::Texture>("depthshot", graphics::TextureType::TwoDim, graphics::Texture::Properties {});
+    texture->setPixels(w, h, graphics::PixelFormat::RGB8, graphics::Texture::Layer {pixels});
+    auto stream = FileOutputStream(path);
+    TgaWriter(texture).save(stream);
+    std::ostringstream json;
+    json << "{\"path\":\"" << path.generic_string() << "\",\"min\":" << (levels.empty() ? 1.0f : lo)
+         << ",\"max\":" << (levels.empty() ? 1.0f : hi)
+         << ",\"cleared\":" << static_cast<double>(cleared) / depth.size()
+         << ",\"levels\":" << levels.size() << "}";
+    info("Wrote depth: " + json.str());
+    if (_pendingReply) {
+        _pendingReply->output.push_back(json.str());
     }
 }
 
