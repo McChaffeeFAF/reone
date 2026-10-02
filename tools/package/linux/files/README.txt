@@ -34,6 +34,6 @@ files are read), and never changes them.
    recording and your settings (no game files, no saves) into reports/ as a
    .tar.gz. Send that to the developer with a line about what happened.
 
-Needs: a 64-bit Linux with OpenGL 3.3+ (Mesa or a vendor driver), glibc 2.39
-or newer (Ubuntu 24.04, Fedora 40, SteamOS 3.7). Other libraries (SDL3,
+Needs: a 64-bit Linux with OpenGL 3.3+ (Mesa or a vendor driver), glibc 2.38
+or newer (VERSION.txt names the exact need). Other libraries (SDL3,
 networking, FFmpeg, OpenAL) are bundled in lib/.

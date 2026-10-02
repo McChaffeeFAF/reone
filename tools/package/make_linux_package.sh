@@ -34,10 +34,13 @@ if [ -z "$BIN" ]; then
         [ -x "$candidate/engine" ] && BIN=$candidate && break
     done
 fi
+[ -n "${BIN:-}" ] && [ -d "$BIN" ] && BIN=$(cd "$BIN" && pwd -P)
 [ -x "${BIN:-}/engine" ] || { echo "no engine in '${BIN:-}': build the full engine first (tools/cloud/linux_engine.sh)" >&2; exit 1; }
 [ -x "$BIN/shaderpack" ] || { echo "no shaderpack in $BIN" >&2; exit 1; }
 command -v patchelf >/dev/null || { echo "patchelf is needed (apt install patchelf)" >&2; exit 1; }
 OUT=${OUT:-$REPO/build-linux/package}
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd -P)
 FILES="$REPO/tools/package/linux/files"
 
 version=$(git -C "$REPO" describe --always --dirty 2>/dev/null || date +%Y%m%d)
