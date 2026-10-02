@@ -19,6 +19,7 @@
 
 #include "reone/graphics/context.h"
 #include "reone/graphics/gputimer.h"
+#include "reone/graphics/grading.h"
 #include "reone/graphics/preset.h"
 #include "reone/graphics/textureutil.h"
 #include "reone/graphics/meshregistry.h"
@@ -355,6 +356,36 @@ void RenderPipelineBase::applySSR(Texture &opaque, Texture &depth, Framebuffer &
         _context.bindTexture(*_probe.texture, TextureUnits::envMap);
     }
     drawFullscreen(ShaderProgramId::postSSR, dst, _targetSize);
+}
+
+std::string RenderPipelineBase::activeGradingProfile() const {
+    if (_options.gradingOverride == "neutral") {
+        return "";
+    }
+    if (_options.gradingOverride != "auto" && !_options.gradingOverride.empty()) {
+        return _options.gradingOverride;
+    }
+    return _options.gradingProfile;
+}
+
+bool RenderPipelineBase::applyGrading(Texture &src, Framebuffer &dst) {
+    std::string profile = activeGradingProfile();
+    const ColorGrade *grade = colorGrade(profile);
+    if (!grade) {
+        return false;
+    }
+    if (!_gradeLUT || _gradeLUTProfile != profile) {
+        auto pixels = bakeColorGradeLUT(*grade);
+        auto buffer = std::make_shared<ByteBuffer>(pixels.begin(), pixels.end());
+        _gradeLUT = std::make_shared<Texture>("grade_lut", TextureType::TwoDim, getTextureProperties(TextureUsage::ColorBuffer));
+        _gradeLUT->setPixels(kGradeLUTSize * kGradeLUTSize, kGradeLUTSize, PixelFormat::RGB8, Texture::Layer {buffer});
+        _gradeLUT->init();
+        _gradeLUTProfile = profile;
+    }
+    _context.bindTexture(src);
+    _context.bindTexture(*_gradeLUT, TextureUnits::hilights);
+    drawFullscreen(ShaderProgramId::postGrade, dst, _targetSize);
+    return true;
 }
 
 void RenderPipelineBase::setCamera(const glm::mat4 &projection, const glm::mat4 &view) {

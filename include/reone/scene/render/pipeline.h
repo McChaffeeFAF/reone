@@ -251,6 +251,13 @@ protected:
     ColorTarget _volume; /**< half resolution RGBA16F: in-scattered light, transmittance */
     ColorTarget _gi;     /**< half resolution RGBA16F: gathered bounce light */
     ColorTarget _probe;  /**< reflection probe: six square faces side by side */
+    std::shared_ptr<graphics::Texture> _gradeLUT;
+    std::string _gradeLUTProfile;
+
+    /** The grading profile in effect: the override, else the module's; empty is neutral. */
+    std::string activeGradingProfile() const;
+    /** Colour grading of `src` into `dst`; false (nothing drawn) when neutral. */
+    bool applyGrading(graphics::Texture &src, graphics::Framebuffer &dst);
     bool _probeValid {false};
     uint32_t _ssrFrame {0};
     glm::mat4 _view {1.0f};

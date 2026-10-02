@@ -58,6 +58,7 @@
 #include "reone/resource/k2merge.h"
 #include "reone/game/surfaces.h"
 #include "reone/graphics/context.h"
+#include "reone/graphics/grading.h"
 #include "reone/graphics/di/services.h"
 #include "reone/graphics/font.h"
 #include "reone/graphics/format/tgawriter.h"
@@ -3016,6 +3017,8 @@ void Game::renderScene() {
         }
     }
     captureReflectionProbeIfDue();
+    // The grading profile follows the module (presentation state only).
+    _options.graphics.gradingProfile = graphics::gradingProfileForModule(_module->name());
     auto &output = scene.render({_options.graphics.width, _options.graphics.height});
     if (shakenCamera) {
         shakenCamera->setLocalTransform(unshaken);

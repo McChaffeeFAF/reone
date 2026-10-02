@@ -107,6 +107,15 @@ struct GraphicsOptions {
      * probe captured when an area is entered.
      */
     bool reflections {false};
+    /** Per-planet colour grading: a small neutral-leaning LUT per planet, by module prefix. */
+    bool grading {false};
+    /**
+     * Presentation state, not a setting: the grading profile of the current
+     * module (set by the game each frame), and a `gfx gradeprofile` override
+     * for captures ("auto" follows the module).
+     */
+    std::string gradingProfile;
+    std::string gradingOverride {"auto"};
     TextureQuality textureQuality {TextureQuality::High};
     int shadowResolution {2048};
     /** log2 of the anisotropy: 0 is off, 2 is 4x, 4 is 16x. */

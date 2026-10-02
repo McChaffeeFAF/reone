@@ -17,6 +17,8 @@
 
 #include "reone/graphics/preset.h"
 
+#include "reone/graphics/grading.h"
+
 #include <algorithm>
 #include <cmath>
 #include <sstream>
@@ -111,6 +113,9 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
         {"reflections", "CB_REFLECTIONS", "Reflections",
          "screen-space reflections on reflective surfaces, with a reflection probe captured on entering an area",
          &GraphicsOptions::reflections, false},
+        {"grading", "CB_GRADING", "Planet Colour Grading",
+         "per-planet colour grading: a small, neutral-leaning look per planet, picked by module",
+         &GraphicsOptions::grading, false},
     };
     return toggles;
 }
@@ -236,6 +241,11 @@ void setGraphicsOption(GraphicsOptions &options, const std::string &name, const 
             throw std::invalid_argument("tonemapop is aces or agx, got '" + value + "'");
         }
         options.tonemapOperator = *op;
+    } else if (name == "gradeprofile") {
+        if (value != "auto" && value != "neutral" && !colorGrade(value)) {
+            throw std::invalid_argument("gradeprofile is auto, neutral or a planet profile, got '" + value + "'");
+        }
+        options.gradingOverride = value;
     } else if (name == "bloomintensity") {
         options.bloomIntensity = parseFloat(value, 0.0f, 4.0f);
     } else {
@@ -267,6 +277,7 @@ std::string graphicsOptionsJson(const GraphicsOptions &options) {
         << ",\"sharpen\":" << (options.sharpen ? 1 : 0)
         << ",\"sharpenamount\":" << options.sharpenAmount;
     out << ",\"tonemapop\":\"" << toneMapOperatorName(options.tonemapOperator) << "\"";
+    out << ",\"gradeprofile\":\"" << options.gradingOverride << "\"";
     for (const auto &toggle : graphicsFeatureToggles()) {
         out << ",\"" << toggle.name << "\":" << (options.*toggle.field ? 1 : 0);
     }

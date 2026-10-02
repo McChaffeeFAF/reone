@@ -376,6 +376,14 @@ Texture &RetroRenderPipeline::render() {
             _context.blitFramebuffer(*_targets.ping, *_targets.output, screenRect, screenRect, 0, 0);
         }
 
+        // Colour grading on the display-referred frame, before AA.
+        if (_options.grading) {
+            gputimer::Scope timer("grading");
+            if (applyGrading(*_targets.outputColor, *_targets.ping)) {
+                _context.blitFramebuffer(*_targets.ping, *_targets.output, screenRect, screenRect, 0, 0);
+            }
+        }
+
         gputimer::begin("aa_sharpen");
         if (applyEnhancedAntiAliasing(_targets.opaqueDepthTexture.get(),
                                       *_targets.outputColor, *_targets.output,
