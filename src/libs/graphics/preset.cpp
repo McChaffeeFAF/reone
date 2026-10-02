@@ -119,6 +119,9 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
         {"saberfx", "CB_SABERFX", "Lightsaber Glow",
          "lightsaber glow and trails: core-and-halo blades and a short glowing arc behind swings",
          &GraphicsOptions::saberFx, true},
+        {"dof", "CB_DOF", "Conversation Depth of Field",
+         "depth of field in conversations: focus on the speaker, a soft background blur that fades with the dialog camera",
+         &GraphicsOptions::dof, true},
     };
     return toggles;
 }

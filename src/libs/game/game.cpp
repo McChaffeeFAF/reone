@@ -3017,6 +3017,7 @@ void Game::renderScene() {
         }
     }
     captureReflectionProbeIfDue();
+    updateConversationFocus();
     // The grading profile follows the module (presentation state only).
     _options.graphics.gradingProfile = graphics::gradingProfileForModule(_module->name());
     auto &output = scene.render({_options.graphics.width, _options.graphics.height});
@@ -3042,6 +3043,43 @@ void Game::renderScene() {
     _services.graphics.context.bindTexture(output);
     _services.graphics.meshRegistry.get(MeshName::quadNDC).draw(_services.graphics.statistic);
     _services.graphics.uniforms.setLocals(std::bind(&LocalUniforms::reset, std::placeholders::_1));
+}
+
+void Game::updateConversationFocus() {
+    auto &gfx = _options.graphics;
+    float dt = std::min(_dofFrameTime, 0.25f);
+    _dofFrameTime = 0.0f;
+    if (!gfx.dof) {
+        gfx.dofAmount = 0.0f;
+        return;
+    }
+    // The focus: the dialog camera's own target when it frames the pair,
+    // else the speaker's head seen from whatever camera is active.
+    bool active = false;
+    float focus = gfx.dofFocus;
+    if (_screen == Screen::Conversation && _dialog && getActiveCamera()) {
+        auto report = _dialog->presentationReport();
+        if (report.dialogShot) {
+            focus = glm::distance(report.eye, report.target);
+            active = true;
+        } else if (report.speaker) {
+            auto cameraNode = getActiveCamera()->cameraSceneNode();
+            if (cameraNode) {
+                focus = glm::distance(cameraNode->origin(), report.speaker->position() + glm::vec3(0.0f, 0.0f, 1.6f));
+                active = true;
+            }
+        }
+    }
+    // Ease in over about 0.4 s and out faster; a focus jump (a new shot) is taken at once.
+    float target = active ? 1.0f : 0.0f;
+    float rate = active ? 2.5f : 5.0f;
+    gfx.dofAmount += (target - gfx.dofAmount) * (1.0f - std::exp(-rate * dt));
+    if (std::abs(target - gfx.dofAmount) < 0.002f) {
+        gfx.dofAmount = target;
+    }
+    if (active) {
+        gfx.dofFocus = glm::clamp(focus, 0.5f, 30.0f);
+    }
 }
 
 void Game::captureReflectionProbeIfDue() {
@@ -4550,6 +4588,7 @@ void Game::updateSceneGraph(float dt) {
     sceneGraph.setRenderTriggers(isShowTriggersEnabled() || renderDeveloperTriggers);
     // Model animation advanced in tick(); this is the per-frame half.
     sceneGraph.updatePresentation(dt);
+    _dofFrameTime += dt;
 }
 
 bool Game::getGlobalBoolean(const std::string &name) const {

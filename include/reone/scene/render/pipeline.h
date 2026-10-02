@@ -256,6 +256,9 @@ protected:
 
     /** The grading profile in effect: the override, else the module's; empty is neutral. */
     std::string activeGradingProfile() const;
+    /** Conversation depth of field of `src` into `dst` from `depth`. */
+    void applyDOF(graphics::Texture &src, graphics::Texture &depth, graphics::Framebuffer &dst);
+
     /** Colour grading of `src` into `dst`; false (nothing drawn) when neutral. */
     bool applyGrading(graphics::Texture &src, graphics::Framebuffer &dst);
     bool _probeValid {false};

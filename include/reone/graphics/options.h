@@ -115,6 +115,11 @@ struct GraphicsOptions {
      * blade positions drawn into the glow buffer). Rendering only.
      */
     bool saberFx {false};
+    /** Conversation depth of field: the speaker sharp, the background softly blurred. */
+    bool dof {false};
+    /** Presentation state, set by the game each frame: focus distance (m) and blur amount (0-1). */
+    float dofFocus {0.0f};
+    float dofAmount {0.0f};
     /**
      * Presentation state, not a setting: the grading profile of the current
      * module (set by the game each frame), and a `gfx gradeprofile` override

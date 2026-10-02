@@ -52,6 +52,7 @@ std::string renderPipelineKey(const GraphicsOptions &options) {
     key += options.softParticles ? 'Z' : '-';
     key += options.ssgi ? 'I' : '-';
     key += options.reflections ? 'F' : '-';
+    key += options.dof ? 'C' : '-';
     key += std::to_string(options.shadowResolution);
     return key;
 }
@@ -61,7 +62,7 @@ bool hdrSceneTargets(const GraphicsOptions &options) {
 }
 
 bool sceneDepthTextureNeeded(const GraphicsOptions &options) {
-    return options.taa || options.gtao || options.reshade || options.volumetrics || options.softParticles || options.ssgi || options.reflections;
+    return options.taa || options.gtao || options.reshade || options.volumetrics || options.softParticles || options.ssgi || options.reflections || options.dof;
 }
 
 void RenderPipelineBase::applyBoxBlur(Texture &srcTexture, Framebuffer &dst, const glm::ivec2 &size) {
@@ -356,6 +357,25 @@ void RenderPipelineBase::applySSR(Texture &opaque, Texture &depth, Framebuffer &
         _context.bindTexture(*_probe.texture, TextureUnits::envMap);
     }
     drawFullscreen(ShaderProgramId::postSSR, dst, _targetSize);
+}
+
+// Conversation depth of field: blur up to 1/120 of the screen height; the
+// in-focus depth on each side of the speaker grows with the distance.
+static constexpr float kDOFMaxRadiusFraction = 1.0f / 120.0f;
+static constexpr float kDOFFocusRangeBase = 0.6f;
+static constexpr float kDOFFocusRangeScale = 0.15f;
+
+void RenderPipelineBase::applyDOF(Texture &src, Texture &depth, Framebuffer &dst) {
+    float radius = kDOFMaxRadiusFraction * static_cast<float>(_targetSize.y);
+    float range = kDOFFocusRangeBase + kDOFFocusRangeScale * _options.dofFocus;
+    _uniforms.setScreenEffect([&](auto &se) {
+        se.screenResolution = glm::vec2(_targetSize);
+        se.screenResolutionRcp = 1.0f / se.screenResolution;
+        se.dofParams = glm::vec4(_options.dofFocus, glm::clamp(_options.dofAmount, 0.0f, 1.0f), radius, range);
+    });
+    _context.bindTexture(src);
+    _context.bindTexture(depth, TextureUnits::gBufDepth);
+    drawFullscreen(ShaderProgramId::postDOF, dst, _targetSize);
 }
 
 std::string RenderPipelineBase::activeGradingProfile() const {

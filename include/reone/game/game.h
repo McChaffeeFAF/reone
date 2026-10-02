@@ -1675,6 +1675,9 @@ private:
     /** Reflections: the area whose probe was captured, and when it is due again. */
     std::string _reflectionProbeArea;
     void captureReflectionProbeIfDue();
+    /** Conversation depth of field: focus on the speaker, eased in and out (presentation only). */
+    void updateConversationFocus();
+    float _dofFrameTime {0.0f};
     void renderGUI();
     void renderFade(const GlobalFade &fade);
     void settleFadeArrival();

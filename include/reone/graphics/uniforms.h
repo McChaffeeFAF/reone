@@ -238,6 +238,7 @@ struct ScreenEffectUniforms {
     glm::vec4 giParams {0.0f};                /**< SSGI radius (m), intensity, noise frame */
     glm::vec4 ssrParams {0.0f};               /**< strength, max distance (m), probe valid, noise frame */
     glm::mat4 ssrViewInv {1.0f};              /**< view to world, for probe lookups */
+    glm::vec4 dofParams {0.0f};               /**< focus (m), amount, max radius (px), in-focus range (m) */
 };
 
 // Must match the std140 layout of the ScreenEffect block in u_screeneffect.glsl.

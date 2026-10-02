@@ -283,3 +283,16 @@ TEST(GraphicsTier3, saber_fx_is_part_of_enhanced_and_needs_no_new_pipeline) {
     applyGraphicsPreset(enhanced, GraphicsPreset::Enhanced);
     EXPECT_TRUE(enhanced.saberFx);
 }
+
+TEST(GraphicsTier3, conversation_dof_reads_depth_and_is_part_of_enhanced) {
+    GraphicsOptions options;
+    auto key = scene::renderPipelineKey(options);
+    setGraphicsOption(options, "dof", "1");
+    EXPECT_TRUE(options.dof);
+    EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
+    EXPECT_NE(key, scene::renderPipelineKey(options));
+    EXPECT_FLOAT_EQ(0.0f, options.dofAmount); // nothing until a conversation sets it
+    GraphicsOptions enhanced;
+    applyGraphicsPreset(enhanced, GraphicsPreset::Enhanced);
+    EXPECT_TRUE(enhanced.dof);
+}
