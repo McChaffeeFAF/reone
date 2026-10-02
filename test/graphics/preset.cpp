@@ -219,3 +219,22 @@ TEST(GraphicsTier2, volumetrics_keep_a_depth_texture_and_make_a_new_pipeline) {
     EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
     EXPECT_NE(key, scene::renderPipelineKey(options));
 }
+
+TEST(GraphicsTier2, soft_particles_read_the_opaque_depth_and_are_part_of_enhanced) {
+    GraphicsOptions options;
+    setGraphicsOption(options, "softparticles", "1");
+    EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
+    GraphicsOptions enhanced;
+    applyGraphicsPreset(enhanced, GraphicsPreset::Enhanced);
+    EXPECT_TRUE(enhanced.softParticles);
+}
+
+TEST(GraphicsTier2, enhanced_adds_eye_adaptation_and_soft_particles_only) {
+    GraphicsOptions options;
+    applyGraphicsPreset(options, GraphicsPreset::Enhanced);
+    EXPECT_TRUE(options.autoExposure);
+    EXPECT_TRUE(options.softParticles);
+    EXPECT_FALSE(options.tonemap);
+    EXPECT_FALSE(options.volumetrics);
+    EXPECT_FALSE(options.reshade);
+}

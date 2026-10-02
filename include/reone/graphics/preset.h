@@ -27,8 +27,8 @@ namespace graphics {
  * Graphics presets (eval/spec/graphics_scope.md, Tier 1).
  *
  * Retail is the default look and the defaults of GraphicsOptions. Enhanced
- * turns on the opt-in features: bloom, SMAA (over FXAA), soft shadows (PCSS)
- * and GTAO, and keeps sharpening as it is. Neither touches the shadow-map
+ * turns on the opt-in features: bloom, SMAA (over FXAA), soft shadows (PCSS),
+ * GTAO, eye adaptation and soft particles, and keeps sharpening as it is. Neither touches the shadow-map
  * resolution (4096 maps are a separate opt-in for their VRAM), anisotropic
  * filtering, pbr, ssao or ssr, nor anything outside rendering
  * (eval/spec/graphics_preset.md).

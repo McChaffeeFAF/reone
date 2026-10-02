@@ -35,6 +35,11 @@ namespace reone {
 
 namespace scene {
 
+// Soft particles: a particle fades over the last 0.4 m before the surface
+// behind it, so a flat sprite no longer shows a hard line where it cuts
+// into a floor or wall.
+static constexpr float kSoftParticleFade = 0.4f;
+
 void RetroRenderPipeline::init() {
     checkThat(!_inited, "Pipeline already initialized");
     checkMainThread();
@@ -285,6 +290,15 @@ Texture &RetroRenderPipeline::render() {
                 FramebufferBlitFlags::depth);
             _context.bindDrawFramebuffer(*_targets.transparent, {0, 1});
             _context.clearColor({0.0f, 0.0f, 0.0f, 1.0f});
+            // Soft particles read the opaque depth (a texture of its own,
+            // not an attachment of the transparent target).
+            bool softParticles = _options.softParticles && _targets.opaqueDepthTexture;
+            if (softParticles) {
+                _context.bindTexture(*_targets.opaqueDepthTexture, TextureUnits::gBufDepth);
+            }
+            _uniforms.setGlobals([softParticles](auto &globals) {
+                globals.particleParams = glm::vec4(softParticles ? kSoftParticleFade : 0.0f, 0.0f, 0.0f, 0.0f);
+            });
             _context.withBlendMode(BlendMode::OIT_Transparent, [this, &pass]() {
                 _context.withDepthMask(false, [this, &pass]() {
                     _passCallbacks.at(RenderPassName::TransparentGeometry)(pass);

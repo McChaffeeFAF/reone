@@ -90,6 +90,7 @@ struct GlobalUniforms {
     alignas(16) glm::vec4 volumeParams {0.0f}; /**< density (1/m), intensity, phase g, max distance */
     glm::vec4 volumeTint {0.0f};               /**< medium colour, steps */
     glm::vec4 volumeShadow {0.0f};             /**< shadow type (0 none, 1 sun, 2 point), noise frame, ambient weight */
+    glm::vec4 particleParams {0.0f};           /**< soft-particle fade distance (m; 0 off) */
 
     void reset() {
         projection = glm::mat4(1.0f);

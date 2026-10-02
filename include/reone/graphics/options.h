@@ -97,6 +97,8 @@ struct GraphicsOptions {
      * denser and tinted where the area has fog.
      */
     bool volumetrics {false};
+    /** Soft particles: particle edges fade where they meet geometry. */
+    bool softParticles {false};
     TextureQuality textureQuality {TextureQuality::High};
     int shadowResolution {2048};
     /** log2 of the anisotropy: 0 is off, 2 is 4x, 4 is 16x. */

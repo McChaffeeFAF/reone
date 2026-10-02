@@ -98,10 +98,13 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
          &GraphicsOptions::tonemap, false},
         {"autoexposure", "CB_AUTOEXPOSURE", "Eye Adaptation",
          "auto exposure: the frame is metered and the exposure eases toward a clamped target",
-         &GraphicsOptions::autoExposure, false},
+         &GraphicsOptions::autoExposure, true},
         {"volumetrics", "CB_VOLUMETRICS", "Volumetric Light",
          "volumetric light: light shafts and haze from the scene lights and the sun, denser where the area has fog",
          &GraphicsOptions::volumetrics, false},
+        {"softparticles", "CB_SOFTPARTICLES", "Soft Particles",
+         "soft particles: particle edges fade out where they meet walls and floors",
+         &GraphicsOptions::softParticles, true},
     };
     return toggles;
 }

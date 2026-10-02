@@ -48,6 +48,7 @@ std::string renderPipelineKey(const GraphicsOptions &options) {
     key += options.reshade ? 'D' : '-';
     key += hdrSceneTargets(options) ? 'H' : '-';
     key += options.volumetrics ? 'V' : '-';
+    key += options.softParticles ? 'Z' : '-';
     key += std::to_string(options.shadowResolution);
     return key;
 }
@@ -57,7 +58,7 @@ bool hdrSceneTargets(const GraphicsOptions &options) {
 }
 
 bool sceneDepthTextureNeeded(const GraphicsOptions &options) {
-    return options.taa || options.gtao || options.reshade || options.volumetrics;
+    return options.taa || options.gtao || options.reshade || options.volumetrics || options.softParticles;
 }
 
 void RenderPipelineBase::applyBoxBlur(Texture &srcTexture, Framebuffer &dst, const glm::ivec2 &size) {

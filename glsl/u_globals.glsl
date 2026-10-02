@@ -35,4 +35,5 @@ layout(std140) uniform Globals {
     vec4 uVolumeParams;
     vec4 uVolumeTint;
     vec4 uVolumeShadow;
+    vec4 uParticleParams;
 };
