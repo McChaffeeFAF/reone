@@ -95,7 +95,7 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
          &GraphicsOptions::reshade, false},
         {"tonemap", "CB_TONEMAP", "Tone Mapping",
          "tone mapping: half-float scene targets, lighting past 1.0, and a filmic curve (tonemap-op aces or agx)",
-         &GraphicsOptions::tonemap, false},
+         &GraphicsOptions::tonemap, true},
         {"autoexposure", "CB_AUTOEXPOSURE", "Eye Adaptation",
          "auto exposure: the frame is metered and the exposure eases toward a clamped target",
          &GraphicsOptions::autoExposure, true},
@@ -169,6 +169,9 @@ void applyGraphicsPreset(GraphicsOptions &options, GraphicsPreset preset) {
     options.sharpenAmount = values.sharpenAmount;
     for (const auto &toggle : graphicsFeatureToggles()) {
         options.*toggle.field = preset == GraphicsPreset::Enhanced && toggle.enhanced;
+    }
+    if (preset == GraphicsPreset::Enhanced) {
+        options.tonemapOperator = 1; // Enhanced tone-maps with ACES; AgX stays an option
     }
 }
 

@@ -229,12 +229,17 @@ TEST(GraphicsTier2, soft_particles_read_the_opaque_depth_and_are_part_of_enhance
     EXPECT_TRUE(enhanced.softParticles);
 }
 
-TEST(GraphicsTier2, enhanced_adds_eye_adaptation_and_soft_particles_only) {
+TEST(GraphicsTier2, enhanced_adds_aces_tone_mapping_eye_adaptation_and_soft_particles) {
     GraphicsOptions options;
+    options.tonemapOperator = 2; // AgX chosen before
     applyGraphicsPreset(options, GraphicsPreset::Enhanced);
     EXPECT_TRUE(options.autoExposure);
     EXPECT_TRUE(options.softParticles);
-    EXPECT_FALSE(options.tonemap);
+    EXPECT_TRUE(options.tonemap);
+    EXPECT_EQ(1, options.tonemapOperator); // ACES
+    // AgX on top of Enhanced is still Enhanced (the operator is a style choice).
+    setGraphicsOption(options, "tonemapop", "agx");
+    EXPECT_TRUE(matchesGraphicsPreset(options, GraphicsPreset::Enhanced));
     EXPECT_FALSE(options.volumetrics);
     EXPECT_FALSE(options.reshade);
 }
