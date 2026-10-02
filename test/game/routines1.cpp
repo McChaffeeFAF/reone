@@ -63,14 +63,6 @@ protected:
         routines.init();
     }
 
-    ~Tranche1Routines() override {
-        // The engine is shared by every test: leave the tables as they were found.
-        for (const char *table : {"genericdoors", "placeables"}) {
-            ON_CALL(engine.resourceModule().twoDas(), get(std::string(table)))
-                .WillByDefault(Return(std::shared_ptr<TwoDA>()));
-        }
-    }
-
     Variable call(const std::string &name, std::vector<Variable> args = {}) {
         int index = routines.getIndexByName(name);
         EXPECT_GE(index, 0) << name << " is not registered";
@@ -88,7 +80,10 @@ protected:
         return Variable::ofLocation(std::make_shared<Location>(glm::vec3(x, y, z), 0.0f));
     }
 
-    TestEngine &engine = testEngine();
+    // Its own engine: the shared one keeps the expectations earlier tests left on its mocks.
+    struct InitedEngine : TestEngine {
+        InitedEngine() { init(); }
+    } engine;
     StubConsole console;
     Game game;
     Routines routines;
