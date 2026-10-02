@@ -73,7 +73,26 @@ struct CoopConfig {
     // "Handshake" step 4). Off in headless runs unless asked for; a player
     // rejoining with their rejoin token is let back in without asking.
     bool askToJoin {false};
+    // Client: where the rejoin token is kept so a restarted game can reclaim
+    // its companion (coop_rejoin.json next to reone.cfg), and what names the
+    // session it belongs to (the join code, or the host address). Either empty
+    // keeps the token in memory only.
+    std::filesystem::path rejoinStore;
+    std::string sessionKey;
 };
+
+/** How long a saved rejoin token stays good. */
+constexpr int64_t kRejoinTokenLifetimeSeconds = 2 * 60 * 60;
+
+/**
+ * The client's saved rejoin tokens, one per session and player name. The host
+ * keeps the matching table in memory, so a token only works for the host
+ * process that issued it; a stranger who reuses the name does not have it.
+ * Expired entries are dropped when read. `now` is Unix seconds.
+ */
+uint64_t loadRejoinToken(const std::filesystem::path &store, const std::string &sessionKey, const std::string &playerName, int64_t now);
+void saveRejoinToken(const std::filesystem::path &store, const std::string &sessionKey, const std::string &playerName, uint64_t token, int64_t now);
+void forgetRejoinToken(const std::filesystem::path &store, const std::string &sessionKey, const std::string &playerName);
 
 /** What the command line asks for: --host, --join, --coop-mode and friends. */
 struct CoopLaunch {

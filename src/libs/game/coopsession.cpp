@@ -6,6 +6,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <random>
 
 #include <boost/algorithm/string.hpp>
@@ -114,6 +116,100 @@ const char *coopRoleName(CoopRole role) {
     }
 }
 
+namespace {
+
+int64_t unixNow() {
+    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+std::string rejoinEntryKey(const std::string &sessionKey, const std::string &playerName) {
+    return sessionKey + "|" + playerName;
+}
+
+boost::json::object readRejoinStore(const std::filesystem::path &store) {
+    try {
+        std::ifstream in(store, std::ios::binary);
+        if (in) {
+            std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            auto value = boost::json::parse(text);
+            if (value.is_object()) {
+                return value.as_object();
+            }
+        }
+    } catch (const std::exception &) {
+    }
+    return {};
+}
+
+void writeRejoinStore(const std::filesystem::path &store, const boost::json::object &entries) {
+    try {
+        if (entries.empty()) {
+            std::error_code ec;
+            std::filesystem::remove(store, ec);
+            return;
+        }
+        std::ofstream out(store, std::ios::binary | std::ios::trunc);
+        out << boost::json::serialize(entries);
+    } catch (const std::exception &) {
+    }
+}
+
+} // namespace
+
+uint64_t loadRejoinToken(const std::filesystem::path &store, const std::string &sessionKey, const std::string &playerName, int64_t now) {
+    if (store.empty() || sessionKey.empty()) {
+        return 0;
+    }
+    auto entries = readRejoinStore(store);
+    bool changed = false;
+    uint64_t token = 0;
+    for (auto it = entries.begin(); it != entries.end();) {
+        const auto *entry = it->value().if_object();
+        const auto *expires = entry ? entry->if_contains("expires") : nullptr;
+        if (!expires || !expires->is_int64() || expires->as_int64() <= now) {
+            it = entries.erase(it);
+            changed = true;
+            continue;
+        }
+        ++it;
+    }
+    if (auto found = entries.find(rejoinEntryKey(sessionKey, playerName)); found != entries.end()) {
+        const auto *text = found->value().as_object().if_contains("token");
+        if (text && text->is_string()) {
+            try {
+                token = std::stoull(std::string(text->as_string()));
+            } catch (const std::exception &) {
+            }
+        }
+    }
+    if (changed) {
+        writeRejoinStore(store, entries);
+    }
+    return token;
+}
+
+void saveRejoinToken(const std::filesystem::path &store, const std::string &sessionKey, const std::string &playerName, uint64_t token, int64_t now) {
+    if (store.empty() || sessionKey.empty() || !token) {
+        return;
+    }
+    auto entries = readRejoinStore(store);
+    boost::json::object entry;
+    entry["token"] = std::to_string(token); // a string: JSON numbers lose 64-bit values
+    entry["expires"] = now + kRejoinTokenLifetimeSeconds;
+    entries[rejoinEntryKey(sessionKey, playerName)] = entry;
+    writeRejoinStore(store, entries);
+}
+
+void forgetRejoinToken(const std::filesystem::path &store, const std::string &sessionKey, const std::string &playerName) {
+    if (store.empty() || sessionKey.empty()) {
+        return;
+    }
+    auto entries = readRejoinStore(store);
+    if (entries.erase(rejoinEntryKey(sessionKey, playerName)) > 0) {
+        writeRejoinStore(store, entries);
+    }
+}
+
 CoopSession::CoopSession(Game &game, CoopConfig config, std::unique_ptr<ITransport> transport) :
     _game(game),
     _config(std::move(config)),
@@ -123,6 +219,8 @@ CoopSession::CoopSession(Game &game, CoopConfig config, std::unique_ptr<ITranspo
     if (isClient()) {
         // A client never runs game scripts: the host owns every story decision.
         _game.scriptRunner().setSuppressed(true);
+        // A restarted game proves who it is with the token it was given.
+        _rejoinToken = loadRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName, unixNow());
     } else if (isHost()) {
         // Party wipe (CO-OP_DESIGN.md): the host chooses; clients are told and
         // follow whatever the host loads.
@@ -1641,6 +1739,7 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             _reconnecting = false;
             _everJoined = true;
             _rejoinToken = _welcome.rejoinToken;
+            saveRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName, _rejoinToken, unixNow());
             if (_config.mode.empty()) {
                 _config.mode = _welcome.mode; // the host's mode
             }
@@ -1667,6 +1766,8 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         ok = decode(data, _reject);
         if (ok) {
             _clientState = ClientState::Rejected;
+            _rejoinToken = 0;
+            forgetRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName);
             warn(std::string("Co-op: the host rejected the join: ") + rejectReasonName(_reject.reason) + " " + _reject.detail);
         }
         break;
@@ -1759,6 +1860,8 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         if (ok) {
             _disconnectReason = bye.reason;
             _hostEnded = true;
+            _rejoinToken = 0;
+            forgetRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName);
             info("Co-op: the host ended the session: " + bye.reason);
         }
         break;

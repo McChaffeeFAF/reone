@@ -1,5 +1,7 @@
 /* Copyright (c) 2026 The reone project contributors */
 
+#include <filesystem>
+#include <fstream>
 #include <random>
 #include <set>
 
@@ -2626,4 +2628,175 @@ TEST_F(CoopClientHostileTest, messages_a_host_never_sends_are_counted_and_change
     EXPECT_EQ(0, root.at("snapshotsApplied").to_number<int64_t>());
     EXPECT_EQ(0, root.at("acksSent").to_number<int64_t>());
     EXPECT_FALSE(root.at("loaded").as_bool());
+}
+
+// A restarted game and its saved rejoin token
+
+class CoopRejoinStoreTest : public CoopNetTest {
+protected:
+    void SetUp() override {
+        CoopNetTest::SetUp();
+        _dir = std::filesystem::temp_directory_path() / ("reone_rejoin_test_" + std::to_string(std::random_device {}()));
+        std::filesystem::create_directories(_dir);
+        _store = _dir / "coop_rejoin.json";
+    }
+
+    void TearDown() override {
+        std::error_code ec;
+        std::filesystem::remove_all(_dir, ec);
+        CoopNetTest::TearDown();
+    }
+
+    /** A client game "launched" from scratch: its own session over a fresh loopback pair. */
+    void launchClient(const std::string &name = "Alice", const std::string &key = "addr:127.0.0.1:27015") {
+        _session.reset();
+        auto [host, client] = net::createLoopbackPair();
+        _host = std::move(host);
+        CoopConfig config;
+        config.role = CoopRole::Client;
+        config.build = "build-A";
+        config.playerName = name;
+        config.rejoinStore = _store;
+        config.sessionKey = key;
+        _clientGame = std::make_unique<Game>(GameID::KotOR, std::filesystem::path {}, _engine.options(), _engine.services(), _console);
+        _clientGame->initLocalServices();
+        _session = std::make_unique<CoopSession>(*_clientGame, config, std::move(client));
+        _session->pollNetwork();
+    }
+
+    /** The token in the Hello the host side received. */
+    uint64_t helloToken() {
+        std::vector<net::TransportEvent> events;
+        _host->poll(events);
+        for (const auto &event : events) {
+            net::Hello hello;
+            if (event.type == net::TransportEventType::Message && !event.data.empty() &&
+                event.data[0] == static_cast<uint8_t>(net::MessageType::Hello) && net::decode(event.data, hello)) {
+                return hello.rejoinToken;
+            }
+        }
+        return UINT64_MAX;
+    }
+
+    void hostSends(const std::vector<uint8_t> &bytes) {
+        _host->send(1, bytes, net::SendMode::Reliable);
+        _session->pollNetwork();
+    }
+
+    std::filesystem::path _dir;
+    std::filesystem::path _store;
+    std::unique_ptr<net::ITransport> _host;
+    std::unique_ptr<Game> _clientGame;
+    std::unique_ptr<CoopSession> _session;
+};
+
+TEST_F(CoopRejoinStoreTest, a_saved_token_is_found_only_for_its_session_and_name_and_expires) {
+    saveRejoinToken(_store, "code:K7QM4TXR", "Alice", 0xFEDCBA9876543210ull, 1000);
+    EXPECT_EQ(0xFEDCBA9876543210ull, loadRejoinToken(_store, "code:K7QM4TXR", "Alice", 1001)) << "a 64-bit token survives the file";
+    EXPECT_EQ(0u, loadRejoinToken(_store, "code:K7QM4TXR", "Bob", 1001));
+    EXPECT_EQ(0u, loadRejoinToken(_store, "code:OTHER", "Alice", 1001));
+    EXPECT_EQ(0xFEDCBA9876543210ull, loadRejoinToken(_store, "code:K7QM4TXR", "Alice", 1000 + kRejoinTokenLifetimeSeconds - 1));
+    EXPECT_EQ(0u, loadRejoinToken(_store, "code:K7QM4TXR", "Alice", 1000 + kRejoinTokenLifetimeSeconds)) << "it expires";
+    EXPECT_EQ(0u, loadRejoinToken(_store, "code:K7QM4TXR", "Alice", 1001)) << "and an expired token is gone";
+
+    saveRejoinToken(_store, "code:K7QM4TXR", "Alice", 7, 1000);
+    forgetRejoinToken(_store, "code:K7QM4TXR", "Alice");
+    EXPECT_EQ(0u, loadRejoinToken(_store, "code:K7QM4TXR", "Alice", 1001));
+
+    std::ofstream(_store, std::ios::binary | std::ios::trunc) << "{ not json";
+    EXPECT_EQ(0u, loadRejoinToken(_store, "code:K7QM4TXR", "Alice", 1001)) << "a damaged file is just no token";
+}
+
+TEST_F(CoopRejoinStoreTest, a_restarted_client_presents_the_token_it_was_given) {
+    launchClient();
+    EXPECT_EQ(0u, helloToken()) << "a first join has no token";
+    net::Welcome welcome;
+    welcome.rejoinToken = 0x1122334455667788ull;
+    welcome.mode = "story";
+    hostSends(net::encode(welcome));
+
+    launchClient(); // the game was restarted
+    EXPECT_EQ(0x1122334455667788ull, helloToken());
+
+    launchClient("Mallory");
+    EXPECT_EQ(0u, helloToken()) << "another name does not pick it up";
+    launchClient("Alice", "addr:10.0.0.9:27015");
+    EXPECT_EQ(0u, helloToken()) << "nor does another session";
+}
+
+TEST_F(CoopRejoinStoreTest, the_token_is_cleared_when_the_host_rejects_or_ends_the_session) {
+    for (int ending = 0; ending < 2; ++ending) {
+        launchClient();
+        helloToken();
+        net::Welcome welcome;
+        welcome.rejoinToken = 99;
+        welcome.mode = "story";
+        hostSends(net::encode(welcome));
+        ASSERT_EQ(99u, loadRejoinToken(_store, "addr:127.0.0.1:27015", "Alice", 0));
+        if (ending == 0) {
+            net::Reject reject;
+            reject.reason = net::RejectReason::Declined;
+            hostSends(net::encode(reject));
+        } else {
+            hostSends(net::encode(net::Bye {"the host quit"}));
+        }
+        EXPECT_EQ(0u, loadRejoinToken(_store, "addr:127.0.0.1:27015", "Alice", 0)) << (ending == 0 ? "rejected" : "ended");
+        launchClient();
+        EXPECT_EQ(0u, helloToken());
+    }
+}
+
+TEST_F(CoopHostileTest, a_restarted_client_with_its_saved_token_reclaims_its_slot_but_a_namesake_without_it_gets_a_stand_in) {
+    auto dir = std::filesystem::temp_directory_path() / ("reone_rejoin_host_" + std::to_string(std::random_device {}()));
+    std::filesystem::create_directories(dir);
+    auto store = dir / "coop_rejoin.json";
+    traskJoins();
+    uint64_t token = join(1, "Alice");
+    ASSERT_NE(0u, token);
+    saveRejoinToken(store, "addr:h", "Alice", token, 0); // what the client does on Welcome
+    net::SlotRequest slot;
+    say(1, slot);
+    exchange();
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+
+    // The game crashes: the connection goes and the AI holds Trask.
+    _fake->drop(1);
+    exchange();
+    tick();
+    ASSERT_FALSE(_session->isPlayerControlled(_trask->id()));
+
+    // Somebody else, same name, no token; then one with a wrong token.
+    join(2, "Alice");
+    say(2, slot);
+    exchange();
+    tick();
+    ASSERT_TRUE(lastSlot(2));
+    EXPECT_NE(_trask->id(), lastSlot(2)->creatureId);
+    EXPECT_EQ(net::SlotStatus::StandIn, lastSlot(2)->status);
+    _fake->drop(2);
+    exchange();
+    join(4, "Alice", token ^ 1);
+    say(4, slot);
+    exchange();
+    tick();
+    ASSERT_TRUE(lastSlot(4));
+    EXPECT_NE(_trask->id(), lastSlot(4)->creatureId);
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    _fake->drop(4);
+    exchange();
+
+    // Alice's restarted game reads the saved token and sends it.
+    uint64_t saved = loadRejoinToken(store, "addr:h", "Alice", 1);
+    ASSERT_EQ(token, saved);
+    EXPECT_EQ(token, join(3, "Alice", saved));
+    say(3, slot);
+    exchange();
+    tick();
+    ASSERT_TRUE(lastSlot(3));
+    EXPECT_EQ(_trask->id(), lastSlot(3)->creatureId);
+    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
+
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
 }
