@@ -18,6 +18,7 @@
 #include "reone/resource/format/lytreader.h"
 
 #include "reone/system/stream/fileinput.h"
+#include "reone/system/textparse.h"
 #include "reone/system/textreader.h"
 
 namespace reone {
@@ -50,23 +51,23 @@ void LytReader::processLine(const std::string &line) {
         if (first == "donelayout") {
             _state = State::None;
         } else if (first == "roomcount") {
-            _roomCount = stoi(tokens[1]);
+            _roomCount = parseInt(tokenAt(tokens, 1));
             if (_roomCount > 0) {
-                _layout.rooms.reserve(_roomCount);
+                reserveBounded(_layout.rooms, _roomCount);
                 _state = State::Rooms;
             }
         } else if (first == "trackcount") {
             // Minigame track placements (optional; absent in normal modules).
-            _trackCount = stoi(tokens[1]);
+            _trackCount = parseInt(tokenAt(tokens, 1));
             if (_trackCount > 0) {
-                _layout.tracks.reserve(_trackCount);
+                reserveBounded(_layout.tracks, _trackCount);
                 _state = State::Tracks;
             }
         } else if (first == "obstaclecount") {
             // Minigame obstacle placements (optional; absent in normal modules).
-            _obstacleCount = stoi(tokens[1]);
+            _obstacleCount = parseInt(tokenAt(tokens, 1));
             if (_obstacleCount > 0) {
-                _layout.obstacles.reserve(_obstacleCount);
+                reserveBounded(_layout.obstacles, _obstacleCount);
                 _state = State::Obstacles;
             }
         }
@@ -96,11 +97,11 @@ void LytReader::processLine(const std::string &line) {
 
 void LytReader::appendRoom(const std::vector<std::string> &tokens) {
     Layout::Room room;
-    room.name = boost::to_lower_copy(tokens[0]);
+    room.name = boost::to_lower_copy(tokenAt(tokens, 0));
     room.position = glm::vec3(
-        stof(tokens[1]),
-        stof(tokens[2]),
-        stof(tokens[3]));
+        parseFloat(tokenAt(tokens, 1)),
+        parseFloat(tokenAt(tokens, 2)),
+        parseFloat(tokenAt(tokens, 3)));
     _layout.rooms.push_back(std::move(room));
 }
 
@@ -112,9 +113,9 @@ void LytReader::appendTrack(const std::vector<std::string> &tokens) {
     Layout::Track track;
     track.name = boost::to_lower_copy(tokens[0]);
     track.position = glm::vec3(
-        stof(tokens[1]),
-        stof(tokens[2]),
-        stof(tokens[3]));
+        parseFloat(tokens[1]),
+        parseFloat(tokens[2]),
+        parseFloat(tokens[3]));
     _layout.tracks.push_back(std::move(track));
 }
 
@@ -126,9 +127,9 @@ void LytReader::appendObstacle(const std::vector<std::string> &tokens) {
     Layout::Obstacle obstacle;
     obstacle.name = boost::to_lower_copy(tokens[0]);
     obstacle.position = glm::vec3(
-        stof(tokens[1]),
-        stof(tokens[2]),
-        stof(tokens[3]));
+        parseFloat(tokens[1]),
+        parseFloat(tokens[2]),
+        parseFloat(tokens[3]));
     _layout.obstacles.push_back(std::move(obstacle));
 }
 

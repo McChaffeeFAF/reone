@@ -173,6 +173,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/resource/format/gffreader.cpp
     ${TESTS_SOURCE_DIR}/resource/format/gffwriter.cpp
     ${TESTS_SOURCE_DIR}/resource/format/keyreader.cpp
+    ${TESTS_SOURCE_DIR}/resource/format/lytreader.cpp
     ${TESTS_SOURCE_DIR}/resource/format/rimreader.cpp
     ${TESTS_SOURCE_DIR}/resource/format/rimwriter.cpp
     ${TESTS_SOURCE_DIR}/resource/format/tlkreader.cpp
