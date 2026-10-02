@@ -123,6 +123,7 @@ enum class ArgKind {
     LastSpellHarmful,
     ItemActivated,
     ItemActivator,
+    FactionMembers,
 };
 
 struct Argument {

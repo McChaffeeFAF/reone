@@ -346,7 +346,7 @@ EffectInstance Effect::saveFacingInstance() const {
     result.retailType = retailEffectType(_type);
     // Retail VM-created effects remain engine values until ApplyEffectToObject
     // supplies the duration bits. Bit 3 identifies that un-applied form.
-    result.subType = 0x8;
+    result.subType = _semanticSubType;
     result.creatorId = kSavedEffectInvalidObjectId;
     result.spellId = _saveFacingSpellId;
     result.integerParameters = _saveFacingIntegers;

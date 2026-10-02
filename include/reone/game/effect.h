@@ -120,6 +120,14 @@ public:
 
     EffectType type() const { return _type; }
 
+    /**
+     * Magical (8), supernatural (16) or extraordinary (24): the SUBTYPE_*
+     * value MagicalEffect and its siblings stamp on an effect value. An
+     * effect starts out magical, which is also the retail un-applied form.
+     */
+    virtual uint16_t semanticSubType() const { return _semanticSubType; }
+    virtual void setSemanticSubType(uint16_t subType) { _semanticSubType = subType & 0x18; }
+
     /** The object that made this effect value (OBJECT_SELF of its script), if still live. */
     std::shared_ptr<Object> saveFacingCreator() const;
 
@@ -137,6 +145,7 @@ protected:
 
     EffectType _type;
     int _effectIcon {0};
+    uint16_t _semanticSubType {0x8};
 
 private:
     std::vector<int32_t> _saveFacingIntegers;
@@ -243,6 +252,10 @@ public:
     explicit SavedEffectValue(EffectInstance instance);
     const EffectInstance &instance() const { return _instance; }
     EffectInstance saveFacingInstance() const override { return _instance; }
+    uint16_t semanticSubType() const override { return _instance.semanticSubType(); }
+    void setSemanticSubType(uint16_t subType) override {
+        _instance.subType = static_cast<uint16_t>((_instance.subType & ~0x18) | (subType & 0x18));
+    }
 
 private:
     EffectInstance _instance;
