@@ -176,6 +176,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/resource/format/lytreader.cpp
     ${TESTS_SOURCE_DIR}/resource/format/rimreader.cpp
     ${TESTS_SOURCE_DIR}/resource/format/rimwriter.cpp
+    ${TESTS_SOURCE_DIR}/resource/format/ssfreader.cpp
     ${TESTS_SOURCE_DIR}/resource/format/tlkreader.cpp
     ${TESTS_SOURCE_DIR}/resource/format/tlkwriter.cpp
     ${TESTS_SOURCE_DIR}/resource/parser/gvt.cpp
