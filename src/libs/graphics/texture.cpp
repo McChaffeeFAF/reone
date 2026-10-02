@@ -197,6 +197,28 @@ void Texture::configureCubeMap() {
     }
 }
 
+static float maxAnisotropy() {
+    static float max = []() {
+        GLfloat value = 1.0f;
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &value);
+        return std::max(1.0f, static_cast<float>(value));
+    }();
+    return max;
+}
+
+void Texture::applyAnisotropy(float anisotropy) {
+    anisotropy = std::clamp(anisotropy, 1.0f, maxAnisotropy());
+    if (_properties.anisotropy == anisotropy) {
+        return;
+    }
+    _properties.anisotropy = anisotropy;
+    if (!_inited || !isMipmapFilter(_properties.minFilter)) {
+        return;
+    }
+    bind();
+    glTexParameterf(getTargetGL(), GL_TEXTURE_MAX_ANISOTROPY_EXT, anisotropy);
+}
+
 void Texture::refresh() {
     if (isCubeMapArray()) {
         refreshCubeMapArray();

@@ -111,8 +111,7 @@ std::shared_ptr<Texture> Textures::doGet(const std::string &resRef, TextureUsage
             (features->numX > 1 || features->numY > 1)) {
             convertGridTextureToArray(*texture, features->numX, features->numY);
         }
-        float anisotropy = std::max(1.0f, exp2f(_options.anisotropicFiltering));
-        texture->setAnisotropy(anisotropy);
+        texture->setAnisotropy(std::max(1.0f, exp2f(static_cast<float>(_options.anisotropicFiltering))));
         texture->init();
     } else {
         warn("Texture not found: " + resRef, LogChannel::Graphics);
@@ -120,6 +119,15 @@ std::shared_ptr<Texture> Textures::doGet(const std::string &resRef, TextureUsage
     }
 
     return texture;
+}
+
+void Textures::applyAnisotropy() {
+    float anisotropy = std::max(1.0f, exp2f(static_cast<float>(_options.anisotropicFiltering)));
+    for (auto &[resRef, texture] : _cache) {
+        if (texture) {
+            texture->applyAnisotropy(anisotropy);
+        }
+    }
 }
 
 } // namespace resource

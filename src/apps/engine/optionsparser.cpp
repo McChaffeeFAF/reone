@@ -19,6 +19,7 @@
 
 #include <cmath>
 
+#include "reone/graphics/preset.h"
 #include "reone/net/joincode.h"
 #include "reone/system/types.h"
 
@@ -122,9 +123,18 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("ssr", value<bool>()->default_value(options->graphics.ssr), "enable screen-space reflections")                         //
         ("fxaa", value<bool>()->default_value(options->graphics.fxaa), "enable anti-aliasing")                                  //
         ("sharpen", value<bool>()->default_value(options->graphics.sharpen), "enable image sharpening")                         //
+        ("enhanced", value<bool>()->default_value(false), "Enhanced graphics preset: bloom, SMAA, soft shadows and GTAO; flags given with it override its values (shadowres and anisofilter are separate)") //
+        ("bloom", value<bool>()->default_value(options->graphics.bloom), "enable bloom (bright parts and the glow channel)") //
+        ("bloom-intensity", value<float>()->default_value(options->graphics.bloomIntensity), "bloom intensity") //
+        ("smaa", value<bool>()->default_value(options->graphics.smaa), "enable SMAA anti-aliasing (over FXAA)")       //
+        ("taa", value<bool>()->default_value(options->graphics.taa), "enable temporal anti-aliasing (over SMAA and FXAA)") //
+        ("aa", value<std::string>()->default_value(""), "anti-aliasing: none, fxaa, smaa or taa (overrides fxaa, smaa and taa)") //
+        ("softshadows", value<bool>()->default_value(options->graphics.softShadows), "enable soft shadows (PCSS)") //
+        ("gtao", value<bool>()->default_value(options->graphics.gtao), "enable ground-truth ambient occlusion")       //
+        ("sharpen-amount", value<float>()->default_value(options->graphics.sharpenAmount), "image sharpening amount") //
         ("texquality", value<int>()->default_value(static_cast<int>(options->graphics.textureQuality)), "texture quality")      //
-        ("shadowres", value<int>()->default_value(glm::log2(options->graphics.shadowResolution) - 10), "shadow map resolution") //
-        ("anisofilter", value<int>()->default_value(options->graphics.anisotropicFiltering), "anisotropic filtering")           //
+        ("shadowres", value<int>()->default_value(glm::log2(options->graphics.shadowResolution) - 10), "shadow map resolution, 1 << (10 + n): 1 is 2048 (default), 2 is 4096") //
+        ("anisofilter", value<int>()->default_value(options->graphics.anisotropicFiltering), "anisotropic filtering, log2: 0 off, 2 is 4x (default), 4 is 16x") //
         ("drawdist", value<int>()->default_value(static_cast<int>(kDefaultObjectDrawDistance)), "draw distance")                //
         ("guiscale", value<float>()->default_value(options->graphics.guiScale), "GUI layout scale")                              //
         ("guitextscale", value<float>()->default_value(options->graphics.guiTextScale), "GUI text scale")                       //
@@ -183,6 +193,40 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.shadowResolution = 1 << (10 + vars["shadowres"].as<int>());
     options->graphics.anisotropicFiltering = vars["anisofilter"].as<int>();
     options->graphics.drawDistance = static_cast<float>(vars["drawdist"].as<int>());
+    options->graphics.bloom = vars["bloom"].as<bool>();
+    options->graphics.bloomIntensity = vars["bloom-intensity"].as<float>();
+    options->graphics.smaa = vars["smaa"].as<bool>();
+    options->graphics.taa = vars["taa"].as<bool>();
+    options->graphics.softShadows = vars["softshadows"].as<bool>();
+    options->graphics.gtao = vars["gtao"].as<bool>();
+    options->graphics.sharpenAmount = vars["sharpen-amount"].as<float>();
+    if (vars["enhanced"].as<bool>()) {
+        // The preset, then whatever was given explicitly on top of it.
+        auto explicitOptions = options->graphics;
+        applyGraphicsPreset(options->graphics, GraphicsPreset::Enhanced);
+        auto given = [&vars](const char *name) {
+            return vars.count(name) > 0 && !vars[name].defaulted();
+        };
+        if (given("bloom")) options->graphics.bloom = explicitOptions.bloom;
+        if (given("fxaa")) options->graphics.fxaa = explicitOptions.fxaa;
+        if (given("smaa")) options->graphics.smaa = explicitOptions.smaa;
+        if (given("taa")) options->graphics.taa = explicitOptions.taa;
+        if (given("softshadows")) options->graphics.softShadows = explicitOptions.softShadows;
+        if (given("gtao")) options->graphics.gtao = explicitOptions.gtao;
+        if (given("sharpen")) options->graphics.sharpen = explicitOptions.sharpen;
+        if (given("sharpen-amount")) options->graphics.sharpenAmount = explicitOptions.sharpenAmount;
+    }
+    if (auto aa = vars["aa"].as<std::string>(); !aa.empty()) {
+        auto mode = parseAntiAliasing(aa);
+        if (!mode) {
+            throw std::invalid_argument("aa must be none, fxaa, smaa or taa");
+        }
+        setAntiAliasing(options->graphics, *mode);
+    }
+    if (!std::isfinite(options->graphics.bloomIntensity) || options->graphics.bloomIntensity < 0.0f ||
+        !std::isfinite(options->graphics.sharpenAmount) || options->graphics.sharpenAmount < 0.0f) {
+        throw std::invalid_argument("bloom-intensity and sharpen-amount must be finite and not negative");
+    }
     options->graphics.guiScale = positiveFiniteScale(vars, "guiscale");
     options->graphics.guiTextScale = positiveFiniteScale(vars, "guitextscale");
     options->graphics.guiDialogTextScale = positiveFiniteScale(vars, "guidialogtextscale");

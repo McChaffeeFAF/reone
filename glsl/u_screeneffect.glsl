@@ -16,4 +16,9 @@ layout(std140) uniform ScreenEffect {
     float uSSRPixelStride;
     float uSSRMaxSteps;
     float uSharpenAmount;
+    float uBloomLevels;
+    vec4 uBloomParams;
+    vec4 uTAAParams;
+    vec4 uAOParams;
+    mat4 uReprojection;
 };

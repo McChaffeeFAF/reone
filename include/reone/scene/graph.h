@@ -333,6 +333,8 @@ private:
     resource::ResourceServices *_nodeResourceSvc {nullptr};
 
     std::unique_ptr<IRenderPipeline> _renderPipeline;
+    /** The options the pipeline's render targets were made for (renderPipelineKey). */
+    std::string _renderPipelineKey;
 
     bool _updateRoots {true};
 

@@ -57,6 +57,7 @@ private:
         std::shared_ptr<graphics::Texture> opaqueColor;
         std::shared_ptr<graphics::Texture> opaqueHilights;
         std::shared_ptr<graphics::Renderbuffer> opaqueDepth;
+        std::shared_ptr<graphics::Texture> opaqueDepthTexture; /**< in place of opaqueDepth for TAA and GTAO */
         std::shared_ptr<graphics::Framebuffer> opaque;
 
         std::shared_ptr<graphics::Texture> transparentAccum;

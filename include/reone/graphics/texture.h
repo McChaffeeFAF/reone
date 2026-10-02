@@ -153,6 +153,8 @@ public:
     void setFeatures(Features features) { _features = std::move(features); }
     void setPixelFormat(PixelFormat format) { _pixelFormat = format; }
     void setAnisotropy(float anisotropy) { _properties.anisotropy = anisotropy; }
+    /** Change the anisotropy of an initialized, mipmapped texture. */
+    void applyAnisotropy(float anisotropy);
 
     // Pixels
 
