@@ -110,8 +110,10 @@ void TpcReader::loadTexture() {
 }
 
 void TpcReader::getMipMapSize(int index, int &width, int &height) const {
-    width = glm::max(1, _width >> index);
-    height = glm::max(1, _height >> index);
+    // The mip count is a byte from the file; shifting an int by 32 or more is undefined.
+    int shift = glm::min(index, 31);
+    width = glm::max(1, _width >> shift);
+    height = glm::max(1, _height >> shift);
 }
 
 int TpcReader::getMipMapDataSize(int width, int height) const {
