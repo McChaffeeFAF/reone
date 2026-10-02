@@ -91,11 +91,20 @@ TEST(NetRoundTrip, welcome_at_its_limits) {
     Welcome w;
     w.clientId = UINT32_MAX;
     w.hostTick = UINT32_MAX;
-    w.tickRate = UINT16_MAX;
+    w.tickRate = 1000;
     w.mode = kLongest;
     w.rejoinToken = UINT64_MAX;
     expectRoundTrip(w, "welcome");
+    w.tickRate = 1;
+    expectRoundTrip(w, "slowest tick rate");
     expectRoundTrip(Welcome {}, "default welcome");
+
+    // A tick rate outside 1..1000 is not a host this client can follow.
+    Welcome out;
+    for (uint16_t rate : {uint16_t(0), uint16_t(1001), uint16_t(UINT16_MAX)}) {
+        w.tickRate = rate;
+        EXPECT_FALSE(decode(encode(w), out)) << rate;
+    }
 }
 
 TEST(NetRoundTrip, reject_for_every_reason) {
@@ -127,11 +136,32 @@ TEST(NetRoundTrip, module_info_at_its_limits) {
     m.generation = UINT32_MAX;
     m.module = kResRefMax;
     m.player.hostId = UINT32_MAX;
-    m.player.appearance = INT32_MIN;
+    m.player.appearance = 99999;
     m.player.gender = UINT8_MAX;
     m.player.name = kLongest;
-    m.player.portrait = INT32_MAX;
+    m.player.portrait = 99999;
     expectRoundTrip(m, "module info");
+    m.player.appearance = 0;
+    m.player.portrait = -1;
+    expectRoundTrip(m, "module info, lowest appearance and no portrait");
+
+    // Just outside what a 2da row can be, and a module name that is not a resref.
+    ModuleInfo out;
+    for (int32_t appearance : {-1, 100000, INT32_MIN, INT32_MAX}) {
+        auto bad = m;
+        bad.player.appearance = appearance;
+        EXPECT_FALSE(decode(encode(bad), out)) << "appearance " << appearance;
+    }
+    for (int32_t portrait : {-2, 100000, INT32_MIN, INT32_MAX}) {
+        auto bad = m;
+        bad.player.portrait = portrait;
+        EXPECT_FALSE(decode(encode(bad), out)) << "portrait " << portrait;
+    }
+    for (const char *name : {"", "a b", "a-b", "../x", "seventeen_chars__"}) {
+        auto bad = m;
+        bad.module = name;
+        EXPECT_FALSE(decode(encode(bad), out)) << "module '" << name << "'";
+    }
 }
 
 TEST(NetRoundTrip, snapshot_with_every_field_at_an_extreme) {
@@ -238,7 +268,10 @@ TEST(NetRoundTrip, event_batch_with_every_kind) {
 
 TEST(NetRoundTrip, snapshot_ack) {
     expectRoundTrip(SnapshotAck {UINT32_MAX, UINT32_MAX}, "max ack");
-    expectRoundTrip(SnapshotAck {}, "zero ack");
+    expectRoundTrip(SnapshotAck {0, 1}, "smallest ack");
+    // Tick 0 means "against nothing" and is never a snapshot the client holds.
+    SnapshotAck out;
+    EXPECT_FALSE(decode(encode(SnapshotAck {}), out));
 }
 
 TEST(NetRoundTrip, every_command_type_with_extreme_values) {
@@ -251,8 +284,87 @@ TEST(NetRoundTrip, every_command_type_with_extreme_values) {
         c.point = {100000.0f, -100000.0f, 0.0f};
         c.run = type % 2 == 0;
         c.param = type % 2 ? INT32_MIN : INT32_MAX;
-        c.item = type % 3 == 0 ? kLongest : "";
+        c.item = type % 3 == 0 ? std::string(64, 'i') : "";
         expectRoundTrip(c, commandTypeName(c.type));
+    }
+}
+
+TEST(NetRoundTrip, command_fields_just_outside_their_limits_are_rejected) {
+    Command c;
+    c.type = CommandType::MoveTo;
+    Command out;
+    ASSERT_TRUE(decode(encode(c), out));
+
+    c.item = std::string(65, 'i'); // a command's item is at most 64 bytes, not the 128 other messages allow
+    EXPECT_FALSE(decode(encode(c), out));
+    c.item.clear();
+
+    for (float v : {100000.5f, -100000.5f, FLT_MAX, -FLT_MAX}) {
+        for (int axis = 0; axis < 3; ++axis) {
+            auto bad = c;
+            (axis == 0 ? bad.point.x : axis == 1 ? bad.point.y : bad.point.z) = v;
+            EXPECT_FALSE(decode(encode(bad), out)) << v << " on axis " << axis;
+        }
+    }
+}
+
+TEST(NetRoundTrip, non_finite_floats_are_rejected_wherever_they_appear) {
+    const float bad[] = {NAN, INFINITY, -INFINITY};
+    for (float v : bad) {
+        Command c;
+        c.type = CommandType::MoveTo;
+        c.point.y = v;
+        Command cout;
+        EXPECT_FALSE(decode(encode(c), cout)) << "command point";
+
+        Bark bark {"hello", v};
+        Bark bout;
+        EXPECT_FALSE(decode(encode(bark), bout)) << "bark duration";
+
+        EventBatch batch;
+        NetEvent e;
+        e.kind = EventKind::VfxBegin;
+        e.location.z = v;
+        batch.events.push_back(e);
+        EventBatch eout;
+        EXPECT_FALSE(decode(encode(batch), eout)) << "event location";
+        batch.events[0].location.z = 0.0f;
+        batch.events[0].facing = v;
+        EXPECT_FALSE(decode(encode(batch), eout)) << "event facing";
+
+        for (int field = 0; field < 5; ++field) {
+            Snapshot s;
+            s.tick = 1;
+            EntityRecord rec;
+            rec.state.id = 1;
+            switch (field) {
+            case 0:
+                rec.fields = kFieldPosition;
+                rec.state.position.x = v;
+                break;
+            case 1:
+                rec.fields = kFieldAnim;
+                rec.state.animTime = v;
+                break;
+            case 2:
+                rec.fields = kFieldAnim;
+                rec.state.animSpeed = v;
+                break;
+            case 3:
+                s.worldFields = kWorldFade;
+                s.world.fadeOpacity = v;
+                break;
+            default:
+                s.worldFields = kWorldFade;
+                s.world.fadeColor.z = v;
+                break;
+            }
+            if (rec.fields) {
+                s.entities.push_back(rec);
+            }
+            Snapshot sout;
+            EXPECT_FALSE(decode(encode(s), sout)) << "snapshot field " << field;
+        }
     }
 }
 
