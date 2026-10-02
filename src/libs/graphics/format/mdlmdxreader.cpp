@@ -390,7 +390,9 @@ std::shared_ptr<ModelNode::TriangleMesh> MdlMdxReader::readMesh(int flags) {
     // Read vertices
     if (!(flags & MdlNodeFlags::saber) && mdxVertexSize > 0) {
         _mdx.seek(offMdxData);
-        vertices = _mdx.readFloatArray(numVertices * mdxVertexSize / sizeof(float));
+        int64_t numFloats = static_cast<int64_t>(numVertices) * mdxVertexSize / sizeof(float);
+        _mdx.checkCount(numFloats);
+        vertices = _mdx.readFloatArray(static_cast<int>(numFloats));
     }
 
     std::vector<Mesh::Face> faces;
@@ -458,6 +460,31 @@ std::shared_ptr<ModelNode::TriangleMesh> MdlMdxReader::readMesh(int flags) {
             }
             indexOffset += kNumSaberSegmentVertices;
         }
+    }
+
+    if (!vertices.empty()) {
+        // Every attribute must lie inside one vertex of the MDX stride, or the
+        // mesh would read past its vertex data.
+        int stride = vertexLayout.stride;
+        auto fits = [stride](int offset, int numFloats, bool required, const char *what) {
+            if (offset == -1 && !required) {
+                return;
+            }
+            if (offset < 0 || offset % static_cast<int>(sizeof(float)) != 0 || static_cast<int64_t>(offset) + numFloats * static_cast<int>(sizeof(float)) > stride) {
+                throw ValidationException(std::string("MDL vertex attribute outside the vertex stride: ") + what);
+            }
+        };
+        if (stride < static_cast<int>(sizeof(float)) || stride % static_cast<int>(sizeof(float)) != 0) {
+            throw ValidationException("MDL vertex stride is invalid: " + std::to_string(stride));
+        }
+        fits(vertexLayout.offPosition, 3, true, "position");
+        fits(vertexLayout.offNormals, 3, false, "normals");
+        fits(vertexLayout.offUV1, 2, false, "uv1");
+        fits(vertexLayout.offUV2, 2, false, "uv2");
+        fits(vertexLayout.offTanSpace, 9, false, "tangent space");
+        fits(vertexLayout.offBoneIndices, 4, false, "bone indices");
+        fits(vertexLayout.offBoneWeights, 4, false, "bone weights");
+        fits(vertexLayout.offMaterial, 1, false, "material");
     }
 
     auto mesh = std::make_unique<Mesh>(

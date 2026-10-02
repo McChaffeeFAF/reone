@@ -179,7 +179,11 @@ void Mesh::computeVertexDataFromVertices() {
 }
 
 void Mesh::computeVerticesFromVertexData() {
-    size_t numVertices = _vertexData.size() / (_vertexLayout.stride / sizeof(float));
+    size_t strideFloats = std::max(0, _vertexLayout.stride) / sizeof(float);
+    if (strideFloats == 0) {
+        return; // no usable vertex layout, so no vertices to derive
+    }
+    size_t numVertices = _vertexData.size() / strideFloats;
     _vertices.reserve(numVertices);
     for (size_t i = 0; i < numVertices; ++i) {
         Vertex vertex;
