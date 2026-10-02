@@ -2095,7 +2095,9 @@ void Game::retireRuntimeSession() {
     // allocated, but every exact runtime incarnation becomes semantically dead
     // before the registry is emptied and numeric IDs may restart.
     while (!_objectById.empty()) {
-        unregisterRuntimeObject(_objectById.begin()->second);
+        // Copy: unregistering erases the map node that owns the reference.
+        auto object = _objectById.begin()->second;
+        unregisterRuntimeObject(object);
     }
     retireSavedObjectGraph();
     _publishedRuntimeObjectIds.clear();
