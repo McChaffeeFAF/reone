@@ -68,7 +68,7 @@ struct AabbNode {
 };
 
 std::string wok(uint32_t numVertices, uint32_t f0, const std::vector<AabbNode> &aabbs) {
-    const uint32_t headerSize = 8 + 4 + 15 * 4 + 7 * 4 + 8 * 4;
+    const uint32_t headerSize = 8 + 4 + 15 * 4 + 7 * 4 + 9 * 4;
     const uint32_t offVertices = headerSize;
     const uint32_t offFaces = offVertices + 3 * 12;
     const uint32_t offMaterials = offFaces + 12;

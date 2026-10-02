@@ -17,6 +17,7 @@
 
 #include "reone/resource/format/gffreader.h"
 
+#include <algorithm>
 #include <limits>
 
 #include "reone/system/exception/validation.h"
@@ -55,7 +56,7 @@ std::unique_ptr<Gff> GffReader::readStruct(int idx) {
     // A well-formed file reads each struct once. Counting visits bounds the work
     // done on a file whose lists point at each other or at their own ancestors,
     // and the depth limit bounds the recursion that follows from it.
-    if (++_structsRead > _structCount || _depth >= kMaxDepth) {
+    if (++_structsRead > std::max(_structCount, 1) || _depth >= kMaxDepth) {
         throw ValidationException("GFF structs are nested too deeply or referenced more than once");
     }
     struct DepthGuard {

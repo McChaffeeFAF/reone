@@ -71,9 +71,11 @@ TEST(TxiReader, should_reject_a_coordinate_line_with_too_few_components) {
 }
 
 TEST(TxiReader, should_not_size_an_allocation_from_a_coordinate_count) {
-    auto txiBytes = std::string("upperleftcoords 2147483647\nlowerrightcoords -5\n");
-    auto txi = MemoryInputStream(txiBytes);
-    auto reader = TxiReader();
+    auto upperBytes = std::string("upperleftcoords 2147483647\n");
+    auto upper = MemoryInputStream(upperBytes);
+    auto lowerBytes = std::string("lowerrightcoords -5\n");
+    auto lower = MemoryInputStream(lowerBytes);
 
-    EXPECT_NO_THROW(reader.load(txi));
+    EXPECT_NO_THROW(TxiReader().load(upper));
+    EXPECT_NO_THROW(TxiReader().load(lower));
 }
