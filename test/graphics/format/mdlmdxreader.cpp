@@ -19,6 +19,7 @@
 
 #include "reone/graphics/format/mdlmdxreader.h"
 #include "reone/graphics/model.h"
+#include "reone/system/exception/validation.h"
 #include "reone/system/stream/memoryinput.h"
 #include "reone/system/stringbuilder.h"
 
@@ -27,9 +28,10 @@
 using namespace reone;
 using namespace reone::graphics;
 
-TEST(MdlReader, should_load_mdl) {
-    // given
-    auto mdlBytes = StringBuilder()
+// A one-node model; nameIndex is the root node's index into the name table.
+static std::string minimalMdl(const char *nameIndex) {
+
+    return StringBuilder()
                         // File Header (0)
                         .append("\x00\x00\x00\x00", 4) // unknown
                         .append("\x2e\x01\x00\x00", 4) // MDL size
@@ -76,7 +78,7 @@ TEST(MdlReader, should_load_mdl) {
                         // Root Node (222)
                         .append("\x00\x00", 2)         // flags
                         .append("\x00\x00", 2)         // node number
-                        .append("\x00\x00", 2)         // name index
+                        .append(nameIndex, 2)          // name index
                         .append("\x00\x00", 2)         // padding
                         .append("\x00\x00\x00\x00", 4) // offset to root node
                         .append("\x00\x00\x00\x00", 4) // offset to parent node
@@ -97,6 +99,11 @@ TEST(MdlReader, should_load_mdl) {
                         .append("\x00\x00\x00\x00", 4) // number of controller values
                         .append("\x00\x00\x00\x00", 4) // number of controller values
                         .string();
+}
+
+TEST(MdlReader, should_load_mdl) {
+    // given
+    auto mdlBytes = minimalMdl("\x00\x00");
     auto mdl = MemoryInputStream(mdlBytes);
     auto mdxBytes = StringBuilder().string();
     auto mdx = MemoryInputStream(mdxBytes);
@@ -112,4 +119,19 @@ TEST(MdlReader, should_load_mdl) {
     EXPECT_EQ(std::string("some_model"), model->name());
     auto rootNode = model->rootNode();
     EXPECT_EQ(std::string("root_node"), rootNode->name());
+}
+
+// Found by fuzzing: a node whose name index is outside the name table indexed
+// the table out of range (UBSan reference binding to null in readNodes).
+TEST(MdlReader, should_reject_a_node_name_index_outside_the_name_table) {
+    // given
+    auto mdlBytes = minimalMdl("\x05\x00");
+    auto mdl = MemoryInputStream(mdlBytes);
+    auto mdxBytes = StringBuilder().string();
+    auto mdx = MemoryInputStream(mdxBytes);
+    Statistic statistic;
+    auto reader = MdlMdxReader(mdl, mdx, statistic);
+
+    // then
+    EXPECT_THROW(reader.load(), ValidationException);
 }

@@ -154,6 +154,9 @@ std::shared_ptr<ModelNode> MdlMdxReader::readNodes(uint32_t offset, ModelNode *p
     if (flags & 0xf408) {
         throw ValidationException("Unsupported MDL node flags: " + std::to_string(flags));
     }
+    if (nameIndex >= _nodeNames.size()) {
+        throw ValidationException("MDL node name index out of range: " + std::to_string(nameIndex));
+    }
     std::string name(_nodeNames[nameIndex]);
     glm::vec3 restPosition(glm::make_vec3(&positionValues[0]));
     glm::quat restOrientation(orientationValues[0], orientationValues[1], orientationValues[2], orientationValues[3]);
