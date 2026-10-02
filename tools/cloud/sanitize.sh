@@ -32,7 +32,16 @@ cmake --build "$BUILD_DIR" --target tests -j"$JOBS"
 
 export ASAN_OPTIONS="detect_leaks=1:abort_on_error=0:suppressions=$SUPP/asan.supp"
 export LSAN_OPTIONS="suppressions=$SUPP/lsan.supp"
-export UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1:suppressions=$SUPP/ubsan.supp"
+# UBSan reports and continues so one run lists every finding; the run fails below.
+export UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=0:suppressions=$SUPP/ubsan.supp"
 export TSAN_OPTIONS="halt_on_error=0:second_deadlock_stack=1:suppressions=$SUPP/tsan.supp"
 
-exec "$BUILD_DIR/bin/tests" --gtest_brief=1 "$@"
+LOG="$BUILD_DIR/sanitizer-run.log"
+rc=0
+"$BUILD_DIR/bin/tests" --gtest_brief=1 "$@" 2>&1 | tee "$LOG" || rc=${PIPESTATUS[0]}
+if grep -qaE "runtime error:|WARNING: ThreadSanitizer|ERROR: (Address|Leak)Sanitizer" "$LOG"; then
+    echo "sanitizer findings:" >&2
+    grep -aE "runtime error:|WARNING: ThreadSanitizer|ERROR: (Address|Leak)Sanitizer|SUMMARY:" "$LOG" | sort | uniq -c | sort -rn | head -40 >&2
+    [ "$rc" -ne 0 ] || rc=1
+fi
+exit "$rc"
