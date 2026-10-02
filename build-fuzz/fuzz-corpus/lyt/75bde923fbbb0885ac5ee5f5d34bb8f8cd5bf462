@@ -1,8 +1,0 @@
-beginlayout
-  roomcount 2
-    a 1.5 2.5 0
-    ~ 0 0 0
-  trac+ct
-  roomcount 2
-    a 1.5 2  o 0 0 0
-donelayo  b

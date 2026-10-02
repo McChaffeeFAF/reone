@@ -2,7 +2,8 @@
 # Build and run one libFuzzer target for 'seconds' (default 600).
 #   tools/cloud/fuzz.sh <target> [seconds] [extra libFuzzer args]
 #   tools/cloud/fuzz.sh list
-# Targets: key bif erf rim gff 2da tlk ssf lip lyt vis mdl tpc tga txi bwm ncs
+# Targets: key bif erf rim gff 2da tlk ssf lip lyt vis mdl tpc tga txi bwm ncs net
+# ("net" is the co-op wire format in src/libs/net)
 # Corpus (seeded from synthetic inputs, never game files) lives in
 # $BUILD_DIR/fuzz-corpus/<target>; crashes are saved to $BUILD_DIR/fuzz-crashes/<target>/.
 # FUZZ_SKIP_BUILD=1 reuses an existing build (lets several targets run in parallel).
@@ -13,7 +14,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BUILD_DIR="${BUILD_DIR:-$ROOT/build-fuzz}"
 JOBS="${JOBS:-$(nproc)}"
 SDL3_PREFIX="${SDL3_PREFIX:-/opt/sdl3}"
-FORMATS="key bif erf rim gff 2da tlk ssf lip lyt vis mdl tpc tga txi bwm ncs"
+FORMATS="key bif erf rim gff 2da tlk ssf lip lyt vis mdl tpc tga txi bwm ncs net"
 
 if [ "${1:-}" = "list" ] || [ $# -lt 1 ]; then
     echo "usage: $0 <target|list> [seconds] [libFuzzer args]"; echo "targets: $FORMATS"; exit 2
@@ -30,11 +31,13 @@ CC=clang CXX=clang++ cmake -S "$ROOT" -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYP
     -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O1 -g1" $LINKER \
     -DREONE_FUZZ=ON -DBUILD_TESTS=OFF -DBUILD_LAUNCHER=OFF -DBUILD_TOOLKIT=OFF -DBUILD_DATAMINER=OFF \
     -DBUILD_GFF2JSON=OFF -DBUILD_UNERF=OFF -DBUILD_NCSRUN=OFF -DENABLE_MOVIE=OFF
-cmake --build "$BUILD_DIR" --target "fuzz_$TARGET" fuzz_seedgen -j"$JOBS"
+cmake --build "$BUILD_DIR" --target "fuzz_$TARGET" fuzz_seedgen fuzz_netseed -j"$JOBS"
 fi
 
 CORPUS="$BUILD_DIR/fuzz-corpus"
-[ -d "$CORPUS/$TARGET" ] || "$BUILD_DIR/fuzz/fuzz_seedgen" "$CORPUS"
+if [ ! -d "$CORPUS/$TARGET" ]; then
+    if [ "$TARGET" = "net" ]; then "$BUILD_DIR/fuzz/fuzz_netseed" "$CORPUS"; else "$BUILD_DIR/fuzz/fuzz_seedgen" "$CORPUS"; fi
+fi
 mkdir -p "$CORPUS/$TARGET" "$BUILD_DIR/fuzz-crashes/$TARGET"
 
 export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1:allocator_may_return_null=0:malloc_context_size=20}"

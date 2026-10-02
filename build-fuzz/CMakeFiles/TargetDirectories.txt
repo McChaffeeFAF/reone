@@ -129,6 +129,8 @@
 /home/user/kotor-coop-engine/build-fuzz/fuzz/CMakeFiles/fuzz_bwm.dir
 /home/user/kotor-coop-engine/build-fuzz/fuzz/CMakeFiles/fuzz_ncs.dir
 /home/user/kotor-coop-engine/build-fuzz/fuzz/CMakeFiles/fuzz_seedgen.dir
+/home/user/kotor-coop-engine/build-fuzz/fuzz/CMakeFiles/fuzz_net.dir
+/home/user/kotor-coop-engine/build-fuzz/fuzz/CMakeFiles/fuzz_netseed.dir
 /home/user/kotor-coop-engine/build-fuzz/fuzz/CMakeFiles/edit_cache.dir
 /home/user/kotor-coop-engine/build-fuzz/fuzz/CMakeFiles/rebuild_cache.dir
 /home/user/kotor-coop-engine/build-fuzz/fuzz/CMakeFiles/list_install_components.dir

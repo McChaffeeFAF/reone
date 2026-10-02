@@ -1,7 +1,0 @@
-beginlayout
-  roomc   a 1.5 2.5 0
-    b 0 0 0
-  trackcount 1   0
-    b 0 0 0
-  trackcount 1 00 o  0 
-donelayout

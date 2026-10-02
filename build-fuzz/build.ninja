@@ -6451,6 +6451,76 @@ build fuzz/fuzz_seedgen: CXX_EXECUTABLE_LINKER__fuzz_seedgen_RelWithDebInfo fuzz
   TARGET_FILE = fuzz/fuzz_seedgen
   TARGET_PDB = fuzz_seedgen.dbg
 
+# =============================================================================
+# Object build statements for EXECUTABLE target fuzz_net
+
+
+#############################################
+# Order-only phony target for fuzz_net
+
+build cmake_object_order_depends_target_fuzz_net: phony || cmake_object_order_depends_target_net cmake_object_order_depends_target_system
+
+build fuzz/CMakeFiles/fuzz_net.dir/fuzz_net.cpp.o: CXX_COMPILER__fuzz_net_unscanned_RelWithDebInfo /home/user/kotor-coop-engine/fuzz/fuzz_net.cpp || cmake_object_order_depends_target_fuzz_net
+  DEFINES = -DBOOST_BIND_GLOBAL_PLACEHOLDERS -DBOOST_CONTAINER_DYN_LINK -DBOOST_CONTAINER_NO_LIB -DBOOST_JSON_DYN_LINK -DBOOST_JSON_NO_LIB -DGLM_ENABLE_EXPERIMENTAL
+  DEP_FILE = fuzz/CMakeFiles/fuzz_net.dir/fuzz_net.cpp.o.d
+  FLAGS = -O1 -g1 -std=gnu++17 -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g1 -include /home/user/kotor-coop-engine/src/pch.h
+  INCLUDES = -I/opt/sdl3/include -I/home/user/kotor-coop-engine/extern/glm -I/home/user/kotor-coop-engine/include -I/home/user/kotor-coop-engine/extern/glad/include -I/home/user/kotor-coop-engine/extern/dearimgui
+  OBJECT_DIR = fuzz/CMakeFiles/fuzz_net.dir
+  OBJECT_FILE_DIR = fuzz/CMakeFiles/fuzz_net.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target fuzz_net
+
+
+#############################################
+# Link the executable fuzz/fuzz_net
+
+build fuzz/fuzz_net: CXX_EXECUTABLE_LINKER__fuzz_net_RelWithDebInfo fuzz/CMakeFiles/fuzz_net.dir/fuzz_net.cpp.o | lib/libnet.a lib/libsystem.a /usr/lib/x86_64-linux-gnu/libboost_json.so.1.83.0 /usr/lib/x86_64-linux-gnu/libboost_container.so.1.83.0 || lib/libnet.a lib/libsystem.a
+  FLAGS = -O1 -g1
+  LINK_FLAGS = -fuse-ld=lld    -fsanitize=address,undefined
+  LINK_LIBRARIES = lib/libnet.a  lib/libsystem.a  /usr/lib/x86_64-linux-gnu/libboost_json.so.1.83.0  -fsanitize=fuzzer  -lSDL3  -L/opt/sdl3/lib  -Wl,-rpath,/opt/sdl3/lib  -Wl,--enable-new-dtags  -lSDL3  /usr/lib/x86_64-linux-gnu/libboost_container.so.1.83.0
+  OBJECT_DIR = fuzz/CMakeFiles/fuzz_net.dir
+  POST_BUILD = :
+  PRE_LINK = :
+  TARGET_FILE = fuzz/fuzz_net
+  TARGET_PDB = fuzz_net.dbg
+
+# =============================================================================
+# Object build statements for EXECUTABLE target fuzz_netseed
+
+
+#############################################
+# Order-only phony target for fuzz_netseed
+
+build cmake_object_order_depends_target_fuzz_netseed: phony || cmake_object_order_depends_target_net cmake_object_order_depends_target_system
+
+build fuzz/CMakeFiles/fuzz_netseed.dir/netseed.cpp.o: CXX_COMPILER__fuzz_netseed_unscanned_RelWithDebInfo /home/user/kotor-coop-engine/fuzz/netseed.cpp || cmake_object_order_depends_target_fuzz_netseed
+  DEFINES = -DBOOST_BIND_GLOBAL_PLACEHOLDERS -DBOOST_CONTAINER_DYN_LINK -DBOOST_CONTAINER_NO_LIB -DBOOST_JSON_DYN_LINK -DBOOST_JSON_NO_LIB -DGLM_ENABLE_EXPERIMENTAL
+  DEP_FILE = fuzz/CMakeFiles/fuzz_netseed.dir/netseed.cpp.o.d
+  FLAGS = -O1 -g1 -std=gnu++17 -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g1 -include /home/user/kotor-coop-engine/src/pch.h
+  INCLUDES = -I/opt/sdl3/include -I/home/user/kotor-coop-engine/extern/glm -I/home/user/kotor-coop-engine/include -I/home/user/kotor-coop-engine/extern/glad/include -I/home/user/kotor-coop-engine/extern/dearimgui
+  OBJECT_DIR = fuzz/CMakeFiles/fuzz_netseed.dir
+  OBJECT_FILE_DIR = fuzz/CMakeFiles/fuzz_netseed.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target fuzz_netseed
+
+
+#############################################
+# Link the executable fuzz/fuzz_netseed
+
+build fuzz/fuzz_netseed: CXX_EXECUTABLE_LINKER__fuzz_netseed_RelWithDebInfo fuzz/CMakeFiles/fuzz_netseed.dir/netseed.cpp.o | lib/libnet.a lib/libsystem.a /usr/lib/x86_64-linux-gnu/libboost_json.so.1.83.0 /usr/lib/x86_64-linux-gnu/libboost_container.so.1.83.0 || lib/libnet.a lib/libsystem.a
+  FLAGS = -O1 -g1
+  LINK_FLAGS = -fuse-ld=lld    -fsanitize=address,undefined
+  LINK_LIBRARIES = lib/libnet.a  lib/libsystem.a  /usr/lib/x86_64-linux-gnu/libboost_json.so.1.83.0  -lSDL3  -L/opt/sdl3/lib  -Wl,-rpath,/opt/sdl3/lib  -Wl,--enable-new-dtags  -lSDL3  /usr/lib/x86_64-linux-gnu/libboost_container.so.1.83.0
+  OBJECT_DIR = fuzz/CMakeFiles/fuzz_netseed.dir
+  POST_BUILD = :
+  PRE_LINK = :
+  TARGET_FILE = fuzz/fuzz_netseed
+  TARGET_PDB = fuzz_netseed.dbg
+
 
 #############################################
 # Utility command for edit_cache
@@ -6545,6 +6615,10 @@ build fuzz_mdl: phony fuzz/fuzz_mdl
 
 build fuzz_ncs: phony fuzz/fuzz_ncs
 
+build fuzz_net: phony fuzz/fuzz_net
+
+build fuzz_netseed: phony fuzz/fuzz_netseed
+
 build fuzz_rim: phony fuzz/fuzz_rim
 
 build fuzz_seedgen: phony fuzz/fuzz_seedgen
@@ -6630,7 +6704,7 @@ build all: phony src/libs/system/all src/libs/resource/all src/libs/graphics/all
 #############################################
 # Folder: /home/user/kotor-coop-engine/build-fuzz/fuzz
 
-build fuzz/all: phony fuzz/fuzz_key fuzz/fuzz_bif fuzz/fuzz_erf fuzz/fuzz_rim fuzz/fuzz_gff fuzz/fuzz_2da fuzz/fuzz_tlk fuzz/fuzz_ssf fuzz/fuzz_lip fuzz/fuzz_lyt fuzz/fuzz_vis fuzz/fuzz_mdl fuzz/fuzz_tpc fuzz/fuzz_tga fuzz/fuzz_txi fuzz/fuzz_bwm fuzz/fuzz_ncs fuzz/fuzz_seedgen
+build fuzz/all: phony fuzz/fuzz_key fuzz/fuzz_bif fuzz/fuzz_erf fuzz/fuzz_rim fuzz/fuzz_gff fuzz/fuzz_2da fuzz/fuzz_tlk fuzz/fuzz_ssf fuzz/fuzz_lip fuzz/fuzz_lyt fuzz/fuzz_vis fuzz/fuzz_mdl fuzz/fuzz_tpc fuzz/fuzz_tga fuzz/fuzz_txi fuzz/fuzz_bwm fuzz/fuzz_ncs fuzz/fuzz_seedgen fuzz/fuzz_net fuzz/fuzz_netseed
 
 # =============================================================================
 

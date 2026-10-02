@@ -518,3 +518,28 @@ TEST(NetRoundTrip, guest_roster_offer) {
         expectRoundTrip(o, "offer");
     }
 }
+
+#include "reone/net/joincode.h"
+
+// Found by fuzzing: base64Decode accepted text whose padding bits were not zero
+// ("QR==" for the byte 'A'), although it is documented as accepting only the
+// canonical encoding, so two texts named the same bytes.
+TEST(NetRoundTrip, base64_decoding_is_canonical) {
+    std::vector<uint8_t> out;
+    ASSERT_TRUE(base64Decode("QQ==", out));
+    EXPECT_EQ((std::vector<uint8_t> {'A'}), out);
+    EXPECT_FALSE(base64Decode("QR==", out)) << "non-zero padding bits after one byte";
+    ASSERT_TRUE(base64Decode("QUI=", out));
+    EXPECT_EQ((std::vector<uint8_t> {'A', 'B'}), out);
+    EXPECT_FALSE(base64Decode("QUJ=", out)) << "non-zero padding bits after two bytes";
+
+    for (size_t length = 0; length < 12; ++length) {
+        std::vector<uint8_t> bytes(length);
+        for (size_t i = 0; i < length; ++i) {
+            bytes[i] = static_cast<uint8_t>(i * 37 + 11);
+        }
+        auto text = base64Encode(bytes.data(), bytes.size());
+        ASSERT_TRUE(base64Decode(text, out)) << length;
+        EXPECT_EQ(bytes, out) << length;
+    }
+}

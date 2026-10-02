@@ -173,6 +173,11 @@ bool base64Decode(std::string_view text, std::vector<uint8_t> &out) {
                 }
             }
         }
+        // Padding stands in for bits that must be zero; otherwise two different
+        // texts would decode to the same bytes (not canonical).
+        if ((padding == 2 && (v[1] & 0x0f) != 0) || (padding == 1 && (v[2] & 0x03) != 0)) {
+            return false;
+        }
         uint32_t n = (v[0] << 18) | (v[1] << 12) | (v[2] << 6) | v[3];
         out.push_back(static_cast<uint8_t>(n >> 16));
         if (padding < 2) {
