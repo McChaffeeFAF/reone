@@ -157,11 +157,17 @@ std::unique_ptr<Options> OptionsParser::parse() {
 
     options_description descCmdLine {"Usage"};
     descCmdLine.add(descCommon);
+    // Command line only: reone.cfg is read with descCommon, which has no help.
+    descCmdLine.add_options()("help,h", "print this list of options and exit");
 
     // Parse command line and configuration file
 
     variables_map vars;
     store(parse_command_line(_argc, _argv, descCmdLine), vars);
+    if (vars.count("help") > 0) {
+        std::cout << descCmdLine << std::endl;
+        throw HelpRequested();
+    }
     if (std::filesystem::exists(kConfigFilename)) {
         store(parse_config_file<char>(kConfigFilename, descCommon, true), vars);
     }

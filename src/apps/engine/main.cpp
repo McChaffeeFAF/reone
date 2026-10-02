@@ -67,6 +67,8 @@ int main(int argc, char **argv) {
     OptionsParser optionsParser {argc, argv};
     try {
         options = optionsParser.parse();
+    } catch (const HelpRequested &) {
+        return 0;
     } catch (const std::exception &ex) {
         std::cerr << "Error parsing options: " << ex.what() << std::endl;
         return 1;
