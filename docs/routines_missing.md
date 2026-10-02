@@ -6,9 +6,9 @@ Routines the engine registers but does not implement: calling one logs
 regenerate it after changing a routine. A routine is missing when its function
 body throws `RoutineNotImplementedException`.
 
-## KotOR 1: 107 of 772 registered routines missing
+## KotOR 1: 93 of 772 registered routines missing
 
-Before tranche 1: 138 of 772 missing. Now: 107.
+Before tranche 1: 138 of 772 missing. Before tranche 2: 107. Now: 93.
 
 ### KotOR 1: math/string/utility (4)
 
@@ -19,7 +19,7 @@ Before tranche 1: 138 of 772 missing. Now: 107.
 | 179 | `GetMatchedSubstringsCount` | `int GetMatchedSubstringsCount()` | needs research: depends on TestStringAgainstPattern |
 | 249 | `RandomName` | `string RandomName()` | needs research: the name tables it draws from are not documented |
 
-### KotOR 1: object queries (47)
+### KotOR 1: object queries (46)
 
 | # | routine | signature | status |
 |---|---|---|---|
@@ -54,7 +54,6 @@ Before tranche 1: 138 of 772 missing. Now: 107.
 | 411 | `GetStartingLocation` | `location GetStartingLocation()` | needs research: which entry point counts as the module's starting location is not documented |
 | 422 | `GetIsWeaponEffective` | `int GetIsWeaponEffective(object, int)` | missing |
 | 438 | `GetSpellCastItem` | `object GetSpellCastItem()` | missing |
-| 464 | `GetMaxStealthXP` | `int GetMaxStealthXP()` | missing |
 | 491 | `GetFortitudeSavingThrow` | `int GetFortitudeSavingThrow(object)` | missing |
 | 492 | `GetWillSavingThrow` | `int GetWillSavingThrow(object)` | missing |
 | 493 | `GetReflexSavingThrow` | `int GetReflexSavingThrow(object)` | missing |
@@ -64,57 +63,39 @@ Before tranche 1: 138 of 772 missing. Now: 107.
 | 543 | `GetHasFeatEffect` | `int GetHasFeatEffect(int, object)` | missing |
 | 544 | `SetPlaceableIllumination` | `void SetPlaceableIllumination(object, int)` | missing |
 | 545 | `GetPlaceableIllumination` | `int GetPlaceableIllumination(object)` | missing |
-| 546 | `GetIsPlaceableObjectActionPossible` | `int GetIsPlaceableObjectActionPossible(object, int)` | missing |
+| 546 | `GetIsPlaceableObjectActionPossible` | `int GetIsPlaceableObjectActionPossible(object, int)` | needs research: the PLACEABLE_ACTION_* values and their effects are not documented |
 | 570 | `GetHasInventory` | `int GetHasInventory(object)` | needs research: which object types count as having an inventory is not documented |
 | 727 | `GetFirstAttacker` | `object GetFirstAttacker(object)` | missing |
 | 728 | `GetNextAttacker` | `object GetNextAttacker(object)` | missing |
 | 731 | `SetForcePowerUnsuccessful` | `void SetForcePowerUnsuccessful(int, object)` | missing |
 | 750 | `SetGoodEvilValue` | `void SetGoodEvilValue(object, int)` | missing |
 
-### KotOR 1: effects (5)
-
-| # | routine | signature | status |
-|---|---|---|---|
-| 89 | `GetEffectDurationType` | `int GetEffectDurationType(effect)` | missing |
-| 90 | `GetEffectSubType` | `int GetEffectSubType(effect)` | missing |
-| 112 | `MagicalEffect` | `effect MagicalEffect(effect)` | missing |
-| 113 | `SupernaturalEffect` | `effect SupernaturalEffect(effect)` | missing |
-| 114 | `ExtraordinaryEffect` | `effect ExtraordinaryEffect(effect)` | missing |
-
 ### KotOR 1: actions (1)
 
 | # | routine | signature | status |
 |---|---|---|---|
-| 547 | `DoPlaceableObjectAction` | `void DoPlaceableObjectAction(object, int)` | missing |
+| 547 | `DoPlaceableObjectAction` | `void DoPlaceableObjectAction(object, int)` | needs research: the PLACEABLE_ACTION_* values and their effects are not documented |
 
-### KotOR 1: party/global state (25)
+### KotOR 1: party/global state (17)
 
 | # | routine | signature | status |
 |---|---|---|---|
-| 181 | `GetFactionWeakestMember` | `object GetFactionWeakestMember(object, int)` | missing |
-| 182 | `GetFactionStrongestMember` | `object GetFactionStrongestMember(object, int)` | missing |
-| 183 | `GetFactionMostDamagedMember` | `object GetFactionMostDamagedMember(object, int)` | missing |
-| 184 | `GetFactionLeastDamagedMember` | `object GetFactionLeastDamagedMember(object, int)` | missing |
-| 185 | `GetFactionGold` | `int GetFactionGold(object)` | missing |
-| 187 | `GetFactionAverageGoodEvilAlignment` | `int GetFactionAverageGoodEvilAlignment(object)` | missing |
-| 189 | `GetFactionAverageLevel` | `int GetFactionAverageLevel(object)` | missing |
-| 190 | `GetFactionAverageXP` | `int GetFactionAverageXP(object)` | missing |
-| 191 | `GetFactionMostFrequentClass` | `int GetFactionMostFrequentClass(object)` | missing |
-| 192 | `GetFactionWorstAC` | `object GetFactionWorstAC(object, int)` | missing |
-| 193 | `GetFactionBestAC` | `object GetFactionBestAC(object, int)` | missing |
-| 208 | `GetReputation` | `int GetReputation(object, object)` | missing |
+| 181 | `GetFactionWeakestMember` | `object GetFactionWeakestMember(object, int)` | needs research: what makes a member the weakest (challenge rating, level, hit points) is not documented |
+| 182 | `GetFactionStrongestMember` | `object GetFactionStrongestMember(object, int)` | needs research: what makes a member the strongest (challenge rating, level, hit points) is not documented |
+| 183 | `GetFactionMostDamagedMember` | `object GetFactionMostDamagedMember(object, int)` | needs research: whether damage is absolute or a fraction of maximum hit points is not documented |
+| 184 | `GetFactionLeastDamagedMember` | `object GetFactionLeastDamagedMember(object, int)` | needs research: whether damage is absolute or a fraction of maximum hit points is not documented |
+| 185 | `GetFactionGold` | `int GetFactionGold(object)` | needs research: whose gold a non-player faction has is not documented |
+| 191 | `GetFactionMostFrequentClass` | `int GetFactionMostFrequentClass(object)` | needs research: how ties between classes resolve is not documented |
+| 192 | `GetFactionWorstAC` | `object GetFactionWorstAC(object, int)` | needs research: depends on GetAC, which is not implemented, and on how ties resolve |
+| 193 | `GetFactionBestAC` | `object GetFactionBestAC(object, int)` | needs research: depends on GetAC, which is not implemented, and on how ties resolve |
 | 311 | `GetGoldPieceValue` | `int GetGoldPieceValue(object)` | missing |
-| 380 | `GetFirstFactionMember` | `object GetFirstFactionMember(object, int)` | missing |
-| 381 | `GetNextFactionMember` | `object GetNextFactionMember(object, int)` | missing |
-| 498 | `GetStealthXPDecrement` | `int GetStealthXPDecrement()` | missing |
-| 499 | `SetStealthXPDecrement` | `void SetStealthXPDecrement(int)` | missing |
-| 542 | `GetPCLevellingUp` | `object GetPCLevellingUp()` | missing |
-| 562 | `GetFactionLeader` | `object GetFactionLeader(object)` | missing |
-| 669 | `AddJournalWorldEntry` | `void AddJournalWorldEntry(int, string, string)` | missing |
-| 670 | `AddJournalWorldEntryStrref` | `void AddJournalWorldEntryStrref(int, int)` | missing |
-| 672 | `DeleteJournalWorldAllEntries` | `void DeleteJournalWorldAllEntries()` | missing |
-| 673 | `DeleteJournalWorldEntry` | `void DeleteJournalWorldEntry(int)` | missing |
-| 674 | `DeleteJournalWorldEntryStrref` | `void DeleteJournalWorldEntryStrref(int)` | missing |
+| 542 | `GetPCLevellingUp` | `object GetPCLevellingUp()` | needs research: which creature counts as levelling up outside the level-up screen is not documented |
+| 562 | `GetFactionLeader` | `object GetFactionLeader(object)` | needs research: which member leads a non-player faction is not documented |
+| 669 | `AddJournalWorldEntry` | `void AddJournalWorldEntry(int, string, string)` | needs research: the journal keeps no world-entry model (separate from quest entries) to add to |
+| 670 | `AddJournalWorldEntryStrref` | `void AddJournalWorldEntryStrref(int, int)` | needs research: the journal keeps no world-entry model (separate from quest entries) to add to |
+| 672 | `DeleteJournalWorldAllEntries` | `void DeleteJournalWorldAllEntries()` | needs research: the journal keeps no world-entry model (separate from quest entries) to delete from |
+| 673 | `DeleteJournalWorldEntry` | `void DeleteJournalWorldEntry(int)` | needs research: the journal keeps no world-entry model (separate from quest entries) to delete from |
+| 674 | `DeleteJournalWorldEntryStrref` | `void DeleteJournalWorldEntryStrref(int)` | needs research: the journal keeps no world-entry model (separate from quest entries) to delete from |
 | 678 | `SetJournalQuestEntryPicture` | `void SetJournalQuestEntryPicture(string, object, int, int, int)` | missing |
 
 ### KotOR 1: GUI/presentation (12)
@@ -152,9 +133,9 @@ Before tranche 1: 138 of 772 missing. Now: 107.
 | 560 | `WriteTimestampedLogEntry` | `void WriteTimestampedLogEntry(string)` | missing |
 | 763 | `SuppressStatusSummaryEntry` | `void SuppressStatusSummaryEntry(int)` | missing |
 
-## KotOR 2 (TSL): 172 of 877 registered routines missing
+## KotOR 2 (TSL): 158 of 877 registered routines missing
 
-Before tranche 1: 203 of 877 missing. Now: 172.
+Before tranche 1: 203 of 877 missing. Before tranche 2: 172. Now: 158.
 
 ### KotOR 2 (TSL): math/string/utility (4)
 
@@ -165,7 +146,7 @@ Before tranche 1: 203 of 877 missing. Now: 172.
 | 179 | `GetMatchedSubstringsCount` | `int GetMatchedSubstringsCount()` | needs research: depends on TestStringAgainstPattern |
 | 249 | `RandomName` | `string RandomName()` | needs research: the name tables it draws from are not documented |
 
-### KotOR 2 (TSL): object queries (79)
+### KotOR 2 (TSL): object queries (78)
 
 | # | routine | signature | status |
 |---|---|---|---|
@@ -200,7 +181,6 @@ Before tranche 1: 203 of 877 missing. Now: 172.
 | 411 | `GetStartingLocation` | `location GetStartingLocation()` | needs research: which entry point counts as the module's starting location is not documented |
 | 422 | `GetIsWeaponEffective` | `int GetIsWeaponEffective(object, int)` | missing |
 | 438 | `GetSpellCastItem` | `object GetSpellCastItem()` | missing |
-| 464 | `GetMaxStealthXP` | `int GetMaxStealthXP()` | missing |
 | 491 | `GetFortitudeSavingThrow` | `int GetFortitudeSavingThrow(object)` | missing |
 | 492 | `GetWillSavingThrow` | `int GetWillSavingThrow(object)` | missing |
 | 493 | `GetReflexSavingThrow` | `int GetReflexSavingThrow(object)` | missing |
@@ -210,7 +190,7 @@ Before tranche 1: 203 of 877 missing. Now: 172.
 | 543 | `GetHasFeatEffect` | `int GetHasFeatEffect(int, object)` | missing |
 | 544 | `SetPlaceableIllumination` | `void SetPlaceableIllumination(object, int)` | missing |
 | 545 | `GetPlaceableIllumination` | `int GetPlaceableIllumination(object)` | missing |
-| 546 | `GetIsPlaceableObjectActionPossible` | `int GetIsPlaceableObjectActionPossible(object, int)` | missing |
+| 546 | `GetIsPlaceableObjectActionPossible` | `int GetIsPlaceableObjectActionPossible(object, int)` | needs research: the PLACEABLE_ACTION_* values and their effects are not documented |
 | 570 | `GetHasInventory` | `int GetHasInventory(object)` | needs research: which object types count as having an inventory is not documented |
 | 727 | `GetFirstAttacker` | `object GetFirstAttacker(object)` | missing |
 | 728 | `GetNextAttacker` | `object GetNextAttacker(object)` | missing |
@@ -249,53 +229,40 @@ Before tranche 1: 203 of 877 missing. Now: 172.
 | 872 | `GetCombatActionsPending` | `int GetCombatActionsPending(object)` | missing |
 | 875 | `GetIsPlayerMadeCharacter` | `int GetIsPlayerMadeCharacter(object)` | missing |
 
-### KotOR 2 (TSL): effects (7)
+### KotOR 2 (TSL): effects (2)
 
 | # | routine | signature | status |
 |---|---|---|---|
-| 89 | `GetEffectDurationType` | `int GetEffectDurationType(effect)` | missing |
-| 90 | `GetEffectSubType` | `int GetEffectSubType(effect)` | missing |
-| 112 | `MagicalEffect` | `effect MagicalEffect(effect)` | missing |
-| 113 | `SupernaturalEffect` | `effect SupernaturalEffect(effect)` | missing |
-| 114 | `ExtraordinaryEffect` | `effect ExtraordinaryEffect(effect)` | missing |
-| 867 | `RemoveEffectByID` | `void RemoveEffectByID(object, int)` | missing |
-| 868 | `RemoveEffectByExactMatch` | `void RemoveEffectByExactMatch(object, effect)` | missing |
+| 867 | `RemoveEffectByID` | `void RemoveEffectByID(object, int)` | needs research: how a script obtains an effect id is not documented |
+| 868 | `RemoveEffectByExactMatch` | `void RemoveEffectByExactMatch(object, effect)` | needs research: what counts as an exact match between two effect values is not documented |
 
 ### KotOR 2 (TSL): actions (2)
 
 | # | routine | signature | status |
 |---|---|---|---|
-| 547 | `DoPlaceableObjectAction` | `void DoPlaceableObjectAction(object, int)` | missing |
+| 547 | `DoPlaceableObjectAction` | `void DoPlaceableObjectAction(object, int)` | needs research: the PLACEABLE_ACTION_* values and their effects are not documented |
 | 855 | `UnlockAllSongs` | `void UnlockAllSongs()` | missing |
 
-### KotOR 2 (TSL): party/global state (27)
+### KotOR 2 (TSL): party/global state (19)
 
 | # | routine | signature | status |
 |---|---|---|---|
-| 181 | `GetFactionWeakestMember` | `object GetFactionWeakestMember(object, int)` | missing |
-| 182 | `GetFactionStrongestMember` | `object GetFactionStrongestMember(object, int)` | missing |
-| 183 | `GetFactionMostDamagedMember` | `object GetFactionMostDamagedMember(object, int)` | missing |
-| 184 | `GetFactionLeastDamagedMember` | `object GetFactionLeastDamagedMember(object, int)` | missing |
-| 185 | `GetFactionGold` | `int GetFactionGold(object)` | missing |
-| 187 | `GetFactionAverageGoodEvilAlignment` | `int GetFactionAverageGoodEvilAlignment(object)` | missing |
-| 189 | `GetFactionAverageLevel` | `int GetFactionAverageLevel(object)` | missing |
-| 190 | `GetFactionAverageXP` | `int GetFactionAverageXP(object)` | missing |
-| 191 | `GetFactionMostFrequentClass` | `int GetFactionMostFrequentClass(object)` | missing |
-| 192 | `GetFactionWorstAC` | `object GetFactionWorstAC(object, int)` | missing |
-| 193 | `GetFactionBestAC` | `object GetFactionBestAC(object, int)` | missing |
-| 208 | `GetReputation` | `int GetReputation(object, object)` | missing |
+| 181 | `GetFactionWeakestMember` | `object GetFactionWeakestMember(object, int)` | needs research: what makes a member the weakest (challenge rating, level, hit points) is not documented |
+| 182 | `GetFactionStrongestMember` | `object GetFactionStrongestMember(object, int)` | needs research: what makes a member the strongest (challenge rating, level, hit points) is not documented |
+| 183 | `GetFactionMostDamagedMember` | `object GetFactionMostDamagedMember(object, int)` | needs research: whether damage is absolute or a fraction of maximum hit points is not documented |
+| 184 | `GetFactionLeastDamagedMember` | `object GetFactionLeastDamagedMember(object, int)` | needs research: whether damage is absolute or a fraction of maximum hit points is not documented |
+| 185 | `GetFactionGold` | `int GetFactionGold(object)` | needs research: whose gold a non-player faction has is not documented |
+| 191 | `GetFactionMostFrequentClass` | `int GetFactionMostFrequentClass(object)` | needs research: how ties between classes resolve is not documented |
+| 192 | `GetFactionWorstAC` | `object GetFactionWorstAC(object, int)` | needs research: depends on GetAC, which is not implemented, and on how ties resolve |
+| 193 | `GetFactionBestAC` | `object GetFactionBestAC(object, int)` | needs research: depends on GetAC, which is not implemented, and on how ties resolve |
 | 311 | `GetGoldPieceValue` | `int GetGoldPieceValue(object)` | missing |
-| 380 | `GetFirstFactionMember` | `object GetFirstFactionMember(object, int)` | missing |
-| 381 | `GetNextFactionMember` | `object GetNextFactionMember(object, int)` | missing |
-| 498 | `GetStealthXPDecrement` | `int GetStealthXPDecrement()` | missing |
-| 499 | `SetStealthXPDecrement` | `void SetStealthXPDecrement(int)` | missing |
-| 542 | `GetPCLevellingUp` | `object GetPCLevellingUp()` | missing |
-| 562 | `GetFactionLeader` | `object GetFactionLeader(object)` | missing |
-| 669 | `AddJournalWorldEntry` | `void AddJournalWorldEntry(int, string, string)` | missing |
-| 670 | `AddJournalWorldEntryStrref` | `void AddJournalWorldEntryStrref(int, int)` | missing |
-| 672 | `DeleteJournalWorldAllEntries` | `void DeleteJournalWorldAllEntries()` | missing |
-| 673 | `DeleteJournalWorldEntry` | `void DeleteJournalWorldEntry(int)` | missing |
-| 674 | `DeleteJournalWorldEntryStrref` | `void DeleteJournalWorldEntryStrref(int)` | missing |
+| 542 | `GetPCLevellingUp` | `object GetPCLevellingUp()` | needs research: which creature counts as levelling up outside the level-up screen is not documented |
+| 562 | `GetFactionLeader` | `object GetFactionLeader(object)` | needs research: which member leads a non-player faction is not documented |
+| 669 | `AddJournalWorldEntry` | `void AddJournalWorldEntry(int, string, string)` | needs research: the journal keeps no world-entry model (separate from quest entries) to add to |
+| 670 | `AddJournalWorldEntryStrref` | `void AddJournalWorldEntryStrref(int, int)` | needs research: the journal keeps no world-entry model (separate from quest entries) to add to |
+| 672 | `DeleteJournalWorldAllEntries` | `void DeleteJournalWorldAllEntries()` | needs research: the journal keeps no world-entry model (separate from quest entries) to delete from |
+| 673 | `DeleteJournalWorldEntry` | `void DeleteJournalWorldEntry(int)` | needs research: the journal keeps no world-entry model (separate from quest entries) to delete from |
+| 674 | `DeleteJournalWorldEntryStrref` | `void DeleteJournalWorldEntryStrref(int)` | needs research: the journal keeps no world-entry model (separate from quest entries) to delete from |
 | 678 | `SetJournalQuestEntryPicture` | `void SetJournalQuestEntryPicture(string, object, int, int, int)` | missing |
 | 833 | `AdjustCreatureAttributes` | `void AdjustCreatureAttributes(object, int, int)` | missing |
 | 869 | `AdjustCreatureSkills` | `void AdjustCreatureSkills(object, int, int)` | missing |
@@ -374,6 +341,26 @@ Pure functions and queries whose behaviour is documented. Each has tests in
 `test/game/routines1.cpp`, run against K1 and K2.
 
 `fabs`, `cos`, `sin`, `tan`, `acos`, `asin`, `atan`, `log`, `pow`, `sqrt`, `GetStringUpperCase`, `GetStringLowerCase`, `StringToFloat`, `VectorMagnitude`, `VectorToAngle`, `FeetToMeters`, `YardsToMeters`, `TurnsToSeconds`, `GetDistanceBetweenLocations`, `GetDistanceBetweenLocations2D`, `GetLockKeyRequired`, `GetLockKeyTag`, `GetLockLockable`, `GetLockUnlockDC`, `GetLockLockDC`, `GetIdentified`, `SetIdentified`, `PrintFloat`, `PrintInteger`, `PrintObject`, `PrintVector`
+
+## Done: tranche 2
+
+Effect subtype and duration queries, stealth XP, and faction queries. Each has tests in
+`test/game/routines2.cpp`, run against K1 and K2.
+
+`GetEffectDurationType`, `GetEffectSubType`, `MagicalEffect`, `SupernaturalEffect`, `ExtraordinaryEffect`, `GetMaxStealthXP`, `GetStealthXPDecrement`, `SetStealthXPDecrement`, `GetReputation`, `GetFirstFactionMember`, `GetNextFactionMember`, `GetFactionAverageLevel`, `GetFactionAverageXP`, `GetFactionAverageGoodEvilAlignment`
+
+Behaviour chosen where the documentation is silent (see the tests):
+
+- An effect value starts out magical (subtype 8) and instant until it is applied. `MagicalEffect`,
+  `SupernaturalEffect` and `ExtraordinaryEffect` mark the value in place and return the same value,
+  so every script variable holding it sees the new subtype.
+- `GetEffectDurationType` and `GetEffectSubType` look an applied effect up among the objects of
+  the current area; an effect applied elsewhere reads as unapplied.
+- A faction's members are the creatures of the current area sharing its faction, dead ones
+  included, in area order. `bPCOnly` (the default) keeps the player and party members.
+  The averages are whole numbers (integer division) over all members, -1 for an invalid faction.
+- `GetReputation` answers like `GetFactionAverageReputation`: -1 for an invalid source, 0 for an
+  invalid target, otherwise the source faction's regard for the target's faction, clamped to 0..100.
 
 ## Notes for later tranches
 
