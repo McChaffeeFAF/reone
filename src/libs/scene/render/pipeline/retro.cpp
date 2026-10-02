@@ -35,6 +35,11 @@ namespace reone {
 
 namespace scene {
 
+// Soft particles: a particle fades over the last 0.4 m before the surface
+// behind it, so a flat sprite no longer shows a hard line where it cuts
+// into a floor or wall.
+static constexpr float kSoftParticleFade = 0.4f;
+
 void RetroRenderPipeline::init() {
     checkThat(!_inited, "Pipeline already initialized");
     checkMainThread();
@@ -46,6 +51,8 @@ void RetroRenderPipeline::init() {
 }
 
 void RetroRenderPipeline::initRenderTargets() {
+    // Tone mapping keeps the scene in half floats until the curve.
+    const PixelFormat sceneFormat = hdrSceneTargets(_options) ? PixelFormat::RGBA16F : PixelFormat::RGBA8;
     // Shadows framebuffer
 
     _targets.dirLightShadowsDepth = std::make_shared<Texture>(
@@ -76,7 +83,7 @@ void RetroRenderPipeline::initRenderTargets() {
         "retro_opaque_color",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.opaqueColor->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA8);
+    _targets.opaqueColor->clear(_targetSize.x, _targetSize.y, sceneFormat);
     _targets.opaqueColor->init();
 
     _targets.opaqueHilights = std::make_unique<Texture>(
@@ -91,7 +98,7 @@ void RetroRenderPipeline::initRenderTargets() {
     _targets.opaqueDepth->init();
 
     _targets.opaque = std::make_unique<Framebuffer>();
-    if (_options.taa || _options.gtao) {
+    if (sceneDepthTextureNeeded(_options)) {
         // Enhanced effects read the opaque depth: a texture in place of the
         // renderbuffer, the same format, so the depth blits stay valid.
         _targets.opaqueDepthTexture = std::make_shared<Texture>(
@@ -138,14 +145,14 @@ void RetroRenderPipeline::initRenderTargets() {
         "retro_ping_color",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.pingColor->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA8);
+    _targets.pingColor->clear(_targetSize.x, _targetSize.y, sceneFormat);
     _targets.pingColor->init();
 
     _targets.pongColor = std::make_unique<Texture>(
         "retro_pong_color",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.pongColor->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA8);
+    _targets.pongColor->clear(_targetSize.x, _targetSize.y, sceneFormat);
     _targets.pongColor->init();
 
     _targets.pingPongDepth = std::make_unique<Renderbuffer>();
@@ -166,7 +173,7 @@ void RetroRenderPipeline::initRenderTargets() {
         "retro_output_color",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.outputColor->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA8);
+    _targets.outputColor->clear(_targetSize.x, _targetSize.y, sceneFormat);
     _targets.outputColor->init();
 
     _targets.outputDepth = std::make_unique<Renderbuffer>();
@@ -234,6 +241,14 @@ Texture &RetroRenderPipeline::render() {
             _context.blitFramebuffer(*_targets.ping, *_targets.opaque, screenRect, screenRect, 0, 0);
         }
 
+        // One bounce of light from nearby surfaces, after AO and before the
+        // glow and the transparent geometry.
+        if (_options.ssgi && _gi.texture && _targets.opaqueDepthTexture) {
+            gputimer::Scope timer("ssgi");
+            applySSGI(*_targets.opaqueColor, *_targets.opaqueDepthTexture, *_targets.ping);
+            _context.blitFramebuffer(*_targets.ping, *_targets.opaque, screenRect, screenRect, 0, 0);
+        }
+
         // Lightsaber blades also light the glow buffer, which is blurred
         // below and added under the transparent geometry: retail's
         // frame-buffer glow around a blade (eval/spec/p2_combat.md, item 10).
@@ -283,6 +298,15 @@ Texture &RetroRenderPipeline::render() {
                 FramebufferBlitFlags::depth);
             _context.bindDrawFramebuffer(*_targets.transparent, {0, 1});
             _context.clearColor({0.0f, 0.0f, 0.0f, 1.0f});
+            // Soft particles read the opaque depth (a texture of its own,
+            // not an attachment of the transparent target).
+            bool softParticles = _options.softParticles && _targets.opaqueDepthTexture;
+            if (softParticles) {
+                _context.bindTexture(*_targets.opaqueDepthTexture, TextureUnits::gBufDepth);
+            }
+            _uniforms.setGlobals([softParticles](auto &globals) {
+                globals.particleParams = glm::vec4(softParticles ? kSoftParticleFade : 0.0f, 0.0f, 0.0f, 0.0f);
+            });
             _context.withBlendMode(BlendMode::OIT_Transparent, [this, &pass]() {
                 _context.withDepthMask(false, [this, &pass]() {
                     _passCallbacks.at(RenderPassName::TransparentGeometry)(pass);
@@ -303,9 +327,29 @@ Texture &RetroRenderPipeline::render() {
         _meshRegistry.get(MeshName::quadNDC).draw(_statistic);
         gputimer::end("composite");
 
+        // Volumetric light over the composed frame, before bloom and tone
+        // mapping, so its glow blooms and rolls off with the rest.
+        if (_options.volumetrics && _volume.texture && _targets.opaqueDepthTexture) {
+            gputimer::Scope timer("volumetrics");
+            if (dirLightShadows) {
+                _context.bindTexture(*_targets.dirLightShadowsDepth, TextureUnits::shadowMapArray);
+            } else if (pointLightShadows) {
+                _context.bindTexture(*_targets.pointLightShadowsDepth, TextureUnits::shadowMapCube);
+            }
+            int shadowType = dirLightShadows ? 1 : (pointLightShadows ? 2 : 0);
+            applyVolumetrics(*_targets.outputColor, *_targets.opaqueDepthTexture, shadowType, *_targets.ping);
+            _context.blitFramebuffer(*_targets.ping, *_targets.output, screenRect, screenRect, 0, 0);
+        }
+
         if (_options.bloom && !_bloom.down.empty()) {
             gputimer::Scope timer("bloom");
             applyBloom(*_targets.outputColor, *_targets.opaqueHilights, *_targets.transparentRevealage, *_targets.ping);
+            _context.blitFramebuffer(*_targets.ping, *_targets.output, screenRect, screenRect, 0, 0);
+        }
+
+        if (hdrSceneTargets(_options) && _tone.adapted[0].texture) {
+            gputimer::Scope timer("tonemap");
+            applyToneMapping(*_targets.outputColor, *_targets.ping);
             _context.blitFramebuffer(*_targets.ping, *_targets.output, screenRect, screenRect, 0, 0);
         }
 

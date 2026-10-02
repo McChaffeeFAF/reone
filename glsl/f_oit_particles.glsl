@@ -6,6 +6,23 @@
 #include "i_oit.glsl"
 
 uniform sampler2D sMainTex;
+uniform sampler2D sGBufDepth;
+
+float linearizeDepth(float depth) {
+    float z = depth * 2.0 - 1.0;
+    return (2.0 * uClipNear * uClipFar) / (uClipFar + uClipNear - z * (uClipFar - uClipNear));
+}
+
+// Soft particles: 1 in the open, falling to 0 where the particle meets the
+// opaque surface behind it (uParticleParams.x metres; 0 disables).
+float softParticleFade() {
+    if (uParticleParams.x <= 0.0) {
+        return 1.0;
+    }
+    float scene = linearizeDepth(texelFetch(sGBufDepth, ivec2(gl_FragCoord.xy), 0).r);
+    float particle = linearizeDepth(gl_FragCoord.z);
+    return clamp((scene - particle) / uParticleParams.x, 0.0, 1.0);
+}
 
 in vec2 fragUV1;
 flat in int fragInstanceID;
@@ -37,7 +54,7 @@ void main() {
         // overlapping flares resolved to an opaque white burst.) That target
         // adds r, g and b but multiplies a (cleared to 1), so blue goes in as
         // 1 - exp(-b): the product of those terms is exp(-sum of b).
-        vec3 glow = uParticles[fragInstanceID].color.rgb * mainTexColor * mainTexSample.a * uParticles[fragInstanceID].color.a;
+        vec3 glow = uParticles[fragInstanceID].color.rgb * mainTexColor * mainTexSample.a * uParticles[fragInstanceID].color.a * softParticleFade();
         if (max(glow.r, max(glow.g, glow.b)) <= 0.0) {
             discard;
         }
@@ -51,7 +68,7 @@ void main() {
         return;
     }
     vec3 objectColor = uParticles[fragInstanceID].color.rgb * mainTexColor;
-    float objectAlpha = uParticles[fragInstanceID].color.a * mainTexAlpha;
+    float objectAlpha = uParticles[fragInstanceID].color.a * mainTexAlpha * softParticleFade();
     if (objectAlpha == 0.0) {
         discard;
     }

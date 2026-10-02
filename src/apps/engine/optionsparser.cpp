@@ -123,7 +123,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("ssr", value<bool>()->default_value(options->graphics.ssr), "enable screen-space reflections")                         //
         ("fxaa", value<bool>()->default_value(options->graphics.fxaa), "enable anti-aliasing")                                  //
         ("sharpen", value<bool>()->default_value(options->graphics.sharpen), "enable image sharpening")                         //
-        ("enhanced", value<bool>()->default_value(false), "Enhanced graphics preset: bloom, SMAA, soft shadows and GTAO; flags given with it override its values (shadowres and anisofilter are separate)") //
+        ("enhanced", value<bool>()->default_value(false), "Enhanced graphics preset: bloom, SMAA, soft shadows, GTAO, eye adaptation and soft particles; flags given with it override its values (shadowres and anisofilter are separate)") //
         ("bloom", value<bool>()->default_value(options->graphics.bloom), "enable bloom (bright parts and the glow channel)") //
         ("bloom-intensity", value<float>()->default_value(options->graphics.bloomIntensity), "bloom intensity") //
         ("smaa", value<bool>()->default_value(options->graphics.smaa), "enable SMAA anti-aliasing (over FXAA)")       //
@@ -131,6 +131,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("aa", value<std::string>()->default_value(""), "anti-aliasing: none, fxaa, smaa or taa (overrides fxaa, smaa and taa)") //
         ("softshadows", value<bool>()->default_value(options->graphics.softShadows), "enable soft shadows (PCSS)") //
         ("gtao", value<bool>()->default_value(options->graphics.gtao), "enable ground-truth ambient occlusion")       //
+        ("tonemap-op", value<std::string>()->default_value("aces"), "tone-mapping curve with --tonemap: aces or agx") //
         ("sharpen-amount", value<float>()->default_value(options->graphics.sharpenAmount), "image sharpening amount") //
         ("texquality", value<int>()->default_value(static_cast<int>(options->graphics.textureQuality)), "texture quality")      //
         ("shadowres", value<int>()->default_value(glm::log2(options->graphics.shadowResolution) - 10), "shadow map resolution, 1 << (10 + n): 1 is 2048 (default), 2 is 4096") //
@@ -148,6 +149,11 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("logsev", value<int>()->default_value(static_cast<int>(options->logging.severity)), "minimum log severity")            //
         ("logch", value<int>()->default_value(defaultLogChannels), "log channel mask")                                            //
         ("renderdiag", value<bool>()->default_value(true), "log render diagnostics (once per problem) whatever the channel mask");
+
+    // Tier 2 features: one boolean key each (graphicsFeatureToggles).
+    for (const auto &toggle : graphicsFeatureToggles()) {
+        descCommon.add_options()(toggle.name, value<bool>()->default_value(options->graphics.*toggle.field), toggle.help);
+    }
 
     options_description descCmdLine {"Usage"};
     descCmdLine.add(descCommon);
@@ -200,6 +206,9 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.softShadows = vars["softshadows"].as<bool>();
     options->graphics.gtao = vars["gtao"].as<bool>();
     options->graphics.sharpenAmount = vars["sharpen-amount"].as<float>();
+    for (const auto &toggle : graphicsFeatureToggles()) {
+        options->graphics.*toggle.field = vars[toggle.name].as<bool>();
+    }
     if (vars["enhanced"].as<bool>()) {
         // The preset, then whatever was given explicitly on top of it.
         auto explicitOptions = options->graphics;
@@ -215,6 +224,14 @@ std::unique_ptr<Options> OptionsParser::parse() {
         if (given("gtao")) options->graphics.gtao = explicitOptions.gtao;
         if (given("sharpen")) options->graphics.sharpen = explicitOptions.sharpen;
         if (given("sharpen-amount")) options->graphics.sharpenAmount = explicitOptions.sharpenAmount;
+        for (const auto &toggle : graphicsFeatureToggles()) {
+            if (given(toggle.name)) options->graphics.*toggle.field = explicitOptions.*toggle.field;
+        }
+    }
+    if (auto op = parseToneMapOperator(vars["tonemap-op"].as<std::string>())) {
+        options->graphics.tonemapOperator = *op;
+    } else {
+        throw std::invalid_argument("tonemap-op must be aces or agx");
     }
     if (auto aa = vars["aa"].as<std::string>(); !aa.empty()) {
         auto mode = parseAntiAliasing(aa);

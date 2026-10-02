@@ -54,6 +54,13 @@ constexpr GLenum kGlDebugTypePerformance = 0x8250;
 constexpr GLenum kGlDebugSeverityHigh = 0x9146;
 constexpr GLenum kGlDebugSeverityMedium = 0x9147;
 
+constexpr GLenum kGlDebugSourceApplication = 0x824A;
+
+using PushDebugGroupProc = void(GLAD_API_PTR *)(GLenum, GLuint, GLsizei, const GLchar *);
+using PopDebugGroupProc = void(GLAD_API_PTR *)();
+PushDebugGroupProc glPushDebugGroupPtr = nullptr;
+PopDebugGroupProc glPopDebugGroupPtr = nullptr;
+
 using DebugProc = void(GLAD_API_PTR *)(GLenum, GLenum, GLuint, GLenum, GLsizei, const GLchar *, const void *);
 using DebugMessageCallbackProc = void(GLAD_API_PTR *)(DebugProc, const void *);
 
@@ -76,6 +83,12 @@ void Context::installDebugOutput() {
     if (!SDL_GL_ExtensionSupported("GL_KHR_debug")) {
         info("GL_KHR_debug not available: render diagnostics use glGetError only", LogChannel::Render);
         return;
+    }
+    glPushDebugGroupPtr = reinterpret_cast<PushDebugGroupProc>(SDL_GL_GetProcAddress("glPushDebugGroup"));
+    glPopDebugGroupPtr = reinterpret_cast<PopDebugGroupProc>(SDL_GL_GetProcAddress("glPopDebugGroup"));
+    if (!glPushDebugGroupPtr || !glPopDebugGroupPtr) {
+        glPushDebugGroupPtr = nullptr;
+        glPopDebugGroupPtr = nullptr;
     }
     auto callback = reinterpret_cast<DebugMessageCallbackProc>(SDL_GL_GetProcAddress("glDebugMessageCallback"));
     if (!callback) {
@@ -274,6 +287,40 @@ std::shared_ptr<Texture> Context::captureScreen(int width, int height) {
     auto texture = std::make_shared<Texture>("screenshot", TextureType::TwoDim, Texture::Properties {});
     texture->setPixels(width, height, PixelFormat::RGB8, Texture::Layer {pixels});
     return texture;
+}
+
+std::vector<float> Context::captureScreenDepth(int width, int height) {
+    std::vector<float> depth(static_cast<size_t>(width) * height, 1.0f);
+    _readFramebuffer.reset();
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    while (glGetError() != GL_NO_ERROR) {
+    }
+    glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+    if (glGetError() != GL_NO_ERROR) {
+        return {};
+    }
+    return depth;
+}
+
+void Context::pushDebugGroup(const std::string &name) {
+    if (glPushDebugGroupPtr) {
+        glPushDebugGroupPtr(kGlDebugSourceApplication, 0, static_cast<GLsizei>(name.size()), name.c_str());
+    }
+}
+
+void Context::popDebugGroup() {
+    if (glPopDebugGroupPtr) {
+        glPopDebugGroupPtr();
+    }
+}
+
+void Context::withColorWrites(bool enabled, const std::function<void()> &block) {
+    GLboolean previous[4];
+    glGetBooleanv(GL_COLOR_WRITEMASK, previous);
+    glColorMask(enabled, enabled, enabled, enabled);
+    block();
+    glColorMask(previous[0], previous[1], previous[2], previous[3]);
 }
 
 void Context::bindUniformBuffer(UniformBuffer &buffer, int index) {

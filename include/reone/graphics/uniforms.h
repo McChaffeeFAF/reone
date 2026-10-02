@@ -86,6 +86,11 @@ struct GlobalUniforms {
     float fogFar {0.0f};
     float shadowSoftness {0.0f};   /**< 0: retail PCF; above 0: soft shadows (PCSS) at this scale */
     float shadowNoiseFrame {0.0f}; /**< soft-shadow noise offset, per frame under TAA */
+    float lightClamp {1.0f};       /**< retro lighting saturates here: 1 is retail, above with tone mapping */
+    alignas(16) glm::vec4 volumeParams {0.0f}; /**< density (1/m), intensity, phase g, max distance */
+    glm::vec4 volumeTint {0.0f};               /**< medium colour, steps */
+    glm::vec4 volumeShadow {0.0f};             /**< shadow type (0 none, 1 sun, 2 point), noise frame, ambient weight */
+    glm::vec4 particleParams {0.0f};           /**< soft-particle fade distance (m; 0 off) */
 
     void reset() {
         projection = glm::mat4(1.0f);
@@ -106,6 +111,7 @@ struct GlobalUniforms {
         fogFar = 0.0f;
         shadowSoftness = 0.0f;
         shadowNoiseFrame = 0.0f;
+        lightClamp = 1.0f;
     }
 };
 
@@ -226,6 +232,10 @@ struct ScreenEffectUniforms {
     glm::vec4 taaParams {0.0f};               /**< history weight, history valid */
     glm::vec4 aoParams {0.0f};                /**< radius (m), falloff, noise frame, strength */
     glm::mat4 reprojection {1.0f};            /**< current unjittered clip space to the previous frame's */
+    glm::vec4 toneParams {0.0f};              /**< operator (0 none, 1 ACES, 2 AgX), auto exposure, bias EV, target luma */
+    glm::vec4 exposureParams {0.0f};          /**< dt, speed brightening, speed darkening, history valid */
+    glm::vec4 exposureRange {0.0f};           /**< min EV, max EV, meter width, meter height */
+    glm::vec4 giParams {0.0f};                /**< SSGI radius (m), intensity, noise frame */
 };
 
 // Must match the std140 layout of the ScreenEffect block in u_screeneffect.glsl.
