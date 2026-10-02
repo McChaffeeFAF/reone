@@ -1,0 +1,31 @@
+beginlayout
+  roomcount 2
+   a 1.5 2.5 0
+    b 0 0 0
+ out
+  roomcount 2
+   a 1.5 2.5 0
+  ••••••••••••••••   1ÿ5 2 0roomYount32
+   a 1.5 2.5 0
+    b 0 0 0
+  obstaclec5 2 0roomYount 2
+   a 1.5 2`.5 0
+    b 0ount 5$mcount 2
+   a 1.5 2.5 0
+    b 0 0 0 2 0roomYount 2
+   a 1.5 2`.5 0
+    b 0ount 5$mcount 2
+   a 1.5 2.5 0
+    b 0 0 0 1.5 2`.5 0
+    b 0ount 5$mcount 2
+   a 1.5 2.5 0
+    b 0 0 0 2 0roomYount 2
+   a 1.5 2`.5 0
+    b 0ount 5$mcount 2
+   a 1.5 2.5 0
+    b 0 0 0
+= out
+  ro   b 0oun
+= out
+  ro   b 0ount 50  0` 0
+dot

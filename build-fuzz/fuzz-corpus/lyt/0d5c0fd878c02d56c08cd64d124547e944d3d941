@@ -1,0 +1,9 @@
+beginlayout
+  roomcount 2
+    a 1.5 2.5 0
+    b 0 0 0
+  trackcount 1
+    t 0 0`0
+  obstaclecount 1
+    o 0 0 0
+donelayout

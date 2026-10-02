@@ -1,0 +1,4 @@
+room_a 1
+  room_b
+room_b 1
+  room_a

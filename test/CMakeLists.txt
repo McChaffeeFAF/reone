@@ -51,6 +51,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/action.cpp
     ${TESTS_SOURCE_DIR}/game/coopnet.cpp
     ${TESTS_SOURCE_DIR}/net/protocol.cpp
+    ${TESTS_SOURCE_DIR}/net/roundtrip.cpp
     ${TESTS_SOURCE_DIR}/game/actionactor.cpp
     ${TESTS_SOURCE_DIR}/game/area.cpp
     ${TESTS_SOURCE_DIR}/game/c10movement.cpp

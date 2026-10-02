@@ -1,0 +1,9 @@
+beginlayout
+  roomfoun0.5 2.5 0
+ .4  1
+ 0 0
+  obstaclecount 1
+    t 0 0 0
+  obstaclecount 1
+    o 0 0 0
+dynelt
