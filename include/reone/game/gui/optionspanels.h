@@ -57,6 +57,7 @@ private:
         std::string key;
     };
     std::vector<SliderBinding> _sliders;
+    std::map<std::string, std::string> _stepperLabels; // authored text of the arrow selectors
 
     void onGUILoaded() override;
     std::string settingKey(const gui::Control &control) const;
