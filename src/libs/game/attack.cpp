@@ -1548,6 +1548,13 @@ bool navigateToAttackTarget(Game &game, Creature &attacker, Object &target, floa
     }
     if (door) {
         if (door->isLocked() || door->isStatic()) {
+            // No blow lands through it, but the target may be reachable
+            // another way: walk the path to it (a locked door is a path
+            // barrier, so the path goes round) until the sight line clears.
+            // Before, the attacker stood in place for good (tar_m10aa: the
+            // PC 28 m from a rec-room Vulkar for 900 ticks while the Vulkar's
+            // friends shot it).
+            attacker.navigateTo(target.position(), true, kLineOfFireCloseInDistance, dt);
             return false;
         }
         // Walk to where the door is used from, on the ground at the

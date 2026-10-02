@@ -16,6 +16,7 @@
  */
 
 #include "reone/game/equipmentoperation.h"
+#include "reone/game/action/equipitem.h"
 #include "../fixtures/engine.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
@@ -190,4 +191,45 @@ TEST_F(EquipmentOperation, rejects_invalid_foreign_and_retired_requests_without_
     game.destroyRuntimeObjectGraph(subject);
     EXPECT_EQ(EquipmentOperationOutcome::Rejected,
               applyEquipmentOperation(game, *subject, *owner, nullptr, InventorySlots::rightWeapon));
+}
+
+TEST_F(EquipmentOperation, equip_action_with_a_two_handed_weapon_takes_the_off_hand_weapon_off) {
+    // ActionEquipItem (and the harness's equipslot) put a rifle in the main
+    // hand of a creature dual-wielding pistols: the off-hand pistol stayed
+    // on, and the creature fought with both. The equipment screen clears it.
+    for (int baseItem : {1, 6}) {
+        auto subject = game.newCreature();
+        auto main = makeItem(game, "main", 12, 1);
+        auto off = makeItem(game, "off", 12, 1);
+        auto twoHanded = makeItem(game, "two_handed", baseItem, 1);
+        ASSERT_TRUE(subject->equip(InventorySlots::rightWeapon, main));
+        ASSERT_TRUE(subject->equip(InventorySlots::leftWeapon, off));
+        subject->addItem(twoHanded);
+        auto action = game.newAction<EquipItemAction>(twoHanded, InventorySlots::rightWeapon, true);
+
+        action->execute(action, *subject, 0.0f);
+
+        EXPECT_EQ(twoHanded, subject->getEquippedItem(InventorySlots::rightWeapon));
+        EXPECT_FALSE(subject->getEquippedItem(InventorySlots::leftWeapon));
+        EXPECT_FALSE(off->isEquipped());
+        EXPECT_EQ(subject->id(), off->owner());
+        EXPECT_EQ(subject->id(), main->owner());
+        EXPECT_EQ(2u, subject->items().size());
+    }
+}
+
+TEST_F(EquipmentOperation, equip_action_with_a_one_handed_weapon_keeps_the_off_hand_weapon) {
+    auto subject = game.newCreature();
+    auto main = makeItem(game, "main", 12, 1);
+    auto off = makeItem(game, "off", 12, 1);
+    auto other = makeItem(game, "other", 12, 1);
+    ASSERT_TRUE(subject->equip(InventorySlots::rightWeapon, main));
+    ASSERT_TRUE(subject->equip(InventorySlots::leftWeapon, off));
+    subject->addItem(other);
+    auto action = game.newAction<EquipItemAction>(other, InventorySlots::rightWeapon, true);
+
+    action->execute(action, *subject, 0.0f);
+
+    EXPECT_EQ(other, subject->getEquippedItem(InventorySlots::rightWeapon));
+    EXPECT_EQ(off, subject->getEquippedItem(InventorySlots::leftWeapon));
 }
