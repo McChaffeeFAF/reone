@@ -35,6 +35,7 @@ void RimReader::load() {
 }
 
 void RimReader::loadResources() {
+    _rim.checkCount(_numResources);
     _resources.reserve(_numResources);
     _rim.seek(_offResources);
 
