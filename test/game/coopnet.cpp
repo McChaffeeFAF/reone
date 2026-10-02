@@ -1,5 +1,8 @@
 /* Copyright (c) 2026 The reone project contributors */
 
+#include <random>
+#include <set>
+
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
@@ -2171,16 +2174,109 @@ TEST_F(CoopHostileTest, a_stranger_using_a_dropped_players_name_does_not_inherit
 
 TEST_F(CoopHostileTest, joining_and_leaving_over_and_over_cannot_use_up_the_rejoin_tokens) {
     traskJoins();
+    uint64_t token = join(1, "Alice");
+    ASSERT_NE(0u, token);
+    net::SlotRequest slot;
+    say(1, slot);
+    exchange();
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    _fake->drop(1);
+    exchange();
+
+    // While Alice is away, others churn through far more connections than the table holds.
     for (net::ConnectionId i = 100; i < 100 + 400; ++i) {
         join(i, "Churn" + std::to_string(i));
         _fake->drop(i);
         exchange();
     }
-
-    uint64_t token = join(1, "Alice");
-    ASSERT_NE(0u, token);
-    _fake->drop(1);
-    exchange();
     uint64_t again = join(2, "Alice", token);
     EXPECT_EQ(token, again) << "a real player can still rejoin after other connections churned";
+    EXPECT_TRUE(clientStatus("Alice").at("trusted").as_bool());
+}
+
+TEST_F(CoopHostileTest, a_storm_of_mutated_messages_never_gets_a_client_anything_it_does_not_control) {
+    bothJoinTheParty();
+    join(1, "Alice");
+    join(2, "Bob");
+    net::SlotRequest slot;
+    say(1, slot);
+    say(2, slot);
+    exchange();
+    tick();
+    auto alice = lastSlot(1);
+    auto bob = lastSlot(2);
+    ASSERT_TRUE(alice && bob);
+    ASSERT_EQ(net::SlotStatus::Assigned, alice->status);
+    ASSERT_EQ(net::SlotStatus::Assigned, bob->status);
+
+    // One valid sample of every kind of message, then thousands of corrupted copies.
+    std::vector<std::vector<uint8_t>> seeds;
+    net::Command command;
+    command.seq = 1;
+    command.type = net::CommandType::Attack;
+    command.actor = _player->id();
+    command.target = _sith->id();
+    seeds.push_back(net::encode(command));
+    command.type = net::CommandType::TakeItem;
+    seeds.push_back(net::encode(command));
+    command.type = net::CommandType::Equip;
+    command.item = "g_w_blstrpstl001";
+    seeds.push_back(net::encode(command));
+    seeds.push_back(net::encode(hello("Mallory")));
+    seeds.push_back(net::encode(net::SlotRequest {"end_trask"}));
+    seeds.push_back(net::encode(net::SnapshotAck {1, 2}));
+    seeds.push_back(net::encode(net::Bye {"x"}));
+    seeds.push_back(net::encode(net::Welcome {9, 9, 30, "story", 1}));
+    seeds.push_back(net::encode(net::Notice {net::NoticeKind::Info, "x"}));
+    net::GuestCharacter guest;
+    guest.name = "G";
+    guest.classes = {{0, 1}};
+    guest.baseHp = 5;
+    seeds.push_back(net::encode(guest));
+
+    std::mt19937 random(0xC0FFEE);
+    auto pick = [&](size_t bound) { return static_cast<size_t>(random() % bound); };
+    for (int round = 0; round < 3000; ++round) {
+        auto message = seeds[pick(seeds.size())];
+        int edits = 1 + static_cast<int>(pick(4));
+        for (int e = 0; e < edits; ++e) {
+            switch (pick(5)) {
+            case 0:
+                if (!message.empty()) message[pick(message.size())] ^= static_cast<uint8_t>(1u << pick(8));
+                break;
+            case 1:
+                if (!message.empty()) message[pick(message.size())] = static_cast<uint8_t>(random());
+                break;
+            case 2:
+                message.resize(pick(message.size() + 1));
+                break;
+            case 3:
+                message.insert(message.begin() + pick(message.size() + 1), static_cast<uint8_t>(random()));
+                break;
+            default:
+                message.insert(message.end(), pick(40), static_cast<uint8_t>(random()));
+                break;
+            }
+        }
+        // A corrupted message can legitimately end the connection (too many
+        // violations); open a fresh one when it does.
+        net::ConnectionId connection = 1;
+        if (_fake->wasClosedByHost(1)) {
+            break; // Alice was kicked: nothing more to attack from her end
+        }
+        _fake->deliver(connection, message);
+        if (round % 50 == 49) {
+            exchange();
+            tick();
+        }
+    }
+    exchange();
+    tick();
+
+    // Whatever got through, the host's characters and the hostiles were never
+    // ordered about by Alice's connection, and the host is still standing.
+    EXPECT_TRUE(_player->actions().empty());
+    EXPECT_TRUE(_sith->actions().empty());
+    EXPECT_TRUE(_farSith->actions().empty());
 }

@@ -595,12 +595,28 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
             return entry.second.welcomed && entry.second.name == name;
         });
     };
+    // A name belongs to the player a token was issued to for as long as that
+    // player is away: nobody else is given it, so they can still come back to it.
+    auto heldForAbsentPlayer = [&](const std::string &name) {
+        for (const auto &[issued, owned] : _rejoinTokens) {
+            if (owned != name || (owner && issued == hello.rejoinToken)) {
+                continue;
+            }
+            bool here = std::any_of(_clients.begin(), _clients.end(), [&](const auto &entry) {
+                return entry.second.welcomed && entry.second.rejoinToken == issued;
+            });
+            if (!here) {
+                return true;
+            }
+        }
+        return false;
+    };
     client.name = requestedName;
     if (owner && !nameTaken(token->second)) {
         client.name = token->second; // the name the token was issued to, suffix and all
     }
     // Names identify a player on rejoin, so two connected players never share one.
-    for (int suffix = 2; nameTaken(client.name); ++suffix) {
+    for (int suffix = 2; nameTaken(client.name) || heldForAbsentPlayer(client.name); ++suffix) {
         client.name = requestedName + " (" + std::to_string(suffix) + ")";
     }
     client.welcomed = true;
