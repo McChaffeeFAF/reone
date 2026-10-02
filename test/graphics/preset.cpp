@@ -272,3 +272,14 @@ TEST(GraphicsTier3, reflections_keep_a_depth_texture_and_probe_faces_are_orthono
     }
     EXPECT_EQ(glm::vec3(0.0f), sum);
 }
+
+TEST(GraphicsTier3, saber_fx_is_part_of_enhanced_and_needs_no_new_pipeline) {
+    GraphicsOptions options;
+    auto key = scene::renderPipelineKey(options);
+    setGraphicsOption(options, "saberfx", "1");
+    EXPECT_TRUE(options.saberFx);
+    EXPECT_EQ(key, scene::renderPipelineKey(options)); // drawn in the existing glow pass
+    GraphicsOptions enhanced;
+    applyGraphicsPreset(enhanced, GraphicsPreset::Enhanced);
+    EXPECT_TRUE(enhanced.saberFx);
+}

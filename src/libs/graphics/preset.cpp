@@ -116,6 +116,9 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
         {"grading", "CB_GRADING", "Planet Colour Grading",
          "per-planet colour grading: a small, neutral-leaning look per planet, picked by module",
          &GraphicsOptions::grading, false},
+        {"saberfx", "CB_SABERFX", "Lightsaber Glow",
+         "lightsaber glow and trails: core-and-halo blades and a short glowing arc behind swings",
+         &GraphicsOptions::saberFx, true},
     };
     return toggles;
 }

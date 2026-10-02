@@ -43,6 +43,12 @@ void main() {
     vec4 mainTexSample = texture(sMainTex, uv);
     vec3 diffuseColor = mainTexSample.rgb;
     float diffuseAlpha = mainTexSample.a;
+    if (isFeatureEnabled(FEATURE_SABER) && uParticleParams.z > 0.5) {
+        // Lightsaber glow: the bright middle of the blade texture goes
+        // towards white (the core); the edges keep the blade colour (the halo).
+        float core = smoothstep(0.45, 0.9, rgbToLuma(diffuseColor));
+        diffuseColor = mix(diffuseColor, vec3(1.0), 0.55 * core);
+    }
 
     vec3 normal = getNormal(uv);
 

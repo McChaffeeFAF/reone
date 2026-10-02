@@ -350,6 +350,7 @@ private:
     std::shared_ptr<CameraSceneNode> _probeCamera;
     /** The last presentation step (seconds), for eye adaptation. */
     float _presentationTime {0.0f};
+    float _trailFrameTime {0.0f};
 
     bool _updateRoots {true};
 

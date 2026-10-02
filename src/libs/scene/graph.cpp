@@ -169,6 +169,7 @@ static constexpr float kToneMappedLightClamp = 2.0f;
 
 void SceneGraph::updatePresentation(float dt) {
     _presentationTime = dt;
+    _trailFrameTime = dt;
     if (_updateRoots) {
         for (auto &root : _grassRoots) {
             root->update(dt);
@@ -189,6 +190,14 @@ void SceneGraph::updatePresentation(float dt) {
     updateSounds();
     prepareOpaqueLeafs();
     prepareTransparentLeafs();
+    // Lightsaber trails follow the blades as drawn (presentation only).
+    for (auto *mesh : _glowMeshes) {
+        if (_graphicsOpt.saberFx) {
+            mesh->recordTrail(_trailFrameTime);
+        } else {
+            mesh->clearTrail();
+        }
+    }
 }
 
 void SceneGraph::cullRoots() {
@@ -659,6 +668,7 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
             globals.shadowNoiseFrame = noiseFrame;
             globals.lightClamp = _graphicsOpt.tonemap ? kToneMappedLightClamp : 1.0f;
             globals.particleParams.y = _graphicsOpt.reflections ? 1.0f : 0.0f;
+            globals.particleParams.z = _graphicsOpt.saberFx ? 1.0f : 0.0f;
             globals.projection = camera->projection();
             globals.projectionInv = camera->projectionInv();
             if (jitter != glm::vec2(0.0f)) {
@@ -809,12 +819,34 @@ void SceneGraph::renderTransparent(IRenderPass &pass) {
     }
 }
 
+// Lightsaber glow: the halo is the glow buffer at this strength, and each
+// trail interval is filled with this many interpolated blades.
+static constexpr float kSaberHaloBoost = 1.35f;
+static constexpr int kSaberTrailSubsteps = 4;
+static constexpr float kSaberTrailAlpha = 0.55f;
+
 void SceneGraph::renderGlow(IRenderPass &pass) {
     if (!_activeCamera || _renderWalkmeshes) {
         return;
     }
     for (auto &mesh : _glowMeshes) {
-        mesh->render(pass);
+        if (!_graphicsOpt.saberFx) {
+            mesh->render(pass);
+            continue;
+        }
+        mesh->renderAt(pass, mesh->absoluteTransform(), kSaberHaloBoost, 1.0f);
+        // The arc: blades between the remembered placements, fading out.
+        const auto &trail = mesh->trail();
+        int intervals = static_cast<int>(trail.size()) - 1;
+        for (int i = 0; i < intervals; ++i) {
+            for (int s = 1; s <= kSaberTrailSubsteps; ++s) {
+                float f = static_cast<float>(s) / kSaberTrailSubsteps;
+                glm::mat4 t = trail[i] * (1.0f - f) + trail[i + 1] * f;
+                float age = (static_cast<float>(i) + f) / static_cast<float>(intervals);
+                float fade = (1.0f - age) * (1.0f - age);
+                mesh->renderAt(pass, t, 1.0f, kSaberTrailAlpha * fade);
+            }
+        }
     }
 }
 

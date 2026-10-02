@@ -110,6 +110,12 @@ struct GraphicsOptions {
     /** Per-planet colour grading: a small neutral-leaning LUT per planet, by module prefix. */
     bool grading {false};
     /**
+     * Lightsaber glow and trails: a whiter blade core with a stronger halo
+     * in the blade's colour, and a short glowing arc behind a swing (past
+     * blade positions drawn into the glow buffer). Rendering only.
+     */
+    bool saberFx {false};
+    /**
      * Presentation state, not a setting: the grading profile of the current
      * module (set by the game each frame), and a `gfx gradeprofile` override
      * for captures ("auto" follows the module).
