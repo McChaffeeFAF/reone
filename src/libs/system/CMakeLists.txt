@@ -49,6 +49,7 @@ set(SYSTEM_HEADERS
     ${SYSTEM_INCLUDE_DIR}/stringbuilder.h
     ${SYSTEM_INCLUDE_DIR}/stringutil.h
     ${SYSTEM_INCLUDE_DIR}/textbuffer.h
+    ${SYSTEM_INCLUDE_DIR}/textparse.h
     ${SYSTEM_INCLUDE_DIR}/textreader.h
     ${SYSTEM_INCLUDE_DIR}/textwriter.h
     ${SYSTEM_INCLUDE_DIR}/threadpool.h
