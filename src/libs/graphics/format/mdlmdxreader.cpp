@@ -316,6 +316,7 @@ std::shared_ptr<ModelNode::TriangleMesh> MdlMdxReader::readMesh(int flags) {
         danglymesh->tightness = tightness;
         danglymesh->period = period;
 
+        _mdl.checkCount(constraintArrayDef.count);
         danglymesh->constraints.resize(constraintArrayDef.count);
         danglymesh->positions.resize(constraintArrayDef.count);
         _mdl.seek(kMdlDataOffset + constraintArrayDef.offset);
@@ -394,6 +395,7 @@ std::shared_ptr<ModelNode::TriangleMesh> MdlMdxReader::readMesh(int flags) {
 
     std::vector<Mesh::Face> faces;
     if (!(flags & MdlNodeFlags::saber) && faceArrayDef.count > 0) {
+        _mdl.checkCount(faceArrayDef.count);
         faces.resize(faceArrayDef.count);
 
         // Faces
