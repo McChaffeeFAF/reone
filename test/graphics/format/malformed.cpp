@@ -160,3 +160,13 @@ TEST(BwmReader, should_reject_an_aabb_node_that_is_its_own_child) {
 
     EXPECT_THROW(BwmReader(in).load(), ValidationException);
 }
+
+// Nodes the root never reaches can still point at each other; linking them would
+// leak a shared_ptr cycle (LeakSanitizer) even though the reachable tree is sound.
+TEST(BwmReader, should_not_link_aabb_nodes_that_are_outside_the_tree) {
+    auto bytes = wok(3, 0, {{0, 0, 0}, {-1, 2, 2}, {-1, 1, 1}});
+    auto in = MemoryInputStream(bytes);
+    auto reader = BwmReader(in);
+
+    EXPECT_NO_THROW(reader.load());
+}
