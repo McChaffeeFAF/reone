@@ -832,13 +832,23 @@ void MdlMdxReader::prepareSkinMeshes() {
         }
         auto skin = node->mesh()->skin;
         for (size_t i = 0; i < skin->boneMap.size(); ++i) {
-            auto boneIdx = static_cast<uint16_t>(skin->boneMap[i]);
+            // The bone map is stored as floats; converting an out-of-range or NaN
+            // float to an integer is undefined.
+            // -1 marks a bone the mesh does not use (0xffff once stored).
+            float mapped = skin->boneMap[i];
+            if (mapped != -1.0f && !(mapped >= 0.0f && mapped <= 65535.0f)) {
+                throw ValidationException("MDL skin bone map entry is out of range");
+            }
+            auto boneIdx = mapped == -1.0f ? static_cast<uint16_t>(0xffff) : static_cast<uint16_t>(mapped);
             if (boneIdx >= skin->boneNodeNumber.size()) {
                 skin->boneSerial.resize(boneIdx + 1);
                 skin->boneNodeNumber.resize(boneIdx + 1);
             }
             if (boneIdx == 0xffff) {
                 continue;
+            }
+            if (i >= _nodes.size()) {
+                throw ValidationException("MDL skin bone map is longer than the node list");
             }
             auto boneNode = _nodes[i];
             skin->boneSerial[boneIdx] = i;
