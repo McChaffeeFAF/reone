@@ -190,3 +190,23 @@ TEST(GraphicsTier2, reshade_mode_keeps_a_depth_texture_and_is_not_part_of_enhanc
     applyGraphicsPreset(options, GraphicsPreset::Enhanced);
     EXPECT_FALSE(options.reshade);
 }
+
+TEST(GraphicsTier2, tone_mapping_and_auto_exposure_use_half_float_targets) {
+    GraphicsOptions options;
+    EXPECT_FALSE(scene::hdrSceneTargets(options));
+    EXPECT_EQ(1, options.tonemapOperator); // ACES
+    auto key = scene::renderPipelineKey(options);
+    for (auto name : {"tonemap", "autoexposure"}) {
+        GraphicsOptions changed;
+        setGraphicsOption(changed, name, "1");
+        EXPECT_TRUE(scene::hdrSceneTargets(changed)) << name;
+        EXPECT_NE(key, scene::renderPipelineKey(changed)) << name;
+    }
+    // The curve is read per frame: no new pipeline.
+    setGraphicsOption(options, "tonemapop", "agx");
+    EXPECT_EQ(2, options.tonemapOperator);
+    EXPECT_EQ(key, scene::renderPipelineKey(options));
+    EXPECT_NE(std::string::npos, graphicsOptionsJson(options).find("\"tonemapop\":\"agx\""));
+    EXPECT_THROW(setGraphicsOption(options, "tonemapop", "reinhard"), std::invalid_argument);
+    EXPECT_EQ("aces", toneMapOperatorName(*parseToneMapOperator("aces")));
+}

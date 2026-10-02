@@ -46,6 +46,8 @@ void RetroRenderPipeline::init() {
 }
 
 void RetroRenderPipeline::initRenderTargets() {
+    // Tone mapping keeps the scene in half floats until the curve.
+    const PixelFormat sceneFormat = hdrSceneTargets(_options) ? PixelFormat::RGBA16F : PixelFormat::RGBA8;
     // Shadows framebuffer
 
     _targets.dirLightShadowsDepth = std::make_shared<Texture>(
@@ -76,7 +78,7 @@ void RetroRenderPipeline::initRenderTargets() {
         "retro_opaque_color",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.opaqueColor->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA8);
+    _targets.opaqueColor->clear(_targetSize.x, _targetSize.y, sceneFormat);
     _targets.opaqueColor->init();
 
     _targets.opaqueHilights = std::make_unique<Texture>(
@@ -138,14 +140,14 @@ void RetroRenderPipeline::initRenderTargets() {
         "retro_ping_color",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.pingColor->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA8);
+    _targets.pingColor->clear(_targetSize.x, _targetSize.y, sceneFormat);
     _targets.pingColor->init();
 
     _targets.pongColor = std::make_unique<Texture>(
         "retro_pong_color",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.pongColor->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA8);
+    _targets.pongColor->clear(_targetSize.x, _targetSize.y, sceneFormat);
     _targets.pongColor->init();
 
     _targets.pingPongDepth = std::make_unique<Renderbuffer>();
@@ -166,7 +168,7 @@ void RetroRenderPipeline::initRenderTargets() {
         "retro_output_color",
         TextureType::TwoDim,
         getTextureProperties(TextureUsage::ColorBuffer));
-    _targets.outputColor->clear(_targetSize.x, _targetSize.y, PixelFormat::RGBA8);
+    _targets.outputColor->clear(_targetSize.x, _targetSize.y, sceneFormat);
     _targets.outputColor->init();
 
     _targets.outputDepth = std::make_unique<Renderbuffer>();
@@ -306,6 +308,12 @@ Texture &RetroRenderPipeline::render() {
         if (_options.bloom && !_bloom.down.empty()) {
             gputimer::Scope timer("bloom");
             applyBloom(*_targets.outputColor, *_targets.opaqueHilights, *_targets.transparentRevealage, *_targets.ping);
+            _context.blitFramebuffer(*_targets.ping, *_targets.output, screenRect, screenRect, 0, 0);
+        }
+
+        if (hdrSceneTargets(_options) && _tone.adapted[0].texture) {
+            gputimer::Scope timer("tonemap");
+            applyToneMapping(*_targets.outputColor, *_targets.ping);
             _context.blitFramebuffer(*_targets.ping, *_targets.output, screenRect, screenRect, 0, 0);
         }
 

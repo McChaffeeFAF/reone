@@ -93,8 +93,24 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
         {"reshade", "CB_RESHADE", "ReShade Depth",
          "ReShade-friendly mode: the scene depth stays in the window's depth buffer and the GUI is drawn after a debug-group hook without touching depth",
          &GraphicsOptions::reshade, false},
+        {"tonemap", "CB_TONEMAP", "Tone Mapping",
+         "tone mapping: half-float scene targets, lighting past 1.0, and a filmic curve (tonemap-op aces or agx)",
+         &GraphicsOptions::tonemap, false},
+        {"autoexposure", "CB_AUTOEXPOSURE", "Eye Adaptation",
+         "auto exposure: the frame is metered and the exposure eases toward a clamped target",
+         &GraphicsOptions::autoExposure, false},
     };
     return toggles;
+}
+
+std::optional<int> parseToneMapOperator(const std::string &name) {
+    if (name == "aces" || name == "1") return 1;
+    if (name == "agx" || name == "2") return 2;
+    return std::nullopt;
+}
+
+std::string toneMapOperatorName(int op) {
+    return op == 2 ? "agx" : "aces";
 }
 
 AntiAliasing antiAliasing(const GraphicsOptions &options) {
@@ -199,6 +215,12 @@ void setGraphicsOption(GraphicsOptions &options, const std::string &name, const 
         options.sharpen = parseBool(value);
     } else if (name == "sharpenamount") {
         options.sharpenAmount = parseFloat(value, 0.0f, 2.0f);
+    } else if (name == "tonemapop") {
+        auto op = parseToneMapOperator(value);
+        if (!op) {
+            throw std::invalid_argument("tonemapop is aces or agx, got '" + value + "'");
+        }
+        options.tonemapOperator = *op;
     } else if (name == "bloomintensity") {
         options.bloomIntensity = parseFloat(value, 0.0f, 4.0f);
     } else {
@@ -229,6 +251,7 @@ std::string graphicsOptionsJson(const GraphicsOptions &options) {
         << ",\"anisotropy\":" << options.anisotropicFiltering
         << ",\"sharpen\":" << (options.sharpen ? 1 : 0)
         << ",\"sharpenamount\":" << options.sharpenAmount;
+    out << ",\"tonemapop\":\"" << toneMapOperatorName(options.tonemapOperator) << "\"";
     for (const auto &toggle : graphicsFeatureToggles()) {
         out << ",\"" << toggle.name << "\":" << (options.*toggle.field ? 1 : 0);
     }

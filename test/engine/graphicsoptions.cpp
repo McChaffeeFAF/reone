@@ -157,3 +157,15 @@ TEST_F(GraphicsOptionsParse, tier2_feature_flags_on_the_command_line_and_in_the_
     EXPECT_TRUE(parseArgs({})->graphics.reshade);
     EXPECT_FALSE(parseArgs({"--reshade", "0"})->graphics.reshade);
 }
+
+TEST_F(GraphicsOptionsParse, tone_mapping_operator_flag) {
+    EXPECT_EQ(1, parseArgs({})->graphics.tonemapOperator);
+    auto agx = parseArgs({"--tonemap", "1", "--tonemap-op", "agx"});
+    EXPECT_TRUE(agx->graphics.tonemap);
+    EXPECT_EQ(2, agx->graphics.tonemapOperator);
+    EXPECT_THROW(parseArgs({"--tonemap-op", "filmic"}), std::invalid_argument);
+    writeConfig("autoexposure=1\ntonemap-op=agx\n");
+    auto cfg = parseArgs({});
+    EXPECT_TRUE(cfg->graphics.autoExposure);
+    EXPECT_EQ(2, cfg->graphics.tonemapOperator);
+}

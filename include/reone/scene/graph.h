@@ -339,6 +339,8 @@ private:
     std::unique_ptr<IRenderPipeline> _renderPipeline;
     /** The options the pipeline's render targets were made for (renderPipelineKey). */
     std::string _renderPipelineKey;
+    /** The last presentation step (seconds), for eye adaptation. */
+    float _presentationTime {0.0f};
 
     bool _updateRoots {true};
 

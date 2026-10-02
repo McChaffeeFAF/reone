@@ -81,6 +81,16 @@ struct GraphicsOptions {
      * gets clean depth. Nothing is bundled.
      */
     bool reshade {false};
+    /**
+     * Tone mapping: the scene is drawn into half-float targets, lighting may
+     * pass 1.0 (up to 2.0), and a filmic curve (tonemapOperator) maps the
+     * result to the display.
+     */
+    bool tonemap {false};
+    /** 1: ACES (filmic fit), 2: AgX. */
+    int tonemapOperator {1};
+    /** Eye adaptation: a metered, clamped and eased exposure (also without tone mapping). */
+    bool autoExposure {false};
     TextureQuality textureQuality {TextureQuality::High};
     int shadowResolution {2048};
     /** log2 of the anisotropy: 0 is off, 2 is 4x, 4 is 16x. */

@@ -131,6 +131,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("aa", value<std::string>()->default_value(""), "anti-aliasing: none, fxaa, smaa or taa (overrides fxaa, smaa and taa)") //
         ("softshadows", value<bool>()->default_value(options->graphics.softShadows), "enable soft shadows (PCSS)") //
         ("gtao", value<bool>()->default_value(options->graphics.gtao), "enable ground-truth ambient occlusion")       //
+        ("tonemap-op", value<std::string>()->default_value("aces"), "tone-mapping curve with --tonemap: aces or agx") //
         ("sharpen-amount", value<float>()->default_value(options->graphics.sharpenAmount), "image sharpening amount") //
         ("texquality", value<int>()->default_value(static_cast<int>(options->graphics.textureQuality)), "texture quality")      //
         ("shadowres", value<int>()->default_value(glm::log2(options->graphics.shadowResolution) - 10), "shadow map resolution, 1 << (10 + n): 1 is 2048 (default), 2 is 4096") //
@@ -226,6 +227,11 @@ std::unique_ptr<Options> OptionsParser::parse() {
         for (const auto &toggle : graphicsFeatureToggles()) {
             if (given(toggle.name)) options->graphics.*toggle.field = explicitOptions.*toggle.field;
         }
+    }
+    if (auto op = parseToneMapOperator(vars["tonemap-op"].as<std::string>())) {
+        options->graphics.tonemapOperator = *op;
+    } else {
+        throw std::invalid_argument("tonemap-op must be aces or agx");
     }
     if (auto aa = vars["aa"].as<std::string>(); !aa.empty()) {
         auto mode = parseAntiAliasing(aa);

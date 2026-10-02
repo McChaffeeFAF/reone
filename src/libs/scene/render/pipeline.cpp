@@ -46,8 +46,13 @@ std::string renderPipelineKey(const GraphicsOptions &options) {
     key += options.smaa ? 'M' : '-';
     key += options.taa ? 'T' : '-';
     key += options.reshade ? 'D' : '-';
+    key += hdrSceneTargets(options) ? 'H' : '-';
     key += std::to_string(options.shadowResolution);
     return key;
+}
+
+bool hdrSceneTargets(const GraphicsOptions &options) {
+    return options.tonemap || options.autoExposure;
 }
 
 bool sceneDepthTextureNeeded(const GraphicsOptions &options) {
@@ -151,6 +156,17 @@ static constexpr float kGTAORadius = 1.0f;
 static constexpr float kGTAOFalloff = 0.4f;
 static constexpr float kGTAOStrength = 0.85f;
 
+// Eye adaptation: the frame is metered over 32x18 tiles (centre-weighted
+// log-average of linear luma); the exposure that brings it to the target
+// is clamped to [-0.75, +1] EV and eased toward, faster into the light.
+static constexpr int kExposureMeterWidth = 32;
+static constexpr int kExposureMeterHeight = 18;
+static constexpr float kExposureTarget = 0.10f;
+static constexpr float kExposureMinEV = -0.75f;
+static constexpr float kExposureMaxEV = 1.0f;
+static constexpr float kExposureSpeedBrighten = 1.2f;
+static constexpr float kExposureSpeedDarken = 2.5f;
+
 static float halton(uint32_t index, uint32_t base) {
     float f = 1.0f;
     float r = 0.0f;
@@ -194,10 +210,47 @@ void RenderPipelineBase::initEnhancedTargets() {
         _ao.raw = makeColorTarget("gtao_raw", _targetSize, PixelFormat::RG16F);
         _ao.blur = makeColorTarget("gtao_blur", _targetSize, PixelFormat::RG16F);
     }
+    if (hdrSceneTargets(_options)) {
+        _tone.meter = makeColorTarget("exposure_meter", glm::ivec2(kExposureMeterWidth, kExposureMeterHeight), PixelFormat::RG16F);
+        for (int i = 0; i < 2; ++i) {
+            _tone.adapted[i] = makeColorTarget("exposure_adapted" + std::to_string(i), glm::ivec2(1), PixelFormat::RGBA16F);
+        }
+    }
     if (_options.smaa) {
         _smaa.edges = makeColorTarget("smaa_edges", _targetSize, PixelFormat::RG8);
         _smaa.weights = makeColorTarget("smaa_weights", _targetSize, PixelFormat::RGBA8);
     }
+}
+
+void RenderPipelineBase::applyToneMapping(Texture &src, Framebuffer &dst) {
+    bool autoExposure = _options.autoExposure && _tone.meter.texture;
+    float op = _options.tonemap ? static_cast<float>(_options.tonemapOperator) : 0.0f;
+    float dt = glm::clamp(_frameTime, 0.0f, 0.25f);
+    bool valid = _tone.valid;
+    _uniforms.setScreenEffect([&](auto &se) {
+        se.screenResolution = glm::vec2(_targetSize);
+        se.screenResolutionRcp = 1.0f / se.screenResolution;
+        se.toneParams = glm::vec4(op, autoExposure ? 1.0f : 0.0f, 0.0f, kExposureTarget);
+        se.exposureParams = glm::vec4(dt, kExposureSpeedBrighten, kExposureSpeedDarken, valid ? 1.0f : 0.0f);
+        se.exposureRange = glm::vec4(kExposureMinEV, kExposureMaxEV, kExposureMeterWidth, kExposureMeterHeight);
+    });
+    if (autoExposure) {
+        gputimer::Scope timer("exposure");
+        _context.bindTexture(src);
+        drawFullscreen(ShaderProgramId::postLumMeter, *_tone.meter.framebuffer, _tone.meter.size);
+        auto &previous = _tone.adapted[_tone.current];
+        auto &next = _tone.adapted[1 - _tone.current];
+        _context.bindTexture(*_tone.meter.texture);
+        _context.bindTexture(*previous.texture, TextureUnits::hilights);
+        drawFullscreen(ShaderProgramId::postExposure, *next.framebuffer, next.size);
+        _tone.current = 1 - _tone.current;
+        _tone.valid = true;
+    }
+    _context.bindTexture(src);
+    if (_tone.adapted[_tone.current].texture) {
+        _context.bindTexture(*_tone.adapted[_tone.current].texture, TextureUnits::hilights);
+    }
+    drawFullscreen(ShaderProgramId::postToneMap, dst, _targetSize);
 }
 
 void RenderPipelineBase::setCamera(const glm::mat4 &projection, const glm::mat4 &view) {

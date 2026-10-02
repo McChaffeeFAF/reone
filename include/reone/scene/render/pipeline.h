@@ -85,7 +85,13 @@ public:
      * options keep one (sceneDepthTextureNeeded); nullptr otherwise.
      */
     virtual graphics::Texture *sceneDepth() { return nullptr; }
+
+    /** Seconds since the last frame, for eye adaptation; it never reaches the simulation. */
+    virtual void setFrameTime(float dt) {}
 };
+
+/** True when the options draw the scene into half-float targets (tone mapping, auto exposure). */
+bool hdrSceneTargets(const graphics::GraphicsOptions &options);
 
 /** True when the options need the opaque depth as a texture (TAA, GTAO, ReShade mode). */
 bool sceneDepthTextureNeeded(const graphics::GraphicsOptions &options);
@@ -117,6 +123,8 @@ public:
     float temporalNoiseFrame() const override {
         return _taa.history[0].texture ? static_cast<float>(_taa.frame % 64) : 0.0f;
     }
+
+    void setFrameTime(float dt) override { _frameTime = dt; }
 
     void inRenderPass(RenderPassName name, RenderPassCallback callback) override {
         _passCallbacks[name] = std::move(callback);
@@ -215,6 +223,23 @@ protected:
     };
 
     AOTargets _ao;
+
+    struct ToneTargets {
+        ColorTarget meter;      /**< RG16F: per tile, weighted log2 luma and weight */
+        ColorTarget adapted[2]; /**< 1x1 RGBA16F: the eased EV, ping-ponged */
+        int current {0};
+        bool valid {false};
+    };
+
+    ToneTargets _tone;
+    float _frameTime {0.0f};
+
+    /**
+     * Eye adaptation and tone mapping of `src` (the HDR frame) into `dst`;
+     * either may be off (auto exposure alone clamps to 1.0, tone mapping
+     * alone uses no exposure change).
+     */
+    void applyToneMapping(graphics::Texture &src, graphics::Framebuffer &dst);
 
     static ColorTarget makeColorTarget(const std::string &name, glm::ivec2 size, graphics::PixelFormat format);
 

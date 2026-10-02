@@ -72,6 +72,10 @@ AntiAliasing antiAliasing(const GraphicsOptions &options);
 void setAntiAliasing(GraphicsOptions &options, AntiAliasing mode);
 
 std::optional<AntiAliasing> parseAntiAliasing(const std::string &name);
+
+/** Tone-mapping operators: "aces" (1) and "agx" (2). */
+std::optional<int> parseToneMapOperator(const std::string &name);
+std::string toneMapOperatorName(int op);
 std::string antiAliasingName(AntiAliasing mode);
 
 /**

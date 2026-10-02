@@ -31,4 +31,5 @@ layout(std140) uniform Globals {
     float uFogFar;
     float uShadowSoftness;
     float uShadowNoiseFrame;
+    float uLightClamp;
 };
