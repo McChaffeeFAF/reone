@@ -5,6 +5,7 @@
 # Targets: key bif erf rim gff 2da tlk ssf lip lyt vis mdl tpc tga txi bwm ncs
 # Corpus (seeded from synthetic inputs, never game files) lives in
 # $BUILD_DIR/fuzz-corpus/<target>; crashes are saved to $BUILD_DIR/fuzz-crashes/<target>/.
+# FUZZ_SKIP_BUILD=1 reuses an existing build (lets several targets run in parallel).
 # Needs clang and libclang-rt-dev (apt); SDL3 as in tools/cloud/linux_test.sh.
 set -euo pipefail
 
@@ -23,12 +24,14 @@ case " $FORMATS " in *" $TARGET "*) ;; *) echo "unknown target $TARGET (targets:
 export PKG_CONFIG_PATH="$SDL3_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 export LD_LIBRARY_PATH="$SDL3_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
+if [ -z "${FUZZ_SKIP_BUILD:-}" ]; then
 LINKER=""; command -v ld.lld >/dev/null && LINKER="-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld"
 CC=clang CXX=clang++ cmake -S "$ROOT" -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O1 -g1" $LINKER \
     -DREONE_FUZZ=ON -DBUILD_TESTS=OFF -DBUILD_LAUNCHER=OFF -DBUILD_TOOLKIT=OFF -DBUILD_DATAMINER=OFF \
     -DBUILD_GFF2JSON=OFF -DBUILD_UNERF=OFF -DBUILD_NCSRUN=OFF -DENABLE_MOVIE=OFF
 cmake --build "$BUILD_DIR" --target "fuzz_$TARGET" fuzz_seedgen -j"$JOBS"
+fi
 
 CORPUS="$BUILD_DIR/fuzz-corpus"
 [ -d "$CORPUS/$TARGET" ] || "$BUILD_DIR/fuzz/fuzz_seedgen" "$CORPUS"
