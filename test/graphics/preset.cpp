@@ -238,3 +238,12 @@ TEST(GraphicsTier2, enhanced_adds_eye_adaptation_and_soft_particles_only) {
     EXPECT_FALSE(options.volumetrics);
     EXPECT_FALSE(options.reshade);
 }
+
+TEST(GraphicsTier2, ssgi_keeps_a_depth_texture_and_makes_a_new_pipeline) {
+    GraphicsOptions options;
+    auto key = scene::renderPipelineKey(options);
+    setGraphicsOption(options, "ssgi", "1");
+    EXPECT_TRUE(options.ssgi);
+    EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
+    EXPECT_NE(key, scene::renderPipelineKey(options));
+}

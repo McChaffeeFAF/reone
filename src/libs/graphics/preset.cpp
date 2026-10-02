@@ -105,6 +105,9 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
         {"softparticles", "CB_SOFTPARTICLES", "Soft Particles",
          "soft particles: particle edges fade out where they meet walls and floors",
          &GraphicsOptions::softParticles, true},
+        {"ssgi", "CB_SSGI", "Indirect Light",
+         "screen-space global illumination: one bounce of coloured light from nearby surfaces",
+         &GraphicsOptions::ssgi, false},
     };
     return toggles;
 }

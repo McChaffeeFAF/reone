@@ -49,6 +49,7 @@ std::string renderPipelineKey(const GraphicsOptions &options) {
     key += hdrSceneTargets(options) ? 'H' : '-';
     key += options.volumetrics ? 'V' : '-';
     key += options.softParticles ? 'Z' : '-';
+    key += options.ssgi ? 'I' : '-';
     key += std::to_string(options.shadowResolution);
     return key;
 }
@@ -58,7 +59,7 @@ bool hdrSceneTargets(const GraphicsOptions &options) {
 }
 
 bool sceneDepthTextureNeeded(const GraphicsOptions &options) {
-    return options.taa || options.gtao || options.reshade || options.volumetrics || options.softParticles;
+    return options.taa || options.gtao || options.reshade || options.volumetrics || options.softParticles || options.ssgi;
 }
 
 void RenderPipelineBase::applyBoxBlur(Texture &srcTexture, Framebuffer &dst, const glm::ivec2 &size) {
@@ -182,6 +183,11 @@ static constexpr float kVolumeIntensity = 0.35f;
 static constexpr float kVolumePhaseG = 0.35f;
 static constexpr float kVolumeAmbientWeight = 0.15f;
 
+// SSGI: 12 samples within 1.5 m, at half resolution; the bounce is added
+// at this strength (the surface's own colour stands in for its albedo).
+static constexpr float kSSGIRadius = 1.5f;
+static constexpr float kSSGIIntensity = 0.8f;
+
 static float halton(uint32_t index, uint32_t base) {
     float f = 1.0f;
     float r = 0.0f;
@@ -230,6 +236,9 @@ void RenderPipelineBase::initEnhancedTargets() {
         for (int i = 0; i < 2; ++i) {
             _tone.adapted[i] = makeColorTarget("exposure_adapted" + std::to_string(i), glm::ivec2(1), PixelFormat::RGBA16F);
         }
+    }
+    if (_options.ssgi) {
+        _gi = makeColorTarget("ssgi", glm::max(_targetSize / 2, glm::ivec2(1)), PixelFormat::RGBA16F);
     }
     if (_options.volumetrics) {
         _volume = makeColorTarget("volume", glm::max(_targetSize / 2, glm::ivec2(1)), PixelFormat::RGBA16F);
@@ -293,6 +302,22 @@ void RenderPipelineBase::applyVolumetrics(Texture &scene, Texture &depth, int sh
     _context.bindTexture(*_volume.texture, TextureUnits::hilights);
     _context.bindTexture(depth, TextureUnits::gBufDepth);
     drawFullscreen(ShaderProgramId::postVolumeComposite, dst, _targetSize);
+}
+
+void RenderPipelineBase::applySSGI(Texture &opaque, Texture &depth, Framebuffer &dst) {
+    float noiseFrame = static_cast<float>(_giFrame++ % 64);
+    _uniforms.setScreenEffect([&](auto &se) {
+        se.screenResolution = glm::vec2(_targetSize);
+        se.screenResolutionRcp = 1.0f / se.screenResolution;
+        se.giParams = glm::vec4(kSSGIRadius, kSSGIIntensity, noiseFrame, 0.0f);
+    });
+    _context.bindTexture(opaque);
+    _context.bindTexture(depth, TextureUnits::gBufDepth);
+    drawFullscreen(ShaderProgramId::postSSGI, *_gi.framebuffer, _gi.size);
+    _context.bindTexture(opaque);
+    _context.bindTexture(*_gi.texture, TextureUnits::hilights);
+    _context.bindTexture(depth, TextureUnits::gBufDepth);
+    drawFullscreen(ShaderProgramId::postSSGIApply, dst, _targetSize);
 }
 
 void RenderPipelineBase::setCamera(const glm::mat4 &projection, const glm::mat4 &view) {

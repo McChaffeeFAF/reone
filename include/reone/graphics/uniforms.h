@@ -235,6 +235,7 @@ struct ScreenEffectUniforms {
     glm::vec4 toneParams {0.0f};              /**< operator (0 none, 1 ACES, 2 AgX), auto exposure, bias EV, target luma */
     glm::vec4 exposureParams {0.0f};          /**< dt, speed brightening, speed darkening, history valid */
     glm::vec4 exposureRange {0.0f};           /**< min EV, max EV, meter width, meter height */
+    glm::vec4 giParams {0.0f};                /**< SSGI radius (m), intensity, noise frame */
 };
 
 // Must match the std140 layout of the ScreenEffect block in u_screeneffect.glsl.

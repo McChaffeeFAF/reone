@@ -241,6 +241,14 @@ Texture &RetroRenderPipeline::render() {
             _context.blitFramebuffer(*_targets.ping, *_targets.opaque, screenRect, screenRect, 0, 0);
         }
 
+        // One bounce of light from nearby surfaces, after AO and before the
+        // glow and the transparent geometry.
+        if (_options.ssgi && _gi.texture && _targets.opaqueDepthTexture) {
+            gputimer::Scope timer("ssgi");
+            applySSGI(*_targets.opaqueColor, *_targets.opaqueDepthTexture, *_targets.ping);
+            _context.blitFramebuffer(*_targets.ping, *_targets.opaque, screenRect, screenRect, 0, 0);
+        }
+
         // Lightsaber blades also light the glow buffer, which is blurred
         // below and added under the transparent geometry: retail's
         // frame-buffer glow around a blade (eval/spec/p2_combat.md, item 10).

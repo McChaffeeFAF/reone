@@ -94,6 +94,8 @@ static const std::string kFragPostExposure = "f_pp_exposure";
 static const std::string kFragPostToneMap = "f_pp_tonemap";
 static const std::string kFragPostVolumetric = "f_pp_volumetric";
 static const std::string kFragPostVolumeComposite = "f_pp_volcomp";
+static const std::string kFragPostSSGI = "f_pp_ssgi";
+static const std::string kFragPostSSGIApply = "f_pp_ssgiapply";
 static const std::string kFragVideoEffect = "f_videofx";
 static const std::string kFragPBRIrradiance = "f_pbr_irradiance";
 static const std::string kFragPBRBRDF = "f_pbr_brdf";
@@ -167,6 +169,8 @@ void Shaders::init() {
     auto fragPostToneMap = initShader(ShaderType::Fragment, kFragPostToneMap);
     auto fragPostVolumetric = initShader(ShaderType::Fragment, kFragPostVolumetric);
     auto fragPostVolumeComposite = initShader(ShaderType::Fragment, kFragPostVolumeComposite);
+    auto fragPostSSGI = initShader(ShaderType::Fragment, kFragPostSSGI);
+    auto fragPostSSGIApply = initShader(ShaderType::Fragment, kFragPostSSGIApply);
     auto fragVideoEffect = initShader(ShaderType::Fragment, kFragVideoEffect);
     auto fragIrradiance = initShader(ShaderType::Fragment, kFragPBRIrradiance);
     auto fragPBRBRDF = initShader(ShaderType::Fragment, kFragPBRBRDF);
@@ -221,6 +225,8 @@ void Shaders::init() {
     _shaderRegistry.add(ShaderProgramId::postToneMap, initShaderProgram({vertPassthrough, fragPostToneMap}));
     _shaderRegistry.add(ShaderProgramId::postVolumetric, initShaderProgram({vertPassthrough, fragPostVolumetric}));
     _shaderRegistry.add(ShaderProgramId::postVolumeComposite, initShaderProgram({vertPassthrough, fragPostVolumeComposite}));
+    _shaderRegistry.add(ShaderProgramId::postSSGI, initShaderProgram({vertPassthrough, fragPostSSGI}));
+    _shaderRegistry.add(ShaderProgramId::postSSGIApply, initShaderProgram({vertPassthrough, fragPostSSGIApply}));
     _shaderRegistry.add(ShaderProgramId::text, initShaderProgram({vertText, fragText}));
     _shaderRegistry.add(ShaderProgramId::textBillboard, initShaderProgram({vertTextBillboard, fragText}));
     _shaderRegistry.add(ShaderProgramId::pbrIrradiance, initShaderProgram({vertMVP, fragIrradiance}));

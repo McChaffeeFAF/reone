@@ -234,6 +234,11 @@ protected:
     ToneTargets _tone;
 
     ColorTarget _volume; /**< half resolution RGBA16F: in-scattered light, transmittance */
+    ColorTarget _gi;     /**< half resolution RGBA16F: gathered bounce light */
+    uint32_t _giFrame {0};
+
+    /** One-bounce SSGI over `opaque` (colour) from `depth`, into `dst`. */
+    void applySSGI(graphics::Texture &opaque, graphics::Texture &depth, graphics::Framebuffer &dst);
     uint32_t _volumeFrame {0};
 
     /**
