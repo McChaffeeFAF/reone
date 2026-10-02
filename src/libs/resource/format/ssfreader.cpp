@@ -26,6 +26,7 @@ namespace resource {
 void SsfReader::load() {
     checkEqual("SSF signature", _ssf.readString(8), std::string("SSF V1.1", 8));
     uint32_t tableOffset = _ssf.readUint32();
+    checkThat(tableOffset <= _ssf.length(), "SSF table offset is past the end of the file");
     int entryCount = static_cast<int>((_ssf.length() - tableOffset) / 4);
     _ssf.seek(tableOffset);
     _soundSet = _ssf.readInt32Array(entryCount);

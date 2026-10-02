@@ -20,17 +20,13 @@
 namespace reone {
 
 int MemoryInputStream::read(char *outData, int length) {
-    size_t available = _length - _position;
-    size_t numRead = std::min(available, static_cast<size_t>(length));
-    if (numRead > 0) {
-        std::memcpy(outData, &_data[_position], numRead);
+    if (length <= 0 || _position >= _length) {
+        return 0;
     }
-    if (numRead < length) {
-        _position = _length;
-    } else {
-        _position += length;
-    }
-    return numRead;
+    size_t numRead = std::min(_length - _position, static_cast<size_t>(length));
+    std::memcpy(outData, &_data[_position], numRead);
+    _position += numRead;
+    return static_cast<int>(numRead);
 }
 
 } // namespace reone

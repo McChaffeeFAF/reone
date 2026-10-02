@@ -58,6 +58,10 @@ void TgaReader::load() {
         throw ValidationException("Vertically flipped images are not supported");
     }
 
+    if (width == 0 || height == 0) {
+        throw ValidationException("TGA has a zero dimension");
+    }
+
     bool cubemap = height / width == kNumCubeFaces;
     if (cubemap) {
         _width = width;
@@ -68,6 +72,10 @@ void TgaReader::load() {
         _height = height;
         _numLayers = 1;
     }
+    // Largest decoded layer set accepted: 256 MiB at 4 bytes per pixel.
+    if (static_cast<int64_t>(_width) * _height * _numLayers > (int64_t(1) << 26)) {
+        throw ValidationException("TGA dimensions are too large");
+    }
     _alpha = isRGBA() && bpp == 32;
 
     _tga.skipBytes(idLength);
@@ -76,6 +84,7 @@ void TgaReader::load() {
 
 void TgaReader::loadTexture() {
     std::vector<Texture::Layer> layers;
+    _tga.checkCount(_numLayers);
     layers.reserve(_numLayers);
     for (int i = 0; i < _numLayers; ++i) {
         auto pixels = std::make_shared<ByteBuffer>(readPixels(_width, _height));

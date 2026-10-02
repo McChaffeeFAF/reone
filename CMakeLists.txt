@@ -35,6 +35,7 @@ option(ENABLE_ASAN "enable address sanitizer" OFF)
 option(REONE_ASAN "build with AddressSanitizer (GCC/Clang)" OFF)
 option(REONE_UBSAN "build with UndefinedBehaviorSanitizer (GCC/Clang)" OFF)
 option(REONE_TSAN "build with ThreadSanitizer (GCC/Clang; exclusive with REONE_ASAN)" OFF)
+option(REONE_FUZZ "build libFuzzer targets for the file-format readers (Clang only; see fuzz/)" OFF)
 
 # END Options
 
@@ -134,6 +135,16 @@ if(REONE_ASAN OR REONE_UBSAN OR REONE_TSAN)
     message(STATUS "Sanitizers: ${REONE_SANITIZE_ARG}")
 endif()
 
+if(REONE_FUZZ)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "REONE_FUZZ needs Clang (libFuzzer)")
+    endif()
+    # Instrument everything for coverage; undefined behaviour is a finding, so
+    # make it abort instead of just printing.
+    add_compile_options(-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g1)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
 # END Compile options
 
 # Libraries
@@ -186,6 +197,10 @@ endif()
 if(BUILD_TESTS)
     enable_testing()
     add_subdirectory(test) # tests executable
+endif()
+
+if(REONE_FUZZ)
+    add_subdirectory(fuzz) # libFuzzer targets
 endif()
 
 # END Applications
