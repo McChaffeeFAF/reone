@@ -101,6 +101,12 @@ struct GraphicsOptions {
     bool softParticles {false};
     /** Screen-space GI: one bounce of light from nearby surfaces, gathered from the opaque frame. */
     bool ssgi {false};
+    /**
+     * Reflections: screen-space reflections on env-mapped (reflective)
+     * surfaces in the retro pipeline, falling back to a static reflection
+     * probe captured when an area is entered.
+     */
+    bool reflections {false};
     TextureQuality textureQuality {TextureQuality::High};
     int shadowResolution {2048};
     /** log2 of the anisotropy: 0 is off, 2 is 4x, 4 is 16x. */

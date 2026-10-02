@@ -588,6 +588,44 @@ void SceneGraph::prepareTransparentLeafs() {
     }
 }
 
+void SceneGraph::captureReflectionProbe(const glm::vec3 &position, const glm::ivec2 &dim) {
+    if (!_activeCamera) {
+        return;
+    }
+    render(dim); // makes the pipeline for these options
+    if (!_renderPipeline) {
+        return;
+    }
+    if (!_probeCamera) {
+        _probeCamera = newCamera();
+        // 90 degrees both ways: rendered into the wide target stretched,
+        // and squeezed back square when the face is stored.
+        _probeCamera->setPerspectiveProjection(glm::radians(90.0f), 1.0f, graphics::kDefaultClipPlaneNear, graphics::kDefaultClipPlaneFar);
+    }
+    CameraSceneNode *previous = _activeCamera;
+    auto prepare = [this]() {
+        cullRoots();
+        refresh();
+        updateLighting();
+        updateFlareLights();
+        prepareOpaqueLeafs();
+        prepareTransparentLeafs();
+    };
+    for (int face = 0; face < 6; ++face) {
+        glm::vec3 dir = probeFaceDirection(face);
+        glm::mat4 view = glm::lookAt(position, position + dir, probeFaceUp(face));
+        _probeCamera->setLocalTransform(glm::inverse(view));
+        _activeCamera = _probeCamera.get();
+        prepare();
+        render(dim);
+        _renderPipeline->storeProbeFace(face);
+    }
+    _activeCamera = previous;
+    prepare();
+    _renderPipeline->setProbeValid(true);
+    _renderPipeline->resetTemporal();
+}
+
 Texture &SceneGraph::render(const glm::ivec2 &dim) {
     // Options that change render targets make a new pipeline (Options >
     // Graphics applies at once). The same options keep the same pipeline.
@@ -620,6 +658,7 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
             globals.shadowSoftness = _graphicsOpt.softShadows ? 1.0f : 0.0f;
             globals.shadowNoiseFrame = noiseFrame;
             globals.lightClamp = _graphicsOpt.tonemap ? kToneMappedLightClamp : 1.0f;
+            globals.particleParams.y = _graphicsOpt.reflections ? 1.0f : 0.0f;
             globals.projection = camera->projection();
             globals.projectionInv = camera->projectionInv();
             if (jitter != glm::vec2(0.0f)) {

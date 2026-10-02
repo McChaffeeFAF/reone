@@ -35,6 +35,9 @@ namespace reone {
 
 namespace scene {
 
+// Must match kProbeFaceSize in pipeline.cpp (the probe target's height).
+static constexpr int kProbeFaceSizeRetro = 256;
+
 // Soft particles: a particle fades over the last 0.4 m before the surface
 // behind it, so a flat sprite no longer shows a hard line where it cuts
 // into a floor or wall.
@@ -185,6 +188,18 @@ void RetroRenderPipeline::initRenderTargets() {
     _targets.output->init();
 }
 
+void RetroRenderPipeline::storeProbeFace(int face) {
+    if (!_probe.texture) {
+        return;
+    }
+    glm::ivec4 src {0, 0, _targetSize};
+    glm::ivec4 dst {face * kProbeFaceSizeRetro, 0, (face + 1) * kProbeFaceSizeRetro, kProbeFaceSizeRetro};
+    _context.blitFramebuffer(*_targets.output, *_probe.framebuffer, src, dst, 0, 0,
+                             FramebufferBlitFlags::color, FramebufferBlitFilter::Linear);
+    _context.resetDrawFramebuffer();
+    _context.resetReadFramebuffer();
+}
+
 Texture &RetroRenderPipeline::render() {
     auto pass = RetroRenderPass {_options,
                                  _context,
@@ -246,6 +261,14 @@ Texture &RetroRenderPipeline::render() {
         if (_options.ssgi && _gi.texture && _targets.opaqueDepthTexture) {
             gputimer::Scope timer("ssgi");
             applySSGI(*_targets.opaqueColor, *_targets.opaqueDepthTexture, *_targets.ping);
+            _context.blitFramebuffer(*_targets.ping, *_targets.opaque, screenRect, screenRect, 0, 0);
+        }
+
+        // Reflections last of the opaque effects: they reflect the lit,
+        // occluded colour; the pass also puts the alpha back to 1.
+        if (_options.reflections && _targets.opaqueDepthTexture) {
+            gputimer::Scope timer("ssr");
+            applySSR(*_targets.opaqueColor, *_targets.opaqueDepthTexture, *_targets.ping);
             _context.blitFramebuffer(*_targets.ping, *_targets.opaque, screenRect, screenRect, 0, 0);
         }
 

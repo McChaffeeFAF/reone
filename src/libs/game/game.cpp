@@ -3015,6 +3015,7 @@ void Game::renderScene() {
             }
         }
     }
+    captureReflectionProbeIfDue();
     auto &output = scene.render({_options.graphics.width, _options.graphics.height});
     if (shakenCamera) {
         shakenCamera->setLocalTransform(unshaken);
@@ -3038,6 +3039,31 @@ void Game::renderScene() {
     _services.graphics.context.bindTexture(output);
     _services.graphics.meshRegistry.get(MeshName::quadNDC).draw(_services.graphics.statistic);
     _services.graphics.uniforms.setLocals(std::bind(&LocalUniforms::reset, std::placeholders::_1));
+}
+
+void Game::captureReflectionProbeIfDue() {
+    // A static probe per area, captured on the first in-game frame there
+    // (and again when the pipeline is remade, e.g. reflections switched on)
+    // at the leader's eye height. Rendering only.
+    if (!_options.graphics.reflections) {
+        _reflectionProbeArea.clear();
+        return;
+    }
+    if (_screen != Screen::InGame || !_module || !_module->area()) {
+        return;
+    }
+    auto leader = _party.getLeader();
+    if (!leader) {
+        return;
+    }
+    auto &scene = _services.scene.graphs.get(kSceneMain);
+    std::string key = _module->area()->name() + "|" + scene::renderPipelineKey(_options.graphics);
+    if (key == _reflectionProbeArea) {
+        return;
+    }
+    _reflectionProbeArea = key;
+    scene.captureReflectionProbe(leader->position() + glm::vec3(0.0f, 0.0f, 1.6f),
+                                 {_options.graphics.width, _options.graphics.height});
 }
 
 void Game::writeSceneDepthToWindow() {

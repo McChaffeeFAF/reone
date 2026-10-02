@@ -50,6 +50,7 @@ std::string renderPipelineKey(const GraphicsOptions &options) {
     key += options.volumetrics ? 'V' : '-';
     key += options.softParticles ? 'Z' : '-';
     key += options.ssgi ? 'I' : '-';
+    key += options.reflections ? 'F' : '-';
     key += std::to_string(options.shadowResolution);
     return key;
 }
@@ -59,7 +60,7 @@ bool hdrSceneTargets(const GraphicsOptions &options) {
 }
 
 bool sceneDepthTextureNeeded(const GraphicsOptions &options) {
-    return options.taa || options.gtao || options.reshade || options.volumetrics || options.softParticles || options.ssgi;
+    return options.taa || options.gtao || options.reshade || options.volumetrics || options.softParticles || options.ssgi || options.reflections;
 }
 
 void RenderPipelineBase::applyBoxBlur(Texture &srcTexture, Framebuffer &dst, const glm::ivec2 &size) {
@@ -188,6 +189,21 @@ static constexpr float kVolumeAmbientWeight = 0.15f;
 static constexpr float kSSGIRadius = 1.5f;
 static constexpr float kSSGIIntensity = 0.8f;
 
+// Reflections: SSR strength and reach; probe faces of 256 texels.
+static constexpr float kSSRStrength = 0.85f;
+static constexpr float kSSRMaxDistance = 18.0f;
+static constexpr int kProbeFaceSize = 256;
+
+glm::vec3 probeFaceDirection(int face) {
+    static const glm::vec3 dirs[6] {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    return dirs[glm::clamp(face, 0, 5)];
+}
+
+glm::vec3 probeFaceUp(int face) {
+    static const glm::vec3 ups[6] {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, -1, 0}, {0, 1, 0}};
+    return ups[glm::clamp(face, 0, 5)];
+}
+
 static float halton(uint32_t index, uint32_t base) {
     float f = 1.0f;
     float r = 0.0f;
@@ -236,6 +252,9 @@ void RenderPipelineBase::initEnhancedTargets() {
         for (int i = 0; i < 2; ++i) {
             _tone.adapted[i] = makeColorTarget("exposure_adapted" + std::to_string(i), glm::ivec2(1), PixelFormat::RGBA16F);
         }
+    }
+    if (_options.reflections) {
+        _probe = makeColorTarget("reflection_probe", glm::ivec2(6 * kProbeFaceSize, kProbeFaceSize), PixelFormat::RGBA16F);
     }
     if (_options.ssgi) {
         _gi = makeColorTarget("ssgi", glm::max(_targetSize / 2, glm::ivec2(1)), PixelFormat::RGBA16F);
@@ -320,7 +339,26 @@ void RenderPipelineBase::applySSGI(Texture &opaque, Texture &depth, Framebuffer 
     drawFullscreen(ShaderProgramId::postSSGIApply, dst, _targetSize);
 }
 
+void RenderPipelineBase::applySSR(Texture &opaque, Texture &depth, Framebuffer &dst) {
+    float noiseFrame = static_cast<float>(_ssrFrame++ % 64);
+    glm::mat4 viewInv = glm::inverse(_view);
+    bool probe = _probeValid && _probe.texture;
+    _uniforms.setScreenEffect([&](auto &se) {
+        se.screenResolution = glm::vec2(_targetSize);
+        se.screenResolutionRcp = 1.0f / se.screenResolution;
+        se.ssrParams = glm::vec4(kSSRStrength, kSSRMaxDistance, probe ? 1.0f : 0.0f, noiseFrame);
+        se.ssrViewInv = viewInv;
+    });
+    _context.bindTexture(opaque);
+    _context.bindTexture(depth, TextureUnits::gBufDepth);
+    if (probe) {
+        _context.bindTexture(*_probe.texture, TextureUnits::envMap);
+    }
+    drawFullscreen(ShaderProgramId::postSSR, dst, _targetSize);
+}
+
 void RenderPipelineBase::setCamera(const glm::mat4 &projection, const glm::mat4 &view) {
+    _view = view;
     if (!_options.taa || !_taa.history[0].texture) {
         _taa.jitter = glm::vec2(0.0f);
         return;

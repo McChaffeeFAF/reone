@@ -108,6 +108,9 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
         {"ssgi", "CB_SSGI", "Indirect Light",
          "screen-space global illumination: one bounce of coloured light from nearby surfaces",
          &GraphicsOptions::ssgi, false},
+        {"reflections", "CB_REFLECTIONS", "Reflections",
+         "screen-space reflections on reflective surfaces, with a reflection probe captured on entering an area",
+         &GraphicsOptions::reflections, false},
     };
     return toggles;
 }

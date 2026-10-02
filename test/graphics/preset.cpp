@@ -252,3 +252,23 @@ TEST(GraphicsTier2, ssgi_keeps_a_depth_texture_and_makes_a_new_pipeline) {
     EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
     EXPECT_NE(key, scene::renderPipelineKey(options));
 }
+
+TEST(GraphicsTier3, reflections_keep_a_depth_texture_and_probe_faces_are_orthonormal) {
+    GraphicsOptions options;
+    auto key = scene::renderPipelineKey(options);
+    setGraphicsOption(options, "reflections", "1");
+    EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
+    EXPECT_NE(key, scene::renderPipelineKey(options));
+    for (int face = 0; face < 6; ++face) {
+        auto d = scene::probeFaceDirection(face);
+        auto u = scene::probeFaceUp(face);
+        EXPECT_FLOAT_EQ(1.0f, glm::length(d)) << face;
+        EXPECT_FLOAT_EQ(0.0f, glm::dot(d, u)) << face;
+    }
+    // Six distinct directions covering both signs of every axis.
+    glm::vec3 sum(0.0f);
+    for (int face = 0; face < 6; ++face) {
+        sum += scene::probeFaceDirection(face);
+    }
+    EXPECT_EQ(glm::vec3(0.0f), sum);
+}

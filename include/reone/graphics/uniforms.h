@@ -90,7 +90,7 @@ struct GlobalUniforms {
     alignas(16) glm::vec4 volumeParams {0.0f}; /**< density (1/m), intensity, phase g, max distance */
     glm::vec4 volumeTint {0.0f};               /**< medium colour, steps */
     glm::vec4 volumeShadow {0.0f};             /**< shadow type (0 none, 1 sun, 2 point), noise frame, ambient weight */
-    glm::vec4 particleParams {0.0f};           /**< soft-particle fade distance (m; 0 off) */
+    glm::vec4 particleParams {0.0f};           /**< soft-particle fade distance (m; 0 off); y: 1 writes reflectivity to the opaque alpha */
 
     void reset() {
         projection = glm::mat4(1.0f);
@@ -236,6 +236,8 @@ struct ScreenEffectUniforms {
     glm::vec4 exposureParams {0.0f};          /**< dt, speed brightening, speed darkening, history valid */
     glm::vec4 exposureRange {0.0f};           /**< min EV, max EV, meter width, meter height */
     glm::vec4 giParams {0.0f};                /**< SSGI radius (m), intensity, noise frame */
+    glm::vec4 ssrParams {0.0f};               /**< strength, max distance (m), probe valid, noise frame */
+    glm::mat4 ssrViewInv {1.0f};              /**< view to world, for probe lookups */
 };
 
 // Must match the std140 layout of the ScreenEffect block in u_screeneffect.glsl.

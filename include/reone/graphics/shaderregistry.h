@@ -75,6 +75,7 @@ struct ShaderProgramId {
     static constexpr char postVolumeComposite[] = "post_volume_composite";
     static constexpr char postSSGI[] = "post_ssgi";
     static constexpr char postSSGIApply[] = "post_ssgi_apply";
+    static constexpr char postSSR[] = "post_ssr";
     static constexpr char text[] = "text";
     static constexpr char textBillboard[] = "textBillboard";
     static constexpr char pbrIrradiance[] = "pbr_irradiance";

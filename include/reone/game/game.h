@@ -1672,6 +1672,9 @@ private:
     void renderScene();
     /** ReShade-friendly mode: the main scene's opaque depth into the window's depth buffer. */
     void writeSceneDepthToWindow();
+    /** Reflections: the area whose probe was captured, and when it is due again. */
+    std::string _reflectionProbeArea;
+    void captureReflectionProbeIfDue();
     void renderGUI();
     void renderFade(const GlobalFade &fade);
     void settleFadeArrival();

@@ -98,6 +98,9 @@ void main() {
         color = mix(color, uFogColor.rgb, fog);
     }
     vec3 hilights = step(1e-4, uSelfIllumColor.rgb) * step(0.95, color) * color;
-    fragColor = vec4(color, 1.0);
+    // With reflections on, the alpha carries the env-map strength for the
+    // SSR pass (which sets it back to 1); otherwise it is 1 as before.
+    float reflectivity = isFeatureEnabled(FEATURE_ENVMAP) ? (1.0 - mainTexSample.a) : 0.0;
+    fragColor = vec4(color, uParticleParams.y > 0.5 ? reflectivity : 1.0);
     fragHilights = vec4(hilights, 1.0);
 }
