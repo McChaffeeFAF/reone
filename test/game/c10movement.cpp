@@ -678,6 +678,46 @@ std::shared_ptr<resource::TwoDA> pistolBaseItems() {
 
 } // namespace
 
+// Behind a locked door the attacker does not stand in place: it walks the
+// path to its target (in the game the path goes round the locked door, a path
+// barrier). No blow lands while the door is on the sight line. Before, it
+// stood for good (tar_m10aa: the PC 28 m from a rec-room Vulkar, 900 ticks).
+TEST(C10DoorBetween, an_attacker_behind_a_locked_door_walks_toward_its_target) {
+    MovementHarness harness;
+    ON_CALL(harness.engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(pistolBaseItems()));
+    auto gff = resource::Gff::Builder()
+                   .field(resource::Gff::Field::newCExoString("Tag", "pistol"))
+                   .field(resource::Gff::Field::newInt("BaseItem", kDoorTestPistol))
+                   .field(resource::Gff::Field::newWord("StackSize", 1))
+                   .build();
+    auto pistol = harness.game->newItem();
+    pistol->deserialize(*gff, SerializedIdentityContext::templateResource());
+    ASSERT_TRUE(harness.pc->equip(InventorySlots::rightWeapon, pistol));
+
+    auto target = harness.spawn(glm::vec3(10.0f, 0.0f, 0.0f));
+    target->setFaction(Faction::Hostile1);
+    target->setMaxHitPoints(40);
+    target->setCurrentHitPoints(40);
+    auto door = harness.game->newDoor();
+    door->setPosition(glm::vec3(5.0f, 3.0f, 0.0f));
+    door->setLocked(true);
+    harness.area->add(door);
+    blockSightWith(harness, door);
+    float before = glm::distance(glm::vec2(harness.pc->position()), glm::vec2(target->position()));
+
+    auto action = harness.game->newAction<AttackObjectAction>(target);
+    harness.pc->addAction(action);
+    for (int tick = 0; tick < 30 * 8; ++tick) {
+        harness.pc->update(kTick);
+        harness.game->combat().update(kTick);
+    }
+    float after = glm::distance(glm::vec2(harness.pc->position()), glm::vec2(target->position()));
+    EXPECT_LT(after, before - 5.0f);
+    EXPECT_FALSE(door->isOpening() || door->isOpen());
+    EXPECT_EQ(40, target->currentHitPoints());
+}
+
 // A ranged attacker in range with a shut door well ahead walks to the door
 // and opens it. Before, the walk to the target ended at once (in range) and
 // dropped the path each frame, so the attacker never moved (tar_m05aa:

@@ -62,6 +62,23 @@ void EquipItemAction::execute(std::shared_ptr<Action> self, Object &actor, float
         return;
     }
 
+    // A two-handed weapon (or a stun baton) put in a main hand takes the
+    // off hand's weapon off, as the equipment screen does
+    // (EquipAndClearOffHand). The harness's equipslot and a script's
+    // ActionEquipItem otherwise left a rifle with a pistol in the off hand,
+    // and the creature fought with both.
+    std::shared_ptr<Item> offHandToClear;
+    if (isMainHandWeaponSlot(_inventorySlot) && weaponRequiresEmptyPairedSlot(*candidate)) {
+        auto offHand = creature->getEquippedItem(getPairedOffHandSlot(_inventorySlot));
+        if (offHand && offHand != candidate) {
+            if (!displacedReceiver) {
+                complete();
+                return;
+            }
+            offHandToClear = offHand;
+        }
+    }
+
     std::shared_ptr<Object> sourceOwner;
     uint32_t ownerId = candidate->owner();
     bool areaOwned = isActiveAreaOwnedItem(_game, candidate);
@@ -105,6 +122,9 @@ void EquipItemAction::execute(std::shared_ptr<Action> self, Object &actor, float
         }
         complete();
         return;
+    }
+    if (offHandToClear && creature->getEquippedItem(getPairedOffHandSlot(_inventorySlot)) == offHandToClear) {
+        creature->moveEquippedItemTo(offHandToClear, *displacedReceiver);
     }
     creature->playAnimation(CombatAnimation::Draw, creature->getWieldType());
     complete();
