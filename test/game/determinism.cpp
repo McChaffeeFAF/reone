@@ -345,6 +345,23 @@ TEST(Determinism, scenarios_actually_change_the_world) {
     }
 }
 
+// std::sort is free to order equal keys however it likes, and libstdc++, libc++
+// and MSVC's STL do not agree once a range outgrows the insertion-sort cutoff.
+TEST(Determinism, equidistant_creatures_are_found_in_id_order) {
+    World world;
+    auto centre = world.spawn(glm::vec3(0.0f));
+    std::vector<uint32_t> ids;
+    for (int i = 0; i < 48; ++i) {
+        ids.push_back(world.spawn(glm::vec3(10.0f, 0.0f, 0.0f))->id());
+    }
+    ASSERT_TRUE(std::is_sorted(ids.begin(), ids.end()));
+    for (int nth = 0; nth < 48; ++nth) {
+        auto found = world.area->getNearestCreature(centre, {}, nth + 1);
+        ASSERT_TRUE(found) << nth;
+        EXPECT_EQ(ids[nth], found->id()) << "nth " << nth;
+    }
+}
+
 TEST(Determinism, per_tick_hashes_can_be_dumped_for_a_cross_platform_comparison) {
     const char *path = std::getenv("KOTOR_DETERMINISM_DUMP");
     if (!path) {

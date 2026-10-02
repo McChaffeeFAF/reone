@@ -2226,8 +2226,13 @@ std::shared_ptr<Creature> Area::getNearestCreature(const std::shared_ptr<Object>
         }
     }
 
+    // std::sort leaves equidistant creatures in an order that depends on the
+    // standard library, so break ties by id: every build picks the same one.
     sort(candidates.begin(), candidates.end(), [](auto &left, auto &right) {
-        return left.second < right.second;
+        if (left.second != right.second) {
+            return left.second < right.second;
+        }
+        return left.first->id() < right.first->id();
     });
 
     return nth < candidates.size() ? candidates[nth].first : nullptr;
@@ -2343,8 +2348,13 @@ std::shared_ptr<Creature> Area::getNearestCreatureToLocation(const Location &loc
         }
     }
 
+    // std::sort leaves equidistant creatures in an order that depends on the
+    // standard library, so break ties by id: every build picks the same one.
     std::sort(candidates.begin(), candidates.end(), [](auto &left, auto &right) {
-        return left.second < right.second;
+        if (left.second != right.second) {
+            return left.second < right.second;
+        }
+        return left.first->id() < right.first->id();
     });
 
     return nth < candidates.size() ? candidates[nth].first : nullptr;
