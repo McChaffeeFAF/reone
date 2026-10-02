@@ -17,6 +17,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cstring>
+
 #include "reone/graphics/format/mdlmdxreader.h"
 #include "reone/graphics/model.h"
 #include "reone/system/exception/validation.h"
@@ -29,7 +31,7 @@ using namespace reone;
 using namespace reone::graphics;
 
 // A one-node model; nameIndex is the root node's index into the name table.
-static std::string minimalMdl(const char *nameIndex) {
+static std::string minimalMdl(const char *nameIndex, const char *childOffset = "\x00\x00\x00\x00", const char *childCount = "\x00\x00\x00\x00") {
 
     return StringBuilder()
                         // File Header (0)
@@ -89,9 +91,9 @@ static std::string minimalMdl(const char *nameIndex) {
                         .append("\x00\x00\x00\x00", 4) // orientation (X)
                         .append("\x00\x00\x00\x00", 4) // orientation (Y)
                         .append("\x00\x00\x00\x00", 4) // orientation (Z)
-                        .append("\x00\x00\x00\x00", 4) // offset to children
-                        .append("\x00\x00\x00\x00", 4) // number of children
-                        .append("\x00\x00\x00\x00", 4) // number of children
+                        .append(childOffset, 4)        // offset to children
+                        .append(childCount, 4)         // number of children
+                        .append(childCount, 4)         // number of children
                         .append("\x00\x00\x00\x00", 4) // offset to controller keys
                         .append("\x00\x00\x00\x00", 4) // number of controller keys
                         .append("\x00\x00\x00\x00", 4) // number of controller keys
@@ -126,6 +128,25 @@ TEST(MdlReader, should_load_mdl) {
 TEST(MdlReader, should_reject_a_node_name_index_outside_the_name_table) {
     // given
     auto mdlBytes = minimalMdl("\x05\x00");
+    auto mdl = MemoryInputStream(mdlBytes);
+    auto mdxBytes = StringBuilder().string();
+    auto mdx = MemoryInputStream(mdxBytes);
+    Statistic statistic;
+    auto reader = MdlMdxReader(mdl, mdx, statistic);
+
+    // then
+    EXPECT_THROW(reader.load(), ValidationException);
+}
+
+// Found by fuzzing: child offsets that loop back recursed until the stack was
+// exhausted (AddressSanitizer stack-overflow in readNodes).
+TEST(MdlReader, should_reject_a_node_that_lists_itself_as_a_child) {
+    // given
+    auto base = minimalMdl("\x00\x00");
+    uint32_t arrayOffset = static_cast<uint32_t>(base.size() - 12); // the child array follows the model
+    char offset[4];
+    std::memcpy(offset, &arrayOffset, 4);
+    auto mdlBytes = minimalMdl("\x00\x00", offset, "\x01\x00\x00\x00") + std::string("\xd2\x00\x00\x00", 4);
     auto mdl = MemoryInputStream(mdlBytes);
     auto mdxBytes = StringBuilder().string();
     auto mdx = MemoryInputStream(mdxBytes);

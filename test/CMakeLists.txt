@@ -144,6 +144,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/aabb.cpp
     ${TESTS_SOURCE_DIR}/graphics/context.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/bwmreader.cpp
+    ${TESTS_SOURCE_DIR}/graphics/format/malformed.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/mdlemitter.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/mdlmdxreader.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/tgareader.cpp
@@ -174,6 +175,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/resource/format/gffwriter.cpp
     ${TESTS_SOURCE_DIR}/resource/format/keyreader.cpp
     ${TESTS_SOURCE_DIR}/resource/format/lytreader.cpp
+    ${TESTS_SOURCE_DIR}/resource/format/malformed.cpp
     ${TESTS_SOURCE_DIR}/resource/format/rimreader.cpp
     ${TESTS_SOURCE_DIR}/resource/format/rimwriter.cpp
     ${TESTS_SOURCE_DIR}/resource/format/ssfreader.cpp
