@@ -17,6 +17,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cstring>
+
 #include "reone/resource/format/gffreader.h"
 #include "reone/resource/format/gffwriter.h"
 #include "reone/resource/gff.h"
@@ -308,6 +310,47 @@ TEST(GffWriter, round_trips_primitives_nested_structures_empty_values_and_64_bit
     EXPECT_TRUE(field(*decoded, "EmptyList").children.empty());
     ASSERT_EQ(1u, field(*decoded, "List").children.size());
     EXPECT_EQ(42, field(*decoded, "List").children[0]->getInt("Value"));
+}
+
+TEST(GffWriter, round_trips_floating_point_fields_bit_for_bit) {
+    auto floatFromBits = [](uint32_t bits) {
+        float v;
+        memcpy(&v, &bits, sizeof v);
+        return v;
+    };
+    auto doubleFromBits = [](uint64_t bits) {
+        double v;
+        memcpy(&v, &bits, sizeof v);
+        return v;
+    };
+    // Negative zero, a denormal, an infinity and a NaN with a payload: values
+    // a value-converting round trip would lose.
+    const uint32_t floatBits[] = {0x80000000u, 0x00000001u, 0x7f800000u, 0x7fc01234u, 0xff7fffffu};
+    const uint64_t doubleBits[] = {0x8000000000000000ull, 1ull, 0xfff0000000000000ull, 0x7ff8000000001234ull};
+
+    std::vector<Gff::Field> fields;
+    for (size_t i = 0; i < std::size(floatBits); ++i) {
+        fields.push_back(Gff::Field::newFloat("F" + std::to_string(i), floatFromBits(floatBits[i])));
+    }
+    for (size_t i = 0; i < std::size(doubleBits); ++i) {
+        fields.push_back(Gff::Field::newDouble("D" + std::to_string(i), doubleFromBits(doubleBits[i])));
+    }
+    Gff root(0, fields);
+
+    auto decoded = readGff(GffWriter(GffFileFormat::v32("GVT "), root).toBytes());
+
+    for (size_t i = 0; i < std::size(floatBits); ++i) {
+        float value = field(*decoded, "F" + std::to_string(i)).floatValue;
+        uint32_t bits;
+        memcpy(&bits, &value, sizeof bits);
+        EXPECT_EQ(floatBits[i], bits) << i;
+    }
+    for (size_t i = 0; i < std::size(doubleBits); ++i) {
+        double value = field(*decoded, "D" + std::to_string(i)).doubleValue;
+        uint64_t bits;
+        memcpy(&bits, &value, sizeof bits);
+        EXPECT_EQ(doubleBits[i], bits) << i;
+    }
 }
 
 TEST(GffWriter, round_trips_lossless_localized_substrings) {
