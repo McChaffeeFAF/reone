@@ -222,6 +222,8 @@ public:
         initJournalNotifications();
     }
 
+    ~Game();
+
     void init();
 
     bool handle(const input::Event &event);

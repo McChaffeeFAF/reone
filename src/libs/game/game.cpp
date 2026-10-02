@@ -3138,6 +3138,18 @@ bool Game::isRuntimeObjectAttachable(const Object &object) const {
            found->second.get() == &object;
 }
 
+Game::~Game() {
+    // An object owns its queued actions and an action can own its target, so
+    // an object that converses with itself (or two that target each other) is
+    // a shared_ptr cycle nothing else breaks. Drop the queues, without running
+    // any callback, so the registry's objects can be freed with the game.
+    for (auto &[id, object] : _objectById) {
+        object->_actions.clear();
+        object->_delayed.clear();
+        object->_executingAction.reset();
+    }
+}
+
 void Game::unregisterRuntimeObject(const std::shared_ptr<Object> &object) {
     if (!object) {
         return;
