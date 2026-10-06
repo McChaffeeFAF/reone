@@ -7,6 +7,9 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <thread>
+
 #include "reone/net/bytes.h"
 #include "reone/net/fingerprint.h"
 #include "reone/net/joincode.h"
@@ -791,4 +794,62 @@ TEST(NetTransport, socket_transport_rejects_a_malformed_address) {
     std::string error;
     EXPECT_EQ(nullptr, createClientTransport("not an address", error));
     EXPECT_FALSE(error.empty());
+}
+
+// A real GameNetworkingSockets host and client over UDP on the loopback address:
+// connect, exchange reliable messages both ways in order, then close.
+TEST(NetTransport, socket_host_and_client_exchange_messages_over_loopback_udp) {
+    if (!socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    std::string error;
+    auto host = createHostTransport(27931, 2, error);
+    ASSERT_TRUE(host) << error;
+    auto client = createClientTransport("127.0.0.1:27931", error);
+    ASSERT_TRUE(client) << error;
+
+    ConnectionId clientOnHost = 0;
+    ConnectionId hostOnClient = 0;
+    bool hostSawClient = false;
+    std::vector<std::vector<uint8_t>> atHost;
+    std::vector<std::vector<uint8_t>> atClient;
+    bool sent = false;
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (std::chrono::steady_clock::now() < deadline && (atHost.size() < 3 || atClient.size() < 3)) {
+        std::vector<TransportEvent> events;
+        host->poll(events);
+        for (auto &event : events) {
+            if (event.type == TransportEventType::Connected) {
+                clientOnHost = event.connection;
+                hostSawClient = true;
+            } else if (event.type == TransportEventType::Message) {
+                atHost.push_back(event.data);
+            }
+        }
+        events.clear();
+        client->poll(events);
+        for (auto &event : events) {
+            if (event.type == TransportEventType::Connected) {
+                hostOnClient = event.connection;
+            } else if (event.type == TransportEventType::Message) {
+                atClient.push_back(event.data);
+            }
+        }
+        if (!sent && hostSawClient && hostOnClient) {
+            for (uint8_t i = 1; i <= 3; ++i) {
+                EXPECT_TRUE(host->send(clientOnHost, {i, 'h'}, SendMode::Reliable));
+                EXPECT_TRUE(client->send(hostOnClient, {i, 'c'}, SendMode::Reliable));
+            }
+            sent = true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    ASSERT_TRUE(hostSawClient) << "the client never connected";
+    ASSERT_EQ(3u, atHost.size());
+    ASSERT_EQ(3u, atClient.size());
+    for (uint8_t i = 0; i < 3; ++i) {
+        EXPECT_EQ((std::vector<uint8_t> {static_cast<uint8_t>(i + 1), 'c'}), atHost[i]) << "client to host, in order";
+        EXPECT_EQ((std::vector<uint8_t> {static_cast<uint8_t>(i + 1), 'h'}), atClient[i]) << "host to client, in order";
+    }
 }

@@ -74,6 +74,12 @@ endif()
 # protocol and session code but no socket transport (--host/--join refuse).
 set(REONE_HAVE_GNS OFF)
 if(REONE_NETWORK)
+    if(NOT MSVC)
+        # A GameNetworkingSockets built from source names protobuf and OpenSSL by
+        # imported target in its config without finding them; find them first.
+        find_package(OpenSSL QUIET)
+        find_package(Protobuf QUIET)
+    endif()
     find_package(GameNetworkingSockets CONFIG QUIET)
     if(GameNetworkingSockets_FOUND OR TARGET GameNetworkingSockets::GameNetworkingSockets)
         set(REONE_HAVE_GNS ON)
