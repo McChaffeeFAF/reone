@@ -62,7 +62,7 @@ public:
             value = _keyframes.back().value;
             return true;
         }
-        int rightKfIdx;
+        int rightKfIdx = 1; // the loop below always runs: there are at least two keyframes
         for (int i = 1; i < _keyframes.size(); ++i) {
             rightKfIdx = i;
             if (_keyframes[i].time >= time) {
