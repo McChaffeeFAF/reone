@@ -2,8 +2,7 @@
 .vs/
 .vscode/
 build/
-build-*/
-build-fuzz/
+build*/
 fuzz-corpus/
 __pycache__/
 *.pyc

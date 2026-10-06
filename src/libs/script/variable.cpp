@@ -203,6 +203,8 @@ const char *argKindToString(ArgKind kind) {
         return "ObjectsInArea";
     case ArgKind::ObjectsInShape:
         return "ObjectsInShape";
+    case ArgKind::FactionMembers:
+        return "FactionMembers";
     case ArgKind::ScriptParam1:
         return "ScriptParam1";
     case ArgKind::ScriptParam2:
@@ -438,7 +440,8 @@ void Argument::verify() {
     }
 
     case ArgKind::ObjectsInArea:
-    case ArgKind::ObjectsInShape: {
+    case ArgKind::ObjectsInShape:
+    case ArgKind::FactionMembers: {
         if (var.type != VariableType::Custom) {
             throw std::invalid_argument(toString() + ": expected a custom object");
         }

@@ -67,9 +67,31 @@ NEEDS_RESEARCH = {
     "GetMetaMagicFeat": "metamagic does not exist in KotOR; the routine's result is not documented",
     "SetCameraFacing": "camera control is presentation state that needs the camera model",
     "GetStartingLocation": "which entry point counts as the module's starting location is not documented",
+    # Tranche 2
+    "GetFactionWeakestMember": "what makes a member the weakest (challenge rating, level, hit points) is not documented",
+    "GetFactionStrongestMember": "what makes a member the strongest (challenge rating, level, hit points) is not documented",
+    "GetFactionMostDamagedMember": "whether damage is absolute or a fraction of maximum hit points is not documented",
+    "GetFactionLeastDamagedMember": "whether damage is absolute or a fraction of maximum hit points is not documented",
+    "GetFactionWorstAC": "depends on GetAC, which is not implemented, and on how ties resolve",
+    "GetFactionBestAC": "depends on GetAC, which is not implemented, and on how ties resolve",
+    "GetFactionMostFrequentClass": "how ties between classes resolve is not documented",
+    "GetFactionGold": "whose gold a non-player faction has is not documented",
+    "GetFactionLeader": "which member leads a non-player faction is not documented",
+    "DoPlaceableObjectAction": "the PLACEABLE_ACTION_* values and their effects are not documented",
+    "GetIsPlaceableObjectActionPossible": "the PLACEABLE_ACTION_* values and their effects are not documented",
+    "AddJournalWorldEntry": "the journal keeps no world-entry model (separate from quest entries) to add to",
+    "AddJournalWorldEntryStrref": "the journal keeps no world-entry model (separate from quest entries) to add to",
+    "DeleteJournalWorldAllEntries": "the journal keeps no world-entry model (separate from quest entries) to delete from",
+    "DeleteJournalWorldEntry": "the journal keeps no world-entry model (separate from quest entries) to delete from",
+    "DeleteJournalWorldEntryStrref": "the journal keeps no world-entry model (separate from quest entries) to delete from",
+    "RemoveEffectByID": "how a script obtains an effect id is not documented",
+    "RemoveEffectByExactMatch": "what counts as an exact match between two effect values is not documented",
+    "GetPCLevellingUp": "which creature counts as levelling up outside the level-up screen is not documented",
 }
 
-# Implemented in this tranche (queries and pure functions); checked against the source
+BEFORE_2 = {"K1": 107, "K2": 172}
+
+# Implemented in tranche 1 (queries and pure functions); checked against the source
 # so the list cannot drift from reality.
 TRANCHE_1 = [
     "fabs", "cos", "sin", "tan", "acos", "asin", "atan", "log", "pow", "sqrt",
@@ -80,6 +102,13 @@ TRANCHE_1 = [
     "GetLockKeyRequired", "GetLockKeyTag", "GetLockLockable", "GetLockUnlockDC", "GetLockLockDC",
     "GetIdentified", "SetIdentified",
     "PrintFloat", "PrintInteger", "PrintObject", "PrintVector",
+]
+
+TRANCHE_2 = [
+    "GetEffectDurationType", "GetEffectSubType", "MagicalEffect", "SupernaturalEffect", "ExtraordinaryEffect",
+    "GetMaxStealthXP", "GetStealthXPDecrement", "SetStealthXPDecrement",
+    "GetReputation", "GetFirstFactionMember", "GetNextFactionMember",
+    "GetFactionAverageLevel", "GetFactionAverageXP", "GetFactionAverageGoodEvilAlignment",
 ]
 
 CATEGORIES = [
@@ -125,7 +154,7 @@ def render(entries):
         missing = [e for e in rows if e["missing"]]
         before = BASELINE[game]
         lines += [f"## {label}: {len(missing)} of {len(rows)} registered routines missing", "",
-                  f"Before tranche 1: {before[1]} of {before[0]} missing. Now: {len(missing)}.", ""]
+                  f"Before tranche 1: {before[1]} of {before[0]} missing. Before tranche 2: {BEFORE_2[game]}. Now: {len(missing)}.", ""]
         by_cat = {}
         for e in missing:
             by_cat.setdefault(categorize(e["name"]), []).append(e)
@@ -149,6 +178,26 @@ def render(entries):
               ", ".join(f"`{n}`" for n in done), ""]
     if stale:
         lines += ["Listed in tranche 1 but still throwing: " + ", ".join(stale), ""]
+    done2 = [n for n in TRANCHE_2 if not any(e["name"] == n and e["missing"] for e in entries.values())]
+    stale2 = [n for n in TRANCHE_2 if n not in done2]
+    lines += ["## Done: tranche 2", "",
+              "Effect subtype and duration queries, stealth XP, and faction queries. Each has tests in",
+              "`test/game/routines2.cpp`, run against K1 and K2.", "",
+              ", ".join(f"`{n}`" for n in done2), "",
+              "Behaviour chosen where the documentation is silent (see the tests):", "",
+              "- An effect value starts out magical (subtype 8) and instant until it is applied. `MagicalEffect`,",
+              "  `SupernaturalEffect` and `ExtraordinaryEffect` mark the value in place and return the same value,",
+              "  so every script variable holding it sees the new subtype.",
+              "- `GetEffectDurationType` and `GetEffectSubType` look an applied effect up among the objects of",
+              "  the current area; an effect applied elsewhere reads as unapplied.",
+              "- A faction's members are the creatures of the current area sharing its faction, dead ones",
+              "  included, in area order. `bPCOnly` (the default) keeps the player and party members.",
+              "  The averages are whole numbers (integer division) over all members, -1 for an invalid faction.",
+              "- `GetReputation` answers like `GetFactionAverageReputation`: -1 for an invalid source, 0 for an",
+              "  invalid target, otherwise the source faction's regard for the target's faction, clamped to 0..100.",
+              ""]
+    if stale2:
+        lines += ["Listed in tranche 2 but still throwing: " + ", ".join(stale2), ""]
     lines += ["## Notes for later tranches", "",
               "- `needs research` routines above stay missing until their behaviour can be settled; the",
               "  reason is recorded next to each.",

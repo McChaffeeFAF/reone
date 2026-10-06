@@ -26,6 +26,7 @@
 #include "reone/scene/user.h"
 #include "reone/script/types.h"
 #include "reone/system/cast.h"
+#include "reone/system/portablemath.h"
 #include "reone/system/timer.h"
 
 #include "action.h"
@@ -43,6 +44,12 @@ class Gff;
 }
 
 namespace game {
+
+/** Rotation about +Z, built without the C library's sin/cos so every platform agrees on the bits. */
+inline glm::quat yawQuat(float yaw) {
+    float half = 0.5f * yaw;
+    return glm::quat(portable::cosf(half), 0.0f, 0.0f, portable::sinf(half));
+}
 
 struct ServicesView;
 
@@ -99,7 +106,7 @@ public:
     float getSquareDistanceTo(const Object &other) const;
 
     virtual glm::vec3 getSelectablePosition() const;
-    float getFacing() const { return glm::eulerAngles(_orientation).z; }
+    float getFacing() const { return portable::atan2f(2.0f * _orientation.w * _orientation.z, _orientation.w * _orientation.w - _orientation.z * _orientation.z); }
 
     uint32_t id() const { return _id; }
     Game &game() const { return _game; }

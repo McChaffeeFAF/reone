@@ -16,6 +16,7 @@
  */
 
 #include "commonactions.h"
+#include "reone/system/portablemath.h"
 #include "reone/game/pathfinder.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/module.h"
@@ -82,7 +83,7 @@ glm::vec3 doorApproachPoint(Game &game, const Door &door, const Object &actor) {
     glm::vec2 out(glm::vec2(use) - glm::vec2(center));
     if (glm::length(out) < 0.01f) {
         float facing = door.getFacing();
-        out = glm::vec2(-glm::sin(facing), glm::cos(facing));
+        out = glm::vec2(-portable::sinf(facing), portable::cosf(facing));
         if (glm::dot(out, from - glm::vec2(center)) < 0.0f) {
             out = -out;
         }

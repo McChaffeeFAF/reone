@@ -18,6 +18,7 @@
 #include "reone/resource/format/gffreader.h"
 
 #include <algorithm>
+#include <cstring>
 #include <limits>
 
 #include "reone/system/exception/validation.h"
@@ -112,15 +113,15 @@ Gff::Field GffReader::readField(int idx) {
         break;
     case Gff::FieldType::Int64: {
         uint64_t tmp = readQWordFieldData(dataOrDataOffset);
-        field.int64Value = *reinterpret_cast<int64_t *>(&tmp);
+        memcpy(&field.int64Value, &tmp, sizeof(tmp));
         break;
     }
     case Gff::FieldType::Float:
-        field.floatValue = *reinterpret_cast<float *>(&dataOrDataOffset);
+        memcpy(&field.floatValue, &dataOrDataOffset, sizeof(float));
         break;
     case Gff::FieldType::Double: {
         uint64_t tmp = readQWordFieldData(dataOrDataOffset);
-        field.doubleValue = *reinterpret_cast<double *>(&tmp);
+        memcpy(&field.doubleValue, &tmp, sizeof(tmp));
         break;
     }
     case Gff::FieldType::CExoString:

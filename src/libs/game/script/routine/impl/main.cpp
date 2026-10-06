@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/system/portablemath.h"
 #include "reone/game/d20/forms.h"
 #include "reone/resource/k2merge.h"
 #include "reone/game/d20/k2feats.h"
@@ -1008,24 +1009,49 @@ static Variable GetIsEffectValid(const std::vector<Variable> &args, const Routin
     return Variable::ofInt(static_cast<int>(valid));
 }
 
+// The instance an effect value belongs to once applied, if it is applied to
+// anything in the current area. An effect value that was never applied is in
+// its un-applied form: instant, magical.
+static const EffectInstance *findAppliedInstance(const Effect &effect, const RoutineContext &ctx) {
+    auto module = ctx.game.module();
+    auto area = module ? module->area() : nullptr;
+    if (!area) {
+        return nullptr;
+    }
+    for (const auto &object : area->objects()) {
+        for (const EffectInstance &instance : object->effects()) {
+            if (instance.effect.get() == &effect) {
+                return &instance;
+            }
+        }
+    }
+    return nullptr;
+}
+
 static Variable GetEffectDurationType(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto eEffect = getEffect(args, 0);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("GetEffectDurationType");
+    DurationType type = DurationType::Instant;
+    if (auto saved = std::dynamic_pointer_cast<SavedEffectValue>(eEffect)) {
+        type = saved->instance().durationType();
+    } else if (const EffectInstance *instance = findAppliedInstance(*eEffect, ctx)) {
+        type = instance->durationType();
+    }
+    return Variable::ofInt(static_cast<int>(type));
 }
 
 static Variable GetEffectSubType(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto eEffect = getEffect(args, 0);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetEffectSubType");
+    // Execute: SUBTYPE_MAGICAL (8), SUBTYPE_SUPERNATURAL (16) or SUBTYPE_EXTRAORDINARY (24).
+    uint16_t subType = eEffect->semanticSubType();
+    if (const EffectInstance *instance = findAppliedInstance(*eEffect, ctx)) {
+        subType = instance->semanticSubType();
+    }
+    return Variable::ofInt(subType);
 }
 
 static Variable GetEffectCreator(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1415,30 +1441,30 @@ static Variable MagicalEffect(const std::vector<Variable> &args, const RoutineCo
     // Load
     auto eEffect = getEffect(args, 0);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("MagicalEffect");
+    // Execute: the value is marked in place and handed back, so every copy of
+    // the script variable sees the new subtype.
+    eEffect->setSemanticSubType(8);
+    return Variable::ofEffect(eEffect);
 }
 
 static Variable SupernaturalEffect(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto eEffect = getEffect(args, 0);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("SupernaturalEffect");
+    // Execute: the value is marked in place and handed back, so every copy of
+    // the script variable sees the new subtype.
+    eEffect->setSemanticSubType(16);
+    return Variable::ofEffect(eEffect);
 }
 
 static Variable ExtraordinaryEffect(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto eEffect = getEffect(args, 0);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("ExtraordinaryEffect");
+    // Execute: the value is marked in place and handed back, so every copy of
+    // the script variable sees the new subtype.
+    eEffect->setSemanticSubType(24);
+    return Variable::ofEffect(eEffect);
 }
 
 static Variable GetAC(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1793,7 +1819,7 @@ static Variable AngleToVector(const std::vector<Variable> &args, const RoutineCo
     // Transform
 
     // Execute
-    auto vector = glm::vec3(glm::cos(fAngle), glm::sin(fAngle), 0.0f);
+    auto vector = glm::vec3(portable::cosf(fAngle), portable::sinf(fAngle), 0.0f);
     return Variable::ofVector(std::move(vector));
 }
 
@@ -2146,14 +2172,34 @@ static Variable GetFactionAverageReputation(const std::vector<Variable> &args, c
     return Variable::ofInt(std::clamp(reputation, 0, 100));
 }
 
-static Variable GetFactionAverageGoodEvilAlignment(const std::vector<Variable> &args, const RoutineContext &ctx) {
+static std::optional<Faction> getObjectFaction(const Object &object);
+static std::vector<std::shared_ptr<Creature>> collectFactionMembers(Faction faction, bool pcOnly, const RoutineContext &ctx);
+
+static Variable factionAverage(const std::vector<Variable> &args, const RoutineContext &ctx, int (*value)(const Creature &)) {
     // Load
-    auto oFactionMember = getObject(args, 0, ctx);
+    auto oFactionMember = getObjectOrNull(args, 0, ctx);
 
     // Transform
+    auto faction = oFactionMember ? getObjectFaction(*oFactionMember) : std::nullopt;
+    if (!faction) {
+        return Variable::ofInt(-1);
+    }
 
-    // Execute
-    throw RoutineNotImplementedException("GetFactionAverageGoodEvilAlignment");
+    // Execute: the whole-number average over the faction's members, -1 for a
+    // faction without any.
+    auto members = collectFactionMembers(*faction, false, ctx);
+    if (members.empty()) {
+        return Variable::ofInt(-1);
+    }
+    int total = 0;
+    for (const auto &member : members) {
+        total += value(*member);
+    }
+    return Variable::ofInt(total / static_cast<int>(members.size()));
+}
+
+static Variable GetFactionAverageGoodEvilAlignment(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    return factionAverage(args, ctx, [](const Creature &c) { return c.goodEvil(); });
 }
 
 static Variable SoundObjectGetFixedVariance(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2169,23 +2215,11 @@ static Variable SoundObjectGetFixedVariance(const std::vector<Variable> &args, c
 }
 
 static Variable GetFactionAverageLevel(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto oFactionMember = getObject(args, 0, ctx);
-
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetFactionAverageLevel");
+    return factionAverage(args, ctx, [](const Creature &c) { return c.attributes().getAggregateLevel(); });
 }
 
 static Variable GetFactionAverageXP(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto oFactionMember = getObject(args, 0, ctx);
-
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetFactionAverageXP");
+    return factionAverage(args, ctx, [](const Creature &c) { return c.xp(); });
 }
 
 static Variable GetFactionMostFrequentClass(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2342,17 +2376,6 @@ static Variable SetAreaTransitionBMP(const std::vector<Variable> &args, const Ro
     throw RoutineNotImplementedException("SetAreaTransitionBMP");
 }
 
-static Variable GetReputation(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto oSource = getObject(args, 0, ctx);
-    auto oTarget = getObject(args, 1, ctx);
-
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetReputation");
-}
-
 // The faction member naming a reputation source need not be a creature --
 // modules commonly place an inert object purely to stand in for its faction.
 static std::optional<Faction> getObjectFaction(const Object &object) {
@@ -2366,6 +2389,54 @@ static std::optional<Faction> getObjectFaction(const Object &object) {
     default:
         return std::nullopt;
     }
+}
+
+// Faction members are the creatures of the current area that share a faction.
+// Dead creatures count; pcOnly narrows them to the player and the party.
+struct FactionMembers : public EngineType {
+    std::vector<uint32_t> objects; // still to hand out, next one last
+    Faction faction {Faction::Invalid};
+    bool pcOnly {false};
+};
+
+static std::vector<std::shared_ptr<Creature>> collectFactionMembers(Faction faction, bool pcOnly, const RoutineContext &ctx) {
+    std::vector<std::shared_ptr<Creature>> members;
+    auto module = ctx.game.module();
+    auto area = module ? module->area() : nullptr;
+    if (!area) {
+        return members;
+    }
+    for (const auto &object : area->objects()) {
+        auto creature = dyn_cast<Creature>(object);
+        if (!creature || creature->faction() != faction) {
+            continue;
+        }
+        if (pcOnly && creature != ctx.game.party().player() && !ctx.game.party().isMember(*creature)) {
+            continue;
+        }
+        members.push_back(std::move(creature));
+    }
+    return members;
+}
+
+static Variable GetReputation(const std::vector<Variable> &args, const RoutineContext &ctx) {
+    // Load
+    auto oSource = getObjectOrNull(args, 0, ctx);
+    auto oTarget = getObjectOrNull(args, 1, ctx);
+
+    // Transform
+    auto sourceFaction = oSource ? getObjectFaction(*oSource) : std::nullopt;
+    if (!sourceFaction) {
+        return Variable::ofInt(-1);
+    }
+    auto target = asCreature(oTarget);
+    if (!target) {
+        return Variable::ofInt(0);
+    }
+
+    // Execute: how the source's faction regards the target's, 0 to 100.
+    int reputation = ctx.services.game.reputes.getReputation(*sourceFaction, target->faction());
+    return Variable::ofInt(std::clamp(reputation, 0, 100));
 }
 
 static Variable AdjustReputation(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4285,24 +4356,62 @@ static Variable OpenStore(const std::vector<Variable> &args, const RoutineContex
 
 static Variable GetFirstFactionMember(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oMemberOfFaction = getObject(args, 0, ctx);
+    auto oMemberOfFaction = getObjectOrNull(args, 0, ctx);
     auto bPCOnly = getIntOrElse(args, 1, 1);
 
     // Transform
+    auto faction = oMemberOfFaction ? getObjectFaction(*oMemberOfFaction) : std::nullopt;
+    if (!faction) {
+        return Variable::ofObject(script::kObjectInvalid);
+    }
 
     // Execute
-    throw RoutineNotImplementedException("GetFirstFactionMember");
+    auto members = collectFactionMembers(*faction, bPCOnly != 0, ctx);
+    if (members.empty()) {
+        return Variable::ofObject(script::kObjectInvalid);
+    }
+
+    auto state = std::make_shared<FactionMembers>();
+    state->faction = *faction;
+    state->pcOnly = bPCOnly != 0;
+    for (auto it = members.rbegin(); it != members.rend(); ++it) {
+        state->objects.push_back((*it)->id());
+    }
+    uint32_t first = state->objects.back();
+    state->objects.pop_back();
+    ctx.execution.args.push_back(Argument(ArgKind::FactionMembers, Variable::ofCustom(state)));
+    return Variable::ofObject(first);
 }
 
 static Variable GetNextFactionMember(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oMemberOfFaction = getObject(args, 0, ctx);
+    auto oMemberOfFaction = getObjectOrNull(args, 0, ctx);
     auto bPCOnly = getIntOrElse(args, 1, 1);
 
     // Transform
+    auto faction = oMemberOfFaction ? getObjectFaction(*oMemberOfFaction) : std::nullopt;
+    if (!faction) {
+        return Variable::ofObject(script::kObjectInvalid);
+    }
 
-    // Execute
-    throw RoutineNotImplementedException("GetNextFactionMember");
+    // Execute: continues the latest cycle started for this faction and filter.
+    auto &scriptArgs = ctx.execution.args;
+    for (auto it = scriptArgs.rbegin(), end = scriptArgs.rend(); it != end; ++it) {
+        if (it->kind != ArgKind::FactionMembers) {
+            continue;
+        }
+        auto state = std::static_pointer_cast<FactionMembers>(it->var.engineType);
+        if (state->faction != *faction || state->pcOnly != (bPCOnly != 0)) {
+            continue;
+        }
+        if (state->objects.empty()) {
+            break;
+        }
+        uint32_t next = state->objects.back();
+        state->objects.pop_back();
+        return Variable::ofObject(next);
+    }
+    return Variable::ofObject(script::kObjectInvalid);
 }
 
 static Variable GetJournalQuestExperience(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5080,7 +5189,9 @@ static Variable GetSoloMode(const std::vector<Variable> &args, const RoutineCont
 
 static Variable GetMaxStealthXP(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetMaxStealthXP");
+    auto module = ctx.game.module();
+    auto area = module ? module->area() : nullptr;
+    return Variable::ofInt(area ? area->maxStealthXP() : 0);
 }
 
 static Variable SetMaxStealthXP(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5328,17 +5439,18 @@ static Variable GetSubRace(const std::vector<Variable> &args, const RoutineConte
 
 static Variable GetStealthXPDecrement(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetStealthXPDecrement");
+    auto module = ctx.game.module();
+    auto area = module ? module->area() : nullptr;
+    return Variable::ofInt(area ? area->stealthXPDecrement() : 0);
 }
 
 static Variable SetStealthXPDecrement(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nDecrement = getInt(args, 0);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("SetStealthXPDecrement");
+    ctx.game.module()->area()->setStealthXPDecrement(nDecrement);
+    return Variable::ofNull();
 }
 
 static Variable DuplicateHeadAppearance(const std::vector<Variable> &args, const RoutineContext &ctx) {

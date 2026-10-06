@@ -6,6 +6,7 @@
 // host's barks. The host checks and carries out every request; a client
 // shows what the host sends.
 
+#include "reone/system/portablemath.h"
 #include "reone/game/coopsession.h"
 
 #include <algorithm>
@@ -444,7 +445,7 @@ void CoopSession::clientSteer(float dt) {
     }
     _steering = true;
     _steerTimer = 0.15f; // about 7 commands a second, under the host's limit
-    glm::vec2 dir(-std::sin(facing), std::cos(facing));
+    glm::vec2 dir(-portable::sinf(facing), portable::cosf(facing));
     Command move;
     move.type = CommandType::MoveTo;
     move.point = {actor->position().x + dir.x * 3.0f, actor->position().y + dir.y * 3.0f, actor->position().z};

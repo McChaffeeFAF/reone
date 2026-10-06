@@ -118,7 +118,7 @@ void Door::deserializeAll(
     {
         float bearing;
         if (gff.readFloat(bearing, "Bearing")) {
-            _orientation = glm::quat(glm::vec3(0.0f, 0.0f, bearing));
+            _orientation = yawQuat(bearing);
         }
     }
     gff.readFloat(_position[0], "X");

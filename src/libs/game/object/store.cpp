@@ -69,7 +69,7 @@ void Store::deserializeAll(
     {
         float cosine, sine;
         if (gff.readFloat(cosine, "XOrientation") && gff.readFloat(sine, "YOrientation")) {
-            _orientation = glm::quat(glm::vec3(0.0f, 0.0f, -glm::atan(cosine, sine)));
+            _orientation = yawQuat(-portable::atan2f(cosine, sine));
         }
     }
 

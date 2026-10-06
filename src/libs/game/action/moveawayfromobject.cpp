@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/system/portablemath.h"
 #include "reone/game/action/moveawayfromobject.h"
 
 #include "reone/game/game.h"
@@ -39,7 +40,7 @@ std::optional<glm::vec3> MoveAwayFromObject::chooseDestination(const Object &act
     glm::vec2 away(actor.position().x - from.x, actor.position().y - from.y);
     if (glm::length(away) < 1e-3f) {
         float facing = actor.getFacing();
-        away = glm::vec2(std::sin(facing), -std::cos(facing));
+        away = glm::vec2(portable::sinf(facing), -portable::cosf(facing));
     }
     away = glm::normalize(away);
 
@@ -47,8 +48,8 @@ std::optional<glm::vec3> MoveAwayFromObject::chooseDestination(const Object &act
     auto area = module ? module->area() : nullptr;
     for (float degrees : kFleeAngles) {
         float angle = glm::radians(degrees);
-        glm::vec2 dir(away.x * std::cos(angle) - away.y * std::sin(angle),
-                      away.x * std::sin(angle) + away.y * std::cos(angle));
+        glm::vec2 dir(away.x * portable::cosf(angle) - away.y * portable::sinf(angle),
+                      away.x * portable::sinf(angle) + away.y * portable::cosf(angle));
         glm::vec3 candidate(from.x + dir.x * _moveAwayRange, from.y + dir.y * _moveAwayRange, actor.position().z);
         if (!area) {
             return candidate;

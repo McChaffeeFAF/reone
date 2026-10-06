@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/system/portablemath.h"
 #include "reone/game/creaturestates.h"
 
 #include <algorithm>
@@ -112,7 +113,7 @@ std::optional<glm::vec3> formationSlot(
     // Facing f looks along (-sin f, cos f), so angle 90 (straight ahead) is
     // the heading f + 90 degrees; the slot's heading is f + angle.
     float heading = anchorFacing + glm::radians(*angle);
-    return anchorPosition + glm::vec3(std::cos(heading), std::sin(heading), 0.0f) * *distance;
+    return anchorPosition + glm::vec3(portable::cosf(heading), portable::sinf(heading), 0.0f) * *distance;
 }
 
 std::vector<EffectIconEntry> creatureEffectIcons(resource::ITwoDAs &twoDas, const Creature &creature) {

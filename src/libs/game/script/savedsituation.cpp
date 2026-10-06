@@ -7,6 +7,7 @@
  * (at your option) any later version.
  */
 
+#include "reone/system/portablemath.h"
 #include "reone/game/scripteventqueue.h"
 #include "reone/game/script/savedsituation.h"
 
@@ -163,7 +164,7 @@ bool convertStackValue(
         break;
     case SavedVmStackType::Location:
         if (auto value = std::get_if<SavedLocationValue>(&saved.payload)) {
-            float facing = std::atan2(value->orientation.y, value->orientation.x);
+            float facing = portable::atan2f(value->orientation.y, value->orientation.x);
             result = script::Variable::ofLocation(
                 std::make_shared<Location>(value->position, facing));
             return true;
