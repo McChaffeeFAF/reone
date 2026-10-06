@@ -415,6 +415,11 @@ void Area::loadMiniGame(const resource::generated::ARE &are) {
     _miniGameSpec = parseMinigameSpec(are);
 }
 
+void Area::setFogColor(const glm::vec3 &color) {
+    _fogColor = color;
+    applySceneProperties();
+}
+
 void Area::applySceneProperties() {
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
     sceneGraph.setAmbientLightColor(_ambientColor);
@@ -2286,12 +2291,12 @@ static bool matchesPerception(const Creature &creature, const Object *target,
 }
 
 bool Area::matchesCriterias(const Creature &creature, const SearchCriteriaList &criterias, std::shared_ptr<Object> target) const {
-    if (!target || target->type() != ObjectType::Creature) {
-        // Reputation and Perception checks need a target
+    if (target && target->type() != ObjectType::Creature) {
+        // Reputation and Perception checks need a creature to look from
         return false;
     }
-
-    Creature &targetCreature = *std::static_pointer_cast<Creature>(target);
+    // Without a target (a search around a location) those two criteria never
+    // match; every other criterion applies as usual.
 
     // Retail skips dead creatures for every search unless the criteria
     // explicitly ask for CREATURE_TYPE_IS_ALIVE with FALSE (then only dead
