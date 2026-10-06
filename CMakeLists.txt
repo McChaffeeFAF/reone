@@ -109,6 +109,12 @@ endif()
 
 # Compile options
 
+# GCC fuses a * b + c into one rounding on FMA-capable targets by default,
+# MSVC does not; the simulation must round the same way everywhere.
+if(NOT MSVC)
+    add_compile_options(-ffp-contract=off)
+endif()
+
 if(ENABLE_ASAN)
     if (MSVC)
         add_compile_options("/fsanitize=address")

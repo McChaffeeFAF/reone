@@ -77,12 +77,12 @@ void Object::deserialize(
     {
         float cosine, sine;
         if (gff.readFloat(cosine, "XOrientation") && gff.readFloat(sine, "YOrientation")) {
-            _orientation = glm::quat(glm::vec3(0.0f, 0.0f, -glm::atan(cosine, sine)));
+            _orientation = yawQuat(-portable::atan2f(cosine, sine));
         }
 
         float bearing;
         if (gff.readFloat(bearing, "Bearing")) {
-            _orientation = glm::quat(glm::vec3(0.0f, 0.0f, bearing));
+            _orientation = yawQuat(bearing);
         }
     }
 
@@ -958,7 +958,7 @@ void Object::face(const glm::vec3 &point) {
         return;
 
     glm::vec2 dir(glm::normalize(point - _position));
-    _orientation = glm::quat(glm::vec3(0.0f, 0.0f, -glm::atan(dir.x, dir.y)));
+    _orientation = yawQuat(-portable::atan2f(dir.x, dir.y));
     updateTransform();
 }
 
@@ -967,7 +967,7 @@ void Object::faceAwayFrom(const Object &other) {
         return;
 
     glm::vec2 dir(glm::normalize(_position - other.position()));
-    _orientation = glm::quat(glm::vec3(0.0f, 0.0f, -glm::atan(dir.x, dir.y)));
+    _orientation = yawQuat(-portable::atan2f(dir.x, dir.y));
     updateTransform();
 }
 
@@ -1189,7 +1189,7 @@ void Object::updateTransform() {
 }
 
 void Object::setFacing(float facing) {
-    _orientation = glm::quat(glm::vec3(0.0f, 0.0f, facing));
+    _orientation = yawQuat(facing);
     updateTransform();
 }
 

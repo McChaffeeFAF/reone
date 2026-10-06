@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/system/portablemath.h"
 #include "reone/game/d20/forms.h"
 #include "reone/resource/k2merge.h"
 #include "reone/game/d20/k2feats.h"
@@ -1818,7 +1819,7 @@ static Variable AngleToVector(const std::vector<Variable> &args, const RoutineCo
     // Transform
 
     // Execute
-    auto vector = glm::vec3(glm::cos(fAngle), glm::sin(fAngle), 0.0f);
+    auto vector = glm::vec3(portable::cosf(fAngle), portable::sinf(fAngle), 0.0f);
     return Variable::ofVector(std::move(vector));
 }
 

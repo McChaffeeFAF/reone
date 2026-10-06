@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/system/portablemath.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/scripteventqueue.h"
 #include "reone/game/object/module.h"
@@ -147,7 +148,7 @@ void Module::loadInfo(const resource::generated::IFO &ifo) {
 
     float dirX = ifo.Mod_Entry_Dir_X;
     float dirY = ifo.Mod_Entry_Dir_Y;
-    _info.entryFacing = -glm::atan(dirX, dirY);
+    _info.entryFacing = -portable::atan2f(dirX, dirY);
 
     _info.onModLoad = boost::to_lower_copy(ifo.Mod_OnModLoad);
     _info.onModStart = boost::to_lower_copy(ifo.Mod_OnModStart);
@@ -180,7 +181,7 @@ void Module::runOnActivateItem(const Object &item, const Object &activator, cons
     // target; the activator's own facing when the two coincide.
     glm::vec2 delta(target.position() - activator.position());
     _itemActivation.targetFacing = glm::length(delta) > 0.0f
-                                       ? -glm::atan(delta.x, delta.y)
+                                       ? -portable::atan2f(delta.x, delta.y)
                                        : activator.getFacing();
     if (_info.onActivateItem.empty()) {
         return;
