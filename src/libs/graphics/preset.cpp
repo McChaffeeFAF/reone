@@ -122,6 +122,9 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
         {"dof", "CB_DOF", "Conversation Depth of Field",
          "depth of field in conversations: focus on the speaker, a soft background blur that fades with the dialog camera",
          &GraphicsOptions::dof, true},
+        {"motionblur", "CB_MOTIONBLUR", "Motion Blur",
+         "camera motion blur: the frame blurred along its screen motion since the last frame",
+         &GraphicsOptions::motionBlur, false},
     };
     return toggles;
 }

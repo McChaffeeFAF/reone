@@ -99,6 +99,7 @@ static const std::string kFragPostSSGIApply = "f_pp_ssgiapply";
 static const std::string kFragPostSSR = "f_pp_ssr";
 static const std::string kFragPostGrade = "f_pp_grade";
 static const std::string kFragPostDOF = "f_pp_dof";
+static const std::string kFragPostMotionBlur = "f_pp_mblur";
 static const std::string kFragVideoEffect = "f_videofx";
 static const std::string kFragPBRIrradiance = "f_pbr_irradiance";
 static const std::string kFragPBRBRDF = "f_pbr_brdf";
@@ -177,6 +178,7 @@ void Shaders::init() {
     auto fragPostSSR = initShader(ShaderType::Fragment, kFragPostSSR);
     auto fragPostGrade = initShader(ShaderType::Fragment, kFragPostGrade);
     auto fragPostDOF = initShader(ShaderType::Fragment, kFragPostDOF);
+    auto fragPostMotionBlur = initShader(ShaderType::Fragment, kFragPostMotionBlur);
     auto fragVideoEffect = initShader(ShaderType::Fragment, kFragVideoEffect);
     auto fragIrradiance = initShader(ShaderType::Fragment, kFragPBRIrradiance);
     auto fragPBRBRDF = initShader(ShaderType::Fragment, kFragPBRBRDF);
@@ -236,6 +238,7 @@ void Shaders::init() {
     _shaderRegistry.add(ShaderProgramId::postSSR, initShaderProgram({vertPassthrough, fragPostSSR}));
     _shaderRegistry.add(ShaderProgramId::postGrade, initShaderProgram({vertPassthrough, fragPostGrade}));
     _shaderRegistry.add(ShaderProgramId::postDOF, initShaderProgram({vertPassthrough, fragPostDOF}));
+    _shaderRegistry.add(ShaderProgramId::postMotionBlur, initShaderProgram({vertPassthrough, fragPostMotionBlur}));
     _shaderRegistry.add(ShaderProgramId::text, initShaderProgram({vertText, fragText}));
     _shaderRegistry.add(ShaderProgramId::textBillboard, initShaderProgram({vertTextBillboard, fragText}));
     _shaderRegistry.add(ShaderProgramId::pbrIrradiance, initShaderProgram({vertMVP, fragIrradiance}));

@@ -296,3 +296,15 @@ TEST(GraphicsTier3, conversation_dof_reads_depth_and_is_part_of_enhanced) {
     applyGraphicsPreset(enhanced, GraphicsPreset::Enhanced);
     EXPECT_TRUE(enhanced.dof);
 }
+
+TEST(GraphicsTier3, motion_blur_reads_depth_and_stays_out_of_enhanced) {
+    GraphicsOptions options;
+    auto key = scene::renderPipelineKey(options);
+    setGraphicsOption(options, "motionblur", "1");
+    EXPECT_TRUE(options.motionBlur);
+    EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
+    EXPECT_NE(key, scene::renderPipelineKey(options));
+    GraphicsOptions enhanced;
+    applyGraphicsPreset(enhanced, GraphicsPreset::Enhanced);
+    EXPECT_FALSE(enhanced.motionBlur);
+}

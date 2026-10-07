@@ -117,6 +117,8 @@ struct GraphicsOptions {
     bool saberFx {false};
     /** Conversation depth of field: the speaker sharp, the background softly blurred. */
     bool dof {false};
+    /** Camera motion blur: the frame blurred along each pixel's screen motion since the last frame. */
+    bool motionBlur {false};
     /** Presentation state, set by the game each frame: focus distance (m) and blur amount (0-1). */
     float dofFocus {0.0f};
     float dofAmount {0.0f};

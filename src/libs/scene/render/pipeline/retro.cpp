@@ -376,6 +376,13 @@ Texture &RetroRenderPipeline::render() {
             _context.blitFramebuffer(*_targets.ping, *_targets.output, screenRect, screenRect, 0, 0);
         }
 
+        // Camera motion blur, on the display-referred frame (before DoF).
+        if (_options.motionBlur && _targets.opaqueDepthTexture) {
+            gputimer::Scope timer("motionblur");
+            applyMotionBlur(*_targets.outputColor, *_targets.opaqueDepthTexture, *_targets.ping);
+            _context.blitFramebuffer(*_targets.ping, *_targets.output, screenRect, screenRect, 0, 0);
+        }
+
         // Conversation depth of field, on the display-referred frame.
         if (_options.dof && _options.dofAmount > 0.001f && _targets.opaqueDepthTexture) {
             gputimer::Scope timer("dof");
