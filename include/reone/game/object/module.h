@@ -328,6 +328,8 @@ private:
     void runUnacquireItemScript(uint32_t item, uint32_t lostBy);
     void runPlayerRestScript(uint32_t creature);
     void updatePartyVitality(float dt);
+    bool fightGoingOn(const std::vector<std::shared_ptr<Creature>> &standing) const;
+    bool hasLiveAttack(const Creature &member) const;
 
     void onCreatureClick(const std::shared_ptr<Creature> &creature);
     void onDoorClick(const std::shared_ptr<Door> &door);

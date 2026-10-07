@@ -1028,3 +1028,42 @@ TEST(Action, a_creature_outside_the_party_is_not_offered_the_party_inventory) {
     EXPECT_TRUE(game.party().usableItemSpells(*stranger, ItemAttributes::Kind::Healing).empty());
     EXPECT_EQ(1u, game.party().usableItemSpells(*player, ItemAttributes::Kind::Healing).size());
 }
+
+// GetIsPC is true for the party leader the player has switched to, as well as
+// for the player character (tar02_openbase: T3-M4 leading opens the Sith base).
+TEST(Action, get_is_pc_counts_the_companion_the_player_leads) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    for (bool t3Leads : {false, true}) {
+        Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+        Routines routines(resource::GameID::KotOR, &game, &engine.services());
+        routines.init();
+        script::Routine &routine = routines.get(routines.getIndexByName("GetIsPC"));
+
+        auto player = game.newCreature();
+        auto t3 = game.newCreature();
+        auto carth = game.newCreature();
+        game.party().addAvailableMember(7, t3);
+        game.party().addAvailableMember(2, carth);
+        // The leader is the first member (what switchLeader rotates to).
+        if (t3Leads) {
+            game.party().addMember(7, t3);
+            game.party().addMember(kNpcPlayer, player);
+        } else {
+            game.party().addMember(kNpcPlayer, player);
+            game.party().addMember(7, t3);
+        }
+        game.party().setPlayer(player);
+        game.party().addMember(2, carth);
+        ASSERT_EQ(t3Leads ? t3 : player, game.party().getLeader());
+
+        script::ExecutionContext ctx;
+        ctx.routines = &routines;
+        auto isPC = [&](const std::shared_ptr<Creature> &c) {
+            return routine.invoke({script::Variable::ofObject(c->id())}, ctx).intValue;
+        };
+        EXPECT_EQ(1, isPC(player));
+        EXPECT_EQ(t3Leads ? 1 : 0, isPC(t3));
+        EXPECT_EQ(0, isPC(carth));
+    }
+}

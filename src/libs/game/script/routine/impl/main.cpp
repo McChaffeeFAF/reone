@@ -2537,8 +2537,14 @@ static Variable GetIsPC(const std::vector<Variable> &args, const RoutineContext 
     // Transform
     auto creature = checkCreature(oCreature);
 
-    // Execute
-    bool pc = creature == ctx.game.party().player();
+    // Execute. K1: the player-controlled character is whoever leads the
+    // party, so a companion the player has switched to counts too. Retail
+    // trigger scripts depend on it: tar02_openbase (k_ptar_openbase) opens
+    // the Sith base for GetIsPC(entering) with tag "t3m4", and
+    // k_ptar_sthchk_en tests GetIsPC with T3-M4 in the party. The player
+    // character stays a PC while a companion leads.
+    auto &party = ctx.game.party();
+    bool pc = creature && (creature == party.player() || creature == party.getLeader());
     return Variable::ofInt(static_cast<int>(pc));
 }
 

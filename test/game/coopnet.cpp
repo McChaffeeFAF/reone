@@ -1008,12 +1008,31 @@ TEST_F(CoopCompanionCombatTest, idle_engage_stays_out_of_the_player_s_way) {
     EXPECT_TRUE(_trask->actions().empty());
 }
 
-TEST_F(CoopCompanionCombatTest, the_host_s_own_companions_and_leader_do_not_idle_engage) {
+// A companion under the party AI whose round ended with nothing queued joins
+// the fight too (tar_m09aa: Bastila idle 4 m behind the PC for a whole fight).
+// With no round script it falls back on a plain attack on the nearest enemy.
+TEST_F(CoopCompanionCombatTest, an_idle_party_ai_companion_joins_a_fight_against_the_party) {
     traskJoins(); // no client: the party AI's companion
     _trask->setObjectSeen(_sith, true);
+    _trask->setObjectSeen(_farSith, true);
+
+    idle(2.0f);
+    EXPECT_TRUE(_trask->actions().empty()) << "no fight to join";
+
+    sithAttacksPlayer();
+    idle(1.25f);
+    EXPECT_EQ(_sith, traskTarget());
+}
+
+TEST_F(CoopCompanionCombatTest, the_leader_does_not_idle_engage) {
+    traskJoins();
+    auto leader = _game->party().getLeader();
+    ASSERT_TRUE(leader);
+    ASSERT_NE(_trask, leader);
+    leader->setObjectSeen(_sith, true);
     sithAttacksPlayer();
     idle(2.0f);
-    EXPECT_TRUE(_trask->actions().empty());
+    EXPECT_TRUE(leader->actions().empty());
 }
 
 TEST_F(CoopSessionTest, a_client_pauses_for_everyone_and_the_host_sees_who) {

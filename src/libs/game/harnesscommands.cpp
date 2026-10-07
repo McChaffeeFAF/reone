@@ -784,6 +784,18 @@ void Game::consolePartySelect(const ConsoleArgs &args) {
         }
     }
     std::string added;
+    if (!(parsed.positional.size() == 1 && parsed.positional[0] == "available")) {
+        // An explicit list is the whole party: take off whoever is not in it
+        // first, as a player clicks a member and Remove. With a full party the
+        // adds below otherwise found no free slot and Done kept the old party
+        // (Janice's T3-M4 sale: Bastila and Carth stayed, T3-M4 was dropped).
+        for (int npc = 0; npc < _partySelect->selectableNpcCount(); ++npc) {
+            if (_partySelect->isNpcAdded(npc) && std::find(npcs.begin(), npcs.end(), npc) == npcs.end()) {
+                _partySelect->clickNpc(npc);
+                _partySelect->clickAccept();
+            }
+        }
+    }
     for (int npc : npcs) {
         if (_partySelect->isNpcAdded(npc)) {
             continue;
