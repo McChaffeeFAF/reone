@@ -51,6 +51,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/fixtures/engine.cpp
     ${TESTS_SOURCE_DIR}/game/action.cpp
     ${TESTS_SOURCE_DIR}/game/coopnet.cpp
+    ${TESTS_SOURCE_DIR}/game/cooploot.cpp
     ${TESTS_SOURCE_DIR}/net/protocol.cpp
     ${TESTS_SOURCE_DIR}/net/roundtrip.cpp
     ${TESTS_SOURCE_DIR}/game/actionactor.cpp
@@ -134,6 +135,8 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/regeneration.cpp
     ${TESTS_SOURCE_DIR}/game/routines1.cpp
     ${TESTS_SOURCE_DIR}/game/routines2.cpp
+    ${TESTS_SOURCE_DIR}/game/routines3.cpp
+    ${TESTS_SOURCE_DIR}/game/rulesaudit.cpp
     ${TESTS_SOURCE_DIR}/game/reputes.cpp
     ${TESTS_SOURCE_DIR}/game/rostermaterialization.cpp
     ${TESTS_SOURCE_DIR}/game/itemmenubacking.cpp

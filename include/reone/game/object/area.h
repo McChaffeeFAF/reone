@@ -384,6 +384,8 @@ public:
     float fogNear() const { return _fogNear; }
     float fogFar() const { return _fogFar; }
     const glm::vec3 &fogColor() const { return _fogColor; }
+    /** SetAreaFogColor: also pushes the fog to the scene. */
+    void setFogColor(const glm::vec3 &color);
 
     // END Fog
 

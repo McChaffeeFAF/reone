@@ -1563,6 +1563,8 @@ private:
     SaveMetadataInput buildSaveMetadata(const SaveRequest &request) const;
     resource::SaveSlotDescriptor saveTarget(const SaveRequest &request) const;
     std::map<std::string, ByteBuffer> currentLooseSavePassthrough() const;
+    /** Host: read the co-op loot ledger from the loaded slot, if it has one. */
+    void restoreCoopLootFromSave();
     std::optional<ByteBuffer> captureSaveScreenshot();
 
     uint32_t savedObjectId(const resource::Gff &gff) const;

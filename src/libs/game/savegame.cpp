@@ -543,6 +543,15 @@ SaveResult Game::executeSave(SaveRequest request) {
     package.screenshot = std::move(screenshot);
     try {
         package.loosePassthrough = currentLooseSavePassthrough();
+        if (_coop && _coop->isHost()) {
+            // The host's loot ledger travels with the save; an empty one writes nothing.
+            if (_coop->lootLedger().size() > 0) {
+                auto text = _coop->lootLedger().serialize();
+                package.loosePassthrough[CoopLootLedger::kSaveFileName] = ByteBuffer(text.begin(), text.end());
+            } else {
+                package.loosePassthrough.erase(CoopLootLedger::kSaveFileName);
+            }
+        }
         std::filesystem::create_directories(package.target.directory.parent_path());
     } catch (const std::exception &e) {
         return {SaveStatus::SerializationFailure, SaveEligibilityReason::None,

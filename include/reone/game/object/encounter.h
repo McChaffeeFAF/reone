@@ -86,6 +86,9 @@ public:
 
     // Spawning (eval/spec/c09_ai_combat.md, "Encounters")
 
+    int difficulty() const { return _difficulty; }
+    void setDifficulty(int difficulty) { _difficulty = difficulty; }
+
     bool isActive() const { return _active; }
     /**
      * SetEncounterActive. Switching on also runs the trigger check at once,

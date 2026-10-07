@@ -416,6 +416,11 @@ void Area::loadMiniGame(const resource::generated::ARE &are) {
     _miniGameSpec = parseMinigameSpec(are);
 }
 
+void Area::setFogColor(const glm::vec3 &color) {
+    _fogColor = color;
+    applySceneProperties();
+}
+
 void Area::applySceneProperties() {
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
     sceneGraph.setAmbientLightColor(_ambientColor);
@@ -1699,14 +1704,32 @@ bool Area::findCreatureCollision(
     bool found = false;
     outCollision.time = 1.0f;
 
+    // The box the move sweeps; a creature whose circle cannot reach it cannot
+    // be hit, which is most of them. The margin keeps the test conservative
+    // against rounding at the edge: it never rejects what sweepCircle accepts.
+    const glm::vec2 from(origin);
+    const glm::vec2 to(destination);
+    const glm::vec2 boxMin = glm::min(from, to);
+    const glm::vec2 boxMax = glm::max(from, to);
+    constexpr float kBoxMargin = 1e-3f;
+
     for (const auto &object : _objectsByType.at(ObjectType::Creature)) {
         const auto &other = static_cast<const Creature &>(*object);
-        if (&other == &creature || &other == ignoredCreature || other.isDead() ||
-            ignoresCreatureCollision(creature, other)) {
+        if (&other == &creature || &other == ignoredCreature) {
             continue;
         }
 
         float radius = creature.creaturePersonalSpace() + other.creaturePersonalSpace() + kCreatureCollisionEpsilon;
+        const float reach = radius + kBoxMargin;
+        const glm::vec3 &center = other.position();
+        if (center.x < boxMin.x - reach || center.x > boxMax.x + reach ||
+            center.y < boxMin.y - reach || center.y > boxMax.y + reach) {
+            continue;
+        }
+        if (other.isDead() || ignoresCreatureCollision(creature, other)) {
+            continue;
+        }
+
         float time;
         glm::vec2 normal;
         // Equal contact times resolve to the lower object id, so the result
@@ -2292,12 +2315,12 @@ static bool matchesPerception(const Creature &creature, const Object *target,
 }
 
 bool Area::matchesCriterias(const Creature &creature, const SearchCriteriaList &criterias, std::shared_ptr<Object> target) const {
-    if (!target || target->type() != ObjectType::Creature) {
-        // Reputation and Perception checks need a target
+    if (target && target->type() != ObjectType::Creature) {
+        // Reputation and Perception checks need a creature to look from
         return false;
     }
-
-    Creature &targetCreature = *std::static_pointer_cast<Creature>(target);
+    // Without a target (a search around a location) those two criteria never
+    // match; every other criterion applies as usual.
 
     // Retail skips dead creatures for every search unless the criteria
     // explicitly ask for CREATURE_TYPE_IS_ALIVE with FALSE (then only dead

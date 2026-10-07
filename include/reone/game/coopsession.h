@@ -151,6 +151,10 @@ public:
 
     CoopRole role() const { return _config.role; }
     bool isHost() const { return _config.role == CoopRole::Host; }
+
+    /** Free Mode loot taken by each guest; persisted in the host's saves (CoopLootLedger::kSaveFileName). */
+    CoopLootLedger &lootLedger() { return _lootLedger; }
+    const CoopLootLedger &lootLedger() const { return _lootLedger; }
     bool isClient() const { return _config.role == CoopRole::Client; }
 
     // Game hooks

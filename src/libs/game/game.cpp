@@ -2369,6 +2369,12 @@ void Game::validatePartyLoad(const resource::Gff *partyTable) const {
     if (state.controlledNpc != -1 && !validNpc(state.controlledNpc)) {
         throw ValidationException("PartyTable controlled NPC is out of range");
     }
+    // The controlled creature binds to its roster slot once the module is up;
+    // a slot the table does not list as available would fail only then, past
+    // the point where the running session can still be kept.
+    if (state.controlledNpc != -1 && !state.npcAvailable[state.controlledNpc]) {
+        throw ValidationException("PartyTable controlled NPC is not an available roster member");
+    }
 
     std::set<int> members;
     for (int npc : state.memberIds) {

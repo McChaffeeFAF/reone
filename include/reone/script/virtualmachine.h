@@ -58,7 +58,6 @@ public:
 private:
     std::shared_ptr<ScriptProgram> _program;
     std::unique_ptr<ExecutionContext> _context;
-    std::unordered_map<InstructionType, std::function<void(const Instruction &)>> _handlers;
     std::vector<Variable> _stack;
     std::vector<uint32_t> _returnOffsets;
     uint32_t _nextInstruction {0};
@@ -67,9 +66,9 @@ private:
     std::stringstream _logStream;
     bool _logEnabled {false};
 
-    void registerHandler(InstructionType type, std::function<void(VirtualMachine *, const Instruction &)> handler) {
-        _handlers.insert(std::make_pair(type, std::bind(handler, this, std::placeholders::_1)));
-    }
+    using Handler = void (VirtualMachine::*)(const Instruction &);
+    static const std::unordered_map<InstructionType, Handler> &handlers();
+    void executeNOP(const Instruction &);
 
     int getIntFromStack();
     float getFloatFromStack();

@@ -1469,13 +1469,13 @@ static Variable ExtraordinaryEffect(const std::vector<Variable> &args, const Rou
 
 static Variable GetAC(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oObject = getObject(args, 0, ctx);
+    auto oObject = getObjectOrNull(args, 0, ctx);
     auto nForFutureUse = getIntOrElse(args, 1, 0);
+    (void)nForFutureUse;
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetAC");
+    // Execute: the creature's armour class (its defense), 0 for anything else.
+    auto creature = asCreature(oObject);
+    return Variable::ofInt(creature ? creature->getDefense() : 0);
 }
 
 static Variable RoundsToSeconds(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2292,12 +2292,30 @@ static Variable GetWaypointByTag(const std::vector<Variable> &args, const Routin
 
 static Variable GetTransitionTarget(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTransition = getObject(args, 0, ctx);
+    auto oTransition = getObjectOrNull(args, 0, ctx);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetTransitionTarget");
+    // Execute: the waypoint a door or trigger leads to, named by its LinkedTo
+    // tag. A transition into another module has no target in this area.
+    std::string tag;
+    if (auto door = oTransition ? dyn_cast<Door>(oTransition) : nullptr) {
+        if (door->linkedToModule().empty()) {
+            tag = door->linkedTo();
+        }
+    } else if (auto trigger = oTransition ? dyn_cast<Trigger>(oTransition) : nullptr) {
+        if (trigger->linkedToModule().empty()) {
+            tag = trigger->linkedTo();
+        }
+    }
+    if (tag.empty()) {
+        return Variable::ofObject(script::kObjectInvalid);
+    }
+    tag = boost::to_lower_copy(tag);
+    for (auto &object : ctx.game.module()->area()->getObjectsByType(ObjectType::Waypoint)) {
+        if (object->tag() == tag) {
+            return Variable::ofObject(object->id());
+        }
+    }
+    return Variable::ofObject(script::kObjectInvalid);
 }
 
 static Variable GetObjectByTag(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2649,9 +2667,21 @@ static Variable GetNearestCreatureToLocation(const std::vector<Variable> &args, 
     auto nThirdCriteriaValue = getIntOrElse(args, 7, -1);
 
     // Transform
+    auto firstCriteriaType = static_cast<CreatureType>(nFirstCriteriaType);
+    auto secondCriteriaType = static_cast<CreatureType>(nSecondCriteriaType);
+    auto thirdCriteriaType = static_cast<CreatureType>(nThirdCriteriaType);
 
     // Execute
-    throw RoutineNotImplementedException("GetNearestCreatureToLocation");
+    Area::SearchCriteriaList criterias;
+    criterias.push_back(std::make_pair(firstCriteriaType, nFirstCriteriaValue));
+    if (secondCriteriaType != CreatureType::Invalid) {
+        criterias.push_back(std::make_pair(secondCriteriaType, nSecondCriteriaValue));
+    }
+    if (thirdCriteriaType != CreatureType::Invalid) {
+        criterias.push_back(std::make_pair(thirdCriteriaType, nThirdCriteriaValue));
+    }
+    auto creature = ctx.game.module()->area()->getNearestCreatureToLocation(*lLocation, criterias, nNth - 1);
+    return Variable::ofObject(getObjectIdOrInvalid(creature));
 }
 
 static Variable GetNearestObject(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2677,9 +2707,13 @@ static Variable GetNearestObjectToLocation(const std::vector<Variable> &args, co
     auto nNth = getIntOrElse(args, 2, 1);
 
     // Transform
+    auto objectType = static_cast<ObjectType>(nObjectType);
 
     // Execute
-    throw RoutineNotImplementedException("GetNearestObjectToLocation");
+    auto object = ctx.game.module()->area()->getNearestObject(lLocation->position(), nNth - 1, [&objectType](auto &object) {
+        return object->type() == objectType;
+    });
+    return Variable::ofObject(getObjectIdOrInvalid(object));
 }
 
 static Variable GetNearestObjectByTag(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3380,20 +3414,20 @@ static Variable SetEncounterDifficulty(const std::vector<Variable> &args, const 
     auto nEncounterDifficulty = getInt(args, 0);
     auto oEncounter = getObjectOrCaller(args, 1, ctx);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("SetEncounterDifficulty");
+    if (auto encounter = dyn_cast<Encounter>(oEncounter)) {
+        encounter->setDifficulty(nEncounterDifficulty);
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetEncounterDifficulty(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto oEncounter = getObjectOrCaller(args, 0, ctx);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("GetEncounterDifficulty");
+    auto encounter = dyn_cast<Encounter>(oEncounter);
+    return Variable::ofInt(encounter ? encounter->difficulty() : 0);
 }
 
 static Variable GetDistanceBetweenLocations(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5375,42 +5409,38 @@ static Variable GetBlockingCreature(const std::vector<Variable> &args, const Rou
 
 static Variable GetFortitudeSavingThrow(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTarget = getObject(args, 0, ctx);
+    auto oTarget = getObjectOrNull(args, 0, ctx);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetFortitudeSavingThrow");
+    // Execute: the creature's base saving throw bonus, 0 for anything else.
+    auto creature = asCreature(oTarget);
+    return Variable::ofInt(creature ? creature->getSavingThrow(1) : 0);
 }
 
 static Variable GetWillSavingThrow(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTarget = getObject(args, 0, ctx);
+    auto oTarget = getObjectOrNull(args, 0, ctx);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetWillSavingThrow");
+    // Execute: the creature's base saving throw bonus, 0 for anything else.
+    auto creature = asCreature(oTarget);
+    return Variable::ofInt(creature ? creature->getSavingThrow(3) : 0);
 }
 
 static Variable GetReflexSavingThrow(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTarget = getObject(args, 0, ctx);
+    auto oTarget = getObjectOrNull(args, 0, ctx);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetReflexSavingThrow");
+    // Execute: the creature's base saving throw bonus, 0 for anything else.
+    auto creature = asCreature(oTarget);
+    return Variable::ofInt(creature ? creature->getSavingThrow(2) : 0);
 }
 
 static Variable GetChallengeRating(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
-
-    // Transform
+    auto oCreature = getObjectOrNull(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetChallengeRating");
+    auto creature = asCreature(oCreature);
+    return Variable::ofFloat(creature ? creature->challengeRating() : 0.0f);
 }
 
 static Variable GetFoundEnemyCreature(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5602,12 +5632,11 @@ static Variable DisableVideoEffect(const std::vector<Variable> &args, const Rout
 
 static Variable GetWeaponRanged(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oItem = getObject(args, 0, ctx);
-
-    // Transform
+    auto oItem = getObjectOrNull(args, 0, ctx);
 
     // Execute
-    throw RoutineNotImplementedException("GetWeaponRanged");
+    auto item = oItem ? dyn_cast<Item>(oItem) : nullptr;
+    return Variable::ofInt(item && item->isRanged() ? 1 : 0);
 }
 
 static Variable DoSinglePlayerAutoSave(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7196,10 +7225,11 @@ static Variable SetAreaFogColor(const std::vector<Variable> &args, const Routine
     auto fGreen = getFloat(args, 2);
     auto fBlue = getFloat(args, 3);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("SetAreaFogColor");
+    // Execute: colour components run 0.0 to 1.0.
+    if (auto area = dyn_cast<Area>(oArea)) {
+        area->setFogColor(glm::clamp(glm::vec3(fRed, fGreen, fBlue), 0.0f, 1.0f));
+    }
+    return Variable::ofNull();
 }
 
 static Variable ChangeItemCost(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7246,13 +7276,14 @@ static Variable ResetDialogState(const std::vector<Variable> &args, const Routin
 
 static Variable SetGoodEvilValue(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
+    auto oCreature = getObjectOrNull(args, 0, ctx);
     auto nAlignment = getInt(args, 1);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("SetGoodEvilValue");
+    // Execute: 0 (dark) to 100 (light); the creature clamps anything outside.
+    if (auto creature = asCreature(oCreature)) {
+        creature->setGoodEvil(nAlignment);
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetIsPoisoned(const std::vector<Variable> &args, const RoutineContext &ctx) {

@@ -15,6 +15,7 @@
 #include <boost/json.hpp>
 
 #include "reone/game/coopsession.h"
+#include "reone/resource/director.h"
 #include "reone/game/gui/chargen.h"
 #include "reone/game/gui/ingame.h"
 #include "reone/game/gui/ingame/options.h"
@@ -39,6 +40,35 @@ namespace game {
 
 void Game::setCoopSession(std::shared_ptr<CoopSession> session) {
     _coop = std::move(session);
+    restoreCoopLootFromSave();
+}
+
+void Game::restoreCoopLootFromSave() {
+    if (!_coop || !_coop->isHost()) {
+        return;
+    }
+    auto source = _services.resource.director.saveSlotDescriptor();
+    if (!source) {
+        return;
+    }
+    // A save from before the ledger existed has no such file: an empty ledger.
+    auto path = source->directory / CoopLootLedger::kSaveFileName;
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec)) {
+        return;
+    }
+    std::string text;
+    try {
+        std::ifstream file(path, std::ios::binary);
+        text.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    } catch (const std::exception &e) {
+        warn("Co-op: cannot read the saved loot ledger: " + std::string(e.what()));
+        return;
+    }
+    std::string error;
+    if (!_coop->lootLedger().deserialize(text, error)) {
+        warn("Co-op: ignoring the saved loot ledger: " + error);
+    }
 }
 
 void Game::setCoopRecordPath(const std::filesystem::path &path) {
