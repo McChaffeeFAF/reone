@@ -57,6 +57,8 @@ public:
     Record &capture(const std::string &module, const std::string &container, const std::vector<Entry> &baseline);
     void markTaken(const std::string &module, const std::string &container, const std::string &guest, size_t index);
     bool isTaken(const std::string &module, const std::string &container, const std::string &guest, size_t index) const;
+    /** Drop what this guest took everywhere: the name is free for someone else now. */
+    void forgetGuest(const std::string &guest);
     void clear() { _records.clear(); }
     size_t size() const { return _records.size(); }
 

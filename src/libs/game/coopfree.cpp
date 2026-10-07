@@ -228,11 +228,17 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
         return; // the host's record is the character from here on
     }
     auto known = _guests.find(client.name);
-    if (known != _guests.end()) {
-        // A rejoin: the host's copy is the current one.
+    auto owner = _guestOwners.find(client.name);
+    if (known != _guests.end() && owner != _guestOwners.end() && client.rejoinToken && owner->second == client.rejoinToken) {
+        // A rejoin with the token the record belongs to: the host's copy is the current one.
         client.guestReceived = true;
         info("Co-op: " + client.name + " rejoins as " + known->second.name);
         return;
+    }
+    if (known != _guests.end()) {
+        // Someone else's record under this name (their token is gone): the
+        // name is only a label, and this player brings their own character.
+        hostRetireGuest(client.name, true);
     }
     auto why = hostCheckGuest(guest);
     if (!why.empty()) {
@@ -241,7 +247,9 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
         return;
     }
     _guests[client.name] = guest;
+    _guestOwners[client.name] = client.rejoinToken;
     client.guestReceived = true;
+    hostTrimAbsentGuests();
     info("Co-op: " + client.name + " brings " + guest.name + " (" + std::to_string(guest.items.size()) + " items, " +
          std::to_string(guest.credits) + " credits)");
 }

@@ -54,6 +54,8 @@ namespace {
 
 constexpr uint32_t kMaxViolations = 8;
 constexpr size_t kMaxRejoinTokens = 256;
+// Free Mode: characters kept for approved players who are away, for a rejoin.
+constexpr size_t kMaxAbsentGuests = 32;
 constexpr size_t kMaxPendingCommands = 32;
 constexpr size_t kMaxResults = 64;
 /** Animation drift, in seconds, past which the host resends the time. */
@@ -490,6 +492,11 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
             hostForgetRejoinToken(client);
         }
     }
+    if (auto owner = _guestOwners.find(client.name); owner != _guestOwners.end() && owner->second == client.rejoinToken &&
+                                                     !client.approved) {
+        // Free Mode: a character the host never let in is not kept.
+        hostRetireGuest(client.name, false);
+    }
     if (_ready.active()) {
         _ready.removePlayer(client.clientId);
     }
@@ -507,6 +514,9 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
         }
     }
     _clients.erase(it);
+    if (!_guests.empty()) {
+        hostTrimAbsentGuests();
+    }
 }
 
 void CoopSession::hostViolation(HostClient &client, const std::string &what) {
@@ -861,11 +871,7 @@ void CoopSession::hostIssueRejoinToken(HostClient &client) {
             if (inUse) {
                 continue;
             }
-            if (auto name = _rejoinTokens.find(oldest); name != _rejoinTokens.end()) {
-                _reservations.erase(name->second.name);
-                _rejoinTokens.erase(name);
-            }
-            _rejoinTokenOrder.erase(it);
+            hostRetireToken(oldest);
             break;
         }
     }
@@ -895,9 +901,66 @@ void CoopSession::hostForgetRejoinToken(const HostClient &client) {
     if (token == _rejoinTokens.end() || token->second.approved) {
         return;
     }
-    _reservations.erase(token->second.name);
-    _rejoinTokens.erase(token);
-    _rejoinTokenOrder.erase(std::remove(_rejoinTokenOrder.begin(), _rejoinTokenOrder.end(), client.rejoinToken), _rejoinTokenOrder.end());
+    hostRetireToken(client.rejoinToken);
+}
+
+void CoopSession::hostRetireToken(uint64_t token) {
+    if (auto entry = _rejoinTokens.find(token); entry != _rejoinTokens.end()) {
+        const auto &name = entry->second.name;
+        _reservations.erase(name);
+        if (auto owner = _guestOwners.find(name); owner != _guestOwners.end() && owner->second == token) {
+            // The character and its loot go with the identity: whoever takes
+            // the name next brings their own.
+            hostRetireGuest(name, true);
+        }
+        _rejoinTokens.erase(entry);
+    }
+    _rejoinTokenOrder.erase(std::remove(_rejoinTokenOrder.begin(), _rejoinTokenOrder.end(), token), _rejoinTokenOrder.end());
+}
+
+void CoopSession::hostRetireGuest(const std::string &name, bool loot) {
+    _guests.erase(name);
+    _guestOwners.erase(name);
+    if (loot) {
+        _lootLedger.forgetGuest(name);
+    }
+}
+
+void CoopSession::hostTrimAbsentGuests() {
+    auto present = [&](uint64_t token) {
+        return token && std::any_of(_clients.begin(), _clients.end(), [&](const auto &entry) {
+            return entry.second.welcomed && entry.second.rejoinToken == token;
+        });
+    };
+    // A record whose token is gone cannot be claimed by anyone: it goes now.
+    for (auto it = _guests.begin(); it != _guests.end();) {
+        auto owner = _guestOwners.find(it->first);
+        uint64_t token = owner != _guestOwners.end() ? owner->second : 0;
+        auto name = it->first;
+        ++it;
+        if (!present(token) && !_rejoinTokens.count(token)) {
+            hostRetireGuest(name, true);
+        }
+    }
+    auto absent = [&]() {
+        size_t count = 0;
+        for (const auto &[name, token] : _guestOwners) {
+            count += present(token) ? 0 : 1;
+        }
+        return count;
+    };
+    // Oldest first, the way the token table makes room.
+    for (size_t i = 0; i < _rejoinTokenOrder.size() && absent() > kMaxAbsentGuests;) {
+        uint64_t token = _rejoinTokenOrder[i];
+        auto entry = _rejoinTokens.find(token);
+        bool owns = entry != _rejoinTokens.end() && _guestOwners.count(entry->second.name) &&
+                    _guestOwners.at(entry->second.name) == token;
+        if (owns && !present(token)) {
+            hostRetireToken(token); // erases from the order: i now points at the next
+        } else {
+            ++i;
+        }
+    }
 }
 
 void CoopSession::hostTakeControl(Creature &creature) {
@@ -2923,6 +2986,8 @@ json::object CoopSession::statusJson() const {
         }
         root["clients"] = std::move(clients);
         root["askToJoin"] = _config.askToJoin;
+        root["guestRecords"] = _guests.size();
+        root["rejoinTokens"] = _rejoinTokens.size();
         json::object reservations;
         for (const auto &[name, tag] : _reservations) {
             reservations[name] = tag;

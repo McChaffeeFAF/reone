@@ -2643,6 +2643,114 @@ TEST_F(CoopHostileTest, a_storm_of_mutated_messages_never_gets_a_client_anything
 
 // The client end: a host that replays, or sends what a host never sends.
 
+// Review R2: Free Mode guest records follow the token, not the display name.
+class CoopFreeHostileTest : public CoopHostileTest {
+protected:
+    void startFree(bool askToJoin) {
+        _classes = std::make_unique<Classes>(_strings, _twoDas);
+        ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([this](ClassType type) {
+            auto &made = _made[type];
+            if (!made) {
+                made = std::make_shared<CreatureClass>(type, *_classes, _strings, _twoDas);
+            }
+            return made;
+        }));
+        auto fake = std::make_unique<FakeHostTransport>();
+        _fake = fake.get();
+        CoopConfig config;
+        config.role = CoopRole::Host;
+        config.mode = "free";
+        config.build = "build-A";
+        config.k1 = {true, 1, 2, 3};
+        config.maxClients = 7;
+        config.askToJoin = askToJoin;
+        _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
+        _session->pollNetwork();
+    }
+
+    uint64_t joinFree(net::ConnectionId connection, const std::string &name, const std::string &character, uint64_t token = 0) {
+        _fake->connect(connection);
+        auto message = hello(name, token);
+        message.mode = "free";
+        say(connection, message);
+        exchange();
+        auto guest = sampleGuest();
+        guest.name = character;
+        say(connection, net::SlotRequest());
+        say(connection, guest);
+        exchange();
+        auto welcomes = _fake->received<net::Welcome>(connection, net::MessageType::Welcome);
+        return welcomes.empty() ? 0 : welcomes.back().rejoinToken;
+    }
+
+    std::string characterOf(const std::string &name) {
+        auto status = clientStatus(name);
+        if (status.empty() || !status.contains("guest") || !status.at("guest").as_object().contains("name")) {
+            return std::string();
+        }
+        return std::string(status.at("guest").as_object().at("name").as_string());
+    }
+
+    int64_t guestRecords() { return _session->statusJson().at("guestRecords").to_number<int64_t>(); }
+
+    NiceMock<MockStrings> _strings;
+    NiceMock<MockTwoDAs> _twoDas;
+    std::unique_ptr<Classes> _classes;
+    std::map<ClassType, std::shared_ptr<CreatureClass>> _made;
+};
+
+TEST_F(CoopFreeHostileTest, characters_of_joins_the_host_never_let_in_are_not_kept) {
+    startFree(true);
+    for (net::ConnectionId i = 100; i < 160; ++i) {
+        joinFree(i, "Pending" + std::to_string(i), "Char" + std::to_string(i));
+        tick();
+        ASSERT_EQ(1u, _session->players().size());
+        ASSERT_TRUE(_session->players()[0].waiting);
+        if (i % 2) {
+            _fake->drop(i); // leaves while waiting
+        } else {
+            ASSERT_TRUE(_session->answerJoin(_session->players()[0].clientId, false)); // declined
+            tick();
+        }
+        exchange();
+        EXPECT_EQ(0, guestRecords()) << "connection " << i;
+    }
+    EXPECT_EQ(0, _session->statusJson().at("rejoinTokens").to_number<int64_t>());
+}
+
+TEST_F(CoopFreeHostileTest, absent_characters_are_bounded_and_a_reused_name_brings_its_own_character) {
+    startFree(false);
+    std::vector<uint64_t> tokens;
+    for (net::ConnectionId i = 0; i < 40; ++i) {
+        tokens.push_back(joinFree(100 + i, "Guest" + std::to_string(i), "Char" + std::to_string(i)));
+        tick();
+        ASSERT_EQ("Char" + std::to_string(i), characterOf("Guest" + std::to_string(i)));
+        _fake->drop(100 + i);
+        exchange();
+        EXPECT_LE(guestRecords(), 32) << "absent approved records are bounded";
+    }
+    EXPECT_EQ(32, guestRecords());
+
+    // The newest absent player still comes back to the character the host kept.
+    joinFree(200, "Guest39", "Impostor", tokens[39]);
+    tick();
+    EXPECT_EQ("Char39", characterOf("Guest39"));
+    _fake->drop(200);
+    exchange();
+
+    // The oldest was retired with its token: a new player taking the name
+    // plays the character they submitted, not the old one.
+    joinFree(201, "Guest0", "Newcomer");
+    tick();
+    EXPECT_EQ("Newcomer", characterOf("Guest0"));
+    // Nor does the retired token bring the old character back.
+    _fake->drop(201);
+    exchange();
+    joinFree(202, "Guest1", "Fresh", tokens[1]);
+    tick();
+    EXPECT_EQ("Fresh", characterOf("Guest1"));
+}
+
 class CoopClientHostileTest : public CoopNetTest {
 protected:
     void SetUp() override {

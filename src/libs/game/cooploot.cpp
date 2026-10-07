@@ -45,6 +45,12 @@ bool CoopLootLedger::isTaken(const std::string &module, const std::string &conta
     return it != record->taken.end() && it->second.count(index) > 0;
 }
 
+void CoopLootLedger::forgetGuest(const std::string &guest) {
+    for (auto &[key, record] : _records) {
+        record.taken.erase(guest);
+    }
+}
+
 namespace {
 
 constexpr int kFormatVersion = 1;

@@ -560,6 +560,15 @@ private:
     // Free Mode, host: each guest's character by player name, kept current
     // from its creature, so it survives transitions, drops and rejoins.
     std::map<std::string, net::GuestCharacter> _guests;
+    // The rejoin token each record belongs to. A name is only a label: the
+    // record goes back to whoever holds that token, and retires with it.
+    std::map<std::string, uint64_t> _guestOwners;
+    /** Forget a guest's record (and, with \p loot, what it took). */
+    void hostRetireGuest(const std::string &name, bool loot);
+    /** Keep at most kMaxAbsentGuests records of players who are away. */
+    void hostTrimAbsentGuests();
+    /** Forget a token with everything tied to it: reservation, guest record, loot. */
+    void hostRetireToken(uint64_t token);
     // Free Mode, client
     bool _guestSent {false};
     bool _moduleHeld {false}; // a ModuleInfo waiting for the guest character
