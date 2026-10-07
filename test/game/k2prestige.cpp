@@ -375,3 +375,75 @@ TEST(K2Crafting, recipes_come_from_k2s_tables) {
     EXPECT_EQ(SkillType::TreatInjury, recipes[1].skill);
     EXPECT_EQ(crafting::Material::Chemicals, recipes[1].material);
 }
+
+// --- New classes at a level-up (co-op guests) ---------------------------
+
+TEST(K2PrestigeNewClass, an_unlocked_prestige_class_of_the_right_band_is_allowed) {
+    using V = prestige::NewClassVerdict;
+    EXPECT_EQ(V::Allowed, prestige::checkNewClass(revealedJedi(80), ClassType::JediMaster));
+    EXPECT_EQ(V::Allowed, prestige::checkNewClass(revealedJedi(10), ClassType::SithLord));
+    EXPECT_EQ(V::Allowed, prestige::checkNewClass(revealedJedi(50), ClassType::JediWatchman));
+    EXPECT_EQ(V::Allowed, prestige::checkNewClass(revealedJedi(50), ClassType::SithAssassin)) << "neutral gets all six";
+}
+
+TEST(K2PrestigeNewClass, a_locked_prestige_class_is_refused_as_locked) {
+    using V = prestige::NewClassVerdict;
+    auto notRevealed = revealedJedi(80);
+    notRevealed.revealed = false;
+    EXPECT_EQ(V::Locked, prestige::checkNewClass(notRevealed, ClassType::JediMaster));
+    auto notMerged = revealedJedi(80);
+    notMerged.k2Merged = false;
+    EXPECT_EQ(V::Locked, prestige::checkNewClass(notMerged, ClassType::JediMaster));
+    auto noJedi = revealedJedi(80);
+    noJedi.classes = {ClassType::Soldier};
+    EXPECT_EQ(V::Locked, prestige::checkNewClass(noJedi, ClassType::JediMaster));
+    auto notPc = revealedJedi(80);
+    notPc.playerCharacter = false;
+    EXPECT_EQ(V::Locked, prestige::checkNewClass(notPc, ClassType::JediMaster));
+}
+
+TEST(K2PrestigeNewClass, the_wrong_alignment_band_is_refused_as_alignment) {
+    using V = prestige::NewClassVerdict;
+    EXPECT_EQ(V::Alignment, prestige::checkNewClass(revealedJedi(80), ClassType::SithLord));
+    EXPECT_EQ(V::Alignment, prestige::checkNewClass(revealedJedi(10), ClassType::JediWeaponMaster));
+    EXPECT_EQ(V::Alignment, prestige::checkNewClass(revealedJedi(60), ClassType::SithMarauder)) << "60 is light";
+    EXPECT_EQ(V::Alignment, prestige::checkNewClass(revealedJedi(40), ClassType::JediMaster)) << "40 is dark";
+    // The band at the reveal decides, not the alignment now.
+    auto drifted = revealedJedi(10);
+    drifted.revealGoodEvil = 80;
+    EXPECT_EQ(V::Allowed, prestige::checkNewClass(drifted, ClassType::JediMaster));
+    EXPECT_EQ(V::Alignment, prestige::checkNewClass(drifted, ClassType::SithLord));
+}
+
+TEST(K2PrestigeNewClass, a_fourth_class_or_a_second_prestige_class_has_no_slot) {
+    using V = prestige::NewClassVerdict;
+    auto full = revealedJedi(80);
+    full.classes = {ClassType::Soldier, ClassType::JediGuardian, ClassType::JediMaster};
+    EXPECT_EQ(V::SlotsFull, prestige::checkNewClass(full, ClassType::JediWatchman));
+    EXPECT_EQ(V::SlotsFull, prestige::checkNewClass(full, ClassType::Scout));
+    auto twoBase = revealedJedi(80);
+    twoBase.classes = {ClassType::Soldier, ClassType::Scout};
+    EXPECT_EQ(V::SlotsFull, prestige::checkNewClass(twoBase, ClassType::Scoundrel));
+    auto prestiged = revealedJedi(80);
+    prestiged.classes = {ClassType::JediGuardian, ClassType::JediMaster};
+    EXPECT_EQ(V::SlotsFull, prestige::checkNewClass(prestiged, ClassType::Scout)) << "no base class after a prestige class";
+}
+
+TEST(K2PrestigeNewClass, a_second_base_class_needs_no_unlock) {
+    using V = prestige::NewClassVerdict;
+    prestige::Facts plain;
+    plain.classes = {ClassType::Soldier};
+    EXPECT_EQ(V::Allowed, prestige::checkNewClass(plain, ClassType::Scout));
+    EXPECT_EQ(V::Allowed, prestige::checkNewClass(plain, ClassType::JediConsular));
+    EXPECT_EQ(V::Invalid, prestige::checkNewClass(plain, ClassType::Soldier)) << "already held";
+}
+
+TEST(K2PrestigeNewClass, classes_a_level_up_cannot_take_are_invalid) {
+    using V = prestige::NewClassVerdict;
+    prestige::Facts plain;
+    plain.classes = {ClassType::Soldier};
+    for (auto type : {ClassType::CombatDroid, ClassType::ExpertDroid, ClassType::Minion, ClassType::TechSpecialist,
+                      ClassType::BountyHunter, ClassType::Invalid, static_cast<ClassType>(99), static_cast<ClassType>(-1)}) {
+        EXPECT_EQ(V::Invalid, prestige::checkNewClass(plain, type)) << static_cast<int>(type);
+    }
+}

@@ -104,6 +104,40 @@ std::vector<ClassType> offeredClasses(const Facts &facts) {
     return classesForBand(alignmentBand(goodEvil));
 }
 
+static bool isBaseClass(ClassType type) {
+    return type == ClassType::Soldier || type == ClassType::Scout ||
+           type == ClassType::Scoundrel || isJediClass(type);
+}
+
+NewClassVerdict checkNewClass(const Facts &facts, ClassType wanted) {
+    bool prestigeWanted = isPrestigeClass(wanted);
+    if (!prestigeWanted && !isBaseClass(wanted)) {
+        return NewClassVerdict::Invalid;
+    }
+    if (std::find(facts.classes.begin(), facts.classes.end(), wanted) != facts.classes.end()) {
+        return NewClassVerdict::Invalid;
+    }
+    bool hasPrestige = std::any_of(facts.classes.begin(), facts.classes.end(), isPrestigeClass);
+    if (!prestigeWanted) {
+        // A second base class: at most two base classes, none after a prestige class.
+        return facts.classes.size() >= 2 || hasPrestige ? NewClassVerdict::SlotsFull : NewClassVerdict::Allowed;
+    }
+    if (!facts.k2Merged || !facts.playerCharacter || !facts.revealed) {
+        return NewClassVerdict::Locked;
+    }
+    bool jedi = std::any_of(facts.classes.begin(), facts.classes.end(), isJediClass);
+    if (!jedi) {
+        return NewClassVerdict::Locked;
+    }
+    if (hasPrestige || static_cast<int>(facts.classes.size()) >= kMaxClassSlots) {
+        return NewClassVerdict::SlotsFull;
+    }
+    auto offered = offeredClasses(facts);
+    return std::find(offered.begin(), offered.end(), wanted) != offered.end()
+               ? NewClassVerdict::Allowed
+               : NewClassVerdict::Alignment;
+}
+
 bool grantsGreyFeat(int goodEvilAtSelection) {
     return alignmentBand(goodEvilAtSelection) == AlignmentBand::Neutral;
 }

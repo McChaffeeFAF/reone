@@ -85,6 +85,24 @@ struct Facts {
  */
 std::vector<ClassType> offeredClasses(const Facts &facts);
 
+/// Why a level-up into a class the creature does not have yet is refused.
+enum class NewClassVerdict {
+    Allowed,
+    Invalid,    // not a class a level-up can take
+    Locked,     // a prestige class not unlocked (no reveal, no Jedi class, K1 without the merge)
+    Alignment,  // a prestige class of the other alignment band
+    SlotsFull   // no free class slot, or a second base class after a prestige class
+};
+
+/**
+ * Whether `wanted` can be taken as a new class at a level-up. A second base
+ * class (Soldier, Scout, Scoundrel or a Jedi class) takes the second slot
+ * and needs no prestige class yet; a prestige class follows offeredClasses()
+ * and takes the third slot. Single-player rules are unchanged: this is the
+ * check a co-op host runs for a guest's choice.
+ */
+NewClassVerdict checkNewClass(const Facts &facts, ClassType wanted);
+
 /// The Grey feat (ours): granted at prestige selection when the PC is in
 /// the neutral band at that moment.
 bool grantsGreyFeat(int goodEvilAtSelection);
