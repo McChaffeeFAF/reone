@@ -23,6 +23,13 @@
 
 namespace reone {
 
+namespace graphics {
+
+class Mesh;
+struct Material;
+
+} // namespace graphics
+
 namespace scene {
 
 class ModelSceneNode;
@@ -89,6 +96,18 @@ private:
         graphics::Texture *envmap {nullptr};
         graphics::Texture *bumpmap {nullptr};
     } _nodeTextures;
+
+    // Surface detail (Tier 4): the generated maps this node's diffuse
+    // texture resolved to, re-resolved when the textures' generation or the
+    // diffuse texture changes.
+    struct SurfaceMaps {
+        int generation {-1};
+        graphics::Texture *diffuse {nullptr};
+        std::shared_ptr<graphics::Texture> normal;
+        std::shared_ptr<graphics::Texture> material;
+    } _surfaceMaps;
+
+    void applySurfaceDetail(graphics::Mesh &mesh, graphics::Material &material);
 
     struct DanglyVertex {
         glm::vec3 position {0.0f};

@@ -169,3 +169,25 @@ TEST_F(GraphicsOptionsParse, tone_mapping_operator_flag) {
     EXPECT_TRUE(cfg->graphics.autoExposure);
     EXPECT_EQ(2, cfg->graphics.tonemapOperator);
 }
+
+TEST_F(GraphicsOptionsParse, surface_detail_strength_folder_and_test_flags) {
+    auto defaults = parseArgs({});
+    EXPECT_FALSE(defaults->graphics.normalMaps);
+    EXPECT_FLOAT_EQ(1.0f, defaults->graphics.normalMapStrength);
+    EXPECT_TRUE(defaults->graphics.normalMapFolder.empty()); // main() puts it beside the executable
+    EXPECT_FALSE(defaults->graphics.normalMapTest);
+
+    auto options = parseArgs({"--normalmaps", "1", "--normalmap-strength", "0.5", "--normalmap-folder", "D:/maps", "--normalmap-test", "1"});
+    EXPECT_TRUE(options->graphics.normalMaps);
+    EXPECT_FLOAT_EQ(0.5f, options->graphics.normalMapStrength);
+    EXPECT_EQ("D:/maps", options->graphics.normalMapFolder);
+    EXPECT_TRUE(options->graphics.normalMapTest);
+    EXPECT_TRUE(parseArgs({"--enhanced", "1"})->graphics.normalMaps);
+
+    EXPECT_THROW(parseArgs({"--normalmap-strength", "2"}), std::invalid_argument);
+    writeConfig("normalmaps=1\nnormalmap-strength=0.75\nnormalmap-folder=maps\n");
+    auto config = parseArgs({});
+    EXPECT_TRUE(config->graphics.normalMaps);
+    EXPECT_FLOAT_EQ(0.75f, config->graphics.normalMapStrength);
+    EXPECT_EQ("maps", config->graphics.normalMapFolder);
+}

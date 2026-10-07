@@ -333,3 +333,34 @@ TEST(GraphicsTier3, enhanced_turns_on_reflections) {
     applyGraphicsPreset(options, GraphicsPreset::Retail);
     EXPECT_FALSE(options.reflections);
 }
+
+TEST(GraphicsTier4, surface_detail_is_part_of_enhanced_with_a_strength_and_test_patterns) {
+    GraphicsOptions options;
+    EXPECT_FALSE(options.normalMaps);
+    EXPECT_FLOAT_EQ(1.0f, options.normalMapStrength);
+    EXPECT_FALSE(options.normalMapTest);
+    auto key = scene::renderPipelineKey(options);
+    applyGraphicsPreset(options, GraphicsPreset::Enhanced);
+    EXPECT_TRUE(options.normalMaps);
+    // Maps are bound per mesh: no new render targets.
+    GraphicsOptions on;
+    setGraphicsOption(on, "normalmaps", "1");
+    EXPECT_TRUE(on.normalMaps);
+    EXPECT_EQ(key, scene::renderPipelineKey(on));
+
+    setGraphicsOption(on, "normalmapstrength", "0.25");
+    EXPECT_FLOAT_EQ(0.25f, on.normalMapStrength);
+    EXPECT_THROW(setGraphicsOption(on, "normalmapstrength", "1.5"), std::invalid_argument);
+    EXPECT_THROW(setGraphicsOption(on, "normalmapstrength", "-0.1"), std::invalid_argument);
+    setGraphicsOption(on, "normalmaptest", "1");
+    EXPECT_TRUE(on.normalMapTest);
+    auto json = graphicsOptionsJson(on);
+    EXPECT_NE(std::string::npos, json.find("\"normalmaps\":1"));
+    EXPECT_NE(std::string::npos, json.find("\"normalmapstrength\":0.25"));
+    EXPECT_NE(std::string::npos, json.find("\"normalmaptest\":1"));
+    // Strength and test patterns are not preset settings.
+    applyGraphicsPreset(on, GraphicsPreset::Retail);
+    EXPECT_FALSE(on.normalMaps);
+    EXPECT_FLOAT_EQ(0.25f, on.normalMapStrength);
+    EXPECT_TRUE(matchesGraphicsPreset(on, GraphicsPreset::Retail));
+}

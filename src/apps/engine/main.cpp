@@ -30,6 +30,7 @@
 
 #include <filesystem>
 
+#include "reone/graphics/surfacedetail.h"
 #include "reone/resource/savesroot.h"
 
 using namespace reone;
@@ -74,6 +75,10 @@ int main(int argc, char **argv) {
         return 1;
     }
     options->executablePath = exe;
+    if (options->graphics.normalMapFolder.empty()) {
+        // Generated surface maps live beside the executable, never in the game install.
+        options->graphics.normalMapFolder = graphics::surfacedetail::defaultFolder(exe).string();
+    }
     try {
         Logger::instance.init(options->logging.severity, options->logging.channels, kLogFilename);
         info(kEngineStartupMessage);

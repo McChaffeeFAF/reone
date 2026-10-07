@@ -173,6 +173,10 @@ struct TextureUnits {
 
     static constexpr int envMapCube = 18;
     static constexpr int shadowMapCube = 19;
+
+    // 2D (surface detail, Tier 4)
+
+    static constexpr int materialMap = 20;
 };
 
 // MDL

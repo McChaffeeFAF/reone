@@ -319,6 +319,7 @@ std::shared_ptr<ShaderProgram> Shaders::initShaderProgram(std::vector<std::share
     program->setUniform("sLightmap", TextureUnits::lightmap);
     program->setUniform("sEnvMap", TextureUnits::envMap);
     program->setUniform("sNormalMap", TextureUnits::normalMap);
+    program->setUniform("sMaterialMap", TextureUnits::materialMap);
     program->setUniform("sGBufSelfIllum", TextureUnits::gBufSelfIllum);
     program->setUniform("sGBufDepth", TextureUnits::gBufDepth);
     program->setUniform("sGBufEyeNormal", TextureUnits::gBufEyeNormal);

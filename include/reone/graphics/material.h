@@ -70,6 +70,14 @@ public:
     float uvJitterSpeed {0.0f};
     float uvJitterTime {0.0f};
 
+    /**
+     * Surface detail (Tier 4): the normal map on TextureUnits::normalMap and
+     * the material map on TextureUnits::materialMap are generated ones,
+     * applied at this strength (0-1).
+     */
+    bool surfaceDetail {false};
+    float surfaceStrength {1.0f};
+
     std::optional<BlendMode> blending;
     std::optional<FaceCullMode> faceCulling;
     std::optional<PolygonMode> polygonMode;

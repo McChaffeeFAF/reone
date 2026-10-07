@@ -14,6 +14,8 @@ const int FEATURE_PREMULALPHA = 1 << 12;
 const int FEATURE_ENVMAPCUBE = 1 << 13;
 const int FEATURE_STATIC = 1 << 14;
 const int FEATURE_OBJECTLIGHTS = 1 << 15;
+const int FEATURE_SURFACEDETAIL = 1 << 16;
+const int FEATURE_MATERIALMAP = 1 << 17;
 
 const int MAX_OBJECT_LIGHTS = 3;
 
@@ -44,6 +46,7 @@ layout(std140) uniform Locals {
     float uUVJitterTime;
     ObjectLight uObjectLights[MAX_OBJECT_LIGHTS];
     int uNumObjectLights;
+    vec4 uSurfaceParams;
 };
 
 uniform int uEnvMapDerivedLayer;

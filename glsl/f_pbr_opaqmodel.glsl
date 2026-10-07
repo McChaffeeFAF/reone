@@ -30,7 +30,12 @@ layout(location = 3) out vec4 fragSelfIllumColor;
 
 vec3 getNormal(vec2 uv) {
     if (isFeatureEnabled(FEATURE_NORMALMAP)) {
-        return normalFromNormalMap(sNormalMap, uv, fragTBN);
+        vec3 mapped = normalFromNormalMap(sNormalMap, uv, fragTBN);
+        if (isFeatureEnabled(FEATURE_SURFACEDETAIL)) {
+            // Surface detail (Tier 4): a generated map, at its strength.
+            return normalize(mix(normalize(fragNormalWorld), mapped, uSurfaceParams.x));
+        }
+        return mapped;
     } else if (isFeatureEnabled(FEATURE_BUMPMAP)) {
         return normalFromBumpMap(sBumpMapArray, uv, fragTBN);
     } else {
