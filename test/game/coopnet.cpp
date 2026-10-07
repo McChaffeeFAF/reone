@@ -1977,6 +1977,12 @@ public:
         queue(net::TransportEventType::Message, connection, std::move(data), "");
     }
 
+    /** A message the transport refused for its size before copying it (R3). */
+    void deliverRefused(net::ConnectionId connection, size_t size) {
+        queue(net::TransportEventType::Message, connection, {}, "");
+        _incoming.back().oversizedBytes = size;
+    }
+
     void drop(net::ConnectionId connection, const std::string &reason = "dropped") {
         if (_open.erase(connection)) {
             queue(net::TransportEventType::Disconnected, connection, {}, reason);
@@ -2296,6 +2302,98 @@ TEST_F(CoopHostileTest, oversized_empty_and_wrong_direction_messages_are_violati
     EXPECT_GE(stat("Guest", "violations"), 0);
     EXPECT_EQ(0, stat("Guest", "commandsAccepted"));
     tick();
+}
+
+// Review R3: a flood is taken off the network a bounded amount per poll.
+TEST(CoopTransportBudget, a_flood_is_drained_within_the_per_poll_budget_and_nothing_is_lost) {
+    // A fake network queue: 3000 small messages, with oversized ones mixed in.
+    std::deque<std::vector<uint8_t>> queue;
+    for (int i = 0; i < 3000; ++i) {
+        std::vector<uint8_t> message(40 + i % 200, static_cast<uint8_t>(net::MessageType::Command));
+        message[1] = static_cast<uint8_t>(i & 0xff);
+        message[2] = static_cast<uint8_t>(i >> 8);
+        queue.push_back(std::move(message));
+        if (i % 500 == 0) {
+            queue.push_back(std::vector<uint8_t>(net::kMaxClientMessageBytes + 1, static_cast<uint8_t>(net::MessageType::Command)));
+        }
+    }
+    size_t queued = queue.size();
+    net::ReceiveBudget budget;
+    budget.maxMessages = 100;
+    budget.maxBytes = 16 * 1024;
+    budget.maxMessageBytes = net::kMaxClientMessageBytes;
+
+    std::vector<std::vector<uint8_t>> taken; // what the network library handed out this batch
+    std::vector<int> order;
+    size_t refused = 0;
+    size_t copiedTotal = 0;
+    size_t released = 0;
+    int polls = 0;
+    while (!queue.empty() && polls < 10000) {
+        ++polls;
+        auto stats = net::drainInbound(
+            budget,
+            [&](int max, std::vector<net::InboundMessage> &batch) {
+                for (int i = 0; i < max && !queue.empty(); ++i) {
+                    taken.push_back(std::move(queue.front()));
+                    queue.pop_front();
+                }
+                for (const auto &message : taken) {
+                    batch.push_back({1, message.data(), message.size()});
+                }
+            },
+            [&](const net::InboundMessage &message) -> size_t {
+                if (message.size > net::clientMessageLimit(message.data[0])) {
+                    ++refused; // not copied
+                    return 0;
+                }
+                std::vector<uint8_t> copy(message.data, message.data + message.size);
+                order.push_back(copy[1] | (copy[2] << 8));
+                copiedTotal += copy.size();
+                return copy.size();
+            },
+            [&]() {
+                released += taken.size();
+                taken.clear();
+            });
+        EXPECT_LE(stats.messages, budget.maxMessages) << "poll " << polls;
+        EXPECT_LE(stats.bytes, budget.maxBytes) << "poll " << polls;
+        if (!queue.empty()) {
+            EXPECT_TRUE(stats.budgetSpent) << "a poll stops only on the budget or an empty queue";
+        }
+    }
+    EXPECT_TRUE(queue.empty());
+    EXPECT_GT(polls, 30) << "the flood took many polls, not one";
+    EXPECT_EQ(queued, released) << "every message handed out is released";
+    EXPECT_EQ(6u, refused);
+    ASSERT_EQ(3000u, order.size()) << "leftovers stayed queued for the next poll";
+    for (int i = 0; i < 3000; ++i) {
+        ASSERT_EQ(i, order[i]) << "in order";
+    }
+    EXPECT_GT(copiedTotal, 0u);
+}
+
+TEST_F(CoopHostileTest, a_message_the_transport_refused_for_its_size_is_a_violation) {
+    traskJoins();
+    join(1, "Guest");
+    _fake->deliverRefused(1, 1024 * 1024);
+    exchange();
+    EXPECT_EQ(1, stat("Guest", "violations"));
+    // Legitimate traffic still flows after the budget and refusals.
+    say(1, net::SlotRequest());
+    exchange();
+    tick();
+    ASSERT_TRUE(lastSlot(1));
+    EXPECT_EQ(net::SlotStatus::Assigned, lastSlot(1)->status);
+    net::Command move;
+    move.seq = 1;
+    move.type = net::CommandType::MoveTo;
+    move.actor = _trask->id();
+    move.point = {3.0f, 1.0f, 0.0f};
+    say(1, move);
+    exchange();
+    tick();
+    EXPECT_EQ(1, stat("Guest", "commandsAccepted"));
 }
 
 TEST_F(CoopHostileTest, packets_from_a_connection_the_host_never_saw_are_ignored) {

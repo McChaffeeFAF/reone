@@ -72,6 +72,12 @@ enum class MessageType : uint8_t {
     Offer = 26            // host -> client: a store or minigame prompt instead of a conversation
 };
 
+/** The largest message a client may send, by its leading type byte. */
+inline size_t clientMessageLimit(uint8_t type) {
+    return type == static_cast<uint8_t>(MessageType::GuestCharacter) ? kMaxGuestCharacterBytes : kMaxClientMessageBytes;
+}
+
+
 /** Message types a host accepts from a client. Anything else is a violation. */
 bool isClientMessage(MessageType type);
 /** Message types a client accepts from the host. */

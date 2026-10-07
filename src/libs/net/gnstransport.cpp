@@ -18,6 +18,7 @@
 #include <steam/steamnetworkingsockets.h>
 
 #include "reone/net/joincode.h"
+#include "reone/net/protocol.h"
 #include "reone/net/signallink.h"
 #include "reone/system/logutil.h"
 
@@ -40,6 +41,12 @@ NetworkSimulation g_simulation;
 constexpr int kTimeoutConnectedMs = 12000;
 constexpr int kTimeoutInitialMs = 20000;
 constexpr int kServiceProtocol = 1;
+// Per-poll receive budget (review R3): far above what real play sends in a
+// frame (a few commands per client, a snapshot or two), small enough that a
+// flood cannot stall the frame copying it.
+constexpr size_t kPollMessages = 512;
+constexpr size_t kHostPollBytes = 1024 * 1024;
+constexpr size_t kClientPollBytes = 8 * 1024 * 1024;
 constexpr auto kServiceRetry = std::chrono::seconds(5);
 
 void debugOutput(ESteamNetworkingSocketsDebugOutputType type, const char *message) {
@@ -329,40 +336,60 @@ public:
         }
         _pending.clear();
 
+        // A bounded drain: at most budget() per poll, the rest stays queued in
+        // the library; a client message over its limit is refused uncopied.
         SteamNetworkingMessage_t *messages[64];
-        for (;;) {
-            int count = _host ? _sockets->ReceiveMessagesOnPollGroup(_pollGroup, messages, 64)
-                              : (_connections.count(_outgoing) ? _sockets->ReceiveMessagesOnConnection(_outgoing, messages, 64) : 0);
-            if (count <= 0) {
-                break;
-            }
+        int count = 0;
+        auto receive = [&](int max, std::vector<InboundMessage> &batch) {
+            count = _host ? _sockets->ReceiveMessagesOnPollGroup(_pollGroup, messages, max)
+                          : (_connections.count(_outgoing) ? _sockets->ReceiveMessagesOnConnection(_outgoing, messages, max) : 0);
             for (int i = 0; i < count; ++i) {
-                auto *message = messages[i];
-                TransportEvent event;
-                event.type = TransportEventType::Message;
-                event.connection = message->m_conn;
-                auto *data = static_cast<const uint8_t *>(message->m_pData);
-                event.data.assign(data, data + message->m_cbSize);
-                _stats.bytesReceived += static_cast<uint64_t>(message->m_cbSize);
-                ++_stats.messagesReceived;
-                message->Release();
-                if (!_connections.count(event.connection) && _accepted.count(event.connection)) {
-                    // A peer may send as soon as it is connected, before
-                    // our own Connected callback: the connection counts as
-                    // connected now, or its first reliable message (the
-                    // Hello) would be dropped here for good.
-                    _connections.insert(event.connection);
-                    TransportEvent connected;
-                    connected.type = TransportEventType::Connected;
-                    connected.connection = event.connection;
-                    connected.reason = "p2p (data before the connected callback)";
-                    events.push_back(std::move(connected));
-                }
-                if (_connections.count(event.connection)) {
-                    events.push_back(std::move(event));
-                }
+                batch.push_back({messages[i]->m_conn, static_cast<const uint8_t *>(messages[i]->m_pData),
+                                 static_cast<size_t>(std::max(0, messages[i]->m_cbSize))});
             }
-        }
+        };
+        auto release = [&]() {
+            for (int i = 0; i < count; ++i) {
+                messages[i]->Release();
+            }
+            count = 0;
+        };
+        auto handle = [&](const InboundMessage &message) -> size_t {
+            _stats.bytesReceived += static_cast<uint64_t>(message.size);
+            ++_stats.messagesReceived;
+            size_t limit = _host ? clientMessageLimit(message.size ? message.data[0] : 0) : kMaxHostMessageBytes;
+            TransportEvent event;
+            event.type = TransportEventType::Message;
+            event.connection = message.connection;
+            size_t copied = 0;
+            if (message.size > limit) {
+                event.oversizedBytes = message.size;
+            } else {
+                event.data.assign(message.data, message.data + message.size);
+                copied = message.size;
+            }
+            if (!_connections.count(event.connection) && _accepted.count(event.connection)) {
+                // A peer may send as soon as it is connected, before
+                // our own Connected callback: the connection counts as
+                // connected now, or its first reliable message (the
+                // Hello) would be dropped here for good.
+                _connections.insert(event.connection);
+                TransportEvent connected;
+                connected.type = TransportEventType::Connected;
+                connected.connection = event.connection;
+                connected.reason = "p2p (data before the connected callback)";
+                events.push_back(std::move(connected));
+            }
+            if (_connections.count(event.connection)) {
+                events.push_back(std::move(event));
+            }
+            return copied;
+        };
+        ReceiveBudget budget;
+        budget.maxMessages = kPollMessages;
+        budget.maxBytes = _host ? kHostPollBytes : kClientPollBytes;
+        budget.maxMessageBytes = _host ? kMaxGuestCharacterBytes : kMaxHostMessageBytes;
+        drainInbound(budget, receive, handle, release);
     }
 
     bool send(ConnectionId connection, const std::vector<uint8_t> &data, SendMode mode) override {

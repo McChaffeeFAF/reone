@@ -300,9 +300,11 @@ void CoopSession::pollNetwork() {
                 if (it == _clients.end()) {
                     break;
                 }
-                bool guest = !event.data.empty() && event.data[0] == static_cast<uint8_t>(MessageType::GuestCharacter);
-                if (event.data.size() > (guest ? kMaxGuestCharacterBytes : kMaxClientMessageBytes)) {
-                    hostViolation(it->second, "oversized message (" + std::to_string(event.data.size()) + " bytes)");
+                // The transport refuses an oversized message before copying it;
+                // a transport that does not (loopback) is checked here.
+                size_t size = event.oversizedBytes ? event.oversizedBytes : event.data.size();
+                if (event.oversizedBytes || size > clientMessageLimit(event.data.empty() ? 0 : event.data[0])) {
+                    hostViolation(it->second, "oversized message (" + std::to_string(size) + " bytes)");
                     break;
                 }
                 hostHandleMessage(it->second, event.data);

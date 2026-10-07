@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 The reone project contributors */
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -852,4 +853,81 @@ TEST(NetTransport, socket_host_and_client_exchange_messages_over_loopback_udp) {
         EXPECT_EQ((std::vector<uint8_t> {static_cast<uint8_t>(i + 1), 'c'}), atHost[i]) << "client to host, in order";
         EXPECT_EQ((std::vector<uint8_t> {static_cast<uint8_t>(i + 1), 'h'}), atClient[i]) << "host to client, in order";
     }
+}
+
+// Review R3 with the real transport: a client floods the host; each poll takes
+// a bounded amount, the rest arrives on later polls in order, and a message
+// over the client limit is refused without its bytes being copied.
+TEST(NetTransport, socket_host_drains_a_flood_within_its_per_poll_budget) {
+    if (!socketTransportAvailable()) {
+        GTEST_SKIP() << "built without GameNetworkingSockets";
+    }
+    std::string error;
+    auto host = createHostTransport(27097, 2, error);
+    ASSERT_TRUE(host) << error;
+    auto client = createClientTransport("127.0.0.1:27097", error);
+    ASSERT_TRUE(client) << error;
+
+    constexpr int kFlood = 1500;
+    ConnectionId hostOnClient = 0;
+    bool hostSawClient = false;
+    bool sent = false;
+    std::vector<int> order;
+    size_t refused = 0;
+    size_t refusedBytes = 0;
+    size_t largestPoll = 0;
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (std::chrono::steady_clock::now() < deadline && (order.size() < kFlood || !refused)) {
+        std::vector<TransportEvent> events;
+        host->poll(events);
+        size_t messages = 0;
+        size_t bytes = 0;
+        for (auto &event : events) {
+            if (event.type == TransportEventType::Connected) {
+                hostSawClient = true;
+            } else if (event.type == TransportEventType::Message) {
+                ++messages;
+                bytes += event.data.size();
+                if (event.oversizedBytes) {
+                    ++refused;
+                    refusedBytes = event.oversizedBytes;
+                    EXPECT_TRUE(event.data.empty()) << "an oversized message is not copied";
+                } else {
+                    ASSERT_GE(event.data.size(), 3u);
+                    order.push_back(event.data[1] | (event.data[2] << 8));
+                }
+            }
+        }
+        EXPECT_LE(messages, 512u);
+        EXPECT_LE(bytes, 1024u * 1024u);
+        largestPoll = std::max(largestPoll, messages);
+        events.clear();
+        client->poll(events);
+        for (auto &event : events) {
+            if (event.type == TransportEventType::Connected) {
+                hostOnClient = event.connection;
+            }
+        }
+        if (!sent && hostSawClient && hostOnClient) {
+            for (int i = 0; i < kFlood; ++i) {
+                std::vector<uint8_t> message(300, static_cast<uint8_t>(MessageType::Command));
+                message[1] = static_cast<uint8_t>(i & 0xff);
+                message[2] = static_cast<uint8_t>(i >> 8);
+                ASSERT_TRUE(client->send(hostOnClient, message, SendMode::Reliable)) << i;
+                if (i == kFlood / 2) {
+                    ASSERT_TRUE(client->send(hostOnClient, std::vector<uint8_t>(kMaxClientMessageBytes + 1000, static_cast<uint8_t>(MessageType::Command)), SendMode::Reliable));
+                }
+            }
+            sent = true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    ASSERT_TRUE(hostSawClient);
+    ASSERT_EQ(static_cast<size_t>(kFlood), order.size()) << "legitimate messages all arrive";
+    for (int i = 0; i < kFlood; ++i) {
+        ASSERT_EQ(i, order[i]) << "in order";
+    }
+    EXPECT_EQ(1u, refused);
+    EXPECT_EQ(kMaxClientMessageBytes + 1000, refusedBytes);
+    EXPECT_LE(largestPoll, 512u);
 }
