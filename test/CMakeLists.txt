@@ -35,7 +35,8 @@ set(TESTS_HEADERS
     ${TESTS_SOURCE_DIR}/fixtures/resource.h
     ${TESTS_SOURCE_DIR}/fixtures/scene.h
     ${TESTS_SOURCE_DIR}/fixtures/script.h
-    ${TESTS_SOURCE_DIR}/fixtures/system.h)
+    ${TESTS_SOURCE_DIR}/fixtures/system.h
+    ${TESTS_SOURCE_DIR}/support/nsscomp.h)
 
 set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/audio/mixer.cpp
@@ -49,6 +50,8 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/extract/installation.cpp
     ${TESTS_SOURCE_DIR}/extract/modulealignment.cpp
     ${TESTS_SOURCE_DIR}/fixtures/engine.cpp
+    ${TESTS_SOURCE_DIR}/support/nsscomp.cpp
+    ${TESTS_SOURCE_DIR}/script/nsscomp.cpp
     ${TESTS_SOURCE_DIR}/game/action.cpp
     ${TESTS_SOURCE_DIR}/game/coopnet.cpp
     ${TESTS_SOURCE_DIR}/game/cooploot.cpp
@@ -136,6 +139,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/routines1.cpp
     ${TESTS_SOURCE_DIR}/game/routines2.cpp
     ${TESTS_SOURCE_DIR}/game/routines3.cpp
+    ${TESTS_SOURCE_DIR}/game/nssscripts.cpp
     ${TESTS_SOURCE_DIR}/game/rulesaudit.cpp
     ${TESTS_SOURCE_DIR}/game/routines4.cpp
     ${TESTS_SOURCE_DIR}/game/reputes.cpp
