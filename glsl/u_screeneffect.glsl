@@ -29,4 +29,6 @@ layout(std140) uniform ScreenEffect {
     mat4 uSSRViewInv;
     vec4 uDOFParams;
     vec4 uMotionParams;
+    vec4 uLensFlags;
+    vec4 uLensParams;
 };

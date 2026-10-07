@@ -308,3 +308,19 @@ TEST(GraphicsTier3, motion_blur_reads_depth_and_stays_out_of_enhanced) {
     applyGraphicsPreset(enhanced, GraphicsPreset::Enhanced);
     EXPECT_FALSE(enhanced.motionBlur);
 }
+
+TEST(GraphicsTier3, lens_effects_are_separate_toggles_off_in_enhanced_and_need_no_new_pipeline) {
+    GraphicsOptions options;
+    auto key = scene::renderPipelineKey(options);
+    for (auto name : {"lensflares", "filmgrain", "vignette", "chromaticaberration"}) {
+        GraphicsOptions changed;
+        setGraphicsOption(changed, name, "1");
+        EXPECT_EQ(key, scene::renderPipelineKey(changed)) << name;
+    }
+    setGraphicsOption(options, "vignette", "1");
+    EXPECT_TRUE(options.vignette);
+    EXPECT_FALSE(options.filmGrain || options.lensFlares || options.chromaticAberration);
+    GraphicsOptions enhanced;
+    applyGraphicsPreset(enhanced, GraphicsPreset::Enhanced);
+    EXPECT_FALSE(enhanced.lensFlares || enhanced.filmGrain || enhanced.vignette || enhanced.chromaticAberration);
+}

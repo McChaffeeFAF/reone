@@ -125,6 +125,13 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
         {"motionblur", "CB_MOTIONBLUR", "Motion Blur",
          "camera motion blur: the frame blurred along its screen motion since the last frame",
          &GraphicsOptions::motionBlur, false},
+        {"lensflares", "CB_LENSFLARES", "Lens Ghosts",
+         "lens effects: faint lens ghosts and a halo from the brightest parts of the frame",
+         &GraphicsOptions::lensFlares, false},
+        {"filmgrain", "CB_FILMGRAIN", "Film Grain", "lens effects: fine film grain", &GraphicsOptions::filmGrain, false},
+        {"vignette", "CB_VIGNETTE", "Vignette", "lens effects: soft darkening of the corners", &GraphicsOptions::vignette, false},
+        {"chromaticaberration", "CB_CHROMATIC", "Chromatic Aberration",
+         "lens effects: a slight red/blue split toward the screen edges", &GraphicsOptions::chromaticAberration, false},
     };
     return toggles;
 }

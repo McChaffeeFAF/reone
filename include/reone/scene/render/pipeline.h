@@ -269,6 +269,12 @@ protected:
     /** Camera motion blur of `src` into `dst` from `depth`; the history moves on every call. */
     void applyMotionBlur(graphics::Texture &src, graphics::Texture &depth, graphics::Framebuffer &dst);
 
+    uint32_t _lensFrame {0};
+    /** True when any lens effect is on. */
+    bool lensEffectsOn() const;
+    /** The lens effects of `src` into `dst`. */
+    void applyLensEffects(graphics::Texture &src, graphics::Framebuffer &dst);
+
     /** Conversation depth of field of `src` into `dst` from `depth`. */
     void applyDOF(graphics::Texture &src, graphics::Texture &depth, graphics::Framebuffer &dst);
 

@@ -426,6 +426,13 @@ Texture &RetroRenderPipeline::render() {
         }
         gputimer::end("aa_sharpen");
 
+        // Lens effects last, after anti-aliasing (grain must not be smoothed).
+        if (lensEffectsOn()) {
+            gputimer::Scope timer("lens");
+            applyLensEffects(*_targets.outputColor, *_targets.ping);
+            _context.blitFramebuffer(*_targets.ping, *_targets.output, screenRect, screenRect, 0, 0);
+        }
+
         // Post-processing effects
         if (_passCallbacks.count(RenderPassName::PostProcessing) > 0) {
             _passCallbacks.at(RenderPassName::PostProcessing)(pass);

@@ -403,6 +403,23 @@ void RenderPipelineBase::applyMotionBlur(Texture &src, Texture &depth, Framebuff
     _motion.valid = true;
 }
 
+bool RenderPipelineBase::lensEffectsOn() const {
+    return _options.lensFlares || _options.filmGrain || _options.vignette || _options.chromaticAberration;
+}
+
+void RenderPipelineBase::applyLensEffects(Texture &src, Framebuffer &dst) {
+    float noiseFrame = static_cast<float>(_lensFrame++ % 1024);
+    _uniforms.setScreenEffect([&](auto &se) {
+        se.screenResolution = glm::vec2(_targetSize);
+        se.screenResolutionRcp = 1.0f / se.screenResolution;
+        se.lensFlags = glm::vec4(_options.lensFlares ? 1.0f : 0.0f, _options.filmGrain ? 1.0f : 0.0f,
+                                 _options.vignette ? 1.0f : 0.0f, _options.chromaticAberration ? 1.0f : 0.0f);
+        se.lensParams = glm::vec4(noiseFrame, 0.0f, 0.0f, 0.0f);
+    });
+    _context.bindTexture(src);
+    drawFullscreen(ShaderProgramId::postLens, dst, _targetSize);
+}
+
 std::string RenderPipelineBase::activeGradingProfile() const {
     if (_options.gradingOverride == "neutral") {
         return "";

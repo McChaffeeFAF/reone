@@ -119,6 +119,11 @@ struct GraphicsOptions {
     bool dof {false};
     /** Camera motion blur: the frame blurred along each pixel's screen motion since the last frame. */
     bool motionBlur {false};
+    // Lens effects, each its own toggle (one pass after anti-aliasing).
+    bool lensFlares {false};         /**< lens ghosts and a halo from bright parts of the frame */
+    bool filmGrain {false};
+    bool vignette {false};
+    bool chromaticAberration {false};
     /** Presentation state, set by the game each frame: focus distance (m) and blur amount (0-1). */
     float dofFocus {0.0f};
     float dofAmount {0.0f};
