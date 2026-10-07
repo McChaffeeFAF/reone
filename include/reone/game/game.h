@@ -1890,6 +1890,7 @@ private:
     void consoleGiveLoot(const ConsoleArgs &tokens);
     void consoleVfx(const ConsoleArgs &tokens);
     void consoleUseHealItem(const ConsoleArgs &tokens);
+    void consoleUseDefensiveItem(const ConsoleArgs &tokens);
     void consoleUseAttackItem(const ConsoleArgs &tokens);
     void consoleLevelUp(const ConsoleArgs &tokens);
     void consoleK2Merge(const ConsoleArgs &tokens);

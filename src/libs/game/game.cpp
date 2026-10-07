@@ -750,6 +750,7 @@ void Game::initConsole() {
     registerConsoleCommand("setvitals", "set a creature's current hit points and force points: setvitals [hp=<n>] [fp=<n>] [@id|tag]", &Game::consoleSetVitals);
     registerConsoleCommand("interp", "render interpolation between ticks: interp [status|0|1|headless 0|1|trace <frames> [@id|tag]|dump]", &Game::consoleInterp);
     registerConsoleCommand("tickstatus", "print the simulation tick, tick gate and gameplay random stream state", &Game::consoleTickStatus);
+    registerConsoleCommand("usedefitem", "use a defensive item (stim, energy shield) as the action bar does: usedefitem <item tag>", &Game::consoleUseDefensiveItem);
     registerConsoleCommand("usehealitem", "use a healing item as the action bar does: usehealitem [n|item tag]", &Game::consoleUseHealItem);
     registerConsoleCommand("useattackitem", "use an attacking item (grenade) on a target as the target menu does: useattackitem <item tag> <target id|tag>", &Game::consoleUseAttackItem);
     registerConsoleCommand("k2merge", "K2 systems merge report, one JSON line per merged table: k2merge [table] | addclass <class id> [@member] | prestige [@member] | craft [status|list|create <template>|breakdown <item>|materials <c> <ch>] [@crafter]", &Game::consoleK2Merge);
