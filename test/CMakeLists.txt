@@ -263,3 +263,5 @@ if(MSVC)
 endif()
 
 add_test(NAME UnitTests COMMAND tests)
+# Every test must pass whatever ran before it: random order, several seeds.
+add_test(NAME UnitTestsShuffled COMMAND tests --gtest_shuffle --gtest_repeat=3)
