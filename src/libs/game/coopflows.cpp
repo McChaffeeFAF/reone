@@ -1047,6 +1047,15 @@ void CoopSession::clientShowRejection(const CommandResult &result) {
     case CommandReject::LevelUpInvalid:
         showNotice(NoticeKind::Refusal, "The host could not apply that level-up");
         break;
+    case CommandReject::ClassLocked:
+        showNotice(NoticeKind::Refusal, "That class is not unlocked yet");
+        break;
+    case CommandReject::ClassAlignment:
+        showNotice(NoticeKind::Refusal, "That class does not fit your alignment");
+        break;
+    case CommandReject::ClassSlotsFull:
+        showNotice(NoticeKind::Refusal, "No class slot is free for that class");
+        break;
     default:
         break;
     }

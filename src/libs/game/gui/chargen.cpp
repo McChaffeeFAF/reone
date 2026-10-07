@@ -277,7 +277,9 @@ void CharacterGeneration::startLevelUp(const std::shared_ptr<Creature> &member) 
 
     // K2 prestige classes (eval/spec/k2_merge.md): once unlocked, a level-up
     // starts with the choice.
-    auto offered = _game.prestigeOffersFor(*partyLeader);
+    // A co-op guest's own character is a player character to the host's rules.
+    auto *coop = _game.coop();
+    auto offered = _game.prestigeOffersFor(*partyLeader, coop && coop->isClient());
     if (!offered.empty()) {
         _prestige->reset(std::move(offered));
         openPrestige();
