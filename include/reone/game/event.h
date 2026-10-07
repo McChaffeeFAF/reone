@@ -29,7 +29,9 @@ class Object;
 
 enum class EventKind {
     UserDefined,
-    SpellCastAt // EventSpellCastAt: objects {caster}, integers {spell, harmful}
+    SpellCastAt, // EventSpellCastAt: objects {caster}, integers {spell, harmful}
+    Conversation, // EventConversation: runs the target's OnDialogue script
+    ActivateItem  // EventActivateItem: objects {item, target}; runs the module's OnActivateItem script
 };
 
 class Event : public script::EngineType {

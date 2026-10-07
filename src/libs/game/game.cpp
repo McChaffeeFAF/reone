@@ -4730,6 +4730,13 @@ void Game::setGlobalBoolean(const std::string &name, bool value) {
     _globalBooleans[name] = value;
 }
 
+std::shared_ptr<Creature> Game::levelUpInProgress() const {
+    if (_screen != Screen::CharacterGeneration || !_charGen || _charGen->type() != CharacterGeneration::Type::LevelUp) {
+        return nullptr;
+    }
+    return _charGen->levelUpMember();
+}
+
 std::vector<ClassType> Game::prestigeOffersFor(const Creature &creature) const {
     prestige::Facts facts;
     facts.k2Merged = _services.resource.k2Merge != nullptr;
@@ -5965,6 +5972,7 @@ void Game::startDialog(const std::shared_ptr<Object> &owner, const std::string &
         return;
     }
 
+    _lastConversation = resRef;
     bool computerConversation = dialog->conversationType == ConversationType::Computer;
     auto conversation = computerConversation ? _computer.get() : static_cast<Conversation *>(_dialog.get());
     if (!conversation) {
@@ -6184,8 +6192,20 @@ void Game::refreshAreaMusic() {
     }
 }
 
+void Game::showMessageBox(const std::string &text) {
+    if (text.empty()) {
+        return;
+    }
+    if (!_confirmPopup) {
+        _confirmPopup = tryLoadGUI<ConfirmPopup>();
+    }
+    if (_confirmPopup) {
+        _confirmPopup->show(text);
+    }
+}
+
 bool Game::showTutorialWindow(int window) {
-    if (window < 0 || wasTutorialWindowShown(window)) {
+    if (!_tutorialWindowsEnabled || window < 0 || wasTutorialWindowShown(window)) {
         return false;
     }
     std::shared_ptr<TwoDA> table(_services.resource.twoDas.get("tutorial"));

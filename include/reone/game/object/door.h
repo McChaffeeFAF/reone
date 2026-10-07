@@ -150,6 +150,9 @@ public:
     /** Where a creature stands to use the door, one per side, in world space (closed DWK use points). */
     std::vector<glm::vec3> useWorldPositions() const;
 
+    /** Records who locked or unlocked the object and runs its OnLock / OnUnlock script. */
+    void runLockScript(bool locked, uint32_t actor);
+
     void setLocked(bool locked);
     void setOnClosed(std::string script) { _onClosed = std::move(script); }
     void setOnClick(std::string script) { _onClick = std::move(script); }

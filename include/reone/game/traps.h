@@ -146,6 +146,14 @@ bool performTrapSkill(Game &game, ServicesView &services, Creature &actor, Trigg
  * Lays the mine item at position. Returns the mine trigger on success or on a
  * critical failure (which also sets it off on the setter); nullptr otherwise.
  */
+/**
+ * Lays a mine of a traps.2da row at position without a setter's skill roll or
+ * a mine item (SpawnMine). Returns the mine trigger, nullptr when the row or
+ * the area is missing.
+ */
+std::shared_ptr<Trigger> spawnMine(Game &game, ServicesView &services, int trapRow, const glm::vec3 &position, Faction faction,
+                                   uint32_t creatorId, int detectDC, int disarmDC);
+
 std::shared_ptr<Trigger> setMine(Game &game, ServicesView &services, Creature &setter, Item &mine, const glm::vec3 &position);
 
 } // namespace game

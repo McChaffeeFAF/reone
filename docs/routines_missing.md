@@ -6,308 +6,13 @@ Routines the engine registers but does not implement: calling one logs
 regenerate it after changing a routine. A routine is missing when its function
 body throws `RoutineNotImplementedException`.
 
-## KotOR 1: 80 of 772 registered routines missing
+## KotOR 1: 0 of 772 registered routines missing
 
-Before tranche 1: 138 of 772 missing. Before tranche 2: 107. Before tranche 3: 93. Now: 80.
+Before tranche 1: 138 of 772 missing. Before tranche 2: 107. Before tranche 3: 93. Before tranche 4: 80. Now: 0.
 
-### KotOR 1: math/string/utility (4)
+## KotOR 2 (TSL): 0 of 877 registered routines missing
 
-| # | routine | signature | status |
-|---|---|---|---|
-| 64 | `InsertString` | `string InsertString(string, string, int)` | needs research: behaviour when nPosition is negative or past the end of the string is not documented |
-| 178 | `GetMatchedSubstring` | `string GetMatchedSubstring(int)` | needs research: depends on TestStringAgainstPattern |
-| 179 | `GetMatchedSubstringsCount` | `int GetMatchedSubstringsCount()` | needs research: depends on TestStringAgainstPattern |
-| 249 | `RandomName` | `string RandomName()` | needs research: the name tables it draws from are not documented |
-
-### KotOR 1: object queries (34)
-
-| # | routine | signature | status |
-|---|---|---|---|
-| 52 | `GetLastItemEquipped` | `object GetLastItemEquipped()` | missing |
-| 84 | `GetCasterLevel` | `int GetCasterLevel(object)` | needs research: needs the effect/spell source model of the running script |
-| 105 | `GetMetaMagicFeat` | `int GetMetaMagicFeat()` | needs research: metamagic does not exist in KotOR; the routine's result is not documented |
-| 203 | `SetAreaTransitionBMP` | `void SetAreaTransitionBMP(int, string)` | missing |
-| 211 | `GetGoingToBeAttackedBy` | `object GetGoingToBeAttackedBy(object)` | missing |
-| 264 | `GetAreaOfEffectCreator` | `object GetAreaOfEffectCreator(object)` | missing |
-| 267 | `GetButtonMashCheck` | `int GetButtonMashCheck()` | missing |
-| 268 | `SetButtonMashCheck` | `void SetButtonMashCheck(int)` | missing |
-| 278 | `GetEncounterSpawnsMax` | `int GetEncounterSpawnsMax(object)` | needs research: whether 'spawns' counts spawn waves (Respawns) or creatures (MaxCreatures) is not documented |
-| 279 | `SetEncounterSpawnsMax` | `void SetEncounterSpawnsMax(int, object)` | needs research: whether 'spawns' counts spawn waves (Respawns) or creatures (MaxCreatures) is not documented |
-| 280 | `GetEncounterSpawnsCurrent` | `int GetEncounterSpawnsCurrent(object)` | needs research: whether 'spawns' counts spawn waves or creatures (NumberSpawned) is not documented |
-| 281 | `SetEncounterSpawnsCurrent` | `void SetEncounterSpawnsCurrent(int, object)` | needs research: whether 'spawns' counts spawn waves or creatures (NumberSpawned) is not documented |
-| 290 | `GetObjectHeard` | `int GetObjectHeard(object, object)` | missing |
-| 317 | `GetLastAttackType` | `int GetLastAttackType(object)` | missing |
-| 318 | `GetLastAttackMode` | `int GetLastAttackMode(object)` | missing |
-| 321 | `GetLastAssociateCommand` | `int GetLastAssociateCommand(object)` | missing |
-| 327 | `SetAssociateListenPatterns` | `void SetAssociateListenPatterns(object)` | missing |
-| 328 | `GetLastWeaponUsed` | `object GetLastWeaponUsed(object)` | missing |
-| 349 | `GetLastLocked` | `object GetLastLocked()` | missing |
-| 350 | `GetLastUnlocked` | `object GetLastUnlocked()` | missing |
-| 398 | `GetItemHasItemProperty` | `int GetItemHasItemProperty(object, int)` | needs research: needs the item-property model, which the engine does not keep per item yet |
-| 401 | `GetItemACValue` | `int GetItemACValue(object)` | needs research: which item properties contribute to an item's AC value is not documented |
-| 411 | `GetStartingLocation` | `location GetStartingLocation()` | needs research: which entry point counts as the module's starting location is not documented |
-| 422 | `GetIsWeaponEffective` | `int GetIsWeaponEffective(object, int)` | missing |
-| 438 | `GetSpellCastItem` | `object GetSpellCastItem()` | missing |
-| 496 | `GetMovementRate` | `int GetMovementRate(object)` | needs research: the MOVEMENT_SPEED_* values it returns are not documented |
-| 543 | `GetHasFeatEffect` | `int GetHasFeatEffect(int, object)` | missing |
-| 544 | `SetPlaceableIllumination` | `void SetPlaceableIllumination(object, int)` | needs research: the engine keeps no per-placeable illumination state to set |
-| 545 | `GetPlaceableIllumination` | `int GetPlaceableIllumination(object)` | needs research: the engine keeps no per-placeable illumination state to read |
-| 546 | `GetIsPlaceableObjectActionPossible` | `int GetIsPlaceableObjectActionPossible(object, int)` | needs research: the PLACEABLE_ACTION_* values and their effects are not documented |
-| 570 | `GetHasInventory` | `int GetHasInventory(object)` | needs research: which object types count as having an inventory is not documented |
-| 727 | `GetFirstAttacker` | `object GetFirstAttacker(object)` | missing |
-| 728 | `GetNextAttacker` | `object GetNextAttacker(object)` | missing |
-| 731 | `SetForcePowerUnsuccessful` | `void SetForcePowerUnsuccessful(int, object)` | missing |
-
-### KotOR 1: actions (1)
-
-| # | routine | signature | status |
-|---|---|---|---|
-| 547 | `DoPlaceableObjectAction` | `void DoPlaceableObjectAction(object, int)` | needs research: the PLACEABLE_ACTION_* values and their effects are not documented |
-
-### KotOR 1: party/global state (17)
-
-| # | routine | signature | status |
-|---|---|---|---|
-| 181 | `GetFactionWeakestMember` | `object GetFactionWeakestMember(object, int)` | needs research: what makes a member the weakest (challenge rating, level, hit points) is not documented |
-| 182 | `GetFactionStrongestMember` | `object GetFactionStrongestMember(object, int)` | needs research: what makes a member the strongest (challenge rating, level, hit points) is not documented |
-| 183 | `GetFactionMostDamagedMember` | `object GetFactionMostDamagedMember(object, int)` | needs research: whether damage is absolute or a fraction of maximum hit points is not documented |
-| 184 | `GetFactionLeastDamagedMember` | `object GetFactionLeastDamagedMember(object, int)` | needs research: whether damage is absolute or a fraction of maximum hit points is not documented |
-| 185 | `GetFactionGold` | `int GetFactionGold(object)` | needs research: whose gold a non-player faction has is not documented |
-| 191 | `GetFactionMostFrequentClass` | `int GetFactionMostFrequentClass(object)` | needs research: how ties between classes resolve is not documented |
-| 192 | `GetFactionWorstAC` | `object GetFactionWorstAC(object, int)` | needs research: depends on GetAC, which is not implemented, and on how ties resolve |
-| 193 | `GetFactionBestAC` | `object GetFactionBestAC(object, int)` | needs research: depends on GetAC, which is not implemented, and on how ties resolve |
-| 311 | `GetGoldPieceValue` | `int GetGoldPieceValue(object)` | missing |
-| 542 | `GetPCLevellingUp` | `object GetPCLevellingUp()` | needs research: which creature counts as levelling up outside the level-up screen is not documented |
-| 562 | `GetFactionLeader` | `object GetFactionLeader(object)` | needs research: which member leads a non-player faction is not documented |
-| 669 | `AddJournalWorldEntry` | `void AddJournalWorldEntry(int, string, string)` | needs research: the journal keeps no world-entry model (separate from quest entries) to add to |
-| 670 | `AddJournalWorldEntryStrref` | `void AddJournalWorldEntryStrref(int, int)` | needs research: the journal keeps no world-entry model (separate from quest entries) to add to |
-| 672 | `DeleteJournalWorldAllEntries` | `void DeleteJournalWorldAllEntries()` | needs research: the journal keeps no world-entry model (separate from quest entries) to delete from |
-| 673 | `DeleteJournalWorldEntry` | `void DeleteJournalWorldEntry(int)` | needs research: the journal keeps no world-entry model (separate from quest entries) to delete from |
-| 674 | `DeleteJournalWorldEntryStrref` | `void DeleteJournalWorldEntryStrref(int)` | needs research: the journal keeps no world-entry model (separate from quest entries) to delete from |
-| 678 | `SetJournalQuestEntryPicture` | `void SetJournalQuestEntryPicture(string, object, int, int, int)` | missing |
-
-### KotOR 1: GUI/presentation (11)
-
-| # | routine | signature | status |
-|---|---|---|---|
-| 45 | `SetCameraFacing` | `void SetCameraFacing(float)` | needs research: camera control is presentation state that needs the camera model |
-| 295 | `EventConversation` | `event EventConversation()` | missing |
-| 388 | `PopUpGUIPanel` | `void PopUpGUIPanel(object, int)` | missing |
-| 416 | `SoundObjectSetPosition` | `void SoundObjectSetPosition(object, vector)` | missing |
-| 417 | `SpeakOneLinerConversation` | `void SpeakOneLinerConversation(string, object)` | missing |
-| 504 | `SetCameraMode` | `void SetCameraMode(object, int)` | missing |
-| 507 | `CutsceneMove` | `void CutsceneMove(object, vector, int)` | missing |
-| 516 | `SetTutorialWindowsEnabled` | `void SetTutorialWindowsEnabled(int)` | missing |
-| 554 | `PopUpDeathGUIPanel` | `void PopUpDeathGUIPanel(object, int, int, int, string)` | missing |
-| 571 | `GetStrRefSoundDuration` | `float GetStrRefSoundDuration(int)` | missing |
-| 711 | `GetLastConversation` | `string GetLastConversation()` | missing |
-
-### KotOR 1: other (13)
-
-| # | routine | signature | status |
-|---|---|---|---|
-| 146 | `TouchAttackMelee` | `int TouchAttackMelee(object, int)` | needs research: attack-roll rules (and whether it consumes a round) are not documented |
-| 147 | `TouchAttackRanged` | `int TouchAttackRanged(object, int)` | needs research: attack-roll rules (and whether it consumes a round) are not documented |
-| 177 | `TestStringAgainstPattern` | `int TestStringAgainstPattern(string, string)` | needs research: the pattern syntax (and how GetMatchedSubstring numbers its groups) is not documented |
-| 371 | `StopRumblePattern` | `int StopRumblePattern(int)` | missing |
-| 374 | `SendMessageToPC` | `void SendMessageToPC(object, string)` | missing |
-| 396 | `IntToHexString` | `string IntToHexString(int)` | needs research: exact format (prefix, width, case) is not documented |
-| 403 | `ExploreAreaForPlayer` | `void ExploreAreaForPlayer(object, object)` | missing |
-| 424 | `EventActivateItem` | `event EventActivateItem(object, location, object)` | missing |
-| 525 | `FloatingTextStrRefOnCreature` | `void FloatingTextStrRefOnCreature(int, object, int)` | missing |
-| 526 | `FloatingTextStringOnCreature` | `void FloatingTextStringOnCreature(string, object, int)` | missing |
-| 557 | `ExportAllCharacters` | `void ExportAllCharacters()` | missing |
-| 560 | `WriteTimestampedLogEntry` | `void WriteTimestampedLogEntry(string)` | missing |
-| 763 | `SuppressStatusSummaryEntry` | `void SuppressStatusSummaryEntry(int)` | missing |
-
-## KotOR 2 (TSL): 145 of 877 registered routines missing
-
-Before tranche 1: 203 of 877 missing. Before tranche 2: 172. Before tranche 3: 158. Now: 145.
-
-### KotOR 2 (TSL): math/string/utility (4)
-
-| # | routine | signature | status |
-|---|---|---|---|
-| 64 | `InsertString` | `string InsertString(string, string, int)` | needs research: behaviour when nPosition is negative or past the end of the string is not documented |
-| 178 | `GetMatchedSubstring` | `string GetMatchedSubstring(int)` | needs research: depends on TestStringAgainstPattern |
-| 179 | `GetMatchedSubstringsCount` | `int GetMatchedSubstringsCount()` | needs research: depends on TestStringAgainstPattern |
-| 249 | `RandomName` | `string RandomName()` | needs research: the name tables it draws from are not documented |
-
-### KotOR 2 (TSL): object queries (66)
-
-| # | routine | signature | status |
-|---|---|---|---|
-| 52 | `GetLastItemEquipped` | `object GetLastItemEquipped()` | missing |
-| 84 | `GetCasterLevel` | `int GetCasterLevel(object)` | needs research: needs the effect/spell source model of the running script |
-| 105 | `GetMetaMagicFeat` | `int GetMetaMagicFeat()` | needs research: metamagic does not exist in KotOR; the routine's result is not documented |
-| 203 | `SetAreaTransitionBMP` | `void SetAreaTransitionBMP(int, string)` | missing |
-| 211 | `GetGoingToBeAttackedBy` | `object GetGoingToBeAttackedBy(object)` | missing |
-| 264 | `GetAreaOfEffectCreator` | `object GetAreaOfEffectCreator(object)` | missing |
-| 267 | `GetButtonMashCheck` | `int GetButtonMashCheck()` | missing |
-| 268 | `SetButtonMashCheck` | `void SetButtonMashCheck(int)` | missing |
-| 278 | `GetEncounterSpawnsMax` | `int GetEncounterSpawnsMax(object)` | needs research: whether 'spawns' counts spawn waves (Respawns) or creatures (MaxCreatures) is not documented |
-| 279 | `SetEncounterSpawnsMax` | `void SetEncounterSpawnsMax(int, object)` | needs research: whether 'spawns' counts spawn waves (Respawns) or creatures (MaxCreatures) is not documented |
-| 280 | `GetEncounterSpawnsCurrent` | `int GetEncounterSpawnsCurrent(object)` | needs research: whether 'spawns' counts spawn waves or creatures (NumberSpawned) is not documented |
-| 281 | `SetEncounterSpawnsCurrent` | `void SetEncounterSpawnsCurrent(int, object)` | needs research: whether 'spawns' counts spawn waves or creatures (NumberSpawned) is not documented |
-| 290 | `GetObjectHeard` | `int GetObjectHeard(object, object)` | missing |
-| 317 | `GetLastAttackType` | `int GetLastAttackType(object)` | missing |
-| 318 | `GetLastAttackMode` | `int GetLastAttackMode(object)` | missing |
-| 321 | `GetLastAssociateCommand` | `int GetLastAssociateCommand(object)` | missing |
-| 327 | `SetAssociateListenPatterns` | `void SetAssociateListenPatterns(object)` | missing |
-| 328 | `GetLastWeaponUsed` | `object GetLastWeaponUsed(object)` | missing |
-| 349 | `GetLastLocked` | `object GetLastLocked()` | missing |
-| 350 | `GetLastUnlocked` | `object GetLastUnlocked()` | missing |
-| 398 | `GetItemHasItemProperty` | `int GetItemHasItemProperty(object, int)` | needs research: needs the item-property model, which the engine does not keep per item yet |
-| 401 | `GetItemACValue` | `int GetItemACValue(object)` | needs research: which item properties contribute to an item's AC value is not documented |
-| 411 | `GetStartingLocation` | `location GetStartingLocation()` | needs research: which entry point counts as the module's starting location is not documented |
-| 422 | `GetIsWeaponEffective` | `int GetIsWeaponEffective(object, int)` | missing |
-| 438 | `GetSpellCastItem` | `object GetSpellCastItem()` | missing |
-| 496 | `GetMovementRate` | `int GetMovementRate(object)` | needs research: the MOVEMENT_SPEED_* values it returns are not documented |
-| 543 | `GetHasFeatEffect` | `int GetHasFeatEffect(int, object)` | missing |
-| 544 | `SetPlaceableIllumination` | `void SetPlaceableIllumination(object, int)` | needs research: the engine keeps no per-placeable illumination state to set |
-| 545 | `GetPlaceableIllumination` | `int GetPlaceableIllumination(object)` | needs research: the engine keeps no per-placeable illumination state to read |
-| 546 | `GetIsPlaceableObjectActionPossible` | `int GetIsPlaceableObjectActionPossible(object, int)` | needs research: the PLACEABLE_ACTION_* values and their effects are not documented |
-| 570 | `GetHasInventory` | `int GetHasInventory(object)` | needs research: which object types count as having an inventory is not documented |
-| 727 | `GetFirstAttacker` | `object GetFirstAttacker(object)` | missing |
-| 728 | `GetNextAttacker` | `object GetNextAttacker(object)` | missing |
-| 731 | `SetForcePowerUnsuccessful` | `void SetForcePowerUnsuccessful(int, object)` | missing |
-| 771 | `GetItemComponent` | `int GetItemComponent()` | missing |
-| 772 | `GetItemComponentPieceValue` | `int GetItemComponentPieceValue()` | missing |
-| 774 | `GetChemicals` | `int GetChemicals()` | missing |
-| 775 | `GetChemicalPieceValue` | `int GetChemicalPieceValue()` | missing |
-| 791 | `SetFakeCombatState` | `void SetFakeCombatState(object, int)` | missing |
-| 793 | `GetOwnerDemolitionsSkill` | `int GetOwnerDemolitionsSkill(object)` | missing |
-| 794 | `SetOrientOnClick` | `void SetOrientOnClick(object, int)` | missing |
-| 795 | `GetInfluence` | `int GetInfluence(int)` | missing |
-| 796 | `SetInfluence` | `void SetInfluence(int, int)` | missing |
-| 798 | `GetRacialSubType` | `int GetRacialSubType(object)` | missing |
-| 801 | `SetBonusForcePoints` | `void SetBonusForcePoints(object, int)` | missing |
-| 803 | `GetBonusForcePoints` | `void GetBonusForcePoints(object)` | missing |
-| 810 | `IsStealthed` | `int IsStealthed(object)` | missing |
-| 811 | `IsMeditating` | `int IsMeditating(object)` | missing |
-| 812 | `IsInTotalDefense` | `int IsInTotalDefense(object)` | missing |
-| 813 | `SetHealTarget` | `void SetHealTarget(object, object)` | missing |
-| 814 | `GetHealTarget` | `object GetHealTarget(object)` | missing |
-| 815 | `GetRandomDestination` | `vector GetRandomDestination(object, int)` | missing |
-| 820 | `HasLineOfSight` | `int HasLineOfSight(vector, vector, object, object)` | missing |
-| 824 | `IsRunning` | `int IsRunning(object)` | missing |
-| 826 | `SetForfeitConditions` | `void SetForfeitConditions(int)` | missing |
-| 827 | `GetLastForfeitViolation` | `int GetLastForfeitViolation()` | missing |
-| 832 | `GetObjectPersonalSpace` | `float GetObjectPersonalSpace(object)` | missing |
-| 834 | `SetCreatureAILevel` | `void SetCreatureAILevel(object, int)` | missing |
-| 844 | `GetIsPartyLeader` | `int GetIsPartyLeader(object)` | missing |
-| 851 | `GetIsXBox` | `int GetIsXBox()` | missing |
-| 860 | `SetDisableTransit` | `void SetDisableTransit(int)` | missing |
-| 861 | `SetInputClass` | `void SetInputClass(int)` | missing |
-| 862 | `SetForceAlwaysUpdate` | `void SetForceAlwaysUpdate(object, int)` | missing |
-| 870 | `GetSkillRankBase` | `int GetSkillRankBase(int, object)` | missing |
-| 872 | `GetCombatActionsPending` | `int GetCombatActionsPending(object)` | missing |
-| 875 | `GetIsPlayerMadeCharacter` | `int GetIsPlayerMadeCharacter(object)` | missing |
-
-### KotOR 2 (TSL): effects (2)
-
-| # | routine | signature | status |
-|---|---|---|---|
-| 867 | `RemoveEffectByID` | `void RemoveEffectByID(object, int)` | needs research: how a script obtains an effect id is not documented |
-| 868 | `RemoveEffectByExactMatch` | `void RemoveEffectByExactMatch(object, effect)` | needs research: what counts as an exact match between two effect values is not documented |
-
-### KotOR 2 (TSL): actions (2)
-
-| # | routine | signature | status |
-|---|---|---|---|
-| 547 | `DoPlaceableObjectAction` | `void DoPlaceableObjectAction(object, int)` | needs research: the PLACEABLE_ACTION_* values and their effects are not documented |
-| 855 | `UnlockAllSongs` | `void UnlockAllSongs()` | missing |
-
-### KotOR 2 (TSL): party/global state (19)
-
-| # | routine | signature | status |
-|---|---|---|---|
-| 181 | `GetFactionWeakestMember` | `object GetFactionWeakestMember(object, int)` | needs research: what makes a member the weakest (challenge rating, level, hit points) is not documented |
-| 182 | `GetFactionStrongestMember` | `object GetFactionStrongestMember(object, int)` | needs research: what makes a member the strongest (challenge rating, level, hit points) is not documented |
-| 183 | `GetFactionMostDamagedMember` | `object GetFactionMostDamagedMember(object, int)` | needs research: whether damage is absolute or a fraction of maximum hit points is not documented |
-| 184 | `GetFactionLeastDamagedMember` | `object GetFactionLeastDamagedMember(object, int)` | needs research: whether damage is absolute or a fraction of maximum hit points is not documented |
-| 185 | `GetFactionGold` | `int GetFactionGold(object)` | needs research: whose gold a non-player faction has is not documented |
-| 191 | `GetFactionMostFrequentClass` | `int GetFactionMostFrequentClass(object)` | needs research: how ties between classes resolve is not documented |
-| 192 | `GetFactionWorstAC` | `object GetFactionWorstAC(object, int)` | needs research: depends on GetAC, which is not implemented, and on how ties resolve |
-| 193 | `GetFactionBestAC` | `object GetFactionBestAC(object, int)` | needs research: depends on GetAC, which is not implemented, and on how ties resolve |
-| 311 | `GetGoldPieceValue` | `int GetGoldPieceValue(object)` | missing |
-| 542 | `GetPCLevellingUp` | `object GetPCLevellingUp()` | needs research: which creature counts as levelling up outside the level-up screen is not documented |
-| 562 | `GetFactionLeader` | `object GetFactionLeader(object)` | needs research: which member leads a non-player faction is not documented |
-| 669 | `AddJournalWorldEntry` | `void AddJournalWorldEntry(int, string, string)` | needs research: the journal keeps no world-entry model (separate from quest entries) to add to |
-| 670 | `AddJournalWorldEntryStrref` | `void AddJournalWorldEntryStrref(int, int)` | needs research: the journal keeps no world-entry model (separate from quest entries) to add to |
-| 672 | `DeleteJournalWorldAllEntries` | `void DeleteJournalWorldAllEntries()` | needs research: the journal keeps no world-entry model (separate from quest entries) to delete from |
-| 673 | `DeleteJournalWorldEntry` | `void DeleteJournalWorldEntry(int)` | needs research: the journal keeps no world-entry model (separate from quest entries) to delete from |
-| 674 | `DeleteJournalWorldEntryStrref` | `void DeleteJournalWorldEntryStrref(int)` | needs research: the journal keeps no world-entry model (separate from quest entries) to delete from |
-| 678 | `SetJournalQuestEntryPicture` | `void SetJournalQuestEntryPicture(string, object, int, int, int)` | missing |
-| 833 | `AdjustCreatureAttributes` | `void AdjustCreatureAttributes(object, int, int)` | missing |
-| 869 | `AdjustCreatureSkills` | `void AdjustCreatureSkills(object, int, int)` | missing |
-
-### KotOR 2 (TSL): GUI/presentation (17)
-
-| # | routine | signature | status |
-|---|---|---|---|
-| 45 | `SetCameraFacing` | `void SetCameraFacing(float)` | needs research: camera control is presentation state that needs the camera model |
-| 295 | `EventConversation` | `event EventConversation()` | missing |
-| 388 | `PopUpGUIPanel` | `void PopUpGUIPanel(object, int)` | missing |
-| 416 | `SoundObjectSetPosition` | `void SoundObjectSetPosition(object, vector)` | missing |
-| 417 | `SpeakOneLinerConversation` | `void SpeakOneLinerConversation(string, object)` | missing |
-| 504 | `SetCameraMode` | `void SetCameraMode(object, int)` | missing |
-| 507 | `CutsceneMove` | `void CutsceneMove(object, vector, int)` | missing |
-| 516 | `SetTutorialWindowsEnabled` | `void SetTutorialWindowsEnabled(int)` | missing |
-| 554 | `PopUpDeathGUIPanel` | `void PopUpDeathGUIPanel(object, int, int, int, string)` | missing |
-| 571 | `GetStrRefSoundDuration` | `float GetStrRefSoundDuration(int)` | missing |
-| 711 | `GetLastConversation` | `string GetLastConversation()` | missing |
-| 773 | `ShowChemicalUpgradeScreen` | `void ShowChemicalUpgradeScreen(object)` | missing |
-| 785 | `ShowSwoopUpgradeScreen` | `void ShowSwoopUpgradeScreen()` | missing |
-| 819 | `SetKeepStealthInDialog` | `void SetKeepStealthInDialog(int)` | missing |
-| 821 | `ShowDemoScreen` | `int ShowDemoScreen(string, int, int, int, int)` | missing |
-| 856 | `DisableMap` | `void DisableMap(int)` | missing |
-| 864 | `DisplayMessageBox` | `void DisplayMessageBox(int, string)` | missing |
-
-### KotOR 2 (TSL): minigames (6)
-
-| # | routine | signature | status |
-|---|---|---|---|
-| 782 | `SWMG_GetSwoopUpgrade` | `int SWMG_GetSwoopUpgrade(int)` | missing |
-| 789 | `SWMG_GetTrackPosition` | `vector SWMG_GetTrackPosition(object)` | missing |
-| 790 | `SWMG_SetFollowerPosition` | `vector SWMG_SetFollowerPosition(vector)` | missing |
-| 792 | `SWMG_DestroyMiniGameObject` | `void SWMG_DestroyMiniGameObject(object)` | missing |
-| 804 | `SWMG_SetJumpSpeed` | `void SWMG_SetJumpSpeed(float)` | missing |
-| 825 | `SWMG_PlayerApplyForce` | `void SWMG_PlayerApplyForce(vector)` | missing |
-
-### KotOR 2 (TSL): other (29)
-
-| # | routine | signature | status |
-|---|---|---|---|
-| 146 | `TouchAttackMelee` | `int TouchAttackMelee(object, int)` | needs research: attack-roll rules (and whether it consumes a round) are not documented |
-| 147 | `TouchAttackRanged` | `int TouchAttackRanged(object, int)` | needs research: attack-roll rules (and whether it consumes a round) are not documented |
-| 177 | `TestStringAgainstPattern` | `int TestStringAgainstPattern(string, string)` | needs research: the pattern syntax (and how GetMatchedSubstring numbers its groups) is not documented |
-| 371 | `StopRumblePattern` | `int StopRumblePattern(int)` | missing |
-| 374 | `SendMessageToPC` | `void SendMessageToPC(object, string)` | missing |
-| 396 | `IntToHexString` | `string IntToHexString(int)` | needs research: exact format (prefix, width, case) is not documented |
-| 403 | `ExploreAreaForPlayer` | `void ExploreAreaForPlayer(object, object)` | missing |
-| 424 | `EventActivateItem` | `event EventActivateItem(object, location, object)` | missing |
-| 525 | `FloatingTextStrRefOnCreature` | `void FloatingTextStrRefOnCreature(int, object, int)` | missing |
-| 526 | `FloatingTextStringOnCreature` | `void FloatingTextStringOnCreature(string, object, int)` | missing |
-| 557 | `ExportAllCharacters` | `void ExportAllCharacters()` | missing |
-| 560 | `WriteTimestampedLogEntry` | `void WriteTimestampedLogEntry(string)` | missing |
-| 763 | `SuppressStatusSummaryEntry` | `void SuppressStatusSummaryEntry(int)` | missing |
-| 786 | `GrantFeat` | `void GrantFeat(int, object)` | missing |
-| 787 | `GrantSpell` | `void GrantSpell(int, object)` | missing |
-| 788 | `SpawnMine` | `void SpawnMine(int, location, int, int, object)` | missing |
-| 797 | `ModifyInfluence` | `void ModifyInfluence(int, int)` | missing |
-| 802 | `AddBonusForcePoints` | `void AddBonusForcePoints(object, int)` | missing |
-| 822 | `ForceHeartbeat` | `void ForceHeartbeat(object)` | missing |
-| 828 | `ModifyReflexSavingThrowBase` | `void ModifyReflexSavingThrowBase(object, int)` | missing |
-| 829 | `ModifyFortitudeSavingThrowBase` | `void ModifyFortitudeSavingThrowBase(object, int)` | missing |
-| 830 | `ModifyWillSavingThrowBase` | `void ModifyWillSavingThrowBase(object, int)` | missing |
-| 835 | `ResetCreatureAILevel` | `void ResetCreatureAILevel(object)` | missing |
-| 847 | `CreatureFlourishWeapon` | `void CreatureFlourishWeapon(object)` | missing |
-| 850 | `ChangeObjectAppearance` | `void ChangeObjectAppearance(object, int)` | missing |
-| 857 | `DetonateMine` | `void DetonateMine(object)` | missing |
-| 863 | `EnableRain` | `void EnableRain(int)` | missing |
-| 865 | `DisplayDatapad` | `void DisplayDatapad(object)` | missing |
-| 871 | `EnableRendering` | `void EnableRendering(object, int)` | missing |
+Before tranche 1: 203 of 877 missing. Before tranche 2: 172. Before tranche 3: 158. Before tranche 4: 145. Now: 0.
 
 ## Done: tranche 1
 
@@ -355,10 +60,71 @@ Behaviour chosen where the documentation is silent (see the tests):
   current area; a transition into another module has none.
 - `SetAreaFogColor` clamps each component to 0..1 and pushes the fog to the scene.
 
+## Done: tranche 4
+
+Everything that was still missing, including the earlier "needs research" items that public NWScript
+documentation settles. Tests are in `test/game/routines4.cpp`, run against K1 and K2.
+
+### Implemented (116)
+
+`AddBonusForcePoints`, `AddJournalWorldEntry`, `AddJournalWorldEntryStrref`, `AdjustCreatureAttributes`, `AdjustCreatureSkills`, `ChangeObjectAppearance`, `CutsceneMove`, `DeleteJournalWorldAllEntries`, `DeleteJournalWorldEntry`, `DeleteJournalWorldEntryStrref`, `DetonateMine`, `DisableMap`, `DisplayMessageBox`, `DoPlaceableObjectAction`, `EnableRain`, `EnableRendering`, `EventActivateItem`, `EventConversation`, `ExploreAreaForPlayer`, `FloatingTextStrRefOnCreature`, `FloatingTextStringOnCreature`, `ForceHeartbeat`, `GetBonusForcePoints`, `GetButtonMashCheck`, `GetCasterLevel`, `GetChemicalPieceValue`, `GetChemicals`, `GetCombatActionsPending`, `GetEncounterSpawnsCurrent`, `GetEncounterSpawnsMax`, `GetFactionBestAC`, `GetFactionGold`, `GetFactionLeader`, `GetFactionLeastDamagedMember`, `GetFactionMostDamagedMember`, `GetFactionMostFrequentClass`, `GetFactionStrongestMember`, `GetFactionWeakestMember`, `GetFactionWorstAC`, `GetFirstAttacker`, `GetGoingToBeAttackedBy`, `GetGoldPieceValue`, `GetHasFeatEffect`, `GetHasInventory`, `GetHealTarget`, `GetInfluence`, `GetIsPartyLeader`, `GetIsPlaceableObjectActionPossible`, `GetIsPlayerMadeCharacter`, `GetIsWeaponEffective`, `GetIsXBox`, `GetItemACValue`, `GetItemComponent`, `GetItemComponentPieceValue`, `GetItemHasItemProperty`, `GetLastConversation`, `GetLastLocked`, `GetLastUnlocked`, `GetLastWeaponUsed`, `GetMatchedSubstring`, `GetMatchedSubstringsCount`, `GetMetaMagicFeat`, `GetMovementRate`, `GetNextAttacker`, `GetObjectHeard`, `GetObjectPersonalSpace`, `GetOwnerDemolitionsSkill`, `GetPCLevellingUp`, `GetPlaceableIllumination`, `GetRacialSubType`, `GetRandomDestination`, `GetSkillRankBase`, `GetStartingLocation`, `GetStrRefSoundDuration`, `GrantFeat`, `GrantSpell`, `HasLineOfSight`, `InsertString`, `IntToHexString`, `IsRunning`, `ModifyFortitudeSavingThrowBase`, `ModifyInfluence`, `ModifyReflexSavingThrowBase`, `ModifyWillSavingThrowBase`, `RemoveEffectByExactMatch`, `RemoveEffectByID`, `ResetCreatureAILevel`, `SWMG_DestroyMiniGameObject`, `SWMG_GetSwoopUpgrade`, `SWMG_GetTrackPosition`, `SWMG_SetFollowerPosition`, `SendMessageToPC`, `SetBonusForcePoints`, `SetButtonMashCheck`, `SetCreatureAILevel`, `SetDisableTransit`, `SetEncounterSpawnsCurrent`, `SetEncounterSpawnsMax`, `SetFakeCombatState`, `SetForceAlwaysUpdate`, `SetForcePowerUnsuccessful`, `SetForfeitConditions`, `SetHealTarget`, `SetInfluence`, `SetJournalQuestEntryPicture`, `SetKeepStealthInDialog`, `SetOrientOnClick`, `SetPlaceableIllumination`, `SetTutorialWindowsEnabled`, `SoundObjectSetPosition`, `SpawnMine`, `SpeakOneLinerConversation`, `TestStringAgainstPattern`, `TouchAttackMelee`, `TouchAttackRanged`, `WriteTimestampedLogEntry`
+
+### Intentionally stubbed (29)
+
+These return a documented default and never throw; the reason is the engine having no model
+for the routine to act on. Each reason is the `intentionally stubbed:` comment in the source.
+
+| routine | games | signature | reason |
+|---|---|---|---|
+| `CreatureFlourishWeapon` | K2 | `void CreatureFlourishWeapon(object)` | the flourish animation is not documented and no animation set names it |
+| `DisplayDatapad` | K2 | `void DisplayDatapad(object)` | the engine has no datapad reader screen |
+| `ExportAllCharacters` | K1+K2 | `void ExportAllCharacters()` | exports party characters to the multiplayer vault, which this engine has none of |
+| `GetAreaOfEffectCreator` | K1+K2 | `object GetAreaOfEffectCreator(object)` | areas of effect keep no record of their caster |
+| `GetLastAssociateCommand` | K1+K2 | `int GetLastAssociateCommand(object)` | KotOR has no associate command set (companions are not commanded by shout); answers 0 |
+| `GetLastAttackMode` | K1+K2 | `int GetLastAttackMode(object)` | the engine keeps no attack mode per attack; answers 0 |
+| `GetLastAttackType` | K1+K2 | `int GetLastAttackType(object)` | the engine keeps no attack type (special attack) per attack; answers 0 |
+| `GetLastForfeitViolation` | K2 | `int GetLastForfeitViolation()` | no duel checks the forfeit conditions, so none is ever violated; answers 0 |
+| `GetLastItemEquipped` | K1+K2 | `object GetLastItemEquipped()` | the engine raises no equip event, so no script ever runs with a last-equipped item; answers invalid |
+| `GetSpellCastItem` | K1+K2 | `object GetSpellCastItem()` | spells cast from an item do not record the item for scripts; answers invalid |
+| `IsInTotalDefense` | K2 | `int IsInTotalDefense(object)` | the engine has no total-defense stance for a creature to be in; always FALSE |
+| `IsMeditating` | K2 | `int IsMeditating(object)` | the engine has no meditation stance for a creature to be in; always FALSE |
+| `IsStealthed` | K2 | `int IsStealthed(object)` | the engine has no stealth stance for a creature to be in; always FALSE |
+| `PopUpDeathGUIPanel` | K1+K2 | `void PopUpDeathGUIPanel(object, int, int, int, string)` | the death panel is the engine's own game-over flow, with no per-call button set |
+| `PopUpGUIPanel` | K1+K2 | `void PopUpGUIPanel(object, int)` | the GUI_PANEL_* ids are not documented, so no panel can be chosen |
+| `RandomName` | K1+K2 | `string RandomName()` | no name tables ship with the game data for it to draw on; gives an empty name |
+| `SWMG_PlayerApplyForce` | K2 | `void SWMG_PlayerApplyForce(vector)` | the player moves along its track by steering only; there is no force model to push it |
+| `SWMG_SetJumpSpeed` | K2 | `void SWMG_SetJumpSpeed(float)` | the swoop model has no vertical motion for a jump speed to drive |
+| `SetAreaTransitionBMP` | K1+K2 | `void SetAreaTransitionBMP(int, string)` | the loading-screen picture comes from module data; the engine models no per-transition override |
+| `SetAssociateListenPatterns` | K1+K2 | `void SetAssociateListenPatterns(object)` | KotOR has no associate shouts for the patterns to listen to |
+| `SetCameraFacing` | K1+K2 | `void SetCameraFacing(float)` | the chase camera follows the party leader; a script cannot turn it |
+| `SetCameraMode` | K1+K2 | `void SetCameraMode(object, int)` | camera modes are chosen by the engine's own camera logic; a script cannot force one |
+| `SetInputClass` | K2 | `void SetInputClass(int)` | the engine has one input scheme (no controller or mouse input classes to switch between) |
+| `ShowChemicalUpgradeScreen` | K2 | `void ShowChemicalUpgradeScreen(object)` | the chemical workbench screen is not wired to scripts |
+| `ShowDemoScreen` | K2 | `int ShowDemoScreen(string, int, int, int, int)` | there is no demo/attract screen; reports it was not shown (0) |
+| `ShowSwoopUpgradeScreen` | K2 | `void ShowSwoopUpgradeScreen()` | the swoop upgrade screen is not wired to scripts |
+| `StopRumblePattern` | K1+K2 | `int StopRumblePattern(int)` | the engine has no controller rumble to stop; reports no pattern was playing |
+| `SuppressStatusSummaryEntry` | K1+K2 | `void SuppressStatusSummaryEntry(int)` | the engine shows no status-summary list whose entries could be hidden |
+| `UnlockAllSongs` | K2 | `void UnlockAllSongs()` | the engine keeps no list of unlocked songs to fill |
+
+### Still unknown
+
+Nothing is missing. Behaviour the documentation leaves open is stated next to each routine in the
+tests; the choices that deserve a second look are:
+
+- Pattern matching (`TestStringAgainstPattern`) is anchored at the start of the text and ignores text
+  after the pattern's last piece, because the documented example needs that.
+- `IntToHexString` gives `0x` and eight lower-case digits (the documented example `0x0000007b`).
+- Several setters (`SetHealTarget`, `SetCreatureAILevel`, `SetBonusForcePoints`, `SetFakeCombatState`,
+  `SetOrientOnClick`, `SetForceAlwaysUpdate`, `SetDisableTransit`, `SetForfeitConditions`,
+  `SetKeepStealthInDialog`, `EnableRain`, `SetForcePowerUnsuccessful`, `SetButtonMashCheck`) store their
+  value for the matching getter, but nothing in the engine reads it yet.
+- `AddJournalWorldEntry` and its siblings keep world notes in the journal; no screen lists them and saves
+  do not carry them. `ModifyXSavingThrowBase` changes are not saved either.
+- `GetItemComponentPieceValue` and `GetChemicalPieceValue` answer 20, the credits one workbench piece stands for.
+- The `PLACEABLE_ACTION_*` values are taken as USE 0, UNLOCK 1, BASH 2, KNOCK 3.
+
 ## Notes for later tranches
 
-- `needs research` routines above stay missing until their behaviour can be settled; the
-  reason is recorded next to each.
 - `GetDistanceBetweenLocations` and `...2D` are documented to give -1.0 for locations in
   different areas; a `Location` carries no area, so they measure every pair as one area.
 - Existing routines that look wrong next to the documentation (not changed here):

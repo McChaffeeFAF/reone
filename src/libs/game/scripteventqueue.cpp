@@ -23,6 +23,7 @@
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
+#include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/savedruntime.h"
 #include "reone/game/script/runner.h"
@@ -41,6 +42,10 @@ SavedScriptEvent savedScriptEventOf(const Event &event) {
     if (event.kind() == EventKind::SpellCastAt) {
         saved.type = kSavedScriptEventSpellCastAt;
         saved.integers = event.integers();
+    } else if (event.kind() == EventKind::Conversation) {
+        saved.type = kSavedScriptEventConversation;
+    } else if (event.kind() == EventKind::ActivateItem) {
+        saved.type = kSavedScriptEventActivateItem;
     } else {
         saved.type = kSavedScriptEventUserDefined;
         saved.integers = {static_cast<int32_t>(event.number())};
@@ -59,6 +64,11 @@ std::shared_ptr<Event> eventFromSaved(
     if (saved.type == kSavedScriptEventSpellCastAt) {
         auto event = std::make_shared<Event>(0, saved.integers, saved.floats, saved.strings, std::move(objects));
         event->setKind(EventKind::SpellCastAt);
+        return event;
+    }
+    if (saved.type == kSavedScriptEventConversation || saved.type == kSavedScriptEventActivateItem) {
+        auto event = std::make_shared<Event>(0, saved.integers, saved.floats, saved.strings, std::move(objects));
+        event->setKind(saved.type == kSavedScriptEventConversation ? EventKind::Conversation : EventKind::ActivateItem);
         return event;
     }
     if (saved.type == kSavedScriptEventUserDefined && !saved.integers.empty()) {
@@ -159,8 +169,38 @@ static void dispatchSpellCastAt(Game &game, Object &target, const Event &event) 
          {ArgKind::LastSpellHarmful, Variable::ofInt(harmful)}});
 }
 
+// EventConversation: run the target's OnDialogue script.
+static void dispatchConversation(Game &game, Object &target) {
+    auto creature = dyn_cast<Creature>(&target);
+    if (!creature || creature->getOnDialogue().empty()) {
+        return;
+    }
+    game.scriptRunner().run(creature->getOnDialogue(), target.id());
+}
+
+// EventActivateItem: run the module's OnActivateItem script as if the target
+// (the activator) had used the item on the event's target, itself when none.
+static void dispatchActivateItem(Game &game, Object &activator, const Event &event) {
+    auto module = game.module();
+    const auto &objects = event.objects();
+    auto item = objects.empty() ? nullptr : game.getObjectById(objects[0]);
+    if (!module || !item) {
+        return;
+    }
+    auto target = objects.size() > 1 ? game.getObjectById(objects[1]) : nullptr;
+    module->runOnActivateItem(*item, activator, target ? *target : activator);
+}
+
 void ScriptEventQueue::dispatch(Game &game, Object &target, uint32_t caller, const Event &event) {
     debug("Event run: " + target.tag() + " " + std::to_string(event.number()), LogChannel::Script);
+    if (event.kind() == EventKind::Conversation) {
+        dispatchConversation(game, target);
+        return;
+    }
+    if (event.kind() == EventKind::ActivateItem) {
+        dispatchActivateItem(game, target, event);
+        return;
+    }
     if (event.kind() == EventKind::SpellCastAt) {
         dispatchSpellCastAt(game, target, event);
         return;

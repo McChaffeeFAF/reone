@@ -137,6 +137,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/routines2.cpp
     ${TESTS_SOURCE_DIR}/game/routines3.cpp
     ${TESTS_SOURCE_DIR}/game/rulesaudit.cpp
+    ${TESTS_SOURCE_DIR}/game/routines4.cpp
     ${TESTS_SOURCE_DIR}/game/reputes.cpp
     ${TESTS_SOURCE_DIR}/game/rostermaterialization.cpp
     ${TESTS_SOURCE_DIR}/game/itemmenubacking.cpp

@@ -32,6 +32,9 @@ struct SavedScriptEvent;
 
 // Script event types as a saved game stores them.
 constexpr uint16_t kSavedScriptEventSpellCastAt = 2;
+// Ours: the engine's own numbers for events saves have no known type for.
+constexpr uint16_t kSavedScriptEventConversation = 0x7001;
+constexpr uint16_t kSavedScriptEventActivateItem = 0x7002;
 constexpr uint16_t kSavedScriptEventUserDefined = 11;
 
 /** The saved form of a script event: its type, then its parameters. */

@@ -124,6 +124,18 @@ void FloatingText::addExperience(const Object &victim, int amount) {
     add(victim, label + " " + std::to_string(amount), Style::Experience, kExperienceTextDuration);
 }
 
+void FloatingText::addMessage(const Object &object, const std::string &text) {
+    if (!text.empty()) {
+        add(object, text, Style::Experience, kExperienceTextDuration);
+    }
+}
+
+bool FloatingText::hasText(uint32_t objectId, const std::string &text) const {
+    return std::any_of(_entries.begin(), _entries.end(), [&](const Entry &entry) {
+        return entry.objectId == objectId && entry.text == text;
+    });
+}
+
 void FloatingText::add(const Object &object, std::string text, Style style, float duration) {
     for (Entry &entry : _entries) {
         if (entry.objectId == object.id()) {

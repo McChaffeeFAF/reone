@@ -707,6 +707,9 @@ void AttackBuffer::resolve(Creature &attacker, Object &target) {
 
     resolveDamage(target);
     attacker.setLastAttackResult(_attacks.back().result);
+    auto weapon = attacker.getEquippedItem(
+        _attacks.back().source == Source::Offhand ? InventorySlots::leftWeapon : InventorySlots::rightWeapon);
+    attacker.setLastWeaponUsed(weapon ? weapon->id() : script::kObjectInvalid);
 
     if (auto *targetCreature = dyn_cast<Creature>(&target)) {
         targetCreature->runAttackedScript(attacker.id());

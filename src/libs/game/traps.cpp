@@ -205,6 +205,20 @@ bool performTrapSkill(Game &game, ServicesView &services, Creature &actor, Trigg
     return true;
 }
 
+std::shared_ptr<Trigger> spawnMine(Game &game, ServicesView &services, int trapRow, const glm::vec3 &position, Faction faction,
+                                   uint32_t creatorId, int detectDC, int disarmDC) {
+    auto row = loadTrapRow(services.resource.twoDas, trapRow);
+    auto module = game.module();
+    auto area = module ? module->area() : nullptr;
+    if (!row || !area) {
+        return nullptr;
+    }
+    auto trigger = game.newTrigger();
+    trigger->configureMine(trapRow, position, faction, creatorId, detectDC, disarmDC);
+    area->add(trigger);
+    return trigger;
+}
+
 std::shared_ptr<Trigger> setMine(Game &game, ServicesView &services, Creature &setter, Item &mine, const glm::vec3 &position) {
     int rowIndex = mineTrapRow(mine);
     auto row = loadTrapRow(services.resource.twoDas, rowIndex);

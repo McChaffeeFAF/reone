@@ -53,6 +53,10 @@ public:
     void addMiss(const Creature &attacker, const Object &target);
     /** XP the party got for killing `victim`, floated over it (p2_ui.md). */
     void addExperience(const Object &victim, int amount);
+    /** A line of script-supplied text floated over `object` (FloatingText*OnCreature). */
+    void addMessage(const Object &object, const std::string &text);
+    /** Whether `object` currently has `text` floating over it. */
+    bool hasText(uint32_t objectId, const std::string &text) const;
 
     void update(float dt);
     void render();
