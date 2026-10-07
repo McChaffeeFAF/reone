@@ -28,6 +28,7 @@ option(BUILD_DATAMINER "build dataminer application" ON)
 option(BUILD_GFF2JSON "build gff2json application" ON)
 option(BUILD_UNERF "build unerf application" ON)
 option(BUILD_NCSRUN "build ncsrun application" ON)
+option(BUILD_TEXGEN "build the texgen enhanced-texture generator (never part of the player package)" ON)
 
 option(ENABLE_MOVIE "enable movie playback" ON)
 option(REONE_NETWORK "co-op networking through GameNetworkingSockets (off at runtime unless --host/--join)" ON)
@@ -175,6 +176,7 @@ add_subdirectory(src/libs/script) # script static library
 add_subdirectory(src/libs/net) # net static library (co-op protocol and transport)
 add_subdirectory(src/libs/game) # game static library
 add_subdirectory(src/libs/tools) # tools static library
+add_subdirectory(src/libs/texgen) # texgen static library (enhanced-texture generator)
 
 # END Libraries
 
@@ -205,6 +207,10 @@ endif()
 
 if(BUILD_NCSRUN)
     add_subdirectory(src/apps/ncsrun) # execute NCS program
+endif()
+
+if(BUILD_TEXGEN)
+    add_subdirectory(src/apps/texgen) # texgen command-line tool
 endif()
 
 if(BUILD_TESTS)
