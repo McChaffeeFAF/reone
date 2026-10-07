@@ -422,10 +422,43 @@ void Module::updatePartyVitality(float dt) {
         }
     }
 
-    // Fallen members get back up at 1 HP once the fight is over.
-    if (fallen.empty() || inCombat || !_area) {
+    // Fallen members get back up at 1 HP once the fight is over. The fight is
+    // over when no living enemy near a standing member is in combat, and none
+    // perceives the party or is perceived by it. An unaware hostile beyond a
+    // wall is not a fight (tar_m09aa: the dormant turrets and shield droid by
+    // the elevator kept the PC at 0 HP for good after the halls were cleared).
+    if (!_area) {
         return;
     }
+    // Only worth asking when someone is down or a standing member is in
+    // combat with nothing it is attacking (the check walks the area).
+    bool leftover = std::any_of(standing.begin(), standing.end(), [this](const auto &m) {
+        return m->isInCombat() && !hasLiveAttack(*m);
+    });
+    if (fallen.empty() && !leftover) {
+        return;
+    }
+    if (!fightGoingOn(standing)) {
+        // A standing member left in combat with nobody to fight (T3-M4 after
+        // the tar_m09aa halls, still "in combat" with nothing queued) would
+        // otherwise hold the fallen down for good: stand it down.
+        for (const auto &member : standing) {
+            if (member->isInCombat() && !hasLiveAttack(*member)) {
+                member->deactivateCombat(0.0f);
+            }
+        }
+        inCombat = std::any_of(standing.begin(), standing.end(), [](const auto &m) { return m->isInCombat(); });
+        if (fallen.empty() || inCombat) {
+            return;
+        }
+        for (const auto &member : fallen) {
+            member->resurrect(0);
+        }
+    }
+}
+
+bool Module::fightGoingOn(const std::vector<std::shared_ptr<Creature>> &standing) const {
+    Party &party = _game.party();
     const float range2 = kRecoveryHostileRange * kRecoveryHostileRange;
     for (const auto &object : _area->getObjectsByType(ObjectType::Creature)) {
         auto creature = std::static_pointer_cast<Creature>(object);
@@ -433,15 +466,38 @@ void Module::updatePartyVitality(float dt) {
             continue;
         }
         for (const auto &member : standing) {
-            if (member->getSquareDistanceTo(*creature) <= range2 &&
-                _services.game.reputes.getIsEnemy(*creature, *member)) {
-                return;
+            if (!_services.game.reputes.getIsEnemy(*creature, *member)) {
+                continue;
+            }
+            const auto &theirs = creature->perception();
+            const auto &ours = member->perception();
+            bool seen = theirs.sees(member->id()) || ours.sees(creature->id());
+            bool near = member->getSquareDistanceTo(*creature) <= range2;
+            bool heardOrFighting = creature->isInCombat() ||
+                                   theirs.hears(member->id()) || ours.hears(creature->id());
+            if (seen || (near && heardOrFighting)) {
+                return true;
             }
         }
     }
-    for (const auto &member : fallen) {
-        member->resurrect(0);
+    return false;
+}
+
+bool Module::hasLiveAttack(const Creature &member) const {
+    // An attack the player ordered on something that is not a creature (a
+    // door, a placeable) or on a living target is not leftover combat.
+    if (auto target = member.getAttackTarget()) {
+        auto creature = std::dynamic_pointer_cast<Creature>(target);
+        if (!creature || !creature->isDead()) {
+            return true;
+        }
     }
+    for (const auto &action : member.actions()) {
+        if (action && action->type() == ActionType::AttackObject) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void Module::loadArea(

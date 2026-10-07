@@ -2603,7 +2603,11 @@ void Creature::updateCombatHandover(float dt) {
         (isInCombat() || seesLiveEnemy())) {
         _combatHandoverPending = true;
     }
-    if (!leading && coopPlayerControlled(*this)) {
+    // An AI companion idles the same way when its round ended with nothing
+    // queued (tar_m09aa: Bastila stood 4 m behind the PC for a whole fight
+    // after her first target died; her end-of-round script never ran again
+    // and the heartbeat branch of k_ai_master does not start a round).
+    if (!leading && (coopPlayerControlled(*this) || _game.party().isMember(*this))) {
         updateIdleEngage(dt);
     }
     if (!_combatHandoverPending) {
@@ -2700,7 +2704,15 @@ void Creature::updateIdleEngage(float dt) {
     if (!fighting || !nearest) {
         return;
     }
-    debug("Co-op: idle " + tag() + " engages " + nearest->tag(), LogChannel::Combat);
+    debug("Idle " + tag() + " engages " + nearest->tag(), LogChannel::Combat);
+    if (!coopPlayerControlled(*this)) {
+        // A companion under the party AI: let its own round script choose
+        // (talents, the target it prefers) and fall back on a plain attack.
+        runEndRoundScript();
+        if (!_actions.empty()) {
+            return;
+        }
+    }
     addAction(_game.newAction<AttackObjectAction>(std::move(nearest)));
 }
 

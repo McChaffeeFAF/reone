@@ -339,6 +339,8 @@ TEST_F(C02EventsTest, player_death_fallen_member_stays_down_while_an_enemy_is_ne
             return &a == enemy.get() || &b == enemy.get();
         }));
 
+    player->setObjectSeen(enemy, true);
+
     trask->damage(100, nullptr);
     _game->module()->updateEvents(0.0f);
     EXPECT_TRUE(trask->isDead());
@@ -346,6 +348,67 @@ TEST_F(C02EventsTest, player_death_fallen_member_stays_down_while_an_enemy_is_ne
     enemy->damage(100, nullptr);
     _game->module()->updateEvents(0.0f);
     EXPECT_FALSE(trask->isDead());
+}
+
+// An enemy that is near but out of the fight (not in combat, not perceiving
+// the party nor perceived by it: a dormant turret beyond a wall) does not keep
+// a fallen member down (tar_m09aa, the elevator turrets).
+TEST_F(C02EventsTest, player_death_fallen_member_gets_up_beside_an_unaware_enemy) {
+    loadModuleInfo({});
+    auto player = addPartyMember("player", kNpcPlayer);
+    auto trask = addPartyMember("trask", 0);
+    auto enemy = addCreature("enemy");
+    auto &reputes = static_cast<MockReputes &>(_engine.services().game.reputes);
+    EXPECT_CALL(reputes, getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .Times(AnyNumber())
+        .WillRepeatedly(Invoke([enemy](const Creature &a, const Creature &b) {
+            return &a == enemy.get() || &b == enemy.get();
+        }));
+
+    trask->damage(100, nullptr);
+    _game->module()->updateEvents(0.0f);
+    EXPECT_FALSE(trask->isDead());
+    EXPECT_EQ(1, trask->currentHitPoints());
+}
+
+// A standing member left "in combat" with nothing to fight is stood down, so
+// the fallen get up (tar_m09aa: T3-M4 stayed in combat after the halls were
+// cleared and the PC lay at 0 HP for good).
+TEST_F(C02EventsTest, player_death_leftover_combat_is_stood_down_and_the_fallen_get_up) {
+    loadModuleInfo({});
+    auto player = addPartyMember("player", kNpcPlayer);
+    auto t3 = addPartyMember("t3m4", 7);
+    t3->activateCombat();
+    ASSERT_TRUE(t3->isInCombat());
+
+    player->damage(100, nullptr);
+    _game->module()->updateEvents(0.0f);
+
+    EXPECT_FALSE(t3->isInCombat());
+    EXPECT_FALSE(player->isDead());
+    EXPECT_EQ(1, player->currentHitPoints());
+}
+
+// While an enemy is still in the fight, a member's combat state stays.
+TEST_F(C02EventsTest, player_death_combat_stays_while_an_enemy_is_perceived) {
+    loadModuleInfo({});
+    auto player = addPartyMember("player", kNpcPlayer);
+    auto t3 = addPartyMember("t3m4", 7);
+    auto enemy = addCreature("enemy");
+    auto &reputes = static_cast<MockReputes &>(_engine.services().game.reputes);
+    EXPECT_CALL(reputes, getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .Times(AnyNumber())
+        .WillRepeatedly(Invoke([enemy](const Creature &a, const Creature &b) {
+            return &a == enemy.get() || &b == enemy.get();
+        }));
+    t3->setObjectSeen(enemy, true);
+    t3->activateCombat();
+
+    player->damage(100, nullptr);
+    _game->module()->updateEvents(0.0f);
+
+    EXPECT_TRUE(t3->isInCombat());
+    EXPECT_TRUE(player->isDead());
 }
 
 // --- defeat, ifo:Mod_OnSpawnBtnDn, EndGame --------------------------------
