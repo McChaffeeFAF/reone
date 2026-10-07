@@ -126,6 +126,11 @@ void CoopSession::hostNotice(HostClient &client, NoticeKind kind, const std::str
 
 CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command &command, bool &handled) {
     handled = true;
+    if ((command.type == CommandType::Ready || command.type == CommandType::Pause) && !hostApproved(client)) {
+        // A join still waiting for the host (or declined) has no say in the
+        // session yet: no pausing everyone, no vote on the exit.
+        return CommandReject::NoSlot;
+    }
     switch (command.type) {
     case CommandType::Ready:
         if (!_ready.active()) {
@@ -408,6 +413,14 @@ void CoopSession::onContainerOpened(const Object &container) {
     }
 }
 
+std::string CoopSession::lootKey(const Object &container) const {
+    auto module = _game.module();
+    if (!module || !module->area()) {
+        return CoopLootLedger::key(container.tag(), container.position());
+    }
+    return coopLootKey(*module->area(), container);
+}
+
 std::string CoopSession::lootModule() const {
     auto module = _game.module();
     return module ? boost::to_lower_copy(module->name()) : std::string();
@@ -419,7 +432,7 @@ void CoopSession::hostCaptureLoot(const Object &container) {
     }
     auto &entries = _lootBaseline[container.id()];
     auto module = lootModule();
-    auto key = CoopLootLedger::key(container.tag(), container.position());
+    auto key = lootKey(container);
     if (auto saved = _lootLedger.find(module, key)) {
         // A revisit: the copy taken on the first opening, with the shared
         // plot items pointed at this visit's objects.
@@ -472,7 +485,7 @@ std::vector<ContainerItem> CoopSession::hostContainerView(HostClient &client, co
     std::vector<ContainerItem> result;
     const auto &entries = _lootBaseline[container.id()];
     const auto module = lootModule();
-    const auto key = CoopLootLedger::key(container.tag(), container.position());
+    const auto key = lootKey(container);
     for (size_t i = 0; i < entries.size() && result.size() < kMaxContainerItems; ++i) {
         const auto &entry = entries[i];
         if (entry.resref.empty() || entry.resref.size() > 16 || _lootLedger.isTaken(module, key, client.name, i)) {
@@ -504,7 +517,7 @@ CommandReject CoopSession::hostGuestTake(HostClient &client, Object &container, 
     }
     auto &entries = _lootBaseline[container.id()];
     const auto module = lootModule();
-    const auto key = CoopLootLedger::key(container.tag(), container.position());
+    const auto key = lootKey(container);
     auto taken = [&](size_t index) { return _lootLedger.isTaken(module, key, client.name, index); };
     auto record = _guests.find(client.name);
     auto host = _game.party().player();

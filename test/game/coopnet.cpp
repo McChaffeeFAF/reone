@@ -1929,6 +1929,34 @@ TEST(CoopDialogReaches, only_the_first_active_entry_is_taken) {
 // and drop packets, replay old ones, and open as many connections as it likes.
 // No sockets are involved.
 
+TEST_F(CoopNetTest, same_tag_containers_in_one_cell_get_their_own_loot_records) {
+    auto place = [&](const glm::vec3 &position) {
+        auto locker = _game->newPlaceable();
+        locker->setTag("end_locker01");
+        locker->setPosition(position);
+        _area->add(locker);
+        return locker;
+    };
+    auto first = place(glm::vec3(10.2f, -3.1f, 0.0f));
+    auto second = place(glm::vec3(10.3f, -3.3f, 0.0f)); // the same half-metre cell
+    auto elsewhere = place(glm::vec3(40.0f, 7.0f, 0.0f));
+    ASSERT_EQ(CoopLootLedger::key("end_locker01", first->position()), CoopLootLedger::key("end_locker01", second->position()))
+        << "the cell alone aliases them";
+    auto a = coopLootKey(*_area, *first);
+    auto b = coopLootKey(*_area, *second);
+    EXPECT_NE(a, b);
+    EXPECT_EQ(CoopLootLedger::key("end_locker01", first->position()), a) << "the first keeps the key older saves wrote";
+    EXPECT_EQ(CoopLootLedger::key("end_locker01", elsewhere->position()), coopLootKey(*_area, *elsewhere));
+    EXPECT_EQ(b, coopLootKey(*_area, *second)) << "stable";
+
+    CoopLootLedger ledger;
+    ledger.capture("end_m01aa", a, {{"g_w_blstrpstl01", "", 1, false, false}});
+    ledger.capture("end_m01aa", b, {{"g_i_medeqpmnt01", "", 1, false, false}});
+    ledger.markTaken("end_m01aa", a, "Alice", 0);
+    EXPECT_FALSE(ledger.isTaken("end_m01aa", b, "Alice", 0)) << "taking from one leaves the other";
+    EXPECT_EQ("g_i_medeqpmnt01", ledger.find("end_m01aa", b)->baseline[0].resref);
+}
+
 namespace {
 
 class FakeHostTransport : public net::ITransport {
@@ -1975,6 +2003,12 @@ public:
 
     void deliver(net::ConnectionId connection, std::vector<uint8_t> data) {
         queue(net::TransportEventType::Message, connection, std::move(data), "");
+    }
+
+    /** A message the transport refused for its size before copying it (R3). */
+    void deliverRefused(net::ConnectionId connection, size_t size) {
+        queue(net::TransportEventType::Message, connection, {}, "");
+        _incoming.back().oversizedBytes = size;
     }
 
     void drop(net::ConnectionId connection, const std::string &reason = "dropped") {
@@ -2298,6 +2332,98 @@ TEST_F(CoopHostileTest, oversized_empty_and_wrong_direction_messages_are_violati
     tick();
 }
 
+// Review R3: a flood is taken off the network a bounded amount per poll.
+TEST(CoopTransportBudget, a_flood_is_drained_within_the_per_poll_budget_and_nothing_is_lost) {
+    // A fake network queue: 3000 small messages, with oversized ones mixed in.
+    std::deque<std::vector<uint8_t>> queue;
+    for (int i = 0; i < 3000; ++i) {
+        std::vector<uint8_t> message(40 + i % 200, static_cast<uint8_t>(net::MessageType::Command));
+        message[1] = static_cast<uint8_t>(i & 0xff);
+        message[2] = static_cast<uint8_t>(i >> 8);
+        queue.push_back(std::move(message));
+        if (i % 500 == 0) {
+            queue.push_back(std::vector<uint8_t>(net::kMaxClientMessageBytes + 1, static_cast<uint8_t>(net::MessageType::Command)));
+        }
+    }
+    size_t queued = queue.size();
+    net::ReceiveBudget budget;
+    budget.maxMessages = 100;
+    budget.maxBytes = 16 * 1024;
+    budget.maxMessageBytes = net::kMaxClientMessageBytes;
+
+    std::vector<std::vector<uint8_t>> taken; // what the network library handed out this batch
+    std::vector<int> order;
+    size_t refused = 0;
+    size_t copiedTotal = 0;
+    size_t released = 0;
+    int polls = 0;
+    while (!queue.empty() && polls < 10000) {
+        ++polls;
+        auto stats = net::drainInbound(
+            budget,
+            [&](int max, std::vector<net::InboundMessage> &batch) {
+                for (int i = 0; i < max && !queue.empty(); ++i) {
+                    taken.push_back(std::move(queue.front()));
+                    queue.pop_front();
+                }
+                for (const auto &message : taken) {
+                    batch.push_back({1, message.data(), message.size()});
+                }
+            },
+            [&](const net::InboundMessage &message) -> size_t {
+                if (message.size > net::clientMessageLimit(message.data[0])) {
+                    ++refused; // not copied
+                    return 0;
+                }
+                std::vector<uint8_t> copy(message.data, message.data + message.size);
+                order.push_back(copy[1] | (copy[2] << 8));
+                copiedTotal += copy.size();
+                return copy.size();
+            },
+            [&]() {
+                released += taken.size();
+                taken.clear();
+            });
+        EXPECT_LE(stats.messages, budget.maxMessages) << "poll " << polls;
+        EXPECT_LE(stats.bytes, budget.maxBytes) << "poll " << polls;
+        if (!queue.empty()) {
+            EXPECT_TRUE(stats.budgetSpent) << "a poll stops only on the budget or an empty queue";
+        }
+    }
+    EXPECT_TRUE(queue.empty());
+    EXPECT_GT(polls, 30) << "the flood took many polls, not one";
+    EXPECT_EQ(queued, released) << "every message handed out is released";
+    EXPECT_EQ(6u, refused);
+    ASSERT_EQ(3000u, order.size()) << "leftovers stayed queued for the next poll";
+    for (int i = 0; i < 3000; ++i) {
+        ASSERT_EQ(i, order[i]) << "in order";
+    }
+    EXPECT_GT(copiedTotal, 0u);
+}
+
+TEST_F(CoopHostileTest, a_message_the_transport_refused_for_its_size_is_a_violation) {
+    traskJoins();
+    join(1, "Guest");
+    _fake->deliverRefused(1, 1024 * 1024);
+    exchange();
+    EXPECT_EQ(1, stat("Guest", "violations"));
+    // Legitimate traffic still flows after the budget and refusals.
+    say(1, net::SlotRequest());
+    exchange();
+    tick();
+    ASSERT_TRUE(lastSlot(1));
+    EXPECT_EQ(net::SlotStatus::Assigned, lastSlot(1)->status);
+    net::Command move;
+    move.seq = 1;
+    move.type = net::CommandType::MoveTo;
+    move.actor = _trask->id();
+    move.point = {3.0f, 1.0f, 0.0f};
+    say(1, move);
+    exchange();
+    tick();
+    EXPECT_EQ(1, stat("Guest", "commandsAccepted"));
+}
+
 TEST_F(CoopHostileTest, packets_from_a_connection_the_host_never_saw_are_ignored) {
     traskJoins();
     net::Command move;
@@ -2414,6 +2540,104 @@ TEST_F(CoopHostileTest, a_rejoin_with_the_players_token_replaces_the_old_connect
     ASSERT_TRUE(lastSlot(2));
     EXPECT_EQ(_trask->id(), lastSlot(2)->creatureId);
     EXPECT_TRUE(clientStatus("Alice").at("trusted").as_bool());
+}
+
+// Review R1: a token proves who a player is, not that the host let them in.
+TEST_F(CoopHostileTest, a_pending_join_reconnecting_with_its_own_token_stays_pending) {
+    auto fake = std::make_unique<FakeHostTransport>();
+    _fake = fake.get();
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    config.build = "build-A";
+    config.k1 = {true, 1, 2, 3};
+    config.maxClients = 8;
+    config.askToJoin = true;
+    _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
+    _session->pollNetwork();
+    traskJoins();
+
+    uint64_t token = join(1, "Alice");
+    ASSERT_NE(0u, token);
+    net::SlotRequest slot;
+    say(1, slot);
+    exchange();
+    tick();
+    ASSERT_FALSE(_session->isPlayerControlled(_trask->id())) << "waiting for the host";
+    ASSERT_EQ(1u, _session->players().size());
+    ASSERT_TRUE(_session->players()[0].waiting);
+
+    // A second connection with the token from Alice's Welcome, before the first goes.
+    uint64_t again = join(2, "Alice", token);
+    EXPECT_EQ(token, again) << "the token still identifies Alice";
+    EXPECT_TRUE(_fake->wasClosedByHost(1));
+    say(2, slot);
+    exchange();
+    tick();
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id())) << "no companion without the host's Accept";
+    EXPECT_FALSE(clientStatus("Alice").at("trusted").as_bool());
+    if (auto assigned = lastSlot(2)) {
+        EXPECT_NE(net::SlotStatus::Assigned, assigned->status);
+        EXPECT_NE(net::SlotStatus::StandIn, assigned->status);
+    }
+    auto players = _session->players();
+    ASSERT_EQ(1u, players.size());
+    EXPECT_TRUE(players[0].waiting) << "the reconnect is asked about like any pending join";
+
+    ASSERT_TRUE(_session->answerJoin(players[0].clientId, true));
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
+    ASSERT_TRUE(lastSlot(2));
+    EXPECT_EQ(_trask->id(), lastSlot(2)->creatureId);
+
+    // Once accepted, a reconnect with the token is trusted and keeps Trask.
+    EXPECT_EQ(token, join(3, "Alice", token));
+    EXPECT_TRUE(clientStatus("Alice").at("trusted").as_bool());
+    say(3, slot);
+    exchange();
+    tick();
+    ASSERT_TRUE(lastSlot(3));
+    EXPECT_EQ(_trask->id(), lastSlot(3)->creatureId);
+}
+
+TEST_F(CoopHostileTest, a_join_waiting_for_the_host_cannot_pause_or_answer_a_ready_check) {
+    auto fake = std::make_unique<FakeHostTransport>();
+    _fake = fake.get();
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    config.build = "build-A";
+    config.k1 = {true, 1, 2, 3};
+    config.maxClients = 8;
+    config.askToJoin = true;
+    _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
+    _session->pollNetwork();
+    traskJoins();
+    join(1, "Alice");
+    say(1, net::SlotRequest());
+    exchange();
+    tick();
+    ASSERT_TRUE(_session->players()[0].waiting);
+
+    net::Command pause;
+    pause.seq = 1;
+    pause.type = net::CommandType::Pause;
+    pause.param = 1;
+    say(1, pause);
+    exchange();
+    tick();
+    EXPECT_FALSE(_game->isPaused()) << "not before the host accepts";
+    auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_FALSE(results.back().accepted);
+    EXPECT_EQ(net::CommandReject::NoSlot, results.back().reason);
+
+    ASSERT_TRUE(_session->answerJoin(_session->players()[0].clientId, true));
+    tick();
+    pause.seq = 2;
+    say(1, pause);
+    exchange();
+    tick();
+    EXPECT_TRUE(_game->isPaused()) << "an accepted player pauses as before";
 }
 
 TEST_F(CoopHostileTest, a_stolen_token_with_another_name_does_not_throw_the_owner_off) {
@@ -2584,6 +2808,114 @@ TEST_F(CoopHostileTest, a_storm_of_mutated_messages_never_gets_a_client_anything
 }
 
 // The client end: a host that replays, or sends what a host never sends.
+
+// Review R2: Free Mode guest records follow the token, not the display name.
+class CoopFreeHostileTest : public CoopHostileTest {
+protected:
+    void startFree(bool askToJoin) {
+        _classes = std::make_unique<Classes>(_strings, _twoDas);
+        ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([this](ClassType type) {
+            auto &made = _made[type];
+            if (!made) {
+                made = std::make_shared<CreatureClass>(type, *_classes, _strings, _twoDas);
+            }
+            return made;
+        }));
+        auto fake = std::make_unique<FakeHostTransport>();
+        _fake = fake.get();
+        CoopConfig config;
+        config.role = CoopRole::Host;
+        config.mode = "free";
+        config.build = "build-A";
+        config.k1 = {true, 1, 2, 3};
+        config.maxClients = 7;
+        config.askToJoin = askToJoin;
+        _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
+        _session->pollNetwork();
+    }
+
+    uint64_t joinFree(net::ConnectionId connection, const std::string &name, const std::string &character, uint64_t token = 0) {
+        _fake->connect(connection);
+        auto message = hello(name, token);
+        message.mode = "free";
+        say(connection, message);
+        exchange();
+        auto guest = sampleGuest();
+        guest.name = character;
+        say(connection, net::SlotRequest());
+        say(connection, guest);
+        exchange();
+        auto welcomes = _fake->received<net::Welcome>(connection, net::MessageType::Welcome);
+        return welcomes.empty() ? 0 : welcomes.back().rejoinToken;
+    }
+
+    std::string characterOf(const std::string &name) {
+        auto status = clientStatus(name);
+        if (status.empty() || !status.contains("guest") || !status.at("guest").as_object().contains("name")) {
+            return std::string();
+        }
+        return std::string(status.at("guest").as_object().at("name").as_string());
+    }
+
+    int64_t guestRecords() { return _session->statusJson().at("guestRecords").to_number<int64_t>(); }
+
+    NiceMock<MockStrings> _strings;
+    NiceMock<MockTwoDAs> _twoDas;
+    std::unique_ptr<Classes> _classes;
+    std::map<ClassType, std::shared_ptr<CreatureClass>> _made;
+};
+
+TEST_F(CoopFreeHostileTest, characters_of_joins_the_host_never_let_in_are_not_kept) {
+    startFree(true);
+    for (net::ConnectionId i = 100; i < 160; ++i) {
+        joinFree(i, "Pending" + std::to_string(i), "Char" + std::to_string(i));
+        tick();
+        ASSERT_EQ(1u, _session->players().size());
+        ASSERT_TRUE(_session->players()[0].waiting);
+        if (i % 2) {
+            _fake->drop(i); // leaves while waiting
+        } else {
+            ASSERT_TRUE(_session->answerJoin(_session->players()[0].clientId, false)); // declined
+            tick();
+        }
+        exchange();
+        EXPECT_EQ(0, guestRecords()) << "connection " << i;
+    }
+    EXPECT_EQ(0, _session->statusJson().at("rejoinTokens").to_number<int64_t>());
+}
+
+TEST_F(CoopFreeHostileTest, absent_characters_are_bounded_and_a_reused_name_brings_its_own_character) {
+    startFree(false);
+    std::vector<uint64_t> tokens;
+    for (net::ConnectionId i = 0; i < 40; ++i) {
+        tokens.push_back(joinFree(100 + i, "Guest" + std::to_string(i), "Char" + std::to_string(i)));
+        tick();
+        ASSERT_EQ("Char" + std::to_string(i), characterOf("Guest" + std::to_string(i)));
+        _fake->drop(100 + i);
+        exchange();
+        EXPECT_LE(guestRecords(), 32) << "absent approved records are bounded";
+    }
+    EXPECT_EQ(32, guestRecords());
+
+    // The newest absent player still comes back to the character the host kept.
+    joinFree(200, "Guest39", "Impostor", tokens[39]);
+    tick();
+    EXPECT_EQ("Char39", characterOf("Guest39"));
+    _fake->drop(200);
+    exchange();
+
+    // The oldest was retired with its token: a new player taking the name
+    // plays the character they submitted, not the old one.
+    joinFree(201, "Guest0", "Newcomer");
+    tick();
+    EXPECT_EQ("Newcomer", characterOf("Guest0"));
+    // Nor does the retired token bring the old character back.
+    _fake->drop(201);
+    exchange();
+    joinFree(202, "Guest1", "Fresh", tokens[1]);
+    tick();
+    EXPECT_EQ("Fresh", characterOf("Guest1"));
+}
 
 class CoopClientHostileTest : public CoopNetTest {
 protected:

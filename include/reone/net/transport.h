@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -26,7 +27,69 @@ struct TransportEvent {
     ConnectionId connection {0};
     std::vector<uint8_t> data;
     std::string reason;
+    size_t oversizedBytes {0}; // a message refused for its size before it was copied (data stays empty)
 };
+
+/**
+ * What one poll may take off the network (review R3). Whatever is left
+ * stays queued in the network library for the next poll, so a peer that
+ * sends faster than the host drains cannot hold the frame.
+ */
+struct ReceiveBudget {
+    size_t maxMessages {512};
+    size_t maxBytes {1024 * 1024};
+    size_t maxMessageBytes {1024 * 1024}; // the largest message that is copied rather than refused
+};
+
+/** A message as the network library holds it, before anything is copied. */
+struct InboundMessage {
+    ConnectionId connection {0};
+    const uint8_t *data {nullptr};
+    size_t size {0};
+};
+
+struct DrainStats {
+    size_t messages {0};
+    size_t bytes {0};
+    bool budgetSpent {false}; // stopped on the budget: more may be waiting
+};
+
+/**
+ * Take one poll's worth of messages. receive(max, batch) moves at most max
+ * messages off the network into batch; handle(message) deals with each and
+ * returns the bytes it copied (0 for a refused one); release() follows each
+ * batch. A batch is never larger than the bytes left in the budget divided by
+ * maxMessageBytes, so the byte budget holds without taking a message back
+ * (only a budget smaller than one message is exceeded, by that message).
+ */
+template <class Receive, class Handle, class Release>
+DrainStats drainInbound(const ReceiveBudget &budget, Receive &&receive, Handle &&handle, Release &&release) {
+    constexpr size_t kBatch = 64;
+    DrainStats stats;
+    std::vector<InboundMessage> batch;
+    size_t largest = std::max<size_t>(1, budget.maxMessageBytes);
+    while (stats.messages < budget.maxMessages && stats.bytes < budget.maxBytes) {
+        size_t want = std::min({kBatch, budget.maxMessages - stats.messages, (budget.maxBytes - stats.bytes) / largest});
+        if (want == 0) {
+            if (stats.messages > 0) {
+                break; // the next message might not fit the bytes left
+            }
+            want = 1; // a budget below one message still takes one
+        }
+        batch.clear();
+        receive(static_cast<int>(want), batch);
+        for (const auto &message : batch) {
+            stats.bytes += handle(message);
+            ++stats.messages;
+        }
+        release();
+        if (batch.size() < want) {
+            return stats; // the queue is empty
+        }
+    }
+    stats.budgetSpent = true;
+    return stats;
+}
 
 enum class SendMode {
     Reliable,  // ordered, retransmitted

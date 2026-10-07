@@ -322,6 +322,7 @@ std::shared_ptr<Creature> CoopSession::hostSpawnStandIn(HostClient &client, cons
     client.standInHp = 0;
     client.standIn = standIn->id();
     _standInSource[standIn->id()] = source.id();
+    hostMarkApproved(client); // only a player the host let in gets a stand-in
     info("Co-op: " + client.name + " plays a stand-in of " + source.tag() + " (id " + std::to_string(standIn->id()) + ")" +
          (placed ? "" : " on the solo character's spot"));
     return standIn;

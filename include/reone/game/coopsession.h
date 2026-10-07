@@ -416,7 +416,9 @@ private:
         uint64_t acks {0};
         uint64_t resends {0};
         uint64_t rejoinToken {0};
-        bool trusted {false}; // came back with its rejoin token: no prompt
+        bool trusted {false};  // came back with the token of a join the host approved: no prompt
+        bool replaced {false}; // dropped because the same player reconnected: its token stays
+        bool approved {false}; // the host let this player in (see hostMarkApproved)
         enum class Approval {
             None,
             Pending,
@@ -485,8 +487,16 @@ private:
     std::map<uint32_t, std::string> _hostKeys; // host id -> load key
     /** Players who dropped: name -> the companion tag they get back on rejoin. */
     std::map<std::string, std::string> _reservations;
-    /** Rejoin tokens handed out this session: token -> player name. */
-    std::map<uint64_t, std::string> _rejoinTokens;
+    /**
+     * A rejoin token handed out this session. Holding one proves who a player
+     * is; it does not make them a member. Only a join the host actually let
+     * in (approved) comes back trusted; a pending one comes back pending.
+     */
+    struct RejoinToken {
+        std::string name;
+        bool approved {false};
+    };
+    std::map<uint64_t, RejoinToken> _rejoinTokens;
     /** The order tokens were issued in, oldest first, for evicting when the table is full. */
     std::deque<uint64_t> _rejoinTokenOrder;
     uint32_t _joinPromptClient {0}; // the client the visible Accept / Decline prompt is about
@@ -547,9 +557,19 @@ private:
     // revisit restores it (object ids change, the ledger keys by tag and place).
     CoopLootLedger _lootLedger;
     std::string lootModule() const;
+    std::string lootKey(const Object &container) const;
     // Free Mode, host: each guest's character by player name, kept current
     // from its creature, so it survives transitions, drops and rejoins.
     std::map<std::string, net::GuestCharacter> _guests;
+    // The rejoin token each record belongs to. A name is only a label: the
+    // record goes back to whoever holds that token, and retires with it.
+    std::map<std::string, uint64_t> _guestOwners;
+    /** Forget a guest's record (and, with \p loot, what it took). */
+    void hostRetireGuest(const std::string &name, bool loot);
+    /** Keep at most kMaxAbsentGuests records of players who are away. */
+    void hostTrimAbsentGuests();
+    /** Forget a token with everything tied to it: reservation, guest record, loot. */
+    void hostRetireToken(uint64_t token);
     // Free Mode, client
     bool _guestSent {false};
     bool _moduleHeld {false}; // a ModuleInfo waiting for the guest character
@@ -676,6 +696,10 @@ private:
     bool isReservedForOther(const std::string &tag, const HostClient &client) const;
     void hostIssueRejoinToken(HostClient &client);
     void hostForgetRejoinToken(const HostClient &client);
+    /** The host let this client in (a companion, a stand-in, a guest character, or an Accept). */
+    void hostMarkApproved(HostClient &client);
+    /** May this client act in the session yet (Pause, Ready)? */
+    bool hostApproved(const HostClient &client) const;
     void hostTakeControl(Creature &creature);
     int hostPlayerCount() const;
     bool showsPrompts() const;
