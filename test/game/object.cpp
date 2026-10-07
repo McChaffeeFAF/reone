@@ -607,10 +607,21 @@ scene::MockSceneGraph &testSceneGraph(TestEngine &engine) {
     // have to retain them the same way.
     static std::vector<std::shared_ptr<scene::SceneNode>> createdNodes;
     static bool initialized = false;
-    if (!initialized) {
+    // The shared engine gets fresh mocks after every test, so the lookup that
+    // hands this graph out is installed once per engine generation.
+    static unsigned installedFor = 0;
+    if (installedFor != engine.generation()) {
+        // Expectations and default actions the previous test left on the
+        // graph go with the engine's mocks; the nodes it made go too.
+        Mock::VerifyAndClear(&graph);
+        createdNodes.clear();
+        initialized = false;
         EXPECT_CALL(engine.sceneModule().graphs(), get(_))
             .Times(AnyNumber())
             .WillRepeatedly(ReturnRef(graph));
+        installedFor = engine.generation();
+    }
+    if (!initialized) {
         ON_CALL(graph, newCamera())
             .WillByDefault(Invoke([&engine]() {
                 auto node = std::make_shared<scene::CameraSceneNode>(

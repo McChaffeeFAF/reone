@@ -187,6 +187,8 @@ TEST(SavedIdentityTranslation, authoritative_nested_effect_reference_binds_to_fr
 
 TEST(SavedIdentityTranslation, matching_runtime_number_does_not_establish_saved_identity) {
     TestEngine &engine = testEngine();
+    ON_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(identityTestBaseItems()));
     StubConsole console;
     Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
     auto unrelatedRuntimeTwo = game.newItem();
