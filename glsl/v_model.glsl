@@ -25,10 +25,14 @@ out vec2 fragUV2;
 out mat3 fragTBN;
 out vec3 fragObjectAmbient;
 out vec3 fragObjectDiffuse;
+out vec3 fragObjectLightDir;
 
 void main() {
     vec4 P = vec4(aPosition, 1.0);
     vec4 N = vec4(aNormal, 0.0);
+    vec3 tangent = aTangent;
+    vec3 bitangent = aBitangent;
+    vec3 tanSpaceNormal = aTanSpaceNormal;
 
     if (isFeatureEnabled(FEATURE_SKIN)) {
         int i1 = max(0, int(aBoneIndices[0]));
@@ -52,6 +56,14 @@ void main() {
             (uBones[i2] * N) * w2 +
             (uBones[i3] * N) * w3 +
             (uBones[i4] * N) * w4;
+
+        if (isFeatureEnabled(FEATURE_SURFACEDETAIL)) {
+            // Surface detail: the tangent frame follows the bones too.
+            mat3 skin = mat3(uBones[i1]) * w1 + mat3(uBones[i2]) * w2 + mat3(uBones[i3]) * w3 + mat3(uBones[i4]) * w4;
+            tangent = skin * tangent;
+            bitangent = skin * bitangent;
+            tanSpaceNormal = skin * tanSpaceNormal;
+        }
 
         fragPos = P;
 
@@ -87,9 +99,9 @@ void main() {
     fragUV2 = aUV2;
 
     if (isFeatureEnabled(FEATURE_NORMALMAP) || isFeatureEnabled(FEATURE_BUMPMAP)) {
-        vec3 T = normalize(normalMatrix * aTangent);
-        vec3 B = normalize(normalMatrix * aBitangent);
-        vec3 TSN = normalize(normalMatrix * aTanSpaceNormal);
+        vec3 T = normalize(normalMatrix * tangent);
+        vec3 B = normalize(normalMatrix * bitangent);
+        vec3 TSN = normalize(normalMatrix * tanSpaceNormal);
         fragTBN = mat3(T, B, TSN);
     }
 
@@ -100,6 +112,7 @@ void main() {
     // smoothly instead of cutting a hard terminator along every crease.
     fragObjectAmbient = vec3(0.0);
     fragObjectDiffuse = vec3(0.0);
+    fragObjectLightDir = vec3(0.0);
     if (isFeatureEnabled(FEATURE_OBJECTLIGHTS)) {
         vec3 ambient = vec3(0.0);
         vec3 diffuse = vec3(0.0);
@@ -115,7 +128,10 @@ void main() {
             if (uObjectLights[i].ambientOnly) {
                 ambient += attenuation * uAmbientColor.rgb * lightColor;
             } else {
-                diffuse += max(0.0, dot(fragNormalWorld, lightDir)) * attenuation * uDiffuseColor.rgb * lightColor;
+                vec3 lit = max(0.0, dot(fragNormalWorld, lightDir)) * attenuation * uDiffuseColor.rgb * lightColor;
+                diffuse += lit;
+                // Surface detail: where most of the vertex light comes from.
+                fragObjectLightDir += (lit.r + lit.g + lit.b) * lightDir;
             }
         }
         fragObjectAmbient = clamp(ambient, 0.0, 1.0);

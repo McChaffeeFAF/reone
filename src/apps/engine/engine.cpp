@@ -467,6 +467,9 @@ void Engine::initAutomationCommands() {
         }
         _console->printLine(graphics::graphicsOptionsJson(_options.graphics));
     });
+    _console->registerCommand("surfacedetail", "surface detail (gfx normalmaps): folder, maps found and missed, tangent cost, as one line of JSON", [this](const auto &) {
+        _console->printLine(_services->resource.textures.surfaceDetailJson());
+    });
     _console->registerCommand("gfxperf", "GPU milliseconds per render pass as one line of JSON: gfxperf [on|off|reset]", [this](const auto &args) {
         auto mode = args[1];
         if (mode && *mode == "on") {

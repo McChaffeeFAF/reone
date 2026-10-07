@@ -137,6 +137,9 @@ int PBRRenderPass::materialFeatureMask(const Material &material) const {
     if (textures.count(TextureUnits::bumpMapArray) > 0) {
         mask |= UniformsFeatureFlags::bumpmap;
     }
+    if (material.surfaceDetail && textures.count(TextureUnits::normalMap) > 0) {
+        mask |= UniformsFeatureFlags::surfacedetail;
+    }
     if (material.affectedByShadows) {
         mask |= UniformsFeatureFlags::shadows;
     }
@@ -298,6 +301,9 @@ void PBRRenderPass::applyMaterialToLocals(const Material &material,
     locals.ambientColor = glm::vec4 {material.ambientColor, 0.0f};
     locals.diffuseColor = glm::vec4 {material.diffuseColor, 0.0f};
     locals.selfIllumColor = glm::vec4(material.selfIllumColor, 1.0f);
+    if (material.surfaceDetail) {
+        locals.surfaceParams.x = material.surfaceStrength;
+    }
     locals.uvJitterAmplitude = material.uvJitterAmplitude;
     locals.uvJitterSpeed = material.uvJitterSpeed;
     locals.uvJitterTime = material.uvJitterTime;

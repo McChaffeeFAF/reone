@@ -17,8 +17,11 @@
 
 #include "reone/graphics/mesh.h"
 
+#include <chrono>
+
 #include "reone/graphics/barycentricutil.h"
 #include "reone/graphics/statistic.h"
+#include "reone/graphics/surfacedetail.h"
 #include "reone/graphics/triangleutil.h"
 #include "reone/system/checkutil.h"
 #include "reone/system/threadutil.h"
@@ -112,7 +115,75 @@ void Mesh::deinit() {
     glDeleteVertexArrays(1, &_vaoId);
     glDeleteBuffers(1, &_iboId);
     glDeleteBuffers(1, &_vboId);
+    if (_tanVboId) {
+        glDeleteBuffers(1, &_tanVboId);
+        _tanVboId = 0;
+    }
     _inited = false;
+}
+
+bool Mesh::ensureTangentSpace() {
+    if (hasTangentSpace()) {
+        return true;
+    }
+    if (_tanSpaceUnavailable || !_inited) {
+        return false;
+    }
+    if (_vertexLayout.offNormals == -1 || _vertexLayout.offUV1 == -1 || _vertices.empty() || _faces.empty()) {
+        _tanSpaceUnavailable = true;
+        return false;
+    }
+    checkMainThread();
+    auto start = std::chrono::steady_clock::now();
+
+    std::vector<glm::vec3> positions;
+    std::vector<glm::vec3> normals;
+    std::vector<glm::vec2> uvs;
+    positions.reserve(_vertices.size());
+    normals.reserve(_vertices.size());
+    uvs.reserve(_vertices.size());
+    for (const auto &vertex : _vertices) {
+        positions.push_back(vertex.position);
+        normals.push_back(vertex.normal.value_or(glm::vec3(0.0f, 0.0f, 1.0f)));
+        uvs.push_back(vertex.uv1.value_or(glm::vec2(0.0f)));
+    }
+    std::vector<std::array<uint16_t, 3>> triangles;
+    triangles.reserve(_faces.size());
+    for (const auto &face : _faces) {
+        triangles.push_back(face.vertices);
+    }
+    auto frames = surfacedetail::computeTangentFrames(positions, normals, uvs, triangles);
+
+    // Same order as the MDX tangent space: bitangent, tangent, normal.
+    std::vector<float> data;
+    data.reserve(9 * _vertices.size());
+    for (size_t i = 0; i < _vertices.size(); ++i) {
+        glm::vec3 n = glm::length(normals[i]) > 1e-8f ? glm::normalize(normals[i]) : glm::vec3(0.0f, 0.0f, 1.0f);
+        for (const auto &v : {frames.bitangents[i], frames.tangents[i], n}) {
+            data.push_back(v.x);
+            data.push_back(v.y);
+            data.push_back(v.z);
+        }
+    }
+    glGenBuffers(1, &_tanVboId);
+    glBindVertexArray(_vaoId);
+    glBindBuffer(GL_ARRAY_BUFFER, _tanVboId);
+    glBufferData(GL_ARRAY_BUFFER, data.size() * sizeof(float), data.data(), GL_STATIC_DRAW);
+    constexpr GLsizei stride = 9 * sizeof(float);
+    glEnableVertexAttribArray(4);
+    glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void *>(0));
+    glEnableVertexAttribArray(5);
+    glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void *>(3 * sizeof(float)));
+    glEnableVertexAttribArray(6);
+    glVertexAttribPointer(6, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void *>(6 * sizeof(float)));
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    auto &stats = surfacedetail::tangentStats();
+    ++stats.meshes;
+    stats.vertices += static_cast<int64_t>(_vertices.size());
+    stats.micros += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+    return true;
 }
 
 void Mesh::draw(IStatistic &statistic) {

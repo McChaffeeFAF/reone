@@ -54,6 +54,7 @@ set(GRAPHICS_HEADERS
     ${GRAPHICS_INCLUDE_DIR}/modelnode.h
     ${GRAPHICS_INCLUDE_DIR}/options.h
     ${GRAPHICS_INCLUDE_DIR}/pbrtextures.h
+    ${GRAPHICS_INCLUDE_DIR}/surfacedetail.h
     ${GRAPHICS_INCLUDE_DIR}/pixelutil.h
     ${GRAPHICS_INCLUDE_DIR}/renderbuffer.h
     ${GRAPHICS_INCLUDE_DIR}/shader.h
@@ -93,6 +94,7 @@ set(GRAPHICS_SOURCES
     ${GRAPHICS_SOURCE_DIR}/framebuffer.cpp
     ${GRAPHICS_SOURCE_DIR}/gputimer.cpp
     ${GRAPHICS_SOURCE_DIR}/preset.cpp
+    ${GRAPHICS_SOURCE_DIR}/surfacedetail.cpp
     ${GRAPHICS_SOURCE_DIR}/grading.cpp
     ${GRAPHICS_SOURCE_DIR}/lipanimation.cpp
     ${GRAPHICS_SOURCE_DIR}/mesh.cpp

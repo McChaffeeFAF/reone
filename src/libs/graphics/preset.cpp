@@ -132,6 +132,9 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
         {"vignette", "CB_VIGNETTE", "Vignette", "lens effects: soft darkening of the corners", &GraphicsOptions::vignette, false},
         {"chromaticaberration", "CB_CHROMATIC", "Chromatic Aberration",
          "lens effects: a slight red/blue split toward the screen edges", &GraphicsOptions::chromaticAberration, false},
+        {"normalmaps", "CB_NORMALMAPS", "Surface Detail",
+         "surface detail: generated normal and material maps from the enhanced_textures folder (texgen); no effect while the folder is empty",
+         &GraphicsOptions::normalMaps, true},
     };
     return toggles;
 }
@@ -262,6 +265,10 @@ void setGraphicsOption(GraphicsOptions &options, const std::string &name, const 
             throw std::invalid_argument("gradeprofile is auto, neutral or a planet profile, got '" + value + "'");
         }
         options.gradingOverride = value;
+    } else if (name == "normalmapstrength") {
+        options.normalMapStrength = parseFloat(value, 0.0f, 1.0f);
+    } else if (name == "normalmaptest") {
+        options.normalMapTest = parseBool(value);
     } else if (name == "bloomintensity") {
         options.bloomIntensity = parseFloat(value, 0.0f, 4.0f);
     } else {
@@ -294,6 +301,8 @@ std::string graphicsOptionsJson(const GraphicsOptions &options) {
         << ",\"sharpenamount\":" << options.sharpenAmount;
     out << ",\"tonemapop\":\"" << toneMapOperatorName(options.tonemapOperator) << "\"";
     out << ",\"gradeprofile\":\"" << options.gradingOverride << "\"";
+    out << ",\"normalmapstrength\":" << options.normalMapStrength
+        << ",\"normalmaptest\":" << (options.normalMapTest ? 1 : 0);
     for (const auto &toggle : graphicsFeatureToggles()) {
         out << ",\"" << toggle.name << "\":" << (options.*toggle.field ? 1 : 0);
     }

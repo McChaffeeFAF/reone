@@ -124,6 +124,19 @@ struct GraphicsOptions {
     bool filmGrain {false};
     bool vignette {false};
     bool chromaticAberration {false};
+    // Tier 4 (eval/spec/graphics_preset.md, "Tier 4: surface detail").
+    /**
+     * Surface detail: generated normal and material maps (<texture>_n.tga,
+     * <texture>_m.tga) from normalMapFolder, on meshes without a game bump
+     * map. Nothing changes while the folder is empty.
+     */
+    bool normalMaps {false};
+    /** How far the generated normal and material maps act, 0 to 1. */
+    float normalMapStrength {1.0f};
+    /** The override folder; empty is enhanced_textures beside the executable. */
+    std::string normalMapFolder;
+    /** Development: procedural test patterns instead of the folder (not final quality). */
+    bool normalMapTest {false};
     /** Presentation state, set by the game each frame: focus distance (m) and blur amount (0-1). */
     float dofFocus {0.0f};
     float dofAmount {0.0f};

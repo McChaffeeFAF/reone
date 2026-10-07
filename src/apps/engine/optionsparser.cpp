@@ -133,6 +133,9 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("gtao", value<bool>()->default_value(options->graphics.gtao), "enable ground-truth ambient occlusion")       //
         ("tonemap-op", value<std::string>()->default_value("aces"), "tone-mapping curve with --tonemap: aces or agx") //
         ("sharpen-amount", value<float>()->default_value(options->graphics.sharpenAmount), "image sharpening amount") //
+        ("normalmap-strength", value<float>()->default_value(options->graphics.normalMapStrength), "surface detail strength, 0 to 1") //
+        ("normalmap-folder", value<std::string>()->default_value(""), "surface detail: folder of generated <texture>_n.tga / _m.tga maps; default enhanced_textures beside the executable") //
+        ("normalmap-test", value<bool>()->default_value(false), "surface detail: procedural test patterns instead of the folder (development)") //
         ("texquality", value<int>()->default_value(static_cast<int>(options->graphics.textureQuality)), "texture quality")      //
         ("shadowres", value<int>()->default_value(glm::log2(options->graphics.shadowResolution) - 10), "shadow map resolution, 1 << (10 + n): 1 is 2048 (default), 2 is 4096") //
         ("anisofilter", value<int>()->default_value(options->graphics.anisotropicFiltering), "anisotropic filtering, log2: 0 off, 2 is 4x (default), 4 is 16x") //
@@ -212,6 +215,9 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.softShadows = vars["softshadows"].as<bool>();
     options->graphics.gtao = vars["gtao"].as<bool>();
     options->graphics.sharpenAmount = vars["sharpen-amount"].as<float>();
+    options->graphics.normalMapStrength = vars["normalmap-strength"].as<float>();
+    options->graphics.normalMapFolder = vars["normalmap-folder"].as<std::string>();
+    options->graphics.normalMapTest = vars["normalmap-test"].as<bool>();
     for (const auto &toggle : graphicsFeatureToggles()) {
         options->graphics.*toggle.field = vars[toggle.name].as<bool>();
     }
@@ -249,6 +255,10 @@ std::unique_ptr<Options> OptionsParser::parse() {
     if (!std::isfinite(options->graphics.bloomIntensity) || options->graphics.bloomIntensity < 0.0f ||
         !std::isfinite(options->graphics.sharpenAmount) || options->graphics.sharpenAmount < 0.0f) {
         throw std::invalid_argument("bloom-intensity and sharpen-amount must be finite and not negative");
+    }
+    if (!std::isfinite(options->graphics.normalMapStrength) || options->graphics.normalMapStrength < 0.0f ||
+        options->graphics.normalMapStrength > 1.0f) {
+        throw std::invalid_argument("normalmap-strength must be between 0 and 1");
     }
     options->graphics.guiScale = positiveFiniteScale(vars, "guiscale");
     options->graphics.guiTextScale = positiveFiniteScale(vars, "guitextscale");

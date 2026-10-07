@@ -20,6 +20,8 @@
 #include "reone/system/frameperf.h"
 #include "reone/system/renderdiag.h"
 
+#include <chrono>
+
 #include "reone/graphics/format/curreader.h"
 #include "reone/graphics/format/tgareader.h"
 #include "reone/graphics/format/tpcreader.h"
@@ -44,6 +46,8 @@ void Textures::init() {
 
 void Textures::clear() {
     _cache.clear();
+    _surfaceCache.clear();
+    ++_surfaceGeneration;
 }
 
 std::shared_ptr<Texture> Textures::get(const std::string &resRef, TextureUsage usage) {
@@ -119,6 +123,108 @@ std::shared_ptr<Texture> Textures::doGet(const std::string &resRef, TextureUsage
     }
 
     return texture;
+}
+
+ITextures::SurfaceDetailState Textures::surfaceDetail() {
+    if (_options.normalMaps != _surfaceEnabled ||
+        _options.normalMapTest != _surfaceTest ||
+        _options.normalMapFolder != _surfaceFolder) {
+        _surfaceEnabled = _options.normalMaps;
+        _surfaceTest = _options.normalMapTest;
+        _surfaceFolder = _options.normalMapFolder;
+        _surfaceCache.clear();
+        _surfaceFound = 0;
+        _surfaceMissing = 0;
+        _surfaceMissingSample.clear();
+        _surfaceRejected = 0;
+        _surfaceLoadMicros = 0;
+        ++_surfaceGeneration;
+    }
+    SurfaceDetailState state;
+    state.generation = _surfaceGeneration;
+    state.enabled = _surfaceEnabled;
+    state.strength = glm::clamp(_options.normalMapStrength, 0.0f, 1.0f);
+    return state;
+}
+
+std::shared_ptr<Texture> Textures::getSurfaceMap(const std::string &texture, surfacedetail::MapKind kind) {
+    if (!surfaceDetail().enabled || texture.empty()) {
+        return nullptr;
+    }
+    auto key = surfacedetail::mapFileName(texture, kind);
+    auto it = _surfaceCache.find(key);
+    if (it != _surfaceCache.end()) {
+        return it->second;
+    }
+    auto start = std::chrono::steady_clock::now();
+    auto map = loadSurfaceMap(texture, kind);
+    _surfaceLoadMicros += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+    _surfaceCache.insert({key, map});
+    return map;
+}
+
+std::shared_ptr<Texture> Textures::loadSurfaceMap(const std::string &texture, surfacedetail::MapKind kind) {
+    auto name = surfacedetail::mapFileName(texture, kind);
+    std::shared_ptr<Texture> map;
+    if (_surfaceTest) {
+        static constexpr int kTestMapSize = 256;
+        auto rgba = kind == surfacedetail::MapKind::Normal
+                        ? surfacedetail::proceduralNormalMap(texture, kTestMapSize)
+                        : surfacedetail::proceduralMaterialMap(texture, kTestMapSize);
+        auto pixels = std::make_shared<ByteBuffer>(rgba.begin(), rgba.end());
+        map = std::make_shared<Texture>(name, TextureType::TwoDim, getTextureProperties(TextureUsage::BumpMap));
+        map->setPixels(kTestMapSize, kTestMapSize, PixelFormat::RGBA8, Texture::Layer {std::move(pixels)});
+    } else {
+        // Only ever read: the folder is the player's own, outside the game install.
+        auto found = surfacedetail::findMapFile(_surfaceFolder, texture, kind);
+        if (!found) {
+            ++_surfaceMissing;
+            if (_surfaceMissingSample.size() < 8) {
+                _surfaceMissingSample.push_back(name);
+            }
+            return nullptr;
+        }
+        const auto &path = *found;
+        try {
+            std::ifstream file(path, std::ios::binary);
+            ByteBuffer bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+            auto stream = MemoryInputStream(bytes);
+            auto reader = TgaReader(stream, name, TextureUsage::BumpMap);
+            reader.load();
+            map = reader.texture();
+        } catch (const std::exception &ex) {
+            warn("Surface map not loaded: " + path.string() + ": " + ex.what(), LogChannel::Graphics);
+            map = nullptr;
+        }
+        if (!map || !map->is2D() || map->isGrayscale()) {
+            // A height map or a cube map is not a tangent-space map: the
+            // surface keeps its plain normal.
+            ++_surfaceRejected;
+            return nullptr;
+        }
+    }
+    map->setAnisotropy(std::max(1.0f, exp2f(static_cast<float>(_options.anisotropicFiltering))));
+    map->init();
+    ++_surfaceFound;
+    return map;
+}
+
+std::string Textures::surfaceDetailJson() {
+    auto state = surfaceDetail();
+    const auto &tangents = surfacedetail::tangentStats();
+    std::string folder = _surfaceFolder;
+    boost::replace_all(folder, "\\", "/");
+    boost::replace_all(folder, "\"", "'");
+    std::string sample;
+    for (const auto &name : _surfaceMissingSample) {
+        sample += (sample.empty() ? "\"" : ",\"") + name + "\"";
+    }
+    return str(boost::format("{\"enabled\":%d,\"test\":%d,\"strength\":%g,\"folder\":\"%s\",\"generation\":%d,"
+                             "\"found\":%d,\"missing\":%d,\"rejected\":%d,\"load_ms\":%.3f,"
+                             "\"tangent_meshes\":%d,\"tangent_vertices\":%d,\"tangent_ms\":%.3f,\"missing_sample\":[%s]}") %
+               (state.enabled ? 1 : 0) % (_surfaceTest ? 1 : 0) % state.strength % folder % state.generation %
+               _surfaceFound % _surfaceMissing % _surfaceRejected % (_surfaceLoadMicros / 1000.0) %
+               tangents.meshes % tangents.vertices % (tangents.micros / 1000.0) % sample);
 }
 
 void Textures::applyAnisotropy() {

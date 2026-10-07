@@ -54,6 +54,8 @@ struct UniformsFeatureFlags {
     static constexpr int envmapcube = 1 << 13;
     static constexpr int staticobj = 1 << 14;
     static constexpr int objectlights = 1 << 15;
+    static constexpr int surfacedetail = 1 << 16; /**< the normal map is a generated one (Tier 4) */
+    static constexpr int materialmap = 1 << 17;   /**< a generated material map is bound (Tier 4) */
 };
 
 struct alignas(16) GlobalUniformsLight {
@@ -133,6 +135,8 @@ struct LocalUniforms {
     float uvJitterTime;
     GlobalUniformsLight objectLights[kMaxObjectLights]; /**< lights chosen for this object (FEATURE_OBJECTLIGHTS) */
     int numObjectLights;
+    int padding1[3];
+    glm::vec4 surfaceParams; /**< x: surface-detail strength (0-1); yzw unused */
 
     LocalUniforms() {
         reset();
@@ -158,6 +162,8 @@ struct LocalUniforms {
             light = GlobalUniformsLight();
         }
         numObjectLights = 0;
+        padding1[0] = padding1[1] = padding1[2] = 0;
+        surfaceParams = glm::vec4(0.0f);
     }
 };
 
@@ -165,6 +171,7 @@ struct LocalUniforms {
 static_assert(offsetof(LocalUniforms, uvJitterAmplitude) == 260, "Locals layout");
 static_assert(offsetof(LocalUniforms, objectLights) == 272, "Locals layout");
 static_assert(offsetof(LocalUniforms, numObjectLights) == 416, "Locals layout");
+static_assert(offsetof(LocalUniforms, surfaceParams) == 432, "Locals layout");
 
 struct BoneUniforms {
     glm::mat4 bones[kMaxBones] {glm::mat4(1.0f)};

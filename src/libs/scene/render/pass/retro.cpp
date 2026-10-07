@@ -130,6 +130,12 @@ int RetroRenderPass::materialFeatureMask(const Material &material) const {
     if (material.objectLighting) {
         mask |= UniformsFeatureFlags::objectlights;
     }
+    if (material.surfaceDetail) {
+        mask |= UniformsFeatureFlags::surfacedetail;
+        if (textures.count(TextureUnits::materialMap) > 0) {
+            mask |= UniformsFeatureFlags::materialmap;
+        }
+    }
     if (material.affectedByShadows) {
         mask |= UniformsFeatureFlags::shadows;
     }
@@ -305,6 +311,9 @@ void RetroRenderPass::applyMaterialToLocals(const Material &material,
     locals.uvJitterAmplitude = material.uvJitterAmplitude;
     locals.uvJitterSpeed = material.uvJitterSpeed;
     locals.uvJitterTime = material.uvJitterTime;
+    if (material.surfaceDetail) {
+        locals.surfaceParams.x = material.surfaceStrength;
+    }
     if (material.objectLighting) {
         locals.numObjectLights = material.numObjectLights;
         for (int i = 0; i < material.numObjectLights; ++i) {

@@ -29,7 +29,8 @@ namespace graphics {
  * Retail is the default look and the defaults of GraphicsOptions. Enhanced
  * turns on the opt-in features: bloom, SMAA (over FXAA), soft shadows (PCSS),
  * GTAO, ACES tone mapping, eye adaptation, soft particles, reflections,
- * lightsaber glow and conversation depth of field, and keeps sharpening as it is. Neither touches the shadow-map
+ * lightsaber glow, conversation depth of field and surface detail (normal maps,
+ * which need a texgen folder to show anything), and keeps sharpening as it is. Neither touches the shadow-map
  * resolution (4096 maps are a separate opt-in for their VRAM), anisotropic
  * filtering, pbr, ssao or ssr, nor anything outside rendering
  * (eval/spec/graphics_preset.md).
@@ -82,7 +83,8 @@ std::string antiAliasingName(AntiAliasing mode);
 /**
  * Set one rendering option by name, as the `gfx` console command and tests
  * do: preset, bloom, aa, fxaa, smaa, taa, softshadows, shadowres, gtao,
- * anisotropy, sharpen, sharpenamount, bloomintensity. Throws
+ * anisotropy, sharpen, sharpenamount, bloomintensity, normalmapstrength (0-1),
+ * normalmaptest (procedural test maps) and every toggle row. Throws
  * std::invalid_argument on an unknown name or a bad value.
  */
 void setGraphicsOption(GraphicsOptions &options, const std::string &name, const std::string &value);

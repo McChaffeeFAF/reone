@@ -285,6 +285,9 @@ void MeshSceneNode::render(IRenderPass &pass) {
             material.textures.insert({TextureUnits::normalMap, *_nodeTextures.bumpmap});
         }
     }
+    if (material.type == MaterialType::OpaqueModel && !_modelNode.isSaberMesh()) {
+        applySurfaceDetail(*mesh->mesh, material);
+    }
     material.uv = glm::mat3x4(
         glm::vec4(1.0f, 0.0f, 0.0f, 0.0f),
         glm::vec4(0.0f, 1.0f, 0.0f, 0.0f),
@@ -356,6 +359,37 @@ void MeshSceneNode::render(IRenderPass &pass) {
     } else {
         pass.draw(*mesh->mesh, material, _absTransform, _absTransformInv);
     }
+}
+
+void MeshSceneNode::applySurfaceDetail(Mesh &mesh, Material &material) {
+    auto state = _resourceSvc.textures.surfaceDetail();
+    if (!state.enabled || state.strength <= 0.0f) {
+        return;
+    }
+    if (_surfaceMaps.generation != state.generation || _surfaceMaps.diffuse != _nodeTextures.diffuse) {
+        _surfaceMaps.generation = state.generation;
+        _surfaceMaps.diffuse = _nodeTextures.diffuse;
+        const auto &name = _nodeTextures.diffuse->name();
+        _surfaceMaps.normal = _resourceSvc.textures.getSurfaceMap(name, surfacedetail::MapKind::Normal);
+        _surfaceMaps.material = _resourceSvc.textures.getSurfaceMap(name, surfacedetail::MapKind::Material);
+    }
+    // The game's own bump map wins: such a surface keeps its retail look.
+    auto source = surfacedetail::chooseNormalSource(true, _nodeTextures.bumpmap != nullptr, _surfaceMaps.normal != nullptr);
+    if (source == surfacedetail::NormalSource::Game) {
+        return;
+    }
+    bool normalMap = source == surfacedetail::NormalSource::Generated && mesh.ensureTangentSpace();
+    if (!normalMap && !_surfaceMaps.material) {
+        return;
+    }
+    if (normalMap) {
+        material.textures.insert({TextureUnits::normalMap, *_surfaceMaps.normal});
+    }
+    if (_surfaceMaps.material) {
+        material.textures.insert({TextureUnits::materialMap, *_surfaceMaps.material});
+    }
+    material.surfaceDetail = true;
+    material.surfaceStrength = state.strength;
 }
 
 // Lightsaber trails: four presentation frames of history.

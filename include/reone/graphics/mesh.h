@@ -259,6 +259,17 @@ public:
     const std::vector<Face> &faces() const { return _faces; }
     const AABB &aabb() const { return _aabb; }
 
+    /**
+     * Surface detail (Tier 4): make sure the mesh has per-vertex tangent
+     * frames (vertex attributes 4-6, as the MDX tangent space). A mesh that
+     * has its own keeps them; otherwise they are computed once from the
+     * normals and first UVs into a second vertex buffer and kept with the
+     * mesh. False when the mesh has no normals or UVs to build them from.
+     * Main thread, after init().
+     */
+    bool ensureTangentSpace();
+    bool hasTangentSpace() const { return _vertexLayout.offTanSpace != -1 || _tanVboId != 0; }
+
 private:
     VertexLayout _vertexLayout;
     std::vector<Face> _faces;
@@ -274,6 +285,8 @@ private:
     uint32_t _vboId {0};
     uint32_t _iboId {0};
     uint32_t _vaoId {0};
+    uint32_t _tanVboId {0}; /**< generated tangent frames (ensureTangentSpace) */
+    bool _tanSpaceUnavailable {false};
 
     // END OpenGL
 
