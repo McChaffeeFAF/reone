@@ -1254,6 +1254,16 @@ void Object::removeEffect(const std::shared_ptr<Effect> &effect) {
 
 namespace {
 
+// A dynamic_cast to LinkEffectsEffect costs a type-name comparison per effect
+// for every effect that is not a link, and the effect lists are scanned many
+// times a tick. Only an effect typed LinkEffects can be one.
+std::shared_ptr<LinkEffectsEffect> asLink(const std::shared_ptr<Effect> &effect) {
+    if (!effect || effect->type() != EffectType::LinkEffects) {
+        return nullptr;
+    }
+    return std::dynamic_pointer_cast<LinkEffectsEffect>(effect);
+}
+
 void collectLinkChildren(
     const EffectInstance &link,
     const std::shared_ptr<Effect> &effect,
@@ -1294,7 +1304,7 @@ std::vector<const EffectInstance *> Object::flatEffects() const {
     result.reserve(_effects.size());
     size_t links = 0;
     for (const EffectInstance &applied : _effects) {
-        auto link = std::dynamic_pointer_cast<LinkEffectsEffect>(applied.effect);
+        auto link = asLink(applied.effect);
         if (!link) {
             result.push_back(&applied);
             continue;
@@ -1320,14 +1330,23 @@ std::vector<const EffectInstance *> Object::flatEffects() const {
 }
 
 bool Object::hasEffect(EffectType type) const {
+    if (_effects.empty()) {
+        return false; // most creatures: and this is asked a few dozen times a tick
+    }
     return std::any_of(
         _effects.begin(),
         _effects.end(),
         [type](const EffectInstance &applied) {
+            // Settle the cheap type question first: only an effect of the type
+            // asked for, or a link that may carry it, can answer yes.
+            const EffectType appliedType = applied.type();
+            if (appliedType != type && appliedType != EffectType::LinkEffects) {
+                return false;
+            }
             if (!applied.hasLiveRuntimeSource()) {
                 return false;
             }
-            if (applied.type() == type) {
+            if (appliedType == type) {
                 return true;
             }
             // A linked effect carries its children's types (a linked stun
