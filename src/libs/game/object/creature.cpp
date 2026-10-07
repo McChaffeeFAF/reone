@@ -1701,17 +1701,22 @@ int Creature::getSkillValue(SkillType skill) const {
     if (value < 0) {
         return value; // unusable untrained: effects do not make it usable
     }
-    int modifier = 0;
-    forEachLiveEffect<SkillIncreaseEffect>(effects(), [&](const SkillIncreaseEffect &effect) {
-        if (effect.skill() == skill) {
-            modifier += effect.value();
+    // One spell's effects do not add up with themselves; different sources do.
+    EffectModifierReducer reducer;
+    for (const EffectInstance *appliedPtr : flatEffects()) {
+        const EffectInstance &applied = *appliedPtr;
+        if (!applied.hasLiveRuntimeSource() ||
+            applied.integerParameter(0, -1) != static_cast<int>(skill)) {
+            continue;
         }
-    });
-    forEachLiveEffect<SkillDecreaseEffect>(effects(), [&](const SkillDecreaseEffect &effect) {
-        if (effect.skill() == skill) {
-            modifier -= effect.value();
+        if (applied.type() == EffectType::SkillIncrease) {
+            reducer.addIncrease(getEffectSourceKey(applied), 0, applied.integerParameter(1));
+        } else if (applied.type() == EffectType::SkillDecrease) {
+            reducer.addDecrease(getEffectSourceKey(applied), 0, applied.integerParameter(1));
         }
-    });
+    }
+    constexpr int kUncapped = std::numeric_limits<int>::max() / 2;
+    int modifier = reducer.totalIncrease(kUncapped) - reducer.totalDecrease(kUncapped);
     return std::max(0, value + modifier);
 }
 
@@ -3752,6 +3757,7 @@ int Creature::getDefense(const Creature *attacker, int damageFlags) const {
 
     std::array<int, kACBonusTypeCount> modifierBonuses {};
     std::array<int, kACBonusTypeCount> modifierPenalties {};
+    EffectModifierReducer dodgeEffects;
 
     for (const EffectInstance *appliedPtr : flatEffects()) {
         const EffectInstance &applied = *appliedPtr;
@@ -3765,26 +3771,37 @@ int Creature::getDefense(const Creature *attacker, int damageFlags) const {
         case EffectType::ACIncrease: {
             int effectDamageType = applied.integerParameter(5, kAllDamageTypeFlags);
             if (damageTypeMatches(effectDamageType, damageFlags)) {
-                addDefenseModifier(
-                    applied.integerParameter(1),
-                    static_cast<ACBonus>(applied.integerParameter(0)),
-                    modifierBonuses);
+                auto bonusType = static_cast<ACBonus>(applied.integerParameter(0));
+                if (bonusType == ACBonus::Dodge) {
+                    // The one AC type that adds up: but not one spell with itself.
+                    dodgeEffects.addIncrease(getEffectSourceKey(applied), 0, applied.integerParameter(1));
+                } else {
+                    addDefenseModifier(applied.integerParameter(1), bonusType, modifierBonuses);
+                }
             }
             break;
         }
         case EffectType::ACDecrease: {
             int effectDamageType = applied.integerParameter(5, kAllDamageTypeFlags);
             if (damageTypeMatches(effectDamageType, damageFlags)) {
-                addDefenseModifier(
-                    applied.integerParameter(1),
-                    static_cast<ACBonus>(applied.integerParameter(0)),
-                    modifierPenalties);
+                auto bonusType = static_cast<ACBonus>(applied.integerParameter(0));
+                if (bonusType == ACBonus::Dodge) {
+                    dodgeEffects.addDecrease(getEffectSourceKey(applied), 0, applied.integerParameter(1));
+                } else {
+                    addDefenseModifier(applied.integerParameter(1), bonusType, modifierPenalties);
+                }
             }
             break;
         }
         default:
             break;
         }
+    }
+    {
+        constexpr int kUncapped = std::numeric_limits<int>::max() / 2;
+        auto dodge = static_cast<int>(ACBonus::Dodge);
+        modifierBonuses[dodge] += dodgeEffects.totalIncrease(kUncapped);
+        modifierPenalties[dodge] += dodgeEffects.totalDecrease(kUncapped);
     }
     if (isEntangled()) {
         // EffectEntangle: -4 AC.
@@ -3892,7 +3909,9 @@ int Creature::getDefense() const {
 }
 
 int Creature::getSavingThrow(int savingThrow, SavingThrowType savingThrowType) const {
-    int modifier = 0;
+    // Effects from one spell cast on this creature again do not add up; those
+    // of different spells, items and scripts do.
+    EffectModifierReducer effectModifiers;
     for (const EffectInstance *appliedPtr : flatEffects()) {
         const EffectInstance &applied = *appliedPtr;
         if (!applied.hasLiveRuntimeSource()) {
@@ -3905,7 +3924,8 @@ int Creature::getSavingThrow(int savingThrow, SavingThrowType savingThrowType) c
                     static_cast<SavingThrowType>(applied.integerParameter(2)),
                     savingThrow,
                     savingThrowType)) {
-                modifier += applied.integerParameter(0);
+                effectModifiers.addIncrease(
+                    getEffectSourceKey(applied), applied.integerParameter(1), applied.integerParameter(0));
             }
             break;
         }
@@ -3915,7 +3935,8 @@ int Creature::getSavingThrow(int savingThrow, SavingThrowType savingThrowType) c
                     static_cast<SavingThrowType>(applied.integerParameter(2)),
                     savingThrow,
                     savingThrowType)) {
-                modifier -= applied.integerParameter(0);
+                effectModifiers.addDecrease(
+                    getEffectSourceKey(applied), applied.integerParameter(1), applied.integerParameter(0));
             }
             break;
         }
@@ -3923,6 +3944,8 @@ int Creature::getSavingThrow(int savingThrow, SavingThrowType savingThrowType) c
             break;
         }
     }
+    constexpr int kUncapped = std::numeric_limits<int>::max() / 2;
+    int modifier = effectModifiers.totalIncrease(kUncapped) - effectModifiers.totalDecrease(kUncapped);
 
     for (const auto &[slot, item] : _equipment) {
         if (!item || !equippedItemPropertiesAreActive(slot)) {
