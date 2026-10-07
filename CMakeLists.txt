@@ -35,6 +35,7 @@ option(ENABLE_ASAN "enable address sanitizer" OFF)
 option(REONE_ASAN "build with AddressSanitizer (GCC/Clang)" OFF)
 option(REONE_UBSAN "build with UndefinedBehaviorSanitizer (GCC/Clang)" OFF)
 option(REONE_TSAN "build with ThreadSanitizer (GCC/Clang; exclusive with REONE_ASAN)" OFF)
+option(REONE_BENCH "build the simulation benchmarks (bench/, opt-in)" OFF)
 option(REONE_FUZZ "build libFuzzer targets for the file-format readers (Clang only; see fuzz/)" OFF)
 
 # END Options
@@ -201,6 +202,10 @@ endif()
 
 if(REONE_FUZZ)
     add_subdirectory(fuzz) # libFuzzer targets
+endif()
+
+if(REONE_BENCH)
+    add_subdirectory(bench) # simulation benchmarks
 endif()
 
 # END Applications
