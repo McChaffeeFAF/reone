@@ -2416,6 +2416,64 @@ TEST_F(CoopHostileTest, a_rejoin_with_the_players_token_replaces_the_old_connect
     EXPECT_TRUE(clientStatus("Alice").at("trusted").as_bool());
 }
 
+// Review R1: a token proves who a player is, not that the host let them in.
+TEST_F(CoopHostileTest, a_pending_join_reconnecting_with_its_own_token_stays_pending) {
+    auto fake = std::make_unique<FakeHostTransport>();
+    _fake = fake.get();
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    config.build = "build-A";
+    config.k1 = {true, 1, 2, 3};
+    config.maxClients = 8;
+    config.askToJoin = true;
+    _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
+    _session->pollNetwork();
+    traskJoins();
+
+    uint64_t token = join(1, "Alice");
+    ASSERT_NE(0u, token);
+    net::SlotRequest slot;
+    say(1, slot);
+    exchange();
+    tick();
+    ASSERT_FALSE(_session->isPlayerControlled(_trask->id())) << "waiting for the host";
+    ASSERT_EQ(1u, _session->players().size());
+    ASSERT_TRUE(_session->players()[0].waiting);
+
+    // A second connection with the token from Alice's Welcome, before the first goes.
+    uint64_t again = join(2, "Alice", token);
+    EXPECT_EQ(token, again) << "the token still identifies Alice";
+    EXPECT_TRUE(_fake->wasClosedByHost(1));
+    say(2, slot);
+    exchange();
+    tick();
+    tick();
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id())) << "no companion without the host's Accept";
+    EXPECT_FALSE(clientStatus("Alice").at("trusted").as_bool());
+    if (auto assigned = lastSlot(2)) {
+        EXPECT_NE(net::SlotStatus::Assigned, assigned->status);
+        EXPECT_NE(net::SlotStatus::StandIn, assigned->status);
+    }
+    auto players = _session->players();
+    ASSERT_EQ(1u, players.size());
+    EXPECT_TRUE(players[0].waiting) << "the reconnect is asked about like any pending join";
+
+    ASSERT_TRUE(_session->answerJoin(players[0].clientId, true));
+    tick();
+    EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
+    ASSERT_TRUE(lastSlot(2));
+    EXPECT_EQ(_trask->id(), lastSlot(2)->creatureId);
+
+    // Once accepted, a reconnect with the token is trusted and keeps Trask.
+    EXPECT_EQ(token, join(3, "Alice", token));
+    EXPECT_TRUE(clientStatus("Alice").at("trusted").as_bool());
+    say(3, slot);
+    exchange();
+    tick();
+    ASSERT_TRUE(lastSlot(3));
+    EXPECT_EQ(_trask->id(), lastSlot(3)->creatureId);
+}
+
 TEST_F(CoopHostileTest, a_stolen_token_with_another_name_does_not_throw_the_owner_off) {
     traskJoins();
     uint64_t token = join(1, "Alice");

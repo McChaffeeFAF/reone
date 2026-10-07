@@ -285,6 +285,9 @@ void CoopSession::hostUpdateGuests() {
         if (client.approval == HostClient::Approval::Pending) {
             continue;
         }
+        if (!client.approved) {
+            hostMarkApproved(client); // accepted, or nobody to ask
+        }
         std::shared_ptr<Creature> existing = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
         if (client.guestId && (!existing || !existing->isRuntimeLive())) {
             _standInSource.erase(client.guestId);

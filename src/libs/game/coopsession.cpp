@@ -666,7 +666,7 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     // gets no say over that player's connection.
     std::string requestedName = sanitizeName(hello.playerName);
     auto token = hello.rejoinToken ? _rejoinTokens.find(hello.rejoinToken) : _rejoinTokens.end();
-    bool owner = token != _rejoinTokens.end() && baseName(token->second) == requestedName;
+    bool owner = token != _rejoinTokens.end() && baseName(token->second.name) == requestedName;
     if (owner) {
         std::vector<ConnectionId> stale;
         for (const auto &[connection, other] : _clients) {
@@ -676,7 +676,9 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         }
         for (auto connection : stale) {
             // Its token stays: the same player is taking the connection over.
-            _clients[connection].trusted = true;
+            // That carries no trust: a join still waiting for the host stays
+            // waiting on the new connection (the token's approved flag decides).
+            _clients[connection].replaced = true;
             _transport->close(connection, "replaced by the same player reconnecting");
             hostDropClient(connection, "replaced by the same player reconnecting");
         }
@@ -697,7 +699,7 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     // player is away: nobody else is given it, so they can still come back to it.
     auto heldForAbsentPlayer = [&](const std::string &name) {
         for (const auto &[issued, owned] : _rejoinTokens) {
-            if (owned != name || (owner && issued == hello.rejoinToken)) {
+            if (owned.name != name || (owner && issued == hello.rejoinToken)) {
                 continue;
             }
             bool here = std::any_of(_clients.begin(), _clients.end(), [&](const auto &entry) {
@@ -710,18 +712,20 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         return false;
     };
     client.name = requestedName;
-    if (owner && !nameTaken(token->second)) {
-        client.name = token->second; // the name the token was issued to, suffix and all
+    if (owner && !nameTaken(token->second.name)) {
+        client.name = token->second.name; // the name the token was issued to, suffix and all
     }
     // Names identify a player on rejoin, so two connected players never share one.
     for (int suffix = 2; nameTaken(client.name) || heldForAbsentPlayer(client.name); ++suffix) {
         client.name = requestedName + " (" + std::to_string(suffix) + ")";
     }
     client.welcomed = true;
-    if (owner && token->second == client.name) {
-        // The same player, back: same token, no Accept / Decline again.
+    if (owner && token->second.name == client.name) {
+        // The same player, back: same token. No Accept / Decline again, but
+        // only if the host let them in before; a pending join stays pending.
         client.rejoinToken = token->first;
-        client.trusted = true;
+        client.trusted = token->second.approved;
+        client.approved = client.trusted;
     } else {
         hostIssueRejoinToken(client);
     }
@@ -858,7 +862,7 @@ void CoopSession::hostIssueRejoinToken(HostClient &client) {
                 continue;
             }
             if (auto name = _rejoinTokens.find(oldest); name != _rejoinTokens.end()) {
-                _reservations.erase(name->second);
+                _reservations.erase(name->second.name);
                 _rejoinTokens.erase(name);
             }
             _rejoinTokenOrder.erase(it);
@@ -866,20 +870,32 @@ void CoopSession::hostIssueRejoinToken(HostClient &client) {
         }
     }
     if (_rejoinTokens.size() < kMaxRejoinTokens) {
-        _rejoinTokens[client.rejoinToken] = client.name;
+        _rejoinTokens[client.rejoinToken] = RejoinToken {client.name, false};
         _rejoinTokenOrder.push_back(client.rejoinToken);
     }
 }
 
+void CoopSession::hostMarkApproved(HostClient &client) {
+    client.approved = true;
+    if (auto token = _rejoinTokens.find(client.rejoinToken); token != _rejoinTokens.end() && token->second.name == client.name) {
+        token->second.approved = true;
+    }
+}
+
+bool CoopSession::hostApproved(const HostClient &client) const {
+    // With nobody to ask, everyone who is welcomed is in.
+    return client.approved || client.trusted || (!_config.askToJoin && !_approver);
+}
+
 void CoopSession::hostForgetRejoinToken(const HostClient &client) {
-    if (!client.rejoinToken || client.trusted) {
+    if (!client.rejoinToken || client.replaced) {
         return;
     }
     auto token = _rejoinTokens.find(client.rejoinToken);
-    if (token == _rejoinTokens.end()) {
+    if (token == _rejoinTokens.end() || token->second.approved) {
         return;
     }
-    _reservations.erase(token->second);
+    _reservations.erase(token->second.name);
     _rejoinTokens.erase(token);
     _rejoinTokenOrder.erase(std::remove(_rejoinTokenOrder.begin(), _rejoinTokenOrder.end(), client.rejoinToken), _rejoinTokenOrder.end());
 }
@@ -980,6 +996,7 @@ void CoopSession::hostUpdateSlots() {
                     declined = !_approver(request);
                     if (!choice && !declined) {
                         client.approval = HostClient::Approval::Accepted;
+                        hostMarkApproved(client);
                     }
                 } else if (_config.askToJoin && !client.trusted && client.approval != HostClient::Approval::Accepted) {
                     if (client.approval == HostClient::Approval::None) {
@@ -1011,6 +1028,7 @@ void CoopSession::hostUpdateSlots() {
                     client.slot.creatureId = choice->id();
                     client.slot.tag = choice->tag();
                     taken.insert(choice->id());
+                    hostMarkApproved(client);
                     if (client.trusted) {
                         _reservations.erase(client.name);
                     }
@@ -1039,6 +1057,9 @@ bool CoopSession::answerJoin(uint32_t clientId, bool accept) {
             continue;
         }
         client.approval = accept ? HostClient::Approval::Accepted : HostClient::Approval::Declined;
+        if (accept) {
+            hostMarkApproved(client);
+        }
         info("Co-op: the host " + std::string(accept ? "accepted " : "declined ") + client.name);
         if (_joinPromptClient == clientId) {
             _joinPromptClient = 0;
