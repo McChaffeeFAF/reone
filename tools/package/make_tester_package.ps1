@@ -39,6 +39,9 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $stage "shaderpack.erf"))
 Copy-Item (Join-Path $stage "shaderpack.erf") (Join-Path $Bin "shaderpack.erf") -Force
 Get-ChildItem $Bin -Filter "*.dll" | Where-Object { $_.Name -notmatch '^(gtest|gmock)' } | Copy-Item -Destination $stage
 
+# The NSS compiler and texgen are developer tools, never part of the player package.
+Get-ChildItem $stage -Recurse -File | Where-Object { $_.Name -match 'texgen|nsscomp' } | Remove-Item -Force
+
 # The Visual C++ runtime, app-local (Microsoft allows redistributing the
 # Redist folder's DLLs), so the tester needs no installer.
 $vsRoots = @("$env:ProgramFiles\Microsoft Visual Studio", "${env:ProgramFiles(x86)}\Microsoft Visual Studio")
