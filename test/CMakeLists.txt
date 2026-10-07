@@ -132,6 +132,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/pathfinder.cpp
     ${TESTS_SOURCE_DIR}/game/regeneration.cpp
     ${TESTS_SOURCE_DIR}/game/routines1.cpp
+    ${TESTS_SOURCE_DIR}/game/rulesaudit.cpp
     ${TESTS_SOURCE_DIR}/game/reputes.cpp
     ${TESTS_SOURCE_DIR}/game/rostermaterialization.cpp
     ${TESTS_SOURCE_DIR}/game/itemmenubacking.cpp
