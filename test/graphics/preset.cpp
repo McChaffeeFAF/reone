@@ -324,3 +324,12 @@ TEST(GraphicsTier3, lens_effects_are_separate_toggles_off_in_enhanced_and_need_n
     applyGraphicsPreset(enhanced, GraphicsPreset::Enhanced);
     EXPECT_FALSE(enhanced.lensFlares || enhanced.filmGrain || enhanced.vignette || enhanced.chromaticAberration);
 }
+
+TEST(GraphicsTier3, enhanced_turns_on_reflections) {
+    GraphicsOptions options;
+    applyGraphicsPreset(options, GraphicsPreset::Enhanced);
+    EXPECT_TRUE(options.reflections);
+    EXPECT_TRUE(scene::sceneDepthTextureNeeded(options));
+    applyGraphicsPreset(options, GraphicsPreset::Retail);
+    EXPECT_FALSE(options.reflections);
+}
