@@ -427,7 +427,10 @@ enum class CommandReject : uint8_t {
     StoreClosed = 26,           // Free Mode: no store open for this guest, or it does not trade that way
     NoOffer = 27,               // an answer or a result with no matching prompt
     GuestsCannotRace = 28,      // module minigames (swoop races, turrets) are the host's
-    NotYourTerminal = 29        // a reply pick with no terminal session handed to this player
+    NotYourTerminal = 29,       // a reply pick with no terminal session handed to this player
+    ClassLocked = 30,           // a level-up into a class the story or prestige unlock has not opened for this character
+    ClassAlignment = 31,        // a prestige class the character's alignment does not qualify for
+    ClassSlotsFull = 32         // a level-up into a new class with no class slot free
 };
 
 const char *commandRejectName(CommandReject reason);

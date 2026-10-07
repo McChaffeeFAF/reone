@@ -369,7 +369,7 @@ TEST(NetRoundTrip, non_finite_floats_are_rejected_wherever_they_appear) {
 }
 
 TEST(NetRoundTrip, command_result_for_every_reason) {
-    for (int reason = 0; reason <= static_cast<int>(CommandReject::NotYourTerminal); ++reason) {
+    for (int reason = 0; reason <= static_cast<int>(CommandReject::ClassSlotsFull); ++reason) {
         CommandResult r;
         r.seq = UINT32_MAX;
         r.accepted = reason == 0;
