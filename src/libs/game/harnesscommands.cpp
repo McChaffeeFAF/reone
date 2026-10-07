@@ -922,6 +922,30 @@ void Game::consoleUseHealItem(const ConsoleArgs &args) {
     _console.printLine("usehealitem " + item->tag() + " by " + leader->tag());
 }
 
+void Game::consoleUseDefensiveItem(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() != 1 || parsed.actor) {
+        throw std::runtime_error("Usage: usedefitem <item tag or template>");
+    }
+    auto leader = _party.getLeader();
+    // Same source and action as the action bar's defensive slot (stims,
+    // energy shields), used on the leader.
+    const auto defensive = _party.usableItemSpells(*leader, ItemAttributes::Kind::Defensive);
+    const std::string &which = parsed.positional[0];
+    auto it = std::find_if(defensive.begin(), defensive.end(), [&which](const auto &entry) {
+        return boost::iequals(entry.first->tag(), which) || boost::iequals(entry.first->blueprintResRef(), which);
+    });
+    if (it == defensive.end()) {
+        throw std::runtime_error("usedefitem: no defensive item " + which);
+    }
+    const auto &[item, spell] = *it;
+    auto action = newAction<CastSpellAtObjectAction>(spell, leader, std::optional<std::shared_ptr<Item>>(item));
+    action->setUserAction(true);
+    leader->addAction(std::move(action));
+    _console.printLine("usedefitem " + item->tag() + " by " + leader->tag());
+}
+
 void Game::consoleUseAttackItem(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
     parsed.requireKnown({});
