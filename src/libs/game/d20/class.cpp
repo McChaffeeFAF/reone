@@ -260,6 +260,9 @@ const SavingThrows &CreatureClass::getSavingThrows(int level) const {
 }
 
 int CreatureClass::getAttackBonus(int level) const {
+    if (level == 0) {
+        return 0; // a freshly added multiclass has no levels yet
+    }
     if (level < 1 || level > static_cast<int>(_attackBonuses.size())) {
         throw std::out_of_range(str(boost::format("Level out of range: %d/%d") % level % static_cast<int>(_attackBonuses.size())));
     }
