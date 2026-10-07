@@ -112,7 +112,7 @@ const std::vector<GraphicsFeatureToggle> &graphicsFeatureToggles() {
          &GraphicsOptions::ssgi, false},
         {"reflections", "CB_REFLECTIONS", "Reflections",
          "screen-space reflections on reflective surfaces, with a reflection probe captured on entering an area",
-         &GraphicsOptions::reflections, false},
+         &GraphicsOptions::reflections, true},
         {"grading", "CB_GRADING", "Planet Colour Grading",
          "per-planet colour grading: a small, neutral-leaning look per planet, picked by module",
          &GraphicsOptions::grading, false},
