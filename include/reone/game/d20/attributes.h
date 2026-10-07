@@ -88,6 +88,12 @@ public:
     int getAggregateAttackBonus() const;
     int getAggregateDefenseBonus() const;
     SavingThrows getAggregateSavingThrows() const;
+    /**
+     * ModifyFortitudeSavingThrowBase and its siblings: a script's change to the
+     * base saves, on top of what the classes grant. Saved games do not carry it.
+     * @param save 0 fortitude, 1 reflex, 2 will
+     */
+    void modifyBaseSavingThrow(int save, int delta);
     const std::vector<std::pair<CreatureClass *, int>> &classLevels() const {
         return _classLevels;
     }
@@ -153,6 +159,7 @@ public:
 
 private:
     std::vector<std::pair<CreatureClass *, int>> _classLevels;
+    SavingThrows _savingThrowAdjustments;
     std::map<Ability, int> _abilityScores;
     std::map<SkillType, int> _skillRanks;
     std::set<FeatType> _feats;

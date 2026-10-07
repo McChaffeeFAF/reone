@@ -68,6 +68,9 @@ public:
     bool isPartyInteract() const { return _partyInteract; }
     const std::string &getOnSpellCastAt() const { return _onSpellCastAt; }
     bool isLocked() const { return _locked; }
+    /** LightState: whether the placeable's light is switched on (GetPlaceableIllumination). */
+    bool isIlluminated() const { return _lightState != 0; }
+    void setIlluminated(bool illuminated) { _lightState = illuminated ? 1 : 0; }
     bool isKeyRequired() const { return _keyRequired; }
     bool isLockable() const { return _lockable; }
     /** The tag of the key that opens the lock. */
@@ -95,6 +98,9 @@ public:
     int appearance() const { return _appearance; }
     Faction faction() const { return _faction; }
     std::shared_ptr<scene::WalkmeshSceneNode> walkmesh() const { return _walkmesh; }
+
+    /** Records who locked or unlocked the object and runs its OnLock / OnUnlock script. */
+    void runLockScript(bool locked, uint32_t actor);
 
     void setLocked(bool locked) { _locked = locked; }
     void setHasInventory(bool hasInventory) { _hasInventory = hasInventory; }

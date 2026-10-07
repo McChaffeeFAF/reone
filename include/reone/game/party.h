@@ -187,6 +187,17 @@ public:
 
     const PersistedState &persistedState() const { return _persistedState; }
 
+    /** K2 companion influence, 0-100 (GetInfluence); 0 for an unset or unknown companion. */
+    int influence(int npc) const {
+        return npc >= 0 && npc < static_cast<int>(kMaxNpcCount) ? std::max(0, _persistedState.influence[npc]) : 0;
+    }
+    void setInfluence(int npc, int value) {
+        if (npc >= 0 && npc < static_cast<int>(kMaxNpcCount)) {
+            _persistedState.influence[npc] = std::clamp(value, 0, 100);
+        }
+    }
+    void setMapDisabled(bool disabled) { _persistedState.mapDisabled = disabled; }
+
     /** PT_ITEM_COMPONEN / PT_ITEM_CHEMICAL: the K2 crafting materials (the K2
         systems merge's workbench, eval/spec/k2_merge.md). */
     void setCraftingMaterials(uint32_t components, uint32_t chemicals) {

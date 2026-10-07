@@ -180,9 +180,8 @@ PatternMatch matchPattern(const std::string &pattern, const std::string &text) {
     PatternMatch result;
     for (const auto &seq : alternatives) {
         Matcher::Captures captures;
-        Matcher::Captures best;
         bool ok = matcher.run(seq, 0, 0, [&](size_t end) {
-            return end == lower.size();
+            return true; // anchored at the start only: text after the last piece is ignored
         }, &captures);
         if (ok) {
             result.matched = true;

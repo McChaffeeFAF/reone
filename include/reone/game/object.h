@@ -294,6 +294,24 @@ public:
 
     // END Combat
 
+    // Script-visible state
+    //
+    // Last lock and unlock (GetLastLocked / GetLastUnlocked): who locked or
+    // unlocked this object, kept after the OnLock / OnUnlock script has run.
+    uint32_t lastLockedBy() const { return _lastLockedBy; }
+    uint32_t lastUnlockedBy() const { return _lastUnlockedBy; }
+    void noteLockChange(bool locked, uint32_t actor) { (locked ? _lastLockedBy : _lastUnlockedBy) = actor; }
+
+    // Named integer settings scripts store on an object (SetHealTarget and the
+    // like). Kept for the Get routines that read them back; not saved.
+    int scriptSetting(const std::string &key, int fallback = 0) const {
+        auto found = _scriptSettings.find(key);
+        return found != _scriptSettings.end() ? found->second : fallback;
+    }
+    void setScriptSetting(const std::string &key, int value) { _scriptSettings[key] = value; }
+
+    // END Script-visible state
+
     // Local variables
 
     bool getLocalBoolean(int index) const;
@@ -432,6 +450,9 @@ protected:
 
     RuntimeObjectRef<Object> _lastHostileActor;
     RuntimeObjectRef<Object> _lastDamager;
+    uint32_t _lastLockedBy {script::kObjectInvalid};
+    uint32_t _lastUnlockedBy {script::kObjectInvalid};
+    std::map<std::string, int> _scriptSettings;
     std::optional<uint32_t> _savedLastDamagerId;
 
     // Local variables

@@ -1792,6 +1792,18 @@ bool Area::hasLineOfSight(const Creature &subject, const Object &object) const {
     return true;
 }
 
+bool Area::hasLineOfSightBetween(const glm::vec3 &from, const glm::vec3 &to, const Object *ignoreA, const Object *ignoreB) const {
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    Collision collision;
+    if (!sceneGraph.testLineOfSight(from, to, collision)) {
+        return true;
+    }
+    if (collision.user && (collision.user == ignoreA || collision.user == ignoreB)) {
+        return true;
+    }
+    return glm::distance2(from, to) < glm::distance2(from, collision.intersection);
+}
+
 Door *Area::closedDoorOnLineOfSight(const Creature &subject, const Object &object) const {
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
 

@@ -15,6 +15,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
+
 #include "reone/game/d20/attributes.h"
 
 #include "reone/game/d20/class.h"
@@ -218,7 +220,24 @@ SavingThrows CreatureAttributes::getAggregateSavingThrows() const {
         result.reflex += classThrows.reflex;
         result.will += classThrows.will;
     }
+    result.fortitude = std::max(0, result.fortitude + _savingThrowAdjustments.fortitude);
+    result.reflex = std::max(0, result.reflex + _savingThrowAdjustments.reflex);
+    result.will = std::max(0, result.will + _savingThrowAdjustments.will);
     return result;
+}
+
+void CreatureAttributes::modifyBaseSavingThrow(int save, int delta) {
+    switch (save) {
+    case 0:
+        _savingThrowAdjustments.fortitude += delta;
+        break;
+    case 1:
+        _savingThrowAdjustments.reflex += delta;
+        break;
+    default:
+        _savingThrowAdjustments.will += delta;
+        break;
+    }
 }
 
 bool CreatureAttributes::hasSkill(SkillType skill) const {

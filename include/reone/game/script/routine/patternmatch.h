@@ -29,7 +29,9 @@ namespace game {
  * `**` any run of characters (possibly none), `*w` one or more whitespace,
  * `*n` one or more digits, `*p` one or more punctuation, `*a` one or more
  * letters, `|` alternatives and `(` `)` blocks. Matching is case-insensitive
- * and covers the whole string. Each literal run, wildcard or block of the
+ * and anchored at the start of the text only: the documented example
+ * "**(bash|open|unlock)**(chest|door)" matches "open the door please", so
+ * text after the pattern's last piece is ignored. Each literal run, wildcard or block of the
  * pattern is one numbered substring, in pattern order, for GetMatchedSubstring.
  */
 struct PatternMatch {

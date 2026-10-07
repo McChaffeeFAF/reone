@@ -142,7 +142,8 @@ TEST_P(Tranche4Routines, patterns_match_wildcards_blocks_and_alternatives_ignori
     EXPECT_EQ(0, test("**(bash|open|unlock)**(chest|door)", "close the window"));
     EXPECT_EQ(1, test("FOO**", "foobar"));
     EXPECT_EQ(1, test("foo", "FOO"));
-    EXPECT_EQ(0, test("foo", "foobar")) << "the whole string must match";
+    EXPECT_EQ(1, test("foo", "foobar")) << "text after the last piece is ignored";
+    EXPECT_EQ(0, test("foo", "a foo")) << "anchored at the start";
     EXPECT_EQ(1, test("**", ""));
     EXPECT_EQ(1, test("hello*wworld", "hello \t world"));
     EXPECT_EQ(0, test("hello*wworld", "helloworld")) << "*w is one or more";
@@ -150,7 +151,8 @@ TEST_P(Tranche4Routines, patterns_match_wildcards_blocks_and_alternatives_ignori
     EXPECT_EQ(0, test("room *n", "room x"));
     EXPECT_EQ(1, test("wow*p", "wow!!"));
     EXPECT_EQ(1, test("*a", "abc"));
-    EXPECT_EQ(0, test("*a", "ab1"));
+    EXPECT_EQ(1, test("*a", "ab1")) << "one or more letters, the rest ignored";
+    EXPECT_EQ(0, test("*a", "1ab"));
     EXPECT_EQ(1, test("yes|no", "NO")) << "top-level alternatives";
 }
 
@@ -166,7 +168,7 @@ TEST_P(Tranche4Routines, matched_substrings_follow_the_pattern_pieces_of_the_lat
     EXPECT_EQ(3, call("GetMatchedSubstringsCount", {}).intValue);
     EXPECT_EQ("please ", call("GetMatchedSubstring", {i(0)}).strValue);
     EXPECT_EQ("open", call("GetMatchedSubstring", {i(1)}).strValue);
-    EXPECT_EQ(" it", call("GetMatchedSubstring", {i(2)}).strValue);
+    EXPECT_EQ(" it", call("GetMatchedSubstring", {i(2)}).strValue) << "the trailing ** takes the rest";
 
     call("TestStringAgainstPattern", {Variable::ofString("nothing"), Variable::ofString("else")});
     EXPECT_EQ(0, call("GetMatchedSubstringsCount", {}).intValue) << "a failed match leaves no substrings";

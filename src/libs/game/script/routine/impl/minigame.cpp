@@ -987,60 +987,64 @@ static Variable SWMG_GetSwoopUpgrade(const std::vector<Variable> &args, const Ro
     // Load
     auto nSlot = getInt(args, 0);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("SWMG_GetSwoopUpgrade");
+    // Execute: the upgrade the party carries in swoop slot 1-3 (0-based here:
+    // PT_SWOOP1-3); 0 for a slot out of range.
+    const auto &upgrades = ctx.game.party().persistedState().swoopUpgrades;
+    return Variable::ofInt(nSlot >= 0 && nSlot < static_cast<int>(upgrades.size()) ? static_cast<int>(upgrades[nSlot]) : 0);
 }
 
 static Variable SWMG_GetTrackPosition(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oFollower = getObject(args, 0, ctx);
+    auto oFollower = mgFollower(mgActor(args, 0, ctx));
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("SWMG_GetTrackPosition");
+    // Execute: where the follower's hook sits on its track; the origin without a follower.
+    return Variable::ofVector(oFollower ? glm::vec3(oFollower->hook[3]) : glm::vec3(0.0f));
 }
 
 static Variable SWMG_SetFollowerPosition(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto vPos = getVector(args, 0);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("SWMG_SetFollowerPosition");
+    // Execute: moves the player's follower to the offset (kept inside the tunnel,
+    // like SWMG_SetPlayerOffset) and answers the offset it ended on.
+    auto session = mgSession(ctx);
+    if (!session) {
+        return Variable::ofVector(glm::vec3(0.0f));
+    }
+    session->setPlayerOffset(vPos);
+    return Variable::ofVector(session->offset());
 }
 
 static Variable SWMG_DestroyMiniGameObject(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oObject = getObject(args, 0, ctx);
+    auto oObject = mgActor(args, 0, ctx);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("SWMG_DestroyMiniGameObject");
+    // Execute: takes the object out of play and out of the enemy / obstacle lists without running its OnDeath.
+    if (oObject) {
+        oObject->dead = true;
+        oObject->listed = false;
+    }
+    return Variable::ofNull();
 }
 
 static Variable SWMG_SetJumpSpeed(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto fSpeed = getFloat(args, 0);
-
-    // Transform
+    (void)fSpeed;
 
     // Execute
-    throw RoutineNotImplementedException("SWMG_SetJumpSpeed");
+    // intentionally stubbed: the swoop model has no vertical motion for a jump speed to drive
+    return Variable::ofNull();
 }
 
 static Variable SWMG_PlayerApplyForce(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto vForce = getVector(args, 0);
-
-    // Transform
+    (void)vForce;
 
     // Execute
-    throw RoutineNotImplementedException("SWMG_PlayerApplyForce");
+    // intentionally stubbed: the player moves along its track by steering only; there is no force model to push it
+    return Variable::ofNull();
 }
 
 

@@ -127,6 +127,159 @@ TRANCHE_3 = [
     "GetTransitionTarget", "SetAreaFogColor",
 ]
 
+# Missing before tranche 4 (the routines tranche 4 settled, one way or the other).
+BEFORE_4 = {"K1": 80, "K2": 145}
+
+TRANCHE_4 = [
+    "AddBonusForcePoints",
+    "AddJournalWorldEntry",
+    "AddJournalWorldEntryStrref",
+    "AdjustCreatureAttributes",
+    "AdjustCreatureSkills",
+    "ChangeObjectAppearance",
+    "CreatureFlourishWeapon",
+    "CutsceneMove",
+    "DeleteJournalWorldAllEntries",
+    "DeleteJournalWorldEntry",
+    "DeleteJournalWorldEntryStrref",
+    "DetonateMine",
+    "DisableMap",
+    "DisplayDatapad",
+    "DisplayMessageBox",
+    "DoPlaceableObjectAction",
+    "EnableRain",
+    "EnableRendering",
+    "EventActivateItem",
+    "EventConversation",
+    "ExploreAreaForPlayer",
+    "ExportAllCharacters",
+    "FloatingTextStrRefOnCreature",
+    "FloatingTextStringOnCreature",
+    "ForceHeartbeat",
+    "GetAreaOfEffectCreator",
+    "GetBonusForcePoints",
+    "GetButtonMashCheck",
+    "GetCasterLevel",
+    "GetChemicalPieceValue",
+    "GetChemicals",
+    "GetCombatActionsPending",
+    "GetEncounterSpawnsCurrent",
+    "GetEncounterSpawnsMax",
+    "GetFactionBestAC",
+    "GetFactionGold",
+    "GetFactionLeader",
+    "GetFactionLeastDamagedMember",
+    "GetFactionMostDamagedMember",
+    "GetFactionMostFrequentClass",
+    "GetFactionStrongestMember",
+    "GetFactionWeakestMember",
+    "GetFactionWorstAC",
+    "GetFirstAttacker",
+    "GetGoingToBeAttackedBy",
+    "GetGoldPieceValue",
+    "GetHasFeatEffect",
+    "GetHasInventory",
+    "GetHealTarget",
+    "GetInfluence",
+    "GetIsPartyLeader",
+    "GetIsPlaceableObjectActionPossible",
+    "GetIsPlayerMadeCharacter",
+    "GetIsWeaponEffective",
+    "GetIsXBox",
+    "GetItemACValue",
+    "GetItemComponent",
+    "GetItemComponentPieceValue",
+    "GetItemHasItemProperty",
+    "GetLastAssociateCommand",
+    "GetLastAttackMode",
+    "GetLastAttackType",
+    "GetLastConversation",
+    "GetLastForfeitViolation",
+    "GetLastItemEquipped",
+    "GetLastLocked",
+    "GetLastUnlocked",
+    "GetLastWeaponUsed",
+    "GetMatchedSubstring",
+    "GetMatchedSubstringsCount",
+    "GetMetaMagicFeat",
+    "GetMovementRate",
+    "GetNextAttacker",
+    "GetObjectHeard",
+    "GetObjectPersonalSpace",
+    "GetOwnerDemolitionsSkill",
+    "GetPCLevellingUp",
+    "GetPlaceableIllumination",
+    "GetRacialSubType",
+    "GetRandomDestination",
+    "GetSkillRankBase",
+    "GetSpellCastItem",
+    "GetStartingLocation",
+    "GetStrRefSoundDuration",
+    "GrantFeat",
+    "GrantSpell",
+    "HasLineOfSight",
+    "InsertString",
+    "IntToHexString",
+    "IsInTotalDefense",
+    "IsMeditating",
+    "IsRunning",
+    "IsStealthed",
+    "ModifyFortitudeSavingThrowBase",
+    "ModifyInfluence",
+    "ModifyReflexSavingThrowBase",
+    "ModifyWillSavingThrowBase",
+    "PopUpDeathGUIPanel",
+    "PopUpGUIPanel",
+    "RandomName",
+    "RemoveEffectByExactMatch",
+    "RemoveEffectByID",
+    "ResetCreatureAILevel",
+    "SWMG_DestroyMiniGameObject",
+    "SWMG_GetSwoopUpgrade",
+    "SWMG_GetTrackPosition",
+    "SWMG_PlayerApplyForce",
+    "SWMG_SetFollowerPosition",
+    "SWMG_SetJumpSpeed",
+    "SendMessageToPC",
+    "SetAreaTransitionBMP",
+    "SetAssociateListenPatterns",
+    "SetBonusForcePoints",
+    "SetButtonMashCheck",
+    "SetCameraFacing",
+    "SetCameraMode",
+    "SetCreatureAILevel",
+    "SetDisableTransit",
+    "SetEncounterSpawnsCurrent",
+    "SetEncounterSpawnsMax",
+    "SetFakeCombatState",
+    "SetForceAlwaysUpdate",
+    "SetForcePowerUnsuccessful",
+    "SetForfeitConditions",
+    "SetHealTarget",
+    "SetInfluence",
+    "SetInputClass",
+    "SetJournalQuestEntryPicture",
+    "SetKeepStealthInDialog",
+    "SetOrientOnClick",
+    "SetPlaceableIllumination",
+    "SetTutorialWindowsEnabled",
+    "ShowChemicalUpgradeScreen",
+    "ShowDemoScreen",
+    "ShowSwoopUpgradeScreen",
+    "SoundObjectSetPosition",
+    "SpawnMine",
+    "SpeakOneLinerConversation",
+    "StopRumblePattern",
+    "SuppressStatusSummaryEntry",
+    "TestStringAgainstPattern",
+    "TouchAttackMelee",
+    "TouchAttackRanged",
+    "UnlockAllSongs",
+    "WriteTimestampedLogEntry",
+]
+
+STUB_MARKER = re.compile(r"//\s*intentionally stubbed:\s*(.+)")
+
 CATEGORIES = [
     ("minigames", r"^SWMG_"),
     ("effects", r"^(Effect|Magical|Supernatural|Extraordinary|Ignore|Set(Effect)|Get(Effect)|Apply|Remove|GetFirstEffect|GetNextEffect|Is(Effect)|Versus|Set(Is)?EffectCreator)"),
@@ -153,8 +306,10 @@ def collect():
         for game, index, name, ret, args, fn in registrations(text):
             body = bodies.get(fn, "")
             missing = "RoutineNotImplementedException" in body
+            stub = STUB_MARKER.search(body)
             entries[(game, index)] = dict(game=game, index=index, name=name, ret=ret, args=args, fn=fn,
-                                          file=source.name, missing=missing)
+                                          file=source.name, missing=missing,
+                                          stub=stub.group(1).strip() if stub else None)
     return entries
 
 
@@ -170,7 +325,7 @@ def render(entries):
         missing = [e for e in rows if e["missing"]]
         before = BASELINE[game]
         lines += [f"## {label}: {len(missing)} of {len(rows)} registered routines missing", "",
-                  f"Before tranche 1: {before[1]} of {before[0]} missing. Before tranche 2: {BEFORE_2[game]}. Before tranche 3: {BEFORE_3[game]}. Now: {len(missing)}.", ""]
+                  f"Before tranche 1: {before[1]} of {before[0]} missing. Before tranche 2: {BEFORE_2[game]}. Before tranche 3: {BEFORE_3[game]}. Before tranche 4: {BEFORE_4[game]}. Now: {len(missing)}.", ""]
         by_cat = {}
         for e in missing:
             by_cat.setdefault(categorize(e["name"]), []).append(e)
@@ -233,9 +388,40 @@ def render(entries):
               ""]
     if stale3:
         lines += ["Listed in tranche 3 but still throwing: " + ", ".join(stale3), ""]
+    done4 = [n for n in TRANCHE_4 if not any(e["name"] == n and e["missing"] for e in entries.values())]
+    stubs = {}
+    for e in entries.values():
+        if e["stub"]:
+            stubs.setdefault(e["name"], {"reason": e["stub"], "games": set(), "sig": f"{e['ret']} {e['name']}({', '.join(e['args'])})"})["games"].add(e["game"])
+    implemented4 = [n for n in done4 if n not in stubs]
+    lines += ["## Done: tranche 4", "",
+              "Everything that was still missing, including the earlier \"needs research\" items that public NWScript",
+              "documentation settles. Tests are in `test/game/routines4.cpp`, run against K1 and K2.", "",
+              f"### Implemented ({len(implemented4)})", "",
+              ", ".join(f"`{n}`" for n in implemented4), "",
+              f"### Intentionally stubbed ({len(stubs)})", "",
+              "These return a documented default and never throw; the reason is the engine having no model",
+              "for the routine to act on. Each reason is the `intentionally stubbed:` comment in the source.", "",
+              "| routine | games | signature | reason |", "|---|---|---|---|"]
+    for name in sorted(stubs):
+        info = stubs[name]
+        lines.append(f"| `{name}` | {'+'.join(sorted(info['games']))} | `{info['sig']}` | {info['reason']} |")
+    lines += ["", "### Still unknown", "",
+              "Nothing is missing. Behaviour the documentation leaves open is stated next to each routine in the",
+              "tests; the choices that deserve a second look are:", "",
+              "- Pattern matching (`TestStringAgainstPattern`) is anchored at the start of the text and ignores text",
+              "  after the pattern's last piece, because the documented example needs that.",
+              "- `IntToHexString` gives `0x` and eight lower-case digits (the documented example `0x0000007b`).",
+              "- Several setters (`SetHealTarget`, `SetCreatureAILevel`, `SetBonusForcePoints`, `SetFakeCombatState`,",
+              "  `SetOrientOnClick`, `SetForceAlwaysUpdate`, `SetDisableTransit`, `SetForfeitConditions`,",
+              "  `SetKeepStealthInDialog`, `EnableRain`, `SetForcePowerUnsuccessful`, `SetButtonMashCheck`) store their",
+              "  value for the matching getter, but nothing in the engine reads it yet.",
+              "- `AddJournalWorldEntry` and its siblings keep world notes in the journal; no screen lists them and saves",
+              "  do not carry them. `ModifyXSavingThrowBase` changes are not saved either.",
+              "- `GetItemComponentPieceValue` and `GetChemicalPieceValue` answer 20, the credits one workbench piece stands for.",
+              "- The `PLACEABLE_ACTION_*` values are taken as USE 0, UNLOCK 1, BASH 2, KNOCK 3.",
+              ""]
     lines += ["## Notes for later tranches", "",
-              "- `needs research` routines above stay missing until their behaviour can be settled; the",
-              "  reason is recorded next to each.",
               "- `GetDistanceBetweenLocations` and `...2D` are documented to give -1.0 for locations in",
               "  different areas; a `Location` carries no area, so they measure every pair as one area.",
               "- Existing routines that look wrong next to the documentation (not changed here):",

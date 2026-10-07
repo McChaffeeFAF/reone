@@ -476,6 +476,15 @@ void Placeable::update(float dt) {
     }
 }
 
+void Placeable::runLockScript(bool locked, uint32_t actor) {
+    noteLockChange(locked, actor);
+    const std::string &script = locked ? _onLock : _onUnlock;
+    if (script.empty()) {
+        return;
+    }
+    _game.scriptRunner().run(script, _id);
+}
+
 void Placeable::runClosedScript(uint32_t closer) {
     if (_onClosed.empty()) {
         return;

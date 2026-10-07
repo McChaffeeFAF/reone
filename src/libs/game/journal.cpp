@@ -17,6 +17,8 @@
 
 #include "reone/game/journal.h"
 
+#include <algorithm>
+
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/gffs.h"
 #include "reone/resource/strings.h"
@@ -30,7 +32,42 @@ namespace game {
 
 static const char kGlobalJournalResRef[] = "global";
 
+void Journal::addWorldEntry(WorldEntry entry) {
+    for (auto &existing : _worldEntries) {
+        if (existing.index == entry.index) {
+            existing = std::move(entry);
+            return;
+        }
+    }
+    _worldEntries.push_back(std::move(entry));
+}
+
+bool Journal::removeWorldEntry(int index) {
+    auto end = std::remove_if(_worldEntries.begin(), _worldEntries.end(), [index](const WorldEntry &e) { return e.index == index; });
+    bool removed = end != _worldEntries.end();
+    _worldEntries.erase(end, _worldEntries.end());
+    return removed;
+}
+
+bool Journal::removeWorldEntryByStrref(int strref) {
+    auto end = std::remove_if(_worldEntries.begin(), _worldEntries.end(), [strref](const WorldEntry &e) { return e.strref == strref; });
+    bool removed = end != _worldEntries.end();
+    _worldEntries.erase(end, _worldEntries.end());
+    return removed;
+}
+
+void Journal::setEntryPicture(const std::string &plotId, int pictureIndex) {
+    _entryPictures[plotId] = pictureIndex;
+}
+
+int Journal::entryPicture(const std::string &plotId) const {
+    auto found = _entryPictures.find(plotId);
+    return found != _entryPictures.end() ? found->second : -1;
+}
+
 void Journal::reset() {
+    _worldEntries.clear();
+    _entryPictures.clear();
     _quests.clear();
     _jrl.categories.clear();
     _loaded = false;
