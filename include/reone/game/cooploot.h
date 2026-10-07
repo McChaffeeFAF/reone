@@ -14,6 +14,9 @@ namespace reone {
 
 namespace game {
 
+class Area;
+class Object;
+
 /**
  * Free Mode per-guest loot, kept for the session (host only).
  *
@@ -49,8 +52,12 @@ public:
         }
     };
 
-    /** Stable key of a container within its module. */
-    static std::string key(const std::string &tag, const glm::vec3 &position);
+    /**
+     * Stable key of a container within its module. \p ordinal tells apart
+     * same-tag containers in one half-metre cell (0: the first, whose key is
+     * the plain tag and cell, as older saves wrote it).
+     */
+    static std::string key(const std::string &tag, const glm::vec3 &position, int ordinal = 0);
 
     const Record *find(const std::string &module, const std::string &container) const;
     /** Record the copy taken when a container was first opened (kept if already there). */
@@ -80,6 +87,9 @@ public:
 private:
     std::map<std::pair<std::string, std::string>, Record> _records;
 };
+
+/** The ledger key of a container in its area: same-tag neighbours in one cell get ordinals in the area's object order. */
+std::string coopLootKey(const Area &area, const Object &container);
 
 } // namespace game
 

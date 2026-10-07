@@ -1929,6 +1929,34 @@ TEST(CoopDialogReaches, only_the_first_active_entry_is_taken) {
 // and drop packets, replay old ones, and open as many connections as it likes.
 // No sockets are involved.
 
+TEST_F(CoopNetTest, same_tag_containers_in_one_cell_get_their_own_loot_records) {
+    auto place = [&](const glm::vec3 &position) {
+        auto locker = _game->newPlaceable();
+        locker->setTag("end_locker01");
+        locker->setPosition(position);
+        _area->add(locker);
+        return locker;
+    };
+    auto first = place(glm::vec3(10.2f, -3.1f, 0.0f));
+    auto second = place(glm::vec3(10.3f, -3.3f, 0.0f)); // the same half-metre cell
+    auto elsewhere = place(glm::vec3(40.0f, 7.0f, 0.0f));
+    ASSERT_EQ(CoopLootLedger::key("end_locker01", first->position()), CoopLootLedger::key("end_locker01", second->position()))
+        << "the cell alone aliases them";
+    auto a = coopLootKey(*_area, *first);
+    auto b = coopLootKey(*_area, *second);
+    EXPECT_NE(a, b);
+    EXPECT_EQ(CoopLootLedger::key("end_locker01", first->position()), a) << "the first keeps the key older saves wrote";
+    EXPECT_EQ(CoopLootLedger::key("end_locker01", elsewhere->position()), coopLootKey(*_area, *elsewhere));
+    EXPECT_EQ(b, coopLootKey(*_area, *second)) << "stable";
+
+    CoopLootLedger ledger;
+    ledger.capture("end_m01aa", a, {{"g_w_blstrpstl01", "", 1, false, false}});
+    ledger.capture("end_m01aa", b, {{"g_i_medeqpmnt01", "", 1, false, false}});
+    ledger.markTaken("end_m01aa", a, "Alice", 0);
+    EXPECT_FALSE(ledger.isTaken("end_m01aa", b, "Alice", 0)) << "taking from one leaves the other";
+    EXPECT_EQ("g_i_medeqpmnt01", ledger.find("end_m01aa", b)->baseline[0].resref);
+}
+
 namespace {
 
 class FakeHostTransport : public net::ITransport {
@@ -2570,6 +2598,46 @@ TEST_F(CoopHostileTest, a_pending_join_reconnecting_with_its_own_token_stays_pen
     tick();
     ASSERT_TRUE(lastSlot(3));
     EXPECT_EQ(_trask->id(), lastSlot(3)->creatureId);
+}
+
+TEST_F(CoopHostileTest, a_join_waiting_for_the_host_cannot_pause_or_answer_a_ready_check) {
+    auto fake = std::make_unique<FakeHostTransport>();
+    _fake = fake.get();
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    config.build = "build-A";
+    config.k1 = {true, 1, 2, 3};
+    config.maxClients = 8;
+    config.askToJoin = true;
+    _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
+    _session->pollNetwork();
+    traskJoins();
+    join(1, "Alice");
+    say(1, net::SlotRequest());
+    exchange();
+    tick();
+    ASSERT_TRUE(_session->players()[0].waiting);
+
+    net::Command pause;
+    pause.seq = 1;
+    pause.type = net::CommandType::Pause;
+    pause.param = 1;
+    say(1, pause);
+    exchange();
+    tick();
+    EXPECT_FALSE(_game->isPaused()) << "not before the host accepts";
+    auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_FALSE(results.back().accepted);
+    EXPECT_EQ(net::CommandReject::NoSlot, results.back().reason);
+
+    ASSERT_TRUE(_session->answerJoin(_session->players()[0].clientId, true));
+    tick();
+    pause.seq = 2;
+    say(1, pause);
+    exchange();
+    tick();
+    EXPECT_TRUE(_game->isPaused()) << "an accepted player pauses as before";
 }
 
 TEST_F(CoopHostileTest, a_stolen_token_with_another_name_does_not_throw_the_owner_off) {

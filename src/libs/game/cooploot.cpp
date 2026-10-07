@@ -6,14 +6,33 @@
 
 #include <boost/json.hpp>
 
+#include "reone/game/object/area.h"
+
 namespace reone {
 
 namespace game {
 
-std::string CoopLootLedger::key(const std::string &tag, const glm::vec3 &position) {
+std::string CoopLootLedger::key(const std::string &tag, const glm::vec3 &position, int ordinal) {
     // Half-metre cells: stable across a reload, distinct for same-tag bodies.
     auto cell = [](float v) { return std::to_string(static_cast<int>(std::floor(v * 2.0f))); };
-    return tag + "@" + cell(position.x) + "," + cell(position.y) + "," + cell(position.z);
+    auto key = tag + "@" + cell(position.x) + "," + cell(position.y) + "," + cell(position.z);
+    return ordinal > 0 ? key + "#" + std::to_string(ordinal) : key;
+}
+
+std::string coopLootKey(const Area &area, const Object &container) {
+    auto key = CoopLootLedger::key(container.tag(), container.position());
+    // Same tag, same cell: count the ones before it in the area's load order,
+    // which a revisit or a reload repeats.
+    int ordinal = 0;
+    for (const auto &other : area.objects()) {
+        if (!other || other.get() == &container) {
+            break;
+        }
+        if (other->tag() == container.tag() && CoopLootLedger::key(other->tag(), other->position()) == key) {
+            ++ordinal;
+        }
+    }
+    return CoopLootLedger::key(container.tag(), container.position(), ordinal);
 }
 
 const CoopLootLedger::Record *CoopLootLedger::find(const std::string &module, const std::string &container) const {

@@ -557,6 +557,7 @@ private:
     // revisit restores it (object ids change, the ledger keys by tag and place).
     CoopLootLedger _lootLedger;
     std::string lootModule() const;
+    std::string lootKey(const Object &container) const;
     // Free Mode, host: each guest's character by player name, kept current
     // from its creature, so it survives transitions, drops and rejoins.
     std::map<std::string, net::GuestCharacter> _guests;
