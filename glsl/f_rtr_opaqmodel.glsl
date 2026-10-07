@@ -74,11 +74,14 @@ void main() {
             roughness = materialSample.r;
             specularHint = materialSample.g;
         }
+        // Baked light: the surface normal, tilted a little towards the sky
+        // (and off-axis, so floors show relief too); always mostly along
+        // the normal, so ceilings and walls get a stable direction.
         keyDir = (isFeatureEnabled(FEATURE_OBJECTLIGHTS) && dot(fragObjectLightDir, fragObjectLightDir) > 1e-8)
                      ? normalize(fragObjectLightDir)
-                     : normalize(geomNormal + vec3(0.35, 0.25, 0.9));
-        float reference = max(dot(geomNormal, keyDir), 0.25);
-        detail = clamp(max(dot(normal, keyDir), 0.0) / reference, 0.35, 1.6);
+                     : normalize(geomNormal + 0.5 * vec3(0.35, 0.25, 0.9));
+        // Exactly 1 where the mapped normal is the vertex normal.
+        detail = clamp((max(dot(normal, keyDir), 0.0) + 0.25) / (max(dot(geomNormal, keyDir), 0.0) + 0.25), 0.35, 1.6);
     }
 
     vec3 ambient = vec3(0.0);
