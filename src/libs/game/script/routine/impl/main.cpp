@@ -104,6 +104,12 @@ namespace reone {
 namespace game {
 
 // dyn_cast that tolerates a null object (an OBJECT_INVALID argument).
+// The calling object, null when the routine runs without one (tests, console).
+static std::shared_ptr<Object> callerOrNull(const RoutineContext &ctx) {
+    const Variable *caller = ctx.execution.findArg(ArgKind::Caller);
+    return caller ? ctx.game.getObjectById(caller->objectId) : nullptr;
+}
+
 static std::shared_ptr<Creature> asCreature(const std::shared_ptr<Object> &object) {
     return object ? dyn_cast<Creature>(object) : nullptr;
 }
@@ -1877,7 +1883,7 @@ static Variable TouchAttackMelee(const std::vector<Variable> &args, const Routin
     (void)bDisplayFeedback;
 
     // Execute: 0 miss, 1 hit, 2 critical hit; 0 when the caller or target is missing.
-    auto attacker = asCreature(getCaller(ctx));
+    auto attacker = asCreature(callerOrNull(ctx));
     return Variable::ofInt(attacker && oTarget ? touchAttack(*attacker, *oTarget, false) : 0);
 }
 
@@ -1888,7 +1894,7 @@ static Variable TouchAttackRanged(const std::vector<Variable> &args, const Routi
     (void)bDisplayFeedback;
 
     // Execute: 0 miss, 1 hit, 2 critical hit; 0 when the caller or target is missing.
-    auto attacker = asCreature(getCaller(ctx));
+    auto attacker = asCreature(callerOrNull(ctx));
     return Variable::ofInt(attacker && oTarget ? touchAttack(*attacker, *oTarget, true) : 0);
 }
 
@@ -2147,7 +2153,7 @@ static Variable pickFactionMember(const std::vector<Variable> &args, const Routi
     if (!faction) {
         return Variable::ofObject(script::kObjectInvalid);
     }
-    auto caller = asCreature(getCaller(ctx));
+    auto caller = asCreature(callerOrNull(ctx));
 
     // Execute
     std::shared_ptr<Creature> best;
@@ -3673,7 +3679,7 @@ static Variable GetCreatureTalentBest(const std::vector<Variable> &args, const R
 
 static Variable GetGoldPieceValue(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oGold = getObject(args, 0, ctx);
+    auto oGold = getObjectOrNull(args, 0, ctx);
 
     // Execute: a pile of credits is an item whose stack size is its value; 0 for anything else.
     auto item = dyn_cast<Item>(oGold);
@@ -4390,7 +4396,7 @@ static Variable StopRumblePattern(const std::vector<Variable> &args, const Routi
 
 static Variable SendMessageToPC(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oPlayer = getObject(args, 0, ctx);
+    auto oPlayer = getObjectOrNull(args, 0, ctx);
     auto szMessage = getString(args, 1);
 
     // Execute: a line of feedback in the console for the player; other objects get nothing.
@@ -4729,7 +4735,7 @@ static Variable GetBaseItemType(const std::vector<Variable> &args, const Routine
 
 static Variable GetItemHasItemProperty(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oItem = getObject(args, 0, ctx);
+    auto oItem = getObjectOrNull(args, 0, ctx);
     auto nProperty = getInt(args, 1);
 
     // Execute: whether an active property of that type (ITEM_PROPERTY_*) is on the item.
@@ -4746,7 +4752,7 @@ static Variable GetItemHasItemProperty(const std::vector<Variable> &args, const 
 
 static Variable GetItemACValue(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oItem = getObject(args, 0, ctx);
+    auto oItem = getObjectOrNull(args, 0, ctx);
 
     // Execute: the item's base defense plus its unconditional AC bonus
     // properties (those not tied to an alignment, damage type or race); 0 for
@@ -4767,8 +4773,8 @@ static Variable GetItemACValue(const std::vector<Variable> &args, const RoutineC
 
 static Variable ExploreAreaForPlayer(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oArea = getObject(args, 0, ctx);
-    auto oPlayer = getObject(args, 1, ctx);
+    auto oArea = getObjectOrNull(args, 0, ctx);
+    auto oPlayer = getObjectOrNull(args, 1, ctx);
     (void)oPlayer; // one explored map for the party
 
     // Execute: marks the whole map of that area explored.
@@ -4883,7 +4889,7 @@ static Variable SoundObjectSetVolume(const std::vector<Variable> &args, const Ro
 
 static Variable SoundObjectSetPosition(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oSound = getObject(args, 0, ctx);
+    auto oSound = getObjectOrNull(args, 0, ctx);
     auto vPosition = getVector(args, 1);
 
     // Execute
@@ -5552,7 +5558,7 @@ static Variable GetFoundEnemyCreature(const std::vector<Variable> &args, const R
 
 static Variable GetMovementRate(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
+    auto oCreature = getObjectOrNull(args, 0, ctx);
 
     // Execute: MOVEMENT_SPEED_* (immobile 1, very slow 2, slow 3, normal 4, fast 5,
     // very fast 6) from the creature's speed factor; 4 for anything but a creature.
@@ -5672,7 +5678,7 @@ static Variable SetLockHeadFollowInDialog(const std::vector<Variable> &args, con
 
 static Variable CutsceneMove(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oObject = getObject(args, 0, ctx);
+    auto oObject = getObjectOrNull(args, 0, ctx);
     auto vPosition = getVector(args, 1);
     auto nRun = getInt(args, 2);
 
@@ -5885,7 +5891,7 @@ static Variable GetAppearanceType(const std::vector<Variable> &args, const Routi
 static Variable FloatingTextStrRefOnCreature(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nStrRefToDisplay = getInt(args, 0);
-    auto oCreatureToFloatAbove = getObject(args, 1, ctx);
+    auto oCreatureToFloatAbove = getObjectOrNull(args, 1, ctx);
     auto bBroadcastToFaction = getIntOrElse(args, 2, 1);
     (void)bBroadcastToFaction; // one local player: nobody else to broadcast to
 
@@ -5899,7 +5905,7 @@ static Variable FloatingTextStrRefOnCreature(const std::vector<Variable> &args, 
 static Variable FloatingTextStringOnCreature(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto sStringToDisplay = getString(args, 0);
-    auto oCreatureToFloatAbove = getObject(args, 1, ctx);
+    auto oCreatureToFloatAbove = getObjectOrNull(args, 1, ctx);
     auto bBroadcastToFaction = getIntOrElse(args, 2, 1);
     (void)bBroadcastToFaction; // one local player: nobody else to broadcast to
 
@@ -6123,7 +6129,7 @@ static Variable GetPlaceableIllumination(const std::vector<Variable> &args, cons
 
 static Variable GetIsPlaceableObjectActionPossible(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oPlaceable = getObject(args, 0, ctx);
+    auto oPlaceable = getObjectOrNull(args, 0, ctx);
     auto nPlaceableAction = getInt(args, 1);
 
     // Execute: PLACEABLE_ACTION_USE (0) when it can be used, UNLOCK (1) and KNOCK (3)
@@ -6152,7 +6158,7 @@ static Variable GetIsPlaceableObjectActionPossible(const std::vector<Variable> &
 
 static Variable DoPlaceableObjectAction(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oPlaceable = getObject(args, 0, ctx);
+    auto oPlaceable = getObjectOrNull(args, 0, ctx);
     auto nPlaceableAction = getInt(args, 1);
 
     // Execute: the caller queues the action on the placeable: USE (0) interacts with
@@ -6711,7 +6717,7 @@ static Variable PlayVisualAreaEffect(const std::vector<Variable> &args, const Ro
 static Variable SetJournalQuestEntryPicture(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto szPlotID = getString(args, 0);
-    auto oObject = getObject(args, 1, ctx);
+    auto oObject = getObjectOrNull(args, 1, ctx);
     auto nPictureIndex = getInt(args, 2);
     auto bAllPartyMemebers = getIntOrElse(args, 3, 1);
     auto bAllPlayers = getIntOrElse(args, 4, 0);
@@ -7745,7 +7751,7 @@ static Variable ShowSwoopUpgradeScreen(const std::vector<Variable> &args, const 
 static Variable GrantFeat(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nFeat = getInt(args, 0);
-    auto oCreature = getObject(args, 1, ctx);
+    auto oCreature = getObjectOrNull(args, 1, ctx);
 
     // Execute: adds the feat to the creature outright, as a level-up pick would.
     if (auto creature = asCreature(oCreature)) {
@@ -7757,7 +7763,7 @@ static Variable GrantFeat(const std::vector<Variable> &args, const RoutineContex
 static Variable GrantSpell(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nSpell = getInt(args, 0);
-    auto oCreature = getObject(args, 1, ctx);
+    auto oCreature = getObjectOrNull(args, 1, ctx);
 
     // Execute: adds the Force power to the creature outright.
     if (auto creature = asCreature(oCreature)) {
@@ -7783,7 +7789,7 @@ static Variable SpawnMine(const std::vector<Variable> &args, const RoutineContex
 
 static Variable SetFakeCombatState(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oObject = getObject(args, 0, ctx);
+    auto oObject = getObjectOrNull(args, 0, ctx);
     auto nEnable = getInt(args, 1);
 
     // Execute: remembered on the object; nothing draws the combat stance from it yet.
@@ -7795,7 +7801,7 @@ static Variable SetFakeCombatState(const std::vector<Variable> &args, const Rout
 
 static Variable GetOwnerDemolitionsSkill(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oObject = getObject(args, 0, ctx);
+    auto oObject = getObjectOrNull(args, 0, ctx);
 
     // Execute: the Demolitions skill of the creature that laid a mine or trap;
     // of the creature itself when given one; 0 when there is no such creature.
@@ -7848,7 +7854,7 @@ static Variable ModifyInfluence(const std::vector<Variable> &args, const Routine
 
 static Variable GetRacialSubType(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oTarget = getObject(args, 0, ctx);
+    auto oTarget = getObjectOrNull(args, 0, ctx);
 
     // Execute: the creature's subrace (the value GetSubRace reports); 0 for anything else.
     auto creature = asCreature(oTarget);
@@ -7907,7 +7913,7 @@ static Variable DecrementGlobalNumber(const std::vector<Variable> &args, const R
 
 static Variable SetBonusForcePoints(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
+    auto oCreature = getObjectOrNull(args, 0, ctx);
     auto nBonusFP = getInt(args, 1);
 
     // Execute: the creature's bonus Force points, never below 0. They are kept
@@ -7920,7 +7926,7 @@ static Variable SetBonusForcePoints(const std::vector<Variable> &args, const Rou
 
 static Variable AddBonusForcePoints(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
+    auto oCreature = getObjectOrNull(args, 0, ctx);
     auto nBonusFP = getInt(args, 1);
 
     // Execute
@@ -7932,7 +7938,7 @@ static Variable AddBonusForcePoints(const std::vector<Variable> &args, const Rou
 
 static Variable GetBonusForcePoints(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
+    auto oCreature = getObjectOrNull(args, 0, ctx);
 
     // Execute: declared void in the game's script header yet read as a number by scripts, so the value is returned.
     return Variable::ofInt(oCreature ? oCreature->scriptSetting("BonusForcePoints") : 0);
@@ -8007,8 +8013,8 @@ static Variable IsInTotalDefense(const std::vector<Variable> &args, const Routin
 
 static Variable SetHealTarget(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oidHealer = getObject(args, 0, ctx);
-    auto oidTarget = getObject(args, 1, ctx);
+    auto oidHealer = getObjectOrNull(args, 0, ctx);
+    auto oidTarget = getObjectOrNull(args, 1, ctx);
 
     // Execute: remembers whom the healer is set to heal; no healer AI reads it yet.
     if (oidHealer) {
@@ -8019,7 +8025,7 @@ static Variable SetHealTarget(const std::vector<Variable> &args, const RoutineCo
 
 static Variable GetHealTarget(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oidHealer = getObject(args, 0, ctx);
+    auto oidHealer = getObjectOrNull(args, 0, ctx);
 
     // Execute: the object SetHealTarget set, invalid when it is gone or was never set.
     uint32_t id = oidHealer ? static_cast<uint32_t>(oidHealer->scriptSetting("HealTarget", static_cast<int>(script::kObjectInvalid)))
@@ -8029,7 +8035,7 @@ static Variable GetHealTarget(const std::vector<Variable> &args, const RoutineCo
 
 static Variable GetRandomDestination(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
+    auto oCreature = getObjectOrNull(args, 0, ctx);
     auto rangeLimit = getInt(args, 1);
 
     // Execute: a walkable point within rangeLimit of the creature (a few tries),
@@ -8128,7 +8134,7 @@ static Variable ShowDemoScreen(const std::vector<Variable> &args, const RoutineC
 
 static Variable ForceHeartbeat(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
+    auto oCreature = getObjectOrNull(args, 0, ctx);
 
     // Execute: runs the object's OnHeartbeat script now, off the regular beat.
     if (oCreature && !oCreature->getOnHeartbeat().empty()) {
@@ -8139,7 +8145,7 @@ static Variable ForceHeartbeat(const std::vector<Variable> &args, const RoutineC
 
 static Variable IsRunning(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
+    auto oCreature = getObjectOrNull(args, 0, ctx);
 
     // Execute
     auto creature = asCreature(oCreature);
@@ -8165,7 +8171,7 @@ static Variable GetLastForfeitViolation(const std::vector<Variable> &args, const
 
 static Variable ModifyReflexSavingThrowBase(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto aObject = getObject(args, 0, ctx);
+    auto aObject = getObjectOrNull(args, 0, ctx);
     auto aModValue = getInt(args, 1);
 
     // Execute: changes the creature's base reflex save (never below 0); it adds to the saves its classes grant.
@@ -8177,7 +8183,7 @@ static Variable ModifyReflexSavingThrowBase(const std::vector<Variable> &args, c
 
 static Variable ModifyFortitudeSavingThrowBase(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto aObject = getObject(args, 0, ctx);
+    auto aObject = getObjectOrNull(args, 0, ctx);
     auto aModValue = getInt(args, 1);
 
     // Execute: changes the creature's base fortitude save (never below 0); it adds to the saves its classes grant.
@@ -8189,7 +8195,7 @@ static Variable ModifyFortitudeSavingThrowBase(const std::vector<Variable> &args
 
 static Variable ModifyWillSavingThrowBase(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto aObject = getObject(args, 0, ctx);
+    auto aObject = getObjectOrNull(args, 0, ctx);
     auto aModValue = getInt(args, 1);
 
     // Execute: changes the creature's base will save (never below 0); it adds to the saves its classes grant.
@@ -8207,7 +8213,7 @@ static Variable GetScriptStringParameter(const std::vector<Variable> &args, cons
 
 static Variable GetObjectPersonalSpace(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto aObject = getObject(args, 0, ctx);
+    auto aObject = getObjectOrNull(args, 0, ctx);
 
     // Execute: a creature's personal space (appearance.2da) in metres; 0 for anything else.
     auto creature = asCreature(aObject);
@@ -8216,7 +8222,7 @@ static Variable GetObjectPersonalSpace(const std::vector<Variable> &args, const 
 
 static Variable AdjustCreatureAttributes(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oObject = getObject(args, 0, ctx);
+    auto oObject = getObjectOrNull(args, 0, ctx);
     auto nAttribute = getInt(args, 1);
     auto nAmount = getInt(args, 2);
 
@@ -8231,7 +8237,7 @@ static Variable AdjustCreatureAttributes(const std::vector<Variable> &args, cons
 
 static Variable SetCreatureAILevel(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oObject = getObject(args, 0, ctx);
+    auto oObject = getObjectOrNull(args, 0, ctx);
     auto nPriority = getInt(args, 1);
 
     // Execute: kept on the creature; the AI does not consult a script-set level yet.
@@ -8243,7 +8249,7 @@ static Variable SetCreatureAILevel(const std::vector<Variable> &args, const Rout
 
 static Variable ResetCreatureAILevel(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oObject = getObject(args, 0, ctx);
+    auto oObject = getObjectOrNull(args, 0, ctx);
 
     // Execute: back to no script-set level (-1).
     if (oObject) {
@@ -8409,7 +8415,7 @@ static Variable CreatureFlourishWeapon(const std::vector<Variable> &args, const 
 
 static Variable ChangeObjectAppearance(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oObjectToChange = getObject(args, 0, ctx);
+    auto oObjectToChange = getObjectOrNull(args, 0, ctx);
     auto nAppearance = getInt(args, 1);
 
     // Execute: a creature takes the appearance.2da row and rebuilds its model; other objects keep theirs.
@@ -8458,7 +8464,7 @@ static Variable DisableMap(const std::vector<Variable> &args, const RoutineConte
 
 static Variable DetonateMine(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oMine = getObject(args, 0, ctx);
+    auto oMine = getObjectOrNull(args, 0, ctx);
 
     // Execute: sets the mine off with no victim, so its trap script runs once; a one-shot mine is spent.
     if (auto trigger = dyn_cast<Trigger>(oMine)) {
@@ -8511,7 +8517,7 @@ static Variable SetInputClass(const std::vector<Variable> &args, const RoutineCo
 
 static Variable SetForceAlwaysUpdate(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oObject = getObject(args, 0, ctx);
+    auto oObject = getObjectOrNull(args, 0, ctx);
     auto nFlag = getInt(args, 1);
 
     // Execute: kept on the object; the engine updates every object of the area every tick anyway.
@@ -8570,7 +8576,7 @@ static Variable RemoveHeartbeat(const std::vector<Variable> &args, const Routine
 
 static Variable RemoveEffectByID(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
+    auto oCreature = getObjectOrNull(args, 0, ctx);
     auto nEffectID = getInt(args, 1);
 
     // Execute: removes the effects carrying that exposed effect id (the id an
@@ -8602,7 +8608,7 @@ static Variable RemoveEffectByExactMatch(const std::vector<Variable> &args, cons
 
 static Variable AdjustCreatureSkills(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oObject = getObject(args, 0, ctx);
+    auto oObject = getObjectOrNull(args, 0, ctx);
     auto nSkill = getInt(args, 1);
     auto nAmount = getInt(args, 2);
 
@@ -8627,7 +8633,7 @@ static Variable GetSkillRankBase(const std::vector<Variable> &args, const Routin
 
 static Variable EnableRendering(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oObject = getObject(args, 0, ctx);
+    auto oObject = getObjectOrNull(args, 0, ctx);
     auto bEnable = getInt(args, 1);
 
     // Execute: shows or hides the object's model.
@@ -8639,7 +8645,7 @@ static Variable EnableRendering(const std::vector<Variable> &args, const Routine
 
 static Variable GetCombatActionsPending(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
+    auto oCreature = getObjectOrNull(args, 0, ctx);
 
     // Execute: how many attack and spell actions wait in the creature's queue, the one running included.
     int pending = 0;
@@ -8682,7 +8688,7 @@ static Variable SavePUPByObject(const std::vector<Variable> &args, const Routine
 
 static Variable GetIsPlayerMadeCharacter(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oidCharacter = getObject(args, 0, ctx);
+    auto oidCharacter = getObjectOrNull(args, 0, ctx);
 
     // Execute: the player character, the one the player built; companions are authored.
     auto player = ctx.game.party().player();

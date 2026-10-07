@@ -163,6 +163,7 @@ public:
     float getAttackRange() const;
     int getNeededXP() const;
     float challengeRating() const { return _challengeRating; }
+    void setChallengeRating(float rating) { _challengeRating = rating; }
     /** PartyInteract: a companion leading the party may talk to it itself. */
     bool isPartyInteract() const { return _partyInteract; }
 
