@@ -6,9 +6,9 @@ Routines the engine registers but does not implement: calling one logs
 regenerate it after changing a routine. A routine is missing when its function
 body throws `RoutineNotImplementedException`.
 
-## KotOR 1: 93 of 772 registered routines missing
+## KotOR 1: 80 of 772 registered routines missing
 
-Before tranche 1: 138 of 772 missing. Before tranche 2: 107. Now: 93.
+Before tranche 1: 138 of 772 missing. Before tranche 2: 107. Before tranche 3: 93. Now: 80.
 
 ### KotOR 1: math/string/utility (4)
 
@@ -19,29 +19,23 @@ Before tranche 1: 138 of 772 missing. Before tranche 2: 107. Now: 93.
 | 179 | `GetMatchedSubstringsCount` | `int GetMatchedSubstringsCount()` | needs research: depends on TestStringAgainstPattern |
 | 249 | `RandomName` | `string RandomName()` | needs research: the name tables it draws from are not documented |
 
-### KotOR 1: object queries (46)
+### KotOR 1: object queries (34)
 
 | # | routine | signature | status |
 |---|---|---|---|
 | 52 | `GetLastItemEquipped` | `object GetLastItemEquipped()` | missing |
 | 84 | `GetCasterLevel` | `int GetCasterLevel(object)` | needs research: needs the effect/spell source model of the running script |
 | 105 | `GetMetaMagicFeat` | `int GetMetaMagicFeat()` | needs research: metamagic does not exist in KotOR; the routine's result is not documented |
-| 116 | `GetAC` | `int GetAC(object, int)` | missing |
-| 198 | `GetTransitionTarget` | `object GetTransitionTarget(object)` | missing |
 | 203 | `SetAreaTransitionBMP` | `void SetAreaTransitionBMP(int, string)` | missing |
 | 211 | `GetGoingToBeAttackedBy` | `object GetGoingToBeAttackedBy(object)` | missing |
-| 226 | `GetNearestCreatureToLocation` | `object GetNearestCreatureToLocation(int, int, location, int, int, int, int, int)` | missing |
-| 228 | `GetNearestObjectToLocation` | `object GetNearestObjectToLocation(int, location, int)` | missing |
 | 264 | `GetAreaOfEffectCreator` | `object GetAreaOfEffectCreator(object)` | missing |
 | 267 | `GetButtonMashCheck` | `int GetButtonMashCheck()` | missing |
 | 268 | `SetButtonMashCheck` | `void SetButtonMashCheck(int)` | missing |
-| 278 | `GetEncounterSpawnsMax` | `int GetEncounterSpawnsMax(object)` | missing |
-| 279 | `SetEncounterSpawnsMax` | `void SetEncounterSpawnsMax(int, object)` | missing |
-| 280 | `GetEncounterSpawnsCurrent` | `int GetEncounterSpawnsCurrent(object)` | missing |
-| 281 | `SetEncounterSpawnsCurrent` | `void SetEncounterSpawnsCurrent(int, object)` | missing |
+| 278 | `GetEncounterSpawnsMax` | `int GetEncounterSpawnsMax(object)` | needs research: whether 'spawns' counts spawn waves (Respawns) or creatures (MaxCreatures) is not documented |
+| 279 | `SetEncounterSpawnsMax` | `void SetEncounterSpawnsMax(int, object)` | needs research: whether 'spawns' counts spawn waves (Respawns) or creatures (MaxCreatures) is not documented |
+| 280 | `GetEncounterSpawnsCurrent` | `int GetEncounterSpawnsCurrent(object)` | needs research: whether 'spawns' counts spawn waves or creatures (NumberSpawned) is not documented |
+| 281 | `SetEncounterSpawnsCurrent` | `void SetEncounterSpawnsCurrent(int, object)` | needs research: whether 'spawns' counts spawn waves or creatures (NumberSpawned) is not documented |
 | 290 | `GetObjectHeard` | `int GetObjectHeard(object, object)` | missing |
-| 296 | `SetEncounterDifficulty` | `void SetEncounterDifficulty(int, object)` | missing |
-| 297 | `GetEncounterDifficulty` | `int GetEncounterDifficulty(object)` | missing |
 | 317 | `GetLastAttackType` | `int GetLastAttackType(object)` | missing |
 | 318 | `GetLastAttackMode` | `int GetLastAttackMode(object)` | missing |
 | 321 | `GetLastAssociateCommand` | `int GetLastAssociateCommand(object)` | missing |
@@ -54,21 +48,15 @@ Before tranche 1: 138 of 772 missing. Before tranche 2: 107. Now: 93.
 | 411 | `GetStartingLocation` | `location GetStartingLocation()` | needs research: which entry point counts as the module's starting location is not documented |
 | 422 | `GetIsWeaponEffective` | `int GetIsWeaponEffective(object, int)` | missing |
 | 438 | `GetSpellCastItem` | `object GetSpellCastItem()` | missing |
-| 491 | `GetFortitudeSavingThrow` | `int GetFortitudeSavingThrow(object)` | missing |
-| 492 | `GetWillSavingThrow` | `int GetWillSavingThrow(object)` | missing |
-| 493 | `GetReflexSavingThrow` | `int GetReflexSavingThrow(object)` | missing |
-| 494 | `GetChallengeRating` | `float GetChallengeRating(object)` | missing |
-| 496 | `GetMovementRate` | `int GetMovementRate(object)` | missing |
-| 511 | `GetWeaponRanged` | `int GetWeaponRanged(object)` | missing |
+| 496 | `GetMovementRate` | `int GetMovementRate(object)` | needs research: the MOVEMENT_SPEED_* values it returns are not documented |
 | 543 | `GetHasFeatEffect` | `int GetHasFeatEffect(int, object)` | missing |
-| 544 | `SetPlaceableIllumination` | `void SetPlaceableIllumination(object, int)` | missing |
-| 545 | `GetPlaceableIllumination` | `int GetPlaceableIllumination(object)` | missing |
+| 544 | `SetPlaceableIllumination` | `void SetPlaceableIllumination(object, int)` | needs research: the engine keeps no per-placeable illumination state to set |
+| 545 | `GetPlaceableIllumination` | `int GetPlaceableIllumination(object)` | needs research: the engine keeps no per-placeable illumination state to read |
 | 546 | `GetIsPlaceableObjectActionPossible` | `int GetIsPlaceableObjectActionPossible(object, int)` | needs research: the PLACEABLE_ACTION_* values and their effects are not documented |
 | 570 | `GetHasInventory` | `int GetHasInventory(object)` | needs research: which object types count as having an inventory is not documented |
 | 727 | `GetFirstAttacker` | `object GetFirstAttacker(object)` | missing |
 | 728 | `GetNextAttacker` | `object GetNextAttacker(object)` | missing |
 | 731 | `SetForcePowerUnsuccessful` | `void SetForcePowerUnsuccessful(int, object)` | missing |
-| 750 | `SetGoodEvilValue` | `void SetGoodEvilValue(object, int)` | missing |
 
 ### KotOR 1: actions (1)
 
@@ -98,7 +86,7 @@ Before tranche 1: 138 of 772 missing. Before tranche 2: 107. Now: 93.
 | 674 | `DeleteJournalWorldEntryStrref` | `void DeleteJournalWorldEntryStrref(int)` | needs research: the journal keeps no world-entry model (separate from quest entries) to delete from |
 | 678 | `SetJournalQuestEntryPicture` | `void SetJournalQuestEntryPicture(string, object, int, int, int)` | missing |
 
-### KotOR 1: GUI/presentation (12)
+### KotOR 1: GUI/presentation (11)
 
 | # | routine | signature | status |
 |---|---|---|---|
@@ -113,7 +101,6 @@ Before tranche 1: 138 of 772 missing. Before tranche 2: 107. Now: 93.
 | 554 | `PopUpDeathGUIPanel` | `void PopUpDeathGUIPanel(object, int, int, int, string)` | missing |
 | 571 | `GetStrRefSoundDuration` | `float GetStrRefSoundDuration(int)` | missing |
 | 711 | `GetLastConversation` | `string GetLastConversation()` | missing |
-| 746 | `SetAreaFogColor` | `void SetAreaFogColor(object, float, float, float)` | missing |
 
 ### KotOR 1: other (13)
 
@@ -133,9 +120,9 @@ Before tranche 1: 138 of 772 missing. Before tranche 2: 107. Now: 93.
 | 560 | `WriteTimestampedLogEntry` | `void WriteTimestampedLogEntry(string)` | missing |
 | 763 | `SuppressStatusSummaryEntry` | `void SuppressStatusSummaryEntry(int)` | missing |
 
-## KotOR 2 (TSL): 158 of 877 registered routines missing
+## KotOR 2 (TSL): 145 of 877 registered routines missing
 
-Before tranche 1: 203 of 877 missing. Before tranche 2: 172. Now: 158.
+Before tranche 1: 203 of 877 missing. Before tranche 2: 172. Before tranche 3: 158. Now: 145.
 
 ### KotOR 2 (TSL): math/string/utility (4)
 
@@ -146,29 +133,23 @@ Before tranche 1: 203 of 877 missing. Before tranche 2: 172. Now: 158.
 | 179 | `GetMatchedSubstringsCount` | `int GetMatchedSubstringsCount()` | needs research: depends on TestStringAgainstPattern |
 | 249 | `RandomName` | `string RandomName()` | needs research: the name tables it draws from are not documented |
 
-### KotOR 2 (TSL): object queries (78)
+### KotOR 2 (TSL): object queries (66)
 
 | # | routine | signature | status |
 |---|---|---|---|
 | 52 | `GetLastItemEquipped` | `object GetLastItemEquipped()` | missing |
 | 84 | `GetCasterLevel` | `int GetCasterLevel(object)` | needs research: needs the effect/spell source model of the running script |
 | 105 | `GetMetaMagicFeat` | `int GetMetaMagicFeat()` | needs research: metamagic does not exist in KotOR; the routine's result is not documented |
-| 116 | `GetAC` | `int GetAC(object, int)` | missing |
-| 198 | `GetTransitionTarget` | `object GetTransitionTarget(object)` | missing |
 | 203 | `SetAreaTransitionBMP` | `void SetAreaTransitionBMP(int, string)` | missing |
 | 211 | `GetGoingToBeAttackedBy` | `object GetGoingToBeAttackedBy(object)` | missing |
-| 226 | `GetNearestCreatureToLocation` | `object GetNearestCreatureToLocation(int, int, location, int, int, int, int, int)` | missing |
-| 228 | `GetNearestObjectToLocation` | `object GetNearestObjectToLocation(int, location, int)` | missing |
 | 264 | `GetAreaOfEffectCreator` | `object GetAreaOfEffectCreator(object)` | missing |
 | 267 | `GetButtonMashCheck` | `int GetButtonMashCheck()` | missing |
 | 268 | `SetButtonMashCheck` | `void SetButtonMashCheck(int)` | missing |
-| 278 | `GetEncounterSpawnsMax` | `int GetEncounterSpawnsMax(object)` | missing |
-| 279 | `SetEncounterSpawnsMax` | `void SetEncounterSpawnsMax(int, object)` | missing |
-| 280 | `GetEncounterSpawnsCurrent` | `int GetEncounterSpawnsCurrent(object)` | missing |
-| 281 | `SetEncounterSpawnsCurrent` | `void SetEncounterSpawnsCurrent(int, object)` | missing |
+| 278 | `GetEncounterSpawnsMax` | `int GetEncounterSpawnsMax(object)` | needs research: whether 'spawns' counts spawn waves (Respawns) or creatures (MaxCreatures) is not documented |
+| 279 | `SetEncounterSpawnsMax` | `void SetEncounterSpawnsMax(int, object)` | needs research: whether 'spawns' counts spawn waves (Respawns) or creatures (MaxCreatures) is not documented |
+| 280 | `GetEncounterSpawnsCurrent` | `int GetEncounterSpawnsCurrent(object)` | needs research: whether 'spawns' counts spawn waves or creatures (NumberSpawned) is not documented |
+| 281 | `SetEncounterSpawnsCurrent` | `void SetEncounterSpawnsCurrent(int, object)` | needs research: whether 'spawns' counts spawn waves or creatures (NumberSpawned) is not documented |
 | 290 | `GetObjectHeard` | `int GetObjectHeard(object, object)` | missing |
-| 296 | `SetEncounterDifficulty` | `void SetEncounterDifficulty(int, object)` | missing |
-| 297 | `GetEncounterDifficulty` | `int GetEncounterDifficulty(object)` | missing |
 | 317 | `GetLastAttackType` | `int GetLastAttackType(object)` | missing |
 | 318 | `GetLastAttackMode` | `int GetLastAttackMode(object)` | missing |
 | 321 | `GetLastAssociateCommand` | `int GetLastAssociateCommand(object)` | missing |
@@ -181,21 +162,15 @@ Before tranche 1: 203 of 877 missing. Before tranche 2: 172. Now: 158.
 | 411 | `GetStartingLocation` | `location GetStartingLocation()` | needs research: which entry point counts as the module's starting location is not documented |
 | 422 | `GetIsWeaponEffective` | `int GetIsWeaponEffective(object, int)` | missing |
 | 438 | `GetSpellCastItem` | `object GetSpellCastItem()` | missing |
-| 491 | `GetFortitudeSavingThrow` | `int GetFortitudeSavingThrow(object)` | missing |
-| 492 | `GetWillSavingThrow` | `int GetWillSavingThrow(object)` | missing |
-| 493 | `GetReflexSavingThrow` | `int GetReflexSavingThrow(object)` | missing |
-| 494 | `GetChallengeRating` | `float GetChallengeRating(object)` | missing |
-| 496 | `GetMovementRate` | `int GetMovementRate(object)` | missing |
-| 511 | `GetWeaponRanged` | `int GetWeaponRanged(object)` | missing |
+| 496 | `GetMovementRate` | `int GetMovementRate(object)` | needs research: the MOVEMENT_SPEED_* values it returns are not documented |
 | 543 | `GetHasFeatEffect` | `int GetHasFeatEffect(int, object)` | missing |
-| 544 | `SetPlaceableIllumination` | `void SetPlaceableIllumination(object, int)` | missing |
-| 545 | `GetPlaceableIllumination` | `int GetPlaceableIllumination(object)` | missing |
+| 544 | `SetPlaceableIllumination` | `void SetPlaceableIllumination(object, int)` | needs research: the engine keeps no per-placeable illumination state to set |
+| 545 | `GetPlaceableIllumination` | `int GetPlaceableIllumination(object)` | needs research: the engine keeps no per-placeable illumination state to read |
 | 546 | `GetIsPlaceableObjectActionPossible` | `int GetIsPlaceableObjectActionPossible(object, int)` | needs research: the PLACEABLE_ACTION_* values and their effects are not documented |
 | 570 | `GetHasInventory` | `int GetHasInventory(object)` | needs research: which object types count as having an inventory is not documented |
 | 727 | `GetFirstAttacker` | `object GetFirstAttacker(object)` | missing |
 | 728 | `GetNextAttacker` | `object GetNextAttacker(object)` | missing |
 | 731 | `SetForcePowerUnsuccessful` | `void SetForcePowerUnsuccessful(int, object)` | missing |
-| 750 | `SetGoodEvilValue` | `void SetGoodEvilValue(object, int)` | missing |
 | 771 | `GetItemComponent` | `int GetItemComponent()` | missing |
 | 772 | `GetItemComponentPieceValue` | `int GetItemComponentPieceValue()` | missing |
 | 774 | `GetChemicals` | `int GetChemicals()` | missing |
@@ -267,7 +242,7 @@ Before tranche 1: 203 of 877 missing. Before tranche 2: 172. Now: 158.
 | 833 | `AdjustCreatureAttributes` | `void AdjustCreatureAttributes(object, int, int)` | missing |
 | 869 | `AdjustCreatureSkills` | `void AdjustCreatureSkills(object, int, int)` | missing |
 
-### KotOR 2 (TSL): GUI/presentation (18)
+### KotOR 2 (TSL): GUI/presentation (17)
 
 | # | routine | signature | status |
 |---|---|---|---|
@@ -282,7 +257,6 @@ Before tranche 1: 203 of 877 missing. Before tranche 2: 172. Now: 158.
 | 554 | `PopUpDeathGUIPanel` | `void PopUpDeathGUIPanel(object, int, int, int, string)` | missing |
 | 571 | `GetStrRefSoundDuration` | `float GetStrRefSoundDuration(int)` | missing |
 | 711 | `GetLastConversation` | `string GetLastConversation()` | missing |
-| 746 | `SetAreaFogColor` | `void SetAreaFogColor(object, float, float, float)` | missing |
 | 773 | `ShowChemicalUpgradeScreen` | `void ShowChemicalUpgradeScreen(object)` | missing |
 | 785 | `ShowSwoopUpgradeScreen` | `void ShowSwoopUpgradeScreen()` | missing |
 | 819 | `SetKeepStealthInDialog` | `void SetKeepStealthInDialog(int)` | missing |
@@ -361,6 +335,25 @@ Behaviour chosen where the documentation is silent (see the tests):
   The averages are whole numbers (integer division) over all members, -1 for an invalid faction.
 - `GetReputation` answers like `GetFactionAverageReputation`: -1 for an invalid source, 0 for an
   invalid target, otherwise the source faction's regard for the target's faction, clamped to 0..100.
+
+## Done: tranche 3
+
+Creature and item queries, searches around a location, encounter difficulty, transition
+targets and area fog. Each has tests in `test/game/routines3.cpp`, run against K1 and K2.
+
+`GetFortitudeSavingThrow`, `GetReflexSavingThrow`, `GetWillSavingThrow`, `GetChallengeRating`, `GetAC`, `GetWeaponRanged`, `SetGoodEvilValue`, `GetNearestObjectToLocation`, `GetNearestCreatureToLocation`, `SetEncounterDifficulty`, `GetEncounterDifficulty`, `GetTransitionTarget`, `SetAreaFogColor`
+
+Behaviour chosen where the documentation is silent (see the tests):
+
+- The saving throw routines return the creature's current saving throw (class bonus plus effects),
+  `GetAC` its defense, `GetChallengeRating` its challenge rating; anything but a creature gives 0.
+- `GetNearestObjectToLocation` takes an exact object type like `GetNearestObject`; nNth counts from 1.
+- `GetNearestCreatureToLocation` takes the same criteria as `GetNearestCreature`; reputation and
+  perception criteria need a creature to look from, so they never match around a bare location.
+  `Area::getNearestCreatureToLocation` used to match nothing at all; it now ignores a missing target.
+- `GetTransitionTarget` finds the waypoint named by a door's or trigger's LinkedTo tag in the
+  current area; a transition into another module has none.
+- `SetAreaFogColor` clamps each component to 0..1 and pushes the fog to the scene.
 
 ## Notes for later tranches
 

@@ -86,10 +86,18 @@ NEEDS_RESEARCH = {
     "DeleteJournalWorldEntryStrref": "the journal keeps no world-entry model (separate from quest entries) to delete from",
     "RemoveEffectByID": "how a script obtains an effect id is not documented",
     "RemoveEffectByExactMatch": "what counts as an exact match between two effect values is not documented",
+    "GetEncounterSpawnsMax": "whether 'spawns' counts spawn waves (Respawns) or creatures (MaxCreatures) is not documented",
+    "SetEncounterSpawnsMax": "whether 'spawns' counts spawn waves (Respawns) or creatures (MaxCreatures) is not documented",
+    "GetEncounterSpawnsCurrent": "whether 'spawns' counts spawn waves or creatures (NumberSpawned) is not documented",
+    "SetEncounterSpawnsCurrent": "whether 'spawns' counts spawn waves or creatures (NumberSpawned) is not documented",
+    "GetMovementRate": "the MOVEMENT_SPEED_* values it returns are not documented",
+    "SetPlaceableIllumination": "the engine keeps no per-placeable illumination state to set",
+    "GetPlaceableIllumination": "the engine keeps no per-placeable illumination state to read",
     "GetPCLevellingUp": "which creature counts as levelling up outside the level-up screen is not documented",
 }
 
 BEFORE_2 = {"K1": 107, "K2": 172}
+BEFORE_3 = {"K1": 93, "K2": 158}
 
 # Implemented in tranche 1 (queries and pure functions); checked against the source
 # so the list cannot drift from reality.
@@ -109,6 +117,14 @@ TRANCHE_2 = [
     "GetMaxStealthXP", "GetStealthXPDecrement", "SetStealthXPDecrement",
     "GetReputation", "GetFirstFactionMember", "GetNextFactionMember",
     "GetFactionAverageLevel", "GetFactionAverageXP", "GetFactionAverageGoodEvilAlignment",
+]
+
+TRANCHE_3 = [
+    "GetFortitudeSavingThrow", "GetReflexSavingThrow", "GetWillSavingThrow",
+    "GetChallengeRating", "GetAC", "GetWeaponRanged", "SetGoodEvilValue",
+    "GetNearestObjectToLocation", "GetNearestCreatureToLocation",
+    "SetEncounterDifficulty", "GetEncounterDifficulty",
+    "GetTransitionTarget", "SetAreaFogColor",
 ]
 
 CATEGORIES = [
@@ -154,7 +170,7 @@ def render(entries):
         missing = [e for e in rows if e["missing"]]
         before = BASELINE[game]
         lines += [f"## {label}: {len(missing)} of {len(rows)} registered routines missing", "",
-                  f"Before tranche 1: {before[1]} of {before[0]} missing. Before tranche 2: {BEFORE_2[game]}. Now: {len(missing)}.", ""]
+                  f"Before tranche 1: {before[1]} of {before[0]} missing. Before tranche 2: {BEFORE_2[game]}. Before tranche 3: {BEFORE_3[game]}. Now: {len(missing)}.", ""]
         by_cat = {}
         for e in missing:
             by_cat.setdefault(categorize(e["name"]), []).append(e)
@@ -198,6 +214,25 @@ def render(entries):
               ""]
     if stale2:
         lines += ["Listed in tranche 2 but still throwing: " + ", ".join(stale2), ""]
+    done3 = [n for n in TRANCHE_3 if not any(e["name"] == n and e["missing"] for e in entries.values())]
+    stale3 = [n for n in TRANCHE_3 if n not in done3]
+    lines += ["## Done: tranche 3", "",
+              "Creature and item queries, searches around a location, encounter difficulty, transition",
+              "targets and area fog. Each has tests in `test/game/routines3.cpp`, run against K1 and K2.", "",
+              ", ".join(f"`{n}`" for n in done3), "",
+              "Behaviour chosen where the documentation is silent (see the tests):", "",
+              "- The saving throw routines return the creature's current saving throw (class bonus plus effects),",
+              "  `GetAC` its defense, `GetChallengeRating` its challenge rating; anything but a creature gives 0.",
+              "- `GetNearestObjectToLocation` takes an exact object type like `GetNearestObject`; nNth counts from 1.",
+              "- `GetNearestCreatureToLocation` takes the same criteria as `GetNearestCreature`; reputation and",
+              "  perception criteria need a creature to look from, so they never match around a bare location.",
+              "  `Area::getNearestCreatureToLocation` used to match nothing at all; it now ignores a missing target.",
+              "- `GetTransitionTarget` finds the waypoint named by a door's or trigger's LinkedTo tag in the",
+              "  current area; a transition into another module has none.",
+              "- `SetAreaFogColor` clamps each component to 0..1 and pushes the fog to the scene.",
+              ""]
+    if stale3:
+        lines += ["Listed in tranche 3 but still throwing: " + ", ".join(stale3), ""]
     lines += ["## Notes for later tranches", "",
               "- `needs research` routines above stay missing until their behaviour can be settled; the",
               "  reason is recorded next to each.",
