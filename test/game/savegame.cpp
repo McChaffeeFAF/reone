@@ -1,5 +1,10 @@
 /* Copyright (c) 2026 The reone project contributors */
 
+#include <algorithm>
+#include <fstream>
+#include <functional>
+#include <iterator>
+
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
@@ -8,7 +13,10 @@
 #include "../fixtures/game.h"
 #include "../fixtures/scene.h"
 
+#include "reone/game/coopsession.h"
+#include "reone/game/cooploot.h"
 #include "reone/game/game.h"
+#include "reone/net/transport.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
@@ -438,6 +446,101 @@ TEST_F(SaveFixture, loose_passthrough_comes_only_from_the_current_source_slot) {
     EXPECT_THAT(packageLoosePassthrough[0],
                 UnorderedElementsAre(Pair(
                     "retail-extra.bin", test::toBytes("source-extra"))));
+}
+
+namespace {
+
+CoopLootLedger sampleLedger() {
+    CoopLootLedger ledger;
+    ledger.capture("tar_m02aa", "chest@3,-4,0",
+                   {{"g_w_blstrpstl01", "", 1, false, false}, {"geno_datapad", "datapad", 1, true, false}, {"", "", 250, false, true}});
+    ledger.markTaken("tar_m02aa", "chest@3,-4,0", "guest-one", 0);
+    ledger.markTaken("tar_m02aa", "chest@3,-4,0", "guest-two", 2);
+    return ledger;
+}
+
+std::shared_ptr<CoopSession> hostSession(Game &game) {
+    auto [host, client] = net::createLoopbackPair();
+    // The guest end goes out of scope: a session with nobody connected is all this needs.
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    config.build = "build-A";
+    return std::make_shared<CoopSession>(game, config, std::move(host));
+}
+
+} // namespace
+
+TEST_F(SaveFixture, a_host_save_carries_the_loot_ledger_as_a_loose_file) {
+    auto session = hostSession(*game);
+    session->lootLedger() = sampleLedger();
+    game->setCoopSession(session);
+
+    ASSERT_EQ(SaveStatus::Accepted, game->requestManualSave(13, "Loot").status);
+    TestGameModule::processPendingSave(*game);
+
+    ASSERT_EQ(1, packageLoosePassthrough.size());
+    auto found = packageLoosePassthrough[0].find(CoopLootLedger::kSaveFileName);
+    ASSERT_NE(packageLoosePassthrough[0].end(), found);
+    CoopLootLedger restored;
+    std::string error;
+    ASSERT_TRUE(restored.deserialize(std::string(found->second.begin(), found->second.end()), error)) << error;
+    EXPECT_EQ(sampleLedger(), restored);
+    game->setCoopSession(nullptr);
+}
+
+TEST_F(SaveFixture, a_host_with_an_empty_ledger_drops_the_inherited_ledger_file) {
+    auto source = root.path / "source-slot";
+    std::filesystem::create_directories(source);
+    test::detail::writeFile(source / CoopLootLedger::kSaveFileName, sampleLedger().serialize());
+    test::detail::writeFile(source / "retail-extra.bin", "source-extra");
+    sourceSlot = SaveSlotDescriptor {source, source / "SAVEGAME.sav"};
+
+    auto session = hostSession(*game);
+    game->setCoopSession(session);
+    // The loaded save's ledger came back with the session.
+    EXPECT_EQ(sampleLedger(), session->lootLedger());
+    session->lootLedger().clear();
+
+    ASSERT_EQ(SaveStatus::Accepted, game->requestManualSave(13, "Loot").status);
+    TestGameModule::processPendingSave(*game);
+
+    ASSERT_EQ(1, packageLoosePassthrough.size());
+    EXPECT_THAT(packageLoosePassthrough[0],
+                UnorderedElementsAre(Pair("retail-extra.bin", test::toBytes("source-extra"))));
+    game->setCoopSession(nullptr);
+}
+
+TEST_F(SaveFixture, without_a_host_session_an_inherited_ledger_file_passes_through_untouched) {
+    auto source = root.path / "source-slot";
+    std::filesystem::create_directories(source);
+    auto text = sampleLedger().serialize();
+    test::detail::writeFile(source / CoopLootLedger::kSaveFileName, text);
+    sourceSlot = SaveSlotDescriptor {source, source / "SAVEGAME.sav"};
+
+    ASSERT_EQ(SaveStatus::Accepted, game->requestManualSave(13, "Solo").status);
+    TestGameModule::processPendingSave(*game);
+
+    ASSERT_EQ(1, packageLoosePassthrough.size());
+    EXPECT_THAT(packageLoosePassthrough[0],
+                UnorderedElementsAre(Pair(CoopLootLedger::kSaveFileName, test::toBytes(text))));
+}
+
+TEST_F(SaveFixture, a_save_without_a_ledger_or_with_a_damaged_one_starts_the_host_with_an_empty_ledger) {
+    auto source = root.path / "source-slot";
+    std::filesystem::create_directories(source);
+    sourceSlot = SaveSlotDescriptor {source, source / "SAVEGAME.sav"};
+
+    // An older save: no file at all.
+    auto older = hostSession(*game);
+    game->setCoopSession(older);
+    EXPECT_EQ(0, older->lootLedger().size());
+
+    // A damaged file is ignored, not fatal.
+    test::detail::writeFile(source / CoopLootLedger::kSaveFileName, "{\"version\":1,\"records\":[{\"module\":");
+    auto damaged = hostSession(*game);
+    game->setCoopSession(damaged);
+    EXPECT_EQ(0, damaged->lootLedger().size());
+    game->setCoopSession(nullptr);
 }
 
 TEST_F(SaveFixture, publication_failure_does_not_adopt_or_disturb_runtime) {
@@ -1637,6 +1740,199 @@ TEST_P(LoadTransactionFixture, aCommittedLoadReplacesTheRunningSessionInOrder) {
     EXPECT_LT(prepared, retired);
     EXPECT_LT(modulePrepared, retired);
     EXPECT_LT(retired, committed);
+}
+
+// Damaged save records: whatever is wrong with them, loading ends in a
+// reported error or a playable game, never a crash, and it leaves the engine
+// able to load again.
+namespace {
+
+ByteBuffer readSlotFile(const std::filesystem::path &path) {
+    std::ifstream in(path, std::ios::binary);
+    return ByteBuffer(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+void writeSlotFile(const std::filesystem::path &path, const ByteBuffer &bytes) {
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+}
+
+} // namespace
+
+TEST_P(LoadTransactionFixture, damagedSaveRecordsNeverCrashOrStrandTheEngine) {
+    writeTemplateAutosaveMetadata("jolee", "autosave_start", 7, 4321);
+    auto &director = engine.resourceModule().director();
+    EXPECT_CALL(director, prepareGameLoad(_))
+        .WillRepeatedly(Invoke([](const SaveSlotDescriptor &descriptor) {
+            return std::make_unique<SaveSessionState>(descriptor);
+        }));
+    EXPECT_CALL(director, commitGameLoad(_)).Times(AnyNumber());
+    EXPECT_CALL(director, onNewGame()).Times(AnyNumber());
+    EXPECT_CALL(director, onModuleLoad(_)).Times(AnyNumber());
+
+    // The undamaged slot loads: any failure below is the damage's doing.
+    ASSERT_TRUE(game->loadGame(slot));
+
+    int rejected = 0;
+    int accepted = 0;
+    int stranded = 0;
+    for (const char *name : {"savenfo.res", "globalvars.res", "partytable.res", "pifo.ifo"}) {
+        const auto path = slot.directory / name;
+        const ByteBuffer good = readSlotFile(path);
+        ASSERT_FALSE(good.empty()) << name;
+
+        std::vector<ByteBuffer> variants;
+        for (size_t length = 0; length < good.size(); ++length) { // every truncation
+            variants.emplace_back(good.begin(), good.begin() + length);
+        }
+        for (size_t at = 0; at < good.size(); ++at) { // one damaged byte
+            for (unsigned char byte : {0x00, 0xff, 0x7f}) {
+                ByteBuffer damaged = good;
+                damaged[at] = static_cast<char>(byte);
+                variants.push_back(std::move(damaged));
+            }
+        }
+        for (size_t at = 0; at + 4 <= good.size(); at += 4) { // a count or offset made huge
+            ByteBuffer damaged = good;
+            std::fill(damaged.begin() + at, damaged.begin() + at + 4, static_cast<char>(0xff));
+            variants.push_back(std::move(damaged));
+        }
+
+        for (const auto &variant : variants) {
+            writeSlotFile(path, variant);
+            try {
+                if (game->loadGame(slot)) {
+                    ++accepted;
+                } else {
+                    ++stranded;
+                    ADD_FAILURE() << name << " (" << variant.size() << " bytes) passed preparation and failed after the commit";
+                    writeSlotFile(path, good);
+                    game->loadGame(slot); // back to a playable session for the rest of the sweep
+                }
+            } catch (const std::exception &e) {
+                EXPECT_NE(std::string {}, e.what()) << name << " (" << variant.size() << " bytes)";
+                ++rejected;
+            }
+        }
+        writeSlotFile(path, good);
+        EXPECT_TRUE(game->loadGame(slot)) << name << ": the engine could not load a good save after damaged ones";
+        EXPECT_TRUE(game->hasPlayableRuntimeSession()) << name;
+    }
+    EXPECT_GT(rejected, 0) << "some of the damage must be noticed";
+    RecordProperty("rejected", rejected);
+    RecordProperty("accepted", accepted);
+    EXPECT_EQ(0, stranded);
+}
+
+TEST_P(LoadTransactionFixture, saveRecordsWithTheWrongFieldTypesOrMissingStructsAreReported) {
+    writeTemplateAutosaveMetadata("jolee", "autosave_start", 7, 4321);
+    auto &director = engine.resourceModule().director();
+    EXPECT_CALL(director, prepareGameLoad(_))
+        .WillRepeatedly(Invoke([](const SaveSlotDescriptor &descriptor) {
+            return std::make_unique<SaveSessionState>(descriptor);
+        }));
+    EXPECT_CALL(director, commitGameLoad(_)).Times(AnyNumber());
+    EXPECT_CALL(director, onNewGame()).Times(AnyNumber());
+    EXPECT_CALL(director, onModuleLoad(_)).Times(AnyNumber());
+
+    auto write = [this](const char *name, const char *type, const Gff &gff) {
+        auto bytes = GffWriter(GffFileFormat::v32(type), gff).toBytes();
+        writeSlotFile(slot.directory / name, bytes);
+    };
+    auto member = [](int id, int leader) {
+        return Gff::Builder()
+            .field(Gff::Field::newInt("PT_MEMBER_ID", id))
+            .field(Gff::Field::newByte("PT_IS_LEADER", leader))
+            .build();
+    };
+
+    struct Case {
+        const char *what;
+        std::function<void()> damage;
+    };
+    std::vector<Case> cases;
+    cases.push_back({"party table lists a member that does not exist", [&] {
+                         write("partytable.res", "PT  ",
+                               *Gff::Builder()
+                                    .field(Gff::Field::newInt("PT_CONTROLLED_NP", -1))
+                                    .field(Gff::Field::newByte("PT_NUM_MEMBERS", 1))
+                                    .field(Gff::Field::newList("PT_MEMBERS", {member(9999, 1)}))
+                                    .build());
+                     }});
+    cases.push_back({"party table has no members struct", [&] {
+                         write("partytable.res", "PT  ",
+                               *Gff::Builder()
+                                    .field(Gff::Field::newInt("PT_CONTROLLED_NP", -1))
+                                    .field(Gff::Field::newByte("PT_NUM_MEMBERS", 1))
+                                    .build());
+                     }});
+    cases.push_back({"party table members is a string", [&] {
+                         write("partytable.res", "PT  ",
+                               *Gff::Builder()
+                                    .field(Gff::Field::newCExoString("PT_MEMBERS", "none"))
+                                    .field(Gff::Field::newCExoString("PT_NUM_MEMBERS", "one"))
+                                    .field(Gff::Field::newCExoString("PT_CONTROLLED_NP", "x"))
+                                    .build());
+                     }});
+    cases.push_back({"party table claims thousands of members", [&] {
+                         write("partytable.res", "PT  ",
+                               *Gff::Builder()
+                                    .field(Gff::Field::newInt("PT_CONTROLLED_NP", 0x7fffffff))
+                                    .field(Gff::Field::newByte("PT_NUM_MEMBERS", 255))
+                                    .field(Gff::Field::newList("PT_MEMBERS", {member(-1, 1), member(-1, 1), member(0, 1), member(0, 1)}))
+                                    .build());
+                     }});
+    cases.push_back({"party table is empty", [&] {
+                         write("partytable.res", "PT  ", *Gff::Builder().build());
+                     }});
+    cases.push_back({"nfo fields have the wrong types", [&] {
+                         write("savenfo.res", "NFO ",
+                               *Gff::Builder()
+                                    .field(Gff::Field::newInt("LASTMODULE", 5))
+                                    .field(Gff::Field::newFloat("AREANAME", 1.0f))
+                                    .field(Gff::Field::newCExoString("PCAUTOSAVE", "yes"))
+                                    .field(Gff::Field::newCExoString("AUTOSAVEPARAMS", "none"))
+                                    .build());
+                     }});
+    cases.push_back({"nfo names a module that is not there", [&] {
+                         write("savenfo.res", "NFO ",
+                               *Gff::Builder()
+                                    .field(Gff::Field::newCExoString("LASTMODULE", std::string(5000, 'm')))
+                                    .field(Gff::Field::newCExoString("AREANAME", ""))
+                                    .build());
+                     }});
+    cases.push_back({"global variables have the wrong types", [&] {
+                         write("globalvars.res", "GVT ",
+                               *Gff::Builder()
+                                    .field(Gff::Field::newInt("CatBoolean", 1))
+                                    .field(Gff::Field::newCExoString("ValBoolean", "x"))
+                                    .field(Gff::Field::newFloat("CatNumber", 1.0f))
+                                    .field(Gff::Field::newList("ValNumber", {}))
+                                    .build());
+                     }});
+    cases.push_back({"player info list is not a list", [&] {
+                         write("pifo.ifo", "IFO ",
+                               *Gff::Builder().field(Gff::Field::newCExoString("Mod_PlayerList", "jolee")).build());
+                     }});
+    cases.push_back({"player info is empty", [&] {
+                         write("pifo.ifo", "IFO ", *Gff::Builder().build());
+                     }});
+
+    for (const auto &c : cases) {
+        writeTemplateAutosaveMetadata("jolee", "autosave_start", 7, 4321);
+        c.damage();
+        try {
+            game->loadGame(slot);
+        } catch (const std::exception &e) {
+            EXPECT_NE(std::string {}, e.what()) << c.what;
+        }
+        // Whatever the damage, a load that was refused left the session alone.
+        EXPECT_TRUE(game->module()) << c.what;
+        EXPECT_TRUE(game->hasPlayableRuntimeSession()) << c.what;
+    }
+
+    writeTemplateAutosaveMetadata("jolee", "autosave_start", 7, 4321);
+    EXPECT_TRUE(game->loadGame(slot)) << "a good save loads after all of them";
 }
 
 INSTANTIATE_TEST_SUITE_P(

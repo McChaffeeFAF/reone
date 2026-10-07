@@ -20,8 +20,10 @@ namespace game {
  * Each guest loots its own copy of a container or body. The copy and what
  * each guest took are recorded per module, container and guest, so leaving
  * a module and coming back restores them. Object ids change between visits,
- * so a container is keyed by its tag and position. Session-only: the host's
- * save does not carry co-op state (guest characters are not saved either).
+ * so a container is keyed by its tag and position. A host's save carries the
+ * ledger as an optional loose file (kSaveFileName) beside the slot's other
+ * files; saves without it load with an empty ledger. Guest characters are
+ * not saved.
  */
 class CoopLootLedger {
 public:
@@ -31,11 +33,20 @@ public:
         uint16_t stack {1};
         bool plot {false};
         bool credits {false};
+
+        friend bool operator==(const Entry &a, const Entry &b) {
+            return a.resref == b.resref && a.tag == b.tag && a.stack == b.stack &&
+                   a.plot == b.plot && a.credits == b.credits;
+        }
     };
 
     struct Record {
         std::vector<Entry> baseline;
         std::map<std::string, std::set<size_t>> taken; // guest name -> baseline indices
+
+        friend bool operator==(const Record &a, const Record &b) {
+            return a.baseline == b.baseline && a.taken == b.taken;
+        }
     };
 
     /** Stable key of a container within its module. */
@@ -48,6 +59,21 @@ public:
     bool isTaken(const std::string &module, const std::string &container, const std::string &guest, size_t index) const;
     void clear() { _records.clear(); }
     size_t size() const { return _records.size(); }
+
+    /** The loose file in a save slot's directory that carries the ledger. */
+    static constexpr const char *kSaveFileName = "coop_loot.json";
+
+    /** Versioned JSON text for a save slot; records come out in key order, so equal ledgers write equal bytes. */
+    std::string serialize() const;
+
+    /**
+     * Parse text written by serialize(). Strict: anything malformed, over a
+     * sanity limit or from a newer version fails with a message in \p error
+     * and leaves this ledger untouched.
+     */
+    bool deserialize(const std::string &text, std::string &error);
+
+    friend bool operator==(const CoopLootLedger &a, const CoopLootLedger &b);
 
 private:
     std::map<std::pair<std::string, std::string>, Record> _records;
