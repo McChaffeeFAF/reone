@@ -385,6 +385,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/saveprovenance.h
     ${GAME_INCLUDE_DIR}/savedruntime.h
     ${GAME_INCLUDE_DIR}/script/routine/argutil.h
+    ${GAME_INCLUDE_DIR}/script/routine/patternmatch.h
     ${GAME_INCLUDE_DIR}/script/routine/context.h
     ${GAME_INCLUDE_DIR}/script/routine/objectutil.h
     ${GAME_INCLUDE_DIR}/script/routines.h
@@ -665,6 +666,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/savedruntime.cpp
     ${GAME_SOURCE_DIR}/room.cpp
     ${GAME_SOURCE_DIR}/script/routine/argutil.cpp
+    ${GAME_SOURCE_DIR}/script/routine/patternmatch.cpp
     ${GAME_SOURCE_DIR}/script/routine/impl/action.cpp
     ${GAME_SOURCE_DIR}/script/routine/impl/effect.cpp
     ${GAME_SOURCE_DIR}/script/routine/impl/main.cpp

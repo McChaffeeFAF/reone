@@ -41,6 +41,7 @@
 #include "reone/game/reputes.h"
 #include "reone/game/shapequery.h"
 #include "reone/game/script/routine/argutil.h"
+#include "reone/game/script/routine/patternmatch.h"
 #include "reone/game/script/routine/context.h"
 #include "reone/game/script/routine/objectutil.h"
 #include "reone/game/script/routines.h"
@@ -774,10 +775,10 @@ static Variable InsertString(const std::vector<Variable> &args, const RoutineCon
     auto sString = getString(args, 1);
     auto nPosition = getInt(args, 2);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("InsertString");
+    // Execute: inserted before the character at nPosition (0-based); a position
+    // before the start inserts at the start, one past the end appends.
+    auto position = static_cast<size_t>(std::clamp(nPosition, 0, static_cast<int>(sDestination.size())));
+    return Variable::ofString(sDestination.substr(0, position) + sString + sDestination.substr(position));
 }
 
 static Variable GetSubString(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2070,30 +2071,32 @@ static Variable SetListenPattern(const std::vector<Variable> &args, const Routin
     return Variable::ofNull();
 }
 
+// The substrings of the latest TestStringAgainstPattern, for GetMatchedSubstring.
+static std::vector<std::string> g_matchedSubstrings;
+
 static Variable TestStringAgainstPattern(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto sPattern = getString(args, 0);
     auto sStringToTest = getString(args, 1);
 
-    // Transform
-
     // Execute
-    throw RoutineNotImplementedException("TestStringAgainstPattern");
+    auto result = matchPattern(sPattern, sStringToTest);
+    g_matchedSubstrings = result.matched ? std::move(result.substrings) : std::vector<std::string> {};
+    return Variable::ofInt(result.matched ? 1 : 0);
 }
 
 static Variable GetMatchedSubstring(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nString = getInt(args, 0);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("GetMatchedSubstring");
+    // Execute: "" for a number the latest match has no substring for.
+    bool valid = nString >= 0 && nString < static_cast<int>(g_matchedSubstrings.size());
+    return Variable::ofString(valid ? g_matchedSubstrings[nString] : std::string());
 }
 
 static Variable GetMatchedSubstringsCount(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("GetMatchedSubstringsCount");
+    return Variable::ofInt(static_cast<int>(g_matchedSubstrings.size()));
 }
 
 static Variable GetFactionWeakestMember(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2942,7 +2945,8 @@ static Variable GetSpellId(const std::vector<Variable> &args, const RoutineConte
 
 static Variable RandomName(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("RandomName");
+    // intentionally stubbed: no name tables ship with the game data for it to draw on; gives an empty name
+    return Variable::ofString("");
 }
 
 static Variable GetLoadFromSaveGame(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4324,11 +4328,11 @@ static Variable PlayRumblePattern(const std::vector<Variable> &args, const Routi
 static Variable StopRumblePattern(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nPattern = getInt(args, 0);
-
-    // Transform
+    (void)nPattern;
 
     // Execute
-    throw RoutineNotImplementedException("StopRumblePattern");
+    // intentionally stubbed: the engine has no controller rumble to stop; reports no pattern was playing
+    return Variable::ofInt(0);
 }
 
 static Variable SendMessageToPC(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4336,10 +4340,11 @@ static Variable SendMessageToPC(const std::vector<Variable> &args, const Routine
     auto oPlayer = getObject(args, 0, ctx);
     auto szMessage = getString(args, 1);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("SendMessageToPC");
+    // Execute: a line of feedback in the console for the player; other objects get nothing.
+    if (asCreature(oPlayer) && !szMessage.empty()) {
+        ctx.game.console().printLine(szMessage);
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetAttemptedSpellTarget(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4653,10 +4658,9 @@ static Variable IntToHexString(const std::vector<Variable> &args, const RoutineC
     // Load
     auto nInteger = getInt(args, 0);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("IntToHexString");
+    // Execute: "0x" and eight lower-case digits, e.g. 123 -> "0x0000007b"
+    // (negative numbers show their two's complement bits).
+    return Variable::ofString(str(boost::format("0x%08x") % static_cast<uint32_t>(nInteger)));
 }
 
 static Variable GetBaseItemType(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5776,11 +5780,13 @@ static Variable FloatingTextStrRefOnCreature(const std::vector<Variable> &args, 
     auto nStrRefToDisplay = getInt(args, 0);
     auto oCreatureToFloatAbove = getObject(args, 1, ctx);
     auto bBroadcastToFaction = getIntOrElse(args, 2, 1);
-
-    // Transform
+    (void)bBroadcastToFaction; // one local player: nobody else to broadcast to
 
     // Execute
-    throw RoutineNotImplementedException("FloatingTextStrRefOnCreature");
+    if (asCreature(oCreatureToFloatAbove)) {
+        ctx.game.floatingText().addMessage(*oCreatureToFloatAbove, ctx.services.resource.strings.getText(nStrRefToDisplay));
+    }
+    return Variable::ofNull();
 }
 
 static Variable FloatingTextStringOnCreature(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5788,11 +5794,13 @@ static Variable FloatingTextStringOnCreature(const std::vector<Variable> &args, 
     auto sStringToDisplay = getString(args, 0);
     auto oCreatureToFloatAbove = getObject(args, 1, ctx);
     auto bBroadcastToFaction = getIntOrElse(args, 2, 1);
-
-    // Transform
+    (void)bBroadcastToFaction; // one local player: nobody else to broadcast to
 
     // Execute
-    throw RoutineNotImplementedException("FloatingTextStringOnCreature");
+    if (asCreature(oCreatureToFloatAbove)) {
+        ctx.game.floatingText().addMessage(*oCreatureToFloatAbove, sStringToDisplay);
+    }
+    return Variable::ofNull();
 }
 
 static Variable GetTrapDisarmable(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6137,7 +6145,8 @@ static Variable GetLastHostileActor(const std::vector<Variable> &args, const Rou
 
 static Variable ExportAllCharacters(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    throw RoutineNotImplementedException("ExportAllCharacters");
+    // intentionally stubbed: exports party characters to the multiplayer vault, which this engine has none of
+    return Variable::ofNull();
 }
 
 static Variable MusicBackgroundGetDayTrack(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6166,10 +6175,9 @@ static Variable WriteTimestampedLogEntry(const std::vector<Variable> &args, cons
     // Load
     auto sLogEntry = getString(args, 0);
 
-    // Transform
-
-    // Execute
-    throw RoutineNotImplementedException("WriteTimestampedLogEntry");
+    // Execute: the engine log stamps every line itself.
+    info(sLogEntry, LogChannel::Script);
+    return Variable::ofNull();
 }
 
 static Variable GetModuleName(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7360,11 +7368,11 @@ static Variable SurrenderRetainBuffs(const std::vector<Variable> &args, const Ro
 static Variable SuppressStatusSummaryEntry(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto nNumEntries = getIntOrElse(args, 0, 1);
-
-    // Transform
+    (void)nNumEntries;
 
     // Execute
-    throw RoutineNotImplementedException("SuppressStatusSummaryEntry");
+    // intentionally stubbed: the engine shows no status-summary list whose entries could be hidden
+    return Variable::ofNull();
 }
 
 static Variable GetCheatCode(const std::vector<Variable> &args, const RoutineContext &ctx) {
