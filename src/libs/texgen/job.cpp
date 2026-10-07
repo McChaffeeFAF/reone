@@ -48,6 +48,25 @@ struct Result {
 
 constexpr char kToolVersion[] = "texgen-1";
 
+// Only the output and override folders hold generated companion maps. A texture of the
+// game's own archives is always a source, whatever its name ends in (n_comm_b_m).
+bool isGeneratedCompanionFolder(const TextureSource &source, const JobOptions &options) {
+    if (source.fromOverride) {
+        return true;
+    }
+    if (source.origin.empty() || options.outputDir.empty()) {
+        return false;
+    }
+    std::error_code ec;
+    auto origin = std::filesystem::weakly_canonical(std::filesystem::path(source.origin), ec);
+    auto output = std::filesystem::weakly_canonical(options.outputDir, ec);
+    if (origin.empty() || output.empty()) {
+        return false;
+    }
+    auto rel = origin.lexically_relative(output);
+    return !rel.empty() && *rel.begin() != "..";
+}
+
 bool endsWith(const std::string &s, const char *suffix) {
     size_t n = std::strlen(suffix);
     return s.size() >= n && s.compare(s.size() - n, n, suffix) == 0;
@@ -308,7 +327,8 @@ Summary runJob(const SourceSet &sources, const Rules &rules, const JobOptions &o
             }
             const TextureSource &source = *work[index];
             Result result;
-            if (endsWith(source.name, "_n") || endsWith(source.name, "_m")) {
+            if ((endsWith(source.name, "_n") || endsWith(source.name, "_m")) &&
+                isGeneratedCompanionFolder(source, options)) {
                 result.outcome = Outcome::Skipped;
                 result.entry.texture = source.name;
                 result.record = false;
