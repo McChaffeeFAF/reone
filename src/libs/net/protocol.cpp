@@ -78,7 +78,7 @@ bool validCommandType(uint8_t value) {
 }
 
 bool validCommandReject(uint8_t value) {
-    return value <= static_cast<uint8_t>(CommandReject::NotYourTerminal);
+    return value <= static_cast<uint8_t>(CommandReject::ClassSlotsFull);
 }
 
 bool validEventKind(uint8_t value) {
@@ -603,6 +603,12 @@ const char *commandRejectName(CommandReject reason) {
         return "guests_cannot_race";
     case CommandReject::NotYourTerminal:
         return "not_your_terminal";
+    case CommandReject::ClassLocked:
+        return "class_locked";
+    case CommandReject::ClassAlignment:
+        return "class_alignment";
+    case CommandReject::ClassSlotsFull:
+        return "class_slots_full";
     }
     return "unknown";
 }

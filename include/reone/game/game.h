@@ -46,6 +46,7 @@
 #include "floatingtext.h"
 #include "visualeffectpresenter.h"
 #include "globalfade.h"
+#include "d20/prestige.h"
 #include "gui/chargen.h"
 #include "gui/computer.h"
 #include "gui/confirmpopup.h"
@@ -385,7 +386,11 @@ public:
      * K2 systems merge (eval/spec/k2_merge.md): the prestige classes a
      * creature may take at its next level-up; empty unless unlocked.
      */
-    std::vector<ClassType> prestigeOffersFor(const Creature &creature) const;
+    std::vector<ClassType> prestigeOffersFor(const Creature &creature, bool asPlayerCharacter = false) const;
+
+    /// The facts prestige choices depend on. `asPlayerCharacter` treats the
+    /// creature as the player character (a co-op guest's own character is one).
+    prestige::Facts prestigeFactsFor(const Creature &creature, bool asPlayerCharacter) const;
     void setSceneSurfaces();
 
     void setCursorType(resource::CursorType type);

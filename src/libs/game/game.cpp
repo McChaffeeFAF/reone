@@ -4737,14 +4737,11 @@ std::shared_ptr<Creature> Game::levelUpInProgress() const {
     return _charGen->levelUpMember();
 }
 
-std::vector<ClassType> Game::prestigeOffersFor(const Creature &creature) const {
+prestige::Facts Game::prestigeFactsFor(const Creature &creature, bool asPlayerCharacter) const {
     prestige::Facts facts;
     facts.k2Merged = _services.resource.k2Merge != nullptr;
-    if (!facts.k2Merged) {
-        return {};
-    }
     auto pc = _party.actualPlayer();
-    facts.playerCharacter = pc.get() == &creature;
+    facts.playerCharacter = asPlayerCharacter || pc.get() == &creature;
     facts.revealed = getGlobalBoolean(prestige::kRevealGlobal);
     int recorded = getGlobalNumber(prestige::kRevealAlignmentGlobal);
     if (recorded > 0) {
@@ -4754,7 +4751,14 @@ std::vector<ClassType> Game::prestigeOffersFor(const Creature &creature) const {
     for (const auto &[clazz, level] : creature.attributes().classLevels()) {
         facts.classes.push_back(clazz->type());
     }
-    auto offered = prestige::offeredClasses(facts);
+    return facts;
+}
+
+std::vector<ClassType> Game::prestigeOffersFor(const Creature &creature, bool asPlayerCharacter) const {
+    if (!_services.resource.k2Merge) {
+        return {};
+    }
+    auto offered = prestige::offeredClasses(prestigeFactsFor(creature, asPlayerCharacter));
     // Only classes the merged classes.2da defines.
     auto classes = _services.resource.twoDas.get("classes");
     offered.erase(std::remove_if(offered.begin(), offered.end(), [&classes](ClassType type) {
