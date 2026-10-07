@@ -83,6 +83,26 @@ TEST(VirtualMachine, should_run_script_program__boolean_logic) {
     EXPECT_EQ(1, machine.getStackVariable(5).intValue);
 }
 
+TEST(VirtualMachine, should_run_script_program__complement) {
+    // given
+    auto program = std::make_shared<ScriptProgram>("some_program");
+    program->add(Instruction::newCONSTI(0));          // 0
+    program->add(Instruction(InstructionType::COMPI)); // -1
+    program->add(Instruction::newCONSTI(5));          // -1, 5
+    program->add(Instruction(InstructionType::COMPI)); // -1, -6
+    auto context = std::make_unique<ExecutionContext>();
+    auto machine = VirtualMachine(program, std::move(context));
+
+    // when
+    auto result = machine.run();
+
+    // then
+    EXPECT_EQ(-6, result);
+    EXPECT_EQ(2, machine.getStackSize());
+    EXPECT_EQ(-1, machine.getStackVariable(0).intValue);
+    EXPECT_EQ(-6, machine.getStackVariable(1).intValue);
+}
+
 TEST(VirtualMachine, should_run_script_program__math) {
     // given
     auto program = std::make_shared<ScriptProgram>("some_program");
