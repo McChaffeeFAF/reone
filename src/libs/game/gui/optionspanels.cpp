@@ -278,8 +278,28 @@ void addSideColumnToggles(IGUI &gui, const std::vector<AddedToggle> &additions) 
     if (auto first = gui.findControl("BTN_TEXQUAL")) {
         top = std::max(top, first->authoredExtent().top); // level with the first column
     }
+    // The column may run past the box down to the panel's bottom buttons.
+    int limit = std::numeric_limits<int>::max();
+    for (const char *tag : {"BTN_DEFAULT", "BTN_BACK", "BTN_CANCEL", "BTN_OK", "LBL_BAR3"}) {
+        if (auto control = gui.findControl(tag)) {
+            const auto &e = control->authoredExtent();
+            if (e.top > top) {
+                limit = std::min(limit, e.top);
+            }
+        }
+    }
+    if (limit == std::numeric_limits<int>::max()) {
+        limit = boxExtent.top + boxExtent.height;
+    }
+    int rowHeight = rowExtent.height;
+    int count = static_cast<int>(additions.size());
+    if (count > 0 && top + count * pitch > limit) {
+        pitch = std::max(1, (limit - top) / count);
+        rowHeight = std::min(rowHeight, pitch + pitch / 2);
+    }
     for (const auto &addition : additions) {
         Control::Extent extent = rowExtent;
+        extent.height = rowHeight;
         extent.left = boxExtent.left + (boxExtent.width - rowExtent.width) / 2;
         extent.top = top;
         auto toggle = std::shared_ptr<Control>(gui.newControl(ControlType::ToggleButton, addition.tag));

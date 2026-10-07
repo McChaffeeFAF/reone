@@ -53,6 +53,7 @@ std::string renderPipelineKey(const GraphicsOptions &options) {
     key += options.ssgi ? 'I' : '-';
     key += options.reflections ? 'F' : '-';
     key += options.dof ? 'C' : '-';
+    key += options.motionBlur ? 'M' : '-';
     key += std::to_string(options.shadowResolution);
     return key;
 }
@@ -62,7 +63,7 @@ bool hdrSceneTargets(const GraphicsOptions &options) {
 }
 
 bool sceneDepthTextureNeeded(const GraphicsOptions &options) {
-    return options.taa || options.gtao || options.reshade || options.volumetrics || options.softParticles || options.ssgi || options.reflections || options.dof;
+    return options.taa || options.gtao || options.reshade || options.volumetrics || options.softParticles || options.ssgi || options.reflections || options.dof || options.motionBlur;
 }
 
 void RenderPipelineBase::applyBoxBlur(Texture &srcTexture, Framebuffer &dst, const glm::ivec2 &size) {
@@ -378,6 +379,47 @@ void RenderPipelineBase::applyDOF(Texture &src, Texture &depth, Framebuffer &dst
     drawFullscreen(ShaderProgramId::postDOF, dst, _targetSize);
 }
 
+// Motion blur: half the frame's motion (a 180-degree shutter), at most 1/60
+// of the screen width; a camera jump of over 2 m is a cut (no blur).
+static constexpr float kMotionBlurShutter = 0.5f;
+static constexpr float kMotionBlurMaxFraction = 1.0f / 60.0f;
+static constexpr float kMotionBlurCutDistance = 2.0f;
+
+void RenderPipelineBase::applyMotionBlur(Texture &src, Texture &depth, Framebuffer &dst) {
+    bool valid = _motion.valid &&
+                 glm::distance(_motion.cameraPosition, _motion.previousCameraPosition) < kMotionBlurCutDistance;
+    glm::mat4 reprojection = _motion.previousViewProjection * glm::inverse(_motion.viewProjection);
+    _uniforms.setScreenEffect([&](auto &se) {
+        se.screenResolution = glm::vec2(_targetSize);
+        se.screenResolutionRcp = 1.0f / se.screenResolution;
+        se.reprojection = reprojection;
+        se.motionParams = glm::vec4(kMotionBlurShutter, kMotionBlurMaxFraction * static_cast<float>(_targetSize.x), valid ? 1.0f : 0.0f, 0.0f);
+    });
+    _context.bindTexture(src);
+    _context.bindTexture(depth, TextureUnits::gBufDepth);
+    drawFullscreen(ShaderProgramId::postMotionBlur, dst, _targetSize);
+    _motion.previousViewProjection = _motion.viewProjection;
+    _motion.previousCameraPosition = _motion.cameraPosition;
+    _motion.valid = true;
+}
+
+bool RenderPipelineBase::lensEffectsOn() const {
+    return _options.lensFlares || _options.filmGrain || _options.vignette || _options.chromaticAberration;
+}
+
+void RenderPipelineBase::applyLensEffects(Texture &src, Framebuffer &dst) {
+    float noiseFrame = static_cast<float>(_lensFrame++ % 1024);
+    _uniforms.setScreenEffect([&](auto &se) {
+        se.screenResolution = glm::vec2(_targetSize);
+        se.screenResolutionRcp = 1.0f / se.screenResolution;
+        se.lensFlags = glm::vec4(_options.lensFlares ? 1.0f : 0.0f, _options.filmGrain ? 1.0f : 0.0f,
+                                 _options.vignette ? 1.0f : 0.0f, _options.chromaticAberration ? 1.0f : 0.0f);
+        se.lensParams = glm::vec4(noiseFrame, 0.0f, 0.0f, 0.0f);
+    });
+    _context.bindTexture(src);
+    drawFullscreen(ShaderProgramId::postLens, dst, _targetSize);
+}
+
 std::string RenderPipelineBase::activeGradingProfile() const {
     if (_options.gradingOverride == "neutral") {
         return "";
@@ -410,6 +452,8 @@ bool RenderPipelineBase::applyGrading(Texture &src, Framebuffer &dst) {
 
 void RenderPipelineBase::setCamera(const glm::mat4 &projection, const glm::mat4 &view) {
     _view = view;
+    _motion.viewProjection = projection * view;
+    _motion.cameraPosition = glm::vec3(glm::inverse(view)[3]);
     if (!_options.taa || !_taa.history[0].texture) {
         _taa.jitter = glm::vec2(0.0f);
         return;

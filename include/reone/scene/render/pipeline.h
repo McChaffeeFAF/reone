@@ -138,6 +138,7 @@ public:
     void setProbeValid(bool valid) override { _probeValid = valid && _probe.texture; }
     void resetTemporal() override {
         _taa.valid = false;
+        _motion.valid = false;
         _tone.valid = false;
     }
 
@@ -256,6 +257,24 @@ protected:
 
     /** The grading profile in effect: the override, else the module's; empty is neutral. */
     std::string activeGradingProfile() const;
+    struct MotionBlurState {
+        glm::mat4 viewProjection {1.0f};
+        glm::mat4 previousViewProjection {1.0f};
+        glm::vec3 cameraPosition {0.0f};
+        glm::vec3 previousCameraPosition {0.0f};
+        bool valid {false};
+    };
+    MotionBlurState _motion;
+
+    /** Camera motion blur of `src` into `dst` from `depth`; the history moves on every call. */
+    void applyMotionBlur(graphics::Texture &src, graphics::Texture &depth, graphics::Framebuffer &dst);
+
+    uint32_t _lensFrame {0};
+    /** True when any lens effect is on. */
+    bool lensEffectsOn() const;
+    /** The lens effects of `src` into `dst`. */
+    void applyLensEffects(graphics::Texture &src, graphics::Framebuffer &dst);
+
     /** Conversation depth of field of `src` into `dst` from `depth`. */
     void applyDOF(graphics::Texture &src, graphics::Texture &depth, graphics::Framebuffer &dst);
 
