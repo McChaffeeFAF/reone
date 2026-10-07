@@ -46,6 +46,7 @@
 #include "floatingtext.h"
 #include "visualeffectpresenter.h"
 #include "globalfade.h"
+#include "d20/prestige.h"
 #include "gui/chargen.h"
 #include "gui/computer.h"
 #include "gui/confirmpopup.h"
@@ -385,7 +386,11 @@ public:
      * K2 systems merge (eval/spec/k2_merge.md): the prestige classes a
      * creature may take at its next level-up; empty unless unlocked.
      */
-    std::vector<ClassType> prestigeOffersFor(const Creature &creature) const;
+    std::vector<ClassType> prestigeOffersFor(const Creature &creature, bool asPlayerCharacter = false) const;
+
+    /// The facts prestige choices depend on. `asPlayerCharacter` treats the
+    /// creature as the player character (a co-op guest's own character is one).
+    prestige::Facts prestigeFactsFor(const Creature &creature, bool asPlayerCharacter) const;
     void setSceneSurfaces();
 
     void setCursorType(resource::CursorType type);
@@ -492,6 +497,9 @@ public:
      * prestige step comes first, `prestigeClass` picks one of the offered
      * classes; -1 keeps the Jedi class for this level.
      */
+    /** The party member the level-up screen is open for, or null. */
+    std::shared_ptr<Creature> levelUpInProgress() const;
+
     std::string levelUpThroughScreen(const std::shared_ptr<Creature> &member, bool recommended, int prestigeClass = -1);
 
     // Store (gui_screens.md, "Store")
@@ -679,6 +687,14 @@ public:
      * Returns true when the window was shown by this call.
      */
     bool showTutorialWindow(int window);
+    /** SetTutorialWindowsEnabled: with them off, showTutorialWindow shows nothing. */
+    bool tutorialWindowsEnabled() const { return _tutorialWindowsEnabled; }
+    void setTutorialWindowsEnabled(bool enabled) { _tutorialWindowsEnabled = enabled; }
+    /** A text popup the player confirms (DisplayMessageBox). */
+    void showMessageBox(const std::string &text);
+    /** The dialog started most recently, "" before any (GetLastConversation). */
+    const std::string &lastConversation() const { return _lastConversation; }
+
     bool wasTutorialWindowShown(int window) const { return _tutorialWindowsShown.count(window) != 0; }
 
     /** GetSubScreenID: SUBSCREEN_ID_* of the open in-game menu page, 0 if none. */
@@ -1402,6 +1418,8 @@ private:
     std::unique_ptr<DialogGUI> _dialog;
     std::unique_ptr<ComputerGUI> _computer;
     std::unique_ptr<ConfirmPopup> _confirmPopup;
+    bool _tutorialWindowsEnabled {true};
+    std::string _lastConversation;
     std::unique_ptr<ContainerGUI> _container;
     std::unique_ptr<PartySelection> _partySelect;
     std::unique_ptr<SaveLoad> _saveLoad;

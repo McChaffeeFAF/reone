@@ -33,9 +33,11 @@ void UnlockObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
     switch (_target->type()) {
     case ObjectType::Door:
         static_cast<Door &>(*_target).setLocked(false);
+        static_cast<Door &>(*_target).runLockScript(false, actor.id());
         break;
     case ObjectType::Placeable:
         static_cast<Placeable &>(*_target).setLocked(false);
+        static_cast<Placeable &>(*_target).runLockScript(false, actor.id());
         break;
     default:
         break;

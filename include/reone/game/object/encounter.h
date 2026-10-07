@@ -86,6 +86,12 @@ public:
 
     // Spawning (eval/spec/c09_ai_combat.md, "Encounters")
 
+    /** How many times the encounter may spawn (Respawns; -1 for no limit) and how often it has (CurrentSpawns). */
+    int maxSpawns() const { return _respawns; }
+    void setMaxSpawns(int spawns) { _respawns = spawns; }
+    int currentSpawns() const { return _savedRuntimeState.currentSpawns; }
+    void setCurrentSpawns(int spawns) { _savedRuntimeState.currentSpawns = spawns; }
+
     int difficulty() const { return _difficulty; }
     void setDifficulty(int difficulty) { _difficulty = difficulty; }
 

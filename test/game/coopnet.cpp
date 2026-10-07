@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 The reone project contributors */
 
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <random>
 #include <set>
@@ -1782,6 +1783,83 @@ TEST_F(CoopFreeSessionTest, a_host_that_asks_holds_a_guest_until_accepted) {
     ASSERT_TRUE(_session->answerJoin(players[0].clientId, true));
     tick();
     EXPECT_NE(0u, guestId());
+}
+
+namespace {
+
+// A guest's level-up command, answered by the host's class rules.
+net::CommandReject guestLevelUpAnswer(CoopSession &session, RawClient &client, uint32_t actor, const std::string &item,
+                                      const std::function<void()> &tick) {
+    static uint32_t seq = 0;
+    if (item.empty()) {
+        seq = 0; // a new test starts a new session
+        return net::CommandReject::None;
+    }
+    net::Command command;
+    command.seq = ++seq;
+    command.type = net::CommandType::LevelUp;
+    command.actor = actor;
+    command.item = item;
+    client.send(command);
+    session.pollNetwork();
+    client.inbox.clear();
+    tick();
+    auto results = client.take<net::CommandResult>(net::MessageType::CommandResult);
+    return results.empty() ? net::CommandReject::None : results.back().reason;
+}
+
+} // namespace
+
+TEST_F(CoopFreeSessionTest, a_guest_s_new_class_choice_is_checked_by_the_host) {
+    auto characterWith = [](std::vector<std::pair<int16_t, int16_t>> classes) {
+        auto guest = sampleGuest();
+        guest.classes.clear();
+        for (auto [type, level] : classes) {
+            guest.classes.push_back({type, level});
+        }
+        return guest;
+    };
+    join(characterWith({{0, 2}, {1, 1}, {3, 1}}));
+    tick();
+    uint32_t id = guestId();
+    ASSERT_NE(0u, id);
+    auto guest = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(guest);
+    guest->setXP(1000000);
+    guestLevelUpAnswer(*_session, _client, id, "", {});
+    auto answer = [&](const std::string &item) {
+        return guestLevelUpAnswer(*_session, _client, id, item, [this]() { tick(); });
+    };
+    ASSERT_TRUE(guest->isLevelUpPending());
+    // Three classes already: no slot for a fourth (a base class or a prestige one).
+    EXPECT_EQ(net::CommandReject::ClassSlotsFull, answer("c2|a-1|s|f|p"));
+    EXPECT_EQ(net::CommandReject::ClassLocked, answer("c12|a-1|s|f|p")) << "locked first: the K1 game here has no merge";
+    // Malformed class ids are plain invalid level-ups.
+    for (const char *junk : {"c99|a-1|s|f|p", "c17|a-1|s|f|p", "c255|a-1|s|f|p", "c6|a-1|s|f|p", "c9|a-1|s|f|p"}) {
+        EXPECT_EQ(net::CommandReject::LevelUpInvalid, answer(junk)) << junk;
+    }
+    EXPECT_EQ(net::CommandReject::LevelUpInvalid, answer("c-1|a-1|s|f|p"));
+    EXPECT_EQ(3u, guest->attributes().classLevels().size()) << "refusals change nothing";
+}
+
+TEST_F(CoopFreeSessionTest, a_locked_prestige_class_is_refused_as_locked_and_a_second_base_class_is_taken) {
+    join(sampleGuest()); // one class: Soldier
+    tick();
+    uint32_t id = guestId();
+    ASSERT_NE(0u, id);
+    auto guest = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(guest);
+    guest->setXP(1000000);
+    guestLevelUpAnswer(*_session, _client, id, "", {});
+    auto answer = [&](const std::string &item) {
+        return guestLevelUpAnswer(*_session, _client, id, item, [this]() { tick(); });
+    };
+    EXPECT_EQ(net::CommandReject::ClassLocked, answer("c12|a-1|s|f|p")) << "no Jedi class, no reveal";
+    EXPECT_EQ(1u, guest->attributes().classLevels().size());
+    EXPECT_EQ(net::CommandReject::None, answer("c1|a-1|s|f|p")) << "a second base class";
+    ASSERT_EQ(2u, guest->attributes().classLevels().size());
+    EXPECT_EQ(ClassType::Scout, guest->attributes().getEffectiveClass());
+    EXPECT_EQ(1, guest->attributes().getClassLevel(ClassType::Scout));
 }
 
 TEST_F(CoopFreeSessionTest, a_declined_guest_is_told_and_let_go) {

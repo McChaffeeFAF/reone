@@ -150,6 +150,7 @@ const std::unordered_map<InstructionType, VirtualMachine::Handler> &VirtualMachi
         {InstructionType::RETN, &VirtualMachine::executeRETN},
         {InstructionType::DESTRUCT, &VirtualMachine::executeDESTRUCT},
         {InstructionType::NOTI, &VirtualMachine::executeNOTI},
+        {InstructionType::COMPI, &VirtualMachine::executeCOMPI},
         {InstructionType::DECISP, &VirtualMachine::executeDECISP},
         {InstructionType::INCISP, &VirtualMachine::executeINCISP},
         {InstructionType::JNZ, &VirtualMachine::executeJNZ},
@@ -1052,6 +1053,14 @@ void VirtualMachine::executeINCISP(const Instruction &ins) {
     logOperandsIt(it, it + 1);
     _stack[dstIdx] = Variable::ofInt(_stack[dstIdx].intValue + 1);
     logResultsIt(it, it + 1);
+}
+
+void VirtualMachine::executeCOMPI(const Instruction &ins) {
+    // The ones' complement of the int on top of the stack (the ~ operator).
+    logOperands(1);
+    int value = getIntFromStack();
+    _stack.push_back(Variable::ofInt(~value));
+    logResults(1);
 }
 
 void VirtualMachine::executeNOTI(const Instruction &ins) {

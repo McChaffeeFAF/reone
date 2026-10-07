@@ -122,6 +122,9 @@ RandomGenerator &cosmeticRandom() {
 
 void setRandomSeed(uint32_t seed) {
     gameplayGenerator().seed(seed);
+    // A reseed starts a new run; violations counted before it belong to the old one
+    // (the state dump carries the count, so it must not depend on what ran earlier).
+    g_violations = 0;
 }
 
 void setCosmeticRandomSeed(uint32_t seed) {

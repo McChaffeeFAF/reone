@@ -205,18 +205,62 @@ CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hos
         return CommandReject::LevelUpUnavailable;
     }
     auto &services = game.services().game;
-    auto classType = static_cast<ClassType>(choice.clazz);
-    // The level goes into the class the level-up screen offers: the
-    // character's current one. A new class (a prestige class, a second
-    // class) stays with the host's own screen.
-    if (classType != before.getEffectiveClass()) {
+    if (choice.clazz < 0 || choice.clazz > static_cast<int>(ClassType::SithAssassin)) {
         return CommandReject::LevelUpInvalid;
     }
-    auto clazz = services.classes.get(classType);
+    auto classType = static_cast<ClassType>(choice.clazz);
+    // The level goes into the class the level-up screen offers: the
+    // character's current one, or a new one the host's rules allow: a second
+    // base class, or a K2 prestige class once unlocked.
+    bool newClass = classType != before.getEffectiveClass();
+    bool known = false;
+    for (const auto &[existing, existingLevel] : before.classLevels()) {
+        known = known || existing->type() == classType;
+    }
+    if (newClass && known) {
+        // Going back to an earlier slot is not something the screen offers.
+        return CommandReject::LevelUpInvalid;
+    }
+    if (newClass) {
+        switch (prestige::checkNewClass(game.prestigeFactsFor(companion, true), classType)) {
+        case prestige::NewClassVerdict::Allowed:
+            break;
+        case prestige::NewClassVerdict::Locked:
+            return CommandReject::ClassLocked;
+        case prestige::NewClassVerdict::Alignment:
+            return CommandReject::ClassAlignment;
+        case prestige::NewClassVerdict::SlotsFull:
+            return CommandReject::ClassSlotsFull;
+        default:
+            return CommandReject::LevelUpInvalid;
+        }
+    }
+    std::shared_ptr<CreatureClass> clazz;
+    try {
+        clazz = services.classes.get(classType);
+    } catch (const std::exception &) {
+        clazz.reset();
+    }
     if (!clazz) {
         return CommandReject::LevelUpInvalid;
     }
     result = before;
+    if (newClass) {
+        bool added = prestige::isPrestigeClass(classType)
+                         ? result.addPrestigeClass(clazz.get())
+                         : result.addMultiClass(clazz.get());
+        if (!added) {
+            return CommandReject::ClassSlotsFull;
+        }
+        if (prestige::isPrestigeClass(classType) && prestige::grantsGreyFeat(companion.goodEvil())) {
+            if (auto *merge = game.services().resource.k2Merge) {
+                int grey = merge->ownRowIndex("feat", prestige::kGreyFeatLabel);
+                if (grey >= 0) {
+                    result.addFeat(static_cast<FeatType>(grey));
+                }
+            }
+        }
+    }
     int newLevel = level + 1;
     // Abilities: one point on every fourth level, never otherwise.
     if (choice.ability >= 0) {
@@ -243,10 +287,21 @@ CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hos
     }
     // Feats: as many as the level grants, each a candidate given the ones before.
     int featChoices = services.feats.getLevelUpChoiceCount(result, *clazz);
-    if (static_cast<int>(choice.feats.size()) > featChoices) {
+    // The Grey feat comes with the prestige class (added above), not as a pick.
+    int greyFeat = -1;
+    if (auto *merge = game.services().resource.k2Merge; merge && newClass && prestige::isPrestigeClass(classType)) {
+        greyFeat = merge->ownRowIndex("feat", prestige::kGreyFeatLabel);
+    }
+    std::vector<int> picks;
+    for (int feat : choice.feats) {
+        if (feat != greyFeat) {
+            picks.push_back(feat);
+        }
+    }
+    if (static_cast<int>(picks.size()) > featChoices) {
         return CommandReject::LevelUpInvalid;
     }
-    for (int feat : choice.feats) {
+    for (int feat : picks) {
         auto type = static_cast<FeatType>(feat);
         if (result.hasFeat(type) || !services.feats.isLevelUpCandidate(type, result, *clazz)) {
             return CommandReject::LevelUpInvalid;

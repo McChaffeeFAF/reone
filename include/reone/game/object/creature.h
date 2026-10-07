@@ -163,6 +163,7 @@ public:
     float getAttackRange() const;
     int getNeededXP() const;
     float challengeRating() const { return _challengeRating; }
+    void setChallengeRating(float rating) { _challengeRating = rating; }
     /** PartyInteract: a companion leading the party may talk to it itself. */
     bool isPartyInteract() const { return _partyInteract; }
 
@@ -776,6 +777,11 @@ public:
     void beginCombatAttack(std::shared_ptr<Object> target, FeatType feat);
     void finishCombatRound();
     void setLastAttackResult(AttackResultType result) { _lastAttackResult = result; }
+    /** The weapon of the creature's latest attack (GetLastWeaponUsed); invalid when unarmed. */
+    /** The combat feat mode in effect (power attack, flurry and so on), Invalid when none. */
+    FeatType activeCombatFeat() const { return _combatState.combatFeat; }
+    uint32_t lastWeaponUsed() const { return _lastWeaponUsed; }
+    void setLastWeaponUsed(uint32_t item) { _lastWeaponUsed = item; }
     void adjustModifiedAttacks(int amount);
     bool applyAssuredHit();
     void removeAssuredHit() { _assuredHit = false; }
@@ -845,6 +851,7 @@ public:
     void setOnRested(std::string onRested) { _onRested = std::move(onRested); }
     void setOnBlocked(std::string onBlocked) { _onBlocked = onBlocked; }
     void setOnDialogue(std::string onDialogue) { _onDialogue = onDialogue; }
+    const std::string &getOnDialogue() const { return _onDialogue; }
 
     // END Scripts
 
@@ -1046,6 +1053,7 @@ private:
     int _lastDamageTotal {0};
     RuntimeObjectRef<Object> _blockingCreature;
     RuntimeObjectRef<Object> _foundEnemyCreature;
+    uint32_t _lastWeaponUsed {script::kObjectInvalid};
     AttackResultType _lastAttackResult {AttackResultType::Invalid};
     int _modifiedAttacks {0};
     bool _assuredHit {false};

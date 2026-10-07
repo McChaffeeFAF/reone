@@ -35,7 +35,8 @@ set(TESTS_HEADERS
     ${TESTS_SOURCE_DIR}/fixtures/resource.h
     ${TESTS_SOURCE_DIR}/fixtures/scene.h
     ${TESTS_SOURCE_DIR}/fixtures/script.h
-    ${TESTS_SOURCE_DIR}/fixtures/system.h)
+    ${TESTS_SOURCE_DIR}/fixtures/system.h
+    ${TESTS_SOURCE_DIR}/support/nsscomp.h)
 
 set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/audio/mixer.cpp
@@ -49,6 +50,9 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/extract/installation.cpp
     ${TESTS_SOURCE_DIR}/extract/modulealignment.cpp
     ${TESTS_SOURCE_DIR}/fixtures/engine.cpp
+    ${TESTS_SOURCE_DIR}/support/nsscomp.cpp
+    ${TESTS_SOURCE_DIR}/script/nsscomp.cpp
+    ${TESTS_SOURCE_DIR}/texgen/texgen.cpp
     ${TESTS_SOURCE_DIR}/game/action.cpp
     ${TESTS_SOURCE_DIR}/game/coopnet.cpp
     ${TESTS_SOURCE_DIR}/game/cooploot.cpp
@@ -136,7 +140,9 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/routines1.cpp
     ${TESTS_SOURCE_DIR}/game/routines2.cpp
     ${TESTS_SOURCE_DIR}/game/routines3.cpp
+    ${TESTS_SOURCE_DIR}/game/nssscripts.cpp
     ${TESTS_SOURCE_DIR}/game/rulesaudit.cpp
+    ${TESTS_SOURCE_DIR}/game/routines4.cpp
     ${TESTS_SOURCE_DIR}/game/reputes.cpp
     ${TESTS_SOURCE_DIR}/game/rostermaterialization.cpp
     ${TESTS_SOURCE_DIR}/game/itemmenubacking.cpp
@@ -260,10 +266,12 @@ set_target_properties(tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_D
 target_include_directories(tests PRIVATE ${GTEST_INCLUDE_DIRS})
 
 target_precompile_headers(tests PRIVATE ${CMAKE_SOURCE_DIR}/src/pch.h)
-target_link_libraries(tests PRIVATE tools json ${Boost_JSON_LIBRARY} ${Boost_PROGRAM_OPTIONS_LIBRARY} GTest::gmock_main)
+target_link_libraries(tests PRIVATE tools texgen json ${Boost_JSON_LIBRARY} ${Boost_PROGRAM_OPTIONS_LIBRARY} GTest::gmock_main)
 
 if(MSVC)
     target_compile_options(tests PRIVATE /bigobj)
 endif()
 
 add_test(NAME UnitTests COMMAND tests)
+# Every test must pass whatever ran before it: random order, several seeds.
+add_test(NAME UnitTestsShuffled COMMAND tests --gtest_shuffle --gtest_repeat=3)

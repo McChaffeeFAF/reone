@@ -4,13 +4,16 @@
 # NO game files. Made locally only; nothing is uploaded or sent.
 #
 #   tools/package/make_linux_package.sh [--bin DIR] [--out DIR] [--server HOST:PORT]
-#                                       [--release NAME] [--lib-path DIR[:DIR...]]
+#                                       [--release NAME] [--lib-path DIR[:DIR...]] [--with-texgen]
 #
 # --bin      the build's bin directory (default build-linux/bin or build/bin)
 # --lib-path extra directories to search for libraries (SDL3, GameNetworkingSockets
 #            when built into a prefix such as /opt/sdl3/lib:/opt/gns/lib)
 # --server   the join-code service baked into coop-defaults.cfg
 # --release  names a release (KotOR-Coop-Linux-<release>)
+# --with-texgen  also ships bin/texgen, the enhanced-texture generator (docs/texgen.md).
+#            Off by default: the package is the engine only. texgen's OUTPUT is derived
+#            from the player's game files and is never shipped, whatever this flag says.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -18,6 +21,7 @@ BIN=""
 OUT=""
 SERVER=""
 RELEASE=""
+WITH_TEXGEN=0
 LIB_PATH="${LIB_PATH:-/opt/sdl3/lib:/opt/gns/lib}"
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -26,6 +30,7 @@ while [ $# -gt 0 ]; do
         --server) SERVER=$2; shift 2 ;;
         --release) RELEASE=$2; shift 2 ;;
         --lib-path) LIB_PATH=$2; shift 2 ;;
+        --with-texgen) WITH_TEXGEN=1; shift ;;
         *) echo "unknown option $1" >&2; exit 2 ;;
     esac
 done
@@ -51,6 +56,10 @@ mkdir -p "$stage/bin" "$stage/lib"
 
 # The engine. The shader pack is rebuilt from glsl/ each time, as for the Windows package.
 cp "$BIN/engine" "$stage/bin/engine"
+if [ "$WITH_TEXGEN" = 1 ]; then
+    [ -x "$BIN/texgen" ] || { echo "--with-texgen: no texgen in $BIN (build with -DBUILD_TEXGEN=ON)" >&2; exit 1; }
+    cp "$BIN/texgen" "$stage/bin/texgen"
+fi
 (cd "$stage" && "$BIN/shaderpack" "$REPO/glsl" "$stage") >/dev/null
 [ -f "$stage/shaderpack.erf" ] || { echo "shaderpack failed" >&2; exit 1; }
 
@@ -77,6 +86,10 @@ bundle() { # bundle FILE: copies each shared library FILE needs into lib/
 }
 bundle "$stage/bin/engine"
 patchelf --set-rpath '$ORIGIN/../lib' "$stage/bin/engine"
+if [ "$WITH_TEXGEN" = 1 ]; then
+    bundle "$stage/bin/texgen"
+    patchelf --set-rpath '$ORIGIN/../lib' "$stage/bin/texgen"
+fi
 for lib in "$stage"/lib/*.so*; do
     [ -e "$lib" ] && patchelf --set-rpath '$ORIGIN' "$lib"
 done
@@ -102,6 +115,14 @@ glibc=$(objdump -T "$stage/bin/engine" "$stage"/lib/*.so* 2>/dev/null | grep -o 
 # shader archive, built from glsl/ in this repo.
 bad=$(find "$stage" -type f \( -iregex '.*\.\(bif\|key\|tlk\|rim\|mod\|erf\|sav\|tpc\|tga\|dds\|txi\|2da\|mdl\|mdx\|wok\|pwk\|dwk\|lyt\|vis\|git\|are\|ifo\|dlg\|ncs\|nss\|utc\|utd\|utp\|uti\|utm\|ute\|uts\|utt\|utw\|jrl\|fac\|gui\|ssf\|wav\|mp3\|bik\|lip\)' \
     -o -iname chitin.key -o -iname dialog.tlk -o -iname swkotor.exe -o -iname swkotor2.exe \) ! -name shaderpack.erf)
+if [ "$WITH_TEXGEN" != 1 ] && [ -n "$(find "$stage" -iname 'texgen*' -o -name '*_n.tga' -o -name '*_m.tga' -o -name 'texgen_manifest.json' | head -n 1)" ]; then
+    echo "package refused: texgen or its output is in the package but --with-texgen was not given" >&2
+    exit 1
+fi
+if [ -n "$(find "$stage" -name '*_n.tga' -o -name '*_m.tga' -o -name 'texgen_manifest.json' | head -n 1)" ]; then
+    echo "package refused: it would contain texgen output (derived from game files)" >&2
+    exit 1
+fi
 if [ -n "$bad" ]; then
     echo "package refused: it would contain game files:" >&2
     echo "$bad" >&2

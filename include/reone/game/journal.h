@@ -17,6 +17,10 @@
 
 #pragma once
 
+#include <map>
+#include <string>
+#include <vector>
+
 #include "reone/resource/parser/gff/jrl.h"
 
 namespace reone {
@@ -47,6 +51,19 @@ public:
         int state {0};
         uint32_t date {0};
         uint32_t time {0};
+    };
+
+    /**
+     * A world-notes entry (AddJournalWorldEntry): free text under an index,
+     * apart from the quests. It is kept for scripts and tests; the journal
+     * screens do not list it and saves do not carry it.
+     */
+    struct WorldEntry {
+        int index {0};
+        std::string title;
+        std::string text;
+        int strref {-1};      // set by AddJournalWorldEntryStrref
+        int titleStrref {-1};
     };
 
     Journal(resource::IGffs &gffs, resource::IStrings &strings) :
@@ -81,6 +98,19 @@ public:
     std::string getQuestName(const std::string &plotId);
     std::string getEntryText(const std::string &plotId, int state);
 
+    /** Adds a world entry; an entry with the same index is replaced. */
+    void addWorldEntry(WorldEntry entry);
+    /** @return true if an entry with the index was removed */
+    bool removeWorldEntry(int index);
+    /** @return true if an entry added by that string reference was removed */
+    bool removeWorldEntryByStrref(int strref);
+    void clearWorldEntries() { _worldEntries.clear(); }
+    const std::vector<WorldEntry> &worldEntries() const { return _worldEntries; }
+
+    /** The picture index SetJournalQuestEntryPicture gave a quest entry, -1 when none. */
+    void setEntryPicture(const std::string &plotId, int pictureIndex);
+    int entryPicture(const std::string &plotId) const;
+
     /** Quests in the order they were received. */
     const std::vector<Quest> &quests() const { return _quests; }
 
@@ -100,6 +130,8 @@ private:
     bool _loaded {false};
     resource::JRL _jrl;
     std::vector<Quest> _quests;
+    std::vector<WorldEntry> _worldEntries;
+    std::map<std::string, int> _entryPictures;
     std::function<void(const EntryChange &)> _onQuestChanged;
 
     void ensureLoaded();
