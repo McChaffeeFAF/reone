@@ -62,8 +62,12 @@ VirtualMachine::VirtualMachine(std::shared_ptr<ScriptProgram> program, std::uniq
     _program(std::move(program)) {
 
     _logEnabled = Logger::instance.isChannelEnabled(LogChannel::Script3);
+}
 
-    static std::unordered_map<InstructionType, std::function<void(VirtualMachine *, const Instruction &)>> g_handlers {
+// One dispatch table for the process: building it per machine cost more than
+// running a short script.
+const std::unordered_map<InstructionType, VirtualMachine::Handler> &VirtualMachine::handlers() {
+    static const std::unordered_map<InstructionType, Handler> table {
         {InstructionType::CPDOWNSP, &VirtualMachine::executeCPDOWNSP},
         {InstructionType::RSADDI, &VirtualMachine::executeRSADDI},
         {InstructionType::RSADDF, &VirtualMachine::executeRSADDF},
@@ -155,12 +159,13 @@ VirtualMachine::VirtualMachine(std::shared_ptr<ScriptProgram> program, std::uniq
         {InstructionType::INCIBP, &VirtualMachine::executeINCIBP},
         {InstructionType::SAVEBP, &VirtualMachine::executeSAVEBP},
         {InstructionType::RESTOREBP, &VirtualMachine::executeRESTOREBP},
-        {InstructionType::STORE_STATE, &VirtualMachine::executeSTORE_STATE}};
-    for (auto &pair : g_handlers) {
-        registerHandler(pair.first, pair.second);
-    }
-    _handlers.insert(std::make_pair(InstructionType::NOP, [](auto &) {}));
-    _handlers.insert(std::make_pair(InstructionType::NOP2, [](auto &) {}));
+        {InstructionType::STORE_STATE, &VirtualMachine::executeSTORE_STATE},
+        {InstructionType::NOP, &VirtualMachine::executeNOP},
+        {InstructionType::NOP2, &VirtualMachine::executeNOP}};
+    return table;
+}
+
+void VirtualMachine::executeNOP(const Instruction &ins) {
 }
 
 template <typename Iterator>
@@ -260,9 +265,10 @@ int VirtualMachine::run() {
             return -1;
         }
         const Instruction &ins = _program->getInstruction(insOff);
-        auto handler = _handlers.find(ins.type);
+        const auto &table = handlers();
+        auto handler = table.find(ins.type);
 
-        if (handler == _handlers.end()) {
+        if (handler == table.end()) {
             error(str(boost::format("Instruction not implemented: %04x") % static_cast<int>(ins.type)), LogChannel::Script);
             return -1;
         }
@@ -270,7 +276,7 @@ int VirtualMachine::run() {
 
         bool halt = false;
         try {
-            handler->second(ins);
+            (this->*handler->second)(ins);
         } catch (const std::exception &ex) {
             error(str(boost::format("Script '%s' halted at %04x: %s") % _program->name() % insOff % ex.what()),
                   LogChannel::Script);
