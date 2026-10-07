@@ -39,8 +39,12 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $stage "shaderpack.erf"))
 Copy-Item (Join-Path $stage "shaderpack.erf") (Join-Path $Bin "shaderpack.erf") -Force
 Get-ChildItem $Bin -Filter "*.dll" | Where-Object { $_.Name -notmatch '^(gtest|gmock)' } | Copy-Item -Destination $stage
 
-# The NSS compiler and texgen are developer tools, never part of the player package.
-Get-ChildItem $stage -Recurse -File | Where-Object { $_.Name -match 'texgen|nsscomp' } | Remove-Item -Force
+# The NSS compiler is a developer tool, never part of the player package. texgen ships: the launcher's
+# "Generate enhanced textures" button runs it, and it only reads the player's own game files.
+Get-ChildItem $stage -Recurse -File | Where-Object { $_.Name -match 'nsscomp' } | Remove-Item -Force
+$texgenExe = Join-Path $Bin "texgen.exe"
+if (-not (Test-Path $texgenExe)) { throw "texgen.exe not found in $Bin (build with BUILD_TEXGEN=ON)" }
+Copy-Item $texgenExe $stage
 
 # The Visual C++ runtime, app-local (Microsoft allows redistributing the
 # Redist folder's DLLs), so the tester needs no installer.
