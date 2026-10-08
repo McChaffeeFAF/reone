@@ -196,6 +196,9 @@ int CreatureAttributes::getAggregateLevel() const {
 int CreatureAttributes::getAggregateAttackBonus() const {
     int result = 0;
     for (auto &pair : _classLevels) {
+        if (pair.second <= 0) {
+            continue; // addMultiClass creates the class at level 0
+        }
         result += pair.first->getAttackBonus(pair.second);
     }
     return result;
@@ -204,6 +207,9 @@ int CreatureAttributes::getAggregateAttackBonus() const {
 int CreatureAttributes::getAggregateDefenseBonus() const {
     int result = 0;
     for (auto &pair : _classLevels) {
+        if (pair.second <= 0) {
+            continue;
+        }
         result += pair.first->getDefenseBonus(pair.second);
     }
     return result;
@@ -215,6 +221,9 @@ SavingThrows CreatureAttributes::getAggregateSavingThrows() const {
     result.reflex = 0;
     result.will = 0;
     for (auto &pair : _classLevels) {
+        if (pair.second <= 0) {
+            continue;
+        }
         auto classThrows = pair.first->getSavingThrows(pair.second);
         result.fortitude += classThrows.fortitude;
         result.reflex += classThrows.reflex;

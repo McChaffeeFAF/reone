@@ -22,6 +22,7 @@
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetoobject.h"
+#include "reone/game/action/resumeconversation.h"
 #include "reone/game/action/startconversation.h"
 #include "reone/game/action/usefeat.h"
 #include "reone/game/action/usetalentonobject.h"
@@ -1622,6 +1623,26 @@ TEST_F(SnapshotFixture, transition_drops_an_npc_action_with_no_save_form) {
     ASSERT_TRUE(record);
     EXPECT_TRUE(record->getList("ActionList").empty());
     EXPECT_EQ(npc->actions().size(), 1u); // the live world is not touched
+}
+
+TEST_F(SnapshotFixture, save_drops_a_placeables_action_with_no_save_form) {
+    // A placeable's script can queue ActionResumeConversation, which has no
+    // save form. The drop applies to every object type, not just creatures.
+    auto placeable = game.newPlaceable();
+    placeable->setTag("dan14_bay");
+    TestGameModule::addSnapshotObject(*area, placeable);
+    placeable->addAction(game.newAction<ResumeConversationAction>());
+
+    auto withoutDrop = ModuleSnapshotBuilder(game, "module007").build();
+    EXPECT_FALSE(withoutDrop);
+    EXPECT_EQ(withoutDrop.error, ModuleSnapshotError::UnsupportedLiveState);
+
+    auto save = ModuleSnapshotBuilder(game, "module007").dropUnsaveableNpcActions().build();
+    ASSERT_TRUE(save) << save.message;
+    auto record = recordById(*save.snapshot->git, "Placeable List", placeable->id());
+    ASSERT_TRUE(record);
+    EXPECT_TRUE(record->getList("ActionList").empty());
+    EXPECT_EQ(placeable->actions().size(), 1u); // the live world is not touched
 }
 
 TEST_F(SnapshotFixture, save_drops_a_party_members_action_with_no_save_form) {

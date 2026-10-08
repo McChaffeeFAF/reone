@@ -154,7 +154,7 @@ bool wanted(ResType type) {
     return type == ResType::Tpc || type == ResType::Tga || type == ResType::Txi;
 }
 
-void scanLooseFile(SourceSet &set, const std::filesystem::path &path) {
+void scanLooseFile(SourceSet &set, const std::filesystem::path &path, bool fromOverride = false) {
     auto ext = extensionOf(path);
     auto name = lower(path.stem().string());
     if (ext == "tpc" || ext == "tga") {
@@ -163,6 +163,7 @@ void scanLooseFile(SourceSet &set, const std::filesystem::path &path) {
         source.type = ext == "tpc" ? ResType::Tpc : ResType::Tga;
         source.origin = path.string();
         source.read = [path]() { return readWhole(path); };
+        source.fromOverride = fromOverride;
         set.add(std::move(source));
     } else if (ext == "txi") {
         set.addTxi(name, [path]() -> std::optional<ByteBuffer> { return readWhole(path); });
@@ -291,10 +292,10 @@ SourceSet scanSources(const std::filesystem::path &path) {
     // Override first, then modules, texture packs and the key/BIF archives.
     if (auto dir = findChild(path, "override")) {
         for (const auto &file : filesWithExtension(*dir, {"tpc"})) {
-            scanLooseFile(set, file);
+            scanLooseFile(set, file, true);
         }
         for (const auto &file : filesWithExtension(*dir, {"tga", "txi"})) {
-            scanLooseFile(set, file);
+            scanLooseFile(set, file, true);
         }
     }
     if (auto dir = findChild(path, "modules")) {

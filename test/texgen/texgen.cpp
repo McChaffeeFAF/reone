@@ -562,7 +562,9 @@ SourceSet syntheticSources() {
         return ByteBuffer(text.begin(), text.end());
     });
     set.add(memorySource("tex_with_companion", ResType::Tga, noisyTga(16, 6)));
-    set.add(memorySource("tex_with_companion_n", ResType::Tga, noisyTga(16, 7)));
+    auto companion = memorySource("tex_with_companion_n", ResType::Tga, noisyTga(16, 7));
+    companion.fromOverride = true; // a map sitting in the override folder is a companion, not a source
+    set.add(std::move(companion));
     return set;
 }
 
@@ -574,6 +576,24 @@ JobOptions optionsFor(const TempDir &dir, int threads = 2) {
 }
 
 } // namespace
+
+TEST(TexgenJob, treats_a_game_texture_ending_in_m_as_a_source_but_skips_override_companions) {
+    TempDir dir;
+    SourceSet sources;
+    // n_comm_b_m is a real game texture whose name ends in _m.
+    sources.add(memorySource("n_comm_b_m", ResType::Tga, noisyTga(16, 21)));
+    auto stray = memorySource("tex_stray_m", ResType::Tga, noisyTga(16, 22));
+    stray.fromOverride = true;
+    sources.add(std::move(stray));
+
+    auto summary = runJob(sources, Rules::defaults(), optionsFor(dir));
+
+    EXPECT_EQ(2u, summary.total);
+    EXPECT_EQ(1u, summary.generated);
+    EXPECT_TRUE(std::filesystem::exists(dir.path() / "n_comm_b_m_n.tga"));
+    EXPECT_TRUE(std::filesystem::exists(dir.path() / "n_comm_b_m_m.tga"));
+    EXPECT_FALSE(std::filesystem::exists(dir.path() / "tex_stray_m_n.tga"));
+}
 
 TEST(TexgenJob, generates_what_the_rules_and_the_game_allow_and_writes_a_manifest) {
     TempDir dir;

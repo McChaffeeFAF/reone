@@ -31,6 +31,12 @@ but are untested), and never changes them.
    Setup.cmd, Host.cmd and Join.cmd do the same from a console window if
    the launcher won't open.
 
+   Optional: "Generate enhanced textures" builds extra surface-detail maps
+   from your own KotOR install (used by the Enhanced graphics preset). It
+   takes about 10 seconds to a minute and uses about 2 GB of disk space.
+   The generated files stay on your PC (in the enhanced_textures folder
+   here); nothing is uploaded.
+
 4. Something went wrong? Click "Report a bug" in the launcher (or ReportBug.cmd) right after it happens.
    It makes a zip in the reports folder with the game's log, the co-op
    state recording and your settings (no game files, no saves), and opens

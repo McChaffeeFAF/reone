@@ -164,7 +164,48 @@ $soloButton = Add-Control (New-Object System.Windows.Forms.Button) 14 $y 170 30
 $soloButton.Text = "Play solo"
 $reportButton = Add-Control (New-Object System.Windows.Forms.Button) 376 $y 170 30
 $reportButton.Text = "Report a bug"
+$texgenButton = Add-Control (New-Object System.Windows.Forms.Button) 192 $y 176 30
+$texgenButton.Text = "Generate enhanced textures"
 $status = Add-Control (New-Object System.Windows.Forms.Label) 14 ($y + 38) 532 34
+
+$TexgenExe = Join-Path $Root "texgen.exe"
+$TexgenOut = Join-Path $Root "enhanced_textures"
+$script:texgenProcess = $null
+$script:texgenLog = $null
+
+function Get-LastProgress([string]$Path) {
+    # texgen prints "progress <done>/<total> <name> <outcome>" per texture; read the log while it is written.
+    try {
+        $stream = [System.IO.File]::Open($Path, "Open", "Read", "ReadWrite")
+        $reader = New-Object System.IO.StreamReader($stream)
+        $text = $reader.ReadToEnd(); $reader.Close()
+    } catch { return $null }
+    $lines = $text -split "`r?`n" | Where-Object { $_ }
+    return $lines
+}
+
+function Format-TexgenState([string]$Path, [bool]$Finished, [int]$ExitCode) {
+    $lines = @(Get-LastProgress $Path)
+    $last = $lines | Where-Object { $_ -match '^progress (\d+)/(\d+) ' } | Select-Object -Last 1
+    if (-not $Finished) {
+        if ($last -match '^progress (\d+)/(\d+) ') { return "Generating enhanced textures: $($Matches[1]) of $($Matches[2])..." }
+        return "Generating enhanced textures: reading your game files..."
+    }
+    if ($ExitCode -eq 0) { return "Done. Enhanced textures are in $TexgenOut. Surface Detail will use them next time you play." }
+    $err = $lines | Where-Object { $_ -match 'FAILED|error|cannot' } | Select-Object -First 1
+    return "Failed (exit code $ExitCode)." + $(if ($err) { " $err" } else { "" })
+}
+
+function Start-Texgen {
+    $gamePath = $cfg["game"]
+    if (-not (Test-Path $TexgenExe)) { $status.Text = "texgen.exe is missing from this folder."; return $null }
+    if (-not ($gamePath -and (Test-Install $gamePath $Games["k1"].Exe))) { $status.Text = "Pick your KotOR folder first."; return $null }
+    $script:texgenLog = Join-Path ([System.IO.Path]::GetTempPath()) ("kotor-texgen-" + [guid]::NewGuid().ToString("N") + ".log")
+    $script:texgenProcess = Start-Process -FilePath $TexgenExe -WindowStyle Hidden -PassThru -WorkingDirectory $Root `
+        -RedirectStandardOutput $script:texgenLog -RedirectStandardError ($script:texgenLog + ".err") `
+        -ArgumentList @("--game", "`"$gamePath`"", "--out", "`"$TexgenOut`"")
+    return $script:texgenProcess
+}
 
 function Update-Rows {
     $ready = $true
@@ -181,6 +222,9 @@ function Update-Rows {
         }
     }
     foreach ($b in @($hostButton, $joinButton, $soloButton)) { $b.Enabled = $ready }
+    # Surface Detail needs only KotOR 1's textures; texgen.exe ships beside engine.exe.
+    $texgenButton.Enabled = ($null -eq $script:texgenProcess) -and (Test-Path $TexgenExe) -and
+        [bool]($cfg["game"] -and (Test-Install $cfg["game"] $Games["k1"].Exe))
     if (-not $ready) { $status.Text = "Both games are needed: this build plays from your own KotOR and KotOR II installs." }
     elseif (-not $cfg["coop-server"]) { $status.Text = "This build has no co-op service address: join by ip:port only." }
     else { $status.Text = "Ready. The first time, allow engine.exe through Windows Firewall or co-op can't connect." }
@@ -212,6 +256,33 @@ $reportButton.Add_Click({
     Start-Process -FilePath "powershell" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$(Join-Path $PSScriptRoot 'report.ps1')`"") -WorkingDirectory $Root
 })
 
+$texgenTimer = New-Object System.Windows.Forms.Timer
+$texgenTimer.Interval = 500
+$texgenTimer.Add_Tick({
+    $p = $script:texgenProcess
+    if (-not $p) { $texgenTimer.Stop(); return }
+    if ($p.HasExited) {
+        $texgenTimer.Stop()
+        $code = $p.ExitCode
+        $status.Text = Format-TexgenState $script:texgenLog $true $code
+        $status.ForeColor = $(if ($code -eq 0) { [System.Drawing.Color]::DarkGreen } else { [System.Drawing.Color]::Firebrick })
+        Remove-Item $script:texgenLog, ($script:texgenLog + ".err") -Force -ErrorAction SilentlyContinue
+        $script:texgenProcess = $null
+        $texgenButton.Enabled = $true
+    } else {
+        $status.Text = Format-TexgenState $script:texgenLog $false 0
+    }
+})
+$texgenButton.Add_Click({
+    if (Start-Texgen) {
+        $texgenButton.Enabled = $false
+        $status.ForeColor = [System.Drawing.SystemColors]::ControlText
+        $status.Text = "Generating enhanced textures: reading your game files..."
+        $texgenTimer.Start()
+    }
+})
+$form.Add_FormClosing({ if ($script:texgenProcess -and -not $script:texgenProcess.HasExited) { try { $script:texgenProcess.Kill() } catch {} } })
+
 Update-Rows
-if ($env:KOTOR_LAUNCHER_SELFTEST) { $rows.Values | ForEach-Object { $_.Path.Text }; $status.Text; "host enabled: $($hostButton.Enabled)"; "display: $($displayBox.SelectedItem) / $($resBox.SelectedItem) (desktop $desktopText; $($modes.Count) modes)"; return }
+if ($env:KOTOR_LAUNCHER_SELFTEST) { $rows.Values | ForEach-Object { $_.Path.Text }; $status.Text; "host enabled: $($hostButton.Enabled)"; "texgen button: $($texgenButton.Text) enabled=$($texgenButton.Enabled) exe=$(Test-Path $TexgenExe)"; "display: $($displayBox.SelectedItem) / $($resBox.SelectedItem) (desktop $desktopText; $($modes.Count) modes)"; return }
 [void]$form.ShowDialog()

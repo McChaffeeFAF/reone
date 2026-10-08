@@ -825,8 +825,9 @@ void ModuleSnapshotBuilder::writeObjectState(
     // both drop the action from the record and leave the live queue intact.
     // This applies to every creature, party members included, or a mid-cast
     // party member would still refuse the save the transition path fixed.
-    bool dropUnsaveable = _dropUnsaveableNpcActions &&
-                          object.type() == ObjectType::Creature;
+    // Any object type can queue one (a placeable running a conversation
+    // script queues ActionResumeConversation, for instance).
+    bool dropUnsaveable = _dropUnsaveableNpcActions;
     for (auto action : object.saveActionSnapshot(dropUnsaveable)) {
         normalizeActionReferences(action, ids);
         actions.push_back(actionToGff(action, &_game));

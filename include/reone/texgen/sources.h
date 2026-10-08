@@ -29,6 +29,7 @@ struct TextureSource {
     resource::ResType type {resource::ResType::Tpc}; ///< Tpc or Tga
     std::string origin; ///< where it came from, for messages
     std::function<ByteBuffer()> read;
+    bool fromOverride {false}; ///< a loose file of the override folder, where generated maps may sit
 };
 
 /**
