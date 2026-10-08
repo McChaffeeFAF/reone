@@ -35,23 +35,35 @@ public:
             return *this;
         }
 
+        /// The language id of the table (a TLK header's), which says what code page it is stored in.
+        Builder &language(uint32_t languageId) {
+            _languageId = languageId;
+            return *this;
+        }
+
         std::shared_ptr<TalkTable> build() {
-            return std::make_shared<TalkTable>(_strings);
+            return std::make_shared<TalkTable>(_strings, _languageId);
         }
 
     private:
         std::vector<String> _strings;
+        uint32_t _languageId {0};
     };
 
-    TalkTable(std::vector<String> strings) :
-        _strings(std::move(strings)) {
+    /// The strings are UTF-8, whatever code page the file they came from used.
+    TalkTable(std::vector<String> strings, uint32_t languageId = 0) :
+        _strings(std::move(strings)),
+        _languageId(languageId) {
     }
+
+    uint32_t languageId() const { return _languageId; }
 
     int getStringCount() const;
     const String &getString(int index) const;
 
 private:
     std::vector<String> _strings;
+    uint32_t _languageId {0};
 };
 
 } // namespace resource

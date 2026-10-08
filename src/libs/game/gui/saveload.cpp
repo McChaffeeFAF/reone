@@ -45,7 +45,13 @@ std::string elideToWidth(
     if (font.measure(text) <= maxWidth) return text;
     static const std::string suffix = "...";
     while (!text.empty() && font.measure(text + suffix) > maxWidth) {
-        text.pop_back();
+        // Text is UTF-8: drop the whole last character, not one byte of it.
+        while (!text.empty() && (static_cast<unsigned char>(text.back()) & 0xC0) == 0x80) {
+            text.pop_back();
+        }
+        if (!text.empty()) {
+            text.pop_back();
+        }
     }
     return text + suffix;
 }

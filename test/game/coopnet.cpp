@@ -504,13 +504,35 @@ TEST_F(CoopSessionTest, a_new_module_is_announced_even_where_the_old_one_was_fre
 
 TEST_F(CoopSessionTest, handshake_rejects_other_builds_files_and_modes) {
     auto message = hello();
-    message.k1.tlk = 99;
+    message.k1.key = 99;
     _client.send(message);
     exchange();
     auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
     ASSERT_EQ(1u, rejects.size());
     EXPECT_EQ(net::RejectReason::FilesMismatchK1, rejects[0].reason);
-    EXPECT_NE(std::string::npos, rejects[0].detail.find("tlk"));
+    EXPECT_NE(std::string::npos, rejects[0].detail.find("key"));
+}
+
+TEST_F(CoopSessionTest, handshake_rejects_other_modules) {
+    auto message = hello();
+    message.k1.modules = 99;
+    _client.send(message);
+    exchange();
+    auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::FilesMismatchK1, rejects[0].reason);
+    EXPECT_NE(std::string::npos, rejects[0].detail.find("modules"));
+}
+
+// A French player and a German one hold the same modules and scripts; only dialog.tlk (the
+// strings) differs. That is a warning, as it is for K2, not a refusal.
+TEST_F(CoopSessionTest, handshake_lets_installs_in_other_languages_join) {
+    auto message = hello();
+    message.k1.tlk = 99;
+    _client.send(message);
+    exchange();
+    EXPECT_TRUE(_client.take<net::Reject>(net::MessageType::Reject).empty());
+    EXPECT_EQ(1u, _client.take<net::Welcome>(net::MessageType::Welcome).size());
 }
 
 TEST_F(CoopSessionTest, handshake_rejects_a_different_build) {

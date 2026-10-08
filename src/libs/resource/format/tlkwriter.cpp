@@ -19,6 +19,7 @@
 
 #include "reone/system/binarywriter.h"
 #include "reone/system/stream/fileoutput.h"
+#include "reone/system/textencoding.h"
 
 #include "reone/resource/talktable.h"
 
@@ -39,11 +40,17 @@ void TlkWriter::save(const std::filesystem::path &path) {
 
 void TlkWriter::save(IOutputStream &out) {
     std::vector<StringDataElement> strData;
+    // The file holds the code page of its language; the table holds UTF-8.
+    CodePage codePage = codePageForTlkLanguage(_talkTable.languageId());
+    std::vector<std::string> encoded;
+    for (int i = 0; i < _talkTable.getStringCount(); ++i) {
+        encoded.push_back(utf8ToCodePage(codePage, _talkTable.getString(i).text));
+    }
 
     uint32_t offString = 0;
     for (int i = 0; i < _talkTable.getStringCount(); ++i) {
         auto &str = _talkTable.getString(i);
-        auto strSize = static_cast<uint32_t>(str.text.length());
+        auto strSize = static_cast<uint32_t>(encoded[i].length());
 
         StringDataElement strDataElem;
         strDataElem.soundResRef = str.soundResRef;
@@ -56,7 +63,7 @@ void TlkWriter::save(IOutputStream &out) {
 
     BinaryWriter writer(out);
     writer.writeString("TLK V3.0");
-    writer.writeUint32(0); // language id
+    writer.writeUint32(_talkTable.languageId());
     writer.writeUint32(_talkTable.getStringCount());
     writer.writeUint32(20 + 40 * _talkTable.getStringCount()); // offset to std::string entries
 
@@ -76,7 +83,7 @@ void TlkWriter::save(IOutputStream &out) {
     }
 
     for (int i = 0; i < _talkTable.getStringCount(); ++i) {
-        writer.writeString(_talkTable.getString(i).text);
+        writer.writeString(encoded[i]);
     }
 }
 

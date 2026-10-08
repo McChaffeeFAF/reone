@@ -757,6 +757,31 @@ TEST(NetFingerprint, covers_key_modules_and_tlk) {
     std::filesystem::remove_all(root);
 }
 
+TEST(NetFingerprint, installs_of_other_languages_are_compatible_but_flag_the_tlk) {
+    Fingerprint en;
+    en.present = true;
+    en.key = 1;
+    en.modules = 2;
+    en.tlk = 3;
+    auto fr = en;
+    fr.tlk = 4;
+    EXPECT_TRUE(installsCompatible(en, fr));
+    EXPECT_TRUE(tlkDiffers(en, fr));
+    EXPECT_FALSE(tlkDiffers(en, en));
+
+    auto otherKey = en;
+    otherKey.key = 9;
+    EXPECT_FALSE(installsCompatible(en, otherKey));
+    auto otherModules = en;
+    otherModules.modules = 9;
+    EXPECT_FALSE(installsCompatible(en, otherModules));
+
+    Fingerprint absent;
+    EXPECT_FALSE(installsCompatible(en, absent));
+    EXPECT_FALSE(installsCompatible(absent, absent));
+    EXPECT_FALSE(tlkDiffers(en, absent));
+}
+
 TEST(NetTransport, loopback_delivers_in_order_and_reports_close) {
     auto [host, client] = createLoopbackPair();
     std::vector<TransportEvent> events;

@@ -31,6 +31,18 @@ uint64_t hashFile(const std::filesystem::path &path);
 /** "key=... modules=... tlk=..." in hex, for logs and netstatus. */
 std::string describeFingerprint(const Fingerprint &fingerprint);
 
+/**
+ * Whether two installs may play together: both present, with the same chitin.key and the
+ * same module files. dialog.tlk is left out on purpose: it only holds the strings, which
+ * differ between the game's languages (French, German, Italian, Spanish, Polish, ...) while
+ * the modules, scripts and rules are the same. Callers warn about a tlk difference
+ * (see tlkDiffers) instead of refusing the join.
+ */
+bool installsCompatible(const Fingerprint &a, const Fingerprint &b);
+
+/** Whether dialog.tlk differs between two compatible installs (another language, or a text mod). */
+bool tlkDiffers(const Fingerprint &a, const Fingerprint &b);
+
 /** Which component differs first: "key", "modules", "tlk", "presence" or "". */
 std::string fingerprintDifference(const Fingerprint &a, const Fingerprint &b);
 
