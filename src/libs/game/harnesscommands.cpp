@@ -1738,6 +1738,19 @@ void Game::consoleSetVitals(const ConsoleArgs &args) {
                            actor->currentForce() % actor->maxForcePoints()));
 }
 
+void Game::consoleSetAlign(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({"value"});
+    auto value = parsed.value(0, "value");
+    if (!value) {
+        throw std::runtime_error("Usage: setalign <0-100> [@id|tag]");
+    }
+    auto actor = findConsoleActor(parsed.actor);
+    // A harness input: sets the value directly, with no shift feedback.
+    actor->setGoodEvil(std::stoi(*value));
+    _console.printLine(str(boost::format("setalign %s %d") % actor->tag() % actor->goodEvil()));
+}
+
 void Game::consoleTickStatus(const ConsoleArgs &args) {
     if (args.size() != 1) {
         throw std::runtime_error("Usage: tickstatus");
