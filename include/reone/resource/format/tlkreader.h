@@ -35,10 +35,12 @@ public:
     void load();
 
     std::shared_ptr<TalkTable> table() const { return _table; }
+    uint32_t languageId() const { return _languageId; }
 
 private:
     BinaryReader _tlk;
 
+    uint32_t _languageId {0};
     uint32_t _stringCount {0};
     uint32_t _stringsOffset {0};
     std::shared_ptr<TalkTable> _table;

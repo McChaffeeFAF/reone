@@ -3,9 +3,22 @@
 
 $Games = @{
     k1 = @{ Title = "Knights of the Old Republic"; Exe = "swkotor.exe"; SteamApp = "32370"
-            Names = @("swkotor", "Star Wars Knights of the Old Republic", "Star Wars - Knights of the Old Republic") }
+            GogId = "1207666283"
+            Names = @("swkotor", "Star Wars Knights of the Old Republic", "Star Wars - Knights of the Old Republic",
+                # Localised store and installer folder names (French, German, Italian, Spanish, Polish).
+                "Star Wars Chevaliers de l'Ancienne République", "Star Wars - Chevaliers de l'Ancienne République",
+                "Star Wars Cavalieri della Vecchia Repubblica", "Star Wars - Cavalieri della Vecchia Repubblica",
+                "Star Wars Caballeros de la Antigua República", "Star Wars - Caballeros de la Antigua República",
+                "Star Wars Rycerze Starej Republiki", "Star Wars - Rycerze Starej Republiki") }
     k2 = @{ Title = "Knights of the Old Republic II"; Exe = "swkotor2.exe"; SteamApp = "208580"
-            Names = @("Knights of the Old Republic II", "swkotor2", "Star Wars Knights of the Old Republic II") }
+            GogId = "1421404581"
+            Names = @("Knights of the Old Republic II", "swkotor2", "Star Wars Knights of the Old Republic II",
+                "Star Wars Knights of the Old Republic II - The Sith Lords", "Star Wars - Knights of the Old Republic II - The Sith Lords",
+                "Star Wars Knights of the Old Republic II Die Sith Lords", "Star Wars - Knights of the Old Republic II - Die Sith Lords",
+                "Star Wars Chevaliers de l'Ancienne République II Les Seigneurs Sith", "Star Wars - Chevaliers de l'Ancienne République II - Les Seigneurs Sith",
+                "Star Wars Cavalieri della Vecchia Repubblica II I Signori dei Sith", "Star Wars - Cavalieri della Vecchia Repubblica II - I Signori dei Sith",
+                "Star Wars Caballeros de la Antigua República II Los Señores Sith", "Star Wars - Caballeros de la Antigua República II - Los Señores Sith",
+                "Star Wars Rycerze Starej Republiki II Lordowie Sithów", "Star Wars - Rycerze Starej Republiki II - Lordowie Sithów") }
 }
 
 function Test-Install([string]$Path, [string]$Exe) {
@@ -57,6 +70,12 @@ function Get-Candidates([hashtable]$Game) {
             if ($m.Success) { $found += @{ Path = (Join-Path $apps ("common\" + $m.Groups[1].Value)); Source = "Steam" } }
         }
         foreach ($name in $Game.Names) { $found += @{ Path = (Join-Path $apps "common\$name"); Source = "Steam" } }
+        # Any other folder of the library: a localised install can have any name; the chitin.key
+        # and exe check in Find-Install is what decides.
+        $common = Join-Path $apps "common"
+        if (Test-Path -LiteralPath $common) {
+            foreach ($dir in Get-ChildItem -LiteralPath $common -Directory -ErrorAction SilentlyContinue) { $found += @{ Path = $dir.FullName; Source = "Steam" } }
+        }
     }
     # Steam's uninstall entry.
     foreach ($hive in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")) {
@@ -69,8 +88,17 @@ function Get-Candidates([hashtable]$Game) {
         foreach ($key in Get-ChildItem $gog -ErrorAction SilentlyContinue) {
             $gameName = Get-RegValue $key.PSPath "gameName"
             $path = Get-RegValue $key.PSPath "path"
-            if ($gameName -and $path -and $gameName -match 'Knights of the Old Republic') { $found += @{ Path = $path; Source = "GOG" } }
+            # By GOG's product id (the same in every language), or by a game name in any of the
+            # store's languages.
+            $byId = $key.PSChildName -eq $Game.GogId
+            $byName = $gameName -match 'Knights of the Old Republic|Chevaliers de l.Ancienne|Cavalieri della Vecchia|Caballeros de la Antigua|Rycerze Starej'
+            if ($path -and ($byId -or ($gameName -and $byName))) { $found += @{ Path = $path; Source = "GOG" } }
         }
+    }
+    # GOG's default folders, and any game folder in them.
+    foreach ($root in @("C:\GOG Games", "${env:ProgramFiles(x86)}\GOG Galaxy\Games", "$env:ProgramFiles\GOG Galaxy\Games", "${env:ProgramFiles(x86)}\LucasArts", "$env:ProgramFiles\LucasArts")) {
+        if (-not (Test-Path -LiteralPath $root)) { continue }
+        foreach ($dir in Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue) { $found += @{ Path = $dir.FullName; Source = "GOG" } }
     }
     return $found
 }

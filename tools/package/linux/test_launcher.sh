@@ -70,12 +70,14 @@ mkdir -p "$h/.local/share/Steam/steamapps/common"
 fake_game "$h/.local/share/Steam/steamapps/common/swkotor" SWKOTOR.EXE Chitin.KEY
 check "chitin.key and exe matched ignoring case" "$h/.local/share/Steam/steamapps/common/swkotor" "$(detect "$h" k1)"
 
-# 5. A folder with the exe but no chitin.key is not an install; neither is the wrong game's exe.
+# 5. A folder with the exe but no chitin.key is not an install. What identifies a game is its exe, not
+# its folder name: a K1 install in a folder called "...Republic II" is the K1 install, and the
+# K2 search finds nothing.
 h="$work/h5"
 mkdir -p "$h/.local/share/Steam/steamapps/common/swkotor" "$h/.local/share/Steam/steamapps/common/Knights of the Old Republic II"
 : >"$h/.local/share/Steam/steamapps/common/swkotor/swkotor.exe"
 fake_game "$h/.local/share/Steam/steamapps/common/Knights of the Old Republic II" swkotor.exe
-check "no chitin.key: not an install" "none" "$(detect "$h" k1)"
+check "no chitin.key: not an install; the exe, not the name, tells the game" "$h/.local/share/Steam/steamapps/common/Knights of the Old Republic II" "$(detect "$h" k1)"
 check "k2 folder without swkotor2.exe: not an install" "none" "$(detect "$h" k2)"
 
 # 6. Flatpak Steam.
@@ -91,6 +93,37 @@ sd="$work/run/media/mmcblk0p1"
 mkdir -p "$h/.steam/steam/steamapps" "$sd/steamapps/common"
 fake_game "$sd/steamapps/common/swkotor" swkotor.exe
 check "SD card library" "$(cd "$sd" && pwd -P)/steamapps/common/swkotor" "$(EXTRA_APPS="$sd/steamapps" detect "$h" k1)"
+
+# 7b. Localised folder names (French, Italian, Spanish and Polish stores and installers), and
+# a folder of any name: what counts is chitin.key plus the game's exe.
+h="$work/h7b"
+c="$h/.local/share/Steam/steamapps/common"
+mkdir -p "$c"
+fake_game "$c/Star Wars Chevaliers de l'Ancienne République" swkotor.exe
+fake_game "$c/Star Wars Rycerze Starej Republiki II Lordowie Sithów" swkotor2.exe
+check "k1 under its French folder name" "$c/Star Wars Chevaliers de l'Ancienne République" "$(detect "$h" k1)"
+check "k2 under its Polish folder name" "$c/Star Wars Rycerze Starej Republiki II Lordowie Sithów" "$(detect "$h" k2)"
+h="$work/h7c"
+c="$h/.local/share/Steam/steamapps/common"
+mkdir -p "$c"
+fake_game "$c/Star Wars Caballeros de la Antigua República" swkotor.exe
+fake_game "$c/Star Wars Cavalieri della Vecchia Repubblica II I Signori dei Sith" swkotor2.exe
+check "k1 under its Spanish folder name" "$c/Star Wars Caballeros de la Antigua República" "$(detect "$h" k1)"
+check "k2 under its Italian folder name" "$c/Star Wars Cavalieri della Vecchia Repubblica II I Signori dei Sith" "$(detect "$h" k2)"
+h="$work/h7d"
+c="$h/.local/share/Steam/steamapps/common"
+mkdir -p "$c"
+fake_game "$c/Eine ganz andere Bezeichnung" swkotor.exe
+fake_game "$c/Another Game" other.exe
+check "k1 in a folder of any name" "$c/Eine ganz andere Bezeichnung" "$(detect "$h" k1)"
+check "no k2 among other games" "none" "$(detect "$h" k2)"
+# GOG's folders: the German edition keeps the English title, the offline installer's folder is free.
+h="$work/h7e"
+mkdir -p "$h/GOG Games"
+fake_game "$h/GOG Games/STAR WARS Knights of the Old Republic II - Die Sith Lords" swkotor2.exe
+fake_game "$h/GOG Games/Kotor Eins" swkotor.exe
+check "k2 in GOG Games under its German title" "$h/GOG Games/STAR WARS Knights of the Old Republic II - Die Sith Lords" "$(detect "$h" k2)"
+check "k1 in GOG Games under a free name" "$h/GOG Games/Kotor Eins" "$(detect "$h" k1)"
 
 # 8. Setup writes reone.cfg non-interactively from a pre-seeded answer set.
 h="$work/h8"

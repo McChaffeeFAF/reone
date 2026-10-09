@@ -23,6 +23,7 @@
 #include "reone/system/binarywriter.h"
 #include "reone/system/logutil.h"
 #include "reone/system/stream/fileoutput.h"
+#include "reone/system/textencoding.h"
 
 using namespace reone;
 using namespace reone::resource;
@@ -243,6 +244,28 @@ TEST(Strings, shared_roots_populate_bound_live_slots_without_disturbing_dialog) 
     EXPECT_EQ("live1 fallback", strings.getText(1));
     EXPECT_EQ("live2 fallback", strings.getText(2));
     EXPECT_EQ("live4 after malformed", strings.getText(3));
+
+    std::filesystem::remove_all(dir);
+}
+
+TEST(Strings, init_sets_the_code_page_of_the_dialog_tlk_language) {
+    auto dir = std::filesystem::temp_directory_path() / "reone_test_strings_codepage";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+
+    auto polish = TalkTable::Builder().string("Zażółć").language(kTlkLanguagePolish).build();
+    TlkWriter(*polish).save(dir / "dialog.tlk");
+
+    Strings strings;
+    strings.init(dir);
+    EXPECT_EQ(CodePage::Windows1250, activeCodePage());
+    EXPECT_EQ("Zażółć", strings.getText(0));
+
+    auto french = TalkTable::Builder().string("été").language(kTlkLanguageFrench).build();
+    TlkWriter(*french).save(dir / "dialog.tlk");
+    Strings again;
+    again.init(dir);
+    EXPECT_EQ(CodePage::Windows1252, activeCodePage());
 
     std::filesystem::remove_all(dir);
 }

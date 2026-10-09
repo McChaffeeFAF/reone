@@ -48,6 +48,7 @@ set(SYSTEM_HEADERS
     ${SYSTEM_INCLUDE_DIR}/stream/output.h
     ${SYSTEM_INCLUDE_DIR}/stringbuilder.h
     ${SYSTEM_INCLUDE_DIR}/stringutil.h
+    ${SYSTEM_INCLUDE_DIR}/textencoding.h
     ${SYSTEM_INCLUDE_DIR}/textbuffer.h
     ${SYSTEM_INCLUDE_DIR}/textparse.h
     ${SYSTEM_INCLUDE_DIR}/textreader.h
@@ -75,6 +76,7 @@ set(SYSTEM_SOURCES
     ${SYSTEM_SOURCE_DIR}/frameperf.cpp
     ${SYSTEM_SOURCE_DIR}/stream/memoryinput.cpp
     ${SYSTEM_SOURCE_DIR}/stringutil.cpp
+    ${SYSTEM_SOURCE_DIR}/textencoding.cpp
     ${SYSTEM_SOURCE_DIR}/textbuffer.cpp
     ${SYSTEM_SOURCE_DIR}/textreader.cpp
     ${SYSTEM_SOURCE_DIR}/textwriter.cpp
