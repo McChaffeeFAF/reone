@@ -573,3 +573,31 @@ TEST(EmitterBehaviour, geometry_controller_values_reach_the_simulation) {
     f.graph->update(0.0f);
     EXPECT_TRUE(f.particles(emitter).empty()) << "expired at its life expectancy";
 }
+
+TEST(EmitterAnimation, a_lightning_segment_is_as_wide_as_the_particle_size_not_the_lightning_scale) {
+    // v_coldray_dur / v_stunray_dur: lightningscale 0, size 0.1. The bolt
+    // runs from the emitter to the reference node under it.
+    Fixture f(ModelNode::Emitter::UpdateMode::Lightning);
+    f.emitter->renderMode = ModelNode::Emitter::RenderMode::Linked;
+    f.rest(ControllerTypes::sizeStart, 0.1f);
+    f.rest(ControllerTypes::lightingScale, 0.0f);
+    f.rest(ControllerTypes::lightingSubDiv, 2.0f);
+    f.emitterNode->vectorTracks()[ControllerTypes::colorStart].add(0.0f, glm::vec3(0.2f, 0.4f, 1.0f));
+    f.emitterNode->floatTracks()[ControllerTypes::alphaStart].add(0.0f, 0.5f);
+    auto ref = std::make_shared<ModelNode>(2, "omenref01", glm::vec3(0.0f, 0.0f, 4.0f), kIdentity, true, f.emitterNode.get());
+    ref->setReference(std::make_shared<ModelNode::Reference>());
+    f.emitterNode->addChild(ref);
+    auto &emitter = f.build();
+
+    f.graph->update(0.05f);
+    auto segments = f.particles(emitter);
+    ASSERT_EQ(3u, segments.size()) << "subdiv 2: three segments";
+    float length = 0.0f;
+    for (auto *segment : segments) {
+        EXPECT_FLOAT_EQ(0.1f, segment->size().x);
+        EXPECT_NEAR(0.4f, segment->color().y, 1e-5f);
+        EXPECT_FLOAT_EQ(0.5f, segment->alpha());
+        length += segment->size().y;
+    }
+    EXPECT_NEAR(4.0f, length, 1e-3f);
+}
