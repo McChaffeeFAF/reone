@@ -578,7 +578,14 @@ void EmitterSceneNode::spawnLightningParticles() {
         addChild(*particle);
         particle->resetAt(glm::vec3(_absTransform * glm::vec4(center, 1.0f)));
         particle->setDir(_absTransform * glm::vec4(glm::normalize(endToStart), 0.0f));
-        particle->setSize(glm::vec2(_lightningScale, glm::length(endToStart)));
+        // A bolt segment is as wide as the emitter's particle size: the K1
+        // rays (cold, stun, drain, the space laser) author lightningscale 0
+        // and a size of 0.1-0.6, and a scale-wide segment drew nothing.
+        // Lightning particles are not aged (ParticleSceneNode::update), so
+        // they take the start colour and alpha.
+        particle->setSize(glm::vec2(getParticleSize(0.0f), glm::length(endToStart)));
+        particle->setColor(getColor(0.0f));
+        particle->setAlpha(getAlpha(0.0f));
     }
 }
 
