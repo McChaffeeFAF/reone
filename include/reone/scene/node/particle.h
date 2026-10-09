@@ -78,6 +78,14 @@ public:
      */
     void resetAt(const glm::vec3 &worldPosition);
 
+    /**
+     * Take the frame, size, colour and alpha of age 0. A particle born after
+     * its emitter's update in a frame (an explosion burst fired by an
+     * animation event) is drawn before its own first update, and must not be
+     * drawn with its last life's state or the defaults (a white 1 m square).
+     */
+    void startLife() { updateAnimation(0.0f); }
+
     /** Move the particle by a world-space offset (inherit flags). */
     void translateBy(const glm::vec3 &offset);
 

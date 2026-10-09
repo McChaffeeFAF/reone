@@ -471,6 +471,10 @@ ParticleSceneNode *EmitterSceneNode::doSpawnParticle(float pathFraction) {
     if (_fps > 0.0f) {
         particle->setAnimLength((_frameEnd - _frameStart + 1) / _fps);
     }
+    if (emitter.updateMode != ModelNode::Emitter::UpdateMode::Lightning) {
+        // Lightning sizes and colours its bolts itself.
+        particle->startLife();
+    }
 
     return particle;
 }
