@@ -72,6 +72,15 @@ public:
 
     float height() const { return _height; }
 
+    /**
+     * The glyph numbers that draw UTF-8 text: each code point goes to the byte it has in the
+     * code page the game's fonts are laid out in (Windows-1252 for most installs, 1250 for
+     * Polish). A character the font has no glyph for is drawn as its unaccented base letter,
+     * or '?'; an invalid byte is read as Latin-1, so text that was never converted shows as
+     * it always did.
+     */
+    std::vector<uint8_t> glyphIndices(std::string_view text) const;
+
     Texture &texture() { return *_texture; }
 
 private:
@@ -95,6 +104,10 @@ private:
     Uniforms &_uniforms;
 
     // END Services
+
+    uint8_t glyphIndexFor(uint32_t codePoint) const;
+    float measureGlyphs(const std::vector<uint8_t> &glyphs, float scale) const;
+    void renderGlyphs(const uint8_t *glyphs, size_t count, const glm::vec3 &position, glm::vec3 &textOffset, float scale);
 
     glm::vec2 getTextOffset(std::string_view text, TextGravity gravity, float scale = 1.0f) const;
     float glyphAdvance(const Glyph &glyph, float scale) const;

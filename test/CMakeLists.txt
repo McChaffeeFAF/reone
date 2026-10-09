@@ -227,6 +227,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/script/format/ncsreader.cpp
     ${TESTS_SOURCE_DIR}/script/format/ncswriter.cpp
     ${TESTS_SOURCE_DIR}/script/virtualmachine.cpp
+    ${TESTS_SOURCE_DIR}/graphics/fonttext.cpp
     ${TESTS_SOURCE_DIR}/system/arrayref.cpp
     ${TESTS_SOURCE_DIR}/system/binaryreader.cpp
     ${TESTS_SOURCE_DIR}/system/binarywriter.cpp
@@ -250,6 +251,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/system/textwriter.cpp
     ${TESTS_SOURCE_DIR}/system/threadpool.cpp
     ${TESTS_SOURCE_DIR}/system/timer.cpp
+    ${TESTS_SOURCE_DIR}/system/textencoding.cpp
     ${TESTS_SOURCE_DIR}/system/unicodeutil.cpp
     ${TESTS_SOURCE_DIR}/tools/lip/audioanalyzer.cpp
     ${TESTS_SOURCE_DIR}/tools/lip/composer.cpp

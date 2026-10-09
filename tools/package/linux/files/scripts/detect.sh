@@ -11,8 +11,22 @@ K1_EXE=swkotor.exe
 K2_EXE=swkotor2.exe
 K1_TITLE="Knights of the Old Republic"
 K2_TITLE="Knights of the Old Republic II"
-K1_NAMES=("swkotor" "Star Wars Knights of the Old Republic" "Star Wars - Knights of the Old Republic")
-K2_NAMES=("Knights of the Old Republic II" "swkotor2" "Star Wars Knights of the Old Republic II")
+K1_NAMES=("swkotor" "Star Wars Knights of the Old Republic" "Star Wars - Knights of the Old Republic"
+    # Folder names the localised stores and installers give (French, German, Italian, Spanish, Polish),
+    # with and without the accents some file systems drop.
+    "Star Wars Chevaliers de l'Ancienne République" "Star Wars - Chevaliers de l'Ancienne République" "Star Wars Chevaliers de l'Ancienne Republique"
+    "Star Wars Cavalieri della Vecchia Repubblica" "Star Wars - Cavalieri della Vecchia Repubblica"
+    "Star Wars Caballeros de la Antigua República" "Star Wars - Caballeros de la Antigua República" "Star Wars Caballeros de la Antigua Republica"
+    "Star Wars Rycerze Starej Republiki" "Star Wars - Rycerze Starej Republiki"
+    "STAR WARS Knights of the Old Republic" "Star Wars Knights of the Old Republic - Deutsch")
+K2_NAMES=("Knights of the Old Republic II" "swkotor2" "Star Wars Knights of the Old Republic II"
+    "Star Wars Knights of the Old Republic II - The Sith Lords" "Star Wars - Knights of the Old Republic II - The Sith Lords"
+    "Star Wars Knights of the Old Republic II Die Sith Lords" "Star Wars - Knights of the Old Republic II - Die Sith Lords"
+    "Star Wars Chevaliers de l'Ancienne République II Les Seigneurs Sith" "Star Wars - Chevaliers de l'Ancienne République II - Les Seigneurs Sith"
+    "Star Wars Cavalieri della Vecchia Repubblica II I Signori dei Sith" "Star Wars - Cavalieri della Vecchia Repubblica II - I Signori dei Sith"
+    "Star Wars Caballeros de la Antigua República II Los Señores Sith" "Star Wars - Caballeros de la Antigua República II - Los Señores Sith"
+    "Star Wars Caballeros de la Antigua Republica II Los Senores Sith"
+    "Star Wars Rycerze Starej Republiki II Lordowie Sithów" "Star Wars - Rycerze Starej Republiki II - Lordowie Sithów")
 
 # find_ci DIR NAME: the first entry of DIR whose name equals NAME ignoring case.
 find_ci() {
@@ -24,6 +38,22 @@ find_ci() {
 test_install() {
     [ -n "$1" ] && [ -d "$1" ] || return 1
     [ -n "$(find_ci "$1" chitin.key)" ] && [ -n "$(find_ci "$1" "$2")" ]
+}
+
+# children DIR: the folders directly inside DIR. A localised install can sit in a folder of any
+# name; the check that matters (chitin.key plus the game's exe) does not depend on the name.
+children() {
+    [ -d "$1" ] || return 0
+    find "$1" -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | sort
+}
+
+# Folders where GOG installs (the offline installers under Wine, Heroic, Lutris) usually put games.
+gog_roots() {
+    local dir
+    for dir in "$HOME/GOG Games" "$HOME/Games/GOG" "$HOME/Games/gog" "$HOME/Games/Heroic" "$HOME/Games" \
+        "$HOME/.wine/drive_c/GOG Games" "$HOME/.wine/drive_c/Program Files (x86)/GOG Galaxy/Games"; do
+        [ -d "$dir" ] && printf '%s\n' "$dir"
+    done
 }
 
 # Every Steam root that exists: the usual folders on a desktop, the Flatpak Steam,
@@ -87,7 +117,21 @@ candidates() {
             found=$(find_ci "$apps/common" "$name")
             [ -n "$found" ] && printf 'Steam\t%s\n' "$found"
         done
+        # Any other folder of the library: the games' localised store names are not all listed.
+        while IFS= read -r found; do
+            printf 'Steam\t%s\n' "$found"
+        done < <(children "$apps/common")
     done < <(steam_apps)
+    local root
+    while IFS= read -r root; do
+        for name in "${names[@]}"; do
+            found=$(find_ci "$root" "$name")
+            [ -n "$found" ] && printf 'GOG\t%s\n' "$found"
+        done
+        while IFS= read -r found; do
+            printf 'GOG\t%s\n' "$found"
+        done < <(children "$root")
+    done < <(gog_roots)
 }
 
 # find_install k1|k2: prints "Source<TAB>Path" for the first real install, or nothing.

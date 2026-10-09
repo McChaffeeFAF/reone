@@ -658,9 +658,14 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         hostReject(client, RejectReason::ModeMismatch, "host mode " + _config.mode);
         return;
     }
-    if (hello.k1 != _config.k1) {
+    // The BIF index and the modules must match; dialog.tlk is the game's language and may
+    // differ (a French player and a German one play the same modules and scripts).
+    if (!installsCompatible(_config.k1, hello.k1)) {
         hostReject(client, RejectReason::FilesMismatchK1, "K1 install differs: " + fingerprintDifference(_config.k1, hello.k1));
         return;
+    }
+    if (tlkDiffers(_config.k1, hello.k1)) {
+        warn("Co-op: " + hello.playerName + "'s K1 dialog.tlk differs (another language or a text mod); joining anyway");
     }
     // K2 only supplies names, menus and the merged feat and power tables here;
     // the host simulates and validates everything, and no K2 module is ever

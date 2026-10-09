@@ -23,6 +23,7 @@
 #include "reone/resource/talktable.h"
 #include "reone/system/fileutil.h"
 #include "reone/system/stream/fileinput.h"
+#include "reone/system/textencoding.h"
 
 namespace reone {
 
@@ -37,6 +38,8 @@ void Strings::init(const std::filesystem::path &gameDir) {
     auto tlkReader = TlkReader(tlk);
     tlkReader.load();
     setTalkTable(0, tlkReader.table());
+    // The game's fonts index their glyphs by the install's code page.
+    setActiveCodePage(codePageForTlkLanguage(tlkReader.table()->languageId()));
 }
 
 void Strings::setTalkTable(std::size_t slot, std::shared_ptr<TalkTable> table) {

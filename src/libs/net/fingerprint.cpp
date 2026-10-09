@@ -105,6 +105,14 @@ std::string describeFingerprint(const Fingerprint &f) {
     return "key=" + hex(f.key) + " modules=" + hex(f.modules) + " tlk=" + hex(f.tlk);
 }
 
+bool installsCompatible(const Fingerprint &a, const Fingerprint &b) {
+    return a.present && b.present && a.key == b.key && a.modules == b.modules;
+}
+
+bool tlkDiffers(const Fingerprint &a, const Fingerprint &b) {
+    return a.present && b.present && a.tlk != b.tlk;
+}
+
 std::string fingerprintDifference(const Fingerprint &a, const Fingerprint &b) {
     if (a.present != b.present) {
         return "presence";
