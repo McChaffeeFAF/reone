@@ -782,7 +782,13 @@ void EmitterSceneNode::renderLeafs(IRenderPass &pass, const std::vector<SceneNod
         particles[i].right = right;
         particles[i].up = up;
     }
-    bool twosided = _modelNode.emitter()->twosided || _modelNode.emitter()->renderMode == ModelNode::Emitter::RenderMode::MotionBlur;
+    // Billboard_to_Local_Z quads lie in the emitter's XY plane with their
+    // axes swapped (right is local Y, up is local X), so their front face is
+    // local -Z. Seen from +Z (the character screen's alignment mist and
+    // streams, which face the camera along Dummy02's +Z) they were culled.
+    bool twosided = _modelNode.emitter()->twosided ||
+                    _modelNode.emitter()->renderMode == ModelNode::Emitter::RenderMode::MotionBlur ||
+                    _modelNode.emitter()->renderMode == ModelNode::Emitter::RenderMode::BillboardToLocalZ;
     auto faceCulling = twosided ? FaceCullMode::None : FaceCullMode::Back;
     bool premultipliedAlpha = emitter->blendMode == ModelNode::Emitter::BlendMode::Lighten;
     pass.drawParticles(*texture, faceCulling, premultipliedAlpha, emitter->gridSize, particles);
