@@ -245,6 +245,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/gameclock.h
     ${GAME_INCLUDE_DIR}/onhit.h
     ${GAME_INCLUDE_DIR}/traps.h
+    ${GAME_INCLUDE_DIR}/coopminigame.h
     ${GAME_INCLUDE_DIR}/upgradebench.h
     ${GAME_INCLUDE_DIR}/gui/conversation.h
     ${GAME_INCLUDE_DIR}/gui/dialog.h
@@ -698,6 +699,8 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/coopreplication.cpp
     ${GAME_SOURCE_DIR}/coopsession.cpp
     ${GAME_SOURCE_DIR}/coopfree.cpp
+    ${GAME_SOURCE_DIR}/coopminigame.cpp
+    ${GAME_SOURCE_DIR}/coopmg.cpp
     ${GAME_SOURCE_DIR}/coopinventory.cpp
     ${GAME_SOURCE_DIR}/coopprogress.cpp
     ${GAME_SOURCE_DIR}/coopstandin.cpp)

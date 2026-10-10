@@ -69,7 +69,10 @@ enum class MessageType : uint8_t {
     GuestCharacter = 23,  // either way: a guest's own character (client: at join; host: its saved state)
     StoreView = 24,       // host -> client: the store a guest trades with, priced for them
     GuestRoster = 25,     // host -> client: every guest's name, hit points and level, for the HUD list
-    Offer = 26            // host -> client: a store or minigame prompt instead of a conversation
+    Offer = 26,           // host -> client: a store or minigame prompt instead of a conversation
+    // Guest minigames (swoop races, turret sequences): the host simulates, the owner steers
+    MiniGameControl = 27, // client -> host: the owner's input for the running minigame
+    MiniGameState = 28    // host -> client: what a client needs to draw the running minigame
 };
 
 /** The largest message a client may send, by its leading type byte. */
@@ -386,7 +389,8 @@ enum class CommandType : uint8_t {
     SwitchWeapons = 23,  // the weapon-set swap
     AutoCombat = 24,     // param: 1 on, 0 off (the HUD's AI toggle)
     SetMine = 25,        // param: host item id of the mine; point: where to lay it
-    DisarmTrap = 26      // target: the detected trap trigger to disarm
+    DisarmTrap = 26,     // target: the detected trap trigger to disarm
+    MiniGameQuit = 27    // the owner of the running minigame leaves it
 };
 
 const char *commandTypeName(CommandType type);
@@ -436,7 +440,9 @@ enum class CommandReject : uint8_t {
     NotYourTerminal = 29,       // a reply pick with no terminal session handed to this player
     ClassLocked = 30,           // a level-up into a class the story or prestige unlock has not opened for this character
     ClassAlignment = 31,        // a prestige class the character's alignment does not qualify for
-    ClassSlotsFull = 32         // a level-up into a new class with no class slot free
+    ClassSlotsFull = 32,        // a level-up into a new class with no class slot free
+    NotYourMiniGame = 33,       // a minigame command from a player who is not driving it
+    MiniGameBusy = 34           // a minigame is running already, or the host does not allow guest minigames now
 };
 
 const char *commandRejectName(CommandReject reason);
@@ -611,6 +617,65 @@ struct StoreView {
     std::vector<StoreEntry> sellable;
 };
 
+/** Limits on a minigame input: nothing outside them is ever sent. */
+constexpr float kMaxMiniGameDelta = 45.0f; // degrees of one-shot aim in a message
+constexpr size_t kMaxMiniGameActors = 160;
+
+/**
+ * Client -> host: the input of the player who owns the running minigame (a guest racing
+ * a swoop or aiming a turret the host handed over). The host uses the newest one it has;
+ * input that stops arriving decays to neutral. Mirrors MiniGameInput (steer, fire, turret
+ * aim directions and one-shot aim deltas).
+ */
+struct MiniGameControl {
+    uint32_t seq {0};     // rises with each message; an old one is dropped
+    float steer {0.0f};   // -1 left .. +1 right
+    bool fire {false};
+    float pitchRate {0.0f}; // -1 .. +1, the turret's aim keys
+    float yawRate {0.0f};
+    float pitchDelta {0.0f}; // degrees, one shot (mouse)
+    float yawDelta {0.0f};
+};
+
+enum class MiniGameKind : uint8_t {
+    SwoopRace = 1,
+    Turret = 2
+};
+
+enum class MiniGameRole : uint8_t {
+    Player = 0,
+    Enemy = 1,   // a rival, a pad or a turret target
+    Obstacle = 2
+};
+
+struct MiniGameActorState {
+    MiniGameRole kind {MiniGameRole::Enemy};
+    int16_t hp {0};
+    bool dead {false};
+    Vec3 position;
+};
+
+/**
+ * Host -> client: the running minigame, about ten times a second, for the client to draw
+ * (and for the results). `owner` names the player driving it, empty for the host.
+ */
+struct MiniGameState {
+    bool active {true}; // false once it has ended
+    MiniGameKind kind {MiniGameKind::SwoopRace};
+    std::string module;
+    std::string owner;
+    uint32_t tick {0};      // simulation ticks since it started
+    float elapsed {0.0f};   // seconds
+    float speed {0.0f};     // the swoop's current speed
+    Vec3 offset;            // the player's offset from its track (the turret's aim in degrees)
+    int16_t hp {0};
+    int16_t maxHp {0};
+    bool finished {false};  // the player's part is over (ended, or killed)
+    bool quit {false};      // the owner left it
+    int32_t prize {0};      // credits this player was paid, set on the final message
+    std::vector<MiniGameActorState> actors;
+};
+
 struct GuestRosterEntry {
     std::string name;
     int16_t hp {0};
@@ -669,6 +734,8 @@ std::vector<uint8_t> encode(const GuestCharacter &message);
 std::vector<uint8_t> encode(const StoreView &message);
 std::vector<uint8_t> encode(const GuestRoster &message);
 std::vector<uint8_t> encode(const Offer &message);
+std::vector<uint8_t> encode(const MiniGameControl &message);
+std::vector<uint8_t> encode(const MiniGameState &message);
 
 // Decoding: false for anything malformed; the output is then unspecified.
 
@@ -694,6 +761,8 @@ bool decode(const std::vector<uint8_t> &bytes, GuestCharacter &out);
 bool decode(const std::vector<uint8_t> &bytes, StoreView &out);
 bool decode(const std::vector<uint8_t> &bytes, GuestRoster &out);
 bool decode(const std::vector<uint8_t> &bytes, Offer &out);
+bool decode(const std::vector<uint8_t> &bytes, MiniGameControl &out);
+bool decode(const std::vector<uint8_t> &bytes, MiniGameState &out);
 
 // Entity deltas
 

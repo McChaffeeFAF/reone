@@ -21,6 +21,7 @@
 #include "coopcommand.h"
 #include "cooploot.h"
 #include "coopflow.h"
+#include "coopminigame.h"
 #include "coopidmap.h"
 #include "visualeffectpresenter.h"
 
@@ -69,6 +70,10 @@ struct CoopConfig {
     bool noPause {false};             // "No pause in co-op"
     float pauseCooldown {0.0f};       // seconds between one player's pauses
     float enemyScaling {1.0f};        // strength of the per-player enemy curve; 0 off
+    // Guest minigames (swoop races a guest starts, turrets the host hands over)
+    bool guestMinigames {true};            // Free Mode: a guest may start a minigame from an NPC's prompt
+    int guestRacePrize {100};              // credits a swoop race a guest finishes pays that guest
+    bool guestMinigamesAffectStory {false}; // keep the story changes a guest's minigame scripts make (off: undone)
     // Host: every new player waits for the host's Accept / Decline (design,
     // "Handshake" step 4). Off in headless runs unless asked for; a player
     // rejoining with their rejoin token is let back in without asking.
@@ -269,6 +274,25 @@ public:
     /** Host: hand a story terminal or console to a player, or take it back ("Hand over terminal"). */
     bool handOver(uint32_t clientId, uint32_t objectId, bool on);
 
+    // Minigames (swoop races, turrets). The host simulates; a guest who owns the running
+    // minigame steers it with MiniGameControl messages.
+
+    /** Host: give the running minigame (a turret, usually) to a guest, or take it back with on false. */
+    bool handMiniGame(uint32_t clientId, bool on);
+    /** Host: the game started / ended a minigame; the session decides who drives it and what its end means. */
+    void onMiniGameStarted(MinigameType type, const std::string &module);
+    void onMiniGameEnded(const MiniGameSession &session);
+    /** Host: a guest drives the running minigame, so the host's own keys are ignored. */
+    bool miniGameRemoteOwned() const { return isHost() && _miniGame.remoteOwned(); }
+    /** Host: once per minigame tick, before the simulation reads its input. */
+    void applyMiniGameInput(MiniGameInput &input);
+    const CoopMiniGame &miniGame() const { return _miniGame; }
+    /** Client: the newest state of the running minigame the host sent (active false once it ended). */
+    const net::MiniGameState &miniGameState() const { return _miniGameState; }
+    /** Client: send the owner's input; false unless this player drives the running minigame. */
+    bool clientSendMiniGameControl(net::MiniGameControl control);
+    bool clientQuitMiniGame();
+
     /** Client: the action bar used an item from the shared inventory. True when co-op handled it. */
     bool clientUseItem(const std::shared_ptr<Item> &localItem, uint32_t targetHostId);
     /** Client: the equipment screen put an item in a slot of the companion (null clears it). */
@@ -446,6 +470,7 @@ private:
         uint32_t guestId {0};
         uint32_t storeOpen {0};
         std::vector<uint8_t> storeSent;
+        uint64_t miniGameIgnored {0}; // minigame inputs from this player that nobody was listening for
         std::vector<uint8_t> guestSent;
         uint64_t guestSyncTick {0};
         bool levelFloorChecked {false};
@@ -575,6 +600,16 @@ private:
     bool _moduleHeld {false}; // a ModuleInfo waiting for the guest character
     net::GuestCharacter _guest;
     net::StoreView _storeView;
+    // Minigames: who drives the running one, a request a guest made that has not started yet, and (client) the state sent.
+    CoopMiniGame _miniGame;
+    struct PendingMiniGame {
+        uint32_t client {0};
+        std::string module;
+        StoryState story;
+    };
+    PendingMiniGame _pendingMiniGame;
+    net::MiniGameState _miniGameState;
+    uint32_t _miniGameControlSeq {0};
     std::shared_ptr<Object> _localStore;
     std::map<uint32_t, uint32_t> _storeLocal; // local store item id -> host item id
     uint64_t _guestSaves {0};
@@ -734,6 +769,14 @@ private:
     void hostSendSheets();
     void hostUsePlaceable(HostClient &client, const std::shared_ptr<Creature> &actor, const std::shared_ptr<Object> &target);
     void hostPromptHandOver(HostClient &client, const Object &object);
+    // Minigames
+    net::CommandReject hostMiniGameCommand(HostClient &client, const net::Command &command, bool &handled);
+    net::CommandReject hostRequestGuestMiniGame(HostClient &client);
+    void hostHandleMiniGameControl(HostClient &client, const net::MiniGameControl &control);
+    void hostSendMiniGame(const net::MiniGameState &state);
+    void hostBroadcastMiniGame();
+    void hostPromptMiniGameHandOver();
+    void clientHandleMiniGameState(const net::MiniGameState &state);
     void clientHandleInventory(const net::SharedInventory &inventory);
     void clientHandleSheet(const net::CharacterSheet &sheet);
     void clientHandleBark(const net::Bark &bark);

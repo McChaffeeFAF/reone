@@ -26,6 +26,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
 
 #include "reone/net/protocol.h"
@@ -275,7 +276,7 @@ TEST(NetRoundTrip, snapshot_ack) {
 }
 
 TEST(NetRoundTrip, every_command_type_with_extreme_values) {
-    for (int type = static_cast<int>(CommandType::MoveTo); type <= static_cast<int>(CommandType::DisarmTrap); ++type) {
+    for (int type = static_cast<int>(CommandType::MoveTo); type <= static_cast<int>(CommandType::MiniGameQuit); ++type) {
         Command c;
         c.seq = UINT32_MAX;
         c.type = static_cast<CommandType>(type);
@@ -369,7 +370,7 @@ TEST(NetRoundTrip, non_finite_floats_are_rejected_wherever_they_appear) {
 }
 
 TEST(NetRoundTrip, command_result_for_every_reason) {
-    for (int reason = 0; reason <= static_cast<int>(CommandReject::ClassSlotsFull); ++reason) {
+    for (int reason = 0; reason <= static_cast<int>(CommandReject::MiniGameBusy); ++reason) {
         CommandResult r;
         r.seq = UINT32_MAX;
         r.accepted = reason == 0;
@@ -542,4 +543,100 @@ TEST(NetRoundTrip, base64_decoding_is_canonical) {
         ASSERT_TRUE(base64Decode(text, out)) << length;
         EXPECT_EQ(bytes, out) << length;
     }
+}
+
+TEST(NetRoundTrip, minigame_control_at_its_limits) {
+    MiniGameControl c;
+    c.seq = UINT32_MAX;
+    c.steer = -1.0f;
+    c.fire = true;
+    c.pitchRate = 1.0f;
+    c.yawRate = -1.0f;
+    c.pitchDelta = kMaxMiniGameDelta;
+    c.yawDelta = -kMaxMiniGameDelta;
+    expectRoundTrip(c, "extreme control");
+    expectRoundTrip(MiniGameControl {}, "neutral control");
+    EXPECT_TRUE(isClientMessage(MessageType::MiniGameControl));
+    EXPECT_FALSE(isHostMessage(MessageType::MiniGameControl));
+    EXPECT_STREQ("minigame_control", messageTypeName(MessageType::MiniGameControl));
+    ASSERT_TRUE(peekType(encode(c)));
+    EXPECT_EQ(MessageType::MiniGameControl, *peekType(encode(c)));
+    EXPECT_LE(encode(c).size(), kMaxClientMessageBytes);
+}
+
+TEST(NetRoundTrip, minigame_control_refuses_values_a_player_could_not_produce) {
+    MiniGameControl out;
+    auto refused = [&](const char *what, auto change) {
+        MiniGameControl c;
+        change(c);
+        EXPECT_FALSE(decode(encode(c), out)) << what;
+    };
+    const float inf = std::numeric_limits<float>::infinity();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    refused("steer above 1", [](MiniGameControl &c) { c.steer = 1.01f; });
+    refused("steer below -1", [](MiniGameControl &c) { c.steer = -1.5f; });
+    refused("steer NaN", [&](MiniGameControl &c) { c.steer = nan; });
+    refused("steer infinite", [&](MiniGameControl &c) { c.steer = inf; });
+    refused("pitch rate above 1", [](MiniGameControl &c) { c.pitchRate = 2.0f; });
+    refused("yaw rate infinite", [&](MiniGameControl &c) { c.yawRate = -inf; });
+    refused("yaw rate NaN", [&](MiniGameControl &c) { c.yawRate = nan; });
+    refused("pitch delta above the limit", [](MiniGameControl &c) { c.pitchDelta = kMaxMiniGameDelta + 1.0f; });
+    refused("yaw delta below the limit", [](MiniGameControl &c) { c.yawDelta = -kMaxMiniGameDelta - 1.0f; });
+    refused("delta NaN", [&](MiniGameControl &c) { c.pitchDelta = nan; });
+    refused("delta infinite", [&](MiniGameControl &c) { c.yawDelta = inf; });
+}
+
+TEST(NetRoundTrip, minigame_state_at_its_limits_and_final) {
+    MiniGameState s;
+    s.active = true;
+    s.kind = MiniGameKind::Turret;
+    s.module = kResRefMax;
+    s.owner = kPlayerNameMax;
+    s.tick = UINT32_MAX;
+    s.elapsed = 12345.5f;
+    s.speed = 900.0f;
+    s.offset = {100000.0f, -100000.0f, 3.0f};
+    s.hp = INT16_MAX;
+    s.maxHp = INT16_MAX;
+    for (size_t i = 0; i < kMaxMiniGameActors; ++i) {
+        s.actors.push_back({static_cast<MiniGameRole>(i % 3), static_cast<int16_t>(i), i % 2 == 0, {1.0f * i, -2.0f * i, 0.5f}});
+    }
+    expectRoundTrip(s, "full minigame state");
+    s.active = false;
+    s.finished = true;
+    s.quit = true;
+    s.prize = INT32_MAX;
+    s.actors.clear();
+    expectRoundTrip(s, "final minigame state");
+    s.kind = MiniGameKind::SwoopRace;
+    s.owner.clear();
+    expectRoundTrip(s, "the host's own minigame");
+    EXPECT_TRUE(isHostMessage(MessageType::MiniGameState));
+    EXPECT_FALSE(isClientMessage(MessageType::MiniGameState));
+    EXPECT_STREQ("minigame_state", messageTypeName(MessageType::MiniGameState));
+    ASSERT_TRUE(peekType(encode(s)));
+    EXPECT_EQ(MessageType::MiniGameState, *peekType(encode(s)));
+}
+
+TEST(NetRoundTrip, minigame_state_refuses_what_the_host_would_never_send) {
+    MiniGameState good;
+    good.module = "tar_m03mg";
+    good.actors.push_back({MiniGameRole::Player, 5, false, {1, 2, 3}});
+    MiniGameState out;
+    ASSERT_TRUE(decode(encode(good), out));
+    auto refused = [&](const char *what, auto change) {
+        auto s = good;
+        change(s);
+        EXPECT_FALSE(decode(encode(s), out)) << what;
+    };
+    refused("module too long", [](MiniGameState &s) { s.module = std::string(17, 'm'); });
+    refused("owner too long", [](MiniGameState &s) { s.owner = std::string(33, 'n'); });
+    refused("negative time", [](MiniGameState &s) { s.elapsed = -1.0f; });
+    refused("NaN time", [](MiniGameState &s) { s.elapsed = std::numeric_limits<float>::quiet_NaN(); });
+    refused("negative prize", [](MiniGameState &s) { s.prize = -1; });
+    refused("negative max hp", [](MiniGameState &s) { s.maxHp = -1; });
+    refused("offset out of the world", [](MiniGameState &s) { s.offset.x = 100001.0f; });
+    refused("too many actors", [](MiniGameState &s) { s.actors.resize(kMaxMiniGameActors + 1, s.actors[0]); });
+    refused("an unknown kind", [](MiniGameState &s) { s.kind = static_cast<MiniGameKind>(7); });
+    refused("an unknown role", [](MiniGameState &s) { s.actors[0].kind = static_cast<MiniGameRole>(3); });
 }

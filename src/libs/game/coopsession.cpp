@@ -502,6 +502,13 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
     if (_ready.active()) {
         _ready.removePlayer(client.clientId);
     }
+    if (_miniGame.running() && _miniGame.client() == client.clientId) {
+        // The player who was steering is gone: the controls go back to the host.
+        _miniGame.handOver(0, std::string());
+    }
+    if (_pendingMiniGame.client == client.clientId) {
+        _pendingMiniGame = PendingMiniGame();
+    }
     if (client.standIn) {
         // The stand-in goes with its player; a rejoin brings a new one.
         hostDespawnStandIn(client, false);
@@ -595,6 +602,15 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
             return;
         }
         client.pending.push_back(command);
+        break;
+    }
+    case MessageType::MiniGameControl: {
+        MiniGameControl control;
+        if (!client.welcomed || !decode(data, control)) {
+            hostViolation(client, "a minigame input out of turn or malformed");
+            return;
+        }
+        hostHandleMiniGameControl(client, control);
         break;
     }
     case MessageType::SnapshotAck: {
@@ -1314,6 +1330,9 @@ void CoopSession::beforeTick() {
                     reason = hostStoreCommand(client, command, session);
                 }
                 if (!session) {
+                    reason = hostMiniGameCommand(client, command, session);
+                }
+                if (!session) {
                     reason = hostOfferCommand(client, command, session);
                 }
                 if (!session) {
@@ -1560,6 +1579,9 @@ void CoopSession::afterTick() {
         hostUpdateStandIns();
     }
     hostUpdateServiceLock();
+    if (_miniGame.running() && _game.tickCount() % kMiniGameStateEveryTicks == 0) {
+        hostBroadcastMiniGame();
+    }
     hostCollectVfxEnds();
     hostUpdateContainers();
     hostCheckClientExits();
@@ -2010,6 +2032,14 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         ok = decode(data, view);
         if (ok) {
             clientHandleStore(view);
+        }
+        break;
+    }
+    case MessageType::MiniGameState: {
+        MiniGameState state;
+        ok = decode(data, state);
+        if (ok) {
+            clientHandleMiniGameState(state);
         }
         break;
     }
