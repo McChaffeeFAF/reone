@@ -21,6 +21,7 @@
 #include "reone/game/d20/spells.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/hitvisuals.h"
 #include "reone/game/party.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -47,6 +48,10 @@ CastSpellAtObjectAction::CastSpellAtObjectAction(
     if (_item) {
         requireRuntimeObject(*_item);
     }
+}
+
+CastSpellAtObjectAction::~CastSpellAtObjectAction() {
+    hitvisuals::endCastHand(_castHand);
 }
 
 // The impact script runs as the caster: OBJECT_SELF is the caster and
@@ -176,6 +181,10 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
         return;
     }
     case SpellSchedule::Cast: {
+        // The cast-hand visual (spells.2da casthandvisual) for the cast.
+        if (!_castHand) {
+            _castHand = hitvisuals::beginCastHand(_game, _services, static_cast<int>(_spell->type), caster);
+        }
         if (_spell->castSound) {
             _services.audio.mixer.play(
                 _spell->castSound,
@@ -187,6 +196,7 @@ void CastSpellAtObjectAction::execute(std::shared_ptr<Action> self, Object &acto
         return;
     }
     case SpellSchedule::Effect: {
+        hitvisuals::endCastHand(_castHand);
         caster.recordForcePowerUsed(_spell->type);
         // A cast excites the caster (excitedduration.2da row 2) and the
         // target (row 1): battle music, see Area::exciteCombat.
@@ -223,6 +233,7 @@ void CastSpellAtObjectAction::cancel(std::shared_ptr<Action> self, Object &actor
 }
 
 void CastSpellAtObjectAction::finish(Creature &caster) {
+    hitvisuals::endCastHand(_castHand);
     releaseConsumedItem();
     caster.setMovementRestricted(false);
     complete();
