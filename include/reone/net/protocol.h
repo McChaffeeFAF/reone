@@ -21,7 +21,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 3;
+constexpr uint16_t kProtocolVersion = 4; // 4: VfxBegin carries a beam source
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -307,10 +307,14 @@ struct WorldState {
 };
 
 enum class EventKind : uint8_t {
-    VfxBegin = 1,  // handle, row, target (0: at location), location, facing
+    VfxBegin = 1,  // handle, row, a: target (0: at location), location, facing,
+                   // b: beam source (0: none), flags: the source's BodyNode (0-4)
     VfxEnd = 2,    // handle
     Projectile = 3 // a: attacker, b: target, flags: bit0 offhand, bit1 miss
 };
+
+/** The largest BodyNode a VfxBegin may name (game::BodyNode::HandRight). */
+constexpr uint8_t kMaxVfxBodyNode = 4;
 
 struct NetEvent {
     EventKind kind {EventKind::VfxBegin};

@@ -1530,6 +1530,9 @@ void CoopSession::onVisualEffectBegin(const std::shared_ptr<VisualEffectPresente
     event.a = request->targetId;
     event.location = {request->location.x, request->location.y, request->location.z};
     event.facing = request->facing;
+    // A beam's effector, so a guest can draw it (v14_programmed_effects.md, section 6).
+    event.b = request->sourceId;
+    event.flags = static_cast<uint8_t>(std::clamp(request->sourceBodyNode, 0, static_cast<int>(net::kMaxVfxBodyNode)));
     _pendingEvents.push_back(event);
     _hostVfx.push_back({event.handle, request});
 }
@@ -2555,6 +2558,13 @@ void CoopSession::clientApplyEvent(const NetEvent &event) {
                 break;
             }
             request->targetId = *local;
+        }
+        if (event.b) {
+            // The beam's source; without it the row still shows on the target.
+            if (auto source = _ids.local(event.b)) {
+                request->sourceId = *source;
+                request->sourceBodyNode = event.flags;
+            }
         }
         _game.visualEffectPresenter().begin(request);
         _clientVfx[event.handle] = request;

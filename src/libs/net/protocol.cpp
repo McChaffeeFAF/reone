@@ -872,6 +872,8 @@ std::vector<uint8_t> encode(const EventBatch &m) {
             w.u32(event.a);
             writeVec3(w, event.location);
             w.f32(event.facing);
+            w.u32(event.b);
+            w.u8(event.flags);
             break;
         case EventKind::VfxEnd:
             break;
@@ -914,6 +916,11 @@ bool decode(const std::vector<uint8_t> &bytes, EventBatch &out) {
             event.a = r.u32();
             event.location = readVec3(r);
             event.facing = r.f32();
+            event.b = r.u32();
+            event.flags = r.u8();
+            if (event.flags > kMaxVfxBodyNode) {
+                return false;
+            }
             break;
         case EventKind::VfxEnd:
             break;

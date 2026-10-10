@@ -31,6 +31,7 @@
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
+#include "reone/game/visualeffects.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
@@ -1143,6 +1144,33 @@ TEST_F(CoopSessionTest, events_go_reliably_beside_the_snapshot_of_their_tick) {
     ASSERT_EQ(1u, batches[0].events.size());
     EXPECT_EQ(net::EventKind::Projectile, batches[0].events[0].kind);
     EXPECT_EQ(2, batches[0].events[0].flags);
+}
+
+TEST_F(CoopSessionTest, a_beam_event_names_its_source_so_guests_can_draw_it) {
+    // eval/spec/v14_programmed_effects.md, section 6.
+    _client.send(hello());
+    exchange();
+    tick();
+    VisualEffectDesc desc;
+    desc.id = 2038;
+    auto request = std::make_shared<VisualEffectPresenter::Request>();
+    request->desc = &desc;
+    request->targetId = _sith->id();
+    request->sourceId = _player->id();
+    request->sourceBodyNode = static_cast<int>(BodyNode::HandRight);
+    _session->onVisualEffectBegin(request);
+    _client.inbox.clear();
+    tick();
+    auto batches = _client.take<net::EventBatch>(net::MessageType::Events);
+    ASSERT_EQ(1u, batches.size());
+    ASSERT_EQ(1u, batches[0].events.size());
+    const auto &event = batches[0].events[0];
+    EXPECT_EQ(net::EventKind::VfxBegin, event.kind);
+    EXPECT_EQ(2038u, event.row);
+    EXPECT_NE(0u, event.a);
+    EXPECT_NE(0u, event.b) << "the beam's source travels";
+    EXPECT_NE(event.a, event.b);
+    EXPECT_EQ(static_cast<int>(BodyNode::HandRight), event.flags);
 }
 
 TEST_F(CoopSessionTest, a_host_that_asks_holds_a_new_player_until_accepted) {
