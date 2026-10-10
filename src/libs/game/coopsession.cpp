@@ -818,6 +818,8 @@ void CoopSession::hostDetectModuleChange() {
         client.standInHp = 0;
         client.guestId = 0;
         client.storeOpen = 0;
+        client.benchOpen = 0;
+        client.benchSent.clear();
         // The client loads the new module: resend what its screens show.
         client.inventorySent.clear();
         client.sheetSent.clear();
@@ -1312,6 +1314,9 @@ void CoopSession::beforeTick() {
                 reason = hostSessionCommand(client, command, session);
                 if (!session) {
                     reason = hostStoreCommand(client, command, session);
+                }
+                if (!session) {
+                    reason = hostBenchCommand(client, command, session);
                 }
                 if (!session) {
                     reason = hostOfferCommand(client, command, session);
@@ -2010,6 +2015,14 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         ok = decode(data, view);
         if (ok) {
             clientHandleStore(view);
+        }
+        break;
+    }
+    case MessageType::BenchView: {
+        BenchView view;
+        ok = decode(data, view);
+        if (ok) {
+            clientHandleBench(view);
         }
         break;
     }
@@ -3123,6 +3136,20 @@ json::object CoopSession::statusJson() const {
             store["stock"] = std::move(stock);
             store["sellable"] = _storeView.sellable.size();
             root["store"] = std::move(store);
+        }
+        {
+            // Workbenches and labs: the same view for Free and Story Mode guests.
+            json::object bench;
+            bench["id"] = _benchView.bench;
+            bench["open"] = _benchView.open;
+            bench["kind"] = _benchView.kind == BenchKind::Lab ? "lab" : "workbench";
+            bench["components"] = _benchView.components;
+            bench["chemicals"] = _benchView.chemicals;
+            bench["items"] = _benchView.items.size();
+            bench["parts"] = _benchView.parts.size();
+            bench["breakdown"] = _benchView.breakdown.size();
+            bench["recipes"] = _benchView.recipes.size();
+            root["bench"] = std::move(bench);
         }
         if (freeMode()) {
             json::array list;
