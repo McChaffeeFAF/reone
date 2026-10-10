@@ -68,6 +68,9 @@ private:
     SpellSchedule _schedule;
     std::optional<Grenade> _grenade;
     std::shared_ptr<VisualEffectPresenter::Request> _castHand; /**< the cast-hand visual while casting */
+    std::string _castLoop; /**< a Force power's held cast pose, played at Cast; empty for items */
+
+    void releaseCastPose(Creature &caster);
     bool _cheat;
     // A single-use item whose last charge this cast spent. It has left the
     // inventory, but stays alive until the module's OnActivateItem script
