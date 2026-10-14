@@ -65,6 +65,8 @@ const std::vector<KeyActionInfo> &keyActionInfos() {
         {KeyAction::CancelCombat, "CancleCombat", KeyCode::F, KeyCode::Unknown, true},
         {KeyAction::ClearOneAction, "ClearOneAction", KeyCode::Y, KeyCode::Unknown, true},
         {KeyAction::Stealth, "STEALTH", KeyCode::G, KeyCode::Unknown, true},
+        // K2 keymap.2da "SwitchWeaps" (H); K1 has no row (k1hud_parity_2.md).
+        {KeyAction::SwitchWeapons, "SwitchWeaps", KeyCode::H, KeyCode::Unknown, true},
         {KeyAction::GameMenu, "GUI", KeyCode::Escape, KeyCode::Unknown, false},
     };
     return infos;

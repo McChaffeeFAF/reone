@@ -841,6 +841,10 @@ public:
      */
     void setAutoCombat(Creature &creature, bool on);
     void toggleLeaderAutoCombat();
+    /** The pause key (and the HUD pause toggle): co-op pauses for everyone. */
+    void togglePauseAsKey();
+    /** The PartyActive key (and the HUD solo toggle); a co-op client cannot. */
+    void toggleSoloModeAsKey();
 
     // While a leader's auto-combat round is being decided, the generic AI
     // scripts must see it as a follower: they skip party member 0.

@@ -1480,6 +1480,11 @@ void Game::consoleGuiClick(const ConsoleArgs &args) {
             control = page->controlByTag(parsed.positional[0]);
         }
     }
+    if (!control && _screen == Screen::InGameMenu && _inGame && _inGame->activeTabPage()) {
+        // The open tab's own controls (equipment slots, its buttons).
+        page = _inGame->activeTabPage()->inputPage();
+        control = page->controlByTag(parsed.positional[0]);
+    }
     if (!control) {
         throw std::runtime_error("guiclick: no control " + parsed.positional[0]);
     }
@@ -1523,9 +1528,22 @@ void Game::consoleGuiDump(const ConsoleArgs &args) {
         page = panels->active()->inputPage();
     }
     glm::ivec2 offset = page->guiControlOffset();
+    PresentationGUI *tabPage = _screen == Screen::InGameMenu && _inGame ? _inGame->activeTabPage() : nullptr;
     for (size_t i = 1; i < args.size(); ++i) {
         std::string tag(args[i].value());
         auto control = page->controlByTag(tag);
+        if (!control && tabPage) {
+            // The open tab's own controls.
+            control = tabPage->inputPage()->controlByTag(tag);
+            if (control) {
+                const auto &e = control->extent();
+                glm::ivec2 tabOffset = tabPage->inputPage()->guiControlOffset();
+                _console.printLine(str(boost::format("%s at=%d,%d size=%dx%d visible=%d text=\"%s\"") % tag %
+                                       (tabOffset.x + e.left) % (tabOffset.y + e.top) % e.width % e.height %
+                                       (control->isVisible() ? 1 : 0) % control->text().text));
+                continue;
+            }
+        }
         if (!control) {
             _console.printLine(tag + " missing");
             continue;

@@ -22,13 +22,23 @@
  *   unchanged;
  * - every new control uses K1 art only;
  * - a queued weapon switch shows K1 art in the K1 combat queue;
+ * - pass 2 (k1hud_parity_2.md): Force powers on the quick bar and the
+ *   target menu, live pause / solo toggles, portrait status indicators and
+ *   the leader's effect icons on both layouts, the K1 equipment screen's
+ *   weapon-set toggle and the weapon-swap key;
  * - the difficulty tables: diffsettings at the game's fixed "normal" column
  *   changes nothing, and its rules behave as K2's at the other columns.
  */
 
 #include "../fixtures/engine.h"
 #include "reone/game/action/switchweapons.h"
+#include "reone/game/d20/forcepowers.h"
+#include "reone/game/d20/spell.h"
 #include "reone/game/difficultyoptions.h"
+#include "reone/game/effect/stunned.h"
+#include "reone/game/gui/ingame/equip.h"
+#include "reone/game/keymap.h"
+#include "reone/gui/control/togglebutton.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/hud.h"
 #include "reone/game/gui/k1hudcontrols.h"
@@ -56,6 +66,8 @@ public:
     static std::shared_ptr<IGUI> gui(HUD &hud) { return hud._gui; }
     static K1HUDControls *k1Controls(HUD &hud) { return hud._k1Controls.get(); }
     static void refreshQueue(HUD &hud) { hud.refreshActionQueueItems(); }
+    static void updateToggles(HUD &hud) { hud.updateModeToggles(); }
+    static void updateParty(HUD &hud) { hud.updatePartyPresentation(); }
 };
 
 } // namespace reone::game
@@ -369,6 +381,195 @@ TEST_F(K1HUD, queued_weapon_switch_shows_k1_art_in_the_k1_queue) {
             EXPECT_TRUE(isK1Art(queue->borderFillResRef()));
         }
     }
+}
+
+// Pass 2
+
+namespace {
+
+std::shared_ptr<Spell> makeSpell(SpellType type, int userType, uint32_t category, bool hostile) {
+    auto spell = std::make_shared<Spell>();
+    spell->type = type;
+    spell->userType = userType;
+    spell->category = category;
+    spell->hostile = hostile;
+    return spell;
+}
+
+} // namespace
+
+TEST(K1HUDPass2, force_powers_split_between_quick_bar_and_target_menu) {
+    // spells.2da: 8 Speed Burst (personal), 28 Heal (personal), 46 Stun
+    // (hostile), 6 Affect Mind (no category: conversation only), and a K2
+    // form (usertype 6); the last two never reach the HUD's power lists.
+    NiceMock<MockSpells> spells;
+    std::map<int, std::shared_ptr<Spell>> table {
+        {8, makeSpell(static_cast<SpellType>(8), kForcePowerUserType, 0x1808, false)},
+        {28, makeSpell(static_cast<SpellType>(28), kForcePowerUserType, 0x2441, false)},
+        {46, makeSpell(static_cast<SpellType>(46), kForcePowerUserType, 0x1201, true)},
+        {6, makeSpell(static_cast<SpellType>(6), kForcePowerUserType, 0, false)},
+        {260, makeSpell(static_cast<SpellType>(260), 6, 0x1000, false)}};
+    ON_CALL(spells, get(_)).WillByDefault([&table](SpellType type) -> std::shared_ptr<Spell> {
+        auto it = table.find(static_cast<int>(type));
+        return it == table.end() ? nullptr : it->second;
+    });
+    std::set<SpellType> known;
+    for (int row : {6, 8, 28, 46, 260, 999}) {
+        known.insert(static_cast<SpellType>(row));
+    }
+
+    auto personal = hudForcePowers(known, spells, false);
+    ASSERT_EQ(2u, personal.size());
+    EXPECT_EQ(static_cast<SpellType>(8), personal[0]->type);
+    EXPECT_EQ(static_cast<SpellType>(28), personal[1]->type);
+    auto hostile = hudForcePowers(known, spells, true);
+    ASSERT_EQ(1u, hostile.size());
+    EXPECT_EQ(static_cast<SpellType>(46), hostile[0]->type);
+    EXPECT_FALSE(isHUDForcePower(*table[6]));
+    EXPECT_FALSE(isHUDForcePower(*table[260]));
+}
+
+TEST_F(K1HUD, pause_and_solo_toggles_show_and_follow_the_game_on_both_layouts) {
+    for (bool k2 : {false, true}) {
+        SCOPED_TRACE(k2 ? "k2" : "k1");
+        Session session(engine, k2);
+        HUD hud(session.game, session.services);
+        hud.init();
+        auto gui = K1HUDTestAccess::gui(hud);
+        auto pause = std::dynamic_pointer_cast<ToggleButton>(gui->findControl("TB_PAUSE"));
+        auto solo = std::dynamic_pointer_cast<ToggleButton>(gui->findControl("TB_SOLO"));
+        auto stealth = gui->findControl("TB_STEALTH");
+        ASSERT_TRUE(pause && solo && stealth);
+
+        K1HUDTestAccess::updateToggles(hud);
+        EXPECT_FALSE(pause->isVisible()) << "no character, no toggles";
+
+        auto pc = session.game.newCreature();
+        ASSERT_TRUE(session.game.party().addMember(kNpcPlayer, pc));
+        session.game.party().setPlayer(pc);
+        K1HUDTestAccess::updateToggles(hud);
+        EXPECT_TRUE(pause->isVisible());
+        EXPECT_TRUE(solo->isVisible());
+        // No stealth mode in the build.
+        EXPECT_FALSE(stealth->isVisible());
+        if (!k2) {
+            EXPECT_TRUE(gui->findControl("LBL_MOULDING1")->isVisible());
+        }
+
+        EXPECT_FALSE(pause->isOn());
+        pause->handleClick(0, 0);
+        EXPECT_TRUE(session.game.isPaused());
+        K1HUDTestAccess::updateToggles(hud);
+        EXPECT_TRUE(pause->isOn());
+        pause->handleClick(0, 0);
+        EXPECT_FALSE(session.game.isPaused());
+
+        solo->handleClick(0, 0);
+        EXPECT_TRUE(session.game.party().isSoloMode());
+        K1HUDTestAccess::updateToggles(hud);
+        EXPECT_TRUE(solo->isOn());
+        // The PartyActive key reaches the same state.
+        session.game.toggleSoloModeAsKey();
+        EXPECT_FALSE(session.game.party().isSoloMode());
+        K1HUDTestAccess::updateToggles(hud);
+        EXPECT_FALSE(solo->isOn());
+    }
+}
+
+TEST_F(K1HUD, portrait_status_shows_a_downed_member_on_both_layouts) {
+    for (bool k2 : {false, true}) {
+        SCOPED_TRACE(k2 ? "k2" : "k1");
+        Session session(engine, k2);
+        HUD hud(session.game, session.services);
+        hud.init();
+        auto gui = K1HUDTestAccess::gui(hud);
+        auto pc = session.game.newCreature();
+        ASSERT_TRUE(session.game.party().addMember(kNpcPlayer, pc));
+        session.game.party().setPlayer(pc);
+        pc->setMaxHitPoints(20);
+        pc->setCurrentHitPoints(20);
+
+        auto status = HUD::memberStatus(engine.services().resource.twoDas, *pc);
+        EXPECT_FALSE(status.down);
+        EXPECT_FALSE(status.debilitated);
+        EXPECT_FALSE(status.helped);
+        EXPECT_FALSE(status.hindered);
+        K1HUDTestAccess::updateParty(hud);
+        EXPECT_FALSE(gui->findControl("LBL_DISABLE1")->isVisible());
+        ASSERT_TRUE(gui->findControl("LBL_EFFECTICON0"));
+        EXPECT_FALSE(gui->findControl("LBL_EFFECTICON0")->isVisible());
+
+        // Stunned: cannot act.
+        pc->applyEffect(std::make_shared<StunnedEffect>(), DurationType::Temporary, 60.0f);
+        EXPECT_TRUE(HUD::memberStatus(engine.services().resource.twoDas, *pc).debilitated);
+        K1HUDTestAccess::updateParty(hud);
+        EXPECT_TRUE(gui->findControl("LBL_DEBILATATED1")->isVisible());
+        EXPECT_FALSE(gui->findControl("LBL_DISABLE1")->isVisible());
+
+        // Down: the downed overlay replaces the stunned one.
+        pc->setCurrentHitPoints(0);
+        EXPECT_TRUE(HUD::memberStatus(engine.services().resource.twoDas, *pc).down);
+        K1HUDTestAccess::updateParty(hud);
+        EXPECT_TRUE(gui->findControl("LBL_DISABLE1")->isVisible());
+        EXPECT_FALSE(gui->findControl("LBL_DEBILATATED1")->isVisible());
+        EXPECT_FALSE(gui->findControl("LBL_DISABLE2")->isVisible()) << "no second member";
+    }
+}
+
+TEST(K1HUDPass2, effect_icon_rows_clear_the_toggles_and_portraits) {
+    // Authored extents of mipc28x6 (K1) and mipc28x6_p (K2).
+    struct Case {
+        bool tsl;
+        Control::Extent portrait;
+        std::vector<Control::Extent> keepClear;
+    };
+    std::vector<Case> cases {
+        {false, {4, 534, 75, 61},
+         {{6, 465, 35, 35}, {6, 500, 35, 35}, {37, 500, 35, 35}, {4, 534, 75, 61}, {79, 560, 48, 35},
+          {127, 560, 48, 35}, {332, 508, 131, 90}}},
+        {true, {704, 520, 78, 78},
+         {{548, 562, 36, 36}, {584, 562, 36, 36}, {620, 562, 36, 36}, {656, 562, 36, 36}, {704, 520, 78, 78},
+          {677, 520, 39, 78}, {750, 482, 36, 36}, {737, 482, 18, 36}, {310, 498, 180, 90}}}};
+    for (const auto &c : cases) {
+        SCOPED_TRACE(c.tsl ? "k2" : "k1");
+        auto row = HUD::effectIconRowFor(c.portrait, c.tsl);
+        for (int i = 0; i < HUD::kEffectIconCount; ++i) {
+            Control::Extent icon {row.left + i * row.step, row.top, row.size, row.size};
+            EXPECT_GE(icon.left, 0);
+            EXPECT_LE(icon.left + icon.width, 800);
+            for (const auto &other : c.keepClear) {
+                EXPECT_FALSE(overlaps(icon, other)) << i << " vs " << other.left << "," << other.top;
+            }
+        }
+    }
+}
+
+TEST(K1HUDPass2, k1_equipment_set_toggle_maps_the_weapon_slots) {
+    using Slot = Equipment::Slot;
+    EXPECT_EQ(Slot::WeapL, Equipment::k1SetSlot(Slot::WeapL, false));
+    EXPECT_EQ(Slot::WeapR, Equipment::k1SetSlot(Slot::WeapR, false));
+    EXPECT_EQ(Slot::WeapL2, Equipment::k1SetSlot(Slot::WeapL, true));
+    EXPECT_EQ(Slot::WeapR2, Equipment::k1SetSlot(Slot::WeapR, true));
+    for (auto slot : {Slot::Head, Slot::Body, Slot::Belt, Slot::Implant}) {
+        EXPECT_EQ(slot, Equipment::k1SetSlot(slot, true));
+    }
+    // K1 equip layout (640x480): between BTN_CHANGE2 and BTN_EQUIP, clear of
+    // both and of the attack panel.
+    auto toggle = Equipment::k1WeaponSetToggleExtent();
+    EXPECT_FALSE(overlaps(toggle, Control::Extent(140, 410, 28, 28)));
+    EXPECT_FALSE(overlaps(toggle, Control::Extent(247, 410, 146, 28)));
+    EXPECT_FALSE(overlaps(toggle, Control::Extent(157, 290, 256, 118)));
+    EXPECT_LE(toggle.top + toggle.height, 480);
+    EXPECT_TRUE(isK1Art(Equipment::kK1WeaponSetIcon));
+}
+
+TEST(K1HUDPass2, weapon_swap_key_defaults_to_h_and_is_free) {
+    Keymap keymap;
+    EXPECT_EQ(input::KeyCode::H, keymap.keyFor(KeyAction::SwitchWeapons));
+    auto action = keymap.actionFor(input::KeyCode::H);
+    ASSERT_TRUE(action);
+    EXPECT_EQ(KeyAction::SwitchWeapons, *action);
+    EXPECT_EQ(std::string("SwitchWeaps"), keyActionInfo(KeyAction::SwitchWeapons).name);
 }
 
 // Difficulty

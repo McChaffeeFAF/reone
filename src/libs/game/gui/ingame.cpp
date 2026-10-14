@@ -177,6 +177,21 @@ void InGameMenu::update(float dt) { _host->update(dt); }
 void InGameMenu::render() { _host->render(); }
 InGameMenuTab InGameMenu::activeTab() const { return _host ? _host->activeTab() : InGameMenuTab::None; }
 
+PresentationGUI *InGameMenu::activeTabPage() const {
+    switch (activeTab()) {
+    case InGameMenuTab::Equipment: return _equip.get();
+    case InGameMenuTab::Inventory: return _inventory.get();
+    case InGameMenuTab::Character: return _character.get();
+    case InGameMenuTab::Abilities: return _abilities.get();
+    case InGameMenuTab::Party: return _partySelect.get();
+    case InGameMenuTab::Messages: return _messages.get();
+    case InGameMenuTab::Journal: return _journal.get();
+    case InGameMenuTab::Map: return _map.get();
+    case InGameMenuTab::Options: return _options.get();
+    default: return nullptr;
+    }
+}
+
 std::shared_ptr<Button> InGameMenu::getBtnChange2() { return _host->getBtnChange2(); }
 std::shared_ptr<Button> InGameMenu::getBtnChange3() { return _host->getBtnChange3(); }
 
