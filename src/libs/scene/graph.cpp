@@ -77,6 +77,11 @@ void SceneGraph::clear() {
     _modelRoots.clear();
     _walkmeshRoots.clear();
     _triggerRoots.clear();
+    // A sound leaves the scene silent (#356): the mixer would otherwise keep
+    // playing a looping source no node owns any more.
+    for (auto &root : _soundRoots) {
+        root->stopSound();
+    }
     _soundRoots.clear();
     _grassRoots.clear();
     _activeLights.clear();
@@ -142,6 +147,7 @@ void SceneGraph::removeRoot(GrassSceneNode &node) {
 }
 
 void SceneGraph::removeRoot(SoundSceneNode &node) {
+    node.stopSound();
     auto it = std::remove_if(
         _soundRoots.begin(),
         _soundRoots.end(),

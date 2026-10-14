@@ -970,6 +970,9 @@ void Game::update(float frameTime) {
     if (_coopRecord) {
         recordCoopState(frameTime);
     }
+    // Every other sound waits while a movie plays and goes on after it
+    // (upstream #356); the movie's own audio plays.
+    _services.audio.mixer.setSoundsHeldForMovie(static_cast<bool>(_movie));
     if (_movie) {
         // Movies play on wall time and hold the simulation: no ticks accrue.
         updateMovie(frameDt);
@@ -4485,12 +4488,10 @@ void Game::scheduleModuleTransitionWithMovies(const std::string &moduleName, con
 }
 
 bool Game::startVideo(const std::string &name) {
-    _services.audio.mixer.stopAll();
-    _music.reset();
-    _ambient.reset();
-    _fadingAudio.clear();
-
+    // Music, ambience and sounds are held, not stopped: they go on when the
+    // movie ends (a module change clears them itself).
     _movie = _services.resource.movies.get(name);
+    _services.audio.mixer.setSoundsHeldForMovie(static_cast<bool>(_movie));
     _globalFade.setMovieOverride(static_cast<bool>(_movie));
     if (_coop && _movie) {
         _coop->onMovieStarted(name);
