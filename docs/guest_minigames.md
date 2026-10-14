@@ -99,8 +99,6 @@ JSON on either end: owner, inputs used, the client's playback clock and buffer, 
 ## Not done
 
 - No command-line switch for the host options above.
-- The race timer reads 00:00:00 on the host as well as the guest (the engine does not drive those
-  digits yet); the gear chevrons and engine glow do show on the guest.
 - The result line shows as a notice; the host's scripts leave the module in the same tick the run
   ends, so the guest sees it on the next module's screen rather than over the minigame.
 - Sounds the host's scripts play (`playMiniGameSound`) are not forwarded; the guest hears the shots

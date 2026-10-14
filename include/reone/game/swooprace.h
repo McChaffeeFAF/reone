@@ -17,6 +17,9 @@
 
 #pragma once
 
+#include <deque>
+#include <string>
+
 #include "reone/input/event.h"
 
 #include "minigame.h"
@@ -83,6 +86,14 @@ public:
                                bool overlay) override;
     void removeMiniGameAnimation(const MiniGameActor &actor, const std::string &name) override;
     void playMiniGameSound(const std::string &resRef, const glm::vec3 &position) override;
+
+    // Diagnostics
+
+    /** The animations scripts asked for lately (newest last), "!" before one no model has. */
+    const std::deque<std::string> &recentAnimations() const { return _recentAnimations; }
+
+    /** What an animation of the player's models drives: per model and node, its controllers (JSON). */
+    std::string describeAnimation(const std::string &name) const;
     void onMiniGameActorDied(const MiniGameActor &actor) override;
 
     // END IMiniGameView
@@ -108,6 +119,7 @@ private:
     std::vector<ActorModels> _actors;
     scene::SceneNode *_cameraHook {nullptr};
     MiniGameAnimator _animator;
+    std::deque<std::string> _recentAnimations;
 
     bool _steerLeft {false};
     bool _steerRight {false};

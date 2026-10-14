@@ -595,6 +595,14 @@ void Game::initCoopConsole() {
         _console.printLine("coop handover " + std::string(on ? "on " : "off ") + std::to_string(object->id()));
     });
     // Minigames
+    _console.registerCommand("mganim", "swoop race: what an animation of the player's models drives, and the animations played lately: mganim [name]", [this](const ConsoleArgs &args) {
+        std::string recent;
+        for (const auto &name : _swoopRace.recentAnimations()) {
+            recent += (recent.empty() ? "\"" : ",\"") + name + "\"";
+        }
+        std::string described = _swoopRace.describeAnimation(args.size() > 1 ? std::string(*args[1]) : std::string());
+        _console.printLine("{\"recent\":[" + recent + "],\"animation\":" + described + "}");
+    });
     _console.registerCommand("coopmg", "co-op: the running minigame's co-op side (owner, inputs, the client's playback) as JSON", [this](const ConsoleArgs &) {
         if (!_coop) {
             _console.printLine("{\"role\":\"none\"}");
