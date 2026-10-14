@@ -35,6 +35,18 @@ class GuestBenchScreen;
 class Item;
 class UpgradeGUI;
 
+/**
+ * Where a list goes when its authored rectangle runs under header labels and over controls
+ * below it (K1's upgrade.gui authors LB_ITEMS over the whole left panel): below every header
+ * that overlaps the list's top half, above the first footer that starts inside it. Headers and
+ * footers that do not overlap the list horizontally are ignored; the list is returned as authored
+ * when nothing overlaps or too little room would be left.
+ */
+gui::Control::Extent fitListBetween(const gui::Control::Extent &list,
+                                    const std::vector<gui::Control::Extent> &headers,
+                                    const std::vector<gui::Control::Extent> &footers,
+                                    int gap = 3);
+
 /** upgradeitems.gui: the upgradeable items of one category. */
 class UpgradeItemsPanel : public GameGUI {
 public:
@@ -170,8 +182,12 @@ private:
     std::shared_ptr<gui::Label> _title;
     std::shared_ptr<gui::Button> _assemble;
     std::shared_ptr<gui::Button> _back;
+    // LB_ITEMS fitted between the labels and the slot buttons, for a saber and for other items.
+    gui::Control::Extent _listExtent;
+    gui::Control::Extent _listExtentSaber;
 
     void onGUILoaded() override;
+    void fitLayout();
     void activateRow(int row);
     std::string slotName(const UpgradeSlot &slot) const;
 };

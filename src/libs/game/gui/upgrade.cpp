@@ -66,6 +66,32 @@ static void configureItemList(ListBox &list, const glm::vec3 &base, const glm::v
     }
 }
 
+Control::Extent fitListBetween(const Control::Extent &list,
+                               const std::vector<Control::Extent> &headers,
+                               const std::vector<Control::Extent> &footers,
+                               int gap) {
+    auto overlapsX = [&list](const Control::Extent &other) {
+        return other.left < list.left + list.width && list.left < other.left + other.width;
+    };
+    int top = list.top;
+    int bottom = list.top + list.height;
+    int middle = list.top + list.height / 2;
+    for (const auto &header : headers) {
+        if (overlapsX(header) && header.top < middle && header.top + header.height > list.top) {
+            top = std::max(top, header.top + header.height + gap);
+        }
+    }
+    for (const auto &footer : footers) {
+        if (overlapsX(footer) && footer.top >= top && footer.top < bottom) {
+            bottom = std::min(bottom, footer.top - gap);
+        }
+    }
+    if (bottom - top < list.height / 4) {
+        return list;
+    }
+    return Control::Extent(list.left, top, list.width, bottom - top);
+}
+
 // --- UpgradeItemsPanel -----------------------------------------------------
 
 void UpgradeItemsPanel::onGUILoaded() {
@@ -548,11 +574,17 @@ void UpgradeSlotsPanel::onGUILoaded() {
             activateRow(_list->selectedItemIndex());
         });
     }
+    // K1 authors LB_DESC without a proto item, so a non-saber description drew nothing: it
+    // takes the saber description's.
+    if (_description && _descriptionSaber) {
+        _description->adoptProtoItem(*_descriptionSaber);
+    }
     for (auto &description : {_description, _descriptionSaber}) {
         if (description) {
             description->setProtoMatchContent(true);
         }
     }
+    fitLayout();
     if (_assemble) {
         _assemble->setOnClick([this]() {
             _host.assemble();
@@ -563,6 +595,46 @@ void UpgradeSlotsPanel::onGUILoaded() {
             _host.back();
         });
     }
+}
+
+void UpgradeSlotsPanel::fitLayout() {
+    if (!_list) {
+        return;
+    }
+    _listExtent = _list->extent();
+    _listExtentSaber = _listExtent;
+    auto extentOf = [](const std::shared_ptr<Control> &control, std::vector<Control::Extent> &out) {
+        if (control) {
+            out.push_back(control->extent());
+        }
+    };
+    std::vector<Control::Extent> footers;
+    for (auto *group : {&_slots3, &_slots4}) {
+        for (const auto &controls : *group) {
+            extentOf(controls.button, footers);
+        }
+    }
+    // A saber: the name label is hidden; "Upgrades:" stays above, the colour slot's name below.
+    std::vector<Control::Extent> saberHeaders;
+    extentOf(findControl<Label>("LBL_UPGRADES"), saberHeaders);
+    extentOf(_count, saberHeaders);
+    auto saberFooters = footers;
+    extentOf(_saberSlotName, saberFooters);
+    _listExtentSaber = fitListBetween(_listExtent, saberHeaders, saberFooters);
+    // Other items: the item name and "Upgrades:", then the slot's name on one line of the
+    // property box the rows then fill.
+    auto headers = saberHeaders;
+    extentOf(_slotName, headers);
+    if (_property && _list->protoItemOrNull()) {
+        auto property = _property->extent();
+        auto fitted = fitListBetween(_listExtent, headers, footers);
+        if (fitted.top != _listExtent.top && property.top < fitted.top + fitted.height) {
+            property.height = std::min(property.height, 25);
+            _property->setExtent(property);
+            headers.push_back(property);
+        }
+    }
+    _listExtent = fitListBetween(_listExtent, headers, footers);
 }
 
 std::string UpgradeSlotsPanel::slotName(const UpgradeSlot &slot) const {
@@ -598,6 +670,13 @@ void UpgradeSlotsPanel::refresh() {
     auto slots = bench.slots();
     bool saber = item && item->isLightsaber();
     _active = slots.size() > 3 ? &_slots4 : &_slots3;
+    if (_list) {
+        const auto &fitted = saber ? _listExtentSaber : _listExtent;
+        const auto &now = _list->extent();
+        if (fitted.top != now.top || fitted.height != now.height) {
+            _list->relocate(fitted);
+        }
+    }
     if (_selectedSlot >= static_cast<int>(slots.size())) {
         _selectedSlot = 0;
     }

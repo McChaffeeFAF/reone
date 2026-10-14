@@ -28,6 +28,8 @@
 
 #include "reone/game/game.h"
 #include "reone/game/guestbench.h"
+#include "reone/game/gui/upgrade.h"
+#include "reone/gui/control/listbox.h"
 #include "reone/game/modulesnapshot.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -452,6 +454,56 @@ TEST_F(GuiScreensTest, k1_upgrade_slots_come_from_the_items_own_upgrade_properti
     EXPECT_EQ(2u, upgradeSlotsFor(*variant, 0, table).size());
     EXPECT_EQ(UpgradeCategory::None, upgradeCategoryOf(*plain));
     EXPECT_TRUE(upgradeSlotsFor(*plain, 0, table).empty());
+}
+
+// --- Upgrade slots page layout --------------------------------------------------
+
+namespace {
+
+using Extent = reone::gui::Control::Extent;
+
+void expectExtent(const Extent &expected, const Extent &actual) {
+    EXPECT_EQ(expected.left, actual.left);
+    EXPECT_EQ(expected.top, actual.top);
+    EXPECT_EQ(expected.width, actual.width);
+    EXPECT_EQ(expected.height, actual.height);
+}
+
+} // namespace
+
+TEST(UpgradeLayout, k1_item_list_goes_below_the_name_and_upgrades_labels_and_above_the_slots) {
+    // K1 upgrade.gui: LB_ITEMS 60,66 265x338; LBL_SLOTNAME 66+25, LBL_UPGRADES 94+25, one line of
+    // LBL_PROPERTY at 122, slot buttons at 325.
+    Extent list(60, 66, 265, 338);
+    std::vector<Extent> headers {{60, 66, 265, 25}, {60, 94, 199, 25}, {262, 94, 63, 25}, {60, 122, 265, 25}};
+    std::vector<Extent> footers {{93, 325, 64, 64}, {161, 325, 64, 64}};
+    expectExtent(Extent(60, 150, 265, 172), fitListBetween(list, headers, footers));
+}
+
+TEST(UpgradeLayout, k1_saber_list_stops_above_the_colour_slot_name) {
+    Extent list(60, 66, 265, 338);
+    std::vector<Extent> headers {{60, 94, 199, 25}};
+    std::vector<Extent> footers {{60, 285, 265, 25}, {93, 325, 64, 64}};
+    expectExtent(Extent(60, 122, 265, 160), fitListBetween(list, headers, footers));
+}
+
+TEST(UpgradeLayout, a_list_clear_of_its_labels_or_left_too_small_stays_as_authored) {
+    Extent list(60, 200, 265, 100);
+    // Above it, beside it, and below it: nothing overlaps.
+    std::vector<Extent> headers {{60, 66, 265, 25}, {400, 200, 50, 25}};
+    std::vector<Extent> footers {{60, 325, 64, 64}};
+    expectExtent(list, fitListBetween(list, headers, footers));
+    // A header covering most of it would leave too little room.
+    std::vector<Extent> huge {{60, 200, 265, 90}};
+    expectExtent(list, fitListBetween(list, huge, {}));
+}
+
+TEST(UpgradeLayout, a_borrowed_proto_item_keeps_its_offset_and_narrows_with_the_list) {
+    // K1: LB_DESC_LS 329,66 258 wide with its proto at 333,70 234x50; LB_DESC 332,69 253 wide.
+    Extent donor(329, 66, 258, 338);
+    Extent proto(333, 70, 234, 50);
+    Extent list(332, 69, 253, 237);
+    expectExtent(Extent(336, 73, 229, 50), reone::gui::ListBox::rebasedProtoExtent(donor, proto, list));
 }
 
 // --- Routines -----------------------------------------------------------------

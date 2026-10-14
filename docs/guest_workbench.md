@@ -60,6 +60,10 @@ player. Nothing is applied locally:
 - A slot's icon and the first row of its list both show what the slot holds as staged
   (`UpgradeBench::installedTemplate`); for a saber's colour slot that is the current colour
   crystal, listed before the crystals it could take (single player too).
+- K1's slots page (single player too) fits LB_ITEMS between the item name / "Upgrades:" /
+  slot-name lines and the slot buttons (`fitListBetween`; a saber's list stops above "Color
+  Crystal"), and LB_DESC, authored without a proto item, borrows LB_DESC_LS's
+  (`ListBox::adoptProtoItem`), so a non-saber item's description shows.
 - A new view redraws the page the guest is on (the slots page reopens the same item by host id).
 - **Back/Close** sends `BenchClose`; a closed view from the host takes the screen down.
 - A **rejected** bench request shows the host's reason at the top of the page's description, in
@@ -87,5 +91,3 @@ raw request, as a stale screen would). The host's `netstatus` lists each guest's
   Only upgradeable variants carry them (e.g. `g_w_blstrpstl005`, `g_w_blstrrfl005`,
   `g_w_vbroshort04`, `g_a_class8005`, the sabers); plain `g_w_blstrpstl001` has none and an
   upgrade in it would change nothing. The probe uses the 005 blaster and a saber.
-- The K1 slots page (single player and guest alike) draws LB_ITEMS over the item name and
-  "Upgrades:" labels, and a non-saber item's description pane (LB_DESC) stays empty.
