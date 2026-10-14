@@ -405,6 +405,7 @@ public:
     MockFeats &feats() { return *_feats; }
     MockPortraits &portraits() { return *_portraits; }
     MockReputes &reputes() { return *_reputes; }
+    MockVisualEffects &visualEffects() { return *_visualEffects; }
 
 private:
     std::unique_ptr<MockCameraStyles> _cameraStyles;

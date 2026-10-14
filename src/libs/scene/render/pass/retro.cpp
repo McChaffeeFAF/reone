@@ -229,14 +229,18 @@ void RetroRenderPass::drawBillboard(Texture &texture,
 void RetroRenderPass::drawParticles(Texture &texture,
                                     FaceCullMode faceCulling,
                                     bool premultipliedAlpha,
+                                    float cutout,
                                     const glm::ivec2 &gridSize,
                                     const std::vector<ParticleInstance> &particles) {
     _context.useProgram(_shaderRegistry.get(ShaderProgramId::oitParticles));
     _context.bindTexture(texture, TextureUnits::mainTex);
-    _uniforms.setLocals([&premultipliedAlpha](auto &locals) {
+    _uniforms.setLocals([&premultipliedAlpha, &cutout](auto &locals) {
         locals.reset();
         if (premultipliedAlpha) {
             locals.featureMask |= UniformsFeatureFlags::premulalpha;
+        } else if (cutout >= 0.0f) {
+            locals.featureMask |= UniformsFeatureFlags::cutout;
+            locals.surfaceParams.x = cutout;
         }
     });
     _uniforms.setParticles([&gridSize, &premultipliedAlpha, &particles](auto &p) {

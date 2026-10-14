@@ -33,6 +33,7 @@ struct Material;
 namespace scene {
 
 class ModelSceneNode;
+struct BodyOverlay;
 
 /** The frame of a numX x numY flipbook ("proceduretype cycle") after time seconds. */
 int overlayCycleFrame(int numX, int numY, float fps, float time);
@@ -79,6 +80,7 @@ public:
      * with the transparent geometry.
      */
     void renderOverlays(IRenderPass &pass);
+    void renderGhost(IRenderPass &pass, const BodyOverlay &overlay);
     bool hasOverlays() const;
 
     bool shouldRender() const;
@@ -155,7 +157,7 @@ private:
     /** The opacity a cloak (BodyOverlay) leaves this mesh at, times its own alpha. */
     float effectiveAlpha() const;
 
-    void drawMesh(IRenderPass &pass, graphics::Material &material);
+    void drawMesh(IRenderPass &pass, graphics::Material &material, const glm::vec3 &worldOffset = glm::vec3(0.0f));
 
     void initTextures();
     void initDanglyMesh();

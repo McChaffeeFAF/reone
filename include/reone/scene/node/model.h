@@ -53,6 +53,14 @@ struct BodyOverlay {
     graphics::Texture *texture {nullptr}; /**< drawn on the mesh UVs, with its own TXI (cycle, blending, decal) */
     float strength {0.0f};                /**< 0-1: fade in and out */
     float time {0.0f};                    /**< seconds since it started: the cycle frame */
+
+    // An afterimage (the speed effect, progfx 1500/1601): the mesh's own
+    // texture, tinted and added, drawn moved by offset and pushed out along
+    // the normals by inflate. Its texture is ignored.
+    bool ghost {false};
+    glm::vec3 offset {0.0f}; /**< world space */
+    glm::vec3 tint {1.0f};
+    float inflate {0.0f}; /**< metres */
 };
 
 class ModelSceneNode : public SceneNode {

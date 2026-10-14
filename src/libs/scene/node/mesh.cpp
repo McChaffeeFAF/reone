@@ -347,6 +347,10 @@ void MeshSceneNode::renderOverlays(IRenderPass &pass) {
         return;
     }
     for (const auto &overlay : _model.lightingRoot().bodyOverlays()) {
+        if (overlay.ghost) {
+            renderGhost(pass, overlay);
+            continue;
+        }
         if (!overlay.texture || overlay.strength <= 0.0f) {
             continue;
         }
@@ -370,7 +374,30 @@ void MeshSceneNode::renderOverlays(IRenderPass &pass) {
     }
 }
 
-void MeshSceneNode::drawMesh(IRenderPass &pass, Material &material) {
+void MeshSceneNode::renderGhost(IRenderPass &pass, const BodyOverlay &overlay) {
+    // An afterimage: the mesh again, its own texture tinted and added (the
+    // shell pass, unlit), moved and inflated as the overlay says.
+    if (overlay.strength <= 0.0f || !_nodeTextures.diffuse || _modelNode.isSaberMesh()) {
+        return;
+    }
+    Texture &texture = *_nodeTextures.diffuse;
+    if (!texture.is2D()) {
+        return;
+    }
+    Material material;
+    material.type = MaterialType::TransparentModel;
+    material.textures.insert({TextureUnits::mainTex, texture});
+    material.color = glm::vec4(overlay.tint, overlay.strength);
+    material.shell = glm::vec3(overlay.inflate, 0.0f, 1.0f);
+    material.faceCulling = FaceCullMode::Back;
+    drawMesh(pass, material, overlay.offset);
+}
+
+void MeshSceneNode::drawMesh(IRenderPass &pass, Material &material, const glm::vec3 &worldOffset) {
+    // Drawn moved (an afterimage): the same mesh, the world transform shifted.
+    bool moved = worldOffset != glm::vec3(0.0f);
+    glm::mat4 transform = moved ? glm::translate(worldOffset) * _absTransform : _absTransform;
+    glm::mat4 transformInv = moved ? glm::inverse(transform) : _absTransformInv;
     auto mesh = _modelNode.mesh();
     if (_modelNode.isSkinMesh()) {
         const auto &skin = *mesh->skin;
@@ -392,7 +419,7 @@ void MeshSceneNode::drawMesh(IRenderPass &pass, Material &material) {
             bones[i] *= bone->absoluteTransform();
             bones[i] *= skin.boneMatrices[skin.boneSerial[i]]; // extract changes to the bone transform in this model node space
         }
-        pass.drawSkinned(*mesh->mesh, material, _absTransform, _absTransformInv, std::move(bones));
+        pass.drawSkinned(*mesh->mesh, material, transform, transformInv, std::move(bones));
     } else if (_modelNode.isDanglymesh()) {
         std::vector<glm::vec4> positions;
         positions.reserve(_dangly.vertices.size());
@@ -401,17 +428,17 @@ void MeshSceneNode::drawMesh(IRenderPass &pass, Material &material) {
         }
         pass.drawDangly(*mesh->mesh,
                         material,
-                        _absTransform,
-                        _absTransformInv,
+                        transform,
+                        transformInv,
                         positions);
     } else if (_modelNode.isSaberMesh()) {
         pass.drawSaber(*mesh->mesh,
                        material,
-                       _absTransform,
-                       _absTransformInv,
+                       transform,
+                       transformInv,
                        glm::vec4 {_saber.displacement, 0.0f});
     } else {
-        pass.draw(*mesh->mesh, material, _absTransform, _absTransformInv);
+        pass.draw(*mesh->mesh, material, transform, transformInv);
     }
 }
 

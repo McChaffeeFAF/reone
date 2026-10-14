@@ -1174,6 +1174,100 @@ TEST_F(CoopSessionTest, a_beam_event_names_its_source_so_guests_can_draw_it) {
     EXPECT_EQ(static_cast<int>(BodyNode::HandRight), event.flags);
 }
 
+namespace reone {
+
+namespace game {
+
+// Drives a client session's event handling directly: the host side of these
+// tests has no client game to replicate into (v15_vfx_leftovers.md).
+class TestCoopSession {
+public:
+    static void bindId(CoopSession &session, uint32_t hostId, uint32_t localId) {
+        session._ids.bind(hostId, localId);
+    }
+
+    static void applyEvent(CoopSession &session, const net::NetEvent &event) {
+        session.clientApplyEvent(event);
+    }
+};
+
+} // namespace game
+
+} // namespace reone
+
+/**
+ * A guest's session over the fixture's game: its creatures stand in for the
+ * guest's own copies of the host's, under host ids that differ from theirs.
+ */
+class CoopClientSessionTest : public CoopNetTest {
+protected:
+    static constexpr uint32_t kHostSith = 9001;
+    static constexpr uint32_t kHostPlayer = 9002;
+
+    void SetUp() override {
+        CoopNetTest::SetUp();
+        auto [host, client] = net::createLoopbackPair();
+        _host = std::move(host);
+        CoopConfig config;
+        config.role = CoopRole::Client;
+        config.build = "build-A";
+        _session = std::make_unique<CoopSession>(*_game, config, std::move(client));
+        TestCoopSession::bindId(*_session, kHostSith, _sith->id());
+        TestCoopSession::bindId(*_session, kHostPlayer, _player->id());
+    }
+
+    void TearDown() override {
+        _session.reset();
+        CoopNetTest::TearDown();
+    }
+
+    std::unique_ptr<net::ITransport> _host;
+    std::unique_ptr<CoopSession> _session;
+};
+
+TEST_F(CoopClientSessionTest, a_guest_draws_a_beam_from_its_own_copy_of_the_source) {
+    // eval/spec/v14_programmed_effects.md, section 6: the guest side.
+    VisualEffectDesc desc;
+    desc.id = 2038;
+    desc.kind = VisualEffectDesc::Kind::Duration;
+    ON_CALL(_engine.gameModule().visualEffects(), get(2038u))
+        .WillByDefault(Return(std::optional<const VisualEffectDesc *>(&desc)));
+
+    net::NetEvent begin;
+    begin.kind = net::EventKind::VfxBegin;
+    begin.handle = 7;
+    begin.row = 2038;
+    begin.a = kHostSith;
+    begin.b = kHostPlayer;
+    begin.flags = static_cast<uint8_t>(BodyNode::HandRight);
+    TestCoopSession::applyEvent(*_session, begin);
+
+    const auto &pending = _game->visualEffectPresenter().pending();
+    ASSERT_EQ(1u, pending.size());
+    EXPECT_EQ(&desc, pending[0]->desc);
+    EXPECT_EQ(_sith->id(), pending[0]->targetId) << "the target, by the guest's own id";
+    EXPECT_EQ(_player->id(), pending[0]->sourceId) << "the beam leaves the guest's copy of the source";
+    EXPECT_EQ(static_cast<int>(BodyNode::HandRight), pending[0]->sourceBodyNode);
+
+    // A source the guest does not know: the row still shows on the target,
+    // with no beam.
+    net::NetEvent unknown = begin;
+    unknown.handle = 8;
+    unknown.b = 4242;
+    TestCoopSession::applyEvent(*_session, unknown);
+    ASSERT_EQ(2u, pending.size());
+    EXPECT_EQ(_sith->id(), pending[1]->targetId);
+    EXPECT_EQ(0u, pending[1]->sourceId);
+
+    // The host's end reaches the right request.
+    net::NetEvent end;
+    end.kind = net::EventKind::VfxEnd;
+    end.handle = 7;
+    TestCoopSession::applyEvent(*_session, end);
+    EXPECT_TRUE(pending[0]->ended);
+    EXPECT_FALSE(pending[1]->ended);
+}
+
 TEST_F(CoopSessionTest, a_host_that_asks_holds_a_new_player_until_accepted) {
     traskJoins();
     _session.reset();
