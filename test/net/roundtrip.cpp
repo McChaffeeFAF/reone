@@ -719,9 +719,16 @@ TEST(NetRoundTrip, minigame_state_at_its_limits_and_final) {
     s.hp = INT16_MAX;
     s.maxHp = INT16_MAX;
     for (size_t i = 0; i < kMaxMiniGameActors; ++i) {
-        s.actors.push_back({static_cast<MiniGameRole>(i % 3), static_cast<int16_t>(i), i % 2 == 0, {1.0f * i, -2.0f * i, 0.5f}});
+        s.actors.push_back({static_cast<MiniGameRole>(i % 3), static_cast<int16_t>(i), i % 2 == 0, {1.0f * i, -2.0f * i, 0.5f},
+                            {0.0f, 0.0f, i % 2 == 0 ? 0.70710678f : -1.0f, i % 2 == 0 ? 0.70710678f : 0.0f}});
+    }
+    s.firing = true;
+    s.controlSeq = UINT32_MAX;
+    for (size_t i = 0; i < kMaxMiniGameAnimations; ++i) {
+        s.animations.push_back({static_cast<uint16_t>(kMaxMiniGameActors - 1 - i), std::string(32, 'a' + i % 26), static_cast<uint8_t>(i % 16)});
     }
     expectRoundTrip(s, "full minigame state");
+    s.animations.clear();
     s.active = false;
     s.finished = true;
     s.quit = true;
@@ -759,4 +766,11 @@ TEST(NetRoundTrip, minigame_state_refuses_what_the_host_would_never_send) {
     refused("too many actors", [](MiniGameState &s) { s.actors.resize(kMaxMiniGameActors + 1, s.actors[0]); });
     refused("an unknown kind", [](MiniGameState &s) { s.kind = static_cast<MiniGameKind>(7); });
     refused("an unknown role", [](MiniGameState &s) { s.actors[0].kind = static_cast<MiniGameRole>(3); });
+    refused("an animation on no actor", [](MiniGameState &s) { s.animations.push_back({1, "gear1", 0}); });
+    refused("an animation with no name", [](MiniGameState &s) { s.animations.push_back({0, "", 0}); });
+    refused("an animation name too long", [](MiniGameState &s) { s.animations.push_back({0, std::string(33, 'n'), 0}); });
+    refused("unknown animation flags", [](MiniGameState &s) { s.animations.push_back({0, "gear1", 16}); });
+    refused("too many animations", [](MiniGameState &s) { s.animations.resize(kMaxMiniGameAnimations + 1, {0, "gear1", 0}); });
+    refused("a zero rotation", [](MiniGameState &s) { s.actors[0].rotation = {0.0f, 0.0f, 0.0f, 0.0f}; });
+    refused("a rotation that is not one", [](MiniGameState &s) { s.actors[0].rotation = {0.5f, 0.0f, 0.0f, 0.5f}; });
 }

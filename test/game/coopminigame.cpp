@@ -18,6 +18,8 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <glm/gtc/quaternion.hpp>
+
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
 #include "../fixtures/resource.h"
@@ -357,4 +359,194 @@ TEST_F(CoopMiniGameStoryTest, a_guests_race_leaves_the_story_as_it_was) {
     _game->party().takeGold(200);
     restoreStory(*_game, saved);
     EXPECT_EQ(500, _game->party().gold());
+}
+
+// The guest's client: playing the host's states back
+
+namespace {
+
+net::MiniGameState stateAt(uint32_t tick, float x, float y) {
+    net::MiniGameState s;
+    s.module = "tar_m03mg";
+    s.tick = tick;
+    s.elapsed = tick * kTick;
+    s.actors.push_back({net::MiniGameRole::Player, 10, false, {x, y, 0.0f}});
+    return s;
+}
+
+} // namespace
+
+TEST(CoopMiniGameReplay, the_clock_runs_behind_the_newest_state_and_blends_between_states) {
+    MiniGameReplay replay;
+    replay.push(stateAt(30, 0.0f, 0.0f));
+    replay.advance(kTick);
+    EXPECT_FLOAT_EQ(30.0f, replay.clock()) << "one state: nothing to blend, nothing extrapolated";
+    replay.push(stateAt(33, 3.0f, 30.0f));
+    replay.push(stateAt(36, 6.0f, 60.0f));
+    for (int i = 0; i < 30; ++i) {
+        replay.advance(kTick);
+        // A new state every third tick, as the host sends them.
+        if (i % 3 == 2) {
+            uint32_t tick = 36 + 3 * (i / 3 + 1);
+            replay.push(stateAt(tick, tick - 30.0f, (tick - 30.0f) * 10.0f));
+        }
+    }
+    float newest = static_cast<float>(replay.newest().tick);
+    // Just after a state arrives the newest has jumped one update (3 ticks) ahead of the clock.
+    EXPECT_GE(replay.clock(), newest - MiniGameReplay::kDelayTicks - kMiniGameStateEveryTicks - 0.5f) << "about one and a half updates behind";
+    EXPECT_LE(replay.clock(), newest - MiniGameReplay::kDelayTicks + 0.5f);
+    auto s = replay.sample();
+    ASSERT_EQ(1u, s.actors.size());
+    EXPECT_NEAR(replay.clock() - 30.0f, s.actors[0].position.x, 1e-3f) << "positions blended at the clock";
+    EXPECT_NEAR((replay.clock() - 30.0f) * 10.0f, s.actors[0].position.y, 1e-2f);
+    EXPECT_LE(replay.buffered(), 12u);
+}
+
+TEST(CoopMiniGameReplay, a_stall_snaps_old_and_repeated_states_are_dropped_and_another_minigame_starts_over) {
+    MiniGameReplay replay;
+    replay.push(stateAt(30, 0.0f, 0.0f));
+    replay.push(stateAt(33, 1.0f, 0.0f));
+    replay.advance(kTick);
+    replay.push(stateAt(31, 9.0f, 9.0f));
+    replay.push(stateAt(33, 9.0f, 9.0f));
+    EXPECT_EQ(33u, replay.newest().tick);
+    EXPECT_EQ(1.0f, replay.newest().actors[0].position.x) << "an older or repeated state changes nothing";
+    replay.push(stateAt(200, 5.0f, 5.0f));
+    replay.advance(kTick);
+    EXPECT_NEAR(200.0f - MiniGameReplay::kDelayTicks, replay.clock(), 1e-3f) << "after a stall the clock starts at the target";
+    auto turret = stateAt(5, 0.0f, 0.0f);
+    turret.kind = net::MiniGameKind::Turret;
+    turret.module = "m12ab";
+    replay.push(turret);
+    EXPECT_EQ(1u, replay.buffered()) << "another minigame starts over";
+    auto final = stateAt(6, 0.0f, 0.0f);
+    final.kind = net::MiniGameKind::Turret;
+    final.module = "m12ab";
+    final.active = false;
+    replay.push(final);
+    EXPECT_FALSE(replay.newest().active) << "the final state is kept";
+}
+
+TEST(CoopMiniGameReplay, blending_takes_the_turret_yaw_the_short_way_and_leaves_wrecks_where_they_died) {
+    net::MiniGameState a = stateAt(10, 0.0f, 0.0f);
+    net::MiniGameState b = stateAt(13, 10.0f, 0.0f);
+    a.kind = b.kind = net::MiniGameKind::Turret;
+    a.offset = {10.0f, 0.0f, 350.0f};
+    b.offset = {20.0f, 0.0f, 10.0f};
+    a.actors.push_back({net::MiniGameRole::Enemy, 0, true, {5.0f, 5.0f, 5.0f}});
+    b.actors.push_back({net::MiniGameRole::Enemy, 0, true, {50.0f, 50.0f, 50.0f}});
+    glm::quat turn = glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+    b.actors[0].rotation = {turn.x, turn.y, turn.z, turn.w};
+    auto m = blendMiniGameStates(a, b, 0.5f);
+    EXPECT_NEAR(15.0f, m.offset.x, 1e-4f);
+    EXPECT_NEAR(360.0f, m.offset.z, 1e-3f) << "350 to 10 passes through 0, not 180";
+    EXPECT_NEAR(5.0f, m.actors[0].position.x, 1e-4f);
+    glm::quat half(m.actors[0].rotation.w, m.actors[0].rotation.x, m.actors[0].rotation.y, m.actors[0].rotation.z);
+    EXPECT_NEAR(45.0f, glm::degrees(glm::angle(half)), 0.5f) << "rotations are blended";
+    EXPECT_EQ(5.0f, m.actors[1].position.x) << "a wreck is not moved";
+    EXPECT_EQ(b.tick, blendMiniGameStates(a, b, 1.0f).tick);
+}
+
+TEST(CoopMiniGameReplay, a_session_placed_from_the_state_draws_the_bike_where_the_host_has_it) {
+    // The host's race, run a while with steering.
+    Race host;
+    MiniGameInput input;
+    input.steer = 1.0f;
+    for (int i = 0; i < 40; ++i) {
+        host.session->update(kTick, input);
+    }
+    input.fire = true;
+    auto state = captureMiniGameState(*host.session, "tar_m03mg", "Alice", &input);
+    EXPECT_TRUE(state.firing);
+    net::MiniGameState wire;
+    ASSERT_TRUE(net::decode(net::encode(state), wire));
+
+    // The client's copy of the same module, never simulated: placed from the state.
+    QuietHost quiet;
+    MiniGameSession client(quiet);
+    client.load(raceSpec(), course(), {}, {});
+    auto died = applyMiniGameState(client, wire);
+    EXPECT_TRUE(died.empty());
+    const auto &h = *host.session->player();
+    const auto &c = *client.player();
+    EXPECT_NEAR(h.position.x, c.position.x, 1e-3f);
+    EXPECT_NEAR(h.position.y, c.position.y, 1e-3f);
+    // What the view draws: the hook moved by the offset (SwoopRace::placeActors).
+    glm::vec3 hostDrawn(h.hook * glm::vec4(host.session->offset(), 1.0f));
+    glm::vec3 clientDrawn(c.hook * glm::vec4(client.offset(), 1.0f));
+    EXPECT_NEAR(0.0f, glm::distance(hostDrawn, clientDrawn), 1e-2f);
+    EXPECT_NEAR(host.session->playerSpeed(), client.playerSpeed(), 1e-3f);
+    EXPECT_EQ(0u, client.tickCount()) << "nothing was simulated";
+
+    wire.actors[0].dead = true;
+    died = applyMiniGameState(client, wire);
+    ASSERT_EQ(1u, died.size());
+    EXPECT_TRUE(client.player()->dead);
+    EXPECT_TRUE(applyMiniGameState(client, wire).empty()) << "a death is reported once";
+}
+
+TEST(CoopMiniGameReplay, the_owners_input_becomes_a_control_message_and_the_end_a_line_of_text) {
+    MiniGameInput input;
+    input.steer = 3.0f;
+    input.fire = true;
+    input.yawRate = -1.0f;
+    input.pitchDelta = 90.0f;
+    auto c = miniGameControlFrom(input);
+    EXPECT_EQ(1.0f, c.steer);
+    EXPECT_TRUE(c.fire);
+    EXPECT_EQ(-1.0f, c.yawRate);
+    EXPECT_EQ(net::kMaxMiniGameDelta, c.pitchDelta);
+    net::MiniGameControl back;
+    EXPECT_TRUE(net::decode(net::encode(c), back)) << "what the client sends always decodes";
+
+    auto race = stateAt(900, 0.0f, 0.0f);
+    race.active = false;
+    race.finished = true;
+    race.elapsed = 62.3f;
+    race.prize = 100;
+    race.owner = "Alice";
+    EXPECT_EQ("Your race is over: finished in 1:02.3, won 100 credits", miniGameResultText(race, true));
+    EXPECT_EQ("Alice's race is over: finished in 1:02.3, won 100 credits", miniGameResultText(race, false));
+    race.finished = false;
+    race.prize = 0;
+    EXPECT_EQ("Your race is over: the swoop was wrecked", miniGameResultText(race, true));
+    auto turret = stateAt(900, 0.0f, 0.0f);
+    turret.kind = net::MiniGameKind::Turret;
+    turret.active = false;
+    turret.finished = true;
+    turret.hp = 5;
+    turret.maxHp = 10;
+    turret.actors.push_back({net::MiniGameRole::Enemy, 0, true, {}});
+    turret.actors.push_back({net::MiniGameRole::Enemy, 0, true, {}});
+    turret.actors.push_back({net::MiniGameRole::Enemy, 4, false, {}});
+    EXPECT_EQ("The host's turret run is over: 2 of 3 destroyed", miniGameResultText(turret, false));
+}
+
+TEST(CoopMiniGameReplay, the_owners_turret_aim_is_drawn_ahead_by_what_the_host_has_not_used) {
+    MiniGameAimPrediction aim;
+    auto sent = [&](uint32_t seq, float pitch, float yaw) {
+        net::MiniGameControl c;
+        c.seq = seq;
+        c.pitchDelta = pitch;
+        c.yawDelta = yaw;
+        aim.sent(c);
+    };
+    sent(1, 2.0f, 5.0f);
+    sent(2, 0.0f, 0.0f); // nothing to predict
+    sent(3, -1.0f, 6.0f);
+    EXPECT_EQ(2u, aim.pending());
+    net::MiniGameState s;
+    s.kind = net::MiniGameKind::Turret;
+    s.offset = {10.0f, 0.0f, 355.0f};
+    s.controlSeq = 1; // the host has used the first
+    aim.apply(s);
+    EXPECT_FLOAT_EQ(9.0f, s.offset.x);
+    EXPECT_NEAR(1.0f, s.offset.z, 1e-4f) << "yaw stays in [0, 360)";
+    aim.acknowledge(3);
+    EXPECT_EQ(0u, aim.pending());
+    net::MiniGameState race;
+    race.offset = {1.0f, 0.0f, 0.0f};
+    sent(4, 5.0f, 5.0f);
+    aim.apply(race);
+    EXPECT_EQ(1.0f, race.offset.x) << "a swoop's offset is not an aim";
 }

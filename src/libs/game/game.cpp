@@ -935,12 +935,20 @@ bool Game::handle(const input::Event &rawEvent) {
             if (_coop && _coop->miniGameRemoteOwned()) {
                 return true; // a guest has the controls: the host's keys do nothing
             }
+            if (_coop && _coop->isClient() && event.type == input::EventType::KeyDown &&
+                event.key.code == input::KeyCode::Escape && _coop->clientQuitMiniGame()) {
+                return true; // the owner lets go: the host plays it out
+            }
             if (_swoopRace.handle(event)) {
                 return true;
             }
             break;
         case Screen::Turret:
             if (_coop && _coop->miniGameRemoteOwned()) {
+                return true;
+            }
+            if (_coop && _coop->isClient() && event.type == input::EventType::KeyDown &&
+                event.key.code == input::KeyCode::Escape && _coop->clientQuitMiniGame()) {
                 return true;
             }
             if (_turret.handle(event)) {
@@ -4900,8 +4908,10 @@ namespace {
 // everything else to the active view (swoop or turret).
 class GameMiniGameHost : public IMiniGameHost {
 public:
-    GameMiniGameHost(std::function<void(const std::string &, uint32_t)> run) :
-        _run(std::move(run)) {
+    using Record = std::function<void(const MiniGameActor &, const std::string &, uint8_t)>;
+
+    GameMiniGameHost(std::function<void(const std::string &, uint32_t)> run, Record record = Record()) :
+        _run(std::move(run)), _record(std::move(record)) {
     }
 
     void setView(IMiniGameView *view) { _view = view; }
@@ -4913,10 +4923,17 @@ public:
         if (_view) {
             _view->playMiniGameAnimation(actor, name, looping, queue, overlay);
         }
+        if (_record) {
+            using A = net::MiniGameAnimation;
+            _record(actor, name, static_cast<uint8_t>((looping ? A::Looping : 0) | (queue ? A::Queue : 0) | (overlay ? A::Overlay : 0)));
+        }
     }
     void removeMiniGameAnimation(const MiniGameActor &actor, const std::string &name) override {
         if (_view) {
             _view->removeMiniGameAnimation(actor, name);
+        }
+        if (_record) {
+            _record(actor, name, net::MiniGameAnimation::Remove);
         }
     }
     void playMiniGameSound(const std::string &resRef, const glm::vec3 &position) override {
@@ -4937,6 +4954,7 @@ public:
 
 private:
     std::function<void(const std::string &, uint32_t)> _run;
+    Record _record;
     IMiniGameView *_view {nullptr};
 };
 
@@ -4981,11 +4999,20 @@ bool Game::startMiniGame() {
         return false;
     }
 
+    // A co-op host passes on what the scripts animate (the gear lights, the engine glow): clients run no script.
+    GameMiniGameHost::Record record;
+    if (_coop && _coop->isHost()) {
+        record = [this](const MiniGameActor &actor, const std::string &name, uint8_t flags) {
+            if (_miniGame && _coop) {
+                _coop->onMiniGameAnimation(static_cast<size_t>(&actor - _miniGame->actors().data()), name, flags);
+            }
+        };
+    }
     auto host = std::make_unique<GameMiniGameHost>([this](const std::string &resRef, uint32_t callerId) {
         if (_scriptRunner) {
             _scriptRunner->run(resRef, callerId);
         }
-    });
+    }, std::move(record));
     auto *hostView = host.get();
     auto session = std::make_unique<MiniGameSession>(*host);
 
@@ -5041,6 +5068,10 @@ bool Game::startMiniGame() {
     }
     _savedCameraType = _cameraType;
     _miniGameInput = MiniGameInput();
+    // A co-op client loads the same module, models and camera as the host, and draws the
+    // host's simulation from MiniGameState: nothing here runs a script or moves an actor.
+    bool replica = _coop && _coop->isClient();
+    _turret.setReplica(replica);
 
     bool started = false;
     if (spec.type == MinigameType::SwoopRace) {
@@ -5062,6 +5093,7 @@ bool Game::startMiniGame() {
     _miniGame = std::move(session);
     _miniGameObjects = std::move(objects);
     _miniGameModule = _module->name();
+    _miniGameReplica = replica;
 
     _cameraType = CameraType::FirstPerson;
     setRelativeMouseMode(spec.type == MinigameType::Turret);
@@ -5086,6 +5118,10 @@ bool Game::startMiniGame() {
 
     if (_coop) {
         _coop->onMiniGameStarted(spec.type, _miniGameModule);
+    }
+    if (replica) {
+        info("minigame: drawing the host's " + std::string(minigameTypeName(spec.type)) + " (co-op client)");
+        return true;
     }
 
     // Creation scripts last: they may already use the view.
@@ -5121,6 +5157,8 @@ void Game::endMiniGame() {
     _miniGameInput = MiniGameInput();
     _swoopAutopilot = false;
     _turretAutopilot = false;
+    _miniGameReplica = false;
+    _turret.setReplica(false);
     _miniGameModule.clear();
     _cameraType = _savedCameraType;
     setPartyVisible(true);
@@ -5165,6 +5203,64 @@ void Game::tickMiniGame(float dt) {
         _swoopRace.update(dt);
     }
     if (_turret.isActive()) {
+        _turret.update(dt);
+    }
+}
+
+void Game::tickMiniGameReplica(float dt) {
+    if (!_miniGame || !_coop) {
+        return;
+    }
+    auto &replay = _coop->miniGameReplay();
+    // The harness autopilots steer from what is drawn, as a player would.
+    if (!replay.empty()) {
+        if (_swoopAutopilot) {
+            applySwoopAutopilot();
+        }
+        if (_turretAutopilot && _turret.isActive()) {
+            applyTurretAutopilot();
+        }
+    }
+    // The owner's input goes to the host, whose simulation is what everyone sees.
+    _coop->clientMiniGameInput(_miniGameInput);
+    if (replay.empty()) {
+        return; // the host's first state is on its way: the scene stays as loaded
+    }
+    replay.advance(dt);
+    auto state = replay.sample();
+    _coop->clientPredictMiniGame(state);
+    auto died = applyMiniGameState(*_miniGame, state);
+    auto &actors = _miniGame->actors();
+    // What the host's scripts animated, on the same actors' models.
+    IMiniGameView *view = _swoopRace.isActive() ? static_cast<IMiniGameView *>(&_swoopRace)
+                          : _turret.isActive()  ? static_cast<IMiniGameView *>(&_turret)
+                                                : nullptr;
+    for (const auto &animation : _coop->takeMiniGameAnimations()) {
+        if (!view || animation.actor >= actors.size()) {
+            continue;
+        }
+        const auto &actor = actors[animation.actor];
+        if ((animation.flags & net::MiniGameAnimation::Remove) != 0) {
+            view->removeMiniGameAnimation(actor, animation.name);
+        } else {
+            view->playMiniGameAnimation(actor, animation.name, (animation.flags & net::MiniGameAnimation::Looping) != 0,
+                                        (animation.flags & net::MiniGameAnimation::Queue) != 0,
+                                        (animation.flags & net::MiniGameAnimation::Overlay) != 0);
+        }
+    }
+    for (size_t index : died) {
+        if (_swoopRace.isActive()) {
+            _swoopRace.onMiniGameActorDied(actors[index]);
+        }
+        if (_turret.isActive()) {
+            _turret.onMiniGameActorDied(actors[index]);
+        }
+    }
+    if (_swoopRace.isActive()) {
+        _swoopRace.update(dt);
+    }
+    if (_turret.isActive()) {
+        _turret.prepareReplica(dt, state.firing && state.active);
         _turret.update(dt);
     }
 }
@@ -5250,7 +5346,13 @@ void Game::applyTurretAutopilot() {
     }
     // Lead the target by its motion over the bolt's flight time.
     glm::vec3 velocity = (best->position - best->previousPosition) * 30.0f;
-    glm::vec3 target = best->position + velocity * (bestDistance / bulletSpeed);
+    float lead = bestDistance / bulletSpeed;
+    if (_miniGameReplica && _coop && !_coop->miniGameReplay().empty()) {
+        // A co-op client sees the fighters a few ticks late: lead them by that too.
+        lead += (static_cast<float>(_coop->miniGameReplay().newest().tick) - _coop->miniGameReplay().clock() + kMiniGameStateEveryTicks) /
+                kMiniGameTicksPerSecond;
+    }
+    glm::vec3 target = best->position + velocity * lead;
     // Aim in the anchor frame: the turret's forward is Rz(yaw) * Rx(pitch) * +Y.
     glm::mat4 anchor = _turret.anchorTransform();
     glm::vec3 local(glm::inverse(anchor) * glm::vec4(target, 1.0f));

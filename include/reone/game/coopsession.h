@@ -292,6 +292,23 @@ public:
     /** Client: send the owner's input; false unless this player drives the running minigame. */
     bool clientSendMiniGameControl(net::MiniGameControl control);
     bool clientQuitMiniGame();
+    /** Client: the host's states, for drawing the running minigame. */
+    MiniGameReplay &miniGameReplay() { return _miniGameReplay; }
+    /** Client: this player drives the running minigame. */
+    bool clientOwnsMiniGame() const;
+    /**
+     * Client, once a tick: the owner's local input goes to the host as MiniGameControl (one-shot
+     * aim deltas are then spent); nothing is sent for a minigame this player only watches.
+     */
+    void clientMiniGameInput(MiniGameInput &input);
+    /** Client: the owner's turret aim drawn ahead of the sampled state by the aim not yet used on the host. */
+    void clientPredictMiniGame(net::MiniGameState &sample);
+    /** Host: the running minigame's scripts animated an actor; it goes out with the next state. */
+    void onMiniGameAnimation(size_t actor, const std::string &name, uint8_t flags);
+    /** Client: the host's animations received since the last call, in order. */
+    std::vector<net::MiniGameAnimation> takeMiniGameAnimations();
+    /** The co-op side of the running minigame, for the harness (coopmg). */
+    boost::json::object miniGameJson() const;
 
     /** Client: the action bar used an item from the shared inventory. True when co-op handled it. */
     bool clientUseItem(const std::shared_ptr<Item> &localItem, uint32_t targetHostId);
@@ -623,6 +640,13 @@ private:
     PendingMiniGame _pendingMiniGame;
     net::MiniGameState _miniGameState;
     uint32_t _miniGameControlSeq {0};
+    MiniGameReplay _miniGameReplay;
+    uint64_t _miniGameControlsSent {0};
+    uint64_t _miniGameControlsAccepted {0}; // host: owner inputs used
+    std::string _miniGameResult;            // client: the line shown when the last one ended
+    std::vector<net::MiniGameAnimation> _miniGameAnimations; // host: for the next state; client: to play
+    uint64_t _miniGameAnimationsDropped {0};
+    MiniGameAimPrediction _miniGameAim;
     std::shared_ptr<Object> _localStore;
     std::map<uint32_t, uint32_t> _storeLocal; // local store item id -> host item id
     uint64_t _guestSaves {0};

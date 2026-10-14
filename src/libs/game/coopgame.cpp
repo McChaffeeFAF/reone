@@ -206,6 +206,9 @@ void Game::tickCoopClient(float dt) {
         _dialogFade.update(dt);
     }
     _coop->clientTick(dt);
+    if (_miniGame && _miniGameReplica && !_movie) {
+        tickMiniGameReplica(dt);
+    }
     if (!_movie && getActiveCamera()) {
         auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
         // The host's tactical pause freezes the scene here too.
@@ -590,6 +593,34 @@ void Game::initCoopConsole() {
             throw std::runtime_error("no client " + std::to_string(*client));
         }
         _console.printLine("coop handover " + std::string(on ? "on " : "off ") + std::to_string(object->id()));
+    });
+    // Minigames
+    _console.registerCommand("coopmg", "co-op: the running minigame's co-op side (owner, inputs, the client's playback) as JSON", [this](const ConsoleArgs &) {
+        if (!_coop) {
+            _console.printLine("{\"role\":\"none\"}");
+            return;
+        }
+        _console.printLine(boost::json::serialize(_coop->miniGameJson()));
+    });
+    _console.registerCommand("coophandmg", "co-op host: hand the running minigame to a player, or take it back: coophandmg <client id> [1|0]", [this](const ConsoleArgs &args) {
+        if (!_coop || !_coop->isHost()) {
+            throw std::runtime_error("not a co-op host");
+        }
+        auto client = args.get<int>(1);
+        if (!client) {
+            throw std::runtime_error("Usage: coophandmg <client id> [1|0]");
+        }
+        bool on = args.size() < 3 || args.get<int>(2).value_or(1) != 0;
+        if (!_coop->handMiniGame(static_cast<uint32_t>(*client), on)) {
+            throw std::runtime_error("no minigame running, or no such player");
+        }
+        _console.printLine(std::string("coop minigame ") + (on ? "handed to " : "taken back from ") + std::to_string(*client));
+    });
+    _console.registerCommand("coopmgquit", "co-op client: let go of the minigame this player drives (the host plays it out)", [this](const ConsoleArgs &) {
+        if (!_coop || !_coop->clientQuitMiniGame()) {
+            throw std::runtime_error("not driving a minigame");
+        }
+        _console.printLine("coop minigame quit");
     });
     // Free Mode
     _console.registerCommand("coopnewguest", "co-op Free Mode client: make the guest character with quick character generation: coopnewguest [class slot 0-5] [name]", [=](const ConsoleArgs &args) {

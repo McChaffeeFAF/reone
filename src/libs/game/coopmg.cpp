@@ -200,6 +200,9 @@ void CoopSession::applyMiniGameInput(MiniGameInput &input) {
 
 void CoopSession::hostHandleMiniGameControl(HostClient &client, const MiniGameControl &control) {
     auto verdict = _miniGame.submit(client.clientId, control, _game.tickCount());
+    if (verdict == CoopMiniGame::Verdict::Accepted) {
+        ++_miniGameControlsAccepted;
+    }
     if (verdict == CoopMiniGame::Verdict::NotOwner || verdict == CoopMiniGame::Verdict::NotRunning) {
         // A late message from a player who has just let go, or one that was never allowed: ignored, counted.
         ++client.miniGameIgnored;
@@ -224,6 +227,37 @@ CommandReject CoopSession::hostMiniGameCommand(HostClient &client, const Command
     }
 }
 
+void CoopSession::onMiniGameAnimation(size_t actor, const std::string &name, uint8_t flags) {
+    if (!isHost() || !_miniGame.running() || name.empty() || name.size() > 32 || actor >= kMaxMiniGameActors) {
+        return;
+    }
+    if (_miniGameAnimations.size() >= kMaxMiniGameAnimations) {
+        ++_miniGameAnimationsDropped; // more in a tenth of a second than a client could see
+        return;
+    }
+    _miniGameAnimations.push_back({static_cast<uint16_t>(actor), name, flags});
+}
+
+void CoopSession::clientPredictMiniGame(MiniGameState &sample) {
+    if (!clientOwnsMiniGame()) {
+        return;
+    }
+    if (!_miniGameReplay.empty()) {
+        // What the newest state shows the host used is never needed again.
+        uint32_t newest = _miniGameReplay.newest().controlSeq;
+        if (newest > 0) {
+            _miniGameAim.acknowledge(std::min(newest, sample.controlSeq));
+        }
+    }
+    _miniGameAim.apply(sample);
+}
+
+std::vector<MiniGameAnimation> CoopSession::takeMiniGameAnimations() {
+    std::vector<MiniGameAnimation> out;
+    out.swap(_miniGameAnimations);
+    return out;
+}
+
 void CoopSession::hostSendMiniGame(const MiniGameState &state) {
     auto bytes = encode(state);
     for (auto &[connection, client] : _clients) {
@@ -238,7 +272,10 @@ void CoopSession::hostBroadcastMiniGame() {
     if (!isHost() || !session || !_miniGame.running()) {
         return;
     }
-    hostSendMiniGame(captureMiniGameState(*session, _miniGame.module(), _miniGame.owner()));
+    auto state = captureMiniGameState(*session, _miniGame.module(), _miniGame.owner(), &_game.miniGameInput());
+    state.animations = takeMiniGameAnimations();
+    state.controlSeq = _miniGame.remoteOwned() ? _miniGame.lastSeq() : 0;
+    hostSendMiniGame(state);
 }
 
 void CoopSession::onMiniGameEnded(const MiniGameSession &session) {
@@ -249,6 +286,7 @@ void CoopSession::onMiniGameEnded(const MiniGameSession &session) {
     auto outcome = _miniGame.end(session.tickCount(), session.elapsed(), player && player->dead, _config.guestRacePrize);
     auto state = captureMiniGameState(session, _miniGame.module(), outcome.owner);
     state.active = false;
+    state.animations = takeMiniGameAnimations();
     state.finished = outcome.finished;
     state.quit = outcome.quit;
     state.prize = outcome.prize;
@@ -281,13 +319,87 @@ void CoopSession::onMiniGameEnded(const MiniGameSession &session) {
 }
 
 void CoopSession::clientHandleMiniGameState(const MiniGameState &state) {
+    bool own = !state.owner.empty() && state.owner == _config.playerName;
+    bool wasActive = _miniGameState.active && !_miniGameState.module.empty();
     _miniGameState = state;
+    // What is drawn plays these back, a little behind the newest (Game::tickMiniGameReplica).
+    _miniGameReplay.push(state);
+    if (state.active && !wasActive) {
+        _miniGameResult.clear();
+        _miniGameAnimations.clear();
+        _miniGameAim.reset();
+    }
+    // Played once the minigame is drawn here (its module may still be loading).
+    for (const auto &animation : state.animations) {
+        if (_miniGameAnimations.size() >= 4 * kMaxMiniGameAnimations) {
+            ++_miniGameAnimationsDropped;
+            break;
+        }
+        _miniGameAnimations.push_back(animation);
+    }
     if (!state.active) {
         _miniGameControlSeq = 0;
-        if (state.prize > 0) {
-            showNotice(NoticeKind::Info, "You won " + std::to_string(state.prize) + " credits");
-        }
+        // The end, for everyone watching: the time or the run, and the prize.
+        _miniGameResult = miniGameResultText(state, own);
+        showNotice(NoticeKind::Info, _miniGameResult);
+        info("Co-op: " + _miniGameResult);
     }
+}
+
+bool CoopSession::clientOwnsMiniGame() const {
+    return isClient() && _miniGameState.active && !_miniGameState.owner.empty() && _miniGameState.owner == _config.playerName;
+}
+
+void CoopSession::clientMiniGameInput(MiniGameInput &input) {
+    if (!clientOwnsMiniGame()) {
+        return;
+    }
+    auto control = miniGameControlFrom(input);
+    if (clientSendMiniGameControl(control)) {
+        control.seq = _miniGameControlSeq; // as sent
+        _miniGameAim.sent(control);
+        ++_miniGameControlsSent;
+        // A one-shot aim is used by exactly one host tick: it has been sent.
+        input.pitchDelta = 0.0f;
+        input.yawDelta = 0.0f;
+    }
+}
+
+boost::json::object CoopSession::miniGameJson() const {
+    boost::json::object root;
+    if (isHost()) {
+        root["role"] = "host";
+        root["running"] = _miniGame.running();
+        root["remote"] = _miniGame.remoteOwned();
+        root["owner"] = _miniGame.owner();
+        root["client"] = _miniGame.client();
+        root["module"] = _miniGame.module();
+        root["kind"] = _miniGame.kind() == MiniGameKind::Turret ? "turret" : "swoop";
+        root["controls"] = _miniGameControlsAccepted;
+        root["animationsDropped"] = _miniGameAnimationsDropped;
+        root["pending"] = _pendingMiniGame.module;
+        root["gold"] = _game.party().gold();
+        return root;
+    }
+    root["role"] = isClient() ? "client" : "none";
+    const auto &s = _miniGameState;
+    root["active"] = s.active && !s.module.empty();
+    root["module"] = s.module;
+    root["owner"] = s.owner;
+    root["own"] = clientOwnsMiniGame();
+    root["tick"] = s.tick;
+    root["prize"] = s.prize;
+    root["finished"] = s.finished;
+    root["quit"] = s.quit;
+    root["buffered"] = _miniGameReplay.buffered();
+    root["clock"] = _miniGameReplay.clock();
+    root["newest"] = _miniGameReplay.empty() ? 0u : _miniGameReplay.newest().tick;
+    root["sent"] = _miniGameControlsSent;
+    root["animationsQueued"] = _miniGameAnimations.size();
+    root["aimPending"] = _miniGameAim.pending();
+    root["drawn"] = _game.miniGameReplica();
+    root["result"] = _miniGameResult;
+    return root;
 }
 
 bool CoopSession::clientSendMiniGameControl(MiniGameControl control) {

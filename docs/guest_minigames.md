@@ -21,7 +21,7 @@ The ids follow the workbench additions (`BenchView` 27, `BenchUpgrade`..`BenchCl
 | addition | |
 |---|---|
 | `MiniGameControl` (message 28, client to host) | `seq`, `steer` (-1..1), `fire`, `pitchRate`/`yawRate` (-1..1), `pitchDelta`/`yawDelta` (one-shot degrees, at most 45) |
-| `MiniGameState` (message 29, host to client) | about ten times a second: kind, module, owner, ticks, elapsed, speed, offset (turret aim), hit points, every actor's role, hit points, dead flag and position; on the last message `active` false, `finished`, `quit` and `prize` |
+| `MiniGameState` (message 29, host to client) | about ten times a second: kind, module, owner, ticks, elapsed, speed, offset (turret aim), hit points, `firing`, every actor's role, hit points, dead flag, position and rotation; on the last message `active` false, `finished`, `quit` and `prize` |
 | `MiniGameQuit` command (32) | |
 | `NotYourMiniGame` (38), `MiniGameBusy` (39) rejects | not the player driving it; a minigame is running or already requested |
 
@@ -49,11 +49,60 @@ deltas add up (at most a quarter turn) and are used by exactly one tick; a lower
 - **Time.** The guest gets a notice with its time and prize; the same figures are in the final state.
 - `guestMinigames` (host option, on) turns guest-started minigames off.
 
-## Not done: drawing it on the guest's screen
+## Drawing it on the guest's screen
 
-The guest's client receives `MiniGameState` and can send `MiniGameControl` (`CoopSession::miniGameState`,
-`clientSendMiniGameControl`, `clientQuitMiniGame`), but it does not load the minigame's models or camera,
-so it shows nothing of the race. The state carries what a view needs (positions, speed, aim, hit points),
-and `SwoopRace`/`Turret` are the views to port, reading their actors from `MiniGameState` instead of the
-local session. A guest's local keys are not mapped to `MiniGameControl` either. The host-side prompt for
-handing over a turret exists, but there is no command-line switch for the options above yet.
+Every client follows the host into the minigame module (`ModuleInfo`) and loads it from its own
+install, so `Game::startMiniGame` builds the same session, models, tracks and camera as on the host.
+On a client the minigame is a *replica* (`Game::miniGameReplica`): its creation scripts never run and
+the session is never stepped. Instead, once a tick (`Game::tickMiniGameReplica`):
+
+- **Playback.** `MiniGameReplay` keeps the last second of `MiniGameState`s and runs a clock in host
+  ticks about one and a half updates (4.5 ticks) behind the newest, pulled a tenth of the way back to
+  that delay each tick when updates bunch or stall (a stall of a second snaps it). `sample()` blends
+  the two states around the clock: positions, rotations (slerp), speed, elapsed time and the turret's
+  aim (yaw the short way round); hit points and deaths come from the older state. Nothing is
+  extrapolated, so the guest sees the host's run a few ticks late but never a guess.
+- **Placing.** `applyMiniGameState` writes the blended state into the local session: each actor's
+  position and track frame (`hook`; the swoop's bike is put back at `hook * offset`), the swoop's
+  offset or the turret's aim, speed and hit points. Deaths since the last call go to the view, which
+  plays them as on the host. The views then draw as they always do: `SwoopRace::update` places the
+  bikes and pads and the chase camera; on a replica turret `Turret::prepareReplica` sets the aim
+  from the state, takes the fighters off their rails and puts them where the host has them, and
+  draws the player's bolts at the guns' rate while the host reports `firing`. Enemy guns are drawn
+  too, but on a replica no bolt hits anything and no minigame script runs: the host decides.
+- **Animations.** What the host's minigame scripts animate (`SWMG_PlayAnimation` and its removal:
+  the gear chevrons, the engine glow, the turret's HUD) goes out with the next state, at most 64
+  per state, and the client plays it on the same actor's models.
+- **Aim prediction.** For the owner of a turret, the drawn aim runs ahead of the sampled state by the
+  one-shot (mouse) aim it has sent that the host had not used when that state was captured (the
+  state's `controlSeq` says which input the host has used; `MiniGameAimPrediction`). Without it the
+  aim would lag the mouse by the playback delay plus the trip to the host. Keyboard aim rates are not
+  predicted. The harness turret autopilot on a client also leads the fighters by the playback delay.
+- **Input.** The guest's keys and mouse (and the harness autopilots `swoopauto`/`turretauto`, which
+  steer from what is drawn) write the local input seam as on the host; the owner's client sends it as
+  a `MiniGameControl` every tick (`CoopSession::clientMiniGameInput`), one-shot aim deltas once.
+  A player who only watches sends nothing. Escape lets go (`MiniGameQuit`).
+- **The end.** The final state (`active` false) shows everyone a result line
+  (`miniGameResultText`): the race time and prize, or how many fighters the turret destroyed; the
+  owner also gets the host's notice. The host's scripts then leave the module and every client follows.
+
+For this the state carries, per actor, its track frame as a rotation (four 16-bit fractions; a
+decoder refuses one that is not of unit length), the player's `firing` flag, the owner's newest used
+input (`controlSeq`) and the animations played since the last state (actor index, name of at most
+32 characters, flags: looping, queue, overlay, remove).
+
+Harness: `coophandmg <client id> [1|0]` (host hands over / takes back), `coopmg` (the co-op side as
+JSON on either end: owner, inputs used, the client's playback clock and buffer, the result line),
+`coopmgquit` (client lets go); `mgstate` on a client reports `"replica":1` and the same `coop` object.
+`eval/probes/coop_minigame.py` runs a swoop race and the Ebon Hawk turret handed to a guest.
+
+## Not done
+
+- No command-line switch for the host options above.
+- The race timer reads 00:00:00 on the host as well as the guest (the engine does not drive those
+  digits yet); the gear chevrons and engine glow do show on the guest.
+- The result line shows as a notice; the host's scripts leave the module in the same tick the run
+  ends, so the guest sees it on the next module's screen rather than over the minigame.
+- Sounds the host's scripts play (`playMiniGameSound`) are not forwarded; the guest hears the shots
+  and fighter guns its own view draws.
+- A guest who joins mid-minigame misses the animations played before it joined.

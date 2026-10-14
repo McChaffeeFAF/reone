@@ -2,6 +2,7 @@
 
 #include "reone/net/protocol.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 
@@ -1943,13 +1944,28 @@ std::vector<uint8_t> encode(const MiniGameState &m) {
     w.i16(m.maxHp);
     w.boolean(m.finished);
     w.boolean(m.quit);
+    w.boolean(m.firing);
+    w.u32(m.controlSeq);
     w.i32(m.prize);
     w.u16(static_cast<uint16_t>(m.actors.size()));
+    auto fraction = [](float v) {
+        return static_cast<int16_t>(std::lround(std::clamp(std::isfinite(v) ? v : 0.0f, -1.0f, 1.0f) * 32767.0f));
+    };
     for (const auto &actor : m.actors) {
         w.u8(static_cast<uint8_t>(actor.kind));
         w.i16(actor.hp);
         w.boolean(actor.dead);
         writeVec3(w, actor.position);
+        w.i16(fraction(actor.rotation.x));
+        w.i16(fraction(actor.rotation.y));
+        w.i16(fraction(actor.rotation.z));
+        w.i16(fraction(actor.rotation.w));
+    }
+    w.u8(static_cast<uint8_t>(m.animations.size()));
+    for (const auto &animation : m.animations) {
+        w.u16(animation.actor);
+        w.str(animation.name);
+        w.u8(animation.flags);
     }
     return w.take();
 }
@@ -1972,6 +1988,8 @@ bool decode(const std::vector<uint8_t> &bytes, MiniGameState &out) {
     out.maxHp = r.i16();
     out.finished = r.boolean();
     out.quit = r.boolean();
+    out.firing = r.boolean();
+    out.controlSeq = r.u32();
     out.prize = r.i32();
     uint16_t count = r.u16();
     if (!r.ok() || (kind != 1 && kind != 2) || out.module.size() > 16 || !validText(out.owner) || out.owner.size() > 32 ||
@@ -1985,11 +2003,33 @@ bool decode(const std::vector<uint8_t> &bytes, MiniGameState &out) {
         actor.hp = r.i16();
         actor.dead = r.boolean();
         actor.position = readVec3(r);
-        if (!r.ok() || actorKind > 2) {
+        float q[4];
+        for (float &v : q) {
+            v = static_cast<float>(r.i16()) / 32767.0f;
+        }
+        float length = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+        // Four fractions of a unit rotation: anything far from length one was never one.
+        if (!r.ok() || actorKind > 2 || length < 0.9f || length > 1.1f) {
             return false;
         }
+        actor.rotation = {q[0], q[1], q[2], q[3]}; // the reader normalises it before use
         actor.kind = static_cast<MiniGameRole>(actorKind);
         out.actors.push_back(actor);
+    }
+    uint8_t animations = r.u8();
+    if (!r.ok() || animations > kMaxMiniGameAnimations) {
+        return false;
+    }
+    for (uint8_t i = 0; i < animations; ++i) {
+        MiniGameAnimation animation;
+        animation.actor = r.u16();
+        animation.name = r.str();
+        animation.flags = r.u8();
+        if (!r.ok() || animation.actor >= out.actors.size() || animation.name.empty() || animation.name.size() > 32 ||
+            !validText(animation.name) || animation.flags > 15) {
+            return false;
+        }
+        out.animations.push_back(std::move(animation));
     }
     for (float v : {out.offset.x, out.offset.y, out.offset.z}) {
         if (std::fabs(v) > 100000.0f) {

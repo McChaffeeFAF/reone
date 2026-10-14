@@ -703,6 +703,7 @@ struct BenchView {
 /** Limits on a minigame input: nothing outside them is ever sent. */
 constexpr float kMaxMiniGameDelta = 45.0f; // degrees of one-shot aim in a message
 constexpr size_t kMaxMiniGameActors = 160;
+constexpr size_t kMaxMiniGameAnimations = 64;
 
 /**
  * Client -> host: the input of the player who owns the running minigame (a guest racing
@@ -731,11 +732,33 @@ enum class MiniGameRole : uint8_t {
     Obstacle = 2
 };
 
+/** A unit rotation (x, y, z, w), sent as four 16-bit fractions. */
+struct MiniGameRotation {
+    float x {0.0f};
+    float y {0.0f};
+    float z {0.0f};
+    float w {1.0f};
+};
+
+/** An animation the minigame's scripts played (or removed) on an actor's models since the last state. */
+struct MiniGameAnimation {
+    enum Flags : uint8_t {
+        Looping = 1,
+        Queue = 2,
+        Overlay = 4,
+        Remove = 8
+    };
+    uint16_t actor {0}; // index into MiniGameState::actors
+    std::string name;
+    uint8_t flags {0};
+};
+
 struct MiniGameActorState {
     MiniGameRole kind {MiniGameRole::Enemy};
     int16_t hp {0};
     bool dead {false};
     Vec3 position;
+    MiniGameRotation rotation; // the actor's track frame (a swoop's hook, a fighter's heading)
 };
 
 /**
@@ -755,8 +778,11 @@ struct MiniGameState {
     int16_t maxHp {0};
     bool finished {false};  // the player's part is over (ended, or killed)
     bool quit {false};      // the owner left it
+    bool firing {false};    // the player's fire input this tick (clients draw its shots)
+    uint32_t controlSeq {0}; // the owner's newest MiniGameControl the host has used (0: none)
     int32_t prize {0};      // credits this player was paid, set on the final message
     std::vector<MiniGameActorState> actors;
+    std::vector<MiniGameAnimation> animations; // in the order the scripts played them
 };
 
 struct GuestRosterEntry {

@@ -463,6 +463,9 @@ public:
     void endMiniGame();
 
     MiniGameSession *miniGame() { return _miniGame.get(); }
+
+    /** A co-op client's minigame: drawn from the host's MiniGameState, never simulated here. */
+    bool miniGameReplica() const { return _miniGame && _miniGameReplica; }
     const MiniGameSession *miniGame() const { return _miniGame.get(); }
 
     /**
@@ -1275,6 +1278,7 @@ private:
     MiniGameInput _miniGameInput;
     bool _swoopAutopilot {false};
     bool _turretAutopilot {false};
+    bool _miniGameReplica {false};
     bool _instantDoorTransitions {false};
     std::string _miniGameModule;
 
@@ -1650,6 +1654,7 @@ private:
     // One minigame tick: autopilot, presentation inputs, the session step and
     // the minigame objects' own action queues (DelayCommand).
     void tickMiniGame(float dt);
+    void tickMiniGameReplica(float dt);
     void applySwoopAutopilot();
     void applyTurretAutopilot();
 
