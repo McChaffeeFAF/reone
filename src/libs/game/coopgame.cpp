@@ -642,7 +642,7 @@ void Game::initCoopConsole() {
         auto result = _storeSession.sell(item);
         _console.printLine(std::string("coop sell ") + StoreSession::describe(result));
     });
-    _console.registerCommand("coopbench", "co-op client: drive the workbench or lab screen as its buttons do: coopbench [state|item <template>|install <part template>|remove <slot>|assemble|craft <template>|break <template>|close|send remove|upgrade <item> <n>]", [=](const ConsoleArgs &args) {
+    _console.registerCommand("coopbench", "co-op client: drive the workbench or lab screen as its buttons do: coopbench [state|item <template>|slot <n>|install <part template>|remove <slot>|assemble|craft <template>|break <template>|close|send remove|upgrade <item> <n>]", [=](const ConsoleArgs &args) {
         auto &session = clientSession();
         auto &screen = session.benchScreen();
         std::string verb = args.size() > 1 ? boost::to_lower_copy(std::string(*args[1])) : std::string("state");
@@ -730,6 +730,13 @@ void Game::initCoopConsole() {
             }
             gui->slotsPanel().refresh();
             _console.printLine(std::string("coop bench ") + verb + (done ? " staged" : " refused"));
+        } else if (verb == "slot") {
+            // A slot button on the slots page.
+            if (gui->page() != UpgradeGUI::Page::Slots) {
+                throw std::runtime_error("no item is open on the bench");
+            }
+            gui->slotsPanel().selectSlot(std::max(0, args.get<int>(2).value_or(0)));
+            _console.printLine("coop bench slot " + std::to_string(gui->slotsPanel().selectedSlot()));
         } else if (verb == "assemble") {
             if (gui->page() != UpgradeGUI::Page::Slots) {
                 throw std::runtime_error("no item is open on the bench");

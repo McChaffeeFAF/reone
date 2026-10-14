@@ -154,6 +154,12 @@ public:
     uint32_t stagedUpgrades() const { return _staged; }
     /** The inventory item staged into a slot now (not what was installed before), or null. */
     std::shared_ptr<Item> stagedPart(int slot) const;
+    /**
+     * The template of what is in a slot as staged: the colour crystal of the staged blade colour
+     * for a saber's colour slot, else the installed upgrade row's template; "" when empty. The
+     * slot's icon and the list's installed row both show this, so they always agree.
+     */
+    std::string installedTemplate(int slot) const;
     int stagedModelVariation() const { return _stagedModelVariation; }
 
     /** Party inventory items that could go into a slot now. */

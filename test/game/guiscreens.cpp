@@ -425,6 +425,35 @@ TEST_F(GuiScreensTest, a_colour_crystal_swaps_the_blade_colour) {
     EXPECT_FALSE(_player->getItemByTag("g_w_sbrcrstl18"));
 }
 
+TEST_F(GuiScreensTest, a_slot_shows_what_it_holds_as_staged_a_colour_slot_its_crystal) {
+    auto saber = give("saber", kSaber, 900, false, {{38, 1, 0}});
+    saber->setModelVariation(1); // blue
+    saber->setUpgrades(1u << 0);
+    auto red = give("g_w_sbrcrstl18", 11, 100);
+    UpgradeBench bench(*_game, _engine.services());
+    ASSERT_TRUE(bench.begin(saber));
+    EXPECT_EQ("g_w_sbrcrstl14", bench.installedTemplate(0)) << "the blue blade's crystal, not a crystal it could take";
+    EXPECT_EQ("g_w_sbrcrstl01", bench.installedTemplate(1));
+    EXPECT_EQ("", bench.installedTemplate(2));
+    EXPECT_EQ("", bench.installedTemplate(7));
+    ASSERT_TRUE(bench.install(0, red));
+    EXPECT_EQ("g_w_sbrcrstl18", bench.installedTemplate(0));
+    ASSERT_TRUE(bench.remove(1));
+    EXPECT_EQ("", bench.installedTemplate(1));
+}
+
+TEST_F(GuiScreensTest, k1_upgrade_slots_come_from_the_items_own_upgrade_properties) {
+    // K1 data: an upgradeable variant (g_w_blstrpstl005) carries properties with UpgradeType
+    // rows; the plain one (g_w_blstrpstl001) has none, and installing into it would do nothing.
+    UpgradeTable table(*makeUpgradeTable());
+    auto variant = makeItem("g_w_blstrpstl005", kPistol, 100, false, {{38, 1, 2}, {11, 1, 3}});
+    auto plain = makeItem("g_w_blstrpstl001", kPistol, 100);
+    EXPECT_EQ(UpgradeCategory::Ranged, upgradeCategoryOf(*variant));
+    EXPECT_EQ(2u, upgradeSlotsFor(*variant, 0, table).size());
+    EXPECT_EQ(UpgradeCategory::None, upgradeCategoryOf(*plain));
+    EXPECT_TRUE(upgradeSlotsFor(*plain, 0, table).empty());
+}
+
 // --- Routines -----------------------------------------------------------------
 
 TEST_F(GuiScreensTest, show_level_up_gui_answers_whether_a_level_is_pending) {

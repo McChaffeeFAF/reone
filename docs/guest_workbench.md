@@ -57,6 +57,9 @@ player. Nothing is applied locally:
   costs, yields and the skilled/affordable marks come from the view (names from this install).
 - A **lab** opens straight on the crafting page (Back closes it); K1 has no lab placeable or lab
   GUI, so this page is the lab's screen in both games.
+- A slot's icon and the first row of its list both show what the slot holds as staged
+  (`UpgradeBench::installedTemplate`); for a saber's colour slot that is the current colour
+  crystal, listed before the crystals it could take (single player too).
 - A new view redraws the page the guest is on (the slots page reopens the same item by host id).
 - **Back/Close** sends `BenchClose`; a closed view from the host takes the screen down.
 - A **rejected** bench request shows the host's reason at the top of the page's description, in
@@ -79,7 +82,10 @@ raw request, as a stale screen would). The host's `netstatus` lists each guest's
 - Labs are covered by unit tests only: no K2 co-op run reaches a lab station yet, and K1 has none.
 - Crafting needs the K2 systems merge on the host (otherwise the view has no recipes and the
   guest's workbench shows no crafting rows).
-- Of the K1 items tried (g_w_blstrpstl001-003, g_w_blstrrfl001, g_w_lngswrd01, g_a_class4001,
-  g_w_lghtsbr01) only the lightsaber shows upgrade slots in this engine (`upgrade list`), so the
-  end-to-end run uses a saber and its power crystals. Worth checking separately: K1 blasters
-  should be upgradeable.
+- K1 upgrade slots come from each item's own upgrade properties (properties carrying an
+  `UpgradeType` row of upgrade.2da), as in single player: K1 has no base-item column for them.
+  Only upgradeable variants carry them (e.g. `g_w_blstrpstl005`, `g_w_blstrrfl005`,
+  `g_w_vbroshort04`, `g_a_class8005`, the sabers); plain `g_w_blstrpstl001` has none and an
+  upgrade in it would change nothing. The probe uses the 005 blaster and a saber.
+- The K1 slots page (single player and guest alike) draws LB_ITEMS over the item name and
+  "Upgrades:" labels, and a non-saber item's description pane (LB_DESC) stays empty.

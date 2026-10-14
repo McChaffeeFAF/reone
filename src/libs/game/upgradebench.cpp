@@ -323,6 +323,19 @@ std::shared_ptr<Item> UpgradeBench::stagedPart(int slotIndex) const {
     return nullptr;
 }
 
+std::string UpgradeBench::installedTemplate(int slotIndex) const {
+    auto allSlots = slots();
+    if (slotIndex < 0 || slotIndex >= static_cast<int>(allSlots.size())) {
+        return "";
+    }
+    const UpgradeSlot &slot = allSlots[slotIndex];
+    if (slot.color) {
+        return colorCrystalFor(_stagedModelVariation);
+    }
+    const UpgradeKind *kind = _table.kind(slot.installedRow);
+    return kind ? kind->templateResRef : "";
+}
+
 std::shared_ptr<Object> UpgradeBench::partyInventory() const {
     if (_hasHolder) {
         return _holder;

@@ -614,13 +614,7 @@ void UpgradeSlotsPanel::refresh() {
                 controls.label->setVisible(visible);
                 std::shared_ptr<Texture> icon;
                 if (visible) {
-                    const UpgradeSlot &slot = slots[i];
-                    std::string resRef;
-                    if (slot.color) {
-                        resRef = bench.colorCrystalFor(bench.stagedModelVariation());
-                    } else if (const UpgradeKind *kind = bench.table().kind(slot.installedRow)) {
-                        resRef = kind->templateResRef;
-                    }
+                    std::string resRef = bench.installedTemplate(static_cast<int>(i));
                     if (!resRef.empty()) {
                         icon = _host.templateLook(resRef).first;
                     }
@@ -673,18 +667,17 @@ void UpgradeSlotsPanel::refresh() {
     if (_list) {
         _list->clearItems();
         if (_selectedSlot < static_cast<int>(slots.size())) {
-            const UpgradeSlot &slot = slots[_selectedSlot];
-            if (!slot.color && slot.installedRow >= 0) {
-                if (const UpgradeKind *kind = bench.table().kind(slot.installedRow)) {
-                    auto look = _host.templateLook(kind->templateResRef);
-                    ListBox::Item row;
-                    row.tag = "installed";
-                    row.text = look.second;
-                    row.iconTexture = look.first;
-                    row.textColor = _hilightColor;
-                    _list->addItem(std::move(row));
-                    _rows.push_back({true, nullptr});
-                }
+            // What the slot holds comes first (a saber's colour crystal too, though it can
+            // only be swapped), so the list's first row matches the slot's icon.
+            if (auto installed = bench.installedTemplate(_selectedSlot); !installed.empty()) {
+                auto look = _host.templateLook(installed);
+                ListBox::Item row;
+                row.tag = "installed";
+                row.text = look.second;
+                row.iconTexture = look.first;
+                row.textColor = _hilightColor;
+                _list->addItem(std::move(row));
+                _rows.push_back({true, nullptr});
             }
             for (const auto &candidate : bench.candidates(_selectedSlot)) {
                 ListBox::Item row;
