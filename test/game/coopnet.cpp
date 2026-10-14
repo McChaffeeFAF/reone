@@ -4,6 +4,7 @@
 #include <functional>
 #include <fstream>
 #include <random>
+#include <cstdlib>
 #include <set>
 
 #include <sstream>
@@ -3721,6 +3722,18 @@ TEST_F(CoopFreeHostileTest, a_guest_cannot_use_another_guests_things_open_a_stor
 
 namespace {
 
+// The random command tests run a modest number of rounds by default; the environment lengthens a hunt:
+// REONE_COOP_FUZZ_ROUNDS=50000 REONE_COOP_FUZZ_SEED=7 build/bin/tests --gtest_filter='*random_commands*:*thousands_of_random*'
+int fuzzRounds() {
+    const char *value = std::getenv("REONE_COOP_FUZZ_ROUNDS");
+    return value ? std::max(1, std::atoi(value)) : 1500;
+}
+
+uint32_t fuzzSeed(uint32_t fallback) {
+    const char *value = std::getenv("REONE_COOP_FUZZ_SEED");
+    return value ? static_cast<uint32_t>(std::strtoul(value, nullptr, 10)) : fallback;
+}
+
 // A command with every field drawn from what is worth trying: real object ids, someone else's, nothing,
 // the extremes of an integer, strings of every shape.
 net::Command randomCommand(std::mt19937 &random, uint32_t seq, uint32_t actor, const std::vector<uint32_t> &ids) {
@@ -3785,12 +3798,12 @@ TEST_F(CoopHostileTest, thousands_of_random_commands_never_crash_the_host_and_a_
     _area->add(chest);
     std::vector<uint32_t> ids {alice->creatureId, _player->id(), _trask->id(), _mission->id(), _sith->id(), _farSith->id(), _door->id(), chest->id(), loot->id()};
 
-    std::mt19937 random(0xA11CE);
+    std::mt19937 random(fuzzSeed(0xA11CE));
     auto before = worldFingerprint(*_game, _area);
     uint32_t seq = 10000;
     int refused = 0;
     int accepted = 0;
-    for (int round = 0; round < 1500; ++round) {
+    for (int round = 0; round < fuzzRounds(); ++round) {
         auto command = randomCommand(random, ++seq, alice->creatureId, ids);
         // Orders that ask the session itself for something (pausing, readying, picking a slot) change the
         // session's books, not the world; the world is what is compared.
@@ -3818,7 +3831,7 @@ TEST_F(CoopHostileTest, thousands_of_random_commands_never_crash_the_host_and_a_
         }
         ASSERT_FALSE(_fake->wasClosedByHost(1)) << "a valid command ended the connection";
     }
-    EXPECT_GT(refused, 500);
+    EXPECT_GT(refused, fuzzRounds() / 3);
     EXPECT_GT(accepted, 0) << "the generator should hit some real orders too";
 }
 
@@ -3841,12 +3854,12 @@ TEST_F(CoopFreeHostileTest, random_commands_from_a_guest_never_crash_the_host_an
     std::vector<uint32_t> ids {aliceId, _player->id(), _trask->id(), _sith->id(), _farSith->id(), _door->id(), chest->id(), hostsItem->id()};
     auto credits = [&]() { return clientStatus("Alice").at("guest").as_object().at("credits").to_number<int64_t>(); };
 
-    std::mt19937 random(0xB0B);
+    std::mt19937 random(fuzzSeed(0xB0B));
     auto before = worldFingerprint(*_game, _area);
     int64_t money = credits();
     uint32_t seq = 20000;
     int refused = 0;
-    for (int round = 0; round < 1500; ++round) {
+    for (int round = 0; round < fuzzRounds(); ++round) {
         auto command = randomCommand(random, ++seq, aliceId, ids);
         say(1, command);
         exchange();
@@ -3873,5 +3886,5 @@ TEST_F(CoopFreeHostileTest, random_commands_from_a_guest_never_crash_the_host_an
         }
         ASSERT_FALSE(_fake->wasClosedByHost(1)) << "a valid command ended the connection";
     }
-    EXPECT_GT(refused, 500);
+    EXPECT_GT(refused, fuzzRounds() / 3);
 }
