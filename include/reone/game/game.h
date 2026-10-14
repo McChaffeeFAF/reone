@@ -69,6 +69,7 @@
 #include "hudpresentation.h"
 #include "journal.h"
 #include "keymap.h"
+#include "padinput.h"
 #include "location.h"
 #include "messagelog.h"
 #include "scripteventqueue.h"
@@ -514,6 +515,18 @@ public:
     /** The player's settings (options panels, bindings); see usersettings.h. */
     UserSettings &userSettings() { return _userSettings; }
     Keymap &keymap() { return _keymap; }
+    PadBindings &padBindings() { return _padBindings; }
+    PadInput &padInput() { return _padInput; }
+    /** What the gamepad drives on the current screen. */
+    PadMode padMode() const;
+    /**
+     * While set, a pad button pressed goes to this instead of the game (the controls screen waiting for
+     * the button to bind); it answers true when it took the press.
+     */
+    void setPadCapture(std::function<bool(input::GamepadButton)> capture) { _padCapture = std::move(capture); }
+    bool hasPadCapture() const { return static_cast<bool>(_padCapture); }
+    /** Time passes for the pad: held menu directions repeat. */
+    void updatePad(float dt);
     /** Push the settings into the running options, then save them. */
     void applyUserSettings(bool save = true);
     /** Pick and cycle radius, metres from the camera (p1_ui.md, "Selection radius"). */
@@ -1434,6 +1447,13 @@ private:
     StoreSession _storeSession {*this};
     UserSettings _userSettings;
     Keymap _keymap;
+    PadBindings _padBindings;
+    PadInput _padInput {_padBindings};
+    std::function<bool(input::GamepadButton)> _padCapture;
+    bool handlePad(const input::Event &event);
+    void applyPadOutput(const PadOutput &output);
+    /** From the keymap's translation on: the rest of handle. */
+    bool handleTranslated(const input::Event &event);
     float _selectionRadius {kDefaultSelectionRadius};
     bool _fixedActionBar {true};
     // The command-line values settings fall back to when a key is unset.

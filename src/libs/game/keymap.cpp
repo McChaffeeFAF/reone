@@ -215,6 +215,33 @@ std::optional<KeyAction> Keymap::actionFor(KeyCode code) const {
     return std::nullopt;
 }
 
+std::optional<KeyAction> Keymap::conflict(KeyAction action, KeyCode code) const {
+    auto holder = actionFor(code);
+    if (holder && *holder != action) {
+        return holder;
+    }
+    return std::nullopt;
+}
+
+bool Keymap::locked(KeyAction action, KeyCode code) const {
+    if (!keyActionInfo(action).remappable) {
+        return true;
+    }
+    auto holder = conflict(action, code);
+    return holder && !keyActionInfo(*holder).remappable;
+}
+
+Keymap::Translation Keymap::translateAction(KeyAction action) const {
+    Translation result;
+    const auto &info = keyActionInfo(action);
+    if (info.engineKey != KeyCode::Unknown) {
+        result.forward = info.engineKey;
+    } else {
+        result.dispatch = action;
+    }
+    return result;
+}
+
 void Keymap::bind(KeyAction action, KeyCode code) {
     size_t index = static_cast<size_t>(action);
     if (!keyActionInfo(action).remappable) {

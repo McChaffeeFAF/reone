@@ -854,7 +854,81 @@ void Game::setSceneSurfaces() {
     }
 }
 
+PadMode Game::padMode() const {
+    if (_confirmPopup && _confirmPopup->isVisible()) {
+        return PadMode::Menu;
+    }
+    if (_movie) {
+        return PadMode::None;
+    }
+    switch (_screen) {
+    case Screen::InGame:
+        return _cameraType == CameraType::ThirdPerson ? PadMode::World : PadMode::None;
+    case Screen::SwoopRace:
+    case Screen::Turret:
+        return PadMode::Minigame;
+    default:
+        return PadMode::Menu;
+    }
+}
+
+bool Game::handlePad(const input::Event &event) {
+    if (_padCapture && event.type == input::EventType::GamepadButtonDown) {
+        auto capture = _padCapture;
+        if (capture(event.padButton.button)) {
+            return true;
+        }
+    }
+    for (const auto &output : _padInput.handle(event, padMode())) {
+        applyPadOutput(output);
+    }
+    return true;
+}
+
+void Game::updatePad(float dt) {
+    for (const auto &output : _padInput.update(dt, padMode())) {
+        applyPadOutput(output);
+    }
+}
+
+void Game::applyPadOutput(const PadOutput &output) {
+    switch (output.kind) {
+    case PadOutput::Kind::Key: {
+        auto key = input::KeyEvent(output.pressed, output.key, 0, false);
+        handle(output.pressed ? input::Event::newKeyDown(key) : input::Event::newKeyUp(key));
+        break;
+    }
+    case PadOutput::Kind::Navigate: {
+        auto event = input::Event::newNavigate(output.navigate);
+        if (_confirmPopup && _confirmPopup->isVisible()) {
+            _confirmPopup->handle(event);
+        } else if (!_movie) {
+            if (auto gui = getScreenGUI()) {
+                gui->handle(event);
+            }
+        }
+        break;
+    }
+    case PadOutput::Kind::Action: {
+        // As the action's own key would do, whatever that key is bound to now (or if it is bound to none).
+        auto translation = _keymap.translateAction(output.action);
+        if (translation.dispatch) {
+            if (output.pressed) {
+                dispatchKeyAction(*translation.dispatch);
+            }
+        } else {
+            auto key = input::KeyEvent(output.pressed, translation.forward, 0, false);
+            handleTranslated(output.pressed ? input::Event::newKeyDown(key) : input::Event::newKeyUp(key));
+        }
+        break;
+    }
+    }
+}
+
 bool Game::handle(const input::Event &rawEvent) {
+    if (rawEvent.isGamepad()) {
+        return handlePad(rawEvent);
+    }
     if (_confirmPopup && _confirmPopup->isVisible()) {
         _confirmPopup->handle(rawEvent);
         return true;
@@ -882,6 +956,10 @@ bool Game::handle(const input::Event &rawEvent) {
         }
     }
 
+    return handleTranslated(event);
+}
+
+bool Game::handleTranslated(const input::Event &event) {
     switch (event.type) {
     case input::EventType::KeyDown:
         if (handleKeyDown(event.key)) {
@@ -961,6 +1039,7 @@ bool Game::consumeTimingDiscontinuity() {
 
 void Game::update(float frameTime) {
     ++_frameCount;
+    updatePad(frameTime);
     // Last frame's blend is presentation only: gone before anything else runs.
     scene::interp::restore();
     float frameDt = frameTime * _gameSpeed;
