@@ -6,6 +6,8 @@
 #include <random>
 #include <set>
 
+#include <sstream>
+
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
@@ -3491,4 +3493,228 @@ TEST_F(CoopStandInSessionTest, a_story_mode_guest_uses_a_workbench_with_the_part
     EXPECT_EQ(net::CommandReject::ItemUnavailable, run(net::CommandType::BenchCraft, placeable->id(), 0, "no_such_recipe"));
     EXPECT_EQ(7u, _game->party().persistedState().itemComponent) << "refusals spend nothing";
     EXPECT_EQ(net::CommandReject::None, run(net::CommandType::BenchClose, placeable->id(), 0, ""));
+}
+
+// Host authority (task 23): a client that names what it does not own, an index out of range or a
+// stale token gets a refusal and the world is exactly as it was.
+
+namespace {
+
+// Everything a refused command must leave alone: where creatures are and what they do, what they
+// hold and wear, what containers hold, the party's credits.
+std::string worldFingerprint(Game &game, const std::shared_ptr<Area> &area) {
+    std::ostringstream out;
+    for (const auto &object : area->objects()) {
+        out << object->id() << ':' << object->tag() << '@' << object->position().x << ',' << object->position().y << ','
+            << object->position().z << ' ' << object->items().size() << 'i';
+        for (const auto &item : object->items()) {
+            out << '[' << item->id() << ':' << item->stackSize() << ']';
+        }
+        if (auto creature = std::dynamic_pointer_cast<Creature>(object)) {
+            out << " f" << creature->getFacing() << " hp" << creature->currentHitPoints() << " a" << creature->actions().size();
+            for (const auto &[slot, item] : creature->equipment()) {
+                out << " e" << slot << '=' << (item ? item->id() : 0);
+            }
+        }
+        out << '\n';
+    }
+    out << "gold " << game.party().gold() << " xp " << game.party().xp() << " members " << game.party().getSize();
+    return out.str();
+}
+
+struct HostileCommand {
+    const char *what;
+    net::CommandType type;
+    uint32_t target;
+    int32_t param;
+    std::string item;
+};
+
+} // namespace
+
+TEST_F(CoopHostileTest, commands_naming_what_a_player_does_not_own_or_an_index_out_of_range_change_nothing) {
+    bothJoinTheParty();
+    join(1, "Alice");
+    join(2, "Bob");
+    net::SlotRequest slot;
+    say(1, slot);
+    say(2, slot);
+    exchange();
+    tick();
+    auto alice = lastSlot(1);
+    ASSERT_TRUE(alice);
+    ASSERT_EQ(net::SlotStatus::Assigned, alice->status);
+
+    // Things Alice has no claim to: a hostile's belongings, the contents of a container she has not
+    // opened, a locked container, a door, a trap trigger.
+    auto loot = _game->newItem();
+    loot->setTag("hostile_loot");
+    _sith->addItem(loot);
+    auto chest = _game->newPlaceable();
+    chest->setTag("end_chest");
+    chest->setHasInventory(true);
+    chest->setPosition(glm::vec3(4.0f, 4.0f, 0.0f));
+    auto treasure = _game->newItem();
+    treasure->setTag("chest_treasure");
+    chest->addItem(treasure);
+    _area->add(chest);
+    uint32_t lootId = loot->id();
+    uint32_t treasureId = treasure->id();
+    auto before = worldFingerprint(*_game, _area);
+
+    const uint32_t kNobody = 424242;
+    std::vector<HostileCommand> hostile {
+        {"equip a hostile's item", net::CommandType::Equip, 0, static_cast<int32_t>(lootId), "4"},
+        {"equip an item that does not exist", net::CommandType::Equip, 0, 424242, "4"},
+        {"equip into a slot that does not exist", net::CommandType::Equip, 0, static_cast<int32_t>(lootId), "999"},
+        {"equip into a negative slot", net::CommandType::Equip, 0, static_cast<int32_t>(lootId), "-1"},
+        {"equip with a slot that is no number", net::CommandType::Equip, 0, static_cast<int32_t>(lootId), "abc"},
+        {"equip with no slot at all", net::CommandType::Equip, 0, static_cast<int32_t>(lootId), ""},
+        {"equip the largest id", net::CommandType::Equip, 0, INT32_MAX, "4"},
+        {"equip the most negative id", net::CommandType::Equip, 0, INT32_MIN, "4"},
+        {"use a hostile's item by id", net::CommandType::UseItem, _sith->id(), static_cast<int32_t>(lootId), ""},
+        {"use an item by a tag nobody holds", net::CommandType::UseItem, _sith->id(), 0, "hostile_loot"},
+        {"use a negative item id", net::CommandType::UseItem, _sith->id(), -5, ""},
+        {"take from a container never opened", net::CommandType::TakeItem, chest->id(), static_cast<int32_t>(treasureId), ""},
+        {"take everything from a container never opened", net::CommandType::TakeItem, chest->id(), 0, ""},
+        {"take from a container that does not exist", net::CommandType::TakeItem, kNobody, 1, ""},
+        {"close a container never opened", net::CommandType::CloseContainer, chest->id(), 0, ""},
+        {"pick a reply with no terminal", net::CommandType::PickReply, 0, 0, ""},
+        {"pick a reply at a negative row", net::CommandType::PickReply, 0, -1, ""},
+        {"pick a reply at the largest row", net::CommandType::PickReply, 0, INT32_MAX, ""},
+        {"buy from a store that is not open", net::CommandType::StoreBuy, kNobody, 1, ""},
+        {"sell to a store that is not open", net::CommandType::StoreSell, kNobody, static_cast<int32_t>(lootId), ""},
+        {"answer an offer nobody made", net::CommandType::OfferAnswer, _sith->id(), 1, ""},
+        {"report a Pazaak result for no game", net::CommandType::PazaakResult, 0, 1000000, ""},
+        {"report a negative Pazaak result", net::CommandType::PazaakResult, 0, INT32_MIN, ""},
+        {"lay a mine that is not hers", net::CommandType::SetMine, 0, static_cast<int32_t>(lootId), ""},
+        {"disarm a door", net::CommandType::DisarmTrap, _door->id(), 0, ""},
+        {"disarm what does not exist", net::CommandType::DisarmTrap, kNobody, 0, ""},
+        {"use a feat that does not exist", net::CommandType::UseFeat, _sith->id(), -1, ""},
+        {"use the largest feat", net::CommandType::UseFeat, _sith->id(), INT32_MAX, ""},
+        {"use the smallest feat", net::CommandType::UseFeat, _sith->id(), INT32_MIN, ""},
+        {"use a power that does not exist", net::CommandType::UsePower, _sith->id(), 99999, ""},
+        {"use a negative power", net::CommandType::UsePower, _sith->id(), -7, ""},
+        {"use a skill that does not exist", net::CommandType::UseSkill, _door->id(), 99, ""},
+        {"use a negative skill", net::CommandType::UseSkill, _door->id(), -1, ""},
+        {"level up with garbage", net::CommandType::LevelUp, 0, 0, "zzzz|||"},
+        {"level up with the longest text", net::CommandType::LevelUp, 0, 0, std::string(64, '|')},
+        {"level up with a negative class", net::CommandType::LevelUp, 0, 0, "c-9999|a-1|s|f|p"},
+        {"attack what does not exist", net::CommandType::Attack, kNobody, 0, ""},
+        {"open a door that does not exist", net::CommandType::OpenDoor, kNobody, 0, ""},
+        {"use an object that does not exist", net::CommandType::UseObject, kNobody, 0, ""},
+        {"use a hostile as an object far away", net::CommandType::UseObject, _farSith->id(), 0, ""},
+        {"move to a point in another galaxy", net::CommandType::MoveTo, 0, 0, ""},
+    };
+    uint32_t seq = 1000;
+    size_t sent = 0;
+    for (const auto &entry : hostile) {
+        net::Command command;
+        command.seq = ++seq;
+        command.type = entry.type;
+        command.actor = alice->creatureId;
+        command.target = entry.target;
+        command.point = entry.type == net::CommandType::MoveTo ? net::Vec3 {99000.0f, -99000.0f, 0.0f} : net::Vec3 {};
+        command.param = entry.param;
+        command.item = entry.item;
+        say(1, command);
+        ++sent;
+        // A few ticks apart, so the host's per-second command limit is not what refuses them.
+        exchange();
+        tick();
+        tick();
+        tick();
+    }
+    auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
+    std::map<uint32_t, net::CommandResult> bySeq;
+    for (const auto &result : results) {
+        bySeq[result.seq] = result;
+    }
+    ASSERT_EQ(sent, hostile.size());
+    for (size_t i = 0; i < hostile.size(); ++i) {
+        auto found = bySeq.find(static_cast<uint32_t>(1001 + i));
+        ASSERT_NE(bySeq.end(), found) << hostile[i].what << ": no answer";
+        EXPECT_FALSE(found->second.accepted) << hostile[i].what << " was accepted";
+    }
+    EXPECT_EQ(before, worldFingerprint(*_game, _area)) << "a refused command changed the world";
+    EXPECT_EQ(1u, _sith->items().size());
+    EXPECT_EQ(1u, chest->items().size());
+    EXPECT_TRUE(_trask->actions().empty());
+    EXPECT_FALSE(_session->players().empty());
+    EXPECT_TRUE(_session->isPlayerControlled(alice->creatureId)) << "and Alice is still where she was";
+}
+
+TEST_F(CoopFreeHostileTest, a_guest_cannot_use_another_guests_things_open_a_store_it_is_not_at_or_settle_a_game_it_never_played) {
+    startFree(false);
+    joinFree(1, "Alice", "Alice");
+    joinFree(2, "Bob", "Bob");
+    tick();
+    auto idOf = [&](const char *name) {
+        auto status = clientStatus(name);
+        return status.empty() || !status.contains("guest") ? 0u : static_cast<uint32_t>(status.at("guest").as_object().at("id").to_number<int64_t>());
+    };
+    uint32_t aliceId = idOf("Alice");
+    uint32_t bobId = idOf("Bob");
+    ASSERT_NE(0u, aliceId);
+    ASSERT_NE(0u, bobId);
+    auto bob = _game->getObjectById<Creature>(bobId);
+    ASSERT_TRUE(bob);
+    // Bob's bag, and something of the host's.
+    auto bobsItem = _game->newItem();
+    bobsItem->setTag("bobs_item");
+    bob->addItem(bobsItem);
+    auto hostsItem = _game->newItem();
+    hostsItem->setTag("hosts_item");
+    _player->addItem(hostsItem);
+    auto credits = [&](const char *name) {
+        return clientStatus(name).at("guest").as_object().at("credits").to_number<int64_t>();
+    };
+    int64_t aliceCredits = credits("Alice");
+    int64_t bobCredits = credits("Bob");
+    auto before = worldFingerprint(*_game, _area);
+
+    std::vector<HostileCommand> hostile {
+        {"equip Bob's item", net::CommandType::Equip, 0, static_cast<int32_t>(bobsItem->id()), "4"},
+        {"equip the host's item", net::CommandType::Equip, 0, static_cast<int32_t>(hostsItem->id()), "4"},
+        {"use Bob's item", net::CommandType::UseItem, aliceId, static_cast<int32_t>(bobsItem->id()), ""},
+        {"use the host's item", net::CommandType::UseItem, aliceId, static_cast<int32_t>(hostsItem->id()), ""},
+        {"buy at a store that is not open", net::CommandType::StoreBuy, 77, static_cast<int32_t>(bobsItem->id()), ""},
+        {"sell Bob's item at a store that is not open", net::CommandType::StoreSell, 77, static_cast<int32_t>(bobsItem->id()), ""},
+        {"close a store that is not open", net::CommandType::StoreClose, 77, 0, ""},
+        {"answer an offer nobody made", net::CommandType::OfferAnswer, 77, 1, ""},
+        {"win at a Pazaak game never started", net::CommandType::PazaakResult, 0, 500000, ""},
+        {"lose at a Pazaak game never started", net::CommandType::PazaakResult, 0, -100, ""},
+        {"settle Pazaak for an absurd amount", net::CommandType::PazaakResult, 0, INT32_MAX, ""},
+        {"pick a terminal reply with none handed over", net::CommandType::PickReply, 0, 0, ""},
+        {"lay Bob's item as a mine", net::CommandType::SetMine, 0, static_cast<int32_t>(bobsItem->id()), ""},
+    };
+    uint32_t seq = 500;
+    for (const auto &entry : hostile) {
+        net::Command command;
+        command.seq = ++seq;
+        command.type = entry.type;
+        command.actor = aliceId;
+        command.target = entry.target;
+        command.param = entry.param;
+        command.item = entry.item;
+        say(1, command);
+        exchange();
+        tick();
+        tick();
+        tick();
+    }
+    std::map<uint32_t, net::CommandResult> bySeq;
+    for (const auto &result : _fake->received<net::CommandResult>(1, net::MessageType::CommandResult)) {
+        bySeq[result.seq] = result;
+    }
+    for (size_t i = 0; i < hostile.size(); ++i) {
+        auto found = bySeq.find(static_cast<uint32_t>(501 + i));
+        ASSERT_NE(bySeq.end(), found) << hostile[i].what << ": no answer";
+        EXPECT_FALSE(found->second.accepted) << hostile[i].what << " was accepted";
+    }
+    EXPECT_EQ(before, worldFingerprint(*_game, _area));
+    EXPECT_EQ(aliceCredits, credits("Alice"));
+    EXPECT_EQ(bobCredits, credits("Bob"));
+    EXPECT_TRUE(bob->getItemByTag("bobs_item"));
+    EXPECT_TRUE(_player->getItemByTag("hosts_item"));
 }

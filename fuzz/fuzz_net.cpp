@@ -58,6 +58,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     tryDecode<StoreView>(bytes);
     tryDecode<GuestRoster>(bytes);
     tryDecode<Offer>(bytes);
+    tryDecode<BenchView>(bytes);
 
     std::string text(reinterpret_cast<const char *>(data), size);
     (void)normalizeJoinCode(text);
