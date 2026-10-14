@@ -41,8 +41,45 @@ K1/K2 upgrades and crafting cost no credits, so no credit check applies.
 colour, and the guest keeps its own components and chemicals. `GuestCharacter` ends with an
 optional extension for these; files saved before it decode with none.
 
+## The guest's screen
+
+The guest's client draws the view on the single-player upgrade screen (`UpgradeGUI`, the
+`ShowUpgradeScreen` screens: category page, items page, slots page, and the crafting page).
+Each `BenchView` rebuilds local stand-in items from this install's templates (with the host's
+upgrade bits and blade colour) in a hidden store shell, and the screen's `UpgradeBench` and
+`CraftingBench` work on that holder, so the guest picks and stages slots exactly as in single
+player. Nothing is applied locally:
+
+- **Assemble** turns the staged slots into requests (`GuestBenchScreen::assemble`): removals
+  first (a taken slot offers no parts until it is empty), then installs by the part's host id.
+  A saber's colour slot is swapped by installing a crystal, never removed.
+- **Create / Break Down** on the crafting page send `BenchCraft` / `BenchBreak`; the rows,
+  costs, yields and the skilled/affordable marks come from the view (names from this install).
+- A **lab** opens straight on the crafting page (Back closes it); K1 has no lab placeable or lab
+  GUI, so this page is the lab's screen in both games.
+- A new view redraws the page the guest is on (the slots page reopens the same item by host id).
+- **Back/Close** sends `BenchClose`; a closed view from the host takes the screen down.
+- A **rejected** bench request shows the host's reason at the top of the page's description, in
+  the feedback message log and as a notice ("That upgrade does not fit there", "Not enough
+  material", "Your skill is too low to make that", ...).
+
+A placeable whose `OnUsed` calls `ShowUpgradeScreen` is a bench use even when it also has a
+conversation: K1's Taris apartment workbench talks once before its script opens the screen.
+
+Harness: `coopbench [state|item <tpl>|install <part tpl>|remove <slot>|assemble|craft <tpl>|break
+<tpl>|close]` drives the guest's screen as its buttons do (`send remove|upgrade <item> <n>` sends a
+raw request, as a stale screen would). The host's `netstatus` lists each guest's `bench` and its
+`upgraded` items. `eval/probes/coop_bench.py` runs it end to end (Free Mode, tar_m02af).
+
 ## Not done
 
-The guest's client has no workbench screen yet: `CoopSession` keeps the latest `BenchView` and
-offers `clientBenchUpgrade/Remove/Craft/Break/Close`, and the status JSON lists it under `bench`,
-but nothing draws it. A screen for it (reusing the upgrade GUI) is the next step.
+- The host picks the slot for `BenchUpgrade` (the first one whose candidates hold the part). For
+  items whose slots take different kinds this is the slot the guest staged; for two empty slots
+  of the same kind (a K1 saber's power crystals) the part may land in the other one.
+- Labs are covered by unit tests only: no K2 co-op run reaches a lab station yet, and K1 has none.
+- Crafting needs the K2 systems merge on the host (otherwise the view has no recipes and the
+  guest's workbench shows no crafting rows).
+- Of the K1 items tried (g_w_blstrpstl001-003, g_w_blstrrfl001, g_w_lngswrd01, g_a_class4001,
+  g_w_lghtsbr01) only the lightsaber shows upgrade slots in this engine (`upgrade list`), so the
+  end-to-end run uses a saber and its power crystals. Worth checking separately: K1 blasters
+  should be upgradeable.

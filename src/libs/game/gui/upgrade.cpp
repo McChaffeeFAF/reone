@@ -29,8 +29,10 @@
 #include "reone/resource/provider/textures.h"
 #include "reone/resource/strings.h"
 
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/guestbenchscreen.h"
 #include "reone/game/itemdescription.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
@@ -108,10 +110,18 @@ void UpgradeItemsPanel::refresh() {
         return;
     }
     _list->clearItems();
+    auto *guest = _host.guestScreen();
     for (const auto &item : _items) {
         ListBox::Item row;
         row.tag = std::to_string(item->id());
         row.text = item->localizedName();
+        if (guest) {
+            // A guest's stand-ins all sit in one bag: say which the character wears.
+            const auto *entry = guest->item(guest->hostId(item->id()));
+            if (entry && entry->equipped) {
+                row.text += " (equipped)";
+            }
+        }
         row.iconTexture = item->icon();
         row.iconFrame = itemFrameTexture(item->stackSize());
         _list->addItem(std::move(row));
@@ -165,6 +175,9 @@ void UpgradeItemsPanel::describeSelection() {
         return;
     }
     _description->clearItems();
+    if (auto note = _host.guestNote(); !note.empty()) {
+        _description->addTextLinesAsItems(note);
+    }
     if (int crafting = selectedCraftingRow(); crafting >= 0) {
         _description->addTextLinesAsItems(crafting == 0
                                               ? "Make items from components and chemicals."
@@ -241,11 +254,96 @@ void CraftingPanel::show(Mode mode) {
     refresh();
 }
 
+void CraftingPanel::loadGuestRows(const GuestBenchScreen &screen) {
+    // Names and skill requirements from this install's recipes; what the guest can do from the host.
+    std::vector<CraftingBench::RecipeEntry> local;
+    if (auto leader = crafter()) {
+        local = _crafting.recipes(*leader);
+    }
+    for (const auto &entry : screen.recipes()) {
+        CraftingBench::RecipeEntry row;
+        auto material = entry.material == 1 ? crafting::Material::Chemicals : crafting::Material::Components;
+        auto found = std::find_if(local.begin(), local.end(), [&](const CraftingBench::RecipeEntry &candidate) {
+            return candidate.recipe.material == material && boost::iequals(candidate.recipe.templateResRef, entry.resref);
+        });
+        if (found != local.end()) {
+            row = *found;
+        } else {
+            row.recipe.templateResRef = entry.resref;
+            row.recipe.material = material;
+            row.name = _host.templateLook(entry.resref).second;
+            if (row.name.empty()) {
+                row.name = entry.resref;
+            }
+        }
+        row.cost = entry.cost;
+        row.skilled = entry.skilled;
+        row.affordable = entry.affordable;
+        _recipes.push_back(std::move(row));
+    }
+    auto holder = _game.coop() ? _game.coop()->benchHolder() : nullptr;
+    for (const auto &entry : screen.breakdowns()) {
+        uint32_t local = screen.localId(entry.id);
+        std::shared_ptr<Item> item;
+        if (holder) {
+            for (const auto &held : holder->items()) {
+                if (held && held->id() == local) {
+                    item = held;
+                    break;
+                }
+            }
+        }
+        if (item) {
+            _breakable.push_back(item);
+            _guestYields.push_back(entry.yield);
+        }
+    }
+}
+
+int CraftingPanel::yieldOf(size_t index, const Item &item, const Creature *leader) const {
+    if (_host.guestScreen()) {
+        return index < _guestYields.size() ? _guestYields[index] : 0;
+    }
+    return leader ? _crafting.breakdownYieldFor(item, *leader) : 0;
+}
+
+int CraftingPanel::selectedRow() const {
+    return _list ? _list->selectedItemIndex() : -1;
+}
+
+void CraftingPanel::selectRow(int row) {
+    if (!_list || row < 0 || row >= static_cast<int>(_list->getItemCount())) {
+        return;
+    }
+    _list->setSelectedItemIndex(row);
+    describeSelection();
+}
+
+int CraftingPanel::rowOf(const std::string &resRef) const {
+    if (_mode == Mode::Create) {
+        for (size_t i = 0; i < _recipes.size(); ++i) {
+            if (boost::iequals(_recipes[i].recipe.templateResRef, resRef)) {
+                return static_cast<int>(i) + 1;
+            }
+        }
+        return -1;
+    }
+    for (size_t i = 0; i < _breakable.size(); ++i) {
+        if (boost::iequals(_breakable[i]->blueprintResRef(), resRef) || boost::iequals(_breakable[i]->tag(), resRef)) {
+            return static_cast<int>(i) + 1;
+        }
+    }
+    return -1;
+}
+
 void CraftingPanel::refresh() {
     auto leader = crafter();
     _recipes.clear();
     _breakable.clear();
-    if (leader) {
+    _guestYields.clear();
+    if (auto *guest = _host.guestScreen()) {
+        loadGuestRows(*guest);
+    } else if (leader) {
         if (_mode == Mode::Create) {
             _recipes = _crafting.recipes(*leader);
         } else {
@@ -277,12 +375,13 @@ void CraftingPanel::refresh() {
             _list->addItem(std::move(row));
             ++rows;
         }
-    } else if (leader) {
-        for (const auto &item : _breakable) {
+    } else {
+        for (size_t i = 0; i < _breakable.size(); ++i) {
+            const auto &item = _breakable[i];
             ListBox::Item row;
             row.tag = std::to_string(item->id());
             row.text = str(boost::format("%s (+%d %s)") % item->localizedName() %
-                           _crafting.breakdownYieldFor(*item, *leader) %
+                           yieldOf(i, *item, leader.get()) %
                            materialName(crafting::materialOfBaseItem(item->baseItemType())));
             row.iconTexture = item->icon();
             row.iconFrame = itemFrameTexture(item->stackSize());
@@ -299,6 +398,24 @@ bool CraftingPanel::activate(int row) {
     if (row == 0) {
         show(_mode == Mode::Create ? Mode::BreakDown : Mode::Create);
         return true;
+    }
+    if (auto *guest = _host.guestScreen()) {
+        // The host makes or breaks it down, then sends the view again (which redraws this).
+        auto *coop = _game.coop();
+        if (!coop || row < 1) {
+            return false;
+        }
+        size_t index = static_cast<size_t>(row - 1);
+        if (_mode == Mode::Create && index < _recipes.size()) {
+            const auto *recipe = guest->recipe(_recipes[index].recipe.templateResRef,
+                                               _recipes[index].recipe.material == crafting::Material::Chemicals ? 1 : 0);
+            return recipe && coop->clientBenchRequest(guest->craft(*recipe));
+        }
+        if (_mode == Mode::BreakDown && index < _breakable.size()) {
+            uint32_t host = guest->hostId(_breakable[index]->id());
+            return host && coop->clientBenchRequest(guest->breakDown(host));
+        }
+        return false;
     }
     if (!leader || row < 1) {
         return false;
@@ -328,6 +445,9 @@ void CraftingPanel::describeSelection() {
     auto leader = crafter();
     std::string totals = str(boost::format("Components: %d\nChemicals: %d") %
                              _crafting.components() % _crafting.chemicals());
+    if (auto note = _host.guestNote(); !note.empty()) {
+        totals = note + "\n\n" + totals;
+    }
     int row = _list->selectedItemIndex();
     if (row <= 0 || !leader) {
         _description->addTextLinesAsItems(totals);
@@ -335,6 +455,20 @@ void CraftingPanel::describeSelection() {
     }
     size_t index = static_cast<size_t>(row - 1);
     std::string text;
+    if (_host.guestScreen()) {
+        // A guest: the host judged skill and material; the local character is a copy.
+        if (_mode == Mode::Create && index < _recipes.size()) {
+            const auto &entry = _recipes[index];
+            text = str(boost::format("%s\n\nCost: %d %s%s%s") % entry.name % entry.cost % materialName(entry.recipe.material) %
+                       (entry.skilled ? "" : "\nYour skill is too low.") % (entry.affordable ? "" : "\nNot enough material."));
+        } else if (_mode == Mode::BreakDown && index < _breakable.size()) {
+            const auto &item = *_breakable[index];
+            text = str(boost::format("%s\n\nBreaks down into %d %s") % item.localizedName() % yieldOf(index, item, leader.get()) %
+                       materialName(crafting::materialOfBaseItem(item.baseItemType())));
+        }
+        _description->addTextLinesAsItems(text + "\n\n" + totals);
+        return;
+    }
     if (_mode == Mode::Create && index < _recipes.size()) {
         const auto &entry = _recipes[index];
         text = str(boost::format("%s\n\nCost: %d %s\nRequires %s %d (yours: %d)%s") % entry.name % entry.cost %
@@ -571,6 +705,9 @@ void UpgradeSlotsPanel::refresh() {
     auto description = saber ? _descriptionSaber : _description;
     if (description) {
         description->clearItems();
+        if (auto note = _host.guestNote(); !note.empty()) {
+            description->addTextLinesAsItems(note);
+        }
         if (item) {
             // Describe the item as it would be with the staged slots.
             uint32_t actual = item->upgrades();
@@ -617,6 +754,9 @@ void UpgradeGUI::init() {
 }
 
 bool UpgradeGUI::craftingAvailable() const {
+    if (auto *screen = guestScreen()) {
+        return screen->crafting();
+    }
     return _services.resource.k2Merge != nullptr;
 }
 
@@ -756,6 +896,9 @@ void UpgradeGUI::describeSelectItem() {
         return;
     }
     _selectDescription->clearItems();
+    if (auto note = guestNote(); !note.empty()) {
+        _selectDescription->addTextLinesAsItems(note);
+    }
     if (auto item = selectedSelectItem()) {
         _selectDescription->addTextLinesAsItems(joinItemDescriptionLines(buildItemDescriptionLines(*item, _services)));
     }
@@ -843,6 +986,9 @@ void UpgradeGUI::openItem(const std::shared_ptr<Item> &item) {
     if (!_bench.begin(item)) {
         return;
     }
+    if (auto *screen = guestScreen()) {
+        _guestItem = screen->hostId(item->id());
+    }
     _page = Page::Slots;
     _slotsPanel->show();
 }
@@ -861,6 +1007,10 @@ void UpgradeGUI::back() {
         _page = Page::Select;
         break;
     case Page::Crafting:
+        if (_guestLab) {
+            close();
+            return;
+        }
         returnToItemList();
         break;
     default:
@@ -870,7 +1020,7 @@ void UpgradeGUI::back() {
 }
 
 bool UpgradeGUI::assemble() {
-    bool applied = _game.assembleUpgrades();
+    bool applied = _guest ? assembleGuest() : _game.assembleUpgrades();
     if (_directItem) {
         close();
         return applied;
@@ -884,6 +1034,129 @@ void UpgradeGUI::close() {
     _directItem = false;
     _page = Page::Select;
     _game.closeUpgradeScreen();
+}
+
+GuestBenchScreen *UpgradeGUI::guestScreen() const {
+    auto *coop = _guest ? _game.coop() : nullptr;
+    return coop && coop->isClient() ? &coop->benchScreen() : nullptr;
+}
+
+std::string UpgradeGUI::guestNote() const {
+    auto *screen = guestScreen();
+    return screen ? screen->rejection() : std::string();
+}
+
+void UpgradeGUI::useGuestHolder() {
+    auto *coop = _game.coop();
+    if (!coop) {
+        return;
+    }
+    const auto &view = coop->benchScreen().view();
+    _guestComponents = view.components;
+    _guestChemicals = view.chemicals;
+    // No wearers: the stand-ins of equipped items sit in the holder too.
+    auto holder = coop->benchHolder();
+    _bench.useHolder(holder, {});
+    _craftingPanel->crafting().useHolder(holder, &_guestComponents, &_guestChemicals);
+}
+
+void UpgradeGUI::openGuest() {
+    auto *coop = _game.coop();
+    if (!coop || !coop->isClient()) {
+        return;
+    }
+    _guest = true;
+    _guestLab = coop->benchScreen().lab();
+    _guestItem = 0;
+    useGuestHolder();
+    if (_guestLab) {
+        _bench.cancel();
+        _directItem = false;
+        _page = Page::Crafting;
+        _craftingPanel->show(CraftingPanel::Mode::Create);
+        return;
+    }
+    open(nullptr);
+}
+
+void UpgradeGUI::refreshGuest() {
+    auto *screen = guestScreen();
+    if (!screen) {
+        return;
+    }
+    // The stand-ins were rebuilt (a new view), or only the rejection changed.
+    useGuestHolder();
+    switch (_page) {
+    case Page::Slots: {
+        if (_bench.item()) {
+            _slotsPanel->refresh();
+            break;
+        }
+        uint32_t local = screen->localId(_guestItem);
+        std::shared_ptr<Item> item;
+        for (const auto &candidate : _bench.partyItems(UpgradeCategory::None)) {
+            if (candidate->id() == local) {
+                item = candidate;
+            }
+        }
+        if (item && _bench.begin(item)) {
+            _slotsPanel->refresh();
+        } else {
+            _bench.cancel();
+            returnToItemList();
+        }
+        break;
+    }
+    case Page::Items:
+        _itemsPanel->refresh();
+        break;
+    case Page::Crafting: {
+        int row = _craftingPanel->selectedRow();
+        _craftingPanel->refresh();
+        _craftingPanel->selectRow(row);
+        break;
+    }
+    default:
+        if (_selectList) {
+            refreshSelectList();
+        }
+        break;
+    }
+}
+
+void UpgradeGUI::leaveGuest() {
+    if (!_guest) {
+        return;
+    }
+    _guest = false;
+    _guestLab = false;
+    _guestItem = 0;
+    _bench.useParty();
+    _craftingPanel->crafting().useParty();
+    _page = Page::Select;
+}
+
+bool UpgradeGUI::assembleGuest() {
+    auto *screen = guestScreen();
+    auto *coop = _game.coop();
+    auto item = _bench.item();
+    if (!screen || !coop || !item) {
+        _bench.cancel();
+        return false;
+    }
+    auto slots = _bench.slots();
+    std::vector<StagedBenchSlot> staged;
+    for (int i = 0; i < static_cast<int>(slots.size()); ++i) {
+        auto part = _bench.stagedPart(i);
+        staged.push_back({slots[i].installedRow, part ? screen->hostId(part->id()) : 0});
+    }
+    bool sent = false;
+    for (const auto &request : screen->assemble(screen->hostId(item->id()), staged)) {
+        sent = coop->clientBenchRequest(request) || sent;
+    }
+    // Nothing changes here: the host's next view shows the item as it is now.
+    _bench.cancel();
+    return sent;
 }
 
 std::pair<std::shared_ptr<Texture>, std::string> UpgradeGUI::templateLook(const std::string &resRef) const {
