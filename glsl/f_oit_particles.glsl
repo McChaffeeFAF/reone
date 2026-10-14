@@ -2,6 +2,7 @@
 #include "u_locals.glsl"
 #include "u_particles.glsl"
 
+#include "i_forcesight.glsl"
 #include "i_luma.glsl"
 #include "i_oit.glsl"
 
@@ -68,6 +69,9 @@ void main() {
         return;
     }
     vec3 objectColor = uParticles[fragInstanceID].color.rgb * mainTexColor;
+    if (uForceSight.x > 0.5) {
+        objectColor = forceSightGrey(objectColor);
+    }
     float objectAlpha;
     if (isFeatureEnabled(FEATURE_CUTOUT)) {
         // "Punch-Through": a cut-out. Texels at or under the texture's alpha

@@ -268,6 +268,20 @@ void PBRRenderPass::drawParticles(Texture &texture,
     }
 }
 
+void PBRRenderPass::drawProjectedBeam(Mesh &mesh,
+                                    const glm::mat4 &transform,
+                                    const glm::mat4 &transformInv,
+                                    const glm::vec4 &color) {
+    _context.useProgram(_shaderRegistry.get(ShaderProgramId::oitProjectedBeam));
+    _uniforms.setLocals([&transform, &transformInv, &color](auto &locals) {
+        locals.reset();
+        locals.model = transform;
+        locals.modelInv = transformInv;
+        locals.color = color;
+    });
+    mesh.draw(_statistic);
+}
+
 void PBRRenderPass::drawGrass(float radius,
                               float quadSize,
                               Texture &texture,
@@ -307,6 +321,10 @@ void PBRRenderPass::applyMaterialToLocals(const Material &material,
     locals.selfIllumColor = glm::vec4(material.selfIllumColor, 1.0f);
     if (material.surfaceDetail) {
         locals.surfaceParams.x = material.surfaceStrength;
+    }
+    locals.forceSightColor = material.forceSightColor;
+    if (material.forceGlow) {
+        locals.featureMask |= UniformsFeatureFlags::forceglow;
     }
     if (material.shell) {
         locals.featureMask |= UniformsFeatureFlags::shell;

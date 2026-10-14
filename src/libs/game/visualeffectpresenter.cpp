@@ -71,6 +71,27 @@ static glm::mat4 rotationOf(const glm::mat4 &transform) {
 // -X). Our placement (v15_vfx_leftovers.md).
 static const glm::vec3 kMedalOffset(-0.08f, 0.14f, 0.10f);
 
+// A node of the target or of the head model attached at its head hook (K1's
+// creature heads are models of their own).
+static ModelNodeSceneNode *findBodyOrHeadNode(ModelSceneNode &target, const std::string &name) {
+    if (auto node = target.getNodeByName(name)) {
+        return node;
+    }
+    if (auto head = target.getAttachment("headhook"); head && head->type() == SceneNodeType::Model) {
+        return static_cast<ModelSceneNode *>(head)->getNodeByName(name);
+    }
+    return nullptr;
+}
+
+// Revan's masks: the supermodels carry a hook for each, revmask1hook under the
+// right hand (the mask held) and revmask2hook under head_g (the mask worn).
+static glm::mat4 maskTransform(ModelSceneNode &target, const std::string &hook) {
+    if (auto node = findBodyOrHeadNode(target, hook)) {
+        return glm::translate(node->origin()) * rotationOf(node->absoluteTransform());
+    }
+    return VisualEffectPresenter::attachTransform(target, VisualEffectPresenter::AttachPoint::Head, false);
+}
+
 glm::mat4 VisualEffectPresenter::attachTransform(ModelSceneNode &target, AttachPoint point, bool keepWorldOrientation) {
     const glm::mat4 &root = target.absoluteTransform();
     glm::vec3 position(root[3]);
@@ -429,6 +450,8 @@ void VisualEffectPresenter::place(Presented &presented, const Context &ctx) {
         glm::mat4 transform = root;
         if (target && part.point == AttachPoint::Hand) {
             transform = glm::translate(beamSourcePoint(*target, static_cast<int>(BodyNode::HandRight))) * rotationOf(root);
+        } else if (target && part.point == AttachPoint::Head) {
+            transform = maskTransform(*target, desc.progfxDuration == 1701 ? "revmask1hook" : "revmask2hook");
         } else if (target && part.point != AttachPoint::Root) {
             transform = attachTransform(*target, part.point, desc.orientationOff);
         } else if (!target && part.point != AttachPoint::Root && request.targetId != 0) {

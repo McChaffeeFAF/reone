@@ -703,6 +703,81 @@ void Game::initConsole() {
             enableVideoEffect(*row);
         }
     });
+    // Presentation probe for upstream #356's scene support: frame effects and
+    // per-model looks. None of it reaches the simulation.
+    _console.registerCommand("sceneeffect",
+                             "sceneeffect speedblur <0|1> [ratio] | forcesight <0|1> | fade <id> <alpha> | hilite <id> <r g b>|off | "
+                             "sightstyle <id> grey|translucent|glow [r g b a] | lookat <id> <bone> <x y z>|off",
+                             [this](const ConsoleArgs &args) {
+        auto text = [&args](size_t index, const char *def) { auto arg = args[index]; return arg ? std::string(*arg) : std::string(def); };
+        auto what = text(1, "");
+        auto &graph = _services.scene.graphs.get(kSceneMain);
+        auto modelArg = [&](int index) -> scene::ModelSceneNode * {
+            auto id = args.get<int>(index);
+            auto object = id ? getObjectById(static_cast<uint32_t>(*id)) : nullptr;
+            auto node = object ? object->sceneNode() : nullptr;
+            if (!node || node->type() != scene::SceneNodeType::Model) {
+                throw std::runtime_error("no model for that object id");
+            }
+            return static_cast<scene::ModelSceneNode *>(node.get());
+        };
+        auto number = [&](int index, float def) { return args.get<float>(index).value_or(def); };
+        if (what == "speedblur") {
+            graph.setSpeedBlur(args.get<int>(2).value_or(0) != 0);
+            graph.setSpeedBlurRatio(number(3, 0.75f));
+        } else if (what == "forcesight") {
+            if (args.get<int>(2).value_or(0) != 0) {
+                scene::VideoEffect effect;
+                effect.forceSight = true;
+                graph.setVideoEffect(effect);
+            } else {
+                graph.setVideoEffect(std::nullopt);
+            }
+        } else if (what == "fade") {
+            modelArg(2)->setFadeAlpha(number(3, 1.0f));
+        } else if (what == "hilite") {
+            auto model = modelArg(2);
+            if (text(3, "off") == "off") {
+                model->setHiliteColor(std::nullopt);
+            } else {
+                model->setHiliteColor(glm::vec3(number(3, 0.0f), number(4, 0.0f), number(5, 0.0f)));
+            }
+        } else if (what == "sightstyle") {
+            auto model = modelArg(2);
+            auto style = text(3, "grey");
+            if (style == "glow") {
+                model->setForceSightStyle(scene::ModelSceneNode::ForceSightStyle::Glow,
+                                          glm::vec4(number(4, 1.0f), number(5, 0.2f), number(6, 0.2f), number(7, 0.6f)));
+            } else if (style == "translucent") {
+                model->setForceSightStyle(scene::ModelSceneNode::ForceSightStyle::Translucent);
+            } else {
+                model->setForceSightStyle(scene::ModelSceneNode::ForceSightStyle::Grey);
+            }
+        } else if (what == "lookat") {
+            auto model = modelArg(2);
+            // A K1 creature's head is a model of its own, at the head hook.
+            if (!model->getNodeByName(text(3, "")) && text(3, "off") != "off") {
+                if (auto head = model->getAttachment("headhook"); head && head->type() == scene::SceneNodeType::Model) {
+                    model = static_cast<scene::ModelSceneNode *>(head);
+                }
+            }
+            auto bone = text(3, "off");
+            if (bone == "off") {
+                model->endLookAt();
+                if (auto head = model->getAttachment("headhook"); head && head->type() == scene::SceneNodeType::Model) {
+                    static_cast<scene::ModelSceneNode *>(head)->endLookAt();
+                }
+            } else {
+                if (!model->isLookingAt() && !model->beginLookAt(bone, 60.0f, 30.0f)) {
+                    throw std::runtime_error("no such bone");
+                }
+                model->setLookAtPoint(glm::vec3(number(4, 0.0f), number(5, 0.0f), number(6, 0.0f)));
+            }
+        } else {
+            throw std::runtime_error("Usage: sceneeffect speedblur|forcesight|fade|hilite|sightstyle|lookat ...");
+        }
+        _console.printLine("sceneeffect " + what);
+    });
     registerConsoleCommand("cutsceneattack", "attack an object by id with a pre-determined animation and result", &Game::consoleCutsceneAttack);
     registerConsoleCommand("setability", "set ability value (strength, dexterity, etc.)", &Game::consoleSetAbility);
     registerConsoleCommand("setskill", "set skill value (computer use, repair, etc.)", &Game::consoleSetSkill);
@@ -4577,6 +4652,13 @@ void Game::updateVisualEffects(float dt) {
     }
     VisualEffectPresenter::Context ctx;
     ctx.graph = &_services.scene.graphs.get(kSceneMain);
+    // The swoop minigame's speed blur (SWMG_SetSpeedBlurEffect), laid over
+    // the frame by the render pipeline (upstream #356's frame effect).
+    bool speedBlur = _miniGame && _miniGame->speedBlurEnabled() && _miniGame->speedBlurRatio() > 0.0f;
+    ctx.graph->setSpeedBlur(speedBlur);
+    if (speedBlur) {
+        ctx.graph->setSpeedBlurRatio(_miniGame->speedBlurRatio());
+    }
     ctx.mixer = &_services.audio.mixer;
     ctx.modelOf = [this](uint32_t id) -> scene::ModelSceneNode * {
         auto object = getObjectById(id);
