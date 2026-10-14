@@ -932,11 +932,17 @@ bool Game::handle(const input::Event &rawEvent) {
             break;
         }
         case Screen::SwoopRace:
+            if (_coop && _coop->miniGameRemoteOwned()) {
+                return true; // a guest has the controls: the host's keys do nothing
+            }
             if (_swoopRace.handle(event)) {
                 return true;
             }
             break;
         case Screen::Turret:
+            if (_coop && _coop->miniGameRemoteOwned()) {
+                return true;
+            }
             if (_turret.handle(event)) {
                 return true;
             }
@@ -5078,6 +5084,10 @@ bool Game::startMiniGame() {
              % minigameTypeName(spec.type) % _miniGameModule % _miniGame->actors().size()
              % _miniGame->enemyCount() % _miniGame->obstacleCount()));
 
+    if (_coop) {
+        _coop->onMiniGameStarted(spec.type, _miniGameModule);
+    }
+
     // Creation scripts last: they may already use the view.
     _miniGame->start();
     return true;
@@ -5086,6 +5096,9 @@ bool Game::startMiniGame() {
 void Game::endMiniGame() {
     if (!_miniGame) {
         return;
+    }
+    if (_coop) {
+        _coop->onMiniGameEnded(*_miniGame);
     }
     info(str(boost::format("minigame: ended %s module=%s ticks=%llu scripts=%zu")
              % minigameTypeName(_miniGame->type()) % _miniGameModule
@@ -5116,6 +5129,10 @@ void Game::endMiniGame() {
 void Game::tickMiniGame(float dt) {
     if (!_miniGame) {
         return;
+    }
+    if (_coop && _coop->miniGameRemoteOwned()) {
+        // A guest steers it: its input replaces the host's before anything reads the seam.
+        _coop->applyMiniGameInput(_miniGameInput);
     }
     if (_swoopAutopilot) {
         applySwoopAutopilot();
