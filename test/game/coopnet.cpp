@@ -3718,3 +3718,160 @@ TEST_F(CoopFreeHostileTest, a_guest_cannot_use_another_guests_things_open_a_stor
     EXPECT_TRUE(bob->getItemByTag("bobs_item"));
     EXPECT_TRUE(_player->getItemByTag("hosts_item"));
 }
+
+namespace {
+
+// A command with every field drawn from what is worth trying: real object ids, someone else's, nothing,
+// the extremes of an integer, strings of every shape.
+net::Command randomCommand(std::mt19937 &random, uint32_t seq, uint32_t actor, const std::vector<uint32_t> &ids) {
+    auto pick = [&](size_t bound) { return static_cast<size_t>(random() % bound); };
+    auto anId = [&]() -> uint32_t {
+        switch (pick(5)) {
+        case 0:
+            return 0;
+        case 1:
+            return UINT32_MAX;
+        case 2:
+            return static_cast<uint32_t>(random());
+        default:
+            return ids[pick(ids.size())];
+        }
+    };
+    static const int32_t kInts[] {0, 1, -1, 2, 3, 7, 8, 9, 15, 30, 31, 99, 255, 256, 1000, -1000, 65535, 65536, INT32_MAX, INT32_MIN, INT32_MAX - 1, INT32_MIN + 1};
+    static const char *const kItems[] {"", "0", "1", "-1", "4", "999", "abc", "g_i_medeqpmnt01", "end_trask", "hostile_loot", "c2|a-1|s|f|p",
+                                       "c-9999|a-1|s|f|p", "||||", "c99|a99|s99|f99|p99", "99999999999999999999", " 12", "12 ", "0x10", "\xff\xfe"};
+    net::Command command;
+    command.seq = seq;
+    std::vector<net::CommandType> types;
+    for (int type = 0; type < 256; ++type) {
+        if (std::string(net::commandTypeName(static_cast<net::CommandType>(type))) != "unknown") {
+            types.push_back(static_cast<net::CommandType>(type));
+        }
+    }
+    command.type = types[pick(types.size())];
+    command.actor = pick(4) == 0 ? anId() : actor;
+    command.target = anId();
+    command.point = {pick(3) == 0 ? 1e5f : static_cast<float>(random() % 200) - 100.0f, pick(3) == 0 ? -1e5f : static_cast<float>(random() % 200) - 100.0f,
+                     pick(4) == 0 ? 99999.0f : 0.0f};
+    command.run = random() % 2 == 0;
+    command.param = pick(3) == 0 ? static_cast<int32_t>(anId()) : kInts[pick(sizeof(kInts) / sizeof(kInts[0]))];
+    command.item = pick(8) == 0 ? std::string(1 + pick(60), static_cast<char>('a' + pick(26))) : kItems[pick(sizeof(kItems) / sizeof(kItems[0]))];
+    return command;
+}
+
+} // namespace
+
+TEST_F(CoopHostileTest, thousands_of_random_commands_never_crash_the_host_and_a_refused_one_changes_nothing) {
+    bothJoinTheParty();
+    join(1, "Alice");
+    join(2, "Bob");
+    net::SlotRequest slot;
+    say(1, slot);
+    say(2, slot);
+    exchange();
+    tick();
+    auto alice = lastSlot(1);
+    ASSERT_TRUE(alice);
+    ASSERT_EQ(net::SlotStatus::Assigned, alice->status);
+
+    auto loot = _game->newItem();
+    loot->setTag("hostile_loot");
+    _sith->addItem(loot);
+    auto chest = _game->newPlaceable();
+    chest->setTag("end_chest");
+    chest->setHasInventory(true);
+    chest->setPosition(glm::vec3(4.0f, 4.0f, 0.0f));
+    chest->addItem(_game->newItem());
+    _area->add(chest);
+    std::vector<uint32_t> ids {alice->creatureId, _player->id(), _trask->id(), _mission->id(), _sith->id(), _farSith->id(), _door->id(), chest->id(), loot->id()};
+
+    std::mt19937 random(0xA11CE);
+    auto before = worldFingerprint(*_game, _area);
+    uint32_t seq = 10000;
+    int refused = 0;
+    int accepted = 0;
+    for (int round = 0; round < 1500; ++round) {
+        auto command = randomCommand(random, ++seq, alice->creatureId, ids);
+        // Orders that ask the session itself for something (pausing, readying, picking a slot) change the
+        // session's books, not the world; the world is what is compared.
+        say(1, command);
+        exchange();
+        tick();
+        tick();
+        tick();
+        const net::CommandResult *answer = nullptr;
+        auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
+        for (const auto &result : results) {
+            if (result.seq == seq) {
+                answer = &result;
+            }
+        }
+        ASSERT_NE(nullptr, answer) << "command " << seq << " (" << net::commandTypeName(command.type) << ") got no answer";
+        auto after = worldFingerprint(*_game, _area);
+        if (answer->accepted) {
+            ++accepted;
+            before = after;
+        } else {
+            ++refused;
+            ASSERT_EQ(before, after) << "a refused " << net::commandTypeName(command.type) << " (" << net::commandRejectName(answer->reason)
+                                     << ") changed the world; param " << command.param << " item '" << command.item << "'";
+        }
+        ASSERT_FALSE(_fake->wasClosedByHost(1)) << "a valid command ended the connection";
+    }
+    EXPECT_GT(refused, 500);
+    EXPECT_GT(accepted, 0) << "the generator should hit some real orders too";
+}
+
+TEST_F(CoopFreeHostileTest, random_commands_from_a_guest_never_crash_the_host_and_a_refused_one_changes_nothing) {
+    startFree(false);
+    joinFree(1, "Alice", "Alice");
+    tick();
+    auto status = clientStatus("Alice");
+    ASSERT_TRUE(status.contains("guest"));
+    uint32_t aliceId = static_cast<uint32_t>(status.at("guest").as_object().at("id").to_number<int64_t>());
+    ASSERT_NE(0u, aliceId);
+    auto hostsItem = _game->newItem();
+    hostsItem->setTag("hosts_item");
+    _player->addItem(hostsItem);
+    auto chest = _game->newPlaceable();
+    chest->setTag("end_chest");
+    chest->setHasInventory(true);
+    chest->addItem(_game->newItem());
+    _area->add(chest);
+    std::vector<uint32_t> ids {aliceId, _player->id(), _trask->id(), _sith->id(), _farSith->id(), _door->id(), chest->id(), hostsItem->id()};
+    auto credits = [&]() { return clientStatus("Alice").at("guest").as_object().at("credits").to_number<int64_t>(); };
+
+    std::mt19937 random(0xB0B);
+    auto before = worldFingerprint(*_game, _area);
+    int64_t money = credits();
+    uint32_t seq = 20000;
+    int refused = 0;
+    for (int round = 0; round < 1500; ++round) {
+        auto command = randomCommand(random, ++seq, aliceId, ids);
+        say(1, command);
+        exchange();
+        tick();
+        tick();
+        tick();
+        const net::CommandResult *answer = nullptr;
+        auto results = _fake->received<net::CommandResult>(1, net::MessageType::CommandResult);
+        for (const auto &result : results) {
+            if (result.seq == seq) {
+                answer = &result;
+            }
+        }
+        ASSERT_NE(nullptr, answer) << "command " << seq << " (" << net::commandTypeName(command.type) << ") got no answer";
+        auto after = worldFingerprint(*_game, _area);
+        if (answer->accepted) {
+            before = after;
+            money = credits();
+        } else {
+            ++refused;
+            ASSERT_EQ(before, after) << "a refused " << net::commandTypeName(command.type) << " (" << net::commandRejectName(answer->reason)
+                                     << ") changed the world; param " << command.param << " item '" << command.item << "'";
+            ASSERT_EQ(money, credits()) << "a refused " << net::commandTypeName(command.type) << " moved credits";
+        }
+        ASSERT_FALSE(_fake->wasClosedByHost(1)) << "a valid command ended the connection";
+    }
+    EXPECT_GT(refused, 500);
+}
