@@ -4791,8 +4791,38 @@ std::string Game::resolveTokens(const std::string &str, const std::map<int, std:
     return _stringTokens.resolve(str, customTokens, stringTokenSubject(), [&strings](int strRef) { return strings.getText(strRef); });
 }
 
+// Text between "{" and "}" is dropped; "{{" stands for "{" (upstream #356). A
+// string with no note is returned as it is. Talk-table text arrives already
+// without notes (Strings::getText); a dialogue's own text may still carry them.
+static std::string dropNotes(const std::string &text) {
+    if (text.find('{') == std::string::npos) {
+        return text;
+    }
+    std::string result;
+    size_t start = 0;
+    size_t i = 0;
+    while (i < text.size()) {
+        if (text[i] != '{') {
+            ++i;
+            continue;
+        }
+        if (i + 1 < text.size() && text[i + 1] == '{') {
+            result.append(text, start, i + 1 - start);
+            i += 2;
+            start = i;
+            continue;
+        }
+        result.append(text, start, i - start);
+        const size_t close = text.find('}', i + 1);
+        i = close == std::string::npos ? text.size() : close + 1;
+        start = i;
+    }
+    result.append(text, start, text.size() - start);
+    return result;
+}
+
 std::string Game::substituteCustomTokens(std::string str) const {
-    return resolveTokens(str, _customTokens);
+    return resolveTokens(dropNotes(str), _customTokens);
 }
 
 std::string Game::substituteCustomToken(std::string str, int token, std::string value) const {
