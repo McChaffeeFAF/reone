@@ -116,6 +116,9 @@ void Game::applyUserSettings(bool save) {
 
     _keymap.resetToDefaults();
     _keymap.applySettings(s);
+    _padBindings.resetToDefaults();
+    _padBindings.applySettings(s);
+    _padInput.setDeadZone(s.getFloat("pad.deadzone", 0.25f));
 
     if (save) {
         _userSettings.save();

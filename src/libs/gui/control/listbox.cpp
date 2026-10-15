@@ -211,6 +211,47 @@ bool ListBox::handleClick(int x, int y, int clicks) {
     return true;
 }
 
+bool ListBox::handlePadDirection(input::NavigateAction direction) {
+    if (!_itemsInteractive || _items.empty() || (direction != input::NavigateAction::Up && direction != input::NavigateAction::Down)) {
+        return false;
+    }
+    int count = static_cast<int>(_items.size());
+    int next = direction == input::NavigateAction::Down ? _selectedItemIndex + 1 : _selectedItemIndex - 1;
+    if (_selectedItemIndex < 0) {
+        next = direction == input::NavigateAction::Down ? 0 : count - 1;
+    }
+    if (next < 0 || next >= count) {
+        return false; // past the ends: focus moves on to the next control
+    }
+    _selectedItemIndex = next;
+    // Keep the row on screen.
+    int visible = std::max(1, _slotCount);
+    if (next < _itemOffset) {
+        setItemOffset(next);
+    } else if (next >= _itemOffset + visible) {
+        setItemOffset(next - visible + 1);
+    }
+    return true;
+}
+
+bool ListBox::handlePadAccept() {
+    if (!_itemsInteractive || _items.empty()) {
+        return false;
+    }
+    if (_selectedItemIndex < 0) {
+        _selectedItemIndex = std::min(_itemOffset, static_cast<int>(_items.size()) - 1);
+    }
+    int row = _selectedItemIndex - _itemOffset;
+    if (row < 0 || row >= visibleItemCount()) {
+        return false;
+    }
+    auto extent = visibleItemExtent(row);
+    int x = 0;
+    int y = 0;
+    extent.getCenter(x, y);
+    return handleClick(x, y, 1);
+}
+
 void ListBox::render(const glm::ivec2 &screenSize,
                      const glm::ivec2 &offset,
                      IRenderPass &pass) {
