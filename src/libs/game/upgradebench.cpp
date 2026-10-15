@@ -102,7 +102,7 @@ UpgradeCategory upgradeCategoryOf(const Item &item) {
     if (item.isLightsaber()) {
         return UpgradeCategory::Lightsaber;
     }
-    if (item.weaponType() == WeaponType::Ranged) {
+    if (item.isRanged()) {
         return UpgradeCategory::Ranged;
     }
     if (item.weaponType() == WeaponType::Melee) {

@@ -229,6 +229,7 @@ void Module::raisePlayerRest(const Object &creature) {
 }
 
 void Module::runOnClientEnterScript(const Object &entering) {
+    setLastEntered(entering.id());
     if (_info.onClientEnter.empty()) {
         return;
     }
@@ -239,6 +240,7 @@ void Module::runOnClientEnterScript(const Object &entering) {
 }
 
 void Module::runOnClientLeaveScript(const Object &exiting) {
+    setLastLeft(exiting.id());
     if (_info.onClientLeave.empty()) {
         return;
     }
