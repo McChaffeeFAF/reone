@@ -41,6 +41,8 @@ public:
         std::shared_ptr<graphics::Texture> iconTexture;
         std::shared_ptr<graphics::Texture> iconFrame;
         std::optional<glm::vec3> textColor;
+        /** A row drawn through a toggle-button prototype shows this state (upstream #356). */
+        std::optional<bool> on;
         bool invalid {false};
 
         std::vector<std::string> _textLines;
@@ -62,6 +64,8 @@ public:
     }
 
     void clearItems();
+    /** Change a row's on state without rebuilding the list. */
+    void setItemOn(int index, bool on) { _items.at(static_cast<size_t>(index)).on = on; }
     void addItem(Item &&item);
     void addTextLinesAsItems(const std::string &text);
 

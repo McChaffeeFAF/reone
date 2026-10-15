@@ -590,13 +590,16 @@ void Conversation::loadReplies() {
     }
 
     // If there is only one empty reply, pick it automatically when the current entry ends
-    _autoPickFirstReply = _replies.size() == 1ll && _replies.front()->text.empty();
+    // A sole reply whose text resolves to nothing is taken when the entry
+    // ends (upstream #356): a reply holding only a {note} still advances.
+    _autoPickFirstReply = _replies.size() == 1ll && _game.substituteCustomTokens(_replies.front()->text).empty();
 
     refreshReplies();
 }
 
 static std::string getReplyText(const Dialog::EntryReply &reply, int index, const Game &game) {
-    return str(boost::format("%d. %s") % (index + 1) % (reply.text.empty() ? "[empty]" : game.substituteCustomTokens(reply.text)));
+    std::string text(game.substituteCustomTokens(reply.text));
+    return str(boost::format("%d. %s") % (index + 1) % (text.empty() ? "[empty]" : text));
 }
 
 void Conversation::refreshReplies() {
@@ -819,7 +822,9 @@ void Conversation::showReplicaEntry(int entry, const std::vector<int> &replies, 
             _replies.push_back(&_dialog->getReply(index));
         }
     }
-    _autoPickFirstReply = _replies.size() == 1ll && _replies.front()->text.empty();
+    // A sole reply whose text resolves to nothing is taken when the entry
+    // ends (upstream #356): a reply holding only a {note} still advances.
+    _autoPickFirstReply = _replies.size() == 1ll && _game.substituteCustomTokens(_replies.front()->text).empty();
     refreshReplies();
     if (newEntry) {
         loadVoiceOver();

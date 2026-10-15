@@ -694,6 +694,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/twodautil.cpp
     ${GAME_SOURCE_DIR}/visualeffectpresenter.cpp
     ${GAME_SOURCE_DIR}/visualeffects.cpp
+    ${GAME_SOURCE_DIR}/combattables.cpp
     ${GAME_SOURCE_DIR}/coopcommand.cpp
     ${GAME_SOURCE_DIR}/coopflow.cpp
     ${GAME_SOURCE_DIR}/coopflows.cpp
