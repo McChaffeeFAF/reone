@@ -70,6 +70,7 @@ enum class KeyAction {
     CancelCombat,
     ClearOneAction,
     Stealth,
+    SwitchWeapons,
     GameMenu,
     Count
 };

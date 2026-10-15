@@ -33,6 +33,8 @@
 #include "reone/game/di/services.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/game.h"
+#include "reone/game/messagelog.h"
+#include "reone/game/party.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
@@ -632,6 +634,10 @@ void Conversation::pickReply(int index) {
     auto generation = _generation;
     debug("Pick reply " + std::to_string(index), LogChannel::Conversation);
     const Dialog::EntryReply &reply = *_replies[index];
+    if (!reply.text.empty()) {
+        auto pc = _game.party().player();
+        _game.messageLog().addDialog(pc ? pc->name() : std::string(), _game.substituteCustomTokens(reply.text));
+    }
 
     applyStatusSummaryEntries(reply);
     applyNodeFade(reply);
