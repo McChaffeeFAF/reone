@@ -135,6 +135,11 @@ void Equipment::onGUILoaded() {
     // _controls.btnCharRight->setVisible(false);
     if (!isTSL()) {
         addK1WeaponSetToggle();
+    } else if (_controls.BTN_SWAPWEAPONS) {
+        // K2's "Swap Weapons" on equip_p was styled but never wired.
+        _controls.BTN_SWAPWEAPONS->setOnClick([this]() {
+            swapWeaponSetsFromScreen();
+        });
     }
     _controls.LB_DESC->setVisible(false);
     _controls.LB_DESC->setProtoMatchContent(true);
@@ -330,6 +335,14 @@ void Equipment::addK1WeaponSetToggle() {
     _gui->addControlToFront(icon, IGUI::ControlCoordinates::Authored);
     _k1WeaponSetIcon = std::move(icon);
     refreshK1WeaponSetToggle();
+}
+
+void Equipment::swapWeaponSetsFromScreen() {
+    // The owner swaps (InGameMenu: the leader's sets); the screen then shows
+    // what is in hand now.
+    if (_onSwapWeapons && _onSwapWeapons()) {
+        updateEquipment();
+    }
 }
 
 void Equipment::refreshK1WeaponSetToggle() {

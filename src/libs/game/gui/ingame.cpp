@@ -21,6 +21,8 @@
 #include <algorithm>
 #include <array>
 
+#include "reone/game/action/switchweapons.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/d20/classes.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
@@ -58,6 +60,22 @@ void InGameMenu::loadEquipment() {
     _equip = std::make_shared<Equipment>(_gameId, _game.options().graphics,
         _presentation, _services.resource.strings, newEquipmentMenuBacking(_game, _services),
         [this]() { _game.openInGame(); });
+    _equip->setOnSwapWeapons([this]() {
+        // equip_p's Swap Weapons. Out of combat the swap is what the switch
+        // action does on its first step, done now so the screen shows it; in
+        // combat it queues, as the HUD's swap does; a co-op client asks the
+        // host with the HUD's request.
+        auto leader = _game.party().getLeader();
+        if (!leader || leader->isDead() || _game.isConversationActive()) {
+            return false;
+        }
+        auto *coop = _game.coop();
+        if ((coop && coop->isClient()) || leader->isInCombat()) {
+            requestWeaponSwitch(_game, *leader);
+            return false;
+        }
+        return leader->swapWeaponSets();
+    });
     _equip->init();
     _host->registerScreen(InGameMenuTab::Equipment, _equip);
 }

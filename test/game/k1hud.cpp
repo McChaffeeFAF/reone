@@ -36,7 +36,14 @@
 #include "reone/game/d20/spell.h"
 #include "reone/game/difficultyoptions.h"
 #include "reone/game/effect/stunned.h"
+#include "reone/game/d20/attributes.h"
+#include "reone/game/d20/feat.h"
+#include "reone/game/gui/ingame/abilities.h"
+#include "reone/game/gui/ingame/character.h"
 #include "reone/game/gui/ingame/equip.h"
+#include "reone/game/gui/ingame/journal.h"
+#include "reone/game/gui/ingame/messages.h"
+#include "reone/game/messagelog.h"
 #include "reone/game/keymap.h"
 #include "reone/gui/control/togglebutton.h"
 #include "reone/game/game.h"
@@ -570,6 +577,118 @@ TEST(K1HUDPass2, weapon_swap_key_defaults_to_h_and_is_free) {
     ASSERT_TRUE(action);
     EXPECT_EQ(KeyAction::SwitchWeapons, *action);
     EXPECT_EQ(std::string("SwitchWeaps"), keyActionInfo(KeyAction::SwitchWeapons).name);
+}
+
+// Pass 2 follow-up: screens missing on both sides
+
+TEST(K1HUDScreens, abilities_powers_and_feats_tabs_list_the_leaders_own) {
+    NiceMock<MockSpells> spells;
+    NiceMock<MockFeats> feats;
+    auto speed = makeSpell(static_cast<SpellType>(8), kForcePowerUserType, 0x1808, false);
+    speed->name = "Burst of Speed";
+    auto affect = makeSpell(static_cast<SpellType>(6), kForcePowerUserType, 0, false);
+    affect->name = "Affect Mind";
+    auto grenade = makeSpell(static_cast<SpellType>(100), 2, 0x10, true); // an item ability
+    grenade->name = "Frag Grenade";
+    ON_CALL(spells, get(_)).WillByDefault([&](SpellType type) -> std::shared_ptr<Spell> {
+        switch (static_cast<int>(type)) {
+        case 8: return speed;
+        case 6: return affect;
+        case 100: return grenade;
+        default: return nullptr;
+        }
+    });
+    auto power = std::make_shared<Feat>();
+    power->name = "Power Attack";
+    power->description = "A strong blow.";
+    auto hidden = std::make_shared<Feat>(); // no name: never listed
+    ON_CALL(feats, get(_)).WillByDefault([&](FeatType type) -> std::shared_ptr<Feat> {
+        return static_cast<int>(type) == 28 ? power : (static_cast<int>(type) == 29 ? hidden : nullptr);
+    });
+
+    CreatureAttributes attributes;
+    attributes.addSpell(static_cast<SpellType>(8));
+    attributes.addSpell(static_cast<SpellType>(6));
+    attributes.addSpell(static_cast<SpellType>(100));
+    attributes.addFeat(static_cast<FeatType>(28));
+    attributes.addFeat(static_cast<FeatType>(29));
+
+    auto powers = AbilitiesMenu::entriesFor(AbilitiesMenu::Tab::Powers, attributes, spells, feats);
+    ASSERT_EQ(2u, powers.size()) << "Force powers only, conversation powers included";
+    EXPECT_EQ("p6", powers[0].tag);
+    EXPECT_EQ("Affect Mind", powers[0].name);
+    EXPECT_EQ("p8", powers[1].tag);
+    auto featRows = AbilitiesMenu::entriesFor(AbilitiesMenu::Tab::Feats, attributes, spells, feats);
+    ASSERT_EQ(1u, featRows.size());
+    EXPECT_EQ("f28", featRows[0].tag);
+    EXPECT_EQ("A strong blow.", featRows[0].description);
+    EXPECT_TRUE(AbilitiesMenu::entriesFor(AbilitiesMenu::Tab::Skills, attributes, spells, feats).empty());
+}
+
+TEST(K1HUDScreens, message_log_keeps_dialog_and_splits_feedback) {
+    MessageLog log;
+    log.addDialog("Trask Ulgo", "We have to get to the bridge!");
+    log.addDialog("Harness", "Let's go.");
+    log.addDialog("", "(A door opens.)");
+    log.addDialog("Nobody", ""); // empty lines are not logged
+    log.addDialog("Nobody", " \n");
+    log.add(MessageLog::kFeedbackMessageType, MessageLog::Style::Combat, "Sith Soldier attacks Harness: hit");
+    log.add(MessageLog::kFeedbackMessageType, MessageLog::Style::Normal, "You have failed to unlock it.");
+    ASSERT_EQ(5u, log.entries().size());
+    EXPECT_EQ("Trask Ulgo: We have to get to the bridge!", log.entries()[0].text);
+    EXPECT_EQ("(A door opens.)", log.entries()[2].text);
+
+    auto split = MessagesMenu::split(log.entries());
+    EXPECT_EQ(3u, split.dialog.size());
+    EXPECT_EQ(2u, split.feedback.size()) << "K1's feedback page lists combat too";
+    ASSERT_EQ(1u, split.combat.size());
+    EXPECT_EQ(MessageLog::Style::Combat, split.combat[0]->style);
+    ASSERT_EQ(1u, split.general.size());
+    EXPECT_EQ("You have failed to unlock it.", split.general[0]->text);
+}
+
+TEST(K1HUDScreens, journal_sorts_and_splits_active_from_completed) {
+    using Row = JournalMenu::Row;
+    using Filter = JournalMenu::Filter;
+    std::vector<Row> rows {
+        {"q_b", "Bravo", 2, 3, 0, false},
+        {"q_a", "alpha", 1, 5, 1, false},
+        {"q_c", "Charlie", 0, 3, 2, false},
+        {"q_done", "Done", 0, 1, 3, true}};
+    auto tags = [](const std::vector<Row> &sorted) {
+        std::vector<std::string> result;
+        for (const auto &row : sorted) {
+            result.push_back(row.plotId);
+        }
+        return result;
+    };
+    EXPECT_EQ((std::vector<std::string> {"q_b", "q_a", "q_c"}), tags(JournalMenu::arrange(rows, Filter::Time, false)));
+    EXPECT_EQ((std::vector<std::string> {"q_a", "q_b", "q_c"}), tags(JournalMenu::arrange(rows, Filter::Name, false)));
+    EXPECT_EQ((std::vector<std::string> {"q_c", "q_a", "q_b"}), tags(JournalMenu::arrange(rows, Filter::Priority, false)));
+    // Planet ties keep the order received.
+    EXPECT_EQ((std::vector<std::string> {"q_b", "q_c", "q_a"}), tags(JournalMenu::arrange(rows, Filter::Planet, false)));
+    EXPECT_EQ((std::vector<std::string> {"q_done"}), tags(JournalMenu::arrange(rows, Filter::Time, true)));
+
+    // K1's BTN_SORT cycles back to the start.
+    Filter filter = Filter::Time;
+    for (Filter expected : {Filter::Name, Filter::Priority, Filter::Planet, Filter::Time}) {
+        filter = JournalMenu::nextK1Sort(filter);
+        EXPECT_EQ(expected, filter);
+    }
+}
+
+TEST(K1HUDScreens, character_scripts_button_cycles_the_party_ai_style) {
+    EXPECT_EQ(1, CharacterMenu::nextPartyAIStyle(0));
+    EXPECT_EQ(2, CharacterMenu::nextPartyAIStyle(1));
+    EXPECT_EQ(0, CharacterMenu::nextPartyAIStyle(2));
+    EXPECT_EQ(0, CharacterMenu::nextPartyAIStyle(7)) << "an unknown style resets";
+    EXPECT_EQ(1096, CharacterMenu::partyAIStyleStrRef(0));
+    EXPECT_EQ(1097, CharacterMenu::partyAIStyleStrRef(1));
+    EXPECT_EQ(1098, CharacterMenu::partyAIStyleStrRef(2));
+    // character_p: the added button sits on the footer row, clear of Exit.
+    auto extent = CharacterMenu::k2ScriptsButtonExtent();
+    EXPECT_FALSE(overlaps(extent, Control::Extent(75, 516, 120, 28)));
+    EXPECT_LE(extent.left + extent.width, 800);
 }
 
 // Difficulty
