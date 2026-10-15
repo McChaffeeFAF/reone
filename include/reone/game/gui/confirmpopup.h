@@ -90,6 +90,18 @@ private:
     int _iconSize {0};
     int _iconPadding {0};
 
+    // Authored extents of what moves when a long message needs more room
+    // (the panel is sized for about two lines), and the growth applied now.
+    gui::Control::Extent _baseOk;
+    gui::Control::Extent _baseCancel;
+    gui::Control::Extent _baseThird;
+    gui::Control::Extent _baseFourth;
+    gui::Control::Extent _baseMessageList;
+    int _growth {0};
+
+    void applyGrowth(int growth);
+    int growthForMessageLines(size_t lines) const;
+
     void preload(gui::IGUI &gui) override;
     void onGUILoaded() override;
     void createThirdButton(int bottomInset);

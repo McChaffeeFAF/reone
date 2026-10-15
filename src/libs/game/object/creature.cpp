@@ -324,7 +324,8 @@ static void getSituationalAttackBonuses(
 
     auto targetWeapon = target.getEquippedItem(InventorySlots::rightWeapon);
     if (targetWeapon && targetWeapon->isRanged()) {
-        meleeOnRangedBonus = kSituationalAttackBonus;
+        meleeOnRangedBonus = k2feats::meleeOnRangedAttackBonus(
+            [&attacker](FeatType feat) { return attacker.hasEffectiveFeat(feat); });
     }
 }
 
