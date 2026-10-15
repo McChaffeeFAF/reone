@@ -42,6 +42,7 @@
 #include <boost/algorithm/string.hpp>
 #include <boost/format.hpp>
 
+#include "reone/game/equipmentoperation.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
@@ -748,8 +749,15 @@ void Game::consoleEquipSlot(const ConsoleArgs &args) {
     if (!found) {
         throw std::runtime_error("equipslot: no unequipped item " + parsed.positional[0]);
     }
-    // The same action the equipment screen issues.
-    actor->addAction(newAction<EquipItemAction>(found, slot, true));
+    // What the equipment screen does: the change applies at once, whatever
+    // the creature is doing. A queued ActionEquipItem waited behind the
+    // creature's actions, so a companion still holding an attack (Canderous
+    // at Davik's hangar) never put the suit on, though equipslot said ok.
+    auto outcome = applyEquipmentFromHolder(*this, *actor, found, slot);
+    if (outcome == EquipmentOperationOutcome::Rejected || outcome == EquipmentOperationOutcome::Failed) {
+        throw std::runtime_error("equipslot: " + found->tag() + " cannot go in slot " + std::to_string(slot) +
+                                 " on " + actor->tag());
+    }
     _console.printLine("equipslot " + found->tag() + "@" + std::to_string(slot) + " by " + actor->tag());
 }
 
