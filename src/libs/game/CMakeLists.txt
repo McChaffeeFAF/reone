@@ -246,6 +246,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/onhit.h
     ${GAME_INCLUDE_DIR}/traps.h
     ${GAME_INCLUDE_DIR}/guestbench.h
+    ${GAME_INCLUDE_DIR}/guestbenchscreen.h
     ${GAME_INCLUDE_DIR}/upgradebench.h
     ${GAME_INCLUDE_DIR}/gui/conversation.h
     ${GAME_INCLUDE_DIR}/gui/dialog.h
@@ -595,6 +596,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/onhit.cpp
     ${GAME_SOURCE_DIR}/traps.cpp
     ${GAME_SOURCE_DIR}/guestbench.cpp
+    ${GAME_SOURCE_DIR}/guestbenchscreen.cpp
     ${GAME_SOURCE_DIR}/upgradebench.cpp
     ${GAME_SOURCE_DIR}/gui/conversation.cpp
     ${GAME_SOURCE_DIR}/gui/dialog.cpp

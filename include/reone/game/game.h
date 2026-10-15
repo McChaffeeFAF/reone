@@ -538,6 +538,12 @@ public:
     void requestUpgradeScreen(const std::shared_ptr<Item> &item);
     void openUpgradeScreen(const std::shared_ptr<Item> &item);
     void closeUpgradeScreen();
+    /**
+     * Co-op guest: show the workbench or lab the host sent (CoopSession::benchScreen), or
+     * redraw it when a new view arrives. closeGuestBench takes it down without a request.
+     */
+    void showGuestBench();
+    void closeGuestBench();
     UpgradeGUI *upgradeGUI() { return _upgrade.get(); }
     /** Apply the bench's staged slots, as the Assemble button does. */
     bool assembleUpgrades();

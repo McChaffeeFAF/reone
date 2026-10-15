@@ -3333,6 +3333,14 @@ TEST_F(CoopNetTest, workbench_and_lab_placeables_are_bench_uses_where_other_scre
     ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, use, _trask->id(), targets));
     executeCoopCommand(*_game, use, targets);
     EXPECT_TRUE(_trask->actions().empty()) << "the session carries a bench use out, not executeCoopCommand";
+
+    // K1's Taris workbench also has a conversation (its script talks once, then opens the
+    // screen): it is still a bench use for a guest, not the host's conversation.
+    auto talking = makeUsable("wb_talks", "bench_wb", 5.0f);
+    talking->setConversation("wb_dialog");
+    use.target = talking->id();
+    EXPECT_EQ(net::CommandReject::None, validateCoopCommand(*_game, use, _trask->id(), targets));
+    EXPECT_EQ(CoopUse::Bench, targets.use);
 }
 
 namespace {

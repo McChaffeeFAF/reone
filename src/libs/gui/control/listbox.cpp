@@ -352,6 +352,62 @@ void ListBox::setExtentHeight(int height) {
     updateItemSlots();
 }
 
+Control::Extent ListBox::rebasedProtoExtent(const Extent &donorList, const Extent &donorProto, const Extent &list) {
+    return Extent(list.left + (donorProto.left - donorList.left),
+                  list.top + (donorProto.top - donorList.top),
+                  std::max(0, donorProto.width - (donorList.width - list.width)),
+                  donorProto.height);
+}
+
+void ListBox::relocate(Extent target) {
+    Extent old = _extent;
+    int dx = target.left - old.left;
+    int dy = target.top - old.top;
+    if (_protoItem) {
+        auto proto = _protoItem->extent();
+        proto.left += dx;
+        proto.top += dy;
+        proto.width = std::max(0, proto.width + (target.width - old.width));
+        _protoItem->setExtent(proto);
+        _protoItem->updateTransform();
+    }
+    if (_scrollBar) {
+        auto bar = _scrollBar->extent();
+        bar.left += dx + (bar.left > old.left + old.width / 2 ? target.width - old.width : 0);
+        bar.top = bar.top - old.top + target.top;
+        bar.height = std::max(0, bar.height + (target.height - old.height));
+        _scrollBar->setExtent(bar);
+        _scrollBar->updateTransform();
+    }
+    setExtent(target);
+    updateTransform();
+}
+
+bool ListBox::adoptProtoItem(const ListBox &donor) {
+    const Control *source = donor.protoItemOrNull();
+    if (_protoItem || !source) {
+        return false;
+    }
+    std::shared_ptr<Control> proto = _gui.newControl(source->controlType(), source->tag());
+    if (!proto) {
+        return false;
+    }
+    proto->setExtent(rebasedProtoExtent(donor.extent(), source->extent(), extent()));
+    proto->setPadding(source->padding());
+    if (const Border *border = source->borderOrNull()) {
+        proto->setBorder(*border);
+    }
+    if (const Border *hilight = source->hilightOrNull()) {
+        proto->setHilight(*hilight);
+    }
+    proto->setText(source->text());
+    proto->updateTextLines();
+    proto->updateTransform();
+    _protoItem = std::move(proto);
+    updateItemSlots();
+    return true;
+}
+
 void ListBox::changeProtoItemType(ControlType type) {
     // TODO: debug CTD
     return;

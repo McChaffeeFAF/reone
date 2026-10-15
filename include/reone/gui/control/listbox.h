@@ -76,6 +76,20 @@ public:
 
     void changeProtoItemType(ControlType type);
 
+    /**
+     * A list authored without a proto item (K1's upgrade.gui LB_DESC) draws no rows: borrow
+     * another list's, at the same offset inside this list and as much narrower as this list is.
+     * False when this list has a proto item already or the donor has none.
+     */
+    bool adoptProtoItem(const ListBox &donor);
+    /**
+     * Move and resize the list with its rows: the proto item keeps its offset from the list's
+     * top-left, and the scroll bar its side, spanning the new height.
+     */
+    void relocate(Extent extent);
+    /** Where a donor list's proto item lands in `list` (adoptProtoItem). */
+    static Extent rebasedProtoExtent(const Extent &donorList, const Extent &donorProto, const Extent &list);
+
     void setSelected(bool selected) override;
     void setExtent(Extent extent) override;
     void setExtentHeight(int height) override;

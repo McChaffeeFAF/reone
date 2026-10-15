@@ -2981,6 +2981,7 @@ json::object CoopSession::statusJson() const {
                 auto record = _guests.find(client.name);
                 guest["id"] = client.guestId;
                 guest["store"] = client.storeOpen;
+                guest["bench"] = client.benchOpen;
                 if (record != _guests.end()) {
                     guest["name"] = record->second.name;
                     guest["xp"] = record->second.xp;
@@ -2993,6 +2994,21 @@ json::object CoopSession::statusJson() const {
                     guest["level"] = creature->attributes().getAggregateLevel();
                     guest["inParty"] = _game.party().isMember(*creature);
                     guest["puppet"] = creature->isPuppet();
+                    // Items carrying upgrades (template@bits), from the bag and the equipment.
+                    json::array upgraded;
+                    auto addUpgraded = [&upgraded](const std::shared_ptr<Item> &item) {
+                        if (item && item->upgrades()) {
+                            upgraded.push_back(json::value(item->blueprintResRef() + "@" + std::to_string(item->upgrades())));
+                        }
+                    };
+                    for (const auto &item : creature->items()) {
+                        addUpgraded(item);
+                    }
+                    for (const auto &[slot, item] : creature->equipment()) {
+                        addUpgraded(item);
+                    }
+                    guest["upgraded"] = std::move(upgraded);
+                    guest["carried"] = creature->items().size();
                 }
                 entry["guest"] = std::move(guest);
             }

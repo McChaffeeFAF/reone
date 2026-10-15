@@ -139,6 +139,8 @@ public:
     int id() const { return _id; }
     int padding() const { return _padding; }
     Border &border() const { return *_border; }
+    const Border *borderOrNull() const { return _border.get(); }
+    const Border *hilightOrNull() const { return _hilight.get(); }
     const Extent &authoredExtent() const { return _authoredExtent; }
     void setAuthoredExtent(Extent extent) { _authoredExtent = std::move(extent); }
 

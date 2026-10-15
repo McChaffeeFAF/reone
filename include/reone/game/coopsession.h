@@ -22,6 +22,7 @@
 #include "cooploot.h"
 #include "coopflow.h"
 #include "coopidmap.h"
+#include "guestbenchscreen.h"
 #include "visualeffectpresenter.h"
 
 namespace reone {
@@ -329,6 +330,12 @@ public:
     bool clientBenchCraft(const std::string &resref, int material);
     bool clientBenchBreak(uint32_t itemId);
     bool clientBenchClose();
+    /** Client: the bench screen's model (the view, its stand-in items, the last rejection). */
+    GuestBenchScreen &benchScreen() { return _benchScreen; }
+    /** Client: the local holder of the bench's stand-in items, or null. */
+    std::shared_ptr<Object> benchHolder() const;
+    /** Client: send one of the bench screen's requests. False when no bench is open. */
+    bool clientBenchRequest(const BenchRequest &request);
     /** Where this player's guest character file lives. */
     std::filesystem::path guestPath() const;
 
@@ -589,6 +596,8 @@ private:
     net::StoreView _storeView;
     net::BenchView _benchView;
     std::shared_ptr<Object> _localStore;
+    GuestBenchScreen _benchScreen;
+    std::shared_ptr<Object> _benchHolder; // a local store shell holding the bench's stand-ins
     std::map<uint32_t, uint32_t> _storeLocal; // local store item id -> host item id
     uint64_t _guestSaves {0};
     std::vector<net::GuestRosterEntry> _roster;  // client: from the host
