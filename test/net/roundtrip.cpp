@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <vector>
 
 #include "reone/net/protocol.h"
 
@@ -276,7 +277,10 @@ TEST(NetRoundTrip, snapshot_ack) {
 }
 
 TEST(NetRoundTrip, every_command_type_with_extreme_values) {
-    for (int type = static_cast<int>(CommandType::MoveTo); type <= static_cast<int>(CommandType::MiniGameQuit); ++type) {
+    for (int type = 0; type < 256; ++type) {
+        if (std::string(commandTypeName(static_cast<CommandType>(type))) == "unknown") {
+            continue; // not a type the protocol names
+        }
         Command c;
         c.seq = UINT32_MAX;
         c.type = static_cast<CommandType>(type);
@@ -370,7 +374,10 @@ TEST(NetRoundTrip, non_finite_floats_are_rejected_wherever_they_appear) {
 }
 
 TEST(NetRoundTrip, command_result_for_every_reason) {
-    for (int reason = 0; reason <= static_cast<int>(CommandReject::MiniGameBusy); ++reason) {
+    for (int reason = 0; reason < 256; ++reason) {
+        if (std::string(commandRejectName(static_cast<CommandReject>(reason))) == "unknown") {
+            continue;
+        }
         CommandResult r;
         r.seq = UINT32_MAX;
         r.accepted = reason == 0;
@@ -780,4 +787,97 @@ TEST(NetRoundTrip, minigame_state_refuses_what_the_host_would_never_send) {
     refused("too many sounds", [](MiniGameState &s) { s.sounds.resize(kMaxMiniGameSounds + 1, "mgs_beep"); });
     refused("a zero rotation", [](MiniGameState &s) { s.actors[0].rotation = {0.0f, 0.0f, 0.0f, 0.0f}; });
     refused("a rotation that is not one", [](MiniGameState &s) { s.actors[0].rotation = {0.5f, 0.0f, 0.0f, 0.5f}; });
+}
+
+// The protocol accepts exactly the enum values it names: a byte the host's code never sends is a
+// malformed message, and every value it does name round-trips. Scanning all 256 bytes means a value
+// added to an enum is covered without anyone touching this test.
+
+TEST(NetCoverage, a_command_type_decodes_exactly_when_the_protocol_names_it) {
+    int named = 0;
+    for (int type = 0; type < 256; ++type) {
+        Command c;
+        c.seq = 1;
+        c.type = static_cast<CommandType>(type);
+        Command out;
+        bool known = std::string(commandTypeName(c.type)) != "unknown";
+        EXPECT_EQ(known, decode(encode(c), out)) << "command type " << type;
+        named += known ? 1 : 0;
+    }
+    EXPECT_GE(named, 28) << "the protocol names more command types than that";
+}
+
+TEST(NetCoverage, a_refusal_decodes_exactly_when_the_protocol_names_it) {
+    int named = 0;
+    for (int reason = 0; reason < 256; ++reason) {
+        CommandResult r;
+        r.seq = 1;
+        r.reason = static_cast<CommandReject>(reason);
+        r.accepted = reason == 0;
+        CommandResult out;
+        bool known = std::string(commandRejectName(r.reason)) != "unknown";
+        EXPECT_EQ(known, decode(encode(r), out)) << "reject " << reason;
+        named += known ? 1 : 0;
+    }
+    EXPECT_GE(named, 38);
+}
+
+TEST(NetCoverage, a_join_refusal_and_a_slot_status_decode_exactly_when_named) {
+    for (int value = 0; value < 256; ++value) {
+        Reject reject;
+        reject.reason = static_cast<RejectReason>(value);
+        Reject rejectOut;
+        EXPECT_EQ(std::string(rejectReasonName(reject.reason)) != "unknown", decode(encode(reject), rejectOut)) << "reject reason " << value;
+        SlotAssign slot;
+        slot.status = static_cast<SlotStatus>(value);
+        slot.creatureId = 5;
+        SlotAssign slotOut;
+        EXPECT_EQ(std::string(slotStatusName(slot.status)) != "unknown", decode(encode(slot), slotOut)) << "slot status " << value;
+    }
+}
+
+TEST(NetCoverage, notice_offer_event_and_ready_values_decode_only_in_their_ranges) {
+    for (int value = 0; value < 256; ++value) {
+        Notice notice {static_cast<NoticeKind>(value), "x"};
+        Notice noticeOut;
+        EXPECT_EQ(value <= 5, decode(encode(notice), noticeOut)) << "notice kind " << value;
+
+        Offer offer {static_cast<OfferKind>(value), 8, "Merchant", 0};
+        Offer offerOut;
+        EXPECT_EQ(value >= 1 && value <= 3, decode(encode(offer), offerOut)) << "offer kind " << value;
+
+        EventBatch batch;
+        batch.tick = 1;
+        NetEvent event;
+        event.kind = static_cast<EventKind>(value);
+        event.handle = 1;
+        batch.events.push_back(event);
+        EventBatch batchOut;
+        EXPECT_EQ(value >= 1 && value <= 3, decode(encode(batch), batchOut)) << "event kind " << value;
+
+        ReadyCheck check;
+        check.id = 1;
+        check.state = static_cast<ReadyState>(value);
+        ReadyCheck checkOut;
+        EXPECT_EQ(value <= 3, decode(encode(check), checkOut)) << "ready state " << value;
+        check.state = ReadyState::Active;
+        check.players.push_back({"Guest", static_cast<ReadyAnswer>(value), false});
+        EXPECT_EQ(value <= 2, decode(encode(check), checkOut)) << "ready answer " << value;
+    }
+}
+
+TEST(NetCoverage, a_message_type_byte_is_a_message_exactly_when_the_protocol_names_it) {
+    // Every named type is a host message, a client message or both, and nothing unnamed is either.
+    int named = 0;
+    for (int value = 0; value < 256; ++value) {
+        std::vector<uint8_t> bytes {static_cast<uint8_t>(value)};
+        auto type = peekType(bytes);
+        if (!type) {
+            continue;
+        }
+        ++named;
+        EXPECT_NE(std::string("unknown"), messageTypeName(*type)) << "type " << value;
+        EXPECT_TRUE(isHostMessage(*type) || isClientMessage(*type)) << messageTypeName(*type) << " goes nowhere";
+    }
+    EXPECT_GE(named, 23);
 }
