@@ -176,6 +176,9 @@ std::string loadScreenImage(const resource::TwoDA *loadscreens, const std::strin
 /** loadscreenhints.2da gameplayhint of a row, or -1. */
 int loadScreenHint(const resource::TwoDA &hints, int row);
 
+/** A tutorial string with its key-binding tokens ("<ActionLeft>") replaced by this engine's keys. */
+std::string tutorialKeyText(std::string text);
+
 class Game : boost::noncopyable {
 public:
     enum class Screen {
@@ -463,6 +466,9 @@ public:
     void endMiniGame();
 
     MiniGameSession *miniGame() { return _miniGame.get(); }
+
+    /** A co-op client's minigame: drawn from the host's MiniGameState, never simulated here. */
+    bool miniGameReplica() const { return _miniGame && _miniGameReplica; }
     const MiniGameSession *miniGame() const { return _miniGame.get(); }
 
     /**
@@ -689,7 +695,8 @@ public:
     const std::string &ambientResRef() const { return _ambientResRef; }
 
     /**
-     * ShowTutorialWindow: pop tutorial.2da row `window`, once per game.
+     * ShowTutorialWindow: pop tutorial window `window` (a TUTORIAL_WINDOW_* constant,
+     * which names a tutorial.2da row by its label), once per game.
      * Returns true when the window was shown by this call.
      */
     bool showTutorialWindow(int window);
@@ -1272,6 +1279,7 @@ private:
 
     DeveloperOverlay _developerOverlay;
     std::shared_ptr<graphics::Font> _developerFont;
+    std::shared_ptr<graphics::Font> _resultFont;
 
     // Minigame runtime. The session is the simulation; _miniGameHost runs its
     // scripts and forwards presentation calls to the swoop or turret view.
@@ -1281,6 +1289,7 @@ private:
     MiniGameInput _miniGameInput;
     bool _swoopAutopilot {false};
     bool _turretAutopilot {false};
+    bool _miniGameReplica {false};
     bool _instantDoorTransitions {false};
     std::string _miniGameModule;
 
@@ -1656,6 +1665,13 @@ private:
     // One minigame tick: autopilot, presentation inputs, the session step and
     // the minigame objects' own action queues (DelayCommand).
     void tickMiniGame(float dt);
+    void tickMiniGameReplica(float dt);
+
+public:
+    /** A co-op host: a sound the running minigame played, for the guests (they run no script). */
+    void recordMiniGameSound(const std::string &resRef);
+
+private:
     void applySwoopAutopilot();
     void applyTurretAutopilot();
 
@@ -1714,6 +1730,7 @@ private:
     void renderDeveloperTriggerOverlay(const glm::mat4 &projection, const glm::mat4 &view);
     void renderDeveloperActorLabels(const glm::mat4 &projection, const glm::mat4 &view);
     void renderDeveloperWatchedValues();
+    void renderMiniGameResult();
     void renderDeveloperText(const std::string &text, const glm::vec3 &position, const glm::vec3 &color, graphics::TextGravity gravity = graphics::TextGravity::LeftTop);
     void renderDeveloperPanel(const std::vector<std::string> &lines, glm::vec2 position, glm::vec3 color);
     void renderDeveloperRect(glm::vec2 position, glm::vec2 size, glm::vec4 color);

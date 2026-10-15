@@ -3500,3 +3500,225 @@ TEST_F(CoopStandInSessionTest, a_story_mode_guest_uses_a_workbench_with_the_part
     EXPECT_EQ(7u, _game->party().persistedState().itemComponent) << "refusals spend nothing";
     EXPECT_EQ(net::CommandReject::None, run(net::CommandType::BenchClose, placeable->id(), 0, ""));
 }
+
+// Guest minigames
+
+namespace {
+
+class QuietMiniGameHost : public IMiniGameHost {
+public:
+    void runScript(const std::string &, uint32_t) override {}
+    void playMiniGameAnimation(const MiniGameActor &, const std::string &, bool, bool, bool) override {}
+    void onMiniGameActorDied(const MiniGameActor &) override {}
+};
+
+MinigameSpec guestRaceSpec(MinigameType type) {
+    MinigameSpec spec;
+    spec.type = type;
+    spec.movementPerSec = 100.0f;
+    spec.lateralAccel = 300.0f;
+    spec.player.models = {{"v_superbike", true}};
+    spec.player.hitPoints = 100;
+    spec.player.maxHitPoints = 100;
+    spec.player.sphereRadius = 3.0f;
+    return spec;
+}
+
+// guestCommand() (above, with the workbench tests) sends one command from the guest's end.
+
+
+// Raw MiniGameControl bytes carry the reader's checks; this sends one the way a client does.
+void sendControl(RawClient &client, uint32_t seq, float steer, bool fire = false) {
+    net::MiniGameControl control;
+    control.seq = seq;
+    control.steer = steer;
+    control.fire = fire;
+    client.send(control);
+}
+
+} // namespace
+
+TEST_F(CoopFreeSessionTest, a_guest_starts_a_race_drives_it_and_the_story_is_left_alone) {
+    // An NPC whose conversation starts a race module.
+    auto racer = addCreature("tar_racer", glm::vec3(1.0f, 1.0f, 0.0f), Faction::Friendly1);
+    racer->setConversation("race_dlg");
+    auto dialog = std::make_shared<Dialog>();
+    dialog->startEntries.push_back(dialogLink(0));
+    dialog->entries.resize(1);
+    dialog->entries[0].script = "a_startrace";
+    EXPECT_CALL(_engine.resourceModule().dialogs(), get("race_dlg")).WillRepeatedly(Return(dialog));
+    auto program = std::make_shared<script::ScriptProgram>("a_startrace");
+    program->add(script::Instruction::newCONSTS("tar_m03mg"));
+    program->add(script::Instruction::newACTION(_game->routines().getIndexByName("StartNewModule"), 8));
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("a_startrace")).WillRepeatedly(Return(program));
+
+    auto record = sampleGuest();
+    record.credits = 40;
+    join(record);
+    tick();
+    uint32_t id = guestId();
+    ASSERT_NE(0u, id);
+    auto run = [&](net::CommandType type, uint32_t target, int32_t param) {
+        return guestCommand(*_session, _client, id, type, target, param, "", [this]() {
+            tick();
+            tick();
+            tick();
+        });
+    };
+
+    // Using the NPC gets a prompt; the answer starts the race module on the host.
+    _client.inbox.clear();
+    EXPECT_EQ(net::CommandReject::None, run(net::CommandType::UseObject, racer->id(), 0));
+    auto offers = _client.take<net::Offer>(net::MessageType::Offer);
+    ASSERT_FALSE(offers.empty());
+    EXPECT_EQ(net::OfferKind::MiniGame, offers.back().kind);
+    _game->setGlobalBoolean("TAR_RACE_WON", false);
+    _game->party().giveGold(1000);
+    EXPECT_EQ(net::CommandReject::None, run(net::CommandType::OfferAnswer, racer->id(), 1));
+    EXPECT_EQ("tar_m03mg", TestGameModule::scheduledTransition(*_game).first);
+
+    // The module loads: the game tells the session, which gives the guest the controls.
+    _session->onMiniGameStarted(MinigameType::SwoopRace, "tar_m03mg");
+    EXPECT_TRUE(_session->miniGameRemoteOwned());
+    EXPECT_EQ("Alice", _session->miniGame().owner());
+    EXPECT_TRUE(_session->miniGame().sandboxed());
+    auto states = _client.take<net::MiniGameState>(net::MessageType::MiniGameState);
+    (void)states;
+
+    QuietMiniGameHost host;
+    MiniGameSession simulation(host);
+    simulation.load(guestRaceSpec(MinigameType::SwoopRace), MiniGameTrack(), {}, {});
+    simulation.setObjectId(0, 77);
+
+    // Its input arrives as messages and lands in the seam on the host's tick.
+    sendControl(_client, 1, 0.5f, true);
+    _session->pollNetwork();
+    MiniGameInput input;
+    _session->applyMiniGameInput(input);
+    EXPECT_FLOAT_EQ(0.5f, input.steer);
+    EXPECT_TRUE(input.fire);
+    sendControl(_client, 1, -1.0f); // a replay of the same number is ignored
+    _session->pollNetwork();
+    _session->applyMiniGameInput(input);
+    EXPECT_FLOAT_EQ(0.5f, input.steer);
+
+    // The minigame's scripts change the story while it runs.
+    _game->setGlobalBoolean("TAR_RACE_WON", true);
+    _game->party().giveGold(5000);
+
+    _client.inbox.clear();
+    TestGameModule::advanceTick(*_game);
+    _session->onMiniGameEnded(simulation);
+    EXPECT_FALSE(_session->miniGameRemoteOwned());
+    EXPECT_FALSE(_game->getGlobalBoolean("TAR_RACE_WON")) << "a guest's race does not win the story's race";
+    EXPECT_EQ(1000, _game->party().gold()) << "and does not pay the party";
+    auto final = _client.take<net::MiniGameState>(net::MessageType::MiniGameState);
+    EXPECT_TRUE(final.empty()) << "the transport delivers on the next poll";
+    exchange();
+    final = _client.take<net::MiniGameState>(net::MessageType::MiniGameState);
+    ASSERT_FALSE(final.empty());
+    EXPECT_FALSE(final.back().active);
+    EXPECT_TRUE(final.back().finished);
+    EXPECT_EQ(100, final.back().prize);
+    auto status = _session->statusJson();
+    EXPECT_EQ(140, status.at("clients").as_array()[0].as_object().at("guest").as_object().at("credits").to_number<int64_t>())
+        << "Free Mode pays the guest's own credits";
+}
+
+TEST_F(CoopFreeSessionTest, minigames_run_one_at_a_time_and_the_owner_can_let_go) {
+    auto racer = addCreature("tar_racer", glm::vec3(1.0f, 1.0f, 0.0f), Faction::Friendly1);
+    racer->setConversation("race_dlg");
+    auto dialog = std::make_shared<Dialog>();
+    dialog->startEntries.push_back(dialogLink(0));
+    dialog->entries.resize(1);
+    dialog->entries[0].script = "a_startrace";
+    EXPECT_CALL(_engine.resourceModule().dialogs(), get("race_dlg")).WillRepeatedly(Return(dialog));
+    auto program = std::make_shared<script::ScriptProgram>("a_startrace");
+    program->add(script::Instruction::newCONSTS("tar_m03mg"));
+    program->add(script::Instruction::newACTION(_game->routines().getIndexByName("StartNewModule"), 8));
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("a_startrace")).WillRepeatedly(Return(program));
+    join(sampleGuest());
+    tick();
+    uint32_t id = guestId();
+    ASSERT_NE(0u, id);
+    auto run = [&](net::CommandType type, uint32_t target, int32_t param) {
+        return guestCommand(*_session, _client, id, type, target, param, "", [this]() {
+            tick();
+            tick();
+            tick();
+        });
+    };
+    QuietMiniGameHost host;
+    MiniGameSession simulation(host);
+    simulation.load(guestRaceSpec(MinigameType::SwoopRace), MiniGameTrack(), {}, {});
+    simulation.setObjectId(0, 79);
+
+    // The host is in a minigame of its own: a guest's request has to wait.
+    EXPECT_EQ(net::CommandReject::None, run(net::CommandType::UseObject, racer->id(), 0));
+    _session->onMiniGameStarted(MinigameType::SwoopRace, "tar_m03mg");
+    EXPECT_FALSE(_session->miniGameRemoteOwned());
+    EXPECT_EQ(net::CommandReject::MiniGameBusy, run(net::CommandType::OfferAnswer, racer->id(), 1)) << "one minigame at a time";
+    EXPECT_EQ(net::CommandReject::NoOffer, run(net::CommandType::OfferAnswer, racer->id(), 1)) << "the prompt is spent";
+    _session->onMiniGameEnded(simulation);
+    EXPECT_FALSE(_session->miniGame().running());
+
+    // With the host free, the answer schedules the race once.
+    EXPECT_EQ(net::CommandReject::None, run(net::CommandType::UseObject, racer->id(), 0));
+    EXPECT_EQ(net::CommandReject::None, run(net::CommandType::OfferAnswer, racer->id(), 1));
+    EXPECT_EQ("tar_m03mg", TestGameModule::scheduledTransition(*_game).first);
+
+    // Not the owner of anything yet: letting go is refused.
+    EXPECT_EQ(net::CommandReject::NotYourMiniGame, run(net::CommandType::MiniGameQuit, 0, 0));
+    _session->onMiniGameStarted(MinigameType::SwoopRace, "tar_m03mg");
+    ASSERT_TRUE(_session->miniGameRemoteOwned());
+    EXPECT_EQ(net::CommandReject::None, run(net::CommandType::MiniGameQuit, 0, 0));
+    EXPECT_FALSE(_session->miniGameRemoteOwned()) << "the controls are the host's again";
+    EXPECT_EQ(net::CommandReject::NotYourMiniGame, run(net::CommandType::MiniGameQuit, 0, 0));
+}
+
+TEST_F(CoopFreeSessionTest, a_turret_the_host_hands_over_is_steered_by_the_guest_and_pays_nothing) {
+    join(sampleGuest());
+    tick();
+    ASSERT_NE(0u, guestId());
+    EXPECT_FALSE(_session->handMiniGame(1, true)) << "nothing is running";
+    _session->onMiniGameStarted(MinigameType::Turret, "m12ab");
+    EXPECT_TRUE(_session->miniGame().running());
+    EXPECT_FALSE(_session->miniGameRemoteOwned()) << "the host plays its own turret until it hands it over";
+    EXPECT_FALSE(_session->handMiniGame(99, true)) << "no such player";
+
+    uint32_t clientId = 0;
+    auto status = _session->statusJson();
+    for (const auto &client : status.at("clients").as_array()) {
+        clientId = static_cast<uint32_t>(client.as_object().at("id").to_number<int64_t>());
+    }
+    ASSERT_NE(0u, clientId);
+    EXPECT_TRUE(_session->handMiniGame(clientId, true));
+    EXPECT_TRUE(_session->miniGameRemoteOwned());
+    EXPECT_FALSE(_session->miniGame().sandboxed()) << "the host's own story minigame keeps its effects";
+
+    net::MiniGameControl aim;
+    aim.seq = 1;
+    aim.pitchRate = 1.0f;
+    aim.yawDelta = 12.0f;
+    aim.fire = true;
+    _client.send(aim);
+    _session->pollNetwork();
+    MiniGameInput input;
+    _session->applyMiniGameInput(input);
+    EXPECT_FLOAT_EQ(1.0f, input.pitchRate);
+    EXPECT_FLOAT_EQ(12.0f, input.yawDelta);
+    EXPECT_TRUE(input.fire);
+
+    QuietMiniGameHost host;
+    MiniGameSession simulation(host);
+    simulation.load(guestRaceSpec(MinigameType::Turret), MiniGameTrack(), {}, {});
+    simulation.setObjectId(0, 78);
+    _session->onMiniGameEnded(simulation);
+    exchange();
+    auto final = _client.take<net::MiniGameState>(net::MessageType::MiniGameState);
+    ASSERT_FALSE(final.empty());
+    EXPECT_EQ(0, final.back().prize);
+    EXPECT_EQ(net::MiniGameKind::Turret, final.back().kind);
+
+    EXPECT_TRUE(_session->handMiniGame(0, false) == false) << "taking back what is not running";
+}

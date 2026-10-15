@@ -61,6 +61,7 @@
 #include "reone/game/gui/ingame.h"
 #include "reone/game/gui/ingame/options.h"
 #include "reone/game/upgradebench.h"
+#include "reone/game/coopsession.h"
 #include "reone/resource/provider/2das.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
@@ -2000,6 +2001,13 @@ void Game::consoleMiniGameState(const ConsoleArgs &args) {
                            % _miniGameInput.steer % static_cast<int>(_miniGameInput.fire)
                            % static_cast<int>(_swoopAutopilot) % static_cast<int>(_turretAutopilot)
                            % globals % turret);
+    // A co-op client draws the host's minigame: say so, with the playback's state.
+    line.pop_back();
+    line += str(boost::format(",\"replica\":%d") % static_cast<int>(_miniGameReplica));
+    if (_coop) {
+        line += ",\"coop\":" + boost::json::serialize(_coop->miniGameJson());
+    }
+    line += "}";
     _console.printLine(line);
     info(line);
 }
