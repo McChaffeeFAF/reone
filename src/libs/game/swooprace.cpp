@@ -19,6 +19,7 @@
 
 #include "reone/audio/di/services.h"
 #include "reone/audio/mixer.h"
+#include "reone/audio/source.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object/camera/firstperson.h"
@@ -121,6 +122,12 @@ bool SwoopRace::start(MiniGameSession &session,
 
     _steerLeft = _steerRight = _fireKey = _fireButton = false;
     _active = true;
+    if (const auto *player = session.player(); player && !player->sounds.engine.empty()) {
+        if (auto clip = _services.resource.audioClips.get(player->sounds.engine)) {
+            _engineSound = _services.audio.mixer.play(std::move(clip), AudioType::Sound, 1.0f, true);
+            _engineSoundResRef = player->sounds.engine;
+        }
+    }
     float nearClip = spec.nearClip > 0.0f ? spec.nearClip : kDefaultClipPlaneNear;
     float farClip = spec.farClip > 0.0f ? spec.farClip : kDefaultClipPlaneFar;
     setCameraProjection(spec.cameraViewAngle > 0.0f ? spec.cameraViewAngle : kDefaultCameraFovDegrees, nearClip, farClip);
@@ -154,6 +161,11 @@ void SwoopRace::stop() {
     }
     _actors.clear();
     _animator.clear();
+    if (_engineSound) {
+        _engineSound->stop();
+        _engineSound.reset();
+    }
+    _engineSoundResRef.clear();
     _cameraHook = nullptr;
     _camera = nullptr;
     _session = nullptr;
@@ -204,6 +216,16 @@ void SwoopRace::update(float dt) {
     _animator.update(dt);
     placeActors();
     updateCamera();
+    if (_engineSound) {
+        // Idle to full throttle: a low hum rising with the bike's speed, at the volume the
+        // scripts set for the engine (SWMG_SetSoundVolume, sound 1).
+        const auto *player = _session->player();
+        // A co-op guest's session never hears the scripts' gear limits: the top gear's 420.
+        float top = _session->maxSpeed() > 0.0f ? _session->maxSpeed() : 420.0f;
+        float ratio = glm::clamp(_session->playerSpeed() / top, 0.0f, 1.0f);
+        _engineSound->setPitch(0.7f + 0.8f * ratio);
+        _engineSound->setGain(player ? glm::clamp(player->soundVolume[1] / 127.0f, 0.0f, 1.0f) : 1.0f);
+    }
 }
 
 void SwoopRace::updateCamera() {

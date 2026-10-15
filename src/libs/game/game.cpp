@@ -6375,24 +6375,54 @@ void Game::showMessageBox(const std::string &text) {
     }
 }
 
+std::string tutorialKeyText(std::string text) {
+    // The tutorial strings name keys by binding ("<ActionLeft>", "<MGActionRight>"),
+    // which the retail game fills in from its key map. These are this engine's keys:
+    // movement on W/A/S/D, and the minigames steer with A/D (or the arrows).
+    static const std::pair<const char *, const char *> kKeys[] = {
+        {"<ActionUp>", "W"}, {"<ActionDown>", "S"}, {"<ActionLeft>", "A"}, {"<ActionRight>", "D"},
+        {"<MGActionUp>", "W"}, {"<MGActionDown>", "S"}, {"<MGActionLeft>", "A"}, {"<MGActionRight>", "D"}};
+    for (const auto &[token, key] : kKeys) {
+        boost::replace_all(text, token, key);
+    }
+    return text;
+}
+
 bool Game::showTutorialWindow(int window) {
     if (!_tutorialWindowsEnabled || window < 0 || wasTutorialWindowShown(window)) {
         return false;
     }
     std::shared_ptr<TwoDA> table(_services.resource.twoDas.get("tutorial"));
-    if (!table || window >= table->getRowCount()) {
+    if (!table) {
         return false;
     }
-    int strref = table->getInt(window, "message0", -1);
+    // nWindow is a TUTORIAL_WINDOW_* constant of nwscript.nss, not a row: the
+    // constants name rows of tutorial.2da by label (the swoop race's 0 is the
+    // Start_Swoop_Race row, 9). Any other number is taken as a row.
+    int row = window;
+    static const char *kWindowLabels[] = {"Start_Swoop_Race", "Return_To_Base", "Movement_Keys"};
+    if (window < static_cast<int>(std::size(kWindowLabels))) {
+        row = -1;
+        for (int r = 0; r < table->getRowCount(); ++r) {
+            if (boost::iequals(table->getString(r, "label"), kWindowLabels[window])) {
+                row = r;
+                break;
+            }
+        }
+    }
+    if (row < 0 || row >= table->getRowCount()) {
+        return false;
+    }
+    int strref = table->getInt(row, "message0", -1);
     if (strref < 0) {
         return false;
     }
-    std::string text(_services.resource.strings.getText(strref));
+    std::string text(tutorialKeyText(_services.resource.strings.getText(strref)));
     if (text.empty()) {
         return false;
     }
     _tutorialWindowsShown.insert(window);
-    info(str(boost::format("Tutorial window %d: %s") % window % table->getString(window, "label")));
+    info(str(boost::format("Tutorial window %d: %s") % window % table->getString(row, "label")));
     if (!_confirmPopup) {
         _confirmPopup = tryLoadGUI<ConfirmPopup>();
     }

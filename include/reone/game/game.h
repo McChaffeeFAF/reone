@@ -176,6 +176,9 @@ std::string loadScreenImage(const resource::TwoDA *loadscreens, const std::strin
 /** loadscreenhints.2da gameplayhint of a row, or -1. */
 int loadScreenHint(const resource::TwoDA &hints, int row);
 
+/** A tutorial string with its key-binding tokens ("<ActionLeft>") replaced by this engine's keys. */
+std::string tutorialKeyText(std::string text);
+
 class Game : boost::noncopyable {
 public:
     enum class Screen {
@@ -686,7 +689,8 @@ public:
     const std::string &ambientResRef() const { return _ambientResRef; }
 
     /**
-     * ShowTutorialWindow: pop tutorial.2da row `window`, once per game.
+     * ShowTutorialWindow: pop tutorial window `window` (a TUTORIAL_WINDOW_* constant,
+     * which names a tutorial.2da row by its label), once per game.
      * Returns true when the window was shown by this call.
      */
     bool showTutorialWindow(int window);

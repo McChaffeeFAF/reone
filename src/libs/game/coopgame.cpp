@@ -601,7 +601,7 @@ void Game::initCoopConsole() {
             recent += (recent.empty() ? "\"" : ",\"") + name + "\"";
         }
         std::string described = _swoopRace.describeAnimation(args.size() > 1 ? std::string(*args[1]) : std::string());
-        _console.printLine("{\"recent\":[" + recent + "],\"animation\":" + described + "}");
+        _console.printLine("{\"recent\":[" + recent + "],\"engineSound\":\"" + _swoopRace.engineSound() + "\",\"animation\":" + described + "}");
     });
     _console.registerCommand("coopmg", "co-op: the running minigame's co-op side (owner, inputs, the client's playback) as JSON", [this](const ConsoleArgs &) {
         if (!_coop) {

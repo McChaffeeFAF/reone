@@ -27,6 +27,12 @@
 
 namespace reone {
 
+namespace audio {
+
+class AudioSource;
+
+}
+
 namespace graphics {
 
 class ModelNode;
@@ -120,6 +126,16 @@ private:
     scene::SceneNode *_cameraHook {nullptr};
     MiniGameAnimator _animator;
     std::deque<std::string> _recentAnimations;
+    // The bike's engine loop (the player's Sounds.Engine), pitched with its speed. Every
+    // view plays its own, the host's and a co-op guest's alike, from the session's speed.
+    std::shared_ptr<audio::AudioSource> _engineSound;
+    std::string _engineSoundResRef;
+
+public:
+    /** The engine loop playing, "" when none (diagnostics). */
+    const std::string &engineSound() const { return _engineSoundResRef; }
+
+private:
 
     bool _steerLeft {false};
     bool _steerRight {false};

@@ -114,4 +114,7 @@ JSON on either end: owner, inputs used, the client's playback clock and buffer, 
 
 - No command-line switch for the host options above.
 - Sounds are played flat (not placed in the world), as the host's minigame plays them.
+- The bike's engine loop (the player's `Sounds.Engine`) is played by each view itself, pitched with the
+  speed, so a guest hears it without forwarding; the Taris track's area names none, so there is
+  none to hear there (its wind and other sounds come from the scripts and are forwarded).
 - A guest who joins mid-minigame misses the animations played before it joined.
