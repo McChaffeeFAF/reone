@@ -405,6 +405,12 @@ public:
      */
     void prepareReplica(float dt, bool firing);
 
+    /**
+     * On a co-op client: the aim (degrees, X pitch, Y yaw) the keyboard rates in \p input give
+     * over \p dt, as the host's turret integrates them, for drawing the owner's aim ahead.
+     */
+    glm::vec2 replicaRateStep(const MiniGameInput &input, float dt);
+
     bool handle(const input::Event &event);
 
     bool isActive() const { return _active; }

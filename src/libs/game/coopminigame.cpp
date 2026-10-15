@@ -364,11 +364,13 @@ std::vector<size_t> applyMiniGameState(MiniGameSession &session, const net::Mini
     return died;
 }
 
-void MiniGameAimPrediction::sent(const net::MiniGameControl &control) {
-    if (control.pitchDelta == 0.0f && control.yawDelta == 0.0f) {
+void MiniGameAimPrediction::sent(const net::MiniGameControl &control, float ratePitch, float rateYaw) {
+    float pitch = control.pitchDelta + (std::isfinite(ratePitch) ? ratePitch : 0.0f);
+    float yaw = control.yawDelta + (std::isfinite(rateYaw) ? rateYaw : 0.0f);
+    if (pitch == 0.0f && yaw == 0.0f) {
         return;
     }
-    _sent.push_back({control.seq, control.pitchDelta, control.yawDelta});
+    _sent.push_back({control.seq, pitch, yaw});
     // Two seconds of inputs nobody acknowledged: the host is not using them.
     while (_sent.size() > 60) {
         _sent.pop_front();

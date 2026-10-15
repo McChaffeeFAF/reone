@@ -727,8 +727,12 @@ TEST(NetRoundTrip, minigame_state_at_its_limits_and_final) {
     for (size_t i = 0; i < kMaxMiniGameAnimations; ++i) {
         s.animations.push_back({static_cast<uint16_t>(kMaxMiniGameActors - 1 - i), std::string(32, 'a' + i % 26), static_cast<uint8_t>(i % 16)});
     }
+    for (size_t i = 0; i < kMaxMiniGameSounds; ++i) {
+        s.sounds.push_back(i % 2 == 0 ? std::string(kResRefMax) : "mgs_beep");
+    }
     expectRoundTrip(s, "full minigame state");
     s.animations.clear();
+    s.sounds.clear();
     s.active = false;
     s.finished = true;
     s.quit = true;
@@ -771,6 +775,9 @@ TEST(NetRoundTrip, minigame_state_refuses_what_the_host_would_never_send) {
     refused("an animation name too long", [](MiniGameState &s) { s.animations.push_back({0, std::string(33, 'n'), 0}); });
     refused("unknown animation flags", [](MiniGameState &s) { s.animations.push_back({0, "gear1", 16}); });
     refused("too many animations", [](MiniGameState &s) { s.animations.resize(kMaxMiniGameAnimations + 1, {0, "gear1", 0}); });
+    refused("an empty sound", [](MiniGameState &s) { s.sounds.push_back(""); });
+    refused("a sound name too long", [](MiniGameState &s) { s.sounds.push_back(std::string(17, 's')); });
+    refused("too many sounds", [](MiniGameState &s) { s.sounds.resize(kMaxMiniGameSounds + 1, "mgs_beep"); });
     refused("a zero rotation", [](MiniGameState &s) { s.actors[0].rotation = {0.0f, 0.0f, 0.0f, 0.0f}; });
     refused("a rotation that is not one", [](MiniGameState &s) { s.actors[0].rotation = {0.5f, 0.0f, 0.0f, 0.5f}; });
 }

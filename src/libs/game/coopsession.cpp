@@ -1929,6 +1929,9 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
                 // Free Mode: character generation first; the host's module
                 // loads once this player's character exists.
                 _moduleHeld = true;
+            } else if (_miniGameResultHold > 0.0f) {
+                // A minigame just ended here: its result stays up a moment first (clientTick).
+                _moduleHeldForResult = true;
             } else {
                 clientEnterModule();
             }
@@ -2104,7 +2107,10 @@ void CoopSession::clientEnterModule() {
     // The host's snapshot history starts over with every ModuleInfo.
     _recon.clear();
     _buffer.clear();
-    _eventQueue.clear();
+    // Events of this visit may have arrived already (the load waited on a minigame's result).
+    _eventQueue.erase(std::remove_if(_eventQueue.begin(), _eventQueue.end(),
+                                     [this](const EventBatch &batch) { return batch.generation != _module.generation; }),
+                      _eventQueue.end());
     if (_moduleLoaded && _loadedGeneration == _module.generation && _game.module() && _game.module()->name() == _module.module) {
         // Back after a drop, in the same module visit: keep the world. The
         // host's first snapshot is full and is applied as a delta against
@@ -2264,6 +2270,13 @@ void CoopSession::clientReceiveSnapshot(const Snapshot &snapshot) {
 }
 
 void CoopSession::clientTick(float dt) {
+    if (_miniGameResultHold > 0.0f) {
+        _miniGameResultHold -= std::max(0.0f, dt);
+        if (_miniGameResultHold <= 0.0f && _moduleHeldForResult) {
+            _moduleHeldForResult = false;
+            clientEnterModule();
+        }
+    }
     clientSteer(dt);
     if (!isClient()) {
         return;

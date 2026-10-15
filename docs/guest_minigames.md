@@ -77,19 +77,33 @@ the session is never stepped. Instead, once a tick (`Game::tickMiniGameReplica`)
   one-shot (mouse) aim it has sent that the host had not used when that state was captured (the
   state's `controlSeq` says which input the host has used; `MiniGameAimPrediction`). Without it the
   aim would lag the mouse by the playback delay plus the trip to the host. Keyboard aim rates are not
-  predicted. The harness turret autopilot on a client also leads the fighters by the playback delay.
+  predicted the same way: the client runs the turret's own rate integrator on the keys it sends
+  (`Turret::replicaRateStep`) and adds the angle each unused input gives. The harness turret
+  autopilot on a client also leads the fighters by the playback delay.
+- **Sounds.** What the host's minigame plays goes out with the next state (at most 16 per state):
+  the scripts' `PlaySound` (countdown, boost, penalty), actors' death sounds, and the bolts' hit
+  sounds the host's turret plays. The client plays them; the shots and enemy guns its own view
+  draws make their own sounds. There was no sound event in the co-op stream to reuse (VFX and
+  projectiles only), so these ride on `MiniGameState`.
 - **Input.** The guest's keys and mouse (and the harness autopilots `swoopauto`/`turretauto`, which
   steer from what is drawn) write the local input seam as on the host; the owner's client sends it as
   a `MiniGameControl` every tick (`CoopSession::clientMiniGameInput`), one-shot aim deltas once.
   A player who only watches sends nothing. Escape lets go (`MiniGameQuit`).
 - **The end.** The final state (`active` false) shows everyone a result line
   (`miniGameResultText`): the race time and prize, or how many fighters the turret destroyed; the
-  owner also gets the host's notice. The host's scripts then leave the module and every client follows.
+  owner also gets the host's notice. The client keeps the finished minigame on screen for 2.5 s
+  with the line drawn over it (over the race's own closing fade to black), holding the module the
+  host has already moved on to (`_moduleHeldForResult`); events of that visit that arrive meanwhile
+  are kept. Then it follows the host.
+
+A guest can also start a race itself in Free Mode: using the Taris race announcer (whose
+conversation runs `k_ptar_swooprun`) offers *Race*; answering it sends the host to `tar_m03mg` with
+the guest driving, the story put back afterwards and the prize paid to the guest's own credits.
 
 For this the state carries, per actor, its track frame as a rotation (four 16-bit fractions; a
 decoder refuses one that is not of unit length), the player's `firing` flag, the owner's newest used
 input (`controlSeq`) and the animations played since the last state (actor index, name of at most
-32 characters, flags: looping, queue, overlay, remove).
+32 characters, flags: looping, queue, overlay, remove) and the sounds played since the last state.
 
 Harness: `coophandmg <client id> [1|0]` (host hands over / takes back), `coopmg` (the co-op side as
 JSON on either end: owner, inputs used, the client's playback clock and buffer, the result line),
@@ -99,8 +113,5 @@ JSON on either end: owner, inputs used, the client's playback clock and buffer, 
 ## Not done
 
 - No command-line switch for the host options above.
-- The result line shows as a notice; the host's scripts leave the module in the same tick the run
-  ends, so the guest sees it on the next module's screen rather than over the minigame.
-- Sounds the host's scripts play (`playMiniGameSound`) are not forwarded; the guest hears the shots
-  and fighter guns its own view draws.
+- Sounds are played flat (not placed in the world), as the host's minigame plays them.
 - A guest who joins mid-minigame misses the animations played before it joined.

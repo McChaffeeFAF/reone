@@ -34,6 +34,9 @@ namespace game {
 /** Inputs older than this many ticks (half a second) stop counting: a stalled player lets go of the controls. */
 constexpr uint64_t kMiniGameInputHoldTicks = 15;
 
+/** A co-op client keeps a finished minigame and its result on screen this long before following the host. */
+constexpr float kMiniGameResultHoldSeconds = 2.5f;
+
 /** The host sends the running minigame about ten times a second (every third tick at 30 ticks a second). */
 constexpr int kMiniGameStateEveryTicks = 3;
 
@@ -209,8 +212,8 @@ std::vector<size_t> applyMiniGameState(MiniGameSession &session, const net::Mini
 class MiniGameAimPrediction {
 public:
     void reset() { _sent.clear(); }
-    /** A control just sent. */
-    void sent(const net::MiniGameControl &control);
+    /** A control just sent, and the keyboard aim (degrees) it gives the host's turret this tick. */
+    void sent(const net::MiniGameControl &control, float ratePitch = 0.0f, float rateYaw = 0.0f);
     /** Move \p state's aim (offset X pitch, Z yaw, degrees) by what the host had not used when it was captured. */
     void apply(net::MiniGameState &state) const;
     /** The host has used everything up to \p seq. */

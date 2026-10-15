@@ -252,6 +252,22 @@ void CoopSession::clientPredictMiniGame(MiniGameState &sample) {
     _miniGameAim.apply(sample);
 }
 
+void CoopSession::onMiniGameSound(const std::string &resRef) {
+    if (!isHost() || !_miniGame.running() || resRef.empty() || resRef.size() > 16 || _miniGameSounds.size() >= kMaxMiniGameSounds) {
+        return;
+    }
+    _miniGameSounds.push_back(resRef);
+}
+
+std::vector<std::string> CoopSession::takeMiniGameSounds() {
+    std::vector<std::string> out;
+    out.swap(_miniGameSounds);
+    if (isClient()) {
+        _miniGameSoundsHeard += out.size();
+    }
+    return out;
+}
+
 std::vector<MiniGameAnimation> CoopSession::takeMiniGameAnimations() {
     std::vector<MiniGameAnimation> out;
     out.swap(_miniGameAnimations);
@@ -274,6 +290,7 @@ void CoopSession::hostBroadcastMiniGame() {
     }
     auto state = captureMiniGameState(*session, _miniGame.module(), _miniGame.owner(), &_game.miniGameInput());
     state.animations = takeMiniGameAnimations();
+    state.sounds = takeMiniGameSounds();
     state.controlSeq = _miniGame.remoteOwned() ? _miniGame.lastSeq() : 0;
     hostSendMiniGame(state);
 }
@@ -287,6 +304,7 @@ void CoopSession::onMiniGameEnded(const MiniGameSession &session) {
     auto state = captureMiniGameState(session, _miniGame.module(), outcome.owner);
     state.active = false;
     state.animations = takeMiniGameAnimations();
+    state.sounds = takeMiniGameSounds();
     state.finished = outcome.finished;
     state.quit = outcome.quit;
     state.prize = outcome.prize;
@@ -327,7 +345,13 @@ void CoopSession::clientHandleMiniGameState(const MiniGameState &state) {
     if (state.active && !wasActive) {
         _miniGameResult.clear();
         _miniGameAnimations.clear();
+        _miniGameSounds.clear();
         _miniGameAim.reset();
+    }
+    for (const auto &sound : state.sounds) {
+        if (_miniGameSounds.size() < 4 * kMaxMiniGameSounds) {
+            _miniGameSounds.push_back(sound);
+        }
     }
     // Played once the minigame is drawn here (its module may still be loading).
     for (const auto &animation : state.animations) {
@@ -342,6 +366,11 @@ void CoopSession::clientHandleMiniGameState(const MiniGameState &state) {
         // The end, for everyone watching: the time or the run, and the prize.
         _miniGameResult = miniGameResultText(state, own);
         showNotice(NoticeKind::Info, _miniGameResult);
+        if (_game.miniGameReplica()) {
+            // The race (or the turret) stays on screen with its result a moment before the
+            // module the host moves on to is loaded.
+            _miniGameResultHold = kMiniGameResultHoldSeconds;
+        }
         info("Co-op: " + _miniGameResult);
     }
 }
@@ -350,14 +379,14 @@ bool CoopSession::clientOwnsMiniGame() const {
     return isClient() && _miniGameState.active && !_miniGameState.owner.empty() && _miniGameState.owner == _config.playerName;
 }
 
-void CoopSession::clientMiniGameInput(MiniGameInput &input) {
+void CoopSession::clientMiniGameInput(MiniGameInput &input, glm::vec2 rateStep) {
     if (!clientOwnsMiniGame()) {
         return;
     }
     auto control = miniGameControlFrom(input);
     if (clientSendMiniGameControl(control)) {
         control.seq = _miniGameControlSeq; // as sent
-        _miniGameAim.sent(control);
+        _miniGameAim.sent(control, rateStep.x, rateStep.y);
         ++_miniGameControlsSent;
         // A one-shot aim is used by exactly one host tick: it has been sent.
         input.pitchDelta = 0.0f;
@@ -397,6 +426,10 @@ boost::json::object CoopSession::miniGameJson() const {
     root["sent"] = _miniGameControlsSent;
     root["animationsQueued"] = _miniGameAnimations.size();
     root["aimPending"] = _miniGameAim.pending();
+    root["soundsQueued"] = _miniGameSounds.size();
+    root["soundsHeard"] = _miniGameSoundsHeard;
+    root["resultHold"] = _miniGameResultHold;
+    root["moduleHeld"] = _moduleHeldForResult;
     root["drawn"] = _game.miniGameReplica();
     root["result"] = _miniGameResult;
     return root;

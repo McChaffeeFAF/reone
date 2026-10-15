@@ -3952,6 +3952,9 @@ void Game::renderGUI() {
         renderFade(_dialogFade);
     }
     renderFade(_globalFade);
+    if ((_screen == Screen::SwoopRace || _screen == Screen::Turret) && _coop) {
+        renderMiniGameResult();
+    }
     if (_screen == Screen::InGame && _cameraType == CameraType::ThirdPerson && _hud) {
         _hud->renderModal();
     }
@@ -4331,6 +4334,26 @@ void Game::renderDeveloperWatchedValues() {
         lines,
         glm::vec2(static_cast<float>(_options.graphics.width) - panelWidth - 4.0f, 16.0f + panelHeight),
         glm::vec3(0.92f));
+}
+
+void Game::renderMiniGameResult() {
+    // A co-op client's minigame just ended: its result over the last picture (even
+    // a race's closing fade to black) until the host's next module loads.
+    const std::string &text = _coop->clientMiniGameBanner();
+    if (text.empty()) {
+        return;
+    }
+    if (!_resultFont) {
+        _resultFont = _services.resource.fonts.get("dialogfont16x16");
+    }
+    if (!_resultFont) {
+        return;
+    }
+    glm::vec3 position(_options.graphics.width * 0.5f, _options.graphics.height * 0.42f, 0.0f);
+    _services.graphics.context.withBlendMode(graphics::BlendMode::Normal, [&]() {
+        _resultFont->render(text, position + glm::vec3(2.0f, 2.0f, 0.0f), glm::vec3(0.0f), graphics::TextGravity::CenterCenter);
+        _resultFont->render(text, position, glm::vec3(1.0f, 0.86f, 0.45f), graphics::TextGravity::CenterCenter);
+    });
 }
 
 void Game::renderDeveloperText(const std::string &text, const glm::vec3 &position, const glm::vec3 &color, TextGravity gravity) {
@@ -4940,7 +4963,12 @@ public:
         if (_view) {
             _view->playMiniGameSound(resRef, position);
         }
+        if (_sound) {
+            _sound(resRef);
+        }
     }
+
+    void setSoundRecord(std::function<void(const std::string &)> sound) { _sound = std::move(sound); }
     void onMiniGameActorDied(const MiniGameActor &actor) override {
         if (_view) {
             _view->onMiniGameActorDied(actor);
@@ -4955,6 +4983,7 @@ public:
 private:
     std::function<void(const std::string &, uint32_t)> _run;
     Record _record;
+    std::function<void(const std::string &)> _sound;
     IMiniGameView *_view {nullptr};
 };
 
@@ -5013,6 +5042,7 @@ bool Game::startMiniGame() {
             _scriptRunner->run(resRef, callerId);
         }
     }, std::move(record));
+    host->setSoundRecord([this](const std::string &resRef) { recordMiniGameSound(resRef); });
     auto *hostView = host.get();
     auto session = std::make_unique<MiniGameSession>(*host);
 
@@ -5207,6 +5237,12 @@ void Game::tickMiniGame(float dt) {
     }
 }
 
+void Game::recordMiniGameSound(const std::string &resRef) {
+    if (_coop && _coop->isHost() && _miniGame && !resRef.empty()) {
+        _coop->onMiniGameSound(resRef);
+    }
+}
+
 void Game::tickMiniGameReplica(float dt) {
     if (!_miniGame || !_coop) {
         return;
@@ -5221,8 +5257,13 @@ void Game::tickMiniGameReplica(float dt) {
             applyTurretAutopilot();
         }
     }
-    // The owner's input goes to the host, whose simulation is what everyone sees.
-    _coop->clientMiniGameInput(_miniGameInput);
+    // The owner's input goes to the host, whose simulation is what everyone sees. A turret's
+    // keyboard aim is turned into the angle it gives this tick, for drawing the aim ahead.
+    glm::vec2 rateStep(0.0f);
+    if (_turret.isActive() && _coop->clientOwnsMiniGame()) {
+        rateStep = _turret.replicaRateStep(_miniGameInput, dt);
+    }
+    _coop->clientMiniGameInput(_miniGameInput, rateStep);
     if (replay.empty()) {
         return; // the host's first state is on its way: the scene stays as loaded
     }
@@ -5246,6 +5287,12 @@ void Game::tickMiniGameReplica(float dt) {
             view->playMiniGameAnimation(actor, animation.name, (animation.flags & net::MiniGameAnimation::Looping) != 0,
                                         (animation.flags & net::MiniGameAnimation::Queue) != 0,
                                         (animation.flags & net::MiniGameAnimation::Overlay) != 0);
+        }
+    }
+    // What the host played: script sounds, deaths, hits.
+    for (const auto &resRef : _coop->takeMiniGameSounds()) {
+        if (auto clip = _services.resource.audioClips.get(resRef)) {
+            _services.audio.mixer.play(std::move(clip), audio::AudioType::Sound);
         }
     }
     for (size_t index : died) {

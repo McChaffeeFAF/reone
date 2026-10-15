@@ -704,6 +704,7 @@ struct BenchView {
 constexpr float kMaxMiniGameDelta = 45.0f; // degrees of one-shot aim in a message
 constexpr size_t kMaxMiniGameActors = 160;
 constexpr size_t kMaxMiniGameAnimations = 64;
+constexpr size_t kMaxMiniGameSounds = 16;
 
 /**
  * Client -> host: the input of the player who owns the running minigame (a guest racing
@@ -783,6 +784,7 @@ struct MiniGameState {
     int32_t prize {0};      // credits this player was paid, set on the final message
     std::vector<MiniGameActorState> actors;
     std::vector<MiniGameAnimation> animations; // in the order the scripts played them
+    std::vector<std::string> sounds;           // sound resrefs the host played since the last state
 };
 
 struct GuestRosterEntry {

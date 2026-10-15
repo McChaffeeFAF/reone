@@ -1967,6 +1967,10 @@ std::vector<uint8_t> encode(const MiniGameState &m) {
         w.str(animation.name);
         w.u8(animation.flags);
     }
+    w.u8(static_cast<uint8_t>(std::min(m.sounds.size(), static_cast<size_t>(255))));
+    for (size_t i = 0; i < m.sounds.size() && i < 255; ++i) {
+        w.str(m.sounds[i]);
+    }
     return w.take();
 }
 
@@ -2030,6 +2034,17 @@ bool decode(const std::vector<uint8_t> &bytes, MiniGameState &out) {
             return false;
         }
         out.animations.push_back(std::move(animation));
+    }
+    uint8_t sounds = r.u8();
+    if (!r.ok() || sounds > kMaxMiniGameSounds) {
+        return false;
+    }
+    for (uint8_t i = 0; i < sounds; ++i) {
+        auto sound = r.str();
+        if (!r.ok() || !validResRef(sound)) {
+            return false;
+        }
+        out.sounds.push_back(std::move(sound));
     }
     for (float v : {out.offset.x, out.offset.y, out.offset.z}) {
         if (std::fabs(v) > 100000.0f) {

@@ -550,3 +550,25 @@ TEST(CoopMiniGameReplay, the_owners_turret_aim_is_drawn_ahead_by_what_the_host_h
     aim.apply(race);
     EXPECT_EQ(1.0f, race.offset.x) << "a swoop's offset is not an aim";
 }
+
+TEST(CoopMiniGameReplay, keyboard_turret_aim_is_drawn_ahead_too) {
+    MiniGameAimPrediction aim;
+    net::MiniGameControl c;
+    c.seq = 5;
+    c.pitchRate = 1.0f;
+    aim.sent(c, 1.5f, -0.5f); // what the host's rate integrator gives this tick
+    c.seq = 6;
+    aim.sent(c, 2.0f, 0.0f);
+    net::MiniGameState s;
+    s.kind = net::MiniGameKind::Turret;
+    s.offset = {0.0f, 0.0f, 10.0f};
+    s.controlSeq = 5;
+    aim.apply(s);
+    EXPECT_FLOAT_EQ(2.0f, s.offset.x) << "only the step the host has not used yet";
+    EXPECT_FLOAT_EQ(10.0f, s.offset.z);
+    s.controlSeq = 4;
+    s.offset = {0.0f, 0.0f, 10.0f};
+    aim.apply(s);
+    EXPECT_FLOAT_EQ(3.5f, s.offset.x);
+    EXPECT_FLOAT_EQ(9.5f, s.offset.z);
+}

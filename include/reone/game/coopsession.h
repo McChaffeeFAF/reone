@@ -294,13 +294,22 @@ public:
     bool clientQuitMiniGame();
     /** Client: the host's states, for drawing the running minigame. */
     MiniGameReplay &miniGameReplay() { return _miniGameReplay; }
+    /** Client: the result line drawn over a minigame that has just ended, while it is held on screen. */
+    const std::string &clientMiniGameBanner() const {
+        static const std::string none;
+        return isClient() && (_miniGameResultHold > 0.0f || _moduleHeldForResult) ? _miniGameResult : none;
+    }
     /** Client: this player drives the running minigame. */
     bool clientOwnsMiniGame() const;
     /**
      * Client, once a tick: the owner's local input goes to the host as MiniGameControl (one-shot
      * aim deltas are then spent); nothing is sent for a minigame this player only watches.
      */
-    void clientMiniGameInput(MiniGameInput &input);
+    void clientMiniGameInput(MiniGameInput &input, glm::vec2 rateStep = glm::vec2(0.0f));
+    /** Host: a sound the running minigame played; it goes out with the next state. */
+    void onMiniGameSound(const std::string &resRef);
+    /** Client: the host's minigame sounds received since the last call. */
+    std::vector<std::string> takeMiniGameSounds();
     /** Client: the owner's turret aim drawn ahead of the sampled state by the aim not yet used on the host. */
     void clientPredictMiniGame(net::MiniGameState &sample);
     /** Host: the running minigame's scripts animated an actor; it goes out with the next state. */
@@ -647,6 +656,12 @@ private:
     std::vector<net::MiniGameAnimation> _miniGameAnimations; // host: for the next state; client: to play
     uint64_t _miniGameAnimationsDropped {0};
     MiniGameAimPrediction _miniGameAim;
+    std::vector<std::string> _miniGameSounds; // host: for the next state; client: to play
+    uint64_t _miniGameSoundsHeard {0};
+    // Client: the finished minigame (and its result line) stays up this long before the
+    // module the host moved on to is loaded.
+    float _miniGameResultHold {0.0f};
+    bool _moduleHeldForResult {false};
     std::shared_ptr<Object> _localStore;
     std::map<uint32_t, uint32_t> _storeLocal; // local store item id -> host item id
     uint64_t _guestSaves {0};

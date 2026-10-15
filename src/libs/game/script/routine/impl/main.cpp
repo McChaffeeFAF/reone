@@ -640,6 +640,8 @@ static Variable PlaySound(const std::vector<Variable> &args, const RoutineContex
         position.z += 1.7f; // head height, as creature sound sets
     }
     ctx.services.audio.mixer.play(std::move(clip), audio::AudioType::Sound, 1.0f, false, position);
+    // A minigame's scripts run on the co-op host only: its guests hear this through the state.
+    ctx.game.recordMiniGameSound(boost::to_lower_copy(sSoundName));
     return Variable::ofNull();
 }
 

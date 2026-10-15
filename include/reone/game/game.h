@@ -1269,6 +1269,7 @@ private:
 
     DeveloperOverlay _developerOverlay;
     std::shared_ptr<graphics::Font> _developerFont;
+    std::shared_ptr<graphics::Font> _resultFont;
 
     // Minigame runtime. The session is the simulation; _miniGameHost runs its
     // scripts and forwards presentation calls to the swoop or turret view.
@@ -1655,6 +1656,12 @@ private:
     // the minigame objects' own action queues (DelayCommand).
     void tickMiniGame(float dt);
     void tickMiniGameReplica(float dt);
+
+public:
+    /** A co-op host: a sound the running minigame played, for the guests (they run no script). */
+    void recordMiniGameSound(const std::string &resRef);
+
+private:
     void applySwoopAutopilot();
     void applyTurretAutopilot();
 
@@ -1713,6 +1720,7 @@ private:
     void renderDeveloperTriggerOverlay(const glm::mat4 &projection, const glm::mat4 &view);
     void renderDeveloperActorLabels(const glm::mat4 &projection, const glm::mat4 &view);
     void renderDeveloperWatchedValues();
+    void renderMiniGameResult();
     void renderDeveloperText(const std::string &text, const glm::vec3 &position, const glm::vec3 &color, graphics::TextGravity gravity = graphics::TextGravity::LeftTop);
     void renderDeveloperPanel(const std::vector<std::string> &lines, glm::vec2 position, glm::vec3 color);
     void renderDeveloperRect(glm::vec2 position, glm::vec2 size, glm::vec4 color);

@@ -935,6 +935,15 @@ void Turret::prepareReplica(float dt, bool firing) {
     }
 }
 
+glm::vec2 Turret::replicaRateStep(const MiniGameInput &input, float dt) {
+    _pitchRate.setDirection(directionOf(input.pitchRate));
+    _yawRate.setDirection(directionOf(input.yawRate));
+    if (dt <= 0.0f) {
+        return glm::vec2(0.0f);
+    }
+    return glm::vec2(glm::degrees(_pitchRate.advance(dt)), glm::degrees(_yawRate.advance(dt)));
+}
+
 void Turret::update(float dt) {
     if (!_active || dt <= 0.0f) {
         return;
@@ -1202,6 +1211,7 @@ void Turret::updateBullets(float dt) {
         if (target) {
             if (!bullet.collisionSound.empty()) {
                 playSound(bullet.collisionSound);
+                _game.recordMiniGameSound(bullet.collisionSound);
             }
             uint32_t shooter = bullet.shooterActor < _session->actors().size()
                                    ? _session->actors()[bullet.shooterActor].objectId
