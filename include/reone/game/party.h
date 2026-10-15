@@ -225,7 +225,8 @@ public:
     /** Retail LoadTableInfo semantics: persisted fields replace all bindings. */
     void loadPersistedState(PersistedState state);
 
-    void setPartyLeader(int npc);
+    /** Hand the lead to a member. False when no member has that slot. */
+    bool setPartyLeader(int npc);
     void setPartyLeaderByIndex(int index);
     void setPlayer(const std::shared_ptr<Creature> &player);
     void setActualPlayer(const std::shared_ptr<Creature> &player) { _actualPlayer = player; }

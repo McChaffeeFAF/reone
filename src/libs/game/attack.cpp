@@ -1574,7 +1574,7 @@ bool navigateToAttackTarget(Game &game, Creature &attacker, Object &target, floa
         }
         if (!door->isOpening()) {
             attacker.face(*door);
-            door->open();
+            door->open(&attacker);
             door->onOpen(attacker.id());
         }
         return false;

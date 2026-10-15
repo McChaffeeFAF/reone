@@ -793,7 +793,7 @@ std::shared_ptr<Creature> Party::getLeader() const {
     return !_members.empty() ? _members[0].creature : nullptr;
 }
 
-void Party::setPartyLeader(int npc) {
+bool Party::setPartyLeader(int npc) {
     int memberIdx = -1;
     for (int i = 0; i < static_cast<int>(_members.size()); ++i) {
         if (_members[i].npc == npc) {
@@ -803,12 +803,12 @@ void Party::setPartyLeader(int npc) {
     }
     if (memberIdx == -1) {
         warn("Party: NPC not found: " + std::to_string(npc));
-        return;
+        return false;
     }
-    if (memberIdx == 0)
-        return;
-
-    setPartyLeaderByIndex(memberIdx);
+    if (memberIdx > 0) {
+        setPartyLeaderByIndex(memberIdx);
+    }
+    return true;
 }
 
 void Party::setPartyLeaderByIndex(int index) {
