@@ -105,6 +105,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     tryDecode<GuestRoster>(bytes);
     tryDecode<Offer>(bytes);
     tryDecode<BenchView>(bytes);
+    tryDecode<MiniGameControl>(bytes);
+    tryDecode<MiniGameState>(bytes);
     tryDeltas(bytes);
     tryNames(bytes);
 
