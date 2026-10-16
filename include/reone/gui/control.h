@@ -148,7 +148,17 @@ public:
     /** The combined layout and text factor used to render this control's text. */
     float scale() const { return _scale; }
     void setScale(float scale) {
+        _layoutScale = scale;
         _scale = scale;
+        updateTextLines();
+    }
+    /**
+     * Shrinks the text, never below 55% of its layout scale, so its line is at
+     * most this fraction of the control's width (0 = off). It holds across
+     * layout changes and text changes.
+     */
+    void setTextFitWidth(float fraction) {
+        _fitWidthFraction = fraction;
         updateTextLines();
     }
     /** Applies text and frame scale without changing the control's rectangle. */
@@ -256,6 +266,8 @@ protected:
     int _authoredBorderDimension {0};
     int _authoredHilightDimension {0};
     float _scale {1.0f};
+    float _layoutScale {1.0f};
+    float _fitWidthFraction {0.0f};
     Extent _extent;
     std::shared_ptr<Border> _border;
     std::shared_ptr<Border> _hilight;

@@ -71,6 +71,24 @@ bool isPopup(const std::string &base) {
     return base.rfind("optresolution", 0) == 0 || base.rfind("optkeyentry", 0) == 0;
 }
 
+// Check-box label legibility (K1): the checked art is a bright blob, so an on
+// box is tinted blue with a white label, and labels shrink to sit inside the
+// ring rather than run across it.
+constexpr float kToggleTextFit = 0.52f;
+void styleToggleLabel(ToggleButton &toggle, bool tsl, const glm::vec3 &baseColor) {
+    toggle.setTextFitWidth(kToggleTextFit);
+    if (!tsl) {
+        toggle.setTintBorderFill(true); // the ring and blob take the on tint
+        toggle.setOnColor(glm::vec3(0.25f, 0.6f, 1.0f));
+        toggle.setOnTextColor(glm::vec3(1.0f));
+    } else {
+        // K2's checked art is bright strokes in the screen palette; dimmed,
+        // it lets a white label read over it.
+        toggle.setOnColor(baseColor * 0.5f);
+        toggle.setOnTextColor(glm::vec3(1.0f));
+    }
+}
+
 // "Smarter companions" (C13): a check box of our own at the foot of the
 // gameplay panel's column, styled as its neighbours. Both layouts are full,
 // so the column makes room: K1 moves its two buttons into the space below
@@ -139,6 +157,17 @@ void addSmartCompanionsToggle(IGUI &gui, bool disabled) {
     toggle->setAuthoredExtent(extent);
     toggle->setExtent(extent);
     toggle->setDisabled(disabled);
+    // Without the neighbours' checked art the box never drew its on state.
+    if (auto added = std::dynamic_pointer_cast<ToggleButton>(toggle)) {
+        // The column's last row may carry no checked art of its own.
+        for (auto it = column.rbegin(); it != column.rend(); ++it) {
+            auto source = std::dynamic_pointer_cast<ToggleButton>(*it);
+            if (source && source->hasCheckedFill()) {
+                added->copyCheckedFill(*source);
+                break;
+            }
+        }
+    }
     gui.addControlToBack(toggle, IGUI::ControlCoordinates::Authored);
     gui.refreshLayout();
 }
@@ -288,9 +317,9 @@ void addSideColumnToggles(IGUI &gui, const std::vector<AddedToggle> &additions) 
             }
         }
     }
-    if (limit == std::numeric_limits<int>::max()) {
-        limit = boxExtent.top + boxExtent.height;
-    }
+    // ...but no further than the box's own bottom edge, so the column stays
+    // in its frame and clear of the buttons however many rows there are.
+    limit = std::min(limit, boxExtent.top + boxExtent.height);
     int rowHeight = rowExtent.height;
     int count = static_cast<int>(additions.size());
     if (count > 0 && top + count * pitch > limit) {
@@ -408,6 +437,7 @@ void OptionsPanel::onGUILoaded() {
                 toggle->setOnColor(_baseColor);
             }
             toggle->setShowCheckedFill(true);
+            styleToggleLabel(*toggle, isTSL(), _baseColor);
             _toggles.push_back(toggle);
             // The preset writes the feature settings it covers; the box shows
             // whether they all match it (it is not a setting of its own).
@@ -491,6 +521,7 @@ void OptionsPanel::onGUILoaded() {
             toggle->setOnColor(_baseColor); // the checked art too
         }
         toggle->setShowCheckedFill(true);
+        styleToggleLabel(*toggle, isTSL(), _baseColor);
         _toggles.push_back(toggle);
         ToggleButton *raw = toggle.get();
         toggle->setOnClick([this, raw]() {
