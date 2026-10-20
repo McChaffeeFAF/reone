@@ -7094,6 +7094,23 @@ void Game::consoleShowPopup(const ConsoleArgs &args) {
 
     std::shared_ptr<Texture> icon;
     std::string_view iconResRef(args[1].value());
+    if (iconResRef.rfind("buttons:", 0) == 0) {
+        // Harness capture of the stacked-button layouts: buttons:confirm (OK +
+        // Cancel) or buttons:0..4 (the death screen's choices).
+        std::string mode(iconResRef.substr(8));
+        std::string message = joinConsoleArgs(args, 2);
+        if (boost::iequals(mode, "confirm")) {
+            _confirmPopup->showConfirm(message, []() {});
+            return;
+        }
+        int count = std::clamp(std::atoi(mode.c_str()), 0, 4);
+        std::vector<ConfirmPopup::Choice> choices;
+        for (int i = 1; i <= count; ++i) {
+            choices.push_back({"Choice " + std::to_string(i), []() {}});
+        }
+        _confirmPopup->showChoices(message, std::move(choices));
+        return;
+    }
     if (!boost::iequals(iconResRef, "none")) {
         icon = _services.resource.textures.get(std::string(iconResRef), TextureUsage::GUI);
     }

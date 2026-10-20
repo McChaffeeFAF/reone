@@ -191,3 +191,13 @@ TEST_F(GraphicsOptionsParse, surface_detail_strength_folder_and_test_flags) {
     EXPECT_FLOAT_EQ(0.75f, config->graphics.normalMapStrength);
     EXPECT_EQ("maps", config->graphics.normalMapFolder);
 }
+
+TEST_F(GraphicsOptionsParse, k1_hud_and_borderless_are_the_defaults) {
+    auto options = parseArgs({"--game", "."});
+    EXPECT_EQ(game::HudProfile::K1, options->game.hud);
+    EXPECT_TRUE(options->graphics.borderless);
+    EXPECT_FALSE(options->game.autoCombat);
+    auto explicitK2 = parseArgs({"--game", ".", "--hud", "k2", "--borderless", "0"});
+    EXPECT_EQ(game::HudProfile::K2, explicitK2->game.hud);
+    EXPECT_FALSE(explicitK2->graphics.borderless);
+}

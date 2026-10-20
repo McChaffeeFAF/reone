@@ -37,6 +37,15 @@ namespace game {
  * dismissed with the OK button. An optional icon is shown left of the
  * message text.
  */
+/**
+ * Height of a popup panel (authored units) that holds a stack of buttons whose
+ * last one starts at lastButtonTop: the button's bottom plus the same inset the
+ * panel keeps above its first element, plus any growth for a long message.
+ */
+inline int confirmPanelHeight(int lastButtonTop, int lastButtonHeight, int inset, int growth = 0) {
+    return lastButtonTop + lastButtonHeight + inset + growth;
+}
+
 class ConfirmPopup : public GameGUI {
 public:
     ConfirmPopup(Game &game, ServicesView &services) :
@@ -84,6 +93,7 @@ private:
     std::string _cancelLabel;
     gui::Control::Extent _trimmedRootExtent;
     gui::Control::Extent _choicesRootExtent;
+    gui::Control::Extent _twoChoicesRootExtent;
 
     std::shared_ptr<gui::Control> _icon;
     gui::Control::Extent _messageExtent;
@@ -100,6 +110,7 @@ private:
     int _growth {0};
 
     void applyGrowth(int growth);
+    void fitPanelForTwoButtons();
     int growthForMessageLines(size_t lines) const;
 
     void preload(gui::IGUI &gui) override;

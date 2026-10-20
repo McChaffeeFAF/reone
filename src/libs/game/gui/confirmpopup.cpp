@@ -74,6 +74,12 @@ void ConfirmPopup::onGUILoaded() {
     int topInset = std::max(0, std::min(messageAuthored.top, okAuthored.top));
     rootAuthored.height = std::min(rootAuthored.height, okAuthored.top + okAuthored.height + topInset);
     _choicesRootExtent = rootAuthored;
+    _twoChoicesRootExtent = rootAuthored;
+    {
+        const auto &cancelAuthored = _controls.BTN_CANCEL->authoredExtent();
+        _twoChoicesRootExtent.height = std::max(rootAuthored.height,
+            confirmPanelHeight(cancelAuthored.top, cancelAuthored.height, topInset));
+    }
     root.setAuthoredExtent(std::move(rootAuthored));
     centerRootInCanvas(kAuthoredCanvasWidth, kAuthoredCanvasHeight);
     _trimmedRootExtent = root.authoredExtent();
@@ -163,7 +169,9 @@ void ConfirmPopup::showChoices(const std::string &message, std::vector<Choice> c
             *actions[i] = std::move(choices[i].action);
         }
     }
-    if (choices.size() > 3 && _fourthButton) {
+    if (choices.size() == 2) {
+        fitPanelForTwoButtons();
+    } else if (choices.size() > 3 && _fourthButton) {
         auto root = _fourChoicesRootExtent;
         root.height += _growth;
         _gui->rootControl().setAuthoredExtent(std::move(root));
@@ -174,6 +182,14 @@ void ConfirmPopup::showChoices(const std::string &message, std::vector<Choice> c
         _gui->rootControl().setAuthoredExtent(std::move(root));
         centerRootInCanvas(kAuthoredCanvasWidth, kAuthoredCanvasHeight);
     }
+}
+
+void ConfirmPopup::fitPanelForTwoButtons() {
+    // OK and Cancel stacked: the trimmed panel only holds OK.
+    auto root = _twoChoicesRootExtent;
+    root.height += _growth;
+    _gui->rootControl().setAuthoredExtent(std::move(root));
+    centerRootInCanvas(kAuthoredCanvasWidth, kAuthoredCanvasHeight);
 }
 
 void ConfirmPopup::show(const std::string &message, std::shared_ptr<graphics::Texture> icon) {
@@ -271,6 +287,7 @@ void ConfirmPopup::showConfirm(
     _onConfirm = std::move(onConfirm);
     _onCancel = std::move(onCancel);
     _controls.BTN_CANCEL->setVisible(true);
+    fitPanelForTwoButtons();
 }
 
 void ConfirmPopup::hide() {
