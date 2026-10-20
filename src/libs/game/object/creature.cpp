@@ -1506,9 +1506,17 @@ void Creature::updateModelAnimation() {
     switch (_movementType) {
     case MovementType::Run:
         anim = model->model().getAnimation(getRunAnimation());
+        if (_talking && !_dead) {
+            // The mouth moves while the speaker walks or runs (a soldier
+            // delivering a line as he storms in).
+            talkAnim = model->model().getAnimation(getHeadTalkAnimation());
+        }
         break;
     case MovementType::Walk:
         anim = model->model().getAnimation(getWalkAnimation());
+        if (_talking && !_dead) {
+            talkAnim = model->model().getAnimation(getHeadTalkAnimation());
+        }
         break;
     default:
         if (_dead) {
@@ -1547,8 +1555,20 @@ void Creature::updateModelAnimation() {
         break;
     }
 
+    if (_talking) {
+        debug(str(boost::format("Lip: %s talking lip=%d body=%s talk=%d move=%d held=%d") % _tag % (_lipAnimation ? 1 : 0) %
+                  (anim ? anim->name() : std::string("-")) % (talkAnim ? 1 : 0) % static_cast<int>(_movementType) %
+                  (getHeldPoseAnimation().empty() ? 0 : 1)));
+    }
     if (talkAnim && anim) {
-        model->playAnimation(*anim, nullptr, AnimationProperties::fromFlags(AnimationFlags::loopOverlay | AnimationFlags::propagate));
+        AnimationProperties bodyProperties = AnimationProperties::fromFlags(AnimationFlags::loopOverlay | AnimationFlags::propagate);
+        // The gait still matches the ground speed under the talking overlay.
+        if (_movementType == MovementType::Run) {
+            bodyProperties.speed = gaitPlaybackRate(runSpeed(), anim->length(), _runSpeed);
+        } else if (_movementType == MovementType::Walk) {
+            bodyProperties.speed = gaitPlaybackRate(walkSpeed(), anim->length(), _walkSpeed);
+        }
+        model->playAnimation(*anim, nullptr, std::move(bodyProperties));
         model->playAnimation(*talkAnim, _lipAnimation, AnimationProperties::fromFlags(AnimationFlags::loopOverlay | AnimationFlags::propagate));
     } else {
         if (anim) {
