@@ -42,8 +42,8 @@ while [ -z "$name" ]; do
 done
 cfg_set "$CONFIG" coop-name "$name"
 
-hud=$(ask "HUD style: k2 (KotOR II look) or k1" "k2")
-[ "$hud" = k1 ] && cfg_set "$CONFIG" hud k1 || cfg_set "$CONFIG" hud k2
+hud=$(ask "HUD style: k1 (KotOR look) or k2 (KotOR II look)" "k1")
+[ "$hud" = k2 ] && cfg_set "$CONFIG" hud k2 || cfg_set "$CONFIG" hud k1
 
 server=$(default_server "$ROOT")
 [ -n "$server" ] && cfg_set "$CONFIG" coop-server "$server"
