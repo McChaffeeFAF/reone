@@ -700,7 +700,13 @@ static Variable GetMaxHitPoints(const std::vector<Variable> &args, const Routine
 
 static Variable GetLastItemEquipped(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    // intentionally stubbed: the engine raises no equip event, so no script ever runs with a last-equipped item; answers invalid
+    // The item most recently put on by any creature; invalid once it has gone from the world.
+    if (auto module = ctx.game.module()) {
+        uint32_t id = module->lastItemEquipped();
+        if (id != script::kObjectInvalid && ctx.game.getObjectById(id)) {
+            return Variable::ofObject(id);
+        }
+    }
     return Variable::ofObject(script::kObjectInvalid);
 }
 
@@ -5248,7 +5254,10 @@ static Variable GetLastKiller(const std::vector<Variable> &args, const RoutineCo
 
 static Variable GetSpellCastItem(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    // intentionally stubbed: spells cast from an item do not record the item for scripts; answers invalid
+    // Set by CastSpellAtObjectAction for the impact script of a spell cast from an item.
+    if (const Variable *item = ctx.execution.findArg(ArgKind::SpellCastItem)) {
+        return *item;
+    }
     return Variable::ofObject(script::kObjectInvalid);
 }
 
