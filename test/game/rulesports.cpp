@@ -25,6 +25,8 @@
 #include "../fixtures/engine.h"
 
 #include "reone/game/combatfeedback.h"
+#include "reone/game/d20/spell.h"
+#include "reone/game/effect/forcebody.h"
 #include "reone/game/effect/heal.h"
 #include "reone/game/effect/healforcepoints.h"
 #include "reone/game/effect/immunity.h"
@@ -225,4 +227,31 @@ TEST_F(RulesPorts, the_bounty_token_reads_the_nar_shaddaa_global_in_tsl) {
         Mock::VerifyAndClearExpectations(&_engine.resourceModule().twoDas());
         _engine.resourceModule().twoDas().allowAnyLookup();
     }
+}
+
+// --- Cast costs -----------------------------------------------------------------------
+
+TEST_F(RulesPorts, a_casts_force_point_cost_is_recorded_as_it_begins) {
+    start(GameID::TSL);
+    auto caster = creature("Exile");
+    Spell power;
+    power.type = static_cast<SpellType>(9);
+    power.forcePoints = 10;
+    Spell other;
+    other.type = static_cast<SpellType>(10);
+    other.forcePoints = 4;
+
+    EXPECT_FALSE(caster->recordedSpellForcePointCost(power.type));
+    caster->recordSpellForcePointCost(power);
+    EXPECT_EQ(10, caster->recordedSpellForcePointCost(power.type).value_or(-1));
+
+    // Force Body taken up after the cast began leaves the recorded cost.
+    caster->applyEffect(std::make_shared<ForceBodyEffect>(0), DurationType::Temporary, 30.0f);
+    ASSERT_EQ(5, caster->forcePowerCost(power));
+    EXPECT_EQ(10, caster->recordedSpellForcePointCost(power.type).value_or(-1));
+
+    // The next cast records its own spell; the last one is forgotten.
+    caster->recordSpellForcePointCost(other);
+    EXPECT_FALSE(caster->recordedSpellForcePointCost(power.type));
+    EXPECT_EQ(2, caster->recordedSpellForcePointCost(other.type).value_or(-1));
 }
