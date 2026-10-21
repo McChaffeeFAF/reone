@@ -186,7 +186,8 @@ std::vector<fs::path> steamLibraries(const fs::path &home, const std::vector<fs:
 }
 
 static bool isFlatpakPath(const fs::path &p) {
-    return p.string().find("/.var/app/com.valvesoftware.Steam/") != std::string::npos;
+    // generic_string: forward slashes on every platform (Windows paths use backslashes).
+    return p.generic_string().find("/.var/app/com.valvesoftware.Steam/") != std::string::npos;
 }
 
 static const char *const kK1Names[] = {"swkotor", "Star Wars Knights of the Old Republic", "Star Wars - Knights of the Old Republic"};

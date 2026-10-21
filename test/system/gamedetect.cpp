@@ -199,7 +199,10 @@ TEST_F(GameDetect, resource_folders_resolve_in_any_case) {
     ASSERT_TRUE(m);
     EXPECT_TRUE(fs::exists(*m));
     EXPECT_FALSE(findFileIgnoreCase(game, "modules"));
-    // The exact name wins over a case variant.
+    // The exact name wins over a case variant (only where the file system can hold both).
+    if (fs::exists(game / "OVERRIDE")) {
+        GTEST_SKIP() << "case-insensitive file system: Override and override are one folder";
+    }
     touch(game / "override/other.txt");
     EXPECT_EQ("override", findFileIgnoreCase(game, "override")->filename().string());
 }

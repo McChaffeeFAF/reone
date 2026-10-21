@@ -693,7 +693,9 @@ TEST(Determinism, scenarios_that_roll_dice_follow_the_seed_and_the_rest_do_not) 
         if (a.draws == 0 && b.draws == 0) {
             EXPECT_EQ(a.hashes, b.hashes) << entry.name << " draws no gameplay randomness, so the seed must not matter";
         } else {
-            EXPECT_NE(a.hashes.back(), b.hashes.back()) << entry.name << " rolls dice, so a different seed must change the outcome";
+            // The run, not only its last tick: the swoop course ends at the speed cap
+            // whatever the pads rolled, but the ride there differs.
+            EXPECT_NE(a.hashes, b.hashes) << entry.name << " rolls dice, so a different seed must change the outcome";
         }
     }
 }
