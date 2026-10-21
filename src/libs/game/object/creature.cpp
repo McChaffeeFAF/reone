@@ -2333,6 +2333,9 @@ bool Creature::equip(int slot, const std::shared_ptr<Item> &item) {
     item->setEquipped(true);
     item->setOwner(_id);
     replaceEffectState(std::move(replacementEffects));
+    if (auto module = _game.module()) {
+        module->setLastItemEquipped(item->id());
+    }
 
     updateEquipmentPresentation();
     if (_sceneNode && _combatState.active &&
