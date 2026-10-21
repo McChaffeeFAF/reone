@@ -206,6 +206,13 @@ private:
     // its first timer update and end check wait for the next tick, after its
     // script's queued actions (ActionPauseConversation) have run once.
     bool _entryEndDeferred {false};
+    // The entry's end follows its camera animation, not its voice.
+    bool _entryTimedByAnimation {false};
+    // An empty node held by a pause its script queued: no time of its own.
+    bool _heldEmptyEntry {false};
+    // A click asked to skip this entry (it ends whatever its voice).
+    bool _skipRequested {false};
+    uint64_t _entryLoadTick {0};
     std::vector<const resource::Dialog::EntryReply *> _replies;
     bool _autoPickFirstReply {false};
     AutoSkip *_autoSkip {nullptr};

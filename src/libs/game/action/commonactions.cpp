@@ -212,6 +212,7 @@ void jumpToPositionFacing(Object &actor, const glm::vec3 &position,
     debug(str(boost::format("Cutscene: tick %u jump %s to (%.2f, %.2f)") % game.tickCount() % actor.tag() %
               position.x % position.y),
           LogChannel::Conversation);
+    game.noteScriptedJump(actor, actor.position(), position);
     actor.setPosition(position);
     actor.setFacing(facing);
     actor.snapPresentation();

@@ -482,9 +482,18 @@ void Conversation::loadEntry(int index, bool start) {
         const Dialog::EntryReply &reply = *_replies[0];
         oneLiner = reply.text.empty() && reply.entries.empty();
     }
+    // A node with nothing to show passes straight on, unless its script has
+    // queued a pause: then it is held like any entry (and ends at once on
+    // the resume). tar08_davik081 E14 pauses, fades out and moves the party
+    // behind the black before Davik resumes; passing it on let E15's fade-in
+    // and the jumps play in view.
+    _heldEmptyEntry = false;
     if (!oneLiner && isNonPresentationalEntry()) {
-        pickReply(0);
-        return;
+        if (!_game.conversationPauseQueued()) {
+            pickReply(0);
+            return;
+        }
+        _heldEmptyEntry = true;
     }
 
     scheduleEndOfEntry();
@@ -562,13 +571,19 @@ static std::string getCameraAnimationName(int ordinal) {
 
 void Conversation::scheduleEndOfEntry() {
     float duration = kDefaultEntryDuration;
+    _entryTimedByAnimation = false;
+    _skipRequested = false;
+    _entryLoadTick = _game.tickCount();
 
     if (_cameraModel && usesCameraAnimation(_currentEntry) && (_currentEntry->waitFlags & Dialog::WaitFlags::waitAnimFinish)) {
+        _entryTimedByAnimation = true;
         std::string animName(getCameraAnimationName(_currentEntry->cameraAnimation));
         std::shared_ptr<Animation> animation(_cameraModel->getAnimation(animName));
         if (animation) {
             duration = animation->length();
         }
+    } else if (_heldEmptyEntry) {
+        duration = 0.0f;
     } else if (_currentEntry->delay != -1) {
         duration = static_cast<float>(_currentEntry->delay);
     } else if (_currentVoice) {
@@ -695,6 +710,7 @@ bool Conversation::handleMouseButtonDown(const input::MouseButtonEvent &event) {
     }
     if (event.button == input::MouseButton::Left && !_entryEnded && isSkippableEntry()) {
         _endEntryTimer.reset(0);
+        _skipRequested = true;
         return true;
     }
     return false;
@@ -723,6 +739,10 @@ void Conversation::endCurrentEntry() {
     auto generation = _generation;
     _entryEnded = true;
     debug(str(boost::format("Cutscene: tick %u entry ended") % _game.tickCount()), LogChannel::Conversation);
+    if (_game.cutsceneAuditEnabled() && _entryLoadTick == _game.tickCount() && !_skipRequested && !(_autoSkip && _autoSkip->enabled)) {
+        info(str(boost::format("Cutscene audit: tick %u entry %d of %s ended on its start tick") % _game.tickCount() %
+                 currentEntryIndex() % _dialog->resRef));
+    }
 
     // Stop voice over, if any
     if (_currentVoice) {
@@ -915,7 +935,14 @@ void Conversation::updateSimulation(float dt) {
             _voiceElapsed += dt;
         }
         bool voiceDone = _currentVoice && _voiceElapsed >= _currentVoice->duration();
-        if (!_paused && (_endEntryTimer.elapsed() || voiceDone)) {
+        // A voiced line plays out: the entry lasts its Delay or its voice,
+        // whichever is longer (Delay 0 on a voiced entry means no extra
+        // time, not a cut line). A camera-animation entry keeps its own
+        // timing, and a click skips either way.
+        bool due = _entryTimedByAnimation || _skipRequested
+                       ? (_endEntryTimer.elapsed() || voiceDone)
+                       : (_endEntryTimer.elapsed() && (!_currentVoice || voiceDone));
+        if (!_paused && due) {
             endCurrentEntry();
         }
     }

@@ -683,6 +683,7 @@ void Game::initConsole() {
     registerConsoleCommand("startconversation", "start a conversation with the selected object or a DLG resref", &Game::consoleStartConversation);
     // Presentation probe: the recorded sound cues, one JSON line. Kept out of
     // dumpstate, whose body must match across runs; cue choice is cosmetic.
+    registerCutsceneAuditCommand();
     _console.registerCommand("soundcues", "print the recorded sound cues as JSON", [this](const ConsoleArgs &args) {
         std::string out("[");
         for (const auto &cue : _soundCues) {
@@ -1225,6 +1226,7 @@ void Game::update(float frameTime) {
     }
     presentInterpolation();
     updateCamera(frameDt);
+    auditCutsceneFrame();
     bool updModule = !_movie && _module && worldRunsOnScreen();
     if (updModule && !_paused) {
         _floatingText.update(frameDt);
@@ -6541,6 +6543,140 @@ void Game::awardPlotXPByIndex(int plotIndex, float fraction) {
     }
     int amount = static_cast<int>(baseXP * fraction);
     _party.awardXP(amount, XPSource::Plot);
+}
+
+void Game::registerCutsceneAuditCommand() {
+    _console.registerCommand("cutsceneaudit", "cutsceneaudit on|off|stats: report visible scripted jumps in conversations", [this](const ConsoleArgs &args) {
+        auto &audit = _cutsceneAudit;
+        auto mode = args[1];
+        if (mode && *mode == "on") {
+            audit = CutsceneAudit();
+            audit.enabled = true;
+            if (auto dir = args[2]) {
+                audit.captureDir = std::string(*dir);
+            }
+        } else if (mode && *mode == "off") {
+            audit.enabled = false;
+            audit.pending.clear();
+        }
+        _console.printLine(str(boost::format("{\"enabled\":%s,\"jumps\":%d,\"cut\":%d,\"fade\":%d,\"offscreen\":%d,\"visible\":%d}") %
+                               (audit.enabled ? "true" : "false") % audit.jumps % audit.hiddenByCut % audit.hiddenByFade %
+                               audit.offscreen % audit.visible));
+    });
+}
+
+bool Game::conversationPauseQueued() const {
+    if (!_module || !_module->area()) {
+        return false;
+    }
+    for (const auto &object : _module->area()->objects()) {
+        if (!object) {
+            continue;
+        }
+        for (const auto &action : object->actions()) {
+            if (action && action->type() == ActionType::PauseConversation && !action->isCompleted()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void Game::noteScriptedJump(const Object &actor, const glm::vec3 &from, const glm::vec3 &to) {
+    if (!_cutsceneAudit.enabled || _screen != Screen::Conversation) {
+        return;
+    }
+    CutsceneAudit::Jump jump;
+    jump.tick = _tickCount;
+    jump.tag = actor.tag();
+    jump.from = from;
+    jump.to = to;
+    _cutsceneAudit.pending.push_back(std::move(jump));
+}
+
+void Game::auditCutsceneFrame() {
+    // Presentation only: reads the camera that is about to render and the
+    // jumps since the last frame; changes nothing.
+    auto &audit = _cutsceneAudit;
+    if (!audit.enabled) {
+        return;
+    }
+    Camera *camera = getActiveCamera();
+    if (!camera || !camera->sceneNode()) {
+        audit.pending.clear();
+        audit.havePose = false;
+        return;
+    }
+    const glm::mat4 &transform = camera->sceneNode()->absoluteTransform();
+    glm::vec3 eye(transform[3]);
+    glm::vec3 forward(-glm::vec3(transform[2]));
+    if (glm::dot(forward, forward) > 0.0f) {
+        forward = glm::normalize(forward);
+    }
+    int cameraId = 0;
+    if (_screen == Screen::Conversation && _conversation) {
+        _conversation->getCamera(cameraId);
+    }
+    int type = static_cast<int>(_cameraType);
+    static const float kCutCos = std::cos(glm::radians(25.0f));
+    static const float kViewCos = std::cos(glm::radians(50.0f));
+    bool cut = !audit.havePose || type != audit.cameraType || cameraId != audit.cameraId ||
+               glm::distance(eye, audit.eye) > 1.0f || glm::dot(forward, audit.forward) < kCutCos;
+    float fade = std::max(_globalFade.renderOpacity(tickAlpha()), _dialogFade.renderOpacity(tickAlpha()));
+    auto seen = [](glm::vec3 point, const glm::vec3 &from, const glm::vec3 &dir) {
+        point.z += 1.0f;
+        glm::vec3 d(point - from);
+        float length = glm::length(d);
+        if (length < 0.1f) {
+            return true;
+        }
+        return length < 40.0f && glm::dot(d / length, dir) > kViewCos;
+    };
+    for (const auto &jump : audit.pending) {
+        if (glm::distance(jump.from, jump.to) < 0.5f) {
+            continue; // a jump on the spot shows nothing
+        }
+        ++audit.jumps;
+        bool fromSeen = audit.havePose && seen(jump.from, audit.eye, audit.forward);
+        bool toSeen = seen(jump.to, eye, forward);
+        const char *verdict;
+        if (fade >= 0.75f) {
+            verdict = "hidden-fade";
+            ++audit.hiddenByFade;
+        } else if (cut) {
+            verdict = "hidden-cut";
+            ++audit.hiddenByCut;
+        } else if (!fromSeen && !toSeen) {
+            verdict = "offscreen";
+            ++audit.offscreen;
+        } else {
+            verdict = "VISIBLE";
+            ++audit.visible;
+            if (!audit.captureDir.empty() && !audit.pendingCapture) {
+                audit.pendingCapture = str(boost::format("%s/visible_%06u_%s.tga") % audit.captureDir % jump.tick % jump.tag);
+            }
+        }
+        std::string where;
+        if (_screen == Screen::Conversation && _conversation) {
+            auto state = _conversation->inspectionState();
+            if (state.dialog) {
+                where = state.dialog->resRef;
+                const auto &entries = state.dialog->entries;
+                if (state.entry && !entries.empty() && state.entry >= entries.data() && state.entry < entries.data() + entries.size()) {
+                    where += str(boost::format(" E%d") % (state.entry - entries.data()));
+                }
+            }
+        }
+        info(str(boost::format("Cutscene audit: tick %u jump %s %s (%.1f, %.1f) -> (%.1f, %.1f) in %s, camera %d/%d%s, fade %.2f") %
+                 jump.tick % jump.tag % verdict % jump.from.x % jump.from.y % jump.to.x % jump.to.y % where % type %
+                 cameraId % (cut ? " cut" : "") % fade));
+    }
+    audit.pending.clear();
+    audit.havePose = true;
+    audit.cameraType = type;
+    audit.cameraId = cameraId;
+    audit.eye = eye;
+    audit.forward = forward;
 }
 
 bool Game::setDialogPlaceableCamera(int cameraId) {
