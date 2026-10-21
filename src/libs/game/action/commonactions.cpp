@@ -181,6 +181,12 @@ bool unlockPlaceable(Placeable &placeable, Object &actor, float distance, float 
     if (auto *creature = dyn_cast<Creature>(&actor)) {
         bool reached = creature->navigateTo(placeable.position(), true, distance, dt);
         if (!reached) {
+            // A container no walk can reach drops the order, as a door does,
+            // rather than holding the queue for good: done, still locked.
+            if (creature->navigationFailed()) {
+                creature->setMovementType(Creature::MovementType::None);
+                return true;
+            }
             return false;
         }
         creature->face(placeable);
