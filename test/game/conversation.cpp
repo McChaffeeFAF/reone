@@ -26,8 +26,11 @@
 #include "reone/game/action/pauseconversation.h"
 #include "reone/game/action/resumeconversation.h"
 #include "reone/game/console.h"
+#include "reone/input/event.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/conversation.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/creature.h"
 #include "reone/resource/dialog.h"
 
 using namespace reone;
@@ -206,7 +209,7 @@ protected:
         _conversation->start(makeDialog(delay), nullptr);
     }
 
-    void startVoiced() {
+    void startVoiced(int delay = -1, bool skippable = false) {
         auto clip = makeOneSecondClip();
         auto source = std::make_shared<AudioSource>(clip);
 
@@ -217,7 +220,9 @@ protected:
         EXPECT_CALL(static_cast<audio::MockAudioMixer &>(_engine.services().audio.mixer), play(_, AudioType::Voice, _, _, _))
             .WillOnce(Return(source));
 
-        _conversation->start(makeDialog(-1, true), nullptr);
+        auto dialog = makeDialog(delay, true);
+        dialog->skippable = skippable;
+        _conversation->start(dialog, nullptr);
     }
 
     void attachConversation(Game::Screen screen) {
@@ -753,3 +758,162 @@ TEST_F(ConversationTest, bark_consumes_hold_even_when_script_lock_rejects_reveal
 }
 
 } // namespace
+
+void reone::game::TestGameModule::setConversationStepPending(Game &game, bool pending) {
+    game._conversationStepPending = pending;
+}
+
+namespace {
+
+constexpr float kTickSeconds = 1.0f / 30.0f;
+
+} // namespace
+
+// Cutscene ordering (eval/spec/cutscene_timing.md). end_trask01 entry 54 has
+// Delay 0 and a script that queues ActionPauseConversation on Trask; the
+// conversation starts from Trask's action, inside the tick's world step.
+
+TEST_F(ConversationTest, an_entry_started_in_the_world_step_does_not_end_in_that_tick) {
+    TestGameModule::setConversationStepPending(*_game, true);
+    startSilent(0);
+    TestGameModule::setConversationStepPending(*_game, false);
+
+    _conversation->updateSimulation(kTickSeconds); // the same tick's conversation step
+    EXPECT_EQ("first", _conversation->currentText());
+    EXPECT_EQ(0, _conversation->entryEndCount());
+
+    _conversation->updateSimulation(kTickSeconds); // the next tick
+    EXPECT_EQ("second", _conversation->currentText());
+    EXPECT_EQ(1, _conversation->entryEndCount());
+}
+
+TEST_F(ConversationTest, a_pause_queued_by_a_delay_0_entry_holds_that_entry) {
+    TestGameModule::setConversationStepPending(*_game, true);
+    startSilent(0);
+    TestGameModule::setConversationStepPending(*_game, false);
+    _conversation->updateSimulation(kTickSeconds);
+
+    // Next tick: the speaker's queued ActionPauseConversation runs in the
+    // world step, before the conversation step looks at the timer.
+    _conversation->pause();
+    for (int i = 0; i < 60; ++i) {
+        _conversation->updateSimulation(kTickSeconds);
+    }
+    EXPECT_EQ("first", _conversation->currentText());
+    EXPECT_EQ(0, _conversation->entryEndCount());
+
+    _conversation->resume(); // ActionResumeConversation once the speaker arrives
+    _conversation->updateSimulation(kTickSeconds);
+    EXPECT_EQ("second", _conversation->currentText());
+    EXPECT_EQ(1, _conversation->entryEndCount());
+}
+
+TEST_F(ConversationTest, an_entry_started_between_ticks_keeps_its_timing) {
+    // Started by a click or a console command: the next tick's world step
+    // runs before its conversation step, so nothing is deferred.
+    startSilent(0);
+    _conversation->updateSimulation(kTickSeconds);
+    EXPECT_EQ("second", _conversation->currentText());
+}
+
+TEST_F(ConversationTest, the_deferred_tick_does_not_count_towards_the_entry_s_delay) {
+    TestGameModule::setConversationStepPending(*_game, true);
+    startSilent(1);
+    TestGameModule::setConversationStepPending(*_game, false);
+
+    _conversation->updateSimulation(0.5f); // deferred: the entry has existed for no time
+    _conversation->updateSimulation(0.6f);
+    EXPECT_EQ("first", _conversation->currentText());
+    _conversation->updateSimulation(0.4f);
+    EXPECT_EQ("second", _conversation->currentText());
+    EXPECT_EQ(1, _conversation->entryEndCount());
+}
+
+TEST_F(ConversationTest, a_replica_mirrors_the_host_s_placeable_camera_cut) {
+    auto dialog = makeDialog();
+    dialog->entries[0].cameraAngle = 6;
+    dialog->entries[0].cameraId = 20;
+    _conversation->startReplica(dialog, nullptr);
+    _conversation->showReplicaEntry(0, {0}, false);
+    int cameraId = 0;
+    ASSERT_EQ(CameraType::Static, _conversation->getCamera(cameraId));
+    EXPECT_EQ(20, cameraId);
+
+    // k_pend_ud_cut10 on the host: the cut hides the player's jump.
+    _conversation->showReplicaEntry(0, {0}, false, 22);
+    ASSERT_EQ(CameraType::Static, _conversation->getCamera(cameraId));
+    EXPECT_EQ(22, cameraId);
+
+    // The next entry's own camera, as on the host.
+    _conversation->showReplicaEntry(1, {1}, false);
+    EXPECT_EQ(CameraType::Dialog, _conversation->getCamera(cameraId));
+}
+
+// A voiced entry plays its line out: Delay 0 is no extra time, not a cut
+// line (K1: 40 auto-advancing voiced entries with Delay 0, e.g. danm13
+// bastila E9). The entry lasts the longer of its Delay and its voice.
+
+TEST_F(ConversationTest, a_voiced_delay_0_entry_lasts_its_voice) {
+    startVoiced(0);
+    _conversation->updateSimulation(0.5f);
+    EXPECT_EQ("first", _conversation->currentText());
+    _conversation->updateSimulation(0.5f);
+    EXPECT_EQ("second", _conversation->currentText());
+    EXPECT_EQ(1, _conversation->entryEndCount());
+}
+
+TEST_F(ConversationTest, a_delay_longer_than_the_voice_holds_the_entry) {
+    startVoiced(2);
+    _conversation->updateSimulation(1.5f);
+    EXPECT_EQ("first", _conversation->currentText());
+    _conversation->updateSimulation(0.5f);
+    EXPECT_EQ("second", _conversation->currentText());
+}
+
+TEST_F(ConversationTest, a_click_still_skips_a_voiced_entry) {
+    startVoiced(0, /*skippable=*/true);
+    _conversation->handle(input::Event::newMouseButtonDown(
+        input::MouseButtonEvent(input::MouseButton::Left, true, 1, 0, 0)));
+    _conversation->updateSimulation(kTickSeconds);
+    EXPECT_EQ("second", _conversation->currentText());
+}
+
+// An empty node whose script queues a pause is held, not passed straight on
+// (tar08_davik081 E14: pause, fade out, move the party, resume).
+
+namespace {
+
+std::shared_ptr<Dialog> makeEmptyFirstEntryDialog() {
+    auto dialog = makeDialog(-1);
+    dialog->entries[0].text.clear();
+    dialog->entries[0].cameraId = 0; // as a loaded DLG node without a camera
+    return dialog;
+}
+
+} // namespace
+
+TEST_F(ConversationTest, an_empty_entry_with_nothing_queued_passes_straight_on) {
+    auto area = _game->newArea();
+    TestGameModule::setActiveModuleArea(*_game, area);
+    _conversation->start(makeEmptyFirstEntryDialog(), nullptr);
+    EXPECT_EQ("second", _conversation->currentText());
+}
+
+TEST_F(ConversationTest, an_empty_entry_whose_script_queued_a_pause_is_held_until_the_resume) {
+    auto area = _game->newArea();
+    TestGameModule::setActiveModuleArea(*_game, area);
+    auto owner = _game->newCreature();
+    area->add(owner);
+    owner->addAction(_game->newAction<PauseConversationAction>()); // as the node's script does
+    _conversation->start(makeEmptyFirstEntryDialog(), nullptr);
+    EXPECT_EQ("", _conversation->currentText());
+
+    _conversation->pause(); // the owner's queued pause runs in the next world step
+    _conversation->updateSimulation(kTickSeconds);
+    _conversation->updateSimulation(1.0f);
+    EXPECT_EQ("", _conversation->currentText());
+
+    _conversation->resume();
+    _conversation->updateSimulation(kTickSeconds);
+    EXPECT_EQ("second", _conversation->currentText()); // no time of its own after the resume
+}

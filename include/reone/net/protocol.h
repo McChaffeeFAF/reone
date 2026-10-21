@@ -21,7 +21,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 6; // 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts)
+constexpr uint16_t kProtocolVersion = 7; // 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera)
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -290,10 +290,12 @@ struct ConversationState {
     std::string speaker;
     std::vector<int32_t> replies; // reply node indices, in list order
     bool entryEnded {false};
+    int32_t placeableCamera {-1}; // SetDialogPlaceableCamera's camera, -1 for the node's own camera
 
     bool operator==(const ConversationState &o) const {
         return active == o.active && kind == o.kind && dialog == o.dialog && entry == o.entry &&
-               owner == o.owner && speaker == o.speaker && replies == o.replies && entryEnded == o.entryEnded;
+               owner == o.owner && speaker == o.speaker && replies == o.replies && entryEnded == o.entryEnded &&
+               placeableCamera == o.placeableCamera;
     }
     bool operator!=(const ConversationState &o) const { return !(*this == o); }
 };
