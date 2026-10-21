@@ -1483,10 +1483,42 @@ void Creature::spawnBodyBag() {
     debug("Creature " + _tag + " left a body bag");
 }
 
+void Creature::syncTalkLayer(ModelSceneNode &model) {
+    // The state-driven path below plays the talk overlay along with the body
+    // clip. It does not run while an explicitly played clip (a dialogue
+    // gesture, a stunt) owns the body, and playing that clip drops the overlay
+    // too: the speaker's mouth then stays shut. A layer sits on top of any
+    // body clip and so covers that gap.
+    const bool statePathRuns = _animFireForget ? model.isAnimationFinished() : _animDirty;
+    auto talkAnim = model.model().getAnimation(getHeadTalkAnimation());
+    if (!talkAnim) {
+        _talkLayerOn = false;
+        return;
+    }
+    if (_talking && !_dead && !statePathRuns) {
+        if (!_talkLayerOn || _talkLayerLip != _lipAnimation) {
+            if (_talkLayerOn) {
+                model.fadeOutLayer(talkAnim->name(), true);
+            }
+            model.playAnimation(*talkAnim, _lipAnimation,
+                                AnimationProperties::fromFlags(AnimationFlags::loopOverlay | AnimationFlags::layer | AnimationFlags::propagate));
+            _talkLayerOn = true;
+            _talkLayerLip = _lipAnimation;
+        }
+    } else if (_talkLayerOn) {
+        model.fadeOutLayer(talkAnim->name(), true);
+        _talkLayerOn = false;
+        _talkLayerLip.reset();
+    }
+}
+
 void Creature::updateModelAnimation() {
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
     if (!model)
         return;
+
+    // While a stunt or gesture clip owns the body, the mouth still moves.
+    syncTalkLayer(*model);
 
     if (_animFireForget) {
         if (!model->isAnimationFinished())
