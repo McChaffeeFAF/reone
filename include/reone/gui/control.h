@@ -204,6 +204,8 @@ public:
     void setTextFont(std::shared_ptr<graphics::Font> font);
     void setTextPaddingLeft(int padding) { _textPaddingLeft = padding; }
     int textPaddingLeft() const;
+    /** Left text padding set explicitly with setTextPaddingLeft(), else 0. */
+    int explicitTextPaddingLeft() const { return _textPaddingLeft; }
     void setTintBorderFill(bool tint) { _tintBorderFill = tint; }
     void setSharpenBorderFillAlpha(bool sharpen) { _sharpenBorderFillAlpha = sharpen; }
     void setUseBorderColorOverride(bool use);
