@@ -6386,6 +6386,89 @@ struct HeartbeatFixture {
 
 } // namespace
 
+// A container broken open: in K1 it becomes plot and unlocked and opens for the
+// party leader a second later, however far away the leader stands.
+namespace {
+
+std::shared_ptr<Gff> makeLockedContainerGff() {
+    return Gff::Builder()
+        .field(Gff::Field::newCExoString("Tag", "crate"))
+        .field(Gff::Field::newDword("Appearance", 0))
+        .field(Gff::Field::newByte("HasInventory", 1))
+        .field(Gff::Field::newByte("Locked", 1))
+        .field(Gff::Field::newShort("HP", 5))
+        .field(Gff::Field::newShort("CurrentHP", 5))
+        .build();
+}
+
+void addLeader(Game &game, Area &area, const glm::vec3 &position) {
+    auto leader = game.newCreature();
+    leader->setPosition(position);
+    leader->setCurrentHitPoints(10);
+    area.add(leader);
+    game.party().addMember(kNpcPlayer, leader);
+    game.party().setPlayer(leader);
+}
+
+struct BrokenContainerFixture {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game;
+    std::shared_ptr<Area> area;
+
+    explicit BrokenContainerFixture(GameID id) :
+        game(id, "", engine.options(), engine.services(), console) {
+        testSceneGraph(engine);
+        EXPECT_CALL(engine.resourceModule().twoDas(), get("placeables"))
+            .Times(AnyNumber())
+            .WillRepeatedly(Return(makePlaceablesTable()));
+        EXPECT_CALL(engine.resourceModule().models(), get("plc_footlker"))
+            .Times(AnyNumber());
+        game.initLocalServices();
+        area = game.newArea();
+        TestGameModule::setActiveModuleArea(game, area);
+    }
+
+    std::shared_ptr<Placeable> addContainer() {
+        auto placeable = game.newPlaceable();
+        placeable->deserialize(*makeLockedContainerGff(), SerializedIdentityContext::templateResource());
+        area->add(placeable);
+        return placeable;
+    }
+};
+
+} // namespace
+
+TEST(BrokenContainer, k1_opens_for_a_distant_leader_after_a_second) {
+    BrokenContainerFixture fixture(GameID::KotOR);
+    addLeader(fixture.game, *fixture.area, glm::vec3(100.0f, 0.0f, 0.0f));
+    auto crate = fixture.addContainer();
+    ASSERT_TRUE(crate->isLocked());
+
+    crate->damage(std::numeric_limits<int>::max(), nullptr);
+    EXPECT_FALSE(crate->isDead());
+    EXPECT_TRUE(crate->plotFlag());
+    EXPECT_FALSE(crate->isLocked());
+    EXPECT_GT(crate->brokenOpenSeconds(), 0.0f);
+
+    crate->update(0.5f);
+    EXPECT_NE(Game::Screen::Container, fixture.game.currentScreen());
+    EXPECT_GE(crate->brokenOpenSeconds(), 0.0f);
+    crate->update(0.6f);
+    EXPECT_EQ(Game::Screen::Container, fixture.game.currentScreen());
+    EXPECT_LT(crate->brokenOpenSeconds(), 0.0f);
+}
+
+TEST(BrokenContainer, tsl_container_is_destroyed_as_before) {
+    BrokenContainerFixture fixture(GameID::TSL);
+    addLeader(fixture.game, *fixture.area, glm::vec3(100.0f, 0.0f, 0.0f));
+    auto crate = fixture.addContainer();
+
+    crate->damage(std::numeric_limits<int>::max(), nullptr);
+    EXPECT_TRUE(crate->isDead());
+    EXPECT_LT(crate->brokenOpenSeconds(), 0.0f);
+}
+
 // A. The shipped pattern: a placeable's heartbeat removes its own heartbeat
 // script. It runs once, and the area's heartbeat cadence never runs it again,
 // however long the object stays around.

@@ -4673,7 +4673,9 @@ void Game::stopMovement() {
     if (camera) {
         camera->stopMovement();
     }
-    _module->player().stopMovement();
+    if (_module->hasPlayer()) {
+        _module->player().stopMovement();
+    }
 }
 
 void Game::scheduleModuleTransition(const std::string &moduleName, const std::string &entry) {
