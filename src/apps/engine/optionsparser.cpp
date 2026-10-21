@@ -18,9 +18,11 @@
 #include "optionsparser.h"
 
 #include <cmath>
+#include <cstdlib>
 
 #include "reone/graphics/preset.h"
 #include "reone/net/joincode.h"
+#include "reone/system/gamedetect.h"
 #include "reone/system/types.h"
 
 using namespace boost::program_options;
@@ -61,8 +63,42 @@ static float parseFrameTime(const std::string &text) {
     return value;
 }
 
+/**
+ * Steam Deck: the 1280x800 panel, fullscreen, and a larger GUI so text is readable at handheld
+ * distance. These are defaults only; --width, --height, --fullscreen, --guiscale and reone.cfg
+ * override them.
+ */
+static void applySteamDeckDefaults(Options &options) {
+    const char *user = std::getenv("USER");
+    if (!isSteamDeck(std::getenv("SteamDeck"), user ? user : "")) {
+        return;
+    }
+    options.graphics.width = 1280;
+    options.graphics.height = 800;
+    options.graphics.fullscreen = true;
+    options.graphics.guiScale = 1.25f;
+    options.graphics.guiTextScale *= 1.25f;
+}
+
+/** The first KotOR install found in the usual Linux places, or empty. */
+static std::filesystem::path detectLinuxInstall() {
+#ifdef __linux__
+    const char *home = std::getenv("HOME");
+    if (!home || !*home) {
+        return {};
+    }
+    const char *user = std::getenv("USER");
+    auto installs = findGameInstalls(home, KotorGame::K1, defaultMounts(user ? user : ""));
+    if (!installs.empty()) {
+        return installs.front().path;
+    }
+#endif
+    return {};
+}
+
 std::unique_ptr<Options> OptionsParser::parse() {
     auto options = std::make_unique<Options>();
+    applySteamDeckDefaults(*options);
 
     int defaultLogChannels = 0;
     for (auto &channel : options->logging.channels) {
@@ -178,7 +214,17 @@ std::unique_ptr<Options> OptionsParser::parse() {
 
     // Convert Boost options to game options
 
-    options->game.path = vars.count("game") > 0 ? std::filesystem::path(vars["game"].as<std::string>()) : std::filesystem::current_path();
+    if (vars.count("game") > 0) {
+        options->game.path = std::filesystem::path(vars["game"].as<std::string>());
+    } else {
+        // No --game: the current folder if it is an install, else the Steam/GOG install on Linux.
+        options->game.path = std::filesystem::current_path();
+        if (!isGameInstall(options->game.path, KotorGame::K1) && !isGameInstall(options->game.path, KotorGame::K2)) {
+            if (auto detected = detectLinuxInstall(); !detected.empty()) {
+                options->game.path = detected;
+            }
+        }
+    }
     options->game.developer = vars["dev"].as<bool>();
     options->game.autoCombat = vars["autocombat"].as<bool>();
     options->game.smartCompanions = vars["smart-companions"].as<bool>();
