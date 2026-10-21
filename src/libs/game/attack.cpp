@@ -1472,7 +1472,7 @@ AttackSchedule::State AttackSchedule::update(
         break;
     }
     case AttackSchedule::WaitFinish: {
-        if (round.state == CombatRound::Finished) {
+        if (round.hasEnded(action)) {
             _state = AttackSchedule::Finish;
         }
         break;

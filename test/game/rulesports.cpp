@@ -19,11 +19,15 @@
 // Rules ported piece by piece from the vrifftech fork's rules rewrite (bc1b6d7e9, with its
 // follow-up 64f5cb984), rewritten for this fork (eval/spec/vrifftech_rules_triage.md).
 
+#include <limits>
+
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
 
+#include "reone/game/action/attackobject.h"
+#include "reone/game/combat.h"
 #include "reone/game/combatfeedback.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/effect/forcebody.h"
@@ -254,4 +258,117 @@ TEST_F(RulesPorts, a_casts_force_point_cost_is_recorded_as_it_begins) {
     caster->recordSpellForcePointCost(other);
     EXPECT_FALSE(caster->recordedSpellForcePointCost(power.type));
     EXPECT_EQ(2, caster->recordedSpellForcePointCost(other.type).value_or(-1));
+}
+
+// --- Combat rounds ----------------------------------------------------------------------
+
+namespace {
+
+constexpr float kTick = 1.0f / 30.0f;
+
+void runCombat(Game &game, int ticks) {
+    for (int i = 0; i < ticks; ++i) {
+        game.combat().update(kTick);
+    }
+}
+
+} // namespace
+
+TEST_F(RulesPorts, a_command_cleared_after_its_turn_lets_its_round_run_out) {
+    start();
+    auto attacker = creature("A");
+    auto target = creature("B");
+    auto attack = _game->newAction<AttackObjectAction>(target);
+    auto reply = _game->newAction<AttackObjectAction>(attacker);
+    const CombatRound &round = _game->combat().addAction(attack, *attacker);
+    _game->combat().addAction(reply, *target);
+    runCombat(*_game, 1);
+    ASSERT_TRUE(round.canExecute(*attack)); // the attack takes its turn
+
+    runCombat(*_game, 10);
+    attack->markCancelled();
+    runCombat(*_game, 1);
+
+    // The round is still there: the attacker's side runs out, and the
+    // partner keeps its command and its turn.
+    ASSERT_EQ(1u, _game->combat().roundCount());
+    EXPECT_TRUE(round.actions[0].abandoned);
+    EXPECT_FALSE(reply->isCancelled());
+    EXPECT_FALSE(round.canExecute(*attack));
+
+    // A new attack waits for the old round to end.
+    auto next = _game->newAction<AttackObjectAction>(target);
+    const CombatRound &waiting = _game->combat().addAction(next, *attacker);
+    EXPECT_EQ(&round, &waiting);
+    EXPECT_FALSE(waiting.canExecute(*next));
+    EXPECT_EQ(1u, _game->combat().roundCount());
+
+    // At the end of the round (90 ticks from its start) the attacker starts afresh.
+    runCombat(*_game, 90 - 12);
+    EXPECT_EQ(CombatRound::Finished, round.actions[0].state);
+    reply->complete();
+    runCombat(*_game, 1);
+    EXPECT_EQ(0u, _game->combat().roundCount());
+    const CombatRound &fresh = _game->combat().addAction(next, *attacker);
+    EXPECT_EQ(1u, _game->combat().roundCount());
+    EXPECT_EQ(next, fresh.actions.front().action);
+}
+
+TEST_F(RulesPorts, a_command_cleared_before_its_turn_leaves_its_round_at_once) {
+    start();
+    auto attacker = creature("A");
+    auto target = creature("B");
+    auto attack = _game->newAction<AttackObjectAction>(target);
+    _game->combat().addAction(attack, *attacker);
+    runCombat(*_game, 1);
+    attack->markCancelled();
+    runCombat(*_game, 1);
+    EXPECT_EQ(0u, _game->combat().roundCount());
+
+    // Nothing to wait for: the next attack opens its own round.
+    auto next = _game->newAction<AttackObjectAction>(target);
+    const CombatRound &round = _game->combat().addAction(next, *attacker);
+    EXPECT_EQ(next, round.actions.front().action);
+}
+
+TEST_F(RulesPorts, a_round_whose_target_is_down_ends_when_its_command_does) {
+    start();
+    auto attacker = creature("A");
+    auto target = creature("B");
+    target->setCurrentHitPoints(1);
+    auto attack = _game->newAction<AttackObjectAction>(target);
+    const CombatRound &round = _game->combat().addAction(attack, *attacker);
+    runCombat(*_game, 1);
+    ASSERT_TRUE(round.canExecute(*attack));
+    target->damage(std::numeric_limits<int>::max(), attacker);
+    ASSERT_TRUE(target->isDead());
+
+    attack->complete();
+    runCombat(*_game, 1);
+    // No waiting out the round on a dead target.
+    EXPECT_EQ(0u, _game->combat().roundCount());
+}
+
+TEST_F(RulesPorts, a_creature_that_is_down_leaves_its_side_of_the_round) {
+    start();
+    auto attacker = creature("A");
+    auto target = creature("B");
+    target->setCurrentHitPoints(1);
+    auto attack = _game->newAction<AttackObjectAction>(target);
+    auto reply = _game->newAction<AttackObjectAction>(attacker);
+    const CombatRound &round = _game->combat().addAction(attack, *attacker);
+    _game->combat().addAction(reply, *target);
+    runCombat(*_game, 1);
+    ASSERT_TRUE(round.canExecute(*attack));
+
+    target->damage(std::numeric_limits<int>::max(), attacker);
+    runCombat(*_game, 1);
+    // The dead creature's command is given up; the killer's round runs on.
+    EXPECT_TRUE(reply->isCancelled());
+    EXPECT_EQ(CombatRound::Finished, round.actions[1].state);
+    EXPECT_EQ(1u, _game->combat().roundCount());
+
+    attack->complete();
+    runCombat(*_game, 1);
+    EXPECT_EQ(0u, _game->combat().roundCount());
 }
