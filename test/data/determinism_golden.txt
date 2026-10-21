@@ -19,9 +19,9 @@ crowd 510 a5d9ed93edd39a9e
 crowd 540 a32628a7cd3f90a1
 crowd 570 db4d2b764a778884
 crowd 600 d03a9acc404ad186
-duels 30 8fba80e111af7f4f
-duels 60 34c663abad070d90
-duels 90 e0c5a8a5b6b45ab7
+duels 30 62a861dc6b2f8f2f
+duels 60 db7e1a8e42fde0a4
+duels 90 6a74ddbfe5f6fd7f
 duels 120 a094af0d6587cddf
 duels 150 e89a88dc7beb3aea
 duels 180 8a50fdfe6f57be51

@@ -668,6 +668,14 @@ public:
     bool canAffordForcePower(const Spell &spell) const;
     /** Pays for a power at the start of its cast; never fails, clamps at 0. */
     void spendForcePoints(const Spell &spell);
+    /**
+     * The cast of \p spell has begun: its force point cost is recorded as the
+     * charge stands now, whether or not this cast pays it (an item or cheat
+     * cast does not). GetSpellForcePointCost reads the recorded cost.
+     */
+    void recordSpellForcePointCost(const Spell &spell);
+    /** The cost recorded by the last cast of \p spell, if that was the last cast recorded. */
+    std::optional<int> recordedSpellForcePointCost(SpellType spell) const;
 
     /**
      * AddMultiClass: the class joins at level 0 (appended, or replacing the
@@ -914,6 +922,9 @@ private:
     int _temporaryForce {0};
     int _temporaryHitPoints {0};
     int16_t _maxForcePoints {0};
+    // The last cast's spell and the force point cost recorded when it began
+    // (not saved: after a load the cost is worked out again).
+    std::optional<std::pair<SpellType, int>> _recordedSpellCost;
     // GetDamageDealtByType: amounts per DAMAGE_TYPE_* bit of the last damage
     // event (one damager, one tick).
     std::array<int, 15> _lastDamageByType {};

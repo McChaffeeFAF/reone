@@ -1916,6 +1916,17 @@ void Creature::spendForcePoints(const Spell &spell) {
     }
 }
 
+void Creature::recordSpellForcePointCost(const Spell &spell) {
+    _recordedSpellCost = std::make_pair(spell.type, forcePowerCost(spell));
+}
+
+std::optional<int> Creature::recordedSpellForcePointCost(SpellType spell) const {
+    if (!_recordedSpellCost || _recordedSpellCost->first != spell) {
+        return std::nullopt;
+    }
+    return _recordedSpellCost->second;
+}
+
 bool Creature::addMultiClass(ClassType classType) {
     std::shared_ptr<CreatureClass> clazz;
     try {

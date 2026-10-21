@@ -1249,6 +1249,8 @@ public:
     void setCustomToken(int token, std::string value);
     std::string substituteCustomTokens(std::string str) const;
     std::string substituteCustomToken(std::string str, int token, std::string value) const;
+    /** Resolves \p str with \p tokens standing in for (or added to) the custom tokens, all at once. */
+    std::string substituteCustomTokens(std::string str, const std::map<int, std::string> &tokens) const;
 
     void setGlobalBoolean(const std::string &name, bool value);
     void setGlobalLocation(const std::string &name, const std::shared_ptr<Location> &location);

@@ -4891,6 +4891,12 @@ StringTokenSubject Game::stringTokenSubject() const {
         }
         return keymapTable->getString(index, "character");
     };
+    subject.tsl = isTSL();
+    if (isTSL()) {
+        // Nar Shaddaa's bounty on the player: 500 credits a point of the global.
+        static constexpr int kBountyCreditsPerPoint = 500;
+        subject.bounty = getGlobalNumber("300NAR_Bounty") * kBountyCreditsPerPoint;
+    }
     auto player = _party.player();
     if (!player) {
         return subject;
@@ -4972,6 +4978,14 @@ std::string Game::substituteCustomTokens(std::string str) const {
 std::string Game::substituteCustomToken(std::string str, int token, std::string value) const {
     auto customTokens = _customTokens;
     customTokens[token] = std::move(value);
+    return resolveTokens(str, customTokens);
+}
+
+std::string Game::substituteCustomTokens(std::string str, const std::map<int, std::string> &tokens) const {
+    auto customTokens = _customTokens;
+    for (const auto &[token, value] : tokens) {
+        customTokens[token] = value;
+    }
     return resolveTokens(str, customTokens);
 }
 

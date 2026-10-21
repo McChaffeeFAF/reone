@@ -687,9 +687,12 @@ std::string Game::dumpStateJson(float radius) const {
         }
         json::object entry;
         static const char *kStates[] {"pending", "first_action", "second_action", "finished"};
-        int state = static_cast<int>(round->state);
+        // The round's state and time are its first creature's; each action
+        // carries its own creature's.
+        const auto &owner = round->actions.front();
+        int state = static_cast<int>(owner.state);
         entry["state"] = state >= 0 && state < 4 ? kStates[state] : "unknown";
-        entry["time"] = round->time;
+        entry["time"] = owner.time;
         entry["duel"] = round->duel;
         json::array actions;
         for (auto &roundAction : round->actions) {
@@ -698,6 +701,10 @@ std::string Game::dumpStateJson(float radius) const {
             auto target = roundAction.target.resolve();
             item["attacker"] = attacker ? json::value(attacker->id()) : json::value(nullptr);
             item["target"] = idOrNull(target);
+            int sideState = static_cast<int>(roundAction.state);
+            item["state"] = sideState >= 0 && sideState < 4 ? kStates[sideState] : "unknown";
+            item["time"] = roundAction.time;
+            item["abandoned"] = roundAction.abandoned;
             if (roundAction.action) {
                 auto name = actionTypeName(roundAction.action->type());
                 item["type"] = name.empty() ? json::string("unknown") : json::string(name);

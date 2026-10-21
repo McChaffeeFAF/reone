@@ -7767,7 +7767,8 @@ static Variable GetChemicalPieceValue(const std::vector<Variable> &args, const R
 }
 
 // K2: the Force points the power being cast cost its caster (the cost rule of
-// c03_stats.md). 0 outside a cast, and for a cast that costs nothing.
+// c03_stats.md), as recorded when the cast began. 0 outside a cast, and for a
+// cast that costs nothing.
 static Variable GetSpellForcePointCost(const std::vector<Variable> &args, const RoutineContext &ctx) {
     auto callerArg = ctx.execution.findArg(ArgKind::Caller);
     auto spellArg = ctx.execution.findArg(ArgKind::SpellId);
@@ -7779,7 +7780,9 @@ static Variable GetSpellForcePointCost(const std::vector<Variable> &args, const 
     if (!caller || !spell) {
         return Variable::ofInt(0);
     }
-    return Variable::ofInt(caller->forcePowerCost(*spell));
+    // The cost recorded as the cast began; a cast this session did not see
+    // begin (one loaded from a save) works it out again.
+    return Variable::ofInt(caller->recordedSpellForcePointCost(spell->type).value_or(caller->forcePowerCost(*spell)));
 }
 
 static Variable GetFeatAcquired(const std::vector<Variable> &args, const RoutineContext &ctx) {
