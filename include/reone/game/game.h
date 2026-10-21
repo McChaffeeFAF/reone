@@ -838,6 +838,8 @@ public:
         return _lastSaveResult;
     }
     SaveEligibilityReason saveEligibility(bool requireStablePoint = false) const;
+    /** A save is waiting for its frame boundary or running (the dedicated host waits on this). */
+    bool isSaveBusy() const { return _pendingSave.has_value() || _saveInProgress; }
 
     // Clear state of the current game before loading a new game.
     void resetGame();
