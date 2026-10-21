@@ -412,6 +412,11 @@ int Engine::run() {
                 imguiNewFrame();
             }
             _game->update(frameTime);
+            if (auto capture = _game->takeAuditCapture()) {
+                if (!_captureRequest) {
+                    _captureRequest = CaptureRequest {std::filesystem::path(*capture), 1, 0};
+                }
+            }
             bool showcur = _game->cursorType() == CursorType::None;
             bool relmouse = _game->relativeMouseMode();
             showCursor(showcur);

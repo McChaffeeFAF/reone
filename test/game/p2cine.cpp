@@ -402,3 +402,29 @@ TEST_F(P2CineDialogTest, orientation_and_head_follow_locks) {
 }
 
 } // namespace
+
+// --- Sweep: the dialog camera avoids closed doors and placeables -------------
+
+TEST(P2CineObstruction, a_door_leaf_between_speaker_and_eye_blocks_the_shot) {
+    graphics::AABB leaf(glm::vec3(0.9f, -1.0f, 0.0f), glm::vec3(1.1f, 1.0f, 2.5f));
+    EXPECT_TRUE(DialogCamera::lineEntersBox(glm::vec3(0.0f, 0.0f, 1.6f), glm::vec3(2.0f, 0.0f, 1.7f), leaf));
+}
+
+TEST(P2CineObstruction, a_box_beyond_the_eye_or_beside_the_line_does_not_block) {
+    graphics::AABB beyond(glm::vec3(3.0f, -1.0f, 0.0f), glm::vec3(3.2f, 1.0f, 2.5f));
+    graphics::AABB beside(glm::vec3(0.9f, 2.0f, 0.0f), glm::vec3(1.1f, 3.0f, 2.5f));
+    glm::vec3 speaker(0.0f, 0.0f, 1.6f), eye(2.0f, 0.0f, 1.7f);
+    EXPECT_FALSE(DialogCamera::lineEntersBox(speaker, eye, beyond));
+    EXPECT_FALSE(DialogCamera::lineEntersBox(speaker, eye, beside));
+}
+
+TEST(P2CineObstruction, a_box_around_the_speaker_does_not_block) {
+    // A speaker seated in a chair placeable, or standing in a console's bounds.
+    graphics::AABB chair(glm::vec3(-0.5f, -0.5f, 0.0f), glm::vec3(0.5f, 0.5f, 2.0f));
+    EXPECT_FALSE(DialogCamera::lineEntersBox(glm::vec3(0.0f, 0.0f, 1.2f), glm::vec3(2.0f, 0.0f, 1.7f), chair));
+}
+
+TEST(P2CineObstruction, a_low_box_under_a_head_height_line_does_not_block) {
+    graphics::AABB footlocker(glm::vec3(0.8f, -0.4f, 0.0f), glm::vec3(1.2f, 0.4f, 0.6f));
+    EXPECT_FALSE(DialogCamera::lineEntersBox(glm::vec3(0.0f, 0.0f, 1.6f), glm::vec3(2.0f, 0.0f, 1.7f), footlocker));
+}

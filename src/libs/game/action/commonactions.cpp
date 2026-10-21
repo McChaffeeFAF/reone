@@ -20,6 +20,8 @@
 #include "reone/game/pathfinder.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/module.h"
+#include "reone/game/game.h"
+#include "reone/system/logutil.h"
 
 #include <algorithm>
 
@@ -181,6 +183,12 @@ bool unlockPlaceable(Placeable &placeable, Object &actor, float distance, float 
     if (auto *creature = dyn_cast<Creature>(&actor)) {
         bool reached = creature->navigateTo(placeable.position(), true, distance, dt);
         if (!reached) {
+            // A container no walk can reach drops the order, as a door does,
+            // rather than holding the queue for good: done, still locked.
+            if (creature->navigationFailed()) {
+                creature->setMovementType(Creature::MovementType::None);
+                return true;
+            }
             return false;
         }
         creature->face(placeable);
@@ -207,6 +215,10 @@ bool unlockPlaceable(Placeable &placeable, Object &actor, float distance, float 
 
 void jumpToPositionFacing(Object &actor, const glm::vec3 &position,
                           float facing, Game &game) {
+    debug(str(boost::format("Cutscene: tick %u jump %s to (%.2f, %.2f)") % game.tickCount() % actor.tag() %
+              position.x % position.y),
+          LogChannel::Conversation);
+    game.noteScriptedJump(actor, actor.position(), position);
     actor.setPosition(position);
     actor.setFacing(facing);
     actor.snapPresentation();

@@ -586,6 +586,7 @@ private:
         const SerializedIdentityContext &identityContext);
 
     void loadProperties(const resource::generated::GIT &git);
+    void loadFlagsFromGit(const resource::Gff &gff);
     void updateCombatMusic(float dt);
     void loadCreatures(const resource::Gff &gff, const SerializedIdentityContext &identityContext);
     void loadDoors(const resource::Gff &gff, const SerializedIdentityContext &identityContext);

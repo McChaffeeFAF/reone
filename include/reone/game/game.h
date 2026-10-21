@@ -248,6 +248,30 @@ public:
      * tickSeconds(), whatever the frame rate.
      */
     uint64_t tickCount() const { return _tickCount; }
+    /**
+     * A tick is running and has not reached its conversation step yet: the
+     * world (actions, delayed commands, combat) is being stepped. A dialog
+     * entry that starts now has not had its participants' queued actions run
+     * once, so its end waits for the next tick (eval/spec/cutscene_timing.md).
+     */
+    bool conversationStepPending() const { return _conversationStepPending; }
+
+    /**
+     * Cutscene audit (console `cutsceneaudit on`): presentation-only checks a
+     * harness can grep for in engine.log. A scripted jump during a
+     * conversation is reported when the frame after it shows the mover with
+     * the same shot and no fade (eval/spec/cutscene_timing.md, "Sweep").
+     */
+    bool cutsceneAuditEnabled() const { return _cutsceneAudit.enabled; }
+    /** Some object in the area has an ActionPauseConversation queued. */
+    bool conversationPauseQueued() const;
+    void noteScriptedJump(const Object &actor, const glm::vec3 &from, const glm::vec3 &to);
+    /** A frame the audit wants captured (a visible jump), once. */
+    std::optional<std::string> takeAuditCapture() {
+        auto path = std::move(_cutsceneAudit.pendingCapture);
+        _cutsceneAudit.pendingCapture.reset();
+        return path;
+    }
     int tickRate() const { return _simClock.tickRate(); }
     float tickSeconds() const { return _simClock.stepSeconds(); }
     void setTickRate(int tickRate) { _simClock.setTickRate(tickRate); }
@@ -1225,6 +1249,8 @@ public:
     void setCustomToken(int token, std::string value);
     std::string substituteCustomTokens(std::string str) const;
     std::string substituteCustomToken(std::string str, int token, std::string value) const;
+    /** Resolves \p str with \p tokens standing in for (or added to) the custom tokens, all at once. */
+    std::string substituteCustomTokens(std::string str, const std::map<int, std::string> &tokens) const;
 
     void setGlobalBoolean(const std::string &name, bool value);
     void setGlobalLocation(const std::string &name, const std::shared_ptr<Location> &location);
@@ -1395,6 +1421,32 @@ private:
     uint64_t _frameCount {0};
     FixedStepClock _simClock;
     uint64_t _tickCount {0};
+    bool _conversationStepPending {false};
+
+    struct CutsceneAudit {
+        struct Jump {
+            uint64_t tick {0};
+            std::string tag;
+            glm::vec3 from {0.0f};
+            glm::vec3 to {0.0f};
+        };
+        bool enabled {false};
+        std::string captureDir;
+        std::optional<std::string> pendingCapture;
+        std::vector<Jump> pending;
+        bool havePose {false};
+        int cameraType {-1};
+        int cameraId {0};
+        glm::vec3 eye {0.0f};
+        glm::vec3 forward {0.0f};
+        int jumps {0};
+        int hiddenByCut {0};
+        int hiddenByFade {0};
+        int offscreen {0};
+        int visible {0};
+    } _cutsceneAudit;
+
+    void auditCutsceneFrame();
     bool _tickGate {false};
     uint64_t _tickAllowance {0};
     // A harness wait measured in ticks (step, stepidle, untiltick). Checked
@@ -1741,6 +1793,7 @@ private:
     void beginTickWait(std::string label, uint64_t untilTick, std::function<bool()> done);
     void updateCameraType();
     void updateCamera(float dt);
+    void registerCutsceneAuditCommand();
     void updateSceneGraph(float dt);
     void updateVisualEffects(float dt);
     void updateImGui(float dt);

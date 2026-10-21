@@ -236,6 +236,7 @@ void writeWorld(ByteWriter &w, uint16_t fields, const WorldState &s) {
             w.i32(reply);
         }
         w.boolean(c.entryEnded);
+        w.i32(c.placeableCamera);
     }
     if (fields & kWorldParty) {
         w.u8(static_cast<uint8_t>(s.party.size()));
@@ -293,6 +294,7 @@ bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
             c.replies.push_back(r.i32());
         }
         c.entryEnded = r.boolean();
+        c.placeableCamera = r.i32();
     }
     if (fields & kWorldParty) {
         uint8_t count = r.u8();

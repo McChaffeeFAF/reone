@@ -444,6 +444,7 @@ void Area::loadGIT(
     const SerializedIdentityContext &identityContext) {
     _game.reserveSavedObjectIds(gff, identityContext, SerializedGraphRoot::AreaGit);
     loadProperties(git);
+    loadFlagsFromGit(gff);
     loadCreatures(gff, identityContext);
     loadDoors(gff, identityContext);
     loadPlaceables(gff, identityContext);
@@ -454,6 +455,30 @@ void Area::loadGIT(
     loadEncounters(gff, identityContext);
     loadStores(gff, identityContext);
     loadItems(gff, identityContext);
+}
+
+void Area::loadFlagsFromGit(const resource::Gff &gff) {
+    // The area flags as the game stores them, in the GIT's AreaProperties. A
+    // save from an older build has none there and keeps the ARE's Unescapable.
+    auto properties = gff.findStruct("AreaProperties");
+    if (!properties) {
+        return;
+    }
+    properties->readBool(_unescapable, "Unescapable");
+    auto module = _game.module();
+    if (!module) {
+        return;
+    }
+    bool restrict = false;
+    if (properties->readBool(restrict, "RestrictMode")) {
+        if (module->hasPlayer()) {
+            module->player().setRestrictMode(restrict);
+        }
+    }
+    bool disableTransit = false;
+    if (_game.isTSL() && properties->readBool(disableTransit, "DisableTransit")) {
+        module->setScriptSetting("DisableTransit", disableTransit ? 1 : 0);
+    }
 }
 
 void Area::loadProperties(const resource::generated::GIT &git) {

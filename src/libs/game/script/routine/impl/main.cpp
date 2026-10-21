@@ -880,6 +880,13 @@ static Variable fabs(const std::vector<Variable> &args, const RoutineContext &ct
     return Variable::ofFloat(std::fabs(fValue));
 }
 
+// fmod is exact, so folding a huge angle into one turn first is portable and
+// keeps portable::sin and cos inside the range where they are accurate.
+static float foldAngle(float angle) {
+    constexpr double kTwoPi = 6.28318530717958647692;
+    return std::fabs(angle) > 1.0e6f ? static_cast<float>(std::fmod(static_cast<double>(angle), kTwoPi)) : angle;
+}
+
 static Variable cos(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto fValue = getFloat(args, 0);
@@ -887,7 +894,7 @@ static Variable cos(const std::vector<Variable> &args, const RoutineContext &ctx
     // Transform
 
     // Execute
-    return Variable::ofFloat(portable::cosf(fValue));
+    return Variable::ofFloat(portable::cosf(foldAngle(fValue)));
 }
 
 static Variable sin(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -897,7 +904,7 @@ static Variable sin(const std::vector<Variable> &args, const RoutineContext &ctx
     // Transform
 
     // Execute
-    return Variable::ofFloat(portable::sinf(fValue));
+    return Variable::ofFloat(portable::sinf(foldAngle(fValue)));
 }
 
 static Variable tan(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -907,7 +914,7 @@ static Variable tan(const std::vector<Variable> &args, const RoutineContext &ctx
     // Transform
 
     // Execute
-    return Variable::ofFloat(portable::sinf(fValue) / portable::cosf(fValue));
+    return Variable::ofFloat(portable::sinf(foldAngle(fValue)) / portable::cosf(foldAngle(fValue)));
 }
 
 static Variable acos(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -7760,7 +7767,8 @@ static Variable GetChemicalPieceValue(const std::vector<Variable> &args, const R
 }
 
 // K2: the Force points the power being cast cost its caster (the cost rule of
-// c03_stats.md). 0 outside a cast, and for a cast that costs nothing.
+// c03_stats.md), as recorded when the cast began. 0 outside a cast, and for a
+// cast that costs nothing.
 static Variable GetSpellForcePointCost(const std::vector<Variable> &args, const RoutineContext &ctx) {
     auto callerArg = ctx.execution.findArg(ArgKind::Caller);
     auto spellArg = ctx.execution.findArg(ArgKind::SpellId);
@@ -7772,7 +7780,9 @@ static Variable GetSpellForcePointCost(const std::vector<Variable> &args, const 
     if (!caller || !spell) {
         return Variable::ofInt(0);
     }
-    return Variable::ofInt(caller->forcePowerCost(*spell));
+    // The cost recorded as the cast began; a cast this session did not see
+    // begin (one loaded from a save) works it out again.
+    return Variable::ofInt(caller->recordedSpellForcePointCost(spell->type).value_or(caller->forcePowerCost(*spell)));
 }
 
 static Variable GetFeatAcquired(const std::vector<Variable> &args, const RoutineContext &ctx) {

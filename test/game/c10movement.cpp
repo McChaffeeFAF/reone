@@ -29,6 +29,10 @@
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetopoint.h"
+#include "reone/game/action/interactobject.h"
+#include "reone/game/action/opencontainer.h"
+#include "reone/game/action/useskill.h"
+#include "reone/game/object/placeable.h"
 #include "reone/game/game.h"
 #include "reone/game/location.h"
 #include "reone/game/object/area.h"
@@ -777,6 +781,58 @@ TEST(C10DoorBetween, an_attack_on_an_unreachable_target_gives_up) {
     }
     EXPECT_TRUE(harness.pc->actions().empty()) << "attack still queued after " << tick << " ticks";
     EXPECT_EQ(40, target->currentHitPoints());
+}
+
+// Interactions with a placeable no path reaches (a container in a room not
+// yet open, as metalbox 102 is when coop_n2 sends Trask to it) give up as an
+// attack does, instead of holding the queue: opening it, using it, and
+// picking its lock. The lock order used to hold the creature for good.
+namespace {
+
+std::shared_ptr<Placeable> unreachableContainer(MovementHarness &harness, bool locked) {
+    auto box = harness.game->newPlaceable();
+    box->setPosition(glm::vec3(10.0f, 8.0f, 0.0f));
+    box->setHasInventory(true);
+    box->setLocked(locked);
+    harness.area->add(box);
+    return box;
+}
+
+int ticksUntilIdle(MovementHarness &harness) {
+    int tick = 0;
+    for (; tick < 30 * 30 && !harness.pc->actions().empty(); ++tick) {
+        harness.pc->update(kTick);
+        harness.game->combat().update(kTick);
+    }
+    return tick;
+}
+
+} // namespace
+
+TEST(C10DoorBetween, opening_an_unreachable_container_gives_up) {
+    MovementHarness harness;
+    auto box = unreachableContainer(harness, false);
+    harness.pc->addAction(harness.game->newAction<OpenContainerAction>(box));
+    int ticks = ticksUntilIdle(harness);
+    EXPECT_TRUE(harness.pc->actions().empty()) << "still queued after " << ticks << " ticks";
+    EXPECT_GT(harness.pc->getDistanceTo(*box), 4.0f);
+}
+
+TEST(C10DoorBetween, using_an_unreachable_placeable_gives_up) {
+    MovementHarness harness;
+    auto box = unreachableContainer(harness, false);
+    harness.pc->addAction(harness.game->newAction<InteractObjectAction>(box));
+    int ticks = ticksUntilIdle(harness);
+    EXPECT_TRUE(harness.pc->actions().empty()) << "still queued after " << ticks << " ticks";
+}
+
+TEST(C10DoorBetween, picking_the_lock_of_an_unreachable_container_gives_up) {
+    MovementHarness harness;
+    auto box = unreachableContainer(harness, true);
+    harness.pc->addAction(harness.game->newAction<UseSkillAction>(SkillType::Security, box));
+    int ticks = ticksUntilIdle(harness);
+    EXPECT_TRUE(harness.pc->actions().empty()) << "still queued after " << ticks << " ticks";
+    EXPECT_TRUE(box->isLocked());
 }
 
 // The same for a ranged attacker in range with a wall in the way and no path
