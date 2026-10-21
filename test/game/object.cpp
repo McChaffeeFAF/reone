@@ -6834,6 +6834,8 @@ protected:
         dialog->entries[0].replies.push_back(link);
         dialog->replies.resize(1);
         dialog->replies[0].text = "Finish";
+        // A conversation of another type is never a one-liner, so the reply is picked.
+        dialog->conversationType = static_cast<ConversationType>(2);
         EXPECT_CALL(fixture->engine.resourceModule().gffs(), get("fade_admission", ResType::Dlg))
             .Times(AnyNumber()).WillRepeatedly(Return(Gff::Builder().build()));
         EXPECT_CALL(static_cast<resource::MockDialogs &>(fixture->engine.services().resource.dialogs), get("fade_admission"))

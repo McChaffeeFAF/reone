@@ -182,6 +182,19 @@ std::shared_ptr<Dialog> makeOneLinerDialog(std::string entryScript, std::string 
     return dialog;
 }
 
+// The one-liner shape under test: the start entry has \p replyLinks links to
+// the same terminal reply (0 gives an entry with no replies at all).
+std::shared_ptr<Dialog> makeShapedDialog(ConversationType type, std::string replyText, size_t replyLinks = 1) {
+    auto dialog = makeOneLinerDialog("", "");
+    dialog->resRef = "shaped_test";
+    dialog->conversationType = type;
+    dialog->replies[0].text = std::move(replyText);
+    if (replyLinks == 0) {
+        dialog->entries[0].replies.clear();
+    }
+    return dialog;
+}
+
 std::shared_ptr<AudioClip> makeOneSecondClip() {
     auto clip = std::make_shared<AudioClip>();
     AudioClip::Frame frame;
@@ -751,5 +764,89 @@ TEST_F(ConversationTest, bark_consumes_hold_even_when_script_lock_rejects_reveal
     EXPECT_TRUE(fade.locked());
     EXPECT_FLOAT_EQ(1, fade.opacity());
 }
+
+// --- the one-liner shape (upstream #356) ---------------------------------
+
+TEST_F(ConversationTest, one_liner_reply_text_does_not_matter) {
+    _conversation->start(makeShapedDialog(ConversationType::Cinematic, "Goodbye."), nullptr);
+    EXPECT_EQ(1, _conversation->barkCount());
+}
+
+TEST_F(ConversationTest, one_liner_reply_whose_condition_fails_still_runs_its_action) {
+    auto &scripts = _engine.resourceModule().scripts();
+    EXPECT_CALL(scripts, get("one_reply")).WillOnce(Return(nullptr));
+    EXPECT_CALL(scripts, get("never")).WillRepeatedly(Return(nullptr));
+    auto dialog = makeOneLinerDialog("", "one_reply");
+    dialog->entries[0].replies[0].active = "never"; // the link's condition script
+    _conversation->start(dialog, nullptr);
+    EXPECT_EQ(1, _conversation->barkCount());
+}
+
+TEST_F(ConversationTest, computer_conversation_is_a_one_liner_in_k1) {
+    _conversation->start(makeShapedDialog(ConversationType::Computer, ""), nullptr);
+    EXPECT_EQ(1, _conversation->barkCount());
+}
+
+TEST_F(ConversationTest, other_conversation_types_are_never_one_liners) {
+    _conversation->start(makeShapedDialog(static_cast<ConversationType>(2), ""), nullptr);
+    EXPECT_EQ(0, _conversation->barkCount());
+}
+
+TEST_F(ConversationTest, entry_with_no_replies_is_not_a_one_liner_yet) {
+    _conversation->start(makeShapedDialog(ConversationType::Cinematic, "", 0), nullptr);
+    EXPECT_EQ(0, _conversation->barkCount());
+}
+
+TEST_F(ConversationTest, entry_with_a_reply_leading_on_is_not_a_one_liner) {
+    auto dialog = makeShapedDialog(ConversationType::Cinematic, "");
+    dialog->entries.resize(2);
+    dialog->entries[1].text = "next";
+    Dialog::EntryReplyLink onward;
+    onward.index = 1;
+    dialog->replies[0].entries.push_back(onward);
+    _conversation->start(dialog, nullptr);
+    EXPECT_EQ(0, _conversation->barkCount());
+}
+
+TEST_F(ConversationTest, one_liner_still_awards_its_journal_entries) {
+    auto dialog = makeOneLinerDialog("", "");
+    dialog->entries[0].quest = "entry_quest";
+    dialog->entries[0].questEntry = 10;
+    dialog->replies[0].quest = "reply_quest";
+    dialog->replies[0].questEntry = 20;
+    _conversation->start(dialog, nullptr);
+    EXPECT_EQ(1, _conversation->barkCount());
+    EXPECT_EQ(10, _game->journal().getEntryState("entry_quest"));
+    EXPECT_EQ(20, _game->journal().getEntryState("reply_quest"));
+}
+
+TEST_F(ConversationTest, sole_reply_that_resolves_to_nothing_is_taken_when_the_entry_ends) {
+    auto dialog = makeDialog();
+    dialog->entries[0].replies.resize(1);
+    dialog->entries[0].replies[0].index = 0;
+    dialog->replies[0].text = "";
+    dialog->replies[0].entries.clear();
+    auto &scripts = _engine.resourceModule().scripts();
+    dialog->replies[0].script = "auto_reply";
+    EXPECT_CALL(scripts, get("auto_reply")).WillOnce(Return(nullptr));
+    dialog->conversationType = static_cast<ConversationType>(2); // not a one-liner: opens normally
+    _conversation->start(dialog, nullptr);
+    _conversation->updateSimulation(10.0f);
+}
+
+TEST(ConversationTslShape, computer_conversation_is_not_a_one_liner_in_tsl) {
+    TestEngine engine;
+    StubConsole console;
+    engine.init();
+    Game game(GameID::TSL, std::filesystem::path {}, engine.options(), engine.services(), console);
+    game.initLocalServices();
+    TestConversation conversation(game, engine.services());
+    conversation.start(makeShapedDialog(ConversationType::Computer, ""), nullptr);
+    EXPECT_EQ(0, conversation.barkCount());
+    TestConversation cinematic(game, engine.services());
+    cinematic.start(makeShapedDialog(ConversationType::Cinematic, ""), nullptr);
+    EXPECT_EQ(1, cinematic.barkCount());
+}
+
 
 } // namespace
