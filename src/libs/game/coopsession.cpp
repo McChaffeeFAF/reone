@@ -522,6 +522,7 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
             placeable->signalClosed(client.slot.creatureId);
         }
     }
+    _chatPolicy.forget(client.clientId);
     _clients.erase(it);
     if (!_guests.empty()) {
         hostTrimAbsentGuests();
@@ -611,6 +612,24 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
             return;
         }
         hostHandleMiniGameControl(client, control);
+        break;
+    }
+    case MessageType::ChatSend: {
+        ChatSend chat;
+        if (!client.welcomed || !decode(data, chat)) {
+            hostViolation(client, "a chat line out of turn or malformed");
+            return;
+        }
+        hostHandleChat(client, chat);
+        break;
+    }
+    case MessageType::PingSend: {
+        PingSend ping;
+        if (!client.welcomed || !decode(data, ping)) {
+            hostViolation(client, "a ping out of turn or malformed");
+            return;
+        }
+        hostHandlePing(client, ping);
         break;
     }
     case MessageType::SnapshotAck: {
@@ -2030,6 +2049,22 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         }
         break;
     }
+    case MessageType::ChatMessage: {
+        ChatMessage chat;
+        ok = decode(data, chat);
+        if (ok) {
+            chatReceived(chat);
+        }
+        break;
+    }
+    case MessageType::PingMarker: {
+        PingMarker marker;
+        ok = decode(data, marker);
+        if (ok) {
+            pingReceived(marker);
+        }
+        break;
+    }
     case MessageType::GuestCharacter: {
         GuestCharacter guest;
         ok = decode(data, guest);
@@ -3091,6 +3126,18 @@ json::object CoopSession::statusJson() const {
         root["controlled"] = std::move(controlled);
         root["players"] = hostPlayerCount();
         root["barksSent"] = _barksSent;
+        {
+            json::object chat;
+            chat["relayed"] = _chatsRelayed;
+            chat["refused"] = _chatsRefused;
+            chat["pings"] = _pingsRelayed;
+            json::array muted;
+            for (const auto &name : _chatPolicy.muted()) {
+                muted.push_back(json::value(name));
+            }
+            chat["muted"] = std::move(muted);
+            root["chat"] = std::move(chat);
+        }
         root["partyGold"] = _game.party().gold();
         root["pcSpeaker"] = _pcSpeaker;
         if (freeMode()) {

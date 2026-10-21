@@ -17,6 +17,7 @@ set(GAME_INCLUDE_DIR ${REONE_INCLUDE_DIR}/reone/game)
 set(GAME_SOURCE_DIR ${CMAKE_SOURCE_DIR}/src/libs/game)
 
 set(GAME_HEADERS
+    ${GAME_INCLUDE_DIR}/coopchat.h
     ${GAME_INCLUDE_DIR}/coopcommand.h
     ${GAME_INCLUDE_DIR}/coopflow.h
     ${GAME_INCLUDE_DIR}/cooploot.h
@@ -699,6 +700,8 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/visualeffectpresenter.cpp
     ${GAME_SOURCE_DIR}/visualeffects.cpp
     ${GAME_SOURCE_DIR}/combattables.cpp
+    ${GAME_SOURCE_DIR}/coopchat.cpp
+    ${GAME_SOURCE_DIR}/coopchatsession.cpp
     ${GAME_SOURCE_DIR}/coopcommand.cpp
     ${GAME_SOURCE_DIR}/coopflow.cpp
     ${GAME_SOURCE_DIR}/coopflows.cpp

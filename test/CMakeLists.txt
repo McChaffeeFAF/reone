@@ -64,6 +64,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/forkports.cpp
     ${TESTS_SOURCE_DIR}/net/protocol.cpp
     ${TESTS_SOURCE_DIR}/net/roundtrip.cpp
+    ${TESTS_SOURCE_DIR}/net/chatmessages.cpp
     ${TESTS_SOURCE_DIR}/net/signallink.cpp
     ${TESTS_SOURCE_DIR}/game/actionactor.cpp
     ${TESTS_SOURCE_DIR}/game/area.cpp
@@ -123,6 +124,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/messagebus.cpp
     ${TESTS_SOURCE_DIR}/game/minigame.cpp
     ${TESTS_SOURCE_DIR}/game/coopminigame.cpp
+    ${TESTS_SOURCE_DIR}/game/coopchat.cpp
     ${TESTS_SOURCE_DIR}/game/minigamesession.cpp
     ${TESTS_SOURCE_DIR}/game/padinput.cpp
     ${TESTS_SOURCE_DIR}/game/modulename.cpp
