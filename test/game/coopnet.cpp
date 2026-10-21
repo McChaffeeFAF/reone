@@ -2036,6 +2036,7 @@ TEST_F(CoopDedicatedSessionTest, kick_removes_a_player_and_tells_them_why) {
     EXPECT_EQ(net::RejectReason::Kicked, rejects[0].reason);
     _session->pollNetwork(); // the close lands on the next poll
     EXPECT_TRUE(_session->players().empty());
+    tick(); // the driver is worked out once a tick
     EXPECT_EQ(0u, _session->storyDriver());
 }
 
