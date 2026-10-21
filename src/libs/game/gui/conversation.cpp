@@ -476,11 +476,28 @@ void Conversation::loadEntry(int index, bool start) {
         return;
     }
 
-    // Conversation is a one-liner if there is exactly one empty reply that has no entries
+    // A conversation is a one-liner when it opens on an entry with one reply
+    // that leads to no entry; the reply's text and condition play no part
+    // (upstream #356). Only cinematic conversations qualify, and computer
+    // ones in KotOR; TSL computer conversations and other types never do.
+    // An entry with no replies at all keeps being a full conversation.
     bool oneLiner = false;
-    if (start && _replies.size() == 1ll) {
-        const Dialog::EntryReply &reply = *_replies[0];
-        oneLiner = reply.text.empty() && reply.entries.empty();
+    if (start) {
+        const auto type = _dialog->conversationType;
+        const bool typeAllows = type == ConversationType::Cinematic ||
+                                (type == ConversationType::Computer && !_game.isTSL());
+        const auto &links = _currentEntry->replies;
+        const int replyIndex = links.size() == 1 ? links.front().index : -1;
+        if (typeAllows && replyIndex >= 0 && replyIndex < static_cast<int>(_dialog->replies.size())) {
+            const Dialog::EntryReply &reply = _dialog->getReply(replyIndex);
+            if (reply.entries.empty()) {
+                oneLiner = true;
+                if (_replies.empty()) {
+                    // Its condition failed; the reply's action still runs.
+                    _replies.push_back(&reply);
+                }
+            }
+        }
     }
     // A node with nothing to show passes straight on, unless its script has
     // queued a pause: then it is held like any entry (and ends at once on

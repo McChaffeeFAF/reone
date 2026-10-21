@@ -3568,7 +3568,7 @@ void Game::beginRuntimeObjectGraphReplacement(
     if (_stagedRuntimeObjectGraph) {
         throw ValidationException("Nested runtime object graph replacement");
     }
-    _stagedRuntimeObjectGraph.emplace();
+    _stagedRuntimeObjectGraph = StagedRuntimeObjectGraph {};
     _stagedRuntimeObjectGraph->initialNextObjectId = _nextObjectId;
 
     _stagedRuntimeObjectGraph->obsoleteGraph =
@@ -4682,7 +4682,9 @@ void Game::stopMovement() {
     if (camera) {
         camera->stopMovement();
     }
-    _module->player().stopMovement();
+    if (_module->hasPlayer()) {
+        _module->player().stopMovement();
+    }
 }
 
 void Game::scheduleModuleTransition(const std::string &moduleName, const std::string &entry) {
