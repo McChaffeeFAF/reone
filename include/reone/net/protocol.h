@@ -132,6 +132,10 @@ struct Hello {
     // reconnect presenting it replaces a connection the host still thinks
     // is alive, and gets the same companion back.
     uint64_t rejoinToken {0};
+    // The session password (dedicated hosts, --coop-password). Appended after
+    // the other fields and sent only when set, so a Hello without one is the
+    // same bytes as before and the protocol version did not change.
+    std::string password;
 };
 
 struct Welcome {
@@ -151,7 +155,8 @@ enum class RejectReason : uint8_t {
     SessionFull = 6,
     Declined = 7,
     Malformed = 8,
-    Kicked = 9
+    Kicked = 9,
+    BadPassword = 10 // the host needs a password and this one is missing or wrong
 };
 
 const char *rejectReasonName(RejectReason reason);

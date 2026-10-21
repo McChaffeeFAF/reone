@@ -3,6 +3,7 @@
 // Game's co-op seams (eval/spec/coop_net.md): the client tick, the harness
 // commands, and starting a session from the command line.
 
+#include <algorithm>
 #include "reone/game/game.h"
 
 #include <cctype>
@@ -927,6 +928,13 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     config.mode = launch.mode;
     // Story Mode: the host plus two companions. Free Mode: up to 8 players.
     config.maxClients = launch.mode == "free" ? 7 : 2;
+    if (launch.dedicated && launch.role == CoopRole::Host) {
+        // No host player takes a seat: up to eight guests. A join-code service
+        // caps a game at seven (its own limit, see the transport).
+        config.dedicated = true;
+        config.maxClients = std::clamp(launch.maxPlayers, 1, launch.service.empty() ? 8 : 7);
+    }
+    config.password = launch.password;
     config.playerName = launch.playerName.empty() ? std::string(launch.role == CoopRole::Host ? "Host" : "Player") : launch.playerName;
     config.preferredTag = launch.preferredTag;
     config.hostOnlyTransitions = launch.hostOnlyTransitions;
@@ -948,6 +956,9 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
         config.sessionKey = !launch.code.empty() ? "code:" + launch.code : "addr:" + launch.address;
     }
     config.askToJoin = launch.askToJoin < 0 ? !game.options().graphics.headless : launch.askToJoin == 1;
+    if (config.dedicated) {
+        config.askToJoin = false; // nobody at the host to press Accept
+    }
 
     net::OnlineConfig online;
     online.service = launch.service;

@@ -65,7 +65,7 @@ Fingerprint readFingerprint(ByteReader &r) {
 
 bool validRejectReason(uint8_t value) {
     return value >= static_cast<uint8_t>(RejectReason::ProtocolMismatch) &&
-           value <= static_cast<uint8_t>(RejectReason::Kicked);
+           value <= static_cast<uint8_t>(RejectReason::BadPassword);
 }
 
 bool validSlotStatus(uint8_t value) {
@@ -484,6 +484,8 @@ const char *rejectReasonName(RejectReason reason) {
         return "malformed";
     case RejectReason::Kicked:
         return "kicked";
+    case RejectReason::BadPassword:
+        return "bad_password";
     }
     return "unknown";
 }
@@ -673,6 +675,9 @@ std::vector<uint8_t> encode(const Hello &m) {
     writeFingerprint(w, m.k1);
     writeFingerprint(w, m.k2);
     w.u64(m.rejoinToken);
+    if (!m.password.empty()) {
+        w.str(m.password);
+    }
     return w.take();
 }
 
@@ -691,6 +696,10 @@ bool decode(const std::vector<uint8_t> &bytes, Hello &out) {
     out.k1 = readFingerprint(r);
     out.k2 = readFingerprint(r);
     out.rejoinToken = r.u64();
+    out.password.clear();
+    if (r.ok() && r.remaining() > 0) {
+        out.password = r.str();
+    }
     return finish(r);
 }
 

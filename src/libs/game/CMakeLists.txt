@@ -20,6 +20,8 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/coopchat.h
     ${GAME_INCLUDE_DIR}/coopcommand.h
     ${GAME_INCLUDE_DIR}/coopflow.h
+    ${GAME_INCLUDE_DIR}/dedicated.h
+    ${GAME_INCLUDE_DIR}/dedicatedgame.h
     ${GAME_INCLUDE_DIR}/cooploot.h
     ${GAME_INCLUDE_DIR}/coopidmap.h
     ${GAME_INCLUDE_DIR}/coopreplication.h
@@ -703,10 +705,13 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/coopchat.cpp
     ${GAME_SOURCE_DIR}/coopchatsession.cpp
     ${GAME_SOURCE_DIR}/coopcommand.cpp
+    ${GAME_SOURCE_DIR}/coopdedicated.cpp
     ${GAME_SOURCE_DIR}/coopflow.cpp
     ${GAME_SOURCE_DIR}/coopflows.cpp
     ${GAME_SOURCE_DIR}/coopgame.cpp
     ${GAME_SOURCE_DIR}/cooploot.cpp
+    ${GAME_SOURCE_DIR}/dedicated.cpp
+    ${GAME_SOURCE_DIR}/dedicatedgame.cpp
     ${GAME_SOURCE_DIR}/coopidmap.cpp
     ${GAME_SOURCE_DIR}/coopreplication.cpp
     ${GAME_SOURCE_DIR}/coopsession.cpp
