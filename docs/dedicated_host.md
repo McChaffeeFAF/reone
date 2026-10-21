@@ -105,8 +105,9 @@ host.
 ## Password protocol note
 
 The password travels at the end of the `Hello` message and only when set, so a
-`Hello` without one is byte-for-byte what it was before and the protocol version
-did not change. A wrong or missing password gets `Reject` reason 10
+`Hello` without one is byte-for-byte what it was before. On the integrated
+alpha-0.4.4 branch it shares protocol version 6 with co-op chat (one bump above
+5 for both). A wrong or missing password gets `Reject` reason 10
 (`bad_password`). No new message ids were added (the co-op chat branch uses 100
 and up); the admin interface is not on the wire at all.
 

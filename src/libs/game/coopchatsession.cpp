@@ -210,11 +210,7 @@ void CoopSession::chatReceived(const ChatMessage &message) {
     line.colour = message.colour;
     line.channel = message.channel;
     line.text = message.text;
-    _chatLog.add(std::move(line));
-    // Until the chat overlay is drawn, the bark bubble carries the latest line.
-    if (_game._hud) {
-        _game._hud->barkBubble().setBarkText(message.name + ": " + message.text, 6.0f);
-    }
+    _chatLog.add(std::move(line)); // the HUD's chat overlay draws it (hudchat.cpp)
 }
 
 void CoopSession::pingReceived(const PingMarker &marker) {

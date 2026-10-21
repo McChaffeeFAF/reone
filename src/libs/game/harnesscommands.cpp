@@ -1456,6 +1456,29 @@ void Game::consoleKey(const ConsoleArgs &args) {
     info(line);
 }
 
+void Game::consolePointer(const ConsoleArgs &args) {
+    // Move the pointer the way the mouse does; "middle" then clicks the middle button there.
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() < 2 || parsed.positional.size() > 3) {
+        throw std::runtime_error("Usage: pointer <x> <y> [middle]");
+    }
+    int x = std::stoi(parsed.positional[0]);
+    int y = std::stoi(parsed.positional[1]);
+    handle(input::Event::newMouseMotion(input::MouseMotionEvent(x, y, 0.0f, 0.0f)));
+    bool handled = false;
+    if (parsed.positional.size() == 3) {
+        if (boost::to_lower_copy(parsed.positional[2]) != "middle") {
+            throw std::runtime_error("Usage: pointer <x> <y> [middle]");
+        }
+        handled = handle(input::Event::newMouseButtonDown(input::MouseButtonEvent(input::MouseButton::Middle, true, 1, x, y)));
+        handle(input::Event::newMouseButtonUp(input::MouseButtonEvent(input::MouseButton::Middle, false, 1, x, y)));
+    }
+    std::string line = str(boost::format("pointer %d,%d handled=%d") % x % y % (handled ? 1 : 0));
+    _console.printLine(line);
+    info(line);
+}
+
 void Game::consoleGuiClick(const ConsoleArgs &args) {
     // Click a control of the screen's current page the way the mouse does:
     // move onto its centre, then press and release the left button. The

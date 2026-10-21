@@ -18,6 +18,7 @@ set(GAME_SOURCE_DIR ${CMAKE_SOURCE_DIR}/src/libs/game)
 
 set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/coopchat.h
+    ${GAME_INCLUDE_DIR}/coopchatui.h
     ${GAME_INCLUDE_DIR}/coopcommand.h
     ${GAME_INCLUDE_DIR}/coopflow.h
     ${GAME_INCLUDE_DIR}/dedicated.h
@@ -610,6 +611,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/dialog.cpp
     ${GAME_SOURCE_DIR}/gui/galaxymap.cpp
     ${GAME_SOURCE_DIR}/gui/hud.cpp
+    ${GAME_SOURCE_DIR}/gui/hudchat.cpp
     ${GAME_SOURCE_DIR}/gui/k1hudcontrols.cpp
     ${GAME_SOURCE_DIR}/stringtokens.cpp
     ${GAME_SOURCE_DIR}/gui/ingame/abilities.cpp
@@ -704,6 +706,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/combattables.cpp
     ${GAME_SOURCE_DIR}/coopchat.cpp
     ${GAME_SOURCE_DIR}/coopchatsession.cpp
+    ${GAME_SOURCE_DIR}/coopchatui.cpp
     ${GAME_SOURCE_DIR}/coopcommand.cpp
     ${GAME_SOURCE_DIR}/coopdedicated.cpp
     ${GAME_SOURCE_DIR}/coopflow.cpp
