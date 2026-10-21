@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <boost/json.hpp>
+#include <glm/vec3.hpp>
 
 #include "reone/net/protocol.h"
 #include "reone/net/transport.h"
@@ -25,6 +26,8 @@
 #include "coopidmap.h"
 #include "guestbenchscreen.h"
 #include "visualeffectpresenter.h"
+
+#include "reone/game/coopchat.h"
 
 namespace reone {
 
@@ -274,6 +277,20 @@ public:
 
     /** Host: a one-line bark on the host's HUD; clients show it too. */
     void onBark(const std::string &text, float duration);
+    // Text chat and pings (coopchatsession.cpp). The host validates and relays; a client shows what it is sent.
+
+    /** Say a line to everyone, or to the team (Free Mode). The host's own line and a client's request. False: not connected or nothing to send. */
+    bool chatSay(const std::string &text, net::ChatChannel channel = net::ChatChannel::All);
+    /** Mark a point, or an object (a local object id on a client; the host then uses the object's own position), for everyone to see. */
+    bool pingAt(const glm::vec3 &point, uint32_t objectId = 0);
+    /** Host: stop or allow a player (by name) to chat and ping. */
+    bool chatMute(const std::string &name, bool muted);
+    ChatLog &chatLog() { return _chatLog; }
+    PingBoard &pingBoard() { return _pingBoard; }
+    CoopChatPolicy &chatPolicy() { return _chatPolicy; }
+    /** Seconds on the clock the chat log and ping board run on. */
+    double chatNow() const;
+
     /** Host: hand a story terminal or console to a player, or take it back ("Hand over terminal"). */
     bool handOver(uint32_t clientId, uint32_t objectId, bool on);
 
@@ -780,6 +797,14 @@ private:
     uint64_t _barksReceived {0};
     std::string _lastBark;
     uint64_t _barksSent {0}; // host
+    CoopChatPolicy _chatPolicy; // host
+    ChatLog _chatLog;
+    PingBoard _pingBoard;
+    uint64_t _chatsRelayed {0};  // host
+    uint64_t _chatsRefused {0};  // host
+    uint64_t _pingsRelayed {0};  // host
+    uint64_t _chatsReceived {0}; // client
+    std::chrono::steady_clock::time_point _chatEpoch {std::chrono::steady_clock::now()};
     std::string _hostMovieName;
     std::string _lastNotice;
     std::deque<std::string> _notices;
@@ -845,6 +870,12 @@ private:
     void clientHandleInventory(const net::SharedInventory &inventory);
     void clientHandleSheet(const net::CharacterSheet &sheet);
     void clientHandleBark(const net::Bark &bark);
+    void hostHandleChat(HostClient &client, const net::ChatSend &chat);
+    void hostHandlePing(HostClient &client, const net::PingSend &ping);
+    void hostRelayChat(uint32_t sender, const std::string &name, net::ChatChannel channel, const std::string &text);
+    void hostRelayPing(uint32_t sender, const std::string &name, const glm::vec3 &point, uint32_t objectId);
+    void chatReceived(const net::ChatMessage &message);
+    void pingReceived(const net::PingMarker &marker);
     // Free Mode (coopfree.cpp)
     std::string hostCheckGuest(const net::GuestCharacter &guest) const;
     void hostHandleGuest(HostClient &client, const net::GuestCharacter &guest);
