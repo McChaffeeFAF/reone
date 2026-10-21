@@ -131,10 +131,13 @@ void OptionsMenu::addCoopButton() {
         }
         if (!isTSL() && _controls.BTN_EXIT) {
             // Same frame, fill and hover art as the Close button beside it.
-            _coopButton->setTintBorderFill(_gui->tintBorderFills());
-            if (_controls.BTN_EXIT->borderOrNull()) {
-                _coopButton->setBorder(_controls.BTN_EXIT->border());
-            }
+            // Close's dark slot is painted into the panel art; the slot at
+            // Co-op's place has none, so give the button its own fill in
+            // near-black.
+            _coopButton->setTintBorderFill(false);
+            auto border = _controls.BTN_EXIT->borderOrNull() ? _controls.BTN_EXIT->border() : Control::Border();
+            _coopButton->setBorder(std::move(border));
+            _coopButton->setBorderFill("blackfill");
             if (_controls.BTN_EXIT->hilightOrNull()) {
                 _coopButton->setHilight(_controls.BTN_EXIT->hilight());
             }
