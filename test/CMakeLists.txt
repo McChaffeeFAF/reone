@@ -43,6 +43,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/audio/context.cpp
     ${TESTS_SOURCE_DIR}/audio/format/wavreader.cpp
     ${TESTS_SOURCE_DIR}/engine/controlprotocol.cpp
+    ${TESTS_SOURCE_DIR}/engine/dedicatedoptions.cpp
     ${TESTS_SOURCE_DIR}/engine/graphicsoptions.cpp
     ${TESTS_SOURCE_DIR}/extract/capsule.cpp
     ${TESTS_SOURCE_DIR}/extract/chitin.cpp
@@ -59,6 +60,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/charactermenu.cpp
     ${TESTS_SOURCE_DIR}/game/coopnet.cpp
     ${TESTS_SOURCE_DIR}/game/cooploot.cpp
+    ${TESTS_SOURCE_DIR}/game/dedicated.cpp
     ${TESTS_SOURCE_DIR}/game/guestbenchscreen.cpp
     ${TESTS_SOURCE_DIR}/game/forkports.cpp
     ${TESTS_SOURCE_DIR}/net/protocol.cpp
