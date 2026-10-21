@@ -1271,7 +1271,7 @@ void Area::loadPartyMember(const std::shared_ptr<Creature> &member, int index, b
         glm::vec3 position(leader->position());
 
         if (index <= static_cast<int>(kPartyFormationOffsets.size())) {
-            glm::quat rotation(glm::angleAxis(leader->getFacing(), glm::vec3(0.0f, 0.0f, 1.0f)));
+            glm::quat rotation(yawQuat(leader->getFacing()));
             position += rotation * kPartyFormationOffsets[index - 1];
         }
 
@@ -1366,8 +1366,7 @@ void Area::repositionPartyMember(
         glm::vec3 position(leader->position());
 
         if (index <= static_cast<int>(kPartyFormationOffsets.size())) {
-            glm::quat rotation(glm::angleAxis(
-                leader->getFacing(), glm::vec3(0.0f, 0.0f, 1.0f)));
+            glm::quat rotation(yawQuat(leader->getFacing()));
             position += rotation * kPartyFormationOffsets[index - 1];
         }
 

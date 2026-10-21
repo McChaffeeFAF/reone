@@ -7481,8 +7481,12 @@ void Game::consoleKillRoom(const ConsoleArgs &args) {
     auto leader = party().getLeader();
     bool killEnemies = &*target == &*leader;
 
+    // Tenants are ordered by address; kill them in id order so the deaths
+    // (and the scripts they fire) happen in the same order on every run.
+    std::vector<Object *> tenants(room->tenants().begin(), room->tenants().end());
+    std::sort(tenants.begin(), tenants.end(), [](const Object *a, const Object *b) { return a->id() < b->id(); });
     SmallSet<Creature *, 16> targets;
-    for (Object *object : room->tenants()) {
+    for (Object *object : tenants) {
         Creature *creature = dyn_cast<Creature>(object);
         if (!creature || creature->isDead()) {
             continue;
