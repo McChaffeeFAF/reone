@@ -729,6 +729,11 @@ void Object::delayAction(std::shared_ptr<Action> action, float seconds) {
 void Object::updateActions(float dt) {
     if (isDead()) {
         clearAllActions(/*force=*/true);
+        // A DelayCommand is a timed event of its owner, not an action: it
+        // still fires once the owner has died. The Endar Spire soldiers'
+        // death events (k_pend_ud_cut*) cut the conversation to the next
+        // placeable camera this way while the player is moved.
+        updateDelayedActions(dt);
         return;
     }
     removeCompletedActions();
@@ -759,7 +764,7 @@ void Object::updateDelayedActions(float dt) {
         [](const DelayedAction &delayed) { return delayed.timer->elapsed(); });
     _delayed.erase(delayedToRemove, _delayed.end());
 
-    if (!canExecuteActions()) {
+    if (!canExecuteActions() || isDead()) {
         // A DelayCommand is a timed event, not an action: it fires on time
         // while its owner is held. k_ptar_calocut's delayed EffectDeath on
         // a horrified Calo waited forever on the queue, and the Ebon Hawk's

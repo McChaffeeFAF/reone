@@ -1561,6 +1561,9 @@ WorldState CoopSession::hostCaptureWorld() const {
                 }
             }
             conversation.entryEnded = state.entryEnded;
+            if (auto camera = _game._conversation->placeableCamera()) {
+                conversation.placeableCamera = *camera;
+            }
         }
     }
     for (const auto &member : _game.party().members()) {
@@ -2757,7 +2760,8 @@ void CoopSession::clientShowConversation(const ConversationState &conversation) 
         gui->startReplica(dialog, owner);
         _replicaDialog = conversation.dialog;
     }
-    gui->showReplicaEntry(conversation.entry, conversation.replies, conversation.entryEnded);
+    gui->showReplicaEntry(conversation.entry, conversation.replies, conversation.entryEnded,
+                          conversation.placeableCamera >= 0 ? std::optional<int>(conversation.placeableCamera) : std::nullopt);
     if (_game._screen != Game::Screen::Conversation) {
         if (_game._container && _game._screen == Game::Screen::Container) {
             clientCloseContainerScreen(true);
@@ -3529,6 +3533,9 @@ json::object CoopSession::dumpJson() const {
         }
         dialog["replies"] = std::move(replies);
         dialog["entryEnded"] = conversation.entryEnded;
+        if (conversation.placeableCamera >= 0) {
+            dialog["placeableCamera"] = conversation.placeableCamera;
+        }
         world["conversation"] = std::move(dialog);
     } else {
         world["conversation"] = nullptr;

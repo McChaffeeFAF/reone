@@ -441,7 +441,8 @@ void Conversation::cleanupForModuleTransition() {
 void Conversation::loadEntry(int index, bool start) {
     auto generation = _generation;
     auto dialog = _dialog; // retain nodes across callbacks, including conditions
-    debug("Load entry " + std::to_string(index), LogChannel::Conversation);
+    debug(str(boost::format("Cutscene: tick %u load entry %d of %s") % _game.tickCount() % index % _dialog->resRef),
+          LogChannel::Conversation);
     _currentEntry = &_dialog->getEntry(index);
     // A placeable camera cut lasts for the entry whose script asked for it.
     _placeableCamera.reset();
@@ -577,6 +578,11 @@ void Conversation::scheduleEndOfEntry() {
     _entryEnded = false;
     _entryDuration = duration;
     _endEntryTimer.reset(duration);
+    _entryEndDeferred = _game.conversationStepPending();
+    debug(str(boost::format("Cutscene: tick %u entry duration %.3f (delay %d, voice %.3f)%s") % _game.tickCount() %
+              duration % _currentEntry->delay % (_currentVoice ? _currentVoice->duration() : 0.0f) %
+              (_entryEndDeferred ? " deferred" : "")),
+          LogChannel::Conversation);
 }
 
 void Conversation::loadReplies() {
@@ -716,6 +722,7 @@ void Conversation::endCurrentEntry() {
     }
     auto generation = _generation;
     _entryEnded = true;
+    debug(str(boost::format("Cutscene: tick %u entry ended") % _game.tickCount()), LogChannel::Conversation);
 
     // Stop voice over, if any
     if (_currentVoice) {
@@ -813,7 +820,8 @@ int Conversation::currentEntryIndex() const {
     return static_cast<int>(_currentEntry - _dialog->entries.data());
 }
 
-void Conversation::showReplicaEntry(int entry, const std::vector<int> &replies, bool entryEnded) {
+void Conversation::showReplicaEntry(int entry, const std::vector<int> &replies, bool entryEnded,
+                                    std::optional<int> placeableCamera) {
     if (!_replica || !_dialog || entry < 0 || entry >= static_cast<int>(_dialog->entries.size())) {
         return;
     }
@@ -824,6 +832,7 @@ void Conversation::showReplicaEntry(int entry, const std::vector<int> &replies, 
         _entryEnded = false;
         setMessage(_game.substituteCustomTokens(_currentEntry->text));
     }
+    _placeableCamera = placeableCamera;
     _replies.clear();
     for (int index : replies) {
         if (index >= 0 && index < static_cast<int>(_dialog->replies.size())) {
@@ -892,6 +901,14 @@ void Conversation::updateSimulation(float dt) {
         }
         return;
     }
+    if (_entryEndDeferred) {
+        // Started earlier in this tick: the entry has existed for no time yet,
+        // and its participants' queued actions have not run. Retail content
+        // relies on this: a Delay 0 entry whose script queues
+        // ActionPauseConversation must be held, not ended, by it.
+        _entryEndDeferred = false;
+        return;
+    }
     if (!_entryEnded) {
         _endEntryTimer.update(dt);
         if (_currentVoice) {
@@ -947,10 +964,12 @@ CameraType Conversation::getCamera(int &cameraId) const {
 }
 
 void Conversation::pause() {
+    debug(str(boost::format("Cutscene: tick %u pause") % _game.tickCount()), LogChannel::Conversation);
     _paused = true;
 }
 
 void Conversation::resume() {
+    debug(str(boost::format("Cutscene: tick %u resume") % _game.tickCount()), LogChannel::Conversation);
     _paused = false;
 }
 

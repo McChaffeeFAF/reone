@@ -1274,11 +1274,17 @@ void Game::tick(float dt) {
     // this tick keeps its previous transform for render interpolation.
     scene::interp::TickScope interpTick;
     ++_tickCount;
+    // Cleared at the conversation step, and on every way out of the tick.
+    struct ConversationStepScope {
+        bool &pending;
+        ~ConversationStepScope() { pending = false; }
+    } conversationStepScope {_conversationStepPending};
     if (_coop && _coop->isClient()) {
         // A co-op client does not simulate: it plays back the host's state.
         tickCoopClient(dt);
         return;
     }
+    _conversationStepPending = true;
     // The screen fade advances once per tick, before this tick's scripts can
     // replace its request, so every frame rate sees the same fade state.
     {
@@ -1383,6 +1389,7 @@ void Game::tick(float dt) {
     }
 
     // Conversation timing: when an entry ends decides when its scripts run.
+    _conversationStepPending = false;
     if (_screen == Screen::Conversation && _conversation && !_movie) {
         _conversation->updateSimulation(dt);
     }
@@ -6537,6 +6544,9 @@ void Game::awardPlotXPByIndex(int plotIndex, float fraction) {
 }
 
 bool Game::setDialogPlaceableCamera(int cameraId) {
+    debug(str(boost::format("Cutscene: tick %u placeable camera %d (conversation %s)") % _tickCount % cameraId %
+              (isConversationActive() ? "active" : "inactive")),
+          LogChannel::Conversation);
     if (!isConversationActive() || !_conversation || !_module || !_module->area()) {
         return false;
     }

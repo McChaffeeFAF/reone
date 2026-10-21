@@ -68,6 +68,7 @@ Snapshot sampleSnapshot() {
     snapshot.world.conversation.speaker = "end_trask";
     snapshot.world.conversation.replies = {90, 92};
     snapshot.world.conversation.entryEnded = true;
+    snapshot.world.conversation.placeableCamera = 22;
     snapshot.world.party = {{-1, 3}, {0, 9}};
     snapshot.world.leader = 3;
     snapshot.world.movieName = "01a";

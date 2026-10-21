@@ -248,6 +248,13 @@ public:
      * tickSeconds(), whatever the frame rate.
      */
     uint64_t tickCount() const { return _tickCount; }
+    /**
+     * A tick is running and has not reached its conversation step yet: the
+     * world (actions, delayed commands, combat) is being stepped. A dialog
+     * entry that starts now has not had its participants' queued actions run
+     * once, so its end waits for the next tick (eval/spec/cutscene_timing.md).
+     */
+    bool conversationStepPending() const { return _conversationStepPending; }
     int tickRate() const { return _simClock.tickRate(); }
     float tickSeconds() const { return _simClock.stepSeconds(); }
     void setTickRate(int tickRate) { _simClock.setTickRate(tickRate); }
@@ -1395,6 +1402,7 @@ private:
     uint64_t _frameCount {0};
     FixedStepClock _simClock;
     uint64_t _tickCount {0};
+    bool _conversationStepPending {false};
     bool _tickGate {false};
     uint64_t _tickAllowance {0};
     // A harness wait measured in ticks (step, stepidle, untiltick). Checked
