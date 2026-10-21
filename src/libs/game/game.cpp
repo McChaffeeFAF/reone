@@ -3542,7 +3542,7 @@ void Game::beginRuntimeObjectGraphReplacement(
     if (_stagedRuntimeObjectGraph) {
         throw ValidationException("Nested runtime object graph replacement");
     }
-    _stagedRuntimeObjectGraph.emplace();
+    _stagedRuntimeObjectGraph = StagedRuntimeObjectGraph {};
     _stagedRuntimeObjectGraph->initialNextObjectId = _nextObjectId;
 
     _stagedRuntimeObjectGraph->obsoleteGraph =
