@@ -880,6 +880,13 @@ static Variable fabs(const std::vector<Variable> &args, const RoutineContext &ct
     return Variable::ofFloat(std::fabs(fValue));
 }
 
+// fmod is exact, so folding a huge angle into one turn first is portable and
+// keeps portable::sin and cos inside the range where they are accurate.
+static float foldAngle(float angle) {
+    constexpr double kTwoPi = 6.28318530717958647692;
+    return std::fabs(angle) > 1.0e6f ? static_cast<float>(std::fmod(static_cast<double>(angle), kTwoPi)) : angle;
+}
+
 static Variable cos(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto fValue = getFloat(args, 0);
@@ -887,7 +894,7 @@ static Variable cos(const std::vector<Variable> &args, const RoutineContext &ctx
     // Transform
 
     // Execute
-    return Variable::ofFloat(portable::cosf(fValue));
+    return Variable::ofFloat(portable::cosf(foldAngle(fValue)));
 }
 
 static Variable sin(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -897,7 +904,7 @@ static Variable sin(const std::vector<Variable> &args, const RoutineContext &ctx
     // Transform
 
     // Execute
-    return Variable::ofFloat(portable::sinf(fValue));
+    return Variable::ofFloat(portable::sinf(foldAngle(fValue)));
 }
 
 static Variable tan(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -907,7 +914,7 @@ static Variable tan(const std::vector<Variable> &args, const RoutineContext &ctx
     // Transform
 
     // Execute
-    return Variable::ofFloat(portable::sinf(fValue) / portable::cosf(fValue));
+    return Variable::ofFloat(portable::sinf(foldAngle(fValue)) / portable::cosf(foldAngle(fValue)));
 }
 
 static Variable acos(const std::vector<Variable> &args, const RoutineContext &ctx) {
