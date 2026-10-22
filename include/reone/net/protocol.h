@@ -21,7 +21,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 7; // 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera)
+constexpr uint16_t kProtocolVersion = 8; // 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: Stealth Mode (Command Stealth, entity flag Stealthed, rejects StealthUnavailable/StealthInCombat)
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -231,7 +231,8 @@ enum EntityFlag : uint8_t {
     // host's party, and a player's character (the host's leader or a
     // connected client's).
     kFlagPartyMember = 1 << 4,
-    kFlagPlayer = 1 << 5
+    kFlagPlayer = 1 << 5,
+    kFlagStealthed = 1 << 6 // in Stealth Mode (eval/spec/stealth.md)
 };
 
 /** Replicated state of one object, keyed by the host's object id. */
@@ -413,7 +414,8 @@ enum class CommandType : uint8_t {
     BenchCraft = 29,     // param: material (0 components, 1 chemicals); item: the recipe's template
     BenchBreak = 30,     // param: host id of the item to break down
     BenchClose = 31,
-    MiniGameQuit = 32    // the owner of the running minigame leaves it
+    MiniGameQuit = 32,   // the owner of the running minigame leaves it
+    Stealth = 33         // param: 1 enter Stealth Mode, 0 leave it (eval/spec/stealth.md)
 };
 
 const char *commandTypeName(CommandType type);
@@ -470,7 +472,9 @@ enum class CommandReject : uint8_t {
     SkillTooLow = 36,           // the crafter's skill does not reach the recipe
     NotBreakable = 37,          // the item cannot be broken down, or has nothing to remove
     NotYourMiniGame = 38,       // a minigame command from a player who is not driving it
-    MiniGameBusy = 39           // a minigame is running already, or the host does not allow guest minigames now
+    MiniGameBusy = 39,          // a minigame is running already, or the host does not allow guest minigames now
+    StealthUnavailable = 40,    // no stealth unit equipped, or no points in Stealth (TLK 38062)
+    StealthInCombat = 41        // "You cannot enter stealth mode while in combat." (TLK 1452)
 };
 
 const char *commandRejectName(CommandReject reason);

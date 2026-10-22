@@ -21,6 +21,9 @@
 #include "reone/game/action/switchweapons.h"
 
 #include "reone/game/coopsession.h"
+#include "reone/game/gui/confirmpopup.h"
+#include "reone/resource/di/services.h"
+#include "reone/resource/strings.h"
 #include "reone/graphics/preset.h"
 #include "reone/resource/provider/textures.h"
 
@@ -198,6 +201,25 @@ void Game::toggleSoloModeAsKey() {
     if (_coop && _coop->isClient()) {
         return; // co-op: the party's follow mode is the host's
     }
+    auto leader = _party.getLeader();
+    if (_party.isSoloMode() && leader && leader->isStealthed()) {
+        // TLK 37892: "Turning off Solo Mode will take you out of Stealth Mode. Do you wish to turn off Solo Mode?"
+        if (!_confirmPopup) {
+            _confirmPopup = tryLoadGUI<ConfirmPopup>();
+        }
+        if (_confirmPopup && !_confirmPopup->isVisible()) {
+            uint32_t id = leader->id();
+            _confirmPopup->showConfirm(
+                _services.resource.strings.getText(stealth::kStrRefSoloOffEndsStealth),
+                [this, id]() {
+                    _party.setSoloMode(false);
+                    if (auto again = getObjectById<Creature>(id)) {
+                        endStealth(*again);
+                    }
+                });
+        }
+        return;
+    }
     _party.setSoloMode(!_party.isSoloMode());
 }
 
@@ -288,6 +310,9 @@ bool Game::dispatchKeyAction(KeyAction action) {
             leader->cancelLastQueuedAction();
         }
         return true;
+    case KeyAction::Stealth:
+        toggleStealthAsKey();
+        return true;
     case KeyAction::CoopPing:
         if (!_coop) {
             return false;
@@ -295,7 +320,7 @@ bool Game::dispatchKeyAction(KeyAction action) {
         pingAtCursor();
         return true;
     default:
-        // Bound but not acted on yet (Quickload, Stealth): p1_ui.md.
+        // Bound but not acted on yet (Quickload): p1_ui.md.
         return false;
     }
 }

@@ -41,6 +41,7 @@
 #include "../menupresentation.h"
 #include "../runtimeref.h"
 #include "../pathfinder.h"
+#include "../visualeffectpresenter.h"
 
 #include "item.h"
 
@@ -591,6 +592,19 @@ public:
      */
     bool autoCombat() const { return _autoCombat; }
     void setAutoCombat(bool autoCombat) { _autoCombat = autoCombat; }
+    // Stealth Mode (eval/spec/stealth.md)
+
+    /** In Stealth Mode: hostile observers notice it only by an Awareness check. */
+    bool isStealthed() const { return _stealthMode; }
+    /** Turn the mode on or off with no checks (the game's request path checks). */
+    void setStealthMode(bool on);
+    /** A stealth unit (baseitems.2da Stealth_Unit) in the belt or creature armour slot. */
+    bool hasStealthUnitEquipped() const;
+    /** Stealthed and without K2's Stealth Run feat: walking only. */
+    bool stealthWalkOnly() const;
+    /** Co-op client: the host's word on the mode, for the HUD and walking (no visual of its own). */
+    void setReplicaStealthMode(bool on) { _stealthMode = on; }
+
     bool brainRepositioned() const { return _brainRepositioned; }
     void setBrainRepositioned(bool value) { _brainRepositioned = value; }
 
@@ -1107,6 +1121,11 @@ private:
     bool _combatHeld {false};
     // Co-op: how long a client's character has stood with nothing queued.
     float _engageIdle {0.0f};
+    // Stealth Mode and the stealth field visual it wears while on.
+    bool _stealthMode {false};
+    std::shared_ptr<VisualEffectPresenter::Request> _stealthVisual;
+    uint32_t _stealthVisualGeneration {0};
+    void updateStealth();
 
     bool _destroyable {true};
     bool _raiseable {true};

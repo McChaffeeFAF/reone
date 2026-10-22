@@ -7580,6 +7580,12 @@ static Variable SetSoloMode(const std::vector<Variable> &args, const RoutineCont
 
     // Execute
     ctx.game.party().setSoloMode(activate);
+    if (!activate) {
+        // TLK 37892: leaving solo mode takes the leader out of Stealth Mode.
+        if (auto leader = ctx.game.party().getLeader()) {
+            ctx.game.endStealth(*leader);
+        }
+    }
     return Variable::ofNull();
 }
 
@@ -8051,11 +8057,11 @@ static Variable YavinHackDoorClose(const std::vector<Variable> &args, const Rout
 
 static Variable IsStealthed(const std::vector<Variable> &args, const RoutineContext &ctx) {
     auto oCreature = getObject(args, 0, ctx);
-    (void)oCreature;
 
-    // Execute
-    // intentionally stubbed: the engine has no stealth stance for a creature to be in; always FALSE
-    return Variable::ofInt(0);
+    // Execute: 1 while the creature is in Stealth Mode; 0 for anything that
+    // is not a creature (eval/spec/stealth.md).
+    auto creature = asCreature(oCreature);
+    return Variable::ofInt(creature && creature->isStealthed() ? 1 : 0);
 }
 
 static Variable IsMeditating(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -8160,7 +8166,8 @@ static Variable SetKeepStealthInDialog(const std::vector<Variable> &args, const 
     // Load
     auto nStealthState = getInt(args, 0);
 
-    // Execute: kept on the module; the engine has no stealth stance for a conversation to drop.
+    // Execute: kept on the module, read when a conversation starts
+    // (Game::endStealthForConversation). Not saved, as the routine says.
     if (auto module = ctx.game.module()) {
         module->setScriptSetting("KeepStealthInDialog", nStealthState);
     }

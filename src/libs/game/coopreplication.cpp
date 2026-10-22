@@ -113,6 +113,9 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         if (creature.isInConversation()) {
             flags |= kFlagInConversation;
         }
+        if (creature.isStealthed()) {
+            flags |= kFlagStealthed;
+        }
         if (auto target = creature.getAttackTarget()) {
             s.attackTarget = target->id();
         }
@@ -159,6 +162,11 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
     }
     if (fields & kFieldFlags) {
         object.setVisible((state.flags & kFlagVisible) != 0);
+        if (object.type() == ObjectType::Creature) {
+            // The host's word on Stealth Mode: the HUD toggle and walking.
+            // The shimmer arrives as the host's VfxBegin.
+            static_cast<Creature &>(object).setReplicaStealthMode((state.flags & kFlagStealthed) != 0);
+        }
     }
     if (fields & kFieldVitals) {
         object._currentHitPoints = state.hp;

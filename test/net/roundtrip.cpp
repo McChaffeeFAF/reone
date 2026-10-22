@@ -219,7 +219,7 @@ TEST(NetRoundTrip, snapshot_with_every_field_at_an_extreme) {
     e.state.locked = true;
     e.state.doorState = 3;
     e.state.doorTransition = 2;
-    e.state.flags = 0x3f;
+    e.state.flags = 0x7f; // every flag, kFlagStealthed (protocol 8) included
     e.state.attackTarget = UINT32_MAX;
     s.entities.push_back(e);
     EntityRecord removed;

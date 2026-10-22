@@ -1208,6 +1208,12 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeCreature(
     put(*result, Gff::Field::newByte("BodyVariation", creature._bodyVariation));
     put(*result, Gff::Field::newByte("TextureVar", creature._textureVar));
     put(*result, Gff::Field::newByte("PartyInteract", creature._partyInteract));
+    // Stealth Mode, as the creature's StealthMode byte; written only while on.
+    if (creature._stealthMode) {
+        put(*result, Gff::Field::newByte("StealthMode", 1));
+    } else {
+        removeSaveField(*result, "StealthMode");
+    }
     put(*result, Gff::Field::newByte(
         "CreatnScrptFird", creature._spawnScriptFired));
     put(*result, Gff::Field::newByte(

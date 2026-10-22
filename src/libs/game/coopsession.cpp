@@ -2604,7 +2604,13 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         }
         return;
     }
+    auto *ownCreature = id == controlledHostId() ? dynamic_cast<Creature *>(object.get()) : nullptr;
+    bool wasStealthed = ownCreature && ownCreature->isStealthed();
     CoopReplication::apply(_game, *object, replica.state, record.fields);
+    if (ownCreature && ownCreature->isStealthed() != wasStealthed) {
+        // The host turned this player's Stealth Mode on or off: its feedback line.
+        _game.stealthFeedback(*ownCreature, ownCreature->isStealthed());
+    }
     if ((record.fields & kFieldPosition) && object->type() == ObjectType::Creature) {
         if (auto module = _game.module(); module && module->area()) {
             module->area()->determineObjectRoom(*object);

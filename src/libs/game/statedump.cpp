@@ -408,6 +408,15 @@ static json::object objectJson(const Object &object,
             result["hostile"] = reputes.getIsEnemy(*leader, creature);
         }
         result["inCombat"] = creature.isInCombat();
+        if (creature.isStealthed()) {
+            result["stealth"] = true;
+            // The stealth field's shimmer (row 8002) as the presenter holds it.
+            json::array rows;
+            for (uint32_t row : creature.game().visualEffectPresenter().rowsOn(creature.id())) {
+                rows.push_back(row);
+            }
+            result["vfx"] = std::move(rows);
+        }
         // Animation advances with the simulation tick, and gameplay waits on it.
         if (auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(creature.sceneNode())) {
             result["anim"] = model->activeAnimationName();
@@ -533,6 +542,16 @@ std::string Game::dumpStateJson(float radius) const {
             map["leaderMapPoint"] = json::array {point.x, point.y};
         }
         root["map"] = std::move(map);
+        if (area->maxStealthXP() > 0 || area->isStealthXPEnabled()) {
+            // Stealth XP (eval/spec/stealth.md): the pool and who has cost it.
+            json::object stealthXP;
+            stealthXP["enabled"] = area->isStealthXPEnabled();
+            stealthXP["current"] = area->currentStealthXP();
+            stealthXP["max"] = area->maxStealthXP();
+            stealthXP["decrement"] = area->stealthXPDecrement();
+            stealthXP["detectors"] = area->stealthXPDetectors().size();
+            root["stealthXP"] = std::move(stealthXP);
+        }
     } else {
         root["area"] = nullptr;
     }
