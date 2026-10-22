@@ -925,6 +925,8 @@ TEST(NetCoverage, protocol_9_carries_factions_and_stealth_without_colliding) {
 
     // A stealthed creature with a faction: both survive one snapshot.
     Snapshot s;
+    s.tick = 5;
+    s.worldFields = 0;
     EntityRecord e;
     e.fields = kFieldFlags | kFieldFaction;
     e.state.id = 7;
