@@ -221,7 +221,13 @@ TEST(NetRoundTrip, snapshot_with_every_field_at_an_extreme) {
     e.state.doorTransition = 2;
     e.state.flags = 0x3f;
     e.state.attackTarget = UINT32_MAX;
+    e.state.faction = kNoFaction;
     s.entities.push_back(e);
+    EntityRecord faction;
+    faction.fields = kFieldFaction;
+    faction.state.id = 2;
+    faction.state.faction = static_cast<uint8_t>(kMaxFactions - 1);
+    s.entities.push_back(faction);
     EntityRecord removed;
     removed.fields = kFieldRemoved;
     removed.state.id = 1;
@@ -866,6 +872,28 @@ TEST(NetCoverage, notice_offer_event_and_ready_values_decode_only_in_their_range
     }
 }
 
+TEST(NetRoundTrip, reputation_table_at_its_limits) {
+    ReputationTable empty;
+    expectRoundTrip(empty, "empty reputation table");
+
+    ReputationTable table;
+    table.values.assign(kMaxFactions, std::vector<uint8_t>(kMaxFactions, 100));
+    table.values[0][1] = 0;
+    table.values[1][0] = 0;
+    expectRoundTrip(table, "largest reputation table");
+    ReputationTable back;
+    ASSERT_TRUE(decode(encode(table), back));
+    EXPECT_EQ(table.values, back.values);
+
+    // Values past 100, more factions than the limit: never from a host.
+    auto bytes = encode(table);
+    bytes[2] = 101;
+    EXPECT_FALSE(decode(bytes, back));
+    std::vector<uint8_t> oversized {static_cast<uint8_t>(MessageType::ReputationTable), static_cast<uint8_t>(kMaxFactions + 1)};
+    oversized.resize(2 + (kMaxFactions + 1) * (kMaxFactions + 1), 50);
+    EXPECT_FALSE(decode(oversized, back));
+}
+
 TEST(NetCoverage, a_message_type_byte_is_a_message_exactly_when_the_protocol_names_it) {
     // Every named type is a host message, a client message or both, and nothing unnamed is either.
     int named = 0;
@@ -879,5 +907,7 @@ TEST(NetCoverage, a_message_type_byte_is_a_message_exactly_when_the_protocol_nam
         EXPECT_NE(std::string("unknown"), messageTypeName(*type)) << "type " << value;
         EXPECT_TRUE(isHostMessage(*type) || isClientMessage(*type)) << messageTypeName(*type) << " goes nowhere";
     }
-    EXPECT_GE(named, 29);
+    EXPECT_GE(named, 30);
+    EXPECT_TRUE(isHostMessage(MessageType::ReputationTable));
+    EXPECT_FALSE(isClientMessage(MessageType::ReputationTable));
 }

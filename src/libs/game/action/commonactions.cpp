@@ -16,6 +16,8 @@
  */
 
 #include "commonactions.h"
+
+#include "reone/game/coopsession.h"
 #include "reone/system/portablemath.h"
 #include "reone/game/pathfinder.h"
 #include "reone/game/object/area.h"
@@ -218,7 +220,8 @@ void jumpToPositionFacing(Object &actor, const glm::vec3 &position,
     debug(str(boost::format("Cutscene: tick %u jump %s to (%.2f, %.2f)") % game.tickCount() % actor.tag() %
               position.x % position.y),
           LogChannel::Conversation);
-    game.noteScriptedJump(actor, actor.position(), position);
+    glm::vec3 from = actor.position();
+    game.noteScriptedJump(actor, from, position);
     actor.setPosition(position);
     actor.setFacing(facing);
     actor.snapPresentation();
@@ -241,6 +244,12 @@ void jumpToPositionFacing(Object &actor, const glm::vec3 &position,
         if (leader->id() == actor.id()) {
             area->onPartyLeaderMoved(roomBefore != roomAfter);
         }
+    }
+
+    // Co-op Free Mode: guests travel with the party's scripted jumps in a
+    // shared scene (docs/guest_scenes.md).
+    if (auto *coop = game.coop()) {
+        coop->onScriptedJump(actor, from, position);
     }
 }
 

@@ -116,6 +116,13 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         if (auto target = creature.getAttackTarget()) {
             s.attackTarget = target->id();
         }
+        // The faction the host's reputation rules use: a guest's client runs
+        // no scripts, so ChangeToStandardFaction and friends reach it here.
+        // Party members and Free Mode guests are the player faction.
+        {
+            int faction = static_cast<int>(creature.reputationFaction());
+            s.faction = faction >= 0 && faction < static_cast<int>(kMaxFactions) ? static_cast<uint8_t>(faction) : kNoFaction;
+        }
         break;
     }
     case ObjectType::Door: {
@@ -172,6 +179,10 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         } else if (auto *placeable = dynamic_cast<Placeable *>(&object)) {
             placeable->setLocked(state.locked);
         }
+    }
+    if ((fields & kFieldFaction) && object.type() == ObjectType::Creature) {
+        auto &creature = static_cast<Creature &>(object);
+        creature.setFaction(state.faction == kNoFaction ? Faction::Invalid : static_cast<Faction>(state.faction));
     }
     if ((fields & kFieldWeapons) && object.type() == ObjectType::Creature) {
         auto &creature = static_cast<Creature &>(object);

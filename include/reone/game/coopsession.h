@@ -9,6 +9,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -202,6 +203,18 @@ public:
     void onProjectileFired(const Creature &attacker, const Object &target, bool offhand, bool miss);
     /** Host: a movie started; clients play the same one from their install. */
     void onMovieStarted(const std::string &name);
+    /**
+     * Host: a script jumped actor (JumpToLocation, JumpToObject and their
+     * Action forms) from `from` to its new position. In Free Mode, a jump of
+     * the host's leader in a shared scene takes the guests in the area along
+     * (docs/guest_scenes.md).
+     */
+    void onScriptedJump(const Object &actor, const glm::vec3 &from, const glm::vec3 &to);
+    /** Host: guests moved by scene jumps, and guests pulled out of sealed spots, this session. */
+    uint64_t guestSceneJumps() const { return _guestSceneJumps; }
+    uint64_t guestsPulledAlong() const { return _guestsPulledAlong; }
+    /** Client: reputation tables received from the host and applied. */
+    uint64_t reputationTablesApplied() const { return _reputationTablesApplied; }
 
     /**
      * The pause key (design, "Pause"): any player pauses for everyone and any
@@ -562,6 +575,7 @@ private:
         bool pazaakPlaying {false};
         uint32_t terminalControl {0}; // the handed-over terminal whose session this guest runs now
         uint64_t terminalStartTick {0};
+        std::vector<uint8_t> reputationSent; // the reputation table this client was last sent
     };
 
     struct Replica {
@@ -645,6 +659,18 @@ private:
     // Stand-ins: stand-in id -> the solo character it copies
     std::map<uint32_t, uint32_t> _standInSource;
     std::string _standInPause; // why stand-ins are away now (status); empty when they may be out
+    // Guest scenes (coopscene.cpp): the last host tick a shared scene was
+    // running, whether one ran on the previous tick, and the counters.
+    uint64_t _sceneTick {0};
+    bool _sceneWasOn {false};
+    uint64_t _guestSceneJumps {0};
+    uint64_t _guestsPulledAlong {0};
+    // Factions (coopscene.cpp): host, the table as last encoded and when it
+    // was checked; client, the host's table, applied again after each load.
+    std::vector<uint8_t> _reputationBytes;
+    uint64_t _reputationCheckTick {0};
+    std::optional<net::ReputationTable> _hostReputation;
+    uint64_t _reputationTablesApplied {0};
     struct SnapshotHp {
         int base {0};
         int current {0};
@@ -921,6 +947,13 @@ private:
     void clientHandleBench(const net::BenchView &view);
     void hostSendGuestInventory(HostClient &client);
     void hostSendRoster();
+    // Guest scenes and factions (coopscene.cpp)
+    bool hostSharedScene() const;
+    void hostUpdateScenes();
+    void hostMoveGuestsWith(const Creature &leader, const glm::vec3 &destination);
+    void hostPullAlongSealedGuests(const Creature &leader);
+    void hostSendReputation();
+    void clientApplyReputation();
     bool hostOfferGuest(HostClient &client, const std::shared_ptr<Object> &npc);
     // Would npc's conversation, as things stand, reach its store (or Pazaak)
     // node? Its Active conditions run with the client's creature as the PC

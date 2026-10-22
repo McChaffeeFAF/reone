@@ -1,0 +1,124 @@
+# Guests in scenes, and the factions guests see
+
+Two rules for co-op guests (`src/libs/game/coopscene.cpp`).
+
+## Scripted jumps take Free Mode guests along
+
+In Story Mode a guest plays a member of the host's party, so a script that jumps
+the party (`JumpToLocation`, `JumpToObject`, `ActionJumpToLocation`,
+`ActionJumpToObject` on the PC or on `GetPartyMemberByIndex(n)`) moves the
+guest's creature with everyone else. In Free Mode a guest's own character is a
+puppet outside the party table, so no script names it. It could be left behind
+a door the scene then locks.
+
+**The rule.** When a script jumps **the host's party leader** more than 2 m
+during a **shared scene**, every Free Mode guest character in the area goes too.
+A shared scene is any of these:
+
+- a conversation (the conversation screen, or the leader in a conversation),
+- a cutscene (the leader is not commandable),
+- a movie,
+- a global fade: opaque, still moving, or held for a dialog,
+- the 3 seconds after any of these. A scene usually fades out, jumps the party
+  a moment later, and only then starts its conversation. `k_pend_door18` on the
+  Endar Spire does this when it moves the party into `end_room3`.
+
+Each guest lands on a free spot near the leader's destination. The spots are
+the stand-in formation offsets, each made free of other creatures with
+`Area::findFreeCreaturePosition`. A spot the destination's walkmesh does not
+reach, such as one on the far side of a wall, is skipped for a free spot around
+the destination itself. A guest that moves also has its actions cleared and
+faces the way the leader faces. The move happens on the same host tick as the
+leader's jump, so it is hidden by the same fade or cut.
+
+Not counted:
+
+- jumps of other creatures. Scripts move "the party" member by member, and the
+  leader's jump is the one that moves guests.
+- moves of 2 m or less. These place actors for a shot and are not travel.
+- jumps in free play outside a scene.
+
+On a dedicated host the leader is the host's own player character. The story
+driver's character stays in the world while it answers a conversation, and this
+rule is what moves it with the scene.
+
+**Pull-along.** When a shared scene ends, the host checks each guest that is
+still standing in the world and is more than 2 m from the leader. It plans a
+path from the guest to the leader, and the plan honours closed locked doors
+(the path barriers). If no path exists, the guest is moved beside the leader,
+as above. This covers a guest that the scene shut in or shut out.
+
+**Unchanged.** Guests still leave the world for conversations, cutscenes and
+area transitions, and they come back beside the leader. A module transition
+therefore always brings every guest to the new area's entry, wherever it stood.
+
+The host's `netstatus` counts these moves as `standIns.sceneJumps` and
+`standIns.pulledAlong`, and its log names each one.
+
+## Factions reach every guest
+
+A guest's client runs no scripts. Its copies of the host's creatures used to
+keep the factions in their templates. When the host turned a creature hostile
+(`ChangeToStandardFaction`, `ChangeFaction`, a faction-modifier effect, such as
+the Endar Spire Sith or Davik's guests on Taris), the guest still saw it as
+neutral. The creature was drawn green, a click on it walked over to talk instead
+of attacking, and the target frame and combat music did not change. Changes to
+the reputation table (`AdjustReputation`, or a save's `repute.fac`) never
+reached the guest either.
+
+**The rule.** The guest's view of hostility uses the host's data, judged from
+the guest's own character:
+
+- Every creature in a snapshot carries `faction` (`kFieldFaction`), its
+  `reputationFaction()` on the host. Party members and Free Mode guests count
+  as the player faction. A change goes in the next delta on its own. The client
+  sets it on its copy.
+- The host sends its whole reputation table (`ReputationTable`) to each client
+  when the client joins, and again whenever the table changes. The host checks
+  for a change every 10 ticks. The client replaces its own table with the
+  host's. It applies the table again if a module load resets the local table
+  to the install's `repute.2da`.
+- On the client, the guest's own character (or its companion in Story Mode) is
+  the local party leader and the player faction. Target colour (red or green),
+  click-to-attack versus click-to-talk (`interceptClick`), the HUD target frame
+  and combat music all ask the local reputation rules about that character, so
+  they now give the answer the host gives for it.
+
+## Protocol 8
+
+| addition | |
+|---|---|
+| `kFieldFaction` (entity field bit 11), `EntityState::faction` | one byte: the faction id, less than `kMaxFactions` (64), or `kNoFaction` (255) for objects with none. Any other value fails to decode. |
+| `ReputationTable` (message 120, host to client) | a count N (at most 64), then N x N bytes, `values[source][target]` in 0..100. A larger count or a value above 100 fails to decode. |
+
+Ids from 120 up are kept for faction messages. Another branch may also bump
+the protocol to 8, so the two will be renumbered when they merge.
+
+## Tests
+
+- `test/net/protocol.cpp`, `test/net/roundtrip.cpp`: the faction field in full
+  snapshots and deltas, its limits, and `ReputationTable` at its limits, with
+  every truncation and a trailing byte refused. The message type is host-only.
+- `test/game/coopnet.cpp`:
+  - `each_creature_s_faction_travels_and_a_change_travels_alone`
+  - `the_reputation_table_goes_to_each_client_when_it_changes`
+  - `a_creature_the_host_turns_hostile_turns_hostile_on_the_guest`
+  - `the_host_s_reputation_table_replaces_the_guest_s_own`
+  - `a_table_the_guest_already_has_is_not_applied_again`
+  - `the_leader_s_scripted_jump_in_a_scene_takes_the_guest_along`
+  - `a_jump_soon_after_a_scene_s_fade_still_belongs_to_it`
+  - `outside_a_scene_and_for_other_creatures_or_short_moves_guests_stay`
+- `eval/probes/coop_cutfaction.py`: a two-engine Free Mode run. The host plays
+  the Endar Spire to `end_door02`, and its scene fades and jumps the party into
+  `end_room3`. The run checks that the guest's character ends up in the room
+  beside the leader. On the guest's client, every Sith there must be hostile to
+  the guest's character (red, attack on click), with the host's faction, and
+  hostility must agree with the host's for every creature.
+  On a normal host the guest has already left the world by the time
+  `k_pend_door18` jumps the leader, because the leader is not commandable, and
+  it comes back beside the leader. The probe therefore also queues a scene's
+  jump with the guest in the world. The harness command `coopscenejump x y
+  [fade]` on the host does what the script does: a fade-out, then a
+  `JumpToLocation` action on top of the leader's queue. The probe checks that
+  the guest lands beside the leader, on the host and on the guest's screen, and
+  that the same jump without a fade in free play leaves the guest where it is.
