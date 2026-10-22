@@ -1259,6 +1259,21 @@ public:
     static void applyEvent(CoopSession &session, const net::NetEvent &event) {
         session.clientApplyEvent(event);
     }
+
+    /** The guest's copy localId stands for the host's hostId, as a bound snapshot leaves it. */
+    static void bindReplica(CoopSession &session, uint32_t hostId, uint32_t localId) {
+        session._ids.bind(hostId, localId);
+        session._replicas[hostId].localId = localId;
+    }
+
+    static void applyEntity(CoopSession &session, const net::EntityRecord &record) {
+        session.clientApplyEntity(record);
+    }
+
+    static void receiveReputation(CoopSession &session, net::ReputationTable table) {
+        session._hostReputation = std::move(table);
+        session.clientApplyReputation();
+    }
 };
 
 } // namespace game
@@ -1336,6 +1351,65 @@ TEST_F(CoopClientSessionTest, a_guest_draws_a_beam_from_its_own_copy_of_the_sour
     TestCoopSession::applyEvent(*_session, end);
     EXPECT_TRUE(pending[0]->ended);
     EXPECT_FALSE(pending[1]->ended);
+}
+
+TEST_F(CoopClientSessionTest, a_creature_the_host_turns_hostile_turns_hostile_on_the_guest) {
+    // The guest's client runs no scripts: ChangeToStandardFaction on the host
+    // reaches its copy only as the replicated faction.
+    _trask->setFaction(Faction::Friendly1);
+    TestCoopSession::bindReplica(*_session, 9003, _trask->id());
+    net::EntityRecord record;
+    record.fields = net::kFieldFaction;
+    record.state.id = 9003;
+    record.state.faction = static_cast<uint8_t>(Faction::Hostile1);
+    TestCoopSession::applyEntity(*_session, record);
+    EXPECT_EQ(Faction::Hostile1, _trask->faction());
+
+    // A delta without the field leaves it as it is.
+    record.fields = net::kFieldPosition;
+    record.state.position = {3.0f, 0.0f, 0.0f};
+    TestCoopSession::applyEntity(*_session, record);
+    EXPECT_EQ(Faction::Hostile1, _trask->faction());
+
+    // No faction at all on the host.
+    record.fields = net::kFieldFaction;
+    record.state.faction = net::kNoFaction;
+    TestCoopSession::applyEntity(*_session, record);
+    EXPECT_EQ(Faction::Invalid, _trask->faction());
+}
+
+TEST_F(CoopClientSessionTest, the_host_s_reputation_table_replaces_the_guest_s_own) {
+    auto &reputes = _engine.gameModule().reputes();
+    IReputes::State local;
+    local.factions.resize(2);
+    local.labels.resize(2);
+    local.values = {{100, 100}, {100, 100}};
+    ON_CALL(reputes, state()).WillByDefault(Return(local));
+    ON_CALL(reputes, getReputation(_, _)).WillByDefault(Return(100));
+    IReputes::State replaced;
+    EXPECT_CALL(reputes, replace(_)).Times(1).WillOnce(Invoke([&](IReputes::State state) { replaced = std::move(state); }));
+
+    net::ReputationTable table;
+    table.values = {{100, 0, 50}, {0, 100, 50}, {50, 50, 100}};
+    TestCoopSession::receiveReputation(*_session, table);
+    ASSERT_EQ(3u, replaced.values.size());
+    EXPECT_EQ(0, replaced.values[0][1]) << "the player faction is hostile to Hostile_1 because the host says so";
+    EXPECT_EQ(0, replaced.values[1][0]);
+    EXPECT_EQ(50, replaced.values[2][0]);
+    EXPECT_EQ(3u, replaced.factions.size()) << "the table grows to the host's faction count";
+    EXPECT_EQ(1u, _session->reputationTablesApplied());
+}
+
+TEST_F(CoopClientSessionTest, a_table_the_guest_already_has_is_not_applied_again) {
+    auto &reputes = _engine.gameModule().reputes();
+    ON_CALL(reputes, getReputation(_, _)).WillByDefault(Invoke([](Faction source, Faction target) {
+        return source == target ? 100 : 0;
+    }));
+    EXPECT_CALL(reputes, replace(_)).Times(0);
+    net::ReputationTable table;
+    table.values = {{100, 0}, {0, 100}};
+    TestCoopSession::receiveReputation(*_session, table);
+    EXPECT_EQ(0u, _session->reputationTablesApplied());
 }
 
 TEST_F(CoopSessionTest, a_host_that_asks_holds_a_new_player_until_accepted) {
@@ -4437,4 +4511,148 @@ TEST_F(CoopFreeHostileTest, random_commands_from_a_guest_never_crash_the_host_an
         ASSERT_FALSE(_fake->wasClosedByHost(1)) << "a valid command ended the connection";
     }
     EXPECT_GT(refused, fuzzRounds() / 3);
+}
+
+// Factions (docs/guest_scenes.md): what a guest needs to see enemies as the host does.
+
+TEST_F(CoopSessionTest, each_creature_s_faction_travels_and_a_change_travels_alone) {
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    std::map<uint32_t, uint8_t> factions;
+    for (auto &record : snapshots[0].entities) {
+        if (record.fields & net::kFieldFaction) {
+            factions[record.state.id] = record.state.faction;
+        }
+    }
+    EXPECT_EQ(static_cast<uint8_t>(Faction::Player), factions[_player->id()]);
+    EXPECT_EQ(static_cast<uint8_t>(Faction::Friendly1), factions[_trask->id()]);
+    EXPECT_EQ(static_cast<uint8_t>(Faction::Hostile1), factions[_sith->id()]);
+    EXPECT_EQ(net::kNoFaction, factions.count(_door->id()) ? factions[_door->id()] : net::kNoFaction);
+
+    // A companion joining is the player faction to the reputation rules.
+    traskJoins();
+    _client.inbox.clear();
+    tick();
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    bool trask = false;
+    for (auto &record : snapshots[0].entities) {
+        if (record.state.id == _trask->id() && (record.fields & net::kFieldFaction)) {
+            trask = true;
+            EXPECT_EQ(static_cast<uint8_t>(Faction::Player), record.state.faction);
+        }
+    }
+    EXPECT_TRUE(trask);
+
+    // ChangeToStandardFaction mid-scene: only the faction goes.
+    _sith->setFaction(Faction::Hostile2);
+    _client.inbox.clear();
+    tick();
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    ASSERT_EQ(1u, snapshots[0].entities.size());
+    EXPECT_EQ(_sith->id(), snapshots[0].entities[0].state.id);
+    EXPECT_EQ(net::kFieldFaction, snapshots[0].entities[0].fields);
+    EXPECT_EQ(static_cast<uint8_t>(Faction::Hostile2), snapshots[0].entities[0].state.faction);
+}
+
+TEST_F(CoopSessionTest, the_reputation_table_goes_to_each_client_when_it_changes) {
+    auto &reputes = _engine.gameModule().reputes();
+    IReputes::State state;
+    state.factions.resize(3);
+    state.labels.resize(3);
+    state.values = {{100, 0, 50}, {0, 100, 50}, {50, 50, 100}};
+    ON_CALL(reputes, state()).WillByDefault(Invoke([&state]() { return state; }));
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    tick();
+    auto tables = _client.take<net::ReputationTable>(net::MessageType::ReputationTable);
+    ASSERT_EQ(1u, tables.size());
+    ASSERT_EQ(3u, tables[0].values.size());
+    EXPECT_EQ(0, tables[0].values[0][1]);
+    EXPECT_EQ(50, tables[0].values[2][1]);
+
+    // Unchanged: nothing more.
+    _client.inbox.clear();
+    for (int i = 0; i < 12; ++i) {
+        tick();
+    }
+    EXPECT_TRUE(_client.take<net::ReputationTable>(net::MessageType::ReputationTable).empty());
+
+    // AdjustReputation on the host: the new table follows within a check period.
+    state.values[2][0] = 5;
+    _client.inbox.clear();
+    for (int i = 0; i < 12; ++i) {
+        tick();
+    }
+    tables = _client.take<net::ReputationTable>(net::MessageType::ReputationTable);
+    ASSERT_EQ(1u, tables.size());
+    EXPECT_EQ(5, tables[0].values[2][0]);
+}
+
+// Guest scenes (docs/guest_scenes.md)
+
+TEST_F(CoopFreeSessionTest, the_leader_s_scripted_jump_in_a_scene_takes_the_guest_along) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    // k_pend_door18: fade to black, then jump the party into the next room.
+    _game->globalFade().request(GlobalFade::Direction::Out, 0.0f, 0.0f, glm::vec3(0.0f), GlobalFade::Source::Script);
+    _game->globalFade().update(0.0f);
+    glm::vec3 from = _player->position();
+    glm::vec3 to(40.0f, 20.0f, 0.0f);
+    _player->setPosition(to);
+    _session->onScriptedJump(*_player, from, to);
+    EXPECT_EQ(1u, _session->guestSceneJumps());
+    float distance = glm::distance(glm::vec2(guest->position()), glm::vec2(to));
+    EXPECT_LT(distance, 6.0f) << "beside the leader's destination";
+    EXPECT_GT(distance, 0.1f) << "on a free spot, not on the leader";
+    EXPECT_EQ(_player->getFacing(), guest->getFacing());
+}
+
+TEST_F(CoopFreeSessionTest, a_jump_soon_after_a_scene_s_fade_still_belongs_to_it) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    _game->globalFade().request(GlobalFade::Direction::Out, 0.0f, 0.0f, glm::vec3(0.0f), GlobalFade::Source::Script);
+    _game->globalFade().update(0.0f);
+    tick(); // the scene is seen
+    _game->globalFade().request(GlobalFade::Direction::In, 0.0f, 0.0f, glm::vec3(0.0f), GlobalFade::Source::Script);
+    _game->globalFade().update(0.1f);
+    ASSERT_FALSE(_game->globalFade().fading());
+    ASSERT_EQ(0.0f, _game->globalFade().opacity());
+    tick();
+    guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    glm::vec3 to(40.0f, 20.0f, 0.0f);
+    glm::vec3 from = _player->position();
+    _player->setPosition(to);
+    _session->onScriptedJump(*_player, from, to);
+    EXPECT_EQ(1u, _session->guestSceneJumps());
+    EXPECT_LT(glm::distance(glm::vec2(guest->position()), glm::vec2(to)), 6.0f);
+}
+
+TEST_F(CoopFreeSessionTest, outside_a_scene_and_for_other_creatures_or_short_moves_guests_stay) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    glm::vec3 where = guest->position();
+    // Free play: no fade, no conversation, a commandable leader.
+    glm::vec3 to(40.0f, 20.0f, 0.0f);
+    _session->onScriptedJump(*_player, _player->position(), to);
+    // In a scene, but a creature other than the leader, or a step in place.
+    _game->globalFade().request(GlobalFade::Direction::Out, 0.0f, 0.0f, glm::vec3(0.0f), GlobalFade::Source::Script);
+    _game->globalFade().update(0.0f);
+    _session->onScriptedJump(*_trask, _trask->position(), to);
+    _session->onScriptedJump(*_player, _player->position(), _player->position() + glm::vec3(1.0f, 0.0f, 0.0f));
+    EXPECT_EQ(0u, _session->guestSceneJumps());
+    EXPECT_EQ(where, guest->position());
 }
