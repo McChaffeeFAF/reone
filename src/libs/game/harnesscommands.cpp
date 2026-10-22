@@ -24,6 +24,7 @@
 #include "reone/game/effect/visual.h"
 #include "reone/game/visualeffects.h"
 #include "reone/game/game.h"
+#include "reone/graphics/preset.h"
 #include "reone/game/gui/chargen.h"
 #include "reone/resource/k2merge.h"
 #include "reone/game/d20/prestige.h"
@@ -1645,7 +1646,12 @@ void Game::consoleOptions(const ConsoleArgs &args) {
                            str(boost::format(" music=%d voice=%d sound=%d movie=%d difficulty=%d radius=%.1f fixedbar=%d") %
                                _options.audio.musicVolume % _options.audio.voiceVolume % _options.audio.soundVolume %
                                _options.audio.movieVolume % static_cast<int>(_options.game.clientDifficulty) %
-                               _selectionRadius % (_fixedActionBar ? 1 : 0));
+                               _selectionRadius % (_fixedActionBar ? 1 : 0)) +
+                           str(boost::format(" smart=%d grass=%d shadows=%d vsync=%d bloom=%d gtao=%d sharpen=%d aa=%d") %
+                               (_options.game.smartCompanions ? 1 : 0) % (_options.graphics.grass ? 1 : 0) %
+                               (_options.graphics.shadows ? 1 : 0) % (_options.graphics.vsync ? 1 : 0) %
+                               (_options.graphics.bloom ? 1 : 0) % (_options.graphics.gtao ? 1 : 0) %
+                               (_options.graphics.sharpen ? 1 : 0) % static_cast<int>(graphics::antiAliasing(_options.graphics)));
         _console.printLine(line);
         info(line);
         return;
