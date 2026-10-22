@@ -411,7 +411,23 @@ static json::object objectJson(const Object &object,
         // Animation advances with the simulation tick, and gameplay waits on it.
         if (auto model = std::dynamic_pointer_cast<scene::ModelSceneNode>(creature.sceneNode())) {
             result["anim"] = model->activeAnimationName();
+            // Every channel, layers first: name, time, speed, flags.
+            json::array channels;
+            for (const auto &channel : model->animationChannels()) {
+                json::object c;
+                c["name"] = channel.anim ? channel.anim->name() : std::string();
+                c["time"] = std::round(channel.time * 1000.0f) / 1000.0f;
+                c["speed"] = std::round(channel.properties.speed * 1000.0f) / 1000.0f;
+                c["flags"] = channel.properties.flags;
+                if (channel.finished) {
+                    c["finished"] = true;
+                }
+                channels.push_back(std::move(c));
+            }
+            result["animChannels"] = std::move(channels);
         }
+        result["movementType"] = static_cast<int>(creature.movementType());
+        result["talking"] = creature.isTalking();
         auto attackTarget = creature.getAttackTarget();
         result["attackTarget"] = idOrNull(attackTarget);
         if (creature.isInConversation()) {

@@ -37,6 +37,7 @@
 #include "reone/audio/di/services.h"
 #include "reone/audio/mixer.h"
 #include "reone/game/action.h"
+#include "reone/game/action/followleader.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/usefeat.h"
@@ -1383,6 +1384,7 @@ void Creature::update(float dt) {
     updateModelAnimation();
     updateCombat(dt);
     updateCombatHandover(dt);
+    updateIdleFollow(dt);
     updateLightsaberSoundPositions();
     updateDecay(dt);
 }
@@ -1593,7 +1595,9 @@ void Creature::updateModelAnimation() {
                   (getHeldPoseAnimation().empty() ? 0 : 1)));
     }
     if (talkAnim && anim) {
-        AnimationProperties bodyProperties = AnimationProperties::fromFlags(AnimationFlags::loopOverlay | AnimationFlags::propagate);
+        // The body clip starts a new overlay set: the clips of the last one
+        // (a run the speaker has since stopped, the last line's talk) go.
+        AnimationProperties bodyProperties = AnimationProperties::fromFlags(AnimationFlags::loopOverlay | AnimationFlags::newOverlaySet | AnimationFlags::propagate);
         // The gait still matches the ground speed under the talking overlay.
         if (_movementType == MovementType::Run) {
             bodyProperties.speed = gaitPlaybackRate(runSpeed(), anim->length(), _runSpeed);
@@ -2126,6 +2130,7 @@ void Creature::updateCombat(float dt) {
 
 void Creature::clearAllActions(bool force) {
     Object::clearAllActions(force);
+    _followingLeader = false;
     setMovementType(MovementType::None);
     // The area's path pool is fixed-size; a path abandoned here would never
     // be released and would eventually starve every creature of paths.
@@ -2709,6 +2714,45 @@ void Creature::updateCombatHandover(float dt) {
     } else {
         runEndRoundScript();
     }
+}
+
+// The party follow between heartbeats (see setFollowingLeader).
+static constexpr float kIdleFollowCheckInterval = 0.2f;
+
+void Creature::updateIdleFollow(float dt) {
+    if (!_followingLeader) {
+        return;
+    }
+    if (!_actions.empty()) {
+        // Following again, or ordered to do something else.
+        if (_actions.front()->type() != ActionType::FollowLeader) {
+            _followingLeader = false;
+        }
+        return;
+    }
+    _followCheck += dt;
+    if (_followCheck < kIdleFollowCheckInterval) {
+        return;
+    }
+    _followCheck = 0.0f;
+    auto leader = _game.party().getLeader();
+    if (!leader || leader.get() == this || _dead || isTemporarilyDead() || !_game.party().isMember(*this) ||
+        coopPlayerControlled(*this)) {
+        _followingLeader = false;
+        return;
+    }
+    // A fight, a conversation, solo mode or a held creature: the scripts and
+    // the combat AI decide; the follow resumes when the heartbeat issues one.
+    if (!_commandable || isInCombat() || leader->isInCombat() || leader->isDead() || _game.isConversationActive() ||
+        _game.party().isSoloMode()) {
+        _followingLeader = false;
+        return;
+    }
+    glm::vec2 toLeader(glm::vec2(leader->position()) - glm::vec2(_position));
+    if (glm::dot(toLeader, toLeader) <= FollowLeaderAction::kResumeDistance * FollowLeaderAction::kResumeDistance) {
+        return;
+    }
+    addAction(_game.newAction<FollowLeaderAction>());
 }
 
 // Co-op idle engage: a client's character joins a fight it stands in.
