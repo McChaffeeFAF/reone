@@ -818,6 +818,62 @@ TEST(C10DoorBetween, opening_an_unreachable_container_gives_up) {
     EXPECT_GT(harness.pc->getDistanceTo(*box), 4.0f);
 }
 
+// A click on a container walks the leader up to it and only then opens it.
+// A container's footprint is off the walkmesh, so the walk goes to the
+// nearest ground beside it; before, that walk found no path and the click
+// either opened the container from where the leader stood or did nothing.
+TEST(C10DoorBetween, clicking_a_container_walks_to_it_before_opening) {
+    MovementHarness harness;
+    auto box = harness.game->newPlaceable();
+    box->setPosition(glm::vec3(10.0f, 0.0f, 0.0f)); // on the walkmesh
+    box->setHasInventory(true);
+    harness.area->add(box);
+    float openedAt = -1.0f;
+    auto action = harness.game->newAction<OpenContainerAction>(box);
+    action->setOnReached([&](const std::shared_ptr<Object> &) { openedAt = harness.pc->position().x; });
+    harness.pc->addAction(action);
+    harness.pc->update(kTick);
+    EXPECT_LT(openedAt, 0.0f) << "opened on the first frame, from 10 m away";
+    ticksUntilIdle(harness);
+    EXPECT_GE(openedAt, 8.0f);
+    EXPECT_LE(openedAt, 10.0f);
+}
+
+TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_beside_it) {
+    MovementHarness harness;
+    auto box = harness.game->newPlaceable();
+    box->setPosition(glm::vec3(10.0f, 3.0f, 0.0f)); // 1 m past the corridor's edge
+    box->setHasInventory(true);
+    harness.area->add(box);
+    bool opened = false;
+    glm::vec3 openedAt(0.0f);
+    auto action = harness.game->newAction<OpenContainerAction>(box);
+    action->setOnReached([&](const std::shared_ptr<Object> &) {
+        opened = true;
+        openedAt = harness.pc->position();
+    });
+    harness.pc->addAction(action);
+    harness.pc->update(kTick);
+    EXPECT_FALSE(opened);
+    ticksUntilIdle(harness);
+    ASSERT_TRUE(opened);
+    EXPECT_GT(openedAt.x, 7.0f);
+    EXPECT_LT(glm::distance(glm::vec2(openedAt), glm::vec2(box->position())), 3.5f);
+}
+
+TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_beside_it) {
+    MovementHarness harness;
+    auto panel = harness.game->newPlaceable();
+    panel->setPosition(glm::vec3(10.0f, 3.0f, 0.0f));
+    harness.area->add(panel);
+    auto action = harness.game->newAction<InteractObjectAction>(panel);
+    harness.pc->addAction(action);
+    harness.pc->update(kTick);
+    EXPECT_FALSE(action->isCompleted());
+    ticksUntilIdle(harness);
+    EXPECT_GT(harness.pc->position().x, 7.0f);
+}
+
 TEST(C10DoorBetween, using_an_unreachable_placeable_gives_up) {
     MovementHarness harness;
     auto box = unreachableContainer(harness, false);

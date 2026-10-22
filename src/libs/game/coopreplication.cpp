@@ -60,6 +60,24 @@ void syncSlot(Game &game, Creature &creature, int slot, const std::string &want)
 
 } // namespace
 
+static const scene::ModelSceneNode::AnimationChannel *replicatedChannel(const scene::ModelSceneNode &model) {
+    // The one clip a client plays is the body's. Layers ride on top of it
+    // (the talk layer, a scripted overlay gesture) and an overlay set is the
+    // body clip under the head's talk clip: sending the front channel gave
+    // the client the head alone, and a talking creature stood in its bind
+    // pose (alpha-0.4.5 Trask in Story Mode).
+    const auto &channels = model.animationChannels();
+    auto base = model.baseAnimationChannel();
+    if (!base) {
+        return nullptr;
+    }
+    const auto *channel = &base->get();
+    if (channel->properties.flags & scene::AnimationFlags::overlay) {
+        channel = &channels.back();
+    }
+    return channel->anim ? channel : nullptr;
+}
+
 bool CoopReplication::isReplicated(const Object &object) {
     switch (object.type()) {
     case ObjectType::Creature:
@@ -81,9 +99,8 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
     s.position = {object.position().x, object.position().y, object.position().z};
     s.facing = dequantizeFacing(quantizeFacing(object.getFacing()));
     if (auto model = modelOf(object)) {
-        const auto &channels = model->animationChannels();
-        if (!channels.empty() && channels.front().anim) {
-            const auto &channel = channels.front();
+        if (const auto *body = replicatedChannel(*model)) {
+            const auto &channel = *body;
             s.anim = channel.anim->name();
             s.animTime = std::max(0.0f, channel.time);
             s.animFlags = static_cast<uint16_t>(channel.properties.flags & 0xffff);
@@ -113,8 +130,18 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         if (creature.isInConversation()) {
             flags |= kFlagInConversation;
         }
+        if (creature.isStealthed()) {
+            flags |= kFlagStealthed;
+        }
         if (auto target = creature.getAttackTarget()) {
             s.attackTarget = target->id();
+        }
+        // The faction the host's reputation rules use: a guest's client runs
+        // no scripts, so ChangeToStandardFaction and friends reach it here.
+        // Party members and Free Mode guests are the player faction.
+        {
+            int faction = static_cast<int>(creature.reputationFaction());
+            s.faction = faction >= 0 && faction < static_cast<int>(kMaxFactions) ? static_cast<uint8_t>(faction) : kNoFaction;
         }
         break;
     }
@@ -159,6 +186,11 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
     }
     if (fields & kFieldFlags) {
         object.setVisible((state.flags & kFlagVisible) != 0);
+        if (object.type() == ObjectType::Creature) {
+            // The host's word on Stealth Mode: the HUD toggle and walking.
+            // The shimmer arrives as the host's VfxBegin.
+            static_cast<Creature &>(object).setReplicaStealthMode((state.flags & kFlagStealthed) != 0);
+        }
     }
     if (fields & kFieldVitals) {
         object._currentHitPoints = state.hp;
@@ -172,6 +204,10 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         } else if (auto *placeable = dynamic_cast<Placeable *>(&object)) {
             placeable->setLocked(state.locked);
         }
+    }
+    if ((fields & kFieldFaction) && object.type() == ObjectType::Creature) {
+        auto &creature = static_cast<Creature &>(object);
+        creature.setFaction(state.faction == kNoFaction ? Faction::Invalid : static_cast<Faction>(state.faction));
     }
     if ((fields & kFieldWeapons) && object.type() == ObjectType::Creature) {
         auto &creature = static_cast<Creature &>(object);

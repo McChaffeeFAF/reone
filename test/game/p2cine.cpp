@@ -68,6 +68,14 @@ public:
         gui.applyFacing();
     }
 
+    // What onEntryEnded does when the reply list shows: the player character
+    // becomes the speaker, addressing the entry's speaker.
+    static void showReplies(DialogGUI &gui) {
+        auto entrySpeaker = gui._currentSpeaker.resolve();
+        gui.setSpeakerAndListener(gui.conversationPC(), entrySpeaker);
+    }
+    static void finish(DialogGUI &gui) { gui.onFinish(); }
+
     static std::shared_ptr<Object> speaker(DialogGUI &gui) { return gui._currentSpeaker.resolve(); }
     static std::shared_ptr<Object> listener(DialogGUI &gui) { return gui._currentListener.resolve(); }
 
@@ -355,6 +363,35 @@ TEST_F(P2CineDialogTest, an_empty_listener_is_the_player_then_whoever_spoke_last
     EXPECT_EQ(P2CineTestAccess::listener(*_gui), player);
     P2CineTestAccess::show(*_gui, dialog->entries[3]);
     EXPECT_EQ(P2CineTestAccess::listener(*_gui), player);
+}
+
+// alpha-0.4.5: Trask went on talking after end_trask01 (talk clips over his
+// walk and run while he followed). The reply list makes the player the
+// speaker without stopping the entry's speaker.
+TEST_F(P2CineDialogTest, a_speaker_stops_talking_when_another_speaks_after_a_reply_and_when_it_ends) {
+    auto player = addPlayer(glm::vec3(0.0f, -3.0f, 0.0f));
+    auto trask = addCreature("end_trask", glm::vec3(0.0f));
+    auto carth = addCreature("carth", glm::vec3(2.0f, 0.0f, 0.0f));
+    auto dialog = std::make_shared<Dialog>();
+    dialog->entries.resize(3);
+    dialog->entries[0].speaker = "end_trask";
+    dialog->entries[1].speaker = "carth";
+    dialog->entries[2].speaker = "end_trask";
+    P2CineTestAccess::begin(*_gui, dialog, trask);
+
+    P2CineTestAccess::show(*_gui, dialog->entries[0]);
+    EXPECT_TRUE(trask->isTalking());
+    P2CineTestAccess::showReplies(*_gui);
+    P2CineTestAccess::show(*_gui, dialog->entries[1]);
+    EXPECT_TRUE(carth->isTalking());
+    EXPECT_FALSE(trask->isTalking()) << "Carth speaks after a reply: Trask stops";
+
+    P2CineTestAccess::show(*_gui, dialog->entries[2]);
+    EXPECT_FALSE(carth->isTalking());
+    P2CineTestAccess::showReplies(*_gui);
+    P2CineTestAccess::finish(*_gui);
+    EXPECT_FALSE(trask->isTalking()) << "the conversation ended on a reply: Trask stops";
+    EXPECT_FALSE(player->isTalking());
 }
 
 TEST_F(P2CineDialogTest, npcs_talking_to_each_other_do_not_turn_the_player) {

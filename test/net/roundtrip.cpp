@@ -219,9 +219,15 @@ TEST(NetRoundTrip, snapshot_with_every_field_at_an_extreme) {
     e.state.locked = true;
     e.state.doorState = 3;
     e.state.doorTransition = 2;
-    e.state.flags = 0x3f;
+    e.state.flags = 0x7f; // every flag, kFlagStealthed (protocol 9) included
     e.state.attackTarget = UINT32_MAX;
+    e.state.faction = kNoFaction;
     s.entities.push_back(e);
+    EntityRecord faction;
+    faction.fields = kFieldFaction;
+    faction.state.id = 2;
+    faction.state.faction = static_cast<uint8_t>(kMaxFactions - 1);
+    s.entities.push_back(faction);
     EntityRecord removed;
     removed.fields = kFieldRemoved;
     removed.state.id = 1;
@@ -866,6 +872,28 @@ TEST(NetCoverage, notice_offer_event_and_ready_values_decode_only_in_their_range
     }
 }
 
+TEST(NetRoundTrip, reputation_table_at_its_limits) {
+    ReputationTable empty;
+    expectRoundTrip(empty, "empty reputation table");
+
+    ReputationTable table;
+    table.values.assign(kMaxFactions, std::vector<uint8_t>(kMaxFactions, 100));
+    table.values[0][1] = 0;
+    table.values[1][0] = 0;
+    expectRoundTrip(table, "largest reputation table");
+    ReputationTable back;
+    ASSERT_TRUE(decode(encode(table), back));
+    EXPECT_EQ(table.values, back.values);
+
+    // Values past 100, more factions than the limit: never from a host.
+    auto bytes = encode(table);
+    bytes[2] = 101;
+    EXPECT_FALSE(decode(bytes, back));
+    std::vector<uint8_t> oversized {static_cast<uint8_t>(MessageType::ReputationTable), static_cast<uint8_t>(kMaxFactions + 1)};
+    oversized.resize(2 + (kMaxFactions + 1) * (kMaxFactions + 1), 50);
+    EXPECT_FALSE(decode(oversized, back));
+}
+
 TEST(NetCoverage, a_message_type_byte_is_a_message_exactly_when_the_protocol_names_it) {
     // Every named type is a host message, a client message or both, and nothing unnamed is either.
     int named = 0;
@@ -879,5 +907,35 @@ TEST(NetCoverage, a_message_type_byte_is_a_message_exactly_when_the_protocol_nam
         EXPECT_NE(std::string("unknown"), messageTypeName(*type)) << "type " << value;
         EXPECT_TRUE(isHostMessage(*type) || isClientMessage(*type)) << messageTypeName(*type) << " goes nowhere";
     }
-    EXPECT_GE(named, 29);
+    EXPECT_GE(named, 30);
+    EXPECT_TRUE(isHostMessage(MessageType::ReputationTable));
+    EXPECT_FALSE(isClientMessage(MessageType::ReputationTable));
+}
+
+TEST(NetCoverage, protocol_9_carries_factions_and_stealth_without_colliding) {
+    // Factions and Stealth Mode were each protocol 8 on their own branches.
+    EXPECT_EQ(9, kProtocolVersion);
+    EXPECT_EQ(1 << 11, static_cast<int>(kFieldFaction));
+    EXPECT_EQ((1 << 12) - 1, static_cast<int>(kFieldAllMask));
+    EXPECT_EQ(120, static_cast<int>(MessageType::ReputationTable));
+    EXPECT_EQ(1 << 6, static_cast<int>(kFlagStealthed));
+    EXPECT_EQ(33, static_cast<int>(CommandType::Stealth));
+    EXPECT_EQ(40, static_cast<int>(CommandReject::StealthUnavailable));
+    EXPECT_EQ(41, static_cast<int>(CommandReject::StealthInCombat));
+
+    // A stealthed creature with a faction: both survive one snapshot.
+    Snapshot s;
+    s.tick = 5;
+    s.worldFields = 0;
+    EntityRecord e;
+    e.fields = kFieldFlags | kFieldFaction;
+    e.state.id = 7;
+    e.state.flags = kFlagVisible | kFlagStealthed;
+    e.state.faction = 3;
+    s.entities.push_back(e);
+    Snapshot back;
+    ASSERT_TRUE(decode(encode(s), back));
+    ASSERT_EQ(1u, back.entities.size());
+    EXPECT_EQ(e.state.flags, back.entities[0].state.flags);
+    EXPECT_EQ(3, back.entities[0].state.faction);
 }

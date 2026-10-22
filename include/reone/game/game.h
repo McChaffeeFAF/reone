@@ -97,6 +97,7 @@
 #include "savegame.h"
 #include "script/runner.h"
 #include "statussummary.h"
+#include "stealth.h"
 #include "storesession.h"
 #include "swooprace.h"
 #include "talent.h"
@@ -797,9 +798,21 @@ public:
         return _pointer->type();
     }
 
-    bool relativeMouseMode() const {
-        return _relativeMouseMode;
-    }
+    /**
+     * Whether the mouse should be captured now: what the game asked for
+     * (mouse-look, first person, turret), but only on a screen that uses it
+     * and never over a pop-up or a movie, which need a pointer.
+     */
+    bool relativeMouseMode() const;
+
+    bool isPopupVisible() const;
+
+    /**
+     * Lets go of held input after the window lost focus: delivers the given
+     * releases past any pop-up (a release belongs to whatever saw the press)
+     * (mouse capture itself is the caller's: it follows focus).
+     */
+    void releaseHeldInput(const std::vector<input::Event> &releases);
 
     // Module loading
 
@@ -900,6 +913,27 @@ public:
     void togglePauseAsKey();
     /** The PartyActive key (and the HUD solo toggle); a co-op client cannot. */
     void toggleSoloModeAsKey();
+
+    // Stealth Mode (eval/spec/stealth.md; stealthgame.cpp)
+
+    /** How a request treats the solo-mode requirement of the host's leader. */
+    enum class StealthAsk {
+        Prompt,    // ask the player (TLK 37890), as the key and the HUD toggle
+        AssumeYes, // turn solo mode on as if the player said yes (harness)
+        NoPrompt   // scripts and co-op guests: no solo requirement
+    };
+    /** Why this creature may not enter Stealth Mode now (Refusal::None: it may). */
+    stealth::Refusal stealthRefusal(const Creature &creature) const;
+    /** Enter or leave Stealth Mode; feedback for the players. True when the mode is as asked. */
+    bool requestStealth(Creature &creature, bool on, StealthAsk ask);
+    /** Combat, a conversation, a lost unit or death: the mode ends, with its feedback line. */
+    void endStealth(Creature &creature);
+    /** The Stealth key and the HUD stealth toggle (a co-op client asks the host). */
+    void toggleStealthAsKey();
+    /** TLK 1464/1465 (37253 with K2's Stealth Run) for a players' character. */
+    void stealthFeedback(const Creature &creature, bool on);
+    /** A non-computer conversation starts: participants leave Stealth Mode unless SetKeepStealthInDialog. */
+    void endStealthForConversation();
 
     // While a leader's auto-combat round is being decided, the generic AI
     // scripts must see it as a follower: they skip party member 0.
@@ -2006,6 +2040,7 @@ private:
     void consoleCancelCombat(const ConsoleArgs &tokens);
     void consoleInstantDoors(const ConsoleArgs &tokens);
     void consoleAutoCombat(const ConsoleArgs &tokens);
+    void consoleStealth(const ConsoleArgs &tokens);
     void consoleWaitIdle(const ConsoleArgs &tokens);
     void consoleIdleStatus(const ConsoleArgs &tokens);
     void consoleCloseScreen(const ConsoleArgs &tokens);

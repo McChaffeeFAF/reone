@@ -75,11 +75,11 @@ bool validSlotStatus(uint8_t value) {
 
 bool validCommandType(uint8_t value) {
     return value >= static_cast<uint8_t>(CommandType::MoveTo) &&
-           value <= static_cast<uint8_t>(CommandType::MiniGameQuit);
+           value <= static_cast<uint8_t>(CommandType::Stealth);
 }
 
 bool validCommandReject(uint8_t value) {
-    return value <= static_cast<uint8_t>(CommandReject::MiniGameBusy);
+    return value <= static_cast<uint8_t>(CommandReject::StealthInCombat);
 }
 
 bool validEventKind(uint8_t value) {
@@ -134,6 +134,9 @@ void writeEntity(ByteWriter &w, const EntityRecord &record) {
     }
     if (f & kFieldTarget) {
         w.u32(s.attackTarget);
+    }
+    if (f & kFieldFaction) {
+        w.u8(s.faction);
     }
 }
 
@@ -196,12 +199,18 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
     }
     if (f & kFieldFlags) {
         s.flags = r.u8();
-        if (s.flags > 0x3f) {
+        if (s.flags > 0x7f) {
             r.fail();
         }
     }
     if (f & kFieldTarget) {
         s.attackTarget = r.u32();
+    }
+    if (f & kFieldFaction) {
+        s.faction = r.u8();
+        if (s.faction >= kMaxFactions && s.faction != kNoFaction) {
+            r.fail();
+        }
     }
     return r.ok();
 }
@@ -382,6 +391,7 @@ bool isHostMessage(MessageType type) {
     case MessageType::MiniGameState:
     case MessageType::ChatMessage:
     case MessageType::PingMarker:
+    case MessageType::ReputationTable:
         return true;
     default:
         return false;
@@ -396,7 +406,8 @@ std::optional<MessageType> peekType(const std::vector<uint8_t> &bytes) {
     bool completeness = value >= static_cast<uint8_t>(MessageType::SharedInventory) &&
                         value <= static_cast<uint8_t>(MessageType::MiniGameState);
     bool chat = value >= static_cast<uint8_t>(MessageType::ChatSend) && value <= static_cast<uint8_t>(MessageType::PingMarker);
-    if (!completeness && !chat && (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
+    bool factions = value == static_cast<uint8_t>(MessageType::ReputationTable);
+    if (!completeness && !chat && !factions && (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
         return std::nullopt;
     }
     return static_cast<MessageType>(value);
@@ -462,6 +473,8 @@ const char *messageTypeName(MessageType type) {
         return "ping_send";
     case MessageType::PingMarker:
         return "ping_marker";
+    case MessageType::ReputationTable:
+        return "reputation_table";
     }
     return "unknown";
 }
@@ -576,6 +589,8 @@ const char *commandTypeName(CommandType type) {
         return "bench_close";
     case CommandType::MiniGameQuit:
         return "minigame_quit";
+    case CommandType::Stealth:
+        return "stealth";
     }
     return "unknown";
 }
@@ -662,6 +677,10 @@ const char *commandRejectName(CommandReject reason) {
         return "not_your_minigame";
     case CommandReject::MiniGameBusy:
         return "minigame_busy";
+    case CommandReject::StealthUnavailable:
+        return "stealth_unavailable";
+    case CommandReject::StealthInCombat:
+        return "stealth_in_combat";
     }
     return "unknown";
 }
@@ -1256,6 +1275,9 @@ uint16_t diffEntity(const EntityState &prev, const EntityState &cur) {
     if (prev.attackTarget != cur.attackTarget) {
         mask |= kFieldTarget;
     }
+    if (prev.faction != cur.faction) {
+        mask |= kFieldFaction;
+    }
     return mask;
 }
 
@@ -1306,6 +1328,9 @@ void mergeEntity(EntityState &dst, const EntityState &src, uint16_t mask) {
     if (mask & kFieldTarget) {
         dst.attackTarget = src.attackTarget;
     }
+    if (mask & kFieldFaction) {
+        dst.faction = src.faction;
+    }
 }
 
 uint16_t exactDiffEntity(const EntityState &prev, const EntityState &cur) {
@@ -1341,6 +1366,9 @@ uint16_t exactDiffEntity(const EntityState &prev, const EntityState &cur) {
     }
     if (prev.attackTarget != cur.attackTarget) {
         mask |= kFieldTarget;
+    }
+    if (prev.faction != cur.faction) {
+        mask |= kFieldFaction;
     }
     return mask;
 }
@@ -2112,6 +2140,42 @@ bool decode(const std::vector<uint8_t> &bytes, GuestRoster &out) {
             return false;
         }
         out.entries.push_back(std::move(entry));
+    }
+    return finish(r);
+}
+
+std::vector<uint8_t> encode(const ReputationTable &m) {
+    auto w = begin(MessageType::ReputationTable);
+    size_t count = std::min(m.values.size(), kMaxFactions);
+    w.u8(static_cast<uint8_t>(count));
+    for (size_t source = 0; source < count; ++source) {
+        for (size_t target = 0; target < count; ++target) {
+            const auto &row = m.values[source];
+            w.u8(target < row.size() ? std::min<uint8_t>(row[target], 100) : 50);
+        }
+    }
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, ReputationTable &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::ReputationTable)) {
+        return false;
+    }
+    out = ReputationTable();
+    size_t count = r.u8();
+    if (!r.ok() || count > kMaxFactions) {
+        return false;
+    }
+    out.values.assign(count, std::vector<uint8_t>(count, 0));
+    for (size_t source = 0; source < count; ++source) {
+        for (size_t target = 0; target < count; ++target) {
+            uint8_t value = r.u8();
+            if (!r.ok() || value > 100) {
+                return false;
+            }
+            out.values[source][target] = value;
+        }
     }
     return finish(r);
 }

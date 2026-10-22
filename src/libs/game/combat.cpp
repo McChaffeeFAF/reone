@@ -308,6 +308,24 @@ const CombatRound &Combat::addAction(const std::shared_ptr<Action> &action, Obje
         debug(str(boost::format("Start round: %s") % actor.tag()), LogChannel::Combat);
     }
 
+    // Stealth Mode: combat cancels it (TLK 248, 38064). An attack or a power
+    // at someone else ends the actor's; being set upon by an enemy ends the
+    // target's. A power on oneself or a friend is a mundane task.
+    if (auto *creature = dyn_cast<Creature>(&actor); creature && creature->isStealthed()) {
+        auto *other = target ? dyn_cast<Creature>(target.get()) : nullptr;
+        bool attack = isa<AttackObjectAction>(action.get()) || isa<UseFeatAction>(action.get());
+        bool atEnemy = other && other != creature && _services.game.reputes.getIsEnemy(*creature, *other);
+        if (attack || atEnemy) {
+            _game.endStealth(*creature);
+        }
+    }
+    if (auto *other = target ? dyn_cast<Creature>(target.get()) : nullptr; other && other->isStealthed() &&
+                                                                       other != &actor) {
+        if (auto *creature = dyn_cast<Creature>(&actor); creature && _services.game.reputes.getIsEnemy(*other, *creature)) {
+            _game.endStealth(*other);
+        }
+    }
+
     if (auto *creature = dyn_cast<Creature>(&actor)) {
         creature->activateCombat();
     }

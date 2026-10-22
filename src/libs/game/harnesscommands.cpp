@@ -24,6 +24,7 @@
 #include "reone/game/effect/visual.h"
 #include "reone/game/visualeffects.h"
 #include "reone/game/game.h"
+#include "reone/graphics/preset.h"
 #include "reone/game/gui/chargen.h"
 #include "reone/resource/k2merge.h"
 #include "reone/game/d20/prestige.h"
@@ -477,6 +478,23 @@ void Game::consoleAutoCombat(const ConsoleArgs &args) {
     bool on = parsed.positional.empty() ? !actor->autoCombat() : parsed.positional[0] != "0";
     setAutoCombat(*actor, on);
     std::string line = str(boost::format("autocombat id=%u tag=%s on=%d") % actor->id() % actor->tag() % on);
+    _console.printLine(line);
+    info(line);
+}
+
+void Game::consoleStealth(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() > 1) {
+        throw std::runtime_error("Usage: stealth [1|0] [@id|tag]");
+    }
+    auto actor = findConsoleActor(parsed.actor);
+    bool on = parsed.positional.empty() ? !actor->isStealthed() : parsed.positional[0] != "0";
+    auto refusal = on && !actor->isStealthed() ? stealthRefusal(*actor) : stealth::Refusal::None;
+    bool ok = requestStealth(*actor, on, StealthAsk::AssumeYes);
+    std::string line = str(boost::format("stealth id=%u tag=%s want=%d on=%d ok=%d refusal=%d solo=%d") % actor->id() %
+                           actor->tag() % on % actor->isStealthed() % ok % static_cast<int>(refusal) %
+                           _party.isSoloMode());
     _console.printLine(line);
     info(line);
 }
@@ -1645,7 +1663,12 @@ void Game::consoleOptions(const ConsoleArgs &args) {
                            str(boost::format(" music=%d voice=%d sound=%d movie=%d difficulty=%d radius=%.1f fixedbar=%d") %
                                _options.audio.musicVolume % _options.audio.voiceVolume % _options.audio.soundVolume %
                                _options.audio.movieVolume % static_cast<int>(_options.game.clientDifficulty) %
-                               _selectionRadius % (_fixedActionBar ? 1 : 0));
+                               _selectionRadius % (_fixedActionBar ? 1 : 0)) +
+                           str(boost::format(" smart=%d grass=%d shadows=%d vsync=%d bloom=%d gtao=%d sharpen=%d aa=%d") %
+                               (_options.game.smartCompanions ? 1 : 0) % (_options.graphics.grass ? 1 : 0) %
+                               (_options.graphics.shadows ? 1 : 0) % (_options.graphics.vsync ? 1 : 0) %
+                               (_options.graphics.bloom ? 1 : 0) % (_options.graphics.gtao ? 1 : 0) %
+                               (_options.graphics.sharpen ? 1 : 0) % static_cast<int>(graphics::antiAliasing(_options.graphics)));
         _console.printLine(line);
         info(line);
         return;

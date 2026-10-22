@@ -21,7 +21,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 7; // 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera)
+constexpr uint16_t kProtocolVersion = 9; // 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41)
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -78,7 +78,9 @@ enum class MessageType : uint8_t {
     ChatSend = 100,       // client -> host: a chat line to relay
     ChatMessage = 101,    // host -> client: a relayed chat line
     PingSend = 102,       // client -> host: mark a point or object in the world
-    PingMarker = 103      // host -> client: a short-lived marker to draw
+    PingMarker = 103,     // host -> client: a short-lived marker to draw
+    // Factions: numbered from 120 so in-flight branches do not collide.
+    ReputationTable = 120 // host -> client: the host's faction reputation table, when it changes
 };
 
 /** The largest message a client may send, by its leading type byte. */
@@ -219,8 +221,14 @@ enum EntityField : uint16_t {
     kFieldFlags = 1 << 8,
     kFieldRemoved = 1 << 9,
     kFieldTarget = 1 << 10,
-    kFieldAllMask = (1 << 11) - 1
+    kFieldFaction = 1 << 11, // creatures: the faction the host's reputation rules use for it
+    kFieldAllMask = (1 << 12) - 1
 };
+
+/** EntityState::faction of an object that has none (game::Faction::Invalid). */
+constexpr uint8_t kNoFaction = 0xff;
+/** The largest faction table a host sends: repute.2da rows, saved factions included. */
+constexpr size_t kMaxFactions = 64;
 
 enum EntityFlag : uint8_t {
     kFlagVisible = 1 << 0,
@@ -231,7 +239,8 @@ enum EntityFlag : uint8_t {
     // host's party, and a player's character (the host's leader or a
     // connected client's).
     kFlagPartyMember = 1 << 4,
-    kFlagPlayer = 1 << 5
+    kFlagPlayer = 1 << 5,
+    kFlagStealthed = 1 << 6 // in Stealth Mode (eval/spec/stealth.md)
 };
 
 /** Replicated state of one object, keyed by the host's object id. */
@@ -262,6 +271,9 @@ struct EntityState {
     uint8_t doorTransition {0};
     uint8_t flags {0};
     uint32_t attackTarget {0};
+    // The host's reputationFaction() of a creature: party members and
+    // guests are the player faction. kNoFaction for everything else.
+    uint8_t faction {kNoFaction};
 };
 
 /** One entity in a snapshot: the id and the fields that changed. */
@@ -413,7 +425,8 @@ enum class CommandType : uint8_t {
     BenchCraft = 29,     // param: material (0 components, 1 chemicals); item: the recipe's template
     BenchBreak = 30,     // param: host id of the item to break down
     BenchClose = 31,
-    MiniGameQuit = 32    // the owner of the running minigame leaves it
+    MiniGameQuit = 32,   // the owner of the running minigame leaves it
+    Stealth = 33         // param: 1 enter Stealth Mode, 0 leave it (eval/spec/stealth.md)
 };
 
 const char *commandTypeName(CommandType type);
@@ -470,7 +483,9 @@ enum class CommandReject : uint8_t {
     SkillTooLow = 36,           // the crafter's skill does not reach the recipe
     NotBreakable = 37,          // the item cannot be broken down, or has nothing to remove
     NotYourMiniGame = 38,       // a minigame command from a player who is not driving it
-    MiniGameBusy = 39           // a minigame is running already, or the host does not allow guest minigames now
+    MiniGameBusy = 39,          // a minigame is running already, or the host does not allow guest minigames now
+    StealthUnavailable = 40,    // no stealth unit equipped, or no points in Stealth (TLK 38062)
+    StealthInCombat = 41        // "You cannot enter stealth mode while in combat." (TLK 1452)
 };
 
 const char *commandRejectName(CommandReject reason);
@@ -874,6 +889,15 @@ struct PingMarker {
     float seconds {0.0f};
 };
 
+/**
+ * Host -> client: the host's reputation table, values[source][target] in
+ * 0..100 (the source faction's view of the target), so a client that runs
+ * no scripts sees AdjustReputation and saved reputations as the host does.
+ */
+struct ReputationTable {
+    std::vector<std::vector<uint8_t>> values; // square, at most kMaxFactions rows
+};
+
 /** True for well-formed UTF-8 (no overlong forms, surrogates or code points past U+10FFFF). */
 bool validUtf8(const std::string &text);
 
@@ -914,6 +938,7 @@ std::vector<uint8_t> encode(const ChatSend &message);
 std::vector<uint8_t> encode(const ChatMessage &message);
 std::vector<uint8_t> encode(const PingSend &message);
 std::vector<uint8_t> encode(const PingMarker &message);
+std::vector<uint8_t> encode(const ReputationTable &message);
 
 // Decoding: false for anything malformed; the output is then unspecified.
 
@@ -946,6 +971,7 @@ bool decode(const std::vector<uint8_t> &bytes, ChatSend &out);
 bool decode(const std::vector<uint8_t> &bytes, ChatMessage &out);
 bool decode(const std::vector<uint8_t> &bytes, PingSend &out);
 bool decode(const std::vector<uint8_t> &bytes, PingMarker &out);
+bool decode(const std::vector<uint8_t> &bytes, ReputationTable &out);
 
 // Entity deltas
 

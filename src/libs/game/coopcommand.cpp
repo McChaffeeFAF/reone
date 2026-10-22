@@ -32,6 +32,7 @@
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
+#include "reone/game/stealth.h"
 #include "reone/resource/dialog.h"
 #include "reone/resource/provider/dialogs.h"
 #include "reone/resource/provider/scripts.h"
@@ -203,6 +204,26 @@ net::CommandReject validateCoopCommand(
 
     case CommandType::AutoCombat:
         return command.param == 0 || command.param == 1 ? CommandReject::None : CommandReject::PointInvalid;
+
+    case CommandType::Stealth: {
+        // A player toggles Stealth Mode for its own character; the host
+        // checks the rules (eval/spec/stealth.md). Leaving is always allowed.
+        if (command.param != 0 && command.param != 1) {
+            return CommandReject::PointInvalid;
+        }
+        if (command.param == 1 && !actor->isStealthed()) {
+            switch (game.stealthRefusal(*actor)) {
+            case stealth::Refusal::None:
+            case stealth::Refusal::NeedSolo: // the host's own leader only
+                return CommandReject::None;
+            case stealth::Refusal::InCombat:
+                return CommandReject::StealthInCombat;
+            default:
+                return CommandReject::StealthUnavailable;
+            }
+        }
+        return CommandReject::None;
+    }
 
     case CommandType::SetMine: {
         std::shared_ptr<Item> item;
@@ -419,6 +440,10 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
 
     case CommandType::AutoCombat:
         game.setAutoCombat(*actor, command.param == 1);
+        break;
+
+    case CommandType::Stealth:
+        game.requestStealth(*actor, command.param == 1, Game::StealthAsk::NoPrompt);
         break;
 
     case CommandType::SetMine: {

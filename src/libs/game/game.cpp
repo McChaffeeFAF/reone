@@ -16,6 +16,7 @@
  */
 
 #include "reone/game/game.h"
+#include "reone/input/focus.h"
 
 #include "reone/game/coopsession.h"
 #include "reone/game/savedgame.h"
@@ -803,6 +804,7 @@ void Game::initConsole() {
     registerConsoleCommand("instantdoors", "harness only: a transition door click leaves at once, with no walk to the door: instantdoors [1|0]", &Game::consoleInstantDoors);
     registerConsoleCommand("clearactions", "clear a creature's action queue: clearactions [@id|tag]", &Game::consoleClearActions);
     registerConsoleCommand("cancelcombat", "Cancel Combat as the HUD button does: cancelcombat [@id|tag]", &Game::consoleCancelCombat);
+    registerConsoleCommand("stealth", "enter or leave Stealth Mode as the Stealth key does (solo mode is turned on as if the player said yes): stealth [1|0] [@id|tag]", &Game::consoleStealth);
     registerConsoleCommand("autocombat", "toggle or set a character's auto-combat: autocombat [1|0] [@id|tag]", &Game::consoleAutoCombat);
     registerConsoleCommand("waitidle", "hold command execution until a creature's action queue is empty; prints nothing: waitidle [@id|tag] [maxframes=600]", &Game::consoleWaitIdle);
     registerConsoleCommand("idlestatus", "print whether a creature's action queue is empty: idlestatus [@id|tag]", &Game::consoleIdleStatus);
@@ -1008,6 +1010,11 @@ bool Game::handle(const input::Event &rawEvent) {
     }
     if (_confirmPopup && _confirmPopup->isVisible()) {
         _confirmPopup->handle(rawEvent);
+        // A release belongs to whatever saw the press: swallowing it here left
+        // mouse-look (and the hidden pointer) stuck on once the pop-up closed.
+        if (rawEvent.type == input::EventType::MouseButtonUp || rawEvent.type == input::EventType::KeyUp) {
+            handleTranslated(rawEvent);
+        }
         return true;
     }
 
@@ -1037,6 +1044,24 @@ bool Game::handle(const input::Event &rawEvent) {
     }
 
     return handleTranslated(event);
+}
+
+bool Game::isPopupVisible() const {
+    return _confirmPopup && _confirmPopup->isVisible();
+}
+
+bool Game::relativeMouseMode() const {
+    bool screenUsesIt = _screen == Screen::InGame || _screen == Screen::Turret;
+    return input::FocusTracker::allowRelativeMouse(_relativeMouseMode && screenUsesIt && !_movie, isPopupVisible(), true);
+}
+
+void Game::releaseHeldInput(const std::vector<input::Event> &releases) {
+    for (auto &event : releases) {
+        if (isPopupVisible()) {
+            _confirmPopup->handle(event);
+        }
+        handleTranslated(event);
+    }
 }
 
 bool Game::handleTranslated(const input::Event &event) {
@@ -4150,7 +4175,7 @@ void Game::renderGUI() {
     if (_confirmPopup && _confirmPopup->isVisible()) {
         _confirmPopup->render();
     }
-    _pointer->render(_options.graphics, _relativeMouseMode);
+    _pointer->render(_options.graphics, relativeMouseMode());
     renderDeveloperOverlay();
 }
 
@@ -6385,6 +6410,10 @@ void Game::startDialog(const std::shared_ptr<Object> &owner, const std::string &
         return;
     }
 
+    if (!computerConversation) {
+        // Computers are a mundane task (TLK 38064); a conversation ends Stealth Mode.
+        endStealthForConversation();
+    }
     stopMovement();
     setRelativeMouseMode(false);
     setCursorType(CursorType::Default);

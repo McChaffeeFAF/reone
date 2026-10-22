@@ -1634,6 +1634,7 @@ void CoopSession::afterTick() {
     hostUpdateSlots();
     if (freeMode()) {
         hostUpdateGuests();
+        hostUpdateScenes();
         hostSendRoster();
         hostUpdateTerminals();
         if (_config.dedicated) {
@@ -1654,6 +1655,7 @@ void CoopSession::afterTick() {
     hostUpdateScaling();
     hostSendInventories();
     hostSendSheets();
+    hostSendReputation();
     bool anyReady = hasHostModule() && std::any_of(_clients.begin(), _clients.end(), [this](const auto &entry) {
         return entry.second.welcomed && entry.second.moduleGeneration == _generation;
     });
@@ -2102,6 +2104,15 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         }
         break;
     }
+    case MessageType::ReputationTable: {
+        ReputationTable table;
+        ok = decode(data, table);
+        if (ok) {
+            _hostReputation = std::move(table);
+            clientApplyReputation();
+        }
+        break;
+    }
     case MessageType::GuestCharacter: {
         GuestCharacter guest;
         ok = decode(data, guest);
@@ -2354,6 +2365,11 @@ void CoopSession::clientTick(float dt) {
         return;
     }
     ++_clientTicks;
+    if (_clientTicks % 30 == 0) {
+        // A module load starts the local table over from the install's
+        // repute.2da; the host's table is what counts.
+        clientApplyReputation();
+    }
     // Interpolation runs from where each object stood at the start of this
     // tick to where this tick's state puts it.
     for (auto &[id, replica] : _replicas) {
@@ -2604,7 +2620,13 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         }
         return;
     }
+    auto *ownCreature = id == controlledHostId() ? dynamic_cast<Creature *>(object.get()) : nullptr;
+    bool wasStealthed = ownCreature && ownCreature->isStealthed();
     CoopReplication::apply(_game, *object, replica.state, record.fields);
+    if (ownCreature && ownCreature->isStealthed() != wasStealthed) {
+        // The host turned this player's Stealth Mode on or off: its feedback line.
+        _game.stealthFeedback(*ownCreature, ownCreature->isStealthed());
+    }
     if ((record.fields & kFieldPosition) && object->type() == ObjectType::Creature) {
         if (auto module = _game.module(); module && module->area()) {
             module->area()->determineObjectRoom(*object);
@@ -3190,6 +3212,9 @@ json::object CoopSession::statusJson() const {
             json::object standIns;
             auto module = _game.module();
             standIns["pause"] = _standInPause;
+            standIns["sceneJumps"] = _guestSceneJumps;
+            standIns["pulledAlong"] = _guestsPulledAlong;
+            standIns["sharedScene"] = hostSharedScene();
             standIns["rule"] = module ? coopStandInRuleName(coopStandInRule(module->name())) : "play";
             standIns["soloMode"] = _game.party().isSoloMode();
             standIns["partySize"] = _game.party().getSize();
@@ -3364,6 +3389,7 @@ json::object CoopSession::statusJson() const {
         root["generation"] = _module.generation;
         root["loaded"] = _moduleLoaded;
         root["appliedTick"] = _appliedTick;
+        root["reputationTables"] = _reputationTablesApplied;
         root["queued"] = _buffer.size();
         root["playTick"] = _playTick;
         root["delayTicks"] = _delayTicks;
@@ -3499,6 +3525,20 @@ json::object CoopSession::dumpJson() const {
                 entry["localArmor"] = equipped(InventorySlots::body);
                 entry["localWeapon"] = equipped(InventorySlots::rightWeapon);
                 entry["localAppearance"] = creature->appearance();
+                // The client's hostility view: what colours the target and
+                // turns a click into an attack (interceptClick), against the
+                // creature this player controls and the local party leader.
+                entry["localFaction"] = static_cast<int>(creature->reputationFaction());
+                auto actor = std::dynamic_pointer_cast<Creature>(localObjectForHost(controlledHostId()));
+                if (actor && actor != creature) {
+                    bool hostile = !creature->isDead() && _game._services.game.reputes.getIsEnemy(*actor, *creature);
+                    entry["hostile"] = hostile;
+                    entry["click"] = hostile ? "attack" : "use";
+                }
+                auto leader = _game.party().getLeader();
+                if (auto module = _game.module(); module && leader && creature != leader) {
+                    entry["hostileToLeader"] = module->isHostileToPartyLeader(*creature);
+                }
             }
             if (auto door = std::dynamic_pointer_cast<Door>(object)) {
                 entry["localOpen"] = door->isOpen();

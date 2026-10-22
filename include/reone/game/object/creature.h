@@ -41,6 +41,7 @@
 #include "../menupresentation.h"
 #include "../runtimeref.h"
 #include "../pathfinder.h"
+#include "../visualeffectpresenter.h"
 
 #include "item.h"
 
@@ -502,6 +503,15 @@ public:
     void registerBump();
     void rememberPassSide();
     MovementType movementType() const { return _movementType; }
+    bool isTalking() const { return _talking; }
+    /**
+     * A party member that arrived on a FollowLeader keeps following: when
+     * the leader moves off, it goes after it again at once instead of
+     * standing until its heartbeat re-issues the follow (up to 6 s, the
+     * follower's "inefficient" bursts). Anything else it is ordered ends it.
+     */
+    void setFollowingLeader(bool following) { _followingLeader = following; }
+    bool isFollowingLeader() const { return _followingLeader; }
     // END Pathfinding
 
     // Blocking doors
@@ -591,6 +601,19 @@ public:
      */
     bool autoCombat() const { return _autoCombat; }
     void setAutoCombat(bool autoCombat) { _autoCombat = autoCombat; }
+    // Stealth Mode (eval/spec/stealth.md)
+
+    /** In Stealth Mode: hostile observers notice it only by an Awareness check. */
+    bool isStealthed() const { return _stealthMode; }
+    /** Turn the mode on or off with no checks (the game's request path checks). */
+    void setStealthMode(bool on);
+    /** A stealth unit (baseitems.2da Stealth_Unit) in the belt or creature armour slot. */
+    bool hasStealthUnitEquipped() const;
+    /** Stealthed and without K2's Stealth Run feat: walking only. */
+    bool stealthWalkOnly() const;
+    /** Co-op client: the host's word on the mode, for the HUD and walking (no visual of its own). */
+    void setReplicaStealthMode(bool on) { _stealthMode = on; }
+
     bool brainRepositioned() const { return _brainRepositioned; }
     void setBrainRepositioned(bool value) { _brainRepositioned = value; }
 
@@ -814,6 +837,7 @@ public:
     void runEndRoundScript();
     void updateCombatHandover(float dt);
     void updateIdleEngage(float dt);
+    void updateIdleFollow(float dt);
     bool seesLiveEnemy() const;
     void runDialogueScript(uint32_t speakerId, int32_t listenNumber);
     void runAttackedScript(uint32_t attackerId);
@@ -1107,6 +1131,13 @@ private:
     bool _combatHeld {false};
     // Co-op: how long a client's character has stood with nothing queued.
     float _engageIdle {0.0f};
+    bool _followingLeader {false}; /**< arrived on a FollowLeader and nothing else ordered since */
+    float _followCheck {0.0f};
+    // Stealth Mode and the stealth field visual it wears while on.
+    bool _stealthMode {false};
+    std::shared_ptr<VisualEffectPresenter::Request> _stealthVisual;
+    uint32_t _stealthVisualGeneration {0};
+    void updateStealth();
 
     bool _destroyable {true};
     bool _raiseable {true};
