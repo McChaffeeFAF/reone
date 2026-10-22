@@ -57,6 +57,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/script/nsscomp.cpp
     ${TESTS_SOURCE_DIR}/texgen/compress.cpp
     ${TESTS_SOURCE_DIR}/texgen/texgen.cpp
+    ${TESTS_SOURCE_DIR}/input/focus.cpp
     ${TESTS_SOURCE_DIR}/game/action.cpp
     ${TESTS_SOURCE_DIR}/game/charactermenu.cpp
     ${TESTS_SOURCE_DIR}/game/coopnet.cpp
