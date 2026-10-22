@@ -84,15 +84,19 @@ the guest's own character:
   and combat music all ask the local reputation rules about that character, so
   they now give the answer the host gives for it.
 
-## Protocol 8
+## Protocol 9
+
+These were protocol 8 on their branch; Stealth Mode also bumped to 8 on its own
+branch, so the merged build (alpha-0.4.6) is protocol 9 and refuses either 8 build.
 
 | addition | |
 |---|---|
 | `kFieldFaction` (entity field bit 11), `EntityState::faction` | one byte: the faction id, less than `kMaxFactions` (64), or `kNoFaction` (255) for objects with none. Any other value fails to decode. |
 | `ReputationTable` (message 120, host to client) | a count N (at most 64), then N x N bytes, `values[source][target]` in 0..100. A larger count or a value above 100 fails to decode. |
 
-Ids from 120 up are kept for faction messages. Another branch may also bump
-the protocol to 8, so the two will be renumbered when they merge.
+Ids from 120 up are kept for faction messages. Stealth Mode, merged in the same
+bump, uses none of these: entity flag bit 6 (`kFlagStealthed`), command 33
+(`Stealth`) and rejects 40/41 (`StealthUnavailable`, `StealthInCombat`).
 
 ## Tests
 

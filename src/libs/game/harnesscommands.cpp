@@ -482,6 +482,23 @@ void Game::consoleAutoCombat(const ConsoleArgs &args) {
     info(line);
 }
 
+void Game::consoleStealth(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() > 1) {
+        throw std::runtime_error("Usage: stealth [1|0] [@id|tag]");
+    }
+    auto actor = findConsoleActor(parsed.actor);
+    bool on = parsed.positional.empty() ? !actor->isStealthed() : parsed.positional[0] != "0";
+    auto refusal = on && !actor->isStealthed() ? stealthRefusal(*actor) : stealth::Refusal::None;
+    bool ok = requestStealth(*actor, on, StealthAsk::AssumeYes);
+    std::string line = str(boost::format("stealth id=%u tag=%s want=%d on=%d ok=%d refusal=%d solo=%d") % actor->id() %
+                           actor->tag() % on % actor->isStealthed() % ok % static_cast<int>(refusal) %
+                           _party.isSoloMode());
+    _console.printLine(line);
+    info(line);
+}
+
 void Game::consoleClearActions(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
     parsed.requireKnown({});

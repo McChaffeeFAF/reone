@@ -219,7 +219,7 @@ TEST(NetRoundTrip, snapshot_with_every_field_at_an_extreme) {
     e.state.locked = true;
     e.state.doorState = 3;
     e.state.doorTransition = 2;
-    e.state.flags = 0x3f;
+    e.state.flags = 0x7f; // every flag, kFlagStealthed (protocol 9) included
     e.state.attackTarget = UINT32_MAX;
     e.state.faction = kNoFaction;
     s.entities.push_back(e);
@@ -910,4 +910,30 @@ TEST(NetCoverage, a_message_type_byte_is_a_message_exactly_when_the_protocol_nam
     EXPECT_GE(named, 30);
     EXPECT_TRUE(isHostMessage(MessageType::ReputationTable));
     EXPECT_FALSE(isClientMessage(MessageType::ReputationTable));
+}
+
+TEST(NetCoverage, protocol_9_carries_factions_and_stealth_without_colliding) {
+    // Factions and Stealth Mode were each protocol 8 on their own branches.
+    EXPECT_EQ(9, kProtocolVersion);
+    EXPECT_EQ(1 << 11, static_cast<int>(kFieldFaction));
+    EXPECT_EQ((1 << 12) - 1, static_cast<int>(kFieldAllMask));
+    EXPECT_EQ(120, static_cast<int>(MessageType::ReputationTable));
+    EXPECT_EQ(1 << 6, static_cast<int>(kFlagStealthed));
+    EXPECT_EQ(33, static_cast<int>(CommandType::Stealth));
+    EXPECT_EQ(40, static_cast<int>(CommandReject::StealthUnavailable));
+    EXPECT_EQ(41, static_cast<int>(CommandReject::StealthInCombat));
+
+    // A stealthed creature with a faction: both survive one snapshot.
+    Snapshot s;
+    EntityRecord e;
+    e.fields = kFieldFlags | kFieldFaction;
+    e.state.id = 7;
+    e.state.flags = kFlagVisible | kFlagStealthed;
+    e.state.faction = 3;
+    s.entities.push_back(e);
+    Snapshot back;
+    ASSERT_TRUE(decode(encode(s), back));
+    ASSERT_EQ(1u, back.entities.size());
+    EXPECT_EQ(e.state.flags, back.entities[0].state.flags);
+    EXPECT_EQ(3, back.entities[0].state.faction);
 }

@@ -75,11 +75,11 @@ bool validSlotStatus(uint8_t value) {
 
 bool validCommandType(uint8_t value) {
     return value >= static_cast<uint8_t>(CommandType::MoveTo) &&
-           value <= static_cast<uint8_t>(CommandType::MiniGameQuit);
+           value <= static_cast<uint8_t>(CommandType::Stealth);
 }
 
 bool validCommandReject(uint8_t value) {
-    return value <= static_cast<uint8_t>(CommandReject::MiniGameBusy);
+    return value <= static_cast<uint8_t>(CommandReject::StealthInCombat);
 }
 
 bool validEventKind(uint8_t value) {
@@ -199,7 +199,7 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
     }
     if (f & kFieldFlags) {
         s.flags = r.u8();
-        if (s.flags > 0x3f) {
+        if (s.flags > 0x7f) {
             r.fail();
         }
     }
@@ -589,6 +589,8 @@ const char *commandTypeName(CommandType type) {
         return "bench_close";
     case CommandType::MiniGameQuit:
         return "minigame_quit";
+    case CommandType::Stealth:
+        return "stealth";
     }
     return "unknown";
 }
@@ -675,6 +677,10 @@ const char *commandRejectName(CommandReject reason) {
         return "not_your_minigame";
     case CommandReject::MiniGameBusy:
         return "minigame_busy";
+    case CommandReject::StealthUnavailable:
+        return "stealth_unavailable";
+    case CommandReject::StealthInCombat:
+        return "stealth_in_combat";
     }
     return "unknown";
 }

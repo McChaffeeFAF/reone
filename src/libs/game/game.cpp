@@ -804,6 +804,7 @@ void Game::initConsole() {
     registerConsoleCommand("instantdoors", "harness only: a transition door click leaves at once, with no walk to the door: instantdoors [1|0]", &Game::consoleInstantDoors);
     registerConsoleCommand("clearactions", "clear a creature's action queue: clearactions [@id|tag]", &Game::consoleClearActions);
     registerConsoleCommand("cancelcombat", "Cancel Combat as the HUD button does: cancelcombat [@id|tag]", &Game::consoleCancelCombat);
+    registerConsoleCommand("stealth", "enter or leave Stealth Mode as the Stealth key does (solo mode is turned on as if the player said yes): stealth [1|0] [@id|tag]", &Game::consoleStealth);
     registerConsoleCommand("autocombat", "toggle or set a character's auto-combat: autocombat [1|0] [@id|tag]", &Game::consoleAutoCombat);
     registerConsoleCommand("waitidle", "hold command execution until a creature's action queue is empty; prints nothing: waitidle [@id|tag] [maxframes=600]", &Game::consoleWaitIdle);
     registerConsoleCommand("idlestatus", "print whether a creature's action queue is empty: idlestatus [@id|tag]", &Game::consoleIdleStatus);
@@ -6409,6 +6410,10 @@ void Game::startDialog(const std::shared_ptr<Object> &owner, const std::string &
         return;
     }
 
+    if (!computerConversation) {
+        // Computers are a mundane task (TLK 38064); a conversation ends Stealth Mode.
+        endStealthForConversation();
+    }
     stopMovement();
     setRelativeMouseMode(false);
     setCursorType(CursorType::Default);

@@ -348,6 +348,9 @@ private:
     // TB_PAUSE / TB_SOLO follow the game's state each frame (k1hud_parity_2.md).
     void updateModeToggles();
     bool soloToggleAvailable() const;
+    /** K1's mipc* layouts lack the TB_STEALTH its mipc2* ones author: one in that art and place. */
+    void addK1StealthToggle();
+    bool stealthToggleAvailable() const;
 
     // P1 item 10: the auto-combat toggle, built at load beside the weapon-swap
     // button (K2 layout) or the Cancel Combat button (K1 layout, which has no

@@ -29,6 +29,8 @@
 #include "reone/game/coopsession.h"
 
 #include "reone/game/d20/skills.h"
+#include "reone/game/stealth.h"
+#include "reone/game/visualeffects.h"
 
 #include <algorithm>
 #include <array>
@@ -1387,6 +1389,7 @@ void Creature::update(float dt) {
     updateIdleFollow(dt);
     updateLightsaberSoundPositions();
     updateDecay(dt);
+    updateStealth();
 }
 
 // Body decay and body bags (eval/ENGINE_SPEC.md "Loot on death and body bags").
@@ -2530,6 +2533,9 @@ bool Creature::isSlotEquipped(int slot) const {
 }
 
 void Creature::setMovementType(MovementType type) {
+    if (type == MovementType::Run && stealthWalkOnly()) {
+        type = MovementType::Walk; // Stealth Mode: run disabled (TLK 1464)
+    }
     if (_movementType == type)
         return;
 
@@ -2680,8 +2686,9 @@ void Creature::updateCombatHandover(float dt) {
     if (_autoCombat) {
         _autoCombatIdle += dt;
     }
+    // Stealth Mode: party members do not enter combat on their own (TLK 248).
     if (_autoCombat && !_combatHandoverPending && !_dead && _actions.empty() &&
-        _autoCombatIdle >= kAutoCombatRetry && playerHand &&
+        _autoCombatIdle >= kAutoCombatRetry && playerHand && !_stealthMode &&
         (isInCombat() || seesLiveEnemy())) {
         _combatHandoverPending = true;
     }
@@ -2774,7 +2781,7 @@ void Creature::updateIdleEngage(float dt) {
     // Auto-combat decides its rounds itself; Cancel Combat holds it back;
     // solo mode and stealth keep the party's other characters still.
     if (_autoCombat || isCombatHeld() || _combatHandoverPending || _game.party().isSoloMode() ||
-        hasEffect(EffectType::Invisibility) || hasEffect(EffectType::ImprovedInvisibility) ||
+        _stealthMode || hasEffect(EffectType::Invisibility) || hasEffect(EffectType::ImprovedInvisibility) ||
         _game.isConversationActive()) {
         return;
     }
@@ -5649,6 +5656,7 @@ void Creature::deserializeAll(
     // becomes truly dead only at -10 HP.
     gff.readBool(_isPC, "IsPC");
     gff.readInt(_assignedPuppet, "AssignedPup");
+    gff.readBool(_stealthMode, "StealthMode");
 
     // index into racialtypes.2da
     gff.readEnum(_race, "Race");
@@ -6068,6 +6076,83 @@ void Creature::deserializeOwnedItemsAndEquipment(
     if (_appearance != previousAppearance) {
         loadAppearanceProperties();
     }
+}
+
+// Stealth Mode (eval/spec/stealth.md)
+
+bool Creature::hasStealthUnitEquipped() const {
+    auto baseItems = _services.resource.twoDas.get("baseitems");
+    for (int slot : {InventorySlots::belt, InventorySlots::cArmour}) {
+        auto item = getEquippedItem(slot);
+        if (!item) {
+            continue;
+        }
+        int row = item->baseItemType();
+        std::string label = baseItems ? baseItems->getString(row, "label") : std::string();
+        int itemType = baseItems ? baseItems->getInt(row, "itemtype", -1) : -1;
+        if (stealth::isStealthUnitBaseItem(label, itemType)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Creature::stealthWalkOnly() const {
+    if (!_stealthMode) {
+        return false;
+    }
+    return !stealth::mayRun(true, k2feats::hasStealthRun([this](FeatType feat) { return hasEffectiveFeat(feat); }));
+}
+
+void Creature::setStealthMode(bool on) {
+    if (_stealthMode == on) {
+        return;
+    }
+    _stealthMode = on;
+    if (on && _movementType == MovementType::Run && stealthWalkOnly()) {
+        setMovementType(MovementType::Walk);
+    }
+    auto module = _game.module();
+    if (auto area = module ? module->area() : nullptr) {
+        area->forgetStealthChecks(_id);
+    }
+    updateStealth();
+    refreshVisibilityPerception();
+}
+
+void Creature::updateStealth() {
+    auto *coop = _game.coop();
+    bool client = coop && coop->isClient();
+    if (_stealthMode && !client && (_dead || !hasStealthUnitEquipped())) {
+        // The field needs its unit, and ends with the one wearing it.
+        _game.endStealth(*this);
+        return;
+    }
+    // The stealth field visual. A co-op client draws the host's (VfxBegin).
+    auto &presenter = _game.visualEffectPresenter();
+    bool want = _stealthMode && !client;
+    if (_stealthVisual && (!want || _stealthVisual->ended || _stealthVisualGeneration != presenter.clearCount())) {
+        _stealthVisual->ended = true;
+        _stealthVisual.reset();
+    }
+    if (!want || _stealthVisual) {
+        return;
+    }
+    auto desc = _services.game.visualEffects.get(stealth::kStealthFieldVisual).value_or(nullptr);
+    if (!desc) {
+        return;
+    }
+    auto request = std::make_shared<VisualEffectPresenter::Request>();
+    request->desc = desc;
+    request->targetId = _id;
+    request->location = _position;
+    request->facing = getFacing();
+    _stealthVisual = request;
+    _stealthVisualGeneration = presenter.clearCount();
+    if (coop) {
+        coop->onVisualEffectBegin(request);
+    }
+    presenter.begin(std::move(request));
 }
 
 } // namespace game
