@@ -502,6 +502,7 @@ public:
     void registerBump();
     void rememberPassSide();
     MovementType movementType() const { return _movementType; }
+    bool isTalking() const { return _talking; }
     // END Pathfinding
 
     // Blocking doors

@@ -23,6 +23,7 @@
 #include "../fixtures/engine.h"
 
 #include "reone/game/action/closedoor.h"
+#include "reone/game/coopreplication.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetoobject.h"
@@ -1787,6 +1788,54 @@ TEST(DialogGUI, should_preserve_cut_band_precedence_for_k1_direct_rows) {
     EXPECT_CALL(engine.resourceModule().twoDas(), get("dialoganimations")).Times(0);
 
     MixedStuntTestAccess::updateAnimationsForEntry(gui, entry);
+}
+
+// alpha-0.4.5: Trask talks (end_trask01 E54) as he runs in, then stops. The
+// run he stopped went on looping, footsteps and all, under the talk clips, and
+// a co-op client was sent the head's talk clip alone and showed his bind pose.
+TEST(Creature, a_talking_creature_that_stops_running_drops_the_run_and_replicates_its_body_clip) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    DialogAnimScene scene(engine);
+    auto model = makeModel("trask_body", {makeAnimation("crun", {{0.25f, "snd_footstep"}}), makeAnimation("cpause1"),
+                                          makeAnimation("tlknorm"), makeAnimation("talk")});
+    auto trask = scene.newCreature(game, engine, 1, "end_trask", model);
+    auto node = modelNodeOf(trask);
+    auto names = [&node]() {
+        std::vector<std::string> result;
+        for (const auto &channel : node->animationChannels()) {
+            result.push_back(channel.anim->name());
+        }
+        return result;
+    };
+    auto has = [&](const std::string &name) {
+        auto all = names();
+        return std::find(all.begin(), all.end(), name) != all.end();
+    };
+
+    trask->startTalking(nullptr);
+    trask->updateModelAnimation();
+    trask->setMovementType(Creature::MovementType::Run);
+    for (int i = 0; i < 5; ++i) {
+        trask->updateModelAnimation();
+        node->update(0.1f);
+    }
+    ASSERT_TRUE(has("crun"));
+    EXPECT_EQ("crun", CoopReplication::capture(*trask, "k").anim) << "the client gets the body clip, not the head's";
+
+    trask->setMovementType(Creature::MovementType::None);
+    for (int i = 0; i < 5; ++i) {
+        trask->resumeStateDrivenAnimation(); // a new line, a combat or state change
+        node->update(0.1f);
+    }
+    EXPECT_FALSE(has("crun")) << "the run he stopped does not go on underneath";
+    EXPECT_LE(node->animationChannelCount(), 3u) << "body, head talk and the talk layer at most";
+    EXPECT_EQ("tlknorm", CoopReplication::capture(*trask, "k").anim);
+
+    trask->stopTalking();
+    trask->updateModelAnimation();
+    EXPECT_EQ("cpause1", CoopReplication::capture(*trask, "k").anim);
 }
 
 TEST(DialogGUI, should_animate_the_real_player_when_an_animated_cut_authors_no_stunt_participants) {

@@ -1593,7 +1593,9 @@ void Creature::updateModelAnimation() {
                   (getHeldPoseAnimation().empty() ? 0 : 1)));
     }
     if (talkAnim && anim) {
-        AnimationProperties bodyProperties = AnimationProperties::fromFlags(AnimationFlags::loopOverlay | AnimationFlags::propagate);
+        // The body clip starts a new overlay set: the clips of the last one
+        // (a run the speaker has since stopped, the last line's talk) go.
+        AnimationProperties bodyProperties = AnimationProperties::fromFlags(AnimationFlags::loopOverlay | AnimationFlags::newOverlaySet | AnimationFlags::propagate);
         // The gait still matches the ground speed under the talking overlay.
         if (_movementType == MovementType::Run) {
             bodyProperties.speed = gaitPlaybackRate(runSpeed(), anim->length(), _runSpeed);

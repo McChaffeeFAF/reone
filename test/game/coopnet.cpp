@@ -27,6 +27,7 @@
 #include "reone/game/combat.h"
 #include "reone/game/effect.h"
 #include "reone/game/coopreplication.h"
+#include "reone/game/companionbrain.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/coopprogress.h"
 #include "reone/game/coopstandin.h"
@@ -938,6 +939,33 @@ TEST_F(CoopCompanionCombatTest, a_client_s_companion_keeps_attacking_at_the_end_
     EXPECT_TRUE(_trask->isCombatHeld());
     finishRounds();
     EXPECT_LE(_trask->actions().size(), 1u);
+}
+
+// Owner report on alpha-0.4.5 (Story Mode, Smarter Companions on): AI
+// movement seemed to fight the guest's character. The brain must never
+// decide for a creature a player controls, the host's leader or a guest's.
+TEST_F(CoopCompanionCombatTest, smarter_companions_never_drive_a_creature_a_player_controls) {
+    _engine.options().game.smartCompanions = true;
+    traskJoins();
+    _trask->setOnEndRound("k_hen_combend01");
+    _player->setOnEndRound("k_hen_combend01");
+    EXPECT_TRUE(companion::usesBrain(*_game, *_trask)) << "an AI companion on the generic script";
+    EXPECT_FALSE(companion::usesBrain(*_game, *_player)) << "the host's leader";
+    _client.send(hello());
+    exchange();
+    net::SlotRequest request;
+    _client.send(request);
+    exchange();
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_FALSE(companion::usesBrain(*_game, *_trask)) << "the guest's character";
+    // Its end of round runs neither the brain nor the script.
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("k_hen_combend01")).Times(0);
+    _trask->setObjectSeen(_sith, true);
+    sithAttacksPlayer();
+    finishRounds();
+    EXPECT_TRUE(_trask->actions().empty()) << "no order the guest did not give";
+    _engine.options().game.smartCompanions = false;
 }
 
 TEST_F(CoopCompanionCombatTest, a_companion_without_a_player_gets_no_continuation) {
