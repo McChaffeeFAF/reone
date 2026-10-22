@@ -968,6 +968,46 @@ TEST_F(CoopCompanionCombatTest, smarter_companions_never_drive_a_creature_a_play
     _engine.options().game.smartCompanions = false;
 }
 
+// Owner report (single player too): companions "following inefficiently"
+// some of the time. FollowLeader ended on arrival and nothing followed again
+// until the next heartbeat re-issued it (up to 6 s), so a companion stood
+// while the leader walked off and then ran to catch up.
+TEST_F(CoopCompanionCombatTest, an_arrived_follower_goes_after_the_leader_again_without_waiting_for_its_heartbeat) {
+    traskJoins();
+    _player->setPosition(glm::vec3(0.0f));
+    _trask->setPosition(glm::vec3(3.0f, 0.0f, 0.0f));
+    _trask->clearAllActions();
+    _trask->setFollowingLeader(true); // as a FollowLeader that arrived leaves it
+    _trask->updateIdleFollow(0.25f);
+    EXPECT_TRUE(_trask->actions().empty()) << "close enough: stays";
+
+    _trask->setPosition(glm::vec3(6.0f, 0.0f, 0.0f)); // the leader walked off
+    _trask->updateIdleFollow(0.25f);
+    ASSERT_FALSE(_trask->actions().empty());
+    EXPECT_EQ(ActionType::FollowLeader, _trask->actions().front()->type());
+
+    // Ordered to do something else: the follow is over until a script issues one.
+    _trask->clearAllActions();
+    EXPECT_FALSE(_trask->isFollowingLeader());
+    _trask->updateIdleFollow(0.25f);
+    EXPECT_TRUE(_trask->actions().empty());
+
+    // A guest's character is never sent after the host's leader.
+    _trask->setFollowingLeader(true);
+    _client.send(hello());
+    exchange();
+    net::SlotRequest request;
+    _client.send(request);
+    exchange();
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    _trask->clearAllActions();
+    _trask->setFollowingLeader(true);
+    _trask->updateIdleFollow(0.25f);
+    EXPECT_TRUE(_trask->actions().empty());
+    EXPECT_FALSE(_trask->isFollowingLeader());
+}
+
 TEST_F(CoopCompanionCombatTest, a_companion_without_a_player_gets_no_continuation) {
     traskJoins(); // the AI's companion: OnEndRound decides its next round
     auto attack = _game->newAction<AttackObjectAction>(_sith);

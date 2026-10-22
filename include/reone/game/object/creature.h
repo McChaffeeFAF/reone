@@ -503,6 +503,14 @@ public:
     void rememberPassSide();
     MovementType movementType() const { return _movementType; }
     bool isTalking() const { return _talking; }
+    /**
+     * A party member that arrived on a FollowLeader keeps following: when
+     * the leader moves off, it goes after it again at once instead of
+     * standing until its heartbeat re-issues the follow (up to 6 s, the
+     * follower's "inefficient" bursts). Anything else it is ordered ends it.
+     */
+    void setFollowingLeader(bool following) { _followingLeader = following; }
+    bool isFollowingLeader() const { return _followingLeader; }
     // END Pathfinding
 
     // Blocking doors
@@ -815,6 +823,7 @@ public:
     void runEndRoundScript();
     void updateCombatHandover(float dt);
     void updateIdleEngage(float dt);
+    void updateIdleFollow(float dt);
     bool seesLiveEnemy() const;
     void runDialogueScript(uint32_t speakerId, int32_t listenNumber);
     void runAttackedScript(uint32_t attackerId);
@@ -1108,6 +1117,8 @@ private:
     bool _combatHeld {false};
     // Co-op: how long a client's character has stood with nothing queued.
     float _engageIdle {0.0f};
+    bool _followingLeader {false}; /**< arrived on a FollowLeader and nothing else ordered since */
+    float _followCheck {0.0f};
 
     bool _destroyable {true};
     bool _raiseable {true};
