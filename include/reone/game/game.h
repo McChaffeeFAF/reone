@@ -797,9 +797,21 @@ public:
         return _pointer->type();
     }
 
-    bool relativeMouseMode() const {
-        return _relativeMouseMode;
-    }
+    /**
+     * Whether the mouse should be captured now: what the game asked for
+     * (mouse-look, first person, turret), but only on a screen that uses it
+     * and never over a pop-up or a movie, which need a pointer.
+     */
+    bool relativeMouseMode() const;
+
+    bool isPopupVisible() const;
+
+    /**
+     * Lets go of held input after the window lost focus: delivers the given
+     * releases past any pop-up (a release belongs to whatever saw the press)
+     * (mouse capture itself is the caller's: it follows focus).
+     */
+    void releaseHeldInput(const std::vector<input::Event> &releases);
 
     // Module loading
 

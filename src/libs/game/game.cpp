@@ -16,6 +16,7 @@
  */
 
 #include "reone/game/game.h"
+#include "reone/input/focus.h"
 
 #include "reone/game/coopsession.h"
 #include "reone/game/savedgame.h"
@@ -1008,6 +1009,11 @@ bool Game::handle(const input::Event &rawEvent) {
     }
     if (_confirmPopup && _confirmPopup->isVisible()) {
         _confirmPopup->handle(rawEvent);
+        // A release belongs to whatever saw the press: swallowing it here left
+        // mouse-look (and the hidden pointer) stuck on once the pop-up closed.
+        if (rawEvent.type == input::EventType::MouseButtonUp || rawEvent.type == input::EventType::KeyUp) {
+            handleTranslated(rawEvent);
+        }
         return true;
     }
 
@@ -1037,6 +1043,24 @@ bool Game::handle(const input::Event &rawEvent) {
     }
 
     return handleTranslated(event);
+}
+
+bool Game::isPopupVisible() const {
+    return _confirmPopup && _confirmPopup->isVisible();
+}
+
+bool Game::relativeMouseMode() const {
+    bool screenUsesIt = _screen == Screen::InGame || _screen == Screen::Turret;
+    return input::FocusTracker::allowRelativeMouse(_relativeMouseMode && screenUsesIt && !_movie, isPopupVisible(), true);
+}
+
+void Game::releaseHeldInput(const std::vector<input::Event> &releases) {
+    for (auto &event : releases) {
+        if (isPopupVisible()) {
+            _confirmPopup->handle(event);
+        }
+        handleTranslated(event);
+    }
 }
 
 bool Game::handleTranslated(const input::Event &event) {
@@ -4150,7 +4174,7 @@ void Game::renderGUI() {
     if (_confirmPopup && _confirmPopup->isVisible()) {
         _confirmPopup->render();
     }
-    _pointer->render(_options.graphics, _relativeMouseMode);
+    _pointer->render(_options.graphics, relativeMouseMode());
     renderDeveloperOverlay();
 }
 
