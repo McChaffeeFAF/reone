@@ -106,6 +106,7 @@ private:
     int _scriptPauseFrames {0};
     std::optional<CaptureRequest> _captureRequest;
     bool _scriptQuitRequested {false};
+    bool _harnessFocusLost {false}; // the harness's "focus lost": a headless run honours the focus gate
 
     std::unique_ptr<ControlChannel> _channel;
     std::optional<ControlReply> _pendingReply; // reply held until pause/capture completes

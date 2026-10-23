@@ -11,6 +11,8 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <glm/gtc/constants.hpp>
+
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
 #include "../fixtures/resource.h"
@@ -1063,6 +1065,22 @@ TEST_F(CoopCompanionCombatTest, an_idle_client_s_companion_joins_a_fight_against
     EXPECT_FALSE(_trask->getCurrentAction()->isUserAction());
 }
 
+TEST_F(CoopCompanionCombatTest, a_creature_its_player_steers_is_not_idle) {
+    // Playtest 2026-10-22: a guest walking with its movement keys through a
+    // fight stalled every second: steering leaves the queue empty, so idle
+    // engage queued an attack and the swing held the creature in place.
+    traskTaken();
+    _trask->setObjectSeen(_sith, true);
+    sithAttacksPlayer();
+    for (int i = 0; i < 12; ++i) {
+        _trask->noteDirectControl(); // what hostApplySteering does each tick it moves it
+        idle(0.25f);
+    }
+    EXPECT_TRUE(_trask->actions().empty()) << "three seconds of steering, no attack of its own";
+    idle(1.25f);
+    EXPECT_EQ(_sith, traskTarget()) << "let go, it joins the fight again";
+}
+
 TEST_F(CoopCompanionCombatTest, idle_engage_stays_out_of_the_player_s_way) {
     traskTaken();
     _trask->setObjectSeen(_sith, true);
@@ -1270,6 +1288,30 @@ public:
         session.clientApplyEntity(record);
     }
 
+    /** The guest was welcomed as clientId and told it plays a stand-in under hostId. */
+    static void setStandInSlot(CoopSession &session, uint32_t clientId, uint32_t hostId) {
+        session._welcome.clientId = clientId;
+        session._slot.status = net::SlotStatus::StandIn;
+        session._slot.creatureId = hostId;
+        session._slot.tag = "coop_standin_" + std::to_string(clientId);
+    }
+
+    static void setReplicaTag(CoopSession &session, uint32_t hostId, const std::string &tag) {
+        session._replicas[hostId].state.tag = tag;
+        session._replicas[hostId].state.id = hostId;
+    }
+
+    static void resolveControlled(CoopSession &session) {
+        session.clientResolveControlled();
+    }
+
+    /** The client's keys are held with nothing to drive: what clientSteer does. */
+    static void steerWithNothing(CoopSession &session, float dt) {
+        session._clientState = CoopSession::ClientState::Joined;
+        session._moduleLoaded = true;
+        session.clientSteer(dt);
+    }
+
     static void receiveReputation(CoopSession &session, net::ReputationTable table) {
         session._hostReputation = std::move(table);
         session.clientApplyReputation();
@@ -1351,6 +1393,33 @@ TEST_F(CoopClientSessionTest, a_guest_draws_a_beam_from_its_own_copy_of_the_sour
     TestCoopSession::applyEvent(*_session, end);
     EXPECT_TRUE(pending[0]->ended);
     EXPECT_FALSE(pending[1]->ended);
+}
+
+TEST_F(CoopClientSessionTest, a_respawned_stand_in_is_found_by_its_tag_when_the_slot_lags) {
+    // Playtest 2026-10-22 row 12: a conversation takes the stand-in away and
+    // it comes back under a new host id. Whatever the slot last said, the
+    // guest's own stand-in is the one tagged with its client id.
+    constexpr uint32_t kOld = 611;
+    constexpr uint32_t kNew = 617;
+    TestCoopSession::setStandInSlot(*_session, 3, kOld);
+    TestCoopSession::bindReplica(*_session, kNew, _trask->id());
+    TestCoopSession::setReplicaTag(*_session, kNew, "coop_standin_3");
+    TestCoopSession::bindReplica(*_session, 700, _sith->id());
+    TestCoopSession::setReplicaTag(*_session, 700, "coop_standin_4"); // another player's
+    EXPECT_EQ(kOld, _session->controlledHostId());
+    TestCoopSession::resolveControlled(*_session);
+    EXPECT_EQ(kNew, _session->controlledHostId());
+    EXPECT_EQ(_trask, _session->localObjectForHost(_session->controlledHostId()));
+}
+
+TEST_F(CoopClientSessionTest, held_keys_with_nothing_to_drive_say_so) {
+    // Row 13: no silent input loss. With no module loaded the keys are not
+    // read; the notice itself is what the player sees once they are.
+    EXPECT_EQ(nullptr, coopNoControlNotice(611, true));
+    EXPECT_STREQ("You have no character to control yet", coopNoControlNotice(0, false));
+    EXPECT_STREQ("Your character is on its way", coopNoControlNotice(611, false));
+    TestCoopSession::steerWithNothing(*_session, 0.1f);
+    EXPECT_EQ(0, _session->statusJson().at("inputDropped").to_number<int64_t>()) << "no keys held, nothing dropped";
 }
 
 TEST_F(CoopClientSessionTest, a_creature_the_host_turns_hostile_turns_hostile_on_the_guest) {
@@ -1608,6 +1677,204 @@ TEST_F(CoopStandInSessionTest, a_free_companion_replaces_the_stand_in) {
     ASSERT_EQ(1u, sent.size());
     EXPECT_EQ(net::SlotStatus::Assigned, sent[0].status);
     EXPECT_EQ(_trask->id(), sent[0].creatureId);
+}
+
+// Playtest 2026-10-22, rows 1, 12 and 14 (eval/spec/coop_playtest_1022.md).
+
+static net::Steer steerMessage(uint32_t seq, uint32_t actor, bool moving, float facing = 0.0f, bool run = true) {
+    net::Steer steer;
+    steer.seq = seq;
+    steer.actor = actor;
+    steer.moving = moving;
+    steer.facing = facing;
+    steer.run = run;
+    return steer;
+}
+
+TEST_F(CoopStandInSessionTest, the_host_reports_the_stand_in_as_the_guest_s_creature) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    tick();
+    uint32_t id = standInId();
+    ASSERT_NE(0u, id);
+    auto status = _session->statusJson();
+    const auto &guest = status.at("clients").as_array()[0].as_object();
+    EXPECT_TRUE(guest.at("controlled").as_bool()) << boost::json::serialize(guest);
+    EXPECT_EQ(static_cast<int64_t>(id), guest.at("creature").to_number<int64_t>());
+    EXPECT_EQ("standin", std::string(guest.at("slot").as_object().at("status").as_string()));
+    EXPECT_EQ(static_cast<int64_t>(id), guest.at("slot").as_object().at("id").to_number<int64_t>());
+    EXPECT_EQ(1u, status.at("controlled").as_object().size()) << "the stand-in is in the controlled list";
+}
+
+TEST_F(CoopStandInSessionTest, movement_keys_steer_the_stand_in_directly_each_tick_until_a_stop) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    tick();
+    uint32_t id = standInId();
+    auto standIn = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(standIn);
+    auto start = standIn->position();
+    // Facing pi/2: direction (-1, 0), as the host's own keys read it.
+    _client.send(steerMessage(1, id, true, glm::half_pi<float>(), true));
+    for (int i = 0; i < 5; ++i) {
+        tick();
+    }
+    EXPECT_TRUE(standIn->actions().empty()) << "no MoveTo is queued: it moves directly";
+    EXPECT_EQ(Creature::MovementType::Run, standIn->movementType());
+    EXPECT_NEAR(glm::half_pi<float>(), standIn->getFacing(), 1e-3f);
+    float expected = standIn->runSpeed() * 5.0f * _game->tickSeconds();
+    EXPECT_NEAR(expected, glm::distance(start, standIn->position()), 1e-3f) << "the creature's own run speed, every tick";
+    if (expected > 0.0f) {
+        EXPECT_LT(standIn->position().x, start.x);
+    }
+    auto status = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object();
+    EXPECT_EQ(5, status.at("ticks").to_number<int64_t>());
+
+    // A stop (reliable) ends it at once; an older update arriving late is spent.
+    _client.send(steerMessage(3, id, false));
+    _client.transport->send(_client.connection, net::encode(steerMessage(2, id, true, 0.0f)), net::SendMode::Unreliable);
+    tick();
+    auto stopped = standIn->position();
+    tick();
+    tick();
+    EXPECT_EQ(stopped, standIn->position());
+    EXPECT_EQ(Creature::MovementType::None, standIn->movementType());
+
+    // Walk, then the updates stop coming: it stops on its own.
+    _client.send(steerMessage(4, id, true, 0.0f, false));
+    tick();
+    EXPECT_EQ(Creature::MovementType::Walk, standIn->movementType());
+    int timeout = static_cast<int>(std::ceil(net::kSteerTimeoutSeconds * _game->tickRate()));
+    for (int i = 0; i < timeout + 2; ++i) {
+        tick();
+    }
+    EXPECT_EQ(Creature::MovementType::None, standIn->movementType());
+    EXPECT_FALSE(_session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object().at("moving").as_bool());
+}
+
+TEST_F(CoopStandInSessionTest, steering_names_only_the_guest_s_own_creature_and_waits_out_conversations) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    tick();
+    uint32_t id = standInId();
+    auto standIn = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(standIn);
+    auto start = standIn->position();
+    _client.inbox.clear();
+    // Someone else's creature: refused, and the host repeats which one is theirs.
+    _client.send(steerMessage(1, _player->id(), true));
+    tick();
+    tick();
+    EXPECT_EQ(start, standIn->position());
+    EXPECT_EQ(start, standIn->position());
+    auto sent = slots();
+    ASSERT_FALSE(sent.empty());
+    EXPECT_EQ(id, sent.back().creatureId);
+
+    // During a conversation the host owns the story: no steering.
+    _client.send(steerMessage(2, id, true));
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    tick();
+    EXPECT_EQ(0u, standInId());
+}
+
+TEST_F(CoopStandInSessionTest, the_guest_keeps_control_of_its_stand_in_across_a_conversation) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    tick();
+    uint32_t first = standInId();
+    ASSERT_NE(0u, first);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    tick();
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    _client.inbox.clear();
+    tick();
+    uint32_t second = standInId();
+    ASSERT_NE(0u, second);
+    ASSERT_NE(first, second) << "a new object, as before";
+    // The new id goes out reliably as the slot.
+    auto sent = slots();
+    ASSERT_FALSE(sent.empty());
+    EXPECT_EQ(net::SlotStatus::StandIn, sent.back().status);
+    EXPECT_EQ(second, sent.back().creatureId);
+
+    // Input still naming the old stand-in (in flight across the respawn)
+    // drives the new one, and the host repeats the slot.
+    auto standIn = _game->getObjectById<Creature>(second);
+    auto start = standIn->position();
+    _client.inbox.clear();
+    _client.send(steerMessage(1, first, true, glm::half_pi<float>()));
+    tick();
+    tick();
+    EXPECT_EQ(Creature::MovementType::Run, standIn->movementType());
+    EXPECT_NEAR(standIn->runSpeed() * 2.0f * _game->tickSeconds(), glm::distance(start, standIn->position()), 1e-3f);
+    sent = slots();
+    ASSERT_FALSE(sent.empty());
+    EXPECT_EQ(second, sent.back().creatureId);
+
+    net::Command move;
+    move.seq = 1;
+    move.type = net::CommandType::MoveTo;
+    move.actor = first;
+    move.point = {-3.0f, 2.0f, 0.0f};
+    _client.send(move);
+    _session->pollNetwork();
+    _client.inbox.clear();
+    tick();
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    EXPECT_TRUE(results[0].accepted) << net::commandRejectName(results[0].reason);
+}
+
+TEST_F(CoopStandInSessionTest, the_keys_win_over_an_attack_the_player_did_not_order) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    tick();
+    uint32_t id = standInId();
+    auto standIn = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(standIn);
+    // The player's own attack, mid-swing: the keys wait for it, as the host's own do.
+    auto ordered = _game->newAction<AttackObjectAction>(_sith);
+    ordered->setUserAction(true);
+    standIn->addAction(ordered);
+    standIn->setMovementRestricted(true);
+    _client.send(steerMessage(1, id, true));
+    _session->pollNetwork();
+    _session->beforeTick();
+    EXPECT_FALSE(standIn->actions().empty()) << "a player order is not cut short";
+    // An automatic continuation (not the player's order): the keys cancel it and move.
+    standIn->clearAllActions();
+    standIn->addAction(_game->newAction<AttackObjectAction>(_sith));
+    standIn->setMovementRestricted(true);
+    auto start = standIn->position();
+    _client.send(steerMessage(2, id, true));
+    _session->pollNetwork();
+    _session->beforeTick();
+    EXPECT_TRUE(standIn->actions().empty());
+    EXPECT_EQ(Creature::MovementType::Run, standIn->movementType());
+    EXPECT_NEAR(standIn->runSpeed() * _game->tickSeconds(), glm::distance(start, standIn->position()), 1e-3f);
+}
+
+TEST_F(CoopStandInSessionTest, moving_updates_are_held_to_the_rate_and_stops_never_are) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    tick();
+    uint32_t id = standInId();
+    // A flood within one tick: past the per-second allowance they are dropped.
+    for (uint32_t seq = 1; seq <= static_cast<uint32_t>(net::kMaxSteersPerSecond) + 10; ++seq) {
+        _client.transport->send(_client.connection, net::encode(steerMessage(seq, id, true)), net::SendMode::Unreliable);
+    }
+    _client.send(steerMessage(1000, id, false));
+    tick();
+    auto steer = _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object();
+    EXPECT_GE(steer.at("dropped").to_number<int64_t>(), 10);
+    EXPECT_FALSE(steer.at("moving").as_bool()) << "the stop went through";
 }
 
 TEST_F(CoopStandInSessionTest, solo_mode_and_a_dropped_player_leave_no_stand_in) {

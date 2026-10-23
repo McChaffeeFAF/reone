@@ -697,6 +697,42 @@ TEST(NetRoundTrip, minigame_control_at_its_limits) {
     EXPECT_LE(encode(c).size(), kMaxClientMessageBytes);
 }
 
+TEST(NetRoundTrip, protocol_10_steers_a_guest_s_creature_directly) {
+    EXPECT_EQ(10, kProtocolVersion);
+    EXPECT_EQ(130, static_cast<int>(MessageType::Steer));
+    Steer moving;
+    moving.seq = UINT32_MAX;
+    moving.actor = 0xfedcba98u;
+    moving.moving = true;
+    moving.facing = -3.1f;
+    moving.run = false;
+    expectRoundTrip(moving, "moving walk");
+    expectRoundTrip(Steer {}, "stop");
+    Steer back;
+    ASSERT_TRUE(decode(encode(moving), back));
+    EXPECT_EQ(moving.seq, back.seq);
+    EXPECT_EQ(moving.actor, back.actor);
+    EXPECT_TRUE(back.moving);
+    EXPECT_FLOAT_EQ(-3.1f, back.facing);
+    EXPECT_FALSE(back.run);
+    EXPECT_TRUE(isClientMessage(MessageType::Steer));
+    EXPECT_FALSE(isHostMessage(MessageType::Steer));
+    EXPECT_STREQ("steer", messageTypeName(MessageType::Steer));
+    ASSERT_TRUE(peekType(encode(moving)));
+    EXPECT_EQ(MessageType::Steer, *peekType(encode(moving)));
+    EXPECT_FALSE(peekType(std::vector<uint8_t> {131})) << "only 130 is taken";
+
+    auto refused = [&](const char *what, float facing) {
+        Steer c;
+        c.moving = true;
+        c.facing = facing;
+        EXPECT_FALSE(decode(encode(c), back)) << what;
+    };
+    refused("facing NaN", std::numeric_limits<float>::quiet_NaN());
+    refused("facing infinite", std::numeric_limits<float>::infinity());
+    refused("facing far beyond a few turns", 1000.0f);
+}
+
 TEST(NetRoundTrip, minigame_control_refuses_values_a_player_could_not_produce) {
     MiniGameControl out;
     auto refused = [&](const char *what, auto change) {
@@ -914,7 +950,7 @@ TEST(NetCoverage, a_message_type_byte_is_a_message_exactly_when_the_protocol_nam
 
 TEST(NetCoverage, protocol_9_carries_factions_and_stealth_without_colliding) {
     // Factions and Stealth Mode were each protocol 8 on their own branches.
-    EXPECT_EQ(9, kProtocolVersion);
+    EXPECT_GE(kProtocolVersion, 9);
     EXPECT_EQ(1 << 11, static_cast<int>(kFieldFaction));
     EXPECT_EQ((1 << 12) - 1, static_cast<int>(kFieldAllMask));
     EXPECT_EQ(120, static_cast<int>(MessageType::ReputationTable));

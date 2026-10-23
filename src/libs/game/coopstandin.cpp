@@ -335,6 +335,10 @@ void CoopSession::hostDespawnStandIn(HostClient &client, bool remember) {
     uint32_t id = client.standIn;
     client.standIn = 0;
     _standInSource.erase(id);
+    client.pastStandIns.push_back(id);
+    if (client.pastStandIns.size() > 8) {
+        client.pastStandIns.erase(client.pastStandIns.begin());
+    }
     if (client.viewing) {
         hostSendContainer(client, false);
         client.viewing = 0;

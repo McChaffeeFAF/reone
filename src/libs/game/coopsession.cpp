@@ -11,6 +11,7 @@
 #include <random>
 
 #include <boost/algorithm/string.hpp>
+#include <glm/geometric.hpp>
 
 #include "reone/game/attack.h"
 #include "reone/game/coopprogress.h"
@@ -606,6 +607,15 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
         client.pending.push_back(command);
         break;
     }
+    case MessageType::Steer: {
+        Steer steer;
+        if (!client.welcomed || !decode(data, steer)) {
+            hostViolation(client, "a steer out of turn or malformed");
+            return;
+        }
+        hostHandleSteer(client, steer);
+        break;
+    }
     case MessageType::MiniGameControl: {
         MiniGameControl control;
         if (!client.welcomed || !decode(data, control)) {
@@ -1190,6 +1200,10 @@ bool CoopSession::answerJoin(uint32_t clientId, bool accept) {
         info("Co-op: the host " + std::string(accept ? "accepted " : "declined ") + client.name);
         if (_joinPromptClient == clientId) {
             _joinPromptClient = 0;
+            if (_game._confirmPopup && _game._confirmPopup->isVisible() && _game._confirmPopup->serial() == _joinPromptSerial) {
+                // Answered elsewhere (the Co-op screen, the harness): the prompt goes.
+                _game._confirmPopup->hide();
+            }
         }
         hostUpdateSlots();
         return true;
@@ -1198,6 +1212,15 @@ bool CoopSession::answerJoin(uint32_t clientId, bool accept) {
 }
 
 void CoopSession::hostPromptJoin() {
+    if (_joinPromptClient && (!_game._confirmPopup || _game._confirmPopup->serial() != _joinPromptSerial)) {
+        // Something else took the prompt down unanswered: a screen change
+        // (a cutscene's conversation starting), a message box or a tutorial
+        // window in its place. Ask again once the game is back, instead of
+        // leaving the player waiting with no way for the host to answer.
+        ++_joinPromptsLost;
+        info("Co-op: the join prompt for client " + std::to_string(_joinPromptClient) + " was taken down unanswered; asking again");
+        _joinPromptClient = 0;
+    }
     // One prompt at a time, in the game, when no other prompt is up.
     if (_joinPromptClient || !showsPrompts() || _game.currentScreen() != Game::Screen::InGame) {
         return;
@@ -1219,6 +1242,7 @@ void CoopSession::hostPromptJoin() {
             client.name + " wants to join as " + companion + ".",
             {{"Accept", [this, id]() { answerJoin(id, true); }},
              {"Decline", [this, id]() { answerJoin(id, false); }}});
+        _joinPromptSerial = _game._confirmPopup->serial();
         return;
     }
 }
@@ -1387,6 +1411,13 @@ void CoopSession::beforeTick() {
                 if (!session) {
                     uint32_t controlled = hostControlledId(client);
                     bool own = controlled != 0 && (controlled == client.standIn || controlled == client.guestId);
+                    if (own && command.actor != controlled &&
+                        std::find(client.pastStandIns.begin(), client.pastStandIns.end(), command.actor) != client.pastStandIns.end()) {
+                        // Sent for the stand-in this player had before a
+                        // conversation took it away: the same player's stand-in.
+                        command.actor = controlled;
+                        hostSendSlot(client, true);
+                    }
                     reason = validateCoopCommand(_game, command, controlled, targets, own, freeMode());
                     if (reason == CommandReject::HostLeadsConversation && _config.dedicated && freeMode() && controlled == client.guestId &&
                         client.clientId == _storyDrivers.driver() && targets.target && !targets.target->conversation().empty()) {
@@ -1462,6 +1493,7 @@ void CoopSession::beforeTick() {
             send(client.connection, encode(result));
         }
     }
+    hostApplySteering();
 }
 
 std::map<uint32_t, EntityState> CoopSession::hostCaptureEntities() const {
@@ -2188,6 +2220,9 @@ void CoopSession::clientEnterModule() {
         showNotice(NoticeKind::Info, "The host loaded: back in the game");
     }
     // The host's snapshot history starts over with every ModuleInfo.
+    _ownTick = 0;
+    _ownSpeedTick = 0;
+    _predictOffset = glm::vec2(0.0f);
     _recon.clear();
     _buffer.clear();
     // Events of this visit may have arrived already (the load waited on a minigame's result).
@@ -2417,6 +2452,10 @@ void CoopSession::clientTick(float dt) {
             area.updateObjectSelection();
         }
     }
+    if (_moduleLoaded) {
+        clientApplyOwnState();
+        clientUpdatePrediction(dt);
+    }
     for (auto &[id, replica] : _replicas) {
         replica.interpolate = replica.state.type == static_cast<uint8_t>(ObjectType::Creature) &&
                               (replica.previousPosition != replica.state.position || replica.previousFacing != replica.state.facing);
@@ -2436,6 +2475,10 @@ void CoopSession::clientApplyRecon(const std::shared_ptr<const Recon> &recon) {
             was = it != _applied->entities.end() ? &it->second : nullptr;
         }
         uint16_t mask = was ? exactDiffEntity(*was, state) : static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
+        if (was && id == _ownId && _ownTick >= recon->tick) {
+            // This player's own creature already shows a newer state.
+            mask &= ~(kFieldPosition | kFieldFacing | kFieldAnim);
+        }
         if (mask) {
             EntityRecord record;
             record.fields = mask;
@@ -2932,18 +2975,33 @@ void CoopSession::present(float alpha) {
     if (!isClient() || !_moduleLoaded) {
         return;
     }
+    bool predicted = _predictOffset != glm::vec2(0.0f);
     for (auto &[id, replica] : _replicas) {
-        if (!replica.interpolate || !replica.localId) {
+        bool own = id == _ownId && id != 0;
+        if (!replica.localId || !(replica.interpolate || (own && (predicted || _predictShown)))) {
             continue;
         }
         auto object = _game.getObjectById(replica.localId);
         if (!object) {
             continue;
         }
-        const auto &from = replica.previousPosition;
+        const auto &from = replica.interpolate ? replica.previousPosition : replica.state.position;
         const auto &to = replica.state.position;
         Vec3 position {from.x + (to.x - from.x) * alpha, from.y + (to.y - from.y) * alpha, from.z + (to.z - from.z) * alpha};
-        CoopReplication::presentTransform(*object, position, lerpAngle(replica.previousFacing, replica.state.facing, alpha));
+        float facing = replica.interpolate ? lerpAngle(replica.previousFacing, replica.state.facing, alpha) : replica.state.facing;
+        if (own) {
+            // The short look-ahead while the keys are held: drawn only, the
+            // creature itself stands where the host put it.
+            position.x += _predictOffset.x;
+            position.y += _predictOffset.y;
+            if (!predicted && !replica.interpolate) {
+                CoopReplication::restoreTransform(*object);
+                _predictShown = false;
+                continue;
+            }
+            _predictShown = predicted;
+        }
+        CoopReplication::presentTransform(*object, position, facing);
     }
 }
 
@@ -2955,7 +3013,14 @@ bool CoopSession::interceptClick(const std::shared_ptr<Object> &object) {
         return true;
     }
     auto hostId = _ids.host(object->id());
+    clientResolveControlled();
     uint32_t controlled = controlledHostId();
+    if (hostId && !controlled) {
+        // Row 13: a click with nothing to send it for says so.
+        showNotice(NoticeKind::Info, coopNoControlNotice(0, false));
+        ++_inputDropped;
+        _inputDroppedWhy = "no_slot";
+    }
     if (!hostId || !controlled) {
         return true;
     }
@@ -3072,10 +3137,11 @@ json::object CoopSession::statusJson() const {
             entry["address"] = client.address;
             entry["welcomed"] = client.welcomed;
             json::object slot;
-            slot["status"] = client.slotRequested ? slotStatusName(client.slot.status) : "not_requested";
-            slot["npc"] = client.slot.npc;
-            slot["id"] = client.slot.creatureId;
-            slot["tag"] = client.slot.tag;
+            auto effective = hostEffectiveSlot(client);
+            slot["status"] = client.slotRequested ? slotStatusName(effective.status) : "not_requested";
+            slot["npc"] = effective.npc;
+            slot["id"] = effective.creatureId;
+            slot["tag"] = effective.tag;
             entry["slot"] = std::move(slot);
             entry["generation"] = client.moduleGeneration;
             entry["commandsAccepted"] = client.commandsAccepted;
@@ -3106,7 +3172,26 @@ json::object CoopSession::statusJson() const {
                 }
             }
             entry["viewing"] = client.viewing;
-            entry["controlled"] = isPlayerControlled(client.slot.creatureId);
+            // What the player drives now: a companion, a stand-in or a guest (row 14).
+            uint32_t drives = hostControlledId(client);
+            entry["creature"] = drives;
+            entry["controlled"] = isPlayerControlled(drives);
+            {
+                json::object steer;
+                steer["received"] = client.steersReceived;
+                steer["dropped"] = client.steersDropped;
+                steer["ticks"] = client.steerTicks;
+                steer["moving"] = client.steer.moving;
+                steer["stale"] = client.steersStale;
+                steer["rateLimited"] = client.steersRateLimited;
+                steer["foreign"] = client.steersForeign;
+                json::object refused;
+                for (const auto &[why, count] : client.steerRefused) {
+                    refused[why] = count;
+                }
+                steer["refused"] = std::move(refused);
+                entry["steer"] = std::move(steer);
+            }
             {
                 json::array handed;
                 for (uint32_t id : client.handedOver) {
@@ -3170,6 +3255,7 @@ json::object CoopSession::statusJson() const {
         }
         root["clients"] = std::move(clients);
         root["askToJoin"] = _config.askToJoin;
+        root["joinPromptsLost"] = _joinPromptsLost;
         root["guestRecords"] = _guests.size();
         root["rejoinTokens"] = _rejoinTokens.size();
         json::object reservations;
@@ -3179,8 +3265,9 @@ json::object CoopSession::statusJson() const {
         root["reservations"] = std::move(reservations);
         json::object controlled;
         for (const auto &[connection, client] : _clients) {
-            if (isPlayerControlled(client.slot.creatureId)) {
-                controlled[client.slot.tag] = client.name;
+            auto effective = hostEffectiveSlot(client);
+            if (isPlayerControlled(effective.creatureId)) {
+                controlled[effective.tag] = client.name;
             }
         }
         root["controlled"] = std::move(controlled);
@@ -3274,6 +3361,16 @@ json::object CoopSession::statusJson() const {
         root["standInSpawns"] = _standInSpawns;
         root["steering"] = _steering;
         root["steerCommands"] = _steerCommands;
+        root["inputDropped"] = _inputDropped;
+        root["inputDroppedWhy"] = _inputDroppedWhy;
+        root["lastNotice"] = _lastNotice;
+        {
+            uint32_t newest = _recon.empty() ? _appliedTick : _recon.rbegin()->first;
+            uint32_t shown = _ownId ? std::max(_ownTick, _appliedTick) : _appliedTick;
+            root["ownLag"] = newest >= shown ? newest - shown : 0u;
+            root["ownApplied"] = _ownEarly;
+            root["predicted"] = glm::length(_predictOffset);
+        }
         if (freeMode()) {
             json::object guest;
             guest["sent"] = _guestSent;

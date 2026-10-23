@@ -361,6 +361,7 @@ bool isClientMessage(MessageType type) {
     case MessageType::MiniGameControl:
     case MessageType::ChatSend:
     case MessageType::PingSend:
+    case MessageType::Steer:
         return true;
     default:
         return false;
@@ -407,7 +408,8 @@ std::optional<MessageType> peekType(const std::vector<uint8_t> &bytes) {
                         value <= static_cast<uint8_t>(MessageType::MiniGameState);
     bool chat = value >= static_cast<uint8_t>(MessageType::ChatSend) && value <= static_cast<uint8_t>(MessageType::PingMarker);
     bool factions = value == static_cast<uint8_t>(MessageType::ReputationTable);
-    if (!completeness && !chat && !factions && (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
+    bool control = value == static_cast<uint8_t>(MessageType::Steer);
+    if (!completeness && !chat && !factions && !control && (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
         return std::nullopt;
     }
     return static_cast<MessageType>(value);
@@ -475,6 +477,8 @@ const char *messageTypeName(MessageType type) {
         return "ping_marker";
     case MessageType::ReputationTable:
         return "reputation_table";
+    case MessageType::Steer:
+        return "steer";
     }
     return "unknown";
 }
@@ -1977,6 +1981,38 @@ bool decode(const std::vector<uint8_t> &bytes, MiniGameControl &out) {
     // f32() has already failed the reader on a non-finite value.
     if (!finish(r) || !within(out.steer, 1.0f) || !within(out.pitchRate, 1.0f) || !within(out.yawRate, 1.0f) ||
         !within(out.pitchDelta, kMaxMiniGameDelta) || !within(out.yawDelta, kMaxMiniGameDelta)) {
+        return false;
+    }
+    return true;
+}
+
+std::vector<uint8_t> encode(const Steer &m) {
+    auto w = begin(MessageType::Steer);
+    w.u32(m.seq);
+    w.u32(m.actor);
+    w.boolean(m.moving);
+    w.f32(m.facing);
+    w.boolean(m.run);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, Steer &out) {
+    if (bytes.size() > kMaxClientMessageBytes) {
+        return false;
+    }
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::Steer)) {
+        return false;
+    }
+    out = Steer();
+    out.seq = r.u32();
+    out.actor = r.u32();
+    out.moving = r.boolean();
+    out.facing = r.f32();
+    out.run = r.boolean();
+    // f32() has already failed the reader on a non-finite value. A facing is
+    // an angle; anything far outside a few turns is junk.
+    if (!finish(r) || std::fabs(out.facing) > 64.0f) {
         return false;
     }
     return true;

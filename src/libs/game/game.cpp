@@ -1012,8 +1012,13 @@ bool Game::handle(const input::Event &rawEvent) {
         _confirmPopup->handle(rawEvent);
         // A release belongs to whatever saw the press: swallowing it here left
         // mouse-look (and the hidden pointer) stuck on once the pop-up closed.
-        if (rawEvent.type == input::EventType::MouseButtonUp || rawEvent.type == input::EventType::KeyUp) {
+        if (input::FocusTracker::reachesGameUnderModal(rawEvent.type)) {
             handleTranslated(rawEvent);
+        } else if (input::FocusTracker::movesPointerUnderModal(rawEvent.type)) {
+            // The game draws the pointer: it follows the mouse over the pop-up
+            // too. Swallowing the motion froze it where it was when the pop-up
+            // came up (a player joining: the host's Accept / Decline).
+            handleMouseMotion(rawEvent.motion);
         }
         return true;
     }
@@ -4174,6 +4179,9 @@ void Game::renderGUI() {
     }
     if (_confirmPopup && _confirmPopup->isVisible()) {
         _confirmPopup->render();
+        // Over a pop-up the pointer is the plain one, whatever the world
+        // under it last asked for (a hidden trigger cursor draws nothing).
+        setCursorType(CursorType::Default);
     }
     _pointer->render(_options.graphics, relativeMouseMode());
     renderDeveloperOverlay();
