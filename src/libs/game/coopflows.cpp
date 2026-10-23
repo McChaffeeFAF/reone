@@ -1049,7 +1049,7 @@ void CoopSession::clientShowRejection(const CommandResult &result) {
     }
     switch (result.reason) {
     case CommandReject::HostLeadsConversation:
-        showNotice(NoticeKind::Refusal, "The host leads conversations");
+        showNotice(NoticeKind::Refusal, "Only the host can start this conversation");
         break;
     case CommandReject::StealthUnavailable:
         showNotice(NoticeKind::Refusal, _game.services().resource.strings.getText(stealth::kStrRefRequirements));

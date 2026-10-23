@@ -3,6 +3,7 @@
 #include "reone/game/coopreplication.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include <boost/algorithm/string.hpp>
 
@@ -133,6 +134,9 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         if (creature.isStealthed()) {
             flags |= kFlagStealthed;
         }
+        if (creature.autoCombat()) {
+            flags |= kFlagAutoCombat;
+        }
         if (auto target = creature.getAttackTarget()) {
             s.attackTarget = target->id();
         }
@@ -190,6 +194,8 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
             // The host's word on Stealth Mode: the HUD toggle and walking.
             // The shimmer arrives as the host's VfxBegin.
             static_cast<Creature &>(object).setReplicaStealthMode((state.flags & kFlagStealthed) != 0);
+            // And on auto-combat: the player's HUD toggle shows it lit.
+            static_cast<Creature &>(object).setAutoCombat((state.flags & kFlagAutoCombat) != 0);
         }
     }
     if (fields & kFieldVitals) {
@@ -215,6 +221,26 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         syncSlot(game, creature, InventorySlots::rightWeapon, state.rightWeapon);
         syncSlot(game, creature, InventorySlots::leftWeapon, state.leftWeapon);
         syncSlot(game, creature, InventorySlots::head, state.headgear);
+    }
+    if ((fields & (kFieldLook | kFieldWeapons)) && object.type() == ObjectType::Creature && state.look.bodyVariation >= 0) {
+        // A stand-in: the whole look the host built (head, the other
+        // equipment slots, the body model and texture), in the same order.
+        auto &creature = static_cast<Creature &>(object);
+        const auto &look = state.look;
+        for (int slot : {InventorySlots::hands, InventorySlots::leftArm, InventorySlots::rightArm, InventorySlots::implant,
+                         InventorySlots::belt, InventorySlots::rightWeapon2, InventorySlots::leftWeapon2}) {
+            std::string want;
+            for (const auto &entry : look.slots) {
+                if (entry.slot == slot) {
+                    want = entry.item;
+                }
+            }
+            syncSlot(game, creature, slot, want);
+        }
+        if (look.headRow >= 0 && creature.headRow() != look.headRow) {
+            creature.setHeadOverride(look.headRow);
+        }
+        creature.setReplicaBodyLook(look.bodyVariation, look.textureVariation);
     }
     if ((fields & kFieldDoor) && object.type() == ObjectType::Door) {
         auto &door = static_cast<Door &>(object);
@@ -250,6 +276,41 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
     if (auto model = modelOf(object)) {
         model->setPickable(object.isSelectable());
     }
+}
+
+bool CoopReplication::playingAnimation(const Object &object, std::string &name, float &time) {
+    auto model = modelOf(object);
+    if (!model) {
+        return false;
+    }
+    const auto *channel = replicatedChannel(*model);
+    if (!channel) {
+        // No base clip: whatever plays on top (an overlay set the host sent alone).
+        for (const auto &candidate : model->animationChannels()) {
+            if (candidate.anim) {
+                channel = &candidate;
+                break;
+            }
+        }
+    }
+    if (!channel) {
+        return false;
+    }
+    name = channel->anim->name();
+    time = channel->time;
+    return true;
+}
+
+bool CoopReplication::animationDue(const EntityState &sent, const EntityState &current, uint32_t tick, float tickSeconds,
+                                   bool clientHasNoBase) {
+    if (current.anim.empty()) {
+        return false;
+    }
+    if (clientHasNoBase) {
+        return true;
+    }
+    float expected = sent.animTime + static_cast<float>(tick - sent.animSentTick) * tickSeconds * sent.animSpeed;
+    return std::fabs(current.animTime - expected) > kAnimResync;
 }
 
 void CoopReplication::presentTransform(Object &object, const Vec3 &position, float facing) {

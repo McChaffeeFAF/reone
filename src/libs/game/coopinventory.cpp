@@ -81,7 +81,7 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
     if (!actor || !actor->isRuntimeLive() || actor->isDead() || !(guest || party.isMember(*actor)) || !owner) {
         return CommandReject::ActorUnavailable;
     }
-    if (_game.movie() || _game.currentScreen() == Game::Screen::Conversation) {
+    if (_game.movie() || (_game.currentScreen() == Game::Screen::Conversation && !coopPersonalConversation(_game))) {
         return CommandReject::Busy;
     }
     if (command.type == CommandType::Equip) {
@@ -418,40 +418,16 @@ uint32_t CoopSession::scriptActor(uint32_t objectId) const {
     return pc ? pc->id() : objectId;
 }
 
-void CoopSession::clientSteer(float dt) {
-    // A client's movement keys (WASD, or the mouse-look walk): the host
-    // walks the player's creature, point by point, as a stream of MoveTo
-    // commands; letting go stops it. The client never moves it itself.
-    auto module = _game.module();
-    uint32_t controlled = controlledHostId();
-    auto actor = controlled ? localObjectForHost(controlled) : nullptr;
-    float facing = 0.0f;
-    bool walk = false;
-    bool moving = module && actor && _game.currentScreen() == Game::Screen::InGame && !_world.paused &&
-                  module->player().requestedMove(facing, walk);
-    if (!moving) {
-        if (_steering) {
-            _steering = false;
-            _steerTimer = 0.0f;
-            Command stop;
-            stop.type = CommandType::Cancel;
-            submitCommand(stop);
-        }
-        return;
+bool CoopSession::hostHoldsScene(uint32_t objectId, const std::string &script) const {
+    // A dedicated host has no character of its own: its story driver starts scenes as before.
+    if (!isHost() || !_config.hostOnlyScenes || _config.dedicated || script.empty() || !isPlayerControlled(objectId)) {
+        return false;
     }
-    _steerTimer -= dt;
-    if (_steering && _steerTimer > 0.0f) {
-        return;
+    if (!coopScriptStartsScene(_game, script)) {
+        return false;
     }
-    _steering = true;
-    _steerTimer = 0.15f; // about 7 commands a second, under the host's limit
-    glm::vec2 dir(-portable::sinf(facing), portable::cosf(facing));
-    Command move;
-    move.type = CommandType::MoveTo;
-    move.point = {actor->position().x + dir.x * 3.0f, actor->position().y + dir.y * 3.0f, actor->position().z};
-    move.run = !walk;
-    submitCommand(move);
-    ++_steerCommands;
+    debug("Co-op: a player's creature walked into " + script + "; its scene waits for the host's character");
+    return true;
 }
 
 bool CoopSession::clientContextAction(const ContextAction &action, const std::shared_ptr<Object> &target) {

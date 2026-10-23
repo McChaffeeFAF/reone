@@ -2845,14 +2845,41 @@ void Creature::updateIdleEngage(float dt) {
 }
 
 void Creature::runAutoCombatRound() {
-    if (companion::usesBrain(_game, *this)) {
-        companion::runCompanionBrainRound(_game, *this);
+    // A player's hand (the host's leader, a co-op player's character) on
+    // auto-combat fights only while there is a fight: out of combat it stays
+    // under its player's control, with no follow and no wandering.
+    bool coopHand = coopPlayerControlled(*this);
+    bool playerHand = coopHand || _game.party().getLeader().get() == this;
+    if (playerHand && !isInCombat() && !seesLiveEnemy()) {
         return;
     }
-    uint32_t previous = _game.autoCombatScriptCaller();
-    _game.setAutoCombatScriptCaller(_id);
-    runEndRoundScript();
-    _game.setAutoCombatScriptCaller(previous);
+    std::vector<std::shared_ptr<Action>> before(_actions.begin(), _actions.end());
+    if (companion::usesBrain(_game, *this)) {
+        companion::runCompanionBrainRound(_game, *this);
+    } else {
+        uint32_t previous = _game.autoCombatScriptCaller();
+        _game.setAutoCombatScriptCaller(_id);
+        runEndRoundScript();
+        _game.setAutoCombatScriptCaller(previous);
+    }
+    if (!coopHand) {
+        return;
+    }
+    // The generic round script walks a companion after its leader when it has
+    // no target; a co-op player's character goes where its player sends it.
+    for (auto it = _actions.begin(); it != _actions.end();) {
+        auto action = *it;
+        auto type = action->type();
+        bool follow = type == ActionType::FollowLeader || type == ActionType::Follow || type == ActionType::FollowOwner ||
+                      type == ActionType::ForceFollowObject || type == ActionType::RandomWalk;
+        if (!follow || action->locked() || std::find(before.begin(), before.end(), action) != before.end()) {
+            ++it;
+            continue;
+        }
+        action->cancel(action, *this);
+        action->markCancelled();
+        it = _actions.erase(it);
+    }
 }
 
 void Creature::runEndRoundScript() {
@@ -5475,7 +5502,9 @@ std::string Creature::getBodyModelName() const {
         column = "model";
 
         std::shared_ptr<Item> bodyItem(getEquippedItem(InventorySlots::body));
-        if (_presentation) {
+        if (_replicaBodyVariation >= 0) {
+            column += static_cast<char>('a' + _replicaBodyVariation);
+        } else if (_presentation) {
             column += static_cast<char>('a' + _presentation->bodyVariation);
         } else if (bodyItem) {
             std::string baseBodyVar(bodyItem->baseBodyVariation());
@@ -5506,7 +5535,9 @@ std::string Creature::getBodyTextureName() const {
     if (_modelType == Creature::ModelType::Character) {
         column = "tex";
 
-        if (_presentation) {
+        if (_replicaBodyVariation >= 0) {
+            column += static_cast<char>('a' + _replicaBodyVariation);
+        } else if (_presentation) {
             column += static_cast<char>('a' + _presentation->bodyVariation);
         } else if (bodyItem) {
             std::string baseBodyVar(bodyItem->baseBodyVariation());
@@ -5529,8 +5560,10 @@ std::string Creature::getBodyTextureName() const {
 
     if (_modelType == Creature::ModelType::Character) {
         bool texFound = false;
-        if (_presentation || bodyItem) {
-            auto variation = _presentation ? _presentation->textureVariation : bodyItem->textureVariation();
+        if (_replicaTextureVariation >= 0 || _presentation || bodyItem) {
+            auto variation = _replicaTextureVariation >= 0 ? _replicaTextureVariation
+                             : _presentation               ? _presentation->textureVariation
+                                                           : bodyItem->textureVariation();
             std::string tmp(str(boost::format("%s%02d") % texName % variation));
             std::shared_ptr<Texture> texture(_services.resource.textures.get(tmp, TextureUsage::MainTex));
             if (texture) {
@@ -5582,6 +5615,17 @@ void Creature::setHeadOverride(int headRow) {
         return;
     }
     _headOverride = headRow;
+    if (_sceneNode) {
+        updateModel();
+    }
+}
+
+void Creature::setReplicaBodyLook(int bodyVariation, int textureVariation) {
+    if (_replicaBodyVariation == bodyVariation && _replicaTextureVariation == textureVariation) {
+        return;
+    }
+    _replicaBodyVariation = bodyVariation;
+    _replicaTextureVariation = textureVariation;
     if (_sceneNode) {
         updateModel();
     }

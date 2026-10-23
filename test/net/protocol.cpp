@@ -1005,3 +1005,19 @@ TEST(NetTransport, socket_host_drains_a_flood_within_its_per_poll_budget) {
     EXPECT_EQ(kMaxClientMessageBytes + 1000, refusedBytes);
     EXPECT_LE(largestPoll, 512u);
 }
+
+TEST(NetEntityDiff, a_look_change_is_its_own_field) {
+    EntityState base;
+    base.id = 1;
+    EntityState named = base;
+    named.look.playerName = "John";
+    EXPECT_EQ(kFieldLook, diffEntity(base, named));
+    EXPECT_EQ(kFieldLook, exactDiffEntity(base, named));
+    EntityState equipped = named;
+    equipped.look.slots.push_back({9, "g_i_implant01"});
+    EXPECT_EQ(kFieldLook, diffEntity(named, equipped));
+    EntityState merged = base;
+    mergeEntity(merged, equipped, kFieldLook);
+    EXPECT_EQ(equipped.look, merged.look);
+    EXPECT_EQ(0, diffEntity(equipped, merged));
+}

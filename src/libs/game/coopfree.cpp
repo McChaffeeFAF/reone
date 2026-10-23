@@ -396,18 +396,25 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         warn(std::string("Co-op: cannot build a guest's character: ") + e.what());
         return nullptr;
     }
-    bool placed = false;
+    // Back after a scene or a save: where it stood, while that spot still
+    // joins the leader; else beside the leader.
+    bool returned = hostPlaceAtAwaySpot(client, *creature, leader);
+    bool placed = returned;
     for (const auto &offset : coopStandInOffsets(leader.getFacing(), index)) {
+        if (placed) {
+            break;
+        }
         creature->setPosition(leader.position() + glm::vec3(offset, 0.0f));
         if (area.landObject(*creature)) {
             placed = true;
-            break;
         }
     }
     if (!placed) {
         creature->setPosition(leader.position());
     }
-    creature->setFacing(leader.getFacing());
+    if (!returned) {
+        creature->setFacing(leader.getFacing());
+    }
     area.add(creature);
     client.guestId = creature->id();
     client.guestSyncTick = _game.tickCount();
@@ -482,6 +489,7 @@ void CoopSession::hostDespawnGuest(HostClient &client) {
     auto creature = _game.getObjectById<Creature>(id);
     auto module = _game.module();
     if (creature && module && module->area()) {
+        hostRememberAwaySpot(client, *creature);
         creature->clearAllActions();
         module->area()->destroyObject(*creature);
         flushDestroyedObjects(*module->area());

@@ -476,7 +476,14 @@ void Game::consoleAutoCombat(const ConsoleArgs &args) {
     }
     auto actor = findConsoleActor(parsed.actor);
     bool on = parsed.positional.empty() ? !actor->autoCombat() : parsed.positional[0] != "0";
-    setAutoCombat(*actor, on);
+    if (_coop && _coop->isClient() && actor == _party.getLeader()) {
+        // A co-op client: the HUD toggle's request to the host.
+        if (on != actor->autoCombat()) {
+            toggleLeaderAutoCombat();
+        }
+    } else {
+        setAutoCombat(*actor, on);
+    }
     std::string line = str(boost::format("autocombat id=%u tag=%s on=%d") % actor->id() % actor->tag() % on);
     _console.printLine(line);
     info(line);

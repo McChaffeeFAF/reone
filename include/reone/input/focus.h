@@ -101,6 +101,38 @@ public:
         return requested && focused && !modalOpen;
     }
 
+    /**
+     * Which events go on to the game while a modal pop-up has the input:
+     * releases (they belong to whatever saw the press). Pointer motion goes
+     * to the game's pointer only (Game::handleMouseMotion), so the pointer
+     * the game draws keeps following the mouse over the pop-up.
+     */
+    static bool reachesGameUnderModal(EventType type) {
+        return type == EventType::MouseButtonUp || type == EventType::KeyUp;
+    }
+    static bool movesPointerUnderModal(EventType type) {
+        return type == EventType::MouseMotion;
+    }
+
+    /**
+     * Whether the main loop sleeps instead of running a frame while the
+     * window has no focus, as single player always has. A session other
+     * players depend on (a co-op host, a dedicated host: serving) keeps
+     * simulating, or every guest freezes with it. A headless run never
+     * has real focus to lose; there only the harness's "focus lost" counts.
+     */
+    static bool sleepsUnfocused(bool focused, bool headless, bool harnessLoss, bool runUnfocused, bool serving) {
+        if (focused || runUnfocused || serving) {
+            return false;
+        }
+        return !headless || harnessLoss;
+    }
+
+    /** A serving session without focus still draws, at a lower rate. */
+    static bool throttlesUnfocused(bool focused, bool serving) {
+        return !focused && serving;
+    }
+
 private:
     std::set<std::pair<KeyCode, uint16_t>> _keys;
     std::set<MouseButton> _buttons;

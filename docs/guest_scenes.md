@@ -98,6 +98,23 @@ Ids from 120 up are kept for faction messages. Stealth Mode, merged in the same
 bump, uses none of these: entity flag bit 6 (`kFlagStealthed`), command 33
 (`Stealth`) and rejects 40/41 (`StealthUnavailable`, `StealthInCombat`).
 
+## Protocol 11
+
+Guest control, co-op scenes and co-op presence (playtest 2026-10-22,
+`eval/spec/coop_playtest_1022.md`) were each protocol 10 on their own branch;
+the merged build (alpha-0.4.7) is protocol 11 and refuses any 10 build.
+
+| addition | |
+|---|---|
+| `Steer` (message 130, client to host) | `seq`, `actor`, `moving`, `facing` (radians, at most 64 in size, finite), `run`. The host moves the guest's creature directly each tick until a stop or `kSteerTimeoutSeconds` (0.4 s) without an update; at most `kMaxSteersPerSecond` (40). A steer naming an earlier stand-in of the same player in this module visit is for the current one. Ids from 130 up are kept for guest control messages. |
+| `kFlagAutoCombat` (entity flag bit 7) | auto-combat is on for that creature; the HUD toggle shows it lit. Every flag bit is now in use, so no flag byte is out of range. |
+| `ItemEquippedByPlayer` (command reject 42) | Story Mode bench: another player has that item equipped. Anything past 42 fails to decode. |
+| `kFieldLook` (entity field bit 12), `EntityState::look` | a player's name (string), chat colour (u8), head row, body variation and texture variation (i16 each, -1 for the default; head at least -1, body at most 25, texture at most 255), then a count (at most `kMaxLookSlots`, 16) of extra equipment slots, each a slot byte and a template resref. `kFieldAllMask` is `(1 << 13) - 1`. |
+
+`test/net/roundtrip.cpp` `protocol_11_carries_control_scenes_and_presence_without_colliding`
+pins the combined table: every field and flag bit used once, message ids 121-140
+free but 130, rejects 40-42 named.
+
 ## Tests
 
 - `test/net/protocol.cpp`, `test/net/roundtrip.cpp`: the faction field in full

@@ -79,7 +79,7 @@ bool validCommandType(uint8_t value) {
 }
 
 bool validCommandReject(uint8_t value) {
-    return value <= static_cast<uint8_t>(CommandReject::StealthInCombat);
+    return value <= static_cast<uint8_t>(CommandReject::ItemEquippedByPlayer);
 }
 
 bool validEventKind(uint8_t value) {
@@ -137,6 +137,19 @@ void writeEntity(ByteWriter &w, const EntityRecord &record) {
     }
     if (f & kFieldFaction) {
         w.u8(s.faction);
+    }
+    if (f & kFieldLook) {
+        const auto &look = s.look;
+        w.str(look.playerName);
+        w.u8(look.colour);
+        w.i16(look.headRow);
+        w.i16(look.bodyVariation);
+        w.i16(look.textureVariation);
+        w.u8(static_cast<uint8_t>(std::min(look.slots.size(), kMaxLookSlots)));
+        for (size_t i = 0; i < look.slots.size() && i < kMaxLookSlots; ++i) {
+            w.u8(look.slots[i].slot);
+            w.str(look.slots[i].item);
+        }
     }
 }
 
@@ -199,9 +212,7 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
     }
     if (f & kFieldFlags) {
         s.flags = r.u8();
-        if (s.flags > 0x7f) {
-            r.fail();
-        }
+        // Every bit is a flag since protocol 11 (kFlagAutoCombat is bit 7).
     }
     if (f & kFieldTarget) {
         s.attackTarget = r.u32();
@@ -209,6 +220,29 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
     if (f & kFieldFaction) {
         s.faction = r.u8();
         if (s.faction >= kMaxFactions && s.faction != kNoFaction) {
+            r.fail();
+        }
+    }
+    if (f & kFieldLook) {
+        auto &look = s.look;
+        look = EntityLook();
+        look.playerName = r.str();
+        look.colour = r.u8();
+        look.headRow = r.i16();
+        look.bodyVariation = r.i16();
+        look.textureVariation = r.i16();
+        uint8_t count = r.u8();
+        if (count > kMaxLookSlots) {
+            r.fail();
+            return false;
+        }
+        for (uint8_t i = 0; i < count && r.ok(); ++i) {
+            LookSlot slot;
+            slot.slot = r.u8();
+            slot.item = r.str();
+            look.slots.push_back(std::move(slot));
+        }
+        if (look.headRow < -1 || look.bodyVariation < -1 || look.bodyVariation > 25 || look.textureVariation < -1 || look.textureVariation > 255) {
             r.fail();
         }
     }
@@ -361,6 +395,7 @@ bool isClientMessage(MessageType type) {
     case MessageType::MiniGameControl:
     case MessageType::ChatSend:
     case MessageType::PingSend:
+    case MessageType::Steer:
         return true;
     default:
         return false;
@@ -407,7 +442,8 @@ std::optional<MessageType> peekType(const std::vector<uint8_t> &bytes) {
                         value <= static_cast<uint8_t>(MessageType::MiniGameState);
     bool chat = value >= static_cast<uint8_t>(MessageType::ChatSend) && value <= static_cast<uint8_t>(MessageType::PingMarker);
     bool factions = value == static_cast<uint8_t>(MessageType::ReputationTable);
-    if (!completeness && !chat && !factions && (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
+    bool control = value == static_cast<uint8_t>(MessageType::Steer);
+    if (!completeness && !chat && !factions && !control && (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
         return std::nullopt;
     }
     return static_cast<MessageType>(value);
@@ -475,6 +511,8 @@ const char *messageTypeName(MessageType type) {
         return "ping_marker";
     case MessageType::ReputationTable:
         return "reputation_table";
+    case MessageType::Steer:
+        return "steer";
     }
     return "unknown";
 }
@@ -681,6 +719,8 @@ const char *commandRejectName(CommandReject reason) {
         return "stealth_unavailable";
     case CommandReject::StealthInCombat:
         return "stealth_in_combat";
+    case CommandReject::ItemEquippedByPlayer:
+        return "item_equipped_by_player";
     }
     return "unknown";
 }
@@ -1278,6 +1318,9 @@ uint16_t diffEntity(const EntityState &prev, const EntityState &cur) {
     if (prev.faction != cur.faction) {
         mask |= kFieldFaction;
     }
+    if (prev.look != cur.look) {
+        mask |= kFieldLook;
+    }
     return mask;
 }
 
@@ -1331,6 +1374,9 @@ void mergeEntity(EntityState &dst, const EntityState &src, uint16_t mask) {
     if (mask & kFieldFaction) {
         dst.faction = src.faction;
     }
+    if (mask & kFieldLook) {
+        dst.look = src.look;
+    }
 }
 
 uint16_t exactDiffEntity(const EntityState &prev, const EntityState &cur) {
@@ -1369,6 +1415,9 @@ uint16_t exactDiffEntity(const EntityState &prev, const EntityState &cur) {
     }
     if (prev.faction != cur.faction) {
         mask |= kFieldFaction;
+    }
+    if (prev.look != cur.look) {
+        mask |= kFieldLook;
     }
     return mask;
 }
@@ -1977,6 +2026,38 @@ bool decode(const std::vector<uint8_t> &bytes, MiniGameControl &out) {
     // f32() has already failed the reader on a non-finite value.
     if (!finish(r) || !within(out.steer, 1.0f) || !within(out.pitchRate, 1.0f) || !within(out.yawRate, 1.0f) ||
         !within(out.pitchDelta, kMaxMiniGameDelta) || !within(out.yawDelta, kMaxMiniGameDelta)) {
+        return false;
+    }
+    return true;
+}
+
+std::vector<uint8_t> encode(const Steer &m) {
+    auto w = begin(MessageType::Steer);
+    w.u32(m.seq);
+    w.u32(m.actor);
+    w.boolean(m.moving);
+    w.f32(m.facing);
+    w.boolean(m.run);
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, Steer &out) {
+    if (bytes.size() > kMaxClientMessageBytes) {
+        return false;
+    }
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::Steer)) {
+        return false;
+    }
+    out = Steer();
+    out.seq = r.u32();
+    out.actor = r.u32();
+    out.moving = r.boolean();
+    out.facing = r.f32();
+    out.run = r.boolean();
+    // f32() has already failed the reader on a non-finite value. A facing is
+    // an angle; anything far outside a few turns is junk.
+    if (!finish(r) || std::fabs(out.facing) > 64.0f) {
         return false;
     }
     return true;

@@ -548,6 +548,8 @@ public:
     void closeStore();
     /** The player's settings (options panels, bindings); see usersettings.h. */
     UserSettings &userSettings() { return _userSettings; }
+    /** Co-op name tags and guest portraits on the HUD (Co-op menu toggle, default on). */
+    bool coopNameTags() const { return _userSettings.getBool("coop.nametags", true); }
     Keymap &keymap() { return _keymap; }
     PadBindings &padBindings() { return _padBindings; }
     PadInput &padInput() { return _padInput; }
@@ -782,6 +784,9 @@ public:
         return _screen == Screen::Conversation;
     }
 
+    /** The object whose conversation owns the screen now, or null (none running, or its owner is gone). */
+    std::shared_ptr<Object> conversationOwner() const;
+
     std::shared_ptr<movie::IMovie> movie() const {
         return _movie;
     }
@@ -797,6 +802,8 @@ public:
     resource::CursorType cursorType() const {
         return _pointer->type();
     }
+    /** Where the pointer the game draws is, from the last mouse motion it saw. */
+    glm::ivec2 cursorPosition() const { return _cursorPosition; }
 
     /**
      * Whether the mouse should be captured now: what the game asked for

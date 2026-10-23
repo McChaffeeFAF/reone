@@ -177,14 +177,21 @@ std::string CoopSession::hostStandInPause() const {
     if (_hostDefeated) {
         return "defeat";
     }
+    // The host's own screens (inventory, equipment, character, map, journal,
+    // containers, stores, benches, saving) are personal: nobody else is held.
+    bool personal = coopPersonalConversation(_game);
     switch (_game._screen) {
     case Game::Screen::InGame:
     case Game::Screen::InGameMenu:
     case Game::Screen::Container:
     case Game::Screen::Store:
     case Game::Screen::Upgrade:
+    case Game::Screen::SaveLoad:
         break;
     case Game::Screen::Conversation:
+        if (personal) {
+            break; // a workbench's own talk before its screen
+        }
         return "conversation";
     default:
         return "screen";
@@ -193,7 +200,7 @@ std::string CoopSession::hostStandInPause() const {
     if (!leader || leader->isDead()) {
         return "no_leader";
     }
-    if (leader->isInConversation()) {
+    if (leader->isInConversation() && !personal) {
         return "conversation";
     }
     if (!leader->isCommandable()) {
@@ -267,9 +274,13 @@ std::shared_ptr<Creature> CoopSession::hostSpawnStandIn(HostClient &client, cons
     try {
         standIn = _game.newCreature();
         standIn->setTag("coop_standin_" + std::to_string(client.clientId));
-        standIn->setName(source.name());
+        // The guest's own name: tags, hover and the HUD show who plays it.
+        standIn->setName(client.name);
         standIn->setGender(source.gender());
         standIn->setAppearance(source.appearance());
+        if (source.headRow() >= 0) {
+            standIn->setHeadOverride(source.headRow());
+        }
         try {
             standIn->loadAppearance();
         } catch (const std::exception &e) {
@@ -301,18 +312,25 @@ std::shared_ptr<Creature> CoopSession::hostSpawnStandIn(HostClient &client, cons
         warn(std::string("Co-op: cannot build a stand-in: ") + e.what());
         return nullptr;
     }
-    bool placed = false;
+    // Back after a scene or a save: where it stood, while that spot still
+    // joins the solo character; else beside the solo character.
+    bool returned = hostPlaceAtAwaySpot(client, *standIn, source);
+    bool placed = returned;
     for (const auto &offset : coopStandInOffsets(source.getFacing(), index)) {
+        if (placed) {
+            break;
+        }
         standIn->setPosition(source.position() + glm::vec3(offset, 0.0f));
         if (area.landObject(*standIn)) {
             placed = true;
-            break;
         }
     }
     if (!placed) {
         standIn->setPosition(source.position());
     }
-    standIn->setFacing(source.getFacing());
+    if (!returned) {
+        standIn->setFacing(source.getFacing());
+    }
     area.add(standIn);
     if (client.standInHp > 0) {
         // Back after a conversation or a save in the same module visit: the
@@ -335,6 +353,10 @@ void CoopSession::hostDespawnStandIn(HostClient &client, bool remember) {
     uint32_t id = client.standIn;
     client.standIn = 0;
     _standInSource.erase(id);
+    client.pastStandIns.push_back(id);
+    if (client.pastStandIns.size() > 8) {
+        client.pastStandIns.erase(client.pastStandIns.begin());
+    }
     if (client.viewing) {
         hostSendContainer(client, false);
         client.viewing = 0;
@@ -346,6 +368,11 @@ void CoopSession::hostDespawnStandIn(HostClient &client, bool remember) {
         return;
     }
     client.standInHp = remember && !creature->isDead() ? creature->currentHitPoints() : 0;
+    if (remember) {
+        hostRememberAwaySpot(client, *creature);
+    } else {
+        client.away = HostClient::AwaySpot();
+    }
     creature->clearAllActions();
     module->area()->destroyObject(*creature);
     flushDestroyedObjects(*module->area());
@@ -419,9 +446,13 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
         standIn = _game.newCreature();
         standIn->setTag(s.tag);
         auto local = std::dynamic_pointer_cast<Creature>(localObjectForHost(source));
-        standIn->setName(local ? local->name() : std::string("Stand-in"));
+        // The player who plays it; the host's copy of the look follows in apply().
+        standIn->setName(!s.look.playerName.empty() ? s.look.playerName : (local ? local->name() : std::string("Stand-in")));
         standIn->setGender(static_cast<Gender>(gender));
         standIn->setAppearance(appearance);
+        if (s.look.headRow >= 0) {
+            standIn->setHeadOverride(s.look.headRow);
+        }
         standIn->loadAppearance();
         standIn->setFaction(Faction::Player);
         standIn->setPuppet(true);

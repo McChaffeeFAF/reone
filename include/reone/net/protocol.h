@@ -21,7 +21,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 9; // 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41)
+constexpr uint16_t kProtocolVersion = 11; // 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -80,7 +80,9 @@ enum class MessageType : uint8_t {
     PingSend = 102,       // client -> host: mark a point or object in the world
     PingMarker = 103,     // host -> client: a short-lived marker to draw
     // Factions: numbered from 120 so in-flight branches do not collide.
-    ReputationTable = 120 // host -> client: the host's faction reputation table, when it changes
+    ReputationTable = 120, // host -> client: the host's faction reputation table, when it changes
+    // Guest control (playtest 2026-10-22): numbered from 130 so in-flight branches do not collide.
+    Steer = 130 // client -> host: the movement keys, as a direction and walk/run, or a stop
 };
 
 /** The largest message a client may send, by its leading type byte. */
@@ -222,7 +224,8 @@ enum EntityField : uint16_t {
     kFieldRemoved = 1 << 9,
     kFieldTarget = 1 << 10,
     kFieldFaction = 1 << 11, // creatures: the faction the host's reputation rules use for it
-    kFieldAllMask = (1 << 12) - 1
+    kFieldLook = 1 << 12,    // creatures: a player's name and chat colour; a stand-in's whole look
+    kFieldAllMask = (1 << 13) - 1
 };
 
 /** EntityState::faction of an object that has none (game::Faction::Invalid). */
@@ -240,7 +243,39 @@ enum EntityFlag : uint8_t {
     // connected client's).
     kFlagPartyMember = 1 << 4,
     kFlagPlayer = 1 << 5,
-    kFlagStealthed = 1 << 6 // in Stealth Mode (eval/spec/stealth.md)
+    kFlagStealthed = 1 << 6, // in Stealth Mode (eval/spec/stealth.md)
+    kFlagAutoCombat = 1 << 7 // auto-combat is on: the player's HUD toggle shows it lit (protocol 11)
+};
+
+/** The most extra equipment slots a look names (the four in kFieldWeapons are not repeated). */
+constexpr size_t kMaxLookSlots = 16;
+
+/** Equipment in a slot kFieldWeapons does not carry (belt, implant, gloves, arms). */
+struct LookSlot {
+    uint8_t slot {0};
+    std::string item; // template resref
+
+    bool operator==(const LookSlot &o) const { return slot == o.slot && item == o.item; }
+};
+
+/**
+ * What identifies a creature as a player's, and how a stand-in looks. Empty
+ * for every other creature. The name tags, the HUD portraits of guest
+ * characters and the stand-in's model are built from it on every screen.
+ */
+struct EntityLook {
+    std::string playerName; // the player who plays this creature; empty for no player
+    uint8_t colour {0};     // that player's chat colour index
+    int16_t headRow {-1};   // heads.2da row, -1 for the appearance's own
+    int16_t bodyVariation {-1};    // -1: from the body armour
+    int16_t textureVariation {-1}; // -1: from the body armour
+    std::vector<LookSlot> slots;
+
+    bool operator==(const EntityLook &o) const {
+        return playerName == o.playerName && colour == o.colour && headRow == o.headRow && bodyVariation == o.bodyVariation &&
+               textureVariation == o.textureVariation && slots == o.slots;
+    }
+    bool operator!=(const EntityLook &o) const { return !(*this == o); }
 };
 
 /** Replicated state of one object, keyed by the host's object id. */
@@ -274,6 +309,7 @@ struct EntityState {
     // The host's reputationFaction() of a creature: party members and
     // guests are the player faction. kNoFaction for everything else.
     uint8_t faction {kNoFaction};
+    EntityLook look;
 };
 
 /** One entity in a snapshot: the id and the fields that changed. */
@@ -485,7 +521,8 @@ enum class CommandReject : uint8_t {
     NotYourMiniGame = 38,       // a minigame command from a player who is not driving it
     MiniGameBusy = 39,          // a minigame is running already, or the host does not allow guest minigames now
     StealthUnavailable = 40,    // no stealth unit equipped, or no points in Stealth (TLK 38062)
-    StealthInCombat = 41        // "You cannot enter stealth mode while in combat." (TLK 1452)
+    StealthInCombat = 41,       // "You cannot enter stealth mode while in combat." (TLK 1452)
+    ItemEquippedByPlayer = 42   // Story Mode bench: another player has that item equipped (protocol 11)
 };
 
 const char *commandRejectName(CommandReject reason);
@@ -749,6 +786,27 @@ struct MiniGameControl {
     float yawDelta {0.0f};
 };
 
+/**
+ * The guest's movement keys (WASD, mouse-look walk): the host moves the
+ * guest's creature through the same direct control its own keys use
+ * (Area::moveCreature at the creature's own walk or run speed), each tick
+ * until a stop or until updates stop coming (kSteerTimeoutSeconds). Sent
+ * when the direction or the gait changes and as a keepalive while moving;
+ * the newest seq wins, so updates may travel unreliably.
+ */
+struct Steer {
+    uint32_t seq {0};
+    uint32_t actor {0};   // host id of the creature the client steers
+    bool moving {false};  // false: stop
+    float facing {0.0f};  // radians, as Player::requestedMove: direction (-sin, cos)
+    bool run {true};
+};
+
+/** A steering creature with no update for this long stops on its own. */
+constexpr float kSteerTimeoutSeconds = 0.4f;
+/** Steer messages a client may send per second; the rest are dropped. */
+constexpr int kMaxSteersPerSecond = 40;
+
 enum class MiniGameKind : uint8_t {
     SwoopRace = 1,
     Turret = 2
@@ -933,6 +991,7 @@ std::vector<uint8_t> encode(const GuestRoster &message);
 std::vector<uint8_t> encode(const Offer &message);
 std::vector<uint8_t> encode(const BenchView &message);
 std::vector<uint8_t> encode(const MiniGameControl &message);
+std::vector<uint8_t> encode(const Steer &message);
 std::vector<uint8_t> encode(const MiniGameState &message);
 std::vector<uint8_t> encode(const ChatSend &message);
 std::vector<uint8_t> encode(const ChatMessage &message);
@@ -966,6 +1025,7 @@ bool decode(const std::vector<uint8_t> &bytes, GuestRoster &out);
 bool decode(const std::vector<uint8_t> &bytes, Offer &out);
 bool decode(const std::vector<uint8_t> &bytes, BenchView &out);
 bool decode(const std::vector<uint8_t> &bytes, MiniGameControl &out);
+bool decode(const std::vector<uint8_t> &bytes, Steer &out);
 bool decode(const std::vector<uint8_t> &bytes, MiniGameState &out);
 bool decode(const std::vector<uint8_t> &bytes, ChatSend &out);
 bool decode(const std::vector<uint8_t> &bytes, ChatMessage &out);

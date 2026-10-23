@@ -230,6 +230,7 @@ void Engine::init() {
     defaults.preferredTag = _options.coop.slot;
     defaults.hostOnlyTransitions = _options.coop.hostOnlyTransitions;
     defaults.hostOnlyTrading = _options.coop.hostOnlyTrading;
+    defaults.hostOnlyScenes = _options.coop.hostOnlyScenes;
     defaults.noPause = _options.coop.noPause;
     defaults.pauseCooldown = _options.coop.pauseCooldown;
     defaults.enemyScaling = _options.coop.enemyScaling;
@@ -351,9 +352,26 @@ int Engine::run() {
         if (quit) {
             break;
         }
-        if (!_window->isInFocus() && !_options.graphics.headless && !_options.runUnfocused) {
+        bool focused = _window->isInFocus();
+        bool serving = _options.dedicated.enabled || (_game->coop() && _game->coop()->isHost());
+        if (input::FocusTracker::sleepsUnfocused(focused, _options.graphics.headless, _harnessFocusLost, _options.runUnfocused, serving)) {
             std::this_thread::sleep_for(std::chrono::milliseconds {100});
+            if (_channel && !_pendingReply && !_captureRequest && _scriptPauseFrames <= 0 && !_game->hasCommandBlocker()) {
+                // The harness can still ask and give focus back ("focus
+                // gained"). A command that needs frames waits, as the world does.
+                while (auto request = _channel->poll()) {
+                    executeChannelCommand(*request);
+                    if (_pendingReply || _captureRequest || _scriptPauseFrames > 0 || _game->hasCommandBlocker()) {
+                        break;
+                    }
+                }
+            }
             continue;
+        }
+        if (input::FocusTracker::throttlesUnfocused(focused, serving) && !_options.graphics.headless) {
+            // A co-op host in the background keeps the world going for its
+            // guests; it only draws less (about 30 frames a second).
+            std::this_thread::sleep_for(std::chrono::milliseconds {25});
         }
         uint64_t ticks = clock.micros();
         if (_game->consumeTimingDiscontinuity()) {
@@ -537,6 +555,7 @@ void Engine::initAutomationCommands() {
         auto mode = args[1];
         std::string m = mode ? std::string(*mode) : "state";
         if (m == "lost" || m == "gained") {
+            _harnessFocusLost = m == "lost";
             SDL_Event e {};
             e.type = m == "lost" ? SDL_EVENT_WINDOW_FOCUS_LOST : SDL_EVENT_WINDOW_FOCUS_GAINED;
             e.window.windowID = SDL_GetWindowID(_window->sdlWindow());
@@ -902,7 +921,10 @@ std::string Engine::focusReport() const {
          << ",\"gameRelative\":" << _game->relativeMouseMode()
          << ",\"popup\":" << _game->isPopupVisible()
          << ",\"heldKeys\":" << _focus.heldKeys()
-         << ",\"heldButtons\":" << _focus.heldButtons() << "}";
+         << ",\"heldButtons\":" << _focus.heldButtons()
+         << ",\"cursorType\":" << static_cast<int>(_game->cursorType())
+         << ",\"pointer\":[" << _game->cursorPosition().x << "," << _game->cursorPosition().y << "]"
+         << ",\"harnessLost\":" << _harnessFocusLost << "}";
     return json.str();
 }
 

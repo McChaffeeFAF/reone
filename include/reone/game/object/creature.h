@@ -237,6 +237,14 @@ public:
     /** Current vitality translated back to the serialized base-HP axis. */
     int serializedCurrentHitPoints() const;
     void setMovementRestricted(bool restricted) { _movementRestricted = restricted; }
+    /**
+     * Its player is steering it right now (a co-op guest's movement keys):
+     * it is not idle, so the idle engage and the auto-combat retry wait.
+     */
+    void noteDirectControl() {
+        _engageIdle = 0.0f;
+        _autoCombatIdle = 0.0f;
+    }
     void setImmortal(bool immortal) { _immortal = immortal; }
     // A friendly player character or companion that is not in the local
     // party, e.g. another co-op player's. Friendly collision treats it like a
@@ -911,6 +919,15 @@ public:
     /** DuplicateHeadAppearance: show this heads.2da row. Rebuilds the model. */
     void setHeadOverride(int headRow);
 
+    /**
+     * Co-op: the body model letter (a = 0) and texture variation a stand-in
+     * shows, as the host built them; -1 for both returns to the body armour's.
+     * Presentation only. Rebuilds the model.
+     */
+    void setReplicaBodyLook(int bodyVariation, int textureVariation);
+    int replicaBodyVariation() const { return _replicaBodyVariation; }
+    int replicaTextureVariation() const { return _replicaTextureVariation; }
+
 protected:
     bool canExecuteActions() const override;
 
@@ -918,6 +935,8 @@ private:
     friend class ModuleSnapshotBuilder;
     friend class TestGameModule;
     std::optional<int> _headOverride; /**< DuplicateHeadAppearance; runtime only */
+    int _replicaBodyVariation {-1};    /**< co-op stand-in look; runtime only */
+    int _replicaTextureVariation {-1}; /**< co-op stand-in look; runtime only */
     // Serializable
     RacialType _race {RacialType::Unknown};
     Subrace _subrace {Subrace::None};
