@@ -1597,6 +1597,54 @@ protected:
     std::vector<net::SlotAssign> slots() { return _client.take<net::SlotAssign>(net::MessageType::SlotAssign); }
 };
 
+TEST_F(CoopStandInSessionTest, the_stand_in_carries_its_players_name_and_the_whole_look) {
+    join();
+    _client.inbox.clear();
+    tick();
+    uint32_t id = standInId();
+    ASSERT_NE(0u, id);
+    auto standIn = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(standIn);
+    EXPECT_FALSE(standIn->name().empty());
+    EXPECT_NE(_player->name(), standIn->name()) << "the guest's name, not the host's";
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_FALSE(snapshots.empty());
+    const net::EntityState *standInState = nullptr;
+    const net::EntityState *hostState = nullptr;
+    for (const auto &snapshot : snapshots) {
+        for (const auto &record : snapshot.entities) {
+            if ((record.fields & net::kFieldLook) == 0) {
+                continue;
+            }
+            if (record.state.id == id) {
+                standInState = &record.state;
+            } else if (record.state.id == _player->id()) {
+                hostState = &record.state;
+            }
+        }
+    }
+    ASSERT_TRUE(standInState) << "the stand-in's look travels";
+    EXPECT_EQ(standIn->name(), standInState->look.playerName);
+    EXPECT_GE(standInState->look.bodyVariation, 0) << "marks a whole look";
+    EXPECT_GE(standInState->look.textureVariation, 0);
+    EXPECT_EQ(standIn->headRow(), standInState->look.headRow);
+    ASSERT_TRUE(hostState) << "the host's own character is named too";
+    EXPECT_EQ(0, hostState->look.colour);
+    EXPECT_EQ(-1, hostState->look.bodyVariation) << "only a stand-in sends the whole look";
+
+    // The same on both ends of the session's own presence list.
+    bool found = false;
+    for (const auto &presence : _session->presences()) {
+        if (presence.object == standIn) {
+            found = true;
+            EXPECT_TRUE(presence.outsideParty);
+            EXPECT_FALSE(presence.own);
+            EXPECT_EQ(standIn->name(), presence.name);
+        }
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST_F(CoopStandInSessionTest, a_player_with_no_companion_plays_a_stand_in_outside_the_party) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);

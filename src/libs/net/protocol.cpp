@@ -138,6 +138,19 @@ void writeEntity(ByteWriter &w, const EntityRecord &record) {
     if (f & kFieldFaction) {
         w.u8(s.faction);
     }
+    if (f & kFieldLook) {
+        const auto &look = s.look;
+        w.str(look.playerName);
+        w.u8(look.colour);
+        w.i16(look.headRow);
+        w.i16(look.bodyVariation);
+        w.i16(look.textureVariation);
+        w.u8(static_cast<uint8_t>(std::min(look.slots.size(), kMaxLookSlots)));
+        for (size_t i = 0; i < look.slots.size() && i < kMaxLookSlots; ++i) {
+            w.u8(look.slots[i].slot);
+            w.str(look.slots[i].item);
+        }
+    }
 }
 
 bool readEntity(ByteReader &r, EntityRecord &record) {
@@ -199,7 +212,7 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
     }
     if (f & kFieldFlags) {
         s.flags = r.u8();
-        // Every bit is a flag since protocol 10 (kFlagAutoCombat is bit 7).
+        // Every bit is a flag since protocol 11 (kFlagAutoCombat is bit 7).
     }
     if (f & kFieldTarget) {
         s.attackTarget = r.u32();
@@ -207,6 +220,29 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
     if (f & kFieldFaction) {
         s.faction = r.u8();
         if (s.faction >= kMaxFactions && s.faction != kNoFaction) {
+            r.fail();
+        }
+    }
+    if (f & kFieldLook) {
+        auto &look = s.look;
+        look = EntityLook();
+        look.playerName = r.str();
+        look.colour = r.u8();
+        look.headRow = r.i16();
+        look.bodyVariation = r.i16();
+        look.textureVariation = r.i16();
+        uint8_t count = r.u8();
+        if (count > kMaxLookSlots) {
+            r.fail();
+            return false;
+        }
+        for (uint8_t i = 0; i < count && r.ok(); ++i) {
+            LookSlot slot;
+            slot.slot = r.u8();
+            slot.item = r.str();
+            look.slots.push_back(std::move(slot));
+        }
+        if (look.headRow < -1 || look.bodyVariation < -1 || look.bodyVariation > 25 || look.textureVariation < -1 || look.textureVariation > 255) {
             r.fail();
         }
     }
@@ -1282,6 +1318,9 @@ uint16_t diffEntity(const EntityState &prev, const EntityState &cur) {
     if (prev.faction != cur.faction) {
         mask |= kFieldFaction;
     }
+    if (prev.look != cur.look) {
+        mask |= kFieldLook;
+    }
     return mask;
 }
 
@@ -1335,6 +1374,9 @@ void mergeEntity(EntityState &dst, const EntityState &src, uint16_t mask) {
     if (mask & kFieldFaction) {
         dst.faction = src.faction;
     }
+    if (mask & kFieldLook) {
+        dst.look = src.look;
+    }
 }
 
 uint16_t exactDiffEntity(const EntityState &prev, const EntityState &cur) {
@@ -1373,6 +1415,9 @@ uint16_t exactDiffEntity(const EntityState &prev, const EntityState &cur) {
     }
     if (prev.faction != cur.faction) {
         mask |= kFieldFaction;
+    }
+    if (prev.look != cur.look) {
+        mask |= kFieldLook;
     }
     return mask;
 }

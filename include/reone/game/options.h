@@ -61,6 +61,9 @@ inline HudProfile parseHudProfile(const std::string &value) {
     throw std::invalid_argument("--hud must be k1 or k2, got \"" + value + "\"");
 }
 
+/** User setting: co-op name tags and guest-character portraits on the HUD (default on). */
+constexpr const char *kCoopNameTagsSetting = "coop.nametags";
+
 /** User setting (reone_settings.ini) behind the "Smarter companions" check box. */
 constexpr const char *kSmartCompanionsSetting = "optgameplay.CB_SMARTCOMPANIONS";
 

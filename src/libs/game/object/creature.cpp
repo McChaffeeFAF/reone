@@ -5502,7 +5502,9 @@ std::string Creature::getBodyModelName() const {
         column = "model";
 
         std::shared_ptr<Item> bodyItem(getEquippedItem(InventorySlots::body));
-        if (_presentation) {
+        if (_replicaBodyVariation >= 0) {
+            column += static_cast<char>('a' + _replicaBodyVariation);
+        } else if (_presentation) {
             column += static_cast<char>('a' + _presentation->bodyVariation);
         } else if (bodyItem) {
             std::string baseBodyVar(bodyItem->baseBodyVariation());
@@ -5533,7 +5535,9 @@ std::string Creature::getBodyTextureName() const {
     if (_modelType == Creature::ModelType::Character) {
         column = "tex";
 
-        if (_presentation) {
+        if (_replicaBodyVariation >= 0) {
+            column += static_cast<char>('a' + _replicaBodyVariation);
+        } else if (_presentation) {
             column += static_cast<char>('a' + _presentation->bodyVariation);
         } else if (bodyItem) {
             std::string baseBodyVar(bodyItem->baseBodyVariation());
@@ -5556,8 +5560,10 @@ std::string Creature::getBodyTextureName() const {
 
     if (_modelType == Creature::ModelType::Character) {
         bool texFound = false;
-        if (_presentation || bodyItem) {
-            auto variation = _presentation ? _presentation->textureVariation : bodyItem->textureVariation();
+        if (_replicaTextureVariation >= 0 || _presentation || bodyItem) {
+            auto variation = _replicaTextureVariation >= 0 ? _replicaTextureVariation
+                             : _presentation               ? _presentation->textureVariation
+                                                           : bodyItem->textureVariation();
             std::string tmp(str(boost::format("%s%02d") % texName % variation));
             std::shared_ptr<Texture> texture(_services.resource.textures.get(tmp, TextureUsage::MainTex));
             if (texture) {
@@ -5609,6 +5615,17 @@ void Creature::setHeadOverride(int headRow) {
         return;
     }
     _headOverride = headRow;
+    if (_sceneNode) {
+        updateModel();
+    }
+}
+
+void Creature::setReplicaBodyLook(int bodyVariation, int textureVariation) {
+    if (_replicaBodyVariation == bodyVariation && _replicaTextureVariation == textureVariation) {
+        return;
+    }
+    _replicaBodyVariation = bodyVariation;
+    _replicaTextureVariation = textureVariation;
     if (_sceneNode) {
         updateModel();
     }

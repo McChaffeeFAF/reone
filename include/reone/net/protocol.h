@@ -21,7 +21,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 11; // 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, reject ItemEquippedByPlayer 42
+constexpr uint16_t kProtocolVersion = 11; // 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -224,7 +224,8 @@ enum EntityField : uint16_t {
     kFieldRemoved = 1 << 9,
     kFieldTarget = 1 << 10,
     kFieldFaction = 1 << 11, // creatures: the faction the host's reputation rules use for it
-    kFieldAllMask = (1 << 12) - 1
+    kFieldLook = 1 << 12,    // creatures: a player's name and chat colour; a stand-in's whole look
+    kFieldAllMask = (1 << 13) - 1
 };
 
 /** EntityState::faction of an object that has none (game::Faction::Invalid). */
@@ -243,7 +244,38 @@ enum EntityFlag : uint8_t {
     kFlagPartyMember = 1 << 4,
     kFlagPlayer = 1 << 5,
     kFlagStealthed = 1 << 6, // in Stealth Mode (eval/spec/stealth.md)
-    kFlagAutoCombat = 1 << 7 // auto-combat is on: the player's HUD toggle shows it lit (protocol 10)
+    kFlagAutoCombat = 1 << 7 // auto-combat is on: the player's HUD toggle shows it lit (protocol 11)
+};
+
+/** The most extra equipment slots a look names (the four in kFieldWeapons are not repeated). */
+constexpr size_t kMaxLookSlots = 16;
+
+/** Equipment in a slot kFieldWeapons does not carry (belt, implant, gloves, arms). */
+struct LookSlot {
+    uint8_t slot {0};
+    std::string item; // template resref
+
+    bool operator==(const LookSlot &o) const { return slot == o.slot && item == o.item; }
+};
+
+/**
+ * What identifies a creature as a player's, and how a stand-in looks. Empty
+ * for every other creature. The name tags, the HUD portraits of guest
+ * characters and the stand-in's model are built from it on every screen.
+ */
+struct EntityLook {
+    std::string playerName; // the player who plays this creature; empty for no player
+    uint8_t colour {0};     // that player's chat colour index
+    int16_t headRow {-1};   // heads.2da row, -1 for the appearance's own
+    int16_t bodyVariation {-1};    // -1: from the body armour
+    int16_t textureVariation {-1}; // -1: from the body armour
+    std::vector<LookSlot> slots;
+
+    bool operator==(const EntityLook &o) const {
+        return playerName == o.playerName && colour == o.colour && headRow == o.headRow && bodyVariation == o.bodyVariation &&
+               textureVariation == o.textureVariation && slots == o.slots;
+    }
+    bool operator!=(const EntityLook &o) const { return !(*this == o); }
 };
 
 /** Replicated state of one object, keyed by the host's object id. */
@@ -277,6 +309,7 @@ struct EntityState {
     // The host's reputationFaction() of a creature: party members and
     // guests are the player faction. kNoFaction for everything else.
     uint8_t faction {kNoFaction};
+    EntityLook look;
 };
 
 /** One entity in a snapshot: the id and the fields that changed. */
@@ -489,7 +522,7 @@ enum class CommandReject : uint8_t {
     MiniGameBusy = 39,          // a minigame is running already, or the host does not allow guest minigames now
     StealthUnavailable = 40,    // no stealth unit equipped, or no points in Stealth (TLK 38062)
     StealthInCombat = 41,       // "You cannot enter stealth mode while in combat." (TLK 1452)
-    ItemEquippedByPlayer = 42   // Story Mode bench: another player has that item equipped (protocol 10)
+    ItemEquippedByPlayer = 42   // Story Mode bench: another player has that item equipped (protocol 11)
 };
 
 const char *commandRejectName(CommandReject reason);

@@ -615,6 +615,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/galaxymap.cpp
     ${GAME_SOURCE_DIR}/gui/hud.cpp
     ${GAME_SOURCE_DIR}/gui/hudchat.cpp
+    ${GAME_SOURCE_DIR}/gui/hudcoop.cpp
     ${GAME_SOURCE_DIR}/gui/k1hudcontrols.cpp
     ${GAME_SOURCE_DIR}/stealth.cpp
     ${GAME_SOURCE_DIR}/stealthgame.cpp

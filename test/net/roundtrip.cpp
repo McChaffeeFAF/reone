@@ -219,7 +219,7 @@ TEST(NetRoundTrip, snapshot_with_every_field_at_an_extreme) {
     e.state.locked = true;
     e.state.doorState = 3;
     e.state.doorTransition = 2;
-    e.state.flags = 0xff; // every flag, kFlagStealthed (protocol 9) and kFlagAutoCombat (protocol 10) included
+    e.state.flags = 0xff; // every flag, kFlagStealthed (protocol 9) and kFlagAutoCombat (protocol 11) included
     e.state.attackTarget = UINT32_MAX;
     e.state.faction = kNoFaction;
     s.entities.push_back(e);
@@ -697,8 +697,8 @@ TEST(NetRoundTrip, minigame_control_at_its_limits) {
     EXPECT_LE(encode(c).size(), kMaxClientMessageBytes);
 }
 
-TEST(NetRoundTrip, protocol_10_steers_a_guest_s_creature_directly) {
-    EXPECT_EQ(10, kProtocolVersion);
+TEST(NetRoundTrip, steer_moves_a_guest_s_creature_directly) {
+    EXPECT_GE(kProtocolVersion, 11);
     EXPECT_EQ(130, static_cast<int>(MessageType::Steer));
     Steer moving;
     moving.seq = UINT32_MAX;
@@ -952,7 +952,7 @@ TEST(NetCoverage, protocol_9_carries_factions_and_stealth_without_colliding) {
     // Factions and Stealth Mode were each protocol 8 on their own branches.
     EXPECT_GE(kProtocolVersion, 9);
     EXPECT_EQ(1 << 11, static_cast<int>(kFieldFaction));
-    EXPECT_EQ((1 << 12) - 1, static_cast<int>(kFieldAllMask));
+    EXPECT_EQ((1 << 13) - 1, static_cast<int>(kFieldAllMask)); // protocol 11 added kFieldLook
     EXPECT_EQ(120, static_cast<int>(MessageType::ReputationTable));
     EXPECT_EQ(1 << 6, static_cast<int>(kFlagStealthed));
     EXPECT_EQ(33, static_cast<int>(CommandType::Stealth));
@@ -976,8 +976,8 @@ TEST(NetCoverage, protocol_9_carries_factions_and_stealth_without_colliding) {
     EXPECT_EQ(3, back.entities[0].state.faction);
 }
 
-TEST(NetCoverage, protocol_10_carries_auto_combat_and_the_bench_refusal) {
-    EXPECT_EQ(10, kProtocolVersion);
+TEST(NetCoverage, auto_combat_flag_and_the_bench_refusal_round_trip) {
+    EXPECT_GE(kProtocolVersion, 11);
     EXPECT_EQ(1 << 7, static_cast<int>(kFlagAutoCombat));
     EXPECT_EQ(42, static_cast<int>(CommandReject::ItemEquippedByPlayer));
     EXPECT_STREQ("item_equipped_by_player", commandRejectName(CommandReject::ItemEquippedByPlayer));
@@ -1003,4 +1003,154 @@ TEST(NetCoverage, protocol_10_carries_auto_combat_and_the_bench_refusal) {
     EXPECT_EQ(CommandReject::ItemEquippedByPlayer, out.reason);
     refused.reason = static_cast<CommandReject>(43);
     EXPECT_FALSE(decode(encode(refused), out)) << "nothing past the last named refusal";
+}
+
+TEST(NetCoverage, a_creatures_look_round_trips) {
+    EXPECT_GE(kProtocolVersion, 11);
+    EXPECT_EQ(1 << 12, static_cast<int>(kFieldLook));
+
+    Snapshot s;
+    s.tick = 5;
+    s.worldFields = 0;
+    EntityRecord e;
+    e.fields = kFieldLook;
+    e.state.id = 7;
+    e.state.look.playerName = "John";
+    e.state.look.colour = 3;
+    e.state.look.headRow = 12;
+    e.state.look.bodyVariation = 2;
+    e.state.look.textureVariation = 4;
+    e.state.look.slots = {{3, "g_i_gloves01"}, {10, "g_i_belt01"}};
+    s.entities.push_back(e);
+    EntityRecord plain;
+    plain.fields = kFieldLook;
+    plain.state.id = 8;
+    plain.state.look.playerName = "Host";
+    s.entities.push_back(plain);
+    expectRoundTrip(s, "look");
+
+    Snapshot back;
+    ASSERT_TRUE(decode(encode(s), back));
+    ASSERT_EQ(2u, back.entities.size());
+    EXPECT_EQ(e.state.look, back.entities[0].state.look);
+    EXPECT_EQ(-1, back.entities[1].state.look.headRow);
+    EXPECT_TRUE(back.entities[1].state.look.slots.empty());
+}
+
+TEST(NetCoverage, a_look_with_too_many_slots_or_bad_values_is_rejected) {
+    auto build = [](const EntityLook &look) {
+        Snapshot s;
+        s.tick = 1;
+        s.worldFields = 0;
+        EntityRecord e;
+        e.fields = kFieldLook;
+        e.state.id = 1;
+        e.state.look = look;
+        s.entities.push_back(e);
+        return encode(s);
+    };
+    Snapshot out;
+    EntityLook ok;
+    ok.playerName = "A";
+    EXPECT_TRUE(decode(build(ok), out));
+    EntityLook badBody = ok;
+    badBody.bodyVariation = 26;
+    EXPECT_FALSE(decode(build(badBody), out));
+    EntityLook badHead = ok;
+    badHead.headRow = -2;
+    EXPECT_FALSE(decode(build(badHead), out));
+    EntityLook many = ok;
+    for (size_t i = 0; i < kMaxLookSlots + 4; ++i) {
+        many.slots.push_back({static_cast<uint8_t>(i), "x"});
+    }
+    // The encoder caps the list, so the decoder sees the maximum.
+    ASSERT_TRUE(decode(build(many), out));
+    EXPECT_EQ(kMaxLookSlots, out.entities[0].state.look.slots.size());
+    auto truncated = build(many);
+    truncated.resize(truncated.size() - 3);
+    EXPECT_FALSE(decode(truncated, out));
+}
+
+TEST(NetCoverage, protocol_11_carries_control_scenes_and_presence_without_colliding) {
+    // Guest control, co-op scenes and presence were each protocol 10 on their own branches.
+    EXPECT_EQ(11, kProtocolVersion);
+
+    // Entity fields: one bit each, all inside the mask, the mask exactly the fields.
+    const uint16_t fields[] = {kFieldIdentity, kFieldPosition, kFieldFacing, kFieldAnim, kFieldVitals, kFieldWeapons, kFieldOpenLock,
+                               kFieldDoor, kFieldFlags, kFieldRemoved, kFieldTarget, kFieldFaction, kFieldLook};
+    uint32_t fieldBits = 0;
+    for (auto f : fields) {
+        EXPECT_TRUE(f != 0 && (f & (f - 1)) == 0) << "field " << f << " is not one bit";
+        EXPECT_EQ(0u, fieldBits & f) << "field bit " << f << " taken twice";
+        fieldBits |= f;
+    }
+    EXPECT_EQ(1 << 12, static_cast<int>(kFieldLook));
+    EXPECT_EQ(fieldBits, static_cast<uint32_t>(kFieldAllMask));
+    EXPECT_EQ((1 << 13) - 1, static_cast<int>(kFieldAllMask));
+
+    // Entity flags: all eight bits, stealth 6 and auto-combat 7.
+    const uint8_t flags[] = {kFlagVisible, kFlagSelectable, kFlagInCombat, kFlagInConversation, kFlagPartyMember, kFlagPlayer, kFlagStealthed, kFlagAutoCombat};
+    uint32_t flagBits = 0;
+    for (auto f : flags) {
+        EXPECT_EQ(0u, flagBits & f) << "flag bit " << static_cast<int>(f) << " taken twice";
+        flagBits |= f;
+    }
+    EXPECT_EQ(0xffu, flagBits);
+    EXPECT_EQ(1 << 6, static_cast<int>(kFlagStealthed));
+    EXPECT_EQ(1 << 7, static_cast<int>(kFlagAutoCombat));
+
+    // Messages: 120 factions, 130 steering, nothing in between or after.
+    EXPECT_EQ(120, static_cast<int>(MessageType::ReputationTable));
+    EXPECT_EQ(130, static_cast<int>(MessageType::Steer));
+    for (int value = 121; value <= 140; ++value) {
+        if (value == 130) {
+            continue;
+        }
+        EXPECT_FALSE(peekType(std::vector<uint8_t> {static_cast<uint8_t>(value)})) << value;
+    }
+
+    // Refusals: 40-42 named and distinct, nothing past 42.
+    EXPECT_EQ(40, static_cast<int>(CommandReject::StealthUnavailable));
+    EXPECT_EQ(41, static_cast<int>(CommandReject::StealthInCombat));
+    EXPECT_EQ(42, static_cast<int>(CommandReject::ItemEquippedByPlayer));
+    EXPECT_STREQ("stealth_unavailable", commandRejectName(CommandReject::StealthUnavailable));
+    EXPECT_STREQ("stealth_in_combat", commandRejectName(CommandReject::StealthInCombat));
+    EXPECT_STREQ("item_equipped_by_player", commandRejectName(CommandReject::ItemEquippedByPlayer));
+    CommandResult refused;
+    refused.seq = 1;
+    refused.reason = static_cast<CommandReject>(43);
+    CommandResult result;
+    EXPECT_FALSE(decode(encode(refused), result));
+
+    // One guest's stand-in with everything at once: stealthed, on auto-combat,
+    // a faction and a look; and a steer naming it.
+    Snapshot s;
+    s.tick = 9;
+    s.worldFields = 0;
+    EntityRecord e;
+    e.fields = kFieldFlags | kFieldFaction | kFieldLook;
+    e.state.id = 617;
+    e.state.flags = kFlagVisible | kFlagPlayer | kFlagStealthed | kFlagAutoCombat;
+    e.state.faction = 2;
+    e.state.look.playerName = "John";
+    e.state.look.colour = 1;
+    e.state.look.headRow = 5;
+    e.state.look.slots = {{10, "g_i_belt01"}};
+    s.entities.push_back(e);
+    expectRoundTrip(s, "combined");
+    Snapshot back;
+    ASSERT_TRUE(decode(encode(s), back));
+    ASSERT_EQ(1u, back.entities.size());
+    EXPECT_EQ(e.state.flags, back.entities[0].state.flags);
+    EXPECT_EQ(2, back.entities[0].state.faction);
+    EXPECT_EQ(e.state.look, back.entities[0].state.look);
+
+    Steer steer;
+    steer.seq = 4;
+    steer.actor = 617;
+    steer.moving = true;
+    steer.facing = 1.0f;
+    Steer steerBack;
+    ASSERT_TRUE(decode(encode(steer), steerBack));
+    EXPECT_EQ(617u, steerBack.actor);
 }
