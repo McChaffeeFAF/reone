@@ -21,7 +21,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 9; // 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41)
+constexpr uint16_t kProtocolVersion = 10; // 10: direct steering for a guest's movement keys (Steer, id 130); 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41)
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -80,7 +80,9 @@ enum class MessageType : uint8_t {
     PingSend = 102,       // client -> host: mark a point or object in the world
     PingMarker = 103,     // host -> client: a short-lived marker to draw
     // Factions: numbered from 120 so in-flight branches do not collide.
-    ReputationTable = 120 // host -> client: the host's faction reputation table, when it changes
+    ReputationTable = 120, // host -> client: the host's faction reputation table, when it changes
+    // Guest control (playtest 2026-10-22): numbered from 130 so in-flight branches do not collide.
+    Steer = 130 // client -> host: the movement keys, as a direction and walk/run, or a stop
 };
 
 /** The largest message a client may send, by its leading type byte. */
@@ -749,6 +751,27 @@ struct MiniGameControl {
     float yawDelta {0.0f};
 };
 
+/**
+ * The guest's movement keys (WASD, mouse-look walk): the host moves the
+ * guest's creature through the same direct control its own keys use
+ * (Area::moveCreature at the creature's own walk or run speed), each tick
+ * until a stop or until updates stop coming (kSteerTimeoutSeconds). Sent
+ * when the direction or the gait changes and as a keepalive while moving;
+ * the newest seq wins, so updates may travel unreliably.
+ */
+struct Steer {
+    uint32_t seq {0};
+    uint32_t actor {0};   // host id of the creature the client steers
+    bool moving {false};  // false: stop
+    float facing {0.0f};  // radians, as Player::requestedMove: direction (-sin, cos)
+    bool run {true};
+};
+
+/** A steering creature with no update for this long stops on its own. */
+constexpr float kSteerTimeoutSeconds = 0.4f;
+/** Steer messages a client may send per second; the rest are dropped. */
+constexpr int kMaxSteersPerSecond = 40;
+
 enum class MiniGameKind : uint8_t {
     SwoopRace = 1,
     Turret = 2
@@ -933,6 +956,7 @@ std::vector<uint8_t> encode(const GuestRoster &message);
 std::vector<uint8_t> encode(const Offer &message);
 std::vector<uint8_t> encode(const BenchView &message);
 std::vector<uint8_t> encode(const MiniGameControl &message);
+std::vector<uint8_t> encode(const Steer &message);
 std::vector<uint8_t> encode(const MiniGameState &message);
 std::vector<uint8_t> encode(const ChatSend &message);
 std::vector<uint8_t> encode(const ChatMessage &message);
@@ -966,6 +990,7 @@ bool decode(const std::vector<uint8_t> &bytes, GuestRoster &out);
 bool decode(const std::vector<uint8_t> &bytes, Offer &out);
 bool decode(const std::vector<uint8_t> &bytes, BenchView &out);
 bool decode(const std::vector<uint8_t> &bytes, MiniGameControl &out);
+bool decode(const std::vector<uint8_t> &bytes, Steer &out);
 bool decode(const std::vector<uint8_t> &bytes, MiniGameState &out);
 bool decode(const std::vector<uint8_t> &bytes, ChatSend &out);
 bool decode(const std::vector<uint8_t> &bytes, ChatMessage &out);

@@ -237,6 +237,14 @@ public:
     /** Current vitality translated back to the serialized base-HP axis. */
     int serializedCurrentHitPoints() const;
     void setMovementRestricted(bool restricted) { _movementRestricted = restricted; }
+    /**
+     * Its player is steering it right now (a co-op guest's movement keys):
+     * it is not idle, so the idle engage and the auto-combat retry wait.
+     */
+    void noteDirectControl() {
+        _engageIdle = 0.0f;
+        _autoCombatIdle = 0.0f;
+    }
     void setImmortal(bool immortal) { _immortal = immortal; }
     // A friendly player character or companion that is not in the local
     // party, e.g. another co-op player's. Friendly collision treats it like a

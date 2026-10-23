@@ -797,6 +797,8 @@ public:
     resource::CursorType cursorType() const {
         return _pointer->type();
     }
+    /** Where the pointer the game draws is, from the last mouse motion it saw. */
+    glm::ivec2 cursorPosition() const { return _cursorPosition; }
 
     /**
      * Whether the mouse should be captured now: what the game asked for

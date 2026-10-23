@@ -16,6 +16,7 @@
 
 #include <boost/json.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec2.hpp>
 
 #include "reone/net/protocol.h"
 #include "reone/net/transport.h"
@@ -576,6 +577,24 @@ private:
         uint32_t terminalControl {0}; // the handed-over terminal whose session this guest runs now
         uint64_t terminalStartTick {0};
         std::vector<uint8_t> reputationSent; // the reputation table this client was last sent
+        // Direct steering (net::Steer): the movement keys as last received,
+        // applied each tick until a stop or until they stop coming.
+        net::Steer steer;
+        bool steerSeen {false};
+        uint64_t steerTick {0};     // host tick the last moving update arrived
+        bool steerApplied {false};  // the creature moved under steering last tick
+        CoopRateLimiter steerLimiter;
+        uint64_t steersReceived {0};
+        uint64_t steersDropped {0};  // over the rate, stale or for a creature that is not theirs
+        uint64_t steersStale {0};
+        uint64_t steersRateLimited {0};
+        uint64_t steersForeign {0};
+        std::map<std::string, uint64_t> steerRefused; // ticks a steer could not move the creature, by reason
+        uint64_t steerTicks {0};     // ticks a creature moved under steering
+        uint64_t slotResendTick {0}; // the last time a stale actor id made the host repeat the slot
+        // Stand-ins this player had earlier in this module visit: a steer or
+        // command still naming one (in flight across a respawn) is for the new one.
+        std::vector<uint32_t> pastStandIns;
     };
 
     struct Replica {
@@ -623,6 +642,8 @@ private:
     /** The order tokens were issued in, oldest first, for evicting when the table is full. */
     std::deque<uint64_t> _rejoinTokenOrder;
     uint32_t _joinPromptClient {0}; // the client the visible Accept / Decline prompt is about
+    uint64_t _joinPromptSerial {0}; // the pop-up's serial once that prompt went up
+    uint64_t _joinPromptsLost {0};  // prompts something else took down unanswered (a screen change, a message box)
     // Ready check (area exits)
     CoopReadyCheck _ready;
     uint32_t _nextReadyId {1};
@@ -751,9 +772,30 @@ private:
     uint32_t _pcSpeaker {0};                     // host: a guest's creature running a handed-over terminal
     bool _clientTerminal {false};
     bool _forcePrompts {false};
-    bool _steering {false};     // client: movement keys held, MoveTo commands going out
-    float _steerTimer {0.0f};
-    uint64_t _steerCommands {0};                // client: this player makes the terminal's choices
+    bool _steering {false};     // client: movement keys held, Steer updates going out
+    float _steerTimer {0.0f};   // client: seconds since the last Steer went out
+    float _steerFacing {0.0f};  // client: the direction last sent
+    bool _steerRun {true};
+    float _steerHeld {0.0f};    // client: seconds the keys have been held
+    uint32_t _steerSeq {0};
+    uint64_t _steerCommands {0}; // client: Steer messages sent
+    uint64_t _inputDropped {0};  // client: ticks the keys were held with nothing to drive
+    std::string _inputDroppedWhy;
+    float _noControlNoticeTimer {0.0f};
+    // Client: the creature this player controls is drawn from the newest
+    // state received (not the jitter-delayed one), plus a short prediction
+    // while the keys are held. Presentation only; the host stays authoritative.
+    uint32_t _ownTick {0};
+    uint32_t _ownId {0};
+    net::Vec3 _ownPrevious;
+    float _ownPreviousFacing {0.0f};
+    bool _ownInterpolate {false};
+    glm::vec2 _predictOffset {0.0f};
+    bool _predictShown {false};
+    float _ownSpeed {0.0f}; // measured from the host's states, m/s
+    net::Vec3 _ownSpeedFrom;
+    uint32_t _ownSpeedTick {0};
+    uint64_t _ownEarly {0}; // states of the own creature shown ahead of the jitter buffer
     std::string _terminalRead;                   // client: the info-only terminal last opened here
 
     // Client
@@ -977,6 +1019,12 @@ private:
     void clientHandleStore(const net::StoreView &view);
     void clientSaveGuest() const;
     void clientSteer(float dt);
+    void clientSendSteer(bool moving, float facing, bool run, bool reliable);
+    void clientResolveControlled();
+    void clientApplyOwnState();
+    void clientUpdatePrediction(float dt);
+    void hostHandleSteer(HostClient &client, const net::Steer &steer);
+    void hostApplySteering();
     void clientAfterWelcomeFree();
 public:
     /** Client: open character generation for this player's guest character. */
@@ -1034,6 +1082,13 @@ private:
  * hash of the engine executable, so only identical builds play together.
  */
 std::string coopBuildVersion(const std::filesystem::path &executable);
+
+/**
+ * Client: what the player is told when its movement keys or a click have
+ * nothing to drive (playtest 2026-10-22 row 13), or null when they do.
+ * controlled is the host id the slot names, hasActor whether it is here.
+ */
+const char *coopNoControlNotice(uint32_t controlled, bool hasActor);
 
 /** Free Mode: a new guest character from what character generation made. */
 net::GuestCharacter coopGuestFromCharacter(Game &game, const Character &character);

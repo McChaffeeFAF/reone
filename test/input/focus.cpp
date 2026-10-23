@@ -83,3 +83,30 @@ TEST(FocusTracker, RelativeMouseOnlyWhenNothingNeedsAPointer) {
     EXPECT_FALSE(FocusTracker::allowRelativeMouse(true, true, true));  // a pop-up needs a pointer
     EXPECT_FALSE(FocusTracker::allowRelativeMouse(true, false, false)); // not focused
 }
+
+TEST(FocusTracker, UnderAPopUpOnlyReleasesReachTheGameAndMotionMovesThePointer) {
+    EXPECT_TRUE(FocusTracker::reachesGameUnderModal(EventType::MouseButtonUp));
+    EXPECT_TRUE(FocusTracker::reachesGameUnderModal(EventType::KeyUp));
+    EXPECT_FALSE(FocusTracker::reachesGameUnderModal(EventType::MouseButtonDown));
+    EXPECT_FALSE(FocusTracker::reachesGameUnderModal(EventType::KeyDown));
+    EXPECT_FALSE(FocusTracker::reachesGameUnderModal(EventType::MouseMotion));
+    // The pointer the game draws follows the mouse over the Accept / Decline pop-up.
+    EXPECT_TRUE(FocusTracker::movesPointerUnderModal(EventType::MouseMotion));
+    EXPECT_FALSE(FocusTracker::movesPointerUnderModal(EventType::MouseButtonDown));
+}
+
+TEST(FocusTracker, OnlyASessionOthersDependOnKeepsRunningWithoutFocus) {
+    // Single player, windowed: sleeps without focus, as before.
+    EXPECT_TRUE(FocusTracker::sleepsUnfocused(false, false, false, false, false));
+    EXPECT_FALSE(FocusTracker::sleepsUnfocused(true, false, false, false, false));
+    EXPECT_FALSE(FocusTracker::sleepsUnfocused(false, false, false, true, false)); // --run-unfocused
+    // A co-op host (or dedicated host) keeps simulating for its guests.
+    EXPECT_FALSE(FocusTracker::sleepsUnfocused(false, false, false, false, true));
+    EXPECT_TRUE(FocusTracker::throttlesUnfocused(false, true));
+    EXPECT_FALSE(FocusTracker::throttlesUnfocused(true, true));
+    EXPECT_FALSE(FocusTracker::throttlesUnfocused(false, false));
+    // Headless: only the harness's injected loss counts.
+    EXPECT_FALSE(FocusTracker::sleepsUnfocused(false, true, false, false, false));
+    EXPECT_TRUE(FocusTracker::sleepsUnfocused(false, true, true, false, false));
+    EXPECT_FALSE(FocusTracker::sleepsUnfocused(false, true, true, false, true));
+}

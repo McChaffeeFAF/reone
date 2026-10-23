@@ -731,7 +731,8 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/coopmg.cpp
     ${GAME_SOURCE_DIR}/coopinventory.cpp
     ${GAME_SOURCE_DIR}/coopprogress.cpp
-    ${GAME_SOURCE_DIR}/coopstandin.cpp)
+    ${GAME_SOURCE_DIR}/coopstandin.cpp
+    ${GAME_SOURCE_DIR}/coopcontrol.cpp)
 
 add_library(game STATIC ${GAME_HEADERS} ${GAME_SOURCES} ${CLANG_FORMAT_PATH})
 set_target_properties(game PROPERTIES ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/lib)
