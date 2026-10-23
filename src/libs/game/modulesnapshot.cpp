@@ -598,6 +598,7 @@ ModuleObjectIdContext ModuleSnapshotBuilder::buildObjectIdContext(
     addObject(area);
     for (const auto &object : area._objects) {
         if (!object || area._objectsToDestroy.count(object->id()) != 0) continue;
+        if (isCameoObject(*object)) continue; // an ambient cameo is never saved
         if (object->type() == ObjectType::Creature &&
             _game._party.isRetainedRuntimeRepresentation(
                 *static_cast<const Creature *>(object.get()))) continue;
@@ -1673,6 +1674,7 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildGit(
     lists["CameraList"] = {};
     for (const auto &object : area._objects) {
         if (!object || area._objectsToDestroy.count(object->id()) != 0) continue;
+        if (isCameoObject(*object)) continue; // an ambient cameo is never saved
         if (object->type() == ObjectType::Creature &&
             _game._party.isRetainedRuntimeRepresentation(
                 *static_cast<const Creature *>(object.get()))) continue;

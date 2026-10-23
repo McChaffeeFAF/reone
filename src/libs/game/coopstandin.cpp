@@ -14,6 +14,7 @@
 #include <boost/algorithm/string.hpp>
 
 #include "reone/game/autolevel.h"
+#include "reone/game/cameo.h"
 #include "reone/game/coopcast.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopsession.h"
@@ -329,6 +330,35 @@ std::shared_ptr<Creature> buildCoopShepard(
 
 bool CoopSession::isStandIn(uint32_t creatureId) const {
     return isHost() && creatureId != 0 && _standInSource.count(creatureId) != 0;
+}
+
+void CoopSession::hostRegisterCameo(uint32_t creatureId) {
+    if (!isHost() || !creatureId) {
+        return;
+    }
+    // Its own source: no guest owns it. The wire carries the cameo template.
+    _standInSource[creatureId] = creatureId;
+    _standInTemplate[creatureId] = kCoopCameoTemplate;
+}
+
+void CoopSession::hostForgetCameo(uint32_t creatureId) {
+    if (!isHost() || !creatureId) {
+        return;
+    }
+    hostReleaseStandInIds(creatureId);
+}
+
+bool CoopSession::hostGuestPlaysShepard(const std::string &module) const {
+    if (!isHost()) {
+        return false;
+    }
+    auto name = boost::to_lower_copy(module);
+    for (const auto &[connection, client] : _clients) {
+        if (client.welcomed && client.cast.kind == CoopCastKind::Generic && boost::to_lower_copy(client.castModule) == name) {
+            return true;
+        }
+    }
+    return false;
 }
 
 uint32_t CoopSession::hostControlledId(const HostClient &client) const {
@@ -866,7 +896,7 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
     }
     std::shared_ptr<Creature> standIn;
     try {
-        if (templ == kCoopShepardTemplate) {
+        if (templ == kCoopShepardTemplate || templ == kCoopCameoTemplate) {
             // John Shepard: his identity from the table; the outfit the host
             // gave him here follows with the look.
             standIn = buildCoopShepard(_game, ClassType::Soldier, 1, {});
@@ -893,6 +923,10 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
         standIn->loadAppearance();
         standIn->setFaction(Faction::Player);
         standIn->setPuppet(true);
+        if (templ == kCoopCameoTemplate) {
+            // A cameo on this screen too: clicking him barks, nothing more.
+            makeCameo(_game, *standIn, nullptr);
+        }
     } catch (const std::exception &e) {
         warn(std::string("Co-op: cannot build the stand-in: ") + e.what());
         return nullptr;

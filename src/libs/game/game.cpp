@@ -1363,6 +1363,10 @@ void Game::tick(float dt) {
         autoLevelPartyCompanions(*this);
     }
 
+    if (_tickCount % 15 == 0) {
+        _cameos.update(*this);
+    }
+
     if (_screen == Screen::PazaakBoard && _pazaakSession) {
         static constexpr float kPazaakOpponentEventDelay = 0.45f;
         if (_pazaakSession->advanceResultPresentation(dt)) {

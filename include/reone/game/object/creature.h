@@ -216,6 +216,11 @@ public:
     void setIsPC(bool isPC);
     int assignedPuppet() const { return _assignedPuppet; }
     bool isPuppet() const { return _puppet; }
+    /**
+     * An ambient cameo (cameo.h): a stage prop. Scripts never see it (searches,
+     * shapes, faction loops), nothing perceives it, it is not saved.
+     */
+    bool isCameo() const { return _cameo; }
 
     void setGender(Gender gender) { _gender = gender; }
     void setAppearance(int appearance) { _appearance = appearance; }
@@ -404,6 +409,7 @@ public:
     void setAIStyle(NPCAIStyle style) { _aiStyle = style; }
     void setAssignedPuppet(int puppet) { _assignedPuppet = puppet; }
     void setPuppet(bool puppet) { _puppet = puppet; }
+    void setCameo(bool cameo) { _cameo = cameo; }
     void setWalkmeshMaterial(int material) { _walkmeshMaterial = material; }
 
     // Animation
@@ -948,6 +954,7 @@ private:
     bool _isPC {false};
     int32_t _assignedPuppet {-1};
     bool _puppet {false};
+    bool _cameo {false};
     Faction _faction {Faction::Invalid};
     std::optional<Faction> _factionBeforeModifier;
     int _furyDamageBonus {0};
@@ -1297,6 +1304,11 @@ private:
     void updateDeathFromCurrentHitPoints();
     // END Blueprint
 };
+
+/** Whether the object is an ambient cameo creature (see Creature::isCameo). */
+inline bool isCameoObject(const Object &object) {
+    return object.type() == ObjectType::Creature && static_cast<const Creature &>(object).isCameo();
+}
 
 } // namespace game
 

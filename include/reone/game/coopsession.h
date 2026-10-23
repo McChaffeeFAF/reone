@@ -310,6 +310,15 @@ public:
 
     /** Host: a player's stand-in (design item 12): outside the party, driven by its player. */
     bool isStandIn(uint32_t creatureId) const;
+
+    /**
+     * Host: a Shepard cameo (cameo.h) goes out to guests as a stand-in-like
+     * entity (the same look, no owner). Forget it when it is removed.
+     */
+    void hostRegisterCameo(uint32_t creatureId);
+    void hostForgetCameo(uint32_t creatureId);
+    /** Host: a guest plays John Shepard in this module (the cameo yields to them). */
+    bool hostGuestPlaysShepard(const std::string &module) const;
     /** An item a Story Mode stand-in carries or wears: never the party's, it goes with the stand-in. */
     bool isStandInItem(uint32_t itemId) const;
 

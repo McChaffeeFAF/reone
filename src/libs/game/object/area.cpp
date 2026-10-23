@@ -2334,6 +2334,9 @@ std::shared_ptr<Object> Area::getNearestObject(const glm::vec3 &origin, int nth,
     std::vector<std::pair<std::shared_ptr<Object>, float>> candidates;
 
     for (auto &object : _objects) {
+        if (isCameoObject(*object)) {
+            continue; // a stage prop: scripts never find it
+        }
         if (predicate(object)) {
             candidates.push_back(std::make_pair(object, object->getSquareDistanceTo(origin)));
         }
@@ -2425,6 +2428,9 @@ static bool matchesPerception(const Creature &creature, const Object *target,
 }
 
 bool Area::matchesCriterias(const Creature &creature, const SearchCriteriaList &criterias, std::shared_ptr<Object> target) const {
+    if (creature.isCameo()) {
+        return false; // a stage prop: no script search finds it
+    }
     if (target && target->type() != ObjectType::Creature) {
         // Reputation and Perception checks need a creature to look from
         return false;
@@ -2559,6 +2565,9 @@ void Area::updatePerceptionPair(
 
     if (!observer || !target || observer == target || observer->isDead()) {
         return;
+    }
+    if (observer->isCameo() || target->isCameo()) {
+        return; // a stage prop neither sees nor is seen
     }
 
     float distance2 = observer->getSquareDistanceTo(*target);

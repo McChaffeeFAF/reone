@@ -36,6 +36,7 @@
 #include "reone/resource/dialog.h"
 #include "reone/game/coopprogress.h"
 #include "reone/game/autolevel.h"
+#include "reone/game/cameo.h"
 #include "reone/game/coopcast.h"
 #include "reone/game/coopstandin.h"
 #include "reone/resource/2da.h"
@@ -5667,6 +5668,74 @@ TEST_F(CoopCastSessionTest, the_endar_spire_has_john_shepard_and_the_wire_names_
         }
     }
     EXPECT_TRUE(sent);
+}
+
+TEST_F(CoopCastSessionTest, a_shepard_cameo_goes_to_guests_as_an_ownerless_stand_in_and_cannot_be_targeted) {
+    enterModule("tar_m02af");
+    auto &twoDas = _engine.resourceModule().twoDas();
+    const std::vector<std::string> columns = {"name", "description", "hitdie", "skillpointbase", "str", "dex", "con", "int", "wis", "cha",
+                                              "skillstable", "savingthrowtable", "attackbonustable", "featstable", "featgain", "spellgaintable", "forcedie", "spellcaster"};
+    std::vector<std::vector<std::string>> classRows(9, {"1", "2", "10", "2", "16", "14", "14", "10", "12", "10", "sol", "save", "attack", "sol", "", "", "0", "0"});
+    ON_CALL(twoDas, get("classes")).WillByDefault(Return(standInTable(columns, classRows)));
+    ON_CALL(twoDas, get("skills")).WillByDefault(Return(standInTable({"label", "sol_class", "sol_reco"}, {{"computeruse", "0", ""}})));
+    ON_CALL(twoDas, get("save")).WillByDefault(Return(standInTable({"level", "fortsave", "refsave", "willsave"}, {{"1", "0", "0", "0"}})));
+    ON_CALL(twoDas, get("attack")).WillByDefault(Return(standInTable({"bab"}, {{"0"}})));
+    auto classes = std::make_shared<Classes>(_engine.resourceModule().strings(), twoDas);
+    ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([classes](ClassType type) { return classes->get(type); }));
+    join();
+    tick();
+    _client.inbox.clear();
+    _game->setCoopSession(_session); // the director finds the session through the game
+    _game->cameos().lenient = true;
+    _game->cameos().update(*_game);
+    tick();
+    uint32_t cameoId = 0;
+    for (const auto &object : _game->module()->area()->getObjectsByType(ObjectType::Creature)) {
+        if (std::static_pointer_cast<Creature>(object)->isCameo()) {
+            cameoId = object->id();
+        }
+    }
+    ASSERT_NE(0u, cameoId);
+    EXPECT_TRUE(_session->isStandIn(cameoId)) << "the host's targeting and bench rules treat him as a stand-in";
+    EXPECT_NE(cameoId, standInId()) << "no guest owns him";
+    bool sent = false;
+    for (const auto &snapshot : _client.take<net::Snapshot>(net::MessageType::Snapshot)) {
+        for (const auto &record : snapshot.entities) {
+            if (record.state.id == cameoId && !record.state.resref.empty()) {
+                sent = true;
+                EXPECT_NE(std::string::npos, record.state.resref.find(std::string(":") + kCoopCameoTemplate)) << record.state.resref;
+                EXPECT_EQ(std::string(kCameoTag), record.state.tag);
+                EXPECT_TRUE(record.state.look.playerName.empty()) << "no name tag: nobody plays him";
+            }
+        }
+    }
+    EXPECT_TRUE(sent);
+    // Gone: the wire forgets him too.
+    _engine.options().game.cameos = false;
+    _game->cameos().update(*_game);
+    EXPECT_FALSE(_session->isStandIn(cameoId));
+    _game->setCoopSession(nullptr);
+}
+
+TEST_F(CoopCastSessionTest, the_cameo_yields_where_a_guest_plays_john_shepard) {
+    enterModule("end_m01aa");
+    auto &twoDas = _engine.resourceModule().twoDas();
+    const std::vector<std::string> columns = {"name", "description", "hitdie", "skillpointbase", "str", "dex", "con", "int", "wis", "cha",
+                                              "skillstable", "savingthrowtable", "attackbonustable", "featstable", "featgain", "spellgaintable", "forcedie", "spellcaster"};
+    std::vector<std::vector<std::string>> classRows(9, {"1", "2", "10", "2", "16", "14", "14", "10", "12", "10", "sol", "save", "attack", "sol", "", "", "0", "0"});
+    ON_CALL(twoDas, get("classes")).WillByDefault(Return(standInTable(columns, classRows)));
+    ON_CALL(twoDas, get("skills")).WillByDefault(Return(standInTable({"label", "sol_class", "sol_reco"}, {{"computeruse", "0", ""}})));
+    ON_CALL(twoDas, get("save")).WillByDefault(Return(standInTable({"level", "fortsave", "refsave", "willsave"}, {{"1", "0", "0", "0"}})));
+    ON_CALL(twoDas, get("attack")).WillByDefault(Return(standInTable({"bab"}, {{"0"}})));
+    auto classes = std::make_shared<Classes>(_engine.resourceModule().strings(), twoDas);
+    ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([classes](ClassType type) { return classes->get(type); }));
+    EXPECT_FALSE(_session->hostGuestPlaysShepard("end_m01aa")) << "nobody has joined";
+    join();
+    tick();
+    ASSERT_EQ("generic", cast().at("kind").as_string());
+    EXPECT_TRUE(_session->hostGuestPlaysShepard("end_m01aa"));
+    EXPECT_TRUE(_session->hostGuestPlaysShepard("END_M01AA")) << "whatever the case";
+    EXPECT_FALSE(_session->hostGuestPlaysShepard("tar_m02af")) << "another module";
 }
 
 TEST_F(CoopCastSessionTest, auto_level_up_levels_party_companions_but_not_the_player_character) {

@@ -1184,7 +1184,7 @@ static Variable GetFirstObjectInArea(const std::vector<Variable> &args, const Ro
     SmallVector<uint32_t, 16> foundObjects;
     for (auto it = oArea->objects().rbegin(), end = oArea->objects().rend(); it != end; ++it) {
         const std::shared_ptr<Object> &object = *it;
-        if (!matchesObjectFilter(*object, nObjectFilter)) {
+        if (!matchesObjectFilter(*object, nObjectFilter) || isCameoObject(*object)) {
             continue;
         }
         foundObjects.push_back(object->id());
@@ -1719,6 +1719,9 @@ GetFirstObjectInShape(const std::vector<Variable> &args, const RoutineContext &c
     std::vector<std::pair<float, uint32_t>> ordered;
     ordered.reserve(area->objects().size());
     for (const std::shared_ptr<Object> &object : area->objects()) {
+        if (isCameoObject(*object)) {
+            continue;
+        }
         ordered.emplace_back(object->position().x, object->id());
     }
     std::sort(ordered.begin(), ordered.end());
@@ -2529,7 +2532,7 @@ static std::vector<std::shared_ptr<Creature>> collectFactionMembers(Faction fact
     }
     for (const auto &object : area->objects()) {
         auto creature = dyn_cast<Creature>(object);
-        if (!creature || creature->faction() != faction) {
+        if (!creature || creature->isCameo() || creature->faction() != faction) {
             continue;
         }
         if (pcOnly && creature != ctx.game.party().player() && !ctx.game.party().isMember(*creature)) {
