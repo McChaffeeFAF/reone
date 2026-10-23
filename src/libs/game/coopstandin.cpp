@@ -177,14 +177,21 @@ std::string CoopSession::hostStandInPause() const {
     if (_hostDefeated) {
         return "defeat";
     }
+    // The host's own screens (inventory, equipment, character, map, journal,
+    // containers, stores, benches, saving) are personal: nobody else is held.
+    bool personal = coopPersonalConversation(_game);
     switch (_game._screen) {
     case Game::Screen::InGame:
     case Game::Screen::InGameMenu:
     case Game::Screen::Container:
     case Game::Screen::Store:
     case Game::Screen::Upgrade:
+    case Game::Screen::SaveLoad:
         break;
     case Game::Screen::Conversation:
+        if (personal) {
+            break; // a workbench's own talk before its screen
+        }
         return "conversation";
     default:
         return "screen";
@@ -193,7 +200,7 @@ std::string CoopSession::hostStandInPause() const {
     if (!leader || leader->isDead()) {
         return "no_leader";
     }
-    if (leader->isInConversation()) {
+    if (leader->isInConversation() && !personal) {
         return "conversation";
     }
     if (!leader->isCommandable()) {
@@ -301,18 +308,25 @@ std::shared_ptr<Creature> CoopSession::hostSpawnStandIn(HostClient &client, cons
         warn(std::string("Co-op: cannot build a stand-in: ") + e.what());
         return nullptr;
     }
-    bool placed = false;
+    // Back after a scene or a save: where it stood, while that spot still
+    // joins the solo character; else beside the solo character.
+    bool returned = hostPlaceAtAwaySpot(client, *standIn, source);
+    bool placed = returned;
     for (const auto &offset : coopStandInOffsets(source.getFacing(), index)) {
+        if (placed) {
+            break;
+        }
         standIn->setPosition(source.position() + glm::vec3(offset, 0.0f));
         if (area.landObject(*standIn)) {
             placed = true;
-            break;
         }
     }
     if (!placed) {
         standIn->setPosition(source.position());
     }
-    standIn->setFacing(source.getFacing());
+    if (!returned) {
+        standIn->setFacing(source.getFacing());
+    }
     area.add(standIn);
     if (client.standInHp > 0) {
         // Back after a conversation or a save in the same module visit: the
@@ -346,6 +360,11 @@ void CoopSession::hostDespawnStandIn(HostClient &client, bool remember) {
         return;
     }
     client.standInHp = remember && !creature->isDead() ? creature->currentHitPoints() : 0;
+    if (remember) {
+        hostRememberAwaySpot(client, *creature);
+    } else {
+        client.away = HostClient::AwaySpot();
+    }
     creature->clearAllActions();
     module->area()->destroyObject(*creature);
     flushDestroyedObjects(*module->area());

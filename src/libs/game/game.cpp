@@ -3426,6 +3426,13 @@ int Game::scaleDamageForDifficulty(
     return applyMinHP1(_services.game.difficultyOptions, scaled, target.currentHitPoints());
 }
 
+std::shared_ptr<Object> Game::conversationOwner() const {
+    if (_screen != Screen::Conversation || !_conversation) {
+        return nullptr;
+    }
+    return _conversation->inspectionState().owner;
+}
+
 void Game::setAutoCombat(Creature &creature, bool on) {
     creature.setAutoCombat(on);
     if (on) {
@@ -6386,6 +6393,11 @@ void Game::startDialog(const std::shared_ptr<Object> &owner, const std::string &
     if (admission && !_globalFade.isCurrentDialog(admission)) {
         return;
     }
+    if (_coop && _coop->holdConversation(owner, resRef, admission)) {
+        // Co-op host: a module's opening conversation waits for guests still
+        // loading the module; the session starts it when they are in.
+        return;
+    }
     std::shared_ptr<resource::Dialog> dialog;
     try {
         if (_services.resource.gffs.get(resRef, ResType::Dlg)) {
@@ -7104,14 +7116,14 @@ void Game::consoleCamStatus(const ConsoleArgs &args) {
 }
 
 void Game::consoleWarp(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 1, "module");
+    consoleCheckUsage(args, 1, 2, "module [entry waypoint]");
     // Gallery states share an engine process for speed. A warp is their scene
     // boundary, so fixture-only HUD state must not bleed into the next image.
     _captureHUDPresentation = false;
     if (_hud) {
         _hud->clearCapturePresentation();
     }
-    loadModule(std::string(args[1].value()));
+    loadModule(std::string(args[1].value()), args.size() > 2 ? std::string(args[2].value()) : std::string());
 }
 
 void Game::consoleOpenMenu(const ConsoleArgs &args) {

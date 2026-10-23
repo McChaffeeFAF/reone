@@ -964,6 +964,7 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     config.preferredTag = launch.preferredTag;
     config.hostOnlyTransitions = launch.hostOnlyTransitions;
     config.hostOnlyTrading = launch.hostOnlyTrading;
+    config.hostOnlyScenes = launch.hostOnlyScenes;
     config.noPause = launch.noPause;
     config.pauseCooldown = launch.pauseCooldown;
     config.enemyScaling = launch.enemyScaling;

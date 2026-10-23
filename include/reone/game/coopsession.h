@@ -25,6 +25,7 @@
 #include "coopflow.h"
 #include "coopminigame.h"
 #include "dedicated.h"
+#include "globalfade.h"
 #include "coopidmap.h"
 #include "guestbenchscreen.h"
 #include "visualeffectpresenter.h"
@@ -73,6 +74,7 @@ struct CoopConfig {
     // Host options (CO-OP_DESIGN.md)
     bool hostOnlyTransitions {false}; // only the host's exit moves the party
     bool hostOnlyTrading {false};     // Story Mode: only the host may open stores
+    bool hostOnlyScenes {true};       // only the host's character starts scripted conversations and cutscenes (both modes)
     bool noPause {false};             // "No pause in co-op"
     float pauseCooldown {0.0f};       // seconds between one player's pauses
     float enemyScaling {1.0f};        // strength of the per-player enemy curve; 0 off
@@ -129,6 +131,7 @@ struct CoopLaunch {
     std::filesystem::path executablePath;
     bool hostOnlyTransitions {false};
     bool hostOnlyTrading {false};
+    bool hostOnlyScenes {true};
     bool noPause {false};
     float pauseCooldown {0.0f};
     float enemyScaling {1.0f};
@@ -201,6 +204,14 @@ public:
     void onVisualEffectBegin(const std::shared_ptr<VisualEffectPresenter::Request> &request);
     /** Host: a projectile left a weapon. */
     void onProjectileFired(const Creature &attacker, const Object &target, bool offhand, bool miss);
+    /**
+     * Host: a conversation is starting (Game::startDialog). Right after a module load, while a
+     * guest is still loading that module, it waits (true: not started now) until every guest
+     * has its first state or kConversationHoldSeconds pass, so nobody misses its first line.
+     */
+    bool holdConversation(const std::shared_ptr<Object> &owner, const std::string &resRef, const GlobalFade::DialogTicket &admission);
+    /** Host: a conversation waits for guests to load (statusJson "heldConversation"). */
+    bool conversationHeld() const { return _heldConversation.active; }
     /** Host: a movie started; clients play the same one from their install. */
     void onMovieStarted(const std::string &name);
     /**
@@ -409,6 +420,12 @@ public:
      * test GetFirstPC fire for it.
      */
     uint32_t scriptActor(uint32_t objectId) const;
+    /**
+     * Host, option hostOnlyScenes: a player's creature (not the host's own) entering or
+     * clicking a trigger whose script starts a conversation or a cutscene does not run it;
+     * the scene starts when the host's character arrives.
+     */
+    bool hostHoldsScene(uint32_t objectId, const std::string &script) const;
     /** Client: the host says this local creature is in combat. */
     bool clientInCombat(uint32_t localId) const;
     /** Host test seam: a guest's credits. */
@@ -438,6 +455,11 @@ public:
     std::shared_ptr<Object> benchHolder() const;
     /** Client: send one of the bench screen's requests. False when no bench is open. */
     bool clientBenchRequest(const BenchRequest &request);
+    /**
+     * Host, Story Mode: a guest's character has this item equipped now, so the host's own
+     * bench leaves it alone (wearer: that player's name). Free Mode benches never share items.
+     */
+    bool hostItemWornByGuest(uint32_t itemId, std::string &wearer) const;
     /** Where this player's guest character file lives. */
     std::filesystem::path guestPath() const;
 
@@ -501,6 +523,7 @@ private:
         std::string preferredTag;
         net::SlotAssign slot;
         uint32_t moduleGeneration {0};
+        uint32_t loadedGeneration {0}; // the module visit this client acknowledged a state of: it has loaded it
         CoopRateLimiter limiter;
         std::deque<net::Command> pending;
         uint32_t violations {0};
@@ -550,6 +573,16 @@ private:
         // this module visit (a conversation, a save), so a respawn keeps wounds.
         uint32_t standIn {0};
         int standInHp {0};
+        // Where this player's character (stand-in or guest) stood when it last went away for
+        // a scene or a save in this module visit, and where the leader stood then: it comes
+        // back there while that spot still joins the leader (docs/guest_scenes.md).
+        struct AwaySpot {
+            bool valid {false};
+            glm::vec3 position {0.0f};
+            float facing {0.0f};
+            glm::vec3 leader {0.0f};
+        };
+        AwaySpot away;
         net::SlotAssign slotSent; // the slot as this client was last told it
         bool slotSentValid {false};
         // Completeness: the inventory and sheet this client was last sent,
@@ -585,6 +618,11 @@ private:
         float previousFacing {0.0f};
         bool interpolate {false};
         bool spawned {false}; // created by the client from its template
+        // The clip: the host tick its time was sent for, whether the local model plays it, and
+        // the tick a late start was last tried (a model that was not ready when it came).
+        uint32_t animTick {0};
+        bool animShown {false};
+        uint32_t animTried {0};
     };
 
     struct ClientProjectile {
@@ -656,6 +694,21 @@ private:
     };
     std::vector<HostVfx> _hostVfx;
     uint32_t _nextVfxHandle {1};
+    // A conversation held at a module load until guests have loaded (holdConversation).
+    struct HeldConversation {
+        bool active {false};
+        bool hadOwner {false};
+        std::weak_ptr<Object> owner;
+        std::string resRef;
+        GlobalFade::DialogTicket admission;
+        std::chrono::steady_clock::time_point since;
+    };
+    HeldConversation _heldConversation;
+    bool _releasingConversation {false};
+    uint64_t _conversationsHeld {0};
+    std::chrono::steady_clock::time_point _moduleChangedAt;
+    bool hostGuestsLoading() const;
+    void hostUpdateHeldConversation();
     // Stand-ins: stand-in id -> the solo character it copies
     std::map<uint32_t, uint32_t> _standInSource;
     std::string _standInPause; // why stand-ins are away now (status); empty when they may be out
@@ -945,6 +998,8 @@ private:
     void hostSendBench(HostClient &client, bool open);
     net::CommandReject hostBenchCommand(HostClient &client, const net::Command &command, bool &handled);
     void clientHandleBench(const net::BenchView &view);
+    /** Story Mode benches: a player other than client (null: the host) wears this item now. */
+    bool hostOtherPlayerWears(const HostClient *client, uint32_t itemId, std::string &wearer) const;
     void hostSendGuestInventory(HostClient &client);
     void hostSendRoster();
     // Guest scenes and factions (coopscene.cpp)
@@ -952,6 +1007,12 @@ private:
     void hostUpdateScenes();
     void hostMoveGuestsWith(const Creature &leader, const glm::vec3 &destination);
     void hostPullAlongSealedGuests(const Creature &leader);
+    /** A player's character goes away for a scene or a save: remember its spot. */
+    void hostRememberAwaySpot(HostClient &client, const Creature &creature);
+    /** Coming back: the remembered spot when still valid and joined to the leader (true), else nothing changes. */
+    bool hostPlaceAtAwaySpot(HostClient &client, Creature &creature, const Creature &leader);
+    /** Players' characters that came back where they stood after a scene or a save, this session. */
+    uint64_t _guestsReturned {0};
     void hostSendReputation();
     void clientApplyReputation();
     bool hostOfferGuest(HostClient &client, const std::shared_ptr<Object> &npc);
@@ -1016,6 +1077,10 @@ private:
     void clientUpdateReconnect();
     void clientSendHello();
     void clientApplyEntity(const net::EntityRecord &record);
+    /** A replica whose clip never reached its model (bound, or loaded, late): start it at the host's time now. */
+    void clientStartMissedAnimations(uint32_t tick);
+    uint32_t _applyingTick {0};
+    uint64_t _lateAnimations {0};
     std::shared_ptr<Object> clientBind(Replica &replica);
     void clientApplyWorld(uint16_t fields, const net::WorldState &world);
     void clientApplyEvent(const net::NetEvent &event);

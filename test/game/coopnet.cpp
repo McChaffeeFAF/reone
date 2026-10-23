@@ -29,6 +29,9 @@
 #include "reone/game/coopreplication.h"
 #include "reone/game/companionbrain.h"
 #include "reone/game/coopsession.h"
+#include "reone/game/gui/conversation.h"
+#include "reone/game/guestbenchscreen.h"
+#include "reone/resource/dialog.h"
 #include "reone/game/coopprogress.h"
 #include "reone/game/coopstandin.h"
 #include "reone/game/game.h"
@@ -4655,4 +4658,463 @@ TEST_F(CoopFreeSessionTest, outside_a_scene_and_for_other_creatures_or_short_mov
     _session->onScriptedJump(*_player, _player->position(), _player->position() + glm::vec3(1.0f, 0.0f, 0.0f));
     EXPECT_EQ(0u, _session->guestSceneJumps());
     EXPECT_EQ(where, guest->position());
+}
+
+// Co-op scenes (eval/spec/coop_playtest_1022.md rows 9, 10, 11, 15, 16, 18, 19)
+
+void reone::game::TestGameModule::equipForTest(Creature &creature, int slot, const std::shared_ptr<Item> &item) {
+    creature._equipment[slot] = item;
+    item->setEquipped(true);
+    item->setOwner(creature.id());
+}
+
+namespace {
+
+class ScenesConversation : public Conversation {
+public:
+    ScenesConversation(Game &game, ServicesView &services) :
+        Conversation(game, services) {
+    }
+
+    /** As a running conversation stands for the session: its dialog and owner (no screen work). */
+    void start(const std::shared_ptr<Dialog> &dialog, const std::shared_ptr<Object> &owner) {
+        _dialog = dialog;
+        _owner = owner;
+        _currentEntry = &_dialog->entries[0];
+    }
+
+protected:
+    void setReplyLines(std::vector<std::string>) override {}
+    void setMessage(std::string) override {}
+};
+
+std::shared_ptr<Dialog> oneEntryDialog(const std::string &resRef) {
+    auto dialog = std::make_shared<Dialog>();
+    dialog->resRef = resRef;
+    Dialog::EntryReplyLink start;
+    start.index = 0;
+    dialog->startEntries.push_back(start);
+    dialog->entries.resize(1);
+    dialog->replies.resize(1);
+    dialog->entries[0].text = "[Throughout the game you will find upgradeable items.]";
+    dialog->entries[0].delay = 100;
+    Dialog::EntryReplyLink reply;
+    reply.index = 0;
+    dialog->entries[0].replies.push_back(reply);
+    dialog->replies[0].text = "[Use the workbench now.]";
+    return dialog;
+}
+
+// The session is the game's for the test's length (creature and trigger code reach it through Game).
+struct SessionOnGame {
+    Game &game;
+    SessionOnGame(Game &game, std::shared_ptr<CoopSession> session) :
+        game(game) {
+        game.setCoopSession(std::move(session));
+    }
+    ~SessionOnGame() { game.setCoopSession(nullptr); }
+};
+
+// ExecuteScript("inner", ...): the literal is pushed just before the call.
+std::shared_ptr<script::ScriptProgram> scriptExecuting(Game &game, const std::string &name, const std::string &inner) {
+    auto program = std::make_shared<script::ScriptProgram>(name);
+    program->add(script::Instruction::newCONSTS(inner));
+    program->add(script::Instruction::newACTION(game.routines().getIndexByName("ExecuteScript"), 1));
+    return program;
+}
+
+} // namespace
+
+// Row 15: a workbench's own talk is the host's personal screen.
+TEST_F(CoopStandInSessionTest, a_workbench_s_own_talk_on_the_host_leaves_the_stand_in_where_it_is_and_free_to_move) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    auto bench = _game->newPlaceable();
+    bench->setTag("Workbench");
+    bench->setUsable(true);
+    bench->setOnUsed("scenes_wb_used");
+    bench->setConversation("scenes_wb_talk");
+    bench->setPosition(glm::vec3(1.0f, 1.0f, 0.0f));
+    _area->add(bench);
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("scenes_wb_used"))
+        .WillRepeatedly(Return(scriptCalling(*_game, "scenes_wb_used", "ShowUpgradeScreen")));
+    join();
+    tick();
+    uint32_t id = standInId();
+    ASSERT_NE(0u, id);
+    auto standIn = _game->getObjectById<Creature>(id);
+    standIn->setPosition(glm::vec3(7.0f, -4.0f, 0.0f)); // walking about the apartment
+    glm::vec3 where = standIn->position();
+
+    ScenesConversation talk(*_game, _engine.services());
+    talk.start(oneEntryDialog("scenes_wb_talk"), bench);
+    TestGameModule::setConversation(*_game, &talk);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    EXPECT_TRUE(coopPersonalConversation(*_game));
+    _client.inbox.clear();
+    tick();
+    tick();
+    EXPECT_EQ(id, standInId()) << "the stand-in is not removed for the host's bench";
+    EXPECT_EQ(where, standIn->position()) << "nor moved";
+    auto status = _session->statusJson().at("standIns").as_object();
+    EXPECT_EQ("", std::string(status.at("pause").as_string()));
+    EXPECT_FALSE(status.at("sharedScene").as_bool());
+    for (const auto &snapshot : _client.take<net::Snapshot>(net::MessageType::Snapshot)) {
+        if (snapshot.worldFields & net::kWorldConversation) {
+            EXPECT_FALSE(snapshot.world.conversation.active) << "the talk stays on the host's screen";
+        }
+        if (snapshot.worldFields & net::kWorldScreen) {
+            EXPECT_EQ(static_cast<uint8_t>(Game::Screen::InGame), snapshot.world.screen);
+        }
+    }
+    // Nor frozen: its player's orders are taken.
+    net::Command move;
+    move.seq = 77;
+    move.type = net::CommandType::MoveTo;
+    move.actor = id;
+    move.point = {6.0f, -3.0f, 0.0f};
+    _client.send(move);
+    _session->pollNetwork();
+    _client.inbox.clear();
+    tick();
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_FALSE(results.empty());
+    EXPECT_TRUE(results.back().accepted) << net::commandRejectName(results.back().reason);
+
+    // A story conversation is a shared scene: the stand-in leaves for it, as before.
+    talk.start(oneEntryDialog("scenes_npc_talk"), _trask);
+    EXPECT_FALSE(coopPersonalConversation(*_game));
+    tick();
+    EXPECT_EQ(0u, standInId());
+    EXPECT_EQ("conversation", std::string(_session->statusJson().at("standIns").as_object().at("pause").as_string()));
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    TestGameModule::setConversation(*_game, nullptr);
+}
+
+// Rows 15 and 16, Free Mode: a guest's bench stays open while the host talks at the same bench and upgrades.
+TEST_F(CoopFreeSessionTest, a_guest_at_a_bench_stays_while_the_host_uses_the_same_bench) {
+    auto bench = _game->newPlaceable();
+    bench->setTag("Workbench");
+    bench->setUsable(true);
+    bench->setOnUsed("scenes_free_wb");
+    bench->setConversation("scenes_free_wb_talk");
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("scenes_free_wb"))
+        .WillRepeatedly(Return(scriptCalling(*_game, "scenes_free_wb", "ShowUpgradeScreen")));
+    join(sampleGuest());
+    tick();
+    uint32_t id = guestId();
+    auto guest = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(guest);
+    bench->setPosition(guest->position());
+    _area->add(bench);
+    auto ticks = [this]() {
+        tick();
+        tick();
+        tick();
+    };
+    ASSERT_EQ(net::CommandReject::None, guestCommand(*_session, _client, id, net::CommandType::UseObject, bench->id(), 0, "", ticks));
+    std::vector<net::BenchView> views;
+    for (int i = 0; i < 5 && views.empty(); ++i) {
+        guest->update(0.1f);
+        tick();
+        views = _client.take<net::BenchView>(net::MessageType::BenchView);
+    }
+    ASSERT_FALSE(views.empty());
+    ASSERT_TRUE(views.back().open);
+
+    // The host uses the same bench: its tutorial talk, then its own upgrade screen.
+    ScenesConversation talk(*_game, _engine.services());
+    talk.start(oneEntryDialog("scenes_free_wb_talk"), bench);
+    TestGameModule::setConversation(*_game, &talk);
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    _client.inbox.clear();
+    for (int i = 0; i < 4; ++i) {
+        tick();
+    }
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Upgrade));
+    for (int i = 0; i < 4; ++i) {
+        tick();
+    }
+    EXPECT_EQ(id, guestId()) << "the guest's character stays in the world";
+    for (const auto &view : _client.take<net::BenchView>(net::MessageType::BenchView)) {
+        EXPECT_TRUE(view.open) << "nothing closes the guest's own bench";
+    }
+    std::string wearer;
+    for (const auto &[slot, item] : guest->equipment()) {
+        if (item) {
+            EXPECT_FALSE(_session->hostItemWornByGuest(item->id(), wearer)) << "Free Mode: the host's bench never shares a guest's items";
+        }
+    }
+    EXPECT_EQ(net::CommandReject::None, guestCommand(*_session, _client, id, net::CommandType::BenchClose, bench->id(), 0, "", ticks));
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    TestGameModule::setConversation(*_game, nullptr);
+}
+
+// Row 16, Story Mode: the inventory is shared, what another player wears is not.
+TEST_F(CoopStandInSessionTest, a_story_mode_bench_refuses_an_item_another_player_has_equipped) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    auto bench = _game->newPlaceable();
+    bench->setTag("workbench");
+    bench->setUsable(true);
+    bench->setOnUsed("scenes_story_wb");
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("scenes_story_wb"))
+        .WillRepeatedly(Return(scriptCalling(*_game, "scenes_story_wb", "ShowUpgradeScreen")));
+    auto hostsBlaster = _game->newItem();
+    TestGameModule::equipForTest(*_player, InventorySlots::rightWeapon, hostsBlaster);
+    join();
+    tick();
+    uint32_t id = standInId();
+    auto standIn = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(standIn);
+    bench->setPosition(standIn->position());
+    _area->add(bench);
+    auto run = [&](net::CommandType type, int32_t param, const std::string &item) {
+        return guestCommand(*_session, _client, id, type, bench->id(), param, item, [this]() {
+            tick();
+            tick();
+            tick();
+        });
+    };
+    ASSERT_EQ(net::CommandReject::None, run(net::CommandType::UseObject, 0, ""));
+    for (int i = 0; i < 5; ++i) {
+        standIn->update(0.1f);
+        tick();
+    }
+    EXPECT_EQ(net::CommandReject::ItemEquippedByPlayer, run(net::CommandType::BenchUpgrade, static_cast<int32_t>(hostsBlaster->id()), "5"))
+        << "the host is holding that blaster";
+    EXPECT_EQ(net::CommandReject::ItemEquippedByPlayer, run(net::CommandType::BenchRemove, static_cast<int32_t>(hostsBlaster->id()), "0"));
+    EXPECT_EQ("Another player has that equipped", GuestBenchScreen::rejectionText(net::CommandReject::ItemEquippedByPlayer));
+    // Something nobody wears is the bench's usual business (here: no such item).
+    EXPECT_EQ(net::CommandReject::ItemUnavailable, run(net::CommandType::BenchUpgrade, 424242, "5"));
+
+    // The host's own bench: a companion a guest plays is that guest's to change.
+    std::string wearer;
+    EXPECT_FALSE(_session->hostItemWornByGuest(hostsBlaster->id(), wearer)) << "the host's own blaster is the host's";
+    auto traskBlaster = _game->newItem();
+    TestGameModule::equipForTest(*_trask, InventorySlots::rightWeapon, traskBlaster);
+    traskJoins();
+    tick();
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_TRUE(_session->hostItemWornByGuest(traskBlaster->id(), wearer));
+    EXPECT_EQ("Guest", wearer);
+}
+
+// Row 9: back where it stood after a conversation, unless the scene moved the party.
+TEST_F(CoopStandInSessionTest, after_a_conversation_the_stand_in_comes_back_where_it_stood) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    join();
+    tick();
+    uint32_t first = standInId();
+    ASSERT_NE(0u, first);
+    _game->getObjectById<Creature>(first)->setPosition(glm::vec3(17.0f, 9.0f, 0.0f)); // 19 m from the host
+    _game->getObjectById<Creature>(first)->setFacing(1.25f);
+
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    tick();
+    ASSERT_EQ(0u, standInId());
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    tick();
+    auto back = _game->getObjectById<Creature>(standInId());
+    ASSERT_TRUE(back);
+    EXPECT_LT(glm::distance(glm::vec2(back->position()), glm::vec2(17.0f, 9.0f)), 1.0f) << "not yanked to the host";
+    EXPECT_FLOAT_EQ(1.25f, back->getFacing());
+    EXPECT_EQ(1u, _session->statusJson().at("standIns").as_object().at("returned").to_number<uint64_t>());
+
+    // A cutscene that moves the party: the stand-in goes with the host's character.
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    tick();
+    _player->setPosition(glm::vec3(60.0f, 40.0f, 0.0f));
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    tick();
+    back = _game->getObjectById<Creature>(standInId());
+    ASSERT_TRUE(back);
+    EXPECT_LT(glm::distance(back->position(), _player->position()), 4.0f);
+}
+
+TEST_F(CoopFreeSessionTest, after_a_conversation_a_guest_comes_back_where_it_stood) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    guest->setPosition(glm::vec3(-12.0f, 30.0f, 0.0f));
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    tick();
+    ASSERT_EQ(0u, guestId());
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    tick();
+    guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_LT(glm::distance(glm::vec2(guest->position()), glm::vec2(-12.0f, 30.0f)), 1.0f);
+}
+
+// Row 18: auto-combat on a player's character acts only in a fight.
+TEST_F(CoopStandInSessionTest, auto_combat_on_a_player_s_character_does_nothing_out_of_combat_and_shows_on_its_hud) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    SessionOnGame on(*_game, _session);
+    join();
+    tick();
+    uint32_t id = standInId();
+    auto standIn = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(standIn);
+    ASSERT_TRUE(_session->isPlayerControlled(id));
+    standIn->setOnEndRound("scenes_round");
+    // Out of combat the round script is never even looked up.
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("scenes_round")).Times(0);
+    glm::vec3 where = standIn->position();
+    auto ticks = [this]() { tick(); };
+    EXPECT_EQ(net::CommandReject::None, guestCommand(*_session, _client, id, net::CommandType::AutoCombat, 0, 1, "", ticks));
+    ASSERT_TRUE(standIn->autoCombat());
+    for (int i = 0; i < 40; ++i) {
+        standIn->update(0.1f);
+    }
+    EXPECT_TRUE(standIn->actions().empty()) << "no follow, no wandering";
+    EXPECT_EQ(where, standIn->position());
+
+    // The guest's HUD toggle reads the host's word.
+    auto state = CoopReplication::capture(*standIn, "");
+    EXPECT_NE(0, state.flags & net::kFlagAutoCombat);
+    auto copy = _game->newCreature();
+    CoopReplication::apply(*_game, *copy, state, net::kFieldFlags);
+    EXPECT_TRUE(copy->autoCombat());
+    state.flags &= ~net::kFlagAutoCombat;
+    CoopReplication::apply(*_game, *copy, state, net::kFieldFlags);
+    EXPECT_FALSE(copy->autoCombat());
+}
+
+// Row 19: only the host's character starts scripted conversations and cutscenes.
+TEST_F(CoopNetTest, scripts_that_start_a_conversation_or_a_cutscene_are_told_apart) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("scenes_talks"))
+        .WillRepeatedly(Return(scriptCalling(*_game, "scenes_talks", "ActionStartConversation")));
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("scenes_movie"))
+        .WillRepeatedly(Return(scriptCalling(*_game, "scenes_movie", "PlayMovie")));
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("scenes_outer"))
+        .WillRepeatedly(Return(scriptExecuting(*_game, "scenes_outer", "scenes_talks")));
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("scenes_locks"))
+        .WillRepeatedly(Return(scriptCalling(*_game, "scenes_locks", "SetLocked")));
+    EXPECT_TRUE(coopScriptStartsScene(*_game, "scenes_talks"));
+    EXPECT_TRUE(coopScriptStartsScene(*_game, "scenes_movie"));
+    EXPECT_TRUE(coopScriptStartsScene(*_game, "scenes_outer")) << "through ExecuteScript";
+    EXPECT_FALSE(coopScriptStartsScene(*_game, "scenes_locks"));
+    EXPECT_FALSE(coopScriptStartsScene(*_game, "scenes_missing"));
+    EXPECT_FALSE(coopScriptStartsScene(*_game, ""));
+}
+
+TEST_F(CoopStandInSessionTest, a_guest_walking_into_a_conversation_trigger_does_not_start_it_the_host_does) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    SessionOnGame on(*_game, _session);
+    join();
+    tick();
+    uint32_t id = standInId();
+    auto standIn = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(standIn);
+    // k_ptar_carstr_en: Carth talks to whoever GetIsPC says walked in.
+    int fetched = 0;
+    auto program = scriptCalling(*_game, "scenes_carstr", "ActionStartConversation");
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("scenes_carstr")).WillRepeatedly(Invoke([&](const std::string &) {
+        // The first fetch is the scan; the runs that follow find nothing to execute here.
+        return ++fetched == 1 ? program : std::shared_ptr<script::ScriptProgram>();
+    }));
+    ASSERT_TRUE(coopScriptStartsScene(*_game, "scenes_carstr"));
+    ASSERT_EQ(1, fetched);
+    auto trigger = _game->newTrigger();
+    trigger->setTag("tar02_carstr");
+    trigger->setOnEnter("scenes_carstr");
+    trigger->setOnClick("scenes_carstr");
+    _area->add(trigger);
+
+    EXPECT_TRUE(_session->hostHoldsScene(id, "scenes_carstr"));
+    trigger->addTenant(standIn);
+    EXPECT_EQ(1, fetched) << "the guest's stand-in does not run the scene's script";
+    trigger->runClickScript(id);
+    EXPECT_EQ(1, fetched) << "nor by clicking it";
+    EXPECT_FALSE(_session->hostHoldsScene(_player->id(), "scenes_carstr"));
+    trigger->addTenant(_player);
+    EXPECT_EQ(2, fetched) << "the host's character does";
+    EXPECT_FALSE(_session->hostHoldsScene(id, "")) << "no script, nothing to hold";
+    EXPECT_TRUE(_session->statusJson().at("options").as_object().at("hostOnlyScenes").as_bool());
+}
+
+TEST_F(CoopStandInSessionTest, with_host_only_scenes_off_a_guest_starts_trigger_scenes_as_before) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    auto [host, client] = net::createLoopbackPair();
+    _session.reset();
+    _client = RawClient();
+    _client.transport = std::move(client);
+    CoopConfig config;
+    config.role = CoopRole::Host;
+    config.build = "build-A";
+    config.k1 = {true, 1, 2, 3};
+    config.hostOnlyScenes = false;
+    _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
+    _session->pollNetwork();
+    _client.poll();
+    join();
+    tick();
+    uint32_t id = standInId();
+    ASSERT_NE(0u, id);
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("scenes_carstr_off"))
+        .WillRepeatedly(Return(scriptCalling(*_game, "scenes_carstr_off", "ActionStartConversation")));
+    EXPECT_FALSE(_session->hostHoldsScene(id, "scenes_carstr_off"));
+}
+
+// Row 11: a module's opening conversation waits for guests still loading it.
+TEST_F(CoopSessionTest, a_conversation_right_after_a_load_waits_for_a_guest_still_loading) {
+    SessionOnGame on(*_game, _session);
+    _client.autoAck = false; // the guest is still loading: it acknowledges nothing
+    _client.send(hello());
+    exchange();
+    tick();
+    ASSERT_FALSE(moduleGenerations(_client).empty());
+    auto npc = addCreature("carth", glm::vec3(1.0f, 0.0f, 0.0f), Faction::Friendly1);
+    EXPECT_CALL(_engine.resourceModule().gffs(), get("scenes_wake", ResType::Dlg)).Times(0);
+    _game->startDialog(npc, "scenes_wake");
+    EXPECT_TRUE(_session->conversationHeld());
+    EXPECT_EQ(Game::Screen::InGame, _game->currentScreen()) << "not started yet";
+    auto status = _session->statusJson().at("standIns").as_object();
+    EXPECT_EQ("scenes_wake", std::string(status.at("heldConversation").as_string()));
+    tick();
+    tick();
+    EXPECT_TRUE(_session->conversationHeld()) << "still loading";
+    Mock::VerifyAndClearExpectations(&_engine.resourceModule().gffs());
+
+    // The guest's first state arrives: the conversation starts (its file is missing here, so it ends there).
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_FALSE(snapshots.empty());
+    EXPECT_CALL(_engine.resourceModule().gffs(), get("scenes_wake", ResType::Dlg)).Times(1);
+    net::SnapshotAck ack {snapshots.back().generation, snapshots.back().tick};
+    _client.transport->send(_client.connection, net::encode(ack), net::SendMode::Unreliable);
+    tick();
+    tick();
+    EXPECT_FALSE(_session->conversationHeld());
+    EXPECT_EQ(1u, _session->statusJson().at("standIns").as_object().at("conversationsHeld").to_number<uint64_t>());
+
+    // Once everyone has loaded, conversations start at once.
+    EXPECT_CALL(_engine.resourceModule().gffs(), get("scenes_later", ResType::Dlg)).Times(1);
+    _game->startDialog(npc, "scenes_later");
+    EXPECT_FALSE(_session->conversationHeld());
+}
+
+// Row 10: a late-loading guest gets each clip at the host's time now.
+TEST(CoopAnimationTest, a_clip_goes_at_the_host_s_time_while_the_client_has_no_base_and_on_drift_after) {
+    net::EntityState sent;
+    sent.anim = "talk_normal";
+    sent.animTime = 0.0f;
+    sent.animSpeed = 1.0f;
+    sent.animSentTick = 100;
+    net::EntityState now = sent;
+    now.animTime = 2.0f; // 60 ticks later at 30 Hz: where the client will have run it too
+    float dt = 1.0f / 30.0f;
+    EXPECT_FALSE(CoopReplication::animationDue(sent, now, 160, dt, false)) << "a client with a base runs the clip on itself";
+    EXPECT_TRUE(CoopReplication::animationDue(sent, now, 160, dt, true))
+        << "a loading client's full state carries the host's time now, not the time first sent";
+    now.animTime = 0.5f; // the host restarted or slowed it
+    EXPECT_TRUE(CoopReplication::animationDue(sent, now, 160, dt, false));
+    net::EntityState still;
+    EXPECT_FALSE(CoopReplication::animationDue(still, still, 160, dt, true)) << "no clip, nothing to send";
 }

@@ -782,6 +782,9 @@ public:
         return _screen == Screen::Conversation;
     }
 
+    /** The object whose conversation owns the screen now, or null (none running, or its owner is gone). */
+    std::shared_ptr<Object> conversationOwner() const;
+
     std::shared_ptr<movie::IMovie> movie() const {
         return _movie;
     }

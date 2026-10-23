@@ -58,8 +58,6 @@ constexpr size_t kMaxRejoinTokens = 256;
 constexpr size_t kMaxAbsentGuests = 32;
 constexpr size_t kMaxPendingCommands = 32;
 constexpr size_t kMaxResults = 64;
-/** Animation drift, in seconds, past which the host resends the time. */
-constexpr float kAnimResync = 0.25f;
 
 std::string sanitizeName(const std::string &name) {
     std::string result;
@@ -675,6 +673,7 @@ void CoopSession::hostHandleAck(HostClient &client, const SnapshotAck &ack) {
         return; // already dropped from the history: a newer ack has superseded it
     }
     client.ackedTick = ack.tick;
+    client.loadedGeneration = ack.generation; // it holds a state of this module visit: loaded
     ++client.acks;
     // Everything older than the new base is no use as a base any more.
     client.history.erase(client.history.begin(), it);
@@ -856,6 +855,8 @@ void CoopSession::hostDetectModuleChange() {
         return;
     }
     ++_generation;
+    _moduleChangedAt = std::chrono::steady_clock::now();
+    _heldConversation = HeldConversation(); // its owner stayed in the old module
     if (_hostDefeated) {
         // The host chose a load: everyone follows it (the ModuleInfo below).
         _hostDefeated = false;
@@ -871,6 +872,7 @@ void CoopSession::hostDetectModuleChange() {
         // The stand-in and a guest's creature stayed with the old module's objects.
         client.standIn = 0;
         client.standInHp = 0;
+        client.away = HostClient::AwaySpot(); // spots of the old module mean nothing here
         client.guestId = 0;
         client.storeOpen = 0;
         client.benchOpen = 0;
@@ -1357,6 +1359,7 @@ void CoopSession::beforeTick() {
     if (!isHost()) {
         return;
     }
+    hostUpdateHeldConversation();
     uint64_t tick = _game.tickCount();
     for (auto &[connection, client] : _clients) {
         while (!client.pending.empty()) {
@@ -1538,7 +1541,13 @@ WorldState CoopSession::hostCaptureWorld() const {
         world.movieName = _hostMovieName;
     }
     world.cameraType = static_cast<uint8_t>(_game._cameraType);
-    if (_game._screen == Game::Screen::Conversation && _game._conversation) {
+    bool personal = coopPersonalConversation(_game);
+    if (personal) {
+        // A workbench's own talk stays on the host's screen: the others play on.
+        world.screen = static_cast<uint8_t>(Game::Screen::InGame);
+        world.cameraType = static_cast<uint8_t>(CameraType::ThirdPerson);
+    }
+    if (!personal && _game._screen == Game::Screen::Conversation && _game._conversation) {
         auto state = _game._conversation->inspectionState();
         if (state.dialog) {
             auto &conversation = world.conversation;
@@ -1742,6 +1751,12 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
         next.world = world;
     }
     float dt = _game.tickSeconds();
+    // Until the client acknowledges a state of this module visit (it is still
+    // loading, or has just joined) every send is a full one: each creature's
+    // clip goes with the host's time into it now, so the state the client
+    // finally decodes starts the animation where the host is (late load,
+    // late join), not where it was when first sent.
+    bool fullNext = client.ackedTick == 0;
     for (const auto &[id, current] : entities) {
         const EntityState *previous = nullptr;
         if (latest) {
@@ -1757,10 +1772,7 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
         }
         EntityState state = *previous;
         uint16_t mask = diffEntity(state, current);
-        // The client advances animation time on its own; resend it only
-        // when the host's clip has drifted from where the client will be.
-        float expected = state.animTime + static_cast<float>(tick - state.animSentTick) * dt * state.animSpeed;
-        if (!(mask & kFieldAnim) && !current.anim.empty() && std::fabs(current.animTime - expected) > kAnimResync) {
+        if (!(mask & kFieldAnim) && CoopReplication::animationDue(state, current, tick, dt, fullNext)) {
             mask |= kFieldAnim;
         }
         if (mask) {
@@ -2429,6 +2441,7 @@ void CoopSession::clientApplyRecon(const std::shared_ptr<const Recon> &recon) {
     bool first = !_applied;
     // Apply what differs from what the world shows: a snapshot skipped by
     // the jitter buffer or lost on the way costs nothing but smoothness.
+    _applyingTick = recon->tick;
     for (const auto &[id, state] : recon->entities) {
         const EntityState *was = nullptr;
         if (_applied) {
@@ -2458,6 +2471,7 @@ void CoopSession::clientApplyRecon(const std::shared_ptr<const Recon> &recon) {
     if (worldFields) {
         clientApplyWorld(worldFields, recon->world);
     }
+    clientStartMissedAnimations(recon->tick);
     _applied = recon;
     _appliedTick = recon->tick;
     ++_snapshotsApplied;
@@ -2600,6 +2614,11 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
         return;
     }
     mergeEntity(replica.state, record.state, record.fields);
+    if (record.fields & kFieldAnim) {
+        // A new clip or time: the model has to show it again.
+        replica.animTick = _applyingTick;
+        replica.animShown = false;
+    }
     std::shared_ptr<Object> object = replica.localId ? _game.getObjectById(replica.localId) : nullptr;
     if (!object) {
         replica.localId = 0;
@@ -2630,6 +2649,38 @@ void CoopSession::clientApplyEntity(const EntityRecord &record) {
     if ((record.fields & kFieldPosition) && object->type() == ObjectType::Creature) {
         if (auto module = _game.module(); module && module->area()) {
             module->area()->determineObjectRoom(*object);
+        }
+    }
+}
+
+void CoopSession::clientStartMissedAnimations(uint32_t tick) {
+    // A creature bound before its model was ready (a late load or join) took no clip, and the
+    // host resends one only when it changes: start it now at the time the host is into it.
+    float dt = _game.tickSeconds();
+    for (auto &[id, replica] : _replicas) {
+        if (replica.animShown || !replica.localId || replica.state.anim.empty() || replica.animTried == replica.animTick + 1) {
+            continue;
+        }
+        auto object = _game.getObjectById(replica.localId);
+        if (!object || object->type() != ObjectType::Creature || !object->sceneNode()) {
+            continue;
+        }
+        std::string playing;
+        float time = 0.0f;
+        if (CoopReplication::playingAnimation(*object, playing, time)) {
+            replica.animShown = true;
+            continue;
+        }
+        replica.animTried = replica.animTick + 1; // once per clip the host sent
+        EntityState state = replica.state;
+        if (tick > replica.animTick) {
+            state.animTime += static_cast<float>(tick - replica.animTick) * dt * state.animSpeed;
+        }
+        CoopReplication::apply(_game, *object, state, kFieldAnim);
+        replica.animShown = CoopReplication::playingAnimation(*object, playing, time);
+        if (replica.animShown) {
+            ++_lateAnimations;
+            debug("Co-op: " + replica.state.tag + " starts " + state.anim + " late, at " + std::to_string(state.animTime) + " s");
         }
     }
 }
@@ -3214,6 +3265,9 @@ json::object CoopSession::statusJson() const {
             standIns["pause"] = _standInPause;
             standIns["sceneJumps"] = _guestSceneJumps;
             standIns["pulledAlong"] = _guestsPulledAlong;
+            standIns["returned"] = _guestsReturned;
+            standIns["heldConversation"] = _heldConversation.active ? boost::json::value(_heldConversation.resRef) : boost::json::value(nullptr);
+            standIns["conversationsHeld"] = _conversationsHeld;
             standIns["sharedScene"] = hostSharedScene();
             standIns["rule"] = module ? coopStandInRuleName(coopStandInRule(module->name())) : "play";
             standIns["soloMode"] = _game.party().isSoloMode();
@@ -3229,6 +3283,7 @@ json::object CoopSession::statusJson() const {
         json::object options;
         options["hostOnlyTransitions"] = _config.hostOnlyTransitions;
         options["hostOnlyTrading"] = _config.hostOnlyTrading;
+        options["hostOnlyScenes"] = _config.hostOnlyScenes;
         options["noPause"] = _config.noPause;
         options["pauseCooldown"] = _config.pauseCooldown;
         options["enemyScaling"] = _config.enemyScaling;
@@ -3406,6 +3461,7 @@ json::object CoopSession::statusJson() const {
         }
         root["snapshotsApplied"] = _snapshotsApplied;
         root["snapshotsDropped"] = _snapshotsDropped;
+        root["lateAnimations"] = _lateAnimations;
         root["bytesReceived"] = _bytesReceived;
         root["replicas"] = _replicas.size();
         root["bound"] = _ids.size();
@@ -3525,6 +3581,12 @@ json::object CoopSession::dumpJson() const {
                 entry["localArmor"] = equipped(InventorySlots::body);
                 entry["localWeapon"] = equipped(InventorySlots::rightWeapon);
                 entry["localAppearance"] = creature->appearance();
+                std::string clip;
+                float clipTime = 0.0f;
+                if (CoopReplication::playingAnimation(*creature, clip, clipTime)) {
+                    entry["localAnim"] = clip;
+                    entry["localAnimTime"] = clipTime;
+                }
                 // The client's hostility view: what colours the target and
                 // turns a click into an attack (interceptClick), against the
                 // creature this player controls and the local party leader.
