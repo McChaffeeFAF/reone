@@ -61,6 +61,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/action.cpp
     ${TESTS_SOURCE_DIR}/game/charactermenu.cpp
     ${TESTS_SOURCE_DIR}/game/coopnet.cpp
+    ${TESTS_SOURCE_DIR}/game/coopcast.cpp
     ${TESTS_SOURCE_DIR}/game/cooploot.cpp
     ${TESTS_SOURCE_DIR}/game/dedicated.cpp
     ${TESTS_SOURCE_DIR}/game/guestbenchscreen.cpp

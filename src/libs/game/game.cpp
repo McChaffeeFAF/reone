@@ -16,6 +16,8 @@
  */
 
 #include "reone/game/game.h"
+
+#include "reone/game/autolevel.h"
 #include "reone/input/focus.h"
 
 #include "reone/game/coopsession.h"
@@ -1354,6 +1356,12 @@ void Game::tick(float dt) {
     }
     processAutosaveOnEnter();
     processCheckpointOnEnter();
+    // Options > Gameplay > Auto Level Up, single player only: companions take
+    // their pending levels by themselves with the Recommended picks.
+    if (!_coop && _module && _screen == Screen::InGame && _tickCount % 30 == 0 &&
+        _userSettings.getBool(kAutoLevelUpSetting, false)) {
+        autoLevelPartyCompanions(*this);
+    }
 
     if (_screen == Screen::PazaakBoard && _pazaakSession) {
         static constexpr float kPazaakOpponentEventDelay = 0.45f;

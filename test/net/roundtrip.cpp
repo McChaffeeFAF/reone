@@ -1073,7 +1073,8 @@ TEST(NetCoverage, a_look_with_too_many_slots_or_bad_values_is_rejected) {
 
 TEST(NetCoverage, protocol_11_carries_control_scenes_and_presence_without_colliding) {
     // Guest control, co-op scenes and presence were each protocol 10 on their own branches.
-    EXPECT_EQ(11, kProtocolVersion);
+    // 12 adds a stand-in template to the template field (eval/spec/companion_standins.md), no new ids.
+    EXPECT_EQ(12, kProtocolVersion);
 
     // Entity fields: one bit each, all inside the mask, the mask exactly the fields.
     const uint16_t fields[] = {kFieldIdentity, kFieldPosition, kFieldFacing, kFieldAnim, kFieldVitals, kFieldWeapons, kFieldOpenLock,

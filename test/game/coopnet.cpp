@@ -35,7 +35,10 @@
 #include "reone/game/guestbenchscreen.h"
 #include "reone/resource/dialog.h"
 #include "reone/game/coopprogress.h"
+#include "reone/game/coopcast.h"
 #include "reone/game/coopstandin.h"
+#include "reone/resource/2da.h"
+#include "reone/resource/gff.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -1555,7 +1558,7 @@ TEST(CoopStandIn, the_template_field_round_trips_and_refuses_junk) {
     EXPECT_EQ(91, appearance);
     EXPECT_EQ(1, gender);
     EXPECT_EQ(7u, source);
-    for (const char *junk : {"@standin:", "@standin:1:2", "@standin:1:2:3:4", "@standin:-1:0:3", "@standin:1:9:3",
+    for (const char *junk : {"@standin:", "@standin:1:2", "@standin:1:2:3:4:5", "@standin:1:2:3:T", "@standin:-1:0:3", "@standin:1:9:3",
                              "@standin:1:0:0", "@standin:x:0:3", "@appearance:4", "p_carth"}) {
         EXPECT_FALSE(parseCoopStandInResRef(junk, appearance, gender, source)) << junk;
     }
@@ -5432,4 +5435,235 @@ TEST(CoopAnimationTest, a_clip_goes_at_the_host_s_time_while_the_client_has_no_b
     EXPECT_TRUE(CoopReplication::animationDue(sent, now, 160, dt, false));
     net::EntityState still;
     EXPECT_FALSE(CoopReplication::animationDue(still, still, 160, dt, true)) << "no clip, nothing to send";
+}
+
+// Better stand-ins (eval/spec/companion_standins.md): a copy of a companion
+// who fits, else John Shepard, and the copy rules.
+
+namespace {
+
+std::shared_ptr<resource::TwoDA> standInTable(const std::vector<std::string> &columns, const std::vector<std::vector<std::string>> &rows) {
+    resource::TwoDA::Builder builder;
+    builder.columns(columns);
+    for (const auto &row : rows) {
+        builder.row(row);
+    }
+    return std::shared_ptr<resource::TwoDA>(builder.build());
+}
+
+std::shared_ptr<resource::Gff> missionTemplate() {
+    using resource::Gff;
+    auto pistol = Gff::Builder().type(16).field(Gff::Field::newResRef("EquippedRes", "g_w_blstrpstl001")).build();
+    auto blade = Gff::Builder().type(0).field(Gff::Field::newResRef("InventoryRes", "g_w_vbroshort08")).build();
+    auto scoundrel = Gff::Builder().type(2).field(Gff::Field::newInt("Class", 2)).field(Gff::Field::newShort("ClassLevel", 3)).build();
+    return Gff::Builder()
+        .field(Gff::Field::newCExoLocString("FirstName", -1, "Mission"))
+        .field(Gff::Field::newCExoString("Tag", "Mission"))
+        .field(Gff::Field::newWord("Appearance_Type", 10))
+        .field(Gff::Field::newByte("Gender", 1))
+        .field(Gff::Field::newWord("PortraitId", 35))
+        .field(Gff::Field::newResRef("Conversation", "k_hmis_dialog"))
+        .field(Gff::Field::newResRef("ScriptHeartbeat", "k_hen_heartbt01"))
+        .field(Gff::Field::newResRef("ScriptSpawn", "k_hen_spawn01"))
+        .field(Gff::Field::newByte("Plot", 1))
+        .field(Gff::Field::newShort("HitPoints", 18))
+        .field(Gff::Field::newShort("MaxHitPoints", 21))
+        .field(Gff::Field::newShort("CurrentHitPoints", 21))
+        .field(Gff::Field::newList("ClassList", {scoundrel}))
+        .field(Gff::Field::newList("Equip_ItemList", {pistol}))
+        .field(Gff::Field::newList("ItemList", {blade}))
+        .build();
+}
+
+std::shared_ptr<resource::Gff> itemTemplate(int baseItem, const std::string &tag) {
+    using resource::Gff;
+    return Gff::Builder()
+        .field(Gff::Field::newInt("BaseItem", baseItem))
+        .field(Gff::Field::newCExoString("Tag", tag))
+        .field(Gff::Field::newResRef("TemplateResRef", tag))
+        .field(Gff::Field::newByte("Dropable", 1))
+        .build();
+}
+
+} // namespace
+
+class CoopCastSessionTest : public CoopStandInSessionTest {
+protected:
+    void SetUp() override {
+        CoopStandInSessionTest::SetUp();
+        auto &gffs = _engine.resourceModule().gffs();
+        ON_CALL(gffs, get(_, _)).WillByDefault(Return(std::shared_ptr<resource::Gff>()));
+        ON_CALL(gffs, get("p_mission", resource::ResType::Utc)).WillByDefault(Return(missionTemplate()));
+        ON_CALL(gffs, get("g_w_blstrpstl001", resource::ResType::Uti)).WillByDefault(Return(itemTemplate(12, "g_w_blstrpstl001")));
+        ON_CALL(gffs, get("g_w_vbroshort08", resource::ResType::Uti)).WillByDefault(Return(itemTemplate(5, "g_w_vbroshort08")));
+        // Blaster pistols and vibroblades go in either hand (baseitems.2da equipableslots 0x30).
+        std::vector<std::vector<std::string>> rows(13, std::vector<std::string> {"0"});
+        rows[5] = {"48"};
+        rows[12] = {"48"};
+        auto &twoDas = _engine.resourceModule().twoDas();
+        ON_CALL(twoDas, get("baseitems")).WillByDefault(Return(standInTable({"equipableslots"}, rows)));
+    }
+
+    void enterModule(const std::string &name) {
+        auto ifo = resource::Gff::Builder()
+                       .field(resource::Gff::Field::newCExoLocString("Mod_Name", -1, name))
+                       .field(resource::Gff::Field::newResRef("Mod_Entry_Area", "entryarea"))
+                       .build();
+        TestGameModule::loadModuleInfo(*_game->module(), name, *ifo);
+    }
+
+    boost::json::object cast() const {
+        return _session->statusJson().at("clients").as_array().at(0).as_object().at("cast").as_object();
+    }
+};
+
+TEST_F(CoopCastSessionTest, on_taris_a_guest_with_no_companion_plays_a_copy_of_one_who_fits) {
+    enterModule("tar_m02aa");
+    join();
+    _client.inbox.clear();
+    tick();
+    uint32_t id = standInId();
+    ASSERT_NE(0u, id) << boost::json::serialize(_session->statusJson());
+    auto copy = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(copy);
+    auto status = cast();
+    EXPECT_EQ("copy", status.at("kind").as_string());
+    EXPECT_EQ("Mission", status.at("name").as_string());
+    EXPECT_EQ(6, status.at("npc").to_number<int>());
+    EXPECT_NE(std::string::npos, std::string(status.at("reason").as_string()).find("Taris")) << boost::json::serialize(status);
+
+    // Its own name, the guest's name on the tag; a puppet outside the party with nothing of the story.
+    EXPECT_EQ("Mission", copy->name());
+    EXPECT_EQ(0u, copy->tag().find("coop_standin_"));
+    EXPECT_TRUE(copy->isPuppet());
+    EXPECT_FALSE(_game->party().isMember(*copy));
+    EXPECT_EQ(1, _game->party().getSize());
+    EXPECT_TRUE(copy->conversation().empty()) << "no companion dialogue: no plot globals, no influence";
+    EXPECT_FALSE(copy->plotFlag());
+    EXPECT_EQ(Faction::Player, copy->faction());
+    EXPECT_EQ(10, copy->appearance());
+    bool labelled = false;
+    for (const auto &presence : _session->presences()) {
+        if (presence.object == copy) {
+            labelled = true;
+            EXPECT_EQ("Mission (Guest)", presence.name);
+        }
+    }
+    EXPECT_TRUE(labelled);
+
+    // The template's gear, worn; nothing carried (the vibroblade in its pack never comes).
+    auto pistol = copy->getEquippedItem(InventorySlots::rightWeapon);
+    ASSERT_TRUE(pistol);
+    EXPECT_EQ("g_w_blstrpstl001", pistol->blueprintResRef());
+    EXPECT_FALSE(pistol->isDropable()) << "never loot";
+    EXPECT_TRUE(copy->items().empty());
+    EXPECT_TRUE(_session->isStandInItem(pistol->id()));
+    EXPECT_FALSE(_session->isStandInItem(_player->id()));
+    for (const auto &item : _player->items()) {
+        EXPECT_NE(pistol, item) << "never the party's";
+    }
+
+    // The client builds it from the same template.
+    bool sent = false;
+    for (const auto &snapshot : _client.take<net::Snapshot>(net::MessageType::Snapshot)) {
+        for (const auto &record : snapshot.entities) {
+            if (record.state.id == id && !record.state.resref.empty()) {
+                sent = true;
+                EXPECT_NE(std::string::npos, record.state.resref.find(":p_mission"));
+            }
+        }
+    }
+    EXPECT_TRUE(sent);
+}
+
+TEST_F(CoopCastSessionTest, the_copy_keeps_its_identity_across_a_conversation_and_its_gear_goes_with_it) {
+    enterModule("tar_m02aa");
+    join();
+    tick();
+    uint32_t first = standInId();
+    ASSERT_NE(0u, first);
+    auto pistol = _game->getObjectById<Creature>(first)->getEquippedItem(InventorySlots::rightWeapon);
+    ASSERT_TRUE(pistol);
+    uint32_t pistolId = pistol->id();
+    pistol.reset();
+
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
+    tick();
+    EXPECT_EQ(0u, standInId());
+    EXPECT_FALSE(_game->getObjectById<Item>(pistolId)) << "destroyed with it: nothing to duplicate";
+
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    tick();
+    uint32_t second = standInId();
+    ASSERT_NE(0u, second);
+    EXPECT_EQ("Mission", _game->getObjectById<Creature>(second)->name()) << "the same character comes back";
+    EXPECT_EQ("Mission", cast().at("name").as_string());
+}
+
+TEST_F(CoopCastSessionTest, a_companion_present_in_the_module_is_never_copied) {
+    enterModule("tar_m04aa");
+    addCreature("tar04_mission", glm::vec3(30.0f, 0.0f, 0.0f), Faction::Friendly1);
+    join();
+    tick();
+    auto status = cast();
+    EXPECT_EQ(8, status.at("npc").to_number<int>()) << boost::json::serialize(status) << " (Zaalbar is next)";
+    bool skippedMission = false;
+    for (const auto &entry : status.at("skipped").as_array()) {
+        skippedMission = skippedMission || std::string(entry.as_string()).find("Mission is in this module") == 0;
+    }
+    EXPECT_TRUE(skippedMission);
+    // This test's install has no Zaalbar template: the build falls back, and says so.
+    EXPECT_EQ("clone", status.at("kind").as_string());
+    EXPECT_NE(std::string::npos, std::string(status.at("reason").as_string()).find("build failed"));
+    EXPECT_NE(0u, standInId()) << "the guest still plays";
+}
+
+TEST_F(CoopCastSessionTest, a_free_companion_is_reported_as_the_real_one) {
+    enterModule("tar_m02aa");
+    traskJoins();
+    join();
+    tick();
+    EXPECT_EQ("companion", cast().at("kind").as_string());
+    EXPECT_EQ(0u, standInId());
+}
+
+TEST_F(CoopCastSessionTest, the_endar_spire_has_john_shepard_and_the_wire_names_him) {
+    enterModule("end_m01aa");
+    // A soldier class for him to be (classes.2da row 0).
+    auto &twoDas = _engine.resourceModule().twoDas();
+    const std::vector<std::string> columns = {"name", "description", "hitdie", "skillpointbase", "str", "dex", "con", "int", "wis", "cha",
+                                              "skillstable", "savingthrowtable", "attackbonustable", "featstable", "featgain", "spellgaintable", "forcedie", "spellcaster"};
+    std::vector<std::vector<std::string>> classRows(9, std::vector<std::string>(columns.size()));
+    classRows[0] = {"1", "2", "10", "2", "16", "14", "14", "10", "12", "10", "sol", "save", "attack", "sol", "", "", "0", "0"};
+    ON_CALL(twoDas, get("classes")).WillByDefault(Return(standInTable(columns, classRows)));
+    ON_CALL(twoDas, get("skills")).WillByDefault(Return(standInTable({"label", "sol_class", "sol_reco"}, {{"computeruse", "0", ""}})));
+    ON_CALL(twoDas, get("save")).WillByDefault(Return(standInTable({"level", "fortsave", "refsave", "willsave"}, {{"1", "0", "0", "0"}})));
+    ON_CALL(twoDas, get("attack")).WillByDefault(Return(standInTable({"bab"}, {{"0"}})));
+    auto classes = std::make_shared<Classes>(_engine.resourceModule().strings(), twoDas);
+    ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([classes](ClassType type) { return classes->get(type); }));
+    join();
+    _client.inbox.clear();
+    tick();
+    uint32_t id = standInId();
+    ASSERT_NE(0u, id);
+    auto shepard = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(shepard);
+    auto status = cast();
+    EXPECT_EQ("generic", status.at("kind").as_string()) << boost::json::serialize(status);
+    EXPECT_EQ("Republic soldier", status.at("name").as_string());
+    EXPECT_EQ("John Shepard", shepard->name());
+    EXPECT_EQ(coopShepard().appearance, shepard->appearance());
+    EXPECT_EQ(coopShepard().portrait, shepard->portraitId());
+    EXPECT_TRUE(shepard->isPuppet());
+    EXPECT_FALSE(_game->party().isMember(*shepard));
+    bool sent = false;
+    for (const auto &snapshot : _client.take<net::Snapshot>(net::MessageType::Snapshot)) {
+        for (const auto &record : snapshot.entities) {
+            if (record.state.id == id && !record.state.resref.empty()) {
+                sent = true;
+                EXPECT_NE(std::string::npos, record.state.resref.find(":coop_shepard"));
+            }
+        }
+    }
+    EXPECT_TRUE(sent);
 }

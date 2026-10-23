@@ -31,6 +31,7 @@
 #include "guestbenchscreen.h"
 #include "visualeffectpresenter.h"
 
+#include "reone/game/coopcast.h"
 #include "reone/game/coopchat.h"
 
 namespace reone {
@@ -309,6 +310,8 @@ public:
 
     /** Host: a player's stand-in (design item 12): outside the party, driven by its player. */
     bool isStandIn(uint32_t creatureId) const;
+    /** An item a Story Mode stand-in carries or wears: never the party's, it goes with the stand-in. */
+    bool isStandInItem(uint32_t itemId) const;
 
     /**
      * Host: a module snapshot (a save, or leaving the module) is about to be
@@ -641,6 +644,13 @@ private:
         // Stand-ins this player had earlier in this module visit: a steer or
         // command still naming one (in flight across a respawn) is for the new one.
         std::vector<uint32_t> pastStandIns;
+        // Who this player's stand-in is (coopcast.h), decided once per module
+        // visit, and the template it was built from (empty for a clone).
+        CoopCastChoice cast;
+        std::string castModule;
+        std::string castTemplate;
+        int castLevel {0};
+        std::set<std::string> shepardPlanets; // planets the generic character has greeted this player on
     };
 
     struct Replica {
@@ -745,6 +755,10 @@ private:
     void hostUpdateHeldConversation();
     // Stand-ins: stand-in id -> the solo character it copies
     std::map<uint32_t, uint32_t> _standInSource;
+    // Stand-ins built from a template (a companion copy, a character of the
+    // place): stand-in id -> the template, which the client builds it from too.
+    std::map<uint32_t, std::string> _standInTemplate;
+    std::set<std::string> _clientShepardPlanets; // client: planets the generic character has greeted on here
     std::string _standInPause; // why stand-ins are away now (status); empty when they may be out
     // Guest scenes (coopscene.cpp): the last host tick a shared scene was
     // running, whether one ran on the previous tick, and the counters.
@@ -1011,6 +1025,12 @@ private:
     std::shared_ptr<Creature> hostSpawnStandIn(HostClient &client, const Creature &source, int index);
     void hostDespawnStandIn(HostClient &client, bool remember);
     std::shared_ptr<Object> clientSpawnStandIn(Replica &replica);
+    // Who a stand-in is (coopcast.h): the decision, what it rests on, the build.
+    CoopCastInput hostCastInput(const HostClient &client) const;
+    const CoopCastChoice &hostDecideCast(HostClient &client);
+    std::shared_ptr<Creature> hostBuildCastStandIn(HostClient &client, const CoopCastChoice &cast, std::string &templ);
+    int hostPartyLevel() const;
+    void hostReleaseStandInIds(uint32_t id);
     // Completeness (coopinventory.cpp)
     net::CommandReject hostCompanionCommand(HostClient &client, const net::Command &command, bool &handled);
     void hostSendInventories();
