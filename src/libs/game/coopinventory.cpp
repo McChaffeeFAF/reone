@@ -81,7 +81,7 @@ CommandReject CoopSession::hostCompanionCommand(HostClient &client, const Comman
     if (!actor || !actor->isRuntimeLive() || actor->isDead() || !(guest || party.isMember(*actor)) || !owner) {
         return CommandReject::ActorUnavailable;
     }
-    if (_game.movie() || _game.currentScreen() == Game::Screen::Conversation) {
+    if (_game.movie() || (_game.currentScreen() == Game::Screen::Conversation && !coopPersonalConversation(_game))) {
         return CommandReject::Busy;
     }
     if (command.type == CommandType::Equip) {
@@ -416,6 +416,18 @@ uint32_t CoopSession::scriptActor(uint32_t objectId) const {
     }
     auto pc = _game.party().player();
     return pc ? pc->id() : objectId;
+}
+
+bool CoopSession::hostHoldsScene(uint32_t objectId, const std::string &script) const {
+    // A dedicated host has no character of its own: its story driver starts scenes as before.
+    if (!isHost() || !_config.hostOnlyScenes || _config.dedicated || script.empty() || !isPlayerControlled(objectId)) {
+        return false;
+    }
+    if (!coopScriptStartsScene(_game, script)) {
+        return false;
+    }
+    debug("Co-op: a player's creature walked into " + script + "; its scene waits for the host's character");
+    return true;
 }
 
 bool CoopSession::clientContextAction(const ContextAction &action, const std::shared_ptr<Object> &target) {

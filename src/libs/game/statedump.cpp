@@ -408,6 +408,9 @@ static json::object objectJson(const Object &object,
             result["hostile"] = reputes.getIsEnemy(*leader, creature);
         }
         result["inCombat"] = creature.isInCombat();
+        if (creature.autoCombat()) {
+            result["autoCombat"] = true; // the HUD toggle is lit (a co-op client: the host's word)
+        }
         if (creature.isStealthed()) {
             result["stealth"] = true;
             // The stealth field's shimmer (row 8002) as the presenter holds it.

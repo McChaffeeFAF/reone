@@ -79,7 +79,7 @@ bool validCommandType(uint8_t value) {
 }
 
 bool validCommandReject(uint8_t value) {
-    return value <= static_cast<uint8_t>(CommandReject::StealthInCombat);
+    return value <= static_cast<uint8_t>(CommandReject::ItemEquippedByPlayer);
 }
 
 bool validEventKind(uint8_t value) {
@@ -199,9 +199,7 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
     }
     if (f & kFieldFlags) {
         s.flags = r.u8();
-        if (s.flags > 0x7f) {
-            r.fail();
-        }
+        // Every bit is a flag since protocol 10 (kFlagAutoCombat is bit 7).
     }
     if (f & kFieldTarget) {
         s.attackTarget = r.u32();
@@ -685,6 +683,8 @@ const char *commandRejectName(CommandReject reason) {
         return "stealth_unavailable";
     case CommandReject::StealthInCombat:
         return "stealth_in_combat";
+    case CommandReject::ItemEquippedByPlayer:
+        return "item_equipped_by_player";
     }
     return "unknown";
 }

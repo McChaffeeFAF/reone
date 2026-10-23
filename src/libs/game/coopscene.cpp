@@ -26,6 +26,7 @@
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
+#include "reone/game/object/placeable.h"
 #include "reone/game/party.h"
 #include "reone/game/pathfinder.h"
 #include "reone/game/reputes.h"
@@ -45,18 +46,48 @@ constexpr float kSceneJumpSeconds = 3.0f;
 constexpr float kMinTravelJump = 2.0f;
 /** Ticks between checking the host's reputation table for changes. */
 constexpr uint64_t kReputationCheckTicks = 10;
+/** A conversation starting this soon after a module load waits for guests still loading it, at most this long. */
+constexpr float kConversationHoldSeconds = 10.0f;
+
+/** A leader this far from where it stood when a player's character went away was moved by the scene: the party goes with it. */
+constexpr float kPartyMovedDistance = 4.0f;
+/** A remembered spot the walkmesh moves a character further than this from is no longer the spot. */
+constexpr float kAwaySpotSlack = 1.5f;
+
+/** Can a character standing at from walk to to? Same walkmesh region, and no closed locked door between them when a plan can be made. */
+bool reachable(Area &area, const glm::vec3 &from, const glm::vec3 &to) {
+    auto &pathfinder = area.pathfinder();
+    if (pathfinder.uni.regions.empty()) {
+        return true; // no walkmesh to ask (a test area)
+    }
+    if (!pathExists(pathfinder, from, to)) {
+        return false;
+    }
+    area.refreshPathBarriers();
+    bool slot = std::any_of(pathfinder.paths.begin(), pathfinder.paths.end(), [](const AStarPath &path) { return !path.active; });
+    if (!slot) {
+        return true;
+    }
+    if (auto path = createPath(pathfinder, from, to)) {
+        releasePath(pathfinder, *path);
+        return true;
+    }
+    return false;
+}
 
 } // namespace
 
 bool CoopSession::hostSharedScene() const {
-    if (_game._movie || _game._screen == Game::Screen::Conversation || _game.isConversationActive()) {
+    // A workbench's own talk is the host's personal screen, not a scene.
+    bool personal = coopPersonalConversation(_game);
+    if (_game._movie || (!personal && _game.isConversationActive())) {
         return true;
     }
     if (_game._globalFade.opacity() > 0.0f || _game._globalFade.fading() || _game._globalFade.dialogPending()) {
         return true;
     }
     auto leader = _game.party().getLeader();
-    return leader && (leader->isInConversation() || !leader->isCommandable());
+    return leader && ((leader->isInConversation() && !personal) || !leader->isCommandable());
 }
 
 void CoopSession::hostUpdateScenes() {
@@ -170,6 +201,107 @@ void CoopSession::hostPullAlongSealedGuests(const Creature &leader) {
         ++_guestsPulledAlong;
         info("Co-op: " + client.name + "'s character could not reach the leader after the scene; brought along");
     }
+}
+
+bool CoopSession::hostGuestsLoading() const {
+    return std::any_of(_clients.begin(), _clients.end(), [this](const auto &entry) {
+        const auto &client = entry.second;
+        return client.welcomed && client.moduleGeneration == _generation && client.loadedGeneration != _generation;
+    });
+}
+
+bool CoopSession::holdConversation(const std::shared_ptr<Object> &owner, const std::string &resRef,
+                                   const GlobalFade::DialogTicket &admission) {
+    if (!isHost() || _releasingConversation || !hasHostModule() || !hostGuestsLoading()) {
+        return false;
+    }
+    auto now = std::chrono::steady_clock::now();
+    std::chrono::duration<float> sinceLoad = now - _moduleChangedAt;
+    if (sinceLoad.count() > kConversationHoldSeconds) {
+        return false; // not a module's opening conversation: a slow guest catches up as it can
+    }
+    if (auto placeable = std::dynamic_pointer_cast<Placeable>(owner);
+        placeable && !placeable->getOnUsed().empty() && coopScriptBench(_game, placeable->getOnUsed()) != CoopBench::None) {
+        return false; // a workbench's own talk is nobody else's
+    }
+    bool first = !_heldConversation.active;
+    _heldConversation.active = true;
+    _heldConversation.hadOwner = owner != nullptr;
+    _heldConversation.owner = owner;
+    _heldConversation.resRef = resRef;
+    _heldConversation.admission = admission;
+    if (first) {
+        _heldConversation.since = now;
+        ++_conversationsHeld;
+    }
+    info("Co-op: conversation " + resRef + " waits for players still loading " + _game.module()->name());
+    return true;
+}
+
+void CoopSession::hostUpdateHeldConversation() {
+    if (!_heldConversation.active) {
+        return;
+    }
+    std::chrono::duration<float> waited = std::chrono::steady_clock::now() - _heldConversation.since;
+    bool timedOut = waited.count() >= kConversationHoldSeconds;
+    if (hostGuestsLoading() && !timedOut) {
+        return;
+    }
+    auto held = std::move(_heldConversation);
+    _heldConversation = HeldConversation();
+    auto owner = held.owner.lock();
+    if (held.hadOwner && (!owner || !owner->isRuntimeLive())) {
+        info("Co-op: the held conversation " + held.resRef + " lost its owner; dropped");
+        return;
+    }
+    info("Co-op: conversation " + held.resRef + (timedOut ? " starts: a player is still loading after " : " starts: every player has loaded, after ") +
+         std::to_string(waited.count()) + " s");
+    _releasingConversation = true;
+    _game.startDialog(owner, held.resRef, held.admission);
+    _releasingConversation = false;
+}
+
+void CoopSession::hostRememberAwaySpot(HostClient &client, const Creature &creature) {
+    auto leader = _game.party().getLeader();
+    if (!leader || creature.isDead()) {
+        client.away = HostClient::AwaySpot();
+        return;
+    }
+    client.away.valid = true;
+    client.away.position = creature.position();
+    client.away.facing = creature.getFacing();
+    client.away.leader = leader->position();
+}
+
+bool CoopSession::hostPlaceAtAwaySpot(HostClient &client, Creature &creature, const Creature &leader) {
+    auto away = client.away;
+    client.away = HostClient::AwaySpot();
+    auto module = _game.module();
+    if (!away.valid || !module || !module->area()) {
+        return false;
+    }
+    auto &area = *module->area();
+    if (glm::distance(glm::vec2(leader.position()), glm::vec2(away.leader)) > kPartyMovedDistance) {
+        info("Co-op: the scene moved the party; " + client.name + "'s character comes back beside the leader");
+        return false;
+    }
+    creature.setPosition(away.position);
+    if (!area.landObject(creature) ||
+        glm::distance(glm::vec2(creature.position()), glm::vec2(away.position)) > kAwaySpotSlack) {
+        info("Co-op: " + client.name + "'s spot is no longer walkable; back beside the leader");
+        return false;
+    }
+    glm::vec3 spot = area.findFreeCreaturePosition(creature, creature.position());
+    if (!reachable(area, spot, leader.position())) {
+        info("Co-op: " + client.name + "'s spot is cut off from the leader now; back beside the leader");
+        return false;
+    }
+    creature.setPosition(spot);
+    creature.setFacing(away.facing);
+    ++_guestsReturned;
+    info("Co-op: " + client.name + "'s character comes back where it stood (" + std::to_string(spot.x) + ", " +
+         std::to_string(spot.y) + ")");
+    return true;
 }
 
 void CoopSession::hostSendReputation() {

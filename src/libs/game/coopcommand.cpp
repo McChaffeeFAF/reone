@@ -164,7 +164,8 @@ net::CommandReject validateCoopCommand(
         return CommandReject::NotControlled;
     }
     auto module = game.module();
-    if (!module || !module->area() || game.movie() || !acceptsInput(game.currentScreen())) {
+    // A workbench's own talk on the host is one player's screen, not a scene: the others play on.
+    if (!module || !module->area() || game.movie() || (!acceptsInput(game.currentScreen()) && !coopPersonalConversation(game))) {
         return CommandReject::Busy;
     }
     auto &area = *module->area();
@@ -786,6 +787,65 @@ CoopBench coopScriptBench(Game &game, const std::string &script) {
     }
     cache[key] = bench;
     return bench;
+}
+
+bool coopPersonalConversation(Game &game) {
+    // K1's Taris workbench talks once (a tutorial) before its OnUsed script opens the upgrade
+    // screen: that talk belongs to the player at the bench, like the screen after it.
+    auto placeable = std::dynamic_pointer_cast<Placeable>(game.conversationOwner());
+    return placeable && !placeable->getOnUsed().empty() && coopScriptBench(game, placeable->getOnUsed()) != CoopBench::None;
+}
+
+namespace {
+
+bool scriptStartsScene(Game &game, const std::string &script, int depth) {
+    static std::map<std::string, bool> cache;
+    auto key = boost::to_lower_copy(script);
+    if (key.empty() || depth > 3) {
+        return false;
+    }
+    auto cached = cache.find(key);
+    if (cached != cache.end()) {
+        return cached->second;
+    }
+    cache[key] = false; // a script that executes itself ends here
+    bool scene = false;
+    try {
+        if (auto program = game.services().resource.scripts.get(key)) {
+            auto &routines = game.routines();
+            std::string lastString;
+            for (const auto &instruction : program->instructions()) {
+                if (instruction.type == script::InstructionType::CONSTS) {
+                    lastString = instruction.strValue;
+                    continue;
+                }
+                if (instruction.type != script::InstructionType::ACTION || instruction.routine < 0 ||
+                    instruction.routine >= routines.getNumRoutines()) {
+                    continue;
+                }
+                const auto &name = routines.get(instruction.routine).name();
+                if (name == "ActionStartConversation" || name == "BeginConversation" || name == "PlayMovie") {
+                    scene = true;
+                    break;
+                }
+                // ExecuteScript(sScript, ...): sScript is pushed last, so a literal is the string just before it.
+                if (name == "ExecuteScript" && !lastString.empty() && scriptStartsScene(game, lastString, depth + 1)) {
+                    scene = true;
+                    break;
+                }
+            }
+        }
+    } catch (const std::exception &) {
+        scene = false;
+    }
+    cache[key] = scene;
+    return scene;
+}
+
+} // namespace
+
+bool coopScriptStartsScene(Game &game, const std::string &script) {
+    return scriptStartsScene(game, script, 0);
 }
 
 bool coopScriptChangesStory(Game &game, const std::string &script) {

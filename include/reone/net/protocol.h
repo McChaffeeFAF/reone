@@ -21,7 +21,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 10; // 10: direct steering for a guest's movement keys (Steer, id 130); 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41)
+constexpr uint16_t kProtocolVersion = 11; // 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, reject ItemEquippedByPlayer 42
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -242,7 +242,8 @@ enum EntityFlag : uint8_t {
     // connected client's).
     kFlagPartyMember = 1 << 4,
     kFlagPlayer = 1 << 5,
-    kFlagStealthed = 1 << 6 // in Stealth Mode (eval/spec/stealth.md)
+    kFlagStealthed = 1 << 6, // in Stealth Mode (eval/spec/stealth.md)
+    kFlagAutoCombat = 1 << 7 // auto-combat is on: the player's HUD toggle shows it lit (protocol 10)
 };
 
 /** Replicated state of one object, keyed by the host's object id. */
@@ -487,7 +488,8 @@ enum class CommandReject : uint8_t {
     NotYourMiniGame = 38,       // a minigame command from a player who is not driving it
     MiniGameBusy = 39,          // a minigame is running already, or the host does not allow guest minigames now
     StealthUnavailable = 40,    // no stealth unit equipped, or no points in Stealth (TLK 38062)
-    StealthInCombat = 41        // "You cannot enter stealth mode while in combat." (TLK 1452)
+    StealthInCombat = 41,       // "You cannot enter stealth mode while in combat." (TLK 1452)
+    ItemEquippedByPlayer = 42   // Story Mode bench: another player has that item equipped (protocol 10)
 };
 
 const char *commandRejectName(CommandReject reason);

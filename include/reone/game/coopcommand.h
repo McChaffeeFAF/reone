@@ -63,6 +63,20 @@ enum class CoopBench {
 CoopBench coopScriptBench(Game &game, const std::string &script);
 
 /**
+ * Is the conversation on the screen one player's own, not a shared scene? A workbench's or
+ * lab's talk before its screen (K1's Taris workbench tutorial): its owner is a placeable whose
+ * OnUsed script opens a bench. Other players are neither removed, moved nor held for it.
+ */
+bool coopPersonalConversation(Game &game);
+
+/**
+ * Does this compiled script start a conversation or a cutscene (ActionStartConversation,
+ * BeginConversation, PlayMovie, or ExecuteScript of a literal script that does)? Read from
+ * its ACTION instructions, never run. Cached per script.
+ */
+bool coopScriptStartsScene(Game &game, const std::string &script);
+
+/**
  * Does any node of this dialog open a store, start Pazaak or load a
  * minigame module (a "*mg" module)? Read from the action scripts' compiled
  * code, never run. Cached per dialog.

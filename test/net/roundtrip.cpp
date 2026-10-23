@@ -219,7 +219,7 @@ TEST(NetRoundTrip, snapshot_with_every_field_at_an_extreme) {
     e.state.locked = true;
     e.state.doorState = 3;
     e.state.doorTransition = 2;
-    e.state.flags = 0x7f; // every flag, kFlagStealthed (protocol 9) included
+    e.state.flags = 0xff; // every flag, kFlagStealthed (protocol 9) and kFlagAutoCombat (protocol 10) included
     e.state.attackTarget = UINT32_MAX;
     e.state.faction = kNoFaction;
     s.entities.push_back(e);
@@ -974,4 +974,33 @@ TEST(NetCoverage, protocol_9_carries_factions_and_stealth_without_colliding) {
     ASSERT_EQ(1u, back.entities.size());
     EXPECT_EQ(e.state.flags, back.entities[0].state.flags);
     EXPECT_EQ(3, back.entities[0].state.faction);
+}
+
+TEST(NetCoverage, protocol_10_carries_auto_combat_and_the_bench_refusal) {
+    EXPECT_EQ(10, kProtocolVersion);
+    EXPECT_EQ(1 << 7, static_cast<int>(kFlagAutoCombat));
+    EXPECT_EQ(42, static_cast<int>(CommandReject::ItemEquippedByPlayer));
+    EXPECT_STREQ("item_equipped_by_player", commandRejectName(CommandReject::ItemEquippedByPlayer));
+
+    // Auto-combat on a stealthed creature: every flag bit survives.
+    Snapshot s;
+    s.tick = 5;
+    EntityRecord e;
+    e.fields = kFieldFlags;
+    e.state.id = 7;
+    e.state.flags = kFlagVisible | kFlagStealthed | kFlagAutoCombat;
+    s.entities.push_back(e);
+    Snapshot back;
+    ASSERT_TRUE(decode(encode(s), back));
+    ASSERT_EQ(1u, back.entities.size());
+    EXPECT_EQ(e.state.flags, back.entities[0].state.flags);
+
+    CommandResult refused;
+    refused.seq = 3;
+    refused.reason = CommandReject::ItemEquippedByPlayer;
+    CommandResult out;
+    ASSERT_TRUE(decode(encode(refused), out));
+    EXPECT_EQ(CommandReject::ItemEquippedByPlayer, out.reason);
+    refused.reason = static_cast<CommandReject>(43);
+    EXPECT_FALSE(decode(encode(refused), out)) << "nothing past the last named refusal";
 }

@@ -2845,14 +2845,41 @@ void Creature::updateIdleEngage(float dt) {
 }
 
 void Creature::runAutoCombatRound() {
-    if (companion::usesBrain(_game, *this)) {
-        companion::runCompanionBrainRound(_game, *this);
+    // A player's hand (the host's leader, a co-op player's character) on
+    // auto-combat fights only while there is a fight: out of combat it stays
+    // under its player's control, with no follow and no wandering.
+    bool coopHand = coopPlayerControlled(*this);
+    bool playerHand = coopHand || _game.party().getLeader().get() == this;
+    if (playerHand && !isInCombat() && !seesLiveEnemy()) {
         return;
     }
-    uint32_t previous = _game.autoCombatScriptCaller();
-    _game.setAutoCombatScriptCaller(_id);
-    runEndRoundScript();
-    _game.setAutoCombatScriptCaller(previous);
+    std::vector<std::shared_ptr<Action>> before(_actions.begin(), _actions.end());
+    if (companion::usesBrain(_game, *this)) {
+        companion::runCompanionBrainRound(_game, *this);
+    } else {
+        uint32_t previous = _game.autoCombatScriptCaller();
+        _game.setAutoCombatScriptCaller(_id);
+        runEndRoundScript();
+        _game.setAutoCombatScriptCaller(previous);
+    }
+    if (!coopHand) {
+        return;
+    }
+    // The generic round script walks a companion after its leader when it has
+    // no target; a co-op player's character goes where its player sends it.
+    for (auto it = _actions.begin(); it != _actions.end();) {
+        auto action = *it;
+        auto type = action->type();
+        bool follow = type == ActionType::FollowLeader || type == ActionType::Follow || type == ActionType::FollowOwner ||
+                      type == ActionType::ForceFollowObject || type == ActionType::RandomWalk;
+        if (!follow || action->locked() || std::find(before.begin(), before.end(), action) != before.end()) {
+            ++it;
+            continue;
+        }
+        action->cancel(action, *this);
+        action->markCancelled();
+        it = _actions.erase(it);
+    }
 }
 
 void Creature::runEndRoundScript() {

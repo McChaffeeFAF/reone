@@ -243,7 +243,11 @@ void Trigger::addTenant(const std::shared_ptr<Object> &object) {
     _tenants.insert(object);
     syncDebugVisual();
     uint32_t entering = object ? object->id() : script::kObjectInvalid;
+    bool held = false;
     if (auto *coop = _game.coop()) {
+        // Host-only scenes: a guest's creature does not start this trigger's
+        // conversation or cutscene; it starts when the host's character arrives.
+        held = coop->hostHoldsScene(entering, _onEnter);
         entering = coop->scriptActor(entering); // a player's creature counts as the PC
     }
     // Kept before a trap goes off, so its script reads the victim.
@@ -256,7 +260,7 @@ void Trigger::addTenant(const std::shared_ptr<Object> &object) {
             fireTrap(object->id());
         }
     }
-    if (_onEnter.empty()) {
+    if (_onEnter.empty() || held) {
         return;
     }
 
@@ -272,6 +276,9 @@ void Trigger::runClickScript(uint32_t clickerId) {
         return;
     }
     if (auto *coop = _game.coop()) {
+        if (coop->hostHoldsScene(clickerId, _onClick)) {
+            return; // host-only scenes: the host's character starts it
+        }
         clickerId = coop->scriptActor(clickerId); // a player's creature counts as the PC
     }
     setLastEntered(clickerId);
