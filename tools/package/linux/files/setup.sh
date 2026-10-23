@@ -57,8 +57,8 @@ done
 cfg_set "$CONFIG" coop-name "$name"
 
 if [ -n "$k2" ]; then
-    hud=$(ask "HUD style: k2 (KotOR II look) or k1 (KotOR look)" "k2")
-    [ "$hud" = k1 ] && cfg_set "$CONFIG" hud k1 || cfg_set "$CONFIG" hud k2
+    hud=$(ask "HUD style: k1 (KotOR look) or k2 (KotOR II look)" "k1")
+    [ "$hud" = k2 ] && cfg_set "$CONFIG" hud k2 || cfg_set "$CONFIG" hud k1
 else
     say "No KotOR II install: using the KotOR look (hud k1)."
     cfg_set "$CONFIG" hud k1

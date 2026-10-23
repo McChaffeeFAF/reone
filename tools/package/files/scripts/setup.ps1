@@ -42,9 +42,9 @@ if ($k2) { $cfg["k2game"] = $k2 } else { $cfg.Remove("k2game") }
 $name = ""
 while (-not $name) { $name = Get-CleanName (Read-Host "Your name in co-op (what other players see)") }
 $cfg["coop-name"] = $name
-$hudPrompt = $(if ($k2) { "HUD style: k2 (KotOR II look) or k1 [k2]" } else { "HUD style: k1 (no KotOR II install, so the KotOR look is used) [k1]" })
+$hudPrompt = $(if ($k2) { "HUD style: k1 (KotOR look) or k2 (KotOR II look) [k1]" } else { "HUD style: k1 (no KotOR II install, so the KotOR look is used) [k1]" })
 $hud = Read-Host $hudPrompt
-$cfg["hud"] = $(if ($k2 -and $hud -ne "k1") { "k2" } else { "k1" })
+$cfg["hud"] = $(if ($k2 -and $hud -eq "k2") { "k2" } else { "k1" })
 $server = Get-DefaultServer $Root
 if ($server) { $cfg["coop-server"] = $server }
 Write-Config $Config $cfg

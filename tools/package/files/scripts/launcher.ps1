@@ -61,10 +61,10 @@ foreach ($pair in @(@("k1", "game"), @("k2", "k2game"))) {
 }
 if (-not $cfg["coop-name"]) { $cfg["coop-name"] = Get-CleanName $env:USERNAME }
 if (-not $cfg["coop-name"]) { $cfg["coop-name"] = "Player" }
-# The HUD default follows what is installed: the KotOR II look needs a KotOR II
-# install for its GUI resources, so without one the KotOR look is the only choice.
+# The KotOR look is the default HUD. The KotOR II look needs a KotOR II install
+# for its GUI resources, so without one the KotOR look is the only choice.
 $k2installed = [bool]($cfg["k2game"] -and (Test-Install $cfg["k2game"] $Games["k2"].Exe))
-if ($cfg["hud"] -notin @("k1", "k2")) { $cfg["hud"] = $(if ($k2installed) { "k2" } else { "k1" }) }
+if ($cfg["hud"] -notin @("k1", "k2")) { $cfg["hud"] = "k1" }
 if (-not $k2installed -and $cfg["hud"] -eq "k2") { $cfg["hud"] = "k1" }
 # First run: fullscreen windowed at the desktop resolution.
 if (-not $cfg.Contains("fullscreen") -and -not $cfg.Contains("borderless")) {
