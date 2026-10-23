@@ -35,6 +35,7 @@
 #include "reone/game/guestbenchscreen.h"
 #include "reone/resource/dialog.h"
 #include "reone/game/coopprogress.h"
+#include "reone/game/autolevel.h"
 #include "reone/game/coopcast.h"
 #include "reone/game/coopstandin.h"
 #include "reone/resource/2da.h"
@@ -5666,4 +5667,32 @@ TEST_F(CoopCastSessionTest, the_endar_spire_has_john_shepard_and_the_wire_names_
         }
     }
     EXPECT_TRUE(sent);
+}
+
+TEST_F(CoopCastSessionTest, auto_level_up_levels_party_companions_but_not_the_player_character) {
+    auto &twoDas = _engine.resourceModule().twoDas();
+    const std::vector<std::string> columns = {"name", "description", "hitdie", "skillpointbase", "str", "dex", "con", "int", "wis", "cha",
+                                              "skillstable", "savingthrowtable", "attackbonustable", "featstable", "featgain", "spellgaintable", "forcedie", "spellcaster"};
+    std::vector<std::vector<std::string>> classRows(9, std::vector<std::string>(columns.size()));
+    classRows[0] = {"1", "2", "10", "2", "16", "14", "14", "10", "12", "10", "sol", "save", "attack", "sol", "", "", "0", "0"};
+    ON_CALL(twoDas, get("classes")).WillByDefault(Return(standInTable(columns, classRows)));
+    ON_CALL(twoDas, get("skills")).WillByDefault(Return(standInTable({"label", "sol_class", "sol_reco"}, {{"computeruse", "1", "1"}})));
+    ON_CALL(twoDas, get("save")).WillByDefault(Return(standInTable({"level", "fortsave", "refsave", "willsave"}, {{"1", "0", "0", "0"}})));
+    ON_CALL(twoDas, get("attack")).WillByDefault(Return(standInTable({"bab"}, {{"0"}})));
+    auto classes = std::make_shared<Classes>(_engine.resourceModule().strings(), twoDas);
+    ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([classes](ClassType type) { return classes->get(type); }));
+    auto soldier = classes->get(ClassType::Soldier);
+    ASSERT_TRUE(soldier);
+    traskJoins();
+    _trask->attributes().addClassLevels(soldier.get(), 1);
+    _trask->setMaxHitPoints(10);
+    _player->attributes().addClassLevels(soldier.get(), 1);
+    _trask->setXP(3000); // two levels (1000, 3000)
+    _player->setXP(3000);
+    EXPECT_EQ(2, autoLevelPartyCompanions(*_game));
+    EXPECT_EQ(3, _trask->attributes().getAggregateLevel());
+    EXPECT_EQ(30, _trask->hitPoints()) << "a hit die per level";
+    EXPECT_EQ(2, _trask->attributes().getSkillRank(SkillType::ComputerUse)) << "one recommended rank per level";
+    EXPECT_EQ(1, _player->attributes().getAggregateLevel()) << "the player character levels through the screen";
+    EXPECT_EQ(0, autoLevelPartyCompanions(*_game)) << "nothing more pending";
 }
