@@ -914,9 +914,9 @@ TEST(NetCoverage, a_message_type_byte_is_a_message_exactly_when_the_protocol_nam
 
 TEST(NetCoverage, protocol_9_carries_factions_and_stealth_without_colliding) {
     // Factions and Stealth Mode were each protocol 8 on their own branches.
-    EXPECT_EQ(9, kProtocolVersion);
+    EXPECT_GE(kProtocolVersion, 9);
     EXPECT_EQ(1 << 11, static_cast<int>(kFieldFaction));
-    EXPECT_EQ((1 << 12) - 1, static_cast<int>(kFieldAllMask));
+    EXPECT_EQ((1 << 13) - 1, static_cast<int>(kFieldAllMask)); // protocol 10 added kFieldLook
     EXPECT_EQ(120, static_cast<int>(MessageType::ReputationTable));
     EXPECT_EQ(1 << 6, static_cast<int>(kFlagStealthed));
     EXPECT_EQ(33, static_cast<int>(CommandType::Stealth));
@@ -938,4 +938,70 @@ TEST(NetCoverage, protocol_9_carries_factions_and_stealth_without_colliding) {
     ASSERT_EQ(1u, back.entities.size());
     EXPECT_EQ(e.state.flags, back.entities[0].state.flags);
     EXPECT_EQ(3, back.entities[0].state.faction);
+}
+
+TEST(NetCoverage, protocol_10_carries_a_creatures_look) {
+    EXPECT_EQ(10, kProtocolVersion);
+    EXPECT_EQ(1 << 12, static_cast<int>(kFieldLook));
+
+    Snapshot s;
+    s.tick = 5;
+    s.worldFields = 0;
+    EntityRecord e;
+    e.fields = kFieldLook;
+    e.state.id = 7;
+    e.state.look.playerName = "John";
+    e.state.look.colour = 3;
+    e.state.look.headRow = 12;
+    e.state.look.bodyVariation = 2;
+    e.state.look.textureVariation = 4;
+    e.state.look.slots = {{3, "g_i_gloves01"}, {10, "g_i_belt01"}};
+    s.entities.push_back(e);
+    EntityRecord plain;
+    plain.fields = kFieldLook;
+    plain.state.id = 8;
+    plain.state.look.playerName = "Host";
+    s.entities.push_back(plain);
+    expectRoundTrip(s, "look");
+
+    Snapshot back;
+    ASSERT_TRUE(decode(encode(s), back));
+    ASSERT_EQ(2u, back.entities.size());
+    EXPECT_EQ(e.state.look, back.entities[0].state.look);
+    EXPECT_EQ(-1, back.entities[1].state.look.headRow);
+    EXPECT_TRUE(back.entities[1].state.look.slots.empty());
+}
+
+TEST(NetCoverage, a_look_with_too_many_slots_or_bad_values_is_rejected) {
+    auto build = [](const EntityLook &look) {
+        Snapshot s;
+        s.tick = 1;
+        s.worldFields = 0;
+        EntityRecord e;
+        e.fields = kFieldLook;
+        e.state.id = 1;
+        e.state.look = look;
+        s.entities.push_back(e);
+        return encode(s);
+    };
+    Snapshot out;
+    EntityLook ok;
+    ok.playerName = "A";
+    EXPECT_TRUE(decode(build(ok), out));
+    EntityLook badBody = ok;
+    badBody.bodyVariation = 26;
+    EXPECT_FALSE(decode(build(badBody), out));
+    EntityLook badHead = ok;
+    badHead.headRow = -2;
+    EXPECT_FALSE(decode(build(badHead), out));
+    EntityLook many = ok;
+    for (size_t i = 0; i < kMaxLookSlots + 4; ++i) {
+        many.slots.push_back({static_cast<uint8_t>(i), "x"});
+    }
+    // The encoder caps the list, so the decoder sees the maximum.
+    ASSERT_TRUE(decode(build(many), out));
+    EXPECT_EQ(kMaxLookSlots, out.entities[0].state.look.slots.size());
+    auto truncated = build(many);
+    truncated.resize(truncated.size() - 3);
+    EXPECT_FALSE(decode(truncated, out));
 }

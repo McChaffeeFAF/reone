@@ -216,6 +216,26 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         syncSlot(game, creature, InventorySlots::leftWeapon, state.leftWeapon);
         syncSlot(game, creature, InventorySlots::head, state.headgear);
     }
+    if ((fields & (kFieldLook | kFieldWeapons)) && object.type() == ObjectType::Creature && state.look.bodyVariation >= 0) {
+        // A stand-in: the whole look the host built (head, the other
+        // equipment slots, the body model and texture), in the same order.
+        auto &creature = static_cast<Creature &>(object);
+        const auto &look = state.look;
+        for (int slot : {InventorySlots::hands, InventorySlots::leftArm, InventorySlots::rightArm, InventorySlots::implant,
+                         InventorySlots::belt, InventorySlots::rightWeapon2, InventorySlots::leftWeapon2}) {
+            std::string want;
+            for (const auto &entry : look.slots) {
+                if (entry.slot == slot) {
+                    want = entry.item;
+                }
+            }
+            syncSlot(game, creature, slot, want);
+        }
+        if (look.headRow >= 0 && creature.headRow() != look.headRow) {
+            creature.setHeadOverride(look.headRow);
+        }
+        creature.setReplicaBodyLook(look.bodyVariation, look.textureVariation);
+    }
     if ((fields & kFieldDoor) && object.type() == ObjectType::Door) {
         auto &door = static_cast<Door &>(object);
         auto transition = static_cast<DoorTransition>(state.doorTransition);

@@ -1495,8 +1495,95 @@ std::map<uint32_t, EntityState> CoopSession::hostCaptureEntities() const {
             if (object == _game.party().getLeader() || isPlayerControlled(object->id())) {
                 state.flags |= kFlagPlayer;
             }
+            hostFillLook(static_cast<const Creature &>(*object), state.look);
         }
         result.emplace(object->id(), std::move(state));
+    }
+    return result;
+}
+
+void CoopSession::hostFillLook(const Creature &creature, EntityLook &look) const {
+    look = EntityLook();
+    const HostClient *owner = nullptr;
+    for (const auto &[connection, client] : _clients) {
+        if (client.welcomed && (client.slot.creatureId == creature.id() && (client.slot.status == SlotStatus::Assigned || client.slot.status == SlotStatus::Guest) ||
+                                client.standIn == creature.id() || client.guestId == creature.id())) {
+            owner = &client;
+            break;
+        }
+    }
+    if (owner) {
+        look.playerName = owner->name.substr(0, 32);
+        look.colour = chatColourFor(owner->clientId);
+    } else if (!_config.dedicated && _game.party().getLeader().get() == &creature) {
+        look.playerName = (_config.playerName.empty() ? std::string("Host") : _config.playerName).substr(0, 32);
+        look.colour = chatColourFor(0);
+    }
+    if (!isStandIn(creature.id())) {
+        return;
+    }
+    // A stand-in has no template: send the whole look.
+    look.headRow = static_cast<int16_t>(std::clamp(creature.headRow(), -1, 32767));
+    auto presentation = creature.presentation();
+    look.bodyVariation = static_cast<int16_t>(std::clamp(presentation.bodyVariation, 0, 25));
+    look.textureVariation = static_cast<int16_t>(std::clamp(presentation.textureVariation, 0, 255));
+    for (const auto &[slot, item] : creature.equipment()) {
+        if (!item || slot == InventorySlots::body || slot == InventorySlots::head || slot == InventorySlots::rightWeapon ||
+            slot == InventorySlots::leftWeapon || look.slots.size() >= kMaxLookSlots) {
+            continue;
+        }
+        std::string ref = item->blueprintResRef().empty() ? item->tag() : item->blueprintResRef();
+        if (!ref.empty() && ref.size() <= kMaxStringBytes && slot >= 0 && slot < 256) {
+            look.slots.push_back({static_cast<uint8_t>(slot), ref});
+        }
+    }
+}
+
+std::vector<CoopSession::Presence> CoopSession::presences() const {
+    std::vector<Presence> result;
+    if (isHost()) {
+        auto module = _game.module();
+        if (!module || !module->area()) {
+            return result;
+        }
+        auto add = [&](const std::shared_ptr<Creature> &creature, bool own) {
+            if (!creature || !creature->isRuntimeLive()) {
+                return;
+            }
+            for (const auto &p : result) {
+                if (p.object == creature) {
+                    return;
+                }
+            }
+            EntityLook look;
+            hostFillLook(*creature, look);
+            if (look.playerName.empty()) {
+                return;
+            }
+            result.push_back({creature, look.playerName, look.colour, own, !_game.party().isMember(*creature)});
+        };
+        add(_game.party().getLeader(), true);
+        for (const auto &[connection, client] : _clients) {
+            if (!client.welcomed) {
+                continue;
+            }
+            for (uint32_t id : {client.standIn, client.guestId, client.slot.status == SlotStatus::Assigned ? client.slot.creatureId : 0u}) {
+                if (id) {
+                    add(_game.getObjectById<Creature>(id), false);
+                }
+            }
+        }
+        return result;
+    }
+    uint32_t controlled = controlledHostId();
+    for (const auto &[hostId, replica] : _replicas) {
+        if (replica.localId == 0 || replica.state.look.playerName.empty() || replica.state.type != static_cast<uint8_t>(ObjectType::Creature)) {
+            continue;
+        }
+        if (auto object = _game.getObjectById(replica.localId); object && object->isRuntimeLive()) {
+            result.push_back({std::move(object), replica.state.look.playerName, replica.state.look.colour, hostId == controlled,
+                              (replica.state.flags & kFlagPartyMember) == 0});
+        }
     }
     return result;
 }

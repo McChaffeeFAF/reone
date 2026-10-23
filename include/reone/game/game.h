@@ -548,6 +548,8 @@ public:
     void closeStore();
     /** The player's settings (options panels, bindings); see usersettings.h. */
     UserSettings &userSettings() { return _userSettings; }
+    /** Co-op name tags and guest portraits on the HUD (Co-op menu toggle, default on). */
+    bool coopNameTags() const { return _userSettings.getBool("coop.nametags", true); }
     Keymap &keymap() { return _keymap; }
     PadBindings &padBindings() { return _padBindings; }
     PadInput &padInput() { return _padInput; }

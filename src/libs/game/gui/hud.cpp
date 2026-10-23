@@ -532,6 +532,9 @@ bool HUD::handle(const input::Event &event) {
     if (_statusSummary && _statusSummary->isVisible()) {
         return _statusSummary->handle(event);
     }
+    if (handleCoopPortraitClick(event)) {
+        return true;
+    }
     if (_select.handle(event)) {
         return true;
     }
@@ -858,6 +861,7 @@ void HUD::render() {
     _select.render();
     _actionBar.render(_gui->scale());
     _game.floatingText().render();
+    renderCoopNameTags();
     renderCoopChat();
 }
 

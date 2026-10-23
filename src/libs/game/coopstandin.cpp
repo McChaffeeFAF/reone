@@ -267,9 +267,13 @@ std::shared_ptr<Creature> CoopSession::hostSpawnStandIn(HostClient &client, cons
     try {
         standIn = _game.newCreature();
         standIn->setTag("coop_standin_" + std::to_string(client.clientId));
-        standIn->setName(source.name());
+        // The guest's own name: tags, hover and the HUD show who plays it.
+        standIn->setName(client.name);
         standIn->setGender(source.gender());
         standIn->setAppearance(source.appearance());
+        if (source.headRow() >= 0) {
+            standIn->setHeadOverride(source.headRow());
+        }
         try {
             standIn->loadAppearance();
         } catch (const std::exception &e) {
@@ -419,9 +423,13 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
         standIn = _game.newCreature();
         standIn->setTag(s.tag);
         auto local = std::dynamic_pointer_cast<Creature>(localObjectForHost(source));
-        standIn->setName(local ? local->name() : std::string("Stand-in"));
+        // The player who plays it; the host's copy of the look follows in apply().
+        standIn->setName(!s.look.playerName.empty() ? s.look.playerName : (local ? local->name() : std::string("Stand-in")));
         standIn->setGender(static_cast<Gender>(gender));
         standIn->setAppearance(appearance);
+        if (s.look.headRow >= 0) {
+            standIn->setHeadOverride(s.look.headRow);
+        }
         standIn->loadAppearance();
         standIn->setFaction(Faction::Player);
         standIn->setPuppet(true);

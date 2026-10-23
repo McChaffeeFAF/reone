@@ -474,6 +474,19 @@ public:
      */
     std::vector<MapMarker> mapMarkers() const;
 
+    /** A creature a player plays, for name tags and the HUD portraits of guest characters. */
+    struct Presence {
+        std::shared_ptr<Object> object;
+        std::string name;
+        uint8_t colour {0};    // the player's chat colour index
+        bool own {false};      // the creature this screen's player controls
+        bool outsideParty {false}; // a stand-in or guest character: gets a HUD portrait
+    };
+    /** Every player's character in the loaded area, on this screen's own objects. */
+    std::vector<Presence> presences() const;
+    /** Fill a creature's look for the wire: the player (if any), and a stand-in's whole look. */
+    void hostFillLook(const Creature &creature, net::EntityLook &look) const;
+
     boost::json::object statusJson() const;
     /** Client: every replicated object as its host state and local binding. */
     boost::json::object dumpJson() const;
