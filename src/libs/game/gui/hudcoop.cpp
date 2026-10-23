@@ -115,7 +115,7 @@ void HUD::renderCoopNameTags() {
             if (!creature.visible() || creature.isDead()) {
                 continue;
             }
-            glm::vec3 position = creature.position() + glm::vec3(0.0f, 0.0f, 2.2f);
+            glm::vec3 position = creature.position() + glm::vec3(0.0f, 0.0f, 1.9f);
             if (glm::dot(graphicsCamera->forward(), position - graphicsCamera->position()) <= 0.0f ||
                 glm::distance(graphicsCamera->position(), position) > 40.0f) {
                 continue;
@@ -143,7 +143,7 @@ void HUD::renderCoopNameTags() {
 void HUD::renderCoopPortraits(const std::vector<PortraitSource> &sources, float scale) {
     const auto &options = _game.options().graphics;
     auto &font = *_guestListFont;
-    float size = 40.0f * scale;
+    float size = 52.0f * scale;
     float gap = 6.0f * scale;
     float right = static_cast<float>(options.width) - 12.0f * scale;
     float top = 12.0f * scale;
@@ -208,7 +208,7 @@ void HUD::renderCoopPortraits(const std::vector<PortraitSource> &sources, float 
             fillRect(_services, {x, barTop}, {size, barHeight}, glm::vec4(0.0f, 0.0f, 0.0f, 0.7f));
             fillRect(_services, {x, barTop}, {size * share, barHeight}, bar);
             font.render(presence.name, glm::vec3(x + size * 0.5f, barTop + barHeight + font.height() * scale * 0.7f, 0.0f), glm::vec4(colour, 1.0f),
-                        TextGravity::CenterCenter, scale * 0.8f);
+                        TextGravity::CenterCenter, scale);
         });
         y += size + gap + 5.0f * scale + labelHeight;
     }
