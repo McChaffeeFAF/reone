@@ -588,6 +588,7 @@ private:
         bool trusted {false};  // came back with the token of a join the host approved: no prompt
         bool replaced {false}; // dropped because the same player reconnected: its token stays
         bool approved {false}; // the host let this player in (see hostMarkApproved)
+        uint64_t requestOrder {0}; // when its join request's message arrived (slot request, Free Mode character)
         enum class Approval {
             None,
             Pending,
@@ -719,6 +720,7 @@ private:
     // the one prompt up for them; prompts something else took down unanswered
     // (a screen change, a message box) are counted and asked again first.
     CoopJoinQueue _joinQueue;
+    uint64_t _nextRequestOrder {1};
     std::chrono::steady_clock::time_point _joinClockStart {std::chrono::steady_clock::now()};
     double joinClock() const;
     /** Queue a client's pending join request (once), oldest first. */

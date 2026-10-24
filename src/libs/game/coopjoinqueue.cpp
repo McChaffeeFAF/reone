@@ -23,11 +23,19 @@ namespace reone {
 
 namespace game {
 
-bool CoopJoinQueue::request(uint32_t client, double now) {
+bool CoopJoinQueue::request(uint32_t client, double now, uint64_t order) {
     if (client == 0 || contains(client)) {
         return false;
     }
-    _requests.push_back(Request {client, now, now});
+    Request request {client, now, now, order};
+    auto at = _requests.end();
+    if (order != 0) {
+        // Before the first later arrival, but never ahead of the prompt that is up.
+        at = std::find_if(_requests.begin(), _requests.end(), [this, order](const Request &r) {
+            return r.order > order && r.client != _prompted;
+        });
+    }
+    _requests.insert(at, request);
     return true;
 }
 

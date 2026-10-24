@@ -36,8 +36,14 @@ namespace game {
  */
 class CoopJoinQueue {
 public:
-    /** A request joins the back once; asking again keeps its place. True if it is new. */
-    bool request(uint32_t client, double now);
+    /**
+     * A request joins the queue once; asking again keeps its place. `order` is
+     * when the message that made the request reached the host (any increasing
+     * count): requests the host takes on the same tick queue in that order,
+     * not in the order it happens to visit its clients. 0 joins the back.
+     * True if it is new.
+     */
+    bool request(uint32_t client, double now, uint64_t order = 0);
     /**
      * Answered, or the player left: off the queue. True if its prompt was up
      * (the caller takes the pop-up down when it is still that prompt).
@@ -80,6 +86,7 @@ private:
         uint32_t client {0};
         double since {0.0};
         double reported {0.0};
+        uint64_t order {0};
     };
     std::deque<Request> _requests;
     uint32_t _prompted {0};

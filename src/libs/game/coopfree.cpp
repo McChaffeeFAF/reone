@@ -232,6 +232,7 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
     if (known != _guests.end() && owner != _guestOwners.end() && client.rejoinToken && owner->second == client.rejoinToken) {
         // A rejoin with the token the record belongs to: the host's copy is the current one.
         client.guestReceived = true;
+        client.requestOrder = _nextRequestOrder++;
         info("Co-op: " + client.name + " rejoins as " + known->second.name);
         return;
     }
@@ -249,6 +250,7 @@ void CoopSession::hostHandleGuest(HostClient &client, const GuestCharacter &gues
     _guests[client.name] = guest;
     _guestOwners[client.name] = client.rejoinToken;
     client.guestReceived = true;
+    client.requestOrder = _nextRequestOrder++;
     hostTrimAbsentGuests();
     info("Co-op: " + client.name + " brings " + guest.name + " (" + std::to_string(guest.items.size()) + " items, " +
          std::to_string(guest.credits) + " credits)");

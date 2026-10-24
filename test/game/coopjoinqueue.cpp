@@ -206,3 +206,25 @@ TEST(CoopJoinQueue, a_burst_of_requests_with_interruptions_loses_none_and_misatt
     EXPECT_EQ(2u, queue.lost());
     EXPECT_FALSE(popup.visible);
 }
+
+TEST(CoopJoinQueue, same_tick_requests_queue_in_the_order_their_messages_arrived) {
+    // The host visits its clients in connection-handle order, not arrival order.
+    CoopJoinQueue queue;
+    Popup popup;
+    queue.request(1, 0.0, 10); // Alice's character arrived first
+    queue.request(3, 0.0, 12); // Cara's third
+    queue.request(2, 0.0, 11); // Bob's second
+    EXPECT_EQ((std::vector<uint32_t> {1, 2, 3}), queue.clients());
+    promptStep(queue, popup);
+    ASSERT_EQ(1u, popup.about);
+
+    // An older arrival that became a request later never goes ahead of the prompt up.
+    queue.request(7, 1.0, 5);
+    EXPECT_EQ((std::vector<uint32_t> {1, 7, 2, 3}), queue.clients());
+    // Unknown order: the back.
+    queue.request(9, 1.0);
+    EXPECT_EQ((std::vector<uint32_t> {1, 7, 2, 3, 9}), queue.clients());
+    // A later arrival goes after every earlier one, before the unknown.
+    queue.request(4, 1.0, 13);
+    EXPECT_EQ((std::vector<uint32_t> {1, 7, 2, 3, 4, 9}), queue.clients());
+}

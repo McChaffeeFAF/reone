@@ -581,6 +581,7 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
             return;
         }
         client.slotRequested = true;
+        client.requestOrder = _nextRequestOrder++;
         client.preferredTag = request.preferredTag;
         info("Co-op: client " + std::to_string(client.clientId) + " asks for a companion slot" +
              (request.preferredTag.empty() ? std::string() : " (" + request.preferredTag + ")"));
@@ -1233,7 +1234,7 @@ double CoopSession::joinClock() const {
 }
 
 void CoopSession::hostQueueJoin(const HostClient &client) {
-    if (_joinQueue.request(client.clientId, joinClock())) {
+    if (_joinQueue.request(client.clientId, joinClock(), client.requestOrder)) {
         info("Co-op: join request " + std::to_string(_joinQueue.size()) + " in line: client " + std::to_string(client.clientId) +
              " (" + client.name + ") at tick " + std::to_string(_game.tickCount()));
     }
