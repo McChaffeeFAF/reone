@@ -163,6 +163,10 @@ CommandReject CoopSession::hostBenchCommand(HostClient &client, const Command &c
         client.benchOpen = 0;
         return CommandReject::BenchClosed;
     }
+    if (command.param > 0 && command.type != CommandType::BenchCraft && isStandInItem(static_cast<uint32_t>(command.param))) {
+        // A stand-in's gear is its own and goes with it: never upgraded, stripped or broken down.
+        return CommandReject::ItemUnavailable;
+    }
     if (!free && (command.type == CommandType::BenchUpgrade || command.type == CommandType::BenchRemove) && command.param > 0) {
         // Story Mode shares the inventory, not what another player wears now.
         std::string wearer;
