@@ -224,7 +224,8 @@ TEST(CoopJoinQueue, same_tick_requests_queue_in_the_order_their_messages_arrived
     // Unknown order: the back.
     queue.request(9, 1.0);
     EXPECT_EQ((std::vector<uint32_t> {1, 7, 2, 3, 9}), queue.clients());
-    // A later arrival goes after every earlier one, before the unknown.
+    // A later arrival goes after every earlier one; an unknown one already
+    // queued counts as having come first.
     queue.request(4, 1.0, 13);
-    EXPECT_EQ((std::vector<uint32_t> {1, 7, 2, 3, 4, 9}), queue.clients());
+    EXPECT_EQ((std::vector<uint32_t> {1, 7, 2, 3, 9, 4}), queue.clients());
 }
