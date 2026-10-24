@@ -627,6 +627,8 @@ public:
     bool stealthWalkOnly() const;
     /** Co-op client: the host's word on the mode, for the HUD and walking (no visual of its own). */
     void setReplicaStealthMode(bool on) { _stealthMode = on; }
+    /** Co-op client: the host's level-up state for this creature (HUD icon, level-up button). */
+    void setReplicaLevelUp(bool due);
 
     bool brainRepositioned() const { return _brainRepositioned; }
     void setBrainRepositioned(bool value) { _brainRepositioned = value; }
@@ -1161,6 +1163,7 @@ private:
     float _followCheck {0.0f};
     // Stealth Mode and the stealth field visual it wears while on.
     bool _stealthMode {false};
+    std::optional<bool> _replicaLevelUp; // co-op client: the host's level-up state, when it sent one
     std::shared_ptr<VisualEffectPresenter::Request> _stealthVisual;
     uint32_t _stealthVisualGeneration {0};
     void updateStealth();

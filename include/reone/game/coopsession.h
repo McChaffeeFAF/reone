@@ -430,9 +430,10 @@ public:
      * Host: the object a door or trigger script sees as the one entering or
      * opening. A player-controlled creature (a companion, stand-in or guest)
      * counts as the PC, as the party leader does in KotOR 2, so scripts that
-     * test GetFirstPC fire for it.
+     * test GetFirstPC fire for it. A script that names the creature's tag
+     * (GetTag(GetEnteringObject()) == "t3m4") sees the creature itself.
      */
-    uint32_t scriptActor(uint32_t objectId) const;
+    uint32_t scriptActor(uint32_t objectId, const std::string &script = std::string()) const;
     /**
      * Host, option hostOnlyScenes: a player's creature (not the host's own) entering or
      * clicking a trigger whose script starts a conversation or a cutscene does not run it;

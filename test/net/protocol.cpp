@@ -48,6 +48,7 @@ EntityState sampleEntity() {
     s.flags = kFlagVisible | kFlagSelectable;
     s.attackTarget = 7;
     s.faction = 1; // Hostile_1
+    s.progress = kProgressLevelUp;
     return s;
 }
 
@@ -325,6 +326,7 @@ TEST(NetProtocol, snapshot_round_trips_every_field) {
     EXPECT_EQ(b.armor, a.armor);
     EXPECT_EQ(b.headgear, a.headgear);
     EXPECT_EQ(b.faction, a.faction);
+    EXPECT_EQ(b.progress, a.progress);
     EXPECT_EQ(kFieldPosition, out.entities[1].fields);
     EXPECT_EQ(10.0f, out.entities[1].state.position.x);
     EXPECT_EQ(kFieldRemoved, out.entities[2].fields);

@@ -21,7 +21,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 12; // 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
+constexpr uint16_t kProtocolVersion = 13; // 13: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's; 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -211,6 +211,9 @@ struct ModuleInfo {
 
 // Snapshots
 
+/** EntityState::progress bits. */
+constexpr uint8_t kProgressLevelUp = 1 << 0;
+
 enum EntityField : uint16_t {
     kFieldIdentity = 1 << 0, // type, key, tag, template: sent once per module visit
     kFieldPosition = 1 << 1,
@@ -225,7 +228,8 @@ enum EntityField : uint16_t {
     kFieldTarget = 1 << 10,
     kFieldFaction = 1 << 11, // creatures: the faction the host's reputation rules use for it
     kFieldLook = 1 << 12,    // creatures: a player's name and chat colour; a stand-in's whole look
-    kFieldAllMask = (1 << 13) - 1
+    kFieldProgress = 1 << 13, // creatures: the host's level-up state (kProgressLevelUp)
+    kFieldAllMask = (1 << 14) - 1
 };
 
 /** EntityState::faction of an object that has none (game::Faction::Invalid). */
@@ -310,6 +314,7 @@ struct EntityState {
     // guests are the player faction. kNoFaction for everything else.
     uint8_t faction {kNoFaction};
     EntityLook look;
+    uint8_t progress {0}; // creatures: kProgressLevelUp when the host says a level is due
 };
 
 /** One entity in a snapshot: the id and the fields that changed. */

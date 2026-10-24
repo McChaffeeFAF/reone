@@ -376,7 +376,7 @@ void Placeable::onOpen(uint32_t triggererId) {
         return;
     }
     if (auto *coop = _game.coop()) {
-        triggererId = coop->scriptActor(triggererId); // a player's creature counts as the PC
+        triggererId = coop->scriptActor(triggererId, _onOpen); // a player's creature counts as the PC
     }
     _game.scriptRunner().run(
         _onOpen,
@@ -414,7 +414,7 @@ void Placeable::runOnUsed(std::shared_ptr<Object> usedBy) {
     if (usedBy) {
         uint32_t user = usedBy->id();
         if (auto *coop = _game.coop()) {
-            user = coop->scriptActor(user); // a player's creature counts as the PC
+            user = coop->scriptActor(user, _onUsed); // a player's creature counts as the PC
         }
         args.emplace_back(script::ArgKind::LastUsedBy, Variable::ofObject(user));
     }
