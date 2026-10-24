@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -123,6 +124,8 @@ private:
     const Area *_area {nullptr};
     std::string _module;
     std::map<int, uint32_t> _spawned; // row -> creature id (0: spent, not respawned until the row stops being wanted)
+    std::set<int> _noFloorWarned;
+    std::string _lastState;
 
     void despawn(Game &game, Area &area, int row);
     void spawn(Game &game, Area &area, int row);

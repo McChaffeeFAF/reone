@@ -353,6 +353,18 @@ TEST_F(CameoStageTest, an_unlisted_module_gets_no_cameo_and_a_spot_without_floor
     ON_CALL(_sceneGraph, testElevation(_, _)).WillByDefault(Return(false));
     _game->cameos().update(*_game);
     EXPECT_TRUE(cameos().empty()) << "a spot the walkmesh does not have gets no cameo";
+
+    // The room streams in later: he turns up then, once.
+    ON_CALL(_sceneGraph, testElevation(_, _))
+        .WillByDefault(Invoke([](const glm::vec3 &position, scene::Collision &collision) {
+            collision.intersection = glm::vec3(position.x, position.y, 0.25f);
+            collision.user = nullptr;
+            return true;
+        }));
+    _game->cameos().update(*_game);
+    EXPECT_EQ(1u, cameos().size());
+    _game->cameos().update(*_game);
+    EXPECT_EQ(1u, cameos().size());
 }
 
 TEST_F(CameoStageTest, the_ebon_hawk_swaps_the_lounge_for_the_briefing_while_the_planet_says_taris) {

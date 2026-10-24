@@ -32,7 +32,7 @@ namespace {
 
 constexpr int kBody = InventorySlots::body;
 
-// The Ebon Hawk interior is one layout in four modules; the spot (54.0, 65.2)
+// The Ebon Hawk interior is one layout in four modules; the spot (54.0, 65.0)
 // is the north lounge: off the corridor, 2.4 m clear of the hawk's own
 // waypoints. All other spots were picked the same way from the module's
 // walkmesh: on the floor, a metre off the walls, at least 2 m from every
@@ -45,7 +45,7 @@ constexpr const char *kBriefing = "K_CURRENT_PLANET=10";
 const std::vector<CameoRow> &cameoRows() {
     static const std::vector<CameoRow> rows {
         // The Ebon Hawk between planets: the lounge north of the main hold.
-        {"ebo_m12aa", "Ebon Hawk lounge", 54.0f, 65.2f, 1.8f, 135.0f, "pause2", ClassType::Scoundrel, "g_a_clothes03", "K_CURRENT_PLANET!=10"},
+        {"ebo_m12aa", "Ebon Hawk lounge", 54.0f, 65.0f, 1.8f, 135.0f, "pause2", ClassType::Scoundrel, "g_a_clothes03", "K_CURRENT_PLANET!=10"},
         // The briefing after the escape from Taris: the cockpit's starboard side, behind the pilot's seat.
         {"ebo_m12aa", "Ebon Hawk briefing after Taris", 54.2f, 76.4f, 1.8f, 20.0f, "listen", ClassType::Scoundrel, "g_a_clothes03", kBriefing},
         // The Ebon Hawk after the Leviathan: the alcove off the main hold, clear of every companion's mark.
@@ -215,6 +215,8 @@ void CameoDirector::forget() {
     _area = nullptr;
     _module.clear();
     _spawned.clear();
+    _noFloorWarned.clear();
+    _lastState.clear();
 }
 
 std::vector<int> CameoDirector::active() const {
@@ -255,6 +257,17 @@ void CameoDirector::update(Game &game) {
     input.globalBoolean = [&game](const std::string &name) { return game.getGlobalBoolean(name); };
     input.globalNumber = [&game](const std::string &name) { return game.getGlobalNumber(name); };
     auto wanted = cameosWanted(input);
+    {
+        // One line whenever the picture changes (the option, a guest's Shepard, the rows).
+        auto state = _module + (input.enabled ? " on " : " off ") + (input.guestPlaysShepard ? "guest-shepard " : "") + std::to_string(wanted.size());
+        if (state != _lastState) {
+            _lastState = state;
+            if (!wanted.empty() || input.guestPlaysShepard) {
+                info("Cameo: " + _module + ": " + std::to_string(wanted.size()) + " wanted" + (input.enabled ? "" : " (option off)") +
+                     (input.guestPlaysShepard ? " (a guest plays John Shepard here)" : ""));
+            }
+        }
+    }
 
     std::vector<int> gone;
     for (const auto &[row, id] : _spawned) {
@@ -297,6 +310,26 @@ void CameoDirector::despawn(Game &game, Area &area, int row) {
 void CameoDirector::spawn(Game &game, Area &area, int row) {
     const auto &spec = cameoRows().at(row);
     _spawned[row] = 0; // spent whatever happens below; respawned only after the row stops being wanted
+    // On the floor, exactly there (the ray starts a little above the spot, so a floor a
+    // few decimetres higher than the table's z still counts): a spot the walkmesh does not
+    // have gets no cameo.
+    scene::Collision collision;
+    bool floor = false;
+    for (float lift : {0.0f, 0.6f, 1.5f}) {
+        if (area.graph().testElevation(glm::vec3(spec.x, spec.y, spec.z + lift), collision)) {
+            floor = true;
+            break;
+        }
+    }
+    if (!floor) {
+        // The room's walkmesh may not be streamed in yet (rooms near the player are): try again
+        // on a later look; say so once.
+        if (_noFloorWarned.insert(row).second) {
+            warn(std::string("Cameo: no floor at the ") + spec.scene + " spot yet; John Shepard waits for it");
+        }
+        _spawned.erase(row);
+        return;
+    }
     std::shared_ptr<Creature> cameo;
     try {
         cameo = buildCameo(game, spec);
@@ -307,15 +340,7 @@ void CameoDirector::spawn(Game &game, Area &area, int row) {
     if (!cameo) {
         return;
     }
-    cameo->setPosition(glm::vec3(spec.x, spec.y, spec.z));
     cameo->setFacing(glm::radians(spec.yaw));
-    // On the floor, exactly there: a spot the walkmesh does not have gets no cameo.
-    scene::Collision collision;
-    if (!area.graph().testElevation(cameo->position(), collision)) {
-        warn(std::string("Cameo: no floor at the ") + spec.scene + " spot; John Shepard stays away");
-        game.destroyRuntimeObjectGraph(cameo);
-        return;
-    }
     cameo->setPosition(collision.intersection);
     area.add(cameo);
     _spawned[row] = cameo->id();
