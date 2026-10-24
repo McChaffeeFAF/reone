@@ -1644,11 +1644,22 @@ std::vector<CoopSession::MapMarker> CoopSession::mapMarkers() const {
     std::vector<MapMarker> markers;
     if (isHost()) {
         for (const auto &[connection, client] : _clients) {
-            if (!client.welcomed || client.slot.status != SlotStatus::Assigned) {
+            if (!client.welcomed) {
                 continue;
             }
-            if (auto object = _game.getObjectById(client.slot.creatureId)) {
-                markers.push_back({std::move(object), true});
+            // Its party character, or the stand-in or guest character it plays.
+            for (uint32_t id : {client.slot.status == SlotStatus::Assigned ? client.slot.creatureId : 0u, client.standIn, client.guestId}) {
+                auto object = id ? _game.getObjectById(id) : nullptr;
+                if (!object || !object->isRuntimeLive()) {
+                    continue;
+                }
+                bool seen = false;
+                for (const auto &m : markers) {
+                    seen = seen || m.object == object;
+                }
+                if (!seen) {
+                    markers.push_back({std::move(object), true, chatColourFor(client.clientId)});
+                }
             }
         }
         return markers;
@@ -1660,7 +1671,8 @@ std::vector<CoopSession::MapMarker> CoopSession::mapMarkers() const {
             continue;
         }
         if (auto object = _game.getObjectById(replica.localId)) {
-            markers.push_back({std::move(object), (replica.state.flags & kFlagPlayer) != 0});
+            // A named character is a player's (the host's own included).
+            markers.push_back({std::move(object), (replica.state.flags & kFlagPlayer) != 0 || !replica.state.look.playerName.empty(), replica.state.look.colour});
         }
     }
     return markers;
@@ -1801,6 +1813,7 @@ void CoopSession::afterTick() {
     hostSendInventories();
     hostSendSheets();
     hostSendReputation();
+    hostSendMap();
     bool anyReady = hasHostModule() && std::any_of(_clients.begin(), _clients.end(), [this](const auto &entry) {
         return entry.second.welcomed && entry.second.moduleGeneration == _generation;
     });
@@ -2252,6 +2265,15 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         }
         break;
     }
+    case MessageType::MapState: {
+        MapState state;
+        ok = decode(data, state);
+        if (ok) {
+            _hostMap = std::move(state);
+            clientApplyMap();
+        }
+        break;
+    }
     case MessageType::ReputationTable: {
         ReputationTable table;
         ok = decode(data, table);
@@ -2520,6 +2542,9 @@ void CoopSession::clientTick(float dt) {
         // A module load starts the local table over from the install's
         // repute.2da; the host's table is what counts.
         clientApplyReputation();
+    }
+    if (_clientTicks % 15 == 0) {
+        clientApplyMap();
     }
     // Interpolation runs from where each object stood at the start of this
     // tick to where this tick's state puts it.

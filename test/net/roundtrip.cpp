@@ -1074,7 +1074,8 @@ TEST(NetCoverage, a_look_with_too_many_slots_or_bad_values_is_rejected) {
 TEST(NetCoverage, protocol_11_carries_control_scenes_and_presence_without_colliding) {
     // Guest control, co-op scenes and presence were each protocol 10 on their own branches.
     // 12 adds a stand-in template to the template field (eval/spec/companion_standins.md), no new ids.
-    EXPECT_EQ(12, kProtocolVersion);
+    // 13 adds MapState (id 170), the shared area map.
+    EXPECT_EQ(13, kProtocolVersion);
 
     // Entity fields: one bit each, all inside the mask, the mask exactly the fields.
     const uint16_t fields[] = {kFieldIdentity, kFieldPosition, kFieldFacing, kFieldAnim, kFieldVitals, kFieldWeapons, kFieldOpenLock,
@@ -1154,4 +1155,42 @@ TEST(NetCoverage, protocol_11_carries_control_scenes_and_presence_without_collid
     Steer steerBack;
     ASSERT_TRUE(decode(encode(steer), steerBack));
     EXPECT_EQ(617u, steerBack.actor);
+}
+
+TEST(NetRoundTrip, map_state_at_its_limits) {
+    MapState empty;
+    expectRoundTrip(empty, "empty map state");
+
+    MapState state;
+    state.area = kLongest;
+    state.columns = 89;
+    state.rows = 44;
+    state.cells.assign((89 * 44 + 7) / 8, 0xA5);
+    state.notes = {"wp_a", "wp_b"};
+    expectRoundTrip(state, "map state");
+    MapState back;
+    ASSERT_TRUE(decode(encode(state), back));
+    EXPECT_EQ(state.cells, back.cells);
+    EXPECT_EQ(state.notes, back.notes);
+
+    MapState largest;
+    largest.area = "a";
+    largest.columns = kMaxMapColumns;
+    largest.rows = kMaxMapRows;
+    largest.cells.assign(kMaxMapColumns * kMaxMapRows / 8, 0xFF);
+    for (size_t i = 0; i < kMaxMapNotes; ++i) {
+        largest.notes.push_back(kLongest);
+    }
+    expectRoundTrip(largest, "largest map state");
+    EXPECT_LT(encode(largest).size(), kMaxHostMessageBytes);
+
+    // A grid past the limit, or a note list past it: never from a host.
+    auto tooWide = state;
+    tooWide.columns = kMaxMapColumns + 1;
+    EXPECT_FALSE(decode(encode(tooWide), back));
+    auto bytes = encode(state);
+    bytes.push_back(0);
+    EXPECT_FALSE(decode(bytes, back));
+    EXPECT_TRUE(isHostMessage(MessageType::MapState));
+    EXPECT_FALSE(isClientMessage(MessageType::MapState));
 }

@@ -556,6 +556,45 @@ std::string Game::dumpStateJson(float radius) const {
         map["columns"] = exploration.columns();
         map["rows"] = exploration.rows();
         map["explored"] = exploration.exploredCount();
+        if (_coop && exploration.columns() > 0) { // co-op harness only: the golden hashes cover this dump
+            // A hash of the cells, so two screens' grids compare exactly.
+            uint64_t hash = 1469598103934665603ull;
+            for (uint8_t b : exploration.bytes()) {
+                hash = (hash ^ b) * 1099511628211ull;
+            }
+            map["cellsHash"] = std::to_string(hash);
+            if (exploration.columns() * exploration.rows() <= 4096) {
+                std::string hex;
+                static const char *digits = "0123456789abcdef";
+                for (uint8_t b : exploration.bytes()) {
+                    hex += digits[b >> 4];
+                    hex += digits[b & 15];
+                }
+                map["cells"] = hex;
+            }
+        }
+        if (_coop && exploration.columns() > 0) {
+            // Where the other players' characters stand on the map, and whether that cell is explored.
+            json::array players;
+            if (auto coop = _coop.get()) {
+                for (const auto &marker : coop->mapMarkers()) {
+                    if (!marker.object) {
+                        continue;
+                    }
+                    glm::vec2 point = area->worldToMapPoint(glm::vec2(marker.object->position()));
+                    int column = std::clamp(static_cast<int>(std::floor(point.x * exploration.columns())), 0, exploration.columns() - 1);
+                    int row = std::clamp(static_cast<int>(std::floor(point.y * exploration.rows())), 0, exploration.rows() - 1);
+                    json::object entry;
+                    entry["id"] = marker.object->id();
+                    entry["player"] = marker.player;
+                    entry["column"] = column;
+                    entry["row"] = row;
+                    entry["explored"] = exploration.isExplored(column, row);
+                    players.push_back(std::move(entry));
+                }
+            }
+            map["markers"] = std::move(players);
+        }
         if (leader) {
             glm::vec2 point = area->worldToMapPoint(glm::vec2(leader->position()));
             map["leaderMapPoint"] = json::array {point.x, point.y};
