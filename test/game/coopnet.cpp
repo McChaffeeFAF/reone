@@ -1516,10 +1516,21 @@ TEST_F(CoopSessionTest, a_host_that_asks_holds_a_new_player_until_accepted) {
     ASSERT_EQ(1u, players.size());
     EXPECT_TRUE(players[0].waiting);
     EXPECT_FALSE(_session->isPlayerControlled(_trask->id())) << "no companion before the host accepts";
+    {
+        // The request is in the host's join queue (headless: no prompt up).
+        auto status = _session->statusJson();
+        ASSERT_TRUE(status.contains("joinQueue"));
+        auto &queue = status.at("joinQueue").as_array();
+        ASSERT_EQ(1u, queue.size());
+        EXPECT_EQ(players[0].clientId, queue[0].to_number<uint32_t>());
+        EXPECT_EQ(0, status.at("joinPrompt").to_number<int>());
+    }
+    EXPECT_FALSE(_session->answerJoin(players[0].clientId + 1, true)) << "no request from another client";
     ASSERT_TRUE(_session->answerJoin(players[0].clientId, true));
     tick();
     EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
     EXPECT_FALSE(_session->answerJoin(players[0].clientId, true)) << "answered already";
+    EXPECT_TRUE(_session->statusJson().at("joinQueue").as_array().empty());
 
     // A welcome carries the token a reconnect presents to skip the question.
     auto welcomes = _client.take<net::Welcome>(net::MessageType::Welcome);

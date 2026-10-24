@@ -26,6 +26,7 @@
 #include "reone/game/game.h"
 #include "reone/graphics/preset.h"
 #include "reone/game/gui/chargen.h"
+#include "reone/game/gui/confirmpopup.h"
 #include "reone/resource/k2merge.h"
 #include "reone/game/d20/prestige.h"
 #include "reone/game/crafting.h"
@@ -1563,7 +1564,10 @@ void Game::consoleGuiClick(const ConsoleArgs &args) {
     if (parsed.positional.size() != 1) {
         throw std::runtime_error("Usage: guiclick <control tag> [clicks=1|2] [row=<n> [gap=<px>]]");
     }
-    auto gui = getScreenGUI();
+    // A confirmation pop-up that is up takes the clicks (Game::handle sends
+    // them to it first): its buttons are what the mouse would hit.
+    bool onPopup = _confirmPopup && _confirmPopup->isVisible();
+    GameGUI *gui = onPopup ? static_cast<GameGUI *>(_confirmPopup.get()) : getScreenGUI();
     if (!gui) {
         throw std::runtime_error("guiclick: the current screen has no GUI");
     }

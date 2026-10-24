@@ -131,6 +131,32 @@ No command, flag or reject was added. `test/net/roundtrip.cpp`
 the combined table: field bit 13, mask `(1 << 14) - 1`, message ids 131-200 free
 but 170, nothing past reject 42.
 
+## Join requests
+
+With `--coop-ask-join 1` (or a host with a display), a new player waits for the
+host's Accept / Decline: in Story Mode once it asks for a slot, in Free Mode once
+its character reaches the host. `CoopJoinQueue` (`coopjoinqueue.h`) holds the
+waiting requests, oldest first, and the one prompt that is up for them:
+
+- one prompt at a time, in request order, only in the game and only when no
+  other pop-up is up; requests made on the same tick keep the order they came in;
+- a prompt something else takes down unanswered (a screen change such as a
+  conversation or a load screen, another pop-up in its place) is counted
+  (`joinPromptsLost`) and that request is asked again first;
+- an answer from anywhere (the prompt's buttons, the Co-op screen, `coopapprove`)
+  takes only that client's request off, and takes the pop-up down only if it is
+  still that client's prompt; a player who leaves takes their request along;
+- a request unanswered for 60 s (`kJoinReminderSeconds`) tells its player it is
+  still waiting, again every 60 s.
+
+`netstatus` shows `joinQueue` (client ids, oldest first), `joinPrompt` (the
+client the prompt is about, 0 for none), `joinPromptsLost` and, per client,
+`approval` and `guestReceived`. The host log has one line per event
+("Co-op: join request N in line", "join prompt up for client N", "the host
+accepted X (client N)", "was taken down unanswered"). `coopapprove` answers only
+a request that is pending: a harness waits for `approval` to be `pending` first.
+`guiclick BTN_OK` / `BTN_CANCEL` press the pop-up's own buttons while it is up.
+
 ## Tests
 
 - `test/net/protocol.cpp`, `test/net/roundtrip.cpp`: the faction field in full

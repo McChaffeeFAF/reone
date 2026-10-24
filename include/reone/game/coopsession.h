@@ -28,6 +28,7 @@
 #include "dedicated.h"
 #include "globalfade.h"
 #include "coopidmap.h"
+#include "coopjoinqueue.h"
 #include "guestbenchscreen.h"
 #include "visualeffectpresenter.h"
 
@@ -714,9 +715,14 @@ private:
     std::map<uint64_t, RejoinToken> _rejoinTokens;
     /** The order tokens were issued in, oldest first, for evicting when the table is full. */
     std::deque<uint64_t> _rejoinTokenOrder;
-    uint32_t _joinPromptClient {0}; // the client the visible Accept / Decline prompt is about
-    uint64_t _joinPromptSerial {0}; // the pop-up's serial once that prompt went up
-    uint64_t _joinPromptsLost {0};  // prompts something else took down unanswered (a screen change, a message box)
+    // Join requests waiting for the host's Accept / Decline, oldest first, and
+    // the one prompt up for them; prompts something else took down unanswered
+    // (a screen change, a message box) are counted and asked again first.
+    CoopJoinQueue _joinQueue;
+    std::chrono::steady_clock::time_point _joinClockStart {std::chrono::steady_clock::now()};
+    double joinClock() const;
+    /** Queue a client's pending join request (once), oldest first. */
+    void hostQueueJoin(const HostClient &client);
     // Ready check (area exits)
     CoopReadyCheck _ready;
     uint32_t _nextReadyId {1};
@@ -1164,6 +1170,8 @@ private:
     void hostResendSnapshots();
     void hostDropClient(net::ConnectionId connection, const std::string &reason);
     void hostPromptJoin();
+    /** How often a player whose join request waits hears that it still does. */
+    static constexpr double kJoinReminderSeconds = 60.0;
     void hostUpdateServiceLock();
     void hostPartyDefeated();
     void hostCollectVfxEnds();

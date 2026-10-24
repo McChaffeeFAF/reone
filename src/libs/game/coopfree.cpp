@@ -279,6 +279,7 @@ void CoopSession::hostUpdateGuests() {
                 client.approvalTag.clear();
                 client.approvalName = character + ", their own character";
                 info("Co-op: " + client.name + " wants to join as " + client.approvalName + "; waiting for the host");
+                hostQueueJoin(client);
             }
         }
         if (client.approval == HostClient::Approval::Declined) {
