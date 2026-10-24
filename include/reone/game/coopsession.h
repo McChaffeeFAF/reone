@@ -503,6 +503,7 @@ public:
     struct MapMarker {
         std::shared_ptr<Object> object;
         bool player {false}; // a player's character; else a party member
+        uint8_t colour {0};  // the player's chat colour index (players only)
     };
     /**
      * Host: the characters connected clients control. Client: the host's
@@ -636,6 +637,7 @@ private:
         uint32_t terminalControl {0}; // the handed-over terminal whose session this guest runs now
         uint64_t terminalStartTick {0};
         std::vector<uint8_t> reputationSent; // the reputation table this client was last sent
+        std::vector<uint8_t> mapSent;        // the shared-map message this client was last sent
         // Direct steering (net::Steer): the movement keys as last received,
         // applied each tick until a stop or until they stop coming.
         net::Steer steer;
@@ -781,6 +783,12 @@ private:
     std::vector<uint8_t> _reputationBytes;
     uint64_t _reputationCheckTick {0};
     std::optional<net::ReputationTable> _hostReputation;
+    // Shared map (coopmap.cpp): host, the message as last encoded and when it
+    // was checked; client, the host's latest, applied whenever its area is loaded.
+    std::vector<uint8_t> _mapBytes;
+    uint64_t _mapCheckTick {0};
+    std::optional<net::MapState> _hostMap;
+    uint64_t _mapsApplied {0};
     uint64_t _reputationTablesApplied {0};
     struct SnapshotHp {
         int base {0};
@@ -1099,6 +1107,9 @@ private:
     /** Players' characters that came back where they stood after a scene or a save, this session. */
     uint64_t _guestsReturned {0};
     void hostSendReputation();
+    // Shared map (coopmap.cpp)
+    void hostSendMap();
+    void clientApplyMap();
     void clientApplyReputation();
     bool hostOfferGuest(HostClient &client, const std::shared_ptr<Object> &npc);
     // Would npc's conversation, as things stand, reach its store (or Pazaak)
@@ -1207,6 +1218,11 @@ net::GuestCharacter coopGuestFromCharacter(Game &game, const Character &characte
  * cannot start. Nothing is created for CoopRole::None.
  */
 std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &launch, std::string &error);
+
+/** The shared area map as the host sends it (coopmap.cpp): the explored grid and the enabled map notes. */
+net::MapState coopMapState(Area &area);
+/** A client applies the host's map to its own copy of the same area; false if the area or grid size differs. */
+bool coopApplyMapState(Area &area, const net::MapState &state);
 
 } // namespace game
 

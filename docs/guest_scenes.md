@@ -115,6 +115,22 @@ the merged build (alpha-0.4.7) is protocol 11 and refuses any 10 build.
 pins the combined table: every field and flag bit used once, message ids 121-140
 free but 130, rejects 40-42 named.
 
+## Protocol 14
+
+Guest NPC scripts (`eval/spec/guest_npc_scripts.md`) and the shared area map
+were each protocol 13 on their own branch; the merged build (alpha-0.4.9) is
+protocol 14 and refuses any 13 build.
+
+| addition | |
+|---|---|
+| `kFieldProgress` (entity field bit 13), `EntityState::progress` | creatures: the host's level-up state, one byte, only `kProgressLevelUp` (bit 0) defined; any other bit fails to decode. A client's copy answers `isLevelUpPending` from it. `kFieldAllMask` is `(1 << 14) - 1`. |
+| `MapState` (message 170, host to client) | the area's resref, `columns` and `rows` (at most 256 each), the explored grid one bit per cell (row-major, least significant bit first, `(columns * rows + 7) / 8` bytes), then a count (at most 128) of enabled map-note waypoint tags. The host sends it per client when it changes (checked every 10 ticks). Ids from 170 up are kept for map messages. |
+
+No command, flag or reject was added. `test/net/roundtrip.cpp`
+`protocol_14_carries_level_up_state_and_the_shared_map_without_colliding` pins
+the combined table: field bit 13, mask `(1 << 14) - 1`, message ids 131-200 free
+but 170, nothing past reject 42.
+
 ## Tests
 
 - `test/net/protocol.cpp`, `test/net/roundtrip.cpp`: the faction field in full

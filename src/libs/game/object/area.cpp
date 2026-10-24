@@ -233,11 +233,24 @@ void Area::loadExploredMap(const Gff &git) {
 
 void Area::revealAroundParty() {
     // Every party member uncovers the cells around it each tick.
+    // In co-op the map is shared: the host also reveals around every
+    // player's character, and a client reveals nothing (it draws the host's).
+    auto coop = _game.coop();
+    if (coop && coop->isClient()) {
+        return;
+    }
     auto &party = _game.party();
     for (int i = 0; i < party.getSize(); ++i) {
         auto member = party.getMember(i);
         if (member) {
             _mapExploration.reveal(worldToMapPoint(glm::vec2(member->position())), MapExploration::kPartyRevealRadius);
+        }
+    }
+    if (coop) {
+        for (const auto &marker : coop->mapMarkers()) {
+            if (marker.player && marker.object && !marker.object->isDead()) {
+                _mapExploration.reveal(worldToMapPoint(glm::vec2(marker.object->position())), MapExploration::kPartyRevealRadius);
+            }
         }
     }
 }

@@ -21,7 +21,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 13; // 13: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's; 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
+constexpr uint16_t kProtocolVersion = 14; // 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -82,7 +82,9 @@ enum class MessageType : uint8_t {
     // Factions: numbered from 120 so in-flight branches do not collide.
     ReputationTable = 120, // host -> client: the host's faction reputation table, when it changes
     // Guest control (playtest 2026-10-22): numbered from 130 so in-flight branches do not collide.
-    Steer = 130 // client -> host: the movement keys, as a direction and walk/run, or a stop
+    Steer = 130, // client -> host: the movement keys, as a direction and walk/run, or a stop
+    // Shared map (playtest 2026-10-24): numbered from 170 so in-flight branches do not collide.
+    MapState = 170 // host -> client: the current area's explored grid and enabled map notes, when they change
 };
 
 /** The largest message a client may send, by its leading type byte. */
@@ -961,6 +963,23 @@ struct ReputationTable {
     std::vector<std::vector<uint8_t>> values; // square, at most kMaxFactions rows
 };
 
+constexpr size_t kMaxMapColumns = 256;
+constexpr size_t kMaxMapRows = 256;
+constexpr size_t kMaxMapNotes = 128;
+
+/**
+ * Host -> client: the explored grid of the area the host is in (the union of
+ * every player's reveals) and the tags of the waypoints whose map note is
+ * enabled. Presentation only: a client never reveals cells of its own.
+ */
+struct MapState {
+    std::string area;
+    uint16_t columns {0};
+    uint16_t rows {0};
+    std::vector<uint8_t> cells; // one bit per cell, row-major, least significant bit first: (columns * rows + 7) / 8 bytes
+    std::vector<std::string> notes; // tags of enabled map notes
+};
+
 /** True for well-formed UTF-8 (no overlong forms, surrogates or code points past U+10FFFF). */
 bool validUtf8(const std::string &text);
 
@@ -1003,6 +1022,7 @@ std::vector<uint8_t> encode(const ChatMessage &message);
 std::vector<uint8_t> encode(const PingSend &message);
 std::vector<uint8_t> encode(const PingMarker &message);
 std::vector<uint8_t> encode(const ReputationTable &message);
+std::vector<uint8_t> encode(const MapState &message);
 
 // Decoding: false for anything malformed; the output is then unspecified.
 
@@ -1037,6 +1057,7 @@ bool decode(const std::vector<uint8_t> &bytes, ChatMessage &out);
 bool decode(const std::vector<uint8_t> &bytes, PingSend &out);
 bool decode(const std::vector<uint8_t> &bytes, PingMarker &out);
 bool decode(const std::vector<uint8_t> &bytes, ReputationTable &out);
+bool decode(const std::vector<uint8_t> &bytes, MapState &out);
 
 // Entity deltas
 
