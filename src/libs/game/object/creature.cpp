@@ -2574,6 +2574,9 @@ float Creature::getAttackRange() const {
 }
 
 bool Creature::isLevelUpPending() const {
+    if (_replicaLevelUp) {
+        return *_replicaLevelUp;
+    }
     return _xp >= getNeededXP();
 }
 
@@ -2975,6 +2978,15 @@ void Creature::runEndDialogueScript() {
         return;
     }
     _game.scriptRunner().run(_onEndDialogue, _id);
+}
+
+void Creature::setReplicaLevelUp(bool due) {
+    // The level-up sound as the host's own XP change plays it, once a first state is in.
+    bool rising = _replicaLevelUp && !*_replicaLevelUp && due;
+    _replicaLevelUp = due;
+    if (rising) {
+        _game.notifyLevelUpPending(*this);
+    }
 }
 
 void Creature::giveXP(int amount) {

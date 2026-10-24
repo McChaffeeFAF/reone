@@ -140,6 +140,10 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         if (auto target = creature.getAttackTarget()) {
             s.attackTarget = target->id();
         }
+        // The HUD's level-up icon: a client computes nothing from its own copy.
+        if (creature.isLevelUpPending()) {
+            s.progress |= kProgressLevelUp;
+        }
         // The faction the host's reputation rules use: a guest's client runs
         // no scripts, so ChangeToStandardFaction and friends reach it here.
         // Party members and Free Mode guests are the player faction.
@@ -214,6 +218,11 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
     if ((fields & kFieldFaction) && object.type() == ObjectType::Creature) {
         auto &creature = static_cast<Creature &>(object);
         creature.setFaction(state.faction == kNoFaction ? Faction::Invalid : static_cast<Faction>(state.faction));
+    }
+    if ((fields & kFieldProgress) && object.type() == ObjectType::Creature) {
+        // The host's word on a level being due: the client's copy of a
+        // creature has its own template XP and classes, not the host's.
+        static_cast<Creature &>(object).setReplicaLevelUp((state.progress & kProgressLevelUp) != 0);
     }
     if ((fields & kFieldWeapons) && object.type() == ObjectType::Creature) {
         auto &creature = static_cast<Creature &>(object);

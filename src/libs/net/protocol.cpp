@@ -151,6 +151,9 @@ void writeEntity(ByteWriter &w, const EntityRecord &record) {
             w.str(look.slots[i].item);
         }
     }
+    if (f & kFieldProgress) {
+        w.u8(s.progress);
+    }
 }
 
 bool readEntity(ByteReader &r, EntityRecord &record) {
@@ -243,6 +246,12 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
             look.slots.push_back(std::move(slot));
         }
         if (look.headRow < -1 || look.bodyVariation < -1 || look.bodyVariation > 25 || look.textureVariation < -1 || look.textureVariation > 255) {
+            r.fail();
+        }
+    }
+    if (f & kFieldProgress) {
+        s.progress = r.u8();
+        if ((s.progress & ~kProgressLevelUp) != 0) {
             r.fail();
         }
     }
@@ -1321,6 +1330,9 @@ uint16_t diffEntity(const EntityState &prev, const EntityState &cur) {
     if (prev.look != cur.look) {
         mask |= kFieldLook;
     }
+    if (prev.progress != cur.progress) {
+        mask |= kFieldProgress;
+    }
     return mask;
 }
 
@@ -1377,6 +1389,9 @@ void mergeEntity(EntityState &dst, const EntityState &src, uint16_t mask) {
     if (mask & kFieldLook) {
         dst.look = src.look;
     }
+    if (mask & kFieldProgress) {
+        dst.progress = src.progress;
+    }
 }
 
 uint16_t exactDiffEntity(const EntityState &prev, const EntityState &cur) {
@@ -1418,6 +1433,9 @@ uint16_t exactDiffEntity(const EntityState &prev, const EntityState &cur) {
     }
     if (prev.look != cur.look) {
         mask |= kFieldLook;
+    }
+    if (prev.progress != cur.progress) {
+        mask |= kFieldProgress;
     }
     return mask;
 }

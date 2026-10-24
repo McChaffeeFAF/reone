@@ -2679,6 +2679,19 @@ static Variable GetIsPC(const std::vector<Variable> &args, const RoutineContext 
     // character stays a PC while a companion leads.
     auto &party = ctx.game.party();
     bool pc = creature && (creature == party.player() || creature == party.getLeader());
+    // Co-op host: to a door, trigger or placeable script a companion a guest
+    // controls is that player's character, as a companion the host switches
+    // to is (T3-M4 at tar02's Sith base). Creature scripts (the AI, perception,
+    // conversations) keep one PC, as in single player.
+    if (!pc && creature) {
+        auto *coop = ctx.game.coop();
+        if (coop && coop->isHost() && coop->isPlayerControlled(creature->id())) {
+            auto caller = ctx.execution.findArg(script::ArgKind::Caller);
+            auto self = caller ? ctx.game.getObjectById(caller->objectId) : nullptr;
+            auto type = self ? self->type() : ObjectType::Invalid;
+            pc = type == ObjectType::Door || type == ObjectType::Trigger || type == ObjectType::Placeable;
+        }
+    }
     return Variable::ofInt(static_cast<int>(pc));
 }
 

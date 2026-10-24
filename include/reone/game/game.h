@@ -948,6 +948,10 @@ public:
     // While a leader's auto-combat round is being decided, the generic AI
     // scripts must see it as a follower: they skip party member 0.
     uint32_t autoCombatScriptCaller() const { return _autoCombatScriptCaller; }
+    /** A script routine is running: actions queued now are a script's (Action::isScriptAction). */
+    bool inScriptRoutine() const { return _scriptRoutineDepth > 0; }
+    void enterScriptRoutine() { ++_scriptRoutineDepth; }
+    void leaveScriptRoutine() { --_scriptRoutineDepth; }
     void setAutoCombatScriptCaller(uint32_t id) { _autoCombatScriptCaller = id; }
 
     // End the semantic lifetime of this exact object and every runtime object
@@ -1416,6 +1420,7 @@ public:
 
 private:
     uint32_t _autoCombatScriptCaller {script::kObjectInvalid};
+    int _scriptRoutineDepth {0};
     bool _scriptVideoEffect {false};
     void setVideoEffectRow(int row);
     GlobalFade::ArrivalTicket _fadeArrival;
@@ -2049,6 +2054,7 @@ private:
     void consoleMoveTo(const ConsoleArgs &tokens);
     void consoleMoveToObject(const ConsoleArgs &tokens);
     void consoleClick(const ConsoleArgs &tokens);
+    void consoleTargetMenu(const ConsoleArgs &tokens);
     void consoleClearActions(const ConsoleArgs &tokens);
     void consoleCancelCombat(const ConsoleArgs &tokens);
     void consoleInstantDoors(const ConsoleArgs &tokens);

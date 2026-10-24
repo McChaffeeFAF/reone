@@ -952,7 +952,7 @@ TEST(NetCoverage, protocol_9_carries_factions_and_stealth_without_colliding) {
     // Factions and Stealth Mode were each protocol 8 on their own branches.
     EXPECT_GE(kProtocolVersion, 9);
     EXPECT_EQ(1 << 11, static_cast<int>(kFieldFaction));
-    EXPECT_EQ((1 << 13) - 1, static_cast<int>(kFieldAllMask)); // protocol 11 added kFieldLook
+    EXPECT_EQ((1 << 14) - 1, static_cast<int>(kFieldAllMask)); // protocol 11 added kFieldLook, 13 kFieldProgress
     EXPECT_EQ(120, static_cast<int>(MessageType::ReputationTable));
     EXPECT_EQ(1 << 6, static_cast<int>(kFlagStealthed));
     EXPECT_EQ(33, static_cast<int>(CommandType::Stealth));
@@ -1074,11 +1074,12 @@ TEST(NetCoverage, a_look_with_too_many_slots_or_bad_values_is_rejected) {
 TEST(NetCoverage, protocol_11_carries_control_scenes_and_presence_without_colliding) {
     // Guest control, co-op scenes and presence were each protocol 10 on their own branches.
     // 12 adds a stand-in template to the template field (eval/spec/companion_standins.md), no new ids.
-    EXPECT_EQ(12, kProtocolVersion);
+    // 13 adds the host's level-up state (kFieldProgress, eval/spec/guest_npc_scripts.md).
+    EXPECT_EQ(13, kProtocolVersion);
 
     // Entity fields: one bit each, all inside the mask, the mask exactly the fields.
     const uint16_t fields[] = {kFieldIdentity, kFieldPosition, kFieldFacing, kFieldAnim, kFieldVitals, kFieldWeapons, kFieldOpenLock,
-                               kFieldDoor, kFieldFlags, kFieldRemoved, kFieldTarget, kFieldFaction, kFieldLook};
+                               kFieldDoor, kFieldFlags, kFieldRemoved, kFieldTarget, kFieldFaction, kFieldLook, kFieldProgress};
     uint32_t fieldBits = 0;
     for (auto f : fields) {
         EXPECT_TRUE(f != 0 && (f & (f - 1)) == 0) << "field " << f << " is not one bit";
@@ -1086,8 +1087,9 @@ TEST(NetCoverage, protocol_11_carries_control_scenes_and_presence_without_collid
         fieldBits |= f;
     }
     EXPECT_EQ(1 << 12, static_cast<int>(kFieldLook));
+    EXPECT_EQ(1 << 13, static_cast<int>(kFieldProgress));
     EXPECT_EQ(fieldBits, static_cast<uint32_t>(kFieldAllMask));
-    EXPECT_EQ((1 << 13) - 1, static_cast<int>(kFieldAllMask));
+    EXPECT_EQ((1 << 14) - 1, static_cast<int>(kFieldAllMask));
 
     // Entity flags: all eight bits, stealth 6 and auto-combat 7.
     const uint8_t flags[] = {kFlagVisible, kFlagSelectable, kFlagInCombat, kFlagInConversation, kFlagPartyMember, kFlagPlayer, kFlagStealthed, kFlagAutoCombat};
