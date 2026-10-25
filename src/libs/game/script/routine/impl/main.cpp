@@ -37,6 +37,7 @@
 #include "reone/game/effect/visual.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/event.h"
+#include "reone/game/coopcontrol_policy.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/game.h"
 #include "reone/game/creaturestates.h"
@@ -2677,20 +2678,22 @@ static Variable GetIsPC(const std::vector<Variable> &args, const RoutineContext 
     // the Sith base for GetIsPC(entering) with tag "t3m4", and
     // k_ptar_sthchk_en tests GetIsPC with T3-M4 in the party. The player
     // character stays a PC while a companion leads.
-    auto &party = ctx.game.party();
-    bool pc = creature && (creature == party.player() || creature == party.getLeader());
     // Co-op host: to a door, trigger or placeable script a companion a guest
     // controls is that player's character, as a companion the host switches
     // to is (T3-M4 at tar02's Sith base). Creature scripts (the AI, perception,
-    // conversations) keep one PC, as in single player.
-    if (!pc && creature) {
-        auto *coop = ctx.game.coop();
-        if (coop && coop->isHost() && coop->isPlayerControlled(creature->id())) {
-            auto caller = ctx.execution.findArg(script::ArgKind::Caller);
-            auto self = caller ? ctx.game.getObjectById(caller->objectId) : nullptr;
-            auto type = self ? self->type() : ObjectType::Invalid;
-            pc = type == ObjectType::Door || type == ObjectType::Trigger || type == ObjectType::Placeable;
-        }
+    // conversations) keep one PC, as in single player. The rule is the
+    // control policy's (coopcontrol::scriptSeesAsPC).
+    bool pc = false;
+    if (creature) {
+        auto caller = ctx.execution.findArg(script::ArgKind::Caller);
+        auto self = caller ? ctx.game.getObjectById(caller->objectId) : nullptr;
+        auto type = self ? self->type() : ObjectType::Invalid;
+        auto kind = type == ObjectType::Door        ? coopcontrol::ScriptKind::Door
+                    : type == ObjectType::Trigger   ? coopcontrol::ScriptKind::Trigger
+                    : type == ObjectType::Placeable ? coopcontrol::ScriptKind::Placeable
+                    : type == ObjectType::Creature  ? coopcontrol::ScriptKind::Creature
+                                                    : coopcontrol::ScriptKind::Other;
+        pc = coopcontrol::scriptSeesAsPC(coopcontrol::observe(ctx.game, *creature), coopcontrol::observeWorld(ctx.game), kind);
     }
     return Variable::ofInt(static_cast<int>(pc));
 }
