@@ -256,7 +256,8 @@ CoopSession::~CoopSession() {
     } else if (isHost()) {
         _game.setPartyDefeatHandler(nullptr); // the single-player death screen again
     }
-    if (_joinPromptClient && _game._confirmPopup && _game._confirmPopup->isVisible()) {
+    if (_joinQueue.prompted() && _game._confirmPopup && _game._confirmPopup->isVisible() &&
+        _game._confirmPopup->serial() == _joinQueue.promptSerial()) {
         _game._confirmPopup->hide();
     }
 }
@@ -473,11 +474,16 @@ void CoopSession::hostDropClient(ConnectionId connection, const std::string &rea
     }
     auto &client = it->second;
     info("Co-op: client " + std::to_string(client.clientId) + " (" + client.name + ") left: " + reason);
-    if (_joinPromptClient == client.clientId) {
-        _joinPromptClient = 0;
-        if (_game._confirmPopup && _game._confirmPopup->isVisible()) {
+    uint64_t promptSerial = _joinQueue.promptSerial();
+    bool queued = _joinQueue.contains(client.clientId);
+    if (_joinQueue.remove(client.clientId)) {
+        // Its prompt was up: it goes with the player (only if it is still that prompt).
+        if (_game._confirmPopup && _game._confirmPopup->isVisible() && _game._confirmPopup->serial() == promptSerial) {
             _game._confirmPopup->hide();
         }
+        info("Co-op: join prompt for client " + std::to_string(client.clientId) + " taken down: the player left");
+    } else if (queued) {
+        info("Co-op: join request of client " + std::to_string(client.clientId) + " dropped: the player left");
     }
     if (client.welcomed && client.slot.status == SlotStatus::Assigned) {
         // Design item 10: the AI takes the companion over (it is no longer
@@ -575,6 +581,7 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
             return;
         }
         client.slotRequested = true;
+        client.requestOrder = _nextRequestOrder++;
         client.preferredTag = request.preferredTag;
         info("Co-op: client " + std::to_string(client.clientId) + " asks for a companion slot" +
              (request.preferredTag.empty() ? std::string() : " (" + request.preferredTag + ")"));
@@ -1150,6 +1157,7 @@ void CoopSession::hostUpdateSlots() {
                         client.approvalName = choice ? choice->name() : "a stand-in of " + leader->name();
                         info("Co-op: " + client.name + " wants to join as " + (choice ? choice->tag() : client.approvalName) +
                              "; waiting for the host");
+                        hostQueueJoin(client);
                     }
                     waitForHost = client.approval == HostClient::Approval::Pending;
                     declined = client.approval == HostClient::Approval::Declined;
@@ -1205,12 +1213,14 @@ bool CoopSession::answerJoin(uint32_t clientId, bool accept) {
         if (accept) {
             hostMarkApproved(client);
         }
-        info("Co-op: the host " + std::string(accept ? "accepted " : "declined ") + client.name);
-        if (_joinPromptClient == clientId) {
-            _joinPromptClient = 0;
-            if (_game._confirmPopup && _game._confirmPopup->isVisible() && _game._confirmPopup->serial() == _joinPromptSerial) {
+        info("Co-op: the host " + std::string(accept ? "accepted " : "declined ") + client.name + " (client " +
+             std::to_string(clientId) + ")");
+        uint64_t promptSerial = _joinQueue.promptSerial();
+        if (_joinQueue.remove(clientId)) {
+            if (_game._confirmPopup && _game._confirmPopup->isVisible() && _game._confirmPopup->serial() == promptSerial) {
                 // Answered elsewhere (the Co-op screen, the harness): the prompt goes.
                 _game._confirmPopup->hide();
+                info("Co-op: join prompt for client " + std::to_string(clientId) + " taken down: answered elsewhere");
             }
         }
         hostUpdateSlots();
@@ -1219,38 +1229,85 @@ bool CoopSession::answerJoin(uint32_t clientId, bool accept) {
     return false;
 }
 
+double CoopSession::joinClock() const {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - _joinClockStart).count();
+}
+
+void CoopSession::hostQueueJoin(const HostClient &client) {
+    if (_joinQueue.request(client.clientId, joinClock(), client.requestOrder)) {
+        info("Co-op: join request " + std::to_string(_joinQueue.size()) + " in line: client " + std::to_string(client.clientId) +
+             " (" + client.name + ") at tick " + std::to_string(_game.tickCount()));
+    }
+}
+
 void CoopSession::hostPromptJoin() {
-    if (_joinPromptClient && (!_game._confirmPopup || _game._confirmPopup->serial() != _joinPromptSerial)) {
+    // The queue is the pending requests, oldest first: none missing (a request
+    // made where nothing queued it), none stale (answered, or the player gone).
+    for (auto &[connection, client] : _clients) {
+        if (client.approval == HostClient::Approval::Pending && !_joinQueue.contains(client.clientId)) {
+            hostQueueJoin(client);
+        }
+    }
+    for (uint32_t id : _joinQueue.clients()) {
+        bool pending = std::any_of(_clients.begin(), _clients.end(), [id](const auto &entry) {
+            return entry.second.clientId == id && entry.second.approval == HostClient::Approval::Pending;
+        });
+        if (!pending) {
+            uint64_t promptSerial = _joinQueue.promptSerial();
+            if (_joinQueue.remove(id) && _game._confirmPopup && _game._confirmPopup->isVisible() &&
+                _game._confirmPopup->serial() == promptSerial) {
+                _game._confirmPopup->hide();
+            }
+        }
+    }
+    if (_joinQueue.empty()) {
+        return;
+    }
+    // A request the host has not answered for a while: its player hears that
+    // it is still waiting, instead of watching a join that seems stuck.
+    double now = joinClock();
+    for (uint32_t id : _joinQueue.overdue(now, kJoinReminderSeconds)) {
+        for (auto &[connection, client] : _clients) {
+            if (client.clientId == id) {
+                int waited = static_cast<int>(_joinQueue.waited(id, now));
+                info("Co-op: join request of client " + std::to_string(id) + " unanswered for " + std::to_string(waited) + " s");
+                hostNotice(client, NoticeKind::Info,
+                           "The host has not answered your request to join yet (" + std::to_string(waited) + " s); still waiting.");
+            }
+        }
+    }
+    bool visible = _game._confirmPopup && _game._confirmPopup->isVisible();
+    uint64_t serial = _game._confirmPopup ? _game._confirmPopup->serial() : 0;
+    if (uint32_t lost = _joinQueue.checkPrompt(visible, serial)) {
         // Something else took the prompt down unanswered: a screen change
         // (a cutscene's conversation starting), a message box or a tutorial
-        // window in its place. Ask again once the game is back, instead of
-        // leaving the player waiting with no way for the host to answer.
-        ++_joinPromptsLost;
-        info("Co-op: the join prompt for client " + std::to_string(_joinPromptClient) + " was taken down unanswered; asking again");
-        _joinPromptClient = 0;
+        // window in its place. Ask again once the game is back, first, instead
+        // of leaving the player waiting with no way for the host to answer.
+        info("Co-op: the join prompt for client " + std::to_string(lost) + " was taken down unanswered; asking again");
     }
     // One prompt at a time, in the game, when no other prompt is up.
-    if (_joinPromptClient || !showsPrompts() || _game.currentScreen() != Game::Screen::InGame) {
+    uint32_t id = _joinQueue.next();
+    if (!id || !showsPrompts() || _game.currentScreen() != Game::Screen::InGame) {
+        return;
+    }
+    if (!_game._confirmPopup) {
+        _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
+    }
+    if (!_game._confirmPopup || _game._confirmPopup->isVisible()) {
         return;
     }
     for (auto &[connection, client] : _clients) {
-        if (client.approval != HostClient::Approval::Pending) {
+        if (client.clientId != id) {
             continue;
         }
-        if (!_game._confirmPopup) {
-            _game._confirmPopup = _game.tryLoadGUI<ConfirmPopup>();
-        }
-        if (!_game._confirmPopup || _game._confirmPopup->isVisible()) {
-            return;
-        }
-        uint32_t id = client.clientId;
-        _joinPromptClient = id;
         auto companion = client.approvalName.empty() ? client.approvalTag : client.approvalName;
         _game._confirmPopup->showChoices(
             client.name + " wants to join as " + companion + ".",
             {{"Accept", [this, id]() { answerJoin(id, true); }},
              {"Decline", [this, id]() { answerJoin(id, false); }}});
-        _joinPromptSerial = _game._confirmPopup->serial();
+        _joinQueue.shown(id, _game._confirmPopup->serial());
+        info("Co-op: join prompt up for client " + std::to_string(id) + " (" + client.name + "), " +
+             std::to_string(_joinQueue.size()) + " waiting");
         return;
     }
 }
@@ -1644,11 +1701,22 @@ std::vector<CoopSession::MapMarker> CoopSession::mapMarkers() const {
     std::vector<MapMarker> markers;
     if (isHost()) {
         for (const auto &[connection, client] : _clients) {
-            if (!client.welcomed || client.slot.status != SlotStatus::Assigned) {
+            if (!client.welcomed) {
                 continue;
             }
-            if (auto object = _game.getObjectById(client.slot.creatureId)) {
-                markers.push_back({std::move(object), true});
+            // Its party character, or the stand-in or guest character it plays.
+            for (uint32_t id : {client.slot.status == SlotStatus::Assigned ? client.slot.creatureId : 0u, client.standIn, client.guestId}) {
+                auto object = id ? _game.getObjectById(id) : nullptr;
+                if (!object || !object->isRuntimeLive()) {
+                    continue;
+                }
+                bool seen = false;
+                for (const auto &m : markers) {
+                    seen = seen || m.object == object;
+                }
+                if (!seen) {
+                    markers.push_back({std::move(object), true, chatColourFor(client.clientId)});
+                }
             }
         }
         return markers;
@@ -1660,7 +1728,8 @@ std::vector<CoopSession::MapMarker> CoopSession::mapMarkers() const {
             continue;
         }
         if (auto object = _game.getObjectById(replica.localId)) {
-            markers.push_back({std::move(object), (replica.state.flags & kFlagPlayer) != 0});
+            // A named character is a player's (the host's own included).
+            markers.push_back({std::move(object), (replica.state.flags & kFlagPlayer) != 0 || !replica.state.look.playerName.empty(), replica.state.look.colour});
         }
     }
     return markers;
@@ -1801,6 +1870,7 @@ void CoopSession::afterTick() {
     hostSendInventories();
     hostSendSheets();
     hostSendReputation();
+    hostSendMap();
     bool anyReady = hasHostModule() && std::any_of(_clients.begin(), _clients.end(), [this](const auto &entry) {
         return entry.second.welcomed && entry.second.moduleGeneration == _generation;
     });
@@ -2252,6 +2322,15 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
         }
         break;
     }
+    case MessageType::MapState: {
+        MapState state;
+        ok = decode(data, state);
+        if (ok) {
+            _hostMap = std::move(state);
+            clientApplyMap();
+        }
+        break;
+    }
     case MessageType::ReputationTable: {
         ReputationTable table;
         ok = decode(data, table);
@@ -2520,6 +2599,9 @@ void CoopSession::clientTick(float dt) {
         // A module load starts the local table over from the install's
         // repute.2da; the host's table is what counts.
         clientApplyReputation();
+    }
+    if (_clientTicks % 15 == 0) {
+        clientApplyMap();
     }
     // Interpolation runs from where each object stood at the start of this
     // tick to where this tick's state puts it.
@@ -3320,6 +3402,7 @@ json::object CoopSession::statusJson() const {
             static const char *kApproval[] {"none", "pending", "accepted", "declined"};
             entry["approval"] = kApproval[static_cast<int>(client.approval)];
             entry["trusted"] = client.trusted;
+            entry["guestReceived"] = client.guestReceived; // Free Mode: its character reached the host (the request follows)
             if (_transport) {
                 auto route = _transport->routeDescription(connection);
                 if (!route.empty()) {
@@ -3451,7 +3534,13 @@ json::object CoopSession::statusJson() const {
         }
         root["clients"] = std::move(clients);
         root["askToJoin"] = _config.askToJoin;
-        root["joinPromptsLost"] = _joinPromptsLost;
+        root["joinPromptsLost"] = _joinQueue.lost();
+        root["joinPrompt"] = _joinQueue.prompted();
+        json::array joinQueue;
+        for (uint32_t id : _joinQueue.clients()) {
+            joinQueue.push_back(id);
+        }
+        root["joinQueue"] = std::move(joinQueue);
         root["guestRecords"] = _guests.size();
         root["rejoinTokens"] = _rejoinTokens.size();
         json::object reservations;

@@ -26,6 +26,10 @@
 #include "reone/game/coopidmap.h"
 #include "reone/game/cooploot.h"
 #include "reone/game/action/attackobject.h"
+#include "reone/game/action/jumptolocation.h"
+#include "reone/game/action/movetolocation.h"
+#include "reone/game/action/wait.h"
+#include "reone/game/location.h"
 #include "reone/game/combat.h"
 #include "reone/game/effect.h"
 #include "reone/game/coopreplication.h"
@@ -1512,10 +1516,21 @@ TEST_F(CoopSessionTest, a_host_that_asks_holds_a_new_player_until_accepted) {
     ASSERT_EQ(1u, players.size());
     EXPECT_TRUE(players[0].waiting);
     EXPECT_FALSE(_session->isPlayerControlled(_trask->id())) << "no companion before the host accepts";
+    {
+        // The request is in the host's join queue (headless: no prompt up).
+        auto status = _session->statusJson();
+        ASSERT_TRUE(status.contains("joinQueue"));
+        auto &queue = status.at("joinQueue").as_array();
+        ASSERT_EQ(1u, queue.size());
+        EXPECT_EQ(players[0].clientId, queue[0].to_number<uint32_t>());
+        EXPECT_EQ(0, status.at("joinPrompt").to_number<int>());
+    }
+    EXPECT_FALSE(_session->answerJoin(players[0].clientId + 1, true)) << "no request from another client";
     ASSERT_TRUE(_session->answerJoin(players[0].clientId, true));
     tick();
     EXPECT_TRUE(_session->isPlayerControlled(_trask->id()));
     EXPECT_FALSE(_session->answerJoin(players[0].clientId, true)) << "answered already";
+    EXPECT_TRUE(_session->statusJson().at("joinQueue").as_array().empty());
 
     // A welcome carries the token a reconnect presents to skip the question.
     auto welcomes = _client.take<net::Welcome>(net::MessageType::Welcome);
@@ -5764,4 +5779,203 @@ TEST_F(CoopCastSessionTest, auto_level_up_levels_party_companions_but_not_the_pl
     EXPECT_EQ(2, _trask->attributes().getSkillRank(SkillType::ComputerUse)) << "one recommended rank per level";
     EXPECT_EQ(1, _player->attributes().getAggregateLevel()) << "the player character levels through the screen";
     EXPECT_EQ(0, autoLevelPartyCompanions(*_game)) << "nothing more pending";
+}
+
+// Scripts drive a companion a guest controls (eval/spec/guest_npc_scripts.md):
+// the Endar Spire's end_door02 jumps the party and Trask's hint conversation
+// is an action queued on him; neither may be cut short by his player.
+
+namespace {
+
+// Queue an action the way a script routine does (AssignCommand, Action*).
+void queueAsScript(Game &game, Object &object, std::shared_ptr<game::Action> action) {
+    game.enterScriptRoutine();
+    object.addAction(std::move(action));
+    game.leaveScriptRoutine();
+}
+
+std::shared_ptr<script::ScriptProgram> scriptNaming(const std::string &name, const std::string &text) {
+    auto program = std::make_shared<script::ScriptProgram>(name);
+    program->add(script::Instruction::newCONSTS(text));
+    return program;
+}
+
+} // namespace
+
+TEST_F(CoopNetTest, actions_queued_inside_a_script_routine_are_the_script_s) {
+    auto jump = _game->newAction<JumpToLocationAction>(std::make_shared<Location>(glm::vec3(1.0f), 0.0f));
+    queueAsScript(*_game, *_trask, jump);
+    EXPECT_TRUE(jump->isScriptAction());
+    EXPECT_TRUE(_trask->hasScriptSequence());
+
+    auto click = _game->newAction<MoveToLocationAction>(std::make_shared<Location>(glm::vec3(2.0f), 0.0f), true);
+    _player->addAction(click);
+    EXPECT_FALSE(click->isScriptAction()) << "a click or a co-op command is not a script's";
+
+    auto order = _game->newAction<AttackObjectAction>(_sith);
+    order->setUserAction(true);
+    queueAsScript(*_game, *_player, order);
+    EXPECT_FALSE(order->isScriptAction()) << "a player's order stays the player's";
+
+    // The auto-combat round a player's hand asks the AI for is the AI's.
+    _game->setAutoCombatScriptCaller(_trask->id());
+    auto round = _game->newAction<MoveToLocationAction>(std::make_shared<Location>(glm::vec3(3.0f), 0.0f), true);
+    queueAsScript(*_game, *_trask, round);
+    _game->setAutoCombatScriptCaller(script::kObjectInvalid);
+    EXPECT_FALSE(round->isScriptAction());
+}
+
+TEST_F(CoopNetTest, a_script_driving_the_guest_s_companion_holds_its_input_until_done) {
+    traskJoins();
+    ASSERT_EQ(net::CommandReject::None, check(net::CommandType::MoveTo));
+
+    // k_pend_door18: AssignCommand(GetPartyMemberByIndex(1), ActionJumpToLocation(...)).
+    auto jump = _game->newAction<JumpToLocationAction>(std::make_shared<Location>(glm::vec3(4.0f, 0.0f, 0.0f), 0.0f));
+    queueAsScript(*_game, *_trask, jump);
+    EXPECT_EQ(net::CommandReject::Busy, check(net::CommandType::MoveTo));
+    EXPECT_EQ(net::CommandReject::Busy, check(net::CommandType::Cancel)) << "nor may the player clear the script's queue";
+    EXPECT_EQ(net::CommandReject::Busy, check(net::CommandType::Attack, _sith->id()));
+
+    // The jump runs as in single player; then the player has him back.
+    _trask->update(0.0f);
+    EXPECT_EQ(4.0f, _trask->position().x);
+    _trask->update(0.0f);
+    EXPECT_FALSE(_trask->hasScriptSequence());
+    EXPECT_EQ(net::CommandReject::None, check(net::CommandType::MoveTo));
+
+    // Fights, follows and wanders a script queues do not hold: the player may take over.
+    queueAsScript(*_game, *_trask, _game->newAction<AttackObjectAction>(_sith));
+    EXPECT_EQ(net::CommandReject::None, check(net::CommandType::MoveTo));
+    _trask->clearAllActions();
+
+    // NoClicksFor holds every player's clicks, the host's and a guest's.
+    _game->blockClicksFor(0.5f);
+    EXPECT_EQ(net::CommandReject::Busy, check(net::CommandType::MoveTo));
+}
+
+TEST_F(CoopNetTest, a_script_action_left_running_for_long_no_longer_holds_the_player) {
+    traskJoins();
+    queueAsScript(*_game, *_trask, _game->newAction<WaitAction>(1000.0f));
+    _trask->update(0.0f); // it starts
+    EXPECT_EQ(net::CommandReject::Busy, check(net::CommandType::MoveTo));
+    int limit = static_cast<int>(kCoopScriptHoldSeconds * static_cast<float>(_game->tickRate())) + 2;
+    for (int i = 0; i < limit; ++i) {
+        TestGameModule::advanceTick(*_game);
+    }
+    EXPECT_EQ(net::CommandReject::None, check(net::CommandType::MoveTo)) << "a looping animation or a long wait left on";
+}
+
+TEST_F(CoopCompanionCombatTest, steering_waits_while_a_script_moves_the_companion_and_resumes_after) {
+    traskTaken();
+    auto steer = [&]() { return _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object(); };
+    auto steerTicks = [&]() { return steer().at("ticks").to_number<int64_t>(); };
+    // The guest holds a movement key: the host steers Trask every tick.
+    _client.send(steerMessage(1, _trask->id(), true, 0.0f, true));
+    tick();
+    tick();
+    auto before = steerTicks();
+    ASSERT_GE(before, 1) << "the keys drive him";
+
+    // Trask's OnUserDefined 50 (k_pend_trask_d) queues his hint conversation;
+    // k_pend_door18 queues a jump. Steering used to clear them every tick.
+    auto jump = _game->newAction<JumpToLocationAction>(std::make_shared<Location>(glm::vec3(20.0f, 20.0f, 0.0f), 0.0f));
+    queueAsScript(*_game, *_trask, jump);
+    auto wait = _game->newAction<WaitAction>(0.5f);
+    queueAsScript(*_game, *_trask, wait);
+    tick();
+    EXPECT_FALSE(jump->isCancelled()) << "the steering did not clear the script's jump";
+    EXPECT_EQ(before, steerTicks()) << "no steering while the script holds him";
+    EXPECT_FALSE(steer().at("moving").as_bool()) << "the held key waits for a fresh update";
+    _trask->update(0.0f);
+    EXPECT_EQ(20.0f, _trask->position().x) << "the jump ran";
+    _client.send(steerMessage(2, _trask->id(), true, 0.0f, true));
+    tick();
+    EXPECT_FALSE(wait->isCancelled()) << "nor the script's wait";
+    EXPECT_EQ(before, steerTicks());
+
+    // Done: the player's keys (still held, resent) drive him again.
+    wait->complete();
+    _trask->update(0.0f);
+    ASSERT_FALSE(_trask->hasScriptSequence());
+    _client.send(steerMessage(3, _trask->id(), true, 0.0f, true));
+    tick();
+    EXPECT_GT(steerTicks(), before) << "the player's input is taken again";
+}
+
+TEST_F(CoopStandInSessionTest, a_script_that_names_a_guest_s_companion_sees_the_companion) {
+    traskJoins();
+    join();
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    // tar02's Sith base trigger: GetTag(GetEnteringObject()) == "t3m4"; the Endar
+    // Spire's doors name "end_trask".
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("k_names_trask"))
+        .WillRepeatedly(Return(scriptNaming("k_names_trask", "END_TRASK")));
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("k_names_other"))
+        .WillRepeatedly(Return(scriptNaming("k_names_other", "end_door02")));
+    EXPECT_TRUE(coopScriptNamesTag(*_game, "k_names_trask", "end_trask")) << "any case";
+    EXPECT_FALSE(coopScriptNamesTag(*_game, "k_names_other", "end_trask"));
+    EXPECT_EQ(_trask->id(), _session->scriptActor(_trask->id(), "k_names_trask"));
+    EXPECT_EQ(_player->id(), _session->scriptActor(_trask->id(), "k_names_other")) << "other scripts read the PC as before";
+    EXPECT_EQ(_player->id(), _session->scriptActor(_trask->id()));
+}
+
+TEST_F(CoopStandInSessionTest, a_guest_s_companion_counts_as_a_pc_for_door_and_trigger_scripts) {
+    traskJoins();
+    SessionOnGame on(*_game, _session);
+    join();
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    int routine = _game->routines().getIndexByName("GetIsPC");
+    ASSERT_GE(routine, 0);
+    auto trigger = _game->newTrigger();
+    _area->add(trigger);
+    auto isPC = [&](const std::shared_ptr<Creature> &creature, const std::shared_ptr<Object> &self) {
+        script::ExecutionContext execution;
+        execution.args.push_back({script::ArgKind::Caller, script::Variable::ofObject(self->id())});
+        std::vector<script::Variable> args {script::Variable::ofObject(creature->id())};
+        return _game->routines().get(routine).invoke(args, execution).intValue;
+    };
+    EXPECT_EQ(1, isPC(_player, trigger));
+    EXPECT_EQ(1, isPC(_trask, trigger)) << "to a trigger's script, the guest's character, as a companion the host switches to";
+    EXPECT_EQ(0, isPC(_sith, trigger));
+    EXPECT_EQ(0, isPC(_trask, _sith)) << "creature scripts (the AI) keep one PC, as in single player";
+    EXPECT_EQ(1, isPC(_player, _sith));
+}
+
+TEST_F(CoopStandInSessionTest, a_scene_trigger_a_script_moved_the_guest_s_companion_into_runs) {
+    traskJoins();
+    SessionOnGame on(*_game, _session);
+    join();
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("scenes_room3"))
+        .WillRepeatedly(Return(scriptCalling(*_game, "scenes_room3", "ActionStartConversation")));
+    EXPECT_TRUE(_session->hostHoldsScene(_trask->id(), "scenes_room3")) << "walked in by its player: held for the host";
+    auto jump = _game->newAction<JumpToLocationAction>(std::make_shared<Location>(glm::vec3(6.0f, 0.0f, 0.0f), 0.0f));
+    queueAsScript(*_game, *_trask, jump);
+    _trask->update(0.0f);
+    EXPECT_FALSE(_session->hostHoldsScene(_trask->id(), "scenes_room3")) << "a script jumped it there: the scene runs";
+    for (int i = 0; i < _game->tickRate() + 2; ++i) {
+        TestGameModule::advanceTick(*_game);
+    }
+    _trask->update(0.0f);
+    EXPECT_TRUE(_session->hostHoldsScene(_trask->id(), "scenes_room3")) << "a second later it is the player's walk again";
+}
+
+TEST_F(CoopNetTest, a_client_s_level_up_icon_is_the_host_s_word) {
+    // The guest's copy of the host's PC kept its own template level while
+    // the shared XP grew: it showed a level-up the host did not have.
+    auto copy = addCreature("player_copy", glm::vec3(0.0f), Faction::Player);
+    copy->setXP(1000000);
+    net::EntityState state = CoopReplication::capture(*_player, "");
+    EXPECT_EQ(_player->isLevelUpPending(), (state.progress & net::kProgressLevelUp) != 0);
+    state.progress = 0;
+    CoopReplication::apply(*_game, *copy, state, net::kFieldProgress);
+    EXPECT_FALSE(copy->isLevelUpPending()) << "the host says no level is due";
+    state.progress = net::kProgressLevelUp;
+    CoopReplication::apply(*_game, *copy, state, net::kFieldProgress);
+    EXPECT_TRUE(copy->isLevelUpPending());
+    copy->setXP(0);
+    EXPECT_TRUE(copy->isLevelUpPending()) << "its own numbers do not count";
 }

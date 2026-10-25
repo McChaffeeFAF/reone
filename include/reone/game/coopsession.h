@@ -28,6 +28,7 @@
 #include "dedicated.h"
 #include "globalfade.h"
 #include "coopidmap.h"
+#include "coopjoinqueue.h"
 #include "guestbenchscreen.h"
 #include "visualeffectpresenter.h"
 
@@ -430,9 +431,10 @@ public:
      * Host: the object a door or trigger script sees as the one entering or
      * opening. A player-controlled creature (a companion, stand-in or guest)
      * counts as the PC, as the party leader does in KotOR 2, so scripts that
-     * test GetFirstPC fire for it.
+     * test GetFirstPC fire for it. A script that names the creature's tag
+     * (GetTag(GetEnteringObject()) == "t3m4") sees the creature itself.
      */
-    uint32_t scriptActor(uint32_t objectId) const;
+    uint32_t scriptActor(uint32_t objectId, const std::string &script = std::string()) const;
     /**
      * Host, option hostOnlyScenes: a player's creature (not the host's own) entering or
      * clicking a trigger whose script starts a conversation or a cutscene does not run it;
@@ -502,6 +504,7 @@ public:
     struct MapMarker {
         std::shared_ptr<Object> object;
         bool player {false}; // a player's character; else a party member
+        uint8_t colour {0};  // the player's chat colour index (players only)
     };
     /**
      * Host: the characters connected clients control. Client: the host's
@@ -585,6 +588,7 @@ private:
         bool trusted {false};  // came back with the token of a join the host approved: no prompt
         bool replaced {false}; // dropped because the same player reconnected: its token stays
         bool approved {false}; // the host let this player in (see hostMarkApproved)
+        uint64_t requestOrder {0}; // when its join request's message arrived (slot request, Free Mode character)
         enum class Approval {
             None,
             Pending,
@@ -635,6 +639,7 @@ private:
         uint32_t terminalControl {0}; // the handed-over terminal whose session this guest runs now
         uint64_t terminalStartTick {0};
         std::vector<uint8_t> reputationSent; // the reputation table this client was last sent
+        std::vector<uint8_t> mapSent;        // the shared-map message this client was last sent
         // Direct steering (net::Steer): the movement keys as last received,
         // applied each tick until a stop or until they stop coming.
         net::Steer steer;
@@ -711,9 +716,15 @@ private:
     std::map<uint64_t, RejoinToken> _rejoinTokens;
     /** The order tokens were issued in, oldest first, for evicting when the table is full. */
     std::deque<uint64_t> _rejoinTokenOrder;
-    uint32_t _joinPromptClient {0}; // the client the visible Accept / Decline prompt is about
-    uint64_t _joinPromptSerial {0}; // the pop-up's serial once that prompt went up
-    uint64_t _joinPromptsLost {0};  // prompts something else took down unanswered (a screen change, a message box)
+    // Join requests waiting for the host's Accept / Decline, oldest first, and
+    // the one prompt up for them; prompts something else took down unanswered
+    // (a screen change, a message box) are counted and asked again first.
+    CoopJoinQueue _joinQueue;
+    uint64_t _nextRequestOrder {1};
+    std::chrono::steady_clock::time_point _joinClockStart {std::chrono::steady_clock::now()};
+    double joinClock() const;
+    /** Queue a client's pending join request (once), oldest first. */
+    void hostQueueJoin(const HostClient &client);
     // Ready check (area exits)
     CoopReadyCheck _ready;
     uint32_t _nextReadyId {1};
@@ -780,6 +791,12 @@ private:
     std::vector<uint8_t> _reputationBytes;
     uint64_t _reputationCheckTick {0};
     std::optional<net::ReputationTable> _hostReputation;
+    // Shared map (coopmap.cpp): host, the message as last encoded and when it
+    // was checked; client, the host's latest, applied whenever its area is loaded.
+    std::vector<uint8_t> _mapBytes;
+    uint64_t _mapCheckTick {0};
+    std::optional<net::MapState> _hostMap;
+    uint64_t _mapsApplied {0};
     uint64_t _reputationTablesApplied {0};
     struct SnapshotHp {
         int base {0};
@@ -1098,6 +1115,9 @@ private:
     /** Players' characters that came back where they stood after a scene or a save, this session. */
     uint64_t _guestsReturned {0};
     void hostSendReputation();
+    // Shared map (coopmap.cpp)
+    void hostSendMap();
+    void clientApplyMap();
     void clientApplyReputation();
     bool hostOfferGuest(HostClient &client, const std::shared_ptr<Object> &npc);
     // Would npc's conversation, as things stand, reach its store (or Pazaak)
@@ -1152,6 +1172,8 @@ private:
     void hostResendSnapshots();
     void hostDropClient(net::ConnectionId connection, const std::string &reason);
     void hostPromptJoin();
+    /** How often a player whose join request waits hears that it still does. */
+    static constexpr double kJoinReminderSeconds = 60.0;
     void hostUpdateServiceLock();
     void hostPartyDefeated();
     void hostCollectVfxEnds();
@@ -1206,6 +1228,11 @@ net::GuestCharacter coopGuestFromCharacter(Game &game, const Character &characte
  * cannot start. Nothing is created for CoopRole::None.
  */
 std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &launch, std::string &error);
+
+/** The shared area map as the host sends it (coopmap.cpp): the explored grid and the enabled map notes. */
+net::MapState coopMapState(Area &area);
+/** A client applies the host's map to its own copy of the same area; false if the area or grid size differs. */
+bool coopApplyMapState(Area &area, const net::MapState &state);
 
 } // namespace game
 

@@ -803,6 +803,7 @@ void Game::initConsole() {
     registerConsoleCommand("moveto", "walk a creature to a point through the pathfinder: moveto x y [z] [run=1] [@id|tag]", &Game::consoleMoveTo);
     registerConsoleCommand("movetoobject", "walk a creature to an object through the pathfinder: movetoobject id|tag [run=1] [distance] [@id|tag]", &Game::consoleMoveToObject);
     registerConsoleCommand("click", "click an object as the player does, select then act: click id|tag [now|attack]", &Game::consoleClick);
+    registerConsoleCommand("targetmenu", "list the target menu the leader gets on an object, or pick an entry as the menu does: targetmenu id|tag [pick=N]", &Game::consoleTargetMenu);
     registerConsoleCommand("instantdoors", "harness only: a transition door click leaves at once, with no walk to the door: instantdoors [1|0]", &Game::consoleInstantDoors);
     registerConsoleCommand("clearactions", "clear a creature's action queue: clearactions [@id|tag]", &Game::consoleClearActions);
     registerConsoleCommand("cancelcombat", "Cancel Combat as the HUD button does: cancelcombat [@id|tag]", &Game::consoleCancelCombat);
@@ -840,7 +841,7 @@ void Game::initConsole() {
     registerConsoleCommand("store", "trade through the store screen: store [status|open <tag>|list [buy|sell]|buy <item> [n]|sell <item> [n]|close]", &Game::consoleStore);
     registerConsoleCommand("upgrade", "install or remove an item upgrade through the upgrade bench, then Assemble: upgrade [list|open [item]|<item> <upgrade>|remove <item> <upgrade>]", &Game::consoleUpgrade);
     registerConsoleCommand("credits", "the end credits: credits [status|start|skip]", &Game::consoleCredits);
-    registerConsoleCommand("guiclick", "click a control of the current screen as the mouse does: guiclick <tag> [clicks=1|2]", &Game::consoleGuiClick);
+    registerConsoleCommand("guiclick", "click a control of the current screen, or of the confirmation pop-up when one is up, as the mouse does: guiclick <tag> [clicks=1|2]", &Game::consoleGuiClick);
     registerConsoleCommand("guidump", "print named controls of the current screen: guidump <tag>...", &Game::consoleGuiDump);
     registerConsoleCommand("guishow", "show or hide a control of the current screen: guishow <tag> 0|1", &Game::consoleGuiShow);
     registerConsoleCommand("key", "press a key as the keyboard does (keymap applies): key <name> [down|up]", &Game::consoleKey);

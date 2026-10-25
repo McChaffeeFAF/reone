@@ -26,6 +26,7 @@
 #include "reone/game/game.h"
 #include "reone/graphics/preset.h"
 #include "reone/game/gui/chargen.h"
+#include "reone/game/gui/confirmpopup.h"
 #include "reone/resource/k2merge.h"
 #include "reone/game/d20/prestige.h"
 #include "reone/game/crafting.h"
@@ -452,6 +453,56 @@ void Game::consoleClick(const ConsoleArgs &args) {
         outcome = (queued && queued != lastQueued) ? describeActionType(queued->type()) : "no action queued";
     }
     report(prefix + " -> " + outcome);
+}
+
+void Game::consoleTargetMenu(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({"pick"});
+    if (parsed.positional.size() != 1 || parsed.actor) {
+        throw std::runtime_error("Usage: targetmenu id|tag [pick=N]");
+    }
+    auto mod = module();
+    if (!mod || !mod->area()) {
+        throw std::runtime_error("Module is not loaded");
+    }
+    auto object = findConsoleObject(parsed.positional[0]);
+    auto leader = getConsoleLeader();
+    // The menu SelectionOverlay builds for the leader on this object.
+    auto actions = mod->getContextActions(object);
+    std::string line = str(boost::format("targetmenu %s id=%u leader=%s count=%u") % object->tag() % object->id() %
+                           leader->tag() % actions.size());
+    for (size_t i = 0; i < actions.size(); ++i) {
+        const auto &a = actions[i];
+        line += str(boost::format(" [%u] %s") % i % describeActionType(a.type));
+        if (a.type == ActionType::UseSkill) {
+            line += ":" + std::to_string(static_cast<int>(a.skill));
+        }
+    }
+    if (auto pick = parsed.named.find("pick"); pick != parsed.named.end()) {
+        size_t index = static_cast<size_t>(std::stoul(pick->second));
+        if (index >= actions.size()) {
+            throw std::runtime_error("No menu entry " + pick->second);
+        }
+        const auto &a = actions[index];
+        mod->area()->selectObject(object);
+        if (_coop && _coop->clientContextAction(a, object)) {
+            line += " -> sent to the host";
+        } else if (a.type == ActionType::UseSkill) {
+            auto action = newAction<UseSkillAction>(a.skill, object);
+            action->setUserAction(true);
+            leader->addAction(std::move(action));
+            line += " -> UseSkillAction";
+        } else if (a.type == ActionType::AttackObject) {
+            auto action = newAction<AttackObjectAction>(object);
+            action->setUserAction(true);
+            leader->addAction(std::move(action));
+            line += " -> AttackObjectAction";
+        } else {
+            throw std::runtime_error("targetmenu picks a skill or an attack only");
+        }
+    }
+    _console.printLine(line);
+    info(line);
 }
 
 void Game::consoleCancelCombat(const ConsoleArgs &args) {
@@ -1513,7 +1564,10 @@ void Game::consoleGuiClick(const ConsoleArgs &args) {
     if (parsed.positional.size() != 1) {
         throw std::runtime_error("Usage: guiclick <control tag> [clicks=1|2] [row=<n> [gap=<px>]]");
     }
-    auto gui = getScreenGUI();
+    // A confirmation pop-up that is up takes the clicks (Game::handle sends
+    // them to it first): its buttons are what the mouse would hit.
+    bool onPopup = _confirmPopup && _confirmPopup->isVisible();
+    GameGUI *gui = onPopup ? static_cast<GameGUI *>(_confirmPopup.get()) : getScreenGUI();
     if (!gui) {
         throw std::runtime_error("guiclick: the current screen has no GUI");
     }

@@ -952,7 +952,7 @@ TEST(NetCoverage, protocol_9_carries_factions_and_stealth_without_colliding) {
     // Factions and Stealth Mode were each protocol 8 on their own branches.
     EXPECT_GE(kProtocolVersion, 9);
     EXPECT_EQ(1 << 11, static_cast<int>(kFieldFaction));
-    EXPECT_EQ((1 << 13) - 1, static_cast<int>(kFieldAllMask)); // protocol 11 added kFieldLook
+    EXPECT_EQ((1 << 14) - 1, static_cast<int>(kFieldAllMask)); // protocol 11 added kFieldLook, 13 kFieldProgress
     EXPECT_EQ(120, static_cast<int>(MessageType::ReputationTable));
     EXPECT_EQ(1 << 6, static_cast<int>(kFlagStealthed));
     EXPECT_EQ(33, static_cast<int>(CommandType::Stealth));
@@ -1074,11 +1074,13 @@ TEST(NetCoverage, a_look_with_too_many_slots_or_bad_values_is_rejected) {
 TEST(NetCoverage, protocol_11_carries_control_scenes_and_presence_without_colliding) {
     // Guest control, co-op scenes and presence were each protocol 10 on their own branches.
     // 12 adds a stand-in template to the template field (eval/spec/companion_standins.md), no new ids.
-    EXPECT_EQ(12, kProtocolVersion);
+    // 13 was two branch builds: the host's level-up state (kFieldProgress, eval/spec/guest_npc_scripts.md)
+    // and MapState (id 170), the shared area map; 14 carries both (pinned below).
+    EXPECT_EQ(14, kProtocolVersion);
 
     // Entity fields: one bit each, all inside the mask, the mask exactly the fields.
     const uint16_t fields[] = {kFieldIdentity, kFieldPosition, kFieldFacing, kFieldAnim, kFieldVitals, kFieldWeapons, kFieldOpenLock,
-                               kFieldDoor, kFieldFlags, kFieldRemoved, kFieldTarget, kFieldFaction, kFieldLook};
+                               kFieldDoor, kFieldFlags, kFieldRemoved, kFieldTarget, kFieldFaction, kFieldLook, kFieldProgress};
     uint32_t fieldBits = 0;
     for (auto f : fields) {
         EXPECT_TRUE(f != 0 && (f & (f - 1)) == 0) << "field " << f << " is not one bit";
@@ -1086,8 +1088,9 @@ TEST(NetCoverage, protocol_11_carries_control_scenes_and_presence_without_collid
         fieldBits |= f;
     }
     EXPECT_EQ(1 << 12, static_cast<int>(kFieldLook));
+    EXPECT_EQ(1 << 13, static_cast<int>(kFieldProgress));
     EXPECT_EQ(fieldBits, static_cast<uint32_t>(kFieldAllMask));
-    EXPECT_EQ((1 << 13) - 1, static_cast<int>(kFieldAllMask));
+    EXPECT_EQ((1 << 14) - 1, static_cast<int>(kFieldAllMask));
 
     // Entity flags: all eight bits, stealth 6 and auto-combat 7.
     const uint8_t flags[] = {kFlagVisible, kFlagSelectable, kFlagInCombat, kFlagInConversation, kFlagPartyMember, kFlagPlayer, kFlagStealthed, kFlagAutoCombat};
@@ -1154,4 +1157,102 @@ TEST(NetCoverage, protocol_11_carries_control_scenes_and_presence_without_collid
     Steer steerBack;
     ASSERT_TRUE(decode(encode(steer), steerBack));
     EXPECT_EQ(617u, steerBack.actor);
+}
+
+TEST(NetRoundTrip, map_state_at_its_limits) {
+    MapState empty;
+    expectRoundTrip(empty, "empty map state");
+
+    MapState state;
+    state.area = kLongest;
+    state.columns = 89;
+    state.rows = 44;
+    state.cells.assign((89 * 44 + 7) / 8, 0xA5);
+    state.notes = {"wp_a", "wp_b"};
+    expectRoundTrip(state, "map state");
+    MapState back;
+    ASSERT_TRUE(decode(encode(state), back));
+    EXPECT_EQ(state.cells, back.cells);
+    EXPECT_EQ(state.notes, back.notes);
+
+    MapState largest;
+    largest.area = "a";
+    largest.columns = kMaxMapColumns;
+    largest.rows = kMaxMapRows;
+    largest.cells.assign(kMaxMapColumns * kMaxMapRows / 8, 0xFF);
+    for (size_t i = 0; i < kMaxMapNotes; ++i) {
+        largest.notes.push_back(kLongest);
+    }
+    expectRoundTrip(largest, "largest map state");
+    EXPECT_LT(encode(largest).size(), kMaxHostMessageBytes);
+
+    // A grid past the limit, or a note list past it: never from a host.
+    auto tooWide = state;
+    tooWide.columns = kMaxMapColumns + 1;
+    EXPECT_FALSE(decode(encode(tooWide), back));
+    auto bytes = encode(state);
+    bytes.push_back(0);
+    EXPECT_FALSE(decode(bytes, back));
+    EXPECT_TRUE(isHostMessage(MessageType::MapState));
+    EXPECT_FALSE(isClientMessage(MessageType::MapState));
+}
+
+TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_colliding) {
+    // Guest NPC scripts (kFieldProgress) and the shared map (MapState) were each
+    // protocol 13 on their own branches; the merged build (alpha-0.4.9) is 14.
+    EXPECT_EQ(14, kProtocolVersion);
+
+    // Entity fields: bit 13 is the level-up state, and the mask ends there.
+    EXPECT_EQ(1 << 13, static_cast<int>(kFieldProgress));
+    EXPECT_EQ(0, static_cast<int>(kFieldProgress & (kFieldLook | kFieldFaction | kFieldTarget | kFieldRemoved)));
+    EXPECT_EQ((1 << 14) - 1, static_cast<int>(kFieldAllMask));
+    EXPECT_EQ(1, static_cast<int>(kProgressLevelUp));
+
+    // Messages: 170 is the map, host to client only; 130 steering is unchanged,
+    // and nothing else between 131 and 200 decodes as a type.
+    EXPECT_EQ(170, static_cast<int>(MessageType::MapState));
+    EXPECT_EQ(130, static_cast<int>(MessageType::Steer));
+    EXPECT_TRUE(isHostMessage(MessageType::MapState));
+    EXPECT_FALSE(isClientMessage(MessageType::MapState));
+    EXPECT_STREQ("map_state", messageTypeName(MessageType::MapState));
+    for (int value = 131; value <= 200; ++value) {
+        bool named = peekType(std::vector<uint8_t> {static_cast<uint8_t>(value)}).has_value();
+        EXPECT_EQ(value == 170, named) << value;
+    }
+
+    // Rejects: neither branch added one; anything past 42 still fails to decode.
+    CommandResult refused;
+    refused.seq = 1;
+    refused.reason = static_cast<CommandReject>(43);
+    CommandResult result;
+    EXPECT_FALSE(decode(encode(refused), result));
+
+    // A creature with a look and a level due, beside a map of the same area.
+    Snapshot s;
+    s.tick = 11;
+    s.worldFields = 0;
+    EntityRecord e;
+    e.fields = kFieldLook | kFieldProgress;
+    e.state.id = 618;
+    e.state.look.playerName = "John";
+    e.state.look.colour = 2;
+    e.state.progress = kProgressLevelUp;
+    s.entities.push_back(e);
+    expectRoundTrip(s, "combined 14");
+    Snapshot back;
+    ASSERT_TRUE(decode(encode(s), back));
+    ASSERT_EQ(1u, back.entities.size());
+    EXPECT_EQ(kProgressLevelUp, back.entities[0].state.progress);
+    EXPECT_EQ(e.state.look, back.entities[0].state.look);
+
+    MapState map;
+    map.area = "end_m01aa";
+    map.columns = 8;
+    map.rows = 2;
+    map.cells = {0x0F, 0xF0};
+    map.notes = {"wp_end_map01"};
+    MapState mapBack;
+    ASSERT_TRUE(decode(encode(map), mapBack));
+    EXPECT_EQ(map.cells, mapBack.cells);
+    EXPECT_EQ(map.notes, mapBack.notes);
 }

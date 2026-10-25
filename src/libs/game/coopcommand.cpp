@@ -178,6 +178,12 @@ net::CommandReject validateCoopCommand(
         // A script took the creature for a scene (SetCommandable FALSE).
         return CommandReject::Busy;
     }
+    if (coopScriptHoldsCreature(game, *actor)) {
+        // A script is moving the creature (a door's jump, a conversation it
+        // must start, an animation): as in single player, nothing the player
+        // does cuts it short. Input is taken again once the sequence is done.
+        return CommandReject::Busy;
+    }
     targets.actor = actor;
 
     auto resolveTarget = [&](bool required) -> CommandReject {
@@ -846,6 +852,48 @@ bool scriptStartsScene(Game &game, const std::string &script, int depth) {
 
 bool coopScriptStartsScene(Game &game, const std::string &script) {
     return scriptStartsScene(game, script, 0);
+}
+
+bool coopScriptNamesTag(Game &game, const std::string &script, const std::string &tag) {
+    static std::map<std::string, std::set<std::string>> cache;
+    auto key = boost::to_lower_copy(script);
+    auto want = boost::to_lower_copy(tag);
+    if (key.empty() || want.empty()) {
+        return false;
+    }
+    auto it = cache.find(key);
+    if (it == cache.end()) {
+        std::set<std::string> strings;
+        try {
+            if (auto program = game.services().resource.scripts.get(key)) {
+                for (const auto &instruction : program->instructions()) {
+                    if (instruction.type == script::InstructionType::CONSTS && !instruction.strValue.empty()) {
+                        strings.insert(boost::to_lower_copy(instruction.strValue));
+                    }
+                }
+            }
+        } catch (const std::exception &) {
+        }
+        it = cache.emplace(key, std::move(strings)).first;
+    }
+    return it->second.count(want) != 0;
+}
+
+bool coopScriptHoldsCreature(Game &game, const Creature &creature) {
+    if (game.areClicksBlocked()) {
+        return true; // NoClicksFor: no player clicks, the host's or a guest's
+    }
+    if (!creature.hasScriptSequence()) {
+        return false;
+    }
+    auto front = creature.getCurrentAction();
+    if (front && front->isScriptAction() && front->startTick()) {
+        auto limit = static_cast<uint64_t>(kCoopScriptHoldSeconds * static_cast<float>(game.tickRate()));
+        if (game.tickCount() > front->startTick() + limit) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool coopScriptChangesStory(Game &game, const std::string &script) {

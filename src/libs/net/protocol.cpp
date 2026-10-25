@@ -151,6 +151,9 @@ void writeEntity(ByteWriter &w, const EntityRecord &record) {
             w.str(look.slots[i].item);
         }
     }
+    if (f & kFieldProgress) {
+        w.u8(s.progress);
+    }
 }
 
 bool readEntity(ByteReader &r, EntityRecord &record) {
@@ -243,6 +246,12 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
             look.slots.push_back(std::move(slot));
         }
         if (look.headRow < -1 || look.bodyVariation < -1 || look.bodyVariation > 25 || look.textureVariation < -1 || look.textureVariation > 255) {
+            r.fail();
+        }
+    }
+    if (f & kFieldProgress) {
+        s.progress = r.u8();
+        if ((s.progress & ~kProgressLevelUp) != 0) {
             r.fail();
         }
     }
@@ -427,6 +436,7 @@ bool isHostMessage(MessageType type) {
     case MessageType::ChatMessage:
     case MessageType::PingMarker:
     case MessageType::ReputationTable:
+    case MessageType::MapState:
         return true;
     default:
         return false;
@@ -442,7 +452,7 @@ std::optional<MessageType> peekType(const std::vector<uint8_t> &bytes) {
                         value <= static_cast<uint8_t>(MessageType::MiniGameState);
     bool chat = value >= static_cast<uint8_t>(MessageType::ChatSend) && value <= static_cast<uint8_t>(MessageType::PingMarker);
     bool factions = value == static_cast<uint8_t>(MessageType::ReputationTable);
-    bool control = value == static_cast<uint8_t>(MessageType::Steer);
+    bool control = value == static_cast<uint8_t>(MessageType::Steer) || value == static_cast<uint8_t>(MessageType::MapState);
     if (!completeness && !chat && !factions && !control && (value < static_cast<uint8_t>(MessageType::Hello) || value > static_cast<uint8_t>(MessageType::Events))) {
         return std::nullopt;
     }
@@ -513,6 +523,8 @@ const char *messageTypeName(MessageType type) {
         return "reputation_table";
     case MessageType::Steer:
         return "steer";
+    case MessageType::MapState:
+        return "map_state";
     }
     return "unknown";
 }
@@ -1321,6 +1333,9 @@ uint16_t diffEntity(const EntityState &prev, const EntityState &cur) {
     if (prev.look != cur.look) {
         mask |= kFieldLook;
     }
+    if (prev.progress != cur.progress) {
+        mask |= kFieldProgress;
+    }
     return mask;
 }
 
@@ -1377,6 +1392,9 @@ void mergeEntity(EntityState &dst, const EntityState &src, uint16_t mask) {
     if (mask & kFieldLook) {
         dst.look = src.look;
     }
+    if (mask & kFieldProgress) {
+        dst.progress = src.progress;
+    }
 }
 
 uint16_t exactDiffEntity(const EntityState &prev, const EntityState &cur) {
@@ -1418,6 +1436,9 @@ uint16_t exactDiffEntity(const EntityState &prev, const EntityState &cur) {
     }
     if (prev.look != cur.look) {
         mask |= kFieldLook;
+    }
+    if (prev.progress != cur.progress) {
+        mask |= kFieldProgress;
     }
     return mask;
 }
@@ -2423,6 +2444,57 @@ bool decode(const std::vector<uint8_t> &bytes, PingMarker &out) {
         !validUtf8(out.name) || !validText(out.targetName) || !validUtf8(out.targetName) || !validCoordinate(out.position) ||
         !(out.seconds > 0.0f) || out.seconds > kMaxPingSeconds) {
         return false;
+    }
+    return finish(r);
+}
+
+std::vector<uint8_t> encode(const MapState &m) {
+    auto w = begin(MessageType::MapState);
+    w.str(m.area);
+    w.u16(m.columns);
+    w.u16(m.rows);
+    size_t bytes = (static_cast<size_t>(m.columns) * m.rows + 7) / 8;
+    for (size_t i = 0; i < bytes; ++i) {
+        w.u8(i < m.cells.size() ? m.cells[i] : 0);
+    }
+    size_t notes = std::min(m.notes.size(), kMaxMapNotes);
+    w.u8(static_cast<uint8_t>(notes));
+    for (size_t i = 0; i < notes; ++i) {
+        w.str(m.notes[i]);
+    }
+    return w.take();
+}
+
+bool decode(const std::vector<uint8_t> &bytes, MapState &out) {
+    ByteReader r(bytes, kMaxStringBytes);
+    if (!expect(r, MessageType::MapState)) {
+        return false;
+    }
+    out = MapState();
+    out.area = r.str();
+    out.columns = r.u16();
+    out.rows = r.u16();
+    if (!r.ok() || !validText(out.area) || out.columns > kMaxMapColumns || out.rows > kMaxMapRows) {
+        return false;
+    }
+    size_t count = (static_cast<size_t>(out.columns) * out.rows + 7) / 8;
+    out.cells.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        out.cells.push_back(r.u8());
+        if (!r.ok()) {
+            return false;
+        }
+    }
+    size_t notes = r.u8();
+    if (!r.ok() || notes > kMaxMapNotes) {
+        return false;
+    }
+    for (size_t i = 0; i < notes; ++i) {
+        auto tag = r.str();
+        if (!r.ok() || !validText(tag)) {
+            return false;
+        }
+        out.notes.push_back(std::move(tag));
     }
     return finish(r);
 }
