@@ -33,6 +33,7 @@ param(
     [string]$Root = "E:\kotor-coop"
 )
 $ErrorActionPreference = "Stop"
+$Target = @($Target | ForEach-Object { $_ -split "," } | Where-Object { $_ })   # -File passes a,b as one string
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 if (-not [System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir = Join-Path $repo $BuildDir }
 
