@@ -264,7 +264,7 @@ TEST(CoopControlPolicy, deterministic) {
 }
 
 /*
- * Open bug: the Endar Spire's first-room door (end_m01aa, end_door01).
+ * Fixed bug: the Endar Spire's first-room door (end_m01aa, end_door01).
  *
  * Seen (eval/local_data/trask_door_repro: host log, save "000003 - Game2"):
  * a guest controls end_trask; it clicks the door twice, both open_door
@@ -277,16 +277,16 @@ TEST(CoopControlPolicy, deterministic) {
  * look at the clicking object. Everything up to that point works:
  *   - playerInputAllowed(Trask) is true, so the command is accepted;
  *   - scriptActorFor(Trask, names "end_trask") is Self, so the clicker is Trask;
- *   - but scriptSeesAsLeader(Trask, Door) is false: party member 0 is still
+ *   - but scriptSeesAsLeader(Trask, Door) was false: party member 0 was still
  *     the host's PC, so the script takes its other branch (the door's
  *     "access code required" line to the host's PC) and the door stays shut.
  *
  * The fix this test pins: to a door, trigger or placeable script fired by a
  * guest's character, that character reads as the leader too (as it already
  * reads as a PC), and GetPartyMemberByIndex(0) consults scriptSeesAsLeader
- * with the event's clicker/entering object. Enable once that lands.
+ * with the event's clicker/entering object (scriptPartyIndex swaps 0 and its index).
  */
-TEST(CoopControlPolicy, DISABLED_endarSpireDoorGuestTraskReadsAsLeader) {
+TEST(CoopControlPolicy, endarSpireDoorGuestTraskReadsAsLeader) {
     auto trask = guestCompanion();
     auto w = host();
     ASSERT_TRUE(playerInputAllowed(trask, w));
@@ -295,9 +295,45 @@ TEST(CoopControlPolicy, DISABLED_endarSpireDoorGuestTraskReadsAsLeader) {
     EXPECT_FALSE(scriptSeesAsLeader(trask, w, ScriptKind::Creature)) << "creature scripts keep one leader";
 }
 
-TEST(CoopControlPolicy, leaderToScriptsToday) {
+TEST(CoopControlPolicy, leaderToScripts) {
     auto w = host();
     EXPECT_TRUE(scriptSeesAsLeader(hostLeader(), w, ScriptKind::Door));
-    EXPECT_FALSE(scriptSeesAsLeader(guestCompanion(), w, ScriptKind::Door)) << "the Endar Spire door bug (see above)";
-    EXPECT_FALSE(scriptSeesAsLeader(aiCompanion(), w, ScriptKind::Door));
+    EXPECT_TRUE(scriptSeesAsLeader(hostLeader(), w, ScriptKind::Creature));
+    for (auto kind : {ScriptKind::Door, ScriptKind::Trigger, ScriptKind::Placeable}) {
+        EXPECT_TRUE(scriptSeesAsLeader(guestCompanion(), w, kind));
+    }
+    EXPECT_FALSE(scriptSeesAsLeader(guestCompanion(), w, ScriptKind::Creature));
+    EXPECT_FALSE(scriptSeesAsLeader(guestCompanion(), w, ScriptKind::Other));
+    EXPECT_FALSE(scriptSeesAsLeader(aiCompanion(), w, ScriptKind::Door)) << "an AI companion never leads";
+
+    auto standIn = guestCompanion();
+    standIn.partyMember = false;
+    EXPECT_FALSE(scriptSeesAsLeader(standIn, w, ScriptKind::Door)) << "a stand-in has no party index";
+
+    EXPECT_FALSE(scriptSeesAsLeader(guestCompanion(), singlePlayer(), ScriptKind::Door));
+    EXPECT_FALSE(scriptSeesAsLeader(guestCompanion(), client(), ScriptKind::Door));
+}
+
+TEST(CoopControlPolicy, scriptPartyIndexSwapsTheEventLeaderWithZero) {
+    // [PC, Trask]: Trask (1) clicked.
+    EXPECT_EQ(1, scriptPartyIndex(0, 1));
+    EXPECT_EQ(0, scriptPartyIndex(1, 1)) << "the host's PC is not lost";
+    EXPECT_EQ(2, scriptPartyIndex(2, 1));
+    // [PC, A, Guest]: the guest (2) clicked; A stays at 1.
+    EXPECT_EQ(2, scriptPartyIndex(0, 2));
+    EXPECT_EQ(1, scriptPartyIndex(1, 2));
+    EXPECT_EQ(0, scriptPartyIndex(2, 2));
+    // No event leader, or the leader itself: unchanged.
+    for (int i = -1; i < 4; ++i) {
+        EXPECT_EQ(i, scriptPartyIndex(i, -1));
+        EXPECT_EQ(i, scriptPartyIndex(i, 0));
+    }
+    // A permutation: every member read exactly once (no one counted twice).
+    for (int leader = 1; leader < 3; ++leader) {
+        std::vector<int> seen(3, 0);
+        for (int i = 0; i < 3; ++i) {
+            ++seen[scriptPartyIndex(i, leader)];
+        }
+        EXPECT_EQ(std::vector<int>({1, 1, 1}), seen);
+    }
 }

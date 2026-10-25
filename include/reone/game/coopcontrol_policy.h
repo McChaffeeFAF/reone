@@ -158,12 +158,23 @@ bool steeringOverridesAction(const FrontAction &front);
 bool scriptSeesAsPC(const CreatureFacts &creature, const WorldFacts &world, ScriptKind caller);
 
 /**
- * Whether a script of this kind should read the creature as the party's
- * leader (GetPartyMemberByIndex(0)). Today: only the host's leader. Not yet
- * consulted by GetPartyMemberByIndex; see the Endar Spire door case in
- * test/game/coopcontrol_policy.cpp.
+ * A script of this kind reads the creature as the party's leader
+ * (GetPartyMemberByIndex(0), GetPartyLeader, IsPartyLeader): the host's
+ * leader always; a guest's party member to a door, trigger or placeable
+ * script whose event it fired (its click, entry, open or use), as the
+ * companion a single player switched to would lead. Creature scripts keep
+ * the one leader. The Endar Spire's first door opens for party member 0 being
+ * end_trask.
  */
 bool scriptSeesAsLeader(const CreatureFacts &creature, const WorldFacts &world, ScriptKind caller);
+
+/**
+ * The party index a script reads when the member at eventLeaderIndex leads
+ * for it (scriptSeesAsLeader): indices 0 and eventLeaderIndex swap, as a
+ * single player's portrait click swaps them; the rest stay. No lasting party
+ * change. eventLeaderIndex <= 0: no swap.
+ */
+int scriptPartyIndex(int requested, int eventLeaderIndex);
 
 enum class ScriptActor {
     Self,         // the creature itself is passed
