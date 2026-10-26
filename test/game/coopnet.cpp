@@ -5970,7 +5970,9 @@ TEST_F(CoopStandInSessionTest, a_guest_s_companion_leads_for_the_door_or_trigger
     };
     EXPECT_EQ(_trask->id(), memberAt(0, trigger, script::ArgKind::ClickingObject, _trask)) << "Trask clicked: he leads for it";
     EXPECT_EQ(_player->id(), memberAt(traskIndex, trigger, script::ArgKind::ClickingObject, _trask)) << "the host's PC takes his place";
-    EXPECT_EQ(_trask->id(), memberAt(0, trigger, script::ArgKind::EnteringObject, _trask)) << "a trigger's entering object";
+    EXPECT_EQ(_trask->id(), memberAt(0, trigger, script::ArgKind::LastUsedBy, _trask)) << "a placeable's user";
+    EXPECT_EQ(_player->id(), memberAt(0, trigger, script::ArgKind::EnteringObject, _trask))
+        << "walking into a trigger is not a click: end_trig02 asks whether the single player is still on Trask";
     EXPECT_EQ(_player->id(), memberAt(0, trigger, script::ArgKind::ClickingObject, _player)) << "the host clicked: as before";
     EXPECT_EQ(_player->id(), memberAt(0, trigger, script::ArgKind::ClickingObject, nullptr)) << "no event object: as before";
     EXPECT_EQ(_player->id(), memberAt(0, _sith, script::ArgKind::ClickingObject, _trask)) << "creature scripts keep one leader";

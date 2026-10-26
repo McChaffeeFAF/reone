@@ -161,7 +161,8 @@ bool scriptSeesAsPC(const CreatureFacts &creature, const WorldFacts &world, Scri
  * A script of this kind reads the creature as the party's leader
  * (GetPartyMemberByIndex(0), GetPartyLeader, IsPartyLeader): the host's
  * leader always; a guest's party member to a door, trigger or placeable
- * script whose event it fired (its click, entry, open or use), as the
+ * script it fired by its own act (a click, an open, a use; not walking
+ * into a trigger), as the
  * companion a single player switched to would lead. Creature scripts keep
  * the one leader. The Endar Spire's first door opens for party member 0 being
  * end_trask.

@@ -2679,9 +2679,12 @@ static coopcontrol::ScriptKind callerScriptKind(const RoutineContext &ctx) {
 
 /**
  * Co-op host: the party index of the guest's character that fired this door,
- * trigger or placeable script (its click, entry, open or use) when the policy
- * reads it as the leader for it, else -1. Read per call from this script's
- * own event, so it lasts exactly as long as the script and changes no party.
+ * trigger or placeable script by its own act (a click, an open, a use) when
+ * the policy reads it as the leader for it, else -1. Walking into a trigger
+ * does not count: a trigger's "is member 0 Trask" test (end_trig02) asks
+ * whether the single player is still on Trask, which a guest always is.
+ * Read per call from this script's own event, so it lasts exactly as long as
+ * the script and changes no party.
  */
 static int scriptEventLeaderIndex(const RoutineContext &ctx) {
     auto *coop = ctx.game.coop();
@@ -2693,8 +2696,7 @@ static int scriptEventLeaderIndex(const RoutineContext &ctx) {
         kind != coopcontrol::ScriptKind::Placeable) {
         return -1;
     }
-    for (auto arg : {script::ArgKind::ClickingObject, script::ArgKind::EnteringObject, script::ArgKind::LastOpenedBy,
-                     script::ArgKind::LastUsedBy}) {
+    for (auto arg : {script::ArgKind::ClickingObject, script::ArgKind::LastOpenedBy, script::ArgKind::LastUsedBy}) {
         auto event = ctx.execution.findArg(arg);
         auto creature = event ? ctx.game.getObjectById<Creature>(event->objectId) : nullptr;
         if (!creature) {
