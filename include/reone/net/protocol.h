@@ -231,7 +231,8 @@ enum EntityField : uint16_t {
     kFieldFaction = 1 << 11, // creatures: the faction the host's reputation rules use for it
     kFieldLook = 1 << 12,    // creatures: a player's name and chat colour; a stand-in's whole look
     kFieldProgress = 1 << 13, // creatures: the host's level-up state (kProgressLevelUp)
-    kFieldAllMask = (1 << 14) - 1
+    kFieldQueue = 1 << 14,    // creatures: the front of a player character's combat queue (QueueEntry, up to kMaxQueueEntries)
+    kFieldAllMask = (1 << 15) - 1
 };
 
 /** EntityState::faction of an object that has none (game::Faction::Invalid). */
@@ -251,6 +252,26 @@ enum EntityFlag : uint8_t {
     kFlagPlayer = 1 << 5,
     kFlagStealthed = 1 << 6, // in Stealth Mode (eval/spec/stealth.md)
     kFlagAutoCombat = 1 << 7 // auto-combat is on: the player's HUD toggle shows it lit (protocol 11)
+};
+
+/** What one slot of a player character's combat queue shows on the HUD. */
+enum QueueKind : uint8_t {
+    kQueueNone = 0,
+    kQueueAttack = 1,
+    kQueueFeat = 2,  // param: the feat
+    kQueueSpell = 3, // param: the power
+    kQueueSwap = 4,  // a queued weapon switch
+    kQueueOther = 5  // an order with no icon of its own
+};
+
+/** The HUD shows four queue slots. */
+constexpr size_t kMaxQueueEntries = 4;
+
+struct QueueEntry {
+    uint8_t kind {kQueueNone};
+    uint16_t param {0};
+
+    bool operator==(const QueueEntry &o) const { return kind == o.kind && param == o.param; }
 };
 
 /** The most extra equipment slots a look names (the four in kFieldWeapons are not repeated). */
@@ -317,6 +338,9 @@ struct EntityState {
     uint8_t faction {kNoFaction};
     EntityLook look;
     uint8_t progress {0}; // creatures: kProgressLevelUp when the host says a level is due
+    // Creatures: the first actions of a player character's combat queue while it fights (empty
+    // otherwise), so the guest's HUD shows what the host will run for it.
+    std::vector<QueueEntry> queue;
 };
 
 /** One entity in a snapshot: the id and the fields that changed. */
