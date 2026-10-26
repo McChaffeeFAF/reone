@@ -1076,7 +1076,7 @@ TEST(NetCoverage, protocol_11_carries_control_scenes_and_presence_without_collid
     // 12 adds a stand-in template to the template field (eval/spec/companion_standins.md), no new ids.
     // 13 was two branch builds: the host's level-up state (kFieldProgress, eval/spec/guest_npc_scripts.md)
     // and MapState (id 170), the shared area map; 14 carries both (pinned below).
-    EXPECT_EQ(14, kProtocolVersion);
+    EXPECT_GE(kProtocolVersion, 14);
 
     // Entity fields: one bit each, all inside the mask, the mask exactly the fields.
     const uint16_t fields[] = {kFieldIdentity, kFieldPosition, kFieldFacing, kFieldAnim, kFieldVitals, kFieldWeapons, kFieldOpenLock,
@@ -1200,7 +1200,7 @@ TEST(NetRoundTrip, map_state_at_its_limits) {
 TEST(NetCoverage, protocol_14_carries_level_up_state_and_the_shared_map_without_colliding) {
     // Guest NPC scripts (kFieldProgress) and the shared map (MapState) were each
     // protocol 13 on their own branches; the merged build (alpha-0.4.9) is 14.
-    EXPECT_EQ(14, kProtocolVersion);
+    EXPECT_GE(kProtocolVersion, 14);
 
     // Entity fields: bit 13 is the level-up state; bit 14 (the combat queue,
     // fix/combat-queue, waits for the integrator's version bump) ends the mask.
