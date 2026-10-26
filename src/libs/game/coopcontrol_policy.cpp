@@ -148,9 +148,26 @@ bool scriptSeesAsPC(const CreatureFacts &creature, const WorldFacts &world, Scri
 }
 
 bool scriptSeesAsLeader(const CreatureFacts &creature, const WorldFacts &world, ScriptKind caller) {
-    (void)world;
-    (void)caller;
-    return creature.hostLeader;
+    if (creature.hostLeader) {
+        return true;
+    }
+    if (world.coopHost && creature.guestControlled && creature.partyMember) {
+        return caller == ScriptKind::Door || caller == ScriptKind::Trigger || caller == ScriptKind::Placeable;
+    }
+    return false;
+}
+
+int scriptPartyIndex(int requested, int eventLeaderIndex) {
+    if (eventLeaderIndex <= 0) {
+        return requested;
+    }
+    if (requested == 0) {
+        return eventLeaderIndex;
+    }
+    if (requested == eventLeaderIndex) {
+        return 0;
+    }
+    return requested;
 }
 
 ScriptActor scriptActorFor(const CreatureFacts &creature, const WorldFacts &world, bool scriptNamesTag) {
