@@ -23,6 +23,7 @@
 
 #include "reone/audio/mixer.h"
 #include "reone/audio/source.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object.h"
@@ -896,6 +897,30 @@ EffectApplicationResult VisualEffect::present(Object &object, EffectInstance &in
     }
     const glm::vec3 position = _location.value_or(object.position());
     float presentationDuration = 0.0f;
+
+    // Co-op: the host announces each fresh visual so guests draw it too. The
+    // request is held by this effect; its release ends the guests' copy.
+    if (auto *coop = object.game().coop(); coop && !instance.restoring) {
+        auto request = std::make_shared<VisualEffectPresenter::Request>();
+        request->desc = &desc;
+        if (_location || dyn_cast<Area>(&object)) {
+            request->targetId = 0;
+            request->location = position;
+            request->facing = 0.0f;
+        } else {
+            request->targetId = object.id();
+            request->location = object.position();
+            request->facing = object.getFacing();
+        }
+        if (beamRow) {
+            if (auto source = visualSource(instance)) {
+                request->sourceId = source->id();
+                request->sourceBodyNode = instance.integerParameter(1);
+            }
+        }
+        _coopRequest = request;
+        coop->onVisualEffectBegin(request);
+    }
 
     if (graph) {
         // The impact program runs first and the duration program follows it.

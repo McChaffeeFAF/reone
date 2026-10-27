@@ -16,6 +16,7 @@
  */
 
 #include "reone/game/combat.h"
+#include "reone/game/coopcontrol_policy.h"
 
 #include <algorithm>
 #include <array>
@@ -2037,8 +2038,18 @@ void Combat::finishOwner(Creature &actor, int runEndRound, bool suppressScript) 
     const auto leader = _game.party().getLeader();
     // The script is also withheld from a party member at zero vitality.
     if (runEndRound && !suppressScript && actor.currentSerializedActionId() != 1 &&
-        leader.get() != &actor && !actor.isDead() && !actor.isTemporarilyDead())
-        actor.runEndRoundScript();
+        !actor.isDead() && !actor.isTemporarilyDead()) {
+        // Co-op: a player's hand (the host's leader or a guest's character) gets no
+        // generic OnEndRound orders (the party AI would queue attacks straight
+        // back after Cancel Combat), only auto-combat when switched on.
+        if (coopcontrol::mayRunRoundScript(coopcontrol::observe(_game, actor))) {
+            actor.runEndRoundScript();
+        } else if (actor.autoCombat() && !actor.hasUserActionsPending()) {
+            // The generic AI decides the next round once the player's own
+            // queued actions have run.
+            actor.runAutoCombatRound();
+        }
+    }
     // The controlled leader's round end can pause play while it is fighting.
     if (runEndRound && leader.get() == &actor && actor.clientCombatMode()) {
         _game.requestAutoPause(AutoPauseReason::EndOfCombatRound);
@@ -2646,8 +2657,9 @@ void Combat::continueOwner(const CombatRound::RoundAction &entry, bool cutsceneR
     if (!actor || (entry.action->isCancelled() && !ranOut) ||
         isUnavailableAttackTarget(*actor) || cutsceneRound)
         return;
-    // Only the controlled creature fights on into the next round.
-    if (actor != _game.party().getLeader()) {
+    // Only the controlled creature fights on into the next round (co-op: every
+    // player's hand, not just the host's leader).
+    if (actor != _game.party().getLeader() && !coopcontrol::isPlayerHand(coopcontrol::observe(_game, *actor))) {
         return;
     }
     Action &command = entry.action->combatAction();

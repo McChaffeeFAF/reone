@@ -28,6 +28,7 @@
 #include "reone/game/action/movetoobject.h"
 #include "reone/game/animations.h"
 #include "reone/game/combatfeedback.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/d20/feats.h"
 #include "reone/game/di/services.h"
 #include "reone/game/effect/abilitydecrease.h"
@@ -2349,6 +2350,10 @@ void AttackBuffer::signalDischarge(
                         : discharge.hand == 1 ? attacker.getEquippedItem(InventorySlots::leftWeapon)
                                               : nullptr;
     if (weapon) {
+        if (auto *coop = game.coop()) {
+            // Co-op: guests draw the bolt too.
+            coop->onProjectileFired(attacker, target, discharge.hand == 1, !isHitLikeRangedResult(discharge.result));
+        }
         services.game.projectiles.launchSafeProjectile(attacker, target, *weapon, shot, game, services);
     }
 }

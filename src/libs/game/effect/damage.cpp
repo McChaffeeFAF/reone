@@ -24,6 +24,7 @@
 #include <stdexcept>
 
 #include "reone/game/combatfeedback.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/effect/creaturestate.h"
 #include "reone/game/effect/damageforcepoints.h"
@@ -727,6 +728,11 @@ EffectApplicationResult DamageEffect::onApply(Object &object, EffectInstance &in
             instance.integerParameter(kReactionDelay)};
     }
     int amount = object.game().scaleDamageForDifficulty(application->amount, object);
+    if (auto *coop = object.game().coop()) {
+        // Co-op enemy scaling: damage an enemy deals to the party.
+        auto scaleSource = instance.boundCreator();
+        amount = coop->scaleEnemyDamage(scaleSource.get(), object, amount);
+    }
     if (application->preResolved && damageAmounts.back() >= 0) {
         damageAmounts.back() = amount;
     }

@@ -25,6 +25,7 @@
 #include "reone/game/action/takeitem.h"
 #include "reone/game/action/unequipitem.h"
 #include "reone/game/combat.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/equipmentoperation.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
@@ -372,6 +373,23 @@ void swapWeaponSets(Game &game, Creature &creature) {
     if (auto target = creature.getRoundTarget()) {
         game.combat().scheduleAttack(creature, target);
     }
+}
+
+void requestWeaponSwitch(Game &game, Creature &creature) {
+    if (auto *coop = game.coop(); coop && coop->isClient()) {
+        // Co-op: the host swaps the player's creature's weapons.
+        coop->submitRequest(net::CommandType::SwitchWeapons, 0, 0);
+        return;
+    }
+    if (creature.isDead() || game.isConversationActive()) {
+        return;
+    }
+    auto action = game.newAction<SwitchWeaponsAction>();
+    action->setUserAction(true);
+    if (!creature.isInCombat()) {
+        creature.clearAllActions();
+    }
+    creature.addAction(std::move(action));
 }
 
 bool SwitchWeaponsAction::cancel(std::shared_ptr<Action>, Object &actor) {

@@ -29,6 +29,7 @@
 #include "reone/game/action/playanimation.h"
 #include "reone/game/action/unlockobject.h"
 #include "reone/game/action/wait.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/event.h"
 #include "reone/game/game.h"
@@ -216,6 +217,9 @@ void jumpToPositionFacing(Creature &creature, const glm::vec3 &position, float f
         return;
     }
 
+    // Co-op: scripted jumps are noted so guests travel with the party.
+    const glm::vec3 jumpFrom = creature.position();
+    game.noteScriptedJump(creature, jumpFrom, *spot);
     // The position changes at once; the creature's model turns to the new facing.
     creature.setPosition(*spot);
     creature.turnTo(facing);
@@ -235,6 +239,11 @@ void jumpToPositionFacing(Creature &creature, const glm::vec3 &position, float f
     if (auto live = game.getObjectById<Creature>(creature.id())) {
         area->jumpCarriedAreaEffects(*live);
         area->updateSubAreaOccupancy(live);
+    }
+    // Co-op Free Mode: guests travel with the party's scripted jumps in a
+    // shared scene (docs/guest_scenes.md).
+    if (auto *coop = game.coop()) {
+        coop->onScriptedJump(creature, jumpFrom, *spot);
     }
 }
 

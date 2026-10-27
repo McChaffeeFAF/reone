@@ -21,6 +21,7 @@
 #include <optional>
 
 #include "../effect.h"
+#include "../visualeffectpresenter.h"
 
 namespace reone {
 
@@ -141,6 +142,8 @@ private:
     };
 
     std::optional<glm::vec3> _location;
+    /** The host-side request the co-op session replicates; its release ends the guests' copy. */
+    std::shared_ptr<VisualEffectPresenter::Request> _coopRequest;
     ServicesView &_services;
 
     std::shared_ptr<scene::ModelSceneNode> _node;

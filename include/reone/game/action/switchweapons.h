@@ -28,6 +28,14 @@ class Creature;
 /** Moves each weapon set into the other's slots and resumes a direct attack. */
 void swapWeaponSets(Game &game, Creature &creature);
 
+/**
+ * The player's swap request (the HUD's swap-weapons button). Out of combat the
+ * creature drops what it was doing and switches at once; in combat the switch
+ * is queued behind the actions already queued. A co-op client asks the host.
+ * Ignored during a conversation.
+ */
+void requestWeaponSwitch(Game &game, Creature &creature);
+
 class SwitchWeaponsAction : public Action {
 public:
     SwitchWeaponsAction(Game &game, ServicesView &services) :
