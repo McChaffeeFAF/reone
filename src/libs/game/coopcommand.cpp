@@ -16,10 +16,8 @@
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/opendoor.h"
 #include "reone/game/action/switchweapons.h"
-#include "reone/game/action/trap.h"
-#include "reone/game/traps.h"
-#include "reone/game/action/usefeat.h"
 #include "reone/game/action/useskill.h"
+#include "reone/game/action/usefeat.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/game.h"
 #include "reone/game/script/runner.h"
@@ -243,7 +241,7 @@ net::CommandReject validateCoopCommand(
             return item && std::find(items.begin(), items.end(), item) != items.end();
         };
         auto owner = game.party().actualPlayer();
-        if (!item || mineTrapRow(*item) < 0 || !(holds(*actor) || (shared && owner && holds(*owner)))) {
+        if (!item || !item->isMineKit() || !(holds(*actor) || (shared && owner && holds(*owner)))) {
             return CommandReject::ItemUnavailable;
         }
         glm::vec3 point(command.point.x, command.point.y, command.point.z);
@@ -457,7 +455,10 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
     case CommandType::SetMine: {
         auto item = game.getObjectById<Item>(static_cast<uint32_t>(command.param));
         if (item) {
-            auto action = game.newAction<SetTrapAction>(item, glm::vec3(command.point.x, command.point.y, command.point.z));
+            // MERGE-NOTE: upstream sets a kit where the setter stands
+            // (UseSkillAction Demolitions with the kit); the guest's point
+            // is only validated, not used.
+            auto action = game.newAction<UseSkillAction>(SkillType::Demolitions, actor, 0, item);
             action->setUserAction(true);
             actor->addAction(std::move(action));
         }
@@ -550,7 +551,8 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
 
     case CommandType::DisarmTrap: {
         // As the target menu's direct disarm item does (SelectionOverlay).
-        auto action = game.newAction<TrapSkillAction>(ActionType::DisableTrap, targets.target);
+        // Upstream's disarm: Demolitions on the mine, sub-skill 0.
+        auto action = game.newAction<UseSkillAction>(SkillType::Demolitions, targets.target);
         action->setUserAction(true);
         actor->addAction(std::move(action));
         break;

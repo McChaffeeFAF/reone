@@ -75,7 +75,6 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/action/takeitem.h
     ${GAME_INCLUDE_DIR}/action/unequipitem.h
     ${GAME_INCLUDE_DIR}/action/unlockobject.h
-    ${GAME_INCLUDE_DIR}/action/trap.h
     ${GAME_INCLUDE_DIR}/action/usefeat.h
     ${GAME_INCLUDE_DIR}/action/useskill.h
     ${GAME_INCLUDE_DIR}/action/usetalentatlocation.h
@@ -244,8 +243,6 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/storesession.h
     ${GAME_INCLUDE_DIR}/creaturestates.h
     ${GAME_INCLUDE_DIR}/gameclock.h
-    ${GAME_INCLUDE_DIR}/onhit.h
-    ${GAME_INCLUDE_DIR}/traps.h
     ${GAME_INCLUDE_DIR}/guestbench.h
     ${GAME_INCLUDE_DIR}/guestbenchscreen.h
     ${GAME_INCLUDE_DIR}/coopminigame.h
@@ -388,7 +385,6 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/portrait.h
     ${GAME_INCLUDE_DIR}/portraits.h
     ${GAME_INCLUDE_DIR}/projectiles.h
-    ${GAME_INCLUDE_DIR}/regeneration.h
     ${GAME_INCLUDE_DIR}/reputes.h
     ${GAME_INCLUDE_DIR}/room.h
     ${GAME_INCLUDE_DIR}/savedgame.h
@@ -408,7 +404,6 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/talent.h
     ${GAME_INCLUDE_DIR}/areamusic.h
     ${GAME_INCLUDE_DIR}/dialoglocks.h
-    ${GAME_INCLUDE_DIR}/fakecast.h
     ${GAME_INCLUDE_DIR}/mapexploration.h
     ${GAME_INCLUDE_DIR}/shapequery.h
     ${GAME_INCLUDE_DIR}/talents.h
@@ -437,7 +432,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/action/movement.cpp
     ${GAME_SOURCE_DIR}/menutheme.cpp
     ${GAME_SOURCE_DIR}/action/rest.cpp
-    ${GAME_SOURCE_DIR}/action/trap.cpp
     ${GAME_SOURCE_DIR}/action/usefeat.cpp
     ${GAME_SOURCE_DIR}/action/useskill.cpp
     ${GAME_SOURCE_DIR}/action/usetalent.cpp
@@ -479,7 +473,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/effect/force.cpp
     ${GAME_SOURCE_DIR}/effect/modifiers.cpp
     ${GAME_SOURCE_DIR}/effect/poison.cpp
-    ${GAME_SOURCE_DIR}/effect/knockdown.cpp
     ${GAME_SOURCE_DIR}/effect/visual.cpp
     ${GAME_SOURCE_DIR}/effect.cpp
     ${GAME_SOURCE_DIR}/effect/source.cpp
@@ -525,8 +518,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gamescreens.cpp
     ${GAME_SOURCE_DIR}/storesession.cpp
     ${GAME_SOURCE_DIR}/creaturestates.cpp
-    ${GAME_SOURCE_DIR}/onhit.cpp
-    ${GAME_SOURCE_DIR}/traps.cpp
     ${GAME_SOURCE_DIR}/guestbench.cpp
     ${GAME_SOURCE_DIR}/guestbenchscreen.cpp
     ${GAME_SOURCE_DIR}/upgradebench.cpp
@@ -602,7 +593,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/player.cpp
     ${GAME_SOURCE_DIR}/portraits.cpp
     ${GAME_SOURCE_DIR}/projectiles.cpp
-    ${GAME_SOURCE_DIR}/regeneration.cpp
     ${GAME_SOURCE_DIR}/reputes.cpp
     ${GAME_SOURCE_DIR}/saveprovenance.cpp
     ${GAME_SOURCE_DIR}/savedruntime.cpp
@@ -618,7 +608,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/script/savedsituation.cpp
     ${GAME_SOURCE_DIR}/surfaces.cpp
     ${GAME_SOURCE_DIR}/swooprace.cpp
-    ${GAME_SOURCE_DIR}/fakecast.cpp
     ${GAME_SOURCE_DIR}/mapexploration.cpp
     ${GAME_SOURCE_DIR}/shapequery.cpp
     ${GAME_SOURCE_DIR}/companionbrain.cpp

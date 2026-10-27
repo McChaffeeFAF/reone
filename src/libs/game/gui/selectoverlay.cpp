@@ -51,7 +51,6 @@
 #include "reone/resource/resources.h"
 #include "reone/resource/strings.h"
 
-#include "reone/game/action/trap.h"
 #include "reone/game/coopsession.h"
 
 using namespace reone::graphics;
