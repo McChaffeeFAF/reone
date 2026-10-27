@@ -304,6 +304,7 @@ std::shared_ptr<Creature> buildCoopShepard(
         return nullptr;
     }
     auto shepard = game.newCreature();
+    shepard->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
     try {
         shepard->deserialize(*shepardGff(*creatureClass), SerializedIdentityContext::templateResource(kCoopShepardTemplate));
     } catch (const std::exception &e) {
@@ -537,6 +538,7 @@ std::shared_ptr<Creature> CoopSession::hostSpawnStandIn(HostClient &client, cons
     }
     if (!standIn) try {
         standIn = _game.newCreature();
+        standIn->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
         standIn->setTag("coop_standin_" + std::to_string(client.clientId));
         // The guest's own name: tags, hover and the HUD show who plays it.
         standIn->setName(client.name);
@@ -759,6 +761,7 @@ std::shared_ptr<Creature> CoopSession::hostBuildCastStandIn(HostClient &client, 
                 return nullptr;
             }
             standIn = _game.newCreature();
+            standIn->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
             try {
                 standIn->loadFromBlueprint(cast.templ);
             } catch (const std::exception &e) {
@@ -903,6 +906,7 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
         } else if (!templ.empty() && _game.services().resource.gffs.get(templ, resource::ResType::Utc)) {
             // A companion copy: name, portrait, sound set from this install's template.
             standIn = _game.newCreature();
+            standIn->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
             standIn->loadFromBlueprint(templ);
             clearItems(_game, *standIn);
         }
@@ -910,6 +914,7 @@ std::shared_ptr<Object> CoopSession::clientSpawnStandIn(Replica &replica) {
             scrubStandIn(*standIn);
         } else {
             standIn = _game.newCreature();
+            standIn->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
             auto local = std::dynamic_pointer_cast<Creature>(localObjectForHost(source));
             // The player who plays it; the host's copy of the look follows in apply().
             standIn->setName(!s.look.playerName.empty() ? s.look.playerName : (local ? local->name() : std::string("Stand-in")));
