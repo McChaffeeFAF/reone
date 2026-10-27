@@ -928,23 +928,16 @@ TEST(SavedCustomTokens, a_b_a_and_missing_lists_replace_without_contamination) {
     EXPECT_EQ("a/a-only", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
 
     TestGameModule::deserializeCustomTokens(fixture.game, *b);
-<<<<<<< HEAD
     // An unset custom token reads as the parser's unrecognized token.
-=======
->>>>>>> coop/harness
     EXPECT_EQ("b/<UNRECOGNIZED TOKEN>", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
 
     TestGameModule::deserializeCustomTokens(fixture.game, *a);
     EXPECT_EQ("a/a-only", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
 
     TestGameModule::deserializeCustomTokens(fixture.game, *missing);
-<<<<<<< HEAD
     EXPECT_EQ(
         "<UNRECOGNIZED TOKEN>/<UNRECOGNIZED TOKEN>",
         fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
-=======
-    EXPECT_EQ("<UNRECOGNIZED TOKEN>/<UNRECOGNIZED TOKEN>", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
->>>>>>> coop/harness
 }
 
 TEST(SavedCustomTokens, direct_script_style_assignment_remains_available) {

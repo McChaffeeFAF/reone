@@ -104,12 +104,8 @@ std::shared_ptr<Gff> itemRecord(
                             .field(Gff::Field::newWord(
                                 "Subtype",
                                 static_cast<uint16_t>(FeatType::MasterToughness)))
-<<<<<<< HEAD
-                            .field(Gff::Field::newByte("UpgradeType", 0xff))
-=======
                             // 255: a base property; row 0 is the Rubat crystal upgrade.
                             .field(Gff::Field::newByte("UpgradeType", 255))
->>>>>>> coop/harness
                             .build();
         builder.field(Gff::Field::newList(
             "PropertiesList", {std::move(property)}));

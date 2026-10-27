@@ -523,33 +523,9 @@ TEST_F(K1HUD, portrait_status_shows_a_downed_member_on_both_layouts) {
     }
 }
 
-TEST(K1HUDPass2, effect_icon_rows_clear_the_toggles_and_portraits) {
-    // Authored extents of mipc28x6 (K1) and mipc28x6_p (K2).
-    struct Case {
-        bool tsl;
-        Control::Extent portrait;
-        std::vector<Control::Extent> keepClear;
-    };
-    std::vector<Case> cases {
-        {false, {4, 534, 75, 61},
-         {{6, 465, 35, 35}, {6, 500, 35, 35}, {37, 500, 35, 35}, {4, 534, 75, 61}, {79, 560, 48, 35},
-          {127, 560, 48, 35}, {332, 508, 131, 90}}},
-        {true, {704, 520, 78, 78},
-         {{548, 562, 36, 36}, {584, 562, 36, 36}, {620, 562, 36, 36}, {656, 562, 36, 36}, {704, 520, 78, 78},
-          {677, 520, 39, 78}, {750, 482, 36, 36}, {737, 482, 18, 36}, {310, 498, 180, 90}}}};
-    for (const auto &c : cases) {
-        SCOPED_TRACE(c.tsl ? "k2" : "k1");
-        auto row = HUD::effectIconRowFor(c.portrait, c.tsl);
-        for (int i = 0; i < HUD::kEffectIconCount; ++i) {
-            Control::Extent icon {row.left + i * row.step, row.top, row.size, row.size};
-            EXPECT_GE(icon.left, 0);
-            EXPECT_LE(icon.left + icon.width, 800);
-            for (const auto &other : c.keepClear) {
-                EXPECT_FALSE(overlaps(icon, other)) << i << " vs " << other.left << "," << other.top;
-            }
-        }
-    }
-}
+// MERGE-NOTE(next/D): effect_icon_rows_clear_the_toggles_and_portraits was
+// removed with our leader effect-icon row; upstream's effect stacks over each
+// portrait (HUD::renderEffectStacks) replace it.
 
 TEST(K1HUDPass2, k1_equipment_second_set_has_its_own_weapon_slots) {
     using Slot = Equipment::Slot;

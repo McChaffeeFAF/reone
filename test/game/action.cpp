@@ -28,29 +28,21 @@
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/startconversation.h"
 #include "reone/game/action/usefeat.h"
-<<<<<<< HEAD
 #include "reone/game/action/usetalentonobject.h"
 #include "reone/game/animations.h"
 #include "reone/game/attack.h"
-#include "reone/game/game.h"
-#include "reone/game/object/area.h"
-=======
 #include "reone/game/castspell.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/fakecast.h"
 #include "reone/game/game.h"
-#include "reone/game/attack.h"
+#include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
->>>>>>> coop/harness
 #include "reone/game/party.h"
 #include "reone/game/script/routines.h"
 #include "reone/resource/2da.h"
-<<<<<<< HEAD
-#include "reone/resource/types.h"
-=======
 #include "reone/resource/gff.h"
->>>>>>> coop/harness
+#include "reone/resource/types.h"
 #include "reone/script/executioncontext.h"
 #include "reone/system/randomutil.h"
 

@@ -185,7 +185,6 @@ public:
     }
 
 private:
-<<<<<<< HEAD
     /** The rows of racialtypes.2da a creature may name. */
     static constexpr int kRacialTypeCount = 9;
 
@@ -197,8 +196,6 @@ private:
         return resource::TwoDA::Builder().build();
     }
 
-    game::GameOptions _gameOpt;
-=======
     unsigned _generation {0};
 
     // Unit tests drive Game::update frame by frame and expect each call to
@@ -210,7 +207,6 @@ private:
         options.variableStep = true;
         return options;
     }
->>>>>>> coop/harness
     graphics::GraphicsOptions _graphicsOpt;
     audio::AudioOptions _audioOpt;
     game::OptionsView _options {_gameOpt, _graphicsOpt, _audioOpt};

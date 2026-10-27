@@ -20,11 +20,6 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
-<<<<<<< HEAD
-#include "reone/game/action/attackobject.h"
-#include "reone/game/action/closedoor.h"
-#include "reone/game/action/docommand.h"
-=======
 #include <limits>
 
 #include "../fixtures/engine.h"
@@ -37,7 +32,7 @@
 #include "reone/system/randomutil.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetoobject.h"
->>>>>>> coop/harness
+#include "reone/game/action/docommand.h"
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/opendoor.h"
@@ -879,15 +874,11 @@ std::shared_ptr<Creature> makeMovingCreature(
                    .build();
     auto creature = game.newCreature();
     creature->deserialize(*gff, SerializedIdentityContext::templateResource());
-<<<<<<< HEAD
     // Moving takes a creature that is standing: a party member at 0 hit points
     // is down and anyone else at 0 is dead. An ordinary creature's maximum is
     // its base hit points, which regeneration then keeps.
     creature->setPC(false);
     creature->setMaxHitPoints(10);
-=======
-    // Standing, not down: a party member down refuses area transitions.
->>>>>>> coop/harness
     creature->setCurrentHitPoints(10);
     return creature;
 }
@@ -2245,9 +2236,6 @@ TEST(Object, should_convert_credits_to_party_gold_when_looted_by_party_member) {
     EXPECT_TRUE(footlocker->items().empty());
 }
 
-<<<<<<< HEAD
-TEST(Object, should_convert_credits_to_gold_for_any_creature) {
-=======
 TEST(Object, should_turn_a_credit_item_given_to_a_party_member_into_gold) {
     TestEngine &engine = testEngine();
     StubConsole console;
@@ -2270,8 +2258,7 @@ TEST(Object, should_turn_a_credit_item_given_to_a_party_member_into_gold) {
     EXPECT_EQ(player->items().front()->tag(), "g_i_datapad001");
 }
 
-TEST(Object, should_move_credits_as_items_when_destination_is_not_in_party) {
->>>>>>> coop/harness
+TEST(Object, should_convert_credits_to_gold_for_any_creature) {
     TestEngine &engine = testEngine();
     StubConsole console;
     Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
@@ -2979,14 +2966,9 @@ TEST(LinkedDoorTransition, should_derive_threshold_from_closed_dwk_and_follow_do
     door->open();
 
     EXPECT_TRUE(trigger->isActive());
-<<<<<<< HEAD
-    EXPECT_FALSE(door->isSelectable());
-    EXPECT_TRUE(trigger->isIn(door->position()));
-=======
-    // An open area exit stays clickable (SWEEP_FINDINGS F4).
+    // An open area exit stays clickable (SWEEP_FINDINGS F4; door.cpp keeps it).
     EXPECT_TRUE(door->isSelectable());
-    EXPECT_TRUE(trigger->isIn(glm::vec2(door->position())));
->>>>>>> coop/harness
+    EXPECT_TRUE(trigger->isIn(door->position()));
     EXPECT_EQ(scheduledTransition(engine, game), std::make_pair(std::string(), std::string()));
 
     door->close();
@@ -4981,9 +4963,6 @@ TEST(CombatVisibility, retired_subject_does_not_remain_perceived) {
     EXPECT_FALSE(fixture.observer->perception().sees(strongStorage->id()));
 }
 
-<<<<<<< HEAD
-TEST(CreatureBlockedByDoor, should_run_the_blocked_script_when_a_closed_door_stops_a_walk) {
-=======
 // Stealth Mode (eval/spec/stealth.md): the game side of the rules in
 // test/game/stealth.cpp.
 namespace {
@@ -5263,8 +5242,7 @@ TEST(StealthMode, conversations_end_it_unless_the_script_keeps_it) {
     EXPECT_FALSE(fixture.target->isStealthed());
 }
 
-TEST(CreatureBlockedByDoor, should_record_the_door_that_obstructs_navigation) {
->>>>>>> coop/harness
+TEST(CreatureBlockedByDoor, should_run_the_blocked_script_when_a_closed_door_stops_a_walk) {
     BlockedDoorFixture fixture;
     auto npc = fixture.addCreature("k_def_blocked01");
     fixture.countScriptRuns("k_def_blocked01");

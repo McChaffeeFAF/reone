@@ -266,10 +266,7 @@ TEST_F(ConversationTest, ordinary_static_dialogue_keeps_its_own_gui) {
 TEST_F(ConversationTest, animated_dialogue_keeps_its_own_gui) {
     auto dialog = makeDialog();
     dialog->cameraModel = "camera_model";
-<<<<<<< HEAD
-=======
     // Only an entry naming a camera animation plays the camera model (p2_cine.md).
->>>>>>> coop/harness
     dialog->entries[0].cameraAnimation = 1200;
     auto gui = std::make_shared<NiceMock<gui::MockGUI>>();
     _conversation->setGUIForTest(gui);
@@ -624,15 +621,12 @@ TEST_F(ConversationTest, one_liner_entry_action_starting_a_conversation_keeps_th
     // is live and presented by itself: the old one must not have gone on to
     // reload or otherwise drive it.
     EXPECT_EQ("first", _conversation->currentText());
-<<<<<<< HEAD
+    // MERGE-NOTE: upstream barks the one-liner before its entry action runs (2
+    // loads, 1 bark); ours ran the action first (1 load, 0 barks). Kept upstream's
+    // counts; recheck against the Conversation the D1 merge settles on.
     EXPECT_EQ(2, _conversation->entryLoadCount());
     EXPECT_EQ(1, _conversation->barkCount());
-    _conversation->update(1.0f);
-=======
-    EXPECT_EQ(1, _conversation->entryLoadCount());
-    EXPECT_EQ(0, _conversation->barkCount());
     _conversation->updateSimulation(1.0f);
->>>>>>> coop/harness
     EXPECT_EQ("second", _conversation->currentText());
 }
 
