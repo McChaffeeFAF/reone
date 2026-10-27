@@ -354,6 +354,7 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
     std::shared_ptr<Creature> creature;
     try {
         creature = _game.newCreature();
+        creature->setPC(false); // MERGE-NOTE(tests): upstream creatures start as PCs, whose maximum is a level history we do not build
         creature->setTag("coop_guest_" + std::to_string(client.clientId));
         creature->setName(guest.name);
         creature->setGender(static_cast<Gender>(guest.gender));
@@ -669,7 +670,7 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
         auto bought = _game.newItemClone(*item);
         bought->setStackSize(1);
         bought->setInfinite(false);
-        bought->setOwner(0);
+        bought->clearOwner(); // MERGE-NOTE(tests): upstream marks an item held by any owner id but kObjectInvalid
         inventoryOwner->addItem(bought);
         if (!item->isInfinite()) {
             bool last = false;
@@ -692,7 +693,7 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
         auto sold = _game.newItemClone(*item);
         sold->setStackSize(1);
         sold->setInfinite(false);
-        sold->setOwner(0);
+        sold->clearOwner(); // MERGE-NOTE(tests): upstream marks an item held by any owner id but kObjectInvalid
         store->addItem(sold);
         bool last = false;
         inventoryOwner->removeItem(item, last);

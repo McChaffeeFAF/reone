@@ -139,7 +139,7 @@ protected:
 
 } // namespace
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(tests): still off, ScriptEventQueue has no posters since upstream queues script events itself (buildfix); tests dead code
 #if 0
 TEST_F(K2EventQueueTest, signal_event_runs_on_the_next_drain_not_inside_the_script) {
     auto caller = addCreature("caller", "");
@@ -161,7 +161,7 @@ TEST_F(K2EventQueueTest, signal_event_runs_on_the_next_drain_not_inside_the_scri
 }
 #endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(tests): still off, ScriptEventQueue has no posters since upstream queues script events itself (buildfix); tests dead code
 #if 0
 TEST_F(K2EventQueueTest, events_run_first_in_first_out_and_a_signal_from_a_drained_event_runs_in_the_same_drain) {
     auto caller = addCreature("caller", "");
@@ -214,7 +214,7 @@ TEST_F(K2EventQueueTest, a_later_event_waits_for_its_time_and_equal_times_keep_t
     EXPECT_EQ(1u, _game->scriptEvents().entries().size());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(tests): still off, ScriptEventQueue has no posters since upstream queues script events itself (buildfix); tests dead code
 #if 0
 TEST_F(K2EventQueueTest, a_self_signalling_script_cannot_hang_the_drain) {
     auto target = addCreature("target", "ud_loop");
@@ -293,7 +293,7 @@ struct K2EventSnapshotFixture : Test {
 
 } // namespace
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
+// MERGE-NOTE(tests): still off, ScriptEventQueue has no posters since upstream queues script events itself (buildfix); tests dead code
 #if 0
 TEST_F(K2EventSnapshotFixture, a_queued_event_is_saved_and_a_loaded_one_is_queued_again) {
     game.scriptEvents().signal(player->id(), player->id(), game.newEvent(1001));

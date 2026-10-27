@@ -26,6 +26,7 @@
 #include "../fixtures/game.h"
 #include "../fixtures/resource.h"
 
+#include "reone/game/d20/skill.h"
 #include "reone/game/game.h"
 #include "reone/game/guestbench.h"
 #include "reone/game/gui/confirmpopup.h"
@@ -242,8 +243,6 @@ TEST_F(GuiScreensTest, bonus_mark_up_and_down_add_to_the_store_percentages) {
 
 // --- Trades -------------------------------------------------------------------
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error C++ exception with description "Runtime item already has another owner" thrown in the test body.
-#if 0
 TEST_F(GuiScreensTest, buying_takes_gold_and_moves_one_unit_from_a_finite_stack) {
     auto store = makeStore(100, 40);
     auto finite = stock(*store, "medpac", 50, 3, false);
@@ -258,10 +257,7 @@ TEST_F(GuiScreensTest, buying_takes_gold_and_moves_one_unit_from_a_finite_stack)
     EXPECT_EQ(1, bought->stackSize());
     EXPECT_FALSE(bought->isInfinite());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error C++ exception with description "Runtime item already has another owner" thrown in the test body.
-#if 0
 TEST_F(GuiScreensTest, an_infinite_entry_never_runs_out) {
     auto store = makeStore(100, 40);
     auto infinite = stock(*store, "grenade", 10, 1, true);
@@ -274,7 +270,6 @@ TEST_F(GuiScreensTest, an_infinite_entry_never_runs_out) {
     ASSERT_EQ(1u, store->items().size());
     EXPECT_EQ(1, store->items().front()->stackSize());
 }
-#endif
 
 TEST_F(GuiScreensTest, a_failed_buy_changes_nothing) {
     auto store = makeStore(100, 40);
@@ -293,8 +288,6 @@ TEST_F(GuiScreensTest, a_failed_buy_changes_nothing) {
     EXPECT_EQ(100, _game->party().gold());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error C++ exception with description "Runtime item already has another owner" thrown in the test body.
-#if 0
 TEST_F(GuiScreensTest, selling_pays_the_mark_down_and_the_store_keeps_the_unit) {
     auto store = makeStore(100, 40);
     auto mine = give("sword", kPistol, 100, false, {}, 2);
@@ -306,7 +299,6 @@ TEST_F(GuiScreensTest, selling_pays_the_mark_down_and_the_store_keeps_the_unit) 
     EXPECT_EQ("sword", store->items().front()->tag());
     EXPECT_FALSE(store->items().front()->isInfinite());
 }
-#endif
 
 TEST_F(GuiScreensTest, plot_items_are_not_offered_for_sale) {
     auto store = makeStore(100, 40);
@@ -518,7 +510,7 @@ TEST(UpgradeLayout, a_borrowed_proto_item_keeps_its_offset_and_narrows_with_the_
 
 // --- Routines -----------------------------------------------------------------
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(tests): still off, upstream's level-up rule: a level-0 creature with no class has no pending level
 #if 0
 TEST_F(GuiScreensTest, show_level_up_gui_answers_whether_a_level_is_pending) {
     // Level 0 needs no XP, so the player has a level pending.
@@ -586,6 +578,21 @@ protected:
         _guest = _game->newCreature();
         _guest->setTag("guest");
         _area->add(_guest);
+        // Upstream's skill rank reads the skills table: Repair and Treat
+        // Injury, keyed on abilities left at 10 (no modifier).
+        auto &skills = static_cast<MockSkills &>(_engine.services().game.skills);
+        auto skill = [](Ability keyAbility) {
+            auto result = std::make_shared<Skill>();
+            result->untrained = true;
+            result->keyAbility = keyAbility;
+            return result;
+        };
+        ON_CALL(skills, get(SkillType::Repair)).WillByDefault(Return(skill(Ability::Intelligence)));
+        ON_CALL(skills, get(SkillType::TreatInjury)).WillByDefault(Return(skill(Ability::Wisdom)));
+        for (const auto &crafter : {_guest, _player}) {
+            crafter->attributes().setAbilityScore(Ability::Intelligence, 10);
+            crafter->attributes().setAbilityScore(Ability::Wisdom, 10);
+        }
     }
 
     GuestBench::Context story() {
@@ -732,8 +739,6 @@ TEST_F(GuestBenchTest, a_saber_keeps_its_colour_crystal_but_swaps_it_for_another
     EXPECT_EQ(2, saber->modelVariation());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(GuestBenchTest, crafting_spends_the_guests_own_material_in_free_mode) {
     _guest->attributes().setSkillRank(SkillType::Repair, 5);
     _components = 25;
@@ -743,10 +748,7 @@ TEST_F(GuestBenchTest, crafting_spends_the_guests_own_material_in_free_mode) {
     EXPECT_FALSE(_player->getItemByTag("g_w_crafted01"));
     EXPECT_EQ(0u, _game->party().persistedState().itemComponent) << "the party's material is untouched";
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(GuestBenchTest, crafting_spends_the_partys_material_in_story_mode) {
     _player->attributes().setSkillRank(SkillType::Repair, 5);
     _game->party().setCraftingMaterials(30, 0);
@@ -754,10 +756,7 @@ TEST_F(GuestBenchTest, crafting_spends_the_partys_material_in_story_mode) {
     EXPECT_EQ(10u, _game->party().persistedState().itemComponent);
     EXPECT_TRUE(_player->getItemByTag("g_w_crafted01"));
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(GuestBenchTest, crafting_is_refused_without_the_skill_the_material_or_a_recipe) {
     _guest->attributes().setSkillRank(SkillType::Repair, 5);
     _components = 25;
@@ -774,10 +773,7 @@ TEST_F(GuestBenchTest, crafting_is_refused_without_the_skill_the_material_or_a_r
     EXPECT_FALSE(_guest->getItemByTag("g_w_crafted01"));
     EXPECT_EQ(net::CommandReject::BenchClosed, bench(own(), net::BenchKind::Lab).craft("g_w_crafted01", 0)) << "a lab makes chemicals only";
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(GuestBenchTest, a_lab_makes_chemical_items_from_chemicals_and_the_treat_injury_skill) {
     _guest->attributes().setSkillRank(SkillType::TreatInjury, 1);
     _chemicals = 10;
@@ -788,10 +784,7 @@ TEST_F(GuestBenchTest, a_lab_makes_chemical_items_from_chemicals_and_the_treat_i
     EXPECT_EQ(5, _chemicals) << "100 credits of item is 5 chemicals";
     EXPECT_TRUE(_guest->getItemByTag("g_i_medkit01"));
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(GuestBenchTest, breaking_an_item_down_gives_material_by_the_crafters_skill) {
     _guest->attributes().setSkillRank(SkillType::Repair, 10);
     auto pistol = giveGuest("pistol", kPistol, 400);
@@ -799,10 +792,7 @@ TEST_F(GuestBenchTest, breaking_an_item_down_gives_material_by_the_crafters_skil
     EXPECT_EQ(10, _components) << "20 components at half the skill needed";
     EXPECT_FALSE(_guest->getItemByTag("pistol"));
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(GuestBenchTest, a_chemical_item_breaks_down_into_chemicals_with_treat_injury) {
     _guest->attributes().setSkillRank(SkillType::TreatInjury, 20);
     auto grenade = giveGuest("grenade", kGrenade, 400);
@@ -810,7 +800,6 @@ TEST_F(GuestBenchTest, a_chemical_item_breaks_down_into_chemicals_with_treat_inj
     EXPECT_EQ(20, _chemicals);
     EXPECT_EQ(0, _components);
 }
-#endif
 
 TEST_F(GuestBenchTest, breaking_down_is_refused_for_plot_items_missing_items_other_bags_and_the_wrong_bench) {
     auto plot = giveGuest("plot_gun", kPistol, 400, true);

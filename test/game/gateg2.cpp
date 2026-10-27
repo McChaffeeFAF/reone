@@ -259,7 +259,7 @@ TEST_F(GateG2Test, disturbed_runs_in_the_next_update_with_its_event_values) {
     EXPECT_EQ(static_cast<int>(InventoryDisturbType::Stolen), owner->getLocalNumber(kLocalThird));
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
 #if 0
 TEST_F(GateG2Test, disturbed_take_item_action_reports_removed_to_the_owner) {
     auto owner = addCreature("owner");
@@ -281,7 +281,7 @@ TEST_F(GateG2Test, disturbed_take_item_action_reports_removed_to_the_owner) {
 }
 #endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
 #if 0
 TEST_F(GateG2Test, disturbed_give_item_action_reports_added_to_the_receiver) {
     auto giver = addCreature("giver");
@@ -368,7 +368,7 @@ TEST_F(GateG2Test, disturbed_is_not_raised_by_the_owner_moving_its_own_item) {
 
 // --- utc:ScriptEndDialogu, dlg:EndConversation / EndConverAbort -----------
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
 #if 0
 TEST_F(GateG2Test, end_dialogue_normal_end_runs_end_script_then_every_creature_hears_it) {
     auto owner = addCreature("owner");
@@ -400,7 +400,7 @@ TEST_F(GateG2Test, end_dialogue_normal_end_runs_end_script_then_every_creature_h
 }
 #endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error
+// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
 #if 0
 TEST_F(GateG2Test, end_dialogue_script_runs_as_the_creature) {
     auto owner = addCreature("owner");
@@ -445,7 +445,7 @@ TEST_F(GateG2Test, abort_runs_the_abort_script_and_nobody_hears_an_end) {
     EXPECT_EQ(1, requests("g2_abort"));
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
 #if 0
 TEST_F(GateG2Test, abort_when_a_new_conversation_replaces_a_running_one) {
     auto owner = addCreature("owner");
@@ -462,7 +462,7 @@ TEST_F(GateG2Test, abort_when_a_new_conversation_replaces_a_running_one) {
 }
 #endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error
+// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
 #if 0
 TEST_F(GateG2Test, abort_when_the_conversation_never_shows_an_entry) {
     auto owner = addCreature("owner");
@@ -482,7 +482,7 @@ TEST_F(GateG2Test, abort_when_the_conversation_never_shows_an_entry) {
 }
 #endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error
+// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
 #if 0
 TEST_F(GateG2Test, end_dialogue_one_liner_reaches_only_the_owner) {
     auto owner = addCreature("owner");
@@ -501,7 +501,7 @@ TEST_F(GateG2Test, end_dialogue_one_liner_reaches_only_the_owner) {
 
 // --- ifo:Mod_OnActvtItem ----------------------------------------------------
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
 #if 0
 TEST_F(GateG2Test, activate_item_records_the_activation_and_runs_the_module_script) {
     loadModuleInfo({Gff::Field::newResRef("Mod_OnActvtItem", "g2_activate")});
@@ -591,7 +591,7 @@ TEST_F(GateG2Test, unescapable_is_loaded_from_the_are_and_read_by_the_routine) {
 }
 
 // The game keeps the area flags in the GIT's AreaProperties.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: _area->isUnescapable()
+// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
 #if 0
 TEST_F(GateG2Test, area_flags_are_read_from_the_git_area_properties) {
     auto properties = Gff::Builder()

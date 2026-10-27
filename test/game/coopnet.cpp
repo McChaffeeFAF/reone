@@ -36,6 +36,7 @@
 #include "reone/game/location.h"
 #include "reone/game/combat.h"
 #include "reone/game/effect.h"
+#include "reone/game/effect/invisibility.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/companionbrain.h"
 #include "reone/game/coopsession.h"
@@ -59,6 +60,7 @@
 #include "reone/game/object/placeable.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
+#include "reone/game/room.h"
 #include "reone/game/script/runner.h"
 #include "reone/net/protocol.h"
 #include "reone/resource/gff.h"
@@ -162,6 +164,15 @@ protected:
                 collision.user = nullptr;
                 return true;
             }));
+        // Upstream steps a creature on the room walkmesh found under it.
+        _roomNode = std::make_shared<scene::WalkmeshSceneNode>(
+            _roomWalkmesh, _sceneGraph, _engine.services().graphics, _engine.services().audio, _engine.services().resource);
+        _roomNode->setUser(_room);
+        ON_CALL(_sceneGraph, findRoomWalkmesh(_)).WillByDefault(Return(_roomNode));
+        ON_CALL(_sceneGraph, findRoomFace(_, _, _))
+            .WillByDefault(Invoke([](const scene::WalkmeshSceneNode &, const glm::vec3 &position, scene::RoomFaceProbe) {
+                return std::optional<scene::RoomFace>(scene::RoomFace {0, 0.0f, glm::vec3(0.0f, 0.0f, 1.0f)});
+            }));
         EXPECT_CALL(_engine.resourceModule().scripts(), get(_))
             .Times(AnyNumber())
             .WillRepeatedly(Return(std::shared_ptr<script::ScriptProgram>()));
@@ -186,6 +197,9 @@ protected:
         creature->setTag(tag);
         creature->setPosition(position);
         creature->setFaction(faction);
+        // Upstream creatures start as player characters, whose maximum is their level history: these fixtures
+        // give NPC records (IsPC 0), so the base hit points count.
+        creature->setPC(false);
         creature->setMaxHitPoints(10); // MERGE-NOTE(buildfix): upstream derives the maximum from the base
         creature->setCurrentHitPoints(10);
         _area->add(creature);
@@ -210,6 +224,9 @@ protected:
     TestEngine _engine;
     StubConsole _console;
     NiceMock<scene::MockSceneGraph> _sceneGraph;
+    Room _room {"coop_room", glm::vec3(0.0f), nullptr, nullptr, nullptr};
+    graphics::Walkmesh _roomWalkmesh;
+    std::shared_ptr<scene::WalkmeshSceneNode> _roomNode;
     std::unique_ptr<Game> _game;
     std::shared_ptr<Area> _area;
     std::shared_ptr<Creature> _player;
@@ -219,8 +236,6 @@ protected:
     std::shared_ptr<Door> _door;
 };
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopNetTest, a_client_drives_only_its_own_live_party_creature) {
     traskJoins();
     net::Command command;
@@ -236,7 +251,6 @@ TEST_F(CoopNetTest, a_client_drives_only_its_own_live_party_creature) {
     _trask->setCurrentHitPoints(0);
     EXPECT_EQ(net::CommandReject::ActorUnavailable, check(net::CommandType::Cancel));
 }
-#endif
 
 TEST_F(CoopNetTest, story_state_the_host_owns_blocks_input) {
     traskJoins();
@@ -250,8 +264,6 @@ TEST_F(CoopNetTest, story_state_the_host_owns_blocks_input) {
     EXPECT_EQ(net::CommandReject::Busy, check(net::CommandType::MoveTo));
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopNetTest, targets_must_exist_in_the_area_within_reach) {
     traskJoins();
     EXPECT_EQ(net::CommandReject::None, check(net::CommandType::Attack, _sith->id()));
@@ -267,7 +279,6 @@ TEST_F(CoopNetTest, targets_must_exist_in_the_area_within_reach) {
     auto elsewhere = _game->newCreature();
     EXPECT_EQ(net::CommandReject::TargetInvalid, check(net::CommandType::Attack, elsewhere->id()));
 }
-#endif
 
 TEST_F(CoopNetTest, doors_points_items_feats_and_powers_are_checked) {
     traskJoins();
@@ -326,13 +337,12 @@ TEST_F(CoopNetTest, skills_go_on_objects_and_only_the_object_skills) {
     EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, skill, _trask->id(), targets));
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'configureMine': is not a member of 'Trigger'
-#if 0
+// Upstream's mines (Trigger::initMine, TrapDetection); a guest's disarm is upstream's Demolitions use.
 TEST_F(CoopNetTest, disarm_trap_requires_control_detection_and_reach) {
     traskJoins();
     auto trap = _game->newTrigger();
     trap->setTag("trap01");
-    trap->configureMine(3, glm::vec3(3.0f, 1.0f, 0.0f), Faction::Hostile1, _sith->id(), 20, 20);
+    trap->initMine(*_area, 3, glm::vec3(3.0f, 1.0f, 0.0f), _sith, Faction::Hostile1, 20, 20, 0);
     _area->add(trap);
 
     net::Command command;
@@ -344,11 +354,11 @@ TEST_F(CoopNetTest, disarm_trap_requires_control_detection_and_reach) {
     // Not detected yet: the target menu would not even offer it.
     EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, command, _trask->id(), targets));
 
-    trap->setTrapDetectedBy(_trask->id(), true);
+    trap->trapDetection().addDetectedBy(_trask->id());
     ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, command, _trask->id(), targets));
     executeCoopCommand(*_game, command, targets);
     ASSERT_EQ(1u, _trask->actions().size());
-    EXPECT_EQ(ActionType::DisableTrap, _trask->actions().front()->type());
+    EXPECT_EQ(ActionType::UseSkill, _trask->actions().front()->type());
 
     // A trigger that is not a trap at all.
     auto plain = _game->newTrigger();
@@ -361,8 +371,8 @@ TEST_F(CoopNetTest, disarm_trap_requires_control_detection_and_reach) {
     // Too far to reach.
     auto farTrap = _game->newTrigger();
     farTrap->setTag("trap02");
-    farTrap->configureMine(3, glm::vec3(500.0f, 0.0f, 0.0f), Faction::Hostile1, _sith->id(), 20, 20);
-    farTrap->setTrapDetectedBy(_trask->id(), true);
+    farTrap->initMine(*_area, 3, glm::vec3(500.0f, 0.0f, 0.0f), _sith, Faction::Hostile1, 20, 20, 0);
+    farTrap->trapDetection().addDetectedBy(_trask->id());
     _area->add(farTrap);
     command.target = farTrap->id();
     EXPECT_EQ(net::CommandReject::TargetTooFar, validateCoopCommand(*_game, command, _trask->id(), targets));
@@ -371,7 +381,6 @@ TEST_F(CoopNetTest, disarm_trap_requires_control_detection_and_reach) {
     command.target = trap->id();
     EXPECT_EQ(net::CommandReject::NotControlled, check(net::CommandType::DisarmTrap, trap->id(), _trask->id(), _player->id()));
 }
-#endif
 
 TEST_F(CoopNetTest, validated_commands_queue_the_actions_a_click_queues) {
     traskJoins();
@@ -836,8 +845,6 @@ TEST(CoopPauseCooldown, holds_each_player_back_on_their_own_clock) {
     EXPECT_TRUE(cooldown.mayPause(1, 10.0f));
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopNetTest, uses_are_classified_containers_exits_and_conversations) {
     traskJoins();
     net::Command use;
@@ -868,7 +875,6 @@ TEST_F(CoopNetTest, uses_are_classified_containers_exits_and_conversations) {
     EXPECT_EQ(net::CommandReject::None, validateCoopCommand(*_game, use, _trask->id(), targets));
     EXPECT_EQ(CoopUse::Transition, targets.use);
 }
-#endif
 
 TEST_F(CoopSessionTest, a_controlled_companion_leaves_the_ai_until_its_player_drops_and_rejoins) {
     traskJoins();
@@ -925,7 +931,8 @@ protected:
         auto attack = _game->newAction<AttackObjectAction>(_player);
         _sith->addAction(attack);
         _game->combat().addAction(attack, *_sith);
-        ASSERT_EQ(_player, _sith->getAttackTarget());
+        // Upstream names the target as attempted until a swing begins.
+        ASSERT_TRUE(_sith->getAttackTarget() == _player || _sith->getAttemptedAttackTarget() == _player->id());
     }
 
     void finishRounds() {
@@ -947,17 +954,16 @@ protected:
     }
 };
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopCompanionCombatTest, a_client_s_companion_keeps_attacking_at_the_end_of_a_round_as_the_leader_does) {
     traskTaken();
     auto attack = _game->newAction<AttackObjectAction>(_sith);
     _trask->addAction(attack);
     _game->combat().addAction(attack, *_trask);
     finishRounds();
-    // The round's action is still running: the end of the round queues the
-    // next attack on the same target (no OnEndRound script for this hand).
-    ASSERT_EQ(2u, _trask->actions().size());
+    // The guest's companion keeps attacking the same target after the round,
+    // as the leader does. Upstream's attack stays queued across rounds (it
+    // used to be our end-of-round continuation).
+    ASSERT_FALSE(_trask->actions().empty());
     auto *next = dyn_cast<AttackObjectAction>(_trask->actions().back().get());
     ASSERT_TRUE(next);
     EXPECT_EQ(_sith, next->target());
@@ -973,13 +979,10 @@ TEST_F(CoopCompanionCombatTest, a_client_s_companion_keeps_attacking_at_the_end_
     finishRounds();
     EXPECT_LE(_trask->actions().size(), 1u);
 }
-#endif
 
 // Owner report on alpha-0.4.5 (Story Mode, Smarter Companions on): AI
 // movement seemed to fight the guest's character. The brain must never
 // decide for a creature a player controls, the host's leader or a guest's.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopCompanionCombatTest, smarter_companions_never_drive_a_creature_a_player_controls) {
     _engine.options().game.smartCompanions = true;
     traskJoins();
@@ -1003,7 +1006,6 @@ TEST_F(CoopCompanionCombatTest, smarter_companions_never_drive_a_creature_a_play
     EXPECT_TRUE(_trask->actions().empty()) << "no order the guest did not give";
     _engine.options().game.smartCompanions = false;
 }
-#endif
 
 // Owner report (single player too): companions "following inefficiently"
 // some of the time. FollowLeader ended on arrival and nothing followed again
@@ -1099,8 +1101,6 @@ TEST_F(CoopCompanionCombatTest, auto_combat_with_no_round_script_still_attacks_t
     EXPECT_EQ(_sith->id(), attack->target()->id());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopCompanionCombatTest, an_idle_client_s_companion_joins_a_fight_against_the_party) {
     traskTaken();
     _trask->setObjectSeen(_sith, true);
@@ -1117,10 +1117,7 @@ TEST_F(CoopCompanionCombatTest, an_idle_client_s_companion_joins_a_fight_against
     EXPECT_EQ(_sith, traskTarget()) << "the nearest hostile, not the far one";
     EXPECT_FALSE(_trask->getCurrentAction()->isUserAction());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopCompanionCombatTest, a_creature_its_player_steers_is_not_idle) {
     // Playtest 2026-10-22: a guest walking with its movement keys through a
     // fight stalled every second: steering leaves the queue empty, so idle
@@ -1136,10 +1133,7 @@ TEST_F(CoopCompanionCombatTest, a_creature_its_player_steers_is_not_idle) {
     idle(1.25f);
     EXPECT_EQ(_sith, traskTarget()) << "let go, it joins the fight again";
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopCompanionCombatTest, idle_engage_stays_out_of_the_player_s_way) {
     traskTaken();
     _trask->setObjectSeen(_sith, true);
@@ -1174,18 +1168,15 @@ TEST_F(CoopCompanionCombatTest, idle_engage_stays_out_of_the_player_s_way) {
     _game->party().setSoloMode(false);
 
     // So does stealth.
-    auto stealth = std::make_shared<Effect>(EffectType::Invisibility);
+    auto stealth = std::make_shared<InvisibilityEffect>(InvisibilityType::Normal); // upstream's effect class
     _trask->applyEffect(stealth, DurationType::Permanent);
     idle(2.0f);
     EXPECT_TRUE(_trask->actions().empty());
 }
-#endif
 
 // A companion under the party AI whose round ended with nothing queued joins
 // the fight too (tar_m09aa: Bastila idle 4 m behind the PC for a whole fight).
 // With no round script it falls back on a plain attack on the nearest enemy.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopCompanionCombatTest, an_idle_party_ai_companion_joins_a_fight_against_the_party) {
     traskJoins(); // no client: the party AI's companion
     _trask->setObjectSeen(_sith, true);
@@ -1198,10 +1189,7 @@ TEST_F(CoopCompanionCombatTest, an_idle_party_ai_companion_joins_a_fight_against
     idle(1.25f);
     EXPECT_EQ(_sith, traskTarget());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopCompanionCombatTest, the_leader_does_not_idle_engage) {
     traskJoins();
     auto leader = _game->party().getLeader();
@@ -1212,7 +1200,6 @@ TEST_F(CoopCompanionCombatTest, the_leader_does_not_idle_engage) {
     idle(2.0f);
     EXPECT_TRUE(leader->actions().empty());
 }
-#endif
 
 TEST_F(CoopSessionTest, a_client_pauses_for_everyone_and_the_host_sees_who) {
     _client.send(hello());
@@ -1719,8 +1706,6 @@ TEST_F(CoopStandInSessionTest, the_stand_in_carries_its_players_name_and_the_who
     EXPECT_TRUE(found);
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopStandInSessionTest, a_player_with_no_companion_plays_a_stand_in_outside_the_party) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
@@ -1760,10 +1745,7 @@ TEST_F(CoopStandInSessionTest, a_player_with_no_companion_plays_a_stand_in_outsi
     ASSERT_FALSE(standIn->actions().empty());
     EXPECT_EQ(ActionType::MoveToLocation, standIn->actions().front()->type());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopStandInSessionTest, a_stand_in_leaves_for_conversations_and_comes_back_with_its_wounds) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
@@ -1792,7 +1774,6 @@ TEST_F(CoopStandInSessionTest, a_stand_in_leaves_for_conversations_and_comes_bac
     EXPECT_EQ(12, standIn->currentHitPoints());
     EXPECT_LT(glm::distance(standIn->position(), _player->position()), 3.0f);
 }
-#endif
 
 TEST_F(CoopStandInSessionTest, a_free_companion_replaces_the_stand_in) {
     join();
@@ -1838,8 +1819,6 @@ TEST_F(CoopStandInSessionTest, the_host_reports_the_stand_in_as_the_guest_s_crea
     EXPECT_EQ(1u, status.at("controlled").as_object().size()) << "the stand-in is in the controlled list";
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error The difference between glm::half_pi<float>() and standIn->getFacing() is 1.5707963705062866, which exceeds 1e-3f, 
-#if 0
 TEST_F(CoopStandInSessionTest, movement_keys_steer_the_stand_in_directly_each_tick_until_a_stop) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
@@ -1886,7 +1865,6 @@ TEST_F(CoopStandInSessionTest, movement_keys_steer_the_stand_in_directly_each_ti
     EXPECT_EQ(Creature::MovementType::None, standIn->movementType());
     EXPECT_FALSE(_session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object().at("moving").as_bool());
 }
-#endif
 
 TEST_F(CoopStandInSessionTest, steering_names_only_the_guest_s_own_creature_and_waits_out_conversations) {
     _player->setMaxHitPoints(30);
@@ -1915,8 +1893,6 @@ TEST_F(CoopStandInSessionTest, steering_names_only_the_guest_s_own_creature_and_
     EXPECT_EQ(0u, standInId());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error The difference between standIn->runSpeed() * 2.0f * _game->tickSeconds() and glm::distance(start, standIn->positio
-#if 0
 TEST_F(CoopStandInSessionTest, the_guest_keeps_control_of_its_stand_in_across_a_conversation) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
@@ -1965,10 +1941,7 @@ TEST_F(CoopStandInSessionTest, the_guest_keeps_control_of_its_stand_in_across_a_
     ASSERT_EQ(1u, results.size());
     EXPECT_TRUE(results[0].accepted) << net::commandRejectName(results[0].reason);
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error The difference between standIn->runSpeed() * _game->tickSeconds() and glm::distance(start, standIn->position()) is
-#if 0
 TEST_F(CoopStandInSessionTest, the_keys_win_over_an_attack_the_player_did_not_order) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
@@ -1998,7 +1971,6 @@ TEST_F(CoopStandInSessionTest, the_keys_win_over_an_attack_the_player_did_not_or
     EXPECT_EQ(Creature::MovementType::Run, standIn->movementType());
     EXPECT_NEAR(standIn->runSpeed() * _game->tickSeconds(), glm::distance(start, standIn->position()), 1e-3f);
 }
-#endif
 
 TEST_F(CoopStandInSessionTest, moving_updates_are_held_to_the_rate_and_stops_never_are) {
     _player->setMaxHitPoints(30);
@@ -2034,8 +2006,6 @@ TEST_F(CoopStandInSessionTest, solo_mode_and_a_dropped_player_leave_no_stand_in)
     EXPECT_FALSE(_session->isStandIn(id));
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopStandInSessionTest, module_snapshots_see_no_stand_in_and_base_enemy_hit_points) {
     _sith->setMaxHitPoints(20);
     _sith->setCurrentHitPoints(20);
@@ -2058,7 +2028,6 @@ TEST_F(CoopStandInSessionTest, module_snapshots_see_no_stand_in_and_base_enemy_h
     tick();
     EXPECT_NE(0u, standInId()) << "back beside the solo character after the save";
 }
-#endif
 
 TEST_F(CoopStandInSessionTest, enemy_damage_to_a_stand_in_is_scaled_like_the_partys) {
     _sith->setMaxHitPoints(20);
@@ -5309,8 +5278,6 @@ TEST_F(CoopStandInSessionTest, a_story_mode_bench_refuses_an_item_another_player
 }
 
 // Row 9: back where it stood after a conversation, unless the scene moved the party.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected: (glm::distance(glm::vec2(back->position()), glm::vec2(17.0f, 9.0f))) < (1.0f), actual: 19.235384 vs 1
-#if 0
 TEST_F(CoopStandInSessionTest, after_a_conversation_the_stand_in_comes_back_where_it_stood) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);
@@ -5342,10 +5309,7 @@ TEST_F(CoopStandInSessionTest, after_a_conversation_the_stand_in_comes_back_wher
     ASSERT_TRUE(back);
     EXPECT_LT(glm::distance(back->position(), _player->position()), 4.0f);
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected: (glm::distance(glm::vec2(guest->position()), glm::vec2(-12.0f, 30.0f))) < (1.0f), actual: 32.3109894 vs 
-#if 0
 TEST_F(CoopFreeSessionTest, after_a_conversation_a_guest_comes_back_where_it_stood) {
     join(sampleGuest());
     tick();
@@ -5361,7 +5325,6 @@ TEST_F(CoopFreeSessionTest, after_a_conversation_a_guest_comes_back_where_it_sto
     ASSERT_TRUE(guest);
     EXPECT_LT(glm::distance(glm::vec2(guest->position()), glm::vec2(-12.0f, 30.0f)), 1.0f);
 }
-#endif
 
 // Row 18: auto-combat on a player's character acts only in a fight.
 TEST_F(CoopStandInSessionTest, auto_combat_on_a_player_s_character_does_nothing_out_of_combat_and_shows_on_its_hud) {
@@ -5597,6 +5560,10 @@ protected:
         rows[12] = {"48"};
         auto &twoDas = _engine.resourceModule().twoDas();
         ON_CALL(twoDas, get("baseitems")).WillByDefault(Return(standInTable({"equipableslots"}, rows)));
+        // Upstream reads appearance.2da while it reads a creature record, before the name.
+        std::vector<std::vector<std::string>> appearanceRows(1000, {"S", "1", "1", "-1", "", "", ""});
+        ON_CALL(twoDas, get("appearance"))
+            .WillByDefault(Return(standInTable({"modeltype", "walkdist", "rundist", "footsteptype", "envmap", "race", "racetex"}, appearanceRows)));
     }
 
     void enterModule(const std::string &name) {
@@ -5612,8 +5579,6 @@ protected:
     }
 };
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopCastSessionTest, on_taris_a_guest_with_no_companion_plays_a_copy_of_one_who_fits) {
     enterModule("tar_m02aa");
     join();
@@ -5672,10 +5637,7 @@ TEST_F(CoopCastSessionTest, on_taris_a_guest_with_no_companion_plays_a_copy_of_o
     }
     EXPECT_TRUE(sent);
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopCastSessionTest, the_copy_keeps_its_identity_across_a_conversation_and_its_gear_goes_with_it) {
     enterModule("tar_m02aa");
     join();
@@ -5699,7 +5661,6 @@ TEST_F(CoopCastSessionTest, the_copy_keeps_its_identity_across_a_conversation_an
     EXPECT_EQ("Mission", _game->getObjectById<Creature>(second)->name()) << "the same character comes back";
     EXPECT_EQ("Mission", cast().at("name").as_string());
 }
-#endif
 
 TEST_F(CoopCastSessionTest, a_companion_present_in_the_module_is_never_copied) {
     enterModule("tar_m04aa");
@@ -5728,8 +5689,6 @@ TEST_F(CoopCastSessionTest, a_free_companion_is_reported_as_the_real_one) {
     EXPECT_EQ(0u, standInId());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopCastSessionTest, the_endar_spire_has_john_shepard_and_the_wire_names_him) {
     enterModule("end_m01aa");
     // A soldier class for him to be (classes.2da row 0).
@@ -5770,7 +5729,6 @@ TEST_F(CoopCastSessionTest, the_endar_spire_has_john_shepard_and_the_wire_names_
     }
     EXPECT_TRUE(sent);
 }
-#endif
 
 TEST_F(CoopCastSessionTest, a_shepard_cameo_goes_to_guests_as_an_ownerless_stand_in_and_cannot_be_targeted) {
     enterModule("tar_m02af");
@@ -5840,8 +5798,6 @@ TEST_F(CoopCastSessionTest, the_cameo_yields_where_a_guest_plays_john_shepard) {
     EXPECT_FALSE(_session->hostGuestPlaysShepard("tar_m02af")) << "another module";
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopCastSessionTest, auto_level_up_levels_party_companions_but_not_the_player_character) {
     auto &twoDas = _engine.resourceModule().twoDas();
     const std::vector<std::string> columns = {"name", "description", "hitdie", "skillpointbase", "str", "dex", "con", "int", "wis", "cha",
@@ -5869,7 +5825,6 @@ TEST_F(CoopCastSessionTest, auto_level_up_levels_party_companions_but_not_the_pl
     EXPECT_EQ(1, _player->attributes().getAggregateLevel()) << "the player character levels through the screen";
     EXPECT_EQ(0, autoLevelPartyCompanions(*_game)) << "nothing more pending";
 }
-#endif
 
 // Scripts drive a companion a guest controls (eval/spec/guest_npc_scripts.md):
 // the Endar Spire's end_door02 jumps the party and Trask's hint conversation
@@ -5915,8 +5870,6 @@ TEST_F(CoopNetTest, actions_queued_inside_a_script_routine_are_the_script_s) {
     EXPECT_FALSE(round->isScriptAction());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopNetTest, a_script_driving_the_guest_s_companion_holds_its_input_until_done) {
     traskJoins();
     ASSERT_EQ(net::CommandReject::None, check(net::CommandType::MoveTo));
@@ -5944,7 +5897,6 @@ TEST_F(CoopNetTest, a_script_driving_the_guest_s_companion_holds_its_input_until
     _game->blockClicksFor(0.5f);
     EXPECT_EQ(net::CommandReject::Busy, check(net::CommandType::MoveTo));
 }
-#endif
 
 TEST_F(CoopNetTest, a_script_action_left_running_for_long_no_longer_holds_the_player) {
     traskJoins();
@@ -5958,8 +5910,6 @@ TEST_F(CoopNetTest, a_script_action_left_running_for_long_no_longer_holds_the_pl
     EXPECT_EQ(net::CommandReject::None, check(net::CommandType::MoveTo)) << "a looping animation or a long wait left on";
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(CoopCompanionCombatTest, steering_waits_while_a_script_moves_the_companion_and_resumes_after) {
     traskTaken();
     auto steer = [&]() { return _session->statusJson().at("clients").as_array()[0].as_object().at("steer").as_object(); };
@@ -5996,7 +5946,6 @@ TEST_F(CoopCompanionCombatTest, steering_waits_while_a_script_moves_the_companio
     tick();
     EXPECT_GT(steerTicks(), before) << "the player's input is taken again";
 }
-#endif
 
 TEST_F(CoopStandInSessionTest, a_script_that_names_a_guest_s_companion_sees_the_companion) {
     traskJoins();
@@ -6095,27 +6044,21 @@ TEST_F(CoopStandInSessionTest, a_scene_trigger_a_script_moved_the_guest_s_compan
     EXPECT_TRUE(_session->hostHoldsScene(_trask->id(), "scenes_room3")) << "a second later it is the player's walk again";
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2660 'combatqueue::entriesOf': function does not take 1 arguments
-#if 0
 TEST_F(CoopNetTest, a_player_character_s_combat_queue_names_its_feats_and_the_party_ai_s_talents) {
     // The guest's client runs none of its character's actions, so its HUD
-    // queue is the host's list: attacks, feat attacks, and what a talent
-    // the party AI queued dispatches to (it used to show nothing at all).
+    // queue is the host's list. Upstream's model: what the player schedules
+    // on the round dispatcher, an attack and a feat attack, in order.
+    traskJoins();
     auto target = addCreature("queue_target", glm::vec3(3.0f, 0.0f, 0.0f), Faction::Hostile1);
-    _trask->addAction(_game->newAction<AttackObjectAction>(target));
-    _trask->addAction(_game->newAction<UseFeatAction>(FeatType::PowerAttack, target));
-    auto talent = std::make_shared<Talent>(TalentType::Feat, static_cast<int>(FeatType::PowerAttack));
-    _trask->addAction(_game->newAction<UseTalentOnObjectAction>(talent, target));
-    auto entries = combatqueue::entriesOf(*_trask);
-    ASSERT_EQ(3u, entries.size());
+    ASSERT_TRUE(_game->combat().scheduleAttack(*_trask, target));
+    ASSERT_TRUE(_game->combat().scheduleAttack(*_trask, target, FeatType::PowerAttack));
+    auto entries = combatqueue::entriesOf(*_game, *_trask);
+    ASSERT_EQ(2u, entries.size());
     EXPECT_EQ(net::kQueueAttack, entries[0].kind);
     EXPECT_EQ(net::kQueueFeat, entries[1].kind);
     EXPECT_EQ(static_cast<uint16_t>(FeatType::PowerAttack), entries[1].param);
-    EXPECT_EQ(net::kQueueFeat, entries[2].kind) << "the AI's talent shows as the feat it runs";
-    EXPECT_EQ(static_cast<uint16_t>(FeatType::PowerAttack), entries[2].param);
     EXPECT_EQ(net::kQueueOther, combatqueue::kindForActionType(ActionType::MoveToPoint));
 }
-#endif
 
 TEST_F(CoopNetTest, a_client_s_level_up_icon_is_the_host_s_word) {
     // The guest's copy of the host's PC kept its own template level while

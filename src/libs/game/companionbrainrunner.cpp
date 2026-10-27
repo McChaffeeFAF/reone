@@ -317,7 +317,7 @@ bool partyMemberId(Game &game, uint32_t id) {
 void collectClaims(CompanionView &view, Game &game, const Creature &creature, ISpells &spells) {
     for (const auto &member : game.party().members()) {
         auto other = member.creature;
-        if (!other || other->id() == creature.id() || other->isDead()) {
+        if (!other || other->id() == creature.id() || other->isDead() || other->isTemporarilyDead()) {
             continue;
         }
         for (const auto &action : other->actions()) {
@@ -402,7 +402,7 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
         if (!ally || ally->id() == creature.id()) {
             continue;
         }
-        if (ally->isDead()) {
+        if (ally->isDead() || ally->isTemporarilyDead()) { // upstream: a downed member is not isDead
             ++view.partyDown;
             continue;
         }

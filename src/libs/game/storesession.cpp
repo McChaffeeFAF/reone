@@ -190,7 +190,7 @@ StoreSession::Result StoreSession::buy(const std::shared_ptr<Item> &storeItem, c
     auto bought = _game.newItemClone(*storeItem);
     bought->setStackSize(1);
     bought->setInfinite(false);
-    bought->setOwner(0);
+    bought->clearOwner(); // MERGE-NOTE(tests): upstream marks an item held by any owner id but kObjectInvalid
     inventory->addItem(bought);
     // The new unit may have merged into a stack the party already had.
     std::shared_ptr<Item> held;
@@ -248,7 +248,7 @@ StoreSession::Result StoreSession::sell(const std::shared_ptr<Item> &partyItem, 
     auto sold = _game.newItemClone(*partyItem);
     sold->setStackSize(1);
     sold->setInfinite(false);
-    sold->setOwner(0);
+    sold->clearOwner(); // MERGE-NOTE(tests): upstream marks an item held by any owner id but kObjectInvalid
     store->addItem(sold);
 
     bool last = false;

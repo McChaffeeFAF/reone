@@ -274,17 +274,21 @@ protected:
              {"demolitions", "1", "1", "0", ""},
              {"stealth", "0", "", "0", ""},
              {"awareness", "1", "2", "1", "2"}})));
-        // Feats: the soldier recommends f2 then f0 (f0 needs f2), grants f3 at class level 3.
+        // Feats: the soldier recommends f2 then f4 (f4 needs f2), grants f3 at class level 3.
         ON_CALL(twoDas, get("feat")).WillByDefault(Return(makeTable(
             {"label", "sol_list", "sol_granted", "sol_recom", "jcn_list", "jcn_granted", "jcn_recom"},
-            {{"f0", "0", "-1", "2", "0", "-1", ""},
+            {{"invalid", "", "-1", "", "", "-1", ""}, // upstream: feat 0 is FeatType::Invalid
              {"f1", "3", "1", "", "4", "-1", ""},
              {"f2", "1", "-1", "1", "0", "-1", "1"},
-             {"f3", "3", "3", "", "4", "", ""}})));
+             {"f3", "3", "3", "", "4", "", ""},
+             {"f4", "0", "-1", "2", "0", "-1", ""}})));
         ON_CALL(twoDas, get("featgain")).WillByDefault(Return(makeTable(
             {"label", "sol_reg", "jcn_reg"}, {{"1", "1", "1"}, {"2", "1", "0"}, {"3", "1", "1"}, {"4", "1", "0"}, {"5", "1", "0"}})));
         ON_CALL(twoDas, get("classpowergain")).WillByDefault(Return(makeTable(
             {"label", "jcn"}, {{"1", "2"}, {"2", "1"}, {"3", "1"}, {"4", "1"}, {"5", "2"}})));
+        // Upstream gains powers only on levels the Jedi power-level table gives a power level.
+        ON_CALL(twoDas, get("cls_spgn_jedi")).WillByDefault(Return(makeTable(
+            {"numspelllevels"}, {{"1"}, {"1"}, {"1"}, {"1"}, {"1"}})));
         ON_CALL(twoDas, get("save")).WillByDefault(Return(makeTable({"level", "fortsave", "refsave", "willsave"}, {{"1", "0", "0", "0"}})));
         ON_CALL(twoDas, get("attack")).WillByDefault(Return(makeTable({"bab"}, {{"0"}})));
         classes = std::make_unique<Classes>(strings, twoDas);
@@ -365,14 +369,12 @@ TEST_F(AutoLevel, the_ability_point_goes_to_the_primary_ability_else_the_favoure
     EXPECT_EQ(Ability::Dexterity, autoLevelAbility(*scout));
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2259 '`anonymous-namespace'::FakeSpells': cannot instantiate abstract class
-#if 0
 TEST_F(AutoLevel, a_soldier_level_takes_the_recommended_skills_and_feats_in_order) {
     auto soldier = classes->get(ClassType::Soldier);
     ASSERT_TRUE(soldier);
     FakeFeats feats;
-    feats.selectable = {static_cast<FeatType>(0), static_cast<FeatType>(2)};
-    feats.requires[static_cast<FeatType>(0)] = static_cast<FeatType>(2);
+    feats.selectable = {static_cast<FeatType>(4), static_cast<FeatType>(2)};
+    feats.requires[static_cast<FeatType>(4)] = static_cast<FeatType>(2);
     FakeSpells spells;
     CreatureAttributes attributes;
     attributes.addClassLevels(soldier.get(), 1);
@@ -392,9 +394,9 @@ TEST_F(AutoLevel, a_soldier_level_takes_the_recommended_skills_and_feats_in_orde
     EXPECT_EQ(1, after.getSkillRank(SkillType::Demolitions));
     EXPECT_TRUE(after.hasFeat(static_cast<FeatType>(2)));
 
-    // The next level: f0 (its prerequisite now owned), the class's level-3 grant, more skill.
+    // The next level: f4 (its prerequisite now owned), the class's level-3 grant, more skill.
     auto third = autoLevelPicks(feats, spells, *soldier, after, false);
-    EXPECT_THAT(third.feats, ElementsAre(static_cast<FeatType>(0)));
+    EXPECT_THAT(third.feats, ElementsAre(static_cast<FeatType>(4)));
     auto level3 = applyAutoLevelPicks(*soldier, after, third);
     EXPECT_EQ(3, level3.getAggregateLevel());
     EXPECT_TRUE(level3.hasFeat(static_cast<FeatType>(3))) << "feat.2da sol_granted at class level 3";
@@ -405,10 +407,7 @@ TEST_F(AutoLevel, a_soldier_level_takes_the_recommended_skills_and_feats_in_orde
     EXPECT_EQ(picks.skills, again.skills);
     EXPECT_EQ(picks.feats, again.feats);
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2259 '`anonymous-namespace'::FakeSpells': cannot instantiate abstract class
-#if 0
 TEST_F(AutoLevel, skills_stop_at_the_rank_cap_and_cross_class_costs_two) {
     auto soldier = classes->get(ClassType::Soldier);
     FakeFeats feats;
@@ -425,10 +424,7 @@ TEST_F(AutoLevel, skills_stop_at_the_rank_cap_and_cross_class_costs_two) {
     EXPECT_THAT(picks.skills, ElementsAre(Pair(SkillType::ComputerUse, 1), Pair(SkillType::Awareness, 1)));
     EXPECT_EQ(0, picks.skillPointsLeft);
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2259 '`anonymous-namespace'::FakeSpells': cannot instantiate abstract class
-#if 0
 TEST_F(AutoLevel, every_fourth_level_raises_the_primary_ability) {
     auto soldier = classes->get(ClassType::Soldier);
     FakeFeats feats;
@@ -440,10 +436,7 @@ TEST_F(AutoLevel, every_fourth_level_raises_the_primary_ability) {
     EXPECT_EQ(static_cast<int>(Ability::Strength), picks.ability);
     EXPECT_EQ(17, applyAutoLevelPicks(*soldier, attributes, picks).getAbilityScore(Ability::Strength));
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2259 '`anonymous-namespace'::FakeSpells': cannot instantiate abstract class
-#if 0
 TEST_F(AutoLevel, a_consular_gains_the_classpowergain_count_in_the_alignment_order) {
     auto consular = classes->get(ClassType::JediConsular);
     ASSERT_TRUE(consular);
@@ -466,4 +459,3 @@ TEST_F(AutoLevel, a_consular_gains_the_classpowergain_count_in_the_alignment_ord
     EXPECT_TRUE(after.hasSpell(static_cast<SpellType>(23)));
     EXPECT_EQ(5, after.getClassLevel(ClassType::JediConsular));
 }
-#endif

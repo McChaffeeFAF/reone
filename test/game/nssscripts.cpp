@@ -73,6 +73,9 @@ protected:
     std::shared_ptr<Creature> addCreature(const std::string &tag) {
         auto creature = _game->newCreature();
         creature->setTag(tag);
+        // Upstream creatures start as player characters, whose maximum is their level history: these fixtures
+        // give NPC records (IsPC 0), so the base hit points count.
+        creature->setPC(false);
         creature->setMaxHitPoints(10); // MERGE-NOTE(buildfix): upstream derives the maximum from the base
         creature->setCurrentHitPoints(10);
         _area->add(creature);

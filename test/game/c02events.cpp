@@ -147,6 +147,9 @@ protected:
 
     std::shared_ptr<Creature> addPartyMember(const std::string &tag, int npc) {
         auto creature = addCreature(tag);
+        // Upstream creatures start as player characters, whose maximum is their level history: these fixtures
+        // give NPC records (IsPC 0), so the base hit points count.
+        creature->setPC(false);
         creature->setMaxHitPoints(10); // MERGE-NOTE(buildfix): upstream derives the maximum from the base
         creature->setCurrentHitPoints(10);
         if (npc != kNpcPlayer) {

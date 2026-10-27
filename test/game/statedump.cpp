@@ -89,6 +89,7 @@ protected:
         _player = _game->newCreature();
         _player->setTag("player");
         _player->setPosition(glm::vec3(1.0f, 2.0f, 0.0f));
+        _player->setPC(false); // upstream: a PC's maximum is its level history; the base counts for an NPC record
         _player->setMaxHitPoints(30);
         _player->setCurrentHitPoints(25);
         _area = _game->newArea();
@@ -142,8 +143,6 @@ const json::object *findById(const json::array &objects, uint32_t id) {
 
 } // namespace
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error C++ exception with description "value is not an array [boost.json:30 at E:\kotor-coop\tools\vcpkg\buildtrees\boost
-#if 0
 TEST_F(StateDumpTest, dumpstate_reports_party_actions_and_nearby_objects) {
     _player->addAction(_game->newAction<MoveToPointAction>(glm::vec3(5.0f, 6.0f, 0.0f)));
     _player->addAction(_game->newAction<AttackObjectAction>(_nearCreature));
@@ -159,7 +158,9 @@ TEST_F(StateDumpTest, dumpstate_reports_party_actions_and_nearby_objects) {
     EXPECT_EQ(_player->id(), root.at("player").to_number<uint32_t>());
     EXPECT_TRUE(root.at("conversation").is_null());
     EXPECT_TRUE(root.at("selected").is_null());
-    EXPECT_TRUE(root.at("combat").as_array().empty());
+    // Upstream's combat model: {rounds, party:[{id, ownsRound, roundAction}]}; no rounds yet.
+    EXPECT_EQ(0, root.at("combat").as_object().at("rounds").to_number<int64_t>());
+    EXPECT_TRUE(root.at("combat").as_object().at("party").is_array());
 
     auto &party = root.at("party").as_array();
     ASSERT_EQ(1u, party.size());
@@ -172,7 +173,8 @@ TEST_F(StateDumpTest, dumpstate_reports_party_actions_and_nearby_objects) {
     ASSERT_EQ(3u, pos.size());
     EXPECT_DOUBLE_EQ(1.0, pos[0].to_number<double>());
     EXPECT_DOUBLE_EQ(2.0, pos[1].to_number<double>());
-    EXPECT_EQ(1u, leader.at("delayed").to_number<size_t>());
+    // (No "delayed": upstream keeps delayed commands in the module's timed events.)
+    EXPECT_FALSE(leader.contains("delayed"));
 
     auto &actions = leader.at("actions").as_array();
     ASSERT_EQ(2u, actions.size());
@@ -207,7 +209,6 @@ TEST_F(StateDumpTest, dumpstate_reports_party_actions_and_nearby_objects) {
     auto wide = dump({"200"});
     EXPECT_NE(nullptr, findById(wide.at("nearby").as_array(), _farCreature->id()));
 }
-#endif
 
 TEST_F(StateDumpTest, dumpstate_is_read_only) {
     _player->addAction(_game->newAction<MoveToPointAction>(glm::vec3(5.0f, 6.0f, 0.0f)));

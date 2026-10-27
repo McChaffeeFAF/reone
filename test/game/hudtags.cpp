@@ -91,9 +91,14 @@ public:
                         .build();
         gui->load(*root);
         auto layout = _layouts.find(name);
-        if (layout != _layouts.end()) {
+        // Upstream's HUD also loads the pause panel and binds these three.
+        static const std::vector<std::string> kPauseTags {"BTN_UNPAUSE", "LBL_PAUSEREASON", "LBL_PRESS"};
+        const std::vector<std::string> *tags = layout != _layouts.end() ? &layout->second
+                                               : name.rfind("pause", 0) == 0 ? &kPauseTags
+                                                                              : nullptr;
+        if (tags) {
             int index = 0;
-            for (const auto &tag : layout->second) {
+            for (const auto &tag : *tags) {
                 auto type = controlTypeFor(tag);
                 generated::GUI_CONTROLS definition;
                 definition.CONTROLTYPE = static_cast<int>(type);
@@ -141,6 +146,7 @@ struct Session {
         options(gameOptions, engine.options().graphics, engine.options().audio),
         game(gameId, "", options, services, console) {
         gameOptions.hud = hud;
+        game.initLocalServices();
     }
 };
 
@@ -198,8 +204,6 @@ TEST_F(HUDTags, tag_lists_differ_by_the_documented_controls) {
     }
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
-#if 0
 TEST_F(HUDTags, k1_hud_binds_the_k1_layout) {
     auto tags = HUD::expectedTags(false);
     Session session(engine, GameID::KotOR, HudProfile::Default, false, tags);
@@ -209,10 +213,7 @@ TEST_F(HUDTags, k1_hud_binds_the_k1_layout) {
     ASSERT_EQ("mipc28x6", session.mainGuis.requested.front());
     expectBound(*HUDTagTestAccess::gui(hud), tags);
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
-#if 0
 TEST_F(HUDTags, k2_hud_in_k1_session_binds_the_k2_layout_from_the_k2_set) {
     auto tags = HUD::expectedTags(true);
     Session session(engine, GameID::KotOR, HudProfile::K2, true, tags);
@@ -223,8 +224,11 @@ TEST_F(HUDTags, k2_hud_in_k1_session_binds_the_k2_layout_from_the_k2_set) {
     EXPECT_FALSE(session.game.isTSL());
     ASSERT_FALSE(session.k2Guis.requested.empty());
     EXPECT_EQ("mipc28x6_p", session.k2Guis.requested.front());
-    // The HUD family never loads through the main loader in this profile.
-    EXPECT_TRUE(session.mainGuis.requested.empty());
+    // The HUD family never loads through the main loader in this profile
+    // (upstream's pause panel does: it is not part of the HUD layout).
+    for (const auto &name : session.mainGuis.requested) {
+        EXPECT_NE(0u, name.rfind("mipc", 0)) << name;
+    }
     auto gui = HUDTagTestAccess::gui(hud);
     expectBound(*gui, tags);
     auto swap = std::static_pointer_cast<ToggleButton>(gui->findControl("BTN_SWAPWEAPONS"));
@@ -233,10 +237,7 @@ TEST_F(HUDTags, k2_hud_in_k1_session_binds_the_k2_layout_from_the_k2_set) {
     // No leader: the click is a no-op, not a crash.
     swap->handleClick(0, 0);
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
-#if 0
 TEST_F(HUDTags, k2_profile_without_k2_set_stays_k1) {
     auto tags = HUD::expectedTags(false);
     Session session(engine, GameID::KotOR, HudProfile::K2, false, tags);
@@ -245,10 +246,7 @@ TEST_F(HUDTags, k2_profile_without_k2_set_stays_k1) {
     EXPECT_FALSE(HUDTagTestAccess::presentsTSL(hud));
     EXPECT_EQ("mipc28x6", session.mainGuis.requested.front());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
-#if 0
 TEST_F(HUDTags, mismatched_layouts_and_missing_controls_never_crash) {
     const std::vector<std::vector<std::string>> layouts {
         HUD::expectedTags(true),                  // K2 layout read on the K1 code path
@@ -265,4 +263,3 @@ TEST_F(HUDTags, mismatched_layouts_and_missing_controls_never_crash) {
         }
     }
 }
-#endif
