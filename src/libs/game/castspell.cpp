@@ -22,6 +22,7 @@
 #include <limits>
 #include <utility>
 
+#include <boost/algorithm/string.hpp>
 #include <glm/geometric.hpp>
 
 #include "reone/audio/mixer.h"
@@ -47,7 +48,6 @@ namespace reone {
 
 namespace game {
 
-<<<<<<< HEAD
 // The spell of an effect that no spell made.
 static constexpr uint32_t kNoEffectSpell = std::numeric_limits<uint32_t>::max();
 
@@ -270,7 +270,10 @@ void SpellScriptContext::retireAreaRuntime(const std::set<uint32_t> &retainedObj
             reference->reset();
         }
     }
-=======
+}
+
+// MERGE-NOTE: upstream picks cast clips by SpellCastAnimation (spells.h); these string-based
+// helpers of ours stay only for fakecast.cpp and tests (castspellatobject.cpp is gone upstream).
 CastAnimations castActionAnimations(const std::string &conjAnim, const std::string &castAnim,
                                     bool fromItem, bool grenade, bool itemTargeting) {
     if (grenade) {
@@ -315,7 +318,6 @@ std::optional<CastAnimations> forceCastAnimations(const std::string &conjAnim, c
         conjNumber = castNumber;
     }
     return CastAnimations {"castout" + std::to_string(conjNumber), "castoutlp" + std::to_string(castNumber)};
->>>>>>> coop/harness
 }
 
 SpellSchedule::State SpellSchedule::update(
@@ -366,13 +368,9 @@ SpellSchedule::State SpellSchedule::update(bool canStart, float dt) {
         break;
     }
     case SpellSchedule::WaitFinish: {
-<<<<<<< HEAD
         // The cast ends as its cast time runs out, caught or not; the catch
         // only lengthens the round pause.
         if (_time >= _conjTime + _castTime) {
-=======
-        if (round.hasEnded(action)) {
->>>>>>> coop/harness
             _state = SpellSchedule::Finish;
         }
         break;

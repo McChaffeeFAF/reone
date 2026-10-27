@@ -20,13 +20,7 @@
 #include <algorithm>
 #include <array>
 
-<<<<<<< HEAD
 #include "reone/resource/2da.h"
-=======
-#include "reone/game/twodautil.h"
-#include "reone/resource/2da.h"
-#include "reone/resource/provider/2das.h"
->>>>>>> coop/harness
 
 using namespace reone::resource;
 
@@ -52,7 +46,6 @@ static constexpr int kFirstCutClip = 1000;
 static constexpr int kLastCutClip = 1327;
 static constexpr int kFirstLoopingCutClip = 1400;
 static constexpr int kLastLoopingCutClip = 1727;
-<<<<<<< HEAD
 // Each band of cut clip IDs names up to 128 clips, with its own suffix.
 static constexpr int kCutClipBandSize = 128;
 
@@ -71,8 +64,6 @@ static constexpr std::array<CutClipBand, 4> kCutClipBands {{{1000, "", false, fa
                                                             {1200, "w", true, false},
                                                             {1400, "l", false, true},
                                                             {1600, "wl", true, true}}};
-=======
->>>>>>> coop/harness
 
 bool isAnimationLooping(AnimationType animation) {
     int ordinal = static_cast<int>(animation);
@@ -116,7 +107,6 @@ int scriptAnimationId(int constant, bool tsl, bool characterModel) {
     return kPauseAnimationId;
 }
 
-<<<<<<< HEAD
 int placeableScriptAnimationId(int constant) {
     static constexpr int kFirstPlaceableConstant = 200;
     static const std::array<int, 14> kPlaceable {
@@ -330,8 +320,6 @@ int scriptAnimationRow(int id, bool characterModel) {
     return characterModel ? found->characterRow : found->creatureRow;
 }
 
-=======
->>>>>>> coop/harness
 bool playsAsOverlay(int id, bool tsl) {
     switch (id) {
     case 10029: // greeting
@@ -402,11 +390,8 @@ LoopTransition loopTransition(int newId, int oldId, int currentId, bool characte
     static constexpr int kDeadLoop = 10006;
     static constexpr int kDeadProneLoop = 10156;
     static constexpr int kProneLoop = 10139;
-<<<<<<< HEAD
     static constexpr int kWhirlwindLoop = 10117;
     static constexpr int kForcePushedLoop = 10400;
-=======
->>>>>>> coop/harness
     LoopTransition transition;
     int &clip = transition.clip;
     // Meditating and worshipping are knelt into and risen from.
@@ -466,18 +451,12 @@ LoopTransition loopTransition(int newId, int oldId, int currentId, bool characte
     if (oldId == 10402) {
         clip = -1;
     }
-<<<<<<< HEAD
     // Leaving the whirlwind or a push falls and gets up, cutting the running
     // one-shot short.
     if (oldId == kWhirlwindLoop || oldId == kForcePushedLoop) {
         clip = characterModel ? 85 : 272;
         transition.follow = characterModel ? 86 : 273;
         transition.cutsOneShot = true;
-=======
-    if (oldId == 10405 || oldId == 10400) {
-        clip = characterModel ? 85 : 272;
-        transition.follow = characterModel ? 86 : 273;
->>>>>>> coop/harness
     }
     if (newId == kDeadProneLoop) {
         if (oldId == kProneLoop) {
@@ -530,7 +509,6 @@ bool isDialogAnimationRow(const TwoDA &table, int row) {
     return table.getBool(row, "dialog") && (table.getBool(row, "looping") || table.getBool(row, "fireforget"));
 }
 
-<<<<<<< HEAD
 bool isDialogCutClip(int id) {
     return (id >= kFirstCutClip && id <= kLastCutClip) || (id >= kFirstLoopingCutClip && id <= kLastLoopingCutClip);
 }
@@ -563,20 +541,6 @@ bool isFireForgetCutClip(int id) {
     return false;
 }
 
-=======
-bool isDialogAnimation(ITwoDAs &twoDas, int id) {
-    auto dialogAnimations = getRequiredTwoDA(twoDas, "dialoganimations");
-    if (id >= kDialogAnimationBase && id < kDialogAnimationBase + dialogAnimations->getRowCount()) {
-        return isDialogAnimationRow(*dialogAnimations, id - kDialogAnimationBase);
-    }
-    auto animations = getRequiredTwoDA(twoDas, "animations");
-    if (id >= 0 && id < std::min(kDialogAnimationBase, animations->getRowCount())) {
-        return isDialogAnimationRow(*animations, id);
-    }
-    return (id >= kFirstCutClip && id <= kLastCutClip) || (id >= kFirstLoopingCutClip && id <= kLastLoopingCutClip);
-}
-
->>>>>>> coop/harness
 } // namespace game
 
 } // namespace reone
