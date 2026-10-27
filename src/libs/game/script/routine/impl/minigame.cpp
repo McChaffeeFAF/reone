@@ -15,9 +15,6 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-<<<<<<< HEAD
-#include "reone/game/game.h"
-=======
 // SWMG_ routines: the script interface of the swoop and turret minigames.
 // Behaviour: eval/spec/minigames.md. Every routine works on the active
 // MiniGameSession; outside a minigame the getters answer 0 / invalid and the
@@ -25,7 +22,6 @@
 
 #include "reone/game/game.h"
 #include "reone/game/minigame.h"
->>>>>>> coop/harness
 #include "reone/game/script/routine/argutil.h"
 #include "reone/game/script/routine/context.h"
 #include "reone/game/script/routines.h"
@@ -125,19 +121,13 @@ static Variable SWMG_SetSpeedBlurEffect(const std::vector<Variable> &args, const
     auto bEnabled = getInt(args, 0);
     auto fRatio = getFloatOrElse(args, 1, 0.75f);
 
-<<<<<<< HEAD
-    // Transform
-
-    // Execute
-    // The ratio is set first; the blur then follows bEnabled.
-    ctx.game.setSpeedBlurRatio(fRatio);
-    ctx.game.setSpeedBlur(bEnabled != 0);
-=======
-    // Execute: presentation reads the blur state from the session each frame.
+    // Execute: presentation reads the blur state from the session each frame
+    // (Game::updateVisualEffects), and the session carries it to co-op guests.
+    // MERGE-NOTE: upstream sets the blur on Game (setSpeedBlur/-Ratio) instead;
+    // the per-frame session read in game.cpp overrides that path.
     if (auto session = mgSession(ctx)) {
         session->setSpeedBlur(bEnabled != 0, fRatio);
     }
->>>>>>> coop/harness
     return Variable::ofNull();
 }
 

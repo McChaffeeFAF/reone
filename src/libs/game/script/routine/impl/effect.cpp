@@ -74,8 +74,6 @@
 #include "reone/game/effect/movementspeedincrease.h"
 #include "reone/game/effect/paralyze.h"
 #include "reone/game/effect/poison.h"
-#include "reone/resource/2da.h"
-#include "reone/resource/provider/2das.h"
 #include "reone/game/effect/psychicstatic.h"
 #include "reone/game/effect/regenerate.h"
 #include "reone/game/effect/resurrection.h"
@@ -474,7 +472,6 @@ static Variable EffectBeam(const std::vector<Variable> &args, const RoutineConte
 
     // Execute
     auto effect = ctx.game.newEffect<BeamEffect>(nBeamVisualEffect, std::move(oEffector), bodyPart, missEffect);
-    effect->setImpactVisual(ctx.game.newEffect<VisualEffect>(nBeamVisualEffect, missEffect, ctx.services));
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -503,11 +500,7 @@ static Variable EffectPoison(const std::vector<Variable> &args, const RoutineCon
     auto poisonType = static_cast<Poison>(nPoisonType);
 
     // Execute
-    std::optional<PoisonProfile> profile;
-    if (auto poison = ctx.services.resource.twoDas.get("poison")) {
-        profile = loadPoisonProfile(*poison, nPoisonType);
-    }
-    auto effect = ctx.game.newEffect<PoisonEffect>(poisonType, std::move(profile));
+    auto effect = ctx.game.newEffect<PoisonEffect>(poisonType);
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -642,23 +635,18 @@ static Variable EffectForcePushed(const std::vector<Variable> &args, const Routi
 
 static Variable EffectForceResisted(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oSource = getObjectOrNull(args, 0, ctx);
+    auto oSource = getObject(args, 0, ctx);
 
     // Transform
 
     // Execute
     auto effect = ctx.game.newEffect<ForceResistedEffect>(oSource);
-<<<<<<< HEAD
-=======
-    effect->setVisual(ctx.game.newEffect<VisualEffect>(ForceResistedEffect::kVisual, false, ctx.services));
->>>>>>> coop/harness
     return Variable::ofEffect(std::move(effect));
 }
 
 static Variable EffectForceFizzle(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
     auto effect = ctx.game.newEffect<ForceFizzleEffect>();
-    effect->setVisual(ctx.game.newEffect<VisualEffect>(ForceFizzleEffect::kVisual, false, ctx.services));
     return Variable::ofEffect(std::move(effect));
 }
 
@@ -810,7 +798,7 @@ static Variable EffectForceShield(const std::vector<Variable> &args, const Routi
     // Transform
 
     // Execute
-    auto effect = ctx.game.newEffect<ForceShieldEffect>(nShield, ctx.services);
+    auto effect = ctx.game.newEffect<ForceShieldEffect>(nShield);
     return Variable::ofEffect(std::move(effect));
 }
 
