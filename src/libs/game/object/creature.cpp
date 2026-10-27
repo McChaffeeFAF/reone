@@ -12685,12 +12685,21 @@ void Creature::updateIdleEngage(float dt) {
                (creature == this || _game.party().isMember(*creature) ||
                 (coop && coop->isPlayerControlled(creature->id())));
     };
+    // Upstream sets the attack target only when a swing begins; a creature
+    // walking up to attack names its target as the attempted one.
+    auto fightTarget = [this](const Creature &creature) -> std::shared_ptr<Object> {
+        if (auto target = creature.getAttackTarget()) {
+            return target;
+        }
+        const uint32_t attempted = creature.getAttemptedAttackTarget();
+        return attempted != script::kObjectInvalid ? _game.getObjectById(attempted) : nullptr;
+    };
     // The party is fighting nearby: an enemy in sight is attacking one of
     // the players' characters, or one of the party is attacking it.
     std::unordered_set<uint32_t> partyTargets;
     for (const auto &member : _game.party().members()) {
-        if (member.creature && !member.creature->isDead()) {
-            if (auto target = member.creature->getAttackTarget()) {
+        if (member.creature && !member.creature->isDead() && !member.creature->isTemporarilyDead()) {
+            if (auto target = fightTarget(*member.creature)) {
                 partyTargets.insert(target->id());
             }
         }
@@ -12709,7 +12718,7 @@ void Creature::updateIdleEngage(float dt) {
         if (distance > kIdleEngageRange) {
             continue;
         }
-        if (ownSide(enemy->getAttackTarget().get()) || partyTargets.count(enemy->id()) > 0) {
+        if (ownSide(fightTarget(*enemy).get()) || partyTargets.count(enemy->id()) > 0) {
             fighting = true;
         }
         if (distance < nearestDistance) {
