@@ -150,14 +150,7 @@ void Routines::insert(
         retType,
         std::move(defRetValue),
         std::move(argTypes),
-<<<<<<< HEAD
-        [this, fn, retType, constructsEffect, stamp, stampsTypeless](auto &args, auto &execution) {
-            RoutineContext ctx(*_game, *_services, execution);
-            auto result = fn(args, std::move(ctx));
-            // An effect a script constructs is stamped with OBJECT_SELF, unless
-            // it has no type and its constructor leaves such an effect as it is.
-=======
-        [this, index, fn, retType, constructsEffect](auto &args, auto &execution) {
+        [this, index, fn, retType, constructsEffect, stamp, stampsTypeless](auto &args, auto &execution) {
             RoutineContext ctx(*_game, *_services, execution);
             // Actions this routine queues are a script's (guest-controlled companions, coopcommand.cpp).
             struct Depth {
@@ -173,10 +166,8 @@ void Routines::insert(
             } else {
                 result = fn(args, std::move(ctx));
             }
-            // Retail stamps VM-created CGameEffect values with OBJECT_SELF.
-            // Keep that save-facing creator independently of executable
-            // subclass behavior so delayed continuations can serialize it.
->>>>>>> coop/harness
+            // An effect a script constructs is stamped with OBJECT_SELF, unless
+            // it has no type and its constructor leaves such an effect as it is.
             if (constructsEffect) {
                 auto effect = std::dynamic_pointer_cast<Effect>(result.engineType);
                 const bool stamped = effect && (stampsTypeless || effect->type() != EffectType::Invalid);
