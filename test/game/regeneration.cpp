@@ -29,9 +29,11 @@
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/party.h"
-#include "reone/game/regeneration.h"
 #include "reone/resource/2da.h"
 
+// MERGE-NOTE(buildfix): switched off: our Regeneration pass was removed; natural
+// regeneration is upstream's (Creature::updateRegeneration).
+#if 0
 using namespace reone;
 using namespace reone::game;
 using namespace reone::resource;
@@ -301,3 +303,5 @@ TEST_F(RegenerationTest, k2_table_values_are_read_by_row_label) {
     EXPECT_NEAR(0.2f, rules.inCombatForceBase, 1e-6f);
     EXPECT_EQ(0.3f, rules.constitutionBonus);
 }
+
+#endif

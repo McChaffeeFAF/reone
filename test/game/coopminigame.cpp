@@ -81,11 +81,11 @@ MinigameSpec raceSpec() {
 
 // A race for the player alone: the creation script gives it speed and a lateral limit, as the
 // K1 swoop scripts do, and nothing else runs.
-struct Race {
+struct SwoopRig {
     QuietHost host;
     std::unique_ptr<MiniGameSession> session;
 
-    Race() {
+    SwoopRig() {
         session = std::make_unique<MiniGameSession>(host);
         host.onScript = [this](const std::string &) {
             session->setPlayerSpeed(60.0f);
@@ -255,7 +255,7 @@ TEST(CoopMiniGame, a_finished_race_pays_its_driver_and_nothing_else_does) {
 
 TEST(CoopMiniGame, a_run_is_a_function_of_the_owners_inputs) {
     auto drive = [](const std::vector<std::pair<uint64_t, float>> &steering) {
-        Race race;
+        SwoopRig race;
         CoopMiniGame game;
         game.begin(net::MiniGameKind::SwoopRace, "tar_m03mg", 7, "Alice", true);
         uint32_t seq = 0;
@@ -286,7 +286,7 @@ TEST(CoopMiniGame, a_run_is_a_function_of_the_owners_inputs) {
 }
 
 TEST(CoopMiniGame, the_state_sent_to_clients_describes_the_simulation) {
-    Race race;
+    SwoopRig race;
     MiniGameInput input;
     for (int i = 0; i < 45; ++i) {
         race.session->update(kTick, input);
@@ -449,7 +449,7 @@ TEST(CoopMiniGameReplay, blending_takes_the_turret_yaw_the_short_way_and_leaves_
 
 TEST(CoopMiniGameReplay, a_session_placed_from_the_state_draws_the_bike_where_the_host_has_it) {
     // The host's race, run a while with steering.
-    Race host;
+    SwoopRig host;
     MiniGameInput input;
     input.steer = 1.0f;
     for (int i = 0; i < 40; ++i) {
