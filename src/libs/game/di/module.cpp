@@ -37,11 +37,7 @@ void GameModule::init() {
     _surfaces = std::make_unique<Surfaces>(_resource.twoDas());
     _projectiles = std::make_unique<Projectiles>(_resource.twoDas());
     _animations = std::make_unique<Animations>(_resource.twoDas());
-<<<<<<< HEAD
-    _visualEffects = std::make_unique<VisualEffects>(_resource.twoDas(), _resource.audioClips(), _resource.models());
-=======
     _visualEffects = std::make_unique<VisualEffects>(_resource.twoDas(), _resource.audioClips(), _resource.models(), &_resource.textures());
->>>>>>> coop/harness
     _combatTables = std::make_unique<CombatTables>();
 
     _services = std::make_unique<GameServices>(
@@ -60,12 +56,8 @@ void GameModule::init() {
         *_projectiles,
         *_animations,
         *_visualEffects,
-<<<<<<< HEAD
         *_combatTables,
         *_races);
-=======
-        *_combatTables);
->>>>>>> coop/harness
 
     _races->init(_resource.twoDas());
     _cameraStyles->init();
@@ -80,10 +72,7 @@ void GameModule::init() {
     _surfaces->init();
     _animations->init();
     _visualEffects->init();
-<<<<<<< HEAD
     _projectiles->init();
-=======
->>>>>>> coop/harness
     _combatTables->init(_resource.twoDas(), _gameId);
 }
 

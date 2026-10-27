@@ -45,7 +45,6 @@ namespace reone {
 
 namespace game {
 
-<<<<<<< HEAD
 // The bit of a Force power's item masks that stands for every lightsaber.
 static constexpr uint32_t kLightsaberForceItemMask = uint32_t {1} << 6;
 
@@ -68,12 +67,6 @@ int Item::cost(float baseCostMultiplier) const {
     const auto value = static_cast<int>(static_cast<float>(_addCost) * baseCostMultiplier);
     return value < 2 ? 1 : value;
 }
-=======
-// The baseitems.2da model type of an item drawn as its wearer's body model.
-static constexpr int kBodyModelType = 1;
-// baseitems.2da reqfeat0..reqfeat4 (K1 fills 0..2).
-static constexpr int kMaxRequiredFeats = 5;
->>>>>>> coop/harness
 
 void Item::loadFromBlueprint(const std::string &resRef) {
     std::shared_ptr<Gff> uti(_services.resource.gffs.get(resRef, ResType::Uti));
@@ -155,11 +148,7 @@ void Item::deserializeAll(
     gff.readByte(_textureVariation, "TextureVar");
     gff.readByte(_bodyVariation, "BodyVariation");
     gff.readBool(_dropable, "Dropable");
-<<<<<<< HEAD
-=======
     gff.readBool(_infinite, "Infinite");
-    gff.readDword(_upgrades, "Upgrades");
->>>>>>> coop/harness
     gff.readBool(_nonEquippable, "NonEquippable");
 
     deserializeProperties(gff);
@@ -230,7 +219,6 @@ void Item::deserializeBase(const resource::Gff &gff) {
     _attackRange = baseItems->getFloat(_baseItem, "maxattackrange", 0.0f);
     _preferredAttackDistance = baseItems->getFloat(_baseItem, "prefattackdist", 0.0f);
     _baseDefense = baseItems->getInt(_baseItem, "baseac", 0);
-    _bodyModel = baseItems->getInt(_baseItem, "modeltype", 0) == kBodyModelType;
     _criticalHitMultiplier = baseItems->getInt(_baseItem, "crithitmult", 0);
     _criticalThreat = baseItems->getInt(_baseItem, "critthreat", 0);
     _damageFlags = baseItems->getInt(_baseItem, "damageflags", 0);
@@ -248,18 +236,9 @@ void Item::deserializeBase(const resource::Gff &gff) {
         _baseItem,
         "ac_enchant",
         static_cast<int>(ACBonus::Invalid)));
-<<<<<<< HEAD
     // The weapon type, wield and size are bytes: a cell is taken modulo 256.
     _weaponType = static_cast<WeaponType>(static_cast<uint8_t>(
         baseItems->getInt(_baseItem, "weapontype", 0)));
-    _rangedWeapon = baseItems->getInt(_baseItem, "rangedweapon", 0) != 0;
-    _weaponWield = static_cast<WeaponWield>(static_cast<uint8_t>(
-        baseItems->getInt(_baseItem, "weaponwield", 0)));
-    _weaponSize = static_cast<CreatureSize>(static_cast<uint8_t>(
-        baseItems->getInt(_baseItem, "weaponsize", 0)));
-=======
-    _weaponType = static_cast<WeaponType>(
-        baseItems->getInt(_baseItem, "weapontype", 0));
     // A table without the column (a test's) falls back on the weapon type.
     auto hasColumn = [&baseItems](const char *column) {
         const auto &columns = baseItems->columns();
@@ -271,16 +250,14 @@ void Item::deserializeBase(const resource::Gff &gff) {
     _bodyModel = hasColumn("modeltype")
                      ? baseItems->getInt(_baseItem, "modeltype", 0) == kBodyModelType
                      : true;
-    _weaponWield = static_cast<WeaponWield>(
-        baseItems->getInt(_baseItem, "weaponwield", 0));
-    _weaponSize = static_cast<CreatureSize>(
-        baseItems->getInt(_baseItem, "weaponsize", 0));
->>>>>>> coop/harness
+    _weaponWield = static_cast<WeaponWield>(static_cast<uint8_t>(
+        baseItems->getInt(_baseItem, "weaponwield", 0)));
+    _weaponSize = static_cast<CreatureSize>(static_cast<uint8_t>(
+        baseItems->getInt(_baseItem, "weaponsize", 0)));
     _weaponFocusFeat = static_cast<FeatType>(
         baseItems->getInt(_baseItem, "focfeat", 0));
     _weaponSpecializationFeat = static_cast<FeatType>(
         baseItems->getInt(_baseItem, "specfeat", 0));
-<<<<<<< HEAD
     // The non-blank required feats, packed in column order.
     static constexpr int kRequiredFeatColumns = 5;
     _requiredFeats.clear();
@@ -291,34 +268,18 @@ void Item::deserializeBase(const resource::Gff &gff) {
         }
     }
     _droidOrHuman = static_cast<DroidOrHuman>(baseItems->getInt(_baseItem, "droidorhuman", 0));
-    _deniedSubraces = static_cast<uint32_t>(baseItems->getInt(_baseItem, "denysubrace", 0));
+    _deniedSubraces = static_cast<uint32_t>(baseItems->getHexInt(_baseItem, "denysubrace", 0));
     _container = baseItems->getInt(_baseItem, "container", 0) != 0;
-    _maxStackSize = static_cast<uint16_t>(std::clamp(
-        baseItems->getInt(
-            _baseItem,
-            "stacking",
-            std::numeric_limits<uint16_t>::max()),
-=======
-    // K2 names the stack limit "maxstack"; K1's baseitems only has "stacking".
-    auto maxStack = baseItems->getIntOpt(_baseItem, "maxstack");
+    // MERGE-NOTE: upstream reads the limit from "stacking"; K2's merged table names it
+    // "maxstack" (the earlier reading). Prefer upstream's column, fall back on ours.
+    auto maxStack = baseItems->getIntOpt(_baseItem, "stacking");
     if (!maxStack) {
-        maxStack = baseItems->getIntOpt(_baseItem, "stacking");
+        maxStack = baseItems->getIntOpt(_baseItem, "maxstack");
     }
     _maxStackSize = static_cast<uint16_t>(std::clamp(
         maxStack.value_or(std::numeric_limits<uint16_t>::max()),
->>>>>>> coop/harness
         1,
         static_cast<int>(std::numeric_limits<uint16_t>::max())));
-
-    _requiredFeats.clear();
-    for (int i = 0; i < kMaxRequiredFeats; ++i) {
-        auto feat = baseItems->getIntOpt(_baseItem, "reqfeat" + std::to_string(i));
-        if (feat && *feat >= 0) {
-            _requiredFeats.push_back(static_cast<FeatType>(*feat));
-        }
-    }
-    _droidOrHuman = baseItems->getInt(_baseItem, "droidorhuman", 0);
-    _denySubraceMask = baseItems->getHexInt(_baseItem, "denysubrace", 0);
 
     _poweredItem = baseItems->getInt(_baseItem, "powereditem") != 0;
     if (_poweredItem) {
@@ -406,14 +367,9 @@ void Item::clone(const Item &from) {
     _bodyVariation = from._bodyVariation;
     _textureVariation = from._textureVariation;
     _dropable = from._dropable;
-<<<<<<< HEAD
-    _nonEquippable = from._nonEquippable;
-=======
-    _upgrades = from._upgrades;
     _nonEquippable = from._nonEquippable;
     // A clone is an ordinary item; only a store entry is infinite.
     _infinite = false;
->>>>>>> coop/harness
     // END Serializable
 
     _requiredFeats = from._requiredFeats;
@@ -427,6 +383,7 @@ void Item::clone(const Item &from) {
     _icon = from._icon;
     _equipableSlots = from._equipableSlots;
     _attackRange = from._attackRange;
+    _preferredAttackDistance = from._preferredAttackDistance;
     _numDice = from._numDice;
     _dieToRoll = from._dieToRoll;
     _damageFlags = from._damageFlags;
@@ -434,10 +391,6 @@ void Item::clone(const Item &from) {
     _armorType = from._armorType;
     _weaponType = from._weaponType;
     _rangedWeapon = from._rangedWeapon;
-<<<<<<< HEAD
-=======
-    _bodyModel = from._bodyModel;
->>>>>>> coop/harness
     _weaponWield = from._weaponWield;
     _weaponSize = from._weaponSize;
 
@@ -458,9 +411,6 @@ void Item::clone(const Item &from) {
     _bodyModel = from._bodyModel;
     _maxDexterityBonus = from._maxDexterityBonus;
     _armorCheckPenalty = from._armorCheckPenalty;
-    _requiredFeats = from._requiredFeats;
-    _droidOrHuman = from._droidOrHuman;
-    _denySubraceMask = from._denySubraceMask;
     _acBonusType = from._acBonusType;
 
     _activateSpell = from._activateSpell;
@@ -762,7 +712,6 @@ bool Item::isStackCompatibleWith(const Item &other) const {
            _charges == other._charges &&
            _upgrades == other._upgrades &&
            _stolen == other._stolen &&
-           _upgrades == other._upgrades &&
            _infinite == other._infinite &&
            _modelVariation == other._modelVariation &&
            _bodyVariation == other._bodyVariation &&
@@ -933,6 +882,9 @@ std::vector<ItemOnHitProperty> Item::itemOnHitProperties() const {
 bool Item::isPropertyActive(uint32_t upgrades, int upgradeType) {
     if (upgradeType == PropertyEntry::kNoUpgrade) {
         return true;
+    }
+    if (upgradeType < 0 || upgradeType >= kMaxUpgradeRows) {
+        return false;
     }
     return (upgrades & (uint32_t {1} << upgradeType)) != 0;
 }

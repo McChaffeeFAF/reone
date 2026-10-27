@@ -21,7 +21,6 @@
 #include "reone/game/scripteventqueue.h"
 #include "reone/game/object/module.h"
 
-<<<<<<< HEAD
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -33,21 +32,16 @@
 
 #include "reone/audio/di/services.h"
 #include "reone/audio/mixer.h"
-=======
-#include "reone/game/d20/forcepowers.h"
-
-#include "reone/game/action/interactobject.h"
->>>>>>> coop/harness
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/opendoor.h"
 #include "reone/game/action/startconversation.h"
-<<<<<<< HEAD
 #include "reone/game/attack.h"
 #include "reone/game/castspell.h"
 #include "reone/game/combatfeedback.h"
 #include "reone/game/combattables.h"
 #include "reone/game/d20/spells.h"
+#include "reone/game/d20/feats.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/sounds.h"
@@ -57,14 +51,6 @@
 #include "reone/game/object/item.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/object/trigger.h"
-=======
-#include "reone/game/action/trap.h"
-#include "reone/game/object/trigger.h"
-#include "reone/game/d20/feats.h"
-#include "reone/game/di/services.h"
-#include "reone/game/game.h"
-#include "reone/game/globalfade.h"
->>>>>>> coop/harness
 #include "reone/game/party.h"
 #include "reone/game/projectiles.h"
 #include "reone/game/reputes.h"
@@ -202,7 +188,6 @@ static bool canUseSecurityOnPlaceable(const Placeable &placeable, const Creature
            actor.attributes().hasSkill(SkillType::Security);
 }
 
-<<<<<<< HEAD
 // Standing toward the placeable plays no part in whether it can be bashed.
 static bool canBashPlaceable(const Placeable &placeable) {
     return placeable.hasInventory() &&
@@ -213,8 +198,6 @@ static bool canBashPlaceable(const Placeable &placeable) {
            !placeable.isNotBlastable();
 }
 
-=======
->>>>>>> coop/harness
 void Module::load(std::string name, const Gff &ifo, bool restoreSavedWorld) {
     auto parsed = resource::generated::parseIFO(ifo);
     if (parsed.Mod_Entry_Area.empty()) {
@@ -321,7 +304,6 @@ void Module::loadInfo(const resource::generated::IFO &ifo) {
     _info.onActivateItem = boost::to_lower_copy(ifo.Mod_OnActvtItem);
     _info.onAcquireItem = boost::to_lower_copy(ifo.Mod_OnAcquirItem);
     _info.onUnacquireItem = boost::to_lower_copy(ifo.Mod_OnUnAqreItem);
-<<<<<<< HEAD
     _info.onEquipItem = boost::to_lower_copy(ifo.Mod_OnEquipItem);
     _info.onPlayerDeath = boost::to_lower_copy(ifo.Mod_OnPlrDeath);
     _info.onClientEnter = boost::to_lower_copy(ifo.Mod_OnClientEntr);
@@ -329,11 +311,7 @@ void Module::loadInfo(const resource::generated::IFO &ifo) {
 
     _info.dawnHour = ifo.Mod_DawnHour;
     _info.duskHour = ifo.Mod_DuskHour;
-=======
-    _info.onClientEnter = boost::to_lower_copy(ifo.Mod_OnClientEntr);
     _info.onClientLeave = boost::to_lower_copy(ifo.Mod_OnClientLeav);
-    _info.onHeartbeat = boost::to_lower_copy(ifo.Mod_OnHeartbeat);
-    _info.onPlayerDeath = boost::to_lower_copy(ifo.Mod_OnPlrDeath);
     _info.onPlayerDying = boost::to_lower_copy(ifo.Mod_OnPlrDying);
     _info.onRespawnButton = boost::to_lower_copy(ifo.Mod_OnSpawnBtnDn);
     _info.onPlayerRest = boost::to_lower_copy(ifo.Mod_OnPlrRest);
@@ -343,8 +321,6 @@ void Module::loadInfo(const resource::generated::IFO &ifo) {
     _info.startMonth = ifo.Mod_StartMonth;
     _info.startDay = ifo.Mod_StartDay;
     _info.startHour = ifo.Mod_StartHour;
-    _info.dawnHour = ifo.Mod_DawnHour;
-    _info.duskHour = ifo.Mod_DuskHour;
 }
 
 void Module::runOnActivateItem(const Object &item, const Object &activator, const Object &target) {
@@ -372,14 +348,12 @@ void Module::runOnActivateItem(const Object &item, const Object &activator, cons
 
 // Module events -------------------------------------------------------------
 
-// Time from the last party member falling to the end of the game, in seconds
-// of simulation time. The screen fades to black over it.
-static constexpr float kDefeatDelay = 3.0f;
-
-// A fallen party member does not get up while a hostile creature this close to
-// a standing member is still alive.
-static constexpr float kRecoveryHostileRange = 30.0f;
-
+// MERGE-NOTE: our queued module events (raise*/updateEvents) are kept for
+// their callers and the Get* routines; upstream delivers its own module
+// signals (receiveItemEvent, receivePlayerDeathEvent, receiveClientEntered).
+// A caller must raise an event through one path only, or its script runs
+// twice. Upstream's game-over and temporary-death recovery replace our
+// party defeat/vitality flow, and Module::update runs the heartbeat.
 void Module::raisePlayerDeath(const Creature &creature) {
     // Dying first, then the death. K1 has no bleeding-out phase, so the two
     // are raised together.
@@ -404,7 +378,7 @@ void Module::raisePlayerRest(const Object &creature) {
 }
 
 void Module::runOnClientEnterScript(const Object &entering) {
-    setLastEntered(entering.id());
+    _lastEnteredId = entering.id();
     if (_info.onClientEnter.empty()) {
         return;
     }
@@ -415,7 +389,6 @@ void Module::runOnClientEnterScript(const Object &entering) {
 }
 
 void Module::runOnClientLeaveScript(const Object &exiting) {
-    setLastLeft(exiting.id());
     if (_info.onClientLeave.empty()) {
         return;
     }
@@ -426,15 +399,6 @@ void Module::runOnClientLeaveScript(const Object &exiting) {
 }
 
 void Module::updateEvents(float dt) {
-    _heartbeatElapsed += dt;
-    if (_heartbeatElapsed >= kHeartbeatInterval) {
-        _heartbeatElapsed -= kHeartbeatInterval;
-        runHeartbeatScript();
-        if (_game.module().get() != this) {
-            return;
-        }
-    }
-
     // Events raised by the scripts run below wait for the next tick.
     auto events = std::move(_moduleEvents);
     _moduleEvents.clear();
@@ -445,8 +409,6 @@ void Module::updateEvents(float dt) {
             return;
         }
     }
-
-    updatePartyVitality(dt);
 }
 
 void Module::dispatchModuleEvent(const ModuleEvent &event) {
@@ -477,13 +439,6 @@ void Module::dispatchModuleEvent(const ModuleEvent &event) {
         runPlayerRestScript(event.object);
         break;
     }
-}
-
-void Module::runHeartbeatScript() {
-    if (_info.onHeartbeat.empty()) {
-        return;
-    }
-    _game.scriptRunner().run(_info.onHeartbeat, _id);
 }
 
 // The event's objects are on the module's event record, which the Get*
@@ -529,154 +484,6 @@ void Module::runPlayerRestScript(uint32_t creature) {
         return;
     }
     _game.scriptRunner().run(_info.onPlayerRest, _id);
-}
-
-void Module::updatePartyVitality(float dt) {
-    Party &party = _game.party();
-    std::vector<std::shared_ptr<Creature>> standing;
-    std::vector<std::shared_ptr<Creature>> fallen;
-    bool inCombat = false;
-    for (int i = 0; i < party.getSize(); ++i) {
-        auto member = party.getMember(i);
-        if (!member) {
-            continue;
-        }
-        if (member->isDead()) {
-            fallen.push_back(member);
-        } else {
-            standing.push_back(member);
-            inCombat = inCombat || member->isInCombat();
-        }
-    }
-    if (standing.empty() && fallen.empty()) {
-        return;
-    }
-
-    // Everyone down: fade out, press respawn for the player, then end.
-    if (standing.empty()) {
-        switch (_defeat) {
-        case PartyDefeatState::None:
-            _defeat = PartyDefeatState::Fading;
-            _defeatElapsed = 0.0f;
-            reone::info("Module: the party is defeated");
-            _game.globalFade().request(GlobalFade::Direction::Out, 0.0f, kDefeatDelay);
-            break;
-        case PartyDefeatState::Fading:
-            _defeatElapsed += dt;
-            if (_defeatElapsed >= kDefeatDelay) {
-                // Press the respawn button for the player, as retail does.
-                // The module's script runs next tick and may raise someone.
-                auto presser = party.actualPlayer() ? party.actualPlayer() : fallen.front();
-                raiseRespawnButton(*presser);
-                _defeat = PartyDefeatState::Ended;
-            }
-            break;
-        case PartyDefeatState::Ended:
-            if (_moduleEvents.empty() && !_defeatReported) {
-                _defeatReported = true;
-                _game.onPartyDefeated();
-            }
-            break;
-        }
-        return;
-    }
-    if (_defeat != PartyDefeatState::None) {
-        // Somebody got up (a script resurrected them): the defeat is off.
-        _defeat = PartyDefeatState::None;
-        _defeatElapsed = 0.0f;
-        _defeatReported = false;
-        _game.globalFade().request(GlobalFade::Direction::In, 0.0f, 1.0f);
-    }
-
-    // The leader fell and others stand: control passes to the next of them.
-    auto leader = party.getLeader();
-    if (leader && leader->isDead()) {
-        for (int i = 1; i < party.getSize(); ++i) {
-            auto member = party.getMember(i);
-            if (member && !member->isDead()) {
-                party.setPartyLeaderByIndex(i);
-                break;
-            }
-        }
-    }
-
-    // Fallen members get back up at 1 HP once the fight is over. The fight is
-    // over when no living enemy near a standing member is in combat, and none
-    // perceives the party or is perceived by it. An unaware hostile beyond a
-    // wall is not a fight (tar_m09aa: the dormant turrets and shield droid by
-    // the elevator kept the PC at 0 HP for good after the halls were cleared).
-    if (!_area) {
-        return;
-    }
-    // Only worth asking when someone is down or a standing member is in
-    // combat with nothing it is attacking (the check walks the area).
-    bool leftover = std::any_of(standing.begin(), standing.end(), [this](const auto &m) {
-        return m->isInCombat() && !hasLiveAttack(*m);
-    });
-    if (fallen.empty() && !leftover) {
-        return;
-    }
-    if (!fightGoingOn(standing)) {
-        // A standing member left in combat with nobody to fight (T3-M4 after
-        // the tar_m09aa halls, still "in combat" with nothing queued) would
-        // otherwise hold the fallen down for good: stand it down.
-        for (const auto &member : standing) {
-            if (member->isInCombat() && !hasLiveAttack(*member)) {
-                member->deactivateCombat(0.0f);
-            }
-        }
-        inCombat = std::any_of(standing.begin(), standing.end(), [](const auto &m) { return m->isInCombat(); });
-        if (fallen.empty() || inCombat) {
-            return;
-        }
-        for (const auto &member : fallen) {
-            member->resurrect(0);
-        }
-    }
-}
-
-bool Module::fightGoingOn(const std::vector<std::shared_ptr<Creature>> &standing) const {
-    Party &party = _game.party();
-    const float range2 = kRecoveryHostileRange * kRecoveryHostileRange;
-    for (const auto &object : _area->getObjectsByType(ObjectType::Creature)) {
-        auto creature = std::static_pointer_cast<Creature>(object);
-        if (creature->isDead() || party.isMember(*creature)) {
-            continue;
-        }
-        for (const auto &member : standing) {
-            if (!_services.game.reputes.getIsEnemy(*creature, *member)) {
-                continue;
-            }
-            const auto &theirs = creature->perception();
-            const auto &ours = member->perception();
-            bool seen = theirs.sees(member->id()) || ours.sees(creature->id());
-            bool near = member->getSquareDistanceTo(*creature) <= range2;
-            bool heardOrFighting = creature->isInCombat() ||
-                                   theirs.hears(member->id()) || ours.hears(creature->id());
-            if (seen || (near && heardOrFighting)) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-bool Module::hasLiveAttack(const Creature &member) const {
-    // An attack the player ordered on something that is not a creature (a
-    // door, a placeable) or on a living target is not leftover combat.
-    if (auto target = member.getAttackTarget()) {
-        auto creature = std::dynamic_pointer_cast<Creature>(target);
-        if (!creature || !creature->isDead()) {
-            return true;
-        }
-    }
-    for (const auto &action : member.actions()) {
-        if (action && action->type() == ActionType::AttackObject) {
-            return true;
-        }
-    }
-    return false;
->>>>>>> coop/harness
 }
 
 void Module::loadArea(
@@ -757,7 +564,6 @@ void Module::loadParty(const std::string &entry, bool preserveSavedPlacement) {
     }
 }
 
-<<<<<<< HEAD
 // The event carries whether a saved game was being loaded when the module
 // finished loading.
 void Module::signalLoaded() {
@@ -796,19 +602,6 @@ void Module::receiveClientEntered(const Creature &player) {
     if (!_info.onClientEnter.empty()) {
         _game.scriptRunner().run(_info.onClientEnter, id());
     }
-=======
-    // Where the party stands is restored from the save; the area's authored
-    // OnEnter still runs. Retail defers that script and hands it the
-    // load-from-save answer captured when the enter event was made, so the
-    // script sees the restore it was created during. Here the script runs
-    // inline, still inside the load, so it reads the same answer from the
-    // live value without anything needing to carry it.
-    // The module hears the party arrive before the area does.
-    if (auto leader = _game.party().getLeader()) {
-        runOnClientEnterScript(*leader);
-    }
-    _area->runOnEnterScript();
->>>>>>> coop/harness
 }
 
 void Module::runOnLoadScript() {
@@ -878,19 +671,13 @@ bool Module::handleMouseMotion(const input::MouseMotionEvent &event) {
         auto objectPtr = _game.getObjectById(picked.id());
         _area->hilightObject(objectPtr);
 
-<<<<<<< HEAD
         bool hostile = picked.type() == ObjectType::Creature && !picked.isDead()
                            ? isHostileToPartyLeader(static_cast<Creature &>(picked))
                            : false;
         cursor = contextualCursor(picked.type(), picked.isDead(), hostile);
-=======
-        bool hostile = object->type() == ObjectType::Creature && !object->isDead()
-            ? isHostileToPartyLeader(*static_cast<Creature *>(object)) : false;
-        cursor = contextualCursor(object->type(), object->isDead(), hostile);
-        if (auto trigger = dyn_cast<Trigger>(object)) {
+        if (auto trigger = dyn_cast<Trigger>(&picked)) {
             cursor = cursorTypeForCursorsRow(_services.resource.twoDas, trigger->cursorRow());
         }
->>>>>>> coop/harness
     } else {
         _area->hilightObject(nullptr);
     }
@@ -908,7 +695,6 @@ bool Module::handleMouseButtonDown(const input::MouseButtonEvent &event) {
     if (!object || !object->get().isSelectable()) {
         return false;
     }
-<<<<<<< HEAD
     auto objectPtr = _game.getObjectById(object->get().id());
     if (!objectPtr) {
         return false;
@@ -923,18 +709,15 @@ bool Module::handleMouseButtonDown(const input::MouseButtonEvent &event) {
         return true;
     }
     onObjectClick(objectPtr);
-=======
-    clickObject(_game.getObjectById(object->id()));
->>>>>>> coop/harness
 
     return true;
 }
 
-<<<<<<< HEAD
-void Module::onObjectClick(const std::shared_ptr<Object> &object, bool sound) {
-    if (!_game.party().getLeader()) {
-=======
 bool Module::clickObject(const std::shared_ptr<Object> &object) {
+    if (!object) {
+        return false;
+    }
+    _game.setLastTarget(object->id());
     if (object != _area->selectedObject()) {
         _area->selectObject(object);
         return false;
@@ -943,7 +726,10 @@ bool Module::clickObject(const std::shared_ptr<Object> &object) {
     return true;
 }
 
-void Module::onObjectClick(const std::shared_ptr<Object> &object) {
+void Module::onObjectClick(const std::shared_ptr<Object> &object, bool sound) {
+    if (!_game.party().getLeader()) {
+        return;
+    }
     // A Shepard cameo (cameo.h) is a stage prop: one line from his sound set,
     // here and only here (a co-op client barks locally, no command to the host).
     if (isCameoObject(*object)) {
@@ -952,7 +738,6 @@ void Module::onObjectClick(const std::shared_ptr<Object> &object) {
     }
     // A co-op client's click is a command to the host, never a local action.
     if (auto *coop = _game.coop(); coop && coop->interceptClick(object)) {
->>>>>>> coop/harness
         return;
     }
     switch (object->type()) {
@@ -965,18 +750,6 @@ void Module::onObjectClick(const std::shared_ptr<Object> &object) {
     case ObjectType::Placeable:
         onPlaceableClick(std::static_pointer_cast<Placeable>(object));
         break;
-    case ObjectType::Trigger: {
-        // A detected trap: the default action disables it.
-        auto trap = std::static_pointer_cast<Trigger>(object);
-        auto leader = _game.party().getLeader();
-        if (leader && trap->isTrap() && trap->trapFields().disarmable) {
-            leader->clearAllActions();
-            auto action = _game.newAction<TrapSkillAction>(ActionType::DisableTrap, trap);
-            action->setUserAction(true);
-            leader->addAction(std::move(action));
-        }
-        break;
-    }
     default:
         break;
     }
@@ -991,15 +764,11 @@ bool Module::isHostileToPartyLeader(const Creature &creature) const {
     return _services.game.reputes.getIsEnemy(creature, *leader);
 }
 
-<<<<<<< HEAD
 void Module::onCreatureClick(const std::shared_ptr<Creature> &creature, bool sound) {
-=======
-void Module::onCreatureClick(const std::shared_ptr<Creature> &creature) {
     if (creature && creature->isCameo()) {
         cameoBark(*creature); // a stage prop: one line, nothing more
         return;
     }
->>>>>>> coop/harness
     debug(str(boost::format("Module: click: creature '%s', faction %d") % creature->tag() % static_cast<int>(creature->faction())));
 
     std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
@@ -1014,24 +783,10 @@ void Module::onCreatureClick(const std::shared_ptr<Creature> &creature) {
         if (_area && _area->playerRestrictMode()) {
             return;
         }
-<<<<<<< HEAD
         if (sound) {
             if (auto clip = _services.game.guiSounds.getActionAccepted()) {
                 _services.audio.mixer.play(std::move(clip), audio::AudioType::Sound);
             }
-=======
-    } else {
-        if (isHostileToPartyLeader(*creature)) {
-            partyLeader->clearAllActions();
-            auto action = _game.newAction<AttackObjectAction>(creature);
-            action->setUserAction(true);
-            partyLeader->addAction(std::move(action));
-        } else if (!creature->conversation().empty()) {
-            partyLeader->clearAllActions();
-            auto action = _game.newAction<StartConversationAction>(creature, "");
-            action->setPlayerOrder(true);
-            partyLeader->addAction(std::move(action));
->>>>>>> coop/harness
         }
         if (_game.prepareMenuAttack(*partyLeader, creature)) {
             _game.sendAttack(*partyLeader, creature);
@@ -1059,27 +814,10 @@ void Module::onCreatureClick(const std::shared_ptr<Creature> &creature) {
 // does not take. A door's default action first clears the leader's orders, as
 // the player's controls clear them.
 void Module::onDoorClick(const std::shared_ptr<Door> &door) {
-<<<<<<< HEAD
     _game.combat().clearAllOrders(*_game.party().getLeader());
     if (!_game.party().getLeader()->isCommandable()) {
         return;
     }
-    if (!door->linkedToModule().empty() && door->getOnOpen().empty()) {
-        std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
-        if (door->isLocked()) {
-            tryUnlockDoorWithKey(_game, *door, *partyLeader, _game.party());
-        }
-        if (door->isLocked()) {
-            signalFailToOpen(*door, *partyLeader);
-            return;
-        }
-        door->setLastEnteredId(partyLeader->id());
-        _game.scheduleModuleTransition(door->linkedToModule(), door->linkedTo());
-        return;
-    }
-    if (!door->isOpen()) {
-        std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
-=======
     std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
     if (door->isAreaExit()) {
         if (_game.instantDoorTransitions()) {
@@ -1088,8 +826,7 @@ void Module::onDoorClick(const std::shared_ptr<Door> &door) {
             return;
         }
         // Retail walks the leader to the exit first; the transition, or the
-        // door's fail-to-open, happens on arrival.
-        partyLeader->clearAllActions();
+        // door's fail-to-open, happens on arrival (useTransitionDoorOnArrival).
         auto action = _game.newAction<OpenDoorAction>(door);
         action->setUserAction(true);
         action->setUseTransition(true);
@@ -1097,17 +834,11 @@ void Module::onDoorClick(const std::shared_ptr<Door> &door) {
         return;
     }
     if (!door->isOpen()) {
-        partyLeader->clearAllActions();
->>>>>>> coop/harness
         partyLeader->addAction(_game.newAction<OpenDoorAction>(door));
         _game.delayNextEnemyAutoPause();
     }
 }
 
-<<<<<<< HEAD
-// A placeable's default action is an order: it clears the leader's actions
-// unless the leader is busy, and then follows them.
-=======
 void Module::useTransitionDoorOnArrival(const std::shared_ptr<Door> &door, const std::shared_ptr<Creature> &user) {
     if (!door || !user || !door->isAreaExit() || !door->isRuntimeLive()) {
         return;
@@ -1121,7 +852,7 @@ void Module::useTransitionDoorOnArrival(const std::shared_ptr<Door> &door, const
     }
     if (shut && door->isLocked()) {
         door->setPendingTransitionUse(user->id());
-        door->onFailToOpen(*user);
+        signalFailToOpen(*door, *user);
         return;
     }
     if (door->isOpening()) {
@@ -1143,17 +874,18 @@ void Module::useTransitionDoor(const std::shared_ptr<Door> &door, const std::sha
     if (auto *coop = _game.coop(); coop && coop->interceptTransition(door->linkedToModule(), door->linkedTo(), 0, user->id())) {
         return;
     }
+    door->setLastEnteredId(user->id());
     _game.scheduleModuleTransition(door->linkedToModule(), door->linkedTo());
 }
 
->>>>>>> coop/harness
+// A placeable's default action is an order: it clears the leader's actions
+// unless the leader is busy, and then follows them.
 void Module::onPlaceableClick(const std::shared_ptr<Placeable> &placeable) {
     std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
     if (!partyLeader->isCommandable() || !_game.canClick()) {
         return;
     }
 
-<<<<<<< HEAD
     if (placeable->hasInventory()) {
         partyLeader->clearOrdersUnlessBusy();
         if (!placeable->isLocked()) {
@@ -1166,32 +898,6 @@ void Module::onPlaceableClick(const std::shared_ptr<Placeable> &placeable) {
     } else {
         partyLeader->clearOrdersUnlessBusy();
         partyLeader->addAction(_game.newAction<OpenContainerAction>(placeable));
-=======
-    switch (placeable->clickAction()) {
-    case Placeable::ClickAction::OpenContainer:
-        partyLeader->clearAllActions();
-        partyLeader->addAction(_game.newAction<OpenContainerAction>(placeable));
-        break;
-    case Placeable::ClickAction::Use:
-        // Walk up, then OnUsed, which may start the conversation itself.
-        partyLeader->clearAllActions();
-        partyLeader->addAction(_game.newAction<InteractObjectAction>(placeable));
-        break;
-    case Placeable::ClickAction::Converse:
-        partyLeader->clearAllActions();
-        {
-            auto action = _game.newAction<StartConversationAction>(placeable, "");
-            action->setPlayerOrder(true);
-            partyLeader->addAction(std::move(action));
-        }
-        break;
-    case Placeable::ClickAction::None:
-        if (placeable->hasInventory()) {
-            // A locked container: the click only stops what the leader did.
-            partyLeader->clearAllActions();
-        }
-        break;
->>>>>>> coop/harness
     }
 }
 
@@ -1486,27 +1192,6 @@ void Module::deliverSavedEvent(PublishedSavedEvent &published) {
         showCombatFeedbackMessage(_game, savedEvent.caller.boundObject(), *target,
                                   std::get<CombatFeedbackMessage>(savedEvent.payload));
         break;
-<<<<<<< HEAD
-=======
-    }
-    case SavedEventType::SignalEvent: {
-        auto saved = std::get_if<SavedScriptEvent>(&savedEvent.payload);
-        if (!saved) {
-            break;
-        }
-        std::vector<std::shared_ptr<Object>> objects;
-        objects.reserve(saved->objects.size());
-        for (const auto &reference : saved->objects) {
-            objects.push_back(reference.boundObject());
-        }
-        auto caller = savedEvent.caller.boundObject();
-        _game.scriptEvents().signal(
-            target->id(),
-            caller ? caller->id() : script::kObjectInvalid,
-            eventFromSaved(*saved, std::move(objects)));
-        break;
-    }
->>>>>>> coop/harness
     default:
         break;
     }
@@ -1837,29 +1522,23 @@ void Module::deliverAppliedEffect(const EffectInstance &savedEffect, Object &tar
 }
 
 void Module::update(float dt) {
-<<<<<<< HEAD
     // A script that plays a movie waits for it to end, and the world with it:
     // once a movie starts, the rest of the update waits for the next one
     // after the movie.
     auto held = [this]() { return static_cast<bool>(_game.movie()); };
     // Due events are delivered before the world moves and again once it has
     // moved. The module's own actions and heartbeat come last.
+    // MERGE-NOTE: our ScriptEventQueue drains beside upstream's event delivery
+    // (script events signalled outside the tick run at the first drain).
+    _game.scriptEvents().runDue();
     dispatchDueSavedEvents();
     if (held()) {
-=======
-    // Process the module object's own action queue so delayed/assigned commands
-    // scheduled by module scripts (e.g. Mod_OnModLoad) execute. Without this the
-    // module is never ticked and its DelayCommand continuations never run.
-    // Script events signalled outside the tick (conversation, GUI, console)
-    // run at the first drain of the next tick.
-    _game.scriptEvents().runDue();
-    Object::update(dt);
-    dispatchDueSavedEvents();
+        return;
+    }
     _game.scriptEvents().runDue();
     updateEvents(dt);
     _game.scriptEvents().runDue();
     if (_game.module().get() != this) {
->>>>>>> coop/harness
         return;
     }
 
@@ -2015,7 +1694,6 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
                 actions.push_back(ContextAction(ActionType::AttackObject));
             }
             auto weapon = leader->getEquippedItem(InventorySlots::rightWeapon);
-<<<<<<< HEAD
             // Each attack feat chain offers the highest rank the leader holds.
             auto offerChain = [&](FeatType master, FeatType improved, FeatType basic) {
                 if (restricted) {
@@ -2041,6 +1719,24 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
                 }
             }
 
+            // K2 merge: any other attack feat feat.2da offers with this weapon
+            // (K2 feats in K1) that the chains above leave out.
+            if (!restricted) {
+                std::set<FeatType> owned(leader->attributes().feats());
+                auto attackFeats = selectAttackFeats(
+                    owned,
+                    weapon && weapon->isRanged(),
+                    [this](FeatType type) { return _services.game.feats.get(type); });
+                for (auto feat : attackFeats) {
+                    bool offered = std::any_of(actions.begin(), actions.end(), [feat](const ContextAction &action) {
+                        return action.feat == feat;
+                    });
+                    if (!offered) {
+                        actions.push_back(ContextAction(feat));
+                    }
+                }
+            }
+
             for (auto &power : leader->powerMenuActions(*object, true)) {
                 actions.push_back(std::move(power));
             }
@@ -2048,28 +1744,6 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
             // Hostile items come from the party's inventory.
             for (const auto &[item, spell] : partyItemAttributes(_game, leader).attackingSpells()) {
                 actions.emplace_back(item, spell);
-=======
-            // Attack feats come from feat.2da usetype: melee feats with a
-            // melee weapon (or none), ranged feats with a ranged weapon.
-            std::set<FeatType> owned(leader->attributes().feats());
-            auto attackFeats = selectAttackFeats(
-                owned,
-                weapon && weapon->isRanged(),
-                [this](FeatType type) { return _services.game.feats.get(type); });
-            for (auto feat : attackFeats) {
-                actions.push_back(ContextAction(feat));
-            }
-
-            // The leader's hostile Force powers (spells.2da hostilesetting),
-            // on the target menu's middle slot as retail (k1hud_parity_2.md).
-            for (auto &power : hudForcePowers(leader->attributes().spells(), _services.game.spells, true)) {
-                actions.push_back(ContextAction(nullptr, std::move(power)));
-            }
-
-            // The leader's own items and, for a companion, the party's.
-            for (const auto &[item, spell] : _game.party().usableItemSpells(*leader, ItemAttributes::Kind::Attacking)) {
-                actions.push_back(ContextAction(item, spell));
->>>>>>> coop/harness
             }
         }
         break;
@@ -2145,14 +1819,6 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
         }
         break;
     }
-    case ObjectType::Trigger: {
-        auto trap = cast<Trigger>(object);
-        if (trap->isTrap() && trap->isTrapDetectedByParty() && trap->trapFields().disarmable) {
-            actions.push_back(ContextAction(ActionType::DisableTrap));
-            actions.push_back(ContextAction(ActionType::RecoverTrap));
-        }
-        break;
-    }
     default:
         break;
     }
@@ -2162,11 +1828,14 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
 
 bool Module::handleKeyDown(const input::KeyEvent &event) {
     switch (event.code) {
-<<<<<<< HEAD
     case input::KeyCode::Space:
     case input::KeyCode::Pause:
         // Pause keys do not repeat: holding one toggles once.
         if (!event.repeat) {
+            // A co-op session decides what the pause key does.
+            if (auto *coop = _game.coop(); coop && coop->handlePauseKey()) {
+                return true;
+            }
             _game.pressPauseKey();
         }
         return true;
@@ -2210,14 +1879,6 @@ bool Module::handleKeyDown(const input::KeyEvent &event) {
         if (_game.clientCombatMode()) {
             _game.requestAutoPause(AutoPauseReason::NewTargetSelected);
         }
-=======
-    case input::KeyCode::Space: {
-        if (auto *coop = _game.coop(); coop && coop->handlePauseKey()) {
-            return true;
-        }
-        bool paused = !_game.isPaused();
-        _game.setPaused(paused);
->>>>>>> coop/harness
         return true;
     }
     default:

@@ -62,10 +62,7 @@
 #include "reone/game/pathfinder.h"
 
 #include <algorithm>
-<<<<<<< HEAD
 #include <cassert>
-=======
->>>>>>> coop/harness
 
 #include "reone/game/debug.h"
 #include "reone/scene/drawdebug.h"
@@ -241,11 +238,7 @@ void uniwalkFinalize(struct Uniwalk &uni) {
     }
 
     // Faces joined through shared edges form one region; a path exists
-<<<<<<< HEAD
     // between two faces exactly when they share a region.
-=======
-    // between two faces exactly when they share a region (upstream #356).
->>>>>>> coop/harness
     uni.regions.resize(uni.faces.size());
     for (uint32_t i = 0; i < uni.faces.size(); ++i) {
         uni.regions[i] = i;
@@ -259,11 +252,7 @@ void uniwalkFinalize(struct Uniwalk &uni) {
     };
     for (uint32_t i = 0; i < uni.faces.size(); ++i) {
         for (uint32_t adj : uni.faces[i].adjecent) {
-<<<<<<< HEAD
-            if (adj == UINT32_MAX) {
-=======
             if (adj == UINT32_MAX || adj >= uni.faces.size()) {
->>>>>>> coop/harness
                 continue;
             }
             uni.regions[root(adj)] = root(i);
@@ -714,11 +703,7 @@ static bool findPath(AStarPath &path, Pathfinder &pf,
 bool pathExists(const Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to) {
     const uint32_t fromFace = findFaceAt(pf.uni, from);
     const uint32_t toFace = findFaceAt(pf.uni, to);
-<<<<<<< HEAD
-    if (fromFace == UINT32_MAX || toFace == UINT32_MAX) {
-=======
     if (fromFace == UINT32_MAX || toFace == UINT32_MAX || fromFace >= pf.uni.regions.size() || toFace >= pf.uni.regions.size()) {
->>>>>>> coop/harness
         return false;
     }
     return pf.uni.regions[fromFace] == pf.uni.regions[toFace];

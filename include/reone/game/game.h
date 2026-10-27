@@ -17,7 +17,6 @@
 
 #pragma once
 
-<<<<<<< HEAD
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -27,16 +26,12 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-=======
 #include <chrono>
 #include <deque>
 #include <filesystem>
 #include <iosfwd>
-#include <functional>
-#include <optional>
 
 #include "presentationpointer.h"
->>>>>>> coop/harness
 
 #include "reone/audio/source.h"
 #include "reone/graphics/cursor.h"
@@ -65,12 +60,9 @@
 #include "gui/confirmpopup.h"
 #include "gui/container.h"
 #include "gui/conversation.h"
-<<<<<<< HEAD
 #include "gui/credits.h"
 #include "gui/deathdisplay.h"
-=======
 #include "dialoglocks.h"
->>>>>>> coop/harness
 #include "gui/dialog.h"
 #include "gui/galaxymap.h"
 #include "gui/hud.h"
@@ -279,13 +271,12 @@ public:
         PazaakSetup,
         PazaakBoard,
         Turret,
-<<<<<<< HEAD
-        Death
-=======
+        Death,
         Store,
         Upgrade,
+        // MERGE-NOTE: the credits are upstream's overlay (_credits) now;
+        // gamescreens.cpp / harnesscommands.cpp / statedump.cpp still name this screen.
         Credits
->>>>>>> coop/harness
     };
 
     Game(
@@ -430,7 +421,6 @@ public:
     bool consumeTimingDiscontinuity();
 
     /**
-<<<<<<< HEAD
      * Play a movie, ending any module transition movies.
      *
      * @param streamingMusic whether area music set to play through movies
@@ -460,7 +450,7 @@ public:
     void markNoClickEvent(uint32_t milliseconds);
     /** Whether a click may start a conversation or use a placeable. */
     bool canClick() const;
-=======
+    /**
      * Multi-frame console commands (waitidle) install a blocker here. The
      * scripted-command runner calls pollCommandBlocker once per frame before
      * running its next command and runs nothing further while it returns
@@ -470,10 +460,6 @@ public:
     bool pollCommandBlocker();
     bool hasCommandBlocker() const { return static_cast<bool>(_commandBlocker); }
     void setCommandBlocker(std::function<bool()> blocker) { _commandBlocker = std::move(blocker); }
-
-    void playVideo(const std::string &name);
-
-    bool isPaused() const { return _paused; }
 
     /**
      * Test harness escape hatch: a click on a transition door takes the exit
@@ -495,7 +481,6 @@ public:
 
     /** One-line compact JSON description of a single object. */
     std::string dumpObjectJson(const Object &object, bool withLocals) const;
->>>>>>> coop/harness
     bool isTSL() const { return _gameId == resource::GameID::TSL; }
     resource::GameID gameId() const { return _gameId; }
 
@@ -515,23 +500,17 @@ public:
     Party &party() { return _party; }
     const Party &party() const { return _party; }
     Combat &combat() { return _combat; }
-<<<<<<< HEAD
     const Combat &combat() const { return _combat; }
-=======
     Regeneration &regeneration() { return _regeneration; }
->>>>>>> coop/harness
     Journal &journal() { return _journal; }
     MessageLog &messageLog() { return _messageLog; }
     FloatingText &floatingText() { return _floatingText; }
     VisualEffectPresenter &visualEffectPresenter() { return _visualEffectPresenter; }
     ScriptRunner &scriptRunner() { return *_scriptRunner; }
-<<<<<<< HEAD
     /** The next place in the order in which creatures join their factions. */
     uint32_t nextFactionJoinOrder() { return ++_factionJoinOrder; }
-=======
     ScriptEventQueue &scriptEvents() { return _scriptEvents; }
     const ScriptEventQueue &scriptEvents() const { return _scriptEvents; }
->>>>>>> coop/harness
     Map &map() { return *_map; }
     script::IRoutines &routines() { return *_routines; }
 
@@ -541,7 +520,6 @@ public:
     const std::set<std::string> &saveNames() const { return _saveNames; }
 
     void initLocalServices();
-<<<<<<< HEAD
     std::shared_ptr<Spell> getSpell(SpellType type) const;
     void setSceneSurfaces();
 
@@ -617,22 +595,13 @@ public:
      * creature with its orientation locked is not turned toward the other
      * speaker, and one with head-follow locked turns its body instead of its head.
      */
-    void setDialogOrientationLocked(uint32_t objectId, bool locked) {
-        if (locked) {
-            _dialogOrientationLocks.insert(objectId);
-        } else {
-            _dialogOrientationLocks.erase(objectId);
-        }
-    }
-    bool isDialogOrientationLocked(uint32_t objectId) const { return _dialogOrientationLocks.count(objectId) > 0; }
-    void setDialogHeadFollowLocked(uint32_t objectId, bool locked) {
-        if (locked) {
-            _dialogHeadFollowLocks.insert(objectId);
-        } else {
-            _dialogHeadFollowLocks.erase(objectId);
-        }
-    }
-    bool isDialogHeadFollowLocked(uint32_t objectId) const { return _dialogHeadFollowLocks.count(objectId) > 0; }
+    // One store for both APIs: upstream's accessors and our dialogLocks()
+    // (dialoglocks.h). MERGE-NOTE: upstream keeps the locks for the session;
+    // our conversation code cleared them at a conversation's end.
+    void setDialogOrientationLocked(uint32_t objectId, bool locked) { DialogLocks::set(_dialogLocks.orientation, objectId, locked); }
+    bool isDialogOrientationLocked(uint32_t objectId) const { return _dialogLocks.isOrientationLocked(objectId); }
+    void setDialogHeadFollowLocked(uint32_t objectId, bool locked) { DialogLocks::set(_dialogLocks.headFollow, objectId, locked); }
+    bool isDialogHeadFollowLocked(uint32_t objectId) const { return _dialogLocks.isHeadFollowLocked(objectId); }
     /**
      * The party leader, rather than the player character, answers in
      * conversations. A script starting a conversation asks for it or not; it
@@ -686,7 +655,6 @@ public:
      */
     std::shared_ptr<Object> selectNearestObject(int direction);
     void setKeepStealthInDialog(bool value) { _keepStealthInDialog = value; }
-=======
     void initK2Routines();
 
     /**
@@ -698,16 +666,11 @@ public:
     /// The facts prestige choices depend on. `asPlayerCharacter` treats the
     /// creature as the player character (a co-op guest's own character is one).
     prestige::Facts prestigeFactsFor(const Creature &creature, bool asPlayerCharacter) const;
-    void setSceneSurfaces();
 
-    void setCursorType(resource::CursorType type);
-    void setPaused(bool paused);
-
-    /** NoClicksFor: ignore player clicks for the given world-clock seconds. */
+    /** NoClicksFor in seconds: markNoClickEvent for our callers. */
     void blockClicksFor(float seconds);
     IConsole &console() { return _console; }
-    bool areClicksBlocked() const { return _worldTimeMilliseconds < _clicksBlockedUntilMilliseconds; }
->>>>>>> coop/harness
+    bool areClicksBlocked() const { return !canClick(); }
     void setRelativeMouseMode(bool relative);
 
     void openMainMenu();
@@ -720,12 +683,8 @@ public:
     MenuThemeMode menuThemeMode() const;
     void openInGame();
 
-    /**
-     * End the running game and return to the main menu (EndGame, or the
-     * party's defeat). Takes effect at the start of the next tick, never
-     * inside the caller's stack.
-     */
-    void requestEndGame() { _endGameRequested = true; }
+    // MERGE-NOTE: requestEndGame is upstream's (end-game pending with the
+    // death GUI delay); our tick still honours _endGameRequested.
 
     /**
      * The whole party is down and no script raised anyone. The host decides
@@ -802,13 +761,11 @@ public:
      */
     void finishPostDialogCharacterSwitch();
     void openLevelUp();
-<<<<<<< HEAD
     /**
      * A party member has enough experience to level up; newly when this
      * award brought it there. The level-up chime is the main interface's.
      */
     void notifyLevelUpAvailable(const Creature &creature, bool newlyAvailable);
-=======
     /** Level up a given party member through the level-up screen. */
     void openLevelUp(const std::shared_ptr<Creature> &member);
     /**
@@ -897,9 +854,9 @@ public:
 
     // Credits and movie queue
 
-    /** StartCreditSequence: shows the credits; the world keeps ticking. */
-    void startCreditSequence(bool transparentBackground);
-    bool isCreditSequenceInProgress() const;
+    /** StartCreditSequence with no music of its own; upstream's overlay below. */
+    void startCreditSequence(bool transparentBackground) { startCreditSequence(transparentBackground, std::string()); }
+    /** Take the credits down (harness, or a CreditsGUI that ends itself). */
     void endCreditSequence();
     /** QueueMovie / PlayMovieQueue / IsMoviePlaying. */
     void queueMovie(const std::string &name, bool skippable);
@@ -908,8 +865,6 @@ public:
 
     // END Credits and movie queue
 
-    void notifyLevelUpPending(const Creature &creature);
->>>>>>> coop/harness
     void openContainer(const std::shared_ptr<Object> &container);
     void closeContainer(const Object &container);
     void openPartySelection(const PartySelectionContext &ctx);
@@ -961,9 +916,7 @@ public:
 
     GlobalFade &globalFade() { return _globalFade; }
     const GlobalFade &globalFade() const { return _globalFade; }
-<<<<<<< HEAD
     AreaMusicPlayer &areaMusic() { return _areaMusic; }
-=======
     /**
      * Presentation sound cue: plays a clip (positional when a position is
      * given) and records which clip was chosen and at which tick, so headless
@@ -986,26 +939,12 @@ public:
     const std::deque<SoundCue> &soundCues() const { return _soundCues; }
     void fadeOutSoundCue(std::shared_ptr<audio::AudioSource> source, float seconds) { fadeOutAudio(std::move(source), seconds); }
 
-    // Video effects (videoeffects.2da): presentation only.
-    struct VideoEffect {
-        int row {-1};
-        bool saturation {false};
-        glm::vec3 modulation {1.0f};
-        float saturationAmount {0.0f};
-        bool scanNoise {false};
-    };
-    /** EnableVideoEffect: sticky until DisableVideoEffect or a conversation end. */
-    void enableVideoEffect(int row);
-    void disableVideoEffect();
-    /** A dialog node's CamVidEffect: a row applies, -1 clears unless a script effect is on. */
+    /** A dialog node's CamVidEffect: a row applies, -1 clears unless a script holds an effect. */
     void applyDialogVideoEffect(int row);
-    const VideoEffect &videoEffect() const { return _videoEffect; }
-    bool scriptVideoEffect() const { return _scriptVideoEffect; }
 
     /** The conversation's own fade layer, driven by dialog node fades. */
     GlobalFade &dialogFade() { return _dialogFade; }
     const GlobalFade &dialogFade() const { return _dialogFade; }
->>>>>>> coop/harness
 
     void pauseConversation();
     void resumeConversation();
@@ -1052,9 +991,8 @@ public:
      * Returns true when the window was shown by this call.
      */
     bool showTutorialWindow(int window);
-    /** SetTutorialWindowsEnabled: with them off, showTutorialWindow shows nothing. */
-    bool tutorialWindowsEnabled() const { return _tutorialWindowsEnabled; }
-    void setTutorialWindowsEnabled(bool enabled) { _tutorialWindowsEnabled = enabled; }
+    // SetTutorialWindowsEnabled: upstream keeps it in the feedback options
+    // (tutorialWindowsEnabled below).
     /** A text popup the player confirms (DisplayMessageBox). */
     void showMessageBox(const std::string &text);
     /** The dialog started most recently, "" before any (GetLastConversation). */
@@ -1077,17 +1015,15 @@ public:
     void submitStatusSummary(StatusSummaryCategory category, int amount = 0, std::vector<std::string> items = {});
     StatusSummaryAccumulator &statusSummary() { return _statusSummary; }
     /**
-<<<<<<< HEAD
      * A status summary was taken down or passed by unseen. TSL then looks for
      * the story's reaction to the player character's alignment.
      */
     void finishStatusSummaryCycle();
-=======
+    /**
      * The player's alignment moved by `shift` (+ light, - dark): the status
      * summary's light/dark row and the HUD's shift flash (p2_ui.md).
      */
     void submitAlignmentShift(int shift);
->>>>>>> coop/harness
 
     int getPlotXP(const std::string &plotName);
 
@@ -1108,15 +1044,12 @@ public:
         return _screen == Screen::Conversation;
     }
 
-<<<<<<< HEAD
     /** The object is the running dialogue's current speaker or listener. */
     bool isConversationSpeakerOrListener(const Object &object) const {
         return isConversationActive() && _conversation == _dialog.get() && _dialog->isSpeakerOrListener(object);
     }
-=======
     /** The object whose conversation owns the screen now, or null (none running, or its owner is gone). */
     std::shared_ptr<Object> conversationOwner() const;
->>>>>>> coop/harness
 
     std::shared_ptr<movie::IMovie> movie() const {
         return _movie;
@@ -1136,9 +1069,6 @@ public:
     /** Where the pointer the game draws is, from the last mouse motion it saw. */
     glm::ivec2 cursorPosition() const { return _cursorPosition; }
 
-<<<<<<< HEAD
-    bool relativeMouseMode() const;
-=======
     /**
      * Whether the mouse should be captured now: what the game asked for
      * (mouse-look, first person, turret), but only on a screen that uses it
@@ -1154,7 +1084,6 @@ public:
      * (mouse capture itself is the caller's: it follows focus).
      */
     void releaseHeldInput(const std::vector<input::Event> &releases);
->>>>>>> coop/harness
 
     // Module loading
 
@@ -1980,7 +1909,6 @@ public:
      * dropped. A token that resolves to nothing reads "<UNRECOGNIZED TOKEN>".
      */
     std::string substituteCustomTokens(std::string str) const;
-<<<<<<< HEAD
     /**
      * An interface string: the talk-table string of strRef resolved as
      * substituteCustomTokens does. Talk-table strings read any other way keep
@@ -2013,11 +1941,9 @@ public:
     std::string substituteLogTokens(std::string str) const;
     /** As substituteLogTokens, with the tokens resolved for the given creature. */
     std::string substituteLogTokens(std::string str, const Creature &subject) const;
-=======
     std::string substituteCustomToken(std::string str, int token, std::string value) const;
     /** Resolves \p str with \p tokens standing in for (or added to) the custom tokens, all at once. */
     std::string substituteCustomTokens(std::string str, const std::map<int, std::string> &tokens) const;
->>>>>>> coop/harness
 
     void setGlobalBoolean(const std::string &name, bool value);
     void setGlobalLocation(const std::string &name, const std::shared_ptr<Location> &location);
@@ -2185,37 +2111,6 @@ private:
     std::shared_ptr<graphics::Font> _developerFont;
     std::shared_ptr<graphics::Font> _resultFont;
 
-<<<<<<< HEAD
-    // Non-blocking minigame lifecycle session: origin module/state -> minigame
-    // module -> auto-start -> forced-success finish -> return to origin. Passive
-    // bookkeeping only; it does not touch party membership, inventory, or story.
-    struct MinigameLifecycle {
-        bool active {false};        // a lifecycle session is in progress (return pending)
-        bool haveOrigin {false};    // origin position/facing captured
-        std::string originModule;   // module resref to return to
-        glm::vec3 originPosition {0.0f};
-        float originFacing {0.0f};
-        bool forcedSuccess {true}; /**< Finish is always non-blocking success */
-    };
-
-    MinigameLifecycle _swoopLifecycle;
-    MinigameLifecycle _turretLifecycle;
-
-    // A turret session scheduled by the startturretgame console command. The
-    // transition goes through the normal deferred module load, so whether the
-    // target really is a turret area is only known once it has loaded; this
-    // carries the return origin across that gap.
-    struct PendingTurretRequest {
-        bool active {false};
-        std::string targetModule;
-        std::string originModule;
-        glm::vec3 originPosition {0.0f};
-        float originFacing {0.0f};
-        bool haveOrigin {false};
-    };
-
-    PendingTurretRequest _pendingTurret;
-=======
     // Minigame runtime. The session is the simulation; _miniGameHost runs its
     // scripts and forwards presentation calls to the swoop or turret view.
     std::unique_ptr<IMiniGameHost> _miniGameHost;
@@ -2227,7 +2122,6 @@ private:
     bool _miniGameReplica {false};
     bool _instantDoorTransitions {false};
     std::string _miniGameModule;
->>>>>>> coop/harness
 
     std::shared_ptr<movie::IMovie> _movie;
     std::queue<std::string> _moduleTransitionMovies;
@@ -2236,7 +2130,6 @@ private:
     CameraType _cameraType {CameraType::ThirdPerson};
     CameraType _savedCameraType {CameraType::ThirdPerson};
     bool _paused {false};
-<<<<<<< HEAD
     int _motionBlurPrograms {0};
     bool _autoPaused {false};
     PauseReason _pauseReason {PauseReason::Other};
@@ -2250,8 +2143,6 @@ private:
 
     bool _lastTargetLook {false};
     float _attackMashTime {0.0f};
-    std::set<uint32_t> _dialogOrientationLocks;
-    std::set<uint32_t> _dialogHeadFollowLocks;
     bool _leaderAnswersInDialog {false};
     /** See isDialogUnderWay. */
     bool _dialogUnderWay {false};
@@ -2343,13 +2234,11 @@ private:
     RuntimeObjectRef<Creature> _clientCombatLeader;
     RuntimeObjectRef<Area> _clientCombatArea;
     bool _keepStealthInDialog {false};
-=======
-    uint64_t _clicksBlockedUntilMilliseconds {0};
->>>>>>> coop/harness
+    /** Co-op: the party wipe was reported to the session; cleared once anyone stands again. */
+    bool _coopDefeatRaised {false};
     bool _timingDiscontinuity {false};
     GlobalFade _globalFade;
     GlobalFade _dialogFade;
-    VideoEffect _videoEffect;
     std::deque<SoundCue> _soundCues;
     float _ambientRoomScale {1.0f};
     void updateAmbientRoomScale(float dt);
@@ -2370,8 +2259,6 @@ public:
 private:
     uint32_t _autoCombatScriptCaller {script::kObjectInvalid};
     int _scriptRoutineDepth {0};
-    bool _scriptVideoEffect {false};
-    void setVideoEffectRow(int row);
     GlobalFade::ArrivalTicket _fadeArrival;
     std::weak_ptr<Module> _fadeArrivalModule;
     std::set<std::string> _moduleNames;
@@ -2471,17 +2358,14 @@ private:
     TickWait _tickWait;
     uint8_t _minutesPerHour {5};
     double _worldTimeFraction {0.0};
-<<<<<<< HEAD
     bool _timeStopped {false};
     std::vector<RuntimeObjectRef<Object>> _timeStopExclusions;
     uint64_t _timeStopMilliseconds {0};
     double _timeStopFraction {0.0};
     std::optional<uint64_t> _worldClockSample;
-=======
     // The first fresh module after a new game or load starts the clock from
     // its IFO start fields.
     bool _clockStartPending {true};
->>>>>>> coop/harness
     double _playedTimeFraction {0.0};
 
     std::optional<SaveRequest> _pendingSave;
@@ -2526,7 +2410,6 @@ private:
     std::unique_ptr<DialogGUI> _dialog;
     std::unique_ptr<ComputerGUI> _computer;
     std::unique_ptr<ConfirmPopup> _confirmPopup;
-<<<<<<< HEAD
     std::unique_ptr<ConfirmPopup> _deathMessage;
     std::unique_ptr<DeathDisplay> _deathDisplay;
     /** The closing credits, while they are up. */
@@ -2554,10 +2437,7 @@ private:
     float _deathSequenceSeconds {0.0f};
     float _deathSlowRate {0.0f};
     bool _deathSequenceStarting {true};
-=======
-    bool _tutorialWindowsEnabled {true};
     std::string _lastConversation;
->>>>>>> coop/harness
     std::unique_ptr<ContainerGUI> _container;
     std::unique_ptr<PartySelection> _partySelect;
     std::unique_ptr<SaveLoad> _saveLoad;
@@ -2678,9 +2558,7 @@ private:
 
     std::string _musicResRef;
     std::shared_ptr<audio::AudioSource> _music;
-<<<<<<< HEAD
     AreaMusicPlayer _areaMusic;
-=======
     /// Clips the current track is read from; null for the main clips.
     resource::IAudioClips *_musicClips {nullptr};
     float _musicVolumeScale {1.0f}; /**< SetMusicVolume */
@@ -2698,7 +2576,6 @@ private:
         float from {1.0f};
     };
     std::vector<FadingSource> _fadingAudio;
->>>>>>> coop/harness
 
     // END Audio
 
@@ -2718,11 +2595,8 @@ private:
     void queueAutosaveOnEnter(const std::string &moduleName);
     void deleteSaveGroupOnEnter(const std::string &moduleName);
     void processAutosaveOnEnter();
-    mutable StringTokens _stringTokens;
-    mutable bool _stringTokensLoaded {false};
-
-    StringTokenSubject stringTokenSubject() const;
-    std::string resolveTokens(const std::string &str, const std::map<int, std::string> &customTokens) const;
+    // MERGE-NOTE: string tokens resolve through upstream's parseTokens; our
+    // StringTokens table (stringtokens.h) is no longer used here.
     SaveResourceShadows _saveResourceShadows;
 
     // END Global variables
@@ -2859,44 +2733,13 @@ public:
     /** A co-op host: a sound the running minigame played, for the guests (they run no script). */
     void recordMiniGameSound(const std::string &resRef);
 
-<<<<<<< HEAD
-    /**
-     * Apply post-turret globals for K1 M12ab after a victory.
-     * Other modules are unchanged.
-     */
-    void applyTurretResult(const std::string &turretModule, Turret::Outcome outcome);
-
-    // Give up on a scheduled turret session and go back where it started.
-    void abandonPendingTurret(const std::string &reason);
-
-    // Send the party back to a lifecycle session's origin, restoring the
-    // leader's recorded position and facing.
-    void returnToLifecycleOrigin(const std::string &module,
-                                 bool haveOrigin,
-                                 const glm::vec3 &position,
-                                 float facing);
-=======
 private:
     void applySwoopAutopilot();
     void applyTurretAutopilot();
->>>>>>> coop/harness
 
     /** Show or hide active party creatures while a minigame represents the player. */
     void setPartyVisible(bool visible);
 
-<<<<<<< HEAD
-    /** Return the race-end waypoint tag for the module, or an empty string if unknown. */
-    std::string swoopReturnWaypoint(const std::string &raceModule) const;
-
-    /**
-     * Record a winning finish time for K1 Taris so the post-race script can
-     * process the result. Other planets are unchanged.
-     */
-    void applySwoopForcedSuccessResult(const std::string &raceModule);
-    void applyTarisForcedWinningTime();
-
-=======
->>>>>>> coop/harness
     bool handleKeyDown(const input::KeyEvent &event);
     bool handleMouseMotion(const input::MouseMotionEvent &event);
     bool handleMouseButtonDown(const input::MouseButtonEvent &event);
@@ -2912,11 +2755,9 @@ private:
     // Updates
 
     /** Start a movie; \p streamingMusic lets area music set to play through movies play on. */
-    bool startVideo(const std::string &name, bool streamingMusic);
+    bool startVideo(const std::string &name, bool streamingMusic = false);
     bool playNextModuleTransitionMovie();
     void updateMovie(float dt);
-<<<<<<< HEAD
-    void updateMusic();
     void updatePassiveSelection(float frameTime);
     void releaseTargetOnMove(float frameTime);
     void selectPassTarget(TargetPass &pass, const Creature &leader, const Area &area, float frameTime);
@@ -2930,7 +2771,6 @@ private:
     std::vector<size_t> collectNearestObjects(const Creature &leader, const Area &area);
     bool isNearestObjectSeen(NearestObject &entry, const Creature &leader, const Area &area);
     bool isDownForSelection(const Creature &creature) const;
-=======
     void updateMusic(float dt);
     void tick(float dt);
     // Whether the module simulation advances while this screen is shown.
@@ -2938,7 +2778,6 @@ private:
     void checkTickWait();
     void beginTickWait(std::string label, uint64_t untilTick, std::function<bool()> done);
     void updateCameraType();
->>>>>>> coop/harness
     void updateCamera(float dt);
     void registerCutsceneAuditCommand();
     void updateSceneGraph(float dt);

@@ -68,7 +68,6 @@ enum class EquipmentCandidateAction {
 /** Why a candidate is refused. */
 enum class EquipmentCandidateReason {
     None,
-<<<<<<< HEAD
     NotEquippableInActualSlot,
     OffHandWithoutMainHand,
     /** Item admission, in the order it is checked. */
@@ -83,20 +82,6 @@ enum class EquipmentCandidateReason {
     Attribute,
     ExcludedForCreature,
     MinimumLevel
-=======
-    NotEquippableInRequestedSlot,
-    OffHandRequiresMainHand,
-    TwoHandedInOffHand,
-    WeaponRequiresEmptyPairedSlot,
-    IncompatibleWithMainHand,
-    IncompatibleWithOffHand,
-    MainHandWeaponClearsOffHand,
-    MissingRequiredFeat,
-    WrongBodyType,
-    SubraceDenied,
-    // SetItemNonEquippable
-    NonEquippable
->>>>>>> coop/harness
 };
 
 /**
@@ -175,12 +160,6 @@ struct EquipmentSlotActivationDecision {
     EquipmentSlotActivationReason reason {EquipmentSlotActivationReason::None};
 };
 
-/**
- * baseitems.2da use limits: every reqfeat the item lists, droidorhuman
- * (1 non-droids only, 2 droids only) and the denysubrace mask.
- */
-EquipmentCandidateReason getItemUseRestriction(const Creature &creature, const Item &item);
-
 bool isMainHandWeaponSlot(int slot);
 bool isOffHandWeaponSlot(int slot);
 int getPairedMainHandSlot(int offHandSlot);
@@ -250,7 +229,7 @@ ItemTransfer transferItemTo(
 /**
  * transferItemTo on behalf of actorId, raising the inventory-disturbed event
  * on each party to the move that is not the actor: REMOVED on the object the
- * item left, ADDED on the receiver. Returns what transferItemTo returns.
+ * item left, ADDED on the receiver. Returns whether transferItemTo moved it.
  */
 bool transferItemAndSignalDisturbed(
     Game &game,

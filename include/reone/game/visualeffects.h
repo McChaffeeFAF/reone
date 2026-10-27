@@ -19,6 +19,8 @@
 
 #include <array>
 #include <functional>
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -49,7 +51,6 @@ class Textures;
 namespace game {
 
 /**
-<<<<<<< HEAD
  * The beam model a visual program draws: programs 608-621 in KotOR and
  * 608-623 in TSL each draw one beam.
  *
@@ -159,12 +160,10 @@ struct VisualRootModel {
     std::shared_ptr<graphics::Model> model;
 };
 
-/** A row of visualeffects.2da. */
-=======
+/**
  * One row of visualeffects.2da, found by its row label (the id scripts pass).
  * Presentation data only: nothing here decides whether an effect exists.
  */
->>>>>>> coop/harness
 struct VisualEffectDesc {
     enum class Kind {
         FireAndForget, /**< type_fd F: models play their impact animation once */
@@ -173,7 +172,6 @@ struct VisualEffectDesc {
 
     uint32_t id {0};
     std::string label;
-<<<<<<< HEAD
     /**
      * Models attached to an object at its root, chosen by the object's size;
      * see rootModel().
@@ -232,10 +230,11 @@ struct VisualEffectDesc {
         }
         return kNoRootModel;
     }
-=======
+
+    // --- Our K1 presentation data (programmed effects, cessation, shake) ---
+
     Kind kind {Kind::FireAndForget};
     bool orientWithGround {false}; /**< root model tilts to the ground normal */
-    bool orientationOff {false};   /**< models keep world orientation */
 
     // Impact models, by attach point on the target
 
@@ -254,8 +253,7 @@ struct VisualEffectDesc {
 
     // Sounds
 
-    std::shared_ptr<audio::AudioClip> soundImpact;
-    std::shared_ptr<audio::AudioClip> soundDuration;  /**< loops while the effect is shown */
+    // soundImpact and soundDuration are above; the duration sound loops while the effect is shown
     std::shared_ptr<audio::AudioClip> soundCessation; /**< column "soundcessastion" */
 
     // Camera shake and controller rumble
@@ -338,7 +336,6 @@ struct VisualEffectDesc {
 
     /** The root model for the target's size (medium in every K1 row). */
     std::shared_ptr<graphics::Model> rootModel() const;
->>>>>>> coop/harness
 };
 
 class IVisualEffects {
@@ -376,18 +373,6 @@ public:
     std::optional<std::reference_wrapper<const VisualEffectDesc>> get(uint32_t id) const override;
     int hitVisual(int damageSlot, bool ranged) const override;
 
-<<<<<<< HEAD
-private:
-    static constexpr int kDamageSlotCount = 14;
-
-    /** A damage slot's hit visuals; 0 names none. */
-    struct HitVisuals {
-        int melee {0};
-        int ranged {0};
-    };
-
-    resource::TwoDAs &_twoDas;
-=======
     /**
      * Read every row of a visualeffects table, keyed by its row label. Rows
      * whose label is not a number are skipped.
@@ -408,8 +393,15 @@ private:
         const ModelLoader &loadModel);
 
 private:
+    static constexpr int kDamageSlotCount = 14;
+
+    /** A damage slot's hit visuals; 0 names none. */
+    struct HitVisuals {
+        int melee {0};
+        int ranged {0};
+    };
+
     resource::ITwoDAs &_twoDas;
->>>>>>> coop/harness
     resource::AudioClips &_audioClips;
     resource::Models &_models;
     resource::Textures *_textures;

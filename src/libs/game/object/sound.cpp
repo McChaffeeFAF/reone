@@ -149,22 +149,6 @@ void Sound::update(float dt) {
             return;
         }
     }
-<<<<<<< HEAD
-=======
-    // Volume and pitch variance are cosmetic draws: they never touch the
-    // gameplay random stream.
-    int volume = _volume;
-    if (_volumeVrtn > 0) {
-        volume += cosmeticRandomInt(-static_cast<int>(_volumeVrtn), _volumeVrtn);
-    }
-    float gain = std::clamp(volume, 0, 127) / 127.0f;
-    float pitch = basePitch();
-    if (_pitchVariation > 0.0f) {
-        pitch = std::clamp(pitch + cosmeticRandomFloat(-_pitchVariation, _pitchVariation), 0.5f, 2.0f);
-    }
-    bool loop = soundCount == 1 && _continuous;
-    sceneNode.playSound(sounds[_soundIdx], gain, _positional, loop, pitch);
->>>>>>> coop/harness
     _timeout = _interval / 1000.0f;
     if (!continuous) {
         if (auto clip = _services.resource.audioClips.get(sounds[_soundIdx])) {
@@ -172,8 +156,18 @@ void Sound::update(float dt) {
         }
     }
     if (audible) {
-        float gain = _volume / 127.0f;
-        sceneNode.playSound(sounds[_soundIdx], gain, _positional, continuous);
+        // Volume and pitch variance are cosmetic draws: they never touch the
+        // gameplay random stream.
+        int volume = _volume;
+        if (_volumeVrtn > 0) {
+            volume += cosmeticRandomInt(-static_cast<int>(_volumeVrtn), _volumeVrtn);
+        }
+        float gain = std::clamp(volume, 0, 127) / 127.0f;
+        float pitch = basePitch();
+        if (_pitchVariation > 0.0f) {
+            pitch = std::clamp(pitch + cosmeticRandomFloat(-_pitchVariation, _pitchVariation), 0.5f, 2.0f);
+        }
+        sceneNode.playSound(sounds[_soundIdx], gain, _positional, continuous, pitch);
     }
 }
 

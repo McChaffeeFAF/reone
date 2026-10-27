@@ -53,33 +53,11 @@ class FirstPersonCamera;
 struct ServicesView;
 
 /**
-<<<<<<< HEAD
- * Developer skeleton for the swoop racing minigame, consuming passive metadata
- * parsed from the area's .are MiniGame struct (see MinigameSpec).
- *
- * Movement uses an explicit track-relative progress model that matches the
- * game's drag-race shape (not an arcade racer):
- *
- *   centerline = trackStart + trackForward * progress
- *   bikePos    = centerline + trackRight   * lateralOffset
- *
- * Forward progress is automatic/speed-driven down the authored track frame;
- * left/right input is a lateral strafe only (it never turns/yaws the bike for
- * navigation). The bike always faces down-course; any lean is small and purely
- * cosmetic. The track frame (start/forward/right) comes from the LYT track
- * placement combined with the track model's "modelhook"; a leader-anchored
- * fallback is used when that is unavailable.
- *
- * Intentionally minimal: no obstacles, enemies, boost, lap/finish, HUD, or
- * scripts; the track model's animation is not sampled for progress (the game
- * does not either).
-=======
  * Presentation of the swoop race. The race itself - speed, steering, pads,
  * obstacles, the countdown, the timer and the result - is the MiniGameSession
  * running the module's scripts; this view only loads the models, places them
  * from session state each tick, plays what the scripts ask for, and turns
  * local keys into the minigame input seam.
->>>>>>> coop/harness
  */
 class SwoopRace : public IMiniGameView {
 public:

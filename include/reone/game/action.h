@@ -24,6 +24,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -156,19 +157,15 @@ public:
     const std::optional<SavedActionRecord> &originalSavedAction() const {
         return _savedAction;
     }
-<<<<<<< HEAD
-    /**
-     * The action as a save records it. An action that keeps no state of its
-     * own beyond its saved parameters is saved as it was restored.
-     */
-=======
-    /** Semantic snapshot only; GFF encoding belongs to later E3. */
     // Ephemeral actions are ambient behaviour that scripts keep re-issuing
     // (e.g. random walking); a save skips them instead of failing, and the
     // owner's scripts queue them again after load.
     virtual bool isEphemeral() const { return false; }
 
->>>>>>> coop/harness
+    /**
+     * The action as a save records it. An action that keeps no state of its
+     * own beyond its saved parameters is saved as it was restored.
+     */
     virtual std::optional<SavedActionRecord> saveFacingState() const {
         return _savedAction;
     }
@@ -216,7 +213,6 @@ protected:
 bool isHostileAction(Action &action);
 
 /**
-<<<<<<< HEAD
  * The number scripts know a queued action by (the ACTION_* constants), for an
  * ordinary action ID; nothing for an action scripts cannot name.
  */
@@ -390,12 +386,12 @@ void discardCombatActionGroups(std::vector<Node> &nodes, bool tsl,
 }
 
 } // namespace detail
-=======
+
+/**
  * Stable snake_case name of an action type, for diagnostics and state dumps.
  * Unknown values yield an empty view.
  */
 std::string_view actionTypeName(ActionType type);
->>>>>>> coop/harness
 
 } // namespace game
 

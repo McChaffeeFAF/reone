@@ -65,17 +65,14 @@ public:
 
     /** The option of a difficulty level, a row of the table. */
     virtual const DifficultyOption &get(int difficulty) const = 0;
-<<<<<<< HEAD
     /** The number of rows in the table, the last of which is not a selectable level. */
     virtual int count() const = 0;
-=======
 
     /**
      * A diffsettings.2da value at the game's column. 0 (an empty cell, or no
      * table) means the setting is off, which leaves every rule unchanged.
      */
     virtual int setting(DifficultySetting setting) const { return 0; }
->>>>>>> coop/harness
 };
 
 /**
@@ -110,13 +107,10 @@ public:
     void init();
 
     const DifficultyOption &get(int difficulty) const override;
-<<<<<<< HEAD
     int count() const override { return static_cast<int>(_options.size()); }
-=======
     int setting(DifficultySetting setting) const override;
     /** A diffsettings.2da value at any column (0-4). */
     int setting(DifficultySetting setting, int column) const;
->>>>>>> coop/harness
 
 private:
     resource::ITwoDAs &_twoDas;

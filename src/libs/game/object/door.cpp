@@ -18,14 +18,14 @@
 #include "reone/game/object/door.h"
 
 #include <algorithm>
-
-#include <boost/algorithm/string.hpp>
 #include <limits>
 
 #include "reone/game/action/opendoor.h"
 #include "reone/game/animations.h"
 #include "reone/game/animationutil.h"
 #include "reone/game/attack.h"
+#include "reone/game/combatsounds.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/event.h"
 #include "reone/game/game.h"
@@ -38,7 +38,6 @@
 #include "reone/game/script/runner.h"
 #include "reone/game/twodautil.h"
 #include "reone/graphics/di/services.h"
-#include "reone/graphics/model.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/provider/2das.h"
@@ -53,19 +52,6 @@
 #include "reone/scene/node/model.h"
 #include "reone/scene/types.h"
 
-<<<<<<< HEAD
-=======
-#include "reone/game/combatsounds.h"
-#include "reone/game/di/services.h"
-#include "reone/game/coopsession.h"
-#include "reone/game/game.h"
-#include "reone/game/object/area.h"
-#include "reone/game/object/creature.h"
-#include "reone/game/object/module.h"
-#include "reone/game/party.h"
-#include "reone/game/reputes.h"
-
->>>>>>> coop/harness
 using namespace reone::graphics;
 using namespace reone::resource;
 using namespace reone::scene;
@@ -75,28 +61,22 @@ namespace reone {
 
 namespace game {
 
-<<<<<<< HEAD
 static constexpr int kDamagedEvent = static_cast<int>(SavedSignalEventType::Damaged);
 // The animations.2da row of a destroyed door's pose.
 static constexpr int kDestroyedAnimation = 330;
 // LinkedToFlags of a door linked to another door and to a waypoint.
 static constexpr int kLinkedToDoor = 1;
 static constexpr int kLinkedToWaypoint = 2;
-=======
 // How long a leader's try at a locked transition door stays good for: long
 // enough for a fail-to-open script to open the door (next update, plus the
 // opening animation), short enough that a much later opening does not move
 // the party unasked.
 static constexpr float kPendingTransitionUseSeconds = 5.0f;
->>>>>>> coop/harness
 
 void Door::deserialize(
     const resource::Gff &gff,
     const SerializedIdentityContext &identityContext) {
     std::string templateRes;
-    // Remember the template: the module snapshot writes the object over it,
-    // so a revisit keeps what only the template holds (name, scripts).
-    gff.readResRef(_blueprintResRef, "TemplateResRef");
     if (!identityContext.isSerializedState() &&
         gff.readResRef(templateRes, "TemplateResRef")) {
         if (auto utd = _services.resource.gffs.get(templateRes, ResType::Utd)) {
@@ -156,7 +136,7 @@ void Door::deserializeAll(
     {
         float bearing;
         if (gff.readFloat(bearing, "Bearing")) {
-            _orientation = yawQuat(bearing);
+            _orientation = yawQuat(bearing); // platform-independent trig (determinism)
         }
     }
     gff.readFloat(_position[0], "X");
@@ -243,11 +223,9 @@ void Door::loadAppearance() {
         getRequiredTwoDA(_services.resource.twoDas, "placeableobjsnds")->getString(soundType, "armortype"));
 
     _linkedTransitionGeometry.clear();
-    _usePositions.clear();
     auto walkmeshClosed = _services.resource.walkmeshes.get(modelName + "0", ResType::Dwk);
     if (walkmeshClosed) {
         loadLinkedTransitionGeometry(*walkmeshClosed);
-        _usePositions = walkmeshClosed->usePositions;
     }
 
     auto model = _services.resource.models.get(modelName);
@@ -355,14 +333,13 @@ void Door::loadLinkedTransitionGeometry(const Walkmesh &walkmesh) {
 }
 
 bool Door::isSelectable() const {
-    // A door already swinging open is on its way out of reach even though it is
-    // not open yet, and offering it again would only re-run OnOpen.
-    // An open area exit stays selectable (SWEEP_FINDINGS F4): a click walks
-    // the leader through it rather than leaving the doorway trigger as the
-    // only way out.
+    // An open area exit stays selectable: a click walks the leader through it
+    // rather than leaving the doorway trigger as the only way out.
     if (!_static && _open && isAreaExit()) {
         return true;
     }
+    // A door already swinging open is on its way out of reach even though it is
+    // not open yet, and offering it again would only re-run OnOpen.
     return !_static && !_open && !isOpening();
 }
 
@@ -403,12 +380,15 @@ void Door::damage(
     runDeathScript();
 }
 
-<<<<<<< HEAD
-void Door::open(std::optional<std::reference_wrapper<const Object>> opener) {
+DoorTransition Door::openingAwayFrom(const Object *opener) const {
     // The front of a door is the side its local +Y axis points to.
     const glm::vec3 front {_orientation * glm::vec3(0.0f, 1.0f, 0.0f)};
-    const bool inFront = opener && glm::dot(opener->get().position() - _position, front) > 0.0f;
-    const DoorTransition opening = inFront ? DoorTransition::Opening1 : DoorTransition::Opening2;
+    const bool inFront = opener && glm::dot(opener->position() - _position, front) > 0.0f;
+    return inFront ? DoorTransition::Opening1 : DoorTransition::Opening2;
+}
+
+void Door::open(std::optional<std::reference_wrapper<const Object>> opener) {
+    const DoorTransition opening = openingAwayFrom(opener ? &opener->get() : nullptr);
     swingOpen(opening);
     if (auto linked = linkedDoor()) {
         linked->swingOpen(opening);
@@ -420,6 +400,57 @@ void Door::close() {
     if (auto linked = linkedDoor()) {
         linked->swingShut();
     }
+}
+
+void Door::open(const Object *opener, bool linked) {
+    if (linked) {
+        open(opener ? std::optional<std::reference_wrapper<const Object>>(*opener) : std::nullopt);
+        return;
+    }
+    swingOpen(openingAwayFrom(opener));
+}
+
+void Door::close(bool linked) {
+    if (linked) {
+        close();
+        return;
+    }
+    swingShut();
+}
+
+void Door::applyReplicatedState(DoorState resting, DoorTransition transition) {
+    switch (transition) {
+    case DoorTransition::Opening1:
+    case DoorTransition::Opening2:
+        if (_transition != transition) {
+            swingOpen(transition);
+        }
+        break;
+    case DoorTransition::Closing:
+        if (_transition != DoorTransition::Closing) {
+            swingShut();
+        }
+        break;
+    default:
+        if (_state != resting || _transition != DoorTransition::None) {
+            _transition = DoorTransition::None;
+            _state = resting;
+            applyRestingState();
+        }
+        break;
+    }
+}
+
+int Door::openSide() const {
+    const DoorState state = actionState();
+    return state == DoorState::Opened2 ? 2 : 1;
+}
+
+void Door::snapClosed() {
+    _transition = DoorTransition::None;
+    _state = DoorState::Closed;
+    clearStateAnimation();
+    applyRestingState();
 }
 
 void Door::onClosed(uint32_t closerId) {
@@ -453,6 +484,8 @@ void Door::swingOpen(DoorTransition opening) {
         return;
     }
 
+    _game.playSoundCue("door", combatsounds::objectSound(_services.resource.twoDas, *this, isDead() ? "destroyed" : "opened"), _position);
+
     // A door that is swinging aside is still in the doorway. K2 will not
     // let the player through one until the opening animation has finished, so
     // the closed walkmesh stays enabled for the whole transition and only comes
@@ -461,63 +494,6 @@ void Door::swingOpen(DoorTransition opening) {
 }
 
 void Door::swingShut() {
-=======
-std::shared_ptr<Door> Door::linkedDoor() const {
-    // LinkedToFlags 1: LinkedTo is a door. An area exit's LinkedTo names a door in another module.
-    static constexpr uint8_t kLinkedToDoor = 1;
-    if (_linkedToFlags != kLinkedToDoor || _linkedTo.empty() || !_linkedToModule.empty()) {
-        return nullptr;
-    }
-    auto module = _game.module();
-    auto area = module ? module->area() : nullptr;
-    auto linked = area ? std::dynamic_pointer_cast<Door>(area->getObjectByTag(boost::to_lower_copy(_linkedTo))) : nullptr;
-    return linked && linked.get() != this ? linked : nullptr;
-}
-
-void Door::open(const Object *opener, bool linked) {
-    const bool willSwing = !isOpening() && (_state == DoorState::Closed || _transition != DoorTransition::None);
-    if (opener && willSwing) {
-        // The front of a door is the side its local +Y axis points to; it swings away from
-        // whoever opens it.
-        const glm::vec3 front = _orientation * glm::vec3(0.0f, 1.0f, 0.0f);
-        _openSide = glm::dot(opener->position() - _position, front) > 0.0f ? 1 : 2;
-        // A model without the second swing opens the one way it can.
-        auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
-        if (_openSide == 2 && model && !model->model().getAnimation("opening2")) {
-            _openSide = 1;
-        }
-    }
-    if (linked) {
-        if (auto other = linkedDoor()) {
-            other->_openSide = _openSide;
-            other->open(nullptr, false);
-        }
-    }
-    if (isOpening()) {
-        // Already swinging open. Restarting would rewind the leaf and re-run
-        // whatever the caller does around the transition.
-        return;
-    }
-    if (_state != DoorState::Closed && _transition == DoorTransition::None) {
-        return;
-    }
-
-    _game.playSoundCue("door", combatsounds::objectSound(_services.resource.twoDas, *this, _dead ? "destroyed" : "opened"), _position);
-
-    // A door that is swinging aside is still in the doorway. Retail K2 will not
-    // let the player through one until the opening animation has finished, so
-    // the closed walkmesh stays enabled for the whole transition and only comes
-    // off when the door has physically arrived at its opened pose.
-    beginTransition(DoorTransition::Opening);
-}
-
-void Door::close(bool linked) {
-    if (linked) {
-        if (auto other = linkedDoor()) {
-            other->close(false);
-        }
-    }
->>>>>>> coop/harness
     if (isClosing()) {
         return;
     }
@@ -537,17 +513,9 @@ void Door::close(bool linked) {
     beginTransition(DoorTransition::Closing);
 }
 
-<<<<<<< HEAD
 // The swing comes from the loop shown and the last animation: a door opens
 // with a swing only from its closed loop, and swings shut with closing1 only
 // after opened1.
-=======
-void Door::snapClosed() {
-    _state = DoorState::Closed;
-    applyRestingState();
-}
-
->>>>>>> coop/harness
 void Door::beginTransition(DoorTransition transition) {
     // _state is left alone. It names where the door still physically stands,
     // and everything that can obstruct or admit a creature is read off it, so
@@ -578,6 +546,11 @@ void Door::finishTransition() {
     if (_state == previous) {
         return;
     }
+    // Co-op client: the host budges creatures and their positions replicate;
+    // a local budge would fight the replicated positions.
+    if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        return;
+    }
     if (auto area = spatialArea()) {
         std::optional<std::reference_wrapper<const Door>> shutDoor;
         if (_state == DoorState::Closed) {
@@ -596,8 +569,43 @@ void Door::update(float dt) {
     if (_transition != DoorTransition::None && isTransitionComplete()) {
         finishTransition();
     }
-<<<<<<< HEAD
     updateStateAnimation();
+    updatePendingTransitionUse(dt);
+}
+
+void Door::setPendingTransitionUse(uint32_t userId) {
+    _pendingTransitionUser = userId;
+    _pendingTransitionTimeout = kPendingTransitionUseSeconds;
+}
+
+void Door::updatePendingTransitionUse(float dt) {
+    if (!_pendingTransitionUser) {
+        return;
+    }
+    _pendingTransitionTimeout -= dt;
+    if (isClosing() || _pendingTransitionTimeout <= 0.0f || _linkedToModule.empty()) {
+        _pendingTransitionUser = 0;
+        return;
+    }
+    if (!isOpen() || isOpening()) {
+        return;
+    }
+    uint32_t userId = _pendingTransitionUser;
+    _pendingTransitionUser = 0;
+    auto module = _game.module();
+    auto self = _game.getObjectById<Door>(_id);
+    auto user = _game.getObjectById<Creature>(userId);
+    if (module && self && user && user == _game.party().getLeader()) {
+        module->useTransitionDoor(self, user);
+    }
+}
+
+std::vector<glm::vec3> Door::useWorldPositions() const {
+    std::vector<glm::vec3> result;
+    if (auto points = actionPoints(DoorState::Closed)) {
+        result.assign(points->begin(), points->end());
+    }
+    return result;
 }
 
 void Door::setStateAnimation(int id) {
@@ -705,36 +713,6 @@ void Door::updateStateAnimation() {
         return;
     }
     model->playAnimation(_stateLoop, nullptr, AnimationProperties::fromFlags(AnimationFlags::loop));
-=======
-    updatePendingTransitionUse(dt);
-}
-
-void Door::setPendingTransitionUse(uint32_t userId) {
-    _pendingTransitionUser = userId;
-    _pendingTransitionTimeout = kPendingTransitionUseSeconds;
-}
-
-void Door::updatePendingTransitionUse(float dt) {
-    if (!_pendingTransitionUser) {
-        return;
-    }
-    _pendingTransitionTimeout -= dt;
-    if (isClosing() || _pendingTransitionTimeout <= 0.0f || _linkedToModule.empty()) {
-        _pendingTransitionUser = 0;
-        return;
-    }
-    if (!isOpen() || isOpening()) {
-        return;
-    }
-    uint32_t userId = _pendingTransitionUser;
-    _pendingTransitionUser = 0;
-    auto module = _game.module();
-    auto self = _game.getObjectById<Door>(_id);
-    auto user = _game.getObjectById<Creature>(userId);
-    if (module && self && user && user == _game.party().getLeader()) {
-        module->useTransitionDoor(self, user);
-    }
->>>>>>> coop/harness
 }
 
 bool Door::isTransitionComplete() const {
@@ -751,7 +729,6 @@ bool Door::isTransitionComplete() const {
     return model->isAnimationFinished();
 }
 
-<<<<<<< HEAD
 DoorState Door::transitionTarget(DoorTransition transition) {
     switch (transition) {
     case DoorTransition::Opening1:
@@ -842,20 +819,6 @@ glm::vec3 Door::nearestActionPoint(const glm::vec3 &from, bool closed) const {
         }
     }
     return best;
-=======
-const char *Door::transitionAnimation(DoorTransition transition) const {
-    if (transition == DoorTransition::Opening) {
-        return _openSide == 2 ? "opening2" : "opening1";
-    }
-    return _state == DoorState::Opened2 ? "closing2" : "closing1";
-}
-
-DoorState Door::transitionTarget(DoorTransition transition) const {
-    if (transition == DoorTransition::Opening) {
-        return _openSide == 2 ? DoorState::Opened2 : DoorState::Opened1;
-    }
-    return DoorState::Closed;
->>>>>>> coop/harness
 }
 
 void Door::onOpen(uint32_t triggererId) {
@@ -865,7 +828,6 @@ void Door::onOpen(uint32_t triggererId) {
     if (auto *coop = _game.coop()) {
         triggererId = coop->scriptActor(triggererId, _onOpen); // a player's creature counts as the PC
     }
-    setLastEntered(triggererId);
     _game.scriptRunner().run(
         _onOpen,
         {{script::ArgKind::Caller, Variable::ofObject(_id)},
@@ -873,7 +835,6 @@ void Door::onOpen(uint32_t triggererId) {
          {script::ArgKind::ClickingObject, Variable::ofObject(triggererId)}});
 }
 
-<<<<<<< HEAD
 void Door::receiveClick(const std::shared_ptr<Object> &clicker) {
     _lastEnteredId = clicker ? clicker->id() : kObjectInvalid;
     if (_linkedToFlags == kLinkedToDoor || _linkedToFlags == kLinkedToWaypoint) {
@@ -881,30 +842,44 @@ void Door::receiveClick(const std::shared_ptr<Object> &clicker) {
         const Party &party = _game.party();
         if (creature && !_linkedToModule.empty() && party.movesBetweenModules(*creature) && !creature->isDead() &&
             !(party.isMember(*creature) && creature->currentHitPoints() <= 0)) {
+            // Co-op: the exit starts the party's ready check.
+            if (auto *coop = _game.coop(); coop && coop->interceptTransition(_linkedToModule, _linkedTo, 0, creature->id())) {
+                return;
+            }
             _game.scheduleModuleTransition(_linkedToModule, _linkedTo);
         }
         return;
     }
+    runClickScriptAs(_lastEnteredId);
+}
+
+void Door::runClickScript(uint32_t clickerId) {
+    _lastEnteredId = clickerId;
+    runClickScriptAs(clickerId);
+}
+
+void Door::runClickScriptAs(uint32_t clickerId) {
     if (_onClick.empty()) {
-=======
-void Door::onFailToOpen(const Object &triggerer) {
-    if (_locked) {
-        _game.playSoundCue("door", combatsounds::objectSound(_services.resource.twoDas, *this, "locked"), _position);
-    }
-    uint32_t clicker = triggerer.id();
-    if (auto *coop = _game.coop()) {
-        clicker = coop->scriptActor(clicker, _onFailToOpen);
-    }
-    setLastEntered(clicker);
-    if (_onFailToOpen.empty()) {
->>>>>>> coop/harness
         return;
+    }
+    if (auto *coop = _game.coop()) {
+        clickerId = coop->scriptActor(clickerId, _onClick); // a player's creature counts as the PC
     }
     _game.scriptRunner().run(
         _onClick,
         {{script::ArgKind::Caller, Variable::ofObject(_id)},
-<<<<<<< HEAD
-         {script::ArgKind::ClickingObject, Variable::ofObject(_lastEnteredId)}});
+         {script::ArgKind::ClickingObject, Variable::ofObject(clickerId)}});
+}
+
+void Door::runLockScript(bool locked, uint32_t actor) {
+    noteLockChange(locked, actor);
+    if (locked) {
+        onLocked();
+        return;
+    }
+    if (!_onUnlock.empty()) {
+        _game.scriptRunner().run(_onUnlock, {{script::ArgKind::Caller, Variable::ofObject(_id)}});
+    }
 }
 
 void Door::onLocked() {
@@ -915,12 +890,21 @@ void Door::onLocked() {
 }
 
 void Door::onFailToOpen(uint32_t openerId, bool quiet) {
-    _lastEnteredId = openerId;
+    if (_locked) {
+        _game.playSoundCue("door", combatsounds::objectSound(_services.resource.twoDas, *this, "locked"), _position);
+    }
+    // The script sees a player's creature as the PC; the locked notice below
+    // still goes to the creature that tried.
+    uint32_t clicker = openerId;
+    if (auto *coop = _game.coop()) {
+        clicker = coop->scriptActor(clicker, _onFailToOpen);
+    }
+    _lastEnteredId = clicker;
     if (!_onFailToOpen.empty()) {
         _game.scriptRunner().run(
             _onFailToOpen,
             {{script::ArgKind::Caller, Variable::ofObject(_id)},
-             {script::ArgKind::ClickingObject, Variable::ofObject(openerId)}});
+             {script::ArgKind::ClickingObject, Variable::ofObject(clicker)}});
     }
     if (!_locked || quiet) {
         return;
@@ -947,53 +931,6 @@ void Door::runConversationScript() {
         _onDialog = kFallbackConversationScript;
     }
     _game.scriptRunner().run(_onDialog, _id);
-=======
-         {script::ArgKind::ClickingObject, Variable::ofObject(clicker)}});
-}
-
-void Door::runLockScript(bool locked, uint32_t actor) {
-    noteLockChange(locked, actor);
-    const std::string &script = locked ? _onLock : _onUnlock;
-    if (script.empty()) {
-        return;
-    }
-    _game.scriptRunner().run(script, _id);
-}
-
-void Door::runClosedScript(uint32_t closerId) {
-    if (_onClosed.empty()) {
-        return;
-    }
-    _game.scriptRunner().run(
-        _onClosed,
-        {{script::ArgKind::Caller, Variable::ofObject(_id)},
-         {script::ArgKind::LastClosedBy, Variable::ofObject(closerId)}});
-}
-
-void Door::runClickScript(uint32_t clickerId) {
-    if (_onClick.empty()) {
-        return;
-    }
-    if (auto *coop = _game.coop()) {
-        clickerId = coop->scriptActor(clickerId, _onClick); // a player's creature counts as the PC
-    }
-    setLastEntered(clickerId);
-    _game.scriptRunner().run(
-        _onClick,
-        {{script::ArgKind::Caller, Variable::ofObject(_id)},
-         {script::ArgKind::ClickingObject, Variable::ofObject(clickerId)},
-         {script::ArgKind::EnteringObject, Variable::ofObject(clickerId)}});
-}
-
-void Door::runMeleeAttackedScript(uint32_t attackerId) {
-    if (_onMeleeAttacked.empty()) {
-        return;
-    }
-    _game.scriptRunner().run(
-        _onMeleeAttacked,
-        {{script::ArgKind::Caller, Variable::ofObject(_id)},
-         {script::ArgKind::LastAttacker, Variable::ofObject(attackerId)}});
->>>>>>> coop/harness
 }
 
 void Door::runDamagedScript() {
@@ -1048,27 +985,18 @@ void Door::setLocked(bool locked) {
     _locked = locked;
 }
 
-<<<<<<< HEAD
 bool canBashDoor(const Door &door) {
-=======
-std::vector<glm::vec3> Door::useWorldPositions() const {
-    std::vector<glm::vec3> result;
-    result.reserve(_usePositions.size());
-    for (const auto &point : _usePositions) {
-        result.push_back(glm::vec3(_transform * glm::vec4(point, 1.0f)));
-    }
-    return result;
-}
-
-bool canBashDoor(const Door &door, const Creature &actor, const IReputes &reputes) {
->>>>>>> coop/harness
+    // An open area exit stays selectable (isSelectable); it is not bashed.
     return door.isLocked() &&
            !door.isOpen() &&
            door.isSelectable() &&
            !door.isDead() &&
            !door.plotFlag() &&
-<<<<<<< HEAD
            !door.isNotBlastable();
+}
+
+bool canBashDoor(const Door &door, const Creature &, const IReputes &) {
+    return canBashDoor(door);
 }
 
 graphics::AABB Door::collisionBounds() const {
@@ -1083,11 +1011,6 @@ graphics::AABB Door::collisionBounds() const {
         }
     }
     return bounds;
-=======
-           !door.isNotBlastable() &&
-           reputes.getIsEnemy(actor.reputationFaction(), door.faction()) &&
-           (door.hitPoints() > 0 || door.currentHitPoints() > 0);
->>>>>>> coop/harness
 }
 
 void Door::updateTransform() {

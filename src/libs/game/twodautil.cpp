@@ -54,13 +54,8 @@ void validateTwoDARowIndex(
 
     if (row < 0 || row >= rowCount) {
         throw ValidationException(str(boost::format(
-<<<<<<< HEAD
                                           "%s.2da row out of range: %d/%d") %
                                       resRef % row % rowCount));
-=======
-            "%s.2da row out of range: %d/%d") %
-            resRef % row % rowCount));
->>>>>>> coop/harness
     }
 }
 

@@ -229,16 +229,15 @@ void Player::update(float dt) {
         // Moving by input clears as the player's controls do.
         _module.game().combat().clearAllOrders(*partyLeader);
         partyLeader->clearPath();
-<<<<<<< HEAD
         // Moving by input releases the leader's orientation lock and ends its
         // engaged exchange.
         partyLeader->dropOrientationLock();
         partyLeader->setEngagedExchange(false);
-        glm::vec2 dir(glm::normalize(glm::vec2(-glm::sin(facing), glm::cos(facing))));
+        glm::vec2 dir(glm::normalize(glm::vec2(-portable::sinf(facing), portable::cosf(facing))));
         // A leader limited from running walks however it is driven.
         const bool run = !_walk && !partyLeader->isRunLimited();
         // The leader turns at once toward where it is steered.
-        partyLeader->setFacing(-glm::atan(dir.x, dir.y));
+        partyLeader->setFacing(-portable::atan2f(dir.x, dir.y));
         const float step = (run ? partyLeader->runSpeed() : partyLeader->walkSpeed()) * dt;
         driveLeader(_module.game(), _area, partyLeader, dir, step);
         _moving = true;
@@ -246,11 +245,6 @@ void Player::update(float dt) {
         partyLeader->setRunning(run);
         // The driven speed, which the motion blur follows.
         partyLeader->setDriveSpeed(run ? partyLeader->runSpeed() : partyLeader->walkSpeed());
-=======
-        glm::vec2 dir(glm::normalize(glm::vec2(-portable::sinf(facing), portable::cosf(facing))));
-        _area.moveCreature(partyLeader, dir, !_walk, dt, FLT_MAX);
-        partyLeader->setMovementType(_walk ? Creature::MovementType::Walk : Creature::MovementType::Run);
->>>>>>> coop/harness
     } else if (partyLeader->actions().empty()) {
         partyLeader->setMovementType(Creature::MovementType::None);
         // A leader coming to a halt under the player's control slows to a walk

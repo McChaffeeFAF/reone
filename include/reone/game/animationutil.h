@@ -25,16 +25,9 @@ namespace reone {
 
 namespace resource {
 
-<<<<<<< HEAD
 class TwoDA;
 
 }
-=======
-class ITwoDAs;
-class TwoDA;
-
-} // namespace resource
->>>>>>> coop/harness
 
 namespace game {
 
@@ -50,7 +43,6 @@ bool isAnimationLooping(AnimationType animation);
 int scriptAnimationId(int constant, bool tsl, bool characterModel);
 
 /**
-<<<<<<< HEAD
  * The animation ID a placeable's PlayAnimation constant stands for: the
  * placeable constants 200-213 name the placeable animations, and any other
  * constant the pause, 10000.
@@ -104,8 +96,6 @@ std::string placeableFallbackClip(int id);
 int scriptAnimationRow(int id, bool characterModel);
 
 /**
-=======
->>>>>>> coop/harness
  * The animation ID plays as an overlay on the animation beneath, at its
  * natural speed.
  */
@@ -127,11 +117,8 @@ bool overlayFadesOut(int id);
 struct LoopTransition {
     int clip {-1};
     int follow {-1};
-<<<<<<< HEAD
     /** The transition cuts the running one-shot short. */
     bool cutsOneShot {false};
-=======
->>>>>>> coop/harness
 };
 
 /**
@@ -143,7 +130,6 @@ LoopTransition loopTransition(int newId, int oldId, int currentId, bool characte
 /** The animations.2da row a transition's animation ID names, or -1 when the model has none. */
 int loopTransitionRow(int id, bool characterModel);
 
-<<<<<<< HEAD
 /** The row of animations.2da or dialoganimations.2da is a looping or fire-and-forget dialog animation. */
 bool isDialogAnimationRow(const resource::TwoDA &table, int row);
 /** The animation ID is a cut clip a conversation plays: one-shot 1000-1327 or looping 1400-1727. */
@@ -163,16 +149,6 @@ bool isWorldSpaceCutClip(int id);
 
 /** The animation ID names a cut clip that an object plays once: 1000-1127 or 1200-1327. */
 bool isFireForgetCutClip(int id);
-=======
-/**
- * A looping or fire-and-forget dialog animation: dialoganimations.2da rows
- * from ID 10000, animations.2da rows below its row count, otherwise the cut
- * clip IDs (one-shot 1000-1327, looping 1400-1727).
- */
-bool isDialogAnimation(resource::ITwoDAs &twoDas, int id);
-/** The row of animations.2da or dialoganimations.2da is a looping or fire-and-forget dialog animation. */
-bool isDialogAnimationRow(const resource::TwoDA &table, int row);
->>>>>>> coop/harness
 
 } // namespace game
 

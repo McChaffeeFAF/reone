@@ -25,12 +25,6 @@
 #include "reone/resource/provider/2das.h"
 #include "reone/system/exception/validation.h"
 
-<<<<<<< HEAD
-=======
-#include <algorithm>
-#include <utility>
-
->>>>>>> coop/harness
 namespace reone {
 
 namespace game {

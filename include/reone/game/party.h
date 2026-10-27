@@ -17,13 +17,9 @@
 
 #pragma once
 
-<<<<<<< HEAD
-=======
 #include "reone/game/d20/itemattributes.h"
-#include "reone/game/galaxymapstate.h"
 #include "reone/input/event.h"
 
->>>>>>> coop/harness
 #include <array>
 #include <functional>
 #include <map>
@@ -61,13 +57,8 @@ enum class XPSource {
     Combat,
     Stealth,
     Console,
-<<<<<<< HEAD
     Skill, /**< disarming and recovering mines */
     Script /**< a script award naming a creature outside the party, or a class gained */
-=======
-    // Disarming or recovering a trap (engine-computed, no feedback line).
-    Skill
->>>>>>> coop/harness
 };
 
 enum class RosterKind {
@@ -247,10 +238,8 @@ public:
 
     std::shared_ptr<Creature> player() const { return _player; }
     std::shared_ptr<Creature> actualPlayer() const { return _actualPlayer ? _actualPlayer : _player; }
-<<<<<<< HEAD
     /** The player character's name as saves record it. */
     std::string playerCharacterName() const;
-=======
 
     /**
      * The holder of the shared party inventory (the actual player) for a
@@ -262,7 +251,6 @@ public:
 
     /** The item spells of a kind a creature can use: its own, and the shared inventory's for a party member. */
     ItemAttributes::ItemSpells usableItemSpells(const Creature &member, ItemAttributes::Kind kind) const;
->>>>>>> coop/harness
     const std::vector<Member> &members() const { return _members; }
     /** The leader's slot remembers the current target; the pass writes it every frame. */
     void setLeaderLastTarget(RuntimeObjectRef<Object> target) {
@@ -310,15 +298,8 @@ public:
     }
     void setInfluence(int npc, int value) { _persistedState.influence.at(static_cast<size_t>(npc)) = value; }
 
-    /** K2 companion influence, 0-100 (GetInfluence); 0 for an unset or unknown companion. */
-    int influence(int npc) const {
-        return npc >= 0 && npc < static_cast<int>(kMaxNpcCount) ? std::max(0, _persistedState.influence[npc]) : 0;
-    }
-    void setInfluence(int npc, int value) {
-        if (npc >= 0 && npc < static_cast<int>(kMaxNpcCount)) {
-            _persistedState.influence[npc] = std::clamp(value, 0, 100);
-        }
-    }
+    // MERGE-NOTE: our int influence()/clamping setInfluence() dropped for upstream's
+    // optional influence() above; callers using the int form need .value_or().
     void setMapDisabled(bool disabled) { _persistedState.mapDisabled = disabled; }
 
     /** PT_ITEM_COMPONEN / PT_ITEM_CHEMICAL: the K2 crafting materials (the K2
@@ -327,9 +308,6 @@ public:
         _persistedState.itemComponent = components;
         _persistedState.itemChemical = chemicals;
     }
-
-    /** PT_DISABLEREGEN (K2 DisableHealthRegen): natural health regeneration off. */
-    void setRegenerationDisabled(bool disabled) { _persistedState.regenerationDisabled = disabled; }
 
     /** Roster index of the actor standing in for the PC, or kNpcPlayer. */
     int controlledNpc() const { return _persistedState.controlledNpc; }
@@ -349,7 +327,6 @@ public:
     /** Persisted party-table fields replace all bindings. */
     void loadPersistedState(PersistedState state);
 
-<<<<<<< HEAD
     /**
      * Hand the lead to a member. For kNpcPlayer a downed player character is
      * stood up first and made raiseable, even when it already leads.
@@ -367,10 +344,6 @@ public:
      * Hand the lead to the member at an index: the members ahead of it move
      * to the back in their order.
      */
-=======
-    /** Hand the lead to a member. False when no member has that slot. */
-    bool setPartyLeader(int npc);
->>>>>>> coop/harness
     void setPartyLeaderByIndex(int index);
     void setPlayer(const std::shared_ptr<Creature> &player);
     void setActualPlayer(const std::shared_ptr<Creature> &player) { _actualPlayer = player; }
@@ -617,16 +590,6 @@ public:
     int xp() const { return _xp; }
 
     /**
-<<<<<<< HEAD
-     * Record an award in the pool and pay it, with the TSL companion bonus,
-     * to the travelling companions and the creature under the player's
-     * control; feedback and the Status Summary follow the award source.
-     */
-    void awardXP(int amount, XPSource source);
-    /** The TSL mentor's bonus on an award, paid to the recipients but not recorded in the pool. */
-    int companionXPBonus(int amount) const;
-    /** Set the pool; current members take it as their experience. */
-=======
      * ChangeItemCost (K2 behaviour, c11_data.md): the price multiplier of
      * every item of one baseitems.2da row, 1.0 until a script sets it. It
      * replaces the old value. Saved as PT_COST_MULT_LIST.
@@ -645,11 +608,16 @@ public:
     void setItemCostMultipliers(std::vector<float> multipliers) { _itemCostMultipliers = std::move(multipliers); }
 
     /**
-     * Add to the shared pool and apply feedback appropriate to the award
-     * source. Returns the XP actually given (after Mod_XPScale).
+     * Record an award in the pool and pay it, with the TSL companion bonus,
+     * to the travelling companions and the creature under the player's
+     * control; feedback and the Status Summary follow the award source.
+     * Engine-computed awards (combat, stealth, skill) take Mod_XPScale
+     * first; co-op guests get the award too. Returns the XP awarded.
      */
     int awardXP(int amount, XPSource source);
->>>>>>> coop/harness
+    /** The TSL mentor's bonus on an award, paid to the recipients but not recorded in the pool. */
+    int companionXPBonus(int amount) const;
+    /** Set the pool; current members take it as their experience. */
     void setXP(int xp);
     /**
      * A roster companion brought into the world is paid up to its joining

@@ -362,102 +362,6 @@ void turretDisableReferenceAttachments(ModelSceneNode &model) {
     }
 }
 
-<<<<<<< HEAD
-int turretHeadingState(float yawRadians) {
-    float degrees = glm::degrees(yawRadians);
-    // Round to the nearest authored whole degree, then wrap into [0, 360).
-    int heading = static_cast<int>(glm::round(degrees));
-    heading %= 360;
-    if (heading < 0) {
-        heading += 360;
-    }
-    return heading;
-}
-
-std::string turretHeadingAnimation(int heading) {
-    int wrapped = heading % 360;
-    if (wrapped < 0) {
-        wrapped += 360;
-    }
-    return str(boost::format("hudrot_%03d") % wrapped);
-}
-
-TurretRequestError validateTurretRequest(const std::string &target,
-                                         const std::string &originModule,
-                                         bool moduleKnown,
-                                         bool alreadyActive) {
-    if (alreadyActive) {
-        return TurretRequestError::AlreadyActive;
-    }
-    if (target.empty()) {
-        return TurretRequestError::MissingModule;
-    }
-    if (originModule.empty()) {
-        return TurretRequestError::NoOrigin;
-    }
-    if (!moduleKnown) {
-        return TurretRequestError::UnknownModule;
-    }
-    if (boost::iequals(target, originModule)) {
-        return TurretRequestError::SameModule;
-    }
-    return TurretRequestError::None;
-}
-
-const char *turretRequestErrorMessage(TurretRequestError error) {
-    switch (error) {
-    case TurretRequestError::MissingModule:
-        return "no module given";
-    case TurretRequestError::UnknownModule:
-        return "unknown module";
-    case TurretRequestError::SameModule:
-        return "already in that module";
-    case TurretRequestError::NoOrigin:
-        return "no origin module loaded";
-    case TurretRequestError::AlreadyActive:
-        return "a turret session is already active";
-    default:
-        return "";
-    }
-}
-
-TurretRequestResolution resolveTurretRequest(bool pendingForModule,
-                                             bool hasMinigame,
-                                             MinigameType type) {
-    if (!pendingForModule) {
-        return TurretRequestResolution::NotPending;
-    }
-    if (!hasMinigame) {
-        return TurretRequestResolution::AbortNoMinigame;
-    }
-    if (type != MinigameType::Turret) {
-        return TurretRequestResolution::AbortWrongType;
-    }
-    return TurretRequestResolution::Start;
-}
-
-const char *turretRequestResolutionMessage(TurretRequestResolution resolution) {
-    switch (resolution) {
-    case TurretRequestResolution::AbortNoMinigame:
-        return "module has no minigame";
-    case TurretRequestResolution::AbortWrongType:
-        return "module is not a turret minigame";
-    default:
-        return "";
-    }
-}
-
-std::string turretReturnModule(const std::string &turretModule,
-                               const std::string &originModule) {
-    // M12ab returns to ebo_m12aa. Other turret modules return to the session origin.
-    if (boost::iequals(turretModule, "m12ab")) {
-        return "ebo_m12aa";
-    }
-    return originModule;
-}
-
-=======
->>>>>>> coop/harness
 glm::vec3 turretFireDirection(const glm::quat &shooterOrientation) {
     glm::vec3 direction(shooterOrientation * kModelForward);
     float length = glm::length(direction);
@@ -1063,14 +967,6 @@ void Turret::updatePlayerTransforms() {
     // The roots are parented to the track hook, so their local transform is the
     // actor's placement within the hook frame: both groups sit on the hook and
     // only the rotating one takes the aim rotation.
-<<<<<<< HEAD
-    //
-    // The authored Start_Offset is deliberately not applied. Its turret meaning
-    // is unconfirmed, and m12ab's Start_Offset_X of 7
-    // slides the gun sideways out of its mount, leaving the Ebon Hawk hull
-    // clipping through the turret frame.
-=======
->>>>>>> coop/harness
     if (_bodyRoot) {
         _bodyRoot->setLocalTransform(glm::mat4(1.0f));
     }
@@ -1336,33 +1232,6 @@ void Turret::updateBullets(float dt) {
     }
 }
 
-<<<<<<< HEAD
-void Turret::damagePlayer(uint32_t amount) {
-    if (turretIsDestroyed(_hitPoints)) {
-        return; // already destroyed: the destruction branch runs once
-    }
-    _hitPoints = glm::max(0, _hitPoints - static_cast<int>(amount));
-    // Update the cockpit gauge once per hit, not once per frame. Do not trigger an extra
-    // cockpit damage animation or change LED nodes here.
-    updateHealthHud();
-}
-
-void Turret::damageEnemy(Enemy &enemy, uint32_t amount) {
-    if (!enemy.alive) {
-        return;
-    }
-    enemy.hitPoints -= static_cast<int>(amount);
-    if (enemy.hitPoints <= 0) {
-        enemy.hitPoints = 0;
-        enemy.alive = false;
-        killContactHud(static_cast<size_t>(&enemy - _enemies.data()));
-    } else if (enemy.modelNode) {
-        enemy.modelNode->playAnimation("damage");
-    }
-}
-
-=======
->>>>>>> coop/harness
 void Turret::suppressCanopyGlass() {
     if (!_turretRoot) {
         return;
@@ -1481,10 +1350,10 @@ bool Turret::handleKeyDown(const input::KeyEvent &event) {
         _keyYaw = -1;
         break;
     case input::KeyCode::Space:
-<<<<<<< HEAD
         // Fire input is dropped while paused.
         if (!_game.isPaused()) {
-            _firing = true;
+            _fireKey = true;
+            input.fire = true;
         }
         return true;
     case input::KeyCode::Escape:
@@ -1493,12 +1362,6 @@ bool Turret::handleKeyDown(const input::KeyEvent &event) {
         if (!event.repeat) {
             _game.pressPauseKey();
         }
-=======
-        _fireKey = true;
-        input.fire = true;
-        return true;
-    case input::KeyCode::Escape:
->>>>>>> coop/harness
         return true;
     default:
         return false;
@@ -1551,17 +1414,12 @@ bool Turret::handleMouseMotion(const input::MouseMotionEvent &event) {
     if (!_active) {
         return false;
     }
-<<<<<<< HEAD
     // The mouse does not aim while paused.
     if (_game.isPaused()) {
         return true;
     }
-    float yaw = -event.xrel * kMouseAimRadiansPerPixel;
-    float pitch = -event.yrel * kMouseAimRadiansPerPixel;
-=======
     float yaw = glm::degrees(-event.xrel * kMouseAimRadiansPerPixel);
     float pitch = glm::degrees(-event.yrel * kMouseAimRadiansPerPixel);
->>>>>>> coop/harness
     if (_spec.mouse.flipAxisX) {
         yaw = -yaw;
     }
@@ -1578,16 +1436,12 @@ bool Turret::handleMouseButton(const input::MouseButtonEvent &event) {
     if (event.button != input::MouseButton::Left) {
         return false;
     }
-<<<<<<< HEAD
-    // Fire input is dropped while paused; a release still stops firing.
+    // MERGE-NOTE: fire input is dropped while paused (upstream rule); a release still stops firing.
     if (event.pressed && _game.isPaused()) {
         return true;
     }
-    _firing = event.pressed;
-=======
     _fireButton = event.pressed;
     _game.miniGameInput().fire = _fireKey || _fireButton;
->>>>>>> coop/harness
     return true;
 }
 

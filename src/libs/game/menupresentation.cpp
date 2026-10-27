@@ -51,7 +51,6 @@ const std::array<std::pair<std::string_view, bool FeedbackOptions::*>, 9> kFeedb
     {"Enable Tooltips", &FeedbackOptions::tooltips},
 }};
 
-<<<<<<< HEAD
 // The Game Options keys of the difficulty level, the unlocked planet songs
 // and the mouse options.
 const std::string kDifficultyLevelKey {"Difficulty Level"};
@@ -59,8 +58,6 @@ const std::string kUnlockedPlanetSongsKey {"UnlockedPlanetSongs"};
 const std::string kMouseLookKey {"Mouse Look"};
 const std::string kMouseSensitivityKey {"Mouse Sensitivity"};
 
-=======
->>>>>>> coop/harness
 // The Autopause Options keys.
 const std::array<std::pair<std::string_view, bool AutoPauseOptions::*>, 6> kAutoPauseKeys {{
     {"End Of Combat Round", &AutoPauseOptions::endOfCombatRound},
@@ -291,7 +288,6 @@ void FeedbackOptions::save(const std::filesystem::path &path) const {
     configuration.write(path);
 }
 
-<<<<<<< HEAD
 int loadDifficultyLevel(const std::filesystem::path &path, int level) {
     return ConfigurationFile::read(path).number(kGameOptionsSection, kDifficultyLevelKey).value_or(level);
 }
@@ -325,8 +321,6 @@ void MouseOptions::save(const std::filesystem::path &path) const {
     configuration.write(path);
 }
 
-=======
->>>>>>> coop/harness
 AutoPauseOptions AutoPauseOptions::defaults(bool tsl) {
     AutoPauseOptions result;
     result.mineSighted = !tsl;

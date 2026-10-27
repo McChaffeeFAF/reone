@@ -107,15 +107,12 @@ public:
         bool shieldHit {false};
     };
 
-<<<<<<< HEAD
-    /** An item property, as an item's PropertiesList records it. */
-=======
     // UpgradeType of a base property: the template has no UpgradeType field.
     static constexpr uint8_t kNoUpgradeType = 0xff;
     // upgrade.2da rows an item can remember (the Upgrades field is 32 bits).
     static constexpr int kMaxUpgradeRows = 32;
 
->>>>>>> coop/harness
+    /** An item property, as an item's PropertiesList records it. */
     struct PropertyEntry {
         /** The upgrade type of a property in force whatever the item's upgrades. */
         static constexpr uint8_t kNoUpgrade = 0xff;
@@ -129,7 +126,6 @@ public:
         uint8_t paramValue {0};
         uint16_t propertyName {0};
         uint16_t subtype {0};
-<<<<<<< HEAD
         uint8_t upgradeType {kNoUpgrade};
         /** The uses left today of a property used so many times a day; none when not recorded. */
         std::optional<int> usesPerDay;
@@ -142,13 +138,8 @@ public:
         uint32_t usedTime {0};
 
         ItemProperty type() const { return static_cast<ItemProperty>(propertyName); }
-=======
-        // upgrade.2da row whose installation turns this property on, or
-        // kNoUpgradeType for a property that is always on.
-        uint8_t upgradeType {kNoUpgradeType};
 
-        bool isUpgrade() const { return upgradeType != kNoUpgradeType; }
->>>>>>> coop/harness
+        bool isUpgrade() const { return upgradeType != kNoUpgrade; }
     };
 
     Item(
@@ -214,17 +205,12 @@ public:
     bool isIdentified() const { return _identified; }
     bool isEquipped() const { return _equipped; }
     bool isLightsaber() const { return _baseItem >= 8 && _baseItem <= 10; }
-<<<<<<< HEAD
     /** Whether the base item is a ranged weapon (baseitems.2da RangedWeapon). */
     bool isRanged() const { return _rangedWeapon; }
     /** A mine kit: a trap-kit base item carrying a usable Trap property. */
     bool isMineKit() const;
-=======
-    /** A ranged weapon by its base item's rangedweapon column (a creature's bite has weapontype 4 but is not). */
-    bool isRanged() const { return _rangedWeapon; }
     /** Armour drawn as its wearer's body model (baseitems modeltype 1): only that limits Dexterity. */
     bool isBodyModel() const { return _bodyModel; }
->>>>>>> coop/harness
 
     const std::string &baseBodyVariation() const { return _baseBodyVariation; }
     const std::string &itemClass() const { return _itemClass; }
@@ -278,19 +264,9 @@ public:
      */
     int bodyArmorClass() const { return _bodyModel ? _baseDefense : 0; }
     int maxDexterityBonus() const { return _maxDexterityBonus; }
-<<<<<<< HEAD
     /** TSL: the sum of the cost values of the Max Dexterity Bonus properties in force; zero in KotOR. */
     int maxDexterityBonusAdjustment() const;
-=======
     int armorCheckPenalty() const { return _armorCheckPenalty; }
-
-    /** Feats a creature needs, all of them, to equip the item (baseitems reqfeat0..). */
-    const std::vector<FeatType> &requiredFeats() const { return _requiredFeats; }
-    /** baseitems droidorhuman: 0 anyone, 1 non-droids only, 2 droids only. */
-    int droidOrHuman() const { return _droidOrHuman; }
-    /** baseitems denysubrace: bit (1 << subrace) set denies that subrace. */
-    uint32_t denySubraceMask() const { return _denySubraceMask; }
->>>>>>> coop/harness
     ACBonus acBonusType() const { return _acBonusType; }
     std::optional<SpellType> activateSpell() const { return _activateSpell; }
     /**
@@ -375,14 +351,8 @@ public:
     /** Whether the item burns through locked doors, as set when it was worn with a Door Sabering property. */
     bool sabersDoors() const { return _doorSabering; }
 
-    /** Whether a property applies now: a base property, or one whose upgrade is installed. */
-    bool isPropertyActive(const PropertyEntry &property) const {
-        return !property.isUpgrade() || hasUpgrade(property.upgradeType);
-    }
-
     // Upgrades (upgrade.2da rows installed, saved as the Upgrades bit set)
 
-    uint32_t upgrades() const { return _upgrades; }
     bool hasUpgrade(int row) const {
         return row >= 0 && row < kMaxUpgradeRows && (_upgrades & (1u << row)) != 0;
     }
@@ -416,11 +386,6 @@ public:
     void setOwner(uint32_t id) { _ownerId = id; }
     void clearOwner() { _ownerId = script::kObjectInvalid; }
 
-    /** SetItemNonEquippable: the item cannot be equipped (again). An item
-     *  already worn stays on; it only cannot be put back on once removed. */
-    bool isNonEquippable() const { return _nonEquippable; }
-    void setNonEquippable(bool value) { _nonEquippable = value; }
-
 private:
     friend class ModuleSnapshotBuilder;
     // Serializable
@@ -440,11 +405,7 @@ private:
     uint8_t _bodyVariation {0};
     uint8_t _textureVariation {0};
     bool _dropable {false};
-<<<<<<< HEAD
-=======
     bool _infinite {false};
-    uint32_t _upgrades {0};
->>>>>>> coop/harness
     bool _nonEquippable {false};
     // END Serializable
 
@@ -472,13 +433,8 @@ private:
     int _weaponMaterialType {0};
     std::string _armorType;
     WeaponType _weaponType {WeaponType::None};
-<<<<<<< HEAD
     /** The base item is a ranged weapon. */
     bool _rangedWeapon {false};
-=======
-    bool _rangedWeapon {false};
-    bool _bodyModel {false};
->>>>>>> coop/harness
     WeaponWield _weaponWield {WeaponWield::None};
     CreatureSize _weaponSize {CreatureSize::Invalid};
 
@@ -505,9 +461,6 @@ private:
     bool _bodyModel {false};
     int _maxDexterityBonus {-1};
     int _armorCheckPenalty {0};
-    std::vector<FeatType> _requiredFeats;
-    int _droidOrHuman {0};
-    uint32_t _denySubraceMask {0};
     ACBonus _acBonusType {ACBonus::Invalid};
 
     std::optional<SpellType> _activateSpell;

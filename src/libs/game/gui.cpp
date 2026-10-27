@@ -19,10 +19,7 @@
 
 #include "reone/game/game.h"
 #include "reone/gui/control.h"
-<<<<<<< HEAD
-=======
 #include "reone/gui/gui.h"
->>>>>>> coop/harness
 
 namespace reone::game {
 

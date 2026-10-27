@@ -17,7 +17,6 @@
 
 #pragma once
 
-<<<<<<< HEAD
 #include <array>
 #include <functional>
 #include <optional>
@@ -29,11 +28,6 @@
 #include "savedruntime.h"
 #include "types.h"
 
-=======
-#include <optional>
-#include <string>
-
->>>>>>> coop/harness
 namespace reone {
 
 namespace scene {
@@ -53,7 +47,6 @@ struct Spell;
 class Location;
 enum class SpellCastAnimation;
 
-<<<<<<< HEAD
 /** What a committed cast was cast with, as its impact script reads it. */
 struct SpellCastContext {
     /** The spell cast, or -1 for none. */
@@ -245,8 +238,6 @@ void runSpellImpact(Game &game, const Spell &spell, Object &caster,
                     std::optional<SpellCastContext> context = std::nullopt, const std::shared_ptr<Object> &item = nullptr,
                     std::optional<int> levelOverride = std::nullopt);
 
-/** The phases of a cast in time: the conjure, the cast and the catch. */
-=======
 /**
  * The creature clips of a Force power's cast, from its spells.2da conjanim
  * and castanim (eval/spec/v14_programmed_effects.md, section 9). K1's
@@ -272,7 +263,7 @@ std::optional<CastAnimations> forceCastAnimations(const std::string &conjAnim, c
 CastAnimations castActionAnimations(const std::string &conjAnim, const std::string &castAnim,
                                     bool fromItem, bool grenade, bool itemTargeting);
 
->>>>>>> coop/harness
+/** The phases of a cast in time: the conjure, the cast and the catch. */
 class SpellSchedule {
 public:
     explicit SpellSchedule(float conjTime, float castTime, float catchTime = 0.0f) :
@@ -424,21 +415,8 @@ public:
 private:
     std::optional<ItemUsePresentation> _item;
 
-<<<<<<< HEAD
     void updateItem(Creature &user, std::optional<std::reference_wrapper<Creature>> targetCreature,
                     const SpellSchedule &schedule, SpellSchedule::State state);
-=======
-private:
-    State _state {Swing};
-    std::shared_ptr<scene::ModelSceneNode> _projNode;
-    float _time {0.0f};
-    float _swingTime {0.0f};
-    float _throwTime {0.0f};
-    glm::vec3 _throwOrigin {0.0f};
-    glm::vec3 _throwTarget {0.0f};
-    glm::vec3 _throwVelocity {0.0f};
-    glm::vec3 _throwAccel {0.0f};
->>>>>>> coop/harness
 };
 
 } // namespace game

@@ -36,42 +36,6 @@ namespace reone {
 
 namespace game {
 
-<<<<<<< HEAD
-static void parseEffects(const resource::TwoDA &twoDa,
-                         resource::Models &models,
-                         resource::AudioClips &audioClips,
-                         std::map<uint32_t, VisualEffectDesc> &effects) {
-    for (int row = 0; row < twoDa.getRowCount(); ++row) {
-        VisualEffectDesc desc;
-        desc.label = twoDa.getString(row, "label");
-        const auto rootModel = [&](const char *column) {
-            const auto name = twoDa.getString(row, column);
-            return VisualRootModel {!name.empty(), models.get(name)};
-        };
-        desc.rootHugeModel = rootModel("imp_root_h_node");
-        desc.rootLargeModel = rootModel("imp_root_l_node");
-        desc.rootMediumModel = rootModel("imp_root_m_node");
-        desc.impactModel = models.get(twoDa.getString(row, "imp_impact_node"));
-        desc.headModel = models.get(twoDa.getString(row, "imp_headcon_node"));
-        desc.orientationOff = twoDa.getInt(row, "orientationoff", 0) != 0;
-        for (const char *column : {"imp_headcon_node", "imp_impact_node", "imp_root_m_node",
-                                   "imp_root_s_node", "imp_root_l_node", "imp_root_h_node"}) {
-            auto model = twoDa.getString(row, column);
-            if (!model.empty()) {
-                desc.locationModel = models.get(model);
-                break;
-            }
-        }
-        desc.soundImpact = audioClips.get(twoDa.getString(row, "soundimpact"));
-        desc.progFXImpact = twoDa.getInt(row, "progfx_impact", -1);
-        desc.progFXDuration = twoDa.getInt(row, "progfx_duration", -1);
-        desc.progFXCessation = twoDa.getInt(row, "progfx_cessation", -1);
-        desc.fireAndForget = boost::iequals(twoDa.getString(row, "type_fd"), "F");
-        desc.soundDuration = audioClips.get(twoDa.getString(row, "soundduration"));
-        // Visual effects play no cessation sound, so soundcessastion is not read.
-        // Rows are keyed by their label, the visual effect's number.
-        effects.emplace(static_cast<uint32_t>(std::stoul(twoDa.rows()[row].label)), std::move(desc));
-=======
 std::shared_ptr<graphics::Model> VisualEffectDesc::rootModel() const {
     if (impRootMNode) {
         return impRootMNode;
@@ -108,7 +72,6 @@ std::string VisualEffectDesc::beamModelResRef(int progfx) {
     case 620: return "v_drdstun_dur";  // VFX_BEAM_DROID_STUN
     case 621: return "v_fshock_dur";   // VFX_BEAM_SHOCK
     default: return "";
->>>>>>> coop/harness
     }
 }
 
@@ -237,6 +200,27 @@ std::map<uint32_t, VisualEffectDesc> VisualEffects::parse(
         desc.cesImpactNode = model(row, "ces_impact_node");
         desc.cesRootMNode = model(row, "ces_root_m_node");
 
+        // The fields the combat presentation reads (upstream's form of the same row).
+        auto rootModel = [&](const char *column) {
+            return VisualRootModel {!cell(twoDa, row, column).empty(), model(row, column)};
+        };
+        desc.rootHugeModel = rootModel("imp_root_h_node");
+        desc.rootLargeModel = rootModel("imp_root_l_node");
+        desc.rootMediumModel = rootModel("imp_root_m_node");
+        desc.impactModel = desc.impImpactNode;
+        desc.headModel = desc.impHeadConNode;
+        for (const char *column : {"imp_headcon_node", "imp_impact_node", "imp_root_m_node",
+                                   "imp_root_s_node", "imp_root_l_node", "imp_root_h_node"}) {
+            if (!cell(twoDa, row, column).empty()) {
+                desc.locationModel = model(row, column);
+                break;
+            }
+        }
+        desc.progFXImpact = twoDa.getInt(row, "progfx_impact", -1);
+        desc.progFXDuration = twoDa.getInt(row, "progfx_duration", -1);
+        desc.progFXCessation = twoDa.getInt(row, "progfx_cessation", -1);
+        desc.fireAndForget = boost::iequals(typeFd, "F");
+
         // progfx_* (programmed effects): the beams (6xx) are drawn by their
         // model (v13_beams.md), shields, auras, the body crackle and the
         // cloaks (14xx, 1800, 2000s) as an overlay on the target (v14).
@@ -271,6 +255,8 @@ std::map<uint32_t, VisualEffectDesc> VisualEffects::parse(
 
         desc.soundImpact = sound(row, "soundimpact");
         desc.soundDuration = sound(row, "soundduration");
+        // MERGE-NOTE: upstream reads no cessation sound (visual effects play none); we keep
+        // reading it into soundCessation for the K1 presentation, the presenter decides.
         desc.soundCessation = sound(row, "soundcessastion"); // spelt so in the data
 
         desc.shakeType = twoDa.getInt(row, "shaketype", 0);
@@ -319,6 +305,8 @@ void VisualEffects::init() {
         _hitVisuals[slot].melee = hitVisuals->getInt(slot, "visualeffect", 0);
         _hitVisuals[slot].ranged = hitVisuals->getInt(slot, "rangedeffect", 0);
     }
+
+    auto effectsDa = getRequiredTwoDA(_twoDas, "visualeffects");
     _effects = parse(
         *effectsDa,
         // Some rows name models neither game ships (v_speed_dur, the 14xx
@@ -335,16 +323,6 @@ void VisualEffects::init() {
         });
         _effects.insert(hands.begin(), hands.end());
     }
-}
-
-<<<<<<< HEAD
-    auto effectsDa = getRequiredTwoDA(_twoDas, "visualeffects");
-    _effects.clear();
-    parseEffects(*effectsDa, _models, _audioClips, _effects);
-=======
-void VisualEffects::clear() {
-    _effects.clear();
->>>>>>> coop/harness
 }
 
 void VisualEffects::clear() {

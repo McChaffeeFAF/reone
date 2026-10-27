@@ -53,17 +53,11 @@ struct ModuleInfo {
     std::string onActivateItem;
     std::string onAcquireItem;
     std::string onUnacquireItem;
-<<<<<<< HEAD
     std::string onEquipItem;
     std::string onPlayerDeath;
     /** The script run when the player's character enters the module. */
     std::string onClientEnter;
-    /** The hours the day starts and ends at; the hours outside them are night. */
-=======
-    std::string onClientEnter;
     std::string onClientLeave;
-    std::string onHeartbeat;
-    std::string onPlayerDeath;
     std::string onPlayerDying;
     std::string onRespawnButton;
     std::string onPlayerRest;
@@ -75,27 +69,12 @@ struct ModuleInfo {
     int startMonth {1};
     int startDay {1};
     int startHour {0};
->>>>>>> coop/harness
+    /** The hours the day starts and ends at; the hours outside them are night. */
     int dawnHour {0};
     int duskHour {0};
 };
 
 /**
-<<<<<<< HEAD
- * What the last item events told the module scripts. Each event overwrites
- * its own fields; nothing here is saved.
- */
-struct ModuleItemEvents {
-    uint32_t activated {script::kObjectInvalid};
-    uint32_t activator {script::kObjectInvalid};
-    uint32_t activatedTarget {script::kObjectInvalid};
-    glm::vec3 activatedPosition {0.0f};
-    uint32_t acquired {script::kObjectInvalid};
-    uint32_t acquiredFrom {script::kObjectInvalid};
-    uint32_t lost {script::kObjectInvalid};
-    uint32_t lostBy {script::kObjectInvalid};
-    uint32_t equipped {script::kObjectInvalid};
-=======
  * The values the module stored when it last handled each kind of event, as
  * the GetLastPlayerDied / GetModuleItemAcquired / ... routines read them.
  * Each stays until the next event of its kind replaces it.
@@ -110,15 +89,6 @@ struct ModuleEventRecord {
     uint32_t itemLostBy {script::kObjectInvalid};
 };
 
-/** Where the party stands in the defeat flow (every party member dead). */
-enum class PartyDefeatState {
-    None,
-    // Everyone is down; the screen is fading to black.
-    Fading,
-    // The game is over; Game shows the death screen at the next tick.
-    Ended
-};
-
 /**
  * The last item activation, as the module's OnActivateItem script and the
  * GetItemActivated* routines see it. It stays until the next activation.
@@ -129,7 +99,22 @@ struct ItemActivation {
     uint32_t target {script::kObjectInvalid};
     glm::vec3 targetPosition {0.0f};
     float targetFacing {0.0f};
->>>>>>> coop/harness
+};
+
+/**
+ * What the last item events told the module scripts. Each event overwrites
+ * its own fields; nothing here is saved.
+ */
+struct ModuleItemEvents {
+    uint32_t activated {script::kObjectInvalid};
+    uint32_t activator {script::kObjectInvalid};
+    uint32_t activatedTarget {script::kObjectInvalid};
+    glm::vec3 activatedPosition {0.0f};
+    uint32_t acquired {script::kObjectInvalid};
+    uint32_t acquiredFrom {script::kObjectInvalid};
+    uint32_t lost {script::kObjectInvalid};
+    uint32_t lostBy {script::kObjectInvalid};
+    uint32_t equipped {script::kObjectInvalid};
 };
 
 class Door;
@@ -209,14 +194,12 @@ public:
     void runOnClientLeaveScript(const Object &exiting);
 
     /**
-     * One simulation step of the module's own events: the heartbeat, the
-     * queued events in order, and the party's death/recovery/defeat flow.
+     * One simulation step of the module's own queued events, in order.
      */
     void updateEvents(float dt);
 
     size_t pendingModuleEventCount() const { return _moduleEvents.size(); }
     const ModuleEventRecord &eventRecord() const { return _eventRecord; }
-    PartyDefeatState defeatState() const { return _defeat; }
 
     /** Mod_XPScale in tenths (10 is 100 %). */
     int xpScale() const { return _info.xpScale; }
@@ -259,9 +242,10 @@ public:
 
     /**
      * Act on an object as a click on the selected object does: attack, loot,
-     * talk, open or use it with the party leader.
+     * talk, open or use it with the party leader. A click plays the accepted
+     * sound; the default action key does not.
      */
-    void onObjectClick(const std::shared_ptr<Object> &object);
+    void onObjectClick(const std::shared_ptr<Object> &object, bool sound = true);
 
     /**
      * The party leader goes through a transition door: in co-op this starts
@@ -302,11 +286,8 @@ public:
     const ModuleInfo &info() const { return _info; }
     std::shared_ptr<Area> area() const { return _area; }
     Player &player() { return *_player; }
-<<<<<<< HEAD
     bool isPlayerMoving() const { return _player && _player->isMoving(); }
-=======
     bool hasPlayer() const { return _player != nullptr; }
->>>>>>> coop/harness
     bool isSaveGame() const { return _isSaveGame; }
     const std::vector<std::shared_ptr<Creature>> &limboCreatures() const { return _limboCreatures; }
     /**
@@ -351,15 +332,12 @@ private:
     std::string _name;
     std::string _localizedName;
     ModuleInfo _info;
-<<<<<<< HEAD
     ModuleItemEvents _itemEvents;
     uint32_t _lastPlayerDied {script::kObjectInvalid};
     uint32_t _lastEnteredId {script::kObjectInvalid};
-=======
     ReturnOption _returnOption;
     ItemActivation _itemActivation;
     uint32_t _lastItemEquipped {script::kObjectInvalid};
->>>>>>> coop/harness
     std::shared_ptr<Area> _area;
     std::unique_ptr<Player> _player;
     bool _isSaveGame {false};
@@ -411,12 +389,6 @@ private:
      */
     bool _moduleTurn {true};
 
-<<<<<<< HEAD
-    void onCreatureClick(const std::shared_ptr<Creature> &creature, bool sound = true);
-    void onDoorClick(const std::shared_ptr<Door> &door);
-    /** A click plays the accepted sound; the default action key does not. */
-    void onObjectClick(const std::shared_ptr<Object> &object, bool sound = true);
-=======
     struct ModuleEvent {
         enum class Kind {
             PlayerDying,
@@ -433,26 +405,17 @@ private:
 
     std::vector<ModuleEvent> _moduleEvents;
     ModuleEventRecord _eventRecord;
-    float _heartbeatElapsed {0.0f};
-    PartyDefeatState _defeat {PartyDefeatState::None};
-    bool _defeatReported {false};
-    float _defeatElapsed {0.0f};
 
     void dispatchModuleEvent(const ModuleEvent &event);
-    void runHeartbeatScript();
     void runPlayerDyingScript(uint32_t creature);
     void runPlayerDeathScript(uint32_t creature);
     void runRespawnButtonScript(uint32_t presser);
     void runAcquireItemScript(uint32_t item, uint32_t from);
     void runUnacquireItemScript(uint32_t item, uint32_t lostBy);
     void runPlayerRestScript(uint32_t creature);
-    void updatePartyVitality(float dt);
-    bool fightGoingOn(const std::vector<std::shared_ptr<Creature>> &standing) const;
-    bool hasLiveAttack(const Creature &member) const;
 
-    void onCreatureClick(const std::shared_ptr<Creature> &creature);
+    void onCreatureClick(const std::shared_ptr<Creature> &creature, bool sound = true);
     void onDoorClick(const std::shared_ptr<Door> &door);
->>>>>>> coop/harness
     void onPlaceableClick(const std::shared_ptr<Placeable> &placeable);
 
     void getEntryPoint(const std::string &waypoint, glm::vec3 &position, float &facing) const;

@@ -21,11 +21,7 @@
 
 #include "reone/resource/gff.h"
 
-<<<<<<< HEAD
 #include "../object.h"
-=======
-#include <set>
->>>>>>> coop/harness
 
 namespace reone {
 
@@ -33,13 +29,10 @@ namespace game {
 
 class Creature;
 
-<<<<<<< HEAD
 /**
  * A region that spawns a wave of creatures when a creature hostile to its
  * faction is inside it, and may re-arm once the wave has been destroyed.
  */
-=======
->>>>>>> coop/harness
 class Encounter : public Object {
 public:
     /** Runtime state, saved with the encounter. */
@@ -126,6 +119,15 @@ public:
     void updateOccupancy(const std::shared_ptr<Creature> &creature, bool announce);
     /** Forget a creature leaving the world, without running OnExit. */
     void forgetOccupant(uint32_t objectId) { _occupants.erase(objectId); }
+
+    // MERGE-NOTE: upstream's encounter replaces ours wholesale. These alias
+    // names our routines and tests used; drop them once callers use
+    // respawns() and savedRuntimeState() directly.
+    int maxSpawns() const { return _respawns; }
+    void setMaxSpawns(int spawns) { _respawns = spawns; }
+    bool isStarted() const { return _savedRuntimeState.started; }
+    int numberSpawned() const { return _savedRuntimeState.numberSpawned; }
+    bool isOccupant(uint32_t objectId) const { return _occupants.count(objectId) > 0; }
     /**
      * One of the encounter's creatures no longer counts against its wave. The
      * last one exhausts the encounter: it deactivates, may be re-armed later,
@@ -140,60 +142,6 @@ public:
 protected:
     bool canExecuteActions() const override { return _active; }
 
-    /**
-     * Track the creatures inside the encounter's polygon: OnEntered for each
-     * that comes in, OnExit for each that leaves. Active or not (a script on
-     * an inactive encounter's OnEntered is what activates it).
-     */
-    void update(float dt) override;
-
-    /** Whether a point (world x, y) lies inside the encounter's polygon. */
-    bool contains(const glm::vec2 &point) const;
-    bool isOccupant(uint32_t objectId) const;
-    bool isPlayerOnly() const { return _playerOnly; }
-
-    // Spawning (eval/spec/c09_ai_combat.md, "Encounters")
-
-    /** How many times the encounter may spawn (Respawns; -1 for no limit) and how often it has (CurrentSpawns). */
-    int maxSpawns() const { return _respawns; }
-    void setMaxSpawns(int spawns) { _respawns = spawns; }
-    int currentSpawns() const { return _savedRuntimeState.currentSpawns; }
-    void setCurrentSpawns(int spawns) { _savedRuntimeState.currentSpawns = spawns; }
-
-    int difficulty() const { return _difficulty; }
-    void setDifficulty(int difficulty) { _difficulty = difficulty; }
-
-    bool isActive() const { return _active; }
-    /**
-     * SetEncounterActive. Switching on also runs the trigger check at once,
-     * so a qualifying creature already inside spawns the encounter.
-     */
-    void setActive(bool active);
-    bool isStarted() const { return _savedRuntimeState.started; }
-    /** Living creatures this encounter spawned (NumberSpawned). */
-    int numberSpawned() const { return _savedRuntimeState.numberSpawned; }
-    /** Creatures chosen by the trigger but not placed yet. */
-    const std::vector<std::string> &pendingSpawns() const { return _pendingSpawns; }
-    /** Whether the reset timer is running (exhausted, waiting to re-arm). */
-    bool isResetPending() const { return _resetPending; }
-
-    /**
-     * K2 behaviour: free walkable ground for a creature near \p origin. The
-     * point itself, then square rings from 1 m out, growing by \p radius,
-     * up to 20 m. Returns false when nothing is free.
-     */
-    bool findSpawnSpot(const Creature &creature, const glm::vec3 &origin, float radius, glm::vec3 &spot) const;
-
-    /**
-     * A creature this encounter spawned died (died=true) or was removed
-     * alive (died=false). The last death exhausts the encounter: OnExhausted
-     * runs and the encounter switches itself off.
-     */
-    void onSpawnedCreatureGone(bool died);
-
-    /** The creature resrefs a trigger would spawn, drawn with randomInt. */
-    std::vector<std::string> chooseSpawns() const;
-
 private:
     friend class ModuleSnapshotBuilder;
     struct SpawnPoint {
@@ -207,14 +155,11 @@ private:
         std::string _resRef;
         bool _singleSpawn {false};
         int32_t _guaranteedCount {0};
-<<<<<<< HEAD
         /** Choice marks for the first title's wave budget. */
         bool _used {false};
         bool _tried {false};
 
         PendingSpawn pendingSpawn() const { return PendingSpawn {_resRef, _cr}; }
-=======
->>>>>>> coop/harness
     };
 
     static constexpr const char *kLastEnteredReference = "LastEntered";
@@ -245,7 +190,6 @@ private:
     SavedRuntimeState _savedRuntimeState;
     // END Serializable
 
-<<<<<<< HEAD
     std::set<uint32_t> _occupants;
     /** The sequel's spawn points each take an equal share of a wave in turn. */
     int _spawnPointIndex {0};
@@ -253,32 +197,6 @@ private:
     int _spawnsPerPoint {0};
     /** The first title's wave budget, in creature points. */
     float _spawnPool {0.0f};
-=======
-    // Creatures inside the polygon, by object id (ordered, so the scripts
-    // fire in a stable order from run to run).
-    std::set<uint32_t> _occupants;
-
-    // Spawning runtime (not serialized beyond _savedRuntimeState).
-    // The queue of chosen, unplaced creatures is saved (SpawnList); the
-    // spawn-point rotation is not, as in K2.
-    std::vector<std::string> _pendingSpawns;
-    std::vector<float> _pendingSpawnCRs;
-    int _pendingTotal {0};
-    int _spawnPointIndex {0};
-    int _spawnPointCount {0};
-    // Reset timer: runs from LastSpawnDay/LastSpawnTime, which are saved.
-    bool _resetPending {false};
-
-    void runEnteredScript(uint32_t entering);
-    void runExitScript(uint32_t exiting);
-    void runExhaustedScript();
-
-    bool qualifiesAsTrigger(const Creature &creature) const;
-    void checkTrigger(uint32_t entering);
-    void spawnNext();
-    void updateReset(float dt);
-    float spawnCR(const std::string &resRef) const;
->>>>>>> coop/harness
 
     void deserializeAll(
         const resource::Gff &gff,

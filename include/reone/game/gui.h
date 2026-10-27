@@ -43,7 +43,6 @@ protected:
     resource::ResourceServices &_presentationResources;
 
     GameGUI(Game &game, ServicesView &services);
-<<<<<<< HEAD
 
     /**
      * Shows only the controls the panel names: every control of the layout
@@ -55,7 +54,6 @@ protected:
     void showOnlyNamedControls(
         const std::unordered_set<std::string> &controls,
         const std::unordered_set<std::string> &titleControls);
-=======
     GameGUI(Game &game, ServicesView &services, PresentationFamily family);
     GameGUI(Game &game, ServicesView &services, const HudPresentationServices &presentation);
 
@@ -68,7 +66,6 @@ protected:
      * listed in eval/spec/p1_k2menus.md.
      */
     void hideK2OnlyControls(std::initializer_list<const char *> tags);
->>>>>>> coop/harness
 };
 
 } // namespace reone::game
