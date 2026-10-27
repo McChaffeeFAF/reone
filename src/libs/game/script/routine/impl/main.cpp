@@ -137,9 +137,13 @@ static std::shared_ptr<Creature> asCreature(const std::shared_ptr<Object> &objec
 }
 
 // A K2 program (the K2 systems merge, eval/spec/k2_merge.md) runs on K2's
-// routine table inside a K1 game; it is answered by TSL's routine rules.
+// routine table inside a K1 game; with k2_content_in_k1 on it is answered by
+// TSL's routine rules where they read the script's own arguments and
+// constants. Rules about K1's world (party, factions, inventory slots,
+// conversations, tutorial, credits) stay K1's. Off: upstream (TSL only).
 static bool usesTslRules(const RoutineContext &ctx) {
-    return ctx.game.isTSL() || (ctx.execution.routines && ctx.execution.routines != &ctx.game.routines());
+    return ctx.game.isTSL() ||
+           (ctx.game.k2ContentInK1() && ctx.execution.routines && ctx.execution.routines != &ctx.game.routines());
 }
 
 // Game time. The day has 24 hours of Mod_MinPerHour real minutes each:
@@ -1071,7 +1075,7 @@ static Variable acos(const std::vector<Variable> &args, const RoutineContext &ct
     if (!(std::fabs(fValue) <= 1.0f)) {
         return Variable::ofFloat(0.0f);
     }
-    return Variable::ofFloat(radiansToDegrees(ctx.game.isTSL() ? static_cast<float>(std::acos(static_cast<double>(fValue))) : std::acos(fValue)));
+    return Variable::ofFloat(radiansToDegrees(usesTslRules(ctx) ? static_cast<float>(std::acos(static_cast<double>(fValue))) : std::acos(fValue)));
 }
 
 static Variable asin(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1084,7 +1088,7 @@ static Variable asin(const std::vector<Variable> &args, const RoutineContext &ct
     if (!(std::fabs(fValue) <= 1.0f)) {
         return Variable::ofFloat(0.0f);
     }
-    return Variable::ofFloat(radiansToDegrees(ctx.game.isTSL() ? static_cast<float>(std::asin(static_cast<double>(fValue))) : std::asin(fValue)));
+    return Variable::ofFloat(radiansToDegrees(usesTslRules(ctx) ? static_cast<float>(std::asin(static_cast<double>(fValue))) : std::asin(fValue)));
 }
 
 static Variable atan(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1094,7 +1098,7 @@ static Variable atan(const std::vector<Variable> &args, const RoutineContext &ct
     // Transform
 
     // Execute
-    return Variable::ofFloat(radiansToDegrees(ctx.game.isTSL() ? static_cast<float>(std::atan(static_cast<double>(fValue))) : std::atan(fValue)));
+    return Variable::ofFloat(radiansToDegrees(usesTslRules(ctx) ? static_cast<float>(std::atan(static_cast<double>(fValue))) : std::atan(fValue)));
 }
 
 static Variable log(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1107,7 +1111,7 @@ static Variable log(const std::vector<Variable> &args, const RoutineContext &ctx
     if (!(fValue > 0.0f)) {
         return Variable::ofFloat(0.0f);
     }
-    return Variable::ofFloat(ctx.game.isTSL() ? static_cast<float>(std::log(static_cast<double>(fValue))) : std::log(fValue));
+    return Variable::ofFloat(usesTslRules(ctx) ? static_cast<float>(std::log(static_cast<double>(fValue))) : std::log(fValue));
 }
 
 static Variable pow(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2311,7 +2315,7 @@ static Variable ResistForce(const std::vector<Variable> &args, const RoutineCont
     }
     const int resistance = target->forceResistance().value();
     int roll = 0;
-    const int result = resolveForceResistance(spell->userType, ctx.game.isTSL(), resistance, level, [&roll] {
+    const int result = resolveForceResistance(spell->userType, usesTslRules(ctx), resistance, level, [&roll] {
         roll = randomInt(1, 20);
         return roll;
     });
@@ -2327,7 +2331,7 @@ static Variable GetEffectType(const std::vector<Variable> &args, const RoutineCo
     if (effect->type() == EffectType::LinkEffects) {
         return Variable::ofInt(0);
     }
-    return Variable::ofInt(effect->saveFacingInstance().scriptEffectType(ctx.game.isTSL()));
+    return Variable::ofInt(effect->saveFacingInstance().scriptEffectType(usesTslRules(ctx)));
 }
 
 static Variable GetFactionEqual(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2750,7 +2754,7 @@ static Variable AdjustAlignment(const std::vector<Variable> &args, const Routine
     auto bDontModifyNPCs = getIntOrElse(args, 3, 0);
 
     // Transform
-    const bool dontModifyNPCs = ctx.game.isTSL() && bDontModifyNPCs != 0;
+    const bool dontModifyNPCs = usesTslRules(ctx) && bDontModifyNPCs != 0;
 
     // Execute
     if (!creature) {
@@ -3502,7 +3506,7 @@ static Variable GetIsImmune(const std::vector<Variable> &args, const RoutineCont
     const auto *creature = object ? dyn_cast<Creature>(object.get()) : nullptr;
     // Only creatures have immunities, and only the types from 1 up name one.
     const bool immune = creature && immunityType > 0 &&
-                        immunityType < immunityTypeCount(ctx.game.isTSL()) &&
+                        immunityType < immunityTypeCount(usesTslRules(ctx)) &&
                         creature->hasEffectImmunity(static_cast<ImmunityType>(immunityType), Creature::asCreature(versus));
     return Variable::ofInt(static_cast<int>(immune));
 }
@@ -3705,9 +3709,9 @@ static Variable GetReflexAdjustedDamage(const std::vector<Variable> &args, const
         return Variable::ofInt(damage);
     }
     // Evasion is a K2 feat row past K1's feats: a K1 creature has it only
-    // through the K2 merge, so it is not gated on TSL (eval/spec/k2_merge.md).
-    // MERGE-NOTE: upstream's rule replaces our k2feats::reflexAdjustedDamage.
-    damage = creature->hasEffectiveFeat(FeatType::Evasion) ? 0 : damage / 2;
+    // through the K2 merge (eval/spec/k2_merge.md), so it follows K2's rules
+    // wherever they govern K2 content (k2_content_in_k1).
+    damage = ctx.game.k2Rules() && creature->hasEffectiveFeat(FeatType::Evasion) ? 0 : damage / 2;
     auto visual = ctx.game.newEffect<VisualEffect>(kReflexSaveVisualEffect, false, ctx.services);
     visual->setSaveFacingCreator(versus);
     creature->applyEffect(std::move(visual), DurationType::Instant);
@@ -4206,7 +4210,7 @@ static Variable GetDamageDealtByType(const std::vector<Variable> &args, const Ro
     auto object = getCaller(ctx);
 
     // Execute
-    if (nDamageType <= 0 || nDamageType >= (ctx.game.isTSL() ? kDamageDealtTypeBoundTSL : kDamageDealtTypeBoundK1)) {
+    if (nDamageType <= 0 || nDamageType >= (usesTslRules(ctx) ? kDamageDealtTypeBoundTSL : kDamageDealtTypeBoundK1)) {
         return Variable::ofInt(0);
     }
     switch (object->type()) {
@@ -5746,7 +5750,7 @@ static Variable GetGameDifficulty(const std::vector<Variable> &args, const Routi
     // Execute
     // TSL scripts read the difficulty chosen in the gameplay options; KotOR
     // scripts always read the normal difficulty.
-    return Variable::ofInt(ctx.game.isTSL()
+    return Variable::ofInt(usesTslRules(ctx)
                                ? ctx.game.options().game.clientDifficulty
                                : static_cast<int>(GameDifficulty::Normal));
 }

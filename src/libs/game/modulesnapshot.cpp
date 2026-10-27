@@ -1235,7 +1235,7 @@ void ModuleSnapshotBuilder::writeCreatureState(Gff &record, const Creature &crea
         } else {
             removeSaveField(record, "PCLevelAtSpawn");
         }
-    } else if (creature._currentForm != CombatForm::None) {
+    } else if (_game.k2ContentInK1() && creature._currentForm != CombatForm::None) {
         // K2 systems merge: the active Force form in K1, as K2 saves name it.
         put(record, Gff::Field::newDword("CurrentForm", static_cast<uint32_t>(creature._currentForm)));
     }

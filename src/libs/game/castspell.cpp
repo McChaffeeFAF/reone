@@ -876,7 +876,7 @@ std::optional<SpellSelection> scriptCastingSource(const Creature &caster, const 
     const auto &classes = caster.attributes().classLevels();
     for (size_t index = 0; index < classes.size(); ++index) {
         const ClassType clazz = classes[index].first->type();
-        if (!isForceUsingClass(clazz, caster.game().isTSL()) || !caster.hasSpellUsesLeft(spell, index)) {
+        if (!isForceUsingClass(clazz, caster.game().k2Rules()) || !caster.hasSpellUsesLeft(spell, index)) {
             continue;
         }
         // A class level of 255 means the class cannot cast the spell.

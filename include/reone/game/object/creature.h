@@ -1910,6 +1910,10 @@ public:
         std::optional<std::reference_wrapper<const Object>> versus = std::nullopt) const;
     /** The saving throw \p save as the character sheet shows it. */
     int getSavingThrow(SavingThrow save) const;
+    /** K2 content in K1: the Grey feat's save and, against a Force power, the forms' (0 otherwise). */
+    int k2ContentSaveBonus(std::optional<std::reference_wrapper<const Object>> versus) const;
+    /** The creature owns the K2 merge's Grey feat. */
+    bool hasGreyFeat() const;
     /** Add \p delta to the creature's own bonus to \p save. */
     void modifySavingThrowBonus(SavingThrow save, int delta);
     /**

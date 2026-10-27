@@ -395,7 +395,7 @@ void CharacterGeneration::declinePrestigeClass() {
 }
 
 void CharacterGeneration::grantDueForms(CreatureAttributes &attributes, int goodEvil) const {
-    if (!_services.resource.k2Merge) {
+    if (!_game.k2ContentInK1()) { // the merge mounted and k2_content_in_k1 on
         return;
     }
     ClassType line = ClassType::Invalid;

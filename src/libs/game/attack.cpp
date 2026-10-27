@@ -263,8 +263,9 @@ static AttackResolution computeAttack(
 
     // Critical threat. K2 applies Soresu/Ataru to the final threshold,
     // after weapon threat, Keen, and special-attack threat have been combined.
+    // The forms are K2 content: K2's rules wherever they govern it (k2_content_in_k1).
     resolution.criticalThreatThreshold = getCriticalThreatThreshold(
-        attacker.game().isTSL(),
+        attacker.game().k2Rules(),
         rightHandLightsaber,
         attacker.currentForm(),
         21 - criticalThreat);
@@ -275,7 +276,7 @@ static AttackResolution computeAttack(
         // the original attack roll or the stored d20 result.
         resolution.criticalConfirmationRoll = randomInt(1, 20);
         resolution.criticalConfirmationBonus = getCriticalConfirmationBonus(
-            attacker.game().isTSL(),
+            attacker.game().k2Rules(),
             rightHandLightsaber,
             attacker.currentForm());
         if ((resolution.criticalConfirmationRoll +
@@ -328,7 +329,7 @@ static int getResolvedCriticalMultiplier(
     return baseMultiplier +
            getPowerAttackCriticalMultiplierBonus(tsl, feat) +
            getCriticalMultiplierBonus(
-               tsl,
+               attacker.game().k2Rules(),
                rightHandLightsaber,
                attacker.currentForm());
 }
@@ -611,7 +612,7 @@ bool AttackBuffer::addPhysicalAttacks(Creature &attacker, Object &target,
     }
 
     const auto main = attacker.getEquippedItem(InventorySlots::rightWeapon);
-    if (grantsJuyoExtraOnHandAttack(tsl, main && main->isLightsaber(), attacker.currentForm())) {
+    if (grantsJuyoExtraOnHandAttack(attacker.game().k2Rules(), main && main->isLightsaber(), attacker.currentForm())) {
         ++mainHandAttacks;
     }
 

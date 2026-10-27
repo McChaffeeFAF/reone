@@ -421,6 +421,30 @@ inline ResistanceFeatReduction getResistanceFeatReduction(
     return result;
 }
 
+/**
+ * The resistance feats of a K1 creature with K2 content in K1 (the K2 merge,
+ * k2_content_in_k1): K1's flat Improved Toughness and Wookiee Endurance stay;
+ * the K2 rows past K1's feats add K2's terms. Ignore Pain / Inner Strength
+ * take their percentage first; Wookiee Toughness II (224) or III (225)
+ * replaces the endurance term with K2's reduction of what is left.
+ */
+inline ResistanceFeatReduction getK1ResistanceWithK2Feats(
+    int damage, int percentageRank, bool improvedToughness,
+    bool endurance95, bool endurance224, bool endurance225) {
+    auto result = getResistanceFeatReduction(false, damage, 0, improvedToughness, endurance95, false, false);
+    float percent = percentageRank >= 3 ? 0.15f : percentageRank == 2 ? 0.10f
+                                              : percentageRank == 1   ? 0.05f
+                                                                      : 0.0f;
+    result.percentage = static_cast<int>(static_cast<float>(damage) * percent);
+    int remaining = std::max(0, damage - result.percentage - result.improvedToughness);
+    if (endurance225) {
+        result.endurance = getEnduranceDamageReduction(remaining, 8, 10);
+    } else if (endurance224) {
+        result.endurance = getEnduranceDamageReduction(remaining, 5, 5);
+    }
+    return result;
+}
+
 /** The cap of the attack bonus of effects: 20 in K1, 60 in TSL. */
 constexpr int getAttackEffectModifierCap(bool tsl) {
     return tsl ? 60 : 20;

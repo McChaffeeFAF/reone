@@ -600,7 +600,7 @@ void ActionBar::update(float dt) {
             slot.actions = leader->powerMenuActions(std::nullopt, false);
             // K2 merge: K1's bar has no forms slot, so the forms a K1 leader
             // knows follow its powers (eval/spec/k2_merge.md).
-            if (!_game.isTSL() && _services.resource.k2Merge) {
+            if (_game.k2ContentInK1()) {
                 for (auto &form : leader->formMenuActions()) {
                     slot.actions.push_back(std::move(form));
                 }
