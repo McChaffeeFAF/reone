@@ -669,7 +669,7 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
         auto bought = _game.newItemClone(*item);
         bought->setStackSize(1);
         bought->setInfinite(false);
-        bought->setOwner(0);
+        bought->clearOwner(); // MERGE-NOTE(tests): upstream marks an item held by any owner id but kObjectInvalid
         inventoryOwner->addItem(bought);
         if (!item->isInfinite()) {
             bool last = false;
@@ -692,7 +692,7 @@ CommandReject CoopSession::hostStoreCommand(HostClient &client, const Command &c
         auto sold = _game.newItemClone(*item);
         sold->setStackSize(1);
         sold->setInfinite(false);
-        sold->setOwner(0);
+        sold->clearOwner(); // MERGE-NOTE(tests): upstream marks an item held by any owner id but kObjectInvalid
         store->addItem(sold);
         bool last = false;
         inventoryOwner->removeItem(item, last);
