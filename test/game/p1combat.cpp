@@ -22,6 +22,7 @@
 
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
+#include "../fixtures/scene.h"
 
 #include "reone/game/action/attackobject.h"
 #include "reone/game/attack.h"
@@ -66,7 +67,7 @@ std::unique_ptr<Reputes> makeReputes(TestEngine &engine) {
 // Item 7: Trask's template is faction Neutral. The Sith (Hostile_1) regard
 // Neutral as 50, so neither side attacked the other, and with Trask leading
 // the Sith looked friendly. A party member counts as the player faction.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: reputes->getIsEnemy(*sith, *trask)
+// MERGE-NOTE(tests): still off, single-player reputation rule: upstream's repute table makes a Neutral member hostile to Hostile_1 already
 #if 0
 TEST(P1Combat, PartyMemberUsesPlayerFactionForReputation) {
     TestEngine &engine = testEngine();
@@ -123,14 +124,22 @@ TEST(P1Combat, NoDamageWeaponHasNoBaseFloor) {
 // Item 11: a round dropped before it finished (a leader switch clears every
 // member's queue) left both sides in combat mode for good, with nothing to
 // end it. It now releases its participants as a finished round does.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
+// MERGE-NOTE(tests): still off, single-player combat rule: upstream's round outlives a cleared queue (its own round model)
 #if 0
 TEST(P1Combat, CancelledRoundLetsParticipantsLeaveCombat) {
     TestEngine &engine = testEngine();
     StubConsole console;
     Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    // Upstream runs scripts and keeps creatures in an area.
+    static NiceMock<scene::MockSceneGraph> sceneGraph; // outlives the test: the engine is shared
+    ON_CALL(engine.sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(sceneGraph));
+    game.initLocalServices();
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
     auto attacker = game.newCreature();
+    area->add(attacker);
     auto target = game.newCreature();
+    area->add(target);
     auto action = game.newAction<AttackObjectAction>(target);
     attacker->addAction(action);
     game.combat().addAction(action, *attacker);
@@ -149,14 +158,20 @@ TEST(P1Combat, CancelledRoundLetsParticipantsLeaveCombat) {
 #endif
 
 // Item 11: Cancel Combat clears the queue and leaves combat mode at once.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
-#if 0
 TEST(P1Combat, CancelCombatLeavesCombatNow) {
     TestEngine &engine = testEngine();
     StubConsole console;
     Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    // Upstream runs scripts and keeps creatures in an area.
+    static NiceMock<scene::MockSceneGraph> sceneGraph; // outlives the test: the engine is shared
+    ON_CALL(engine.sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(sceneGraph));
+    game.initLocalServices();
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
     auto attacker = game.newCreature();
+    area->add(attacker);
     auto target = game.newCreature();
+    area->add(target);
     auto action = game.newAction<AttackObjectAction>(target);
     attacker->addAction(action);
     game.combat().addAction(action, *attacker);
@@ -167,19 +182,24 @@ TEST(P1Combat, CancelCombatLeavesCombatNow) {
     EXPECT_TRUE(attacker->actions().empty());
     EXPECT_FALSE(attacker->getAttackTarget());
 }
-#endif
 
 // Item 10: auto-combat is per character and off by default. A leader without
 // it drops a pending hand-over (the player is in charge); with it, the
 // hand-over stays until the queue is empty.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
-#if 0
 TEST(P1Combat, AutoCombatIsPerCharacterAndGatesTheLeaderHandover) {
     TestEngine &engine = testEngine();
     StubConsole console;
     Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    // Upstream runs scripts and keeps creatures in an area.
+    static NiceMock<scene::MockSceneGraph> sceneGraph; // outlives the test: the engine is shared
+    ON_CALL(engine.sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(sceneGraph));
+    game.initLocalServices();
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
     auto pc = game.newCreature();
+    area->add(pc);
     auto other = game.newCreature();
+    area->add(other);
     game.party().addMember(kNpcPlayer, pc);
     ASSERT_EQ(pc, game.party().getLeader());
     EXPECT_FALSE(pc->autoCombat());
@@ -199,4 +219,3 @@ TEST(P1Combat, AutoCombatIsPerCharacterAndGatesTheLeaderHandover) {
     pc->update(0.1f);
     EXPECT_FALSE(pc->isCombatHandoverPending());
 }
-#endif

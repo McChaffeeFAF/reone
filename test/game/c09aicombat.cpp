@@ -196,6 +196,9 @@ protected:
 
     std::shared_ptr<Creature> addPlayer(glm::vec3 position) {
         auto creature = addCreature("player", position, Faction::Player);
+        // Upstream creatures start as player characters, whose maximum is their level history: these fixtures
+        // give NPC records (IsPC 0), so the base hit points count.
+        creature->setPC(false);
         creature->setMaxHitPoints(10); // MERGE-NOTE(buildfix): upstream derives the maximum from the base
         creature->setCurrentHitPoints(10);
         _game->party().addMember(kNpcPlayer, creature);
