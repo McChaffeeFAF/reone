@@ -169,7 +169,8 @@ net::CommandReject validateCoopCommand(
     }
     auto &area = *module->area();
     auto actor = game.getObjectById<Creature>(controlledId);
-    if (!actor || !actor->isRuntimeLive() || actor->isDead() || !inArea(area, *actor) ||
+    // Upstream never marks a party member dead: a downed one is temporarily dead.
+    if (!actor || !actor->isRuntimeLive() || actor->isDead() || actor->isTemporarilyDead() || !inArea(area, *actor) ||
         !(standIn || game.party().isMember(*actor))) {
         return CommandReject::ActorUnavailable;
     }
