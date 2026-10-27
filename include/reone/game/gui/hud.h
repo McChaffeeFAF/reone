@@ -400,6 +400,7 @@ private:
     // K1 HUD parity (k1hud_parity.md): weapon-set swap, set indicator and the
     // K1-art auto-combat toggle. Built on the K1 layout only.
     std::unique_ptr<K1HUDControls> _k1Controls;
+    bool _k1StealthAdded {false}; // TB_STEALTH is ours (addK1StealthToggle), not the layout's
     void addAutoCombatButton();
     void refreshAutoCombatButton(bool visible);
     /** Show the leader's queued orders and pending round entries in the action queue; a co-op client shows the host's replicated queue. */
