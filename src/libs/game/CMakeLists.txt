@@ -374,6 +374,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/options.h
     ${GAME_INCLUDE_DIR}/keymap.h
     ${GAME_INCLUDE_DIR}/padinput.h
+    ${GAME_INCLUDE_DIR}/contenttoggles.h
     ${GAME_INCLUDE_DIR}/usersettings.h
     ${GAME_INCLUDE_DIR}/presentationpointer.h
     ${GAME_INCLUDE_DIR}/party.h
@@ -466,6 +467,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gamekeys.cpp
     ${GAME_SOURCE_DIR}/keymap.cpp
     ${GAME_SOURCE_DIR}/padinput.cpp
+    ${GAME_SOURCE_DIR}/contenttoggles.cpp
     ${GAME_SOURCE_DIR}/usersettings.cpp
     ${GAME_SOURCE_DIR}/di/module.cpp
     ${GAME_SOURCE_DIR}/effect/creaturestate.cpp

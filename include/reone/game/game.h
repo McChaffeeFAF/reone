@@ -47,6 +47,7 @@
 #include "combat.h"
 #include "stringtokens.h"
 #include "console.h"
+#include "contenttoggles.h"
 #include "di/services.h"
 #include "effect.h"
 #include "event.h"
@@ -481,6 +482,22 @@ public:
     std::string dumpObjectJson(const Object &object, bool withLocals) const;
     bool isTSL() const { return _gameId == resource::GameID::TSL; }
     resource::GameID gameId() const { return _gameId; }
+
+    /**
+     * Our content toggles (contenttoggles.h, eval/spec/content_toggles.md) as
+     * this module load read them: the settings, or in a co-op guest the host's.
+     */
+    const ContentToggles &contentToggles() const { return _contentToggles; }
+    /** Read the toggles again (each module load); a co-op guest takes the host's. */
+    void refreshContentToggles();
+    /** Whether the K2 systems merge is mounted (a K1 session with a K2 install). */
+    bool k2Merged() const;
+    /** K2 content in K1 is on: K1, the merge mounted, k2_content_in_k1. */
+    bool k2ContentInK1() const { return k2ContentInK1Applies(isTSL(), k2Merged(), _contentToggles); }
+    /** K2's rules govern K2 content (feats, forms, K2 powers): TSL, or k2ContentInK1(). */
+    bool k2Rules() const { return isTSL() || k2ContentInK1(); }
+    /** The quick-bar keys 1-7 and the weapon-switch key act: in TSL, or in K1 with k1_hud_parity. */
+    bool k1HudParityKeys() const { return isTSL() || _contentToggles.k1HudParity; }
 
     /**
      * The ID the HUD family presents as: the --hud profile, or the running
@@ -2443,6 +2460,9 @@ private:
 
     StoreSession _storeSession {*this};
     UserSettings _userSettings;
+    ContentToggles _contentToggles;
+    bool _contentTogglesRead {false};
+    bool _k2UiArtAtStartup {true}; // the presentation follows the toggle as first read
     Keymap _keymap;
     PadBindings _padBindings;
     PadInput _padInput {_padBindings};

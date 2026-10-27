@@ -186,6 +186,8 @@ public:
     CoopLootLedger &lootLedger() { return _lootLedger; }
     const CoopLootLedger &lootLedger() const { return _lootLedger; }
     bool isClient() const { return _config.role == CoopRole::Client; }
+    /** Client: the content toggles the host's last ModuleInfo carried (game::ContentToggles bits), if any. */
+    std::optional<uint8_t> hostContentToggleBits() const { return _module.contentToggles; }
 
     // Game hooks
 

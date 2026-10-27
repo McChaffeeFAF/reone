@@ -852,6 +852,8 @@ void CoopSession::hostSendModuleInfo(HostClient &client) {
         message.player.name = player->name().substr(0, kMaxStringBytes);
         message.player.portrait = player->portraitId();
     }
+    // Guests play by the host's content toggles (content_toggles.md).
+    message.contentToggles = _game.contentToggles().toBits();
     send(client.connection, encode(message));
     client.moduleGeneration = _generation;
     // A new module visit starts from nothing: the first snapshot is full.

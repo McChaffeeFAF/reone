@@ -77,6 +77,7 @@ void Game::loadUserSettings() {
         _userSettings.load(_options.game.configurationPath.parent_path() / UserSettings::kFilename);
     }
     applyUserSettings(false);
+    refreshContentToggles();
     // What the player's settings (or the built-in defaults) put in force at
     // startup, in the log: the same values the options screens show.
     info(str(boost::format("Settings: smart companions %d, bloom %d, ambient occlusion %d, anti-aliasing %d, volumes music %d voice %d sound %d movie %d") %
@@ -280,6 +281,9 @@ bool Game::dispatchKeyAction(KeyAction action) {
     case KeyAction::TargetLeftAct:
     case KeyAction::TargetMiddleAct:
     case KeyAction::TargetRightAct:
+        if (!k1HudParityKeys()) {
+            return false;
+        }
         if (_hud) {
             _hud->activateTargetAction(static_cast<int>(action) - static_cast<int>(KeyAction::TargetLeftAct));
         }
@@ -288,6 +292,9 @@ bool Game::dispatchKeyAction(KeyAction action) {
     case KeyAction::PersonalMedicalAct:
     case KeyAction::PersonalOtherAct:
     case KeyAction::PersonalMinesAct:
+        if (!k1HudParityKeys()) {
+            return false;
+        }
         if (_hud) {
             _hud->activatePersonalAction(static_cast<int>(action) - static_cast<int>(KeyAction::PersonalPowerAct));
         }
@@ -308,6 +315,9 @@ bool Game::dispatchKeyAction(KeyAction action) {
         return true;
     case KeyAction::SwitchWeapons:
         // As the HUD's swap button (both layouts).
+        if (!k1HudParityKeys()) {
+            return false;
+        }
         if (leader) {
             requestWeaponSwitch(*this, *leader);
         }
