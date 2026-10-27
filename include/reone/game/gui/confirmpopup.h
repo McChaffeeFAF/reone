@@ -34,8 +34,8 @@ namespace game {
 
 /**
  * Centered in-game message popup based on the game's confirmation dialog,
- * dismissed with the OK button. An optional icon is shown above the message
- * text.
+ * dismissed with the OK button. An optional icon is shown left of the
+ * message text.
  */
 /**
  * Height of a popup panel (authored units) that holds a stack of buttons whose
@@ -53,6 +53,9 @@ public:
         _resRef = guiResRef("confirm");
     }
 
+    // MERGE-NOTE: our popup (stacked choices for the co-op flows, message
+    // growth) is kept; upstream's API is added on it. Upstream's sizing of
+    // OK to its label is not ported.
     void show(const std::string &message, std::shared_ptr<graphics::Texture> icon = nullptr,
               std::function<void()> onConfirm = {});
     void showConfirm(
@@ -62,7 +65,7 @@ public:
     void hide();
     /** Close as its key would: cancelled when it offers Cancel, otherwise confirmed. */
     void close();
-    /** Relabel OK until the next show; the box is laid out again for the new label. */
+    /** Relabel OK until the next show. */
     void setConfirmText(const std::string &text);
 
     /**
@@ -92,9 +95,6 @@ private:
     bool _visible {false};
     std::function<void()> _onConfirm;
     std::function<void()> _onCancel;
-<<<<<<< HEAD
-    std::string _defaultConfirmText;
-=======
     std::function<void()> _onThird;
     std::function<void()> _onFourth;
     std::shared_ptr<gui::Button> _thirdButton;
@@ -105,21 +105,11 @@ private:
     gui::Control::Extent _trimmedRootExtent;
     gui::Control::Extent _choicesRootExtent;
     gui::Control::Extent _twoChoicesRootExtent;
->>>>>>> coop/harness
 
     std::shared_ptr<gui::Control> _icon;
-    /** The message shown, its tokens resolved. */
-    std::string _message;
-    /** Whether an icon is shown above the message. */
-    bool _hasIcon {false};
-
-    // The box as loaded; every message is laid out again from it.
-    gui::Control::Extent _rootExtent;
-    gui::Control::Extent _listExtent;
     gui::Control::Extent _messageExtent;
-    gui::Control::Extent _okExtent;
-    gui::Control::Extent _cancelExtent;
-    gui::Control::Extent _scrollBarExtent;
+    int _iconSize {0};
+    int _iconPadding {0};
 
     // Authored extents of what moves when a long message needs more room
     // (the panel is sized for about two lines), and the growth applied now.
@@ -137,33 +127,6 @@ private:
     void preload(gui::IGUI &gui) override;
     void onGUILoaded() override;
     void createThirdButton(int bottomInset);
-
-    /**
-     * Shows a message, with OK and, when asked for, Cancel.
-     *
-     * @param message the message; its tokens are resolved
-     * @param icon the icon shown above the message, if any
-     * @param allowCancel whether Cancel is offered
-     */
-    void open(const std::string &message, std::shared_ptr<graphics::Texture> icon, bool allowCancel);
-
-    /**
-     * Lays the message out from the box as loaded. An icon makes the box
-     * taller and the box loses the Cancel row when Cancel is not offered. The
-     * buttons are sized to their labels and the box widened to hold them. A
-     * message that does not fit grows the box, wider and taller, up to a
-     * limit; only a message that still does not fit then shows the scroll
-     * bar, its text wrapped clear of it. The icon, OK and Cancel are then
-     * stacked, centred, from the top and below the message.
-     */
-    void layoutMessage();
-
-    /**
-     * The width a message box button takes for its label: a minimum width
-     * grown in steps until the label fits on one line inside the border, plus
-     * the border on both sides.
-     */
-    int buttonWidth(const gui::Button &button) const;
 
     void bindControls() {
         _controls.BTN_CANCEL = findControl<gui::Button>("BTN_CANCEL");

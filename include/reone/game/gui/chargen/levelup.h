@@ -53,17 +53,14 @@ public:
 
     void setStep(int step);
 
-<<<<<<< HEAD
     /** Whether the coming level offers a choice of feats. */
     bool hasFeatChoices() const;
     /** Whether the coming level offers a choice of powers. */
     bool hasPowerChoices() const;
-=======
     int step() const { return _step; }
     bool hasAttributes() const { return _hasAttributes; }
     bool hasFeats() const { return _hasFeats; }
     bool hasPowers() const { return _hasPowers; }
->>>>>>> coop/harness
 
 private:
     struct Controls {

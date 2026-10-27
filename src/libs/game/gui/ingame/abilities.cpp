@@ -17,16 +17,13 @@
 
 #include "reone/game/gui/ingame/abilities.h"
 
-<<<<<<< HEAD
 #include "reone/game/d20/skill.h"
 #include "reone/game/d20/skills.h"
-=======
 #include "reone/game/d20/feat.h"
 #include "reone/game/d20/feats.h"
 #include "reone/game/d20/forcepowers.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/d20/spells.h"
->>>>>>> coop/harness
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"

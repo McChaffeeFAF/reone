@@ -17,12 +17,9 @@
 
 #include "reone/game/gui/ingame/character.h"
 
-<<<<<<< HEAD
 #include <optional>
 
-=======
 #include "reone/game/coopsession.h"
->>>>>>> coop/harness
 #include "reone/game/d20/classes.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
@@ -155,13 +152,15 @@ void CharacterMenu::onGUILoaded() {
         }
 
         _controls.LBL_MORE->setVisible(false);
-<<<<<<< HEAD
+        // KotOR's Scripts button opens the party AI script selection;
+        // co-op: the party AI runs on the host, so a client's does nothing.
         _controls.BTN_SCRIPTS->setOnClick([this]() {
+            if (auto *coop = _game.coop(); coop && coop->isClient()) {
+                return;
+            }
             openScriptSelectPanel();
         });
         loadScriptSelectPanel();
-=======
-        _scripts = _controls.BTN_SCRIPTS;
     } else if (_controls.BTN_EXIT) {
         // character_p has no Scripts button: one in BTN_EXIT's K2 style, on
         // the footer row right of it (as equip_p's Equip sits).
@@ -175,7 +174,6 @@ void CharacterMenu::onGUILoaded() {
         _gui->addControlToFront(button, IGUI::ControlCoordinates::Authored);
         enableK2ButtonBodyFill(button);
         _scripts = std::move(button);
->>>>>>> coop/harness
     }
     if (_scripts) {
         _scripts->setDisabled(false);

@@ -101,16 +101,7 @@ void CharGenAbilities::onGUILoaded() {
     _controls.CHA_POINTS_BTN->setDisabled(true);
 
     _controls.BTN_ACCEPT->setOnClick([this]() {
-<<<<<<< HEAD
-        if (_points > 0)
-            return;
-        _charGen.acceptAbilities();
-        updateCharacter();
-        _charGen.goToNextStep();
-        _charGen.openSteps();
-=======
         accept();
->>>>>>> coop/harness
     });
     _controls.BTN_BACK->setOnClick([this]() {
         _charGen.openSteps();
@@ -181,6 +172,7 @@ bool CharGenAbilities::accept() {
     if (_points > 0) {
         return false;
     }
+    _charGen.acceptAbilities();
     updateCharacter();
     _charGen.goToNextStep();
     _charGen.openSteps();

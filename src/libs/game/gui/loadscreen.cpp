@@ -64,7 +64,6 @@ void LoadingScreen::onGUILoaded() {
     _loadScreens = getRequiredTwoDA(_services.resource.twoDas, "loadscreens");
 }
 
-<<<<<<< HEAD
 void LoadingScreen::setModuleImage(const std::string &moduleName) {
     static constexpr char kImageColumn[] = "bmpresref";
     static constexpr char kDefaultRow[] = "default";
@@ -79,17 +78,13 @@ void LoadingScreen::setModuleImage(const std::string &moduleName) {
     } else {
         image = _loadScreens->getString(_loadScreens->indexByLabel(kDefaultRow), kImageColumn);
     }
-    _gui->rootControl().setBorderFill(image);
-=======
-void LoadingScreen::setImage(const std::string &resRef) {
     // The load image is the module's own art: K1 content in a K1 session,
     // whatever layout frames it.
-    _gui->rootControl().setBorderFill(_services.resource.textures.get(resRef, TextureUsage::GUI));
+    _gui->rootControl().setBorderFill(_services.resource.textures.get(image, TextureUsage::GUI));
 }
 
 void LoadingScreen::setHint(const std::string &text) {
     _controls.LBL_HINT->setTextMessage(text);
->>>>>>> coop/harness
 }
 
 void LoadingScreen::setProgress(int progress) {

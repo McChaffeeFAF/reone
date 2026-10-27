@@ -70,7 +70,7 @@ public:
     static gui::Control::Extent k2ScriptsButtonExtent() { return {205, 516, 160, 28}; }
 
 private:
-    std::shared_ptr<gui::Button> _scripts; // BTN_SCRIPTS (K1) or the added K2 button
+    std::shared_ptr<gui::Button> _scripts; // the K2 layout's added Scripts button (cycles the party AI style)
     void refreshPartyAIStyle();
 
     static constexpr int kNumControlsGood = 10;

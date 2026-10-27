@@ -261,13 +261,10 @@ private:
     CharGenScreen _screen {CharGenScreen::ClassSelection};
     Type _type {Type::Quick};
     Character _character;
-<<<<<<< HEAD
     LevelUpBase _levelUpBase;
     /** The panel's title as the layout gives it, which creation shows. */
     std::string _creationTitle;
-=======
     RuntimeObjectRef<Creature> _levelUpMember;
->>>>>>> coop/harness
 
     // Sub GUI
 

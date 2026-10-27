@@ -137,22 +137,7 @@ void PartySelection::bindEventHandlers() {
         onAcceptButtonClick();
     });
     _controls.BTN_DONE->setOnClick([this]() {
-<<<<<<< HEAD
-        std::vector<int> selectedNpcs;
-        for (int npc = 0; npc < npcCount(); ++npc) {
-            if (_added[npc]) {
-                selectedNpcs.push_back(npc);
-            }
-        }
-        _game.reconcilePartySelection(selectedNpcs);
-        releaseMaterialized();
-        _game.openInGame();
-        if (!_context.exitScript.empty()) {
-            _game.scriptRunner().run(_context.exitScript);
-        }
-=======
         onDoneButtonClick();
->>>>>>> coop/harness
     });
     _controls.BTN_BACK->setOnClick([this]() {
         releaseMaterialized();
@@ -176,15 +161,12 @@ void PartySelection::bindEventHandlers() {
 void PartySelection::prepare(const PartySelectionContext &ctx) {
     _gui->setEventListener(*this);
     bindEventHandlers();
-<<<<<<< HEAD
     _game.requestTutorialWindow(kPartySelectionTutorial);
-=======
     if (isTSL() && _controls.LBL_TITLE) {
         // The hosted and stand-alone screens share one GUI instance: each
         // sets the title its own way when it opens.
         _controls.LBL_TITLE->setVisible(!_hosted);
     }
->>>>>>> coop/harness
 
     _context = ctx;
     _availableCount = kMaxFollowerCount;
@@ -439,6 +421,7 @@ void PartySelection::onDoneButtonClick() {
         }
     }
     _game.reconcilePartySelection(selectedNpcs);
+    releaseMaterialized();
     _game.openInGame();
     if (!_context.exitScript.empty()) {
         _game.scriptRunner().run(_context.exitScript);
