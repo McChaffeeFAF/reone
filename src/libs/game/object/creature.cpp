@@ -52,6 +52,7 @@
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/feats.h"
 #include "reone/game/d20/forms.h"
+#include "reone/resource/k2merge.h"
 #include "reone/game/d20/races.h"
 #include "reone/game/d20/skills.h"
 #include "reone/game/d20/spell.h"
@@ -2065,7 +2066,7 @@ bool Creature::isRunLimited() const {
 }
 
 bool Creature::movesStealthily() const {
-    return _stealthMode && (!_game.isTSL() || !hasEffectiveFeat(FeatType::StealthRun));
+    return _stealthMode && (!_game.k2Rules() || !hasEffectiveFeat(FeatType::StealthRun)); // K2 feat: k2Rules()
 }
 
 void Creature::setCombatStance(CombatStance stance) {
@@ -5568,13 +5569,13 @@ bool Creature::isLevelUpPending() const {
     if (_replicaLevelUp) {
         return *_replicaLevelUp;
     }
-    return _attributes.getAggregateLevel() < maxCharacterLevel(_game.isTSL()) &&
+    return _attributes.getAggregateLevel() < maxCharacterLevel(_game.k2Rules()) &&
            static_cast<int>(_xp) >= getNeededXP() && !isDead() && !isTemporarilyDead();
 }
 
 int Creature::potentialLevel() const {
     int level = _attributes.getAggregateLevel();
-    while (level < maxCharacterLevel(_game.isTSL()) && static_cast<int>(_xp) >= levelExperienceThreshold(level)) {
+    while (level < maxCharacterLevel(_game.k2Rules()) && static_cast<int>(_xp) >= levelExperienceThreshold(level)) {
         ++level;
     }
     return level;
@@ -5587,7 +5588,7 @@ int Creature::getNeededXP() const {
 int Creature::experienceToNextLevel() const {
     const bool tsl = _game.isTSL();
     const int level = tsl ? getSpellLevel(false) : potentialLevel();
-    if (level >= maxCharacterLevel(tsl)) {
+    if (level >= maxCharacterLevel(_game.k2Rules())) { // K2 merge: level 50 in K1 (k2_content_in_k1)
         // The threshold of the maximum level is the unreachable amount.
         return static_cast<int>(kUnreachableExperience - _xp);
     }
@@ -7685,15 +7686,18 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
         result.weaponFocusBonus = 1;
     }
 
+    // K2 feats and forms (rows past K1's tables): K2's rules wherever they
+    // govern K2 content (k2_content_in_k1, content_toggles.md).
+    const bool k2Rules = _game.k2Rules();
     result.targetingBonus = getTargetingAttackBonus(
-        _game.isTSL(),
+        k2Rules,
         weapon && weapon->isRanged(),
         getHighestOwnedFeatRank(*this,
                                 FeatType::Targeting1,
                                 10));
     result.superiorWeaponFocusBonus =
         getSuperiorWeaponFocusLightsaberBonus(
-            _game.isTSL(),
+            k2Rules,
             weapon && weapon->isLightsaber(),
             getHighestOwnedFeatRank(*this,
                                     FeatType::SuperiorWeaponFocusLightsaber1,
@@ -7706,13 +7710,13 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
                                      : nullptr;
     result.formBonus = target
                            ? getLightsaberFormAttackBonus(
-                                 _game.isTSL(),
+                                 k2Rules,
                                  rightHandWeapon && rightHandWeapon->isLightsaber(),
                                  currentForm(),
                                  targetRightHandWeapon && targetRightHandWeapon->isLightsaber())
                            : 0;
 
-    if (_game.isTSL() && target) {
+    if (k2Rules && target) {
         bool rank1 = hasEffectiveFeat(FeatType::DualStrike);
         bool rank2 = hasEffectiveFeat(FeatType::ImprovedDualStrike);
         bool rank3 = hasEffectiveFeat(FeatType::MasterDualStrike);
@@ -8119,13 +8123,13 @@ DefenseBreakdown Creature::getDefenseBreakdown(std::optional<std::reference_wrap
             _combatState.attackTarget.resolve().get() == &attacker->get();
         auto rightHandWeapon = getEquippedItem(InventorySlots::rightWeapon);
         breakdown.form = getLightsaberFormDefenseBonus(
-            _game.isTSL(),
+            _game.k2Rules(),
             rightHandWeapon && rightHandWeapon->isLightsaber(),
             currentForm(),
             attackerIsCombatTarget);
         // Battle Precognition adds a positive Wisdom modifier while no armour
         // with base Defense is worn.
-        if (_game.isTSL() && _attributes.hasSpell(SpellType::BattlePrecognition) && armorDefense == 0) {
+        if (_game.k2Rules() && _attributes.hasSpell(SpellType::BattlePrecognition) && armorDefense == 0) {
             const int wisdom = getEffectiveAbilityModifier(Ability::Wisdom);
             if (wisdom > 0) {
                 breakdown.dodgeAndDeflection += wisdom;
@@ -8299,7 +8303,45 @@ void Creature::modifySavingThrowBonus(SavingThrow save, int delta) {
 
 int Creature::getSavingThrow(SavingThrow save) const {
     return getSavingThrowStat(getSavingThrowBase(save),
-                              getSavingThrowEffectBonus(save, SavingThrowType::All, std::nullopt));
+                              getSavingThrowEffectBonus(save, SavingThrowType::All, std::nullopt)) +
+           k2ContentSaveBonus(std::nullopt);
+}
+
+bool Creature::hasGreyFeat() const {
+    auto *merge = _services.resource.k2Merge;
+    if (!merge) {
+        return false;
+    }
+    const int row = merge->ownRowIndex("feat", prestige::kGreyFeatLabel);
+    return row >= 0 && hasEffectiveFeat(static_cast<FeatType>(row));
+}
+
+// K2 content in K1 (k2_content_in_k1, eval/spec/k2_merge.md): upstream has no
+// such terms. The Grey feat adds +1 to every save while its owner stays in
+// the neutral band; against a Force power the defender's form (Makashi,
+// Niman, Juyo with a lightsaber; Channel, Mastery) and the caster's Force
+// Mastery change the save.
+int Creature::k2ContentSaveBonus(std::optional<std::reference_wrapper<const Object>> versus) const {
+    if (!_game.k2ContentInK1()) {
+        return 0;
+    }
+    int bonus = prestige::greySavingThrowBonus(hasGreyFeat(), _goodEvil);
+    if (!versus) {
+        return bonus;
+    }
+    const auto &caster = versus->get();
+    if (caster.spellCast() == SpellType::All) {
+        return bonus;
+    }
+    auto spell = _services.game.spells.get(caster.spellCast());
+    if (!spell || spell->userType != kSpellUserTypeForcePower) {
+        return bonus;
+    }
+    bonus += forms::forceSaveModifier(activeForm(), wieldsLightsaber());
+    if (const auto *casterCreature = dyn_cast<Creature>(&caster)) {
+        bonus += forms::opponentForceSaveModifier(casterCreature->activeForm());
+    }
+    return bonus;
 }
 
 SavingThrowBreakdown Creature::getSavingThrowBreakdown(
@@ -8313,7 +8355,7 @@ SavingThrowBreakdown Creature::getSavingThrowBreakdown(
         room = getRoomSavingThrowModifier(true, _goodEvil,
                                           _game.module()->area()->getRoomForceRating(position()));
     }
-    return {base, getSavingThrowModifier(_game.isTSL(), effects, room, survival)};
+    return {base, getSavingThrowModifier(_game.isTSL(), effects, room, survival) + k2ContentSaveBonus(versus)};
 }
 
 SavingThrowResult Creature::getSavingThrowResult(
@@ -8372,7 +8414,7 @@ PhysicalDamageBonus Creature::getPhysicalDamageBonus(
     if (_game.isTSL() && _furyDamageBonus > 0) {
         result.furyDamage = _furyDamageBonus;
     }
-    if (_game.isTSL()) {
+    if (_game.k2Rules()) { // K2 damage feats and Makashi (k2_content_in_k1 in K1)
         bool ranged = weapon && weapon->isRanged();
         result.combatFeatDamage = getCombatDamageFeatBonus(true, ranged,
                                                            getHighestOwnedFeatRank(*this, FeatType::IncreaseCombatDamage1, 3),
@@ -9857,7 +9899,7 @@ Creature::TwoWeaponPenalty Creature::getTwoWeaponAttackPenalty(
         } else if (hasEffectiveFeat(FeatType::Ambidexterity)) {
             penalty = 6;
         }
-        return {penalty - getSuperiorTwoWeaponPenaltyReduction(_game.isTSL(), true, superiorRank), 0};
+        return {penalty - getSuperiorTwoWeaponPenaltyReduction(_game.k2Rules(), true, superiorRank), 0};
     }
 
     if (!isAttackWeapon(weapon, *mainHand)) {
@@ -9885,7 +9927,7 @@ Creature::TwoWeaponPenalty Creature::getTwoWeaponAttackPenalty(
     } else if (hasEffectiveFeat(FeatType::DoubleWeaponFighting)) {
         penalty -= 2;
     }
-    return {penalty - getSuperiorTwoWeaponPenaltyReduction(_game.isTSL(), false, superiorRank), smallOffhandBonus};
+    return {penalty - getSuperiorTwoWeaponPenaltyReduction(_game.k2Rules(), false, superiorRank), smallOffhandBonus};
 }
 
 int Creature::getDuelingBonus() const {
@@ -10344,6 +10386,10 @@ void Creature::deserialize(
 void Creature::deserializeAll(
     const resource::Gff &gff,
     const SerializedIdentityContext &identityContext) {
+    if (_game.k2ContentInK1() && gff.has("CurrentForm")) {
+        // K2 merge: a K1 save names the active form as K2's do.
+        _currentForm = static_cast<CombatForm>(gff.getUint("CurrentForm"));
+    }
     if (_game.isTSL()) {
         if (gff.has("CurrentForm")) {
             _currentForm = static_cast<CombatForm>(gff.getUint("CurrentForm"));
@@ -11044,7 +11090,7 @@ void Creature::getDamageResistanceFeatBonuses(
     DamageResolution &resolution) const {
 
     int percentageRank = 0;
-    if (_game.isTSL()) {
+    if (_game.k2Rules()) {
         percentageRank = std::max(
             getHighestOwnedFeatRank(*this, FeatType::IgnorePain1, 3),
             getHighestOwnedFeatRank(*this, FeatType::InnerStrength1, 3));
@@ -11054,14 +11100,25 @@ void Creature::getDamageResistanceFeatBonuses(
                                                 hasEffectiveFeat(FeatType::WookieEndurance),
                                                 _game.isTSL() && hasEffectiveFeat(FeatType::ImprovedWookieEndurance),
                                                 _game.isTSL() && hasEffectiveFeat(FeatType::MasterWookieEndurance));
+    if (_game.k2ContentInK1()) {
+        // K1 keeps its flat Improved Toughness and Wookiee Endurance; the K2
+        // feats past K1's rows (Ignore Pain / Inner Strength, Wookiee
+        // Toughness II-III) take off what K2 takes, as K2 orders it.
+        reduction = getK1ResistanceWithK2Feats(damage, percentageRank,
+                                               hasEffectiveFeat(FeatType::ImprovedToughness),
+                                               hasEffectiveFeat(FeatType::WookieEndurance),
+                                               hasEffectiveFeat(FeatType::ImprovedWookieEndurance),
+                                               hasEffectiveFeat(FeatType::MasterWookieEndurance));
+    }
     resolution.percentageResistanceBonus = reduction.percentage;
     resolution.improvedToughnessBonus = reduction.improvedToughness;
     resolution.wookieeEnduranceBonus = reduction.endurance;
 }
 
 float Creature::movementRate(bool applyMobility) const {
-    return getMovementRateFactor(_movementRate, _game.isTSL(), applyMobility,
-                                 _game.isTSL() && applyMobility && hasEffectiveFeat(FeatType::Mobility));
+    // Mobility is a K2 feat row: K2's rule wherever K2's rules govern K2 content.
+    return getMovementRateFactor(_movementRate, _game.k2Rules(), applyMobility,
+                                 _game.k2Rules() && applyMobility && hasEffectiveFeat(FeatType::Mobility));
 }
 
 // A walk slowed to a crawl is no walk at all. A creature sneaking where the
@@ -11149,12 +11206,20 @@ ForcePointCostTerms Creature::spellForcePointCostTerms(const Spell &spell, bool 
     if (partyModifiers && (spell.alignment == 'G' || spell.alignment == 'E')) {
         terms.alignmentMultiplier = _services.game.combatTables.forceCostMultiplier(
             std::clamp(_goodEvil / 10, 0, 10), spell.alignment == 'G');
+        // K2 merge (ours): a neutral-band player character pays no
+        // opposite-alignment surcharge (k2_content_in_k1).
+        if (_isPC && terms.alignmentMultiplier > 1.0f && _game.k2ContentInK1() &&
+            prestige::waivesOppositeAlignmentSurcharge(true, _goodEvil)) {
+            terms.alignmentMultiplier = 1.0f;
+        }
     }
     terms.tsl = _game.isTSL();
     terms.charismaModifier = partyModifiers ? getEffectiveAbilityModifier(Ability::Charisma) : 0;
     terms.alignment = _goodEvil;
     terms.roomRating = terms.tsl ? _game.module()->area()->getRoomForceRating(position()) : 0;
     terms.form = _currentForm;
+    // K2 merge: Potency and Mastery raise costs in K1 too (k2_content_in_k1).
+    terms.formRaisesCost = terms.tsl || _game.k2ContentInK1();
     return terms;
 }
 
@@ -11493,7 +11558,7 @@ int Creature::spellCastingClass() const {
     static constexpr size_t kMenuCastingClassCount = 2;
     const auto &classes = _attributes.classLevels();
     for (size_t index = 0; index < classes.size() && index < kMenuCastingClassCount; ++index) {
-        if (isForceUsingClass(classes[index].first->type(), _game.isTSL())) {
+        if (isForceUsingClass(classes[index].first->type(), _game.k2Rules())) {
             return static_cast<int>(index);
         }
     }
@@ -11527,7 +11592,7 @@ int Creature::spellCasterLevel(const Spell &spell, bool itemOrCheat) const {
         const auto &classes = _attributes.classLevels();
         for (size_t index = 0; index < classes.size(); ++index) {
             const auto &[clazz, level] = classes[index];
-            if (!isForceUsingClass(clazz->type(), _game.isTSL())) {
+            if (!isForceUsingClass(clazz->type(), _game.k2Rules())) {
                 continue;
             }
             const auto required = spell.getClassLevelRequirement(clazz->type());
@@ -12276,7 +12341,7 @@ bool Creature::hasSpellUsesLeft(const Spell &spell, size_t classIndex) const {
 }
 
 bool Creature::canLearnPower(SpellType power, ClassType owner) const {
-    return _services.game.spells.get(power) && (!_isPC || isForceUsingClass(owner, _game.isTSL()));
+    return _services.game.spells.get(power) && (!_isPC || isForceUsingClass(owner, _game.k2Rules()));
 }
 
 const Object &Creature::itemRepositoryOwner(bool useParty) const {
@@ -12361,7 +12426,7 @@ bool Creature::hasTalent(TalentType type, int id) const {
         const auto &classes = _attributes.classLevels();
         for (size_t index = 0; index < classes.size(); ++index) {
             const bool known = hasAffordableSpell(*spell) && hasSpellUsesLeft(*spell, index);
-            if (isForceUsingClass(classes[index].first->type(), _game.isTSL())) {
+            if (isForceUsingClass(classes[index].first->type(), _game.k2Rules())) {
                 found |= known;
             } else {
                 const bool special = std::any_of(_spellLikeAbilities.begin(), _spellLikeAbilities.end(),
@@ -12408,7 +12473,7 @@ std::shared_ptr<Talent> Creature::selectTalent(int category, int crMax, int incl
         const auto &classes = _attributes.classLevels();
         for (size_t index = 0; index < classes.size(); ++index) {
             const auto clazz = classes[index].first->type();
-            if (!isForceUsingClass(clazz, _game.isTSL())) {
+            if (!isForceUsingClass(clazz, _game.k2Rules())) {
                 continue;
             }
             CandidatePool pool;

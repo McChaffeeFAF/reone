@@ -85,7 +85,7 @@ stealth::Refusal Game::stealthRefusal(const Creature &creature) const {
 void Game::stealthFeedback(const Creature &creature, bool on) {
     int strRef = stealth::kStrRefDeactivated;
     if (on) {
-        bool run = k2feats::hasStealthRun([&creature](FeatType feat) { return creature.hasEffectiveFeat(feat); });
+        bool run = k2Rules() && k2feats::hasStealthRun([&creature](FeatType feat) { return creature.hasEffectiveFeat(feat); });
         strRef = run ? stealth::kStrRefActive : stealth::kStrRefActivated;
     }
     std::string text = _services.resource.strings.getText(strRef);

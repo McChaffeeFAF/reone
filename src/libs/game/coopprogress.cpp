@@ -97,7 +97,7 @@ bool isClassSkill(const CreatureClass &clazz, const CreatureAttributes &attribut
 // K2 Force forms due at the new Force-class level (K2 merge only), as the
 // level-up screen grants them.
 void grantDueForms(Game &game, CreatureAttributes &attributes, int goodEvil) {
-    if (!game.services().resource.k2Merge) {
+    if (!game.k2ContentInK1()) { // the merge mounted and k2_content_in_k1 on
         return;
     }
     ClassType line = ClassType::Invalid;

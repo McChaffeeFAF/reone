@@ -65,6 +65,7 @@ void OptionsMenu::onGUILoaded() {
         _game.openInGame();
     });
     addCoopButton();
+    addContentButton();
 
     // The option pages open over this one; their Close comes back here.
     struct Page {
@@ -86,6 +87,47 @@ void OptionsMenu::onGUILoaded() {
             _panels.open(panel);
         });
     }
+}
+
+void OptionsMenu::addContentButton() {
+    // Content toggles (content_toggles.md): one more button in the column, a
+    // copy of the last authored one. K1's Co-op sits in the bottom bar, so
+    // Content takes the free row below Quit; K2's Co-op takes that row, so
+    // Content goes one further.
+    if (findControl<Button>("BTN_CONTENT")) {
+        return;
+    }
+    auto gff = _presentationResources.gffs.get(_resRef, resource::ResType::Gui);
+    if (!gff) {
+        return;
+    }
+    auto parsed = resource::generated::parseGUI(*gff);
+    auto byTag = [&](const char *tag) {
+        return std::find_if(parsed.CONTROLS.begin(), parsed.CONTROLS.end(), [tag](const auto &c) { return c.TAG == tag; });
+    };
+    auto last = byTag("BTN_QUIT");
+    auto above = byTag("BTN_SOUND");
+    if (last == parsed.CONTROLS.end() || above == parsed.CONTROLS.end()) {
+        return;
+    }
+    auto copy = *last;
+    copy.TAG = "BTN_CONTENT";
+    const int pitch = last->EXTENT.TOP - above->EXTENT.TOP;
+    copy.EXTENT.TOP = last->EXTENT.TOP + (isTSL() ? 2 : 1) * pitch;
+    auto control = _gui->newControl(gui::ControlType::Button, copy.TAG);
+    if (!control) {
+        return;
+    }
+    control->load(copy);
+    auto button = std::shared_ptr<Button>(static_cast<Button *>(control.release()));
+    _gui->addControlToFront(button, gui::IGUI::ControlCoordinates::Authored);
+    if (isTSL()) {
+        enableK2ButtonBodyFill(button);
+    }
+    button->setTextMessage("Content");
+    button->setOnClick([this]() {
+        _panels.open(guiResRef("optcontent"));
+    });
 }
 
 void OptionsMenu::addCoopButton() {

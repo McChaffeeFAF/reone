@@ -1147,7 +1147,10 @@ void HUD::update(float dt) {
         toggleCombat(false);
     }
     if (_k1Controls) {
-        _k1Controls->update(leader.get(), leader && leader->isInCombat());
+        // k1_hud_parity off: the K1 weapon-set and auto-combat controls stay
+        // hidden (upstream's K1 HUD has none).
+        _k1Controls->update(_game.contentToggles().k1HudParity ? leader.get() : nullptr,
+                            leader && leader->isInCombat());
     }
 
     updateCombatMessage(dt);
@@ -1365,6 +1368,7 @@ void HUD::addK1StealthToggle() {
     toggle->setExtent(extent);
     _gui->addControlToFront(toggle, IGUI::ControlCoordinates::Authored);
     _controls.TB_STEALTH = std::move(toggle);
+    _k1StealthAdded = true;
 }
 
 bool HUD::stealthToggleAvailable() const {
@@ -1402,7 +1406,9 @@ void HUD::updateModeToggles() {
     syncToggle(_controls.TB_SOLO, present && soloToggleAvailable() && _game.party().companionCount() > 0,
                _game.party().isSoloMode());
     auto leader = _game.party().getLeader();
-    syncToggle(_controls.TB_STEALTH, present && stealthToggleAvailable(), leader && leader->isStealthed());
+    // The K1 stealth toggle we add to layouts without one follows k1_hud_parity.
+    const bool stealthShown = !_k1StealthAdded || _game.contentToggles().k1HudParity;
+    syncToggle(_controls.TB_STEALTH, present && stealthShown && stealthToggleAvailable(), leader && leader->isStealthed());
     if (!isTSL()) {
         // K1's left moulding frames the toggle column and its backing.
         setVisible(_controls.LBL_MOULDING1, present);

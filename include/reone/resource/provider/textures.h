@@ -55,6 +55,12 @@ public:
     virtual void applyAnisotropy() {}
 
     /**
+     * The k2_feat_icons_blue content toggle: off, getIcon never recolours
+     * (upstream's icons). On, it recolours where the K1 palette applies.
+     */
+    virtual void setK1IconPaletteAllowed(bool /*allowed*/) {}
+
+    /**
      * Surface detail (Tier 4): the generation changes whenever the maps a
      * texture resolves to may have changed (the feature, the folder or the
      * test patterns switched), so a mesh re-resolves its maps only then.
@@ -95,6 +101,8 @@ public:
 
     /** On: icons only the K2 merge supplies are recoloured to K1's palette. */
     void setK1IconPalette(bool on) { _k1IconPalette = on; }
+    void setK1IconPaletteAllowed(bool allowed) override { _k1IconPaletteAllowed = allowed; }
+    bool recoloursIcons() const { return _k1IconPalette && _k1IconPaletteAllowed; }
 
     void applyAnisotropy() override;
 
@@ -111,6 +119,7 @@ private:
     std::unordered_map<std::string, std::shared_ptr<graphics::Texture>> _cache;
     std::unordered_map<std::string, std::shared_ptr<graphics::Texture>> _iconCache;
     bool _k1IconPalette {false};
+    bool _k1IconPaletteAllowed {true};
 
     std::shared_ptr<graphics::Texture> doGet(const std::string &resRef, graphics::TextureUsage usage);
 

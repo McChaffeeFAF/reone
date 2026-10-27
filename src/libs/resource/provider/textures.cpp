@@ -206,7 +206,7 @@ static ByteBuffer decodeDXT(const ByteBuffer &blocks, int width, int height, boo
 
 std::shared_ptr<Texture> Textures::getIcon(const std::string &resRef, TextureUsage usage) {
     auto base = get(resRef, usage);
-    if (!base || !_k1IconPalette) {
+    if (!base || !recoloursIcons()) {
         return base;
     }
     auto *fallback = dynamic_cast<K2FallbackResources *>(&_resources);

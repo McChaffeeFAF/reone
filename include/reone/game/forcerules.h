@@ -191,6 +191,8 @@ struct ForcePointCostTerms {
     int alignment {0};
     int roomRating {0};
     CombatForm form {CombatForm::None};
+    /** Potency and Mastery raise the cost: TSL, or K2 content in K1 (k2_content_in_k1). */
+    bool formRaisesCost {false};
 };
 
 /**
@@ -238,7 +240,7 @@ inline int alignedForcePointCost(const ForcePointCostTerms &terms) {
  */
 inline int adjustedForcePointCost(const ForcePointCostTerms &terms) {
     int cost = alignedForcePointCost(terms);
-    if (terms.tsl && cost > 0 && raisesForcePointCost(terms.form)) {
+    if ((terms.tsl || terms.formRaisesCost) && cost > 0 && raisesForcePointCost(terms.form)) {
         cost = static_cast<int>(cost * 1.2f);
     }
     return cost;

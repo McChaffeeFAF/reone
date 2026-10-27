@@ -205,10 +205,20 @@ struct PlayerLook {
 };
 
 /** The host entered a module: the client loads it from its own install. */
+/** Marks ModuleInfo's optional trailing content-toggle byte ('C'). */
+constexpr uint8_t kContentTogglesMarker = 0x43;
+
 struct ModuleInfo {
     uint32_t generation {0};
     std::string module;
     PlayerLook player;
+    /**
+     * The host's content toggles for this module (game::ContentToggles::toBits),
+     * optional trailing bytes (kContentTogglesMarker, the bits) sent only when
+     * set (no protocol bump: eval/spec/protocol_registry.md); absent, a guest
+     * uses its own settings.
+     */
+    std::optional<uint8_t> contentToggles;
 };
 
 // Snapshots

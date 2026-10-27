@@ -909,6 +909,10 @@ std::vector<uint8_t> encode(const ModuleInfo &m) {
     w.u8(m.player.gender);
     w.str(m.player.name);
     w.i32(m.player.portrait);
+    if (m.contentToggles) {
+        w.u8(kContentTogglesMarker);
+        w.u8(*m.contentToggles);
+    }
     return w.take();
 }
 
@@ -924,6 +928,14 @@ bool decode(const std::vector<uint8_t> &bytes, ModuleInfo &out) {
     out.player.gender = r.u8();
     out.player.name = r.str();
     out.player.portrait = r.i32();
+    out.contentToggles.reset();
+    if (r.ok() && r.remaining() > 0) {
+        // A marked pair, so stray trailing bytes are still rejected.
+        if (r.u8() != kContentTogglesMarker) {
+            return false;
+        }
+        out.contentToggles = r.u8();
+    }
     if (out.player.portrait < -1 || out.player.portrait >= 100000) {
         return false;
     }

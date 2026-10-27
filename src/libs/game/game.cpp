@@ -1993,6 +1993,8 @@ Game::PreparedDestinationModule Game::prepareDestinationModule(
     const std::string &name,
     bool initialSaveRestore,
     std::shared_ptr<const resource::SaveWorkingState> workingState) {
+    // Content toggles are read once per module load (content_toggles.md).
+    refreshContentToggles();
     PreparedDestinationModule prepared;
     prepared.resources = _services.resource.director.prepareModuleLoad(
         name, std::move(workingState));
@@ -6609,7 +6611,7 @@ void Game::setGlobalBoolean(const std::string &name, bool value) {
     // K2 systems merge: the prestige classes are offered by the PC's
     // alignment at the Revan reveal, so it is recorded the first time K1's
     // reveal flag is set (eval/spec/k2_merge.md, "Prestige classes").
-    if (value && _services.resource.k2Merge && name == prestige::kRevealGlobal &&
+    if (value && k2ContentInK1() && name == prestige::kRevealGlobal &&
         !getGlobalBoolean(name) && getGlobalNumber(prestige::kRevealAlignmentGlobal) <= 0) {
         if (auto pc = _party.actualPlayer()) {
             setGlobalNumber(prestige::kRevealAlignmentGlobal, pc->goodEvil() + 1);
@@ -6625,9 +6627,35 @@ std::shared_ptr<Creature> Game::levelUpInProgress() const {
     return _charGen->levelUpMember();
 }
 
+bool Game::k2Merged() const {
+    return _services.resource.k2Merge != nullptr;
+}
+
+void Game::refreshContentToggles() {
+    auto toggles = ContentToggles::fromSettings(_userSettings);
+    if (_coop && _coop->isClient()) {
+        // A guest plays by the host's content (ModuleInfo carries it).
+        if (auto host = _coop->hostContentToggleBits()) {
+            toggles = ContentToggles::fromBits(*host);
+        }
+    }
+    if (toggles != _contentToggles) {
+        info("Content toggles: " + std::to_string(static_cast<int>(toggles.toBits())));
+    }
+    _contentToggles = toggles;
+    if (!_contentTogglesRead) {
+        _contentTogglesRead = true;
+        _k2UiArtAtStartup = _contentToggles.k2UiArtInK1;
+    }
+    // Blue K2 icons only under a K1 presentation; the textures keep their own
+    // K2-merge condition (resource module).
+    _services.resource.textures.setK1IconPaletteAllowed(_contentToggles.k2FeatIconsBlue);
+}
+
 prestige::Facts Game::prestigeFactsFor(const Creature &creature, bool asPlayerCharacter) const {
     prestige::Facts facts;
-    facts.k2Merged = _services.resource.k2Merge != nullptr;
+    // k2_content_in_k1 off: K1 offers no prestige classes (upstream).
+    facts.k2Merged = k2ContentInK1();
     auto pc = _party.actualPlayer();
     facts.playerCharacter = asPlayerCharacter || pc.get() == &creature;
     facts.revealed = getGlobalBoolean(prestige::kRevealGlobal);
@@ -6643,7 +6671,7 @@ prestige::Facts Game::prestigeFactsFor(const Creature &creature, bool asPlayerCh
 }
 
 std::vector<ClassType> Game::prestigeOffersFor(const Creature &creature, bool asPlayerCharacter) const {
-    if (!_services.resource.k2Merge) {
+    if (!k2ContentInK1()) {
         return {};
     }
     auto offered = prestige::offeredClasses(prestigeFactsFor(creature, asPlayerCharacter));
@@ -11240,7 +11268,10 @@ resource::GameID Game::hudPresentationId() const {
         // A K1 HUD in a K2 session has no resource set; the engine rejects it.
         return _gameId;
     case HudProfile::K2:
-        if (_gameId == resource::GameID::TSL || _services.gui.k2Guis) {
+        // k2_ui_art_in_k1 off: a K1 session keeps K1's UI (upstream). The HUD
+        // and menus load their layouts once, so this follows the toggle as
+        // read at startup.
+        if (_gameId == resource::GameID::TSL || (_services.gui.k2Guis && _k2UiArtAtStartup)) {
             return resource::GameID::TSL;
         }
         return _gameId;
