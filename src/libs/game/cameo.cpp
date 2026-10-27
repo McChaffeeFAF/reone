@@ -186,7 +186,7 @@ void makeCameo(Game &game, Creature &creature, const CameoRow *row) {
     AnimationType animation;
     if (row && cameoPoseAnimation(row->pose, animation)) {
         // An hour of it: the pose holds until the area unloads.
-        creature.addAction(game.newAction<PlayAnimationAction>(animation, 1.0f, 3600.0f));
+        creature.addAction(game.newAction<PlayAnimationAction>(static_cast<int>(animation), 1.0f, 3600.0f));
     }
 }
 

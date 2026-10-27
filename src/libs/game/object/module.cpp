@@ -382,20 +382,17 @@ void Module::runOnClientEnterScript(const Object &entering) {
     if (_info.onClientEnter.empty()) {
         return;
     }
-    _game.scriptRunner().run(
-        _info.onClientEnter,
-        {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
-         {script::ArgKind::EnteringObject, script::Variable::ofObject(entering.id())}});
+    // GetEnteringObject reads _lastEnteredId (upstream).
+    _game.scriptRunner().run(_info.onClientEnter, _id);
 }
 
 void Module::runOnClientLeaveScript(const Object &exiting) {
+    _lastLeftId = exiting.id();
     if (_info.onClientLeave.empty()) {
         return;
     }
-    _game.scriptRunner().run(
-        _info.onClientLeave,
-        {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
-         {script::ArgKind::ExitingObject, script::Variable::ofObject(exiting.id())}});
+    // GetExitingObject reads _lastLeftId.
+    _game.scriptRunner().run(_info.onClientLeave, _id);
 }
 
 void Module::updateEvents(float dt) {

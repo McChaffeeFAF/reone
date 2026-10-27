@@ -32,9 +32,7 @@
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/closedoor.h"
-#include "reone/game/action/cutsceneattack.h"
 #include "reone/game/action/follow.h"
-#include "reone/game/action/interactobject.h"
 #include "reone/game/action/jumptolocation.h"
 #include "reone/game/action/jumptoobject.h"
 #include "reone/game/action/movetolocation.h"
@@ -263,9 +261,6 @@ static json::object actionJson(Action &action) {
     case ActionType::AttackObject:
         target = static_cast<AttackObjectAction &>(action).target();
         break;
-    case ActionType::CutsceneAttack:
-        target = static_cast<CutsceneAttackAction &>(action).target();
-        break;
     case ActionType::UseFeat:
         target = static_cast<UseFeatAction &>(action).target();
         result["feat"] = static_cast<int>(static_cast<UseFeatAction &>(action).feat());
@@ -318,9 +313,6 @@ static json::object actionJson(Action &action) {
         break;
     case ActionType::CloseDoor:
         target = static_cast<CloseDoorAction &>(action).door();
-        break;
-    case ActionType::InteractObject:
-        target = static_cast<InteractObjectAction &>(action).placeable();
         break;
     case ActionType::OpenContainer:
         target = static_cast<OpenContainerAction &>(action).object();
@@ -498,7 +490,6 @@ std::string Game::dumpObjectJson(const Object &object, bool withLocals) const {
     glm::vec3 origin(leader ? leader->position() : object.position());
     json::object result = objectJson(object, leader.get(), _services.game.reputes, leader ? &origin : nullptr);
     result["actions"] = actionsJson(object);
-    result["delayed"] = object._delayed.size();
     result["commandable"] = object.isCommandable();
     if (withLocals) {
         json::object booleans;
@@ -539,8 +530,8 @@ std::string Game::dumpStateJson(float radius) const {
     if (_dialogFade.opacity() > 0.0f) {
         root["dialogFade"] = _dialogFade.opacity();
     }
-    if (_videoEffect.row >= 0) {
-        root["videoEffect"] = _videoEffect.row;
+    if (_videoEffectType != kNoVideoEffect) {
+        root["videoEffect"] = _videoEffectType;
     }
     root["module"] = _module ? json::value(_module->name()) : json::value(nullptr);
     if (area) {
@@ -627,7 +618,6 @@ std::string Game::dumpStateJson(float radius) const {
         json::object entry = objectJson(*member.creature, leader.get(), reputes, nullptr);
         entry["npc"] = member.npc;
         entry["actions"] = actionsJson(*member.creature);
-        entry["delayed"] = member.creature->_delayed.size();
         entry["commandable"] = member.creature->isCommandable();
         party.push_back(std::move(entry));
     }
@@ -757,41 +747,27 @@ std::string Game::dumpStateJson(float radius) const {
 
     root["selected"] = area ? idOrNull(area->selectedObject()) : json::value(nullptr);
 
-    json::array rounds;
-    for (auto &round : _combat.rounds()) {
-        if (!round) {
+    // MERGE-NOTE: upstream's combat keeps its rounds private; the dump shows
+    // the round count and, per engaged party member, whether it owns a round
+    // and the kind of its round action under way (SavedScheduledAction type).
+    // Delayed commands now live in the module's timed events (no "delayed").
+    json::object combat;
+    combat["rounds"] = _combat.roundCount();
+    json::array engaged;
+    for (const auto &member : _party.members()) {
+        if (!member.creature || !_combat.isEngaged(*member.creature)) {
             continue;
         }
         json::object entry;
-        static const char *kStates[] {"pending", "first_action", "second_action", "finished"};
-        // The round's state and time are its first creature's; each action
-        // carries its own creature's.
-        const auto &owner = round->actions.front();
-        int state = static_cast<int>(owner.state);
-        entry["state"] = state >= 0 && state < 4 ? kStates[state] : "unknown";
-        entry["time"] = owner.time;
-        entry["duel"] = round->duel;
-        json::array actions;
-        for (auto &roundAction : round->actions) {
-            json::object item;
-            auto attacker = roundAction.attacker.resolve();
-            auto target = roundAction.target.resolve();
-            item["attacker"] = attacker ? json::value(attacker->id()) : json::value(nullptr);
-            item["target"] = idOrNull(target);
-            int sideState = static_cast<int>(roundAction.state);
-            item["state"] = sideState >= 0 && sideState < 4 ? kStates[sideState] : "unknown";
-            item["time"] = roundAction.time;
-            item["abandoned"] = roundAction.abandoned;
-            if (roundAction.action) {
-                auto name = actionTypeName(roundAction.action->type());
-                item["type"] = name.empty() ? json::string("unknown") : json::string(name);
-            }
-            actions.push_back(std::move(item));
+        entry["id"] = member.creature->id();
+        entry["ownsRound"] = _combat.ownsRound(*member.creature);
+        if (auto current = _combat.currentRoundAction(*member.creature)) {
+            entry["roundAction"] = current->type;
         }
-        entry["actions"] = std::move(actions);
-        rounds.push_back(std::move(entry));
+        engaged.push_back(std::move(entry));
     }
-    root["combat"] = std::move(rounds);
+    combat["party"] = std::move(engaged);
+    root["combat"] = std::move(combat);
 
     // Draw counts diverge at the first roll that differs between two runs,
     // usually well before any position or hit point does.

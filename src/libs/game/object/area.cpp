@@ -54,7 +54,6 @@
 #include "reone/game/surfaces.h"
 #include "reone/game/twodautil.h"
 #include "reone/game/creaturestates.h"
-#include "reone/game/traps.h"
 #include "reone/game/types.h"
 #include "reone/game/visualeffects.h"
 #include "reone/graphics/di/services.h"
@@ -3002,12 +3001,8 @@ void Area::update(float dt) {
     events.runDue();
     revealAroundParty();
     events.runDue();
-    // Party members roll to detect nearby traps (eval/spec/c11_data.md).
-    _trapDetectAge += dt;
-    if (_trapDetectAge >= kTrapDetectInterval) {
-        _trapDetectAge = 0.0f;
-        updateTrapDetection(_game, *this);
-    }
+    // MERGE-NOTE: trap detection is upstream's (Creature detects mines in
+    // its own update); our periodic party roll is gone.
     events.runDue();
     updateCombatMusic(dt);
 }
@@ -3094,8 +3089,8 @@ bool Area::moveCreature(const std::shared_ptr<Creature> &creature, const glm::ve
     if (!creature || creature->isMovementRestricted()) {
         return false;
     }
-    if (run && creature->stealthWalkOnly()) {
-        run = false; // Stealth Mode: run disabled (TLK 1464)
+    if (run && creature->isRunLimited()) {
+        run = false; // Stealth Mode (upstream's run limit): run disabled (TLK 1464)
     }
     float speed = run ? creature->runSpeed() : creature->walkSpeed();
     return moveCreatureByDistance(creature, dir, std::min(speed * dt, maxDistance), facing);
@@ -3106,8 +3101,9 @@ bool Area::moveCreatureByDistance(const std::shared_ptr<Creature> &creature,
     static glm::vec3 up {0.0f, 0.0f, 1.0f};
     static glm::vec3 zOffset {0.0f, 0.0f, 0.1f};
 
-    // Entangled or held creatures stay where they are.
-    if (creature->isEntangled() || creature->isHeldInPose()) {
+    // Entangled or held creatures stay where they are (MERGE-NOTE: upstream's
+    // creature states take away the move action).
+    if (!creature->canMove()) {
         return false;
     }
 
@@ -3135,15 +3131,12 @@ bool Area::moveCreatureByDistance(const std::shared_ptr<Creature> &creature,
         dest.y += newDir.y * speedDt;
 
         if (sceneGraph.testWalk(origin, dest, creature.get(), collision)) {
-            creature->recordStepBlock(script::kObjectInvalid, true);
             return false;
         }
     }
-    creature->recordStepBlock(script::kObjectInvalid, obstructed);
 
     CreatureCollision creatureCollision;
     if (findCreatureCollision(*creature, origin, dest, creatureCollision)) {
-        creature->recordStepBlock(creatureCollision.creature->get().id(), obstructed);
         glm::vec2 movement(glm::vec2(dest) - glm::vec2(origin));
         glm::vec2 contact(glm::vec2(origin) + movement * creatureCollision.time);
         glm::vec2 remaining(movement * (1.0f - creatureCollision.time));
@@ -3234,7 +3227,6 @@ bool Area::knockbackCreature(Creature &creature, const glm::vec2 &dir, float dis
     auto prevRoom = creature.room();
     creature.setRoom(userRoom);
     creature.setPosition(glm::vec3(dest.x, dest.y, collision.intersection.z));
-    creature.setWalkmeshMaterial(collision.material);
 
     auto shared = _game.getObjectById(creature.id());
     if (shared && shared == _game.party().getLeader()) {
@@ -3330,14 +3322,9 @@ bool Area::isObjectSeen(const Creature &subject, const Object &object) const {
     if (creature && creature->isInvisibleTo(subject)) {
         return false;
     }
-    // C08b: a blind creature sees nothing; a distracted one (Mind Trick)
-    // notices party members only close up.
+    // C08b: a blind creature sees nothing. MERGE-NOTE: Mind Trick's close-up
+    // noticing is upstream's (updateMindTrickPerception).
     if (subject.isBlind()) {
-        return false;
-    }
-    if (creature && subject.isDistracted() && _game.party().isMember(*creature) &&
-        subject.getSquareDistanceTo(object) >
-            Creature::kDistractedNoticeRange * Creature::kDistractedNoticeRange) {
         return false;
     }
 
@@ -4637,9 +4624,9 @@ bool Area::runStealthCheck(const Creature &observer, const Creature &target, Ste
         _game.messageLog().add(
             MessageLog::kFeedbackMessageType,
             MessageLog::Style::Normal,
-            feedbackText(_game, stealth::kStrRefDetected,
-                         {{0, observer.name()}, {1, target.name()},
-                          {2, std::to_string(result.awarenessTotal)}, {3, std::to_string(result.stealthTotal)}}));
+            _game.substituteCustomTokens(_services.resource.strings.getText(stealth::kStrRefDetected),
+                                         {{0, observer.name()}, {1, target.name()},
+                                          {2, std::to_string(result.awarenessTotal)}, {3, std::to_string(result.stealthTotal)}}));
     }
     return true;
 }

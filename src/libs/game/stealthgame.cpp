@@ -13,10 +13,12 @@
 #include "reone/game/gui/confirmpopup.h"
 #include "reone/game/messagelog.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
 #include "reone/game/stealth.h"
 #include "reone/resource/di/services.h"
+#include "reone/resource/provider/2das.h"
 #include "reone/resource/strings.h"
 #include "reone/system/logutil.h"
 
@@ -28,6 +30,25 @@ namespace game {
 static bool isLocalHand(Game &game, const Creature &creature) {
     auto leader = game.party().getLeader();
     return leader.get() == &creature;
+}
+
+// MERGE-NOTE: upstream's creature dropped hasStealthUnitEquipped; our stealth
+// entry rule keeps its own check of the belt and creature-armour slots.
+static bool hasStealthUnitEquipped(Game &game, const Creature &creature) {
+    auto baseItems = game.services().resource.twoDas.get("baseitems");
+    for (int slot : {InventorySlots::belt, InventorySlots::cArmour}) {
+        auto item = creature.getEquippedItem(slot);
+        if (!item) {
+            continue;
+        }
+        int row = item->baseItemType();
+        std::string label = baseItems ? baseItems->getString(row, "label") : std::string();
+        int itemType = baseItems ? baseItems->getInt(row, "itemtype", -1) : -1;
+        if (stealth::isStealthUnitBaseItem(label, itemType)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /** The leader has AI party members who would follow it (they hold still in solo mode). */
@@ -54,7 +75,7 @@ stealth::Refusal Game::stealthRefusal(const Creature &creature) const {
     stealth::EntryInputs inputs;
     inputs.alive = !creature.isDead() && !creature.isTemporarilyDead();
     inputs.inCombat = creature.isInCombat();
-    inputs.stealthUnitEquipped = creature.hasStealthUnitEquipped();
+    inputs.stealthUnitEquipped = hasStealthUnitEquipped(self, creature);
     inputs.stealthRanks = creature.attributes().getSkillRank(SkillType::Stealth);
     inputs.leaderWithFollowers = leadsFollowers(self, creature);
     inputs.soloMode = _party.isSoloMode();

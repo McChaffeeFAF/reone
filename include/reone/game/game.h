@@ -45,7 +45,6 @@
 #include "action.h"
 #include "areamusicplayer.h"
 #include "combat.h"
-#include "regeneration.h"
 #include "stringtokens.h"
 #include "console.h"
 #include "di/services.h"
@@ -293,7 +292,6 @@ public:
         _console(console),
         _party(*this),
         _combat(*this, services),
-        _regeneration(*this, services),
         _swoopRace(*this, services),
         _turret(*this, services),
         _journal(services.resource.gffs, services.resource.strings),
@@ -501,7 +499,6 @@ public:
     const Party &party() const { return _party; }
     Combat &combat() { return _combat; }
     const Combat &combat() const { return _combat; }
-    Regeneration &regeneration() { return _regeneration; }
     Journal &journal() { return _journal; }
     MessageLog &messageLog() { return _messageLog; }
     FloatingText &floatingText() { return _floatingText; }
@@ -938,9 +935,6 @@ public:
     void recordSoundCue(const std::string &category, const std::string &resRef);
     const std::deque<SoundCue> &soundCues() const { return _soundCues; }
     void fadeOutSoundCue(std::shared_ptr<audio::AudioSource> source, float seconds) { fadeOutAudio(std::move(source), seconds); }
-
-    /** A dialog node's CamVidEffect: a row applies, -1 clears unless a script holds an effect. */
-    void applyDialogVideoEffect(int row);
 
     /** The conversation's own fade layer, driven by dialog node fades. */
     GlobalFade &dialogFade() { return _dialogFade; }
@@ -2382,7 +2376,6 @@ private:
     RuntimeObjectRef<Object> _lastTarget;
     Party _party;
     Combat _combat;
-    Regeneration _regeneration;
     SwoopRace _swoopRace;
     Turret _turret;
     Journal _journal;
@@ -2447,7 +2440,6 @@ private:
     std::unique_ptr<PazaakBoardGUI> _pazaakBoard;
     std::unique_ptr<StoreGUI> _store;
     std::unique_ptr<UpgradeGUI> _upgrade;
-    std::unique_ptr<CreditsGUI> _credits;
 
     StoreSession _storeSession {*this};
     UserSettings _userSettings;

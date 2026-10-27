@@ -939,6 +939,8 @@ void HUD::onClick(const std::string &control) {
     if (!_actionBar.ownsActionControl(control)) {
         GameGUI::onClick(control);
     }
+}
+
 void HUD::activateTargetAction(int index) {
     _select.activateActionSlot(index);
 }
@@ -963,6 +965,7 @@ bool HUD::handle(const input::Event &event) {
             _pauseControls.BTN_UNPAUSE->extent().contains(event.button.x, event.button.y)) {
             return true;
         }
+    }
     if (handleCoopPortraitClick(event)) {
         return true;
     }
@@ -977,7 +980,7 @@ HUD::MemberStatus HUD::memberStatus(resource::ITwoDAs &twoDas, const Creature &m
     status.down = member.isDead() || member.currentHitPoints() <= 0;
     // Cannot act: stunned, paralysed, asleep, held, choked (a knockdown
     // passes and is not shown).
-    bool held = member.isDebilitated() || member.isChoked();
+    bool held = member.isDebilitated() || member.hasEffect(EffectType::Choke);
     for (auto type : {EffectType::Paralyze, EffectType::CutSceneParalyze, EffectType::CutSceneStunned,
                       EffectType::Sleep, EffectType::DroidStun, EffectType::Horrified,
                       EffectType::CutSceneHorrified, EffectType::Crush, EffectType::WhirlWind}) {

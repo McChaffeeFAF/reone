@@ -384,8 +384,8 @@ bool Game::pingAtCursor() {
         return false;
     }
     auto area = _module->area();
-    if (auto *object = area->getObjectAt(_cursorPosition.x, _cursorPosition.y)) {
-        return _coop->pingAt(object->position(), object->id());
+    if (auto object = area->getObjectAt(_cursorPosition.x, _cursorPosition.y)) {
+        return _coop->pingAt(object->get().position(), object->get().id());
     }
     // The ground under the cursor: the camera ray meets the leader's height,
     // then the walkmesh gives the elevation there.

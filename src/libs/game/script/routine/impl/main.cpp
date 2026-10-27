@@ -626,6 +626,9 @@ static Variable GetExitingObject(const std::vector<Variable> &args, const Routin
         return Variable::ofObject(static_cast<const Area &>(*caller).lastLeftId());
     case ObjectType::Trigger:
         return Variable::ofObject(static_cast<const Trigger &>(*caller).lastLeftId());
+    case ObjectType::Module:
+        // Ours: the co-op OnClientLeave script's leaving character.
+        return Variable::ofObject(static_cast<const Module &>(*caller).lastLeftId());
     case ObjectType::Encounter:
         return Variable::ofObject(getObjectIdOrInvalid(static_cast<const Encounter &>(*caller).lastLeft()));
     case ObjectType::AreaOfEffect:
@@ -3353,9 +3356,8 @@ static Variable BeginConversation(const std::vector<Variable> &args, const Routi
     }
     std::shared_ptr<Object> other = oObjectToDialog;
     if (!other) {
-        if (const Variable *speaker = ctx.execution.findArg(ArgKind::LastSpeaker)) {
-            other = ctx.game.getObjectById(speaker->objectId);
-        }
+        // MERGE-NOTE: the last speaker is upstream's record on the object.
+        other = ctx.game.getObjectById(caller->lastSpeaker());
     }
     debug(str(boost::format("BeginConversation: %s with %s") % resRef % (other ? other->tag() : std::string("(none)"))), LogChannel::Conversation);
     ctx.game.startDialog(caller, resRef);
@@ -6109,7 +6111,7 @@ static Variable DoPlaceableObjectAction(const std::vector<Variable> &args, const
         caller->addAction(ctx.game.newAction<OpenContainerAction>(placeable));
         break;
     case 2:
-        caller->addAction(ctx.game.newAction<AttackObjectAction>(oPlaceable, false));
+        caller->addAction(ctx.game.newAction<AttackObjectAction>(oPlaceable));
         break;
     case 3:
         caller->addAction(ctx.game.newAction<UnlockObjectAction>(oPlaceable));

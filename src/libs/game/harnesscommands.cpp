@@ -31,6 +31,7 @@
 #include "reone/game/d20/prestige.h"
 #include "reone/game/crafting.h"
 #include "reone/game/d20/class.h"
+#include "reone/game/d20/classes.h"
 #include "reone/game/d20/forms.h"
 #include "reone/game/gui/pazaak.h"
 #include "reone/gui/control/listbox.h"
@@ -145,10 +146,6 @@ std::string describeActionType(ActionType type) {
         return "UseSkillAction";
     case ActionType::UseTalentOnObject:
         return "UseTalentOnObjectAction";
-    case ActionType::InteractObject:
-        return "InteractObjectAction";
-    case ActionType::CutsceneAttack:
-        return "CutsceneAttackAction";
     default:
         return str(boost::format("ActionType(0x%x)") % static_cast<int>(type));
     }
@@ -993,7 +990,7 @@ void Game::consoleVfx(const ConsoleArgs &args) {
         auto source = findConsoleObject(parsed.positional[2]);
         float seconds = parsed.positional.size() == 4 ? std::stof(parsed.positional[3]) : 2.0f;
         auto beam = newEffect<BeamEffect>(row, source, BodyNode::Hand, false);
-        beam->setImpactVisual(newEffect<VisualEffect>(row, false, _services));
+        // Upstream's beam applies its impact visual itself.
         target->applyEffect(beam, DurationType::Temporary, seconds);
         _console.printLine("vfx " + parsed.positional[0] + " " + source->tag() + " -> " + target->tag());
         return;
@@ -1139,7 +1136,13 @@ void Game::consoleK2Merge(const ConsoleArgs &args) {
         if (!member || parsed.positional.size() != 2) {
             throw std::runtime_error("Usage: k2merge addclass <class id> [@member]");
         }
-        bool added = member->addMultiClass(static_cast<ClassType>(std::stoi(parsed.positional[1])));
+        // Upstream's addClass gains the class at level 0 after those held.
+        auto clazz = _services.game.classes.get(static_cast<ClassType>(std::stoi(parsed.positional[1])));
+        size_t before = member->attributes().classLevels().size();
+        if (clazz) {
+            member->addClass(*clazz);
+        }
+        bool added = member->attributes().classLevels().size() > before;
         report(str(boost::format("{\"tag\":\"%s\",\"added\":%d,\"classes\":%d}") %
                    member->tag() % (added ? 1 : 0) % member->attributes().classLevels().size()));
         return;
@@ -1797,8 +1800,8 @@ void Game::consoleCredits(const ConsoleArgs &args) {
     } else if (verb != "status") {
         throw std::runtime_error("Usage: credits [status|start|skip]");
     }
-    std::string line = str(boost::format("credits running=%d line=%d/%d") % (isCreditSequenceInProgress() ? 1 : 0) %
-                           (_credits ? _credits->offset() : 0) % (_credits ? _credits->lineCount() : 0));
+    // MERGE-NOTE: upstream's CreditsGUI keeps no line counters.
+    std::string line = str(boost::format("credits running=%d") % (isCreditSequenceInProgress() ? 1 : 0));
     _console.printLine(line);
     info(line);
 }

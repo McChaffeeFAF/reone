@@ -647,6 +647,8 @@ public:
     void addEffectIcon(int icon);
     /** Counts one effect showing \p icon fewer. */
     void removeEffectIcon(int icon);
+    /** Ours (HUD effect icons): the effect icons shown, with how many effects show each. */
+    const std::map<int, int> &effectIconCounts() const { return _effectIconCounts; }
     /** Each damage shield of the creature strikes back at \p attacker. */
     void resolveDamageShields(Creature &attacker);
 
@@ -3253,6 +3255,11 @@ private:
     void updateDeathFromCurrentHitPoints();
     // END Blueprint
 };
+
+/** Ours: whether the object is an ambient cameo creature (see Creature::isCameo). */
+inline bool isCameoObject(const Object &object) {
+    return object.type() == ObjectType::Creature && static_cast<const Creature &>(object).isCameo();
+}
 
 } // namespace game
 

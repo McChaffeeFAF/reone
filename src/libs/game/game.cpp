@@ -1672,12 +1672,13 @@ void Game::tick(float dt) {
         if (current()) {
             frameperf::Scope perfScope(frameperf::Phase::SimEvents);
             updatedModule->dispatchDueSavedEvents();
-            // MERGE-NOTE: our ScriptEventQueue still carries the events our
-            // routines post; both queues run until one replaces the other.
+            // MERGE-NOTE: our ScriptEventQueue drains here too, but nothing
+            // posts to it any more (SignalEvent and the engine's events go
+            // through upstream's queueScriptEvent), so no event runs twice.
+            // Remove it with its drains in module.cpp and area.cpp.
             _scriptEvents.runDue();
-            // Natural regeneration (eval/spec/regeneration.md), on the state
-            // this tick's events left.
-            _regeneration.update(dt);
+            // MERGE-NOTE: natural regeneration is upstream's (Creature::
+            // updateRegeneration); our Regeneration pass is gone.
         }
         if (current()) {
             settleFadeArrival();
@@ -2092,8 +2093,6 @@ bool Game::loadModule(
         error("Failed preparing module '" + name + "': " + e.what());
         return false;
     }
-    // Object ids do not carry across modules; neither do regeneration fractions.
-    _regeneration.reset();
     return loadPreparedModule(
         std::move(prepared),
         std::move(entry),
@@ -3086,8 +3085,7 @@ void Game::publishPartyRuntimeState(
         }
         _party.setItemCostMultipliers(std::move(costMultipliers));
 
-        Party::PersistedState partyState = parsePartyTable(*ptGff);
-        replacePartyTable(std::move(partyState));
+        replacePartyTable(parsePartyTable(*ptGff));
         deserializePazaakPartyTable(*ptGff);
     }
 
@@ -4322,8 +4320,7 @@ Game::~Game() {
     // any callback, so the registry's objects can be freed with the game.
     for (auto &[id, object] : _objectById) {
         object->_actions.clear();
-        object->_delayed.clear();
-        object->_executingAction.reset();
+        object->_executingActionNode.reset();
     }
 }
 
@@ -5412,17 +5409,6 @@ std::shared_ptr<audio::AudioSource> Game::playSoundCue(
     return _services.audio.mixer.play(std::move(clip), type, gain, loop, std::move(position));
 }
 
-// A dialog node's CamVidEffect: a row applies, -1 clears unless a script
-// holds an effect. MERGE-NOTE: upstream's enableVideoEffect (scene video
-// effect) draws it; our own videoeffects row path is gone.
-void Game::applyDialogVideoEffect(int row) {
-    if (row >= 0) {
-        enableVideoEffect(row);
-    } else if (!_scriptVideoEffectHeld) {
-        disableVideoEffect();
-    }
-}
-
 void Game::renderFade(const GlobalFade &fade) {
     float alpha = fade.renderOpacity(tickAlpha());
     if (alpha <= 0.0f) {
@@ -6124,7 +6110,7 @@ void Game::setCustomToken(int token, std::string value) {
     _customTokens[token] = std::move(value);
 }
 
-static constexpr char kUnrecognizedToken[] = "<UNRECOGNIZED TOKEN>";
+// kUnrecognizedToken: stringtokens.h.
 
 // The calendar the date and time tokens read: years of 12 months of 28 days,
 // days of 24 hours. A year beyond the last one the calendar counts reads 1340.

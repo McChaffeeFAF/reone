@@ -372,30 +372,26 @@ std::string_view actionTypeName(ActionType type) {
         return "use_talent_on_object";
     case ActionType::UseTalentAtLocation:
         return "use_talent_at_location";
-    case ActionType::InteractObject:
-        return "interact_object";
     case ActionType::MoveAwayFromLocation:
         return "move_away_from_location";
     case ActionType::SurrenderToEnemies:
         return "surrender_to_enemies";
-    case ActionType::EquipMostDamagingMelee:
-        return "equip_most_damaging_melee";
-    case ActionType::EquipMostDamagingRanged:
-        return "equip_most_damaging_ranged";
-    case ActionType::EquipMostEffectiveArmor:
-        return "equip_most_effective_armor";
-    case ActionType::CastFakeSpellAtObject:
-        return "cast_fake_spell_at_object";
-    case ActionType::CastFakeSpellAtLocation:
-        return "cast_fake_spell_at_location";
     case ActionType::BarkString:
         return "bark_string";
     case ActionType::SwitchWeapons:
         return "switch_weapons";
     case ActionType::PutDownItem:
         return "put_down_item";
-    case ActionType::CutsceneAttack:
-        return "cutscene_attack";
+    case ActionType::CombatDispatch:
+        return "combat_dispatch";
+    case ActionType::CombatStance:
+        return "combat_stance";
+    case ActionType::Appear:
+        return "appear";
+    case ActionType::DoorSaber:
+        return "door_saber";
+    case ActionType::ChangeFacing:
+        return "change_facing";
     case ActionType::Invalid:
         return "invalid";
     case ActionType::QueueEmpty:

@@ -265,6 +265,8 @@ public:
     uint32_t lastPlayerDied() const { return _lastPlayerDied; }
     /** The player's character as it last entered the module. */
     uint32_t lastEnteredId() const { return _lastEnteredId; }
+    /** Ours (co-op OnClientLeave): the player's character that last left the module. */
+    uint32_t lastLeftId() const { return _lastLeftId; }
 
     /**
      * The module's localized name, as authored in the module IFO's Mod_Name.
@@ -335,6 +337,7 @@ private:
     ModuleItemEvents _itemEvents;
     uint32_t _lastPlayerDied {script::kObjectInvalid};
     uint32_t _lastEnteredId {script::kObjectInvalid};
+    uint32_t _lastLeftId {script::kObjectInvalid};
     ReturnOption _returnOption;
     ItemActivation _itemActivation;
     uint32_t _lastItemEquipped {script::kObjectInvalid};
