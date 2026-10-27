@@ -36,15 +36,6 @@
 #include "reone/scene/types.h"
 #include "reone/script/virtualmachine.h"
 #include "reone/system/logutil.h"
-<<<<<<< HEAD
-=======
-#include "reone/system/randomutil.h"
-
-#include "reone/game/di/services.h"
-#include "reone/game/game.h"
-#include "reone/game/party.h"
-#include "reone/game/messagelog.h"
->>>>>>> coop/harness
 
 using namespace reone::audio;
 
@@ -83,10 +74,6 @@ static constexpr int kListenAnimationId = 10030;
 static constexpr int kTalkAnimationId = 10038;
 static constexpr int kTalkInjuredAnimationId = 10154;
 static constexpr int kListenInjuredAnimationId = 10155;
-
-// Whether creatures can turn their heads to follow the speaker. Until they
-// can, dialogue facing turns the body fully.
-static constexpr bool kDialogHeadLookAt = false;
 
 // The conversation bands are viewport-relative, not authored plate art:
 // the subtitle sits in the top sixth and the reply list in the bottom sixth
@@ -225,47 +212,11 @@ void DialogGUI::configureReplies() {
     _controls.LB_REPLIES->protoItem().setTextColor(_baseColor);
 }
 
-// K2 behaviour: the automatic angle walks this table (1 close-up,
-// 2 over the shoulder, 3 wide).
-static constexpr int kAutoAngles[] {1, 3, 1, 3, 2, 2, 1, 3, 1, 2, 1, 2, 1, 3, 2, 3, 1, 1, 1};
-static constexpr int kAutoAngleCount = static_cast<int>(sizeof(kAutoAngles) / sizeof(kAutoAngles[0]));
-
-// A stable string hash, so that host and co-op client seed the table alike.
-static uint32_t stableHash(const std::string &text) {
-    uint32_t hash = 2166136261u;
-    for (unsigned char c : text) {
-        hash ^= c;
-        hash *= 16777619u;
-    }
-    return hash;
-}
-
 void DialogGUI::onStart() {
     _currentSpeaker = owner();
-<<<<<<< HEAD
     endSpeakerPair();
     _previousAnimations.clear();
     _lastButOneAnimations.clear();
-=======
-    _currentListener.reset();
-    _previousSpeaker.reset();
-    _previousListener.reset();
-    _firstNodeShown = false;
-    _pairSides = {};
-    _closeUpRange = 0.0f;
-    _haveDialogShot = false;
-    _lastAngle = DialogCamera::Angle::CloseUp;
-    _shotSpeaker.reset();
-    _shotListener.reset();
-    {
-        auto ownerObject = owner();
-        uint32_t seed = stableHash(_dialog->resRef + "/" + (ownerObject ? ownerObject->tag() : std::string()));
-        _angleCycle.index = static_cast<int>(seed % kAutoAngleCount);
-        _angleCycle.step = static_cast<int>(seed % 5) + 1;
-        _angleCycle.up = (seed % 2) != 0;
-    }
-    _heldCutParticipants.clear();
->>>>>>> coop/harness
     loadStuntParticipants();
 
     _dialogCameraStale = true;
@@ -317,26 +268,19 @@ std::shared_ptr<Object> DialogGUI::resolveParticipantObject(const std::string &p
     if (boost::iequals(participant, kObjectTagPlayer)) {
         return _game.party().player();
     }
-    return _game.module()->area()->getObjectByTag(participant);
+    return findByTag(participant);
 }
 
-std::shared_ptr<Creature> DialogGUI::resolveParticipantCreature(const std::string &participant) const {
-    return std::dynamic_pointer_cast<Creature>(resolveParticipantObject(participant));
-}
-
-std::shared_ptr<Animation> DialogGUI::getStuntParticipantAnimation(
-    const std::string &participant,
-    int ordinal) const {
-    auto cut = decodeCutAnimation(ordinal);
-    if (!cut) {
-        return nullptr;
+std::shared_ptr<Object> DialogGUI::findByTag(const std::string &tag) const {
+    // A party member wins over an area object with the same tag: joining the
+    // party replaces the NPC, and the replaced one lingers under the tag
+    // until it is removed.
+    for (const auto &member : _game.party().members()) {
+        if (member.creature && boost::iequals(member.creature->tag(), tag)) {
+            return member.creature;
+        }
     }
-    auto maybeParticipant = _participantByTag.find(participant);
-    if (maybeParticipant == _participantByTag.end()) {
-        return nullptr;
-    }
-    auto creature = maybeParticipant->second.creature.resolve();
-    return maybeParticipant->second.model->getAnimation(creature ? getCutClipName(cut->name, *creature) : cut->name);
+    return _game.module()->area()->getObjectByTag(tag);
 }
 
 void DialogGUI::hideSceneEquipment(const std::shared_ptr<Creature> &creature) {
@@ -378,19 +322,46 @@ void DialogGUI::restoreSceneEquipment() {
     _sceneUnequipped.clear();
 }
 
+Conversation::PresentationReport DialogGUI::presentationReport() const {
+    // MERGE-NOTE: upstream's DialogCamera keeps its shot private, so the
+    // report carries the pair and whether the dialog camera frames it, not
+    // the shot's angle, side or eye.
+    PresentationReport report;
+    report.speaker = _pairSpeaker.resolve();
+    report.listener = _pairListener.resolve();
+    int cameraId = 0;
+    report.dialogShot = _dialog && _pairStarted && getCamera(cameraId) == CameraType::Dialog;
+    return report;
+}
+
+std::shared_ptr<Creature> DialogGUI::resolveParticipantCreature(const std::string &participant) const {
+    return std::dynamic_pointer_cast<Creature>(resolveParticipantObject(participant));
+}
+
+std::shared_ptr<Animation> DialogGUI::getStuntParticipantAnimation(
+    const std::string &participant,
+    int ordinal) const {
+    auto cut = decodeCutAnimation(ordinal);
+    if (!cut) {
+        return nullptr;
+    }
+    auto maybeParticipant = _participantByTag.find(participant);
+    if (maybeParticipant == _participantByTag.end()) {
+        return nullptr;
+    }
+    auto creature = maybeParticipant->second.creature.resolve();
+    return maybeParticipant->second.model->getAnimation(creature ? getCutClipName(cut->name, *creature) : cut->name);
+}
+
 void DialogGUI::onLoadEntry() {
     restoreInactiveStuntParticipants(*_currentEntry);
     loadCurrentSpeaker();
-<<<<<<< HEAD
+    hideNodeParticipantsEquipment();
     updateParticipantAnimations(*_currentEntry);
     // An animated camera shot leaves everyone as they are.
     if (!isAnimatedCameraShot()) {
         orientSpeakerPair(*_currentEntry);
     }
-=======
-    hideNodeParticipantsEquipment();
-    updateParticipantAnimations();
->>>>>>> coop/harness
     updateCamera();
     repositionMessage();
 
@@ -467,42 +438,6 @@ void DialogGUI::leaveMixedStunt(Participant &participant) {
     participant.mixedStuntActive = false;
 }
 
-std::shared_ptr<Object> DialogGUI::conversationPC() const {
-    if (auto leader = _game.party().getLeader()) {
-        return leader;
-    }
-    return _game.party().player();
-}
-
-std::shared_ptr<Object> DialogGUI::resolveListenerTag(const std::string &tag) const {
-    if (tag.empty()) {
-        return nullptr;
-    }
-    if (boost::iequals(tag, kObjectTagPlayer)) {
-        return conversationPC();
-    }
-    if (boost::iequals(tag, kObjectTagOwner)) {
-        return owner();
-    }
-    return findByTag(tag);
-}
-
-std::shared_ptr<Object> DialogGUI::findByTag(const std::string &tag) const {
-    for (const auto &member : _game.party().members()) {
-        if (member.creature && boost::iequals(member.creature->tag(), tag)) {
-            return member.creature;
-        }
-    }
-    return _game.module()->area()->getObjectByTag(tag);
-}
-
-void DialogGUI::setSpeakerAndListener(std::shared_ptr<Object> speaker, std::shared_ptr<Object> listener) {
-    _previousSpeaker = _currentSpeaker;
-    _previousListener = _currentListener;
-    _currentSpeaker = std::move(speaker);
-    _currentListener = std::move(listener);
-}
-
 void DialogGUI::loadCurrentSpeaker() {
     std::shared_ptr<Area> area(_game.module()->area());
     std::shared_ptr<Object> speaker;
@@ -523,7 +458,6 @@ void DialogGUI::loadCurrentSpeaker() {
             speakerCreature->stopTalking();
         }
     }
-<<<<<<< HEAD
     _currentSpeaker = speaker;
     updateSpeakerPair(speaker);
 
@@ -544,7 +478,7 @@ std::shared_ptr<Object> DialogGUI::resolveEntryListener() const {
     if (boost::iequals(listener, kObjectTagPlayer)) {
         return _game.party().player();
     }
-    return _game.module()->area()->getObjectByTag(boost::to_lower_copy(listener));
+    return findByTag(boost::to_lower_copy(listener));
 }
 
 // The first entry's listener defaults to whoever started the conversation, or
@@ -576,41 +510,6 @@ void DialogGUI::orientSpeakerPair(const Dialog::EntryReply &shot) {
     for (auto &reference : {_previousPairSpeaker, _previousPairListener}) {
         if (auto creature = std::dynamic_pointer_cast<Creature>(reference.resolve())) {
             creature->lookAt(nullptr, 0.0f);
-=======
-
-    // Whom the speaker addresses: the node's Listener, else the player
-    // character at first and while the same speaker goes on, else whoever
-    // spoke last. Angle 5 goes back to the previous node's pair.
-    std::shared_ptr<Object> listener(resolveListenerTag(_currentEntry->listener));
-    if (!listener) {
-        if (!_firstNodeShown || speaker == previousSpeaker) {
-            listener = conversationPC();
-        } else {
-            listener = previousSpeaker;
-        }
-    }
-    if (_currentEntry->cameraAngle == 5 && _firstNodeShown && _previousSpeaker.resolve()) {
-        speaker = _previousSpeaker.resolve();
-        listener = _previousListener.resolve();
-    }
-    _firstNodeShown = true;
-    // The Messages screen's dialog log (k1hud_parity_2.md, follow-up).
-    _game.messageLog().addDialog(speaker ? speaker->name() : std::string(),
-                                 _game.substituteCustomTokens(_currentEntry->text));
-    setSpeakerAndListener(speaker, listener);
-
-    // Whoever talked before and is not this entry's speaker stops: the
-    // previous speaker may not be the one above when a reply list came
-    // between (it makes the player character the speaker).
-    stopTalkers(speaker);
-    if (auto speakerCreature = std::dynamic_pointer_cast<Creature>(speaker)) {
-        speakerCreature->startTalking(_lipAnimation);
-        auto talker = std::find_if(_talkers.begin(), _talkers.end(), [&](const auto &ref) {
-            return ref.resolve() == speakerCreature;
-        });
-        if (talker == _talkers.end()) {
-            _talkers.push_back(speakerCreature);
->>>>>>> coop/harness
         }
     }
     if (keepsPreviousSpeakerPair(shot) && _previousPairSpeaker.resolve()) {
@@ -629,7 +528,6 @@ void DialogGUI::orientSpeakerPair(const Dialog::EntryReply &shot) {
     turnToward(*speaker, listener);
 }
 
-<<<<<<< HEAD
 // Within the head arc only the head turns; beyond it the body turns until
 // the other is a degree past the arc, and the head does the rest. A creature
 // whose head-follow is locked, or whose head cannot look, faces the other.
@@ -664,248 +562,9 @@ void DialogGUI::turnToward(Object &turner, const std::shared_ptr<Object> &other)
         turner.setFacing(facing);
     } else {
         turner.face(*other);
-=======
-void DialogGUI::stopTalkers(const std::shared_ptr<Object> &except) {
-    for (auto it = _talkers.begin(); it != _talkers.end();) {
-        auto creature = it->resolve();
-        if (creature && creature == except) {
-            ++it;
-            continue;
-        }
-        if (creature) {
-            creature->stopTalking();
-        }
-        it = _talkers.erase(it);
     }
 }
 
-void DialogGUI::turnInDialog(Creature &creature, const Object &other) {
-    const DialogLocks &locks = _game.dialogLocks();
-    if (locks.isOrientationLocked(creature.id())) {
-        return;
-    }
-    glm::vec2 toOther(glm::vec2(other.position()) - glm::vec2(creature.position()));
-    if (glm::length(toOther) < 1e-4f) {
-        return;
-    }
-    // A creature that follows with its head turns its body only as far as
-    // its head cannot reach. K2 turns the body fully when the head cannot
-    // look at the other; reone has no head look-at yet, so that is always
-    // the case here (eval/spec/p2_cine.md).
-    bool headFollows = kDialogHeadLookAt && !locks.isHeadFollowLocked(creature.id());
-    float arc = 40.0f;
-    if (headFollows) {
-        std::shared_ptr<TwoDA> appearances(_services.resource.twoDas.get("appearance"));
-        if (appearances && creature.appearance() >= 0 && creature.appearance() < appearances->getRowCount()) {
-            headFollows = appearances->getInt(creature.appearance(), "headtrack", 1) != 0;
-            float tableArc = appearances->getFloat(creature.appearance(), "head_arc_h", 0.0f);
-            if (tableArc > 0.0f) {
-                arc = tableArc;
-            }
-        }
-    }
-    if (!headFollows) {
-        creature.face(other);
-        return;
-    }
-    float facing = creature.getFacing();
-    glm::vec2 heading(-glm::sin(facing), glm::cos(facing));
-    glm::vec2 direction(glm::normalize(toOther));
-    float angle = glm::degrees(std::acos(glm::clamp(glm::dot(heading, direction), -1.0f, 1.0f)));
-    if (!std::isfinite(angle) || angle <= arc) {
-        return;
-    }
-    float turn = glm::radians(angle - (arc + 1.0f));
-    float cross = heading.x * direction.y - heading.y * direction.x;
-    creature.setFacing(facing + (cross >= 0.0f ? turn : -turn));
-}
-
-void DialogGUI::applyFacing() {
-    if (_dialog->isAnimatedCutscene()) {
-        return;
-    }
-    auto speaker = _currentSpeaker.resolve();
-    auto listener = _currentListener.resolve();
-    if (!speaker || !listener || speaker == listener) {
-        return;
-    }
-    auto listenerCreature = std::dynamic_pointer_cast<Creature>(listener);
-    if (listenerCreature && !listenerCreature->isStuntMode()) {
-        turnInDialog(*listenerCreature, *speaker);
-    }
-    auto speakerCreature = std::dynamic_pointer_cast<Creature>(speaker);
-    if (speakerCreature && !speakerCreature->isStuntMode()) {
-        turnInDialog(*speakerCreature, *listener);
-    }
-}
-
-int DialogGUI::nextAutoAngle() {
-    int angle = kAutoAngles[_angleCycle.index];
-    _angleCycle.index += _angleCycle.up ? _angleCycle.step : -_angleCycle.step;
-    if (_angleCycle.index > kAutoAngleCount - 1) {
-        _angleCycle.index = 0;
-    }
-    if (_angleCycle.index < 0) {
-        _angleCycle.index = kAutoAngleCount - 1;
-    }
-    return angle;
-}
-
-int DialogGUI::sideForPair(const Object &speaker, const Object &listener) {
-    for (auto &pair : _pairSides) {
-        if (pair.side == 0) {
-            break;
-        }
-        if (pair.speaker == speaker.id() && pair.listener == listener.id()) {
-            return pair.side;
-        }
-        if (pair.speaker == listener.id() && pair.listener == speaker.id()) {
-            return pair.side == 1 ? 2 : 1;
-        }
-    }
-    auto camera = _game.module()->area()->getCamera<DialogCamera>(CameraType::Dialog);
-    int side = camera->chooseSide(getCameraAnchor(speaker), getCameraAnchor(listener));
-    // The first free slot of four; with all four taken, the first is replaced.
-    auto slot = std::find_if(_pairSides.begin(), _pairSides.end(), [](const auto &pair) { return pair.side == 0; });
-    if (slot == _pairSides.end()) {
-        slot = _pairSides.begin();
-    }
-    *slot = {speaker.id(), listener.id(), side};
-    return side;
-}
-
-float DialogGUI::closeUpRangeFor(const resource::Dialog::EntryReply &node) {
-    // The speaker's animation on this node, else the talk animation.
-    static constexpr int kTalkAnimation = kDialogAnimationBase + 38;
-    int ordinal = kTalkAnimation;
-    auto speaker = _currentSpeaker.resolve();
-    for (auto &anim : node.animations) {
-        auto creature = resolveParticipantCreature(anim.participant);
-        if (creature && speaker && creature->id() == speaker->id()) {
-            ordinal = anim.animation;
-            break;
-        }
-    }
-    float range = 0.0f;
-    int row = ordinal >= kDialogAnimationBase ? ordinal - kDialogAnimationBase : (!_game.isTSL() && ordinal > 0 ? ordinal : -1);
-    std::shared_ptr<TwoDA> animations(_services.resource.twoDas.get("dialoganimations"));
-    if (animations && row >= 0 && row < animations->getRowCount()) {
-        range = animations->getFloat(row, "cu_pb_range", 0.0f);
-    }
-    if (std::abs(range) < 0.001f) {
-        range = 0.0f;
-    }
-    // A range holds while successive close-ups ask for one.
-    if (range == 0.0f) {
-        _closeUpRange = 0.0f;
-    }
-    if (_closeUpRange <= 0.0f) {
-        _closeUpRange = range;
-    }
-    return _closeUpRange;
-}
-
-void DialogGUI::updateCamera() {
-    std::shared_ptr<Area> area(_game.module()->area());
-    auto node = cameraNode();
-    if (!node) {
-        return;
->>>>>>> coop/harness
-    }
-    if (usesCameraAnimation(node)) {
-        // The shot comes from the animation, from its first frame; nobody turns.
-        auto camera = area->getCamera<AnimatedCamera>(CameraType::Animated);
-        camera->setFieldOfView(node->camFieldOfView != 0.0f ? node->camFieldOfView : kDefaultAnimCamFOV);
-        camera->playAnimation(node->cameraAnimation);
-        return;
-    }
-    applyFacing();
-    int cameraId = 0;
-    if (getCamera(cameraId) == CameraType::Dialog) {
-        frameNode(*node);
-    }
-}
-
-void DialogGUI::frameNode(const resource::Dialog::EntryReply &node) {
-    // The automatic angle advances on every framed node, as it does in K2.
-    int autoAngle = nextAutoAngle();
-    int angle = node.cameraAngle;
-    if (angle == 4 || angle == 5) {
-        angle = _haveDialogShot ? static_cast<int>(DialogCamera::Angle::Hold) : autoAngle;
-    } else if (angle < 1 || angle > 3) {
-        angle = autoAngle;
-    }
-    auto shotAngle = static_cast<DialogCamera::Angle>(angle);
-
-    auto speaker = _currentSpeaker.resolve();
-    auto listener = _currentListener.resolve();
-    if (!speaker) {
-        return;
-    }
-    if (!listener) {
-        listener = speaker;
-    }
-    auto camera = _game.module()->area()->getCamera<DialogCamera>(CameraType::Dialog);
-
-    // Two wide shots in a row keep the first one's framing.
-    if (_haveDialogShot && shotAngle == DialogCamera::Angle::Wide && _lastAngle == DialogCamera::Angle::Wide) {
-        return;
-    }
-    DialogCamera::Shot shot;
-    shot.angle = shotAngle;
-    shot.side = sideForPair(*speaker, *listener);
-    if (shotAngle == DialogCamera::Angle::CloseUp) {
-        shot.closeUpRange = closeUpRangeFor(node);
-    } else {
-        _closeUpRange = 0.0f;
-    }
-    shot.cameraHeightOffset = node.camHeightOffset;
-    shot.targetHeightOffset = node.tarHeightOffset;
-    glm::vec3 speakerAnchor(getCameraAnchor(*speaker));
-    glm::vec3 listenerAnchor(getCameraAnchor(*listener));
-    // A shot the area blocks falls back to the close-up of the speaker.
-    shot.closeUpFallback = camera->isBlocked(shot, speakerAnchor, listenerAnchor);
-
-    _shotSpeaker = speaker;
-    _shotListener = listener;
-    camera->setEndpoints(speakerAnchor, listenerAnchor);
-    camera->setShot(shot);
-    _haveDialogShot = true;
-    _lastAngle = shotAngle;
-}
-
-void DialogGUI::followShotPair() {
-    if (!_haveDialogShot || _game.cameraType() != CameraType::Dialog) {
-        return;
-    }
-    auto speaker = _shotSpeaker.resolve();
-    auto listener = _shotListener.resolve();
-    if (!speaker || !listener) {
-        return;
-    }
-    auto camera = _game.module()->area()->getCamera<DialogCamera>(CameraType::Dialog);
-    camera->setEndpoints(getCameraAnchor(*speaker), getCameraAnchor(*listener));
-}
-
-Conversation::PresentationReport DialogGUI::presentationReport() const {
-    PresentationReport report;
-    report.speaker = _currentSpeaker.resolve();
-    report.listener = _currentListener.resolve();
-    int cameraId = 0;
-    if (_dialog && cameraNode() && _haveDialogShot && _game.module() && _game.module()->area() &&
-        getCamera(cameraId) == CameraType::Dialog) {
-        auto camera = _game.module()->area()->getCamera<DialogCamera>(CameraType::Dialog);
-        report.dialogShot = true;
-        report.angle = static_cast<int>(camera->shot().angle);
-        report.side = camera->shot().side;
-        report.closeUpFallback = camera->shot().closeUpFallback;
-        report.eye = camera->framing().eye;
-        report.target = camera->framing().target;
-    }
-    return report;
-}
-
-<<<<<<< HEAD
 // While the replies are listed the one who answers is the speaker and the
 // entry's speaker the listener; nothing is posed until a reply is chosen. A
 // sole reply taken when the entry ends changes nothing.
@@ -918,31 +577,7 @@ void DialogGUI::passTurnToReplySpeaker() {
         orientSpeakerPair(first->get());
         takeCameraShot(first->get(), firstReplyCameraAngle());
         frameShot(first->get(), firstReplyCameraAngle());
-=======
-glm::vec3 DialogGUI::getTalkPosition(const Object &object) const {
-    auto node = object.sceneNode();
-    if (!node || node->type() != SceneNodeType::Model) {
-        return object.position();
     }
-
-    auto model = std::static_pointer_cast<ModelSceneNode>(node);
-    std::shared_ptr<ModelNode> talkDummy(model->model().getNodeByNameRecursive("talkdummy"));
-    if (!talkDummy)
-        return model->getWorldCenterOfAABB();
-
-    return (model->absoluteTransform() * talkDummy->absoluteTransform())[3];
-}
-
-glm::vec3 DialogGUI::getCameraAnchor(const Object &object) const {
-    auto node = object.sceneNode();
-    if (node && node->type() == SceneNodeType::Model) {
-        auto model = std::static_pointer_cast<ModelSceneNode>(node);
-        if (auto hook = model->model().getNodeByNameRecursive("camerahook")) {
-            return (model->absoluteTransform() * hook->absoluteTransform())[3];
-        }
->>>>>>> coop/harness
-    }
-    return getTalkPosition(object);
 }
 
 // The player character answers while it is in the party, unless a script
@@ -1416,20 +1051,14 @@ void DialogGUI::onFinish() {
     if (hasStuntPresentation()) {
         releaseStuntParticipants();
     }
-<<<<<<< HEAD
-=======
-    releaseHeldCutParticipants();
     restoreSceneEquipment();
->>>>>>> coop/harness
 
-    // Make current speaker stop talking, if any, and everyone else this
-    // conversation set talking.
+    // Make current speaker stop talking, if any
     auto speakerCreature =
         std::dynamic_pointer_cast<Creature>(_currentSpeaker.resolve());
     if (speakerCreature) {
         speakerCreature->stopTalking();
     }
-    stopTalkers();
 }
 
 void DialogGUI::releaseStuntParticipants() {
@@ -1451,21 +1080,8 @@ void DialogGUI::releaseStuntParticipants() {
 
 void DialogGUI::onEntryEnded() {
     _controls.LB_REPLIES->setVisible(true);
-<<<<<<< HEAD
     if (!autoPicksFirstReply()) {
         passTurnToReplySpeaker();
-=======
-
-    // The reply list is the player character speaking to the entry's speaker,
-    // framed by the first reply's camera fields.
-    if (isReplyListShown()) {
-        auto entrySpeaker = _currentSpeaker.resolve();
-        if (!entrySpeaker) {
-            entrySpeaker = owner();
-        }
-        setSpeakerAndListener(conversationPC(), entrySpeaker);
-        updateCamera();
->>>>>>> coop/harness
     }
     repositionMessage();
 }
@@ -1526,15 +1142,10 @@ void DialogGUI::setReplyLines(std::vector<std::string> lines) {
 void DialogGUI::update(float dt) {
     Conversation::update(dt);
 
-<<<<<<< HEAD
     // The dialog camera follows the pair of its shot.
     if (_game.cameraType() == CameraType::Dialog) {
         _game.module()->area()->getCamera<DialogCamera>(CameraType::Dialog)->followShot();
     }
-=======
-    // The dialog camera follows the pair it frames.
-    followShotPair();
->>>>>>> coop/harness
 }
 
 } // namespace game
