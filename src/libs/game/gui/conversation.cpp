@@ -17,13 +17,9 @@
 
 #include "reone/game/gui/conversation.h"
 
-<<<<<<< HEAD
 #include <array>
 #include <cmath>
 #include <limits>
-=======
-#include "reone/game/conversationleader.h"
->>>>>>> coop/harness
 
 #include "reone/audio/di/services.h"
 #include "reone/audio/mixer.h"
@@ -42,20 +38,11 @@
 #include "reone/resource/resources.h"
 #include "reone/system/logutil.h"
 
-<<<<<<< HEAD
-=======
-#include "reone/game/di/services.h"
 #include "reone/game/coopsession.h"
-#include "reone/game/game.h"
 #include "reone/game/messagelog.h"
 #include "reone/game/party.h"
-#include "reone/game/object/area.h"
-#include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
-#include "reone/game/object/placeable.h"
-#include "reone/game/script/runner.h"
 
->>>>>>> coop/harness
 using namespace reone::audio;
 
 using namespace reone::graphics;
@@ -130,38 +117,18 @@ void Conversation::start(const std::shared_ptr<Dialog> &dialog, const std::share
     // Each conversation starts with its own fade layer clear.
     _game.dialogFade().resetSession();
     if (_dialog) {
-        auto oldDialog = _dialog;
-        auto oldOwner = _owner.resolve();
-        bool wasRunning = !_ended;
         _ended = true;
         onFinish();
         if (!isCurrent(generation)) {
             return;
         }
-<<<<<<< HEAD
         releaseDialogParticipants(_owner.resolve());
-=======
-        if (oldOwner) {
-            oldOwner->setIsInConversation(false);
-        }
-        // Replacing a conversation that had not reached its end cuts it off.
-        if (wasRunning && oldOwner && !oldDialog->abortScript.empty()) {
-            _game.scriptRunner().run(oldDialog->abortScript, oldOwner->id());
-            if (!isCurrent(generation)) {
-                return;
-            }
-        }
->>>>>>> coop/harness
     }
     debug("Start " + dialog->resRef, LogChannel::Conversation);
 
     _paused = false;
-<<<<<<< HEAD
     _endReached = false;
-=======
     _ended = false;
-    _oneLinerEnding = false;
->>>>>>> coop/harness
     _dialog = dialog;
     _owner = owner;
     _partner = listener;
@@ -287,10 +254,10 @@ void Conversation::loadStartEntry() {
         return;
     }
     if (entryIdx == -1) {
-        // Nothing was ever shown, so the conversation never stood at an end
-        // node: this is an abort, not a normal end.
-        debug("Abort (no active start entry)", LogChannel::Conversation);
-        end(/*normal=*/false);
+        // MERGE-NOTE: upstream ends a conversation with no active start entry
+        // normally; ours ran its abort script (Gate G2). Upstream's rule kept.
+        debug("Finish (no active start entry)", LogChannel::Conversation);
+        finish();
         return;
     }
     loadEntry(entryIdx, true);
@@ -388,30 +355,20 @@ void Conversation::applyStatusSummaryEntries(const Dialog::EntryReply &node) {
     _game.awardPlotXPByIndex(node.plotIndex, node.plotXPPercentage);
 }
 
-<<<<<<< HEAD
-void Conversation::finish(bool runsEndScript, bool aborted) {
-=======
-void Conversation::finish() {
-    end(/*normal=*/true);
-}
-
 void Conversation::abort() {
     if (!isRunning()) {
         return;
     }
     debug("Abort", LogChannel::Conversation);
-    end(/*normal=*/false);
+    finish(/*runsEndScript=*/true, /*aborted=*/true);
 }
 
-void Conversation::end(bool normal) {
->>>>>>> coop/harness
+void Conversation::finish(bool runsEndScript, bool aborted) {
     auto generation = ++_generation;
     auto dialog = _dialog;
     auto ownerRef = _owner;
     bool wasRunning = !_ended;
-    bool oneLiner = _oneLinerEnding;
     _ended = true;
-    _oneLinerEnding = false;
     if (wasRunning && dialog) {
         EndRecord record;
         record.dialog = dialog->resRef;
@@ -419,7 +376,7 @@ void Conversation::end(bool normal) {
             _currentEntry < dialog->entries.data() + dialog->entries.size()) {
             record.entry = static_cast<int>(_currentEntry - dialog->entries.data());
         }
-        record.normal = normal;
+        record.normal = !aborted;
         record.tick = _game.tickCount();
         static constexpr size_t kMaxEndHistory = 256;
         if (_endHistory.size() >= kMaxEndHistory) {
@@ -429,20 +386,16 @@ void Conversation::end(bool normal) {
     }
     _game.globalFade().finishDialog(_fadeDialog);
     _fadeDialog.reset();
-<<<<<<< HEAD
+    _game.dialogFade().resetSession();
     // A conversation ending takes the video effect away, and any script's
     // request that the leader answer.
     _game.disableVideoEffect();
     _game.setLeaderAnswersInDialog(false);
     _game.setDialogUnderWay(false);
-=======
-    _game.dialogFade().resetSession();
-    _game.disableVideoEffect();
     if (_ambientTrack) {
         _game.fadeOutSoundCue(std::move(_ambientTrack), 0.5f);
         _ambientTrack.reset();
     }
->>>>>>> coop/harness
     _paused = false;
     _entryEnded = true;
     _placeableCamera.reset();
@@ -461,10 +414,9 @@ void Conversation::end(bool normal) {
     // A conversation a companion handed on returns control to it.
     _game.finishPostDialogCharacterSwitch();
 
-<<<<<<< HEAD
     // Run EndConversation script, or EndConverAbort for a conversation cut
     // off before its last entry
-    if (auto owner = ownerRef.resolve(); owner && runsEndScript) {
+    if (auto owner = ownerRef.resolve(); owner && dialog && wasRunning && runsEndScript) {
         if (aborted) {
             if (!dialog->abortScript.empty()) {
                 _game.scriptRunner().run(dialog->abortScript, owner->id());
@@ -472,75 +424,20 @@ void Conversation::end(bool normal) {
         } else {
             runEndScript(*dialog, *owner);
             runAreaEndDialogScripts(*owner);
-=======
-    // A normal end runs EndConversation, an abort EndConverAbort; either
-    // needs the owner as the script's caller.
-    auto owner = ownerRef.resolve();
-    if (wasRunning && owner && dialog) {
-        const std::string &script = normal ? dialog->endScript : dialog->abortScript;
-        if (!script.empty()) {
-            _game.scriptRunner().run(script, owner->id());
-        }
-    }
-
-    // Then every creature in the area hears that the dialogue is over (only
-    // the owner for a one-liner). The events are queued on the creatures and
-    // run in their next simulation update.
-    if (wasRunning && normal) {
-        if (oneLiner) {
-            auto oneLinerOwner = ownerRef.resolve();
-            if (auto creature = oneLinerOwner ? dyn_cast<Creature>(oneLinerOwner) : nullptr) {
-                creature->signalEndDialogue();
-            } else if (auto placeable = oneLinerOwner ? dyn_cast<Placeable>(oneLinerOwner) : nullptr) {
-                placeable->signalEndDialogue();
-            }
-        } else {
-            signalEndDialogue(ownerRef.resolve());
->>>>>>> coop/harness
         }
     }
 
     if (_generation == generation) {
-<<<<<<< HEAD
         releaseDialogParticipants(ownerRef.resolve());
-=======
-        if (auto owner = ownerRef.resolve()) {
-            owner->setIsInConversation(false);
-        }
-        switchBackAfterConversation(_game);
->>>>>>> coop/harness
     }
 }
 
 void Conversation::onFinish() {
 }
 
-<<<<<<< HEAD
 void Conversation::runEndScript(const Dialog &dialog, const Object &owner) {
     if (!dialog.endScript.empty()) {
         _game.scriptRunner().run(dialog.endScript, owner.id());
-=======
-void Conversation::signalEndDialogue(const std::shared_ptr<Object> &owner) {
-    auto module = _game.module();
-    auto area = module ? module->area() : nullptr;
-    if (!area) {
-        if (auto creature = owner ? dyn_cast<Creature>(owner) : nullptr) {
-            creature->signalEndDialogue();
-        } else if (auto placeable = owner ? dyn_cast<Placeable>(owner) : nullptr) {
-            placeable->signalEndDialogue();
-        }
-        return;
-    }
-    for (const auto &object : area->getObjectsByType(ObjectType::Creature)) {
-        if (auto creature = dyn_cast<Creature>(object)) {
-            creature->signalEndDialogue();
-        }
-    }
-    for (const auto &object : area->getObjectsByType(ObjectType::Placeable)) {
-        if (auto placeable = dyn_cast<Placeable>(object)) {
-            placeable->signalEndDialogue();
-        }
->>>>>>> coop/harness
     }
 }
 
@@ -548,20 +445,15 @@ void Conversation::cleanupForModuleTransition() {
     auto generation = ++_generation;
     // The area is being unloaded: neither end script runs.
     _ended = true;
-    _oneLinerEnding = false;
     _game.globalFade().finishDialog(_fadeDialog);
     _fadeDialog.reset();
-<<<<<<< HEAD
-    _game.disableVideoEffect();
-    _game.setLeaderAnswersInDialog(false);
-=======
     _game.dialogFade().resetSession();
     _game.disableVideoEffect();
+    _game.setLeaderAnswersInDialog(false);
     if (_ambientTrack) {
         _game.fadeOutSoundCue(std::move(_ambientTrack), 0.5f);
         _ambientTrack.reset();
     }
->>>>>>> coop/harness
     _paused = false;
     _entryEnded = true;
     _placeableCamera.reset();
@@ -580,14 +472,8 @@ void Conversation::cleanupForModuleTransition() {
     }
 }
 
-void Conversation::loadEntry(int index, bool start) {
-    auto generation = _generation;
-    auto dialog = _dialog; // retain nodes across callbacks, including conditions
-    debug(str(boost::format("Cutscene: tick %u load entry %d of %s") % _game.tickCount() % index % _dialog->resRef),
-          LogChannel::Conversation);
-    _currentEntry = &_dialog->getEntry(index);
-<<<<<<< HEAD
-    // An entry keeps the camera angle it is given while the conversation lasts.
+// An entry keeps the camera angle it is given while the conversation lasts.
+void Conversation::resolveEntryCameraAngle(int index) {
     const int drawnAngle = drawCameraAngle();
     int &angle = _entryCameraAngles.try_emplace(index, _currentEntry->cameraAngle).first->second;
     if (angle == 0) {
@@ -595,15 +481,22 @@ void Conversation::loadEntry(int index, bool start) {
     }
     _firstEntryShot = false;
     _entryCameraAngle = angle;
+}
+
+void Conversation::loadEntry(int index, bool start) {
+    auto generation = _generation;
+    auto dialog = _dialog; // retain nodes across callbacks, including conditions
+    debug(str(boost::format("Cutscene: tick %u load entry %d of %s") % _game.tickCount() % index % _dialog->resRef),
+          LogChannel::Conversation);
+    _currentEntry = &_dialog->getEntry(index);
+    resolveEntryCameraAngle(index);
     if (!_currentEntry->speaker.empty()) {
         if (auto owner = _owner.resolve(); owner && owner->spatialArea()) {
             attachDialogParticipant(owner->spatialArea()->get().getObjectByTag(_currentEntry->speaker));
         }
     }
-=======
     // A placeable camera cut lasts for the entry whose script asked for it.
     _placeableCamera.reset();
->>>>>>> coop/harness
 
     // A conversation is a one-liner when it opens on an entry with no replies,
     // or with one reply that leads to no entry; the reply's text and condition
@@ -639,11 +532,6 @@ void Conversation::loadEntry(int index, bool start) {
     // below can immediately replace this automatic reveal with its own fade.
     _game.globalFade().revealDialog(_fadeDialog);
     applyNodeFade(*_currentEntry);
-    // A node framed by the dialog camera applies its video effect; an animated
-    // camera keeps whatever effect is showing.
-    if (!usesCameraAnimation(_currentEntry)) {
-        _game.applyDialogVideoEffect(_currentEntry->camVidEffect);
-    }
 
     // Run entry scripts; a one-liner runs them after its bark. An entry action
     // can start another conversation, which replaces this one outright.
@@ -657,38 +545,12 @@ void Conversation::loadEntry(int index, bool start) {
         }
     }
 
-<<<<<<< HEAD
-=======
-    // A conversation is a one-liner when it opens on an entry with one reply
-    // that leads to no entry; the reply's text and condition play no part
-    // (upstream #356). Only cinematic conversations qualify, and computer
-    // ones in KotOR; TSL computer conversations and other types never do.
-    // An entry with no replies at all keeps being a full conversation.
-    bool oneLiner = false;
-    if (start) {
-        const auto type = _dialog->conversationType;
-        const bool typeAllows = type == ConversationType::Cinematic ||
-                                (type == ConversationType::Computer && !_game.isTSL());
-        const auto &links = _currentEntry->replies;
-        const int replyIndex = links.size() == 1 ? links.front().index : -1;
-        if (typeAllows && replyIndex >= 0 && replyIndex < static_cast<int>(_dialog->replies.size())) {
-            const Dialog::EntryReply &reply = _dialog->getReply(replyIndex);
-            if (reply.entries.empty()) {
-                oneLiner = true;
-                if (_replies.empty()) {
-                    // Its condition failed; the reply's action still runs.
-                    _replies.push_back(&reply);
-                }
-            }
-        }
-    }
     // A node with nothing to show passes straight on, unless its script has
     // queued a pause: then it is held like any entry (and ends at once on
     // the resume). tar08_davik081 E14 pauses, fades out and moves the party
     // behind the black before Davik resumes; passing it on let E15's fade-in
     // and the jumps play in view.
     _heldEmptyEntry = false;
->>>>>>> coop/harness
     if (!oneLiner && isNonPresentationalEntry()) {
         if (!_game.conversationPauseQueued()) {
             pickReply(0);
@@ -722,7 +584,6 @@ void Conversation::loadEntry(int index, bool start) {
         // start another conversation, which then stands. Ending the entry
         // first stops the update timer from ending it again.
         _entryEnded = true;
-<<<<<<< HEAD
         if (!_currentEntry->text.empty()) {
             setBarkText(std::move(entryText), _entryDuration);
             if (auto owner = _owner.resolve()) {
@@ -747,11 +608,6 @@ void Conversation::loadEntry(int index, bool start) {
             }
         }
         finish(/*runsEndScript=*/false);
-=======
-        _oneLinerEnding = true;
-        pickReply(0);
-        _oneLinerEnding = false;
->>>>>>> coop/harness
         return;
     }
 
@@ -921,14 +777,9 @@ void Conversation::scheduleEndOfEntry() {
     _skipRequested = false;
     _entryLoadTick = _game.tickCount();
 
-<<<<<<< HEAD
-    if (_cameraModel && (_currentEntry->waitFlags & Dialog::WaitFlags::waitAnimFinish)) {
-        std::string animName(AnimatedCamera::getShotClipName(_currentEntry->cameraAnimation));
-=======
     if (_cameraModel && usesCameraAnimation(_currentEntry) && (_currentEntry->waitFlags & Dialog::WaitFlags::waitAnimFinish)) {
         _entryTimedByAnimation = true;
-        std::string animName(getCameraAnimationName(_currentEntry->cameraAnimation));
->>>>>>> coop/harness
+        std::string animName(AnimatedCamera::getShotClipName(_currentEntry->cameraAnimation));
         std::shared_ptr<Animation> animation(_cameraModel->getAnimation(animName));
         if (animation) {
             duration = animation->length();
@@ -989,7 +840,6 @@ void Conversation::loadReplies() {
     _replies.insert(_replies.end(), inactive.rbegin(), inactive.rend());
     listedIndices.insert(listedIndices.end(), inactiveIndices.rbegin(), inactiveIndices.rend());
 
-<<<<<<< HEAD
     // A list of replies draws one camera angle, which each listed reply
     // without one keeps while the conversation lasts.
     const int drawnAngle = drawCameraAngle();
@@ -1010,12 +860,6 @@ void Conversation::loadReplies() {
     // The conversation ends on an entry that lists no reply, or whose sole
     // reply with a holding condition leads nowhere.
     _endReached = _replies.empty() || (activeCount == 1ll && _replies.front()->entries.empty());
-=======
-    // If there is only one empty reply, pick it automatically when the current entry ends
-    // A sole reply whose text resolves to nothing is taken when the entry
-    // ends (upstream #356): a reply holding only a {note} still advances.
-    _autoPickFirstReply = _replies.size() == 1ll && _game.substituteCustomTokens(_replies.front()->text).empty();
->>>>>>> coop/harness
 
     refreshReplies();
 }
@@ -1024,7 +868,6 @@ void Conversation::loadReplies() {
 // "-" from the tenth on. A reply whose text resolves to nothing is not listed
 // and gets an empty line, which keeps the numbers of the others.
 static std::string getReplyText(const Dialog::EntryReply &reply, int index, const Game &game) {
-<<<<<<< HEAD
     static constexpr int kLastNumberedK1Reply = 8;
     std::string text(getParsedReplyText(reply, game));
     if (text.empty()) {
@@ -1034,10 +877,6 @@ static std::string getReplyText(const Dialog::EntryReply &reply, int index, cons
         return "-. " + text;
     }
     return str(boost::format("%d. %s") % (index + 1) % text);
-=======
-    std::string text(game.substituteCustomTokens(reply.text));
-    return str(boost::format("%d. %s") % (index + 1) % (text.empty() ? "[empty]" : text));
->>>>>>> coop/harness
 }
 
 void Conversation::refreshReplies() {
@@ -1074,11 +913,6 @@ void Conversation::pickReply(int index) {
     auto generation = _generation;
     debug("Pick reply " + std::to_string(index), LogChannel::Conversation);
     const Dialog::EntryReply &reply = *_replies[index];
-    if (!reply.text.empty()) {
-        auto pc = _game.party().player();
-        _game.messageLog().addDialog(pc ? pc->name() : std::string(), _game.substituteCustomTokens(reply.text));
-    }
-
     // The chosen reply goes to the dialog list under the party leader's name.
     if (auto leader = _game.party().getLeader()) {
         _game.messageLog().addDialog(leader->name(), getParsedReplyText(reply, _game));
@@ -1259,10 +1093,12 @@ void Conversation::startReplica(const std::shared_ptr<Dialog> &dialog, const std
     _replica = true;
     _paused = false;
     _ended = false;
-    _oneLinerEnding = false;
     _dialog = dialog;
     _owner = owner;
     _currentEntry = nullptr;
+    _shotCamera = CameraType::Dialog;
+    _animatedView = false;
+    seedCameraAngles();
     _replies.clear();
     _entryEnded = false;
     if (owner) {
@@ -1313,9 +1149,17 @@ void Conversation::showReplicaEntry(int entry, const std::vector<int> &replies, 
     refreshReplies();
     if (newEntry) {
         loadVoiceOver();
-        if (!usesCameraAnimation(_currentEntry)) {
-            _game.applyDialogVideoEffect(_currentEntry->camVidEffect);
+        // The replica frames its entries by the host's rules.
+        // MERGE-NOTE: the drawn camera angle is the replica's own draw from
+        // the same seed, not replicated; it can differ from the host's after
+        // reply lists the replica never saw.
+        resolveEntryCameraAngle(entry);
+        if (isAnimatedCameraShot()) {
+            _animatedView = true;
+        } else {
+            takeCameraShot(*_currentEntry, _entryCameraAngle);
         }
+        applyShotVideoEffect();
         onLoadEntry();
     }
     if (entryEnded && !_entryEnded) {
@@ -1361,12 +1205,8 @@ void Conversation::endReplica() {
 
 void Conversation::updateSimulation(float dt) {
     if (_dialog && !_owner.empty() && !_owner.resolve()) {
-        // The owner vanished mid-conversation: it is cut off.
-        if (isRunning()) {
-            abort();
-        } else {
-            finish();
-        }
+        // The owner vanished mid-conversation.
+        finish();
         return;
     }
     if (_entryEndDeferred) {
@@ -1383,6 +1223,10 @@ void Conversation::updateSimulation(float dt) {
             _voiceElapsed += dt;
         }
         bool voiceDone = _currentVoice && _voiceElapsed >= _currentVoice->duration();
+        // MERGE-NOTE: upstream ends an entry on its timer or when its voice
+        // stops, whichever comes first, and times in update(). Ours runs on
+        // the fixed simulation tick (deterministic for co-op and the probes)
+        // and lets a voiced line play out (af1710c07); kept.
         // A voiced line plays out: the entry lasts its Delay or its voice,
         // whichever is longer (Delay 0 on a voiced entry means no extra
         // time, not a cut line). A camera-animation entry keeps its own
@@ -1420,28 +1264,17 @@ bool Conversation::usesCameraAnimation(const resource::Dialog::EntryReply *node)
 }
 
 CameraType Conversation::getCamera(int &cameraId) const {
-<<<<<<< HEAD
+    // A placeable camera cut a script asked for (SetDialogPlaceableCamera)
+    // lasts for its entry.
+    if (_placeableCamera) {
+        cameraId = *_placeableCamera;
+        return CameraType::Static;
+    }
     if (_animatedView) {
         return CameraType::Animated;
     }
     if (_shotCamera == CameraType::Static) {
         cameraId = _shotCameraId;
-=======
-    if (_placeableCamera) {
-        cameraId = *_placeableCamera;
-        return CameraType::Static;
-    }
-    auto node = cameraNode();
-    if (!_dialog || !node) {
-        return CameraType::Dialog; // a co-op replica before its first entry
-    }
-    if (usesCameraAnimation(node)) {
-        return CameraType::Animated;
-    }
-    if (node->cameraAngle == kStaticCameraAngle || node->cameraId > 0) {
-        cameraId = node->cameraId;
-        return CameraType::Static;
->>>>>>> coop/harness
     }
     return _shotCamera;
 }

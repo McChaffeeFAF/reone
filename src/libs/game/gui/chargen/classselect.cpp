@@ -77,6 +77,11 @@ void ClassSelection::onGUILoaded() {
 
     _enlargedButtonSize = glm::vec2(_controls.BTN_SEL1->extent().width, _controls.BTN_SEL1->extent().height);
     _defaultButtonSize = glm::vec2(_controls.BTN_SEL2->extent().width, _controls.BTN_SEL2->extent().height);
+    // The first slot is authored in its enlarged (hovered) state, its 3D view
+    // too. Every view starts at the default size, as every button does, so
+    // the six characters are drawn alike (p3_menus.md, item 24).
+    _enlargedModelSize = glm::vec2(_controls.THREE_D_MODEL1->extent().width, _controls.THREE_D_MODEL1->extent().height);
+    _defaultModelSize = glm::vec2(_controls.THREE_D_MODEL2->extent().width, _controls.THREE_D_MODEL2->extent().height);
     setButtonColors(*_controls.BTN_BACK);
 
     _controls.BTN_BACK->setOnClick([this]() {
@@ -85,18 +90,7 @@ void ClassSelection::onGUILoaded() {
 }
 
 void ClassSelection::setupClassButtons() {
-<<<<<<< HEAD
     _classButtons.clear();
-=======
-    _enlargedButtonSize = glm::vec2(_controls.BTN_SEL1->extent().width, _controls.BTN_SEL1->extent().height);
-    _defaultButtonSize = glm::vec2(_controls.BTN_SEL2->extent().width, _controls.BTN_SEL2->extent().height);
-    // The first slot is authored in its enlarged (hovered) state, its 3D view
-    // too. Every view starts at the default size, as every button does, so
-    // the six characters are drawn alike (p3_menus.md, item 24).
-    _enlargedModelSize = glm::vec2(_controls.THREE_D_MODEL1->extent().width, _controls.THREE_D_MODEL1->extent().height);
-    _defaultModelSize = glm::vec2(_controls.THREE_D_MODEL2->extent().width, _controls.THREE_D_MODEL2->extent().height);
-
->>>>>>> coop/harness
     setupClassButton(0, Gender::Male, !_game.isTSL() ? ClassType::Scoundrel : ClassType::JediConsular);
     setupClassButton(1, Gender::Male, !_game.isTSL() ? ClassType::Scout : ClassType::JediSentinel);
     setupClassButton(2, Gender::Male, !_game.isTSL() ? ClassType::Soldier : ClassType::JediGuardian);

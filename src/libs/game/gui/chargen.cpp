@@ -100,21 +100,8 @@ void CharacterGeneration::onGUILoaded() {
     _controls.LBL_NAME->setTextMessage("");
     _creationTitle = _controls.MAIN_TITLE_LBL->text().text;
 
-<<<<<<< HEAD
-    showOnlyNamedControls(kPanelControls, _game.isTSL() ? kTSLPanelControls : kK1PanelControls);
+    showOnlyNamedControls(kPanelControls, isTSL() ? kTSLPanelControls : kK1PanelControls);
     showLevelUpTitle(false);
-=======
-    if (!isTSL()) {
-        _controls.LBL_LEVEL->setVisible(false);
-        _controls.VIT_ARROW_LBL->setVisible(false);
-        _controls.DEF_ARROW_LBL->setVisible(false);
-        _controls.FORT_ARROW_LBL->setVisible(false);
-        _controls.REFL_ARROW_LBL->setVisible(false);
-        _controls.WILL_ARROW_LBL->setVisible(false);
-        _controls.OLD_LBL->setVisible(false);
-        _controls.NEW_LBL->setVisible(false);
-    }
->>>>>>> coop/harness
 
     loadClassSelection();
     loadQuickOrCustom();
@@ -271,23 +258,10 @@ void CharacterGeneration::setAttributesVisible(bool visible) {
         _controls.CON_AB_LBL.get(),
         _controls.INT_AB_LBL.get(),
         _controls.WIS_AB_LBL.get(),
-<<<<<<< HEAD
         _controls.CHA_AB_LBL.get(),
         _controls.NEW_FORT_LBL.get(),
         _controls.NEW_REFL_LBL.get(),
         _controls.NEW_WILL_LBL.get()};
-=======
-        _controls.CHA_AB_LBL.get()};
-    if (!isTSL()) {
-        attributesLabels.push_back(_controls.OLD_FORT_LBL.get());
-        attributesLabels.push_back(_controls.OLD_REFL_LBL.get());
-        attributesLabels.push_back(_controls.OLD_WILL_LBL.get());
-    } else {
-        attributesLabels.push_back(_controls.NEW_FORT_LBL.get());
-        attributesLabels.push_back(_controls.NEW_REFL_LBL.get());
-        attributesLabels.push_back(_controls.NEW_WILL_LBL.get());
-    }
->>>>>>> coop/harness
     for (auto &label : attributesLabels) {
         label->setVisible(visible);
     }
@@ -572,7 +546,7 @@ void CharacterGeneration::resetCreationFeats() {
 void CharacterGeneration::resetLevelFeats() {
     // A level-up only adds feats, so those the leader does not hold are the
     // level's.
-    const CreatureAttributes &held = _game.party().getLeader()->attributes();
+    const CreatureAttributes &held = levelUpMember()->attributes();
     auto feats = _character.attributes.featOrder();
     for (auto feat : feats) {
         if (!held.hasFeat(feat)) {
@@ -615,9 +589,16 @@ void CharacterGeneration::finish() {
         }
         ClassType classType = _character.attributes.getEffectiveClass();
         std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(classType));
-<<<<<<< HEAD
-        std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
+        // A co-op host levels the member it was opened for, a guest's
+        // character included.
+        std::shared_ptr<Creature> partyLeader(levelUpMember());
+        if (!partyLeader) {
+            _game.openInGame();
+            return;
+        }
         partyLeader->applyLevelUp(std::move(_character.attributes), *clazz);
+        // K2 Force forms due at the new Force-class level (K2 merge only).
+        grantDueForms(partyLeader->attributes(), partyLeader->goodEvil());
         // The player character's new level moves every companion with a
         // creature through its influence.
         if (partyLeader->isPlayerCreated()) {
@@ -627,23 +608,6 @@ void CharacterGeneration::finish() {
                 }
             }
         }
-=======
-        _character.attributes.addClassLevels(clazz.get(), 1);
-        // Feats the class hands out at the new class level (feat.2da <prefix>_granted).
-        clazz->grantFeatsUpToLevel(_character.attributes, _character.attributes.getClassLevel(classType));
-        std::shared_ptr<Creature> partyLeader(levelUpMember());
-        if (!partyLeader) {
-            _game.openInGame();
-            return;
-        }
-        // K2 Force forms due at the new Force-class level (K2 merge only).
-        grantDueForms(_character.attributes, partyLeader->goodEvil());
-        partyLeader->attributes() = _character.attributes;
-        partyLeader->setMaxHitPoints(
-            partyLeader->hitPoints() + clazz->hitdie());
-        // Spellcaster classes add their force die per level (classes.2da forcedie).
-        partyLeader->addBaseForcePoints(clazz->forcePointsPerLevel());
->>>>>>> coop/harness
         _game.openInGame();
     } else {
         if (auto *coop = _game.coop(); coop && coop->clientNeedsGuest()) {
@@ -673,29 +637,20 @@ void CharacterGeneration::finish() {
                 player->setGender(_character.gender);
                 player->setAppearance(_character.appearance);
                 player->loadAppearance();
-<<<<<<< HEAD
                 // A new character moves at the player's pace.
                 player->setMovementRate(kPlayerMovementRate);
                 player->setFaction(Faction::Player);
                 // A new character is human.
                 player->setRacialType(RacialType::Human);
                 player->setGoodEvil(kNewCharacterGoodEvil);
-=======
-                // The player character belongs to repute.2da's "Player" faction (row 0),
-                // as retail K1 saves record. Friendly_1 is hostile to Friendly_2
-                // (e.g. the Republic soldiers on the Endar Spire).
-                player->setFaction(Faction::Player);
                 // Retail player characters can die; --immortal-player keeps
                 // the developer shortcut.
                 player->setImmortal(_game.options().game.immortalPlayer);
                 player->setAutoCombat(_game.options().game.autoCombat);
->>>>>>> coop/harness
                 player->attributes() = _character.attributes;
                 // Retail saves mark the player character IsPC; its force
                 // points follow the player progression (c03_stats.md).
                 player->setIsPC(true);
-                // A new character starts neutral (retail K1 saves: GoodEvil 50).
-                player->setGoodEvil(50);
                 player->initializeGeneratedVitality();
 
                 player->setOnHeartbeat("k_hen_heartbt01");
@@ -852,11 +807,12 @@ void CharacterGeneration::updateAttributes() {
     _controls.NEW_WILL_LBL->setTextMessage(std::to_string(will));
 }
 
-<<<<<<< HEAD
 void CharacterGeneration::showLevelUpTitle(bool levelUp) {
     _controls.MAIN_TITLE_LBL->setTextMessage(levelUp ? _services.resource.strings.getText(kLevelUpTitleStrRef) : _creationTitle);
     _controls.LBL_LEVEL_VAL->setVisible(levelUp);
-    if (!_game.isTSL()) {
+    // The separate level caption is KotOR's layout's (a K1 session can
+    // present the K2 layout).
+    if (!isTSL() && _controls.LBL_LEVEL) {
         _controls.LBL_LEVEL->setVisible(levelUp);
     }
 }
@@ -879,7 +835,7 @@ CreatureAttributes CharacterGeneration::levelledAttributes() const {
 
 std::vector<FeatType> CharacterGeneration::addLevelFeats() {
     auto levelled = levelledAttributes();
-    auto partyLeader = _game.party().getLeader();
+    auto partyLeader = levelUpMember();
     auto granted = _services.game.feats.addGrantedFeats(levelled, partyLeader->racialType(), partyLeader->tag(), _game.isTSL(), false);
     for (auto feat : levelled.featOrder()) {
         _character.attributes.addFeat(feat);
@@ -888,7 +844,7 @@ std::vector<FeatType> CharacterGeneration::addLevelFeats() {
 }
 
 void CharacterGeneration::addLevelPowers() {
-    auto partyLeader = _game.party().getLeader();
+    auto partyLeader = levelUpMember();
     auto levelled = levelledAttributes();
     _services.game.spells.addGrantedPowers(levelled, _game.isTSL());
     const ClassType newest = levelled.getEffectiveClass();
@@ -896,16 +852,6 @@ void CharacterGeneration::addLevelPowers() {
         if (partyLeader->canLearnPower(power, newest)) {
             _character.attributes.addSpell(power);
         }
-=======
-    if (isTSL()) {
-        _controls.NEW_FORT_LBL->setTextMessage(std::to_string(throws.fortitude));
-        _controls.NEW_REFL_LBL->setTextMessage(std::to_string(throws.reflex));
-        _controls.NEW_WILL_LBL->setTextMessage(std::to_string(throws.will));
-    } else {
-        _controls.OLD_FORT_LBL->setTextMessage(std::to_string(throws.fortitude));
-        _controls.OLD_REFL_LBL->setTextMessage(std::to_string(throws.reflex));
-        _controls.OLD_WILL_LBL->setTextMessage(std::to_string(throws.will));
->>>>>>> coop/harness
     }
 }
 

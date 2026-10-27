@@ -134,15 +134,9 @@ void main() {
     vec3 lighting = min(vec3(1.0), ambient + max(vec3(0.0), diffuse));
 
     vec3 objectColor = lighting * uColor.rgb * diffuseColor;
-<<<<<<< HEAD
-    if (uForceSight != 0 && isFeatureEnabled(FEATURE_FORCEGLOW)) {
-        // The glow is added over the scene: its own colour weighted by the
-        // texture's coverage.
-=======
     if (uForceSight.x > 0.5 && isFeatureEnabled(FEATURE_FORCEGLOW)) {
         // Force Sight glow (upstream #356), added over the scene: its own
         // colour weighted by the texture's coverage.
->>>>>>> coop/harness
         objectAlpha = diffuseAlpha * FORCE_SIGHT_GLOW_ALPHA;
         if (objectAlpha == 0.0) {
             discard;
@@ -150,17 +144,10 @@ void main() {
         objectColor = forceSightGlow(diffuseColor, uForceSightColor) / objectAlpha;
         float glowWeight = OIT_weight(gl_FragCoord.z, objectAlpha);
         fragColor1 = vec4(objectColor * glowWeight, objectAlpha);
-<<<<<<< HEAD
-        fragColor2 = vec4(glowWeight);
-        return;
-    }
-    if (uForceSight != 0) {
-=======
         fragColor2 = vec4(glowWeight, 0.0, 0.0, 0.0);
         return;
     }
     if (uForceSight.x > 0.5) {
->>>>>>> coop/harness
         objectColor = forceSightGrey(objectColor);
         objectAlpha *= uForceSightColor.a;
     } else {

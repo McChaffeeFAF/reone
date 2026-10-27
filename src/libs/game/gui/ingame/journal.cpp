@@ -189,12 +189,10 @@ void JournalMenu::refresh() {
         if (row.name.empty()) {
             row.name = quest.plotId;
         }
-<<<<<<< HEAD
         // TSL resolves the tokens of quest names and entries as it lists them.
         if (_game.isTSL()) {
-            name = _game.substituteLogTokens(std::move(name));
+            row.name = _game.substituteLogTokens(std::move(row.name));
         }
-=======
         if (const auto *category = journal.findCategory(quest.plotId)) {
             row.priority = category->priority;
             row.planetId = category->planetId;
@@ -204,7 +202,6 @@ void JournalMenu::refresh() {
         rows.push_back(std::move(row));
     }
     for (auto &row : arrange(std::move(rows), _filter, _showCompleted)) {
->>>>>>> coop/harness
         ListBox::Item item;
         item.tag = row.plotId;
         item.text = std::move(row.name);

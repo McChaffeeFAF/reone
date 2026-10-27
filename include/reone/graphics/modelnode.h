@@ -98,11 +98,7 @@ public:
         std::shared_ptr<Danglymesh> danglymesh;
         std::shared_ptr<AABBTree> aabbTree;
         bool saber {false};
-<<<<<<< HEAD
         bool beaming {false};
-=======
-        bool beaming {false}; /**< drawn as a projected beam (upstream #356) */
->>>>>>> coop/harness
 
         // END Specialization
     };

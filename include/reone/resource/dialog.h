@@ -85,13 +85,6 @@ struct Dialog {
         int cameraAngle {0};
         int cameraAnimation {0};
         float camFieldOfView {0.0f};
-<<<<<<< HEAD
-        /** Raises the camera of the shot, in metres. */
-        float camHeightOffset {0.0f};
-        /** Raises the point the shot looks at, in metres. */
-        float tarHeightOffset {0.0f};
-        int camVidEffect {-1}; /**< videoeffects row of the shot, -1 for none */
-=======
         // Node fade: 0 none; 1 and 4 fade out to the colour, any other value
         // fades in from it. Delay and length are seconds.
         int fadeType {0};
@@ -103,7 +96,6 @@ struct Dialog {
         // Metres added to the dialog camera's height and to its look-at point.
         float camHeightOffset {0.0f};
         float tarHeightOffset {0.0f};
->>>>>>> coop/harness
         std::vector<EntryReplyLink> replies;
         std::vector<EntryReplyLink> entries;
         std::vector<ParticipantAnimation> animations;
@@ -116,12 +108,7 @@ struct Dialog {
     std::vector<EntryReply> entries;
     std::vector<EntryReply> replies;
     std::string endScript;
-<<<<<<< HEAD
     /** The script an interrupted conversation runs in place of endScript. */
-=======
-    // Runs instead of endScript when the conversation is cut off rather than
-    // reaching an end node (dlg EndConverAbort).
->>>>>>> coop/harness
     std::string abortScript;
     int entryIndex {-1};
     bool animatedCutscene {false};

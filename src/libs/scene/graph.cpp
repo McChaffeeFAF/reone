@@ -58,6 +58,7 @@ static constexpr float kShadowFadeSpeed = 2.0f;
 static constexpr float kLightRadiusBias = 64.0f;
 
 static constexpr float kMaxCollisionDistanceWalk = 8.0f;
+static constexpr float kMaxCollisionDistanceWalk2 = kMaxCollisionDistanceWalk * kMaxCollisionDistanceWalk;
 
 static constexpr float kMaxCollisionDistanceLineOfSight = 16.0f;
 static constexpr float kMaxCollisionDistanceLineOfSight2 = kMaxCollisionDistanceLineOfSight * kMaxCollisionDistanceLineOfSight;
@@ -76,12 +77,7 @@ void SceneGraph::clear() {
     _modelRoots.clear();
     _walkmeshRoots.clear();
     _triggerRoots.clear();
-<<<<<<< HEAD
     // A sound leaves the scene silent.
-=======
-    // A sound leaves the scene silent (#356): the mixer would otherwise keep
-    // playing a looping source no node owns any more.
->>>>>>> coop/harness
     for (auto &root : _soundRoots) {
         root->stopSound();
     }
@@ -195,17 +191,8 @@ static constexpr float kForceSightPulsePeriod = 2.048f;
 
 void SceneGraph::update(float dt) {
     _forceSightPhase = std::fmod(_forceSightPhase + dt, kForceSightPulsePeriod);
-<<<<<<< HEAD
-    if (_updateRoots) {
-        for (auto &root : _modelRoots) {
-            root->update(dt);
-=======
     updateModelRoots(dt);
     updatePresentation(dt);
-}
-
-float SceneGraph::forceSightPulse() const {
-    return 0.75f + 0.25f * std::sin(glm::two_pi<float>() * _forceSightPhase / kForceSightPulsePeriod);
 }
 
 void SceneGraph::updateModelRoots(float dt) {
@@ -230,7 +217,6 @@ void SceneGraph::updatePresentation(float dt) {
                 light->setPresence(std::max(0.0f, light->presence() - dt / 0.08f));
                 lit = lit || light->presence() > 0.0f;
             }
->>>>>>> coop/harness
         }
         if (lit) {
             ++it;
@@ -495,7 +481,6 @@ void SceneGraph::updateSounds() {
         distances.erase(distances.begin() + kMaxSoundCount, distances.end());
     }
 
-<<<<<<< HEAD
     // A sound is audible exactly when it is among the closest, so one that
     // stays audible keeps playing.
     for (auto &root : _soundRoots) {
@@ -503,29 +488,14 @@ void SceneGraph::updateSounds() {
             return pair.first == root.get();
         });
         root->setAudible(audible);
-=======
-    // Mark closest sounds as audible and the rest inaudible. Decide first and
-    // apply once: turning a sound inaudible stops it, so clearing every flag
-    // before setting the chosen ones would restart each sound every frame.
-    std::set<SoundSceneNode *> audible;
-    for (auto &pair : distances) {
-        audible.insert(pair.first);
-    }
-    for (auto &root : _soundRoots) {
-        root->setAudible(audible.count(root.get()) != 0);
->>>>>>> coop/harness
     }
 }
 
 void SceneGraph::refresh() {
     _opaqueMeshes.clear();
     _transparentMeshes.clear();
-<<<<<<< HEAD
-    _shellMeshes.clear();
-=======
     _glowMeshes.clear();
     _overlayMeshes.clear();
->>>>>>> coop/harness
     _shadowMeshes.clear();
     _lights.clear();
     _emitters.clear();
@@ -571,9 +541,6 @@ void SceneGraph::refreshFromNode(SceneNode &node) {
             if (modelNode.hasOverlays()) {
                 _overlayMeshes.push_back(&modelNode);
             }
-        }
-        if (shouldRender && modelNode.model().hasBumpedOutShell()) {
-            _shellMeshes.push_back(&modelNode);
         }
         if (modelNode.shouldCastShadows()) {
             _shadowMeshes.push_back(&modelNode);
@@ -710,10 +677,6 @@ void SceneGraph::prepareTransparentLeafs() {
     }
 }
 
-<<<<<<< HEAD
-static const glm::vec3 kForceSightFogLuminance {0.30f, 0.59f, 0.11f};
-static constexpr float kForceSightFogGrey = 0.65f;
-=======
 void SceneGraph::captureReflectionProbe(const glm::vec3 &position, const glm::ivec2 &dim) {
     if (!_activeCamera) {
         return;
@@ -751,7 +714,6 @@ void SceneGraph::captureReflectionProbe(const glm::vec3 &position, const glm::iv
     _renderPipeline->setProbeValid(true);
     _renderPipeline->resetTemporal();
 }
->>>>>>> coop/harness
 
 Texture &SceneGraph::render(const glm::ivec2 &dim) {
     // Options that change render targets make a new pipeline (Options >
@@ -823,25 +785,15 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 globals.shadowStrength = shadowStrength();
                 globals.shadowRadius = shadowRadius();
             }
-<<<<<<< HEAD
-            globals.forceSight = isForceSightEnabled() ? 1 : 0;
-=======
             globals.forceSight = glm::vec4(isForceSightEnabled() ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
->>>>>>> coop/harness
             if (isFogEnabled()) {
                 globals.fogNear = fogNear();
                 globals.fogFar = fogFar();
                 // Under Force Sight the fog turns to the darkened grey of its
-<<<<<<< HEAD
-                // colour.
-                globals.fogColor = isForceSightEnabled()
-                                       ? glm::vec4(glm::vec3(glm::dot(fogColor(), kForceSightFogLuminance) * kForceSightFogGrey), 1.0f)
-=======
                 // colour (upstream #356).
                 static const glm::vec3 kForceSightFogLuminance {0.30f, 0.59f, 0.11f};
                 globals.fogColor = isForceSightEnabled()
                                        ? glm::vec4(glm::vec3(glm::dot(fogColor(), kForceSightFogLuminance) * 0.65f), 1.0f)
->>>>>>> coop/harness
                                        : glm::vec4(fogColor(), 1.0f);
             }
         });
@@ -887,12 +839,7 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
         });
     }
 
-<<<<<<< HEAD
     return pipeline.render(_frameEffects);
-=======
-    pipeline.setFrameEffects(_frameEffects);
-    return pipeline.render();
->>>>>>> coop/harness
 }
 
 void SceneGraph::renderShadows(IRenderPass &pass) {
@@ -959,11 +906,6 @@ void SceneGraph::renderTransparent(IRenderPass &pass) {
     for (auto &[node, leafs] : _transparentLeafs) {
         node->renderLeafs(pass, leafs);
     }
-<<<<<<< HEAD
-    for (auto &mesh : _shellMeshes) {
-        auto &model = mesh->model();
-        mesh->renderBumpedOutShell(pass, *model.bumpedOutShellTexture(), model.bumpedOutShellOffset());
-=======
     // Programmed body overlays: additive passes over the meshes beneath.
     for (auto &mesh : _overlayMeshes) {
         mesh->renderOverlays(pass);
@@ -998,7 +940,6 @@ void SceneGraph::renderGlow(IRenderPass &pass) {
                 mesh->renderAt(pass, t, 1.0f, kSaberTrailAlpha * fade);
             }
         }
->>>>>>> coop/harness
     }
 }
 
@@ -1175,6 +1116,42 @@ std::vector<LightSceneNode *> SceneGraph::computeClosestLights(int count, const 
     return lights;
 }
 
+bool SceneGraph::testElevation(const glm::vec3 &position, Collision &outCollision) const {
+    static glm::vec3 down(0.0f, 0.0f, -1.0f);
+
+    bool walkable = false;
+    float minDistance = std::numeric_limits<float>::max();
+    glm::vec3 origin {position.x, position.y, position.z + 0.1f};
+    for (auto &root : _walkmeshRoots) {
+        if (!root->isEnabled()) {
+            continue;
+        }
+        if (!root->walkmesh().isAreaWalkmesh()) {
+            float distance2 = root->getSquareDistanceTo2D(position);
+            if (distance2 > kMaxCollisionDistanceWalk2) {
+                continue;
+            }
+        }
+        auto objSpaceOrigin = glm::vec3(root->absoluteTransformInverse() * glm::vec4(origin, 1.0f));
+        auto raycast = root->walkmesh().raycast(_walkcheckSurfaces, objSpaceOrigin, down, 2.0f * kElevationTestZ, /*ignoreBackface=*/true);
+        if (raycast.fail || raycast.distance >= minDistance) {
+            continue;
+        }
+        uint32_t material = root->walkmesh().materials[raycast.face];
+        glm::vec3 normal = root->walkmesh().normals[raycast.face];
+        walkable = Walkmesh::hasSurfaceMaterial(_walkableSurfaces, material);
+        if (walkable) {
+            outCollision.user = root->user();
+            outCollision.intersection = origin + raycast.distance * down;
+            outCollision.normal = root->absoluteTransform() * glm::vec4 {normal, 0.0f};
+            outCollision.material = material;
+        }
+        minDistance = raycast.distance;
+    }
+
+    return walkable;
+}
+
 bool SceneGraph::testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest, Collision &outCollision) const {
     auto originToDest = dest - origin;
     auto dir = glm::normalize(originToDest);
@@ -1253,7 +1230,6 @@ bool SceneGraph::testWalk(const glm::vec3 &origin, const glm::vec3 &dest, const 
     return minDistance != std::numeric_limits<float>::max();
 }
 
-<<<<<<< HEAD
 void SceneGraph::setWalkableSurfaces(std::set<uint32_t> surfaces) {
     _walkableSurfaces = std::move(surfaces);
     updateBlockingSurfaces();
@@ -1397,10 +1373,7 @@ bool SceneGraph::testRoomWalk(const glm::vec3 &origin, const glm::vec3 &dest, fl
     }
 }
 
-ModelSceneNode *SceneGraph::pickModelAt(int x, int y, IUser *except) const {
-=======
 ModelSceneNode *SceneGraph::pickModelAt(int x, int y, IUser *except, float maxDistance) const {
->>>>>>> coop/harness
     if (!_activeCamera) {
         return nullptr;
     }

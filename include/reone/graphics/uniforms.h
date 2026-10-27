@@ -53,17 +53,12 @@ struct UniformsFeatureFlags {
     static constexpr int premulalpha = 1 << 12;
     static constexpr int envmapcube = 1 << 13;
     static constexpr int staticobj = 1 << 14;
-<<<<<<< HEAD
-    static constexpr int shell = 1 << 15;
-    static constexpr int forceglow = 1 << 16;
-=======
     static constexpr int objectlights = 1 << 15;
     static constexpr int surfacedetail = 1 << 16; /**< the normal map is a generated one (Tier 4) */
     static constexpr int materialmap = 1 << 17;   /**< a generated material map is bound (Tier 4) */
     static constexpr int shell = 1 << 18;         /**< a programmed body overlay pass (surfaceParams.yzw) */
     static constexpr int cutout = 1 << 19;        /**< a Punch-Through particle: alpha test at surfaceParams.x */
     static constexpr int forceglow = 1 << 20;     /**< under Force Sight the surface glows (forceSightColor) */
->>>>>>> coop/harness
 };
 
 struct alignas(16) GlobalUniformsLight {
@@ -94,9 +89,6 @@ struct GlobalUniforms {
     float shadowRadius {0.0f};
     float fogNear {0.0f};
     float fogFar {0.0f};
-<<<<<<< HEAD
-    int forceSight {0};
-=======
     float shadowSoftness {0.0f};   /**< 0: retail PCF; above 0: soft shadows (PCSS) at this scale */
     float shadowNoiseFrame {0.0f}; /**< soft-shadow noise offset, per frame under TAA */
     float lightClamp {1.0f};       /**< retro lighting saturates here: 1 is retail, above with tone mapping */
@@ -105,7 +97,6 @@ struct GlobalUniforms {
     glm::vec4 volumeShadow {0.0f};             /**< shadow type (0 none, 1 sun, 2 point), noise frame, ambient weight */
     glm::vec4 particleParams {0.0f};           /**< soft-particle fade distance (m; 0 off); y: 1 writes reflectivity to the opaque alpha; z: 1 core-and-halo blades */
     glm::vec4 forceSight {0.0f};               /**< x: 1 under Force Sight (upstream #356) */
->>>>>>> coop/harness
 
     void reset() {
         projection = glm::mat4(1.0f);
@@ -124,13 +115,9 @@ struct GlobalUniforms {
         shadowRadius = 0.0f;
         fogNear = 0.0f;
         fogFar = 0.0f;
-<<<<<<< HEAD
-        forceSight = 0;
-=======
         shadowSoftness = 0.0f;
         shadowNoiseFrame = 0.0f;
         lightClamp = 1.0f;
->>>>>>> coop/harness
     }
 };
 
@@ -148,9 +135,6 @@ struct LocalUniforms {
     float bumpMapScale;
     float waterAlpha;
     float billboardSize;
-<<<<<<< HEAD
-    float shellOffset;
-=======
     float uvJitterAmplitude; /**< half the MDL uv jitter: the largest offset from the animated UV */
     float uvJitterSpeed;
     float uvJitterTime;
@@ -159,7 +143,6 @@ struct LocalUniforms {
     int padding1[3];
     glm::vec4 forceSightColor; /**< under Force Sight: a glowing surface's glow colour, or the alpha of a grey one */
     glm::vec4 surfaceParams; /**< x: surface-detail strength (0-1), or a cut-out particle's alpha test; yzw: body overlay (FEATURE_SHELL, Material::shell) */
->>>>>>> coop/harness
 
     LocalUniforms() {
         reset();
@@ -179,9 +162,6 @@ struct LocalUniforms {
         bumpMapScale = 1.0f;
         waterAlpha = 0.0f;
         billboardSize = 1.0f;
-<<<<<<< HEAD
-        shellOffset = 0.0f;
-=======
         uvJitterAmplitude = 0.0f;
         uvJitterSpeed = 0.0f;
         uvJitterTime = 0.0f;
@@ -192,7 +172,6 @@ struct LocalUniforms {
         padding1[0] = padding1[1] = padding1[2] = 0;
         forceSightColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
         surfaceParams = glm::vec4(0.0f);
->>>>>>> coop/harness
     }
 };
 
@@ -264,15 +243,6 @@ struct ScreenEffectUniforms {
     float ssrPixelStride {4.0f};
     float ssrMaxSteps {32.0f};
     float sharpenAmount {0.25f};
-<<<<<<< HEAD
-    float speedBlurRatio {0.0f};
-    float videoModulationR {1.0f};
-    float videoModulationG {1.0f};
-    float videoModulationB {1.0f};
-    float videoSaturation {1.0f};
-    float videoSaturationEnabled {0.0f};
-    float videoScanNoiseEnabled {0.0f};
-=======
     float bloomLevels {0.0f};
     alignas(16) glm::vec4 bloomParams {0.0f}; /**< threshold, knee, intensity, glow weight */
     glm::vec4 taaParams {0.0f};               /**< history weight, history valid */
@@ -288,8 +258,14 @@ struct ScreenEffectUniforms {
     glm::vec4 motionParams {0.0f};            /**< strength (shutter fraction), max length (px), history valid */
     glm::vec4 lensFlags {0.0f};               /**< ghosts, grain, vignette, chromatic aberration (0/1) */
     glm::vec4 lensParams {0.0f};              /**< noise frame */
-    glm::vec4 frameEffectParams {0.0f};       /**< speed blur ratio (upstream #356) */
->>>>>>> coop/harness
+    // Frame effects (upstream #356). Scalars after the vec4s pack tightly in std140.
+    float speedBlurRatio {0.0f};
+    float videoModulationR {1.0f};
+    float videoModulationG {1.0f};
+    float videoModulationB {1.0f};
+    float videoSaturation {1.0f};
+    float videoSaturationEnabled {0.0f};
+    float videoScanNoiseEnabled {0.0f};
 };
 
 // Must match the std140 layout of the ScreenEffect block in u_screeneffect.glsl.

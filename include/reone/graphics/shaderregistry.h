@@ -57,10 +57,7 @@ struct ShaderProgramId {
     static constexpr char postMedianFilter5[] = "post_median_filter5";
     static constexpr char postSharpen[] = "post_sharpen";
     static constexpr char postSpeedBlur[] = "post_speed_blur";
-<<<<<<< HEAD
     static constexpr char postVideoEffect[] = "post_video_effect";
-    static constexpr char postDistortionOverlay[] = "post_distortion_overlay";
-=======
     static constexpr char postDistortionOverlay[] = "post_distortion_overlay";
     // Enhanced preset
     static constexpr char postBloomExtract[] = "post_bloom_extract";
@@ -87,7 +84,6 @@ struct ShaderProgramId {
     static constexpr char postDOF[] = "post_dof";
     static constexpr char postMotionBlur[] = "post_motion_blur";
     static constexpr char postLens[] = "post_lens";
->>>>>>> coop/harness
     static constexpr char text[] = "text";
     static constexpr char textBillboard[] = "textBillboard";
     static constexpr char pbrIrradiance[] = "pbr_irradiance";

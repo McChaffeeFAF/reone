@@ -49,17 +49,14 @@ public:
 
     void prepare(const PartySelectionContext &ctx);
 
-<<<<<<< HEAD
     /** Called whenever the screen is left, however it is left. */
     void clearSelection() override;
-=======
     // Harness entry points: each runs exactly what the matching button does.
     void clickNpc(int npc) { onNpcButtonClick(npc); }
     void clickAccept() { onAcceptButtonClick(); }
     void clickDone() { onDoneButtonClick(); }
     bool isNpcAdded(int npc) const { return npc >= 0 && npc < static_cast<int>(std::size(_added)) && _added[npc]; }
     int selectableNpcCount() const { return npcCount(); }
->>>>>>> coop/harness
 
 private:
     struct Controls {

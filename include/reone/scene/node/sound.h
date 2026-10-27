@@ -60,14 +60,9 @@ public:
     void fadeOut(float seconds);
 
     bool isSoundPlaying() const;
-<<<<<<< HEAD
-    /** Stops and releases the sound, if one is playing. */
-    void stopSound();
-=======
     /** Stops and releases the sound, and any fading one, if playing. */
     void stopSound();
     bool isFading() const { return static_cast<bool>(_fading); }
->>>>>>> coop/harness
 
     int priority() const { return _priority; }
     float maxDistance() const { return _maxDistance; }

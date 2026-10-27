@@ -63,7 +63,6 @@ public:
     /** \p tag names the action button or a scroll arrow of one of the bar's slots, which sound for themselves. */
     bool ownsActionControl(const std::string &tag) const;
     void render(float layoutScale);
-<<<<<<< HEAD
     /** Take the rejection message off the bar's description. */
     void clearRejection() { _feedback.clearRejection(); }
 
@@ -78,10 +77,8 @@ public:
     void pointAtPartyItemTarget(std::optional<int> memberIndex);
     /** Stop waiting for the party member to use a healing item on. */
     void cancelPartyItemTarget();
-=======
     /** Act with a slot's current choice, as clicking it does. */
     void activateSlot(int index);
->>>>>>> coop/harness
 
 private:
     friend class ActionBarTestAccess;

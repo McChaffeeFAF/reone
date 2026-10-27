@@ -17,8 +17,6 @@
 
 #pragma once
 
-#include <array>
-
 #include "reone/gui/control/label.h"
 #include "reone/gui/control/listbox.h"
 
@@ -36,7 +34,6 @@ class Placeable;
 
 class DialogGUI : public Conversation {
     friend class MixedStuntTestAccess;
-    friend class P2CineTestAccess;
 
 public:
     DialogGUI(Game &game, ServicesView &services) :
@@ -49,12 +46,9 @@ public:
     /** Selects, but does not activate, a reply for a scripted visual capture. */
     void selectReplyForCapture(int index);
 
-<<<<<<< HEAD
     /** The object is the current entry's speaker or listener. */
     bool isSpeakerOrListener(const Object &object) const;
-=======
     PresentationReport presentationReport() const override;
->>>>>>> coop/harness
 
 private:
     struct Participant {
@@ -88,32 +82,6 @@ private:
     Controls _controls;
 
     RuntimeObjectRef<Object> _currentSpeaker;
-    RuntimeObjectRef<Object> _currentListener;
-    // The speaker and listener of the node before the current one.
-    RuntimeObjectRef<Object> _previousSpeaker;
-    RuntimeObjectRef<Object> _previousListener;
-    bool _firstNodeShown {false};
-
-    // Dialog camera state for the conversation (eval/spec/p2_cine.md).
-    struct AngleCycle {
-        int index {0};
-        int step {1};
-        bool up {true};
-    };
-    struct PairSide {
-        uint32_t speaker {0};
-        uint32_t listener {0};
-        int side {0};
-    };
-    AngleCycle _angleCycle;
-    std::array<PairSide, 4> _pairSides {};
-    float _closeUpRange {0.0f};
-    bool _haveDialogShot {false};
-    DialogCamera::Angle _lastAngle {DialogCamera::Angle::CloseUp};
-    // The pair the dialog camera frames; follows them every frame.
-    RuntimeObjectRef<Object> _shotSpeaker;
-    RuntimeObjectRef<Object> _shotListener;
-
     std::map<std::string, Participant> _participantByTag;
 
     /**
@@ -121,7 +89,6 @@ private:
      * While the replies are listed, the one who answers speaks to the
      * entry's speaker.
      */
-<<<<<<< HEAD
     RuntimeObjectRef<Object> _pairSpeaker;
     RuntimeObjectRef<Object> _pairListener;
     RuntimeObjectRef<Object> _previousPairSpeaker;
@@ -136,22 +103,6 @@ private:
     float _faceShotPullBack {0.0f};
     /** The dialog camera starts afresh at its next shot: the conversation has just started, or shown an animated shot. */
     bool _dialogCameraStale {true};
-=======
-    std::vector<RuntimeObjectRef<Creature>> _heldCutParticipants;
-    /**
-     * Every creature this conversation set talking and has not stopped. The
-     * reply list makes the player character the speaker without stopping
-     * the entry's speaker, so stopping only the previous speaker left an NPC
-     * talking (talk clips over walk and run) after the conversation ended.
-     */
-    std::vector<RuntimeObjectRef<Creature>> _talkers;
-    void stopTalkers(const std::shared_ptr<Object> &except = nullptr);
-    std::vector<RuntimeObjectRef<Creature>> _sceneUnequipped;
-
-    void hideSceneEquipment(const std::shared_ptr<Creature> &creature);
-    void hideNodeParticipantsEquipment();
-    void restoreSceneEquipment();
->>>>>>> coop/harness
 
     void preload(gui::IGUI &gui) override;
     void onGUILoaded() override;
@@ -166,7 +117,6 @@ private:
     void configureReplies();
     void repositionMessage();
 
-    /** Camera and facing for the node whose camera fields frame the screen. */
     void updateCamera();
     /** Frames the camera shot of \p shot, an entry or a reply, at \p angle. */
     void frameShot(const resource::Dialog::EntryReply &shot, int angle);
@@ -235,30 +185,6 @@ private:
     bool enterMixedStunt(Participant &participant, const std::shared_ptr<graphics::Animation> &animation, bool looping);
     void leaveMixedStunt(Participant &participant);
 
-<<<<<<< HEAD
-=======
-    glm::vec3 getTalkPosition(const Object &object) const;
-    /** Where the dialog camera frames `object`: its camera hook, else its talk point. */
-    glm::vec3 getCameraAnchor(const Object &object) const;
-    /** The player character on the conversation's side: the party leader. */
-    std::shared_ptr<Object> conversationPC() const;
-    std::shared_ptr<Object> resolveListenerTag(const std::string &tag) const;
-    /**
-     * The object a node's Speaker or Listener tag names. A party member wins
-     * over an area object with the same tag: joining the party replaces the
-     * NPC, and the replaced one lingers under the tag until it is removed.
-     */
-    std::shared_ptr<Object> findByTag(const std::string &tag) const;
-    /** Speaker and listener of a shown node; `replyList` frames the reply list. */
-    void setSpeakerAndListener(std::shared_ptr<Object> speaker, std::shared_ptr<Object> listener);
-    void applyFacing();
-    void turnInDialog(Creature &creature, const Object &other);
-    int nextAutoAngle();
-    int sideForPair(const Object &speaker, const Object &listener);
-    float closeUpRangeFor(const resource::Dialog::EntryReply &node);
-    void frameNode(const resource::Dialog::EntryReply &node);
-    void followShotPair();
->>>>>>> coop/harness
     static std::optional<CutAnimation> decodeCutAnimation(int ordinal);
     /**
      * The pose a dialoganimations.2da ordinal names; Invalid for a lower
@@ -269,6 +195,18 @@ private:
     static AnimationType getDialogAnimationType(const DialogAnimation &row);
     /** The object a participant tag names in the area: the owner, the player, or one by tag. */
     std::shared_ptr<Object> resolveParticipantObject(const std::string &participant) const;
+    /**
+     * The object a node's Speaker or Listener tag names. A party member wins
+     * over an area object with the same tag.
+     */
+    std::shared_ptr<Object> findByTag(const std::string &tag) const;
+
+    // Scene unequip (K2 UnequipItems / UnequipHItem): the creatures this
+    // conversation made put their weapons or head items away.
+    std::vector<RuntimeObjectRef<Creature>> _sceneUnequipped;
+    void hideSceneEquipment(const std::shared_ptr<Creature> &creature);
+    void hideNodeParticipantsEquipment();
+    void restoreSceneEquipment();
     std::shared_ptr<Creature> resolveParticipantCreature(const std::string &participant) const;
     bool hasStuntPresentation() const;
     std::shared_ptr<graphics::Animation> getStuntParticipantAnimation(

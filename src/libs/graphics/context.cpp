@@ -428,7 +428,6 @@ void Context::withScissorTest(const glm::ivec4 &bounds, const std::function<void
     glDisable(GL_SCISSOR_TEST);
 }
 
-<<<<<<< HEAD
 void Context::withScissorTestNoClear(
     const glm::ivec4 &bounds,
     const std::function<void()> &block) {
@@ -438,12 +437,6 @@ void Context::withScissorTestNoClear(
 
     block();
 
-=======
-void Context::withScissorTestNoClear(const glm::ivec4 &bounds, const std::function<void()> &block) {
-    glEnable(GL_SCISSOR_TEST);
-    glScissor(bounds[0], bounds[1], bounds[2], bounds[3]);
-    block();
->>>>>>> coop/harness
     glDisable(GL_SCISSOR_TEST);
 }
 

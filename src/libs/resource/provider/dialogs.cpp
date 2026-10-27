@@ -111,11 +111,6 @@ Dialog::EntryReply Dialogs::getEntryReply(const resource::generated::DLG_EntryRe
     entry.cameraAngle = dlg.CameraAngle;
     entry.cameraAnimation = dlg.CameraAnimation;
     entry.camFieldOfView = dlg.CamFieldOfView;
-<<<<<<< HEAD
-    entry.camHeightOffset = dlg.CamHeightOffset;
-    entry.tarHeightOffset = dlg.TarHeightOffset;
-    entry.camVidEffect = dlg.CamVidEffect;
-=======
     entry.fadeType = dlg.FadeType;
     entry.fadeColor = dlg.FadeColor;
     entry.fadeDelay = dlg.FadeDelay;
@@ -123,7 +118,6 @@ Dialog::EntryReply Dialogs::getEntryReply(const resource::generated::DLG_EntryRe
     entry.camVidEffect = dlg.CamVidEffect;
     entry.camHeightOffset = dlg.CamHeightOffset;
     entry.tarHeightOffset = dlg.TarHeightOffset;
->>>>>>> coop/harness
 
     boost::to_lower(entry.speaker);
     boost::to_lower(entry.listener);

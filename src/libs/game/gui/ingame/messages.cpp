@@ -79,17 +79,11 @@ void MessagesMenu::onGUILoaded() {
         _controls.BTN_SHOW->setOnClick([this]() {
             toggleMessages();
         });
-<<<<<<< HEAD
-        for (const auto &list : {_controls.LB_MESSAGES, _controls.LB_DIALOG}) {
-            list->setItemsInteractive(false);
-            list->setProtoMatchContent(true);
-=======
         for (auto &list : {_controls.LB_MESSAGES, _controls.LB_DIALOG}) {
             if (list) {
                 list->setItemsInteractive(false);
                 list->setProtoMatchContent(true);
             }
->>>>>>> coop/harness
         }
         return;
     }
@@ -124,20 +118,9 @@ void MessagesMenu::onGUILoaded() {
         }
     }
 
-    for (const auto &list : {_controls.LB_MESSAGES, _controls.LB_COMBAT, _controls.LB_DIALOG}) {
-        list->setItemsInteractive(false);
-        list->setProtoMatchContent(true);
-    }
     resetFilter();
 }
 
-<<<<<<< HEAD
-void MessagesMenu::refresh() {
-    _controls.LB_DIALOG->clearItems();
-    _controls.LB_MESSAGES->clearItems();
-    if (_game.isTSL()) {
-        _controls.LB_COMBAT->clearItems();
-=======
 MessagesMenu::Split MessagesMenu::split(const std::deque<MessageLog::Entry> &entries) {
     Split result;
     for (const MessageLog::Entry &entry : entries) {
@@ -151,63 +134,6 @@ MessagesMenu::Split MessagesMenu::split(const std::deque<MessageLog::Entry> &ent
     return result;
 }
 
-static void fillList(const std::shared_ptr<ListBox> &list, const std::vector<const MessageLog::Entry *> &entries,
-                     std::optional<glm::vec3> color) {
-    if (!list) {
-        return;
->>>>>>> coop/harness
-    }
-    list->clearItems();
-    for (const MessageLog::Entry *entry : entries) {
-        gui::ListBox::Item item;
-        item.text = entry->text;
-        if (color) {
-            item.textColor = *color;
-        } else {
-            item.textColor = entry->style == MessageLog::Style::Combat ? kCombatColor : kFeedbackColor;
-        }
-        list->addItem(std::move(item));
-    }
-    list->scrollToBottom();
-}
-
-<<<<<<< HEAD
-    // A conversation line shows as "speaker: text", or the text alone. The
-    // text is shown as it was logged; in TSL the speaker's name is the part
-    // parsed as a message line.
-    for (const MessageLog::DialogEntry &entry : _game.messageLog().dialogEntries()) {
-        gui::ListBox::Item item;
-        const std::string speaker = _game.isTSL() ? getTslMessageLine(_game, entry.speaker) : entry.speaker;
-        item.text = speaker.empty() ? entry.text : speaker + ": " + entry.text;
-        _controls.LB_DIALOG->addItem(std::move(item));
-    }
-    _controls.LB_DIALOG->scrollToBottom();
-
-    for (const MessageLog::Entry &entry : _game.messageLog().entries()) {
-        if ((entry.type & MessageLog::kFeedbackMessageType) == 0) {
-            continue;
-        }
-
-        gui::ListBox::Item item;
-        // Lines are resolved when they are written; K1 lists them as written.
-        item.text = _game.isTSL() ? getTslMessageLine(_game, entry.text) : entry.text;
-        item.textColor = entry.style == MessageLog::Style::Combat
-                             ? kCombatColor
-                             : (_game.isTSL() ? kTSLFeedbackColor : kFeedbackColor);
-        // The list follows the line's buffer; the colour follows its highlight flag.
-        if (_game.isTSL() && entry.buffer == MessageLog::Buffer::Combat) {
-            _controls.LB_COMBAT->addItem(std::move(item));
-        } else {
-            _controls.LB_MESSAGES->addItem(std::move(item));
-        }
-    }
-    _controls.LB_MESSAGES->scrollToBottom();
-    if (_game.isTSL()) {
-        _controls.LB_COMBAT->scrollToBottom();
-        refreshFilterVisibility();
-        return;
-    }
-=======
 static std::string effectName(resource::IStrings &strings, resource::ITwoDAs &twoDas, const EffectIconEntry &icon) {
     if (icon.descriptionStrRef >= 0) {
         if (auto text = strings.getText(icon.descriptionStrRef); !text.empty()) {
@@ -239,18 +165,56 @@ static std::string effectName(resource::IStrings &strings, resource::ITwoDAs &tw
 }
 
 void MessagesMenu::refresh() {
-    Split lists = split(_game.messageLog().entries());
-    // The dialog log: K1's BTN_SHOW page and K2's Dialog filter.
-    fillList(_controls.LB_DIALOG, lists.dialog, _baseColor);
-    if (isTSL()) {
-        fillList(_controls.LB_MESSAGES, lists.general, kFeedbackColor);
-        fillList(_controls.LB_COMBAT, lists.combat, kCombatColor);
-        // Effects: the leader's effect icons, good and bad (effecticon.2da).
-        for (auto list : {_controls.LB_EFFECTS_GOOD, _controls.LB_EFFECTS_BAD}) {
-            if (list) {
-                list->clearItems();
-            }
+    // The lists the presented layout has: K2's (a K1 session can present it)
+    // adds the combat and effect lists.
+    const bool k2Layout = isTSL();
+    for (auto list : {_controls.LB_DIALOG, _controls.LB_MESSAGES, _controls.LB_COMBAT,
+                      _controls.LB_EFFECTS_GOOD, _controls.LB_EFFECTS_BAD}) {
+        if (list) {
+            list->clearItems();
         }
+    }
+
+    // A conversation line shows as "speaker: text", or the text alone. The
+    // text is shown as it was logged; in TSL the speaker's name is the part
+    // parsed as a message line.
+    if (_controls.LB_DIALOG) {
+        for (const MessageLog::DialogEntry &entry : _game.messageLog().dialogEntries()) {
+            gui::ListBox::Item item;
+            const std::string speaker = _game.isTSL() ? getTslMessageLine(_game, entry.speaker) : entry.speaker;
+            item.text = speaker.empty() ? entry.text : speaker + ": " + entry.text;
+            _controls.LB_DIALOG->addItem(std::move(item));
+        }
+        _controls.LB_DIALOG->scrollToBottom();
+    }
+
+    for (const MessageLog::Entry &entry : _game.messageLog().entries()) {
+        if ((entry.type & MessageLog::kFeedbackMessageType) == 0) {
+            continue;
+        }
+
+        gui::ListBox::Item item;
+        // Lines are resolved when they are written; K1 lists them as written.
+        item.text = _game.isTSL() ? getTslMessageLine(_game, entry.text) : entry.text;
+        item.textColor = entry.style == MessageLog::Style::Combat
+                             ? kCombatColor
+                             : (k2Layout ? kTSLFeedbackColor : kFeedbackColor);
+        // The list follows the line's buffer; the colour follows its highlight flag.
+        auto &list = k2Layout && entry.buffer == MessageLog::Buffer::Combat && _controls.LB_COMBAT
+                         ? _controls.LB_COMBAT
+                         : _controls.LB_MESSAGES;
+        if (list) {
+            list->addItem(std::move(item));
+        }
+    }
+    if (_controls.LB_MESSAGES) {
+        _controls.LB_MESSAGES->scrollToBottom();
+    }
+    if (k2Layout) {
+        if (_controls.LB_COMBAT) {
+            _controls.LB_COMBAT->scrollToBottom();
+        }
+        // Effects: the leader's effect icons, good and bad (effecticon.2da).
         if (auto leader = _game.party().getLeader()) {
             for (const auto &icon : creatureEffectIcons(_services.resource.twoDas, *leader)) {
                 auto &list = icon.good ? _controls.LB_EFFECTS_GOOD : _controls.LB_EFFECTS_BAD;
@@ -266,8 +230,6 @@ void MessagesMenu::refresh() {
         refreshFilterVisibility();
         return;
     }
-    fillList(_controls.LB_MESSAGES, lists.feedback, std::nullopt);
->>>>>>> coop/harness
 
     if (_showingFeedback) {
         showFeedbackMessages();

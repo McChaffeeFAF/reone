@@ -147,26 +147,16 @@ void AudioSource::play() {
 }
 
 void AudioSource::pause() {
-<<<<<<< HEAD
-=======
     if (!_source) {
         return;
     }
->>>>>>> coop/harness
     alSourcePause(_source);
 }
 
 // Only a source that is still playing, and paused or created paused, resumes:
 // one that was stopped, cancelled or ended stays so until the mixer drops it.
-<<<<<<< HEAD
-// A source cancelled before it ever started still reads as not started, so its
-// own state decides.
-void AudioSource::resume() {
-    if (!_playing) {
-=======
 void AudioSource::resume() {
     if (!_playing || !_source) {
->>>>>>> coop/harness
         return;
     }
     ALint state = 0;
@@ -202,14 +192,11 @@ void AudioSource::setPosition(glm::vec3 position) {
     _position = std::move(position);
 }
 
-<<<<<<< HEAD
+// Upstream's name for the same scale over the clip gain (area music player).
 void AudioSource::setGainScale(float scale) {
-    alSourcef(_source, AL_GAIN, _gain * scale);
+    setGainFactor(scale);
 }
 
-void AudioSource::setPitch(float pitch) {
-    alSourcef(_source, AL_PITCH, pitch);
-=======
 void AudioSource::setGainFactor(float factor) {
     factor = std::max(0.0f, factor);
     if (_gainFactor == factor) {
@@ -240,7 +227,6 @@ void AudioSource::setPitch(float pitch) {
     if (_source) {
         alSourcef(_source, AL_PITCH, _pitch);
     }
->>>>>>> coop/harness
 }
 
 } // namespace audio

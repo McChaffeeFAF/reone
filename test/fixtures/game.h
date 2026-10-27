@@ -22,11 +22,8 @@
 #include "reone/game/animations.h"
 #include "reone/game/camerastyles.h"
 #include "reone/game/combattables.h"
-<<<<<<< HEAD
 #include "reone/game/console.h"
 #include "reone/game/creaturespeeds.h"
-=======
->>>>>>> coop/harness
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/feats.h"
 #include "reone/game/d20/races.h"
@@ -399,15 +396,12 @@ public:
     static void setSnapshotObjectId(Object &object, uint32_t objectId);
     static void setSnapshotEquipment(
         Creature &creature, int slot, std::shared_ptr<Item> item);
-<<<<<<< HEAD
     /** Record the hit die each of the creature's levels granted. */
     static void setLevelHitDice(Creature &creature, const std::vector<int> &hitDice);
-=======
     // Load only a saved creature's inventory and equipment lists.
     static void deserializeSavedEquipment(
         Creature &creature, const resource::Gff &gff,
         const SerializedIdentityContext &identityContext);
->>>>>>> coop/harness
     // Stand in for a save record that reports the creature as already spawned.
     static void markSpawnScriptFired(Creature &creature);
     static void setSnapshotDoorState(Door &door, DoorState state);
@@ -456,10 +450,7 @@ public:
         _animations = std::make_unique<MockAnimations>();
         _visualEffects = std::make_unique<MockVisualEffects>();
         _combatTables = std::make_unique<CombatTables>();
-<<<<<<< HEAD
         _races = std::make_unique<Races>();
-=======
->>>>>>> coop/harness
 
         _services = std::make_unique<GameServices>(
             *_cameraStyles,
@@ -477,12 +468,8 @@ public:
             *_projectiles,
             *_animations,
             *_visualEffects,
-<<<<<<< HEAD
             *_combatTables,
             *_races);
-=======
-            *_combatTables);
->>>>>>> coop/harness
     }
 
     GameServices &services() {
@@ -493,14 +480,10 @@ public:
     MockSpells &spells() { return *_spells; }
     MockFeats &feats() { return *_feats; }
     MockPortraits &portraits() { return *_portraits; }
-<<<<<<< HEAD
-    CombatTables &combatTables() { return *_combatTables; }
-    Races &races() { return *_races; }
-=======
     MockReputes &reputes() { return *_reputes; }
     MockVisualEffects &visualEffects() { return *_visualEffects; }
     CombatTables &combatTables() { return *_combatTables; }
->>>>>>> coop/harness
+    Races &races() { return *_races; }
 
 private:
     std::unique_ptr<MockCameraStyles> _cameraStyles;
@@ -519,10 +502,7 @@ private:
     std::unique_ptr<MockAnimations> _animations;
     std::unique_ptr<MockVisualEffects> _visualEffects;
     std::unique_ptr<CombatTables> _combatTables;
-<<<<<<< HEAD
     std::unique_ptr<Races> _races;
-=======
->>>>>>> coop/harness
 
     std::unique_ptr<GameServices> _services;
 };

@@ -161,12 +161,8 @@ void main() {
     float selfillumed = max(selfillumstep.x, max(selfillumstep.y, selfillumstep.z));
 
     vec3 color = min(vec3(1.0), ao * ambientD + (1.0 - shadow) * (max(vec3(0.0), directD) + emission)) * albedo;
-<<<<<<< HEAD
-    if (uForceSight != 0) {
-=======
     if (uForceSight.x > 0.5) {
         // Force Sight (upstream #356): grey, no specular.
->>>>>>> coop/harness
         color = forceSightGrey(linearToGamma(color));
     } else {
         color += ao * ambientS;

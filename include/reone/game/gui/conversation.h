@@ -48,18 +48,16 @@ public:
     void update(float dt) override;
 
     /**
-<<<<<<< HEAD
-     * Start \p dialog owned by \p owner. \p listener is the object that
-     * started the conversation with the owner, when there is one.
-     */
-=======
      * Fixed-step half: entry timing and the owner check. Runs once per
      * simulation tick while the conversation is the active screen, so when an
      * entry ends (and its scripts run) does not depend on the frame rate.
      */
     void updateSimulation(float dt);
 
->>>>>>> coop/harness
+    /**
+     * Start \p dialog owned by \p owner. \p listener is the object that
+     * started the conversation with the owner, when there is one.
+     */
     void start(const std::shared_ptr<resource::Dialog> &dialog, const std::shared_ptr<Object> &owner,
                GlobalFade::DialogTicket admission = {},
                const std::shared_ptr<Object> &listener = nullptr);
@@ -104,10 +102,8 @@ public:
 
     void resume();
 
-<<<<<<< HEAD
     /** The owner breaking off ends the conversation; any other participant leaves it. */
     void stopParticipant(const Object &object);
-=======
     /**
      * Cut the conversation off before it reaches an end node: the dialog's
      * EndConverAbort script runs instead of EndConversation, and no creature
@@ -147,7 +143,6 @@ public:
 
     // The most recent ends, oldest first; bounded.
     const std::vector<EndRecord> &endHistory() const { return _endHistory; }
->>>>>>> coop/harness
 
     struct AutoSkip {
         std::queue<std::optional<int>> replies;
@@ -262,7 +257,6 @@ private:
     AutoSkip *_autoSkip {nullptr};
     GlobalFade::DialogTicket _fadeDialog;
     uint64_t _generation {0};
-<<<<<<< HEAD
     /** The objects this conversation has made its participants. */
     std::vector<RuntimeObjectRef<Object>> _dialogParticipants;
 
@@ -301,13 +295,10 @@ private:
     void releaseDialogParticipants(const std::shared_ptr<Object> &owner);
     /** Run the end-dialogue scripts of the creatures and placeables in \p owner's area. */
     void runAreaEndDialogScripts(const Object &owner);
-=======
     bool _ended {true};
     std::vector<EndRecord> _endHistory;
-    // Set while a one-liner resolves its terminal reply: its normal end
-    // reaches only the owner, not every creature in the area.
-    bool _oneLinerEnding {false};
->>>>>>> coop/harness
+    /** Give the current entry, \p index, its camera angle: as authored, or drawn from the cycle. */
+    void resolveEntryCameraAngle(int index);
 
     bool isCurrent(uint64_t generation) const;
 
@@ -325,7 +316,6 @@ private:
 
     void refreshReplies();
 
-<<<<<<< HEAD
     /**
      * Ends the conversation.
      *
@@ -341,11 +331,6 @@ private:
      * Runs the conversation's end script, with the owner as the caller.
      */
     void runEndScript(const resource::Dialog &dialog, const Object &owner);
-=======
-    void finish();
-    void end(bool normal);
-    void signalEndDialogue(const std::shared_ptr<Object> &owner);
->>>>>>> coop/harness
 
     int indexOfFirstActive(const std::vector<resource::Dialog::EntryReplyLink> &links);
 
@@ -354,12 +339,9 @@ private:
     void runScript(const std::string &scriptResRef, const resource::Dialog::EntryReply::ActionParams &params);
     void runScripts(const resource::Dialog::EntryReply &node);
     void applyStatusSummaryEntries(const resource::Dialog::EntryReply &node);
-<<<<<<< HEAD
     /** Set or clear the video effect for the current entry's camera shot. */
     void applyShotVideoEffect();
-=======
     void applyNodeFade(const resource::Dialog::EntryReply &node);
->>>>>>> coop/harness
 
     virtual void setMessage(std::string message) = 0;
 

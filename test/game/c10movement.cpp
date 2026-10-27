@@ -29,7 +29,6 @@
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetopoint.h"
-#include "reone/game/action/interactobject.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/useskill.h"
 #include "reone/game/object/placeable.h"
@@ -828,15 +827,16 @@ TEST(C10DoorBetween, clicking_a_container_walks_to_it_before_opening) {
     box->setPosition(glm::vec3(10.0f, 0.0f, 0.0f)); // on the walkmesh
     box->setHasInventory(true);
     harness.area->add(box);
-    float openedAt = -1.0f;
+    // MERGE-NOTE(next/D): upstream's OpenContainerAction has no setOnReached(); the
+    // walk is checked through the action's completion and where the leader ends up.
     auto action = harness.game->newAction<OpenContainerAction>(box);
-    action->setOnReached([&](const std::shared_ptr<Object> &) { openedAt = harness.pc->position().x; });
     harness.pc->addAction(action);
     harness.pc->update(kTick);
-    EXPECT_LT(openedAt, 0.0f) << "opened on the first frame, from 10 m away";
+    EXPECT_FALSE(action->isCompleted()) << "opened on the first frame, from 10 m away";
     ticksUntilIdle(harness);
-    EXPECT_GE(openedAt, 8.0f);
-    EXPECT_LE(openedAt, 10.0f);
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_GE(harness.pc->position().x, 8.0f);
+    EXPECT_LE(harness.pc->position().x, 10.0f);
 }
 
 TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_beside_it) {
@@ -845,18 +845,14 @@ TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_b
     box->setPosition(glm::vec3(10.0f, 3.0f, 0.0f)); // 1 m past the corridor's edge
     box->setHasInventory(true);
     harness.area->add(box);
-    bool opened = false;
-    glm::vec3 openedAt(0.0f);
+    // MERGE-NOTE(next/D): no setOnReached() upstream, as above.
     auto action = harness.game->newAction<OpenContainerAction>(box);
-    action->setOnReached([&](const std::shared_ptr<Object> &) {
-        opened = true;
-        openedAt = harness.pc->position();
-    });
     harness.pc->addAction(action);
     harness.pc->update(kTick);
-    EXPECT_FALSE(opened);
+    EXPECT_FALSE(action->isCompleted());
     ticksUntilIdle(harness);
-    ASSERT_TRUE(opened);
+    ASSERT_TRUE(action->isCompleted());
+    glm::vec3 openedAt = harness.pc->position();
     EXPECT_GT(openedAt.x, 7.0f);
     EXPECT_LT(glm::distance(glm::vec2(openedAt), glm::vec2(box->position())), 3.5f);
 }
@@ -866,7 +862,8 @@ TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_besi
     auto panel = harness.game->newPlaceable();
     panel->setPosition(glm::vec3(10.0f, 3.0f, 0.0f));
     harness.area->add(panel);
-    auto action = harness.game->newAction<InteractObjectAction>(panel);
+    // MERGE-NOTE(next/D): upstream's ActionInteractObject queues an OpenContainerAction.
+    auto action = harness.game->newAction<OpenContainerAction>(panel);
     harness.pc->addAction(action);
     harness.pc->update(kTick);
     EXPECT_FALSE(action->isCompleted());
@@ -877,7 +874,7 @@ TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_besi
 TEST(C10DoorBetween, using_an_unreachable_placeable_gives_up) {
     MovementHarness harness;
     auto box = unreachableContainer(harness, false);
-    harness.pc->addAction(harness.game->newAction<InteractObjectAction>(box));
+    harness.pc->addAction(harness.game->newAction<OpenContainerAction>(box));
     int ticks = ticksUntilIdle(harness);
     EXPECT_TRUE(harness.pc->actions().empty()) << "still queued after " << ticks << " ticks";
 }

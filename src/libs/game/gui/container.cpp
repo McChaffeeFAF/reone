@@ -17,6 +17,8 @@
 
 #include "reone/game/gui/container.h"
 
+#include "reone/game/coopsession.h"
+
 #include "reone/gui/control/imagebutton.h"
 #include "reone/resource/provider/textures.h"
 #include "reone/resource/strings.h"
@@ -24,13 +26,10 @@
 
 #include "reone/game/action/giveitem.h"
 #include "reone/game/di/services.h"
-#include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
-#include "reone/game/coopsession.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/placeable.h"
-#include "reone/game/object/module.h"
 #include "reone/game/party.h"
 
 using namespace reone::audio;
@@ -50,7 +49,7 @@ static constexpr int kInventoryResRef = 393;
 
 void ContainerGUI::onGUILoaded() {
     bindControls();
-    centerRootInCanvas(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
+    centerRootInCanvas(_game.isTSL() ? 800 : 640, _game.isTSL() ? 600 : 480);
 
     _giveItemMsg = _game.getInterfaceText(kSwitchToResRef) + " " + _game.getInterfaceText(kGiveItemResRef);
     _getItemsMsg = _game.getInterfaceText(kSwitchToResRef) + " " + _game.getInterfaceText(kGetItemsResRef);
@@ -61,11 +60,7 @@ void ContainerGUI::onGUILoaded() {
     _controls.LBL_MESSAGE->setTextMessage(LBL_MESSAGE);
 
     _controls.BTN_OK->setOnClick([this]() {
-<<<<<<< HEAD
-        transferItemsToPlayer();
-=======
         takeAll();
->>>>>>> coop/harness
     });
     _controls.BTN_CANCEL->setOnClick([this]() {
         close();
@@ -102,31 +97,6 @@ std::vector<std::pair<uint32_t, int>> ContainerGUI::itemSignature(
         result.emplace_back(item->id(), item->stackSize());
     }
     return result;
-}
-
-void ContainerGUI::update(float dt) {
-    GameGUI::update(dt);
-    Object *source = nullptr;
-    bool onlyDropable = true;
-    bool skipCredits = false;
-    if (_mode == Mode::ContainerToPlayer) {
-        auto container = _container.resolve();
-        if (!container) {
-            return;
-        }
-        source = container.get();
-    } else {
-        auto leader = _game.party().getLeader();
-        if (!leader) {
-            return;
-        }
-        source = leader.get();
-        onlyDropable = false;
-        skipCredits = true;
-    }
-    if (itemSignature(*source, onlyDropable, skipCredits) != _shownItems) {
-        populateItems(*source, onlyDropable, skipCredits);
-    }
 }
 
 void ContainerGUI::populateItems(Object &source, bool onlyDropable, bool skipCredits) {
@@ -171,11 +141,19 @@ void ContainerGUI::open(std::shared_ptr<Object> container) {
     _giveRefresh = GiveRefresh::None;
 }
 
-<<<<<<< HEAD
 void ContainerGUI::update(float dt) {
     GameGUI::update(dt);
     updateGiveRefresh();
     if (_itemsListed) {
+        // A co-op client's container contents arrive from the host, and
+        // other players take from it: list it again when it changes.
+        auto *coop = _game.coop();
+        if (coop && coop->isClient() && _mode == Mode::ContainerToPlayer) {
+            if (auto container = _container.resolve();
+                container && itemSignature(*container, true, false) != _shownItems) {
+                populateItems(*container, /*onlyDropable=*/true, /*skipCredits=*/false);
+            }
+        }
         return;
     }
     _itemsListed = true;
@@ -204,11 +182,6 @@ void ContainerGUI::updateGiveRefresh() {
     }
     case GiveRefresh::None:
         break;
-=======
-    auto placeable = dyn_cast<Placeable>(container);
-    if (placeable) {
-        placeable->openContainer(_game.party().getLeader()->id());
->>>>>>> coop/harness
     }
 }
 
@@ -220,25 +193,14 @@ Object &ContainerGUI::container() const {
     return *container;
 }
 
-<<<<<<< HEAD
 // Every way out of the container closes its inventory.
 void ContainerGUI::close(bool takeAll) {
-    if (auto placeable = std::dynamic_pointer_cast<Placeable>(_container.resolve())) {
-        placeable->closeInventory(*_game.party().getLeader(), takeAll);
-=======
-void ContainerGUI::close() {
     // A co-op client tells the host, which owns the container.
     if (auto *coop = _game.coop(); coop && coop->clientContainerClose()) {
         return;
     }
-    // Leaving the screen shuts the container; its OnClosed runs in the tick.
-    if (auto container = _container.resolve()) {
-        if (auto placeable = dyn_cast<Placeable>(container)) {
-            if (auto leader = _game.party().getLeader()) {
-                placeable->signalClosed(leader->id());
-            }
-        }
->>>>>>> coop/harness
+    if (auto placeable = std::dynamic_pointer_cast<Placeable>(_container.resolve())) {
+        placeable->closeInventory(*_game.party().getLeader(), takeAll);
     }
     _game.openInGame();
 }
@@ -330,21 +292,9 @@ void ContainerGUI::onItemDoubleClick(const std::string &entry) {
     if (!item) {
         return;
     }
-<<<<<<< HEAD
     const int count = _game.alternateActionsHeld() ? item->stackSize() : 1;
     GiveItemAction::queue(_game, *_game.party().getLeader(), std::move(item), std::move(container), count, false);
     _giveRefresh = GiveRefresh::AfterNextFrame;
-=======
-
-    giveItemToContainer(_game, *player, item, *container);
-
-    // Repopulate the list after the number of items changes.
-    int offset = _controls.LB_ITEMS->getItemOffset();
-    populateItems(*player, /*onlyDropable=*/false, /*skipCredits=*/true);
-
-    // Try to keep scroll offset the same.
-    _controls.LB_ITEMS->setItemOffset(offset);
->>>>>>> coop/harness
 }
 
 } // namespace game

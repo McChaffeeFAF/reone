@@ -17,10 +17,7 @@
 
 #pragma once
 
-<<<<<<< HEAD
-=======
 #include <functional>
->>>>>>> coop/harness
 #include <optional>
 
 #include "reone/graphics/animation.h"
@@ -80,11 +77,7 @@ public:
 
     /**
      * How the model looks under Force Sight: grey, grey and see-through, or
-<<<<<<< HEAD
      * glowing in its glow colour.
-=======
-     * glowing in its glow colour (upstream #356).
->>>>>>> coop/harness
      */
     enum class ForceSightStyle {
         Grey,
@@ -97,11 +90,7 @@ public:
         static constexpr int alpha = 2;
         static constexpr int selfIllumColor = 4;
         static constexpr int color = 8;
-<<<<<<< HEAD
-        static constexpr int birthrate = 16;
-=======
         static constexpr int controllers = 16; /**< emitter / light controller values */
->>>>>>> coop/harness
     };
 
     struct AnimationState {
@@ -110,12 +99,8 @@ public:
         float alpha {0.0f};
         glm::vec3 selfIllumColor {0.0f};
         glm::vec3 color {0.0f};
-<<<<<<< HEAD
-        float birthrate {0.0f};
-=======
         std::vector<std::pair<uint16_t, float>> floats;      /**< emitter/light float controllers keyed now */
         std::vector<std::pair<uint16_t, glm::vec3>> vectors; /**< emitter colour controllers keyed now */
->>>>>>> coop/harness
     };
 
     struct AnimationChannel {
@@ -189,22 +174,10 @@ public:
     void setDrawDistance(float distance) { _drawDistance = distance; }
     void setMainTexture(graphics::Texture *texture);
     void setEnvironmentMap(graphics::Texture *texture);
-    /**
-     * Draws a copy of every mesh pushed out along its normals by \p offset,
-     * in \p texture, over the model.
-     */
-    void setBumpedOutShell(std::shared_ptr<graphics::Texture> texture, float offset);
-    /** Stops drawing the shell. */
-    void clearBumpedOutShell();
-    bool hasBumpedOutShell() const { return static_cast<bool>(_bumpedOutShellTexture); }
-    const std::shared_ptr<graphics::Texture> &bumpedOutShellTexture() const { return _bumpedOutShellTexture; }
-    float bumpedOutShellOffset() const { return _bumpedOutShellOffset; }
     void setPickable(bool pickable) { _pickable = pickable; }
     void setAnimationEventListener(IAnimationEventListener &listener) { _animEventListener = &listener; }
     /** Stops sending animation events to the listener. */
     void clearAnimationEventListener() { _animEventListener = nullptr; }
-<<<<<<< HEAD
-=======
 
     /**
      * Draws a copy of every mesh pushed out along its normals by \p offset,
@@ -223,7 +196,6 @@ public:
     bool hasBumpedOutShell() const { return static_cast<bool>(_bumpedOutShellTexture); }
     const std::shared_ptr<graphics::Texture> &bumpedOutShellTexture() const { return _bumpedOutShellTexture; }
     float bumpedOutShellOffset() const { return _bumpedOutShellOffset; }
->>>>>>> coop/harness
 
     // Animation
 
@@ -265,11 +237,7 @@ public:
      *
      * @return true if a layer was found
      */
-<<<<<<< HEAD
-    bool fadeOutLayer(const std::string &name);
-=======
     bool fadeOutLayer(const std::string &name, bool propagate = false);
->>>>>>> coop/harness
 
     /**
      * Stop every layer of this model, leaving the animations underneath and
@@ -277,12 +245,9 @@ public:
      */
     void removeLayers();
 
-<<<<<<< HEAD
-=======
     /** The front channel under any layers, if there is one. */
     std::optional<std::reference_wrapper<const AnimationChannel>> baseAnimationChannel() const;
 
->>>>>>> coop/harness
     bool isAnimationPlaying(const std::string &name) const;
 
     size_t animationChannelCount() const { return _animChannels.size(); }
@@ -295,9 +260,6 @@ public:
         return _animChannels;
     }
 
-    /** The front channel under any layers, if there is one. */
-    std::optional<std::reference_wrapper<const AnimationChannel>> baseAnimationChannel() const;
-
     // END Animation
 
     // Attachments
@@ -306,12 +268,6 @@ public:
 
     SceneNode *getAttachment(const std::string &parentName);
 
-<<<<<<< HEAD
-    /** A whole-object fade applied over every mesh alpha, attachments included. */
-    float fadeAlpha() const { return _fadeAlpha; }
-    /** Sets the whole-object fade of this model and its attached models. */
-    void setFadeAlpha(float alpha);
-=======
     /**
      * Move the model attached at a reference node onto another node, as an
      * effect does with the end point of a beam. Only a reference flagged
@@ -338,7 +294,6 @@ public:
      */
     float fadeAlpha() const { return _fadeAlpha; }
     void setFadeAlpha(float alpha) { _fadeAlpha = alpha; }
->>>>>>> coop/harness
 
     // END Attachments
 
@@ -354,15 +309,6 @@ public:
     void setLookAtPoint(const glm::vec3 &point);
     /** Return the bone to rest over a quarter second. */
     void endLookAt();
-<<<<<<< HEAD
-
-    // END Head look-at
-
-    // Hilite
-
-    /** Multiply the diffuse colour and add to the emissive colour of every mesh, attachments included. */
-    void setHiliteColor(std::optional<glm::vec3> color);
-=======
     bool isLookingAt() const { return _lookAt.has_value() && !_lookAt->returning; }
 
     // END Head look-at
@@ -374,7 +320,6 @@ public:
      * mesh, attachments included (they read it from their lighting root).
      */
     void setHiliteColor(std::optional<glm::vec3> color) { _hiliteColor = color; }
->>>>>>> coop/harness
     const std::optional<glm::vec3> &hiliteColor() const { return _hiliteColor; }
 
     /** Sets how the model looks under Force Sight and, for a glowing model, its glow colour. */
@@ -385,9 +330,6 @@ public:
     ForceSightStyle forceSightStyle() const { return _forceSightStyle; }
     const glm::vec4 &forceGlowColor() const { return _forceGlowColor; }
 
-<<<<<<< HEAD
-    // END Hilite
-=======
     // END Hilite and Force Sight
 
     // Object lighting
@@ -425,7 +367,6 @@ public:
     float bodyOpacity() const { return _bodyOpacity; }
 
     // END Programmed body effects
->>>>>>> coop/harness
 
 private:
     /** A bone turned toward a world point, or returning to rest from one. */
@@ -440,8 +381,6 @@ private:
         glm::quat returnFrom {1.0f, 0.0f, 0.0f, 0.0f};
     };
 
-<<<<<<< HEAD
-=======
     std::vector<BodyOverlay> _bodyOverlays;
     float _bodyOpacity {1.0f};
 
@@ -453,7 +392,6 @@ private:
     float _bumpedOutShellOffset {0.0f};
     std::optional<LookAt> _lookAt;
 
->>>>>>> coop/harness
     graphics::Model *_model;
     ModelUsage _usage;
 
@@ -484,22 +422,9 @@ private:
 
     // END Animation
 
-    // Head look-at
-
-    std::optional<LookAt> _lookAt;
-
-    // END Head look-at
-
-    float _fadeAlpha {1.0f};
-    std::optional<glm::vec3> _hiliteColor;
-    ForceSightStyle _forceSightStyle {ForceSightStyle::Grey};
-    glm::vec4 _forceGlowColor {0.0f};
-
     // Flags
 
     bool _pickable {false};
-    std::shared_ptr<graphics::Texture> _bumpedOutShellTexture;
-    float _bumpedOutShellOffset {0.0f};
 
     // END Flags
 
@@ -529,19 +454,13 @@ private:
     void rearmSingleEmitters(const std::string &animationRoot);
     void computeAnimationStates(AnimationChannel &channel, float time, const graphics::ModelNode &modelNode);
     void applyAnimationStates(const graphics::ModelNode &modelNode, size_t layers);
-<<<<<<< HEAD
-=======
 
     /** Turns the look-at bone, if any, by one frame. */
     void applyLookAt(float dt);
->>>>>>> coop/harness
 
     static AnimationBlendMode getAnimationBlendMode(int flags);
 
     // END Animation
-
-    /** Turns the look-at bone, if any, by one frame. */
-    void applyLookAt(float dt);
 };
 
 } // namespace scene

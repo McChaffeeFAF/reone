@@ -16,15 +16,6 @@ layout(std140) uniform ScreenEffect {
     float uSSRPixelStride;
     float uSSRMaxSteps;
     float uSharpenAmount;
-<<<<<<< HEAD
-    float uSpeedBlurRatio;
-    float uVideoModulationR;
-    float uVideoModulationG;
-    float uVideoModulationB;
-    float uVideoSaturation;
-    float uVideoSaturationEnabled;
-    float uVideoScanNoiseEnabled;
-=======
     float uBloomLevels;
     vec4 uBloomParams;
     vec4 uTAAParams;
@@ -40,6 +31,12 @@ layout(std140) uniform ScreenEffect {
     vec4 uMotionParams;
     vec4 uLensFlags;
     vec4 uLensParams;
-    vec4 uFrameEffectParams;
->>>>>>> coop/harness
+    // Frame effects (upstream #356); scalars after the vec4s pack as in std140.
+    float uSpeedBlurRatio;
+    float uVideoModulationR;
+    float uVideoModulationG;
+    float uVideoModulationB;
+    float uVideoSaturation;
+    float uVideoSaturationEnabled;
+    float uVideoScanNoiseEnabled;
 };

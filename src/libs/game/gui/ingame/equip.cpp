@@ -148,7 +148,6 @@ void Equipment::onGUILoaded() {
             enableK2ButtonBodyFill(button);
         }
     }
-<<<<<<< HEAD
     if (_controls.BTN_NEXTNPC)
         _controls.BTN_NEXTNPC->setOnClick([this]() {
             if (_backing) {
@@ -163,7 +162,6 @@ void Equipment::onGUILoaded() {
             }
             update();
         });
-=======
     // _controls.btnCharLeft->setVisible(false);
     // _controls.btnCharRight->setVisible(false);
     if (!isTSL()) {
@@ -174,7 +172,6 @@ void Equipment::onGUILoaded() {
             swapWeaponSetsFromScreen();
         });
     }
->>>>>>> coop/harness
     _controls.LB_DESC->setVisible(false);
     _controls.LB_DESC->setProtoMatchContent(true);
     _controls.LBL_CANTEQUIP->setVisible(false);
@@ -211,12 +208,7 @@ void Equipment::onGUILoaded() {
     for (auto &slotButton : _btnInv) {
         auto slot = slotButton.first;
         slotButton.second->setOnClick([this, slot]() {
-<<<<<<< HEAD
-            _view = _backing ? _backing->readEquipment(getInventorySlot(slot)) : EquipmentView {};
-            // A slot that will not open says why in a message box.
-=======
             _view = _backing ? _backing->readEquipment(inventorySlotFor(slot)) : EquipmentView {};
->>>>>>> coop/harness
             if (!_view.slotAvailable) {
                 if (_view.slotRefusalStrRef != 0 && _onMessage) {
                     _onMessage(_strings.getText(_view.slotRefusalStrRef));
@@ -235,22 +227,13 @@ void Equipment::onGUILoaded() {
 
             activateSlot(slot);
 
-<<<<<<< HEAD
             const auto &strRefs = kSlotStrRefs.at(slot);
-            _controls.LBL_SLOTNAME->setTextMessage(interfaceText(_view.droid ? strRefs.droid : strRefs.normal));
-=======
-            std::string slotDesc;
-
-            auto maybeStrRef = g_slotStrRefs.find(slot);
-            if (maybeStrRef != g_slotStrRefs.end()) {
-                slotDesc = _strings.getText(maybeStrRef->second);
-            }
-
+            std::string slotDesc = interfaceText(_view.droid ? strRefs.droid : strRefs.normal);
+            // K1's second weapon set (K1 HUD parity) is named for its first.
             if (slot == Slot::WeapL2 || slot == Slot::WeapR2) {
                 slotDesc += " (2)";
             }
             _controls.LBL_SLOTNAME->setTextMessage(slotDesc);
->>>>>>> coop/harness
         });
     }
 }
@@ -625,11 +608,7 @@ void Equipment::activateSlot(Slot slot) {
 }
 
 void Equipment::updateEquipment() {
-<<<<<<< HEAD
-    _view = _backing ? _backing->readEquipmentOverview() : EquipmentView {};
-=======
     _view = _backing ? _backing->readEquipment(_activeSlot == Slot::None ? -1 : inventorySlotFor(_activeSlot)) : EquipmentView {};
->>>>>>> coop/harness
     for (auto &[slot, label] : _lblInv) {
         auto equipped = _view.equipment.find(inventorySlotFor(slot));
         label->setBorderFill(equipped == _view.equipment.end() ? getEmptySlotIcon(slot) : equipped->second);

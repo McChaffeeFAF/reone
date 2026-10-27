@@ -1050,7 +1050,26 @@ TEST(TurretDestruction, death_effects_of_separate_fighters_are_independent) {
     EXPECT_TRUE(turretDeathEffectComplete(first, duration));
     EXPECT_FALSE(turretDeathEffectComplete(second, duration));
 }
-<<<<<<< HEAD
+
+TEST(TurretDestruction, the_hawk_is_lost_below_the_gauge_floor_not_at_zero) {
+    EXPECT_FALSE(turretIsDestroyed(3000));
+    EXPECT_FALSE(turretIsDestroyed(2001));
+    EXPECT_FALSE(turretIsDestroyed(2000));
+    EXPECT_TRUE(turretIsDestroyed(1999));
+    EXPECT_TRUE(turretIsDestroyed(0));
+    EXPECT_TRUE(turretIsDestroyed(-50));
+}
+
+TEST(TurretDestruction, the_authored_survivable_band_is_one_thousand_points) {
+    // A 3000 point hawk is destroyed after 1001 points of damage, not 3000.
+    EXPECT_FALSE(turretIsDestroyed(3000 - 1000));
+    EXPECT_TRUE(turretIsDestroyed(3000 - 1001));
+}
+
+TEST(TurretDestruction, the_destruction_band_selects_the_empty_gauge) {
+    EXPECT_EQ(turretHealthState(1999), 0);
+    EXPECT_EQ(turretHealthAnimation(turretHealthState(1999)), "health00");
+}
 
 TEST(TurretHealthGauge, an_undamaged_hawk_reads_full) {
     // 3000 is the authored Hit_Points/Max_HPs; the first damage lands below it.
@@ -1359,5 +1378,3 @@ TEST(TurretOutcome, a_defeat_and_an_abort_still_name_a_return_destination) {
     EXPECT_FALSE(turretSessionSucceeded(Turret::Outcome::Lost));
     EXPECT_FALSE(turretSessionSucceeded(Turret::Outcome::InProgress));
 }
-=======
->>>>>>> coop/harness

@@ -51,16 +51,8 @@ public:
 
     void renderLeafs(IRenderPass &pass, const std::vector<SceneNode *> &leafs) override;
 
-<<<<<<< HEAD
-    /** An animation keys the birth rate of an emitter. */
-    void setBirthrate(float birthrate) {
-        _birthrate = birthrate;
-        _birthInterval = birthrate != 0.0f ? 1.0f / birthrate : 0.0f;
-    }
-=======
     /** Scales how opaque the emitter draws its particles (presentation only). */
     void setAlphaScale(float scale) { _alphaScale = scale; }
->>>>>>> coop/harness
 
     void detonate();
     void rearmSingle();

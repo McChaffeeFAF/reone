@@ -13,10 +13,6 @@ const int FEATURE_HASHEDALPHATEST = 1 << 11;
 const int FEATURE_PREMULALPHA = 1 << 12;
 const int FEATURE_ENVMAPCUBE = 1 << 13;
 const int FEATURE_STATIC = 1 << 14;
-<<<<<<< HEAD
-const int FEATURE_SHELL = 1 << 15;
-const int FEATURE_FORCEGLOW = 1 << 16;
-=======
 const int FEATURE_OBJECTLIGHTS = 1 << 15;
 const int FEATURE_SURFACEDETAIL = 1 << 16;
 const int FEATURE_MATERIALMAP = 1 << 17;
@@ -34,7 +30,6 @@ struct ObjectLight {
     bool ambientOnly;
     int dynamicType;
 };
->>>>>>> coop/harness
 
 layout(std140) uniform Locals {
     mat4 uModel;
@@ -50,9 +45,6 @@ layout(std140) uniform Locals {
     float uBumpMapScale;
     float uWaterAlpha;
     float uBillboardSize;
-<<<<<<< HEAD
-    float uShellOffset;
-=======
     float uUVJitterAmplitude;
     float uUVJitterSpeed;
     float uUVJitterTime;
@@ -60,7 +52,6 @@ layout(std140) uniform Locals {
     int uNumObjectLights;
     vec4 uForceSightColor;
     vec4 uSurfaceParams;
->>>>>>> coop/harness
 };
 
 uniform int uEnvMapDerivedLayer;

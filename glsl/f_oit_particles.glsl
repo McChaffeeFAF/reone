@@ -69,12 +69,6 @@ void main() {
         return;
     }
     vec3 objectColor = uParticles[fragInstanceID].color.rgb * mainTexColor;
-<<<<<<< HEAD
-    if (uForceSight != 0) {
-        objectColor = forceSightGrey(objectColor);
-    }
-    float objectAlpha = uParticles[fragInstanceID].color.a * mainTexAlpha;
-=======
     if (uForceSight.x > 0.5) {
         objectColor = forceSightGrey(objectColor);
     }
@@ -89,7 +83,6 @@ void main() {
     } else {
         objectAlpha = uParticles[fragInstanceID].color.a * mainTexAlpha * softParticleFade();
     }
->>>>>>> coop/harness
     if (objectAlpha == 0.0) {
         discard;
     }

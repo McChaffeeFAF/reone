@@ -68,10 +68,8 @@ void InGameMenu::loadEquipment() {
     _equip = std::make_shared<Equipment>(_gameId, _game.options().graphics,
         _presentation, _services.resource.strings, newEquipmentMenuBacking(_game, _services),
         [this]() { _game.openInGame(); });
-<<<<<<< HEAD
     _equip->setOnSlotOpened([this]() { _game.requestTutorialWindow(kEquipSlotTutorial); });
     _equip->setOnMessage([this](const std::string &message) { _game.showMessagePopup(message); });
-=======
     _equip->setOnSwapWeapons([this]() {
         // equip_p's Swap Weapons. Out of combat the swap is what the switch
         // action does on its first step, done now so the screen shows it; in
@@ -88,7 +86,6 @@ void InGameMenu::loadEquipment() {
         }
         return leader->swapWeaponSets();
     });
->>>>>>> coop/harness
     _equip->init();
     _host->registerScreen(InGameMenuTab::Equipment, _equip);
 }
@@ -238,13 +235,10 @@ void InGameMenu::openMap() {
 }
 
 void InGameMenu::openOptions() {
-<<<<<<< HEAD
     closeEquipment();
-=======
     // The Options page opens on itself, not on a page left open last time.
     _options->panels().closeAll();
     _options->closeCoop();
->>>>>>> coop/harness
     _host->changeTab(InGameMenuTab::Options);
 }
 

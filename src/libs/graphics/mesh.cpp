@@ -123,14 +123,6 @@ void Mesh::update(const std::vector<Vertex> &vertices, const std::vector<Face> &
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, indexBytes, nullptr, GL_DYNAMIC_DRAW);
     if (indexBytes > 0) {
         auto indices = static_cast<uint16_t *>(glMapBufferRange(GL_ELEMENT_ARRAY_BUFFER, 0, indexBytes, GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT));
-<<<<<<< HEAD
-        for (const auto &face : _faces) {
-            *indices++ = face.vertices[0];
-            *indices++ = face.vertices[1];
-            *indices++ = face.vertices[2];
-        }
-        glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
-=======
         if (indices) {
             for (const auto &face : _faces) {
                 *indices++ = face.vertices[0];
@@ -139,7 +131,6 @@ void Mesh::update(const std::vector<Vertex> &vertices, const std::vector<Face> &
             }
             glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
         }
->>>>>>> coop/harness
     }
     glBindVertexArray(0);
 }

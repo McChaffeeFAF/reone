@@ -76,12 +76,8 @@ static const std::string kFragPostMedianFilter3 = "f_pp_medianfilt3";
 static const std::string kFragPostMedianFilter5 = "f_pp_medianfilt5";
 static const std::string kFragPostSharpen = "f_pp_sharpen";
 static const std::string kFragPostSpeedBlur = "f_pp_speedblur";
-<<<<<<< HEAD
 static const std::string kFragPostVideoEffect = "f_pp_videofx";
 static const std::string kFragPostDistortionOverlay = "f_pp_distortion";
-=======
-static const std::string kFragPostDistortionOverlay = "f_pp_distortion";
-static const std::string kFragOITProjectedBeam = "f_oit_projbeam";
 static const std::string kFragPostBloomExtract = "f_pp_bloompass";
 static const std::string kFragPostBloomDown = "f_pp_bloomdown";
 static const std::string kFragPostBloomUp = "f_pp_bloomup";
@@ -93,7 +89,6 @@ static const std::string kFragPostTAA = "f_pp_taa";
 static const std::string kFragPostGTAO = "f_pp_gtao";
 static const std::string kFragPostAOBlur = "f_pp_aoblur";
 static const std::string kFragPostAOApply = "f_pp_aoapply";
->>>>>>> coop/harness
 static const std::string kFragText = "f_text";
 static const std::string kFragTexture = "f_texture";
 static const std::string kFragTextureNoPerspective = "f_texnoper";
@@ -165,12 +160,8 @@ void Shaders::init() {
     auto fragPostMedianFilter5 = initShader(ShaderType::Fragment, kFragPostMedianFilter5);
     auto fragPostSharpen = initShader(ShaderType::Fragment, kFragPostSharpen);
     auto fragPostSpeedBlur = initShader(ShaderType::Fragment, kFragPostSpeedBlur);
-<<<<<<< HEAD
     auto fragPostVideoEffect = initShader(ShaderType::Fragment, kFragPostVideoEffect);
     auto fragPostDistortionOverlay = initShader(ShaderType::Fragment, kFragPostDistortionOverlay);
-=======
-    auto fragPostDistortionOverlay = initShader(ShaderType::Fragment, kFragPostDistortionOverlay);
-    auto fragOITProjectedBeam = initShader(ShaderType::Fragment, kFragOITProjectedBeam);
     auto fragPostBloomExtract = initShader(ShaderType::Fragment, kFragPostBloomExtract);
     auto fragPostBloomDown = initShader(ShaderType::Fragment, kFragPostBloomDown);
     auto fragPostBloomUp = initShader(ShaderType::Fragment, kFragPostBloomUp);
@@ -182,7 +173,6 @@ void Shaders::init() {
     auto fragPostGTAO = initShader(ShaderType::Fragment, kFragPostGTAO);
     auto fragPostAOBlur = initShader(ShaderType::Fragment, kFragPostAOBlur);
     auto fragPostAOApply = initShader(ShaderType::Fragment, kFragPostAOApply);
->>>>>>> coop/harness
     auto fragText = initShader(ShaderType::Fragment, kFragText);
     auto fragTexture = initShader(ShaderType::Fragment, kFragTexture);
     auto fragTextureNoPerspective = initShader(ShaderType::Fragment, kFragTextureNoPerspective);
@@ -238,12 +228,8 @@ void Shaders::init() {
     _shaderRegistry.add(ShaderProgramId::postMedianFilter5, initShaderProgram({vertPassthrough, fragPostMedianFilter5}));
     _shaderRegistry.add(ShaderProgramId::postSharpen, initShaderProgram({vertPassthrough, fragPostSharpen}));
     _shaderRegistry.add(ShaderProgramId::postSpeedBlur, initShaderProgram({vertPassthrough, fragPostSpeedBlur}));
-<<<<<<< HEAD
     _shaderRegistry.add(ShaderProgramId::postVideoEffect, initShaderProgram({vertPassthrough, fragPostVideoEffect}));
     _shaderRegistry.add(ShaderProgramId::postDistortionOverlay, initShaderProgram({vertPassthrough, fragPostDistortionOverlay}));
-=======
-    _shaderRegistry.add(ShaderProgramId::postDistortionOverlay, initShaderProgram({vertPassthrough, fragPostDistortionOverlay}));
-    _shaderRegistry.add(ShaderProgramId::oitProjectedBeam, initShaderProgram({vertMVP, fragOITProjectedBeam}));
     _shaderRegistry.add(ShaderProgramId::postBloomExtract, initShaderProgram({vertPassthrough, fragPostBloomExtract}));
     _shaderRegistry.add(ShaderProgramId::postBloomDown, initShaderProgram({vertPassthrough, fragPostBloomDown}));
     _shaderRegistry.add(ShaderProgramId::postBloomUp, initShaderProgram({vertPassthrough, fragPostBloomUp}));
@@ -268,7 +254,6 @@ void Shaders::init() {
     _shaderRegistry.add(ShaderProgramId::postDOF, initShaderProgram({vertPassthrough, fragPostDOF}));
     _shaderRegistry.add(ShaderProgramId::postMotionBlur, initShaderProgram({vertPassthrough, fragPostMotionBlur}));
     _shaderRegistry.add(ShaderProgramId::postLens, initShaderProgram({vertPassthrough, fragPostLens}));
->>>>>>> coop/harness
     _shaderRegistry.add(ShaderProgramId::text, initShaderProgram({vertText, fragText}));
     _shaderRegistry.add(ShaderProgramId::textBillboard, initShaderProgram({vertTextBillboard, fragText}));
     _shaderRegistry.add(ShaderProgramId::pbrIrradiance, initShaderProgram({vertMVP, fragIrradiance}));

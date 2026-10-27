@@ -144,8 +144,6 @@ void RenderPipelineBase::applySharpen(Texture &tex,
     });
 }
 
-<<<<<<< HEAD
-=======
 // Bloom tuning: a soft knee around a high threshold, so only the brightest
 // parts of the LDR frame and the glow channel spread.
 static constexpr float kBloomThreshold = 0.75f;
@@ -613,7 +611,6 @@ void RenderPipelineBase::applyBloom(Texture &scene, Texture &hilights, Texture &
 
 // Frame effects (upstream #356)
 
->>>>>>> coop/harness
 static constexpr int kSpeedBlurHistorySize = 128;
 
 void RenderPipelineBase::initSpeedBlurHistory() {
@@ -631,26 +628,8 @@ void RenderPipelineBase::initSpeedBlurHistory() {
     _speedBlurHistory->init();
 }
 
-<<<<<<< HEAD
 void RenderPipelineBase::applySpeedBlur(const FrameEffects &effects, Framebuffer &output, Texture &outputColor, Framebuffer &scratch) {
     if (!effects.speedBlur) {
-=======
-void RenderPipelineBase::applyFrameEffects(Framebuffer &output, Texture &outputColor, Framebuffer &scratch) {
-    applySpeedBlur(output, outputColor, scratch);
-    if (_frameEffects.videoEffect && _frameEffects.videoEffect->distortion) {
-        const VideoEffect &effect = *_frameEffects.videoEffect;
-        if (effect.clairvoyance) {
-            drawDistortionOverlay(*effect.distortion, *effect.clairvoyance, output, outputColor, scratch);
-        }
-        if (effect.fury) {
-            drawDistortionOverlay(*effect.distortion, *effect.fury, output, outputColor, scratch);
-        }
-    }
-}
-
-void RenderPipelineBase::applySpeedBlur(Framebuffer &output, Texture &outputColor, Framebuffer &scratch) {
-    if (!_frameEffects.speedBlur) {
->>>>>>> coop/harness
         _previousFrameWasSpeed = false;
         return;
     }
@@ -658,18 +637,10 @@ void RenderPipelineBase::applySpeedBlur(Framebuffer &output, Texture &outputColo
     const glm::ivec4 screenRect {0, 0, _targetSize.x, _targetSize.y};
     // The first blurred frame only fills the history.
     if (_previousFrameWasSpeed) {
-<<<<<<< HEAD
         _uniforms.setScreenEffect([this, &effects](auto &se) {
             se.screenResolution = glm::vec2(_targetSize);
             se.screenResolutionRcp = 1.0f / se.screenResolution;
             se.speedBlurRatio = effects.speedBlurRatio;
-=======
-        float ratio = glm::clamp(_frameEffects.speedBlurRatio, 0.0f, 1.0f);
-        _uniforms.setScreenEffect([this, ratio](auto &se) {
-            se.screenResolution = glm::vec2(_targetSize);
-            se.screenResolutionRcp = 1.0f / se.screenResolution;
-            se.frameEffectParams.x = ratio;
->>>>>>> coop/harness
         });
         _context.useProgram(_shaderRegistry.get(ShaderProgramId::postSpeedBlur));
         _context.bindDrawFramebuffer(scratch, {0});
@@ -692,7 +663,6 @@ void RenderPipelineBase::applySpeedBlur(Framebuffer &output, Texture &outputColo
     _previousFrameWasSpeed = true;
 }
 
-<<<<<<< HEAD
 void RenderPipelineBase::applyDistortionOverlays(const FrameEffects &effects, Framebuffer &output, Texture &outputColor, Framebuffer &scratch) {
     if (!effects.videoEffect || !effects.videoEffect->distortion) {
         return;
@@ -706,8 +676,6 @@ void RenderPipelineBase::applyDistortionOverlays(const FrameEffects &effects, Fr
     }
 }
 
-=======
->>>>>>> coop/harness
 // Each overlay first shrinks the frame into the 128x128 history the speed
 // blur also keeps, then lays its texture over the frame, showing the shrunken
 // frame, distorted, where the texture is not transparent.
@@ -739,7 +707,6 @@ void RenderPipelineBase::drawDistortionOverlay(Texture &distortion, Texture &ove
     _context.blitFramebuffer(scratch, output, screenRect, screenRect);
 }
 
-<<<<<<< HEAD
 void RenderPipelineBase::applyVideoEffect(const FrameEffects &effects, Framebuffer &output, Texture &outputColor, Framebuffer &scratch) {
     if (!effects.videoEffect) {
         return;
@@ -767,8 +734,6 @@ void RenderPipelineBase::applyVideoEffect(const FrameEffects &effects, Framebuff
     _context.blitFramebuffer(scratch, output, screenRect, screenRect);
 }
 
-=======
->>>>>>> coop/harness
 std::unique_ptr<IRenderPipeline> RenderPipelineFactory::create(RendererType type, glm::ivec2 targetSize) {
     switch (type) {
     case RendererType::Retro:

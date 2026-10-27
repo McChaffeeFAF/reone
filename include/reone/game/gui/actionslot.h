@@ -23,7 +23,6 @@
 #include "reone/game/contextaction.h"
 
 namespace reone {
-<<<<<<< HEAD
 
 namespace audio {
 
@@ -31,11 +30,9 @@ class AudioSource;
 
 }
 
-=======
 namespace resource {
 class ITextures;
 }
->>>>>>> coop/harness
 namespace game {
 
 class Game;
@@ -85,18 +82,14 @@ struct ActionSlot {
     size_t indexSelected {0};
 };
 
-<<<<<<< HEAD
-/** Draw the icon of \p action, dimmed unless \p enabled. */
-void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, bool enabled, ServicesView &services);
-=======
 /**
- * Draws the icon of a context action. GUI art (the attack icon) comes from
- * guiTextures, the HUD profile's; content icons (feats, skills, powers, items)
- * are the running game's.
+ * Draw the icon of \p action, dimmed unless \p enabled. GUI art (the attack,
+ * door-saber, mine, implant and behaviour icons) comes from \p guiTextures, the
+ * HUD profile's; content icons (feats, skills, powers, items) are the running
+ * game's.
  */
-void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, ServicesView &services,
+void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, bool enabled, ServicesView &services,
                              resource::ITextures &guiTextures);
->>>>>>> coop/harness
 
 } // namespace game
 } // namespace reone

@@ -65,21 +65,13 @@ void AudioMixer::stopAll() {
     _sources.clear();
 }
 
-<<<<<<< HEAD
 void AudioMixer::setSoundsHeldForMovie(bool held, const std::shared_ptr<AudioSource> &playingThrough) {
-=======
-void AudioMixer::setSoundsHeldForMovie(bool held) {
->>>>>>> coop/harness
     if (_soundsHeldForMovie == held) {
         return;
     }
     _soundsHeldForMovie = held;
     for (auto &active : _sources) {
-<<<<<<< HEAD
         if (active.type == AudioType::Movie || active.source == playingThrough) {
-=======
-        if (active.type == AudioType::Movie) {
->>>>>>> coop/harness
             continue;
         }
         if (held) {
@@ -106,19 +98,11 @@ std::shared_ptr<AudioSource> AudioMixer::play(std::shared_ptr<AudioClip> clip,
         std::move(position));
     source->init();
     if (_soundsHeldForMovie && type != AudioType::Movie) {
-<<<<<<< HEAD
-        source->startPaused();
-    } else {
-        source->play();
-    }
-    _sources.push_back(ActiveSource {source, type});
-=======
         source->startPaused(); // begins when the movie's hold ends
     } else {
         source->play();
     }
     _sources.push_back(ActiveSource {source, type, gain});
->>>>>>> coop/harness
     return source;
 }
 

@@ -17,7 +17,6 @@
 
 #include "reone/game/gui/credits.h"
 
-<<<<<<< HEAD
 #include <algorithm>
 #include <cmath>
 
@@ -44,23 +43,11 @@
 #include "reone/resource/strings.h"
 
 using namespace reone::graphics;
-=======
-#include "reone/resource/2da.h"
-#include "reone/resource/provider/2das.h"
-#include "reone/resource/strings.h"
-
-#include "reone/game/di/services.h"
-#include "reone/game/game.h"
-
-using namespace reone::gui;
-using namespace reone::resource;
->>>>>>> coop/harness
 
 namespace reone {
 
 namespace game {
 
-<<<<<<< HEAD
 // The text sits inside the screen, this far from every edge. Its size follows
 // the screen height, as authored for a 480-pixel-high screen.
 static constexpr int kTextInset = 44;
@@ -129,82 +116,10 @@ bool CreditsGUI::handle(const input::Event &event) {
         (event.type == input::EventType::KeyDown &&
          (event.key.code == input::KeyCode::Return || event.key.code == input::KeyCode::Escape))) {
         _finished = true;
-=======
-void CreditsGUI::onGUILoaded() {
-    centerRootInCanvas(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
-    _list = findControl<ListBox>("LB_CREDITS");
-    if (_list) {
-        _list->setScrollBarEnabled(false);
-        _list->setProtoMatchContent(true);
-        _list->setItemsInteractive(false);
-        if (auto proto = _list->protoItemOrNull()) {
-            Control::Text text(proto->text());
-            text.align = Control::TextAlign::CenterCenter;
-            proto->setText(text);
-        }
-    }
-}
-
-bool CreditsGUI::handle(const input::Event &event) {
-    bool skip = (event.type == input::EventType::KeyDown && !event.key.repeat &&
-                 event.key.code == input::KeyCode::Escape) ||
-                event.type == input::EventType::MouseButtonDown;
-    if (skip && _running) {
-        _game.endCreditSequence();
-        return true;
-    }
-    return GameGUI::handle(event);
-}
-
-void CreditsGUI::start(bool transparentBackground) {
-    _transparent = transparentBackground;
-    _elapsed = 0.0f;
-    _offset = 0;
-    _lineCount = 0;
-    _running = true;
-    if (!_list) {
-        return;
-    }
-    _list->clearItems();
-    auto credits = _services.resource.twoDas.get("credits");
-    if (!credits) {
-        return;
-    }
-    // Start below the box, so the first line scrolls in from the bottom.
-    int blank = std::max(1, _list->visibleItemCount());
-    for (int i = 0; i < blank; ++i) {
-        _list->addTextLinesAsItems(" ");
-    }
-    for (int row = 0; row < credits->getRowCount(); ++row) {
-        int strRef = credits->getInt(row, "name", -1);
-        if (strRef < 0) {
-            continue;
-        }
-        _list->addTextLinesAsItems(_services.resource.strings.getText(strRef));
-        _list->addTextLinesAsItems(" ");
-    }
-    _lineCount = _list->getItemCount();
-    _list->setItemOffset(0);
-}
-
-bool CreditsGUI::advance(float dt) {
-    if (!_running) {
-        return false;
-    }
-    _elapsed += dt;
-    _offset = static_cast<int>(_elapsed / kSecondsPerLine);
-    if (_offset >= _lineCount) {
-        _running = false;
-        return false;
-    }
-    if (_list) {
-        _list->setItemOffset(_offset);
->>>>>>> coop/harness
     }
     return true;
 }
 
-<<<<<<< HEAD
 void CreditsGUI::update(float dt) {
     if (_finished) {
         return;
@@ -296,8 +211,6 @@ glm::ivec4 CreditsGUI::textRegion() const {
     return glm::ivec4(kTextInset, kTextInset, options.width - 2 * kTextInset, options.height - 2 * kTextInset);
 }
 
-=======
->>>>>>> coop/harness
 } // namespace game
 
 } // namespace reone

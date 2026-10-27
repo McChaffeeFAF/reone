@@ -74,13 +74,9 @@ public:
     void init(std::shared_ptr<gui::Control> arrowMargin);
 
     bool handle(const input::Event &event);
-<<<<<<< HEAD
     void update(float dt);
-=======
     /** Act with a target action slot's current choice, as clicking it does. */
     bool activateActionSlot(int index);
-    void update();
->>>>>>> coop/harness
     void render();
 
 private:
@@ -119,12 +115,9 @@ private:
     bool _hilightedHostile {false};
     bool _selectedHostile {false};
     bool _hasActions {false};
-<<<<<<< HEAD
     ActionMenuFeedback _feedback;
-=======
     /// Whether the HUD presents as K2 (colours and title text scale).
     bool _presentationTSL {false};
->>>>>>> coop/harness
 
     bool handleMouseMotion(const input::MouseMotionEvent &event);
     bool handleMouseButtonDown(const input::MouseButtonEvent &event);

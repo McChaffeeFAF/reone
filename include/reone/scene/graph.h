@@ -57,6 +57,10 @@ struct ResourceServices;
 
 namespace scene {
 
+// MERGE-NOTE: upstream dropped testElevation for its room probes; co-op
+// (cameo, coopcommand, harness, gamekeys, encounter, area) still calls it.
+static constexpr float kElevationTestZ = 1024.0f;
+
 struct Collision;
 
 /** Which faces of a room walkmesh a vertical probe through a point meets. */
@@ -127,32 +131,20 @@ public:
 
     virtual void clear() = 0;
 
-<<<<<<< HEAD
-=======
-    // Frame effects (upstream #356): presentation only.
-
->>>>>>> coop/harness
     /** Turns on or off the speed blur, which blends each frame with earlier ones. */
     virtual void setSpeedBlur(bool enabled) = 0;
     /** Sets the weight of the earlier frames in the speed blur. */
     virtual void setSpeedBlurRatio(float ratio) = 0;
     /** Whether the speed blur is on. */
     virtual bool isSpeedBlurEnabled() const = 0;
-<<<<<<< HEAD
-    /** The video effect laid over the rendered frame, if any. */
-=======
     /** The power's video effect laid over the rendered frame (Force Sight, distortions), if any. */
->>>>>>> coop/harness
     virtual void setVideoEffect(std::optional<VideoEffect> effect) = 0;
     /** Whether the video effect turns the scene to Force Sight. */
     virtual bool isForceSightEnabled() const = 0;
     /** The Force Sight glow's pulse, between 0.5 and 1. */
     virtual float forceSightPulse() const = 0;
 
-<<<<<<< HEAD
-=======
     virtual bool testElevation(const glm::vec3 &position, Collision &outCollision) const = 0;
->>>>>>> coop/harness
     virtual bool testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest, Collision &outCollision) const = 0;
     virtual bool testWalk(const glm::vec3 &origin, const glm::vec3 &dest, const IUser *excludeUser, Collision &outCollision) const = 0;
     /**
@@ -408,6 +400,7 @@ public:
 
     // Collision detection and object picking
 
+    bool testElevation(const glm::vec3 &position, Collision &outCollision) const override;
     bool testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest, Collision &outCollision) const override;
     bool testWalk(const glm::vec3 &origin, const glm::vec3 &dest, const IUser *excludeUser, Collision &outCollision) const override;
     std::shared_ptr<WalkmeshSceneNode> findRoomWalkmesh(const glm::vec3 &position) const override;
@@ -459,15 +452,12 @@ private:
     std::unique_ptr<IRenderPipeline> _renderPipeline;
     FrameEffects _frameEffects;
     float _forceSightPhase {0.0f}; /**< seconds into the current Force Sight pulse */
-<<<<<<< HEAD
-=======
     /** The options the pipeline's render targets were made for (renderPipelineKey). */
     std::string _renderPipelineKey;
     std::shared_ptr<CameraSceneNode> _probeCamera;
     /** The last presentation step (seconds), for eye adaptation. */
     float _presentationTime {0.0f};
     float _trailFrameTime {0.0f};
->>>>>>> coop/harness
 
     bool _updateRoots {true};
 
@@ -498,12 +488,8 @@ private:
 
     std::vector<MeshSceneNode *> _opaqueMeshes;
     std::vector<MeshSceneNode *> _transparentMeshes;
-<<<<<<< HEAD
-    std::vector<MeshSceneNode *> _shellMeshes;
-=======
     std::vector<MeshSceneNode *> _glowMeshes;
     std::vector<MeshSceneNode *> _overlayMeshes; /**< meshes under a programmed body overlay */
->>>>>>> coop/harness
     std::vector<MeshSceneNode *> _shadowMeshes;
     std::vector<LightSceneNode *> _lights;
     std::vector<EmitterSceneNode *> _emitters;

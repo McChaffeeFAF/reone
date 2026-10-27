@@ -16,13 +16,9 @@
 #include "reone/game/action.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/equipitem.h"
-<<<<<<< HEAD
 #include "reone/game/d20/spell.h"
-=======
-#include "reone/game/action/interactobject.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/randomwalk.h"
->>>>>>> coop/harness
 #include "reone/game/effect.h"
 #include "reone/game/effect/assuredhit.h"
 #include "reone/game/effect/beam.h"
@@ -190,12 +186,7 @@ std::shared_ptr<resource::Gff> runtimeItemProperty(
         .field(resource::Gff::Field::newWord("Subtype", subtype))
         .field(resource::Gff::Field::newByte("CostTable", costTable))
         .field(resource::Gff::Field::newWord("CostValue", costValue))
-<<<<<<< HEAD
         .field(resource::Gff::Field::newByte("UpgradeType", 0xff))
-=======
-        // 255: a base property; row 0 is the Rubat crystal upgrade.
-        .field(resource::Gff::Field::newByte("UpgradeType", 255))
->>>>>>> coop/harness
         .build();
 }
 
@@ -687,10 +678,7 @@ TEST(RuntimeSession, full_game_reset_still_clears_logical_state) {
     game.resetGame();
 
     EXPECT_FALSE(game.getGlobalBoolean("BOOL"));
-<<<<<<< HEAD
     // An unset custom token reads as the parser's unrecognized token.
-=======
->>>>>>> coop/harness
     EXPECT_EQ("<UNRECOGNIZED TOKEN>", game.substituteCustomTokens("<CUSTOM31>"));
     EXPECT_TRUE(game.party().persistedState().pcName.empty());
     EXPECT_EQ(0, game.journal().getEntryState("old_plot"));
@@ -3369,6 +3357,8 @@ TEST(CreatureNavigation, open_container_gives_up_when_the_container_is_unreachab
 // tar_m03ab StrongBox / tar_m03ad tar03_box: a locked container whose OnUsed
 // answers the click (k_ptar_boxused, k_ptar_puzzlebox). A click uses it: walk
 // up, then OnUsed with the clicker as the user.
+// MERGE-NOTE(next/D): InteractObjectAction is gone upstream; ActionInteractObject queues
+// OpenContainerAction, so these three placeable-use tests now drive that action.
 TEST(CreatureNavigation, a_locked_container_with_onused_is_used) {
     NavigationHarness harness;
     harness.game->initLocalServices(); // OnUsed runs through the game's script runner
@@ -3380,7 +3370,7 @@ TEST(CreatureNavigation, a_locked_container_with_onused_is_used) {
     box->setPosition(harness.pc->position());
     harness.area->add(box);
     ASSERT_EQ(Placeable::ClickAction::Use, box->clickAction());
-    auto action = harness.game->newAction<InteractObjectAction>(box);
+    auto action = harness.game->newAction<OpenContainerAction>(box);
     harness.pc->addAction(action);
 
     for (int i = 0; i < 10 && !action->isCompleted(); ++i) {
@@ -3398,7 +3388,7 @@ TEST(CreatureNavigation, using_an_unreachable_placeable_gives_up) {
     panel->setOnUsed("k_far_used");
     panel->setPosition(glm::vec3(50.0f, 0.0f, 0.0f));
     harness.area->add(panel);
-    auto action = harness.game->newAction<InteractObjectAction>(panel);
+    auto action = harness.game->newAction<OpenContainerAction>(panel);
     harness.pc->addAction(action);
 
     for (int i = 0; i < 60 && !action->isCompleted(); ++i) {
@@ -3419,7 +3409,7 @@ TEST(CreatureNavigation, a_placeable_the_walk_cannot_quite_reach_is_used_from_cl
     wall->setOnUsed("k_wall_used");
     wall->setPosition(glm::vec3(2.5f, 0.0f, 0.0f));
     harness.area->add(wall);
-    auto action = harness.game->newAction<InteractObjectAction>(wall);
+    auto action = harness.game->newAction<OpenContainerAction>(wall);
     harness.pc->addAction(action);
 
     for (int i = 0; i < 60 && !action->isCompleted(); ++i) {
@@ -3480,7 +3470,7 @@ TEST(CreatureMovementSpeed, speeds_come_from_creaturespeed_by_movement_rate) {
 
 TEST(ActionSnapshot, random_walk_is_skipped_so_transitions_are_not_blocked) {
     NavigationHarness harness;
-    harness.pc->addAction(harness.game->newAction<RandomWalkAction>());
+    harness.pc->addAction(harness.game->newAction<RandomWalkAction>(harness.pc->position()));
     ASSERT_EQ(harness.pc->actions().size(), 1u);
     std::vector<SavedActionRecord> saved;
     EXPECT_NO_THROW(saved = harness.pc->saveActionSnapshot());

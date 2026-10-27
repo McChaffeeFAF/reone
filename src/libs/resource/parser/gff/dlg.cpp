@@ -85,11 +85,7 @@ static DLG_EntryReplyList parseDLG_EntryReplyList(const Gff &gff) {
     }
     strct.CamFieldOfView = gff.getFloat("CamFieldOfView");
     strct.CamHeightOffset = gff.getFloat("CamHeightOffset");
-<<<<<<< HEAD
     strct.CamVidEffect = gff.getInt("CamVidEffect", -1);
-=======
-    strct.CamVidEffect = gff.getInt("CamVidEffect", -1); // absent: no effect
->>>>>>> coop/harness
     strct.CameraAngle = gff.getUint("CameraAngle");
     strct.CameraAnimation = gff.getUint("CameraAnimation");
     strct.CameraID = gff.getInt("CameraID");

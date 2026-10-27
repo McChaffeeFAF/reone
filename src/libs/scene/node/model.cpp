@@ -21,13 +21,9 @@
 #include <cmath>
 #include <iterator>
 
-<<<<<<< HEAD
-#include "glm/gtx/quaternion.hpp"
-=======
 #include <glm/gtx/quaternion.hpp>
 
 #include "reone/system/renderdiag.h"
->>>>>>> coop/harness
 
 #include "reone/graphics/animation.h"
 #include "reone/graphics/context.h"
@@ -90,8 +86,6 @@ static float playedTime(const ModelSceneNode::AnimationChannel &channel) {
     return channel.properties.speed < 0.0f ? channelLength(channel) - channel.time : channel.time;
 }
 
-<<<<<<< HEAD
-=======
 // The transform a factor of the way from one transform to another.
 static glm::mat4 blendTransforms(const glm::mat4 &from, const glm::mat4 &to, float factor) {
     glm::vec3 scale1, scale2, translation1, translation2, skew;
@@ -106,7 +100,6 @@ static glm::mat4 blendTransforms(const glm::mat4 &from, const glm::mat4 &to, flo
     return transform;
 }
 
->>>>>>> coop/harness
 void ModelSceneNode::init() {
     if (!_nodeByNumber.empty()) {
         return;
@@ -315,15 +308,6 @@ ModelNodeSceneNode *ModelSceneNode::getNodeByName(const std::string &name) {
     return it != _nodeByName.end() ? it->second : nullptr;
 }
 
-void ModelSceneNode::setFadeAlpha(float alpha) {
-    _fadeAlpha = alpha;
-    for (auto &[name, attachment] : _attachments) {
-        if (attachment->type() == SceneNodeType::Model) {
-            static_cast<ModelSceneNode *>(attachment)->setFadeAlpha(alpha);
-        }
-    }
-}
-
 SceneNode *ModelSceneNode::getAttachment(const std::string &parentName) {
     auto parent = _model->getNodeByName(parentName);
     if (!parent) {
@@ -374,16 +358,6 @@ static bool shouldReuseExternalAnimationForAttachment(
     // tracks may replace an attachment's local animation or overlay channels.
     return !(properties.flags & AnimationFlags::retargetRoot) ||
            animationIntersectsModel(anim, attachedModel.model().rootNode());
-}
-
-void ModelSceneNode::setBumpedOutShell(std::shared_ptr<Texture> texture, float offset) {
-    _bumpedOutShellTexture = std::move(texture);
-    _bumpedOutShellOffset = offset;
-}
-
-void ModelSceneNode::clearBumpedOutShell() {
-    _bumpedOutShellTexture.reset();
-    _bumpedOutShellOffset = 0.0f;
 }
 
 void ModelSceneNode::playAnimation(const std::string &name, std::shared_ptr<LipAnimation> lipAnim, AnimationProperties properties) {
@@ -442,17 +416,10 @@ void ModelSceneNode::playAnimation(Animation &anim, std::shared_ptr<LipAnimation
     }
 }
 
-<<<<<<< HEAD
 // A layer goes on top of the other layers and removes nothing. A layer already
 // running the same animation is moved on top and goes on from where it is; one
 // that has finished and is blending out starts over and blends back in from
 // its current weight.
-=======
-// A layer goes on top of the other layers and removes nothing (upstream
-// #356). A layer already running the same animation is moved on top and goes
-// on from where it is; one that has finished and is blending out starts over
-// and blends back in from its current weight.
->>>>>>> coop/harness
 void ModelSceneNode::playLayer(Animation &anim, std::shared_ptr<LipAnimation> lipAnim, AnimationProperties properties) {
     const size_t layers = layerCount();
     for (size_t i = 0; i < layers; ++i) {
@@ -489,13 +456,9 @@ void ModelSceneNode::playBase(Animation &anim, std::shared_ptr<LipAnimation> lip
 
     switch (blendMode) {
     case AnimationBlendMode::Single:
-<<<<<<< HEAD
-        // In Single mode, clear channels and add animation on top
-=======
         // In Single mode, clear channels and add animation on top. The pose
         // jumps to the new clip: no blend from the old pose (render interp).
         interp::snapBelow(*this);
->>>>>>> coop/harness
         _animChannels.clear();
         _animChannels.push_front(AnimationChannel(anim, lipAnim, properties));
         break;
@@ -523,16 +486,6 @@ void ModelSceneNode::playBase(Animation &anim, std::shared_ptr<LipAnimation> lip
         break;
     }
 
-<<<<<<< HEAD
-    case AnimationBlendMode::Overlay:
-        // In Overlay mode, clear channels only if previous mode is not
-        // Overlay and add animation on top
-        if (_animBlendMode != AnimationBlendMode::Overlay) {
-            _animChannels.clear();
-        }
-        _animChannels.push_front(AnimationChannel(anim, lipAnim, properties));
-        break;
-=======
     case AnimationBlendMode::Overlay: {
         // In Overlay mode, clear channels only if previous mode is not
         // Overlay (or the animation starts a new overlay set) and add
@@ -563,7 +516,6 @@ void ModelSceneNode::playBase(Animation &anim, std::shared_ptr<LipAnimation> lip
         _animChannels.push_front(std::move(channel));
         break;
     }
->>>>>>> coop/harness
 
     default:
         break;
@@ -589,9 +541,6 @@ std::optional<std::reference_wrapper<const ModelSceneNode::AnimationChannel>> Mo
     if (layers == _animChannels.size()) {
         return std::nullopt;
     }
-<<<<<<< HEAD
-    return _animChannels[layers];
-=======
     return std::cref(_animChannels[layers]);
 }
 
@@ -619,7 +568,6 @@ bool ModelSceneNode::fadeOutLayer(const std::string &name, bool propagate) {
 
 void ModelSceneNode::removeLayers() {
     _animChannels.erase(_animChannels.begin(), _animChannels.begin() + static_cast<std::ptrdiff_t>(layerCount()));
->>>>>>> coop/harness
 }
 
 bool ModelSceneNode::removeAnimation(const std::string &name) {
@@ -637,24 +585,6 @@ bool ModelSceneNode::removeAnimation(const std::string &name) {
         _animBlendMode = AnimationBlendMode::Single;
     }
     return removed;
-}
-
-bool ModelSceneNode::fadeOutLayer(const std::string &name) {
-    auto lower = boost::to_lower_copy(name);
-    bool found = false;
-    const size_t layers = layerCount();
-    for (size_t i = 0; i < layers; ++i) {
-        if (_animChannels[i].anim->name() != lower) {
-            continue;
-        }
-        _animChannels[i].finished = true;
-        found = true;
-    }
-    return found;
-}
-
-void ModelSceneNode::removeLayers() {
-    _animChannels.erase(_animChannels.begin(), _animChannels.begin() + static_cast<std::ptrdiff_t>(layerCount()));
 }
 
 bool ModelSceneNode::isAnimationPlaying(const std::string &name) const {
@@ -737,14 +667,6 @@ void ModelSceneNode::updateAnimations(float dt) {
 
     // Apply states and compute bone transforms only when this model is not culled
     if (!_culled) {
-<<<<<<< HEAD
-        applyAnimationStates(*_model->rootNode(), layerCount());
-        applyLookAt(dt);
-    }
-}
-
-// Head look-at
-=======
         if (_culledLastTick) {
             // The pose last drawn is stale: do not blend from it.
             interp::snapBelow(*this);
@@ -756,7 +678,6 @@ void ModelSceneNode::updateAnimations(float dt) {
 }
 
 // Head look-at (upstream #356)
->>>>>>> coop/harness
 
 static constexpr float kLookAtBlendTime = 0.25f;
 static constexpr float kMaxLookAtArc = 89.0f;
@@ -781,67 +702,6 @@ bool ModelSceneNode::beginLookAt(const std::string &bone, float arcH, float arcV
 void ModelSceneNode::setLookAtPoint(const glm::vec3 &point) {
     if (_lookAt && !_lookAt->returning) {
         _lookAt->point = point;
-<<<<<<< HEAD
-    }
-}
-
-void ModelSceneNode::endLookAt() {
-    if (!_lookAt || _lookAt->returning) {
-        return;
-    }
-    _lookAt->returning = true;
-    _lookAt->returnTime = 0.0f;
-    _lookAt->returnFrom = _lookAt->rotation;
-}
-
-// The bone's rotation becomes a yaw toward the point, then a pitch toward it,
-// each held within its arc; every frame the bone closes dt / 0.25 of the gap.
-void ModelSceneNode::applyLookAt(float dt) {
-    if (!_lookAt) {
-        return;
-    }
-    auto &bone = *_nodeByName.at(_lookAt->bone);
-    auto &look = *_lookAt;
-    const glm::vec3 translation {bone.localTransform()[3]};
-    if (look.returning) {
-        look.returnTime += dt;
-        const float factor = std::min(1.0f, look.returnTime / kLookAtBlendTime);
-        look.rotation = glm::slerp(look.returnFrom, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), factor);
-        bone.setLocalTransform(glm::translate(translation) * glm::mat4_cast(look.rotation));
-        if (factor >= 1.0f) {
-            _lookAt.reset();
-        }
-        return;
-    }
-    // Measure from the pose the look held last frame.
-    bone.setLocalTransform(glm::translate(translation) * glm::mat4_cast(look.rotation));
-    const glm::mat4 &world = bone.absoluteTransform();
-    const glm::vec3 toPoint {look.point - glm::vec3 {world[3]}};
-    const glm::vec3 forward {world * glm::vec4 {0.0f, 1.0f, 0.0f, 0.0f}};
-    const glm::vec3 direction {glm::normalize(toPoint)};
-    const glm::quat arc = glm::rotation(glm::normalize(forward), direction);
-    const glm::vec3 turned {(arc * look.rotation) * glm::vec3 {0.0f, 1.0f, 0.0f}};
-    const float yaw = glm::degrees(std::atan2(-turned.x, turned.y));
-    const float pitch = glm::degrees(std::asin(glm::clamp(direction.z, -1.0f, 1.0f)));
-    const float clampedYaw = glm::clamp(yaw, -look.arcH, look.arcH);
-    const float clampedPitch = glm::clamp(pitch, -look.arcV, look.arcV);
-    const glm::quat target =
-        glm::angleAxis(glm::radians(clampedYaw), glm::vec3(0.0f, 0.0f, 1.0f)) *
-        glm::angleAxis(glm::radians(clampedPitch), glm::vec3(1.0f, 0.0f, 0.0f));
-    look.rotation = glm::slerp(look.rotation, target, std::min(1.0f, dt / kLookAtBlendTime));
-    bone.setLocalTransform(glm::translate(translation) * glm::mat4_cast(look.rotation));
-}
-
-// END Head look-at
-
-void ModelSceneNode::setHiliteColor(std::optional<glm::vec3> color) {
-    _hiliteColor = color;
-    for (auto &[_, attachment] : _attachments) {
-        if (attachment->type() == SceneNodeType::Model) {
-            static_cast<ModelSceneNode *>(attachment)->setHiliteColor(color);
-        }
-=======
->>>>>>> coop/harness
     }
 }
 
@@ -919,14 +779,6 @@ void ModelSceneNode::updateAnimationChannel(AnimationChannel &channel, float dt)
         channel.transition = false;
     }
 
-<<<<<<< HEAD
-    // Signal events between previous and current time
-    for (auto &event : channel.anim->events()) {
-        bool passed = backwards ? (event.time < oldTime && event.time >= channel.time)
-                                : (event.time > oldTime && event.time <= channel.time);
-        if (passed) {
-            signalEvent(event.name);
-=======
     // Signal events between previous and current time. An event keyed at
     // the very start (the effect models' "detonate" at 0) fires as the
     // channel first moves off 0, and again each time a loop comes round.
@@ -943,7 +795,6 @@ void ModelSceneNode::updateAnimationChannel(AnimationChannel &channel, float dt)
             if (after && event.time <= channel.time) {
                 signalEvent(event.name);
             }
->>>>>>> coop/harness
         }
     }
 
@@ -1095,9 +946,6 @@ void ModelSceneNode::computeAnimationStates(AnimationChannel &channel, float tim
         if (!state.floats.empty() || !state.vectors.empty()) {
             state.flags |= AnimationStateFlags::controllers;
         }
-        if (animNode->floatValueAtTime(ControllerTypes::birthrate, time, state.birthrate)) {
-            state.flags |= AnimationStateFlags::birthrate;
-        }
         channel.stateByNodeNumber[modelNode.number()] = std::move(state);
     }
 
@@ -1106,23 +954,6 @@ void ModelSceneNode::computeAnimationStates(AnimationChannel &channel, float tim
     }
 }
 
-<<<<<<< HEAD
-// The transform a factor of the way from one transform to another.
-static glm::mat4 blendTransforms(const glm::mat4 &from, const glm::mat4 &to, float factor) {
-    glm::vec3 scale1, scale2, translation1, translation2, skew;
-    glm::quat orientation1, orientation2;
-    glm::vec4 perspective;
-    glm::decompose(to, scale1, orientation1, translation1, skew, perspective);
-    glm::decompose(from, scale2, orientation2, translation2, skew, perspective);
-    glm::mat4 transform {1.0f};
-    transform *= glm::scale(glm::mix(scale2, scale1, factor));
-    transform *= glm::translate(glm::mix(translation2, translation1, factor));
-    transform *= glm::mat4_cast(glm::slerp(orientation2, orientation1, factor));
-    return transform;
-}
-
-=======
->>>>>>> coop/harness
 void ModelSceneNode::applyAnimationStates(const ModelNode &modelNode, size_t layers) {
     auto maybeSceneNode = _nodeByNumber.find(modelNode.number());
     if (maybeSceneNode != _nodeByNumber.end()) {
@@ -1176,16 +1007,10 @@ void ModelSceneNode::applyAnimationStates(const ModelNode &modelNode, size_t lay
                 combined.flags |= AnimationStateFlags::color;
                 combined.color = state1.color;
             }
-<<<<<<< HEAD
-            if (state1.flags & AnimationStateFlags::birthrate) {
-                combined.flags |= AnimationStateFlags::birthrate;
-                combined.birthrate = state1.birthrate;
-=======
             if (state1.flags & AnimationStateFlags::controllers) {
                 combined.flags |= AnimationStateFlags::controllers;
                 combined.floats = state1.floats;
                 combined.vectors = state1.vectors;
->>>>>>> coop/harness
             }
             break;
         }
@@ -1213,16 +1038,10 @@ void ModelSceneNode::applyAnimationStates(const ModelNode &modelNode, size_t lay
                     combined.flags |= AnimationStateFlags::color;
                     combined.color = state.color;
                 }
-<<<<<<< HEAD
-                if ((state.flags & AnimationStateFlags::birthrate) && !(combined.flags & AnimationStateFlags::birthrate)) {
-                    combined.flags |= AnimationStateFlags::birthrate;
-                    combined.birthrate = state.birthrate;
-=======
                 if ((state.flags & AnimationStateFlags::controllers) && !(combined.flags & AnimationStateFlags::controllers)) {
                     combined.flags |= AnimationStateFlags::controllers;
                     combined.floats = state.floats;
                     combined.vectors = state.vectors;
->>>>>>> coop/harness
                 }
             }
             break;
@@ -1259,16 +1078,10 @@ void ModelSceneNode::applyAnimationStates(const ModelNode &modelNode, size_t lay
                 combined.flags |= AnimationStateFlags::color;
                 combined.color = state.color;
             }
-<<<<<<< HEAD
-            if (state.flags & AnimationStateFlags::birthrate) {
-                combined.flags |= AnimationStateFlags::birthrate;
-                combined.birthrate = state.birthrate;
-=======
             if (state.flags & AnimationStateFlags::controllers) {
                 combined.flags |= AnimationStateFlags::controllers;
                 combined.floats = state.floats;
                 combined.vectors = state.vectors;
->>>>>>> coop/harness
             }
         }
 
@@ -1284,10 +1097,6 @@ void ModelSceneNode::applyAnimationStates(const ModelNode &modelNode, size_t lay
         if ((combined.flags & AnimationStateFlags::color) && sceneNode->type() == SceneNodeType::Light) {
             static_cast<LightSceneNode *>(sceneNode)->setColor(combined.color);
         }
-<<<<<<< HEAD
-        if ((combined.flags & AnimationStateFlags::birthrate) && sceneNode->type() == SceneNodeType::Emitter) {
-            static_cast<EmitterSceneNode *>(sceneNode)->setBirthrate(combined.birthrate);
-=======
         if (sceneNode->type() == SceneNodeType::Emitter) {
             // Keyed values this frame; an emitter the animation no longer keys
             // returns to its geometry values.
@@ -1301,7 +1110,6 @@ void ModelSceneNode::applyAnimationStates(const ModelNode &modelNode, size_t lay
                     light->setMultiplier(entry.second);
                 }
             }
->>>>>>> coop/harness
         }
     }
 
