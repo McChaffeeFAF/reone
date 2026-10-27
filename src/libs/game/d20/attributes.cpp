@@ -141,6 +141,49 @@ int CreatureAttributes::getClassLevel(ClassType clazz) const {
     return maybeClassLevel != _classLevels.end() ? maybeClassLevel->second : 0;
 }
 
+bool CreatureAttributes::addMultiClass(CreatureClass *clazz) {
+    if (!clazz) {
+        return false;
+    }
+    for (const auto &classLevel : _classLevels) {
+        if (classLevel.first == clazz) {
+            return false;
+        }
+    }
+    constexpr size_t kMaxClassSlots = 2;
+    if (_classLevels.size() < kMaxClassSlots) {
+        _classLevels.push_back(std::make_pair(clazz, 0));
+    } else {
+        _classLevels.back() = std::make_pair(clazz, 0);
+    }
+    return true;
+}
+
+bool CreatureAttributes::addPrestigeClass(CreatureClass *clazz) {
+    if (!clazz) {
+        return false;
+    }
+    for (const auto &classLevel : _classLevels) {
+        if (classLevel.first == clazz) {
+            return false;
+        }
+    }
+    constexpr size_t kMaxClassSlotsWithPrestige = 3;
+    if (_classLevels.size() >= kMaxClassSlotsWithPrestige) {
+        return false;
+    }
+    _classLevels.push_back(std::make_pair(clazz, 0));
+    return true;
+}
+
+int CreatureAttributes::getAggregateForceDie() const {
+    int result = 0;
+    for (auto &pair : _classLevels) {
+        result += pair.second * pair.first->forcePointsPerLevel();
+    }
+    return result;
+}
+
 int CreatureAttributes::getAggregateHitDie() const {
     int result = 0;
     for (auto &pair : _classLevels) {

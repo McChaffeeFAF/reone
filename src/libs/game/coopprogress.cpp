@@ -303,7 +303,7 @@ CommandReject validateCoopLevelUp(Game &game, const Creature &companion, int hos
     }
     for (int feat : picks) {
         auto type = static_cast<FeatType>(feat);
-        if (result.hasFeat(type) || !services.feats.isLevelUpCandidate(type, result, *clazz)) {
+        if (result.hasFeat(type) || !isLevelUpFeatCandidate(services.feats, type, result, *clazz)) {
             return CommandReject::LevelUpInvalid;
         }
         result.addFeat(type);

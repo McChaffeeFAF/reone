@@ -65,6 +65,8 @@ struct Spell {
     static constexpr int kMinimumInnateCasterLevel = 10;
 
     SpellType type;
+    /** Ours: spells.2da label (ITEM_ABILITY_GRENADE_ION, FORCE_POWER_STUN), for the companion brain. */
+    std::string label;
     std::string name;
     std::string description;
     std::shared_ptr<graphics::Texture> icon;
@@ -81,6 +83,9 @@ struct Spell {
     uint32_t category {0};
     /** The challenge rating that ranks the spell as a talent. */
     int maxCR {0};
+    /** Ours: spells.2da dark_recom / light_recom, the Recommended order (1 first; 0 none). */
+    int darkRecommendation {0};
+    int lightRecommendation {0};
     std::string impactScript;
     SpellCastAnimation castAnimation {SpellCastAnimation::Other};
     std::shared_ptr<audio::AudioClip> castSound;

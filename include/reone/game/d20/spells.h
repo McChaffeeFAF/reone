@@ -138,12 +138,6 @@ std::vector<SpellType> pickRecommendedPowers(
     int count,
     bool darkSide);
 
-/**
- * ranges.2da row for a spells.2da range letter: P personal, T touch,
- * S short, M medium, L long, W thrown. -1 for anything else.
- */
-int getSpellRangeRow(const std::string &letter);
-
 class Spells : public ISpells, boost::noncopyable {
 public:
     Spells(

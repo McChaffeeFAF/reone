@@ -81,11 +81,8 @@ public:
      */
     void accept();
 
-    /** The Recommended button. */
+    /** The Recommended button (ours): picks the class's recommended feats. */
     void applyRecommended();
-    /** The Accept button; false until every pick is made. */
-    bool accept();
-    int points() const { return _points; }
 
     /** Selects the first selectable grid entry, for scripted captures. */
     void selectFirstEntryForCapture();

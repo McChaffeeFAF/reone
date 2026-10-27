@@ -71,6 +71,7 @@ struct Feat {
     FeatType successor {FeatType::Invalid};
     uint32_t pips {1}; // 1-3, position in a feat chain
     std::optional<int> spellId; /**< the spell whose effects count as this feat's effects */
+    int useType {-1};           /**< ours: feat.2da usetype: 0 melee attack feat, 1 ranged, -1 neither */
     /**
      * TSL companion columns by lower-case companion tag: the character level
      * at which the companion gains the feat, or none for a class feat the

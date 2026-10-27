@@ -24,7 +24,7 @@ namespace reone {
 namespace game {
 
 class ISpells;
-class Spell;
+struct Spell;
 
 /** spells.2da usertype of a Force power. */
 constexpr int kForcePowerUserType = 1;

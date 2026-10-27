@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <functional>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -180,6 +182,25 @@ private:
      */
     bool canUseSkill(SkillType skill, const CreatureAttributes &attributes, bool tsl) const;
 };
+
+// MERGE-NOTE: ours, beside upstream's choice rules (co-op progression,
+// companion auto-level, the Recommended button, K2-merge attack feats).
+
+/** Whether the class's next level may choose the feat (any normal or bonus pick). */
+bool isLevelUpFeatCandidate(const IFeats &feats, FeatType type, const CreatureAttributes &attributes, const CreatureClass &clazz);
+
+/** Up to count feats for the Recommended button, in the class's recommended order. */
+std::vector<FeatType> pickRecommendedFeats(
+    const IFeats &feats,
+    const CreatureAttributes &attributes,
+    const CreatureClass &clazz,
+    int count);
+
+/** The best attack feats of a chain the creature owns, melee (usetype 0) or ranged (1). */
+std::vector<FeatType> selectAttackFeats(
+    const std::set<FeatType> &owned,
+    bool rangedWeapon,
+    const std::function<std::shared_ptr<Feat>(FeatType)> &lookup);
 
 } // namespace game
 

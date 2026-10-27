@@ -298,7 +298,7 @@ void Feats::init() {
         }
         std::string name(_strings.getText(*nameStrRef));
         std::string description(_strings.getText(feats->getInt(row, "description", -1)));
-        std::shared_ptr<Texture> icon(_textures.get(feats->getString(row, "icon"), TextureUsage::GUI));
+        std::shared_ptr<Texture> icon(_textures.getIcon(feats->getString(row, "icon"), TextureUsage::GUI));
         int category = feats->getInt(row, "category");
         // The uses a day and the minimum character level are bytes.
         int usesPerDay = feats->getInt(row, "usesperday") & 0xff;
@@ -353,6 +353,7 @@ void Feats::init() {
         feat->successor = successor;
         feat->pips = pips;
         feat->spellId = spellId;
+        feat->useType = feats->getInt(row, "usetype", -1);
         for (auto column : kCompanionColumns) {
             // A companion level is a byte.
             int level = feats->getInt(row, column) & 0xff;
@@ -617,6 +618,65 @@ std::vector<FeatType> Feats::addGrantedFeats(CreatureAttributes &attributes, Rac
     // War Veteran is listed only when it was not held.
     if (tsl && newCharacter && !attributes.hasFeat(FeatType::WarVeteran)) {
         grant(FeatType::WarVeteran, true);
+    }
+    return result;
+}
+
+// MERGE-NOTE: ours, kept beside upstream's feat choice rules for co-op
+// progression, the auto-level of companions and the Recommended button.
+
+bool isLevelUpFeatCandidate(const IFeats &feats, FeatType type, const CreatureAttributes &attributes, const CreatureClass &clazz) {
+    // The class's feat lists are checked by getChoosableFeats.
+    if (!isValidFeat(type) || attributes.hasFeat(type)) {
+        return false;
+    }
+    std::set<FeatType> none;
+    FeatChoice choice {attributes, clazz, 2, 2, none, none};
+    auto choosable = feats.getChoosableFeats(choice);
+    return std::find(choosable.begin(), choosable.end(), type) != choosable.end();
+}
+
+std::vector<FeatType> pickRecommendedFeats(
+    const IFeats &feats,
+    const CreatureAttributes &attributes,
+    const CreatureClass &clazz,
+    int count) {
+
+    std::vector<FeatType> result;
+    CreatureAttributes effective(attributes);
+    for (auto feat : clazz.recommendedFeats()) {
+        if (static_cast<int>(result.size()) >= count) {
+            break;
+        }
+        if (isLevelUpFeatCandidate(feats, feat, effective, clazz)) {
+            result.push_back(feat);
+            effective.addFeat(feat);
+        }
+    }
+    return result;
+}
+
+std::vector<FeatType> selectAttackFeats(
+    const std::set<FeatType> &owned,
+    bool rangedWeapon,
+    const std::function<std::shared_ptr<Feat>(FeatType)> &lookup) {
+
+    std::vector<FeatType> result;
+    int wanted = rangedWeapon ? 1 : 0;
+    for (FeatType type : owned) {
+        auto feat = lookup(type);
+        if (!feat || feat->useType != wanted) {
+            continue;
+        }
+        // Blank successor cells read as 0, so the successor only counts when
+        // it is an attack feat of the same kind.
+        if (isValidFeat(feat->successor) && feat->successor != type && owned.count(feat->successor) > 0) {
+            auto next = lookup(feat->successor);
+            if (next && next->useType == wanted) {
+                continue;
+            }
+        }
+        result.push_back(type);
     }
     return result;
 }

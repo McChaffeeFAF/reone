@@ -29,6 +29,28 @@ namespace reone {
 
 namespace game {
 
+// MERGE-NOTE: ours (the Recommended button and companion auto-level).
+int allocateRecommendedSkills(
+    const std::vector<SkillType> &order,
+    std::map<SkillType, int> &ranks,
+    int points,
+    const std::function<int(SkillType)> &pointCost,
+    const std::function<int(SkillType)> &maxRank) {
+
+    for (auto skill : order) {
+        int cost = pointCost(skill);
+        if (cost <= 0) {
+            continue;
+        }
+        int limit = maxRank(skill);
+        while (points >= cost && ranks[skill] < limit) {
+            ++ranks[skill];
+            points -= cost;
+        }
+    }
+    return points;
+}
+
 void Skills::init() {
     std::shared_ptr<TwoDA> skills(_twoDas.get("skills"));
     if (!skills) {
@@ -38,7 +60,7 @@ void Skills::init() {
     for (int row = 0; row < skills->getRowCount(); ++row) {
         std::string name(_strings.getText(skills->getInt(row, "name", -1)));
         std::string description(_strings.getText(skills->getInt(row, "description", -1)));
-        std::shared_ptr<Texture> icon(_textures.get(skills->getString(row, "icon"), TextureUsage::GUI));
+        std::shared_ptr<Texture> icon(_textures.getIcon(skills->getString(row, "icon"), TextureUsage::GUI));
 
         auto skill = std::make_shared<Skill>();
         skill->name = std::move(name);

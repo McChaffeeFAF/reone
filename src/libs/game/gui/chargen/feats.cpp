@@ -183,25 +183,18 @@ void CharGenFeats::applyRecommended() {
     if (!clazz) {
         return;
     }
+    // MERGE-NOTE: our Recommended button on upstream's pick model: start the
+    // picks over and choose the recommended feats that are available.
     _selectedFeats.clear();
+    _remaining = _points;
+    _availableFeats.clear();
+    buildAvailableFeats();
     for (auto feat : pickRecommendedFeats(_services.game.feats, attributes, *clazz, _points)) {
-        _selectedFeats.insert(feat);
+        if (_remaining > 0 && _availableFeats.count(feat) > 0) {
+            addChosenFeat(feat);
+        }
     }
-    refreshSelectionControls();
-    refreshIconChainSelection();
-    refreshListBox();
-}
-
-bool CharGenFeats::accept() {
-    if (_selectedFeats.size() != static_cast<size_t>(_points)) {
-        return false;
-    }
-    if (_points > 0) {
-        updateCharacter();
-    }
-    _charGen.goToNextStep();
-    _charGen.openSteps();
-    return true;
+    refreshControls();
 }
 
 void CharGenFeats::reset(bool levelUp, bool bonus, std::set<FeatType> originalFeats, const std::vector<FeatType> &grantedFeats) {

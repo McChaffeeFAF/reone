@@ -133,7 +133,9 @@ std::string Game::levelUpThroughScreen(const std::shared_ptr<Creature> &member, 
     if (menu.hasFeats()) {
         charGen.openFeats();
         charGen.feats().applyRecommended();
-        if (charGen.feats().accept()) {
+        // Upstream's accept() says when picks are left; ask first.
+        if (charGen.feats().remainingPicks() == 0) {
+            charGen.feats().accept();
             steps += " feats";
         } else {
             charGen.openSteps();
@@ -295,42 +297,6 @@ bool Game::assembleUpgrades() {
         return false;
     }
     return _upgrade->bench().assemble();
-}
-
-// --- Credits ----------------------------------------------------------------
-
-void Game::startCreditSequence(bool transparentBackground) {
-    if (!_credits) {
-        _credits = tryLoadGUI<CreditsGUI>();
-    }
-    if (!_credits) {
-        return;
-    }
-    stopMovement();
-    setRelativeMouseMode(false);
-    _credits->start(transparentBackground);
-    if (_screen != Screen::Credits) {
-        _creditsOriginScreen = _screen;
-    }
-    changeScreen(Screen::Credits);
-}
-
-bool Game::isCreditSequenceInProgress() const {
-    return _credits && _credits->isRunning();
-}
-
-void Game::endCreditSequence() {
-    if (_credits) {
-        _credits->finish();
-    }
-    if (_screen == Screen::Credits) {
-        if (_creditsOriginScreen == Screen::InGame || _creditsOriginScreen == Screen::None) {
-            openInGame();
-        } else {
-            changeScreen(_creditsOriginScreen);
-        }
-    }
-    _creditsOriginScreen = Screen::None;
 }
 
 // --- Movie queue ------------------------------------------------------------

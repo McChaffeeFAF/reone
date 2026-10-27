@@ -26,7 +26,7 @@ class TwoDA;
 namespace game {
 
 class CreatureAttributes;
-class Spell;
+struct Spell;
 
 /**
  * Who a creature's force-point maximum is computed for (eval/spec/c03_stats.md).

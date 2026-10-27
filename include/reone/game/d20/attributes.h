@@ -53,6 +53,13 @@ public:
 
     void addClassLevels(CreatureClass *clazz, int levels);
 
+    // MERGE-NOTE: ours (co-op progression, K2-merge prestige classes): add a
+    // class at level 0 in the second slot / a prestige third slot.
+    bool addMultiClass(CreatureClass *clazz);
+    bool addPrestigeClass(CreatureClass *clazz);
+    /** Ours: the sum of (level * force points per level) of all classes. */
+    int getAggregateForceDie() const;
+
     /**
      * @return class type at the specified position (1-based)
      */

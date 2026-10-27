@@ -41,7 +41,6 @@
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
 #include "reone/game/talent.h"
-#include "reone/game/traps.h"
 #include "reone/system/logutil.h"
 #include "reone/system/randomutil.h"
 
@@ -55,7 +54,8 @@ namespace {
 
 constexpr float kShortRange = 10.0f;    // an area power with a range this short is centred on the caster
 constexpr float kKnownEnemyRange = 30.0f;
-constexpr float kMineRadius = kMineHalfSize + 0.5f;
+// A mine trigger's half size (upstream trigger.cpp) plus a margin.
+constexpr float kMineRadius = 2.0f + 0.5f;
 constexpr int kPartyStyleDefensive = 1;
 constexpr int kPartyStylePassive = 2;
 constexpr int kMaxPrerequisiteDepth = 8;
@@ -167,7 +167,7 @@ std::optional<Talent> spellTalent(const Creature &creature, ISpells &spells, con
     talent.type = TalentType::Spell;
     talent.id = static_cast<int>(spell.type);
     talent.item = item ? item->id() : 0;
-    talent.forceCost = item ? 0 : creature.forcePowerCost(spell);
+    talent.forceCost = item ? 0 : creature.adjustedSpellForcePointCost(spell, true);
     talent.exclusion = spell.exclusion;
     talent.rank = spell.maxCR;
     talent.itemKind = traits.itemKind;
@@ -215,7 +215,7 @@ void collectTalents(CompanionView &view, Game &game, const Creature &creature, S
     auto &spells = services.game.spells;
     for (SpellType type : creature.attributes().spells()) {
         auto spell = spells.get(type);
-        if (!spell || !creature.canAffordForcePower(*spell)) {
+        if (!spell || !creature.canPaySpellForcePointCost(*spell)) {
             continue;
         }
         if (auto talent = spellTalent(creature, spells, *spell, nullptr)) {
@@ -378,7 +378,12 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
     int style = game.party().aiStyle();
     view.hold = game.party().isSoloMode() || style == kPartyStyleDefensive;
     view.passive = style == kPartyStylePassive;
-    view.attackRange = creature.getAttackRange();
+    // Ours (dropped from upstream's creature): the right-hand weapon's
+    // range, at least the default melee range.
+    view.attackRange = 2.0f;
+    if (auto weapon = creature.getEquippedItem(InventorySlots::rightWeapon); weapon && weapon->attackRange() > view.attackRange) {
+        view.attackRange = weapon->attackRange();
+    }
     if (auto weapon = creature.getEquippedItem(InventorySlots::rightWeapon); weapon && weapon->isRanged()) {
         view.preferredDistance = weapon->preferredAttackDistance();
     }
@@ -471,7 +476,9 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
             if (spell && item) {
                 auto cast = game.newAction<CastSpellAtObjectAction>(
                     std::move(spell), target, std::optional<std::shared_ptr<Item>>(std::move(item)), /*cheat=*/false);
-                cast->setImpactCaller(target);
+                // MERGE-NOTE: our setImpactCaller (an ally item's impact runs
+                // as the ally) is gone; upstream's item use at another
+                // creature must heal the ally. Needs a live check.
                 creature.addAction(std::move(cast));
             }
             break;
@@ -480,7 +487,7 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
             auto talent = decision.talent.item != 0
                               ? std::make_shared<game::Talent>(decision.talent.type, decision.talent.id, 0, decision.talent.item)
                               : std::make_shared<game::Talent>(decision.talent.type, decision.talent.id);
-            creature.addAction(game.newAction<UseTalentOnObjectAction>(std::move(talent), std::move(target)));
+            creature.addAction(game.newAction<UseTalentOnObjectAction>(std::move(talent), std::move(target), creature));
         }
         break;
     default:

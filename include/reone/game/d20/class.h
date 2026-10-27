@@ -142,7 +142,27 @@ public:
      */
     bool isPCGrantedFeat(FeatType feat) const { return _pcGrantedFeats.count(feat) > 0; }
 
+    // MERGE-NOTE: ours, kept on upstream's class for co-op progression, the
+    // auto-level of companions, the Recommended buttons and K2 prestige classes.
+
+    /** Force points the class adds per class level (forcedie); 0 unless a spellcaster. */
+    int forcePointsPerLevel() const { return _spellCaster ? _forcedie : 0; }
+    bool isSpellCaster() const { return _spellCaster; }
+    /** Adds every feat the class grants at class levels 1..classLevel. */
+    void grantFeatsUpToLevel(CreatureAttributes &attributes, int classLevel) const;
+    /** Feats in the class's recommended order (feat.2da <prefix>_recom, 1 first). */
+    const std::vector<FeatType> &recommendedFeats() const { return _recommendedFeats; }
+    /** Skills in the class's recommended order (skills.2da <table>_reco, 1 first). */
+    const std::vector<SkillType> &recommendedSkills() const { return _recommendedSkills; }
+    /** classes.2da primaryabil, or none when blank. */
+    std::optional<Ability> primaryAbility() const { return _primaryAbility; }
+
 private:
+    bool _spellCaster {false};
+    std::vector<FeatType> _recommendedFeats;
+    std::vector<SkillType> _recommendedSkills;
+    std::optional<Ability> _primaryAbility;
+
     ClassType _type;
     std::string _name;
     std::string _description;

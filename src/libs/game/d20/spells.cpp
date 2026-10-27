@@ -155,6 +155,37 @@ static std::optional<SpellType> getDisplayParent(
     return result;
 }
 
+// MERGE-NOTE: ours (the Recommended button and companion auto-level) on
+// upstream's level-up candidates.
+std::vector<SpellType> pickRecommendedPowers(
+    const ISpells &spells,
+    const CreatureAttributes &attributes,
+    const CreatureClass &clazz,
+    int count,
+    bool darkSide) {
+
+    std::vector<SpellType> result;
+    std::set<SpellType> chosen;
+    while (static_cast<int>(result.size()) < count) {
+        std::optional<SpellType> best;
+        int bestRank = 0;
+        for (auto type : spells.getLevelUpCandidates(attributes, clazz, chosen)) {
+            auto spell = spells.get(type);
+            int rank = spell ? (darkSide ? spell->darkRecommendation : spell->lightRecommendation) : 0;
+            if (rank > 0 && (!best || rank < bestRank)) {
+                best = type;
+                bestRank = rank;
+            }
+        }
+        if (!best) {
+            break;
+        }
+        result.push_back(*best);
+        chosen.insert(*best);
+    }
+    return result;
+}
+
 static SpellType getChainRoot(
     SpellType type,
     const std::unordered_map<SpellType, std::optional<SpellType>> &parents) {
@@ -282,7 +313,7 @@ void Spells::init(resource::GameID gameId) {
         SpellType type = static_cast<SpellType>(row);
         std::string name(_strings.getText(spells->getInt(row, "name", -1)));
         std::string description(_strings.getText(spells->getInt(row, "spelldesc", -1)));
-        std::shared_ptr<Texture> icon(_textures.get(spells->getString(row, "iconresref"), TextureUsage::GUI));
+        std::shared_ptr<Texture> icon(_textures.getIcon(spells->getString(row, "iconresref"), TextureUsage::GUI));
         uint32_t pips = spells->getHexInt(row, "pips");
         std::vector<SpellType> prerequisites(parsePrerequisites(spells->getString(row, "prerequisites")));
         std::optional<SpellType> masterSpell(parseSpellType(spells->getString(row, "masterspell")));
@@ -336,6 +367,9 @@ void Spells::init(resource::GameID gameId) {
         }
         spell->category = category;
         spell->maxCR = spells->getInt(row, "maxcr");
+        spell->label = spells->getString(row, "label");
+        spell->darkRecommendation = spells->getInt(row, "dark_recom", 0);
+        spell->lightRecommendation = spells->getInt(row, "light_recom", 0);
         spell->impactScript = impactScript;
         spell->castAnimation = parseCastAnimation(castAnim, gameId);
         spell->castSound = castSound.empty() ? nullptr : _audioClips.get(castSound);
