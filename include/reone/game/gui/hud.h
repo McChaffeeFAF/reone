@@ -75,7 +75,6 @@ public:
 
     BarkBubble &barkBubble() const { return *_barkBubble; }
 
-<<<<<<< HEAD
     /**
      * Flash a status row's indicator on the main interface for four seconds.
      * Plot and stealth experience share a place, as do the dark and light
@@ -88,13 +87,13 @@ public:
      * line is not interrupted.
      */
     void setCombatMessage(int strref);
-=======
     /** Keymap 1-3: act with the target's left / middle / right action. */
     void activateTargetAction(int index);
     /** Keymap 4-7: act with a personal action slot (power, medical, other, mines). */
     void activatePersonalAction(int index);
 
-    void activateStatusSummaryIndicator(StatusSummaryCategory category);
+    /** Our older name for flashStatus, kept for its callers. */
+    void activateStatusSummaryIndicator(StatusSummaryCategory category) { flashStatus(category); }
     /** Acknowledges a visible status summary as its OK button does. */
     bool dismissStatusSummary() {
         if (!_statusSummary || !_statusSummary->isVisible()) {
@@ -103,7 +102,6 @@ public:
         _statusSummary->dismiss();
         return true;
     }
->>>>>>> coop/harness
     void resetStatusSummaryPresentation();
     /** End the action bar's choice of a party member to use an item on. */
     void cancelPartyItemTarget() { _actionBar.cancelPartyItemTarget(); }
@@ -240,7 +238,6 @@ private:
     std::unique_ptr<BarkBubble> _barkBubble;
     std::unique_ptr<StatusSummary> _statusSummary;
     std::unique_ptr<AreaTransition> _areaTransition;
-<<<<<<< HEAD
     /** The flash of each status row's indicator on the main interface. */
     std::array<StatusSummaryIndicator, kStatusSummaryCategoryCount> _statusFlashes;
     /** The time the shown combat-mode line lasts and the time it has left; zero for a line that stays. */
@@ -248,20 +245,6 @@ private:
     float _combatMessageRemaining {0.0f};
     /** The line last shown on the combat line. */
     int _combatMessageStrref {0};
-=======
-    // One HUD flash per status-summary category (LBL_JOURNAL, LBL_CASH,
-    // LBL_PLOTXP, LBL_STEALTHXP, LBL_DARKSHIFT, LBL_LIGHTSHIFT, LBL_ITEMRCVD,
-    // LBL_ITEMLOST), in category order.
-    std::array<StatusSummaryIndicator, kStatusSummaryCategoryCount> _indicators;
-    std::array<gui::Label *, kStatusSummaryCategoryCount> indicatorLabels() const;
-    void updateStatusSummaryIndicators(float dt);
-    std::shared_ptr<audio::AudioClip> guiSound(const std::string &label) const;
-
-    // The combat box's message (LBL_CMBTMODEMSG), eval/spec/p2_ui.md.
-    int _combatMessageStrRef {-1};
-    float _combatMessageHold {0.0f};
-    void updateCombatMessage(float dt, bool inCombat);
->>>>>>> coop/harness
     bool _capturePresentation {false};
     bool _captureCombatPresentation {false};
     bool _captureTransitionPresentation {false};
@@ -371,7 +354,6 @@ private:
         _controls.TB_STEALTH = findControl<gui::ToggleButton>("TB_STEALTH");
     }
 
-<<<<<<< HEAD
     void loadPausePanel();
     /** Lay the indicator out again whenever the pause reason changes, and hide it when play resumes. */
     void updatePausePanel(float dt);
@@ -392,22 +374,7 @@ private:
     void toggleCombat(bool enabled);
     /** Fade the shown timed combat-mode line, then bring back the idle line. */
     void updateCombatMessage(float dt);
-    /** Show the leader's queued orders and pending round entries in the action queue. */
-=======
-    void updatePartyPresentation();
-    void toggleCombat(bool enabled);
 public:
-    /** The leader's effect-icon row, in authored space. step < 0: right to left. */
-    struct EffectIconRow {
-        int left {0};
-        int top {0};
-        int size {0};
-        int step {0};
-    };
-    static constexpr int kEffectIconCount = 6;
-    static constexpr int kEffectIconSize = 20;
-    static EffectIconRow effectIconRowFor(const gui::Control::Extent &mainPortrait, bool tsl);
-
     /** What a party member's portrait indicators show. */
     struct MemberStatus {
         bool down {false};        // LBL_DISABLE: dead or at 0 hit points
@@ -419,11 +386,6 @@ public:
     static MemberStatus memberStatus(resource::ITwoDAs &twoDas, const Creature &member);
 
 private:
-    std::vector<std::shared_ptr<gui::Label>> _effectIcons;
-    std::vector<std::string> _effectIconResRefs;
-    void addEffectIcons();
-    void updateEffectIcons(const std::vector<EffectIconEntry> &icons);
-
     // TB_PAUSE / TB_SOLO follow the game's state each frame (k1hud_parity_2.md).
     void updateModeToggles();
     bool soloToggleAvailable() const;
@@ -440,7 +402,7 @@ private:
     std::unique_ptr<K1HUDControls> _k1Controls;
     void addAutoCombatButton();
     void refreshAutoCombatButton(bool visible);
->>>>>>> coop/harness
+    /** Show the leader's queued orders and pending round entries in the action queue; a co-op client shows the host's replicated queue. */
     void refreshActionQueueItems() const;
     void updateTransitionPresentation();
     std::optional<TransitionPortal> currentTransitionCandidate() const;
