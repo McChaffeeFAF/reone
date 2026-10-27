@@ -218,10 +218,6 @@ public:
     bool isEmpty() const;
     bool isSoloMode() const { return _solo; }
 
-    /** PARTY_AISTYLE_*: 0 aggressive (default), 1 defensive, 2 passive. Not saved yet. */
-    int aiStyle() const { return _aiStyle; }
-    void setAIStyle(int style) { _aiStyle = style; }
-
     int getSize() const;
     std::shared_ptr<Creature> getLeader() const;
 
@@ -747,7 +743,6 @@ private:
     std::map<int, std::shared_ptr<Creature>> _npcBindings;
     std::vector<Member> _members;
     bool _solo {false};
-    int _aiStyle {0};
     int _gold {0};
     int _xp {0};
     std::vector<float> _itemCostMultipliers;

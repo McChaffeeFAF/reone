@@ -129,7 +129,6 @@ struct LocalUniforms {
     glm::vec4 ambientColor;
     glm::vec4 diffuseColor;
     glm::vec4 selfIllumColor;
-    glm::vec4 forceSightColor;
     int featureMask;
     int bumpMapFrame;
     float bumpMapScale;
@@ -156,7 +155,6 @@ struct LocalUniforms {
         ambientColor = glm::vec4(1.0f);
         diffuseColor = glm::vec4(1.0f);
         selfIllumColor = glm::vec4(0.0f);
-        forceSightColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
         featureMask = 0;
         bumpMapFrame = 0;
         bumpMapScale = 1.0f;

@@ -68,9 +68,6 @@ public:
     void setGain(float gain);
     float gain() const { return _gain; }
 
-    /** Playback-rate multiplier; 1.0 is the recorded rate. */
-    void setPitch(float pitch);
-
     float gainFactor() const { return _gainFactor; }
     float pitch() const { return _pitch; }
 

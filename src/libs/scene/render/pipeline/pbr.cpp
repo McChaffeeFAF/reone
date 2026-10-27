@@ -419,9 +419,6 @@ Texture &PBRRenderPipeline::render(const FrameEffects &effects) {
         applyDistortionOverlays(effects, *_targets.fbOutput, *_targets.cbOutput, *_targets.fbPing);
         applyVideoEffect(effects, *_targets.fbOutput, *_targets.cbOutput, *_targets.fbPing);
 
-        // Frame effects a power or a minigame names (upstream #356).
-        applyFrameEffects(*_targets.fbOutput, *_targets.cbOutput, *_targets.fbPing);
-
         // Draw debug elements (lines, points, etc.)
         beginDebugPass();
         if (_passCallbacks.count(RenderPassName::Debug) > 0) {

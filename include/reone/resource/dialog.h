@@ -120,7 +120,6 @@ struct Dialog {
     // (UnequipHItem) away for the conversation and take them back after.
     bool unequipItems {false};
     bool unequipHItem {false};
-    bool oldHitCheck {false};
     // Default delays for entries and replies whose own Delay is -1.
     uint32_t delayEntry {0};
     uint32_t delayReply {0};

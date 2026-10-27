@@ -50,8 +50,6 @@ public:
 
     const std::shared_ptr<Door> &door() const { return _door; }
 
-    const std::shared_ptr<Door> &door() const { return _door; }
-
     /**
      * A click on an area exit: on arrival the creature uses the door's
      * transition (or its fail-to-open) instead of just opening it.

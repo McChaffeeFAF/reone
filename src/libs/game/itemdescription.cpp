@@ -1111,11 +1111,7 @@ std::string buildItemDescription(const Item &item, const Game &game, ServicesVie
 }
 
 // MERGE-NOTE: the store and upgrade screens (ours) still ask for the description as
-// lines; they are the lines of upstream's text. Declared here until
-// itemdescription.h (not in this group's file list) carries them.
-std::vector<std::string> buildItemDescriptionLines(const Item &item, ServicesView &services);
-std::string joinItemDescriptionLines(const std::vector<std::string> &lines);
-
+// lines; they are the lines of upstream's text.
 std::vector<std::string> buildItemDescriptionLines(const Item &item, ServicesView &services) {
     std::vector<std::string> lines;
     std::istringstream stream(buildItemDescription(item, item.game(), services));
@@ -1129,8 +1125,7 @@ std::string joinItemDescriptionLines(const std::vector<std::string> &lines) {
     std::string result;
     for (size_t i = 0; i < lines.size(); ++i) {
         if (i > 0) {
-            result += "
-";
+            result += "\n";
         }
         result += lines[i];
     }

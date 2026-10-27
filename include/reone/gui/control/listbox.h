@@ -67,8 +67,6 @@ public:
     /** Change a row's on state without rebuilding the list. */
     void setItemOn(int index, bool on) { _items.at(static_cast<size_t>(index)).on = on; }
     void addItem(Item &&item);
-    /** Change a row's on state without rebuilding the list. */
-    void setItemOn(int index, bool on) { _items.at(static_cast<size_t>(index)).on = on; }
     void addTextLinesAsItems(const std::string &text);
 
     void clearSelection();

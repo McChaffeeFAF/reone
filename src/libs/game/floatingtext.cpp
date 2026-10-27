@@ -293,9 +293,6 @@ void FloatingText::render() {
                                         case Style::Miss:
                                             color = kMissColor;
                                             break;
-                                        case Style::Experience:
-                                            color = kExperienceColor;
-                                            break;
                                         }
 
                                         float x = screen.x + entry.anchorOffset->x;

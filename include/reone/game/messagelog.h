@@ -69,7 +69,6 @@ public:
 
     /** One logged conversation line: "Speaker: text", or the text alone. */
     static std::string dialogLine(const std::string &speaker, const std::string &text);
-    void addDialog(const std::string &speaker, const std::string &text);
 
     /**
      * Writes a line to a list. An empty line is not written. With the combat

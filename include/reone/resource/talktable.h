@@ -64,8 +64,6 @@ public:
 
     int getStringCount() const;
     const String &getString(int index) const;
-    /** The language the strings are written in. */
-    uint32_t languageId() const { return _languageId; }
 
 private:
     std::vector<String> _strings;

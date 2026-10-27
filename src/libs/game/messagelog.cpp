@@ -53,8 +53,7 @@ void MessageLog::add(uint32_t type, Style style, std::string text, Buffer buffer
 
 void MessageLog::addDialog(std::string speaker, std::string text) {
     // MERGE-NOTE: a node with only whitespace says nothing (silent camera/script node); upstream only skipped empty text.
-    if (text.find_first_not_of(" 	
-") == std::string::npos) {
+    if (text.find_first_not_of(" \t\r\n") == std::string::npos) {
         return;
     }
     if (_dialogEntries.size() >= kMaxEntries) {

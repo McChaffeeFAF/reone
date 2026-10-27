@@ -18,6 +18,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace reone {
 
@@ -33,6 +34,10 @@ struct ServicesView;
  * followed by its description, or a placeholder when it has none.
  */
 std::string buildItemDescription(const Item &item, const Game &game, ServicesView &services);
+
+/** The lines of buildItemDescription (store and upgrade screens). */
+std::vector<std::string> buildItemDescriptionLines(const Item &item, ServicesView &services);
+std::string joinItemDescriptionLines(const std::vector<std::string> &lines);
 
 } // namespace game
 
