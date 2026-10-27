@@ -40,14 +40,10 @@ namespace game {
 
 static constexpr int kDefaultRepute = 50;
 static constexpr int kMinRepute = 0;
-<<<<<<< HEAD
 // A standing of at most 10 is hostile and one above 89 is friendly; the
 // standings between are neutral.
 static constexpr int kHighestEnemyRepute = 10;
 static constexpr int kLowestFriendRepute = 90;
-=======
-static constexpr int kMaxRepute = IReputes::kMaxReputation;
->>>>>>> coop/harness
 
 void Reputes::init() {
     replace(baseState());
@@ -164,7 +160,6 @@ void Reputes::loadBase(
     size_t factionCount,
     std::vector<std::vector<int>> &values) const {
 
-<<<<<<< HEAD
     values.assign(factionCount, std::vector<int>(factionCount, kMaxReputation));
     // Row r holds faction r's standings and column c, after the label column,
     // the standing toward faction c. A blank cell is read as 0 and ends the
@@ -184,34 +179,6 @@ void Reputes::loadBase(
             }
             if (!reputation) {
                 return;
-=======
-    values.assign(factionCount, std::vector<int>(factionCount, kMaxRepute));
-    size_t baseCount = std::min(factionCount, static_cast<size_t>(repute.getRowCount()));
-    std::vector<std::string> baseLabels;
-    baseLabels.reserve(baseCount);
-    for (size_t index = 0; index < baseCount; ++index) {
-        baseLabels.push_back(boost::to_lower_copy(repute.getString(static_cast<int>(index), "label")));
-    }
-
-    // Preserve Reone's established source-row/target-column runtime contract
-    // for authored base relationships. Cells outside the base table retain the
-    // retail faction-manager initialization value of 100.
-    for (size_t row = 0; row < baseCount; ++row) {
-        for (size_t column = 0; column < baseCount; ++column) {
-            const std::string &label = baseLabels[column];
-            if (label == "player") {
-                // repute.2da has a Player row but no Player column. Retail
-                // treats a faction's view of the player as the player's view
-                // of that faction (retail K1 repute.fac is symmetric here).
-                values[row][column] = row == column
-                                          ? kMaxRepute
-                                          : repute.getInt(static_cast<int>(column), baseLabels[row], kDefaultRepute);
-            } else if (label == "glb_xor") {
-                values[row][column] = kDefaultRepute;
-            } else {
-                values[row][column] = repute.getInt(
-                    static_cast<int>(row), label, kDefaultRepute);
->>>>>>> coop/harness
             }
         }
     }
@@ -256,7 +223,6 @@ void Reputes::adjustReputation(Faction sourceFaction, Faction targetFaction, int
 }
 
 bool Reputes::getIsEnemy(const Creature &source, const Creature &target) const {
-<<<<<<< HEAD
     return getObjectReputation(source, target, source.game()) <= kHighestEnemyRepute;
 }
 
@@ -339,21 +305,6 @@ int getObjectReputation(const Object &receiver, const Object &other, const Game 
         return kDefaultRepute;
     }
     return reputes.getReputation(*sourceFaction, *targetFaction);
-=======
-    return getIsEnemy(source.reputationFaction(), target.reputationFaction());
-}
-
-bool Reputes::getIsEnemy(Faction sourceFaction, Faction targetFaction) const {
-    return getReputation(sourceFaction, targetFaction) < 50;
-}
-
-bool Reputes::getIsFriend(const Creature &source, const Creature &target) const {
-    return getReputation(source.reputationFaction(), target.reputationFaction()) > 50;
-}
-
-bool Reputes::getIsNeutral(const Creature &source, const Creature &target) const {
-    return getReputation(source.reputationFaction(), target.reputationFaction()) == 50;
->>>>>>> coop/harness
 }
 
 } // namespace game

@@ -232,84 +232,6 @@ struct TurretBullet {
 };
 
 /**
-<<<<<<< HEAD
- * Cockpit HUD state, reproducing what K1's module-local OnDamage script
- * (k_pebo_hawkhit) computes. The minigame is substituted here and that script
- * cannot run - its SWMG_ routines are unimplemented - so the small part of it
- * that drives the HUD is reproduced here:
- *
- *   if (!GetGlobalBoolean("M12AB_END_SYNC")) {
- *     if (SWMG_GetHitPoints(OBJECT_SELF) >= 2000) {
- *       SWMG_OnDamage();
- *       state = ((SWMG_GetHitPoints(OBJECT_SELF) - 2000) * 12) / 1000 + 1;
- *       anim  = (state <= 9) ? "Health0" + IntToString(state)
- *                            : "Health"  + IntToString(state);
- *       SWMG_PlayAnimation(OBJECT_SELF, anim, TRUE, FALSE, FALSE);
- *       if (state == 3) { SoundObjectPlay(GetObjectByTag("Alarm01")); }
- *     } else {
- *       ... SoundObjectStop(GetObjectByTag("Alarm01"));
- *       SWMG_PlayAnimation(OBJECT_SELF, "Health00", TRUE, FALSE, FALSE);
- *       ... loss presentation
- *     }
- *   }
- */
-
-// The hit point floor the shipped script treats as destruction, and the span of
-// the authored gauge above it. The Ebon Hawk is authored with 3000 hit points,
-// so the gauge covers 2000..3000.
-constexpr int kTurretGaugeFloor = 2000;
-constexpr int kTurretGaugeSpan = 1000;
-constexpr int kTurretHealthStateCount = 13; // Health00..Health12
-
-/**
- * Authored health state for a hit point total, clamped to Health00..Health12.
- *
- * Uses the shipped integer arithmetic verbatim, including its truncating
- * division: a state covers a whole band of hit points, so ordinary damage steps
- * the gauge down one state at a time rather than flickering between two.
- */
-/**
- * Whether the hawk has been destroyed. The shipped script takes its destruction
- * branch below the gauge floor rather than at zero hit points.
- */
-bool turretIsDestroyed(int hitPoints);
-
-int turretHealthState(int hitPoints);
-
-/** "Health00".."Health12" for a state index. */
-std::string turretHealthAnimation(int state);
-
-/**
- * The shipped script starts the alarm when the computed state is exactly 3 -
- * a boundary trigger as the gauge falls through that band, not a level test,
- * and with no authored hysteresis or restart.
- */
-constexpr int kTurretAlarmState = 3;
-
-bool turretAlarmStartsAtState(int state);
-
-/** Tag of the authored looping alarm sound object placed in the module. */
-extern const std::string kTurretAlarmTag;
-
-/**
- * Radar contact channel for an enemy index (0-based). The shipped HUD authors
- * one contact loop per enemy track: track m12ab_mgt02 is SithLoop02 on node
- * sithhud002, and so on through mgt07 / SithLoop07 / sithhud007.
- */
-std::string turretContactAnimation(size_t enemyIndex);
-
-/**
- * The matching contact-removal pose ("SithLoop02d"..), a zero length pose that
- * drops the contact's alpha.
- */
-std::string turretContactDeathAnimation(size_t enemyIndex);
-
-/** How many contact channels the shipped HUD authors. */
-constexpr size_t kTurretContactCount = 6;
-
-/**
-=======
->>>>>>> coop/harness
  * Whether a destroyed fighter has finished presenting its death effect.
  *
  * The shipped fighter carries its destruction as a non-looping "die" animation
@@ -354,69 +276,8 @@ void turretDisableReferenceAttachments(scene::ModelSceneNode &model);
 float turretMuzzleClearance(float modelMinForward);
 
 /**
-<<<<<<< HEAD
- * Radar heading pose index for a turret yaw, as a whole degree in [0, 360).
- */
-int turretHeadingState(float yawRadians);
-
-/** "HudRot_000".."HudRot_359" for a heading index. */
-std::string turretHeadingAnimation(int heading);
-
-/**
- * Why a requested turret session cannot be scheduled.
- */
-enum class TurretRequestError {
-    None,
-    MissingModule,  // no module argument
-    UnknownModule,  // not a module of this installation
-    SameModule,     // already in the requested module
-    NoOrigin,       // nothing loaded to return to
-    AlreadyActive   // a session is already scheduled or running
-};
-
-/**
- * Validate a console-requested turret session before it is scheduled. The
- * caller supplies what it knows synchronously; whether the target actually
- * declares a turret minigame is only knowable once the module has loaded (see
- * resolveTurretRequest).
- */
-TurretRequestError validateTurretRequest(const std::string &target,
-                                         const std::string &originModule,
-                                         bool moduleKnown,
-                                         bool alreadyActive);
-
-const char *turretRequestErrorMessage(TurretRequestError error);
-
-/**
- * What to do with a scheduled turret session once its module has loaded.
- */
-enum class TurretRequestResolution {
-    NotPending,      // no session was scheduled for the loaded module
-    Start,           // the loaded area is a turret minigame
-    AbortNoMinigame, // the loaded area declares no minigame at all
-    AbortWrongType   // the loaded area declares a different minigame
-};
-
-TurretRequestResolution resolveTurretRequest(bool pendingForModule,
-                                             bool hasMinigame,
-                                             MinigameType type);
-
-const char *turretRequestResolutionMessage(TurretRequestResolution resolution);
-
-/**
- * Where a finished turret session returns to: the module's end-script target for
- * the turret module when one is known, otherwise the module it started from.
- */
-std::string turretReturnModule(const std::string &turretModule,
-                               const std::string &originModule);
-
-/**
  * Direction an actor with this world orientation fires along. Models look
  * down +Y, so both the bolt's travel and its visual long axis come from the
-=======
- * Direction an actor with this world orientation fires along. Odyssey models
- * look down +Y, so both the bolt's travel and its visual long axis come from the
->>>>>>> coop/harness
  * same orientation - which is also why every gun bank of one actor fires
  * symmetrically, differing only in muzzle position.
  */
@@ -454,17 +315,10 @@ bool rayIntersectsSphere(const glm::vec3 &origin,
  * in the track frame. Gun banks mount on the rotating group's "gunbankN" hooks
  * and spawn bullets from the gun model's "bullethook0".
  *
-<<<<<<< HEAD
- * Not implemented in this slice: the module's minigame scripts (the SWMG_*
- * routines they need are unimplemented), obstacles, and the player invincibility
- * period. Win/lose is decided engine-side: destroying every enemy wins, running
- * out of hit points loses.
-=======
  * Hit points, damage, deaths, the cockpit HUD and the outcome belong to the
  * MiniGameSession and the module's scripts (k_pebo_hawkhit, k_heartbeat,
  * k_pebo_sthcreate, k_pebo_sthdeathN); this class reports aim, positions,
  * shots and bullet hits to the session and draws what the scripts ask for.
->>>>>>> coop/harness
  */
 class Turret : public IMiniGameView {
 public:

@@ -59,15 +59,9 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/action/movetolocation.h
     ${GAME_INCLUDE_DIR}/action/movetoobject.h
     ${GAME_INCLUDE_DIR}/action/movetopoint.h
-    ${GAME_INCLUDE_DIR}/action/objectapproach.h
     ${GAME_INCLUDE_DIR}/action/opencontainer.h
     ${GAME_INCLUDE_DIR}/action/opendoor.h
-<<<<<<< HEAD
-=======
     ${GAME_INCLUDE_DIR}/action/rest.h
-    ${GAME_INCLUDE_DIR}/action/openlock.h
-    ${GAME_INCLUDE_DIR}/action/pauseconversation.h
->>>>>>> coop/harness
     ${GAME_INCLUDE_DIR}/action/pickupitem.h
     ${GAME_INCLUDE_DIR}/action/playanimation.h
     ${GAME_INCLUDE_DIR}/action/putdownitem.h
@@ -257,7 +251,6 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/coopminigame.h
     ${GAME_INCLUDE_DIR}/upgradebench.h
     ${GAME_INCLUDE_DIR}/gui/conversation.h
-    ${GAME_INCLUDE_DIR}/gui/credits.h
     ${GAME_INCLUDE_DIR}/gui/deathdisplay.h
     ${GAME_INCLUDE_DIR}/gui/dialog.h
     ${GAME_INCLUDE_DIR}/gui/galaxymap.h
@@ -353,12 +346,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/statussummary.h
     ${GAME_INCLUDE_DIR}/stealth.h
     ${GAME_INCLUDE_DIR}/location.h
-<<<<<<< HEAD
     ${GAME_INCLUDE_DIR}/listenpattern.h
-=======
-    ${GAME_INCLUDE_DIR}/messagebus.h
-    ${GAME_INCLUDE_DIR}/combatfeedback.h
->>>>>>> coop/harness
     ${GAME_INCLUDE_DIR}/messagelog.h
     ${GAME_INCLUDE_DIR}/minigame.h
     ${GAME_INCLUDE_DIR}/minigameview.h
@@ -438,7 +426,6 @@ set(GAME_HEADERS
 
 set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/menupresentation.cpp
-<<<<<<< HEAD
     ${GAME_SOURCE_DIR}/gui/deathdisplay.cpp
     ${GAME_SOURCE_DIR}/action.cpp
     ${GAME_SOURCE_DIR}/action/attackobject.cpp
@@ -448,50 +435,9 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/action/doors.cpp
     ${GAME_SOURCE_DIR}/action/items.cpp
     ${GAME_SOURCE_DIR}/action/movement.cpp
-=======
     ${GAME_SOURCE_DIR}/menutheme.cpp
-    ${GAME_SOURCE_DIR}/action.cpp
-    ${GAME_SOURCE_DIR}/action/attackobject.cpp
-    ${GAME_SOURCE_DIR}/action/barkstring.cpp
-    ${GAME_SOURCE_DIR}/action/castfakespellatlocation.cpp
-    ${GAME_SOURCE_DIR}/action/castfakespellatobject.cpp
-    ${GAME_SOURCE_DIR}/action/castspellatobject.cpp
-    ${GAME_SOURCE_DIR}/action/closedoor.cpp
-    ${GAME_SOURCE_DIR}/action/cutsceneattack.cpp
-    ${GAME_SOURCE_DIR}/action/commonactions.cpp
-    ${GAME_SOURCE_DIR}/action/docommand.cpp
-    ${GAME_SOURCE_DIR}/action/equipitem.cpp
-    ${GAME_SOURCE_DIR}/action/equipmostdamagingmelee.cpp
-    ${GAME_SOURCE_DIR}/action/equipmostdamagingranged.cpp
-    ${GAME_SOURCE_DIR}/action/follow.cpp
-    ${GAME_SOURCE_DIR}/action/followleader.cpp
-    ${GAME_SOURCE_DIR}/action/followowner.cpp
-    ${GAME_SOURCE_DIR}/action/giveitem.cpp
-    ${GAME_SOURCE_DIR}/action/interactobject.cpp
-    ${GAME_SOURCE_DIR}/action/jumptolocation.cpp
-    ${GAME_SOURCE_DIR}/action/jumptoobject.cpp
-    ${GAME_SOURCE_DIR}/action/lockobject.cpp
-    ${GAME_SOURCE_DIR}/action/moveawayfromobject.cpp
-    ${GAME_SOURCE_DIR}/action/movetolocation.cpp
-    ${GAME_SOURCE_DIR}/action/movetoobject.cpp
-    ${GAME_SOURCE_DIR}/action/movetopoint.cpp
-    ${GAME_SOURCE_DIR}/action/opencontainer.cpp
-    ${GAME_SOURCE_DIR}/action/opendoor.cpp
     ${GAME_SOURCE_DIR}/action/rest.cpp
-    ${GAME_SOURCE_DIR}/action/openlock.cpp
-    ${GAME_SOURCE_DIR}/action/pauseconversation.cpp
-    ${GAME_SOURCE_DIR}/action/playanimation.cpp
-    ${GAME_SOURCE_DIR}/action/randomwalk.cpp
-    ${GAME_SOURCE_DIR}/action/resumeconversation.cpp
-    ${GAME_SOURCE_DIR}/action/startconversation.cpp
-    ${GAME_SOURCE_DIR}/action/surrendertoenemies.cpp
-    ${GAME_SOURCE_DIR}/action/switchweapons.cpp
-    ${GAME_SOURCE_DIR}/action/takeitem.cpp
-    ${GAME_SOURCE_DIR}/action.cpp
-    ${GAME_SOURCE_DIR}/action/unequipitem.cpp
-    ${GAME_SOURCE_DIR}/action/unlockobject.cpp
     ${GAME_SOURCE_DIR}/action/trap.cpp
->>>>>>> coop/harness
     ${GAME_SOURCE_DIR}/action/usefeat.cpp
     ${GAME_SOURCE_DIR}/action/useskill.cpp
     ${GAME_SOURCE_DIR}/action/usetalent.cpp
@@ -530,54 +476,10 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/di/module.cpp
     ${GAME_SOURCE_DIR}/effect/creaturestate.cpp
     ${GAME_SOURCE_DIR}/effect/damage.cpp
-<<<<<<< HEAD
     ${GAME_SOURCE_DIR}/effect/force.cpp
     ${GAME_SOURCE_DIR}/effect/modifiers.cpp
     ${GAME_SOURCE_DIR}/effect/poison.cpp
-=======
-    ${GAME_SOURCE_DIR}/effect/damagedecrease.cpp
-    ${GAME_SOURCE_DIR}/effect/damageforcepoints.cpp
-    ${GAME_SOURCE_DIR}/effect/damageimmunityincrease.cpp
-    ${GAME_SOURCE_DIR}/effect/damageincrease.cpp
-    ${GAME_SOURCE_DIR}/effect/damageresistance.cpp
-    ${GAME_SOURCE_DIR}/effect/death.cpp
-    ${GAME_SOURCE_DIR}/effect/disguise.cpp
-    ${GAME_SOURCE_DIR}/effect/droidscramble.cpp
-    ${GAME_SOURCE_DIR}/effect/droidstun.cpp
-    ${GAME_SOURCE_DIR}/effect/entangle.cpp
-    ${GAME_SOURCE_DIR}/effect/factionmodifier.cpp
-    ${GAME_SOURCE_DIR}/effect/forcebody.cpp
-    ${GAME_SOURCE_DIR}/effect/forcefizzle.cpp
-    ${GAME_SOURCE_DIR}/effect/forcepushed.cpp
-    ${GAME_SOURCE_DIR}/effect/forcepushtargeted.cpp
-    ${GAME_SOURCE_DIR}/effect/forceresistanceincrease.cpp
-    ${GAME_SOURCE_DIR}/effect/forceresisted.cpp
-    ${GAME_SOURCE_DIR}/effect/forceshield.cpp
-    ${GAME_SOURCE_DIR}/effect/forcesight.cpp
-    ${GAME_SOURCE_DIR}/effect/fury.cpp
-    ${GAME_SOURCE_DIR}/effect/heal.cpp
-    ${GAME_SOURCE_DIR}/effect/healforcepoints.cpp
-    ${GAME_SOURCE_DIR}/effect/horrified.cpp
-    ${GAME_SOURCE_DIR}/effect/immunity.cpp
-    ${GAME_SOURCE_DIR}/effect/invisibility.cpp
-    ${GAME_SOURCE_DIR}/effect/lightsaberthrow.cpp
     ${GAME_SOURCE_DIR}/effect/knockdown.cpp
-    ${GAME_SOURCE_DIR}/effect/linkeffects.cpp
-    ${GAME_SOURCE_DIR}/effect/mindtrick.cpp
-    ${GAME_SOURCE_DIR}/effect/modifyattacks.cpp
-    ${GAME_SOURCE_DIR}/effect/paralyze.cpp
-    ${GAME_SOURCE_DIR}/effect/poison.cpp
-    ${GAME_SOURCE_DIR}/effect/psychicstatic.cpp
-    ${GAME_SOURCE_DIR}/effect/regenerate.cpp
-    ${GAME_SOURCE_DIR}/effect/resurrection.cpp
-    ${GAME_SOURCE_DIR}/effect/savingthrowdecrease.cpp
-    ${GAME_SOURCE_DIR}/effect/savingthrowincrease.cpp
-    ${GAME_SOURCE_DIR}/effect/sleep.cpp
-    ${GAME_SOURCE_DIR}/effect/stunned.cpp
-    ${GAME_SOURCE_DIR}/effect/temporaryforcepoints.cpp
-    ${GAME_SOURCE_DIR}/effect/temporaryhitpoints.cpp
-    ${GAME_SOURCE_DIR}/effect/trueseeing.cpp
->>>>>>> coop/harness
     ${GAME_SOURCE_DIR}/effect/visual.cpp
     ${GAME_SOURCE_DIR}/effect.cpp
     ${GAME_SOURCE_DIR}/effect/source.cpp
@@ -629,7 +531,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/guestbenchscreen.cpp
     ${GAME_SOURCE_DIR}/upgradebench.cpp
     ${GAME_SOURCE_DIR}/gui/conversation.cpp
-    ${GAME_SOURCE_DIR}/gui/credits.cpp
     ${GAME_SOURCE_DIR}/gui/dialog.cpp
     ${GAME_SOURCE_DIR}/gui/galaxymap.cpp
     ${GAME_SOURCE_DIR}/gui/hud.cpp
@@ -663,12 +564,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/statussummary.cpp
     ${GAME_SOURCE_DIR}/journal.cpp
     ${GAME_SOURCE_DIR}/statussummary.cpp
-<<<<<<< HEAD
     ${GAME_SOURCE_DIR}/listenpattern.cpp
-=======
-    ${GAME_SOURCE_DIR}/messagebus.cpp
-    ${GAME_SOURCE_DIR}/combatfeedback.cpp
->>>>>>> coop/harness
     ${GAME_SOURCE_DIR}/messagelog.cpp
     ${GAME_SOURCE_DIR}/minigame.cpp
     ${GAME_SOURCE_DIR}/minigameview.cpp
@@ -735,7 +631,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/twodautil.cpp
     ${GAME_SOURCE_DIR}/visualeffectpresenter.cpp
     ${GAME_SOURCE_DIR}/visualeffects.cpp
-    ${GAME_SOURCE_DIR}/combattables.cpp
     ${GAME_SOURCE_DIR}/coopchat.cpp
     ${GAME_SOURCE_DIR}/coopchatsession.cpp
     ${GAME_SOURCE_DIR}/coopchatui.cpp
@@ -771,13 +666,9 @@ add_library(game STATIC ${GAME_HEADERS} ${GAME_SOURCES} ${CLANG_FORMAT_PATH})
 set_target_properties(game PROPERTIES ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/lib)
 set_target_properties(game PROPERTIES DEBUG_POSTFIX "d")
 target_precompile_headers(game PRIVATE ${CMAKE_SOURCE_DIR}/src/pch.h)
-<<<<<<< HEAD
-target_link_libraries(game PRIVATE gui scene resource movie graphics audio script system imgui)
+target_link_libraries(game PRIVATE gui scene resource movie graphics audio script system imgui ${Boost_JSON_LIBRARY})
+target_link_libraries(game PUBLIC net)
 
 if(MSVC)
     target_compile_options(game PRIVATE /bigobj)
 endif()
-=======
-target_link_libraries(game PRIVATE gui scene resource movie graphics audio script system imgui ${Boost_JSON_LIBRARY})
-target_link_libraries(game PUBLIC net)
->>>>>>> coop/harness

@@ -48,30 +48,11 @@ namespace {
 
 constexpr float kDefaultCameraFovDegrees = 75.0f;
 
-<<<<<<< HEAD
-// Dev steering tuning. The parsed lateralAccel (e.g. 300) ramps the sideways
-// velocity quickly; the velocity cap keeps it controllable while still snappy
-// relative to the high forward speed. Values are tuned for testing feel, not
-// to match the game.
-static constexpr float kMaxLateralSpeed = 20.0f; // units per second
-static constexpr float kLateralDecay = 40.0f;    // units per second^2 when not steering
-
-// Lateral travel bounds (world units). The dev proxy moves the bike laterally
-// in world space, so it needs a positional limit. The module tunnel values are
-// angular (deg) lean/rotation limits and do not directly bound lateral
-// position (the track walkmesh does), so the tunnel X magnitude is reused here
-// only as a per-module hint, safety-clamped to this range. A proper positional
-// bound awaits track-rail following.
-static constexpr float kMinLateralBound = 3.0f;
-static constexpr float kMaxLateralBound = 8.0f;
-static constexpr float kFallbackLateralBound = 8.0f;
-=======
 // Chase placement used only when no player model carries a "camerahook".
 constexpr float kFallbackChaseDistance = 6.5f;
 constexpr float kFallbackChaseHeight = 2.8f;
 
 } // namespace
->>>>>>> coop/harness
 
 std::shared_ptr<ModelSceneNode> SwoopRace::loadModel(const std::string &resRef) {
     if (resRef.empty()) {
@@ -191,25 +172,6 @@ void SwoopRace::stop() {
     _active = false;
 }
 
-<<<<<<< HEAD
-void SwoopRace::computeLateralBounds(const MinigamePlayerSpec &player) {
-    // Lateral axis is X: the steering force acts along the track's X, so
-    // tunnel X is the matching axis. The raw tunnel X values are angular in
-    // the module data; we only use their magnitude as a
-    // per-module hint and safety-clamp it into a controllable positional range.
-    float rawPos = glm::abs(player.tunnelXPos);
-    float rawNeg = glm::abs(player.tunnelXNeg);
-    if (rawPos > 0.0f || rawNeg > 0.0f) {
-        _lateralRightBound = glm::clamp(rawPos > 0.0f ? rawPos : kFallbackLateralBound,
-                                        kMinLateralBound, kMaxLateralBound);
-        _lateralLeftBound = glm::clamp(rawNeg > 0.0f ? rawNeg : kFallbackLateralBound,
-                                       kMinLateralBound, kMaxLateralBound);
-        _lateralBoundSource = "tunnelX";
-    } else {
-        _lateralRightBound = kFallbackLateralBound;
-        _lateralLeftBound = kFallbackLateralBound;
-        _lateralBoundSource = "fallback";
-=======
 size_t SwoopRace::modelCount() const {
     size_t count = 0;
     for (const auto &actor : _actors) {
@@ -234,7 +196,6 @@ void SwoopRace::placeActors() {
             transform *= glm::translate(_session->offset());
         }
         slot.nodes.front()->setLocalTransform(transform);
->>>>>>> coop/harness
     }
 }
 
@@ -446,47 +407,6 @@ bool SwoopRace::handle(const input::Event &event) {
     auto &in = _game.miniGameInput();
     switch (event.type) {
     case input::EventType::KeyDown:
-<<<<<<< HEAD
-        return handleKeyDown(event.key);
-    case input::EventType::KeyUp:
-        return handleKeyUp(event.key);
-    default:
-        return false;
-    }
-}
-
-bool SwoopRace::handleKeyDown(const input::KeyEvent &event) {
-    switch (event.code) {
-    case input::KeyCode::Left:
-    case input::KeyCode::A:
-        _steerDir = -1;
-        return true;
-    case input::KeyCode::Right:
-    case input::KeyCode::D:
-        _steerDir = 1;
-        return true;
-    case input::KeyCode::Space:
-        // Jump is stubbed for the skeleton: accepted but has no gameplay effect.
-        return true;
-    case input::KeyCode::Escape:
-    case input::KeyCode::Pause:
-        // Escape pauses the race; it does not leave it.
-        if (!event.repeat) {
-            _game.pressPauseKey();
-        }
-        return true;
-    default:
-        return false;
-    }
-}
-
-bool SwoopRace::handleKeyUp(const input::KeyEvent &event) {
-    switch (event.code) {
-    case input::KeyCode::Left:
-    case input::KeyCode::A:
-        if (_steerDir == -1) {
-            _steerDir = 0;
-=======
     case input::EventType::KeyUp: {
         bool down = event.type == input::EventType::KeyDown;
         switch (event.key.code) {
@@ -505,10 +425,14 @@ bool SwoopRace::handleKeyUp(const input::KeyEvent &event) {
             in.fire = _fireKey || _fireButton;
             return true;
         case input::KeyCode::Escape:
+        case input::KeyCode::Pause:
+            // Escape pauses the race; it does not leave it.
+            if (down && !event.key.repeat) {
+                _game.pressPauseKey();
+            }
             return true;
         default:
             return false;
->>>>>>> coop/harness
         }
         in.steer = (_steerRight ? 1.0f : 0.0f) - (_steerLeft ? 1.0f : 0.0f);
         return true;

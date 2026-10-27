@@ -51,13 +51,10 @@ void validateTwoDARowIndex(
     int row,
     int rowCount);
 
-<<<<<<< HEAD
-=======
 /** A race's adjustment to an ability (racialtypes.2da); a blank one is zero. */
 int readRacialAbilityAdjustment(
     const resource::TwoDA &table, int row, Ability ability);
 
->>>>>>> coop/harness
 } // namespace game
 
 } // namespace reone

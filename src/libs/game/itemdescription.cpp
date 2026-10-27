@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <iterator>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -378,7 +379,6 @@ private:
         return feat == FeatType::ArmourProfLight || feat == FeatType::ArmourProfMedium || feat == FeatType::ArmourProfHeavy;
     }
 
-<<<<<<< HEAD
     void addFeatRequirements() {
         const auto &feats = _item.requiredFeats();
         auto armour = FeatType::ArmourProfLight;
@@ -388,235 +388,6 @@ private:
             }
             if (feat == FeatType::ArmourProfHeavy) {
                 armour = FeatType::ArmourProfHeavy;
-=======
-    std::string cost(resolveCost(services, property));
-    if (!cost.empty()) {
-        parts.push_back(signedCost ? signedValue(cost, positive) : cost);
-    } else if (property.costValue != 0) {
-        parts.push_back(signedCost ? signedValue(std::to_string(property.costValue), positive) : std::to_string(property.costValue));
-    }
-
-    std::string param(resolveParam(services, property));
-    if (!param.empty()) {
-        parts.push_back(param);
-    }
-
-    if (parts.empty()) {
-        return propertyDisplayName(services, property.propertyName);
-    }
-
-    std::string result;
-    for (size_t i = 0; i < parts.size(); ++i) {
-        if (i > 0) {
-            result += " ";
-        }
-        result += parts[i];
-    }
-    return result;
-}
-
-static std::string rawPropertyDetails(const Item::PropertyEntry &property) {
-    std::vector<std::string> parts {
-        "subtype " + std::to_string(property.subtype),
-        "cost table " + std::to_string(property.costTable),
-        "cost value " + std::to_string(property.costValue),
-        "param table " + std::to_string(property.paramTable),
-        "param value " + std::to_string(property.paramValue)};
-
-    std::string result;
-    for (size_t i = 0; i < parts.size(); ++i) {
-        if (i > 0) {
-            result += ", ";
-        }
-        result += parts[i];
-    }
-    return result;
-}
-
-static std::string fallbackPropertyLine(ServicesView &services, const Item::PropertyEntry &property) {
-    std::string detail(propertyDetailLine(services, property));
-    std::string name(propertyDisplayName(services, property.propertyName));
-    if (detail.empty() || detail == name) {
-        detail = rawPropertyDetails(property);
-    }
-    return name + ": " + detail;
-}
-
-static std::string featName(ServicesView &services, int featIdx) {
-    auto feat = services.game.feats.get(static_cast<FeatType>(featIdx));
-    if (feat && !feat->name.empty()) {
-        return feat->name;
-    }
-    return resolveRowText(services, "feat", featIdx);
-}
-
-static std::string skillName(ServicesView &services, int skillIdx) {
-    auto skill = services.game.skills.get(static_cast<SkillType>(skillIdx));
-    if (skill && !skill->name.empty()) {
-        return skill->name;
-    }
-    return resolveRowText(services, "skills", skillIdx);
-}
-
-static std::string damageTypeName(int flags) {
-    if (flags == 0) {
-        return "";
-    }
-
-    std::vector<std::pair<int, std::string>> names {
-        {static_cast<int>(DamageType::Bludgeoning), "Bludgeoning"},
-        {static_cast<int>(DamageType::Piercing), "Piercing"},
-        {static_cast<int>(DamageType::Slashing), "Slashing"},
-        {static_cast<int>(DamageType::Universal), "Universal"},
-        {static_cast<int>(DamageType::Acid), "Acid"},
-        {static_cast<int>(DamageType::Cold), "Cold"},
-        {static_cast<int>(DamageType::LightSide), "Light Side"},
-        {static_cast<int>(DamageType::Electrical), "Electrical"},
-        {static_cast<int>(DamageType::Fire), "Fire"},
-        {static_cast<int>(DamageType::DarkSide), "Dark Side"},
-        {static_cast<int>(DamageType::Sonic), "Sonic"},
-        {static_cast<int>(DamageType::Ion), "Ion"},
-        {static_cast<int>(DamageType::Blaster), "Energy"}};
-
-    std::vector<std::string> parts;
-    for (auto &name : names) {
-        if ((flags & name.first) == name.first) {
-            parts.push_back(name.second);
-        }
-    }
-
-    std::string result;
-    for (size_t i = 0; i < parts.size(); ++i) {
-        if (i > 0) {
-            result += "/";
-        }
-        result += parts[i];
-    }
-    return result;
-}
-
-static std::optional<int> baseItemInt(ServicesView &services, const Item &item, const std::vector<std::string> &columns) {
-    auto baseItems = services.resource.twoDas.get("baseitems");
-    if (!baseItems) {
-        return std::nullopt;
-    }
-    auto maybeCell = cell(*baseItems, item.baseItemType(), columns);
-    if (!maybeCell) {
-        return std::nullopt;
-    }
-    return parseInt(*maybeCell);
-}
-
-static std::vector<int> baseItemInts(ServicesView &services, const Item &item, const std::vector<std::string> &columns) {
-    auto baseItems = services.resource.twoDas.get("baseitems");
-    if (!baseItems) {
-        return {};
-    }
-
-    std::vector<int> values;
-    for (auto &column : columns) {
-        auto maybeCell = cell(*baseItems, item.baseItemType(), {column});
-        if (!maybeCell) {
-            continue;
-        }
-        auto maybeValue = parseInt(*maybeCell);
-        if (maybeValue && *maybeValue > 0) {
-            values.push_back(*maybeValue);
-        }
-    }
-    return values;
-}
-
-static std::optional<bool> baseItemBool(ServicesView &services, const Item &item, const std::vector<std::string> &columns) {
-    auto baseItems = services.resource.twoDas.get("baseitems");
-    if (!baseItems) {
-        return std::nullopt;
-    }
-
-    auto maybeCell = cell(*baseItems, item.baseItemType(), columns);
-    if (!maybeCell) {
-        return std::nullopt;
-    }
-
-    std::string value(boost::to_lower_copy(trim(*maybeCell)));
-    if (value == "true" || value == "yes") {
-        return true;
-    }
-    if (value == "false" || value == "no") {
-        return false;
-    }
-    if (auto maybeValue = parseInt(value)) {
-        return *maybeValue != 0;
-    }
-    return std::nullopt;
-}
-
-static Section &sectionByTitle(std::vector<Section> &sections, const std::string &title) {
-    auto it = std::find_if(sections.begin(), sections.end(), [&title](const Section &section) {
-        return section.title == title;
-    });
-    if (it != sections.end()) {
-        return *it;
-    }
-    sections.push_back({title, {}});
-    return sections.back();
-}
-
-static std::string damageRange(int min, int max) {
-    return std::to_string(min) + "-" + std::to_string(max);
-}
-
-static std::string criticalThreatRange(const Item &item) {
-    int threatChances = std::clamp(item.criticalThreat(), 1, 20);
-    int startThreat = 21 - threatChances;
-    return std::to_string(startThreat) + "-20,x" + std::to_string(item.criticalHitMultiplier());
-}
-
-static std::string itemDescriptionText(const Item &item) {
-    std::string description(item.isIdentified() ? item.descIdentified() : item.description());
-    if (description.empty() && !item.descIdentified().empty()) {
-        description = item.descIdentified();
-    }
-    return description;
-}
-
-static bool isBalancedWeapon(ServicesView &services, const Item &item) {
-    if (auto maybeBalanced = baseItemBool(services, item, {"balanced", "isbalanced", "offhandbalanced"})) {
-        return *maybeBalanced;
-    }
-    if (auto maybeWeaponSize = baseItemInt(services, item, {"weaponsize", "weapon_size", "weapsize"})) {
-        return item.weaponType() != WeaponType::None && *maybeWeaponSize <= 1;
-    }
-    return item.weaponWield() == WeaponWield::BlasterPistol;
-}
-
-static void addBaseFacts(ServicesView &services, const Item &item, DerivedProperties &derived, std::vector<Section> &sections) {
-    Section featsRequired {"Feats Required"};
-    std::set<int> featIds;
-    for (int feat : baseItemInts(
-             services,
-             item,
-             {"reqfeat0", "reqfeat1", "reqfeat2", "reqfeat3", "reqfeat4", "reqfeat", "requiredfeat", "featrequired", "basefeat"})) {
-        featIds.insert(feat);
-    }
-    for (int feat : featIds) {
-        std::string name(featName(services, feat));
-        featsRequired.lines.push_back(!name.empty() ? singleLine(name) : std::to_string(feat));
-    }
-    sections.push_back(std::move(featsRequired));
-
-    Section baseFacts {""};
-    if (item.weaponType() != WeaponType::None && item.numDice() > 0 && item.dieToRoll() > 0) {
-        std::string type(damageTypeName(item.damageFlags()));
-        int minDamage = item.numDice();
-        int maxDamage = item.numDice() * item.dieToRoll();
-        if (!type.empty()) {
-            auto maybeDamageBonus = derived.damageBonuses.find(type);
-            if (maybeDamageBonus != derived.damageBonuses.end()) {
-                minDamage += maybeDamageBonus->second.min;
-                maxDamage += maybeDamageBonus->second.max;
-                derived.foldedDamageTypes.insert(type);
->>>>>>> coop/harness
             }
         }
         bool listed = false;
@@ -646,7 +417,6 @@ static void addBaseFacts(ServicesView &services, const Item &item, DerivedProper
         }
     }
 
-<<<<<<< HEAD
     void addNamedRequirements(ItemProperty kind, int headerStrRef, const std::string &tableName) {
         if (!hasProperty(kind)) {
             return;
@@ -666,10 +436,6 @@ static void addBaseFacts(ServicesView &services, const Item &item, DerivedProper
         if (listed) {
             _text += "\n";
         }
-=======
-    if (item.isRanged() && item.attackRange() > 0.0f) {
-        baseFacts.lines.push_back("Range: " + std::to_string(static_cast<int>(item.attackRange())) + "m");
->>>>>>> coop/harness
     }
 
     // Subtype 0 names the player character.
@@ -1062,7 +828,6 @@ static void addBaseFacts(ServicesView &services, const Item &item, DerivedProper
             }
         }
 
-<<<<<<< HEAD
         for (const auto *property : _active) {
             const auto kind = static_cast<ItemProperty>(type(*property));
             const bool versus = kind == ItemProperty::AcBonusVsAlignmentGroup ||
@@ -1075,46 +840,6 @@ static void addBaseFacts(ServicesView &services, const Item &item, DerivedProper
             const auto strings = propertyStrings(type(*property), property->subtype, property->costValue, std::nullopt);
             if (versus) {
                 _text += "+" + strings.cost + " " + gui(kVersusStrRef) + " " + strings.subtype + "\n\n";
-=======
-    for (auto &bonus : derived.attributeBonuses) {
-        std::string name(abilityName(bonus.first));
-        if (!name.empty() && bonus.second != 0) {
-            scalar.lines.push_back(name + ": " + formatSignedInt(bonus.second));
-        }
-    }
-
-    sections.push_back(std::move(scalar));
-}
-
-static void addProperties(ServicesView &services, const Item &item, DerivedProperties &derived, std::vector<Section> &sections) {
-    Section requirements {"Requirements / Restrictions"};
-    Section attack {"Attack Modifier"};
-    Section damageBonus {"Damage Bonus"};
-    Section damageResistance {"Damage Resistance"};
-    Section damageImmunity {"Damage Immunity"};
-    Section immunity {"Immunity"};
-    Section saves {"Saves"};
-    Section skills {"Skills"};
-    Section attributes {"Attributes"};
-    Section regeneration {"Regeneration"};
-    Section featsGranted {"Feats Granted"};
-    Section activateItem {"Activate Item"};
-    Section onHit {""};
-    Section special {"Special / Properties"};
-
-    for (auto &property : item.properties()) {
-        // A property that belongs to an upgrade shows only while it is installed.
-        if (!item.isPropertyActive(property)) {
-            continue;
-        }
-        ItemProperty type = static_cast<ItemProperty>(property.propertyName);
-        switch (type) {
-        case ItemProperty::AbilityBonus:
-        case ItemProperty::DecreasedAbilityScore: {
-            auto maybeValue = propertyCostInt(services, property);
-            if (maybeValue) {
-                derived.attributeBonuses[property.subtype] += type == ItemProperty::AbilityBonus ? *maybeValue : -*maybeValue;
->>>>>>> coop/harness
             } else {
                 _text += strings.name + ": " + strings.cost + " " + gui(kVersusStrRef) + " " + strings.subtype + "\n\n";
             }
@@ -1381,63 +1106,35 @@ static void addProperties(ServicesView &services, const Item &item, DerivedPrope
 
 } // namespace
 
-<<<<<<< HEAD
 std::string buildItemDescription(const Item &item, const Game &game, ServicesView &services) {
     return ItemDescriptionBuilder(item, game, services).build();
-=======
+}
+
+// MERGE-NOTE: the store and upgrade screens (ours) still ask for the description as
+// lines; they are the lines of upstream's text. Declared here until
+// itemdescription.h (not in this group's file list) carries them.
+std::vector<std::string> buildItemDescriptionLines(const Item &item, ServicesView &services);
+std::string joinItemDescriptionLines(const std::vector<std::string> &lines);
+
 std::vector<std::string> buildItemDescriptionLines(const Item &item, ServicesView &services) {
-    std::vector<std::string> result;
-    if (!item.localizedName().empty()) {
-        result.push_back(item.localizedName());
+    std::vector<std::string> lines;
+    std::istringstream stream(buildItemDescription(item, item.game(), services));
+    for (std::string line; std::getline(stream, line);) {
+        lines.push_back(std::move(line));
     }
-
-    std::vector<Section> sections;
-    DerivedProperties derived;
-    std::vector<Section> propertySections;
-
-    // Upgradeable items list only the properties of their installed upgrades.
-    bool renderProperties = true;
-    if (renderProperties) {
-        addProperties(services, item, derived, propertySections);
-    }
-
-    addBaseFacts(services, item, derived, sections);
-
-    if (!propertySections.empty() && propertySections.front().title == "Requirements / Restrictions") {
-        auto insertPos = sections.size() > 1 ? sections.begin() + 1 : sections.end();
-        sections.insert(insertPos, std::move(propertySections.front()));
-        propertySections.erase(propertySections.begin());
-    }
-    if (renderProperties) {
-        addAggregatedPropertyLines(derived, sections);
-        sections.insert(
-            sections.end(),
-            std::make_move_iterator(propertySections.begin()),
-            std::make_move_iterator(propertySections.end()));
-    }
-
-    for (auto &section : sections) {
-        appendSection(result, section);
-    }
-
-    std::string description(itemDescriptionText(item));
-    if (!description.empty()) {
-        appendSection(result, {"Description", {description}});
-    }
-
-    return result;
+    return lines;
 }
 
 std::string joinItemDescriptionLines(const std::vector<std::string> &lines) {
     std::string result;
     for (size_t i = 0; i < lines.size(); ++i) {
         if (i > 0) {
-            result += "\n";
+            result += "
+";
         }
         result += lines[i];
     }
     return result;
->>>>>>> coop/harness
 }
 
 } // namespace game

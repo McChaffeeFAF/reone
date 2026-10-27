@@ -35,36 +35,13 @@
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
-<<<<<<< HEAD
-=======
 #include "reone/game/object/placeable.h"
->>>>>>> coop/harness
 #include "reone/game/party.h"
 #include "reone/game/types.h"
 
 namespace reone {
 
 namespace game {
-
-EquipmentCandidateReason getItemUseRestriction(const Creature &creature, const Item &item) {
-    if (item.isNonEquippable()) {
-        return EquipmentCandidateReason::NonEquippable;
-    }
-    for (auto feat : item.requiredFeats()) {
-        if (!creature.hasEffectiveFeat(feat)) {
-            return EquipmentCandidateReason::MissingRequiredFeat;
-        }
-    }
-    bool droid = creature.racialType() == RacialType::Droid;
-    if ((item.droidOrHuman() == 1 && droid) || (item.droidOrHuman() == 2 && !droid)) {
-        return EquipmentCandidateReason::WrongBodyType;
-    }
-    int subrace = static_cast<int>(creature.subrace());
-    if (subrace > 0 && subrace < 32 && (item.denySubraceMask() & (1u << subrace)) != 0) {
-        return EquipmentCandidateReason::SubraceDenied;
-    }
-    return EquipmentCandidateReason::None;
-}
 
 bool isMainHandWeaponSlot(int slot) {
     return slot == InventorySlots::rightWeapon || slot == InventorySlots::rightWeapon2;
@@ -607,20 +584,9 @@ EquipmentCandidateDecision evaluateEquipmentCandidate(
         return result;
     }
 
-<<<<<<< HEAD
     if (!item->isEquippable(getCandidateEquipSlot(result.actualSlot))) {
         result.action = EquipmentCandidateAction::Reject;
         result.reason = EquipmentCandidateReason::NotEquippableInActualSlot;
-=======
-    result.visible = true;
-    result.actualSlot = resolveActualEquipSlot(requestedSlot, *item, creature);
-    // The equipment screen lists an item the creature cannot use, but will
-    // not equip it.
-    auto restriction = getItemUseRestriction(creature, *item);
-    if (restriction != EquipmentCandidateReason::None) {
-        result.action = EquipmentCandidateAction::Reject;
-        result.reason = restriction;
->>>>>>> coop/harness
         return result;
     }
     result.valid = true;
@@ -746,9 +712,12 @@ bool transferItemAndSignalDisturbed(
     uint32_t previousOwnerId = item->owner();
     bool alreadyThere = previousOwnerId == receiver.id() && !item->isEquipped();
     std::string tag = item->tag();
-    if (!transferItemTo(game, item, receiver)) {
+    ItemTransfer transfer = transferItemTo(game, item, receiver);
+    if (!transfer) {
         return false;
     }
+    // MERGE-NOTE: transferItemTo now reports the receiver's stack the item merged into; signal that one.
+    const std::shared_ptr<Item> &moved = transfer.held ? transfer.held : item;
     if (alreadyThere) {
         return true;
     }
@@ -762,10 +731,10 @@ bool transferItemAndSignalDisturbed(
     if (previousOwnerId != 0 && previousOwnerId != script::kObjectInvalid &&
         previousOwnerId != receiver.id()) {
         if (auto previousOwner = game.getObjectById(previousOwnerId)) {
-            signalDisturbed(*previousOwner, InventoryDisturbType::Removed, actorId, item->id());
+            signalDisturbed(*previousOwner, InventoryDisturbType::Removed, actorId, moved->id());
         }
     }
-    signalDisturbed(receiver, InventoryDisturbType::Added, actorId, item->id());
+    signalDisturbed(receiver, InventoryDisturbType::Added, actorId, moved->id());
     return true;
 }
 
