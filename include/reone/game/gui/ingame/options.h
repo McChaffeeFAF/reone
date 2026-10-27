@@ -83,6 +83,7 @@ private:
     std::shared_ptr<gui::Button> _coopButton;
 
     void addCoopButton();
+    void addContentButton();
 
     void onGUILoaded() override;
 
