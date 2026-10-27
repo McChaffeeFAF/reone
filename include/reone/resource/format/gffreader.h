@@ -60,6 +60,10 @@ private:
     int _listIndicesCount {0};
     std::shared_ptr<Gff> _root;
 
+    static constexpr int kMaxDepth = 128;
+    int _structsRead {0};
+    int _depth {0};
+
     std::unique_ptr<Gff> readStruct(int idx);
     Gff::Field readField(int idx);
     std::string readLabel(int idx);

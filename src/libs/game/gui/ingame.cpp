@@ -20,6 +20,8 @@
 #include <algorithm>
 #include <array>
 
+#include "reone/game/action/switchweapons.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/d20/classes.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
@@ -48,7 +50,7 @@ static constexpr int kInventoryTutorial = 20;
 static constexpr int kSkillsViewTutorial = 36;
 
 void InGameMenu::init() {
-    _host = std::make_unique<InGameMenuHost>(_game.gameId(), _game.options().graphics,
+    _host = std::make_unique<InGameMenuHost>(_gameId, _game.options().graphics,
         _presentation, [this](InGameMenuTab tab) { navigate(tab); }, [this]() { return footer(); });
     _host->init();
     loadEquipment();
@@ -63,17 +65,36 @@ void InGameMenu::init() {
 }
 
 void InGameMenu::loadEquipment() {
-    _equip = std::make_shared<Equipment>(_game.gameId(), _game.options().graphics,
+    _equip = std::make_shared<Equipment>(_gameId, _game.options().graphics,
         _presentation, _services.resource.strings, newEquipmentMenuBacking(_game, _services),
         [this]() { _game.openInGame(); });
+<<<<<<< HEAD
     _equip->setOnSlotOpened([this]() { _game.requestTutorialWindow(kEquipSlotTutorial); });
     _equip->setOnMessage([this](const std::string &message) { _game.showMessagePopup(message); });
+=======
+    _equip->setOnSwapWeapons([this]() {
+        // equip_p's Swap Weapons. Out of combat the swap is what the switch
+        // action does on its first step, done now so the screen shows it; in
+        // combat it queues, as the HUD's swap does; a co-op client asks the
+        // host with the HUD's request.
+        auto leader = _game.party().getLeader();
+        if (!leader || leader->isDead() || _game.isConversationActive()) {
+            return false;
+        }
+        auto *coop = _game.coop();
+        if ((coop && coop->isClient()) || leader->isInCombat()) {
+            requestWeaponSwitch(_game, *leader);
+            return false;
+        }
+        return leader->swapWeaponSets();
+    });
+>>>>>>> coop/harness
     _equip->init();
     _host->registerScreen(InGameMenuTab::Equipment, _equip);
 }
 
 void InGameMenu::loadInventory() {
-    _inventory = std::make_shared<InventoryMenu>(_game.gameId(), _game.options().graphics,
+    _inventory = std::make_shared<InventoryMenu>(_gameId, _game.options().graphics,
         _presentation, newInventoryMenuBacking(_game, _services),
         [this]() { _game.openInGame(); });
     _inventory->setOnMessage([this](int strRef) { _game.showMessagePopup(_services.resource.strings.getText(strRef)); });
@@ -94,10 +115,11 @@ void InGameMenu::loadAbilities() {
 }
 
 void InGameMenu::loadPartySelection() {
-    if (!_game.isTSL()) {
+    // K2 layouts reach party selection from the menu bar (BTN_MSG).
+    if (!isTSL()) {
         return;
     }
-    _partySelect = std::make_shared<PartySelection>(_game, _services);
+    _partySelect = std::make_shared<PartySelection>(_game, _services, true);
     _partySelect->init();
     _host->registerScreen(InGameMenuTab::Party, _partySelect);
 }
@@ -216,7 +238,13 @@ void InGameMenu::openMap() {
 }
 
 void InGameMenu::openOptions() {
+<<<<<<< HEAD
     closeEquipment();
+=======
+    // The Options page opens on itself, not on a page left open last time.
+    _options->panels().closeAll();
+    _options->closeCoop();
+>>>>>>> coop/harness
     _host->changeTab(InGameMenuTab::Options);
 }
 
@@ -225,6 +253,23 @@ void InGameMenu::clearSelection() { if (_host) _host->clearSelection(); }
 bool InGameMenu::handle(const input::Event &event) { return _host->handle(event); }
 void InGameMenu::update(float dt) { _host->update(dt); }
 void InGameMenu::render() { _host->render(); }
+InGameMenuTab InGameMenu::activeTab() const { return _host ? _host->activeTab() : InGameMenuTab::None; }
+
+PresentationGUI *InGameMenu::activeTabPage() const {
+    switch (activeTab()) {
+    case InGameMenuTab::Equipment: return _equip.get();
+    case InGameMenuTab::Inventory: return _inventory.get();
+    case InGameMenuTab::Character: return _character.get();
+    case InGameMenuTab::Abilities: return _abilities.get();
+    case InGameMenuTab::Party: return _partySelect.get();
+    case InGameMenuTab::Messages: return _messages.get();
+    case InGameMenuTab::Journal: return _journal.get();
+    case InGameMenuTab::Map: return _map.get();
+    case InGameMenuTab::Options: return _options.get();
+    default: return nullptr;
+    }
+}
+
 std::shared_ptr<Button> InGameMenu::getBtnChange2() { return _host->getBtnChange2(); }
 std::shared_ptr<Button> InGameMenu::getBtnChange3() { return _host->getBtnChange3(); }
 
@@ -268,7 +313,7 @@ InGameMenuFooter InGameMenu::footer() const {
         view.name = _game.substituteLogTokens(std::move(view.name), *leader);
     }
     auto &attributes = leader->attributes();
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 3; ++i) {
         auto clazz = attributes.getClassByPosition(i + 1);
         auto level = attributes.getLevelByPosition(i + 1);
         view.classes[i] = clazz == ClassType::Invalid ? std::string() : _services.game.classes.get(clazz)->name();

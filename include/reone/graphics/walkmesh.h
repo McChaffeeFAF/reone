@@ -18,7 +18,11 @@
 #pragma once
 
 #include <array>
+<<<<<<< HEAD
 #include <optional>
+=======
+#include <set>
+>>>>>>> coop/harness
 
 #include "aabb.h"
 #include "types.h"
@@ -154,6 +158,7 @@ public:
     std::vector<FaceVertices> faces;
     std::vector<glm::vec3> normals;
     std::vector<uint32_t> materials;
+<<<<<<< HEAD
     /** The perimeter of the walkable faces of an area walkmesh, as edge loops. */
     std::vector<PerimeterEdge> perimeter;
 
@@ -161,6 +166,15 @@ public:
      * The two points a door or placeable is used from, each given twice: as
      * placed relative to the object and as placed absolutely. Both are in the
      * walkmesh's own coordinates, before the position offset.
+=======
+    /** Door and placeable walkmeshes: where a creature stands to use the object, in walkmesh space. */
+    std::vector<glm::vec3> usePositions;
+
+    /**
+     * The two points a door or placeable is used from, each given twice: as
+     * placed relative to the object and as placed absolutely, in the
+     * walkmesh's own coordinates before the position offset (upstream #356).
+>>>>>>> coop/harness
      */
     std::array<glm::vec3, 2> relativeUsePositions {glm::vec3(0.0f), glm::vec3(0.0f)};
     std::array<glm::vec3, 2> absoluteUsePositions {glm::vec3(0.0f), glm::vec3(0.0f)};
@@ -170,6 +184,16 @@ public:
      * it belongs to. The vertices carry it; the use positions do not.
      */
     glm::vec3 position {0.0f};
+<<<<<<< HEAD
+=======
+
+    /**
+     * Whether a face of one of the given materials lies within radius of the
+     * point horizontally while spanning part of the height band [minZ, maxZ].
+     * Coordinates are the walkmesh's own.
+     */
+    bool hasFaceWithin(const std::set<uint32_t> &materials, const glm::vec3 &point, float radius, float minZ, float maxZ) const;
+>>>>>>> coop/harness
 
 private:
     std::shared_ptr<AABB> _rootAabb;

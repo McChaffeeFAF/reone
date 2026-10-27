@@ -19,6 +19,7 @@
 
 #include "reone/resource/talktable.h"
 #include "reone/system/checkutil.h"
+#include "reone/system/textencoding.h"
 
 namespace reone {
 
@@ -42,6 +43,7 @@ void TlkReader::load() {
 
 void TlkReader::loadStrings() {
     auto strings = std::vector<TalkTable::String>();
+    CodePage codePage = codePageForTlkLanguage(_languageId);
 
     for (uint32_t i = 0; i < _stringCount; ++i) {
         uint32_t flags = _tlk.readUint32();
@@ -57,7 +59,8 @@ void TlkReader::loadStrings() {
 
         std::string text;
         if (flags & StringFlags::textPresent) {
-            text = _tlk.readStringAt(_stringsOffset + stringOffset, stringSize);
+            // Stored in the code page of the install's language; kept as UTF-8.
+            text = codePageToUtf8(codePage, _tlk.readStringAt(_stringsOffset + stringOffset, stringSize));
         }
 
         strings.push_back(TalkTable::String {std::move(text), std::move(soundResRef)});

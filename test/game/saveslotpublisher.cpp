@@ -7,6 +7,7 @@
 #include <set>
 
 #include "reone/graphics/format/tgawriter.h"
+#include "reone/game/cooploot.h"
 #include "reone/game/saveslotpublisher.h"
 #include "reone/resource/format/erfwriter.h"
 #include "reone/resource/format/gffreader.h"
@@ -317,6 +318,28 @@ TEST(SaveSlotPublisher, publishes_k1_slot_with_deterministic_outer_topology) {
     EXPECT_TRUE(result.committedWorkingState->contains({"extension", ResType::Txt}));
     EXPECT_FALSE(result.committedWorkingState->contains({"pc", ResType::Utc}));
     EXPECT_EQ(readBytes(target.directory / "journal.log"), (ByteBuffer {'o', 'k'}));
+    EXPECT_FALSE(hasTransactionArtifact(prepared.rootDirectory.path));
+}
+
+TEST(SaveSlotPublisher, publishes_the_coop_loot_ledger_beside_the_slot_and_it_reads_back) {
+    CoopLootLedger ledger;
+    ledger.capture("tar_m02aa", "chest@3,-4,0", {{"g_w_blstrpstl01", "", 1, false, false}, {"", "", 250, false, true}});
+    ledger.markTaken("tar_m02aa", "chest@3,-4,0", "guest-one", 1);
+    auto text = ledger.serialize();
+
+    PreparedSave prepared;
+    auto target = descriptor(prepared.rootDirectory.path / "slot-loot");
+    auto input = prepared.input(target);
+    input.loosePassthrough.emplace(CoopLootLedger::kSaveFileName, ByteBuffer(text.begin(), text.end()));
+
+    auto result = SaveSlotPublisher().publish(std::move(input));
+
+    ASSERT_TRUE(result) << result.message;
+    auto bytes = readBytes(target.directory / CoopLootLedger::kSaveFileName);
+    CoopLootLedger restored;
+    std::string error;
+    ASSERT_TRUE(restored.deserialize(std::string(bytes.begin(), bytes.end()), error)) << error;
+    EXPECT_EQ(ledger, restored);
     EXPECT_FALSE(hasTransactionArtifact(prepared.rootDirectory.path));
 }
 

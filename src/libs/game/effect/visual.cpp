@@ -15,7 +15,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/coopsession.h"
 #include "reone/game/effect/visual.h"
+<<<<<<< HEAD
 
 #include <algorithm>
 #include <array>
@@ -23,6 +25,9 @@
 
 #include "reone/audio/mixer.h"
 #include "reone/audio/source.h"
+=======
+#include "reone/audio/clip.h"
+>>>>>>> coop/harness
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object.h"
@@ -34,6 +39,7 @@
 #include "reone/game/visualeffects.h"
 #include "reone/graphics/animation.h"
 #include "reone/graphics/model.h"
+<<<<<<< HEAD
 #include "reone/graphics/texture.h"
 #include "reone/resource/provider/audioclips.h"
 #include "reone/resource/provider/models.h"
@@ -42,6 +48,8 @@
 #include "reone/scene/node/mesh.h"
 #include "reone/scene/node/model.h"
 #include "reone/system/randomutil.h"
+=======
+>>>>>>> coop/harness
 
 namespace reone {
 
@@ -274,6 +282,7 @@ VisualEffect::VisualEffect(int visualEffectId, bool missEffect, ServicesView &se
     setSaveFacingInteger(2, missEffect ? 1 : 0);
 }
 
+<<<<<<< HEAD
 VisualEffect::VisualEffect(const VisualEffect &other) :
     CopyableEffect(other),
     _location(other._location),
@@ -335,6 +344,73 @@ void VisualEffect::removeNodeModels() {
     }
     _nodeModels.clear();
     _nodeModelsUnloadRemaining.reset();
+=======
+VisualEffect::~VisualEffect() {
+    endRequests(std::nullopt);
+}
+
+void VisualEffect::endRequests(std::optional<uint32_t> targetId) {
+    for (auto &request : _requests) {
+        if (!targetId || request->targetId == *targetId) {
+            request->ended = true;
+        }
+    }
+    _requests.erase(
+        std::remove_if(_requests.begin(), _requests.end(), [](auto &request) { return request->ended; }),
+        _requests.end());
+}
+
+void VisualEffect::retireAreaRuntime(
+    const std::set<const Object *> &) {
+    endRequests(std::nullopt);
+}
+
+void VisualEffect::onRemove(Object &object, const EffectInstance &) {
+    // The effect object has ended on the tick; its models finish per frame.
+    bool atLocation = _location.has_value() || dyn_cast<Area>(&object) != nullptr;
+    endRequests(atLocation ? std::optional<uint32_t>(0) : std::optional<uint32_t>(object.id()));
+}
+
+static float durationAnim(const std::shared_ptr<graphics::Model> &model) {
+    if (!model) {
+        return 0.0f;
+    }
+    if (std::shared_ptr<graphics::Animation> anim = model->getAnimation("impact")) {
+        return anim->length();
+    }
+    return 0.0f;
+}
+
+static float durationSound(const std::shared_ptr<audio::AudioClip> &sound) {
+    if (!sound) {
+        return 0.0f;
+    }
+    return sound->duration();
+}
+
+void VisualEffect::applyTo(Object &object) {
+    if (!_desc) {
+        return;
+    }
+    auto request = std::make_shared<VisualEffectPresenter::Request>();
+    request->desc = _desc;
+    if (_location || dyn_cast<Area>(&object)) {
+        request->targetId = 0;
+        request->location = _location.value_or(object.position());
+        request->facing = _facing;
+    } else {
+        request->targetId = object.id();
+        request->location = object.position();
+        request->facing = object.getFacing();
+    }
+    request->sourceId = _beamSourceId;
+    request->sourceBodyNode = _beamBodyNode;
+    _requests.push_back(request);
+    if (auto *coop = object.game().coop()) {
+        coop->onVisualEffectBegin(request);
+    }
+    object.game().visualEffectPresenter().begin(std::move(request));
+>>>>>>> coop/harness
 }
 
 float VisualEffect::duration() const {
@@ -342,6 +418,7 @@ float VisualEffect::duration() const {
     if (!row) {
         return 0.0f;
     }
+<<<<<<< HEAD
     const VisualEffectDesc &desc = row->get();
     return impactDuration(desc.locationModel, desc.soundImpact);
 }
@@ -1053,6 +1130,13 @@ void VisualEffect::onRemove(Object &object, const EffectInstance &instance) {
     }
     _ceasing = true;
     object.addShownVisual(instance, done);
+=======
+    float anim = std::max({durationAnim(_desc->impHeadConNode),
+                           durationAnim(_desc->impImpactNode),
+                           durationAnim(_desc->rootModel())});
+    float sound = durationSound(_desc->soundImpact);
+    return std::max(anim, sound);
+>>>>>>> coop/harness
 }
 
 } // namespace game

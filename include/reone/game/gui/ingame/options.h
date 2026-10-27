@@ -23,7 +23,12 @@
 #include "reone/gui/control/togglebutton.h"
 
 #include "../../gui.h"
+<<<<<<< HEAD
 #include "../../menupresentation.h"
+=======
+#include "../coopmenu.h"
+#include "../optionspanels.h"
+>>>>>>> coop/harness
 
 namespace reone {
 
@@ -38,15 +43,29 @@ namespace game {
 class OptionsMenu : public GameGUI {
 public:
     OptionsMenu(Game &game, ServicesView &services) :
-        GameGUI(game, services) {
+        GameGUI(game, services),
+        _panels(game, services) {
         _resRef = guiResRef("optionsingame");
     }
 
     bool handle(const input::Event &event) override;
     void update(float dt) override;
     void render() override;
+<<<<<<< HEAD
     /** Leaving the options writes them to the configuration. */
     void clearSelection() override;
+=======
+    bool coversMenuHost() const override { return (_panels.isOpen() || (_coop && _coop->isOpen())); }
+
+    /** The sub-panels (Gameplay, Feedback, ...) opened over this page. */
+    OptionsPanels &panels() { return _panels; }
+
+    /** The Co-op page (eval/spec/coop_online.md): the join code, Copy, New code, players. */
+    void openCoop();
+    void closeCoop();
+    CoopMenu *coopMenu() { return _coop.get(); }
+    PresentationGUI *inputPage() override { return _coop && _coop->isOpen() ? _coop->inputPage() : this; }
+>>>>>>> coop/harness
 
 private:
     struct Controls {
@@ -100,6 +119,11 @@ private:
     };
 
     Controls _controls;
+    OptionsPanels _panels;
+    std::unique_ptr<CoopMenu> _coop;
+    std::shared_ptr<gui::Button> _coopButton;
+
+    void addCoopButton();
 
     std::shared_ptr<gui::IGUI> _autoPauseGUI;
     AutoPauseControls _autoPauseControls;

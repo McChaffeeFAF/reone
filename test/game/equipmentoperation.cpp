@@ -16,6 +16,8 @@
  */
 
 #include "reone/game/equipmentoperation.h"
+#include "reone/game/action/equipitem.h"
+#include "reone/game/action/wait.h"
 #include "../fixtures/engine.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
@@ -238,4 +240,91 @@ TEST_F(EquipmentOperation, rejects_invalid_foreign_and_retired_requests_without_
     game.destroyRuntimeObjectGraph(subject);
     EXPECT_EQ(EquipmentOperationOutcome::Rejected,
               applyEquipmentOperation(game, *subject, *owner, nullptr, InventorySlots::rightWeapon));
+}
+
+TEST_F(EquipmentOperation, equip_action_with_a_two_handed_weapon_takes_the_off_hand_weapon_off) {
+    // ActionEquipItem (and the harness's equipslot) put a rifle in the main
+    // hand of a creature dual-wielding pistols: the off-hand pistol stayed
+    // on, and the creature fought with both. The equipment screen clears it.
+    for (int baseItem : {1, 6}) {
+        auto subject = game.newCreature();
+        auto main = makeItem(game, "main", 12, 1);
+        auto off = makeItem(game, "off", 12, 1);
+        auto twoHanded = makeItem(game, "two_handed", baseItem, 1);
+        ASSERT_TRUE(subject->equip(InventorySlots::rightWeapon, main));
+        ASSERT_TRUE(subject->equip(InventorySlots::leftWeapon, off));
+        subject->addItem(twoHanded);
+        auto action = game.newAction<EquipItemAction>(twoHanded, InventorySlots::rightWeapon, true);
+
+        action->execute(action, *subject, 0.0f);
+
+        EXPECT_EQ(twoHanded, subject->getEquippedItem(InventorySlots::rightWeapon));
+        EXPECT_FALSE(subject->getEquippedItem(InventorySlots::leftWeapon));
+        EXPECT_FALSE(off->isEquipped());
+        EXPECT_EQ(subject->id(), off->owner());
+        EXPECT_EQ(subject->id(), main->owner());
+        EXPECT_EQ(2u, subject->items().size());
+    }
+}
+
+TEST_F(EquipmentOperation, equip_action_with_a_one_handed_weapon_keeps_the_off_hand_weapon) {
+    auto subject = game.newCreature();
+    auto main = makeItem(game, "main", 12, 1);
+    auto off = makeItem(game, "off", 12, 1);
+    auto other = makeItem(game, "other", 12, 1);
+    ASSERT_TRUE(subject->equip(InventorySlots::rightWeapon, main));
+    ASSERT_TRUE(subject->equip(InventorySlots::leftWeapon, off));
+    subject->addItem(other);
+    auto action = game.newAction<EquipItemAction>(other, InventorySlots::rightWeapon, true);
+
+    action->execute(action, *subject, 0.0f);
+
+    EXPECT_EQ(other, subject->getEquippedItem(InventorySlots::rightWeapon));
+    EXPECT_EQ(off, subject->getEquippedItem(InventorySlots::leftWeapon));
+}
+
+TEST_F(EquipmentOperation, equip_action_refuses_an_off_hand_weapon_beside_a_two_handed_one) {
+    auto subject = game.newCreature();
+    auto twoHanded = makeItem(game, "two_handed", 6, 1);
+    auto pistol = makeItem(game, "pistol", 12, 1);
+    ASSERT_TRUE(subject->equip(InventorySlots::rightWeapon, twoHanded));
+    subject->addItem(pistol);
+    auto action = game.newAction<EquipItemAction>(pistol, InventorySlots::leftWeapon, true);
+
+    action->execute(action, *subject, 0.0f);
+
+    EXPECT_EQ(twoHanded, subject->getEquippedItem(InventorySlots::rightWeapon));
+    EXPECT_FALSE(subject->getEquippedItem(InventorySlots::leftWeapon));
+    EXPECT_FALSE(pistol->isEquipped());
+    EXPECT_EQ(subject->id(), pistol->owner());
+}
+
+TEST_F(EquipmentOperation, equips_a_busy_companion_at_once_from_the_inventory_that_holds_the_item) {
+    // The harness's equipslot queued ActionEquipItem behind the creature's
+    // actions: a companion still holding an attack (Canderous at Davik's
+    // hangar) never put the suit on. The equipment screen changes the
+    // equipment at once and leaves the creature's actions alone.
+    auto holder = game.newCreature();
+    auto companion = game.newCreature();
+    auto worn = makeItem(game, "worn", 3, 1);
+    auto better = makeItem(game, "better", 8, 1);
+    ASSERT_TRUE(companion->equip(InventorySlots::rightWeapon, worn));
+    holder->addItem(better);
+    companion->addAction(game.newAction<WaitAction>(1000.0f));
+
+    EXPECT_EQ(EquipmentOperationOutcome::Applied,
+              applyEquipmentFromHolder(game, *companion, better, InventorySlots::rightWeapon));
+
+    EXPECT_EQ(better, companion->getEquippedItem(InventorySlots::rightWeapon));
+    EXPECT_EQ(companion->id(), better->owner());
+    EXPECT_EQ(holder->id(), worn->owner());
+    EXPECT_FALSE(worn->isEquipped());
+    ASSERT_EQ(1u, companion->actions().size());
+    EXPECT_EQ(ActionType::Wait, companion->actions().front()->type());
+
+    auto loose = makeItem(game, "loose", 8, 1);
+    EXPECT_EQ(EquipmentOperationOutcome::Rejected,
+              applyEquipmentFromHolder(game, *companion, loose, InventorySlots::rightWeapon));
+    EXPECT_EQ(EquipmentOperationOutcome::Rejected,
+              applyEquipmentFromHolder(game, *companion, nullptr, InventorySlots::rightWeapon));
 }

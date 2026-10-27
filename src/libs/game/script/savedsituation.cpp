@@ -7,6 +7,8 @@
  * (at your option) any later version.
  */
 
+#include "reone/system/portablemath.h"
+#include "reone/game/scripteventqueue.h"
 #include "reone/game/script/savedsituation.h"
 
 #include <cmath>
@@ -94,6 +96,7 @@ std::shared_ptr<Event> eventValue(const SavedScriptEvent &saved) {
         objects.push_back(reference.boundObject());
         objectIds.push_back(runtimeObjectId(reference));
     }
+<<<<<<< HEAD
     return std::make_shared<Event>(
         saved.type,
         saved.integers,
@@ -101,6 +104,31 @@ std::shared_ptr<Event> eventValue(const SavedScriptEvent &saved) {
         saved.strings,
         std::move(objects),
         std::move(objectIds));
+=======
+    return eventFromSaved(saved, std::move(objects));
+}
+
+EffectInstance runtimeEffectInstance(const EffectInstance &saved) {
+    EffectInstance result = saved;
+    if (!result.hasSerializedObjectReferences()) return result;
+
+    if (result.creatorId != kSavedEffectInvalidObjectId &&
+        result.creatorId != kSavedRuntimeInvalidObjectId) {
+        auto creator = result.boundCreator();
+        result.creatorId = creator ? creator->id() : kSavedRuntimeInvalidObjectId;
+    }
+    for (size_t index = 0; index < result.objectParameters.size(); ++index) {
+        uint32_t &id = result.objectParameters[index];
+        if (id == kSavedEffectInvalidObjectId ||
+            id == kSavedRuntimeInvalidObjectId) {
+            continue;
+        }
+        auto object = result.boundObjectParameter(index);
+        id = object ? object->id() : kSavedRuntimeInvalidObjectId;
+    }
+    result.serializedReferenceContext.reset();
+    return result;
+>>>>>>> coop/harness
 }
 
 bool convertStackValue(
@@ -150,7 +178,7 @@ bool convertStackValue(
         break;
     case SavedVmStackType::Location:
         if (auto value = std::get_if<SavedLocationValue>(&saved.payload)) {
-            float facing = std::atan2(value->orientation.y, value->orientation.x);
+            float facing = portable::atan2f(value->orientation.y, value->orientation.x);
             result = script::Variable::ofLocation(
                 std::make_shared<Location>(value->position, facing));
             return true;

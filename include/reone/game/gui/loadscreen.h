@@ -44,6 +44,7 @@ public:
      */
     void setModuleImage(const std::string &moduleName);
     void setProgress(int progress);
+    void setHint(const std::string &text);
 
 private:
     struct Controls {

@@ -29,5 +29,16 @@ layout(std140) uniform Globals {
     float uShadowRadius;
     float uFogNear;
     float uFogFar;
+<<<<<<< HEAD
     int uForceSight;
+=======
+    float uShadowSoftness;
+    float uShadowNoiseFrame;
+    float uLightClamp;
+    vec4 uVolumeParams;
+    vec4 uVolumeTint;
+    vec4 uVolumeShadow;
+    vec4 uParticleParams;
+    vec4 uForceSight;
+>>>>>>> coop/harness
 };

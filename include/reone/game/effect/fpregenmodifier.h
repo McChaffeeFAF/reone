@@ -27,6 +27,7 @@ namespace game {
 class FPRegenModifierEffect : public CopyableEffect<FPRegenModifierEffect> {
 public:
     FPRegenModifierEffect(int percent) :
+<<<<<<< HEAD
         CopyableEffect(EffectType::FPRegenModifier) {
         setSaveFacingInteger(0, percent);
     }
@@ -34,6 +35,17 @@ public:
     EffectApplicationResult onApply(Object &object, EffectInstance &) override {
         return EffectApplicationResult::Retained;
     }
+=======
+        Effect(EffectType::FPRegenModifier),
+        _percent(percent) {
+        setSaveFacingInteger(0, percent);
+    }
+
+    int percent() const { return _percent; }
+
+private:
+    int _percent;
+>>>>>>> coop/harness
 };
 
 } // namespace game

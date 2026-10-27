@@ -137,6 +137,9 @@ int PBRRenderPass::materialFeatureMask(const Material &material) const {
     if (textures.count(TextureUnits::bumpMapArray) > 0) {
         mask |= UniformsFeatureFlags::bumpmap;
     }
+    if (material.surfaceDetail && textures.count(TextureUnits::normalMap) > 0) {
+        mask |= UniformsFeatureFlags::surfacedetail;
+    }
     if (material.affectedByShadows) {
         mask |= UniformsFeatureFlags::shadows;
     }
@@ -236,14 +239,18 @@ void PBRRenderPass::drawBillboard(Texture &texture,
 void PBRRenderPass::drawParticles(Texture &texture,
                                   FaceCullMode faceCulling,
                                   bool premultipliedAlpha,
+                                  float cutout,
                                   const glm::ivec2 &gridSize,
                                   const std::vector<ParticleInstance> &particles) {
     _context.useProgram(_shaderRegistry.get(ShaderProgramId::oitParticles));
     _context.bindTexture(texture, TextureUnits::mainTex);
-    _uniforms.setLocals([&premultipliedAlpha](auto &locals) {
+    _uniforms.setLocals([&premultipliedAlpha, &cutout](auto &locals) {
         locals.reset();
         if (premultipliedAlpha) {
             locals.featureMask |= UniformsFeatureFlags::premulalpha;
+        } else if (cutout >= 0.0f) {
+            locals.featureMask |= UniformsFeatureFlags::cutout;
+            locals.surfaceParams.x = cutout;
         }
     });
     _uniforms.setParticles([&gridSize, &premultipliedAlpha, &particles](auto &p) {
@@ -268,9 +275,15 @@ void PBRRenderPass::drawParticles(Texture &texture,
 }
 
 void PBRRenderPass::drawProjectedBeam(Mesh &mesh,
+<<<<<<< HEAD
                                       const glm::mat4 &transform,
                                       const glm::mat4 &transformInv,
                                       const glm::vec4 &color) {
+=======
+                                    const glm::mat4 &transform,
+                                    const glm::mat4 &transformInv,
+                                    const glm::vec4 &color) {
+>>>>>>> coop/harness
     _context.useProgram(_shaderRegistry.get(ShaderProgramId::oitProjectedBeam));
     _uniforms.setLocals([&transform, &transformInv, &color](auto &locals) {
         locals.reset();
@@ -318,8 +331,27 @@ void PBRRenderPass::applyMaterialToLocals(const Material &material,
     locals.ambientColor = glm::vec4 {material.ambientColor, 0.0f};
     locals.diffuseColor = glm::vec4 {material.diffuseColor, 0.0f};
     locals.selfIllumColor = glm::vec4(material.selfIllumColor, 1.0f);
+<<<<<<< HEAD
     locals.forceSightColor = material.forceSightColor;
     locals.shellOffset = material.shellOffset;
+=======
+    if (material.surfaceDetail) {
+        locals.surfaceParams.x = material.surfaceStrength;
+    }
+    locals.forceSightColor = material.forceSightColor;
+    if (material.forceGlow) {
+        locals.featureMask |= UniformsFeatureFlags::forceglow;
+    }
+    if (material.shell) {
+        locals.featureMask |= UniformsFeatureFlags::shell;
+        locals.surfaceParams.y = material.shell->x;
+        locals.surfaceParams.z = material.shell->y;
+        locals.surfaceParams.w = material.shell->z;
+    }
+    locals.uvJitterAmplitude = material.uvJitterAmplitude;
+    locals.uvJitterSpeed = material.uvJitterSpeed;
+    locals.uvJitterTime = material.uvJitterTime;
+>>>>>>> coop/harness
     if (material.textures.count(TextureUnits::mainTex) > 0) {
         const auto &mainTex = material.textures.at(TextureUnits::mainTex).get();
         if (mainTex.features().waterAlpha != -1.0f) {

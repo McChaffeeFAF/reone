@@ -378,6 +378,7 @@ static Variable ActionCastSpellAtObject(const std::vector<Variable> &args, const
     }
     auto instantSpell = static_cast<bool>(bInstantSpell);
 
+<<<<<<< HEAD
     // Execute: nothing is cast at an object that does not exist.
     if (!oTarget) {
         return Variable::ofNull();
@@ -396,6 +397,13 @@ static Variable ActionCastSpellAtObject(const std::vector<Variable> &args, const
     action->setCommandParameters(nDomainLevel, 0, 0);
     action->setSkipsApproach(creatureInstant && bInstantSpell == 1);
     submitScriptCast(ctx.game, *caller, std::move(action));
+=======
+    // Execute
+    // bCheat: the caster need not be able to cast it, and pays nothing.
+    auto action = ctx.game.newAction<CastSpellAtObjectAction>(std::move(spell), std::move(oTarget), /*item=*/std::nullopt, cheat);
+    action->setInstant(instantSpell);
+    getCaller(ctx)->addAction(std::move(action));
+>>>>>>> coop/harness
     return Variable::ofNull();
 }
 

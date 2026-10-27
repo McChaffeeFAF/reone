@@ -31,7 +31,11 @@ void main() {
         vec4 lightmapSample = texture(sLightmap, uGrassClusters[fragInstanceID].lightmapUV);
         color *= lightmapSample.rgb;
     }
+<<<<<<< HEAD
     if (uForceSight != 0) {
+=======
+    if (uForceSight.x > 0.5) {
+>>>>>>> coop/harness
         color = forceSightGrey(color);
     }
     fragColor = vec4(color, 1.0);

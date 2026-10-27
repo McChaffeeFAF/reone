@@ -46,6 +46,15 @@ namespace reone {
 
 namespace gui {
 
+// A list whose prototype has no font cannot measure text; keep each item on a
+// single line rather than binding a reference to a null font.
+static std::vector<std::string> breakItemText(const std::string &text, const std::shared_ptr<graphics::Font> &font, int maxWidth, float scale) {
+    if (!font) {
+        return {text};
+    }
+    return graphics::breakText(text, *font, maxWidth, scale);
+}
+
 static constexpr glm::vec3 kInvalidItemBorderColor {1.0f, 0.0f, 0.0f};
 
 void ListBox::clearItems() {
@@ -58,7 +67,7 @@ void ListBox::addItem(Item &&item) {
     if (!_protoItem)
         return;
 
-    item._textLines = breakText(item.text, *_protoItem->text().font, getItemTextWidth(), _protoItem->scale());
+    item._textLines = breakItemText(item.text, _protoItem->text().font, getItemTextWidth(), _protoItem->scale());
     _items.push_back(item);
 
     updateItemSlots();
@@ -75,7 +84,7 @@ void ListBox::addTextLinesAsItems(const std::string &text) {
         if (logicalLine.empty()) {
             lines.push_back("");
         } else {
-            lines = breakText(logicalLine, *_protoItem->text().font, getItemTextWidth(), _protoItem->scale());
+            lines = breakItemText(logicalLine, _protoItem->text().font, getItemTextWidth(), _protoItem->scale());
         }
 
         for (auto &line : lines) {
@@ -222,6 +231,47 @@ bool ListBox::handleClick(int x, int y, int clicks) {
     return true;
 }
 
+bool ListBox::handlePadDirection(input::NavigateAction direction) {
+    if (!_itemsInteractive || _items.empty() || (direction != input::NavigateAction::Up && direction != input::NavigateAction::Down)) {
+        return false;
+    }
+    int count = static_cast<int>(_items.size());
+    int next = direction == input::NavigateAction::Down ? _selectedItemIndex + 1 : _selectedItemIndex - 1;
+    if (_selectedItemIndex < 0) {
+        next = direction == input::NavigateAction::Down ? 0 : count - 1;
+    }
+    if (next < 0 || next >= count) {
+        return false; // past the ends: focus moves on to the next control
+    }
+    _selectedItemIndex = next;
+    // Keep the row on screen.
+    int visible = std::max(1, _slotCount);
+    if (next < _itemOffset) {
+        setItemOffset(next);
+    } else if (next >= _itemOffset + visible) {
+        setItemOffset(next - visible + 1);
+    }
+    return true;
+}
+
+bool ListBox::handlePadAccept() {
+    if (!_itemsInteractive || _items.empty()) {
+        return false;
+    }
+    if (_selectedItemIndex < 0) {
+        _selectedItemIndex = std::min(_itemOffset, static_cast<int>(_items.size()) - 1);
+    }
+    int row = _selectedItemIndex - _itemOffset;
+    if (row < 0 || row >= visibleItemCount()) {
+        return false;
+    }
+    auto extent = visibleItemExtent(row);
+    int x = 0;
+    int y = 0;
+    extent.getCenter(x, y);
+    return handleClick(x, y, 1);
+}
+
 void ListBox::render(const glm::ivec2 &screenSize,
                      const glm::ivec2 &offset,
                      IRenderPass &pass) {
@@ -301,7 +351,9 @@ void ListBox::render(const glm::ivec2 &screenSize,
 void ListBox::stretch(float x, float y, int mask) {
     Control::stretch(x, y, mask);
 
-    float listLayoutScale = x == y ? x : 1.0f;
+    // Rows follow the limiting axis of a non-uniform stretch (the
+    // widescreen layout); their width follows the list.
+    float listLayoutScale = x == y ? x : std::min(x, y);
     _layoutScale = listLayoutScale * _gui.listScale();
 
     if (_protoItem) {
@@ -330,10 +382,15 @@ void ListBox::stretch(float x, float y, int mask) {
                 _scrollBar->setExtent(std::move(extent));
             }
         } else {
-            _scrollBar->stretch(x, y, mask & ~kStretchWidth);
+            _scrollBar->stretch(x, y, mask);
+            if (mask & kStretchWidth) {
+                auto extent = _scrollBar->extent();
+                extent.width = static_cast<int>(_scrollBar->authoredExtent().width * _layoutScale);
+                _scrollBar->setExtent(std::move(extent));
+            }
         }
         if (_border && _border->dimension > 0) {
-            insetScrollBar(*_scrollBar, _extent, _border->dimension, _leftScrollBar, x);
+            insetScrollBar(*_scrollBar, _extent, _border->dimension, _leftScrollBar, listLayoutScale);
         }
     }
     updateItemsLayout();
@@ -369,6 +426,62 @@ void ListBox::setExtent(Extent extent) {
 void ListBox::setExtentHeight(int height) {
     Control::setExtentHeight(height);
     updateItemSlots();
+}
+
+Control::Extent ListBox::rebasedProtoExtent(const Extent &donorList, const Extent &donorProto, const Extent &list) {
+    return Extent(list.left + (donorProto.left - donorList.left),
+                  list.top + (donorProto.top - donorList.top),
+                  std::max(0, donorProto.width - (donorList.width - list.width)),
+                  donorProto.height);
+}
+
+void ListBox::relocate(Extent target) {
+    Extent old = _extent;
+    int dx = target.left - old.left;
+    int dy = target.top - old.top;
+    if (_protoItem) {
+        auto proto = _protoItem->extent();
+        proto.left += dx;
+        proto.top += dy;
+        proto.width = std::max(0, proto.width + (target.width - old.width));
+        _protoItem->setExtent(proto);
+        _protoItem->updateTransform();
+    }
+    if (_scrollBar) {
+        auto bar = _scrollBar->extent();
+        bar.left += dx + (bar.left > old.left + old.width / 2 ? target.width - old.width : 0);
+        bar.top = bar.top - old.top + target.top;
+        bar.height = std::max(0, bar.height + (target.height - old.height));
+        _scrollBar->setExtent(bar);
+        _scrollBar->updateTransform();
+    }
+    setExtent(target);
+    updateTransform();
+}
+
+bool ListBox::adoptProtoItem(const ListBox &donor) {
+    const Control *source = donor.protoItemOrNull();
+    if (_protoItem || !source) {
+        return false;
+    }
+    std::shared_ptr<Control> proto = _gui.newControl(source->controlType(), source->tag());
+    if (!proto) {
+        return false;
+    }
+    proto->setExtent(rebasedProtoExtent(donor.extent(), source->extent(), extent()));
+    proto->setPadding(source->padding());
+    if (const Border *border = source->borderOrNull()) {
+        proto->setBorder(*border);
+    }
+    if (const Border *hilight = source->hilightOrNull()) {
+        proto->setHilight(*hilight);
+    }
+    proto->setText(source->text());
+    proto->updateTextLines();
+    proto->updateTransform();
+    _protoItem = std::move(proto);
+    updateItemSlots();
+    return true;
 }
 
 void ListBox::changeProtoItemType(ControlType type) {
@@ -520,7 +633,8 @@ void ListBox::setRenderItemIconsForButtonProto(bool render) {
 
 void ListBox::setItemOffset(int offset) {
     if (_items.size()) {
-        _itemOffset = std::min(offset, static_cast<int>(_items.size() - 1));
+        _itemOffset = std::max(0, std::min(offset, static_cast<int>(_items.size() - 1)));
+        updateItemSlots();
     }
 }
 
@@ -562,7 +676,7 @@ void ListBox::updateItemsLayout() {
 
     int textWidth = getItemTextWidth();
     for (auto &item : _items) {
-        item._textLines = breakText(item.text, *_protoItem->text().font, textWidth, _protoItem->scale());
+        item._textLines = breakItemText(item.text, _protoItem->text().font, textWidth, _protoItem->scale());
     }
     updateItemSlots();
 }
@@ -655,6 +769,7 @@ int ListBox::getItemTextWidth() const {
 
     int width = _protoItem->extent().width -
                 2 * _protoItem->border().dimension;
+    width -= 2 * _protoItem->explicitTextPaddingLeft(); // the same margin on the right
     if (shouldRenderItemIconsForButtonProto()) {
         // Button-proto item icons render in a square gutter sized from the row height.
         int itemIconWidth = _protoItem->extent().height;

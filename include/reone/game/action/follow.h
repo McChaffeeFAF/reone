@@ -45,9 +45,19 @@ public:
     /** A saved Follow or FollowCheck command; none once the one followed is gone. */
     static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
 
+    const std::shared_ptr<Object> &followee() const { return _follow; }
+    bool isMoving() const { return _moving; }
+
+    /// Closest a follower comes, whatever distance the script asked for.
+    static constexpr float kMinFollowDistance = 1.5f;
+    /// A follower at rest sets off again once it is this much farther away
+    /// than its follow distance.
+    static constexpr float kResumeSlack = 1.5f;
+
 private:
     std::shared_ptr<Object> _follow;
     float _followDistance;
+    bool _moving {true};
 };
 
 } // namespace game

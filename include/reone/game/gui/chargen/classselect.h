@@ -56,16 +56,28 @@ public:
         _resRef = guiResRef("classsel");
     }
 
+<<<<<<< HEAD
     /**
      * Gives each class button a new character of its class and gender, with
      * a random appearance, as each new character creation does.
      */
     void setupClassButtons();
+=======
+    /** Character a class slot (0-5, left to right) would start with, or null. */
+    const Character *classButtonCharacter(int index) const {
+        if (index < 0 || index >= static_cast<int>(_classButtons.size())) {
+            return nullptr;
+        }
+        return &_classButtons[index].character;
+    }
+>>>>>>> coop/harness
 
 private:
     struct ClassButton {
         gui::Control *control {nullptr};
         glm::ivec2 center {0};
+        gui::Control *model {nullptr};
+        glm::ivec2 modelCenter {0};
         Character character;
     };
 
@@ -95,6 +107,8 @@ private:
 
     glm::ivec2 _defaultButtonSize {0};
     glm::ivec2 _enlargedButtonSize {0};
+    glm::ivec2 _defaultModelSize {0};
+    glm::ivec2 _enlargedModelSize {0};
     std::vector<ClassButton> _classButtons;
 
     void onGUILoaded() override;

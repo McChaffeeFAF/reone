@@ -30,6 +30,7 @@ namespace reone {
 namespace resource {
 
 class TwoDAs;
+class ITwoDAs;
 class TwoDA;
 
 } // namespace resource
@@ -122,7 +123,7 @@ int rangedAttackAnimation(int attackType, CreatureWieldType wield, bool creature
 
 class Projectiles : public IProjectiles {
 public:
-    Projectiles(resource::TwoDAs &twoDas) :
+    Projectiles(resource::ITwoDAs &twoDas) :
         _twoDas(twoDas) {}
 
     void init();
@@ -152,7 +153,7 @@ private:
         std::optional<ProjectileSpec> spec;
     };
 
-    resource::TwoDAs &_twoDas;
+    resource::ITwoDAs &_twoDas;
 
     std::vector<std::shared_ptr<ActiveProjectile>> _active;
     uint64_t _nextPresentationId {1};

@@ -17,10 +17,15 @@
 
 #pragma once
 
+<<<<<<< HEAD
 #include <algorithm>
 #include <array>
 #include <optional>
 #include <vector>
+=======
+#include <map>
+#include <utility>
+>>>>>>> coop/harness
 
 #include "reone/scene/animproperties.h"
 #include "reone/scene/graph.h"
@@ -28,6 +33,7 @@
 #include "reone/scene/user.h"
 #include "reone/script/types.h"
 #include "reone/system/cast.h"
+#include "reone/system/portablemath.h"
 #include "reone/system/timer.h"
 
 #include "action.h"
@@ -47,6 +53,12 @@ class Gff;
 }
 
 namespace game {
+
+/** Rotation about +Z, built without the C library's sin/cos so every platform agrees on the bits. */
+inline glm::quat yawQuat(float yaw) {
+    float half = 0.5f * yaw;
+    return glm::quat(portable::cosf(half), 0.0f, 0.0f, portable::sinf(half));
+}
 
 struct ServicesView;
 
@@ -177,7 +189,7 @@ public:
     float getSquareDistanceTo(const Object &other) const;
 
     virtual glm::vec3 getSelectablePosition() const;
-    float getFacing() const { return glm::eulerAngles(_orientation).z; }
+    float getFacing() const { return portable::atan2f(2.0f * _orientation.w * _orientation.z, _orientation.w * _orientation.w - _orientation.z * _orientation.z); }
 
     uint32_t id() const { return _id; }
     virtual std::string getOnSpellCastAt() const { return {}; }
@@ -253,8 +265,22 @@ public:
 
     void setRoom(Room *room);
     void setPosition(const glm::vec3 &position);
+<<<<<<< HEAD
     /** Faces the object at once. */
     virtual void setFacing(float facing);
+=======
+
+    /**
+     * Draw this object where the simulation has it this tick, not blended
+     * from the last one (render interpolation): warps and resets.
+     */
+    void snapPresentation() {
+        if (_sceneNode) {
+            _sceneNode->snapInterpolation();
+        }
+    }
+    void setFacing(float facing);
+>>>>>>> coop/harness
     void setVisible(bool visible);
     void setClientPresent(bool present);
 
@@ -281,8 +307,13 @@ public:
     bool removeItem(const std::shared_ptr<Item> &item, bool &last);
     bool removeItemStack(const std::shared_ptr<Item> &item);
     void moveDropableItemsTo(Object &other);
+<<<<<<< HEAD
     /** Every item moves to other, the last first. */
     void moveAllItemsTo(Object &other);
+=======
+    /** One dropable item, as moveDropableItemsTo moves each. False when it is not here or not dropable. */
+    bool moveDropableItemTo(uint32_t itemId, Object &other);
+>>>>>>> coop/harness
 
     std::shared_ptr<Item> getFirstItem();
     std::shared_ptr<Item> getNextItem();
@@ -328,6 +359,7 @@ public:
 
     const std::deque<EffectInstance> &effects() const { return _effects; }
     /**
+<<<<<<< HEAD
      * Presents a visual shown once on the object for \p seconds. The visual
      * is not one of the object's effects: it runs and ends on its own.
      */
@@ -338,6 +370,21 @@ public:
     EffectInstance *findEffectInstance(const Effect &effect);
     /** The applied effect record of \p applicationOrder, if it is still applied. */
     std::optional<std::reference_wrapper<EffectInstance>> findEffectApplication(uint64_t applicationOrder);
+=======
+     * The applied effects with every link opened up: each linked child is
+     * seen as an applied effect of its own (the link's id, duration and
+     * creator, the child's type and parameters). Modifier queries read this,
+     * so a linked ability or attack increase counts like a plain one.
+     */
+    std::vector<const EffectInstance *> flatEffects() const;
+    /** Find the canonical applied record for an exact executable payload. */
+    EffectInstance *findEffectInstance(const Effect &effect);
+    /**
+     * The flattened instance of a linked child (see flatEffects), whose
+     * parameters (a resistance's remaining limit) may be worn down.
+     */
+    EffectInstance *findLinkedChildInstance(EffectId linkId, const Effect &child);
+>>>>>>> coop/harness
     std::vector<EffectInstance> saveEffectSnapshot() const;
     bool hasEffect(EffectType type) const;
     /** An applied effect came from the spell; never for spell -1. */
@@ -406,6 +453,7 @@ public:
     /** Cancels and removes every queued action of \p type. */
     void removeActionsOfType(ActionType type);
 
+<<<<<<< HEAD
     /** Drops the queued action groups whose last command scripts can name attacks or casts. */
     void discardHostileActionGroups();
     /**
@@ -438,18 +486,60 @@ public:
      */
     int currentScriptAction() const;
     /** Posts action as a module timed event that runs as this object when due. */
+=======
+    /**
+     * While alive, the object's executing action no longer counts as the
+     * caller of ClearAllActions: a script the action did not run itself (a
+     * trigger's OnEnter fired by the action's own step) clears it too.
+     */
+    class ForeignScriptScope {
+    public:
+        explicit ForeignScriptScope(Object &object) :
+            _object(object), _saved(std::exchange(object._executingAction, std::weak_ptr<Action>())) {}
+        ~ForeignScriptScope() { _object._executingAction = _saved; }
+        ForeignScriptScope(const ForeignScriptScope &) = delete;
+        ForeignScriptScope &operator=(const ForeignScriptScope &) = delete;
+
+    private:
+        Object &_object;
+        std::weak_ptr<Action> _saved;
+    };
+
+    void addAction(std::shared_ptr<Action> action);
+    /**
+     * A script is driving this object: an action a script queued (a move, a
+     * jump, a door, an animation, a conversation, a wait) is still to run.
+     * Fights, follows and walks queued by scripts do not count.
+     */
+    bool hasScriptSequence() const;
+    /** hasScriptSequence, or a script's action ran on this object at or after the tick. */
+    bool scriptDrivenSince(uint64_t tick) const;
+    static bool isScriptSequenceType(ActionType type);
+    void addActionOnTop(std::shared_ptr<Action> action);
+    /** Keymap ClearOneAction: drop the newest queued user action. True if one went. */
+    bool cancelLastQueuedAction();
+    /** Drop queued random walks: any new command replaces them. */
+    void removeRandomWalks(const Action &incoming);
+>>>>>>> coop/harness
     void delayAction(std::shared_ptr<Action> action, float seconds);
 
     bool hasUserActionsPending(const Action *excluded = nullptr) const;
 
     std::shared_ptr<Action> getCurrentAction() const;
 
+<<<<<<< HEAD
     const OrdinaryActionQueue &actions() const { return _actions; }
     std::vector<SavedActionRecord> saveActionSnapshot() const;
     /** Puts a node back at the head of the queue, in a new group. */
     void requeueActionNode(const OrdinaryActionQueue::Node &node);
     /** Moves a queued node behind every other queued node. */
     void moveActionNodeToBack(const OrdinaryActionQueue::Node &node);
+=======
+    const std::deque<std::shared_ptr<Action>> &actions() const { return _actions; }
+    // dropUnsaveable: leave out a live action with no save form instead of
+    // throwing (a module transition leaving an NPC mid-cast).
+    std::vector<SavedActionRecord> saveActionSnapshot(bool dropUnsaveable = false) const;
+>>>>>>> coop/harness
 
     /**
      * Drop live execution and object bindings after their Area was captured.
@@ -464,6 +554,16 @@ public:
     // Combat
 
     uint32_t getLastHostileActor() const;
+    /**
+     * GetEnteringObject / GetExitingObject: who last came into (or was let in at) and who last
+     * left this object, kept on it, so a script it runs later (DelayCommand, ExecuteScript) still
+     * reads them. Set where the module, areas, triggers, encounters, doors and placeables run
+     * their enter, exit, click and fail-to-open scripts.
+     */
+    uint32_t lastEnteredId() const { return _lastEnteredId; }
+    uint32_t lastLeftId() const { return _lastLeftId; }
+    void setLastEntered(uint32_t id) { _lastEnteredId = id; }
+    void setLastLeft(uint32_t id) { _lastLeftId = id; }
 
     /**
      * Record \p actor as the last hostile actor. Unless \p force is set, a
@@ -508,6 +608,24 @@ public:
     int getLastSpellHarmful() const { return _lastSpellHarmful; }
 
     // END Combat
+
+    // Script-visible state
+    //
+    // Last lock and unlock (GetLastLocked / GetLastUnlocked): who locked or
+    // unlocked this object, kept after the OnLock / OnUnlock script has run.
+    uint32_t lastLockedBy() const { return _lastLockedBy; }
+    uint32_t lastUnlockedBy() const { return _lastUnlockedBy; }
+    void noteLockChange(bool locked, uint32_t actor) { (locked ? _lastLockedBy : _lastUnlockedBy) = actor; }
+
+    // Named integer settings scripts store on an object (SetHealTarget and the
+    // like). Kept for the Get routines that read them back; not saved.
+    int scriptSetting(const std::string &key, int fallback = 0) const {
+        auto found = _scriptSettings.find(key);
+        return found != _scriptSettings.end() ? found->second : fallback;
+    }
+    void setScriptSetting(const std::string &key, int value) { _scriptSettings[key] = value; }
+
+    // END Script-visible state
 
     // Local variables
 
@@ -622,7 +740,9 @@ public:
     // END Listening
 
 protected:
+    void markScriptAction(Action &action) const;
     friend class Game;
+    friend class CoopReplication;
     friend class ModuleSnapshotBuilder;
     friend class TestGameModule;
 
@@ -678,9 +798,16 @@ protected:
     bool _plot {false};
     bool _commandable {true};
     bool _interruptable {false};
+<<<<<<< HEAD
     int _hitPoints {0};
     int _maxHitPoints {0};
     int _currentHitPoints {0};
+=======
+    uint64_t _scriptActionTick {0}; // runtime: the last tick a script's sequence action ran (0: never)
+    int16_t _hitPoints {0};
+    int16_t _maxHitPoints {0};
+    int16_t _currentHitPoints {0};
+>>>>>>> coop/harness
     glm::vec3 _position {0.0f};
     glm::quat _orientation {1.0f, 0.0f, 0.0f, 0.0f};
     std::vector<std::shared_ptr<Item>> _items; // FIXME: deserialize
@@ -714,6 +841,7 @@ protected:
     Area *_spatialArea {nullptr};
     Room *_room {nullptr};
     std::deque<EffectInstance> _effects;
+<<<<<<< HEAD
     /** A visual shown once on the object, and how long it has left to present. */
     struct ShownVisual {
         EffectInstance visual;
@@ -726,6 +854,9 @@ protected:
     /** The immunity to each damage type, by the type's bit. */
     std::array<int, 15> _damageImmunity {};
     std::vector<uint64_t> _removingEffectApplications;
+=======
+    mutable std::map<EffectId, std::vector<EffectInstance>> _linkChildInstances;
+>>>>>>> coop/harness
     bool _open {false};
     bool _stunt {false};
     /** Stunt mode was entered for a world-space animation and ends with it. */
@@ -765,11 +896,19 @@ protected:
 
     RuntimeObjectRef<Object> _lastHostileActor;
     RuntimeObjectRef<Object> _lastDamager;
+<<<<<<< HEAD
     uint32_t _lastKillerId {script::kObjectInvalid};
     std::array<int, 15> _lastDamageAmounts;
     uint32_t _lastSpellCaster {script::kObjectInvalid};
     int _lastSpell {-1};
     int _lastSpellHarmful {0};
+=======
+    uint32_t _lastLockedBy {script::kObjectInvalid};
+    uint32_t _lastEnteredId {script::kObjectInvalid};
+    uint32_t _lastLeftId {script::kObjectInvalid};
+    uint32_t _lastUnlockedBy {script::kObjectInvalid};
+    std::map<std::string, int> _scriptSettings;
+>>>>>>> coop/harness
     std::optional<uint32_t> _savedLastDamagerId;
 
     // Local variables
@@ -820,11 +959,15 @@ protected:
     /** The orientation the scene node shows. */
     virtual glm::quat presentedOrientation() const { return _orientation; }
     virtual bool canExecuteActions() const { return true; }
+<<<<<<< HEAD
     /**
      * Whether the object takes up its queued actions this frame, each then
      * running or failing by its own rule; by default, while it can act.
      */
     virtual bool takesUpActions() const { return canExecuteActions(); }
+=======
+    bool currentActionKeepsConversationTime() const;
+>>>>>>> coop/harness
 
     void deserializeOwnedItems(
         const resource::Gff &gff,

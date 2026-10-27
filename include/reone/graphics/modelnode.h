@@ -42,6 +42,8 @@ public:
 
     struct UVAnimation {
         glm::vec2 dir {0.0f};
+        float jitter {0.0f};      /**< size of the box each vertex UV wanders in */
+        float jitterSpeed {0.0f}; /**< how fast it wanders, 0 = not at all */
     };
 
     struct Danglymesh {
@@ -96,7 +98,11 @@ public:
         std::shared_ptr<Danglymesh> danglymesh;
         std::shared_ptr<AABBTree> aabbTree;
         bool saber {false};
+<<<<<<< HEAD
         bool beaming {false};
+=======
+        bool beaming {false}; /**< drawn as a projected beam (upstream #356) */
+>>>>>>> coop/harness
 
         // END Specialization
     };
@@ -146,16 +152,47 @@ public:
             Lighten
         };
 
+        enum class SpawnType {
+            Normal = 0,
+            Trail = 1
+        };
+
         UpdateMode updateMode {UpdateMode::Invalid};
         RenderMode renderMode {RenderMode::Invalid};
         BlendMode blendMode {BlendMode::Invalid};
+        SpawnType spawnType {SpawnType::Normal};
         std::string textureName;
+        std::string chunkName;
+        std::string depthTexture;
         glm::ivec2 gridSize {0};
-        int renderOrder {0};
+        float deadSpace {0.0f};
+        float blastRadius {0.0f};
+        float blastLength {0.0f};
+        int branchCount {0};
+        float controlPointSmoothing {0.0f};
+        int renderOrder {0};   /**< uint16 in the file; higher draws later */
+        int frameBlending {0}; /**< uint8 in the file */
         bool twosided {false};
         bool loop {false};
-        bool p2p {false};
-        bool p2pBezier {false};
+
+        // Flags word (public MDL layout)
+
+        uint32_t flags {0};
+        bool p2p {false};            /**< 0x1: particles travel to the emitter's first dummy child */
+        bool p2pSel {false};         /**< 0x2: with p2p, follow a curve instead of being pulled */
+        bool affectedByWind {false}; /**< 0x4 */
+        bool tinted {false};         /**< 0x8: stored; no runtime effect (see spec v_vfx_emitters) */
+        bool bounce {false};         /**< 0x10 */
+        bool random {false};         /**< 0x20: random start frame */
+        bool inherit {false};        /**< 0x40: particles move and turn with the emitter */
+        bool inheritVelocity {false}; /**< 0x80: particles add the emitter's velocity at birth */
+        bool inheritLocal {false};   /**< 0x100: particles follow the owner model's movement */
+        bool splat {false};          /**< 0x200: bouncing particles stick flat to the ground */
+        bool inheritParticle {false}; /**< 0x400: particles follow the emitter node's movement */
+        bool depthTextureFlag {false}; /**< 0x800: stored only */
+        bool flag13 {false};         /**< 0x1000: second random mode; stored only */
+
+        // END Flags word
     };
 
     struct Reference {

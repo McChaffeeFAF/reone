@@ -19,6 +19,8 @@
 
 #include "../effect.h"
 
+#include "visual.h"
+
 namespace reone {
 
 namespace game {
@@ -29,7 +31,26 @@ public:
         CopyableEffect(EffectType::ForceFizzle) {
     }
 
+<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
+=======
+    static constexpr int kVisual = 4036; // VFX_COM_JEDI_FORCE_FIZZLE
+
+    /** The visual it shows (visualeffects.2da row), set by the routine. */
+    void setVisual(std::shared_ptr<VisualEffect> visual) { _visual = std::move(visual); }
+
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
+    void retireAreaRuntime(
+        const std::set<const Object *> &retainedObjects) override {
+        if (_visual) {
+            _visual->retireAreaRuntime(retainedObjects);
+        }
+    }
+
+private:
+    std::shared_ptr<VisualEffect> _visual;
+>>>>>>> coop/harness
 };
 
 } // namespace game

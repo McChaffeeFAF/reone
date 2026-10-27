@@ -427,7 +427,7 @@ TEST(EmitterPrewarm, zero_fps_keeps_the_authored_start_frame) {
 }
 
 TEST(EmitterPrewarm, random_birthrate_changes_the_authored_fountain_population) {
-    setRandomSeed(0x4b324d4du);
+    setCosmeticRandomSeed(0x4b324d4du);
     PrewarmScene scene;
     auto model = newEmitterModel(
         "random_birthrate",

@@ -222,8 +222,12 @@ public:
     static DamagePacket restoreContinuation(const resource::Gff &record);
     /** The damage left after mitigation; the packet must be resolved. */
     int resolvedDamage() const;
+<<<<<<< HEAD
     /** How the packet was resolved; the packet must be resolved. */
     const DamageResolution &resolution() const;
+=======
+    int damageFlags() const { return _damageFlags; }
+>>>>>>> coop/harness
     bool empty() const { return _components.empty(); }
     bool isResolved() const { return _resolution.has_value(); }
 

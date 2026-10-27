@@ -102,23 +102,57 @@ public:
     virtual ~ISceneGraph() = default;
 
     virtual void update(float dt) = 0;
+
+    /**
+     * The two halves of update(). updateModelRoots advances model animation
+     * (and every node parented to a model: attachments, emitters). It is
+     * the half gameplay depends on - creatures and doors wait for animations
+     * to finish - so the game runs it once per fixed simulation tick.
+     * updatePresentation does the rest (grass, sounds, culling, lighting,
+     * render lists) and runs once per rendered frame. update() is both.
+     */
+    virtual void updateModelRoots(float dt) = 0;
+    virtual void updatePresentation(float dt) = 0;
     virtual graphics::Texture &render(const glm::ivec2 &dim) = 0;
+
+    /** The opaque depth of the last render() as a texture, when the pipeline keeps one. */
+    virtual graphics::Texture *sceneDepth() { return nullptr; }
+
+    /**
+     * Reflections: render the six probe faces from `position` (at size
+     * `dim`) into the pipeline's probe, then restore the active camera.
+     * Rendering only.
+     */
+    virtual void captureReflectionProbe(const glm::vec3 &position, const glm::ivec2 &dim) {}
 
     virtual void clear() = 0;
 
+<<<<<<< HEAD
+=======
+    // Frame effects (upstream #356): presentation only.
+
+>>>>>>> coop/harness
     /** Turns on or off the speed blur, which blends each frame with earlier ones. */
     virtual void setSpeedBlur(bool enabled) = 0;
     /** Sets the weight of the earlier frames in the speed blur. */
     virtual void setSpeedBlurRatio(float ratio) = 0;
     /** Whether the speed blur is on. */
     virtual bool isSpeedBlurEnabled() const = 0;
+<<<<<<< HEAD
     /** The video effect laid over the rendered frame, if any. */
+=======
+    /** The power's video effect laid over the rendered frame (Force Sight, distortions), if any. */
+>>>>>>> coop/harness
     virtual void setVideoEffect(std::optional<VideoEffect> effect) = 0;
     /** Whether the video effect turns the scene to Force Sight. */
     virtual bool isForceSightEnabled() const = 0;
     /** The Force Sight glow's pulse, between 0.5 and 1. */
     virtual float forceSightPulse() const = 0;
 
+<<<<<<< HEAD
+=======
+    virtual bool testElevation(const glm::vec3 &position, Collision &outCollision) const = 0;
+>>>>>>> coop/harness
     virtual bool testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest, Collision &outCollision) const = 0;
     virtual bool testWalk(const glm::vec3 &origin, const glm::vec3 &dest, const IUser *excludeUser, Collision &outCollision) const = 0;
     /**
@@ -153,13 +187,21 @@ public:
     virtual bool testRoomWalk(const glm::vec3 &origin, const glm::vec3 &dest, float radius, float height,
                               std::optional<int> maxRooms, std::vector<float> &outCrossings, Collision &outCollision) const = 0;
 
-    virtual ModelSceneNode *pickModelAt(int x, int y, IUser *except = nullptr) const = 0;
+    /** maxDistance: metres from the camera; 0 keeps the default range. */
+    virtual ModelSceneNode *pickModelAt(int x, int y, IUser *except = nullptr, float maxDistance = 0.0f) const = 0;
     virtual std::optional<std::reference_wrapper<ModelSceneNode>> pickModelRay(const glm::vec3 &origin, const glm::vec3 &dir) const = 0;
 
     virtual const std::string &name() const = 0;
     virtual std::optional<std::reference_wrapper<CameraSceneNode>> camera() = 0;
 
     virtual void setAmbientLightColor(glm::vec3 color) = 0;
+
+    /**
+     * Area wind power for wind-affected emitters: 0 none, 1 weak, 2 strong
+     * (ARE WindPower). Presentation only.
+     */
+    virtual void setWindPower(float power) { _windPower = power; }
+    virtual float windPower() const { return _windPower; }
     virtual bool hasShadowLight() const = 0;
     virtual bool isShadowLightDirectional() const = 0;
 
@@ -207,6 +249,13 @@ public:
 
     // Factory methods
 
+    /**
+     * Resource services that nodes created from now on resolve their textures
+     * through; null restores the graph's own. A GUI stage showing models from
+     * a second install (the K2 main-menu lineup) scopes its K2 nodes with it.
+     */
+    virtual void setNodeResources(resource::ResourceServices *resourceSvc) {}
+
     virtual std::shared_ptr<CameraSceneNode> newCamera() = 0;
     virtual std::shared_ptr<ModelSceneNode> newModel(graphics::Model &model, ModelUsage usage) = 0;
     virtual std::shared_ptr<WalkmeshSceneNode> newWalkmesh(graphics::Walkmesh &walkmesh) = 0;
@@ -221,7 +270,13 @@ public:
     virtual std::shared_ptr<GrassClusterSceneNode> newGrassCluster(GrassSceneNode &grass) = 0;
 
     // END Factory methods
+
+protected:
+    float _windPower {0.0f};
 };
+
+/** Order transparent meshes for drawing: ascending MDL transparency hint, stable. */
+void sortByTransparencyHint(std::vector<MeshSceneNode *> &meshes);
 
 class SceneGraph : public ISceneGraph, boost::noncopyable {
 public:
@@ -241,11 +296,23 @@ public:
     }
 
     void update(float dt) override;
+
+    /**
+     * Choose the few lights that light each dynamic model (see
+     * objectlights.h). Runs every frame from update; public for tests.
+     * Presentation only: reads light and model state, draws no random numbers.
+     */
+    void updateObjectLighting(float dt);
+    void updateModelRoots(float dt) override;
+    void updatePresentation(float dt) override;
     graphics::Texture &render(const glm::ivec2 &dim) override;
+    graphics::Texture *sceneDepth() override { return _renderPipeline ? _renderPipeline->sceneDepth() : nullptr; }
+    void captureReflectionProbe(const glm::vec3 &position, const glm::ivec2 &dim) override;
 
     void renderShadows(IRenderPass &pass);
     void renderOpaque(IRenderPass &pass);
     void renderTransparent(IRenderPass &pass);
+    void renderGlow(IRenderPass &pass);
     void renderLensFlares(IRenderPass &pass);
 
     const std::string &name() const override {
@@ -348,7 +415,7 @@ public:
     bool testRoomWalk(const glm::vec3 &origin, const glm::vec3 &dest, float radius, float height,
                       std::optional<int> maxRooms, std::vector<float> &outCrossings, Collision &outCollision) const override;
 
-    ModelSceneNode *pickModelAt(int x, int y, IUser *except = nullptr) const override;
+    ModelSceneNode *pickModelAt(int x, int y, IUser *except = nullptr, float maxDistance = 0.0f) const override;
     std::optional<std::reference_wrapper<ModelSceneNode>> pickModelRay(const glm::vec3 &origin, const glm::vec3 &dir) const override;
 
     void setWalkableSurfaces(std::set<uint32_t> surfaces) override;
@@ -362,6 +429,7 @@ public:
     // Factory methods
 
     std::shared_ptr<CameraSceneNode> newCamera() override;
+    void setNodeResources(resource::ResourceServices *resourceSvc) override { _nodeResourceSvc = resourceSvc; }
     std::shared_ptr<ModelSceneNode> newModel(graphics::Model &model, ModelUsage usage) override;
     std::shared_ptr<WalkmeshSceneNode> newWalkmesh(graphics::Walkmesh &walkmesh) override;
     std::shared_ptr<TriggerSceneNode> newTrigger(std::vector<glm::vec3> geometry) override;
@@ -386,10 +454,20 @@ private:
     graphics::GraphicsServices &_graphicsSvc;
     audio::AudioServices &_audioSvc;
     resource::ResourceServices &_resourceSvc;
+    resource::ResourceServices *_nodeResourceSvc {nullptr};
 
     std::unique_ptr<IRenderPipeline> _renderPipeline;
     FrameEffects _frameEffects;
     float _forceSightPhase {0.0f}; /**< seconds into the current Force Sight pulse */
+<<<<<<< HEAD
+=======
+    /** The options the pipeline's render targets were made for (renderPipelineKey). */
+    std::string _renderPipelineKey;
+    std::shared_ptr<CameraSceneNode> _probeCamera;
+    /** The last presentation step (seconds), for eye adaptation. */
+    float _presentationTime {0.0f};
+    float _trailFrameTime {0.0f};
+>>>>>>> coop/harness
 
     bool _updateRoots {true};
 
@@ -420,7 +498,12 @@ private:
 
     std::vector<MeshSceneNode *> _opaqueMeshes;
     std::vector<MeshSceneNode *> _transparentMeshes;
+<<<<<<< HEAD
     std::vector<MeshSceneNode *> _shellMeshes;
+=======
+    std::vector<MeshSceneNode *> _glowMeshes;
+    std::vector<MeshSceneNode *> _overlayMeshes; /**< meshes under a programmed body overlay */
+>>>>>>> coop/harness
     std::vector<MeshSceneNode *> _shadowMeshes;
     std::vector<LightSceneNode *> _lights;
     std::vector<EmitterSceneNode *> _emitters;
@@ -435,6 +518,9 @@ private:
     glm::vec3 _ambientLightColor {0.5f};
 
     std::vector<LightSceneNode *> _activeLights;
+
+    /** Removed models whose lights are still fading out (about 80 ms). */
+    std::vector<std::shared_ptr<ModelSceneNode>> _fadingModels;
 
     // END Lighting
 
@@ -487,7 +573,8 @@ private:
 
     template <class T, class... Params>
     std::shared_ptr<T> newSceneNode(Params... params) {
-        auto node = std::make_shared<T>(params..., *this, _graphicsSvc, _audioSvc, _resourceSvc);
+        auto node = std::make_shared<T>(params..., *this, _graphicsSvc, _audioSvc,
+                                        _nodeResourceSvc ? *_nodeResourceSvc : _resourceSvc);
         _nodes.insert(node);
         return node;
     }

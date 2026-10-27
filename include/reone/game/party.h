@@ -17,6 +17,13 @@
 
 #pragma once
 
+<<<<<<< HEAD
+=======
+#include "reone/game/d20/itemattributes.h"
+#include "reone/game/galaxymapstate.h"
+#include "reone/input/event.h"
+
+>>>>>>> coop/harness
 #include <array>
 #include <functional>
 #include <map>
@@ -54,8 +61,13 @@ enum class XPSource {
     Combat,
     Stealth,
     Console,
+<<<<<<< HEAD
     Skill, /**< disarming and recovering mines */
     Script /**< a script award naming a creature outside the party, or a class gained */
+=======
+    // Disarming or recovering a trap (engine-computed, no feedback line).
+    Skill
+>>>>>>> coop/harness
 };
 
 enum class RosterKind {
@@ -202,8 +214,22 @@ public:
      */
     bool selectNextStandingMember();
 
+    /**
+     * The player's own leader switch (Tab, a HUD portrait). In co-op, the host
+     * can't take a creature another player controls, and a client only ever
+     * leads its own creature, so these do nothing there. Scripts and
+     * conversations keep using setPartyLeader.
+     */
+    bool canPlayerLead(const Creature &creature) const;
+    void playerSwitchLeader();
+    void playerSetLeaderByIndex(int index);
+
     bool isEmpty() const;
     bool isSoloMode() const { return _solo; }
+
+    /** PARTY_AISTYLE_*: 0 aggressive (default), 1 defensive, 2 passive. Not saved yet. */
+    int aiStyle() const { return _aiStyle; }
+    void setAIStyle(int style) { _aiStyle = style; }
 
     int getSize() const;
     std::shared_ptr<Creature> getLeader() const;
@@ -221,8 +247,22 @@ public:
 
     std::shared_ptr<Creature> player() const { return _player; }
     std::shared_ptr<Creature> actualPlayer() const { return _actualPlayer ? _actualPlayer : _player; }
+<<<<<<< HEAD
     /** The player character's name as saves record it. */
     std::string playerCharacterName() const;
+=======
+
+    /**
+     * The holder of the shared party inventory (the actual player) for a
+     * party member other than it; nullptr for the holder itself and for a
+     * creature outside the party. K1 has one party inventory: a companion
+     * the player controls uses the party's medpacs and grenades.
+     */
+    std::shared_ptr<Creature> sharedItemHolder(const Creature &member) const;
+
+    /** The item spells of a kind a creature can use: its own, and the shared inventory's for a party member. */
+    ItemAttributes::ItemSpells usableItemSpells(const Creature &member, ItemAttributes::Kind kind) const;
+>>>>>>> coop/harness
     const std::vector<Member> &members() const { return _members; }
     /** The leader's slot remembers the current target; the pass writes it every frame. */
     void setLeaderLastTarget(RuntimeObjectRef<Object> target) {
@@ -270,6 +310,27 @@ public:
     }
     void setInfluence(int npc, int value) { _persistedState.influence.at(static_cast<size_t>(npc)) = value; }
 
+    /** K2 companion influence, 0-100 (GetInfluence); 0 for an unset or unknown companion. */
+    int influence(int npc) const {
+        return npc >= 0 && npc < static_cast<int>(kMaxNpcCount) ? std::max(0, _persistedState.influence[npc]) : 0;
+    }
+    void setInfluence(int npc, int value) {
+        if (npc >= 0 && npc < static_cast<int>(kMaxNpcCount)) {
+            _persistedState.influence[npc] = std::clamp(value, 0, 100);
+        }
+    }
+    void setMapDisabled(bool disabled) { _persistedState.mapDisabled = disabled; }
+
+    /** PT_ITEM_COMPONEN / PT_ITEM_CHEMICAL: the K2 crafting materials (the K2
+        systems merge's workbench, eval/spec/k2_merge.md). */
+    void setCraftingMaterials(uint32_t components, uint32_t chemicals) {
+        _persistedState.itemComponent = components;
+        _persistedState.itemChemical = chemicals;
+    }
+
+    /** PT_DISABLEREGEN (K2 DisableHealthRegen): natural health regeneration off. */
+    void setRegenerationDisabled(bool disabled) { _persistedState.regenerationDisabled = disabled; }
+
     /** Roster index of the actor standing in for the PC, or kNpcPlayer. */
     int controlledNpc() const { return _persistedState.controlledNpc; }
 
@@ -288,6 +349,7 @@ public:
     /** Persisted party-table fields replace all bindings. */
     void loadPersistedState(PersistedState state);
 
+<<<<<<< HEAD
     /**
      * Hand the lead to a member. For kNpcPlayer a downed player character is
      * stood up first and made raiseable, even when it already leads.
@@ -305,6 +367,10 @@ public:
      * Hand the lead to the member at an index: the members ahead of it move
      * to the back in their order.
      */
+=======
+    /** Hand the lead to a member. False when no member has that slot. */
+    bool setPartyLeader(int npc);
+>>>>>>> coop/harness
     void setPartyLeaderByIndex(int index);
     void setPlayer(const std::shared_ptr<Creature> &player);
     void setActualPlayer(const std::shared_ptr<Creature> &player) { _actualPlayer = player; }
@@ -383,6 +449,16 @@ public:
     bool addAvailableRosterRecord(
         const RosterIdentity &identity,
         const std::string &blueprint);
+
+    /**
+     * A new persistent record replaced the slot's character: drop the runtime
+     * creature still bound to the slot (unless it is in the party or is the
+     * player), so the next spawn materializes the new record. The dropped
+     * creature is destroyed unless it stands in the current area.
+     */
+    void retireStaleRosterBinding(
+        const RosterIdentity &identity,
+        const Creature *keep = nullptr);
 
     bool addAvailableMember(int npc, const std::string &blueprint);
     /**
@@ -541,6 +617,7 @@ public:
     int xp() const { return _xp; }
 
     /**
+<<<<<<< HEAD
      * Record an award in the pool and pay it, with the TSL companion bonus,
      * to the travelling companions and the creature under the player's
      * control; feedback and the Status Summary follow the award source.
@@ -549,6 +626,30 @@ public:
     /** The TSL mentor's bonus on an award, paid to the recipients but not recorded in the pool. */
     int companionXPBonus(int amount) const;
     /** Set the pool; current members take it as their experience. */
+=======
+     * ChangeItemCost (K2 behaviour, c11_data.md): the price multiplier of
+     * every item of one baseitems.2da row, 1.0 until a script sets it. It
+     * replaces the old value. Saved as PT_COST_MULT_LIST.
+     */
+    float itemCostMultiplier(int baseItem) const;
+
+    /**
+     * The companion who led the party into a conversation the PC took over
+     * (PartyInteract 0), handed control back when it ends; 0 for none.
+     * CancelPostDialogCharacterSwitch clears it (K2 behaviour, c11_data.md).
+     */
+    uint32_t postDialogSwitchBack() const { return _postDialogSwitchBack; }
+    void setPostDialogSwitchBack(uint32_t creatureId) { _postDialogSwitchBack = creatureId; }
+    void setItemCostMultiplier(int baseItem, float multiplier);
+    const std::vector<float> &itemCostMultipliers() const { return _itemCostMultipliers; }
+    void setItemCostMultipliers(std::vector<float> multipliers) { _itemCostMultipliers = std::move(multipliers); }
+
+    /**
+     * Add to the shared pool and apply feedback appropriate to the award
+     * source. Returns the XP actually given (after Mod_XPScale).
+     */
+    int awardXP(int amount, XPSource source);
+>>>>>>> coop/harness
     void setXP(int xp);
     /**
      * A roster companion brought into the world is paid up to its joining
@@ -678,8 +779,11 @@ private:
     std::map<int, std::shared_ptr<Creature>> _npcBindings;
     std::vector<Member> _members;
     bool _solo {false};
+    int _aiStyle {0};
     int _gold {0};
     int _xp {0};
+    std::vector<float> _itemCostMultipliers;
+    uint32_t _postDialogSwitchBack {0};
     GalaxyMapState _galaxyMap;
     bool _pazaakDataValid {false};
     size_t _pazaakCardCount {kK1PazaakCardCount};

@@ -37,7 +37,20 @@ public:
         setSaveFacingInteger(5, damageType);
     }
 
+<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
+=======
+    bool onApply(Object &object, const EffectInstance &instance) override;
+
+    int bonus() const { return _value; }
+    ACBonus modifierType() const { return _modifyType; }
+    int damageType() const { return _damageType; }
+
+private:
+    int _value;
+    ACBonus _modifyType;
+    int _damageType;
+>>>>>>> coop/harness
 };
 
 } // namespace game

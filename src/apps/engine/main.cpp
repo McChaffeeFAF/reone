@@ -28,6 +28,11 @@
 #include "engine.h"
 #include "optionsparser.h"
 
+#include <filesystem>
+
+#include "reone/graphics/surfacedetail.h"
+#include "reone/resource/savesroot.h"
+
 using namespace reone;
 using namespace reone::graphics;
 
@@ -40,13 +45,39 @@ int main(int argc, char **argv) {
 #endif
     markMainThread();
 
+    // Saves live beside the executable, never in the game install.
+    std::filesystem::path exe;
+    {
+#ifdef _WIN32
+        wchar_t buffer[MAX_PATH];
+        DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
+        if (length > 0 && length < MAX_PATH) {
+            exe = std::filesystem::path(std::wstring(buffer, length));
+        }
+#endif
+        if (exe.empty() && argc > 0) {
+            std::error_code ec;
+            exe = std::filesystem::absolute(argv[0], ec);
+        }
+        if (!exe.empty()) {
+            resource::savesRootOverride() = exe.parent_path() / "saves";
+        }
+    }
+
     std::unique_ptr<Options> options;
     OptionsParser optionsParser {argc, argv};
     try {
         options = optionsParser.parse();
+    } catch (const HelpRequested &) {
+        return 0;
     } catch (const std::exception &ex) {
         std::cerr << "Error parsing options: " << ex.what() << std::endl;
         return 1;
+    }
+    options->executablePath = exe;
+    if (options->graphics.normalMapFolder.empty()) {
+        // Generated surface maps live beside the executable, never in the game install.
+        options->graphics.normalMapFolder = graphics::surfacedetail::defaultFolder(exe).string();
     }
     try {
         Logger::instance.init(options->logging.severity, options->logging.channels, kLogFilename);

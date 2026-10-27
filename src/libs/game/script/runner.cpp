@@ -19,6 +19,7 @@
 
 #include "reone/game/script/savedsituation.h"
 #include "reone/game/game.h"
+#include "reone/resource/k2merge.h"
 #include "reone/resource/provider/scripts.h"
 #include "reone/script/executioncontext.h"
 #include "reone/script/routines.h"
@@ -31,13 +32,27 @@ namespace reone {
 
 namespace game {
 
+IRoutines *ScriptRunner::routinesFor(const ScriptProgram &program) {
+    if (resource::isK2ScriptName(program.name())) {
+        return _k2Routines;
+    }
+    return &_routines;
+}
+
 int ScriptRunner::run(const std::string &resRef, const std::vector<Argument> &args) {
+    if (_suppressed) {
+        return -1;
+    }
     auto program = _scripts.get(resRef);
     if (!program)
         return -1;
+    auto *routines = routinesFor(*program);
+    if (!routines) {
+        return -1;
+    }
 
     auto ctx = std::make_unique<ExecutionContext>();
-    ctx->routines = &_routines;
+    ctx->routines = routines;
     ctx->args = args;
 
     return VirtualMachine(program, std::move(ctx)).run();
@@ -55,7 +70,7 @@ int ScriptRunner::run(
     const SavedScriptContinuation &continuation,
     const Game &game,
     const std::vector<Argument> &args) {
-    if (!game.hasPlayableRuntimeSession() || !continuation.isCurrent(game)) {
+    if (_suppressed || !game.hasPlayableRuntimeSession() || !continuation.isCurrent(game)) {
         return -1;
     }
 
@@ -63,8 +78,12 @@ int ScriptRunner::run(
     // runner works on a copy, so a save may no longer reuse the saved snapshot.
     continuation.markAdvanced();
 
+    auto *routines = continuation._state->program ? routinesFor(*continuation._state->program) : &_routines;
+    if (!routines) {
+        return -1;
+    }
     auto ctx = std::make_unique<ExecutionContext>();
-    ctx->routines = &_routines;
+    ctx->routines = routines;
     ctx->args = args;
     ctx->savedState = std::make_shared<ExecutionState>(*continuation._state);
     return VirtualMachine(continuation._state->program, std::move(ctx)).run();

@@ -75,6 +75,7 @@ public:
     void skipApproach();
 
 private:
+    bool _doorApproach {false};
     SkillType _skill;
     std::shared_ptr<Object> _target;
     int _subSkill;

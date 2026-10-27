@@ -17,6 +17,7 @@
 
 #pragma once
 
+<<<<<<< HEAD
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -26,6 +27,16 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+=======
+#include <chrono>
+#include <deque>
+#include <filesystem>
+#include <iosfwd>
+#include <functional>
+#include <optional>
+
+#include "presentationpointer.h"
+>>>>>>> coop/harness
 
 #include "reone/audio/source.h"
 #include "reone/graphics/cursor.h"
@@ -33,24 +44,33 @@
 #include "reone/input/event.h"
 #include "reone/movie/movie.h"
 #include "reone/script/routines.h"
+#include "reone/system/fixedstep.h"
 #include "reone/system/logutil.h"
 
 #include "action.h"
 #include "areamusicplayer.h"
 #include "combat.h"
+#include "regeneration.h"
+#include "stringtokens.h"
 #include "console.h"
 #include "di/services.h"
 #include "effect.h"
 #include "event.h"
 #include "floatingtext.h"
+#include "visualeffectpresenter.h"
 #include "globalfade.h"
+#include "d20/prestige.h"
 #include "gui/chargen.h"
 #include "gui/computer.h"
 #include "gui/confirmpopup.h"
 #include "gui/container.h"
 #include "gui/conversation.h"
+<<<<<<< HEAD
 #include "gui/credits.h"
 #include "gui/deathdisplay.h"
+=======
+#include "dialoglocks.h"
+>>>>>>> coop/harness
 #include "gui/dialog.h"
 #include "gui/galaxymap.h"
 #include "gui/hud.h"
@@ -61,9 +81,19 @@
 #include "gui/partyselect.h"
 #include "gui/pazaak.h"
 #include "gui/saveload.h"
+#include "gui/credits.h"
+#include "gui/store.h"
+#include "gui/upgrade.h"
+#include "hudpresentation.h"
 #include "journal.h"
+#include "coopchatui.h"
+#include "cameo.h"
+#include "keymap.h"
+#include "padinput.h"
 #include "location.h"
 #include "messagelog.h"
+#include "scripteventqueue.h"
+#include "usersettings.h"
 #include "object/area.h"
 #include "object/areaofeffect.h"
 #include "object/camera/animated.h"
@@ -88,6 +118,8 @@
 #include "saveprovenance.h"
 #include "script/runner.h"
 #include "statussummary.h"
+#include "stealth.h"
+#include "storesession.h"
 #include "swooprace.h"
 #include "talent.h"
 #include "turret.h"
@@ -195,6 +227,38 @@ struct SavedObjectReference;
 struct SerializedScriptSituation;
 class SavedScriptContinuation;
 class ModuleSnapshotBuilder;
+class CoopSession;
+struct CoopLaunch;
+
+/** modulesave.2da autosaveonenter. */
+enum class AutosaveOnEnter {
+    Force,
+    Yes,
+    No,
+    Missing
+};
+
+AutosaveOnEnter parseAutosaveOnEnter(const std::optional<std::string> &cell);
+bool shouldAutosaveOnEnter(AutosaveOnEnter mode, bool autosaveOption, bool intervalElapsed);
+
+/**
+ * modulesave.2da deletesavegrouponenter: the modules whose cached states are
+ * dropped on entering moduleName (every row of the named save group, other
+ * than the module entered). Empty when the row names no group.
+ */
+std::vector<std::string> modulesDeletedOnEnter(const resource::TwoDA &modulesave, const std::string &moduleName);
+
+/**
+ * Load screen image for a module: its loadscreens.2da row's bmpresref, or
+ * load_<module> when the table has no row for it.
+ */
+std::string loadScreenImage(const resource::TwoDA *loadscreens, const std::string &moduleName);
+
+/** loadscreenhints.2da gameplayhint of a row, or -1. */
+int loadScreenHint(const resource::TwoDA &hints, int row);
+
+/** A tutorial string with its key-binding tokens ("<ActionLeft>") replaced by this engine's keys. */
+std::string tutorialKeyText(std::string text);
 
 class Game : boost::noncopyable {
 public:
@@ -215,7 +279,13 @@ public:
         PazaakSetup,
         PazaakBoard,
         Turret,
+<<<<<<< HEAD
         Death
+=======
+        Store,
+        Upgrade,
+        Credits
+>>>>>>> coop/harness
     };
 
     Game(
@@ -232,7 +302,8 @@ public:
         _console(console),
         _party(*this),
         _combat(*this, services),
-        _swoopRace(*this),
+        _regeneration(*this, services),
+        _swoopRace(*this, services),
         _turret(*this, services),
         _journal(services.resource.gffs, services.resource.strings),
         _floatingText(*this, services),
@@ -243,11 +314,109 @@ public:
         _messageLog.setCombatBufferEnabled(gameId == resource::GameID::TSL);
     }
 
+    ~Game();
+
     void init();
 
     bool handle(const input::Event &event);
+
+    /**
+     * One rendered frame. Adds frameTime (scaled by the developer game
+     * speed) to the fixed-step clock, runs every simulation tick that is due,
+     * then advances per-frame presentation: camera, GUI animation, fades,
+     * music, and the scene graph's render preparation.
+     */
     void update(float frameTime);
     void render();
+
+    /**
+     * Simulation ticks run so far. Every tick advances the world by exactly
+     * tickSeconds(), whatever the frame rate.
+     */
+    uint64_t tickCount() const { return _tickCount; }
+    /**
+     * A tick is running and has not reached its conversation step yet: the
+     * world (actions, delayed commands, combat) is being stepped. A dialog
+     * entry that starts now has not had its participants' queued actions run
+     * once, so its end waits for the next tick (eval/spec/cutscene_timing.md).
+     */
+    bool conversationStepPending() const { return _conversationStepPending; }
+
+    /**
+     * Cutscene audit (console `cutsceneaudit on`): presentation-only checks a
+     * harness can grep for in engine.log. A scripted jump during a
+     * conversation is reported when the frame after it shows the mover with
+     * the same shot and no fade (eval/spec/cutscene_timing.md, "Sweep").
+     */
+    bool cutsceneAuditEnabled() const { return _cutsceneAudit.enabled; }
+    /** Some object in the area has an ActionPauseConversation queued. */
+    bool conversationPauseQueued() const;
+    void noteScriptedJump(const Object &actor, const glm::vec3 &from, const glm::vec3 &to);
+    /** A frame the audit wants captured (a visible jump), once. */
+    std::optional<std::string> takeAuditCapture() {
+        auto path = std::move(_cutsceneAudit.pendingCapture);
+        _cutsceneAudit.pendingCapture.reset();
+        return path;
+    }
+    int tickRate() const { return _simClock.tickRate(); }
+    float tickSeconds() const { return _simClock.stepSeconds(); }
+    void setTickRate(int tickRate) { _simClock.setTickRate(tickRate); }
+
+    /**
+     * How far the render frame is between the last tick and the next, in
+     * [0, 1). The seam for interpolating presentation between ticks.
+     */
+    float tickAlpha() const { return _simClock.alpha(); }
+
+    /**
+     * The tick alpha the frame is drawn at (eval/spec/render_interp.md): 1,
+     * the last tick as simulated, when interpolation is off, headless or the
+     * tick gate is closed.
+     */
+    float presentationAlpha() const;
+
+    /**
+     * Co-op session (eval/spec/coop_net.md), or null in single-player. With
+     * no session nothing below changes behaviour. A host session applies
+     * client commands before each tick and sends snapshots after it; a
+     * client session replaces the simulation tick with snapshot playback.
+     */
+    void setCoopSession(std::shared_ptr<CoopSession> session);
+    CoopSession *coop() const { return _coop.get(); }
+    /** Shepard cameos (cameo.h). */
+    CameoDirector &cameos() { return _cameos; }
+    /** The co-op chat line the player types into, for the HUD to draw. */
+    const CoopChatInput &chatInput() const { return _chatInput; }
+
+    /**
+     * Co-op from the menus (eval/spec/coop_online.md): what every session
+     * this engine starts shares (install paths, the join-code service, the
+     * player name, test settings), then Host and Join. Both return false
+     * with error set when the session cannot start; nothing is left open.
+     */
+    void setCoopDefaults(const CoopLaunch &launch);
+    const CoopLaunch &coopDefaults() const;
+    bool startCoopHost(std::string &error, const std::string &mode = std::string());
+    bool startCoopJoin(const std::string &codeOrAddress, std::string &error);
+    /** Leave co-op: the session closes (a client's world goes back to the main menu). */
+    void endCoopSession();
+    /**
+     * The tester's recorder (--coop-record): once a second, one JSON line
+     * with the screen, module, party and co-op state, for bug reports.
+     */
+    void setCoopRecordPath(const std::filesystem::path &path);
+    ServicesView &services() { return _services; }
+
+    /**
+     * Tick gate. While closed, the simulation advances only by ticks granted
+     * with grantTicks; frames keep rendering. Harness drivers close it so the
+     * tick at which each command lands depends on the commands alone, not on
+     * how long a round trip took.
+     */
+    void setTickGate(bool closed);
+    bool isTickGateClosed() const { return _tickGate; }
+    void grantTicks(uint64_t ticks) { _tickAllowance += ticks; }
+    uint64_t tickAllowance() const { return _tickAllowance; }
 
     /**
      * Report, and clear, whether a break in gameplay time has occurred since
@@ -261,6 +430,7 @@ public:
     bool consumeTimingDiscontinuity();
 
     /**
+<<<<<<< HEAD
      * Play a movie, ending any module transition movies.
      *
      * @param streamingMusic whether area music set to play through movies
@@ -290,8 +460,53 @@ public:
     void markNoClickEvent(uint32_t milliseconds);
     /** Whether a click may start a conversation or use a placeable. */
     bool canClick() const;
+=======
+     * Multi-frame console commands (waitidle) install a blocker here. The
+     * scripted-command runner calls pollCommandBlocker once per frame before
+     * running its next command and runs nothing further while it returns
+     * true. A blocker returns true while it still blocks; once it returns
+     * false it is dropped. Without a blocker this returns false.
+     */
+    bool pollCommandBlocker();
+    bool hasCommandBlocker() const { return static_cast<bool>(_commandBlocker); }
+    void setCommandBlocker(std::function<bool()> blocker) { _commandBlocker = std::move(blocker); }
+
+    void playVideo(const std::string &name);
+
+    bool isPaused() const { return _paused; }
+
+    /**
+     * Test harness escape hatch: a click on a transition door takes the exit
+     * from wherever the leader stands, instead of the retail walk to the door.
+     */
+    bool instantDoorTransitions() const { return _instantDoorTransitions; }
+    void setInstantDoorTransitions(bool instant) { _instantDoorTransitions = instant; }
+
+    /** Number of Game::update calls so far, including movie frames. */
+    uint64_t frameCount() const { return _frameCount; }
+
+    /**
+     * One-line compact JSON snapshot of the session for automated drivers:
+     * screen, party, conversation, combat and objects within radius metres of
+     * the party leader. Read-only: it never selects, mutates or draws random
+     * numbers.
+     */
+    std::string dumpStateJson(float radius) const;
+
+    /** One-line compact JSON description of a single object. */
+    std::string dumpObjectJson(const Object &object, bool withLocals) const;
+>>>>>>> coop/harness
     bool isTSL() const { return _gameId == resource::GameID::TSL; }
     resource::GameID gameId() const { return _gameId; }
+
+    /**
+     * The ID the HUD family presents as: the --hud profile, or the running
+     * game's ID by default. A K2 profile in a K1 session needs the K2 GUI set;
+     * without it the HUD stays K1.
+     */
+    resource::GameID hudPresentationId() const;
+    /** The presentation ID, GUI loader and GUI resources for the HUD family. */
+    HudPresentationServices hudPresentation() const;
 
     Camera *getActiveCamera() const;
 
@@ -300,13 +515,23 @@ public:
     Party &party() { return _party; }
     const Party &party() const { return _party; }
     Combat &combat() { return _combat; }
+<<<<<<< HEAD
     const Combat &combat() const { return _combat; }
+=======
+    Regeneration &regeneration() { return _regeneration; }
+>>>>>>> coop/harness
     Journal &journal() { return _journal; }
     MessageLog &messageLog() { return _messageLog; }
     FloatingText &floatingText() { return _floatingText; }
+    VisualEffectPresenter &visualEffectPresenter() { return _visualEffectPresenter; }
     ScriptRunner &scriptRunner() { return *_scriptRunner; }
+<<<<<<< HEAD
     /** The next place in the order in which creatures join their factions. */
     uint32_t nextFactionJoinOrder() { return ++_factionJoinOrder; }
+=======
+    ScriptEventQueue &scriptEvents() { return _scriptEvents; }
+    const ScriptEventQueue &scriptEvents() const { return _scriptEvents; }
+>>>>>>> coop/harness
     Map &map() { return *_map; }
     script::IRoutines &routines() { return *_routines; }
 
@@ -316,6 +541,7 @@ public:
     const std::set<std::string> &saveNames() const { return _saveNames; }
 
     void initLocalServices();
+<<<<<<< HEAD
     std::shared_ptr<Spell> getSpell(SpellType type) const;
     void setSceneSurfaces();
 
@@ -460,34 +686,106 @@ public:
      */
     std::shared_ptr<Object> selectNearestObject(int direction);
     void setKeepStealthInDialog(bool value) { _keepStealthInDialog = value; }
+=======
+    void initK2Routines();
+
+    /**
+     * K2 systems merge (eval/spec/k2_merge.md): the prestige classes a
+     * creature may take at its next level-up; empty unless unlocked.
+     */
+    std::vector<ClassType> prestigeOffersFor(const Creature &creature, bool asPlayerCharacter = false) const;
+
+    /// The facts prestige choices depend on. `asPlayerCharacter` treats the
+    /// creature as the player character (a co-op guest's own character is one).
+    prestige::Facts prestigeFactsFor(const Creature &creature, bool asPlayerCharacter) const;
+    void setSceneSurfaces();
+
+    void setCursorType(resource::CursorType type);
+    void setPaused(bool paused);
+
+    /** NoClicksFor: ignore player clicks for the given world-clock seconds. */
+    void blockClicksFor(float seconds);
+    IConsole &console() { return _console; }
+    bool areClicksBlocked() const { return _worldTimeMilliseconds < _clicksBlockedUntilMilliseconds; }
+>>>>>>> coop/harness
     void setRelativeMouseMode(bool relative);
 
     void openMainMenu();
+
+    /**
+     * Main-menu themes (eval/spec/p1_k2menus.md): available in a K1 session
+     * presenting K2 menus. Mode is the `menu.theme` setting.
+     */
+    bool menuThemesAvailable() const;
+    MenuThemeMode menuThemeMode() const;
     void openInGame();
+
+    /**
+     * End the running game and return to the main menu (EndGame, or the
+     * party's defeat). Takes effect at the start of the next tick, never
+     * inside the caller's stack.
+     */
+    void requestEndGame() { _endGameRequested = true; }
+
+    /**
+     * The whole party is down and no script raised anyone. The host decides
+     * what follows: by default the death screen (Load Last Saved Game, Load
+     * Game, Main Menu). A co-op host installs its own handler so that clients
+     * follow the host's choice (eval/CO-OP_DESIGN.md item 10).
+     */
+    void onPartyDefeated() { _partyDefeatPending = true; }
+    void setPartyDefeatHandler(std::function<void()> handler) { _partyDefeatHandler = std::move(handler); }
+    void showDeathScreen();
+    /** Load the most recently written save. False when there is none. */
+    bool loadLastSave();
+
+    /**
+     * Party wipe (CO-OP_DESIGN.md "Party wipe"): the autosave taken on
+     * entering this area (slot 1, when its last module is this one).
+     */
+    bool canRetryArea() const;
+    bool retryArea();
+    /**
+     * The death screen's choices, for its buttons and the harness:
+     * "retry", "last", "load" or "menu". False when the choice cannot be
+     * carried out (no save for it).
+     */
+    bool chooseDefeatOption(const std::string &choice);
+    /** Write the area checkpoint at the next stable point (area entry does this; harness too). */
+    void requestAreaCheckpoint() { _checkpointOnEnterPending = true; }
+    bool partyDefeatPending() const { return _partyDefeatPending; }
+    bool endGameRequested() const { return _endGameRequested; }
 
     bool hasPlayableRuntimeSession() const { return _runtimeSessionPlayable; }
 
-    // Swoop race (developer skeleton)
+    // Minigames (swoop race, turret). eval/spec/minigames.md
 
-    void openSwoopRace();
-    void closeSwoopRace();
+    /**
+     * Start the minigame the current area declares. Runs when a module whose
+     * area has a MiniGame struct finishes loading; the minigame's own scripts
+     * end it with StartNewModule.
+     */
+    bool startMiniGame();
 
-    // Exit the active race: returns to the lifecycle origin if a lifecycle race
-    // is in progress, otherwise just stops the dev race in place.
-    void exitSwoopRace();
+    /** Tear the running minigame down (module change, game end). */
+    void endMiniGame();
 
-    // END Swoop race
+    MiniGameSession *miniGame() { return _miniGame.get(); }
 
-    // Turret minigame
+    /** A co-op client's minigame: drawn from the host's MiniGameState, never simulated here. */
+    bool miniGameReplica() const { return _miniGame && _miniGameReplica; }
+    const MiniGameSession *miniGame() const { return _miniGame.get(); }
 
-    void openTurret();
-    void closeTurret();
+    /**
+     * The single input seam of the running minigame: local input handlers and
+     * the harness autopilot write it, the tick reads it.
+     */
+    MiniGameInput &miniGameInput() { return _miniGameInput; }
 
-    // Exit the active turret: returns to the lifecycle origin if a lifecycle
-    // session is in progress, otherwise just stops the dev session in place.
-    void exitTurret();
+    SwoopRace &swoopRace() { return _swoopRace; }
+    Turret &turret() { return _turret; }
 
-    // END Turret minigame
+    // END Minigames
 
     void openInGameMenu(InGameMenuTab tab);
     /** The roster index whose inventory the menu shows, or -1 when it is closed. */
@@ -504,11 +802,114 @@ public:
      */
     void finishPostDialogCharacterSwitch();
     void openLevelUp();
+<<<<<<< HEAD
     /**
      * A party member has enough experience to level up; newly when this
      * award brought it there. The level-up chime is the main interface's.
      */
     void notifyLevelUpAvailable(const Creature &creature, bool newlyAvailable);
+=======
+    /** Level up a given party member through the level-up screen. */
+    void openLevelUp(const std::shared_ptr<Creature> &member);
+    /**
+     * ShowLevelUpGUI: true when the player character has a level-up
+     * pending; the screen then opens on the next tick, once the world view
+     * is showing (gui_screens.md, "Level-up").
+     */
+    bool requestLevelUpScreen();
+    /**
+     * Take one pending level through the level-up screen's steps, each with
+     * its Recommended pick (or no picks), then Accept: the path the
+     * character screen's Auto button and the harness `levelup` take.
+     * Returns a one-line summary, empty when nothing was pending.
+     */
+    /**
+     * Take a pending level through the level-up screen's steps. When the K2
+     * prestige step comes first, `prestigeClass` picks one of the offered
+     * classes; -1 keeps the Jedi class for this level.
+     */
+    /** The party member the level-up screen is open for, or null. */
+    std::shared_ptr<Creature> levelUpInProgress() const;
+
+    std::string levelUpThroughScreen(const std::shared_ptr<Creature> &member, bool recommended, int prestigeClass = -1);
+
+    // Store (gui_screens.md, "Store")
+
+    /** OpenStore: the store screen opens on the next tick. */
+    void requestOpenStore(const std::shared_ptr<Store> &store, const std::shared_ptr<Creature> &customer,
+                          int bonusMarkUp, int bonusMarkDown);
+    /** Show the store screen now, running the store's OnOpenStore first. */
+    void openStore(const std::shared_ptr<Store> &store, const std::shared_ptr<Creature> &customer,
+                   int bonusMarkUp, int bonusMarkDown);
+    void closeStore();
+    /** The player's settings (options panels, bindings); see usersettings.h. */
+    UserSettings &userSettings() { return _userSettings; }
+    /** Co-op name tags and guest portraits on the HUD (Co-op menu toggle, default on). */
+    bool coopNameTags() const { return _userSettings.getBool("coop.nametags", true); }
+    Keymap &keymap() { return _keymap; }
+    PadBindings &padBindings() { return _padBindings; }
+    PadInput &padInput() { return _padInput; }
+    /** What the gamepad drives on the current screen. */
+    PadMode padMode() const;
+    /**
+     * While set, a pad button pressed goes to this instead of the game (the controls screen waiting for
+     * the button to bind); it answers true when it took the press.
+     */
+    void setPadCapture(std::function<bool(input::GamepadButton)> capture) { _padCapture = std::move(capture); }
+    bool hasPadCapture() const { return static_cast<bool>(_padCapture); }
+    /** Time passes for the pad: held menu directions repeat. */
+    void updatePad(float dt);
+    /** Push the settings into the running options, then save them. */
+    void applyUserSettings(bool save = true);
+    /** Pick and cycle radius, metres from the camera (p1_ui.md, "Selection radius"). */
+    float selectionRadius() const { return _selectionRadius; }
+    /** The target's action choices dock at a fixed spot on the HUD (p1_ui.md). */
+    bool fixedActionBar() const { return _fixedActionBar; }
+    /** Q / E: select the previous / next selectable object in range. */
+    void cycleSelection(bool previous);
+
+    StoreSession &storeSession() { return _storeSession; }
+    const StoreSession &storeSession() const { return _storeSession; }
+    StoreGUI *storeGUI() { return _store.get(); }
+    /** Buy / sell one unit, as the store screen's Accept does. */
+    StoreSession::Result storeBuy(const std::shared_ptr<Item> &item);
+    StoreSession::Result storeSell(const std::shared_ptr<Item> &item);
+
+    // END Store
+
+    // Upgrade bench (gui_screens.md, "Upgrade bench")
+
+    /** ShowUpgradeScreen: opens on the next tick, on the item when one is given. */
+    void requestUpgradeScreen(const std::shared_ptr<Item> &item);
+    void openUpgradeScreen(const std::shared_ptr<Item> &item);
+    void closeUpgradeScreen();
+    /**
+     * Co-op guest: show the workbench or lab the host sent (CoopSession::benchScreen), or
+     * redraw it when a new view arrives. closeGuestBench takes it down without a request.
+     */
+    void showGuestBench();
+    void closeGuestBench();
+    UpgradeGUI *upgradeGUI() { return _upgrade.get(); }
+    /** Apply the bench's staged slots, as the Assemble button does. */
+    bool assembleUpgrades();
+
+    // END Upgrade bench
+
+    // Credits and movie queue
+
+    /** StartCreditSequence: shows the credits; the world keeps ticking. */
+    void startCreditSequence(bool transparentBackground);
+    bool isCreditSequenceInProgress() const;
+    void endCreditSequence();
+    /** QueueMovie / PlayMovieQueue / IsMoviePlaying. */
+    void queueMovie(const std::string &name, bool skippable);
+    void playMovieQueue(bool allowSeparateSkips);
+    bool isMoviePlaying() const { return static_cast<bool>(_movie); }
+
+    // END Credits and movie queue
+
+    void notifyLevelUpPending(const Creature &creature);
+>>>>>>> coop/harness
     void openContainer(const std::shared_ptr<Object> &container);
     void closeContainer(const Object &container);
     void openPartySelection(const PartySelectionContext &ctx);
@@ -560,7 +961,51 @@ public:
 
     GlobalFade &globalFade() { return _globalFade; }
     const GlobalFade &globalFade() const { return _globalFade; }
+<<<<<<< HEAD
     AreaMusicPlayer &areaMusic() { return _areaMusic; }
+=======
+    /**
+     * Presentation sound cue: plays a clip (positional when a position is
+     * given) and records which clip was chosen and at which tick, so headless
+     * runs can check sound selection. Never changes simulation state.
+     */
+    struct SoundCue {
+        uint64_t tick {0};
+        std::string category;
+        std::string resRef;
+    };
+    std::shared_ptr<audio::AudioSource> playSoundCue(
+        const std::string &category,
+        const std::string &resRef,
+        std::optional<glm::vec3> position = std::nullopt,
+        audio::AudioType type = audio::AudioType::Sound,
+        bool loop = false,
+        float gain = 1.0f);
+    /** Records a cue whose clip the caller plays itself. */
+    void recordSoundCue(const std::string &category, const std::string &resRef);
+    const std::deque<SoundCue> &soundCues() const { return _soundCues; }
+    void fadeOutSoundCue(std::shared_ptr<audio::AudioSource> source, float seconds) { fadeOutAudio(std::move(source), seconds); }
+
+    // Video effects (videoeffects.2da): presentation only.
+    struct VideoEffect {
+        int row {-1};
+        bool saturation {false};
+        glm::vec3 modulation {1.0f};
+        float saturationAmount {0.0f};
+        bool scanNoise {false};
+    };
+    /** EnableVideoEffect: sticky until DisableVideoEffect or a conversation end. */
+    void enableVideoEffect(int row);
+    void disableVideoEffect();
+    /** A dialog node's CamVidEffect: a row applies, -1 clears unless a script effect is on. */
+    void applyDialogVideoEffect(int row);
+    const VideoEffect &videoEffect() const { return _videoEffect; }
+    bool scriptVideoEffect() const { return _scriptVideoEffect; }
+
+    /** The conversation's own fade layer, driven by dialog node fades. */
+    GlobalFade &dialogFade() { return _dialogFade; }
+    const GlobalFade &dialogFade() const { return _dialogFade; }
+>>>>>>> coop/harness
 
     void pauseConversation();
     void resumeConversation();
@@ -570,6 +1015,55 @@ public:
     void resumeConversationBy(Object &caller);
     /** The object stops taking part in the running conversation. */
     void stopConversationParticipation(const Object &object);
+
+    /**
+     * SetDialogPlaceableCamera: during a dialog, cut to the area's static
+     * camera `cameraId` for the rest of the current entry. False when no
+     * dialog is running or the area has no such camera.
+     */
+    bool setDialogPlaceableCamera(int cameraId);
+
+    /** SetLockOrientationInDialog / SetLockHeadFollowInDialog state. */
+    DialogLocks &dialogLocks() { return _dialogLocks; }
+    const DialogLocks &dialogLocks() const { return _dialogLocks; }
+
+    /**
+     * ResetDialogState: with no conversation running, release a world fade
+     * held for a dialog (1 s fade-in).
+     */
+    void resetDialogState();
+
+    /**
+     * Make the music and ambient players follow the current area's music
+     * controller. Presentation only: it reads the controller, never the
+     * other way round.
+     */
+    void refreshAreaMusic();
+
+    /** SetMusicVolume: 0.0-1.0 scale on the music from now on. */
+    void setMusicVolume(float volume);
+    float musicVolume() const { return _musicVolumeScale; }
+    const std::string &musicResRef() const { return _musicResRef; }
+    const std::string &ambientResRef() const { return _ambientResRef; }
+
+    /**
+     * ShowTutorialWindow: pop tutorial window `window` (a TUTORIAL_WINDOW_* constant,
+     * which names a tutorial.2da row by its label), once per game.
+     * Returns true when the window was shown by this call.
+     */
+    bool showTutorialWindow(int window);
+    /** SetTutorialWindowsEnabled: with them off, showTutorialWindow shows nothing. */
+    bool tutorialWindowsEnabled() const { return _tutorialWindowsEnabled; }
+    void setTutorialWindowsEnabled(bool enabled) { _tutorialWindowsEnabled = enabled; }
+    /** A text popup the player confirms (DisplayMessageBox). */
+    void showMessageBox(const std::string &text);
+    /** The dialog started most recently, "" before any (GetLastConversation). */
+    const std::string &lastConversation() const { return _lastConversation; }
+
+    bool wasTutorialWindowShown(int window) const { return _tutorialWindowsShown.count(window) != 0; }
+
+    /** GetSubScreenID: SUBSCREEN_ID_* of the open in-game menu page, 0 if none. */
+    int subScreenId() const;
 
     void setBarkBubbleText(std::string text, float durartion);
     /** Show a combat-mode line for the controlled character. */
@@ -583,10 +1077,17 @@ public:
     void submitStatusSummary(StatusSummaryCategory category, int amount = 0, std::vector<std::string> items = {});
     StatusSummaryAccumulator &statusSummary() { return _statusSummary; }
     /**
+<<<<<<< HEAD
      * A status summary was taken down or passed by unseen. TSL then looks for
      * the story's reaction to the player character's alignment.
      */
     void finishStatusSummaryCycle();
+=======
+     * The player's alignment moved by `shift` (+ light, - dark): the status
+     * summary's light/dark row and the HUD's shift flash (p2_ui.md).
+     */
+    void submitAlignmentShift(int shift);
+>>>>>>> coop/harness
 
     int getPlotXP(const std::string &plotName);
 
@@ -607,10 +1108,15 @@ public:
         return _screen == Screen::Conversation;
     }
 
+<<<<<<< HEAD
     /** The object is the running dialogue's current speaker or listener. */
     bool isConversationSpeakerOrListener(const Object &object) const {
         return isConversationActive() && _conversation == _dialog.get() && _dialog->isSpeakerOrListener(object);
     }
+=======
+    /** The object whose conversation owns the screen now, or null (none running, or its owner is gone). */
+    std::shared_ptr<Object> conversationOwner() const;
+>>>>>>> coop/harness
 
     std::shared_ptr<movie::IMovie> movie() const {
         return _movie;
@@ -627,8 +1133,28 @@ public:
     resource::CursorType cursorType() const {
         return _pointer->type();
     }
+    /** Where the pointer the game draws is, from the last mouse motion it saw. */
+    glm::ivec2 cursorPosition() const { return _cursorPosition; }
 
+<<<<<<< HEAD
     bool relativeMouseMode() const;
+=======
+    /**
+     * Whether the mouse should be captured now: what the game asked for
+     * (mouse-look, first person, turret), but only on a screen that uses it
+     * and never over a pop-up or a movie, which need a pointer.
+     */
+    bool relativeMouseMode() const;
+
+    bool isPopupVisible() const;
+
+    /**
+     * Lets go of held input after the window lost focus: delivers the given
+     * releases past any pop-up (a release belongs to whatever saw the press)
+     * (mouse capture itself is the caller's: it follows focus).
+     */
+    void releaseHeldInput(const std::vector<input::Event> &releases);
+>>>>>>> coop/harness
 
     // Module loading
 
@@ -695,6 +1221,8 @@ public:
         return _lastSaveResult;
     }
     SaveEligibilityReason saveEligibility(bool requireStablePoint = false) const;
+    /** A save is waiting for its frame boundary or running (the dedicated host waits on this). */
+    bool isSaveBusy() const { return _pendingSave.has_value() || _saveInProgress; }
 
     // Clear state of the current game before loading a new game.
     void resetGame();
@@ -910,6 +1438,48 @@ public:
     int trapDifficultyModifier() const;
     bool isRuntimeObjectLive(const Object &object) const;
 
+    /**
+     * Auto-combat toggle for one character (P1 item 10). The setting stays
+     * with the character across leader switches; each co-op player toggles
+     * their own character.
+     */
+    void setAutoCombat(Creature &creature, bool on);
+    void toggleLeaderAutoCombat();
+    /** The pause key (and the HUD pause toggle): co-op pauses for everyone. */
+    void togglePauseAsKey();
+    /** The PartyActive key (and the HUD solo toggle); a co-op client cannot. */
+    void toggleSoloModeAsKey();
+
+    // Stealth Mode (eval/spec/stealth.md; stealthgame.cpp)
+
+    /** How a request treats the solo-mode requirement of the host's leader. */
+    enum class StealthAsk {
+        Prompt,    // ask the player (TLK 37890), as the key and the HUD toggle
+        AssumeYes, // turn solo mode on as if the player said yes (harness)
+        NoPrompt   // scripts and co-op guests: no solo requirement
+    };
+    /** Why this creature may not enter Stealth Mode now (Refusal::None: it may). */
+    stealth::Refusal stealthRefusal(const Creature &creature) const;
+    /** Enter or leave Stealth Mode; feedback for the players. True when the mode is as asked. */
+    bool requestStealth(Creature &creature, bool on, StealthAsk ask);
+    /** Combat, a conversation, a lost unit or death: the mode ends, with its feedback line. */
+    void endStealth(Creature &creature);
+    /** The Stealth key and the HUD stealth toggle (a co-op client asks the host). */
+    void toggleStealthAsKey();
+    /** TLK 1464/1465 (37253 with K2's Stealth Run) for a players' character. */
+    void stealthFeedback(const Creature &creature, bool on);
+    /** A non-computer conversation starts: participants leave Stealth Mode unless SetKeepStealthInDialog. */
+    void endStealthForConversation();
+
+    // While a leader's auto-combat round is being decided, the generic AI
+    // scripts must see it as a follower: they skip party member 0.
+    uint32_t autoCombatScriptCaller() const { return _autoCombatScriptCaller; }
+    /** A script routine is running: actions queued now are a script's (Action::isScriptAction). */
+    bool inScriptRoutine() const { return _scriptRoutineDepth > 0; }
+    void enterScriptRoutine() { ++_scriptRoutineDepth; }
+    void leaveScriptRoutine() { --_scriptRoutineDepth; }
+    void setAutoCombatScriptCaller(uint32_t id) { _autoCombatScriptCaller = id; }
+
     // End the semantic lifetime of this exact object and every runtime object
     // it owns. Registry and saved-identity cleanup are pointer guarded, so a
     // stale owner can never invalidate a newer object using the same number.
@@ -1001,6 +1571,11 @@ public:
         return newObject<Placeable>(std::move(sceneName), *this, _services);
     }
     std::shared_ptr<Placeable> newPlaceable(const resource::Gff &gff, const SerializedIdentityContext &identityContext, std::string sceneName = kSceneMain);
+    /** A placeable built in code, such as a body bag (no template file). */
+    std::shared_ptr<Placeable> newPlaceableFromGff(
+        const resource::Gff &gff,
+        const std::string &identity,
+        std::string sceneName = kSceneMain);
     std::shared_ptr<Placeable> newPlaceableFromBlueprint(
         const std::string &resRef,
         std::string sceneName = kSceneMain);
@@ -1190,6 +1765,12 @@ public:
     }
 
     uint8_t minutesPerHour() const { return _minutesPerHour; }
+
+    /**
+     * SetTime: moves the clock forward to this time of day, into the next
+     * day when it is not later than now (eval/spec/c11_data.md, "Clock").
+     */
+    void setTimeOfDayForward(uint32_t timeOfDay);
 
     /**
      * Whether the world currently being built came from loading a save from
@@ -1399,6 +1980,7 @@ public:
      * dropped. A token that resolves to nothing reads "<UNRECOGNIZED TOKEN>".
      */
     std::string substituteCustomTokens(std::string str) const;
+<<<<<<< HEAD
     /**
      * An interface string: the talk-table string of strRef resolved as
      * substituteCustomTokens does. Talk-table strings read any other way keep
@@ -1431,6 +2013,11 @@ public:
     std::string substituteLogTokens(std::string str) const;
     /** As substituteLogTokens, with the tokens resolved for the given creature. */
     std::string substituteLogTokens(std::string str, const Creature &subject) const;
+=======
+    std::string substituteCustomToken(std::string str, int token, std::string value) const;
+    /** Resolves \p str with \p tokens standing in for (or added to) the custom tokens, all at once. */
+    std::string substituteCustomTokens(std::string str, const std::map<int, std::string> &tokens) const;
+>>>>>>> coop/harness
 
     void setGlobalBoolean(const std::string &name, bool value);
     void setGlobalLocation(const std::string &name, const std::shared_ptr<Location> &location);
@@ -1488,6 +2075,7 @@ public:
 private:
     friend class Area;
     friend class Object;
+    friend class CoopSession;
     friend class TestGameModule;
     friend class ModuleSnapshotBuilder;
     friend class SaveWideSnapshotBuilder;
@@ -1595,7 +2183,9 @@ private:
 
     DeveloperOverlay _developerOverlay;
     std::shared_ptr<graphics::Font> _developerFont;
+    std::shared_ptr<graphics::Font> _resultFont;
 
+<<<<<<< HEAD
     // Non-blocking minigame lifecycle session: origin module/state -> minigame
     // module -> auto-start -> forced-success finish -> return to origin. Passive
     // bookkeeping only; it does not touch party membership, inventory, or story.
@@ -1625,6 +2215,19 @@ private:
     };
 
     PendingTurretRequest _pendingTurret;
+=======
+    // Minigame runtime. The session is the simulation; _miniGameHost runs its
+    // scripts and forwards presentation calls to the swoop or turret view.
+    std::unique_ptr<IMiniGameHost> _miniGameHost;
+    std::unique_ptr<MiniGameSession> _miniGame;
+    std::vector<std::shared_ptr<Object>> _miniGameObjects;
+    MiniGameInput _miniGameInput;
+    bool _swoopAutopilot {false};
+    bool _turretAutopilot {false};
+    bool _miniGameReplica {false};
+    bool _instantDoorTransitions {false};
+    std::string _miniGameModule;
+>>>>>>> coop/harness
 
     std::shared_ptr<movie::IMovie> _movie;
     std::queue<std::string> _moduleTransitionMovies;
@@ -1633,6 +2236,7 @@ private:
     CameraType _cameraType {CameraType::ThirdPerson};
     CameraType _savedCameraType {CameraType::ThirdPerson};
     bool _paused {false};
+<<<<<<< HEAD
     int _motionBlurPrograms {0};
     bool _autoPaused {false};
     PauseReason _pauseReason {PauseReason::Other};
@@ -1739,8 +2343,35 @@ private:
     RuntimeObjectRef<Creature> _clientCombatLeader;
     RuntimeObjectRef<Area> _clientCombatArea;
     bool _keepStealthInDialog {false};
+=======
+    uint64_t _clicksBlockedUntilMilliseconds {0};
+>>>>>>> coop/harness
     bool _timingDiscontinuity {false};
     GlobalFade _globalFade;
+    GlobalFade _dialogFade;
+    VideoEffect _videoEffect;
+    std::deque<SoundCue> _soundCues;
+    float _ambientRoomScale {1.0f};
+    void updateAmbientRoomScale(float dt);
+
+    // Co-op (coopgame.cpp)
+    std::shared_ptr<CoopSession> _coop;
+    std::shared_ptr<CoopLaunch> _coopDefaults; // shared: CoopLaunch is incomplete here
+    std::shared_ptr<std::ofstream> _coopRecord;
+    double _coopRecordClock {0.0};
+    double _coopRecordNext {0.0};
+    void recordCoopState(float frameTime);
+    void tickCoopClient(float dt);
+    void initCoopConsole();
+
+public:
+    float ambientRoomScale() const { return _ambientRoomScale; }
+
+private:
+    uint32_t _autoCombatScriptCaller {script::kObjectInvalid};
+    int _scriptRoutineDepth {0};
+    bool _scriptVideoEffect {false};
+    void setVideoEffectRow(int row);
     GlobalFade::ArrivalTicket _fadeArrival;
     std::weak_ptr<Module> _fadeArrivalModule;
     std::set<std::string> _moduleNames;
@@ -1797,13 +2428,60 @@ private:
     uint64_t _savedGraphGeneration {1};
     bool _loadingFromSaveGame {false};
     uint64_t _worldTimeMilliseconds {0};
+    uint64_t _frameCount {0};
+    FixedStepClock _simClock;
+    uint64_t _tickCount {0};
+    bool _conversationStepPending {false};
+
+    struct CutsceneAudit {
+        struct Jump {
+            uint64_t tick {0};
+            std::string tag;
+            glm::vec3 from {0.0f};
+            glm::vec3 to {0.0f};
+        };
+        bool enabled {false};
+        std::string captureDir;
+        std::optional<std::string> pendingCapture;
+        std::vector<Jump> pending;
+        bool havePose {false};
+        int cameraType {-1};
+        int cameraId {0};
+        glm::vec3 eye {0.0f};
+        glm::vec3 forward {0.0f};
+        int jumps {0};
+        int hiddenByCut {0};
+        int hiddenByFade {0};
+        int offscreen {0};
+        int visible {0};
+    } _cutsceneAudit;
+
+    void auditCutsceneFrame();
+    bool _tickGate {false};
+    uint64_t _tickAllowance {0};
+    // A harness wait measured in ticks (step, stepidle, untiltick). Checked
+    // after every tick, so it ends on an exact tick at any frame rate.
+    struct TickWait {
+        uint64_t untilTick {0};
+        std::function<bool()> done;
+        bool finished {true};
+        uint64_t startTick {0};
+        std::string label;
+    };
+    TickWait _tickWait;
     uint8_t _minutesPerHour {5};
     double _worldTimeFraction {0.0};
+<<<<<<< HEAD
     bool _timeStopped {false};
     std::vector<RuntimeObjectRef<Object>> _timeStopExclusions;
     uint64_t _timeStopMilliseconds {0};
     double _timeStopFraction {0.0};
     std::optional<uint64_t> _worldClockSample;
+=======
+    // The first fresh module after a new game or load starts the clock from
+    // its IFO start fields.
+    bool _clockStartPending {true};
+>>>>>>> coop/harness
     double _playedTimeFraction {0.0};
 
     std::optional<SaveRequest> _pendingSave;
@@ -1820,15 +2498,21 @@ private:
     RuntimeObjectRef<Object> _lastTarget;
     Party _party;
     Combat _combat;
+    Regeneration _regeneration;
     SwoopRace _swoopRace;
     Turret _turret;
     Journal _journal;
     MessageLog _messageLog;
     FloatingText _floatingText;
+    VisualEffectPresenter _visualEffectPresenter;
     StatusSummaryAccumulator _statusSummary;
+    DialogLocks _dialogLocks;
+    std::set<int> _tutorialWindowsShown;
 
     std::unique_ptr<script::IRoutines> _routines;
+    std::unique_ptr<script::IRoutines> _k2Routines; // K2 systems merge only
     std::unique_ptr<ScriptRunner> _scriptRunner;
+    ScriptEventQueue _scriptEvents {*this};
 
     // END Services
 
@@ -1842,6 +2526,7 @@ private:
     std::unique_ptr<DialogGUI> _dialog;
     std::unique_ptr<ComputerGUI> _computer;
     std::unique_ptr<ConfirmPopup> _confirmPopup;
+<<<<<<< HEAD
     std::unique_ptr<ConfirmPopup> _deathMessage;
     std::unique_ptr<DeathDisplay> _deathDisplay;
     /** The closing credits, while they are up. */
@@ -1869,6 +2554,10 @@ private:
     float _deathSequenceSeconds {0.0f};
     float _deathSlowRate {0.0f};
     bool _deathSequenceStarting {true};
+=======
+    bool _tutorialWindowsEnabled {true};
+    std::string _lastConversation;
+>>>>>>> coop/harness
     std::unique_ptr<ContainerGUI> _container;
     std::unique_ptr<PartySelection> _partySelect;
     std::unique_ptr<SaveLoad> _saveLoad;
@@ -1876,6 +2565,75 @@ private:
     std::unique_ptr<PazaakWagerGUI> _pazaakWager;
     std::unique_ptr<PazaakSetupGUI> _pazaakSetup;
     std::unique_ptr<PazaakBoardGUI> _pazaakBoard;
+    std::unique_ptr<StoreGUI> _store;
+    std::unique_ptr<UpgradeGUI> _upgrade;
+    std::unique_ptr<CreditsGUI> _credits;
+
+    StoreSession _storeSession {*this};
+    UserSettings _userSettings;
+    Keymap _keymap;
+    PadBindings _padBindings;
+    PadInput _padInput {_padBindings};
+    std::function<bool(input::GamepadButton)> _padCapture;
+    bool handlePad(const input::Event &event);
+    void applyPadOutput(const PadOutput &output);
+    /** From the keymap's translation on: the rest of handle. */
+    bool handleTranslated(const input::Event &event);
+    float _selectionRadius {kDefaultSelectionRadius};
+    bool _fixedActionBar {true};
+    // The command-line values settings fall back to when a key is unset.
+    struct LaunchOptions {
+        audio::AudioOptions audio;
+        uint8_t difficulty {1};
+        bool grass {true};
+        bool shadows {true};
+        bool vsync {true};
+        bool smartCompanions {false};
+        graphics::GraphicsOptions graphics; // Enhanced preset settings at launch
+    } _launchOptions;
+
+    // Shepard cameos (cameo.h): the area's stage props, kept in step each few ticks.
+    CameoDirector _cameos;
+
+    void loadUserSettings();
+    /** Keys the in-game keymap dispatches itself (p1_ui.md, "Key bindings"). */
+    bool dispatchKeyAction(KeyAction action);
+    // Co-op chat line and pings (coopchatui.h); the HUD draws them.
+    CoopChatInput _chatInput;
+    glm::ivec2 _cursorPosition {0};
+    /** Co-op: the event went to the chat line (open, typing, sent or cancelled). */
+    bool handleChatInput(const input::Event &event);
+    /** Co-op: ping the object under the cursor, else the ground point under it. */
+    bool pingAtCursor();
+    /** Escape: close the screen, or open the game menu. */
+    bool handleEscape();
+
+    // Screens a script asked for; the next tick opens them (gui_screens.md).
+    struct PendingStore {
+        RuntimeObjectRef<Store> store;
+        RuntimeObjectRef<Creature> customer;
+        int bonusMarkUp {0};
+        int bonusMarkDown {0};
+    };
+    std::optional<PendingStore> _pendingStore;
+    std::optional<RuntimeObjectRef<Item>> _pendingUpgrade;
+    bool _pendingLevelUp {false};
+    Screen _creditsOriginScreen {Screen::None};
+
+    struct QueuedMovie {
+        std::string name;
+        bool skippable {true};
+    };
+    std::vector<QueuedMovie> _scriptMovieQueue;
+    std::deque<QueuedMovie> _playingMovieQueue;
+    // Skip behaviour of the movie playing now and the queue behind it.
+    bool _movieSkippable {true};
+    bool _movieQueueSeparateSkips {true};
+    bool playNextQueuedMovie();
+
+    void processPendingScreens();
+    bool pendingScreenMayOpen() const;
+    void skipMovie();
 
     std::unique_ptr<PazaakSession> _pazaakSession;
     std::optional<PazaakCompletedResult> _lastPazaakResult;
@@ -1909,6 +2667,7 @@ private:
     // Modules
 
     std::string _nextModule;
+    bool _endGameRequested {false};
     std::string _nextEntry;
     std::shared_ptr<Module> _module;
     std::map<std::string, std::shared_ptr<Module>> _loadedModules;
@@ -1919,7 +2678,27 @@ private:
 
     std::string _musicResRef;
     std::shared_ptr<audio::AudioSource> _music;
+<<<<<<< HEAD
     AreaMusicPlayer _areaMusic;
+=======
+    /// Clips the current track is read from; null for the main clips.
+    resource::IAudioClips *_musicClips {nullptr};
+    float _musicVolumeScale {1.0f}; /**< SetMusicVolume */
+
+    // The area's ambient bed (a looping sound, volume 0-100).
+    std::string _ambientResRef;
+    int _ambientVolume {0};
+    std::shared_ptr<audio::AudioSource> _ambient;
+
+    // Sources fading out on wall time, then stopped.
+    struct FadingSource {
+        std::shared_ptr<audio::AudioSource> source;
+        float total {0.0f};
+        float left {0.0f};
+        float from {1.0f};
+    };
+    std::vector<FadingSource> _fadingAudio;
+>>>>>>> coop/harness
 
     // END Audio
 
@@ -1930,6 +2709,20 @@ private:
     std::map<std::string, int, GVCompare> _globalNumbers;
     std::map<std::string, std::shared_ptr<Location>, GVCompare> _globalLocations;
     std::map<int, std::string> _customTokens;
+    bool _partyDefeatPending {false};
+    std::function<void()> _partyDefeatHandler;
+    bool _autosaveOnEnterPending {false};
+    bool _checkpointOnEnterPending {false}; // the area checkpoint, after any retail autosave
+    void processCheckpointOnEnter();
+    std::optional<std::chrono::steady_clock::time_point> _lastSaveClock;
+    void queueAutosaveOnEnter(const std::string &moduleName);
+    void deleteSaveGroupOnEnter(const std::string &moduleName);
+    void processAutosaveOnEnter();
+    mutable StringTokens _stringTokens;
+    mutable bool _stringTokensLoaded {false};
+
+    StringTokenSubject stringTokenSubject() const;
+    std::string resolveTokens(const std::string &str, const std::map<int, std::string> &customTokens) const;
     SaveResourceShadows _saveResourceShadows;
 
     // END Global variables
@@ -1957,6 +2750,8 @@ private:
     SaveMetadataInput buildSaveMetadata(const SaveRequest &request) const;
     resource::SaveSlotDescriptor saveTarget(const SaveRequest &request) const;
     std::map<std::string, ByteBuffer> currentLooseSavePassthrough() const;
+    /** Host: read the co-op loot ledger from the loaded slot, if it has one. */
+    void restoreCoopLootFromSave();
     std::optional<ByteBuffer> captureSaveScreenshot();
 
     uint32_t savedObjectId(const resource::Gff &gff) const;
@@ -2043,22 +2838,28 @@ private:
     void loadDefaultParty();
     bool loadParty();
     void loadNextModule();
-    void playMusic(const std::string &resRef);
+    void playMusic(const std::string &resRef, resource::IAudioClips *clips = nullptr);
+    std::unique_ptr<MainMenu> newThemedMainMenu(bool advanceTheme = true);
+    int _menuIdleSwitches {0};
+    void switchMainMenuTheme();
+    void playAmbient(const std::string &resRef, int volume);
+    void fadeOutAudio(std::shared_ptr<audio::AudioSource> source, float seconds);
     void toggleInGameCameraType();
     void enterFreeLook();
     void exitFreeLook();
     bool handleFreeLookKey(const input::KeyEvent &event);
     void updateFreeLookExits();
 
-    // Stop the active lifecycle race and return to the stored origin module
-    // (restoring the leader's position/facing). Safe no-op if no lifecycle race.
-    void finishSwoopLifecycle(bool success);
+    // One minigame tick: autopilot, presentation inputs, the session step and
+    // the minigame objects' own action queues (DelayCommand).
+    void tickMiniGame(float dt);
+    void tickMiniGameReplica(float dt);
 
-    // Same, for the turret minigame. The outcome is carried through rather than
-    // reduced to a success flag: a win, a loss and an abandoned session all
-    // return to the origin, but only a win emits the completion state.
-    void finishTurretLifecycle(Turret::Outcome outcome);
+public:
+    /** A co-op host: a sound the running minigame played, for the guests (they run no script). */
+    void recordMiniGameSound(const std::string &resRef);
 
+<<<<<<< HEAD
     /**
      * Apply post-turret globals for K1 M12ab after a victory.
      * Other modules are unchanged.
@@ -2074,10 +2875,16 @@ private:
                                  bool haveOrigin,
                                  const glm::vec3 &position,
                                  float facing);
+=======
+private:
+    void applySwoopAutopilot();
+    void applyTurretAutopilot();
+>>>>>>> coop/harness
 
     /** Show or hide active party creatures while a minigame represents the player. */
     void setPartyVisible(bool visible);
 
+<<<<<<< HEAD
     /** Return the race-end waypoint tag for the module, or an empty string if unknown. */
     std::string swoopReturnWaypoint(const std::string &raceModule) const;
 
@@ -2088,6 +2895,8 @@ private:
     void applySwoopForcedSuccessResult(const std::string &raceModule);
     void applyTarisForcedWinningTime();
 
+=======
+>>>>>>> coop/harness
     bool handleKeyDown(const input::KeyEvent &event);
     bool handleMouseMotion(const input::MouseMotionEvent &event);
     bool handleMouseButtonDown(const input::MouseButtonEvent &event);
@@ -2106,6 +2915,7 @@ private:
     bool startVideo(const std::string &name, bool streamingMusic);
     bool playNextModuleTransitionMovie();
     void updateMovie(float dt);
+<<<<<<< HEAD
     void updateMusic();
     void updatePassiveSelection(float frameTime);
     void releaseTargetOnMove(float frameTime);
@@ -2120,8 +2930,19 @@ private:
     std::vector<size_t> collectNearestObjects(const Creature &leader, const Area &area);
     bool isNearestObjectSeen(NearestObject &entry, const Creature &leader, const Area &area);
     bool isDownForSelection(const Creature &creature) const;
+=======
+    void updateMusic(float dt);
+    void tick(float dt);
+    // Whether the module simulation advances while this screen is shown.
+    bool worldRunsOnScreen() const;
+    void checkTickWait();
+    void beginTickWait(std::string label, uint64_t untilTick, std::function<bool()> done);
+    void updateCameraType();
+>>>>>>> coop/harness
     void updateCamera(float dt);
+    void registerCutsceneAuditCommand();
     void updateSceneGraph(float dt);
+    void updateVisualEffects(float dt);
     void updateImGui(float dt);
 
     // END Updates
@@ -2129,14 +2950,23 @@ private:
     // Rendering
 
     void renderScene();
+    /** ReShade-friendly mode: the main scene's opaque depth into the window's depth buffer. */
+    void writeSceneDepthToWindow();
+    /** Reflections: the area whose probe was captured, and when it is due again. */
+    std::string _reflectionProbeArea;
+    void captureReflectionProbeIfDue();
+    /** Conversation depth of field: focus on the speaker, eased in and out (presentation only). */
+    void updateConversationFocus();
+    float _dofFrameTime {0.0f};
     void renderGUI();
-    void renderGlobalFade();
+    void renderFade(const GlobalFade &fade);
     void settleFadeArrival();
     void renderDeveloperOverlay();
     void renderDeveloperBanner();
     void renderDeveloperTriggerOverlay(const glm::mat4 &projection, const glm::mat4 &view);
     void renderDeveloperActorLabels(const glm::mat4 &projection, const glm::mat4 &view);
     void renderDeveloperWatchedValues();
+    void renderMiniGameResult();
     void renderDeveloperText(const std::string &text, const glm::vec3 &position, const glm::vec3 &color, graphics::TextGravity gravity = graphics::TextGravity::LeftTop);
     void renderDeveloperPanel(const std::vector<std::string> &lines, glm::vec2 position, glm::vec3 color);
     void renderDeveloperRect(glm::vec2 position, glm::vec2 size, glm::vec4 color);
@@ -2263,17 +3093,102 @@ private:
     void consoleSaveGame(const ConsoleArgs &tokens);
     void consoleStartPazaak(const ConsoleArgs &tokens);
     void consoleMiniGameInfo(const ConsoleArgs &tokens);
-    void consoleStartSwoop(const ConsoleArgs &tokens);
-    void consoleStopSwoop(const ConsoleArgs &tokens);
-    void consoleSwoopState(const ConsoleArgs &tokens);
-    void consoleStartSwoopRace(const ConsoleArgs &tokens);
-    void consoleFinishSwoop(const ConsoleArgs &tokens);
-    void consoleStartTurret(const ConsoleArgs &tokens);
-    void consoleStopTurret(const ConsoleArgs &tokens);
-    void consoleTurretState(const ConsoleArgs &tokens);
-    void consoleStartTurretGame(const ConsoleArgs &tokens);
+    void consoleMiniGameState(const ConsoleArgs &tokens);
+    void consoleSetGlobal(const ConsoleArgs &tokens);
+    void consoleMiniGameInputCommand(const ConsoleArgs &tokens);
+    void consoleSwoopAuto(const ConsoleArgs &tokens);
+    void consoleTurretAuto(const ConsoleArgs &tokens);
+    void consolePazaakState(const ConsoleArgs &tokens);
+    void consolePazaakWager(const ConsoleArgs &tokens);
+    void consolePazaakDeck(const ConsoleArgs &tokens);
+    void consolePazaakPlay(const ConsoleArgs &tokens);
+    void consolePazaakEnd(const ConsoleArgs &tokens);
+    void consolePazaakStand(const ConsoleArgs &tokens);
+    void consolePazaakForfeit(const ConsoleArgs &tokens);
     void consoleShowImGui(const ConsoleArgs &tokens);
     void consoleShowPath(const ConsoleArgs &tokens);
+    void consoleDumpState(const ConsoleArgs &tokens);
+    void consoleTickGate(const ConsoleArgs &tokens);
+    void consoleStep(const ConsoleArgs &tokens);
+    void consoleStepIdle(const ConsoleArgs &tokens);
+    void consoleSpawnFollowers(const ConsoleArgs &tokens);
+    void consoleSetVitals(const ConsoleArgs &tokens);
+    void consoleSetAlign(const ConsoleArgs &tokens);
+    void consoleUntilTick(const ConsoleArgs &tokens);
+    void consoleTickStatus(const ConsoleArgs &tokens);
+    void consoleInterp(const ConsoleArgs &tokens);
+
+    // Render interpolation (eval/spec/render_interp.md)
+
+    struct InterpTraceSample {
+        uint64_t tick {0};
+        float alpha {1.0f};
+        double time {0.0};
+        glm::vec3 drawn {0.0f};
+        glm::vec3 simulated {0.0f};
+    };
+    uint32_t _interpTraceObject {0};
+    size_t _interpTraceLimit {0};
+    /** interp headless 1: blend in a headless run too, as a player's window does. */
+    bool _interpHeadless {false};
+    std::vector<InterpTraceSample> _interpTrace;
+
+    void presentInterpolation();
+    void recordInterpTrace(float alpha);
+    void consoleCosmeticSeed(const ConsoleArgs &tokens);
+    void consoleDumpObject(const ConsoleArgs &tokens);
+    void consoleNewGame(const ConsoleArgs &tokens);
+
+    // Harness movement and interaction. These queue the same actions a
+    // player's click does, rather than teleporting or bypassing the queue.
+
+    std::function<bool()> _commandBlocker;
+    // Frames the latest waitidle waited, for idlestatus.
+    int _waitIdleFrames {0};
+
+    std::shared_ptr<Object> findConsoleObject(std::string_view idOrTag);
+    // The creature an @id|tag selector names, or the party leader.
+    std::shared_ptr<Creature> findConsoleActor(const std::optional<std::string> &idOrTag);
+
+    void consoleMoveTo(const ConsoleArgs &tokens);
+    void consoleMoveToObject(const ConsoleArgs &tokens);
+    void consoleClick(const ConsoleArgs &tokens);
+    void consoleTargetMenu(const ConsoleArgs &tokens);
+    void consoleClearActions(const ConsoleArgs &tokens);
+    void consoleCancelCombat(const ConsoleArgs &tokens);
+    void consoleInstantDoors(const ConsoleArgs &tokens);
+    void consoleAutoCombat(const ConsoleArgs &tokens);
+    void consoleStealth(const ConsoleArgs &tokens);
+    void consoleWaitIdle(const ConsoleArgs &tokens);
+    void consoleIdleStatus(const ConsoleArgs &tokens);
+    void consoleCloseScreen(const ConsoleArgs &tokens);
+    void consolePickReply(const ConsoleArgs &tokens);
+    void consoleTakeAll(const ConsoleArgs &tokens);
+    void consoleContainerGive(const ConsoleArgs &tokens);
+    void consoleEquipAuto(const ConsoleArgs &tokens);
+    void consoleEquipSlot(const ConsoleArgs &tokens);
+    void consoleSwapWeapons(const ConsoleArgs &tokens);
+    void consolePartySelect(const ConsoleArgs &tokens);
+    void consoleSwitchLeader(const ConsoleArgs &tokens);
+    void consoleUseSkill(const ConsoleArgs &tokens);
+    void consoleGiveLoot(const ConsoleArgs &tokens);
+    void consoleVfx(const ConsoleArgs &tokens);
+    void consoleUseHealItem(const ConsoleArgs &tokens);
+    void consoleUseDefensiveItem(const ConsoleArgs &tokens);
+    void consoleUseAttackItem(const ConsoleArgs &tokens);
+    void consoleLevelUp(const ConsoleArgs &tokens);
+    void consoleK2Merge(const ConsoleArgs &tokens);
+    void consoleForm(const ConsoleArgs &tokens);
+    void consoleStore(const ConsoleArgs &tokens);
+    void consoleUpgrade(const ConsoleArgs &tokens);
+    void consoleCredits(const ConsoleArgs &tokens);
+    void consoleOptions(const ConsoleArgs &tokens);
+    void consoleShowLoadScreen(const ConsoleArgs &tokens);
+    void consoleKey(const ConsoleArgs &tokens);
+    void consolePointer(const ConsoleArgs &tokens);
+    void consoleGuiClick(const ConsoleArgs &tokens);
+    void consoleGuiDump(const ConsoleArgs &tokens);
+    void consoleGuiShow(const ConsoleArgs &tokens);
 
     // END Console commands
 };

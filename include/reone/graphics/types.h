@@ -36,6 +36,7 @@ constexpr int kNumLipShapes = 16;
 constexpr int kMaxBones = 24;
 constexpr int kMaxDanglyVertices = 768;
 constexpr int kMaxLights = 32;
+constexpr int kMaxObjectLights = 3; /**< lights per dynamic object */
 constexpr int kMaxParticles = 64;
 constexpr int kMaxTextChars = 128;
 constexpr int kMaxGrassClusters = 256;
@@ -82,7 +83,9 @@ enum class PixelFormat {
     DXT5,
     Depth24,
     Depth32F,
-    Depth32FStencil8
+    Depth32FStencil8,
+    BC5, ///< two-channel block compression (RGTC2); the third channel samples as 0
+    BC7  ///< BPTC; falls back to RGBA8 on GPUs without native support
 };
 
 enum class CubeMapFace {
@@ -113,7 +116,8 @@ enum class BlendMode {
     Normal,
     Additive,
     Lighten,
-    OIT_Transparent
+    OIT_Transparent,
+    PremultipliedAlpha
 };
 
 enum class PolygonMode {
@@ -172,6 +176,10 @@ struct TextureUnits {
 
     static constexpr int envMapCube = 18;
     static constexpr int shadowMapCube = 19;
+
+    // 2D (surface detail, Tier 4)
+
+    static constexpr int materialMap = 20;
 };
 
 // MDL

@@ -22,8 +22,11 @@
 #include "reone/game/animations.h"
 #include "reone/game/camerastyles.h"
 #include "reone/game/combattables.h"
+<<<<<<< HEAD
 #include "reone/game/console.h"
 #include "reone/game/creaturespeeds.h"
+=======
+>>>>>>> coop/harness
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/feats.h"
 #include "reone/game/d20/races.h"
@@ -48,6 +51,10 @@ namespace reone {
 namespace resource {
 
 class Gff;
+
+namespace generated {
+struct ARE;
+}
 struct SaveSlotDescriptor;
 class SaveWorkingState;
 
@@ -255,6 +262,8 @@ public:
 class TestGameModule : boost::noncopyable {
 public:
     static std::pair<std::string, std::string> scheduledTransition(const Game &game);
+    static void loadAreaBehaviourFlags(Area &area, const resource::generated::ARE &are);
+    static void loadAreaFlagsFromGit(Area &area, const resource::Gff &gff);
     static void configurePazaak(
         Game &game,
         bool guiLoadSucceeds,
@@ -263,12 +272,20 @@ public:
         PazaakSession::MainDeckFactory mainDeckFactory,
         std::function<void(const std::string &, uint32_t)> continuation);
     static void setCurrentScreen(Game &game, int screen);
+    static void setDoorLink(Door &door, std::string module, std::string entry);
     static void setConversation(Game &game, Conversation *conversation);
     static void setDialogGUI(Game &game, std::unique_ptr<DialogGUI> dialog);
     static void raiseTimingDiscontinuity(Game &game);
+    /** One simulation tick passes, as far as tickCount() tells (co-op snapshots carry it). */
+    static void advanceTick(Game &game);
+    /** As Game::tick does between its start and its conversation step. */
+    static void setConversationStepPending(Game &game, bool pending);
     static void initConsole(Game &game);
     static void setActiveModule(Game &game, bool active);
     static void setActiveModuleArea(Game &game, std::shared_ptr<Area> area);
+    /** As a module load does: the old module goes before the new one is made. */
+    static void replaceActiveModule(Game &game, std::shared_ptr<Area> area);
+    static const void *activeModuleAddress(const Game &game);
     static void prepareFadeArrival(Game &game);
     static void cacheActiveModule(Game &game, std::string name);
     static std::pair<glm::vec3, float> resolveModuleEntry(
@@ -312,7 +329,12 @@ public:
         float sight,
         float hearing);
     static void setOnNotice(Creature &creature, std::string script);
+    static void setOnUserDefined(Object &object, std::string script);
+    static void setDead(Object &object, bool dead);
+    /** Put an item in a slot with no item rules (no baseitems table in a test). */
+    static void equipForTest(Creature &creature, int slot, const std::shared_ptr<Item> &item);
     static void updatePerception(Area &area);
+    static void checkTriggers(Area &area, const std::shared_ptr<Object> &object);
     static void publishPartyRuntimeState(
         Game &game,
         resource::Gff &ifoGff,
@@ -377,8 +399,15 @@ public:
     static void setSnapshotObjectId(Object &object, uint32_t objectId);
     static void setSnapshotEquipment(
         Creature &creature, int slot, std::shared_ptr<Item> item);
+<<<<<<< HEAD
     /** Record the hit die each of the creature's levels granted. */
     static void setLevelHitDice(Creature &creature, const std::vector<int> &hitDice);
+=======
+    // Load only a saved creature's inventory and equipment lists.
+    static void deserializeSavedEquipment(
+        Creature &creature, const resource::Gff &gff,
+        const SerializedIdentityContext &identityContext);
+>>>>>>> coop/harness
     // Stand in for a save record that reports the creature as already spawned.
     static void markSpawnScriptFired(Creature &creature);
     static void setSnapshotDoorState(Door &door, DoorState state);
@@ -427,7 +456,10 @@ public:
         _animations = std::make_unique<MockAnimations>();
         _visualEffects = std::make_unique<MockVisualEffects>();
         _combatTables = std::make_unique<CombatTables>();
+<<<<<<< HEAD
         _races = std::make_unique<Races>();
+=======
+>>>>>>> coop/harness
 
         _services = std::make_unique<GameServices>(
             *_cameraStyles,
@@ -445,8 +477,12 @@ public:
             *_projectiles,
             *_animations,
             *_visualEffects,
+<<<<<<< HEAD
             *_combatTables,
             *_races);
+=======
+            *_combatTables);
+>>>>>>> coop/harness
     }
 
     GameServices &services() {
@@ -455,9 +491,16 @@ public:
 
     MockClasses &classes() { return *_classes; }
     MockSpells &spells() { return *_spells; }
+    MockFeats &feats() { return *_feats; }
     MockPortraits &portraits() { return *_portraits; }
+<<<<<<< HEAD
     CombatTables &combatTables() { return *_combatTables; }
     Races &races() { return *_races; }
+=======
+    MockReputes &reputes() { return *_reputes; }
+    MockVisualEffects &visualEffects() { return *_visualEffects; }
+    CombatTables &combatTables() { return *_combatTables; }
+>>>>>>> coop/harness
 
 private:
     std::unique_ptr<MockCameraStyles> _cameraStyles;
@@ -476,7 +519,10 @@ private:
     std::unique_ptr<MockAnimations> _animations;
     std::unique_ptr<MockVisualEffects> _visualEffects;
     std::unique_ptr<CombatTables> _combatTables;
+<<<<<<< HEAD
     std::unique_ptr<Races> _races;
+=======
+>>>>>>> coop/harness
 
     std::unique_ptr<GameServices> _services;
 };

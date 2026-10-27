@@ -18,11 +18,23 @@
 #include "reone/audio/clip.h"
 #include "reone/audio/mixer.h"
 
+#include <algorithm>
+
 namespace reone {
 
 namespace audio {
 
 void AudioMixer::render() {
+    // Volume sliders apply to sounds already playing, not only new ones.
+    int volumes[4] {_options.musicVolume, _options.voiceVolume, _options.soundVolume, _options.movieVolume};
+    if (!std::equal(std::begin(volumes), std::end(volumes), std::begin(_appliedVolumes)) ||
+        _appliedMuted != _options.muted) {
+        std::copy(std::begin(volumes), std::end(volumes), std::begin(_appliedVolumes));
+        _appliedMuted = _options.muted;
+        for (auto &active : _sources) {
+            active.source->setGain(gainByType(active.type, active.gain));
+        }
+    }
     for (auto it = _sources.begin(); it != _sources.end();) {
         auto &source = it->source;
         source->render();
@@ -53,13 +65,21 @@ void AudioMixer::stopAll() {
     _sources.clear();
 }
 
+<<<<<<< HEAD
 void AudioMixer::setSoundsHeldForMovie(bool held, const std::shared_ptr<AudioSource> &playingThrough) {
+=======
+void AudioMixer::setSoundsHeldForMovie(bool held) {
+>>>>>>> coop/harness
     if (_soundsHeldForMovie == held) {
         return;
     }
     _soundsHeldForMovie = held;
     for (auto &active : _sources) {
+<<<<<<< HEAD
         if (active.type == AudioType::Movie || active.source == playingThrough) {
+=======
+        if (active.type == AudioType::Movie) {
+>>>>>>> coop/harness
             continue;
         }
         if (held) {
@@ -86,11 +106,19 @@ std::shared_ptr<AudioSource> AudioMixer::play(std::shared_ptr<AudioClip> clip,
         std::move(position));
     source->init();
     if (_soundsHeldForMovie && type != AudioType::Movie) {
+<<<<<<< HEAD
         source->startPaused();
     } else {
         source->play();
     }
     _sources.push_back(ActiveSource {source, type});
+=======
+        source->startPaused(); // begins when the movie's hold ends
+    } else {
+        source->play();
+    }
+    _sources.push_back(ActiveSource {source, type, gain});
+>>>>>>> coop/harness
     return source;
 }
 

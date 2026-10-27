@@ -2,6 +2,8 @@
 
 #include "reone/game/savedgame.h"
 
+#include "reone/resource/savesroot.h"
+
 #include <algorithm>
 #include <cctype>
 #include <map>
@@ -80,6 +82,9 @@ SavedGame readSlot(
 } // namespace
 
 std::filesystem::path savedGamesDirectory(const std::filesystem::path &gamePath) {
+    if (const auto &root = resource::savesRootOverride()) {
+        return *root;
+    }
     std::error_code ec;
     if (!std::filesystem::is_directory(gamePath, ec)) {
         return gamePath / kSavesDirectoryName;

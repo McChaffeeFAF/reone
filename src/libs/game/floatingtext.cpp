@@ -45,7 +45,14 @@ static constexpr float kFloatingTextDuration = 1.5f;
 static constexpr float kExperienceTextDuration = 3.0f;
 static constexpr int kMaxFloatingTextEntries = 5;
 static constexpr int kMissStrRef = 1373;
+<<<<<<< HEAD
 static constexpr int kExperienceStrRef = 38551;
+=======
+// K2 floats kill XP as "XP <n>" (TLK 38551) for 3 s in magenta
+// (eval/spec/p2_ui.md, "Floating XP").
+static constexpr int kExperienceStrRef = 38551;
+static constexpr float kExperienceTextDuration = 3.0f;
+>>>>>>> coop/harness
 
 static const glm::vec3 kDamageColor(0.74f, 0.11f, 0.0f);
 static const glm::vec3 kHealColor(0.28f, 0.92f, 0.11f);
@@ -75,9 +82,9 @@ void FloatingText::addDamage(
     }
 
     if (damager == leader->id()) {
-        add(object, std::to_string(amount), Style::Damage);
+        add(object, std::to_string(amount), Style::Damage, kFloatingTextDuration);
     } else if (object.id() == leader->id()) {
-        add(object, std::to_string(adjustedAmount), Style::Damage);
+        add(object, std::to_string(adjustedAmount), Style::Damage, kFloatingTextDuration);
     }
 }
 
@@ -86,7 +93,7 @@ void FloatingText::addHeal(const Object &object, int amount) {
         return;
     }
 
-    add(object, std::to_string(amount), Style::Heal);
+    add(object, std::to_string(amount), Style::Heal, kFloatingTextDuration);
 }
 
 void FloatingText::addMiss(const Creature &attacker, const Object &target) {
@@ -97,6 +104,7 @@ void FloatingText::addMiss(const Creature &attacker, const Object &target) {
 
     add(
         target,
+<<<<<<< HEAD
         _game.getInterfaceText(kMissStrRef),
         Style::Miss);
 }
@@ -115,6 +123,39 @@ void FloatingText::add(const Object &object, std::string text, Style style) {
     if (!_game.floatingTextEnabled()) {
         return;
     }
+=======
+        _services.resource.strings.getText(kMissStrRef),
+        Style::Miss,
+        kFloatingTextDuration);
+}
+
+void FloatingText::addExperience(const Object &victim, int amount) {
+    // Shown in both games (K2 floats it too), unlike the K1-only combat
+    // numbers above.
+    if (amount <= 0) {
+        return;
+    }
+    std::string label = _services.resource.strings.getText(kExperienceStrRef);
+    if (label.empty()) {
+        label = "XP";
+    }
+    add(victim, label + " " + std::to_string(amount), Style::Experience, kExperienceTextDuration);
+}
+
+void FloatingText::addMessage(const Object &object, const std::string &text) {
+    if (!text.empty()) {
+        add(object, text, Style::Experience, kExperienceTextDuration);
+    }
+}
+
+bool FloatingText::hasText(uint32_t objectId, const std::string &text) const {
+    return std::any_of(_entries.begin(), _entries.end(), [&](const Entry &entry) {
+        return entry.objectId == objectId && entry.text == text;
+    });
+}
+
+void FloatingText::add(const Object &object, std::string text, Style style, float duration) {
+>>>>>>> coop/harness
     for (Entry &entry : _entries) {
         if (entry.objectId == object.id()) {
             ++entry.stack;
@@ -153,7 +194,12 @@ void FloatingText::add(const Object &object, std::string text, Style style) {
     _entries.push_back({object.id(),
                         std::move(text),
                         style,
+<<<<<<< HEAD
                         getDuration(style),
+=======
+                        duration,
+                        duration,
+>>>>>>> coop/harness
                         1,
                         std::move(anchorOffset)});
 }
@@ -170,6 +216,10 @@ void FloatingText::update(float dt) {
 }
 
 void FloatingText::render() {
+<<<<<<< HEAD
+=======
+    // Entries are only added where the running game floats them.
+>>>>>>> coop/harness
     if (_entries.empty()) {
         return;
     }
@@ -262,7 +312,7 @@ void FloatingText::render() {
                                             options.width,
                                             options.height);
 
-                                        glm::vec3 color;
+                                        glm::vec3 color(kDamageColor);
                                         switch (entry.style) {
                                         case Style::Damage:
                                             color = kDamageColor;
@@ -276,13 +326,20 @@ void FloatingText::render() {
                                         case Style::Miss:
                                             color = kMissColor;
                                             break;
+                                        case Style::Experience:
+                                            color = kExperienceColor;
+                                            break;
                                         }
 
                                         float x = screen.x + entry.anchorOffset->x;
                                         float y = screen.y + entry.anchorOffset->y -
                                                   kFloatingTextOffsetY * layoutScale -
                                                   (entry.stack - 0.5f) * lineHeight;
+<<<<<<< HEAD
                                         float alpha = entry.remaining / getDuration(entry.style);
+=======
+                                        float alpha = entry.remaining / entry.duration;
+>>>>>>> coop/harness
 
                                         _font->render(
                                             entry.text,

@@ -39,6 +39,8 @@ set(RESOURCE_HEADERS
     ${RESOURCE_INCLUDE_DIR}/director.h
     ${RESOURCE_INCLUDE_DIR}/exception/notfound.h
     ${RESOURCE_INCLUDE_DIR}/extractresources.h
+    ${RESOURCE_INCLUDE_DIR}/k2merge.h
+    ${RESOURCE_INCLUDE_DIR}/presentationresources.h
     ${RESOURCE_INCLUDE_DIR}/replacementresources.h
     ${RESOURCE_INCLUDE_DIR}/replacements.h
     ${RESOURCE_INCLUDE_DIR}/format/2dareader.h
@@ -120,6 +122,8 @@ set(RESOURCE_SOURCES
     ${RESOURCE_SOURCE_DIR}/extract/finder.cpp
     ${RESOURCE_SOURCE_DIR}/extract/installation.cpp
     ${RESOURCE_SOURCE_DIR}/extractresources.cpp
+    ${RESOURCE_SOURCE_DIR}/k2merge.cpp
+    ${RESOURCE_SOURCE_DIR}/presentationresources.cpp
     ${RESOURCE_SOURCE_DIR}/replacementresources.cpp
     ${RESOURCE_SOURCE_DIR}/replacements.cpp
     ${RESOURCE_SOURCE_DIR}/container/erf.cpp

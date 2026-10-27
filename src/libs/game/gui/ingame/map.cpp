@@ -37,6 +37,9 @@ static constexpr int kStrRefMapNote = 349;
 
 void MapMenu::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
+    // The area map is a picture: it keeps its aspect on a wide screen.
+    _gui->setControlKeepsAspect("LBL_Map", true);
+    _gui->refreshLayout();
     bindControls();
 
     _controls.BTN_RETURN->setDisabled(true);
@@ -56,14 +59,14 @@ void MapMenu::onGUILoaded() {
         refreshSelectedNote();
     });
 
-    if (_game.isTSL()) {
+    if (isTSL()) {
         fillK2SectionStrip(_controls.LBL_BAR1, _controls.LBL_BAR2);
         useK2ShellTitle(_controls.LBL_TITLE);
         enableK2ButtonBodyFill(_controls.BTN_RETURN);
         enableK2ButtonBodyFill(_controls.BTN_EXIT);
     }
 
-    if (!_game.isTSL()) {
+    if (!isTSL()) {
         // These two one-line buttons are authored as top-aligned because the
         // font filled their short controls. Independent text scaling
         // otherwise leaves the smaller glyphs pinned to one edge.
@@ -91,6 +94,19 @@ void MapMenu::render() {
 
 void MapMenu::refreshControls() {
     _controls.LBL_Area->setTextMessage(_game.module()->area()->localizedName());
+
+    // SetReturnStrref decides whether the "return to base" button is offered
+    // and what it says. The trip itself is not implemented yet, and an
+    // unescapable area forbids leaving through the travel UI, so the button
+    // stays disabled until both allow it.
+    const auto &returnOption = _game.module()->returnOption();
+    _controls.BTN_RETURN->setVisible(returnOption.show);
+    if (returnOption.show && returnOption.strref > 0) {
+        _controls.BTN_RETURN->setTextMessage(_services.resource.strings.getText(returnOption.strref));
+    }
+    static constexpr bool kReturnTripImplemented = false;
+    bool canLeave = !_game.module()->area()->isUnescapable();
+    _controls.BTN_RETURN->setDisabled(!(kReturnTripImplemented && canLeave));
     _notes.clear();
 
     for (auto &object : _game.module()->area()->getObjectsByType(ObjectType::Waypoint)) {

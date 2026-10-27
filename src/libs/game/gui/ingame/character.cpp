@@ -17,8 +17,12 @@
 
 #include "reone/game/gui/ingame/character.h"
 
+<<<<<<< HEAD
 #include <optional>
 
+=======
+#include "reone/game/coopsession.h"
+>>>>>>> coop/harness
 #include "reone/game/d20/classes.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
@@ -35,6 +39,9 @@
 #include "reone/resource/strings.h"
 #include "reone/scene/di/services.h"
 #include "reone/scene/graphs.h"
+#include "reone/scene/node/emitter.h"
+#include "reone/scene/node/light.h"
+#include "reone/scene/types.h"
 
 using namespace reone::audio;
 
@@ -119,7 +126,7 @@ void CharacterMenu::onGUILoaded() {
     if (_controls.LBL_BAR6)
         _lblBar.push_back(_controls.LBL_BAR6);
 
-    if (_game.isTSL()) {
+    if (isTSL()) {
         _controls.LBL_STATSBORDER->setTintBorderFill(true);
         _controls.LBL_XP_BACK->setTintBorderFill(true);
         useK2ShellTitle(_controls.LBL_TITLE);
@@ -128,7 +135,10 @@ void CharacterMenu::onGUILoaded() {
         _controls.BTN_CHANGE2 = _inGameMenu.getBtnChange3();
     }
 
-    _controls.BTN_AUTO->setDisabled(true);
+    // Auto: the level-up screen's steps with every Recommended pick.
+    _controls.BTN_AUTO->setOnClick([this]() {
+        _game.levelUpThroughScreen(_game.party().getLeader(), true);
+    });
     _controls.BTN_EXIT->setOnClick([this]() {
         _game.openInGame();
     });
@@ -136,7 +146,7 @@ void CharacterMenu::onGUILoaded() {
         _game.openLevelUp();
     });
 
-    if (!_game.isTSL()) {
+    if (!isTSL()) {
         // _controls.btnCharLeft->setVisible(false);
         // _controls.btnCharRight->setVisible(false);
 
@@ -145,11 +155,68 @@ void CharacterMenu::onGUILoaded() {
         }
 
         _controls.LBL_MORE->setVisible(false);
+<<<<<<< HEAD
         _controls.BTN_SCRIPTS->setOnClick([this]() {
             openScriptSelectPanel();
         });
         loadScriptSelectPanel();
+=======
+        _scripts = _controls.BTN_SCRIPTS;
+    } else if (_controls.BTN_EXIT) {
+        // character_p has no Scripts button: one in BTN_EXIT's K2 style, on
+        // the footer row right of it (as equip_p's Equip sits).
+        auto button = std::static_pointer_cast<Button>(std::shared_ptr<Control>(_gui->newControl(ControlType::Button, "BTN_SCRIPTS")));
+        button->setBorder(_controls.BTN_EXIT->border());
+        button->setHilight(_controls.BTN_EXIT->hilight());
+        button->setText(_controls.BTN_EXIT->text());
+        auto extent = k2ScriptsButtonExtent();
+        button->setAuthoredExtent(extent);
+        button->setExtent(extent);
+        _gui->addControlToFront(button, IGUI::ControlCoordinates::Authored);
+        enableK2ButtonBodyFill(button);
+        _scripts = std::move(button);
+>>>>>>> coop/harness
     }
+    if (_scripts) {
+        _scripts->setDisabled(false);
+        _scripts->setOnClick([this]() {
+            // Co-op: the party AI runs on the host; a client's button is off.
+            if (auto *coop = _game.coop(); coop && coop->isClient()) {
+                return;
+            }
+            _game.party().setAIStyle(nextPartyAIStyle(_game.party().aiStyle()));
+            refreshPartyAIStyle();
+        });
+        refreshPartyAIStyle();
+    }
+    if (_controls.SLD_ALIGN) {
+        // The alignment bar only shows the value; both games make it read-only.
+        _controls.SLD_ALIGN->setSelectable(false);
+    }
+    // K2-only: force mastery has no K1 data.
+    hideK2OnlyControls({"LBL_FORCEMASTERY"});
+}
+
+int CharacterMenu::partyAIStyleStrRef(int style) {
+    switch (style) {
+    case 1:
+        return 1097;
+    case 2:
+        return 1098;
+    default:
+        return 1096;
+    }
+}
+
+void CharacterMenu::refreshPartyAIStyle() {
+    if (!_scripts) {
+        return;
+    }
+    // "Scripts: Defensive" (TLK 1067 and the style's name).
+    auto &strings = _services.resource.strings;
+    _scripts->setTextMessage(strings.getText(1067) + ": " + strings.getText(partyAIStyleStrRef(_game.party().aiStyle())));
+    auto *coop = _game.coop();
+    _scripts->setDisabled(coop && coop->isClient());
 }
 
 bool CharacterMenu::handle(const input::Event &event) {
@@ -287,19 +354,30 @@ static std::string describeAbilityModifier(int value) {
 }
 
 void CharacterMenu::refreshControls() {
+    refreshPartyAIStyle();
     std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
     CreatureAttributes &attributes = partyLeader->attributes();
 
-    if (!_game.isTSL()) {
+    if (!isTSL()) {
         _controls.LBL_CLASS1->setTextMessage(describeClass(attributes.getClassByPosition(1)));
         _controls.LBL_CLASS2->setTextMessage(describeClass(attributes.getClassByPosition(2)));
         _controls.LBL_LEVEL1->setTextMessage(toStringOrEmptyIfZero(attributes.getLevelByPosition(1)));
         _controls.LBL_LEVEL2->setTextMessage(toStringOrEmptyIfZero(attributes.getLevelByPosition(2)));
+        // A K2 prestige class (the K2 systems merge's third class slot)
+        // shares the second line: "Jedi Sentinel / Jedi Watchman", "8/3".
+        if (attributes.getClassByPosition(3) != ClassType::Invalid) {
+            _controls.LBL_CLASS2->setTextMessage(describeClass(attributes.getClassByPosition(2)) + " / " +
+                                                 describeClass(attributes.getClassByPosition(3)));
+            _controls.LBL_LEVEL2->setTextMessage(std::to_string(attributes.getLevelByPosition(2)) + "/" +
+                                                 std::to_string(attributes.getLevelByPosition(3)));
+        }
     }
 
     _controls.LBL_VITALITY_STAT->setTextMessage(str(boost::format("%d/%d") % partyLeader->currentHitPoints() % partyLeader->maxHitPoints()));
     _controls.LBL_DEFENSE_STAT->setTextMessage(std::to_string(partyLeader->getDefense()));
-    _controls.LBL_FORCE_STAT->setTextMessage("");
+    _controls.LBL_FORCE_STAT->setTextMessage(partyLeader->maxForcePoints() > 0
+                                                 ? str(boost::format("%d/%d") % partyLeader->currentForce() % partyLeader->maxForcePoints())
+                                                 : std::string());
 
     _controls.LBL_STR->setTextMessage(std::to_string(partyLeader->getEffectiveAbilityScore(Ability::Strength)));
     _controls.LBL_STR_MOD->setTextMessage(describeAbilityModifier(partyLeader->getEffectiveAbilityModifier(Ability::Strength)));
@@ -318,6 +396,11 @@ void CharacterMenu::refreshControls() {
     _controls.LBL_FORTITUDE_STAT->setTextMessage(std::to_string(savingThrows.fortitude));
     _controls.LBL_REFLEX_STAT->setTextMessage(std::to_string(savingThrows.reflex));
     _controls.LBL_WILL_STAT->setTextMessage(std::to_string(savingThrows.will));
+
+    if (_controls.SLD_ALIGN) {
+        // Light at the top, as the LBL_LIGHT / LBL_DARK labels read.
+        _controls.SLD_ALIGN->setValue(partyLeader->goodEvil() / 100.0f);
+    }
 
     _controls.LBL_EXPERIENCE_STAT->setTextMessage(std::to_string(partyLeader->xp()));
     _controls.LBL_NEEDED_XP->setTextMessage(std::to_string(partyLeader->getNeededXP()));
@@ -353,7 +436,7 @@ std::string CharacterMenu::describeClass(ClassType clazz) const {
 }
 
 void CharacterMenu::refreshPortraits() {
-    if (_game.isTSL())
+    if (isTSL())
         return;
 
     Party &party = _game.party();
@@ -382,6 +465,8 @@ void CharacterMenu::refresh3D() {
     _controls.LBL_3DCHAR->setSceneName(kSceneCharacter);
 }
 
+static void softenAlignmentLights(SceneNode &node, float factor);
+
 std::shared_ptr<ModelSceneNode> CharacterMenu::getSceneModel(ISceneGraph &sceneGraph) const {
     auto partyLeader = _game.party().getLeader();
 
@@ -406,10 +491,44 @@ std::shared_ptr<ModelSceneNode> CharacterMenu::getSceneModel(ISceneGraph &sceneG
     character->loadAppearance();
     character->updateModelAnimation();
 
-    auto sceneModel = sceneGraph.newModel(*_services.resource.models.get("charmain_light"), ModelUsage::GUI);
-    sceneModel->attach("charmain_light", *character->sceneNode());
+    // Both games stand the character in charrec_light: mist, streams and
+    // sparkles posed for the alignment by the model's own zero-length
+    // animations. (charmain_light is a plain blue mist neither game shows here.)
+    auto sceneModel = sceneGraph.newModel(*_services.resource.models.get("charrec_light"), ModelUsage::GUI);
+    sceneModel->attach("charrec_light", *character->sceneNode());
+    sceneModel->playAnimation(alignmentAnimation(partyLeader->goodEvil()), nullptr,
+                              AnimationProperties::fromFlags(AnimationFlags::loop));
+    int goodEvil = std::clamp(partyLeader->goodEvil(), 0, 100);
+    if (goodEvil < 50) {
+        softenAlignmentLights(*sceneModel, 1.0f - 0.8f * (50 - goodEvil) / 50.0f);
+    }
 
     return sceneModel;
+}
+
+// The dark side's fire lights the character far brighter than the light and
+// neutral backdrops do. Scale this scene's lights down toward the dark end.
+static void softenAlignmentLights(SceneNode &node, float factor) {
+    if (node.type() == SceneNodeType::Light) {
+        auto &light = static_cast<LightSceneNode &>(node);
+        light.setMultiplier(light.multiplier() * factor);
+    } else if (node.type() == SceneNodeType::Emitter) {
+        static_cast<EmitterSceneNode &>(node).setAlphaScale(0.5f + 0.5f * factor);
+    }
+    for (auto &child : node.children()) {
+        softenAlignmentLights(*child, factor);
+    }
+}
+
+std::string CharacterMenu::alignmentAnimation(int goodEvil) {
+    int band = std::clamp(goodEvil, 0, 100) / 5;
+    if (band == 0) {
+        return "evil";
+    }
+    if (band == 20) {
+        return "good";
+    }
+    return "align" + std::to_string(band);
 }
 
 } // namespace game

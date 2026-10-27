@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/system/portablemath.h"
 #include "reone/game/player.h"
 
 #include "reone/game/game.h"
@@ -228,6 +229,7 @@ void Player::update(float dt) {
         // Moving by input clears as the player's controls do.
         _module.game().combat().clearAllOrders(*partyLeader);
         partyLeader->clearPath();
+<<<<<<< HEAD
         // Moving by input releases the leader's orientation lock and ends its
         // engaged exchange.
         partyLeader->dropOrientationLock();
@@ -244,6 +246,11 @@ void Player::update(float dt) {
         partyLeader->setRunning(run);
         // The driven speed, which the motion blur follows.
         partyLeader->setDriveSpeed(run ? partyLeader->runSpeed() : partyLeader->walkSpeed());
+=======
+        glm::vec2 dir(glm::normalize(glm::vec2(-portable::sinf(facing), portable::cosf(facing))));
+        _area.moveCreature(partyLeader, dir, !_walk, dt, FLT_MAX);
+        partyLeader->setMovementType(_walk ? Creature::MovementType::Walk : Creature::MovementType::Run);
+>>>>>>> coop/harness
     } else if (partyLeader->actions().empty()) {
         partyLeader->setMovementType(Creature::MovementType::None);
         // A leader coming to a halt under the player's control slows to a walk
@@ -263,6 +270,22 @@ void Player::stopMovement() {
     if (partyLeader) {
         partyLeader->setMovementType(Creature::MovementType::None);
     }
+}
+
+bool Player::requestedMove(float &facing, bool &walk) const {
+    walk = _walk;
+    if (_moveForward) {
+        facing = _camera.facing();
+    } else if (_moveBackward) {
+        facing = _camera.facing() + glm::pi<float>();
+    } else if (_moveLeft) {
+        facing = _camera.facing() + glm::half_pi<float>();
+    } else if (_moveRight) {
+        facing = _camera.facing() - glm::half_pi<float>();
+    } else {
+        return false;
+    }
+    return true;
 }
 
 bool Player::isMovementRequested() const {

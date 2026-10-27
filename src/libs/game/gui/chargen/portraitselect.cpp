@@ -61,7 +61,7 @@ static const std::unordered_set<std::string> kTSLPanelControls {
 static const std::unordered_set<std::string> kNoTitleControls;
 
 void PortraitSelection::onGUILoaded() {
-    if (!_game.isTSL()) {
+    if (!isTSL()) {
         loadBackground(BackgroundType::Menu);
     }
 

@@ -23,6 +23,7 @@
 #include "reone/graphics/shaderregistry.h"
 #include "reone/graphics/texture.h"
 #include "reone/graphics/uniforms.h"
+#include "reone/system/textencoding.h"
 
 namespace reone {
 
@@ -59,9 +60,10 @@ void Font::render(std::string_view text, const glm::vec3 &position, const glm::v
 }
 
 void Font::render(std::string_view text, const glm::vec3 &position, const glm::vec4 &color, TextGravity gravity, float scale) {
-    if (text.empty()) {
+    if (text.empty() || _glyphs.empty()) {
         return;
     }
+    auto glyphs = glyphIndices(text);
 
     _context.useProgram(_shaderRegistry.get(ShaderProgramId::text));
     _context.bindTexture(*_texture);
@@ -71,16 +73,32 @@ void Font::render(std::string_view text, const glm::vec3 &position, const glm::v
         locals.color = color;
     });
 
-    int numBlocks = static_cast<int>(text.size()) / kMaxTextChars;
-    if (text.size() % kMaxTextChars > 0) {
+    int numBlocks = static_cast<int>(glyphs.size()) / kMaxTextChars;
+    if (glyphs.size() % kMaxTextChars > 0) {
         ++numBlocks;
     }
     glm::vec3 textOffset(getTextOffset(text, gravity, scale), 0.0f);
     for (int i = 0; i < numBlocks; ++i) {
-        int numChars = glm::min(kMaxTextChars, static_cast<int>(text.size()) - i * kMaxTextChars);
-        std::string_view line = text.substr(i * kMaxTextChars, numChars);
-        renderLine(line, position, textOffset, scale);
+        int numChars = glm::min(kMaxTextChars, static_cast<int>(glyphs.size()) - i * kMaxTextChars);
+        renderGlyphs(glyphs.data() + i * kMaxTextChars, numChars, position, textOffset, scale);
     }
+}
+
+uint8_t Font::glyphIndexFor(uint32_t codePoint) const {
+    return reone::glyphIndexFor(activeCodePage(), codePoint, _glyphs.size());
+}
+
+std::vector<uint8_t> Font::glyphIndices(std::string_view text) const {
+    std::vector<uint8_t> result;
+    if (_glyphs.empty()) {
+        return result;
+    }
+    auto codePoints = decodeUtf8Lenient(text);
+    result.reserve(codePoints.size());
+    for (uint32_t cp : codePoints) {
+        result.push_back(glyphIndexFor(cp));
+    }
+    return result;
 }
 
 glm::vec2 Font::getTextOffset(std::string_view text, TextGravity gravity, float scale) const {
@@ -112,21 +130,33 @@ glm::vec2 Font::getTextOffset(std::string_view text, TextGravity gravity, float 
 };
 
 float Font::measure(std::string_view text, float scale) const {
+    return measureGlyphs(glyphIndices(text), scale);
+}
+
+float Font::measureGlyphs(const std::vector<uint8_t> &glyphs, float scale) const {
     float w = 0.0f;
-    for (const char &glyph : text) {
-        w += glyphAdvance(_glyphs[reinterpret_cast<const unsigned char &>(glyph)], scale);
+    for (uint8_t index : glyphs) {
+        w += glyphAdvance(_glyphs[index], scale);
     }
     return w;
 }
 
 void Font::renderLine(std::string_view line, const glm::vec3 &position, glm::vec3 &textOffset, float scale) {
-    if (line.empty()) {
+    auto glyphs = glyphIndices(line);
+    if (glyphs.size() > kMaxTextChars) {
+        glyphs.resize(kMaxTextChars);
+    }
+    renderGlyphs(glyphs.data(), glyphs.size(), position, textOffset, scale);
+}
+
+void Font::renderGlyphs(const uint8_t *glyphs, size_t count, const glm::vec3 &position, glm::vec3 &textOffset, float scale) {
+    if (count == 0 || _glyphs.empty()) {
         return;
     }
 
-    _uniforms.setText([this, &line, &position, &textOffset, scale](auto &uniforms) {
-        for (int j = 0; j < line.size(); ++j) {
-            const Glyph &glyph = _glyphs[static_cast<unsigned char>(line[j])];
+    _uniforms.setText([this, glyphs, count, &position, &textOffset, scale](auto &uniforms) {
+        for (size_t j = 0; j < count; ++j) {
+            const Glyph &glyph = _glyphs[glyphs[j]];
 
             glm::vec4 posScale;
             posScale[0] = position.x + textOffset.x;
@@ -140,7 +170,7 @@ void Font::renderLine(std::string_view line, const glm::vec3 &position, glm::vec
             textOffset.x += glyphAdvance(glyph, scale);
         }
     });
-    _meshRegistry.get(MeshName::quad).drawInstanced(line.size(), _statistic);
+    _meshRegistry.get(MeshName::quad).drawInstanced(static_cast<int>(count), _statistic);
 }
 
 float Font::glyphAdvance(const Glyph &glyph, float scale) const {

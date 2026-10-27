@@ -18,6 +18,8 @@
 #include "reone/game/gui/confirmpopup.h"
 
 #include "reone/game/game.h"
+#include "reone/resource/parser/gff/gui.h"
+#include "reone/resource/provider/gffs.h"
 
 #include <algorithm>
 #include <cmath>
@@ -83,10 +85,41 @@ void ConfirmPopup::onGUILoaded() {
     // The message is one block of text that scrolls a line at a time.
     _controls.LB_MESSAGE->setTextLineRows(true);
 
+<<<<<<< HEAD
     // The box as authored, centred in the authored canvas so the Scaled
     // layout lands it mid-screen at any resolution. Every message is laid
     // out from it.
+=======
+    // The authored confirmation panel reserves a second button row. This
+    // popup only exposes OK, so retain the top inset below that button instead
+    // of leaving the unused row as a large empty footer, and center the
+    // trimmed panel in the authored canvas so the Scaled layout lands it
+    // mid-screen at any resolution.
+    auto &root = _gui->rootControl();
+    auto rootAuthored = root.authoredExtent();
+    const auto &okAuthored = _controls.BTN_OK->authoredExtent();
+    const auto &messageAuthored = _controls.LB_MESSAGE->authoredExtent();
+    int topInset = std::max(0, std::min(messageAuthored.top, okAuthored.top));
+    rootAuthored.height = std::min(rootAuthored.height, okAuthored.top + okAuthored.height + topInset);
+    _choicesRootExtent = rootAuthored;
+    _twoChoicesRootExtent = rootAuthored;
+    {
+        const auto &cancelAuthored = _controls.BTN_CANCEL->authoredExtent();
+        _twoChoicesRootExtent.height = std::max(rootAuthored.height,
+            confirmPanelHeight(cancelAuthored.top, cancelAuthored.height, topInset));
+    }
+    root.setAuthoredExtent(std::move(rootAuthored));
+>>>>>>> coop/harness
     centerRootInCanvas(kAuthoredCanvasWidth, kAuthoredCanvasHeight);
+    _trimmedRootExtent = root.authoredExtent();
+    _okLabel = _controls.BTN_OK->text().text;
+    _cancelLabel = _controls.BTN_CANCEL->text().text;
+    createThirdButton(topInset);
+    _baseOk = _controls.BTN_OK->authoredExtent();
+    _baseCancel = _controls.BTN_CANCEL->authoredExtent();
+    _baseMessageList = _controls.LB_MESSAGE->authoredExtent();
+    if (_thirdButton) _baseThird = _thirdButton->authoredExtent();
+    if (_fourthButton) _baseFourth = _fourthButton->authoredExtent();
 
     const int iconSize = static_cast<int>(std::lround(kIconSize * _gui->scale()));
     auto icon = _gui->newControl(ControlType::Label, kIconControlTag);
@@ -109,6 +142,7 @@ void ConfirmPopup::onGUILoaded() {
     }
 }
 
+<<<<<<< HEAD
 void ConfirmPopup::show(const std::string &message, std::shared_ptr<graphics::Texture> icon,
                         std::function<void()> onConfirm) {
     open(message, std::move(icon), false);
@@ -122,6 +156,120 @@ void ConfirmPopup::open(const std::string &message, std::shared_ptr<graphics::Te
     _controls.BTN_OK->setTextMessage(_defaultConfirmText);
     _hasIcon = static_cast<bool>(icon);
     if (_hasIcon) {
+=======
+void ConfirmPopup::createThirdButton(int bottomInset) {
+    // The authored panel has two button rows. A third one is a copy of the
+    // Cancel button one row further down.
+    auto gff = _presentationResources.gffs.get(_resRef, resource::ResType::Gui);
+    if (!gff) {
+        return;
+    }
+    auto parsed = resource::generated::parseGUI(*gff);
+    auto cancel = std::find_if(parsed.CONTROLS.begin(), parsed.CONTROLS.end(),
+                               [](const auto &control) { return control.TAG == "BTN_CANCEL"; });
+    auto ok = std::find_if(parsed.CONTROLS.begin(), parsed.CONTROLS.end(),
+                           [](const auto &control) { return control.TAG == "BTN_OK"; });
+    if (cancel == parsed.CONTROLS.end() || ok == parsed.CONTROLS.end()) {
+        return;
+    }
+    int step = cancel->EXTENT.TOP - ok->EXTENT.TOP;
+    auto third = *cancel;
+    third.TAG = "BTN_THIRD";
+    third.EXTENT.TOP = cancel->EXTENT.TOP + step;
+    auto fourth = third;
+    fourth.TAG = "BTN_FOURTH";
+    fourth.EXTENT.TOP = third.EXTENT.TOP + step;
+    auto make = [this](const resource::generated::GUI_CONTROLS &authored, std::function<void()> &action) -> std::shared_ptr<Button> {
+        auto control = _gui->newControl(ControlType::Button, authored.TAG);
+        if (!control) {
+            return nullptr;
+        }
+        control->load(authored);
+        control->setVisible(false);
+        auto button = std::shared_ptr<Button>(static_cast<Button *>(control.release()));
+        button->setOnClick([this, &action]() {
+            auto callback = std::move(action);
+            hide();
+            if (callback) callback();
+        });
+        _gui->addControlToFront(button, IGUI::ControlCoordinates::Authored);
+        return button;
+    };
+    _thirdButton = make(third, _onThird);
+    _fourthButton = _thirdButton ? make(fourth, _onFourth) : nullptr;
+    _choicesRootExtent.height = third.EXTENT.TOP + third.EXTENT.HEIGHT + bottomInset;
+    _fourChoicesRootExtent = _choicesRootExtent;
+    _fourChoicesRootExtent.height = fourth.EXTENT.TOP + fourth.EXTENT.HEIGHT + bottomInset;
+}
+
+void ConfirmPopup::showChoices(const std::string &message, std::vector<Choice> choices) {
+    show(message);
+    std::shared_ptr<Button> buttons[] {_controls.BTN_OK, _controls.BTN_CANCEL, _thirdButton, _fourthButton};
+    std::function<void()> *actions[] {&_onConfirm, &_onCancel, &_onThird, &_onFourth};
+    for (size_t i = 0; i < 4; ++i) {
+        if (!buttons[i]) {
+            continue;
+        }
+        bool used = i < choices.size();
+        buttons[i]->setVisible(used);
+        if (used) {
+            buttons[i]->setTextMessage(choices[i].label);
+            *actions[i] = std::move(choices[i].action);
+        }
+    }
+    if (choices.size() == 2) {
+        fitPanelForTwoButtons();
+    } else if (choices.size() > 3 && _fourthButton) {
+        auto root = _fourChoicesRootExtent;
+        root.height += _growth;
+        _gui->rootControl().setAuthoredExtent(std::move(root));
+        centerRootInCanvas(kAuthoredCanvasWidth, kAuthoredCanvasHeight);
+    } else if (choices.size() > 2 && _thirdButton) {
+        auto root = _choicesRootExtent;
+        root.height += _growth;
+        _gui->rootControl().setAuthoredExtent(std::move(root));
+        centerRootInCanvas(kAuthoredCanvasWidth, kAuthoredCanvasHeight);
+    }
+}
+
+void ConfirmPopup::fitPanelForTwoButtons() {
+    // OK and Cancel stacked: the trimmed panel only holds OK.
+    auto root = _twoChoicesRootExtent;
+    root.height += _growth;
+    _gui->rootControl().setAuthoredExtent(std::move(root));
+    centerRootInCanvas(kAuthoredCanvasWidth, kAuthoredCanvasHeight);
+}
+
+void ConfirmPopup::show(const std::string &message, std::shared_ptr<graphics::Texture> icon) {
+    ++_serial;
+    _onConfirm = {};
+    _onCancel = {};
+    _onThird = {};
+    _onFourth = {};
+    _controls.BTN_CANCEL->setVisible(false);
+    _controls.BTN_OK->setVisible(true);
+    _controls.BTN_OK->setTextMessage(_okLabel);
+    _controls.BTN_CANCEL->setTextMessage(_cancelLabel);
+    if (_fourthButton) {
+        _fourthButton->setVisible(false);
+    }
+    if (_thirdButton) {
+        _thirdButton->setVisible(false);
+    }
+    applyGrowth(0);
+    if (_gui->rootControl().authoredExtent().height != _trimmedRootExtent.height) {
+        _gui->rootControl().setAuthoredExtent(_trimmedRootExtent);
+        _gui->refreshLayout();
+    }
+    // Reserve a gutter for the icon, if any, before the message is broken
+    // into lines.
+    bool hasIcon = static_cast<bool>(icon);
+    Control::Extent textExtent(_messageExtent);
+    if (hasIcon) {
+        int gutter = _iconSize + _iconPadding;
+        textExtent.left += gutter;
+        textExtent.width = std::max(0, textExtent.width - gutter);
+>>>>>>> coop/harness
         _icon->setBorderFill(std::move(icon));
     }
     _icon->setVisible(_hasIcon);
@@ -130,9 +278,23 @@ void ConfirmPopup::open(const std::string &message, std::shared_ptr<graphics::Te
     _message = _game.substituteCustomTokens(message);
     layoutMessage();
 
+    // A message of more lines than the panel was authored for (a four-line
+    // tutorial popup) would run under the OK button: make the panel taller.
+    if (_controls.LB_MESSAGE->getItemCount() > 0) {
+        int growth = growthForMessageLines(_controls.LB_MESSAGE->getItemAt(0)._textLines.size());
+        if (growth > 0) {
+            applyGrowth(growth);
+            auto root = _trimmedRootExtent;
+            root.height += growth;
+            _gui->rootControl().setAuthoredExtent(std::move(root));
+            centerRootInCanvas(kAuthoredCanvasWidth, kAuthoredCanvasHeight);
+        }
+    }
+
     _visible = true;
 }
 
+<<<<<<< HEAD
 int ConfirmPopup::buttonWidth(const Button &button) const {
     const float scale = _gui->scale();
     const auto &text = button.text();
@@ -290,6 +452,39 @@ void ConfirmPopup::layoutMessage() {
     cancelExtent.top = okExtent.top + okExtent.height + scaled(kButtonGap);
     cancelExtent.left = panel.width / 2 - cancelExtent.width / 2;
     cancel.setExtent(absolute(cancelExtent));
+=======
+int ConfirmPopup::growthForMessageLines(size_t lines) const {
+    auto &proto = _controls.LB_MESSAGE->protoItem();
+    if (!proto.text().font || lines == 0) {
+        return 0;
+    }
+    // The room the panel gives the text: from the message's top to the OK
+    // button's, in authored units.
+    float scale = std::max(0.01f, _gui->scale());
+    float lineAuthored = proto.text().font->height() * proto.scale() / scale;
+    // A line's worth of margin keeps the last line clear of the button.
+    float needed = (static_cast<float>(lines) + 1.0f) * lineAuthored;
+    float room = static_cast<float>(_baseOk.top - _baseMessageList.top);
+    int growth = static_cast<int>(std::ceil(needed - room));
+    return std::max(0, growth);
+}
+
+void ConfirmPopup::applyGrowth(int growth) {
+    _growth = growth;
+    auto moved = [growth](const Control::Extent &base) {
+        auto e = base;
+        e.top += growth;
+        return e;
+    };
+    _controls.BTN_OK->setAuthoredExtent(moved(_baseOk));
+    _controls.BTN_CANCEL->setAuthoredExtent(moved(_baseCancel));
+    if (_thirdButton) _thirdButton->setAuthoredExtent(moved(_baseThird));
+    if (_fourthButton) _fourthButton->setAuthoredExtent(moved(_baseFourth));
+    auto list = _baseMessageList;
+    list.height += growth;
+    _controls.LB_MESSAGE->setAuthoredExtent(std::move(list));
+    _gui->refreshLayout();
+>>>>>>> coop/harness
 }
 
 void ConfirmPopup::showConfirm(
@@ -299,18 +494,26 @@ void ConfirmPopup::showConfirm(
     open(message, nullptr, true);
     _onConfirm = std::move(onConfirm);
     _onCancel = std::move(onCancel);
+<<<<<<< HEAD
 }
 
 // OK is sized to its label, so the box is laid out again.
 void ConfirmPopup::setConfirmText(const std::string &text) {
     _controls.BTN_OK->setTextMessage(text);
     layoutMessage();
+=======
+    _controls.BTN_CANCEL->setVisible(true);
+    fitPanelForTwoButtons();
+>>>>>>> coop/harness
 }
 
 void ConfirmPopup::hide() {
+    ++_serial;
     _visible = false;
     _onConfirm = {};
     _onCancel = {};
+    _onThird = {};
+    _onFourth = {};
 }
 
 void ConfirmPopup::close() {

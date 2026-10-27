@@ -24,18 +24,33 @@
 
 #include "../fixtures/engine.h"
 #include "reone/game/action/attackobject.h"
+#include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/startconversation.h"
 #include "reone/game/action/usefeat.h"
+<<<<<<< HEAD
 #include "reone/game/action/usetalentonobject.h"
 #include "reone/game/animations.h"
 #include "reone/game/attack.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
+=======
+#include "reone/game/castspell.h"
+#include "reone/game/d20/spell.h"
+#include "reone/game/fakecast.h"
+#include "reone/game/game.h"
+#include "reone/game/attack.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/item.h"
+>>>>>>> coop/harness
 #include "reone/game/party.h"
 #include "reone/game/script/routines.h"
 #include "reone/resource/2da.h"
+<<<<<<< HEAD
 #include "reone/resource/types.h"
+=======
+#include "reone/resource/gff.h"
+>>>>>>> coop/harness
 #include "reone/script/executioncontext.h"
 #include "reone/system/randomutil.h"
 
@@ -820,6 +835,110 @@ TEST(PhysicalAttackResolution, critical_threat_requires_confirmation) {
         rollUnarmedAttack(*attacker, *target, 20, 9));
 }
 
+namespace {
+
+constexpr int kTestPistol = 12;
+constexpr int kTestSaber = 8;
+
+std::shared_ptr<resource::TwoDA> deflectionBaseItemsTable() {
+    resource::TwoDA::Builder builder;
+    builder.columns({"maxattackrange", "crithitmult", "critthreat", "damageflags", "dietoroll",
+                     "equipableslots", "itemclass", "numdice", "weapontype", "weaponwield",
+                     "ammunitiontype", "bodyvar"});
+    for (int i = 0; i <= kTestPistol; ++i) {
+        if (i == kTestSaber) {
+            builder.row({"1.5", "2", "2", "2", "8", "48", "w_lghtsbr", "1", "1", "2", "-1", ""});
+        } else if (i == kTestPistol) {
+            builder.row({"23", "2", "2", "2", "6", "48", "w_blstrpstl", "1", "4", "4", "-1", ""});
+        } else {
+            builder.row({"", "", "", "", "", "", "", "", "", "", "", ""});
+        }
+    }
+    return std::shared_ptr<resource::TwoDA>(builder.build());
+}
+
+std::shared_ptr<Item> makeDeflectionTestItem(Game &game, std::string tag, int baseItem) {
+    auto gff = resource::Gff::Builder()
+                   .field(resource::Gff::Field::newCExoString("Tag", std::move(tag)))
+                   .field(resource::Gff::Field::newInt("BaseItem", baseItem))
+                   .field(resource::Gff::Field::newWord("StackSize", 1))
+                   .build();
+    auto item = game.newItem();
+    item->deserialize(*gff, SerializedIdentityContext::templateResource());
+    return item;
+}
+
+} // namespace
+
+TEST(BlasterDeflection, a_lightsaber_wielder_with_proficiency_can_deflect_a_blaster_bolt) {
+    TestEngine &engine = testEngine();
+    ON_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(deflectionBaseItemsTable()));
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto attacker = game.newCreature();
+    auto target = game.newCreature();
+    attacker->attributes().setAbilityScore(Ability::Dexterity, 10);
+    target->attributes().setAbilityScore(Ability::Dexterity, 10);
+    target->setObjectSeen(attacker, true);
+    // Apart, so ranged combat's close-proximity bonus does not confound the roll.
+    attacker->setPosition(glm::vec3(0.0f, 0.0f, 0.0f));
+    target->setPosition(glm::vec3(0.0f, 50.0f, 0.0f));
+
+    EXPECT_TRUE(attacker->equip(InventorySlots::rightWeapon, makeDeflectionTestItem(game, "pistol", kTestPistol)));
+    EXPECT_TRUE(target->equip(InventorySlots::rightWeapon, makeDeflectionTestItem(game, "saber", kTestSaber)));
+    target->attributes().addFeat(FeatType::WeaponProficiencyLightsaber);
+
+    // Attack roll 15 beats the target's baseline defense (10) without
+    // reaching the weapon's critical threat (19+); the deflect roll (also a
+    // d20, no Deflect feat bonus) then needs to clear that same total (15).
+    EXPECT_EQ(AttackResultType::Deflected, rollUnarmedAttack(*attacker, *target, 15, 15));
+    EXPECT_EQ(AttackResultType::HitSuccessful, rollUnarmedAttack(*attacker, *target, 15, 14));
+}
+
+TEST(BlasterDeflection, a_target_without_a_lightsaber_or_proficiency_cannot_deflect) {
+    TestEngine &engine = testEngine();
+    ON_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(deflectionBaseItemsTable()));
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto attacker = game.newCreature();
+    auto target = game.newCreature();
+    attacker->attributes().setAbilityScore(Ability::Dexterity, 10);
+    target->attributes().setAbilityScore(Ability::Dexterity, 10);
+    target->setObjectSeen(attacker, true);
+    attacker->setPosition(glm::vec3(0.0f, 0.0f, 0.0f));
+    target->setPosition(glm::vec3(0.0f, 50.0f, 0.0f));
+
+    EXPECT_TRUE(attacker->equip(InventorySlots::rightWeapon, makeDeflectionTestItem(game, "pistol", kTestPistol)));
+    // No lightsaber equipped, and no Weapon Proficiency (Lightsaber) feat.
+
+    EXPECT_EQ(AttackResultType::HitSuccessful, rollUnarmedAttack(*attacker, *target, 15));
+
+    target->attributes().addFeat(FeatType::WeaponProficiencyLightsaber);
+    // Has the feat now, but still no lightsaber equipped.
+    EXPECT_EQ(AttackResultType::HitSuccessful, rollUnarmedAttack(*attacker, *target, 15));
+}
+
+TEST(BlasterDeflection, resolve_and_feat_bonus_pure_functions) {
+    EXPECT_TRUE(resolveBlasterDeflection(/*deflectRoll=*/15, /*deflectBonus=*/0, /*attackTotal=*/15));
+    EXPECT_FALSE(resolveBlasterDeflection(/*deflectRoll=*/14, /*deflectBonus=*/0, /*attackTotal=*/15));
+    EXPECT_TRUE(resolveBlasterDeflection(/*deflectRoll=*/10, /*deflectBonus=*/5, /*attackTotal=*/15));
+
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto creature = game.newCreature();
+
+    // No Deflect feat (K1, or a K2 creature without Weapon Master): no bonus.
+    EXPECT_EQ(0, blasterDeflectionFeatBonus(*creature));
+
+    // K2's Deflect feat (Weapon Master's capstone; not present in K1's
+    // feat.2da): a flat +1 with no aggregate class levels recorded.
+    creature->attributes().addFeat(FeatType::Deflect);
+    EXPECT_EQ(1, blasterDeflectionFeatBonus(*creature));
+}
+
 TEST(AttackImpactTiming, uses_retail_combat_animation_hit_columns) {
     TestEngine engine;
     engine.init();
@@ -883,4 +1002,281 @@ TEST(AttackImpactTiming, melee_damage_waits_for_the_authored_impact) {
                       501, game, engine.services(), *attacker, *target));
     game.module()->dispatchDueSavedEvents();
     EXPECT_LT(target->currentHitPoints(), 20);
+}
+
+namespace {
+
+// An action whose step runs a script on its actor, as a walk runs the OnEnter
+// of a trigger it crosses. The script clears the actor's actions.
+class ClearingStepAction : public game::Action {
+public:
+    ClearingStepAction(Game &game, ServicesView &services, bool foreign) :
+        game::Action(game, services, ActionType::Wait), _foreign(foreign) {}
+
+    void execute(std::shared_ptr<game::Action> self, Object &actor, float dt) override {
+        if (_foreign) {
+            Object::ForeignScriptScope scope(actor);
+            actor.clearAllActions();
+        } else {
+            actor.clearAllActions();
+        }
+    }
+
+private:
+    bool _foreign;
+};
+
+} // namespace
+
+// The action's own script (an ActionDoCommand(ClearAllActions())) keeps the
+// executing action and the continuation it hands off to.
+TEST(Action, clear_all_actions_from_the_executing_action_keeps_that_action) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto actor = game.newCreature();
+    auto step = game.newAction<ClearingStepAction>(/*foreign=*/false);
+    actor->addAction(step);
+
+    actor->update(1.0f);
+
+    ASSERT_EQ(1u, actor->actions().size());
+    EXPECT_EQ(step, actor->actions().front());
+    EXPECT_FALSE(step->isCancelled());
+}
+
+// k_ptar_henstr_en (tar_m04aa): the PC walking to Trewin crosses tar04_henstr,
+// whose OnEnter clears the PC's actions and has Hester start her scene. The
+// OnEnter is not the walk's own script, so the walk is cleared with its
+// conversation admission, and Hester's conversation can be admitted.
+TEST(Action, clear_all_actions_from_a_trigger_crossed_by_the_executing_action_clears_it) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto actor = game.newCreature();
+    auto listener = game.newCreature();
+    auto walk = game.newAction<StartConversationAction>(
+        listener, "", false, resource::ConversationType::Cinematic, false);
+    walk->admit();
+    ASSERT_TRUE(game.globalFade().dialogPending());
+    auto step = game.newAction<ClearingStepAction>(/*foreign=*/true);
+    actor->addAction(step);
+    actor->addAction(walk);
+
+    actor->update(1.0f);
+
+    EXPECT_TRUE(actor->actions().empty());
+    EXPECT_TRUE(step->isCancelled());
+    EXPECT_TRUE(walk->isCancelled());
+    EXPECT_FALSE(game.globalFade().dialogPending());
+    EXPECT_TRUE(game.globalFade().admitDialog());
+}
+
+namespace {
+
+// A single-use medpac: ActivateItem (spell subtype), one charge.
+std::shared_ptr<Item> makeMedpac(Game &game, SpellType spell) {
+    auto property = resource::Gff::Builder()
+                        .field(resource::Gff::Field::newWord("PropertyName", static_cast<int>(ItemProperty::ActivateItem)))
+                        .field(resource::Gff::Field::newWord("Subtype", static_cast<int>(spell)))
+                        .field(resource::Gff::Field::newByte("CostTable", 3))
+                        .field(resource::Gff::Field::newWord("CostValue", 1))
+                        .build();
+    auto gff = resource::Gff::Builder()
+                   .field(resource::Gff::Field::newCExoString("Tag", "g_i_medeqpmnt01"))
+                   .field(resource::Gff::Field::newInt("BaseItem", kTestPistol))
+                   .field(resource::Gff::Field::newWord("StackSize", 1))
+                   .field(resource::Gff::Field::newList("PropertiesList", {std::move(property)}))
+                   .build();
+    auto item = game.newItem();
+    item->deserialize(*gff, SerializedIdentityContext::templateResource());
+    return item;
+}
+
+std::shared_ptr<Spell> stubHealingSpell(TestEngine &engine, SpellType type) {
+    auto spell = std::make_shared<Spell>();
+    spell->type = type;
+    spell->castTime = 1.0f;
+    spell->conjTime = 1.0f;
+    EXPECT_CALL(engine.gameModule().spells(), get(_)).Times(AnyNumber()).WillRepeatedly(Return(spell));
+    return spell;
+}
+
+} // namespace
+
+// K1 has one party inventory, which the player character holds: a companion
+// the player leads is offered the party's medpacs, and using one takes it out
+// of that inventory. Before, single-player offered a companion leader only
+// its own items, so with Carth leading the party's medpacs were out of reach
+// (the tar_m05aa raid wipe), and an item use from the shared inventory was
+// dropped at the conjure step unless co-op or Smarter companions was on.
+TEST(Action, a_companion_uses_a_medpac_from_the_shared_party_inventory) {
+    TestEngine &engine = testEngine();
+    ON_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(deflectionBaseItemsTable()));
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto spell = stubHealingSpell(engine, SpellType::LightSaberThrow);
+
+    auto player = game.newCreature();
+    auto carth = game.newCreature();
+    game.party().addMember(kNpcPlayer, player);
+    game.party().setPlayer(player);
+    game.party().addAvailableMember(2, carth);
+    game.party().addMember(2, carth);
+    auto medpac = makeMedpac(game, SpellType::LightSaberThrow);
+    player->addItem(medpac);
+    ASSERT_EQ(1u, player->itemAttributes().healingSpells().size());
+
+    EXPECT_EQ(player, game.party().sharedItemHolder(*carth));
+    EXPECT_EQ(nullptr, game.party().sharedItemHolder(*player));
+    auto offered = game.party().usableItemSpells(*carth, ItemAttributes::Kind::Healing);
+    ASSERT_EQ(1u, offered.size());
+    EXPECT_EQ(medpac, offered.begin()->first);
+
+    auto action = game.newAction<CastSpellAtObjectAction>(spell, carth, std::optional<std::shared_ptr<Item>>(medpac));
+    for (int i = 0; i < 10 && !action->isCompleted(); ++i) {
+        action->execute(action, *carth, 1.0f);
+        game.combat().update(2.0f);
+    }
+    EXPECT_TRUE(player->items().empty());
+    EXPECT_TRUE(player->itemAttributes().healingSpells().empty());
+}
+
+// A creature outside the party has no claim on the party's items.
+TEST(Action, a_creature_outside_the_party_is_not_offered_the_party_inventory) {
+    TestEngine &engine = testEngine();
+    ON_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(deflectionBaseItemsTable()));
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    stubHealingSpell(engine, SpellType::LightSaberThrow);
+
+    auto player = game.newCreature();
+    game.party().addMember(kNpcPlayer, player);
+    game.party().setPlayer(player);
+    player->addItem(makeMedpac(game, SpellType::LightSaberThrow));
+    auto stranger = game.newCreature();
+
+    EXPECT_EQ(nullptr, game.party().sharedItemHolder(*stranger));
+    EXPECT_TRUE(game.party().usableItemSpells(*stranger, ItemAttributes::Kind::Healing).empty());
+    EXPECT_EQ(1u, game.party().usableItemSpells(*player, ItemAttributes::Kind::Healing).size());
+}
+
+// GetIsPC is true for the party leader the player has switched to, as well as
+// for the player character (tar02_openbase: T3-M4 leading opens the Sith base).
+TEST(Action, get_is_pc_counts_the_companion_the_player_leads) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    for (bool t3Leads : {false, true}) {
+        Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+        Routines routines(resource::GameID::KotOR, &game, &engine.services());
+        routines.init();
+        script::Routine &routine = routines.get(routines.getIndexByName("GetIsPC"));
+
+        auto player = game.newCreature();
+        auto t3 = game.newCreature();
+        auto carth = game.newCreature();
+        game.party().addAvailableMember(7, t3);
+        game.party().addAvailableMember(2, carth);
+        // The leader is the first member (what switchLeader rotates to).
+        if (t3Leads) {
+            game.party().addMember(7, t3);
+            game.party().addMember(kNpcPlayer, player);
+        } else {
+            game.party().addMember(kNpcPlayer, player);
+            game.party().addMember(7, t3);
+        }
+        game.party().setPlayer(player);
+        game.party().addMember(2, carth);
+        ASSERT_EQ(t3Leads ? t3 : player, game.party().getLeader());
+
+        script::ExecutionContext ctx;
+        ctx.routines = &routines;
+        auto isPC = [&](const std::shared_ptr<Creature> &c) {
+            return routine.invoke({script::Variable::ofObject(c->id())}, ctx).intValue;
+        };
+        EXPECT_EQ(1, isPC(player));
+        EXPECT_EQ(t3Leads ? 1 : 0, isPC(t3));
+        EXPECT_EQ(0, isPC(carth));
+    }
+}
+
+// Force-cast animations (eval/spec/v14_programmed_effects.md, section 9).
+
+TEST(CastAnimation, spells_2da_poses_pick_the_k1_cast_clips) {
+    auto self = forceCastAnimations("hand", "self"); // Force Push, heal, most powers
+    ASSERT_TRUE(self);
+    EXPECT_EQ("castout2", self->conjure);
+    EXPECT_EQ("castoutlp2", self->cast);
+    auto choke = forceCastAnimations("dark", "dark");
+    ASSERT_TRUE(choke);
+    EXPECT_EQ("castout1", choke->conjure);
+    EXPECT_EQ("castoutlp1", choke->cast);
+    auto lightning = forceCastAnimations("hand", "dark"); // fear, horror: a hand conjure raises into the dark pose
+    ASSERT_TRUE(lightning);
+    EXPECT_EQ("castout1", lightning->conjure);
+    EXPECT_EQ("castoutlp1", lightning->cast);
+    auto storm = forceCastAnimations("hand", "up");
+    ASSERT_TRUE(storm);
+    EXPECT_EQ("castout3", storm->conjure);
+    EXPECT_EQ("castoutlp3", storm->cast);
+    auto deathField = forceCastAnimations("up", "up");
+    ASSERT_TRUE(deathField);
+    EXPECT_EQ("castout3", deathField->conjure);
+    auto mixed = forceCastAnimations("dark", "self");
+    ASSERT_TRUE(mixed);
+    EXPECT_EQ("castout1", mixed->conjure) << "a dark conjure keeps its own raise";
+    EXPECT_EQ("castoutlp2", mixed->cast);
+    auto saber = forceCastAnimations("throw", "throw");
+    ASSERT_TRUE(saber);
+    EXPECT_EQ("throwsab", saber->conjure);
+    EXPECT_EQ("throwsablp", saber->cast);
+    EXPECT_TRUE(forceCastAnimations("HAND", "Self")) << "the table's case does not matter";
+    EXPECT_FALSE(forceCastAnimations("hand", "jump"));
+    EXPECT_FALSE(forceCastAnimations("", "monster"));
+    EXPECT_FALSE(forceCastAnimations("", ""));
+}
+
+TEST(CastAnimation, items_keep_their_use_and_throw_clips_and_powers_take_poses) {
+    auto medpac = castActionAnimations("hand", "self", /*fromItem=*/true, /*grenade=*/false, /*itemTargeting=*/false);
+    EXPECT_EQ("inject", medpac.conjure) << "an item is used, whatever its spell row says";
+    EXPECT_EQ("", medpac.cast);
+    auto targeted = castActionAnimations("", "", true, false, true);
+    EXPECT_EQ("activate", targeted.conjure);
+    auto grenade = castActionAnimations("throw", "throw", true, true, true);
+    EXPECT_EQ("throwgren", grenade.conjure);
+    EXPECT_EQ("", grenade.cast);
+    auto push = castActionAnimations("hand", "self", false, false, false);
+    EXPECT_EQ("castout2", push.conjure);
+    EXPECT_EQ("castoutlp2", push.cast);
+    auto monster = castActionAnimations("hand", "monster", false, false, false);
+    EXPECT_EQ("inject", monster.conjure) << "no pose named: the old clip";
+    EXPECT_EQ("", monster.cast);
+}
+
+TEST(CastAnimation, a_fake_cast_holds_the_caster_for_conjure_then_cast_time) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto caster = game.newCreature();
+    Spell spell;
+    spell.type = SpellType::ForcePush;
+    spell.conjAnim = "hand";
+    spell.castAnim = "self";
+    spell.conjTime = 0.17f;
+    spell.castTime = 1.33f;
+    FakeCast cast;
+    float elapsed = 0.0f;
+    bool done = false;
+    while (!done && elapsed < 5.0f) {
+        done = cast.update(*caster, &spell, glm::vec3(1.0f, 0.0f, 0.0f), engine.services(), 0.05f);
+        elapsed += 0.05f;
+        if (!done) {
+            EXPECT_TRUE(caster->isMovementRestricted()) << "held while casting, at " << elapsed;
+        }
+    }
+    EXPECT_TRUE(done);
+    EXPECT_NEAR(1.55f, elapsed, 0.11f) << "conjtime + casttime";
+    EXPECT_FALSE(caster->isMovementRestricted());
 }

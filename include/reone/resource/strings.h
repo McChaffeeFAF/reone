@@ -49,12 +49,27 @@ public:
     void setTalkTable(std::size_t slot, std::shared_ptr<TalkTable> table);
     bool loadTalkTable(std::size_t slot, const std::filesystem::path &path);
 
+    /**
+     * K2's talk table, for the rows the K2 systems merge appends
+     * (eval/spec/k2_merge.md). Strrefs flagged with kK2StrRefFlag resolve
+     * here; without it they resolve to nothing, never to a K1 string.
+     */
+    void setK2TalkTable(std::shared_ptr<TalkTable> table) { _k2Table = std::move(table); }
+    bool loadK2TalkTable(const std::filesystem::path &gameDir);
+    bool hasK2TalkTable() const { return static_cast<bool>(_k2Table); }
+
+    /// Our own strings (the K2 systems merge's Grey feat), for strrefs flagged
+    /// with kOwnStrRefFlag.
+    void setOwnTalkTable(std::shared_ptr<TalkTable> table) { _ownTable = std::move(table); }
+
     std::string getText(int strRef) override;
     std::string getSound(int strRef) override;
     int languageId() const override;
 
 private:
     std::array<std::shared_ptr<TalkTable>, kTalkTableSlotCount> _tables;
+    std::shared_ptr<TalkTable> _k2Table;
+    std::shared_ptr<TalkTable> _ownTable;
 
     const TalkTable::String *findString(int strRef) const;
 };

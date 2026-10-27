@@ -57,6 +57,10 @@ PresentationGUI::PresentationGUI(resource::GameID gameId,
     }
 }
 
+glm::ivec2 PresentationGUI::guiControlOffset() const {
+    return _gui ? _gui->controlOffset() : glm::ivec2(0);
+}
+
 void PresentationGUI::init() {
     if (_resRef.empty()) {
         throw std::logic_error("GUI resRef must not be empty");
@@ -71,11 +75,13 @@ void PresentationGUI::init() {
 }
 
 void PresentationGUI::preload(IGUI &gui) {
-    // Every game GUI defaults to scaled mode. It preserves the authored
-    // aspect and fits the layout on the limiting screen axis.
+    // K1's GUIs default to scaled mode: the authored aspect, fitted on the
+    // limiting screen axis. K2's fill a wider screen as K2's widescreen
+    // build does (p3_menus.md): frames, strips, lists and buttons stretch,
+    // pictures keep their aspect in place.
     //
     // Subclasses that need edge anchoring override this after the base call.
-    gui.setScaling(IGUI::ScalingMode::Scaled);
+    gui.setScaling(isTSL() ? IGUI::ScalingMode::Widescreen : IGUI::ScalingMode::Scaled);
     if (isTSL()) {
         gui.setResolution(800, 600);
         // TSL's GUI fills are authored as color masks. Their BORDER.COLOR
@@ -92,6 +98,20 @@ bool PresentationGUI::handle(const input::Event &event) {
         return false;
     }
     return _gui->handle(event);
+}
+
+bool PresentationGUI::activateCancel() {
+    if (!_gui) {
+        return false;
+    }
+    for (const char *tag : {"BTN_BACK", "BTN_CANCEL", "BTN_Cancel", "BTN_CLOSE", "BTN_EXIT", "BTN_RETURN"}) {
+        auto control = _gui->findControl(tag);
+        if (control && control->isVisible() && !control->isDisabled()) {
+            control->handleClick(0, 0);
+            return true;
+        }
+    }
+    return false;
 }
 
 void PresentationGUI::update(float dt) {

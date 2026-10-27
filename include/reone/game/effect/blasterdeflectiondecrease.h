@@ -26,6 +26,7 @@ namespace game {
 class BlasterDeflectionDecreaseEffect : public CopyableEffect<BlasterDeflectionDecreaseEffect> {
 public:
     BlasterDeflectionDecreaseEffect(int change) :
+<<<<<<< HEAD
         CopyableEffect(EffectType::BlasterDeflectionDecrease) {
         setSaveFacingInteger(0, change);
     }
@@ -39,6 +40,16 @@ public:
         setSaveFacingInteger(0, subtype);
         setSaveFacingInteger(1, deflection);
     }
+=======
+        Effect(EffectType::BlasterDeflectionDecrease),
+        _change(change) {
+        setSaveFacingInteger(0, change);
+    }
+
+    bool onApply(Object &object, const EffectInstance &instance) override;
+
+    int change() const { return _change; }
+>>>>>>> coop/harness
 
     EffectApplicationResult onApply(Object &object, EffectInstance &) override {
         return EffectApplicationResult::Retained;

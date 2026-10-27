@@ -1524,6 +1524,10 @@ SavedExecutionSupport SavedEventRecord::executionSupport() const {
         std::holds_alternative<SerializedScriptSituation>(payload)) {
         return SavedExecutionSupport::Executable;
     }
+    if (eventId == static_cast<uint32_t>(SavedEventType::SignalEvent) &&
+        std::holds_alternative<SavedScriptEvent>(payload)) {
+        return SavedExecutionSupport::Executable;
+    }
     if ((eventId == static_cast<uint32_t>(SavedEventType::ApplyEffect) ||
          eventId == static_cast<uint32_t>(SavedEventType::RemoveEffect)) &&
         std::holds_alternative<EffectInstance>(payload)) {

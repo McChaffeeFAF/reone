@@ -234,6 +234,11 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildPartyTable() const {
             "PT_ITEM_CHEMICAL", "PT_SWOOP1", "PT_SWOOP2", "PT_SWOOP3",
             "PT_NUM_PUPPETS", "PT_PUPPETS", "PT_AVAIL_PUPS"};
         for (const char *field : k2Only) removeSaveField(*result, field);
+        if (_game._services.resource.k2Merge) {
+            // The K2 systems merge's workbench materials, under K2's labels.
+            put(*result, Gff::Field::newDword("PT_ITEM_COMPONEN", state.itemComponent));
+            put(*result, Gff::Field::newDword("PT_ITEM_CHEMICAL", state.itemChemical));
+        }
         removeSaveField(*result, "PT_INFLUENCE");
         removeSaveField(*result, "PT_COM_MSG_LIST");
         removeSaveField(*result, "PT_DISABLEMAP");
@@ -243,6 +248,19 @@ std::shared_ptr<Gff> SaveWideSnapshotBuilder::buildPartyTable() const {
     put(*result, Gff::Field::newDword(
         "PT_GOLD", static_cast<uint32_t>(std::max(0, party.gold()))));
     put(*result, Gff::Field::newInt("PT_XP_POOL", party.xp()));
+    // ChangeItemCost multipliers, one struct per baseitems.2da row (K2
+    // behaviour, c11_data.md); written only once a script has set one.
+    if (!party.itemCostMultipliers().empty()) {
+        std::vector<std::shared_ptr<Gff>> multipliers;
+        for (float value : party.itemCostMultipliers()) {
+            multipliers.push_back(Gff::Builder().type(0)
+                                      .field(Gff::Field::newFloat("PT_COST_MULT_VALUE", value))
+                                      .build());
+        }
+        put(*result, Gff::Field::newList("PT_COST_MULT_LIST", std::move(multipliers)));
+    } else {
+        removeSaveField(*result, "PT_COST_MULT_LIST");
+    }
     put(*result, Gff::Field::newDword("PT_PLAYEDSECONDS", state.playedSeconds));
     put(*result, Gff::Field::newInt("PT_CONTROLLED_NP", state.controlledNpc));
     put(*result, Gff::Field::newByte("PT_SOLOMODE", party.isSoloMode()));

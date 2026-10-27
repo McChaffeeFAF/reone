@@ -29,7 +29,11 @@ public:
         CopyableEffect(EffectType::PsychicStatic) {
     }
 
+<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
+=======
+    bool onApply(Object &object, const EffectInstance &instance) override;
+>>>>>>> coop/harness
 };
 
 } // namespace game

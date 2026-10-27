@@ -107,7 +107,7 @@ T *dyn_cast(U *from) {
  */
 template <typename T, typename U>
 std::shared_ptr<T> dyn_cast(const std::shared_ptr<U> &from) {
-    return T::classof(from.get()) ? std::static_pointer_cast<T>(from) : nullptr;
+    return from && T::classof(from.get()) ? std::static_pointer_cast<T>(from) : nullptr;
 }
 
 } // namespace reone

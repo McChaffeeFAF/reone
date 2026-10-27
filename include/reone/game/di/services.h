@@ -46,7 +46,10 @@ class IProjectiles;
 class IAnimations;
 class IVisualEffects;
 class ICombatTables;
+<<<<<<< HEAD
 class IRaces;
+=======
+>>>>>>> coop/harness
 
 struct GameServices {
     ICameraStyles &cameraStyles;
@@ -64,8 +67,12 @@ struct GameServices {
     IProjectiles &projectiles;
     IAnimations &animations;
     IVisualEffects &visualEffects;
+<<<<<<< HEAD
     ICombatTables &combatTables;
     IRaces &races;
+=======
+    ICombatTables &combatTables; /**< the combat tables, read once at start-up (upstream #356) */
+>>>>>>> coop/harness
 
     GameServices(
         ICameraStyles &cameraStyles,
@@ -83,8 +90,12 @@ struct GameServices {
         IProjectiles &projectiles,
         IAnimations &animations,
         IVisualEffects &visualEffects,
+<<<<<<< HEAD
         ICombatTables &combatTables,
         IRaces &races) :
+=======
+        ICombatTables &combatTables) :
+>>>>>>> coop/harness
         cameraStyles(cameraStyles),
         classes(classes),
         creatureSpeeds(creatureSpeeds),
@@ -100,8 +111,12 @@ struct GameServices {
         projectiles(projectiles),
         animations(animations),
         visualEffects(visualEffects),
+<<<<<<< HEAD
         combatTables(combatTables),
         races(races) {
+=======
+        combatTables(combatTables) {
+>>>>>>> coop/harness
     }
 };
 

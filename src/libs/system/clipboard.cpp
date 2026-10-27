@@ -35,4 +35,18 @@ std::unique_ptr<ClipboardStream> getClipboard() {
     return std::make_unique<ClipboardStream>(text, len);
 }
 
+std::string clipboardText() {
+    char *text = SDL_GetClipboardText();
+    if (!text) {
+        return std::string();
+    }
+    std::string result(text);
+    SDL_free(text);
+    return result;
+}
+
+bool setClipboardText(const std::string &text) {
+    return SDL_SetClipboardText(text.c_str());
+}
+
 } // namespace reone

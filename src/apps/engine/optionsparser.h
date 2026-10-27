@@ -21,6 +21,9 @@
 
 namespace reone {
 
+/** Thrown by OptionsParser::parse after --help has printed the usage: not an error. */
+struct HelpRequested {};
+
 class OptionsParser {
 public:
     OptionsParser(int argc, char **argv) :

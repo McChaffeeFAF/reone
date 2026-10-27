@@ -27,25 +27,39 @@
 #include "reone/gui/control/togglebutton.h"
 #include "reone/resource/types.h"
 
+#include "../creaturestates.h"
 #include "../gui.h"
 #include "../transitioncandidate.h"
 
 #include "actionbar.h"
 #include "areatransition.h"
 #include "barkbubble.h"
+#include "k1hudcontrols.h"
 #include "selectoverlay.h"
 #include "statussummary.h"
 
 namespace reone {
 
+namespace audio {
+
+class AudioClip;
+
+}
+
+} // namespace reone
+
+namespace reone {
+
 namespace game {
+
+class Creature;
 
 class HUD : public GameGUI {
     friend class TestGameModule;
 
 public:
     HUD(Game &game, ServicesView &services) :
-        GameGUI(game, services),
+        GameGUI(game, services, PresentationFamily::Hud),
         _select(game, services),
         _actionBar(game, services),
         _areaTransition(nullptr) {
@@ -61,6 +75,7 @@ public:
 
     BarkBubble &barkBubble() const { return *_barkBubble; }
 
+<<<<<<< HEAD
     /**
      * Flash a status row's indicator on the main interface for four seconds.
      * Plot and stealth experience share a place, as do the dark and light
@@ -73,6 +88,22 @@ public:
      * line is not interrupted.
      */
     void setCombatMessage(int strref);
+=======
+    /** Keymap 1-3: act with the target's left / middle / right action. */
+    void activateTargetAction(int index);
+    /** Keymap 4-7: act with a personal action slot (power, medical, other, mines). */
+    void activatePersonalAction(int index);
+
+    void activateStatusSummaryIndicator(StatusSummaryCategory category);
+    /** Acknowledges a visible status summary as its OK button does. */
+    bool dismissStatusSummary() {
+        if (!_statusSummary || !_statusSummary->isVisible()) {
+            return false;
+        }
+        _statusSummary->dismiss();
+        return true;
+    }
+>>>>>>> coop/harness
     void resetStatusSummaryPresentation();
     /** End the action bar's choice of a party member to use an item on. */
     void cancelPartyItemTarget() { _actionBar.cancelPartyItemTarget(); }
@@ -84,8 +115,16 @@ public:
     /** Clears capture-only HUD and bark state before the next gallery scene. */
     void clearCapturePresentation();
 
+    /**
+     * The tags a HUD layout is expected to author, for a K2 (tsl) or K1
+     * layout. The HUD tolerates any of them missing.
+     */
+    static std::vector<std::string> expectedTags(bool tsl);
+
 private:
     friend class HUDTestAccess;
+    friend class HUDTagTestAccess;
+    friend class K1HUDTestAccess;
 
     struct Controls {
         std::shared_ptr<gui::Button> BTN_ABI;
@@ -201,6 +240,7 @@ private:
     std::unique_ptr<BarkBubble> _barkBubble;
     std::unique_ptr<StatusSummary> _statusSummary;
     std::unique_ptr<AreaTransition> _areaTransition;
+<<<<<<< HEAD
     /** The flash of each status row's indicator on the main interface. */
     std::array<StatusSummaryIndicator, kStatusSummaryCategoryCount> _statusFlashes;
     /** The time the shown combat-mode line lasts and the time it has left; zero for a line that stays. */
@@ -208,6 +248,20 @@ private:
     float _combatMessageRemaining {0.0f};
     /** The line last shown on the combat line. */
     int _combatMessageStrref {0};
+=======
+    // One HUD flash per status-summary category (LBL_JOURNAL, LBL_CASH,
+    // LBL_PLOTXP, LBL_STEALTHXP, LBL_DARKSHIFT, LBL_LIGHTSHIFT, LBL_ITEMRCVD,
+    // LBL_ITEMLOST), in category order.
+    std::array<StatusSummaryIndicator, kStatusSummaryCategoryCount> _indicators;
+    std::array<gui::Label *, kStatusSummaryCategoryCount> indicatorLabels() const;
+    void updateStatusSummaryIndicators(float dt);
+    std::shared_ptr<audio::AudioClip> guiSound(const std::string &label) const;
+
+    // The combat box's message (LBL_CMBTMODEMSG), eval/spec/p2_ui.md.
+    int _combatMessageStrRef {-1};
+    float _combatMessageHold {0.0f};
+    void updateCombatMessage(float dt, bool inCombat);
+>>>>>>> coop/harness
     bool _capturePresentation {false};
     bool _captureCombatPresentation {false};
     bool _captureTransitionPresentation {false};
@@ -317,6 +371,7 @@ private:
         _controls.TB_STEALTH = findControl<gui::ToggleButton>("TB_STEALTH");
     }
 
+<<<<<<< HEAD
     void loadPausePanel();
     /** Lay the indicator out again whenever the pause reason changes, and hide it when play resumes. */
     void updatePausePanel(float dt);
@@ -338,6 +393,54 @@ private:
     /** Fade the shown timed combat-mode line, then bring back the idle line. */
     void updateCombatMessage(float dt);
     /** Show the leader's queued orders and pending round entries in the action queue. */
+=======
+    void updatePartyPresentation();
+    void toggleCombat(bool enabled);
+public:
+    /** The leader's effect-icon row, in authored space. step < 0: right to left. */
+    struct EffectIconRow {
+        int left {0};
+        int top {0};
+        int size {0};
+        int step {0};
+    };
+    static constexpr int kEffectIconCount = 6;
+    static constexpr int kEffectIconSize = 20;
+    static EffectIconRow effectIconRowFor(const gui::Control::Extent &mainPortrait, bool tsl);
+
+    /** What a party member's portrait indicators show. */
+    struct MemberStatus {
+        bool down {false};        // LBL_DISABLE: dead or at 0 hit points
+        bool debilitated {false}; // LBL_DEBILATATED: cannot act
+        bool helped {false};      // LBL_CMBTEFCTINC: a good effect icon is on
+        bool hindered {false};    // LBL_CMBTEFCTRED: a bad effect icon is on
+        std::vector<EffectIconEntry> icons;
+    };
+    static MemberStatus memberStatus(resource::ITwoDAs &twoDas, const Creature &member);
+
+private:
+    std::vector<std::shared_ptr<gui::Label>> _effectIcons;
+    std::vector<std::string> _effectIconResRefs;
+    void addEffectIcons();
+    void updateEffectIcons(const std::vector<EffectIconEntry> &icons);
+
+    // TB_PAUSE / TB_SOLO follow the game's state each frame (k1hud_parity_2.md).
+    void updateModeToggles();
+    bool soloToggleAvailable() const;
+    /** K1's mipc* layouts lack the TB_STEALTH its mipc2* ones author: one in that art and place. */
+    void addK1StealthToggle();
+    bool stealthToggleAvailable() const;
+
+    // P1 item 10: the auto-combat toggle, built at load beside the weapon-swap
+    // button (K2 layout) or the Cancel Combat button (K1 layout, which has no
+    // weapon-swap button).
+    std::shared_ptr<gui::Control> _autoCombatButton;
+    // K1 HUD parity (k1hud_parity.md): weapon-set swap, set indicator and the
+    // K1-art auto-combat toggle. Built on the K1 layout only.
+    std::unique_ptr<K1HUDControls> _k1Controls;
+    void addAutoCombatButton();
+    void refreshAutoCombatButton(bool visible);
+>>>>>>> coop/harness
     void refreshActionQueueItems() const;
     void updateTransitionPresentation();
     std::optional<TransitionPortal> currentTransitionCandidate() const;
@@ -345,6 +448,26 @@ private:
     /** Draw each member's beneficial and harmful effect stacks over its portrait. */
     void renderEffectStacks();
     void renderMinimap();
+    void renderGuestList();
+    // Co-op chat overlay and ping markers (hudchat.cpp).
+    void renderCoopChat();
+    float chatOverlayBottom() const;
+    std::shared_ptr<graphics::Font> _guestListFont;
+    // Co-op name tags and guest-character portraits (hudcoop.cpp).
+    struct CoopPortrait {
+        std::shared_ptr<Creature> creature;
+        glm::vec4 rect; // x, y, width, height in screen pixels
+    };
+    std::vector<CoopPortrait> _coopPortraits;
+    bool coopOverlaysShown() const;
+    void renderCoopNameTags();
+    struct PortraitSource {
+        std::shared_ptr<Creature> creature;
+        std::string name;
+        uint8_t colour {0};
+    };
+    void renderCoopPortraits(const std::vector<PortraitSource> &sources, float scale);
+    bool handleCoopPortraitClick(const input::Event &event);
 };
 
 } // namespace game

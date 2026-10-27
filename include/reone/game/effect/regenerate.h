@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <map>
+
 #include "../effect.h"
 
 namespace reone {
@@ -34,6 +36,7 @@ public:
         RegenerateEffect(amount, static_cast<int>(intervalSeconds * 1000.0f), 0) {
     }
 
+<<<<<<< HEAD
     RegenerateEffect(int amount, int intervalMilliseconds, int resourceSelector) :
         CopyableEffect(EffectType::Regenerate) {
         setSaveFacingInteger(0, amount);
@@ -43,6 +46,16 @@ public:
 
     EffectApplicationResult onApply(Object &object, EffectInstance &instance) override;
     void onUpdate(Object &object, const EffectInstance &instance, float dt) override;
+=======
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
+    bool onUpdate(Object &object, const EffectInstance &instance, float dt) override;
+
+private:
+    int _amount;
+    float _intervalSeconds;
+    std::map<uint32_t, float> _elapsed; /**< per target, simulation seconds */
+>>>>>>> coop/harness
 };
 
 } // namespace game

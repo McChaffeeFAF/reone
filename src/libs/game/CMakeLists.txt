@@ -17,7 +17,24 @@ set(GAME_INCLUDE_DIR ${REONE_INCLUDE_DIR}/reone/game)
 set(GAME_SOURCE_DIR ${CMAKE_SOURCE_DIR}/src/libs/game)
 
 set(GAME_HEADERS
+    ${GAME_INCLUDE_DIR}/coopchat.h
+    ${GAME_INCLUDE_DIR}/coopchatui.h
+    ${GAME_INCLUDE_DIR}/coopcommand.h
+    ${GAME_INCLUDE_DIR}/coopflow.h
+    ${GAME_INCLUDE_DIR}/coopjoinqueue.h
+    ${GAME_INCLUDE_DIR}/dedicated.h
+    ${GAME_INCLUDE_DIR}/dedicatedgame.h
+    ${GAME_INCLUDE_DIR}/cooploot.h
+    ${GAME_INCLUDE_DIR}/coopidmap.h
+    ${GAME_INCLUDE_DIR}/coopreplication.h
+    ${GAME_INCLUDE_DIR}/coopsession.h
+    ${GAME_INCLUDE_DIR}/autolevel.h
+    ${GAME_INCLUDE_DIR}/cameo.h
+    ${GAME_INCLUDE_DIR}/coopcast.h
+    ${GAME_INCLUDE_DIR}/coopprogress.h
+    ${GAME_INCLUDE_DIR}/coopstandin.h
     ${GAME_INCLUDE_DIR}/menupresentation.h
+    ${GAME_INCLUDE_DIR}/menutheme.h
     ${GAME_INCLUDE_DIR}/action.h
     ${GAME_INCLUDE_DIR}/action/appear.h
     ${GAME_INCLUDE_DIR}/action/attackobject.h
@@ -42,8 +59,15 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/action/movetolocation.h
     ${GAME_INCLUDE_DIR}/action/movetoobject.h
     ${GAME_INCLUDE_DIR}/action/movetopoint.h
+    ${GAME_INCLUDE_DIR}/action/objectapproach.h
     ${GAME_INCLUDE_DIR}/action/opencontainer.h
     ${GAME_INCLUDE_DIR}/action/opendoor.h
+<<<<<<< HEAD
+=======
+    ${GAME_INCLUDE_DIR}/action/rest.h
+    ${GAME_INCLUDE_DIR}/action/openlock.h
+    ${GAME_INCLUDE_DIR}/action/pauseconversation.h
+>>>>>>> coop/harness
     ${GAME_INCLUDE_DIR}/action/pickupitem.h
     ${GAME_INCLUDE_DIR}/action/playanimation.h
     ${GAME_INCLUDE_DIR}/action/putdownitem.h
@@ -57,6 +81,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/action/takeitem.h
     ${GAME_INCLUDE_DIR}/action/unequipitem.h
     ${GAME_INCLUDE_DIR}/action/unlockobject.h
+    ${GAME_INCLUDE_DIR}/action/trap.h
     ${GAME_INCLUDE_DIR}/action/usefeat.h
     ${GAME_INCLUDE_DIR}/action/useskill.h
     ${GAME_INCLUDE_DIR}/action/usetalentatlocation.h
@@ -74,11 +99,17 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/combatfeedback.h
     ${GAME_INCLUDE_DIR}/combattables.h
     ${GAME_INCLUDE_DIR}/contextaction.h
+    ${GAME_INCLUDE_DIR}/crafting.h
     ${GAME_INCLUDE_DIR}/d20/attributes.h
     ${GAME_INCLUDE_DIR}/d20/class.h
     ${GAME_INCLUDE_DIR}/d20/classes.h
     ${GAME_INCLUDE_DIR}/d20/feat.h
     ${GAME_INCLUDE_DIR}/d20/feats.h
+    ${GAME_INCLUDE_DIR}/d20/forcepoints.h
+    ${GAME_INCLUDE_DIR}/d20/forcepowers.h
+    ${GAME_INCLUDE_DIR}/d20/forms.h
+    ${GAME_INCLUDE_DIR}/d20/k2feats.h
+    ${GAME_INCLUDE_DIR}/d20/prestige.h
     ${GAME_INCLUDE_DIR}/d20/itemattributes.h
     ${GAME_INCLUDE_DIR}/d20/races.h
     ${GAME_INCLUDE_DIR}/d20/savingthrows.h
@@ -175,7 +206,9 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/effect/vpregenmodifier.h
     ${GAME_INCLUDE_DIR}/equipmentoperation.h
     ${GAME_INCLUDE_DIR}/equipmentrules.h
+    ${GAME_INCLUDE_DIR}/experience.h
     ${GAME_INCLUDE_DIR}/event.h
+    ${GAME_INCLUDE_DIR}/scripteventqueue.h
     ${GAME_INCLUDE_DIR}/runtimeref.h
     ${GAME_INCLUDE_DIR}/footstepsounds.h
     ${GAME_INCLUDE_DIR}/floatingtext.h
@@ -185,6 +218,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/globalfade.h
     ${GAME_INCLUDE_DIR}/itemdescription.h
     ${GAME_INCLUDE_DIR}/presentationgui.h
+    ${GAME_INCLUDE_DIR}/hudpresentation.h
     ${GAME_INCLUDE_DIR}/gui.h
     ${GAME_INCLUDE_DIR}/gui/actionbar.h
     ${GAME_INCLUDE_DIR}/gui/actionslot.h
@@ -200,13 +234,28 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/gui/chargen/nameentry.h
     ${GAME_INCLUDE_DIR}/gui/chargen/portraitselect.h
     ${GAME_INCLUDE_DIR}/gui/chargen/powers.h
+    ${GAME_INCLUDE_DIR}/gui/chargen/prestige.h
     ${GAME_INCLUDE_DIR}/gui/chargen/quick.h
     ${GAME_INCLUDE_DIR}/gui/chargen/quickorcustom.h
     ${GAME_INCLUDE_DIR}/gui/chargen/skills.h
     ${GAME_INCLUDE_DIR}/gui/computer.h
     ${GAME_INCLUDE_DIR}/gui/computercam.h
     ${GAME_INCLUDE_DIR}/gui/confirmpopup.h
+    ${GAME_INCLUDE_DIR}/gui/coopmenu.h
     ${GAME_INCLUDE_DIR}/gui/container.h
+    ${GAME_INCLUDE_DIR}/gui/credits.h
+    ${GAME_INCLUDE_DIR}/gui/optionspanels.h
+    ${GAME_INCLUDE_DIR}/gui/store.h
+    ${GAME_INCLUDE_DIR}/gui/upgrade.h
+    ${GAME_INCLUDE_DIR}/storesession.h
+    ${GAME_INCLUDE_DIR}/creaturestates.h
+    ${GAME_INCLUDE_DIR}/gameclock.h
+    ${GAME_INCLUDE_DIR}/onhit.h
+    ${GAME_INCLUDE_DIR}/traps.h
+    ${GAME_INCLUDE_DIR}/guestbench.h
+    ${GAME_INCLUDE_DIR}/guestbenchscreen.h
+    ${GAME_INCLUDE_DIR}/coopminigame.h
+    ${GAME_INCLUDE_DIR}/upgradebench.h
     ${GAME_INCLUDE_DIR}/gui/conversation.h
     ${GAME_INCLUDE_DIR}/gui/credits.h
     ${GAME_INCLUDE_DIR}/gui/deathdisplay.h
@@ -278,6 +327,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/gui/generated/upgradeitems.h
     ${GAME_INCLUDE_DIR}/gui/generated/upgradesel.h
     ${GAME_INCLUDE_DIR}/gui/hud.h
+    ${GAME_INCLUDE_DIR}/gui/k1hudcontrols.h
     ${GAME_INCLUDE_DIR}/gui/ingamehost.h
     ${GAME_INCLUDE_DIR}/gui/ingame.h
     ${GAME_INCLUDE_DIR}/gui/ingame/abilities.h
@@ -301,10 +351,17 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/gui/statussummary.h
     ${GAME_INCLUDE_DIR}/journal.h
     ${GAME_INCLUDE_DIR}/statussummary.h
+    ${GAME_INCLUDE_DIR}/stealth.h
     ${GAME_INCLUDE_DIR}/location.h
+<<<<<<< HEAD
     ${GAME_INCLUDE_DIR}/listenpattern.h
+=======
+    ${GAME_INCLUDE_DIR}/messagebus.h
+    ${GAME_INCLUDE_DIR}/combatfeedback.h
+>>>>>>> coop/harness
     ${GAME_INCLUDE_DIR}/messagelog.h
     ${GAME_INCLUDE_DIR}/minigame.h
+    ${GAME_INCLUDE_DIR}/minigameview.h
     ${GAME_INCLUDE_DIR}/modulesnapshot.h
     ${GAME_INCLUDE_DIR}/saveslotpublisher.h
     ${GAME_INCLUDE_DIR}/savewidesnapshot.h
@@ -321,6 +378,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/object/door.h
     ${GAME_INCLUDE_DIR}/object/encounter.h
     ${GAME_INCLUDE_DIR}/object/item.h
+    ${GAME_INCLUDE_DIR}/object/minigameobject.h
     ${GAME_INCLUDE_DIR}/object/module.h
     ${GAME_INCLUDE_DIR}/object/placeable.h
     ${GAME_INCLUDE_DIR}/object/sound.h
@@ -329,6 +387,9 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/object/trigger.h
     ${GAME_INCLUDE_DIR}/object/waypoint.h
     ${GAME_INCLUDE_DIR}/options.h
+    ${GAME_INCLUDE_DIR}/keymap.h
+    ${GAME_INCLUDE_DIR}/padinput.h
+    ${GAME_INCLUDE_DIR}/usersettings.h
     ${GAME_INCLUDE_DIR}/presentationpointer.h
     ${GAME_INCLUDE_DIR}/party.h
     ${GAME_INCLUDE_DIR}/pazaak.h
@@ -339,12 +400,14 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/portrait.h
     ${GAME_INCLUDE_DIR}/portraits.h
     ${GAME_INCLUDE_DIR}/projectiles.h
+    ${GAME_INCLUDE_DIR}/regeneration.h
     ${GAME_INCLUDE_DIR}/reputes.h
     ${GAME_INCLUDE_DIR}/room.h
     ${GAME_INCLUDE_DIR}/savedgame.h
     ${GAME_INCLUDE_DIR}/saveprovenance.h
     ${GAME_INCLUDE_DIR}/savedruntime.h
     ${GAME_INCLUDE_DIR}/script/routine/argutil.h
+    ${GAME_INCLUDE_DIR}/script/routine/patternmatch.h
     ${GAME_INCLUDE_DIR}/script/routine/context.h
     ${GAME_INCLUDE_DIR}/script/routine/objectutil.h
     ${GAME_INCLUDE_DIR}/script/routines.h
@@ -355,14 +418,27 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/surfaces.h
     ${GAME_INCLUDE_DIR}/swooprace.h
     ${GAME_INCLUDE_DIR}/talent.h
+    ${GAME_INCLUDE_DIR}/areamusic.h
+    ${GAME_INCLUDE_DIR}/dialoglocks.h
+    ${GAME_INCLUDE_DIR}/fakecast.h
+    ${GAME_INCLUDE_DIR}/mapexploration.h
+    ${GAME_INCLUDE_DIR}/shapequery.h
+    ${GAME_INCLUDE_DIR}/talents.h
+    ${GAME_INCLUDE_DIR}/companionbrain.h
+    ${GAME_INCLUDE_DIR}/coopcontrol_policy.h
+    ${GAME_INCLUDE_DIR}/combatqueue.h
+    ${GAME_INCLUDE_DIR}/weaponchoice.h
+    ${GAME_INCLUDE_DIR}/conversationleader.h
     ${GAME_INCLUDE_DIR}/transitioncandidate.h
     ${GAME_INCLUDE_DIR}/turret.h
     ${GAME_INCLUDE_DIR}/twodautil.h
     ${GAME_INCLUDE_DIR}/types.h
+    ${GAME_INCLUDE_DIR}/visualeffectpresenter.h
     ${GAME_INCLUDE_DIR}/visualeffects.h)
 
 set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/menupresentation.cpp
+<<<<<<< HEAD
     ${GAME_SOURCE_DIR}/gui/deathdisplay.cpp
     ${GAME_SOURCE_DIR}/action.cpp
     ${GAME_SOURCE_DIR}/action/attackobject.cpp
@@ -372,6 +448,50 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/action/doors.cpp
     ${GAME_SOURCE_DIR}/action/items.cpp
     ${GAME_SOURCE_DIR}/action/movement.cpp
+=======
+    ${GAME_SOURCE_DIR}/menutheme.cpp
+    ${GAME_SOURCE_DIR}/action.cpp
+    ${GAME_SOURCE_DIR}/action/attackobject.cpp
+    ${GAME_SOURCE_DIR}/action/barkstring.cpp
+    ${GAME_SOURCE_DIR}/action/castfakespellatlocation.cpp
+    ${GAME_SOURCE_DIR}/action/castfakespellatobject.cpp
+    ${GAME_SOURCE_DIR}/action/castspellatobject.cpp
+    ${GAME_SOURCE_DIR}/action/closedoor.cpp
+    ${GAME_SOURCE_DIR}/action/cutsceneattack.cpp
+    ${GAME_SOURCE_DIR}/action/commonactions.cpp
+    ${GAME_SOURCE_DIR}/action/docommand.cpp
+    ${GAME_SOURCE_DIR}/action/equipitem.cpp
+    ${GAME_SOURCE_DIR}/action/equipmostdamagingmelee.cpp
+    ${GAME_SOURCE_DIR}/action/equipmostdamagingranged.cpp
+    ${GAME_SOURCE_DIR}/action/follow.cpp
+    ${GAME_SOURCE_DIR}/action/followleader.cpp
+    ${GAME_SOURCE_DIR}/action/followowner.cpp
+    ${GAME_SOURCE_DIR}/action/giveitem.cpp
+    ${GAME_SOURCE_DIR}/action/interactobject.cpp
+    ${GAME_SOURCE_DIR}/action/jumptolocation.cpp
+    ${GAME_SOURCE_DIR}/action/jumptoobject.cpp
+    ${GAME_SOURCE_DIR}/action/lockobject.cpp
+    ${GAME_SOURCE_DIR}/action/moveawayfromobject.cpp
+    ${GAME_SOURCE_DIR}/action/movetolocation.cpp
+    ${GAME_SOURCE_DIR}/action/movetoobject.cpp
+    ${GAME_SOURCE_DIR}/action/movetopoint.cpp
+    ${GAME_SOURCE_DIR}/action/opencontainer.cpp
+    ${GAME_SOURCE_DIR}/action/opendoor.cpp
+    ${GAME_SOURCE_DIR}/action/rest.cpp
+    ${GAME_SOURCE_DIR}/action/openlock.cpp
+    ${GAME_SOURCE_DIR}/action/pauseconversation.cpp
+    ${GAME_SOURCE_DIR}/action/playanimation.cpp
+    ${GAME_SOURCE_DIR}/action/randomwalk.cpp
+    ${GAME_SOURCE_DIR}/action/resumeconversation.cpp
+    ${GAME_SOURCE_DIR}/action/startconversation.cpp
+    ${GAME_SOURCE_DIR}/action/surrendertoenemies.cpp
+    ${GAME_SOURCE_DIR}/action/switchweapons.cpp
+    ${GAME_SOURCE_DIR}/action/takeitem.cpp
+    ${GAME_SOURCE_DIR}/action.cpp
+    ${GAME_SOURCE_DIR}/action/unequipitem.cpp
+    ${GAME_SOURCE_DIR}/action/unlockobject.cpp
+    ${GAME_SOURCE_DIR}/action/trap.cpp
+>>>>>>> coop/harness
     ${GAME_SOURCE_DIR}/action/usefeat.cpp
     ${GAME_SOURCE_DIR}/action/useskill.cpp
     ${GAME_SOURCE_DIR}/action/usetalent.cpp
@@ -379,6 +499,9 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/animationutil.cpp
     ${GAME_SOURCE_DIR}/areamusicplayer.cpp
     ${GAME_SOURCE_DIR}/attack.cpp
+    ${GAME_SOURCE_DIR}/combatsounds.cpp
+    ${GAME_SOURCE_DIR}/crafting.cpp
+    ${GAME_SOURCE_DIR}/hitvisuals.cpp
     ${GAME_SOURCE_DIR}/camerastyles.cpp
     ${GAME_SOURCE_DIR}/castspell.cpp
     ${GAME_SOURCE_DIR}/combat.cpp
@@ -388,6 +511,11 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/d20/class.cpp
     ${GAME_SOURCE_DIR}/d20/classes.cpp
     ${GAME_SOURCE_DIR}/d20/feats.cpp
+    ${GAME_SOURCE_DIR}/d20/forcepoints.cpp
+    ${GAME_SOURCE_DIR}/d20/forcepowers.cpp
+    ${GAME_SOURCE_DIR}/d20/forms.cpp
+    ${GAME_SOURCE_DIR}/d20/k2feats.cpp
+    ${GAME_SOURCE_DIR}/d20/prestige.cpp
     ${GAME_SOURCE_DIR}/d20/itemattributes.cpp
     ${GAME_SOURCE_DIR}/d20/races.cpp
     ${GAME_SOURCE_DIR}/d20/skills.cpp
@@ -395,23 +523,75 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/debug.cpp
     ${GAME_SOURCE_DIR}/creaturespeeds.cpp
     ${GAME_SOURCE_DIR}/difficultyoptions.cpp
+    ${GAME_SOURCE_DIR}/gamekeys.cpp
+    ${GAME_SOURCE_DIR}/keymap.cpp
+    ${GAME_SOURCE_DIR}/padinput.cpp
+    ${GAME_SOURCE_DIR}/usersettings.cpp
     ${GAME_SOURCE_DIR}/di/module.cpp
     ${GAME_SOURCE_DIR}/effect/creaturestate.cpp
     ${GAME_SOURCE_DIR}/effect/damage.cpp
+<<<<<<< HEAD
     ${GAME_SOURCE_DIR}/effect/force.cpp
     ${GAME_SOURCE_DIR}/effect/modifiers.cpp
     ${GAME_SOURCE_DIR}/effect/poison.cpp
+=======
+    ${GAME_SOURCE_DIR}/effect/damagedecrease.cpp
+    ${GAME_SOURCE_DIR}/effect/damageforcepoints.cpp
+    ${GAME_SOURCE_DIR}/effect/damageimmunityincrease.cpp
+    ${GAME_SOURCE_DIR}/effect/damageincrease.cpp
+    ${GAME_SOURCE_DIR}/effect/damageresistance.cpp
+    ${GAME_SOURCE_DIR}/effect/death.cpp
+    ${GAME_SOURCE_DIR}/effect/disguise.cpp
+    ${GAME_SOURCE_DIR}/effect/droidscramble.cpp
+    ${GAME_SOURCE_DIR}/effect/droidstun.cpp
+    ${GAME_SOURCE_DIR}/effect/entangle.cpp
+    ${GAME_SOURCE_DIR}/effect/factionmodifier.cpp
+    ${GAME_SOURCE_DIR}/effect/forcebody.cpp
+    ${GAME_SOURCE_DIR}/effect/forcefizzle.cpp
+    ${GAME_SOURCE_DIR}/effect/forcepushed.cpp
+    ${GAME_SOURCE_DIR}/effect/forcepushtargeted.cpp
+    ${GAME_SOURCE_DIR}/effect/forceresistanceincrease.cpp
+    ${GAME_SOURCE_DIR}/effect/forceresisted.cpp
+    ${GAME_SOURCE_DIR}/effect/forceshield.cpp
+    ${GAME_SOURCE_DIR}/effect/forcesight.cpp
+    ${GAME_SOURCE_DIR}/effect/fury.cpp
+    ${GAME_SOURCE_DIR}/effect/heal.cpp
+    ${GAME_SOURCE_DIR}/effect/healforcepoints.cpp
+    ${GAME_SOURCE_DIR}/effect/horrified.cpp
+    ${GAME_SOURCE_DIR}/effect/immunity.cpp
+    ${GAME_SOURCE_DIR}/effect/invisibility.cpp
+    ${GAME_SOURCE_DIR}/effect/lightsaberthrow.cpp
+    ${GAME_SOURCE_DIR}/effect/knockdown.cpp
+    ${GAME_SOURCE_DIR}/effect/linkeffects.cpp
+    ${GAME_SOURCE_DIR}/effect/mindtrick.cpp
+    ${GAME_SOURCE_DIR}/effect/modifyattacks.cpp
+    ${GAME_SOURCE_DIR}/effect/paralyze.cpp
+    ${GAME_SOURCE_DIR}/effect/poison.cpp
+    ${GAME_SOURCE_DIR}/effect/psychicstatic.cpp
+    ${GAME_SOURCE_DIR}/effect/regenerate.cpp
+    ${GAME_SOURCE_DIR}/effect/resurrection.cpp
+    ${GAME_SOURCE_DIR}/effect/savingthrowdecrease.cpp
+    ${GAME_SOURCE_DIR}/effect/savingthrowincrease.cpp
+    ${GAME_SOURCE_DIR}/effect/sleep.cpp
+    ${GAME_SOURCE_DIR}/effect/stunned.cpp
+    ${GAME_SOURCE_DIR}/effect/temporaryforcepoints.cpp
+    ${GAME_SOURCE_DIR}/effect/temporaryhitpoints.cpp
+    ${GAME_SOURCE_DIR}/effect/trueseeing.cpp
+>>>>>>> coop/harness
     ${GAME_SOURCE_DIR}/effect/visual.cpp
     ${GAME_SOURCE_DIR}/effect.cpp
     ${GAME_SOURCE_DIR}/effect/source.cpp
     ${GAME_SOURCE_DIR}/event.cpp
+    ${GAME_SOURCE_DIR}/scripteventqueue.cpp
     ${GAME_SOURCE_DIR}/equipmentoperation.cpp
     ${GAME_SOURCE_DIR}/equipmentrules.cpp
+    ${GAME_SOURCE_DIR}/experience.cpp
     ${GAME_SOURCE_DIR}/footstepsounds.cpp
     ${GAME_SOURCE_DIR}/floatingtext.cpp
     ${GAME_SOURCE_DIR}/galaxymapstate.cpp
     ${GAME_SOURCE_DIR}/game.cpp
     ${GAME_SOURCE_DIR}/globalfade.cpp
+    ${GAME_SOURCE_DIR}/harnesscommands.cpp
     ${GAME_SOURCE_DIR}/itemdescription.cpp
     ${GAME_SOURCE_DIR}/gui/actionbar.cpp
     ${GAME_SOURCE_DIR}/gui/actionslot.cpp
@@ -426,6 +606,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/chargen/nameentry.cpp
     ${GAME_SOURCE_DIR}/gui/chargen/portraitselect.cpp
     ${GAME_SOURCE_DIR}/gui/chargen/powers.cpp
+    ${GAME_SOURCE_DIR}/gui/chargen/prestige.cpp
     ${GAME_SOURCE_DIR}/gui/chargen/quick.cpp
     ${GAME_SOURCE_DIR}/gui/chargen/quickorcustom.cpp
     ${GAME_SOURCE_DIR}/gui/chargen/skills.cpp
@@ -433,12 +614,31 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/computer.cpp
     ${GAME_SOURCE_DIR}/gui/computercam.cpp
     ${GAME_SOURCE_DIR}/gui/confirmpopup.cpp
+    ${GAME_SOURCE_DIR}/gui/coopmenu.cpp
     ${GAME_SOURCE_DIR}/gui/container.cpp
+    ${GAME_SOURCE_DIR}/gui/credits.cpp
+    ${GAME_SOURCE_DIR}/gui/optionspanels.cpp
+    ${GAME_SOURCE_DIR}/gui/store.cpp
+    ${GAME_SOURCE_DIR}/gui/upgrade.cpp
+    ${GAME_SOURCE_DIR}/gamescreens.cpp
+    ${GAME_SOURCE_DIR}/storesession.cpp
+    ${GAME_SOURCE_DIR}/creaturestates.cpp
+    ${GAME_SOURCE_DIR}/onhit.cpp
+    ${GAME_SOURCE_DIR}/traps.cpp
+    ${GAME_SOURCE_DIR}/guestbench.cpp
+    ${GAME_SOURCE_DIR}/guestbenchscreen.cpp
+    ${GAME_SOURCE_DIR}/upgradebench.cpp
     ${GAME_SOURCE_DIR}/gui/conversation.cpp
     ${GAME_SOURCE_DIR}/gui/credits.cpp
     ${GAME_SOURCE_DIR}/gui/dialog.cpp
     ${GAME_SOURCE_DIR}/gui/galaxymap.cpp
     ${GAME_SOURCE_DIR}/gui/hud.cpp
+    ${GAME_SOURCE_DIR}/gui/hudchat.cpp
+    ${GAME_SOURCE_DIR}/gui/hudcoop.cpp
+    ${GAME_SOURCE_DIR}/gui/k1hudcontrols.cpp
+    ${GAME_SOURCE_DIR}/stealth.cpp
+    ${GAME_SOURCE_DIR}/stealthgame.cpp
+    ${GAME_SOURCE_DIR}/stringtokens.cpp
     ${GAME_SOURCE_DIR}/gui/ingame/abilities.cpp
     ${GAME_SOURCE_DIR}/gui/ingame/character.cpp
     ${GAME_SOURCE_DIR}/gui/ingame/equip.cpp
@@ -463,12 +663,19 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/statussummary.cpp
     ${GAME_SOURCE_DIR}/journal.cpp
     ${GAME_SOURCE_DIR}/statussummary.cpp
+<<<<<<< HEAD
     ${GAME_SOURCE_DIR}/listenpattern.cpp
+=======
+    ${GAME_SOURCE_DIR}/messagebus.cpp
+    ${GAME_SOURCE_DIR}/combatfeedback.cpp
+>>>>>>> coop/harness
     ${GAME_SOURCE_DIR}/messagelog.cpp
     ${GAME_SOURCE_DIR}/minigame.cpp
+    ${GAME_SOURCE_DIR}/minigameview.cpp
     ${GAME_SOURCE_DIR}/modulesnapshot.cpp
     ${GAME_SOURCE_DIR}/savegame.cpp
     ${GAME_SOURCE_DIR}/savedgame.cpp
+    ${GAME_SOURCE_DIR}/statedump.cpp
     ${GAME_SOURCE_DIR}/saveslotpublisher.cpp
     ${GAME_SOURCE_DIR}/savewidesnapshot.cpp
     ${GAME_SOURCE_DIR}/object.cpp
@@ -499,11 +706,13 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/player.cpp
     ${GAME_SOURCE_DIR}/portraits.cpp
     ${GAME_SOURCE_DIR}/projectiles.cpp
+    ${GAME_SOURCE_DIR}/regeneration.cpp
     ${GAME_SOURCE_DIR}/reputes.cpp
     ${GAME_SOURCE_DIR}/saveprovenance.cpp
     ${GAME_SOURCE_DIR}/savedruntime.cpp
     ${GAME_SOURCE_DIR}/room.cpp
     ${GAME_SOURCE_DIR}/script/routine/argutil.cpp
+    ${GAME_SOURCE_DIR}/script/routine/patternmatch.cpp
     ${GAME_SOURCE_DIR}/script/routine/impl/action.cpp
     ${GAME_SOURCE_DIR}/script/routine/impl/effect.cpp
     ${GAME_SOURCE_DIR}/script/routine/impl/main.cpp
@@ -513,17 +722,62 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/script/savedsituation.cpp
     ${GAME_SOURCE_DIR}/surfaces.cpp
     ${GAME_SOURCE_DIR}/swooprace.cpp
+    ${GAME_SOURCE_DIR}/fakecast.cpp
+    ${GAME_SOURCE_DIR}/mapexploration.cpp
+    ${GAME_SOURCE_DIR}/shapequery.cpp
+    ${GAME_SOURCE_DIR}/companionbrain.cpp
+    ${GAME_SOURCE_DIR}/companionbrainrunner.cpp
+    ${GAME_SOURCE_DIR}/talents.cpp
+    ${GAME_SOURCE_DIR}/weaponchoice.cpp
+    ${GAME_SOURCE_DIR}/conversationleader.cpp
     ${GAME_SOURCE_DIR}/transitioncandidate.cpp
     ${GAME_SOURCE_DIR}/turret.cpp
     ${GAME_SOURCE_DIR}/twodautil.cpp
-    ${GAME_SOURCE_DIR}/visualeffects.cpp)
+    ${GAME_SOURCE_DIR}/visualeffectpresenter.cpp
+    ${GAME_SOURCE_DIR}/visualeffects.cpp
+    ${GAME_SOURCE_DIR}/combattables.cpp
+    ${GAME_SOURCE_DIR}/coopchat.cpp
+    ${GAME_SOURCE_DIR}/coopchatsession.cpp
+    ${GAME_SOURCE_DIR}/coopchatui.cpp
+    ${GAME_SOURCE_DIR}/coopcommand.cpp
+    ${GAME_SOURCE_DIR}/coopcontrol_policy.cpp
+    ${GAME_SOURCE_DIR}/combatqueue.cpp
+    ${GAME_SOURCE_DIR}/coopdedicated.cpp
+    ${GAME_SOURCE_DIR}/coopflow.cpp
+    ${GAME_SOURCE_DIR}/coopflows.cpp
+    ${GAME_SOURCE_DIR}/coopgame.cpp
+    ${GAME_SOURCE_DIR}/cooploot.cpp
+    ${GAME_SOURCE_DIR}/dedicated.cpp
+    ${GAME_SOURCE_DIR}/dedicatedgame.cpp
+    ${GAME_SOURCE_DIR}/coopidmap.cpp
+    ${GAME_SOURCE_DIR}/coopreplication.cpp
+    ${GAME_SOURCE_DIR}/coopsession.cpp
+    ${GAME_SOURCE_DIR}/coopfree.cpp
+    ${GAME_SOURCE_DIR}/coopscene.cpp
+    ${GAME_SOURCE_DIR}/coopmap.cpp
+    ${GAME_SOURCE_DIR}/coopjoinqueue.cpp
+    ${GAME_SOURCE_DIR}/coopbench.cpp
+    ${GAME_SOURCE_DIR}/coopminigame.cpp
+    ${GAME_SOURCE_DIR}/coopmg.cpp
+    ${GAME_SOURCE_DIR}/coopinventory.cpp
+    ${GAME_SOURCE_DIR}/autolevel.cpp
+    ${GAME_SOURCE_DIR}/cameo.cpp
+    ${GAME_SOURCE_DIR}/coopcast.cpp
+    ${GAME_SOURCE_DIR}/coopprogress.cpp
+    ${GAME_SOURCE_DIR}/coopstandin.cpp
+    ${GAME_SOURCE_DIR}/coopcontrol.cpp)
 
 add_library(game STATIC ${GAME_HEADERS} ${GAME_SOURCES} ${CLANG_FORMAT_PATH})
 set_target_properties(game PROPERTIES ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}$<$<CONFIG:Debug>:/debug>/lib)
 set_target_properties(game PROPERTIES DEBUG_POSTFIX "d")
 target_precompile_headers(game PRIVATE ${CMAKE_SOURCE_DIR}/src/pch.h)
+<<<<<<< HEAD
 target_link_libraries(game PRIVATE gui scene resource movie graphics audio script system imgui)
 
 if(MSVC)
     target_compile_options(game PRIVATE /bigobj)
 endif()
+=======
+target_link_libraries(game PRIVATE gui scene resource movie graphics audio script system imgui ${Boost_JSON_LIBRARY})
+target_link_libraries(game PUBLIC net)
+>>>>>>> coop/harness

@@ -34,7 +34,12 @@ public:
         setSaveFacingInteger(0, rank);
     }
 
+<<<<<<< HEAD:include/reone/game/effect/assassinate.h
     EffectApplicationResult onApply(Object &object, EffectInstance &instance) override;
+=======
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
+>>>>>>> coop/harness:include/reone/game/effect/crush.h
 };
 
 } // namespace game

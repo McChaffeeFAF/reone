@@ -50,6 +50,23 @@ TEST(GlobalFade, delayed_in_replaces_immediate_out_without_a_clear_state) {
     EXPECT_FLOAT_EQ(0.0f, fade.opacity());
 }
 
+TEST(GlobalFade, render_opacity_interpolates_between_ticks_without_changing_state) {
+    GlobalFade fade;
+    fade.request(Direction::Out, 0.0f, 1.0f);
+    // A new request is shown at once, not blended from the old opacity.
+    EXPECT_FLOAT_EQ(fade.opacity(), fade.renderOpacity(0.0f));
+    fade.update(0.4f);
+    float before = fade.opacity() - 0.4f; // opacity at the previous tick
+    EXPECT_NEAR(before, fade.renderOpacity(0.0f), 1e-6f);
+    EXPECT_NEAR(before + 0.2f, fade.renderOpacity(0.5f), 1e-6f);
+    EXPECT_FLOAT_EQ(fade.opacity(), fade.renderOpacity(1.0f));
+    float state = fade.opacity();
+    fade.renderOpacity(0.3f);
+    EXPECT_FLOAT_EQ(state, fade.opacity());
+    fade.stop();
+    EXPECT_FLOAT_EQ(0.0f, fade.renderOpacity(0.5f));
+}
+
 TEST(GlobalFade, replacement_restarts_direction_color_and_wait_not_current_opacity) {
     GlobalFade fade;
     fade.request(Direction::Out, 0, 2, {1, 0, 0});
@@ -412,3 +429,27 @@ TEST(GlobalFadeGame, movie_execution_suspends_global_time_and_rebases_both_bound
 }
 
 } // namespace
+
+// tat_m17ab: the player clicks a mechanic across tat17_jorul_trig; the walk
+// crosses the trigger and k_ptat_jorul has Jorul start his scene. The
+// player's pending click-to-talk yields to the scripted conversation (retail
+// starts whichever executes first and clears the participants' actions), and
+// a scripted request still refuses a later one.
+TEST(GlobalFade, pending_player_order_yields_to_a_scripted_dialog_request) {
+    GlobalFade fade;
+    auto click = fade.admitDialog(false, /*playerOrder=*/true);
+    ASSERT_TRUE(fade.isCurrentDialog(click));
+
+    auto secondClick = fade.admitDialog(false, /*playerOrder=*/true);
+    EXPECT_FALSE(secondClick);
+    EXPECT_TRUE(fade.isCurrentDialog(click));
+
+    auto scene = fade.admitDialog();
+    ASSERT_TRUE(scene);
+    EXPECT_TRUE(fade.isCurrentDialog(scene));
+    EXPECT_FALSE(fade.isCurrentDialog(click));
+
+    EXPECT_FALSE(fade.admitDialog());
+    EXPECT_FALSE(fade.admitDialog(false, /*playerOrder=*/true));
+    EXPECT_TRUE(fade.isCurrentDialog(scene));
+}

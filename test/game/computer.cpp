@@ -197,7 +197,7 @@ TEST_P(ComputerGUITest, return_auto_selects_empty_reply_once_without_replaying_s
 
     // A queued duplicate click on the old camera control cannot advance again.
     returnControl->handleClick(0, 0, 1);
-    computer->update(3.0f);
+    computer->updateSimulation(3.0f);
     EXPECT_EQ(computer->ends, 1);
     EXPECT_EQ(computer->loads, 2);
 }
@@ -214,7 +214,7 @@ TEST_P(ComputerGUITest, return_preserves_entry_and_existing_multiple_replies) {
     EXPECT_EQ(computer->loads, 1);
     EXPECT_EQ(computer->ends, 1);
     expectRender(false);
-    computer->update(3.0f);
+    computer->updateSimulation(3.0f);
     EXPECT_EQ(computer->ends, 1);
     computer->handle(key(input::KeyCode::Key1));
     EXPECT_EQ(computer->entry(), &dialog->entries[1]);
@@ -224,9 +224,9 @@ TEST_P(ComputerGUITest, return_preserves_entry_and_existing_multiple_replies) {
 TEST_P(ComputerGUITest, conversation_timer_expires_camera_with_automatic_reply) {
     auto dialog = computerDialog(true, true);
     computer->start(dialog, nullptr);
-    computer->update(1.0f);
+    computer->updateSimulation(1.0f);
     expectRender(true);
-    computer->update(1.0f);
+    computer->updateSimulation(1.0f);
     expectRender(false);
     EXPECT_EQ(computer->entry(), &dialog->entries[1]);
     EXPECT_EQ(computer->ends, 1);
@@ -236,13 +236,13 @@ TEST_P(ComputerGUITest, conversation_timer_expires_camera_with_automatic_reply) 
 TEST_P(ComputerGUITest, conversation_timer_expires_camera_with_multiple_replies) {
     auto dialog = computerDialog();
     computer->start(dialog, nullptr);
-    computer->update(2.0f);
+    computer->updateSimulation(2.0f);
     expectRender(false);
     EXPECT_EQ(computer->entry(), &dialog->entries[0]);
     EXPECT_EQ(computer->replies.size(), 2u);
     EXPECT_EQ(computer->replyRefreshes, 1);
     EXPECT_EQ(computer->ends, 1);
-    computer->update(20.0f);
+    computer->updateSimulation(20.0f);
     EXPECT_EQ(computer->ends, 1);
 }
 
@@ -266,11 +266,11 @@ TEST_P(ComputerGUITest, paused_entry_cannot_be_completed_by_return_or_timeout) {
     computer->start(computerDialog(), nullptr);
     computer->pause();
     computer->handle(key(input::KeyCode::Return));
-    computer->update(3.0f);
+    computer->updateSimulation(3.0f);
     expectRender(true);
     EXPECT_EQ(computer->ends, 0);
     computer->resume();
-    computer->update(0.0f);
+    computer->updateSimulation(0.0f);
     expectRender(false);
     EXPECT_EQ(computer->ends, 1);
 }
@@ -287,7 +287,7 @@ TEST_P(ComputerGUITest, finish_without_replies_clears_camera) {
     computer->handle(key(input::KeyCode::Return));
     expectRender(false);
     EXPECT_EQ(computer->finishes, 1);
-    computer->update(3.0f);
+    computer->updateSimulation(3.0f);
     EXPECT_EQ(computer->finishes, 1);
 }
 
@@ -314,7 +314,7 @@ TEST_P(ComputerGUITest, retiring_owner_ends_camera_without_retaining_runtime_obj
     game->destroyRuntimeObjectGraph(owner);
     owner.reset();
     EXPECT_TRUE(retiredOwner.expired());
-    computer->update(0.0f);
+    computer->updateSimulation(0.0f);
     EXPECT_FALSE(computer->resolvedOwner());
     expectRender(false);
     EXPECT_EQ(computer->finishes, 1);

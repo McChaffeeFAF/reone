@@ -20,6 +20,8 @@
 #include "../resource.h"
 #include "../types.h"
 
+#include <future>
+
 namespace reone {
 
 namespace audio {
@@ -39,6 +41,17 @@ public:
     virtual void clear() = 0;
 
     virtual std::shared_ptr<audio::AudioClip> get(const std::string &key) = 0;
+
+    /**
+     * For music and ambience, which nothing in the simulation waits on: the
+     * clip is decoded off the main thread. Returns it once decoded; while it
+     * is still decoding returns nullptr and sets pending. Implementations
+     * without a background path decode here.
+     */
+    virtual std::shared_ptr<audio::AudioClip> getInBackground(const std::string &key, bool &pending) {
+        pending = false;
+        return get(key);
+    }
 };
 
 /**
@@ -61,20 +74,16 @@ public:
         _objects.clear();
     }
 
-    std::shared_ptr<audio::AudioClip> get(const std::string &key) override {
-        auto maybeObject = _objects.find(key);
-        if (maybeObject != _objects.end()) {
-            return maybeObject->second;
-        }
-        auto object = doGet(key);
-        return _objects.insert(make_pair(key, std::move(object))).first->second;
-    }
+    std::shared_ptr<audio::AudioClip> get(const std::string &key) override;
+
+    std::shared_ptr<audio::AudioClip> getInBackground(const std::string &key, bool &pending) override;
 
 private:
     IResources &_resources;
     IResources &_streamResources;
 
     std::unordered_map<std::string, std::shared_ptr<audio::AudioClip>> _objects;
+    std::unordered_map<std::string, std::future<std::shared_ptr<audio::AudioClip>>> _decoding;
 
     std::shared_ptr<audio::AudioClip> doGet(std::string resRef);
     std::optional<Resource> findClipData(const std::string &resRef, ResType type);

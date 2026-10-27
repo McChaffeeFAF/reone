@@ -27,9 +27,9 @@ namespace reone {
 namespace game {
 
 AreaTransition::AreaTransition(Game &game, ServicesView &services) :
-    GameGUI(game, services) {
+    GameGUI(game, services, PresentationFamily::Hud) {
     // The dedicated transition banner GUI is named differently per game.
-    _resRef = game.isTSL() ? guiResRef("areatrans") : "areatransition";
+    _resRef = isTSL() ? guiResRef("areatrans") : "areatransition";
 }
 
 void AreaTransition::preload(IGUI &gui) {

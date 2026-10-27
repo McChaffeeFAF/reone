@@ -19,6 +19,7 @@
 
 #include "../effect.h"
 #include "../location.h"
+#include "forcepushed.h"
 
 namespace reone {
 
@@ -35,8 +36,19 @@ public:
         setSaveFacingFloat(2, centre->position().z);
     }
 
+<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
     void onRemove(Object &object, const EffectInstance &) override;
+=======
+    bool onApply(Object &object, const EffectInstance &instance) override;
+
+    /** How far the push throws a creature, metres. */
+    static constexpr float kPushDistance = ForcePushedEffect::kPushDistance;
+
+private:
+    std::shared_ptr<Location> _centre;
+    bool _ignoreTestDirectLine;
+>>>>>>> coop/harness
 };
 
 } // namespace game

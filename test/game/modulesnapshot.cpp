@@ -22,6 +22,7 @@
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetoobject.h"
+#include "reone/game/action/resumeconversation.h"
 #include "reone/game/action/startconversation.h"
 #include "reone/game/action/usefeat.h"
 #include "reone/game/action/usetalentonobject.h"
@@ -455,6 +456,25 @@ TEST_F(SnapshotFixture, k1_active_member_exclusion_is_unchanged) {
     EXPECT_EQ(worldCreature->id(), creatures.front()->getUint("ObjectId"));
 }
 
+TEST_F(SnapshotFixture, a_shepard_cameo_is_never_saved) {
+    auto cameo = game.newCreature();
+    cameo->setTag("coop_cameo");
+    cameo->setCameo(true);
+    TestGameModule::addSnapshotObject(*area, cameo);
+    auto worldCreature = game.newCreature();
+    worldCreature->setTag("bystander");
+    TestGameModule::addSnapshotObject(*area, worldCreature);
+
+    auto saved = ModuleSnapshotBuilder(game, "module_cameo").build();
+    ASSERT_TRUE(saved) << saved.message;
+    const auto &creatures = saved.snapshot->git->getList("Creature List");
+    ASSERT_EQ(1u, creatures.size()) << "the cameo is a stage prop: no GIT record";
+    EXPECT_EQ(worldCreature->id(), creatures.front()->getUint("ObjectId"));
+    for (const auto &creature : creatures) {
+        EXPECT_NE(cameo->id(), creature->getUint("ObjectId"));
+    }
+}
+
 TEST_F(SnapshotFixture, writes_and_reopens_complete_deterministic_module_state) {
     game.setCustomToken(19, "nine");
     game.setCustomToken(12, "two");
@@ -646,7 +666,15 @@ TEST_F(SnapshotFixture, writes_and_reopens_complete_deterministic_module_state) 
     ASSERT_EQ(e2Creature.savedEffects().size(), 1);
     ASSERT_EQ(e2Creature.savedActionQueue().actions.size(), 1);
 
+<<<<<<< HEAD
     EXPECT_TRUE(git->findStruct("AreaProperties")->getBool("Unescapable"));
+=======
+    // The area flags are in the GIT's AreaProperties, as the game stores them.
+    EXPECT_FALSE(are->has("Unescapable"));
+    ASSERT_TRUE(git->findStruct("AreaProperties"));
+    EXPECT_TRUE(git->findStruct("AreaProperties")->getBool("Unescapable"));
+    EXPECT_FALSE(git->findStruct("AreaProperties")->getBool("RestrictMode"));
+>>>>>>> coop/harness
     EXPECT_EQ(are->getUint("StealthXPCurrent"), 30u);
     EXPECT_EQ(are->getString("FutureArea"), "preserve-area");
     EXPECT_EQ(git->getString("FutureGit"), "preserve-git");
@@ -806,6 +834,44 @@ TEST_F(SnapshotFixture, authoritative_membership_omits_deleted_shadow_records) {
     auto deleted = ModuleSnapshotBuilder(game, "module004").build();
     ASSERT_TRUE(deleted) << deleted.message;
     EXPECT_TRUE(deleted.snapshot->git->getList("Door List").empty());
+}
+
+TEST_F(SnapshotFixture, git_door_record_is_written_whole_over_its_template) {
+    // A GIT door instance names its template; its scripts and name are only
+    // in the template. The saved record must carry them, or a revisited
+    // module restores the door without its OnFailToOpen.
+    auto utd = Gff::Builder().type(0xffffffff)
+        .field(Gff::Field::newCExoString("Tag", "template_tag"))
+        .field(Gff::Field::newResRef("OnFailToOpen", "k_fail_open"))
+        .field(Gff::Field::newResRef("OnHeartbeat", "k_door_hb"))
+        .field(Gff::Field::newByte("Locked", 0))
+        .build();
+    ON_CALL(engine.resourceModule().gffs(), get("tpl_door", ResType::Utd))
+        .WillByDefault(Return(utd));
+    auto door = game.newDoor();
+    door->setTag("instance_tag");
+    auto source = Gff::Builder().type(8)
+        .field(Gff::Field::newDword("ObjectId", door->id()))
+        .field(Gff::Field::newCExoString("Tag", "instance_tag"))
+        .field(Gff::Field::newResRef("TemplateResRef", "tpl_door"))
+        .field(Gff::Field::newCExoString("FutureDoor", "preserve-door"))
+        .build();
+    door->captureSaveRecord(
+        *source,
+        SerializedIdentityContext::moduleGraph("tat_m17ab"),
+        {SaveRecordOriginKind::ActiveGitObject, "tat_m17ab"});
+    door->setLocked(true);
+    TestGameModule::addSnapshotObject(*area, door);
+
+    auto saved = ModuleSnapshotBuilder(game, "module005").build();
+    ASSERT_TRUE(saved) << saved.message;
+    auto record = recordById(*saved.snapshot->git, "Door List", door->id());
+    ASSERT_TRUE(record);
+    EXPECT_EQ(record->getString("OnFailToOpen"), "k_fail_open");
+    EXPECT_EQ(record->getString("OnHeartbeat"), "k_door_hb");
+    EXPECT_EQ(record->getString("Tag"), "instance_tag");
+    EXPECT_EQ(record->getString("FutureDoor"), "preserve-door");
+    EXPECT_EQ(record->getUint("Locked"), 1u);
 }
 
 TEST_F(SnapshotFixture, writes_creature_vitality_on_the_retail_base_axis) {
@@ -1648,6 +1714,72 @@ TEST_F(SnapshotFixture, deleted_reference_targets_are_written_as_retail_invalid)
     ASSERT_EQ(effects.size(), 1);
     EXPECT_EQ(effects.front()->getUint("CreatorId"), kSavedRuntimeInvalidObjectId);
     EXPECT_TRUE(saved.snapshot->git->getList("Door List").empty());
+}
+
+TEST_F(SnapshotFixture, transition_drops_an_npc_action_with_no_save_form) {
+    // An NPC mid-cast (a talent dispatching a spell has no save form) must not
+    // hold the party in the module: a transition drops the action, and a
+    // save (which now applies the same drop as Game::executeSave) succeeds
+    // too instead of refusing.
+    auto npc = game.newCreature();
+    npc->setTag("caster");
+    TestGameModule::addSnapshotObject(*area, npc);
+    npc->addAction(game.newAction<UnserializableAction>());
+
+    auto withoutDrop = ModuleSnapshotBuilder(game, "module007").build();
+    EXPECT_FALSE(withoutDrop);
+    EXPECT_EQ(withoutDrop.error, ModuleSnapshotError::UnsupportedLiveState);
+
+    auto save = ModuleSnapshotBuilder(game, "module007").dropUnsaveableNpcActions().build();
+    ASSERT_TRUE(save) << save.message;
+    auto saveRecord = recordById(*save.snapshot->git, "Creature List", npc->id());
+    ASSERT_TRUE(saveRecord);
+    EXPECT_TRUE(saveRecord->getList("ActionList").empty());
+    EXPECT_EQ(npc->actions().size(), 1u); // the live world is not touched
+
+    auto transition = ModuleSnapshotBuilder(game, "module007").dropUnsaveableNpcActions().build();
+    ASSERT_TRUE(transition) << transition.message;
+    auto record = recordById(*transition.snapshot->git, "Creature List", npc->id());
+    ASSERT_TRUE(record);
+    EXPECT_TRUE(record->getList("ActionList").empty());
+    EXPECT_EQ(npc->actions().size(), 1u); // the live world is not touched
+}
+
+TEST_F(SnapshotFixture, save_drops_a_placeables_action_with_no_save_form) {
+    // A placeable's script can queue ActionResumeConversation, which has no
+    // save form. The drop applies to every object type, not just creatures.
+    auto placeable = game.newPlaceable();
+    placeable->setTag("dan14_bay");
+    TestGameModule::addSnapshotObject(*area, placeable);
+    placeable->addAction(game.newAction<ResumeConversationAction>());
+
+    auto withoutDrop = ModuleSnapshotBuilder(game, "module007").build();
+    EXPECT_FALSE(withoutDrop);
+    EXPECT_EQ(withoutDrop.error, ModuleSnapshotError::UnsupportedLiveState);
+
+    auto save = ModuleSnapshotBuilder(game, "module007").dropUnsaveableNpcActions().build();
+    ASSERT_TRUE(save) << save.message;
+    auto record = recordById(*save.snapshot->git, "Placeable List", placeable->id());
+    ASSERT_TRUE(record);
+    EXPECT_TRUE(record->getList("ActionList").empty());
+    EXPECT_EQ(placeable->actions().size(), 1u); // the live world is not touched
+}
+
+TEST_F(SnapshotFixture, save_drops_a_party_members_action_with_no_save_form) {
+    // The party leader/actual-player creature is itself a party member; the
+    // drop must reach it too, or a mid-cast party member would still fail
+    // the save the transition path already handles for NPCs.
+    player->addAction(game.newAction<UnserializableAction>());
+
+    auto withoutDrop = ModuleSnapshotBuilder(game, "module007").build();
+    EXPECT_FALSE(withoutDrop);
+    EXPECT_EQ(withoutDrop.error, ModuleSnapshotError::UnsupportedLiveState);
+
+    auto save = ModuleSnapshotBuilder(game, "module007").dropUnsaveableNpcActions().build();
+    ASSERT_TRUE(save) << save.message;
+    const auto playerRecord = save.snapshot->ifo->getList("Mod_PlayerList").front();
+    EXPECT_TRUE(playerRecord->getList("ActionList").empty());
+    EXPECT_EQ(player->actions().size(), 1u); // the live world is not touched
 }
 
 TEST_F(SnapshotFixture, unsupported_live_action_fails_without_mutating_runtime_or_shadows) {

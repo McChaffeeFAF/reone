@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
 #include "reone/gui/control.h"
 
 #include "reone/graphics/context.h"
@@ -146,6 +147,16 @@ void Control::loadText(const resource::generated::GUI_TEXT &gui) {
 }
 
 void Control::updateTextLines() {
+    if (_fitWidthFraction > 0.0f) {
+        _scale = _layoutScale;
+        if (_text.font && !_text.text.empty()) {
+            float width = _text.font->measure(_text.text, _scale);
+            float limit = _fitWidthFraction * static_cast<float>(_extent.width);
+            if (width > limit && width > 0.0f) {
+                _scale = std::max(_layoutScale * 0.55f, _scale * limit / width);
+            }
+        }
+    }
     _textLines.clear();
     if (_text.font && !_text.text.empty()) {
         _textLines = breakText(_text.text, *_text.font, _extent.width, _scale);
@@ -178,6 +189,13 @@ bool Control::handleClick(int x, int y, int clicks) {
         _onClick();
     }
     return true;
+}
+
+bool Control::handlePadAccept() {
+    int x = 0;
+    int y = 0;
+    _extent.getCenter(x, y);
+    return handleClick(x, y, 1);
 }
 
 void Control::update(float dt) {
@@ -245,11 +263,19 @@ void Control::renderScene(const glm::ivec2 &screenSize,
             0.0f, 0.0f, 100.0f);
         globals.projectionInv = glm::inverse(globals.projection);
     });
+    // The scene's frame is premultiplied: its colour already carries the
+    // coverage of its see-through layers, and additive light (lighten
+    // particles, the glow channel, hilights) adds colour over empty pixels
+    // without adding alpha. Retail draws these scenes straight over the GUI;
+    // composite as it would, or that light vanishes off the model and the
+    // mist is darkened twice.
     _graphicsSvc.context.withDepthTestMode(DepthTestMode::None, [this, &offset, &pass, &output]() {
-        pass.drawImage(
-            *output,
-            {_extent.left + offset.x, _extent.top + offset.y},
-            {_extent.width, _extent.height});
+        _graphicsSvc.context.withBlendMode(BlendMode::PremultipliedAlpha, [this, &offset, &pass, &output]() {
+            pass.drawImage(
+                *output,
+                {_extent.left + offset.x, _extent.top + offset.y},
+                {_extent.width, _extent.height});
+        });
     });
 }
 
@@ -453,14 +479,22 @@ void Control::getTextPosition(glm::ivec2 &position, int lineCount, const glm::iv
         gravity = TextGravity::CenterCenter;
         break;
     }
-    // Vertical alignment
+    // Vertical alignment. A framed button keeps top- and bottom-aligned text
+    // inside its frame: K1's upgrade bench names sit in the strip under (or
+    // over) the category art, not on the frame line.
+    int framePadding = 0;
+    if (_type == ControlType::Button && _border && (_border->corner || _border->edge)) {
+        framePadding = _border->dimension;
+    }
     switch (_text.align) {
     case TextAlign::LeftTop:
-    case TextAlign::CenterTop:
         position.y = _extent.top;
         break;
+    case TextAlign::CenterTop:
+        position.y = _extent.top + framePadding;
+        break;
     case TextAlign::CenterBottom:
-        position.y = _extent.top + size.y - static_cast<int>(glm::max(0, lineCount - 1) * _text.font->height() * _scale);
+        position.y = _extent.top + size.y - framePadding - static_cast<int>(glm::max(0, lineCount - 1) * _text.font->height() * _scale);
         break;
     case TextAlign::RightCenter:
     case TextAlign::LeftCenter:
@@ -516,7 +550,9 @@ void Control::stretch(float x, float y, int mask) {
     if (mask & kStretchHeight) {
         _extent.height = static_cast<int>(_authoredExtent.height * y);
     }
-    float frameLayoutScale = x == y ? x : 1.0f;
+    // Frame slices, like text, follow the limiting axis of a non-uniform
+    // stretch (the widescreen layout).
+    float frameLayoutScale = x == y ? x : std::min(x, y);
     setPresentationScale(frameLayoutScale, _gui.textLayoutScale(x, y));
     updateTransform();
 }
@@ -529,7 +565,7 @@ void Control::setPresentationScale(float frameLayoutScale, float textLayoutScale
     // Text and frame slices do not follow the extent on their own. Keeping
     // this separate lets compound controls give their contents an independent
     // density while retaining the parent's layout rectangle.
-    _scale = textLayoutScale * _gui.textScale();
+    _layoutScale = _scale = textLayoutScale * _gui.textScale();
     if (_border) {
         _border->dimension = static_cast<int>(_authoredBorderDimension * frameLayoutScale * _gui.borderScale());
     }

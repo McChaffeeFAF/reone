@@ -35,6 +35,13 @@ public:
     /** Presenting a shown row may flash that row's indicator on the main interface. */
     void setOnStatusFlash(std::function<void(StatusSummaryCategory)> flash) { _flash = std::move(flash); }
 
+    /** Acknowledge the visible batch, as its OK button does. */
+    void dismiss() {
+        if (_visible) {
+            acknowledge();
+        }
+    }
+
     bool handle(const input::Event &event) override;
 
 private:

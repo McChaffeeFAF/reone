@@ -19,6 +19,7 @@
 
 #include "reone/graphics/texture.h"
 #include "reone/graphics/types.h"
+#include "reone/input/event.h"
 
 #include "reone/resource/parser/gff/gui.h"
 #include "controlrender.h"
@@ -69,8 +70,10 @@ public:
         LeftCenter = 17,
         CenterCenter = 18,
         RightCenter2 = 20,
-
-        CenterBottom = 0x1000
+        // The authored value (horizontal centre 2 | vertical bottom 32): K1's
+        // upgrade bench puts its upper category names at the foot of their
+        // boxes with it (eval/spec/p2_ui.md, "Upgrade bench").
+        CenterBottom = 34
     };
 
     struct Extent {
@@ -130,6 +133,7 @@ public:
 
     bool isVisible() const { return _visible; }
     bool isSelectable() const { return _selectable; }
+    ControlType controlType() const { return _type; }
     bool isSelected() const { return _selected; }
     bool isDisabled() const { return _disabled; }
     bool isHilightOverBorder() const { return _hilightOverBorder; }
@@ -137,13 +141,25 @@ public:
     int id() const { return _id; }
     int padding() const { return _padding; }
     Border &border() const { return *_border; }
+    const Border *borderOrNull() const { return _border.get(); }
+    const Border *hilightOrNull() const { return _hilight.get(); }
     const Extent &authoredExtent() const { return _authoredExtent; }
     void setAuthoredExtent(Extent extent) { _authoredExtent = std::move(extent); }
 
     /** The combined layout and text factor used to render this control's text. */
     float scale() const { return _scale; }
     void setScale(float scale) {
+        _layoutScale = scale;
         _scale = scale;
+        updateTextLines();
+    }
+    /**
+     * Shrinks the text, never below 55% of its layout scale, so its line is at
+     * most this fraction of the control's width (0 = off). It holds across
+     * layout changes and text changes.
+     */
+    void setTextFitWidth(float fraction) {
+        _fitWidthFraction = fraction;
         updateTextLines();
     }
     /** Applies text and frame scale without changing the control's rectangle. */
@@ -191,6 +207,8 @@ public:
     void setTextFont(std::shared_ptr<graphics::Font> font);
     void setTextPaddingLeft(int padding) { _textPaddingLeft = padding; }
     int textPaddingLeft() const;
+    /** Left text padding set explicitly with setTextPaddingLeft(), else 0. */
+    int explicitTextPaddingLeft() const { return _textPaddingLeft; }
     void setTintBorderFill(bool tint) { _tintBorderFill = tint; }
     /** Sets the alpha the border's fill is drawn with. */
     void setBorderFillOpacity(float opacity) { _borderFillOpacity = opacity; }
@@ -223,6 +241,15 @@ public:
     virtual bool handleMouseMotion(int x, int y);
     virtual bool handleMouseWheel(int x, int y);
     virtual bool handleClick(int x, int y, int clicks = 1);
+    /** The left button moved while held down on this control. */
+    virtual bool handleMouseDrag(int x, int y) { return false; }
+    /**
+     * A direction pressed on a gamepad while this control has focus. True when the control used it
+     * itself (a list stepping its rows, a slider moving); false lets focus move to the next control.
+     */
+    virtual bool handlePadDirection(input::NavigateAction direction) { return false; }
+    /** Accept pressed on a gamepad: by default a click in the middle of the control. */
+    virtual bool handlePadAccept();
 
     // END User input
 
@@ -246,6 +273,8 @@ protected:
     int _authoredBorderDimension {0};
     int _authoredHilightDimension {0};
     float _scale {1.0f};
+    float _layoutScale {1.0f};
+    float _fitWidthFraction {0.0f};
     Extent _extent;
     std::shared_ptr<Border> _border;
     std::shared_ptr<Border> _hilight;

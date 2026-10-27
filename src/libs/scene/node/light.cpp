@@ -38,6 +38,16 @@ namespace reone {
 namespace scene {
 
 static constexpr float kFadeSpeed = 2.0f;
+static constexpr float kPresenceFadeSeconds = 0.08f;
+
+glm::vec3 lensFlarePosition(const glm::vec3 &lightPosition,
+                            const glm::vec3 &cameraPosition,
+                            const glm::vec3 &cameraForward,
+                            float flarePosition) {
+    glm::vec3 forward = glm::normalize(cameraForward);
+    glm::vec3 axisPoint = cameraPosition + forward * glm::dot(lightPosition - cameraPosition, forward);
+    return axisPoint + (lightPosition - axisPoint) * flarePosition;
+}
 static constexpr float kMinDirectionalLightRadius = 100.0f;
 
 void LightSceneNode::init() {
@@ -48,6 +58,8 @@ void LightSceneNode::init() {
 
 void LightSceneNode::update(float dt) {
     SceneNode::update(dt);
+
+    _presence = glm::min(1.0f, _presence + dt / kPresenceFadeSeconds);
 
     // Fading
     bool fading = _modelNode.light()->fading;
@@ -75,8 +87,12 @@ void LightSceneNode::renderLensFlare(IRenderPass &pass, const ModelNode::LensFla
     if (!texture) {
         return;
     }
-    auto color = glm::vec4(_color, 0.5f);
-    auto transform = glm::translate(origin());
+    // A flare sits on the line from the screen centre (0) to the light (1),
+    // at its MDL position; its colour shift is added to the light colour.
+    glm::vec3 forward = -glm::vec3(camera->viewInv()[2]);
+    glm::vec3 flarePos = lensFlarePosition(origin(), camera->position(), forward, flare.position);
+    auto color = glm::vec4(glm::clamp(_color + flare.colorShift, 0.0f, 1.0f), 0.5f);
+    auto transform = glm::translate(flarePos);
     pass.drawBillboard(*texture, color, transform, glm::inverse(transform), 0.2f * flare.size);
 }
 

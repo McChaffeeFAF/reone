@@ -36,6 +36,7 @@ public:
     virtual void stopAll() = 0;
     /**
      * Holds every sound while a movie plays, or lets them go on. Movie audio
+<<<<<<< HEAD
      * and the source that plays through the movie keep playing; every other
      * source, music included, waits paused, and a source started while sounds
      * are held starts held.
@@ -45,6 +46,14 @@ public:
      *        begins; none for a movie that holds every sound
      */
     virtual void setSoundsHeldForMovie(bool held, const std::shared_ptr<AudioSource> &playingThrough) = 0;
+=======
+     * keeps playing; every other source, music included, waits paused, and a
+     * source started while sounds are held starts held.
+     *
+     * @param held whether sounds are held for a movie
+     */
+    virtual void setSoundsHeldForMovie(bool held) = 0;
+>>>>>>> coop/harness
 
     virtual std::shared_ptr<AudioSource> play(
         std::shared_ptr<AudioClip> clip,
@@ -63,7 +72,12 @@ public:
     void render() override;
     void stop(AudioType type) override;
     void stopAll() override;
+<<<<<<< HEAD
     void setSoundsHeldForMovie(bool held, const std::shared_ptr<AudioSource> &playingThrough) override;
+=======
+    void setSoundsHeldForMovie(bool held) override;
+    bool soundsHeldForMovie() const { return _soundsHeldForMovie; }
+>>>>>>> coop/harness
 
     std::shared_ptr<AudioSource> play(
         std::shared_ptr<AudioClip> clip,
@@ -76,11 +90,19 @@ private:
     struct ActiveSource {
         std::shared_ptr<AudioSource> source;
         AudioType type {AudioType::Sound};
+        float gain {1.0f}; // before the per-type volume
     };
 
     AudioOptions &_options;
 
     std::vector<ActiveSource> _sources;
+<<<<<<< HEAD
+=======
+    // The volumes last applied to the playing sources; a change re-applies.
+    int _appliedVolumes[4] {-1, -1, -1, -1};
+    bool _appliedMuted {false};
+
+>>>>>>> coop/harness
     bool _soundsHeldForMovie {false};
 
     float gainByType(AudioType type, float gain) const;

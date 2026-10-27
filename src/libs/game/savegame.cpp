@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 The reone project contributors */
 
 #include "reone/game/game.h"
+#include "reone/game/coopsession.h"
 
 #include <algorithm>
 #include <chrono>
@@ -21,6 +22,35 @@
 
 namespace reone {
 namespace game {
+
+namespace {
+
+/**
+ * A co-op host's module snapshot leaves out what co-op adds to the world:
+ * stand-ins are removed and scaled enemies carry their base hit points while
+ * it is taken (CoopSession::beginModuleSnapshot). No session: nothing.
+ */
+class CoopSnapshotScope {
+public:
+    explicit CoopSnapshotScope(CoopSession *coop) :
+        _coop(coop) {
+        if (_coop) {
+            _coop->beginModuleSnapshot();
+        }
+    }
+    ~CoopSnapshotScope() { end(); }
+    void end() {
+        if (_coop) {
+            _coop->endModuleSnapshot();
+            _coop = nullptr;
+        }
+    }
+
+private:
+    CoopSession *_coop;
+};
+
+} // namespace
 
 ByteBuffer encodeSaveScreenshot(
     uint32_t width,
@@ -186,6 +216,7 @@ const char *saveKindName(SaveKind kind) {
     case SaveKind::Quick: return "Quick";
     case SaveKind::Auto: return "Auto";
     case SaveKind::Developer: return "Developer";
+    case SaveKind::Checkpoint: return "Checkpoint";
     }
     return "Unknown";
 }
@@ -215,12 +246,21 @@ SaveResult Game::requestSave(SaveRequest request) {
     } else if (request.kind == SaveKind::Auto) {
         request.slot = kAutoSaveSlot;
         request.displayName = "AUTOSAVE";
+    } else if (request.kind == SaveKind::Checkpoint) {
+        request.slot = kAreaCheckpointSlot;
+        request.displayName = "Area checkpoint";
+        request.captureScreenshot = false;
     }
     if (request.slot > kMaxSemanticSlot) {
         return {SaveStatus::NotAllowed, SaveEligibilityReason::InvalidSlot,
                 SaveSlotPublishError::None, "Save slot is outside 0..999999"};
     }
     request.displayName = safeDisplayName(std::move(request.displayName), request.slot);
+    if (_coop && _coop->isClient()) {
+        // Co-op (design item 6): only the host saves; a client's world is a view.
+        return {SaveStatus::NotAllowed, SaveEligibilityReason::NoPlayableSession,
+                SaveSlotPublishError::None, "Only the host saves in co-op"};
+    }
     if (_pendingSave || _saveInProgress) {
         return {SaveStatus::Busy, SaveEligibilityReason::SaveInProgress,
                 SaveSlotPublishError::None, "Another save request is pending"};
@@ -402,9 +442,9 @@ resource::SaveSlotDescriptor Game::saveTarget(const SaveRequest &request) const 
     // The game keeps the user-entered title in SAVEGAMENAME. Manual directory
     // suffixes use the allocation sequence after reserved quick/autosave slots.
     // Existing exact slot directories are retained below for overwrite identity.
-    auto suffix = request.slot >= 2
-                      ? "Game" + std::to_string(request.slot - 1)
-                      : request.displayName;
+    auto suffix = request.slot == kAreaCheckpointSlot ? std::string("AREACHECKPOINT")
+                  : request.slot >= 2               ? "Game" + std::to_string(request.slot - 1)
+                                                    : request.displayName;
     auto directory = saves / (prefix.str() + " - " + suffix);
     // Durable storage identity is the numeric slot. Reuse an existing complete slot
     // even if its directory suffix differs from the newly entered display
@@ -470,9 +510,13 @@ SaveResult Game::executeSave(SaveRequest request) {
         }
     }
 
+    CoopSnapshotScope coopScope(_coop.get()); // co-op: no stand-ins, base enemy hit points
     auto moduleResult = _saveSeams.captureModule
                             ? _saveSeams.captureModule(*this, _module->name())
-                            : ModuleSnapshotBuilder(*this, _module->name()).build();
+                            : ModuleSnapshotBuilder(*this, _module->name())
+                                  .dropUnsaveableNpcActions()
+                                  .build();
+    coopScope.end();
     if (!moduleResult) {
         return {SaveStatus::SnapshotFailure, SaveEligibilityReason::None,
                 SaveSlotPublishError::None, moduleResult.message};
@@ -499,6 +543,15 @@ SaveResult Game::executeSave(SaveRequest request) {
     package.screenshot = std::move(screenshot);
     try {
         package.loosePassthrough = currentLooseSavePassthrough();
+        if (_coop && _coop->isHost()) {
+            // The host's loot ledger travels with the save; an empty one writes nothing.
+            if (_coop->lootLedger().size() > 0) {
+                auto text = _coop->lootLedger().serialize();
+                package.loosePassthrough[CoopLootLedger::kSaveFileName] = ByteBuffer(text.begin(), text.end());
+            } else {
+                package.loosePassthrough.erase(CoopLootLedger::kSaveFileName);
+            }
+        }
         std::filesystem::create_directories(package.target.directory.parent_path());
     } catch (const std::exception &e) {
         return {SaveStatus::SerializationFailure, SaveEligibilityReason::None,
@@ -541,9 +594,13 @@ Game::prepareCurrentModuleWorkingState() {
         error("Module transition has no committed save working state");
         return nullptr;
     }
+    CoopSnapshotScope coopScope(_coop.get()); // co-op: no stand-ins, base enemy hit points
     auto captured = _saveSeams.captureModule
                         ? _saveSeams.captureModule(*this, _module->name())
-                        : ModuleSnapshotBuilder(*this, _module->name()).build();
+                        : ModuleSnapshotBuilder(*this, _module->name())
+                              .dropUnsaveableNpcActions()
+                              .build();
+    coopScope.end();
     if (!captured) {
         error("Unable to snapshot source module for transition: " + captured.message);
         return nullptr;

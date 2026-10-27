@@ -50,6 +50,8 @@ public:
 
     graphics::Texture &render(const FrameEffects &effects) override;
 
+    graphics::Texture *sceneDepth() override { return _targets.dbGBuffer.get(); }
+
 private:
     struct RenderTargets {
         std::shared_ptr<graphics::Texture> cbGBufDiffuse;

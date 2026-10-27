@@ -17,6 +17,9 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+#include <set>
+
 #include "reone/graphics/walkmesh.h"
 
 using namespace reone;
@@ -290,4 +293,30 @@ TEST(Walkmesh, should_find_ray_walkmesh_intersection__multi_level) {
     EXPECT_EQ(RAYCAST_OK, raycast.fail);
     EXPECT_EQ(0, raycast.face);
     EXPECT_NEAR(0.2f, raycast.distance, 1e-5);
+}
+
+TEST(Walkmesh, should_reject_degenerate_and_non_finite_rays) {
+    // given
+    auto walkmesh = Walkmesh();
+    walkmesh.vertices = {
+        glm::vec3(-1.0f, -1.0f, 0.0f),
+        glm::vec3(1.0f, -1.0f, 0.0f),
+        glm::vec3(0.0f, 1.0f, 0.0f),
+    };
+    walkmesh.normals = {glm::vec3(0.0f, 0.0f, 1.0f)};
+    walkmesh.faces = {{0, 1, 2}};
+    walkmesh.materials = {0};
+
+    // when
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    auto zero = walkmesh.raycast(std::set<uint32_t> {0}, glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f), 10.0f, false);
+    auto nanDir = walkmesh.raycast(std::set<uint32_t> {0}, glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(nan), 10.0f, false);
+    auto nanOrigin = walkmesh.raycast(std::set<uint32_t> {0}, glm::vec3(nan, 0.0f, 1.0f), glm::vec3(0.0f, 0.0f, -1.0f), 10.0f, false);
+    auto valid = walkmesh.raycast(std::set<uint32_t> {0}, glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 0.0f, -1.0f), 10.0f, false);
+
+    // then
+    EXPECT_EQ(RAYCAST_NO_INTERSECTION, zero.fail);
+    EXPECT_EQ(RAYCAST_NO_INTERSECTION, nanDir.fail);
+    EXPECT_EQ(RAYCAST_NO_INTERSECTION, nanOrigin.fail);
+    EXPECT_EQ(RAYCAST_OK, valid.fail);
 }

@@ -17,16 +17,47 @@
 
 #include "engine.h"
 
+#include <gtest/gtest.h>
+
 namespace reone {
 
-TestEngine &testEngine() {
-    static TestEngine engine;
-    static bool initialized = false;
-    if (!initialized) {
-        engine.init();
-        initialized = true;
+namespace {
+
+struct SharedEngine {
+    TestEngine engine;
+    bool initialized {false};
+};
+
+SharedEngine &sharedEngine() {
+    static SharedEngine shared;
+    return shared;
+}
+
+// After each test that used the shared engine, give it fresh mocks and options.
+class SharedEngineResetter : public testing::EmptyTestEventListener {
+public:
+    void OnTestEnd(const testing::TestInfo &) override {
+        auto &shared = sharedEngine();
+        if (shared.initialized) {
+            shared.engine.reset();
+        }
     }
-    return engine;
+};
+
+const bool g_registered = [] {
+    testing::UnitTest::GetInstance()->listeners().Append(new SharedEngineResetter());
+    return true;
+}();
+
+} // namespace
+
+TestEngine &testEngine() {
+    auto &shared = sharedEngine();
+    if (!shared.initialized) {
+        shared.engine.init();
+        shared.initialized = true;
+    }
+    return shared.engine;
 }
 
 } // namespace reone

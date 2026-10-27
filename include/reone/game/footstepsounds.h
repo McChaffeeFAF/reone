@@ -27,6 +27,7 @@ namespace reone {
 namespace resource {
 
 class TwoDAs;
+class ITwoDAs;
 
 } // namespace resource
 
@@ -54,7 +55,14 @@ public:
 
 class FootstepSounds : public IFootstepSounds {
 public:
+<<<<<<< HEAD
     FootstepSounds(resource::TwoDAs &twoDas) :
+=======
+    FootstepSounds(
+        resource::AudioClips &audioClips,
+        resource::ITwoDAs &twoDas) :
+        _audioClips(audioClips),
+>>>>>>> coop/harness
         _twoDas(twoDas) {
     }
 
@@ -72,7 +80,12 @@ public:
     }
 
 private:
+<<<<<<< HEAD
     resource::TwoDAs &_twoDas;
+=======
+    resource::AudioClips &_audioClips;
+    resource::ITwoDAs &_twoDas;
+>>>>>>> coop/harness
 
     std::unordered_map<uint32_t, std::shared_ptr<FootstepTypeSounds>> _objects;
 

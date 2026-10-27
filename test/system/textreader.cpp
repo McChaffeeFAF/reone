@@ -46,3 +46,35 @@ TEST(TextReader, should_read_lines_from_byte_buffer) {
     line = reader.readLine();
     EXPECT_FALSE(line);
 }
+// Found by fuzzing: a line of 256 bytes or more with no terminator indexed one
+// past the end of the read buffer, and a lone CR swallowed the byte after it.
+TEST(TextReader, should_split_a_line_longer_than_the_buffer_without_reading_past_it) {
+    // given
+    auto bytes = std::string(300, 'x');
+    auto stream = MemoryInputStream(bytes);
+    auto reader = TextReader(stream);
+
+    // when
+    auto first = reader.readLine();
+    auto second = reader.readLine();
+    auto third = reader.readLine();
+
+    // then
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(256ll, first->size());
+    ASSERT_TRUE(second.has_value());
+    EXPECT_EQ(44ll, second->size());
+    EXPECT_FALSE(third.has_value());
+}
+
+TEST(TextReader, should_treat_a_lone_cr_as_a_line_terminator_without_dropping_the_next_byte) {
+    // given
+    auto bytes = std::string("ab\rcd\r\nef");
+    auto stream = MemoryInputStream(bytes);
+    auto reader = TextReader(stream);
+
+    // then
+    EXPECT_EQ("ab", reader.readLine().value());
+    EXPECT_EQ("cd", reader.readLine().value());
+    EXPECT_EQ("ef", reader.readLine().value());
+}

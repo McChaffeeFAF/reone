@@ -56,6 +56,10 @@ void BarkBubble::onGUILoaded() {
     root.setExtent(rootExtent);
     root.setPresentationScale(scale);
 
+    root.setVisible(false);
+    if (!_controls.LBL_BARKTEXT) {
+        return;
+    }
     auto labelAuthored = _controls.LBL_BARKTEXT->authoredExtent();
     _controls.LBL_BARKTEXT->setExtent({
         rootExtent.left + static_cast<int>(std::lround(labelAuthored.left * scale)),
@@ -76,6 +80,9 @@ void BarkBubble::update(float dt) {
 }
 
 void BarkBubble::setBarkText(const std::string &text, float duration) {
+    if (!_controls.LBL_BARKTEXT) {
+        return;
+    }
     if (text.empty()) {
         _gui->rootControl().setVisible(false);
         _controls.LBL_BARKTEXT->setVisible(false);
@@ -83,8 +90,9 @@ void BarkBubble::setBarkText(const std::string &text, float duration) {
         _controls.LBL_BARKTEXT->setTextMessage(text);
 
         int lineCount = std::max(1, static_cast<int>(_controls.LBL_BARKTEXT->textLines().size()));
+        const auto &font = _controls.LBL_BARKTEXT->text().font;
         int lineHeight = std::max(1, static_cast<int>(std::lround(
-                                         _controls.LBL_BARKTEXT->text().font->height() *
+                                         (font ? font->height() : 0.0f) *
                                          _controls.LBL_BARKTEXT->scale())));
         // Baked into the control extents by onGUILoaded.
         int padding = std::max(0, _controls.LBL_BARKTEXT->extent().left - _gui->rootControl().extent().left);

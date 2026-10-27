@@ -36,6 +36,8 @@ class ListBox;
 
 namespace game {
 
+class CreatureClass;
+
 class CharacterGeneration;
 
 class CharGenSkills : public GameGUI {
@@ -50,6 +52,12 @@ public:
     }
 
     void reset(bool newGame);
+
+    /** The Recommended button. */
+    void applyRecommended();
+    /** The Accept button. */
+    bool accept();
+    int points() const { return _points; }
 
     void selectFirstEntryForCapture();
 
@@ -107,7 +115,9 @@ private:
 
     CharacterGeneration &_charGen;
     CreatureAttributes _attributes;
+    std::map<SkillType, int> _baseRanks;
     int _points {0};
+    int _initialPoints {0};
     int _allocationLevel {1};
 
     void onGUILoaded() override;
@@ -167,6 +177,7 @@ private:
     bool canIncreaseSkill(SkillType skill) const;
 
     int getPointCost(SkillType skill) const;
+    bool isClassSkill(const CreatureClass &clazz, SkillType skill) const;
 
     void onMinusButtonClick(SkillType skill);
     void onPlusButtonClick(SkillType skill);

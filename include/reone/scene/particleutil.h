@@ -38,7 +38,8 @@ MotionBlurBasis buildMotionBlurBasis(
     const glm::vec3 &cameraRight,
     const glm::vec3 &cameraUp,
     float particleLength,
-    float blurLength);
+    float blurLength,
+    float minTrailTime = 0.0f);
 
 } // namespace particleutil
 

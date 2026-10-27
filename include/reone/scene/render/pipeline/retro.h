@@ -48,6 +48,10 @@ public:
 
     graphics::Texture &render(const FrameEffects &effects) override;
 
+    graphics::Texture *sceneDepth() override { return _targets.opaqueDepthTexture.get(); }
+
+    void storeProbeFace(int face) override;
+
 private:
     struct RenderTargets {
         std::shared_ptr<graphics::Texture> dirLightShadowsDepth;
@@ -57,6 +61,7 @@ private:
         std::shared_ptr<graphics::Texture> opaqueColor;
         std::shared_ptr<graphics::Texture> opaqueHilights;
         std::shared_ptr<graphics::Renderbuffer> opaqueDepth;
+        std::shared_ptr<graphics::Texture> opaqueDepthTexture; /**< in place of opaqueDepth for TAA and GTAO */
         std::shared_ptr<graphics::Framebuffer> opaque;
 
         std::shared_ptr<graphics::Texture> transparentAccum;

@@ -17,6 +17,8 @@
 
 #include "reone/graphics/shader.h"
 
+#include "reone/system/frameperf.h"
+#include "reone/system/renderdiag.h"
 #include "reone/system/threadutil.h"
 
 namespace reone {
@@ -48,6 +50,8 @@ void Shader::init() {
     }
     _nameGL = glCreateShader(getShaderTypeGL(_type));
     glShaderSource(_nameGL, static_cast<GLsizei>(sourcePtrs.size()), &sourcePtrs[0], nullptr);
+    frameperf::Scope perfScope(frameperf::Phase::Shader);
+    frameperf::countShaderCompile();
     glCompileShader(_nameGL);
 
     GLint success;
@@ -56,6 +60,8 @@ void Shader::init() {
         char log[4096];
         GLsizei logSize;
         glGetShaderInfoLog(_nameGL, sizeof(log), &logSize, log);
+        renderdiag::report("shader", "compile:" + std::to_string(static_cast<int>(_nameGL)),
+                           "Shader compile failed: " + std::string(log, logSize));
         throw std::runtime_error(str(boost::format("Failed compiling shader %d: %s") % static_cast<int>(_nameGL) % std::string(log, logSize)));
     }
 

@@ -16,7 +16,13 @@
 #include "reone/game/action.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/equipitem.h"
+<<<<<<< HEAD
 #include "reone/game/d20/spell.h"
+=======
+#include "reone/game/action/interactobject.h"
+#include "reone/game/action/opencontainer.h"
+#include "reone/game/action/randomwalk.h"
+>>>>>>> coop/harness
 #include "reone/game/effect.h"
 #include "reone/game/effect/assuredhit.h"
 #include "reone/game/effect/beam.h"
@@ -184,7 +190,12 @@ std::shared_ptr<resource::Gff> runtimeItemProperty(
         .field(resource::Gff::Field::newWord("Subtype", subtype))
         .field(resource::Gff::Field::newByte("CostTable", costTable))
         .field(resource::Gff::Field::newWord("CostValue", costValue))
+<<<<<<< HEAD
         .field(resource::Gff::Field::newByte("UpgradeType", 0xff))
+=======
+        // 255: a base property; row 0 is the Rubat crystal upgrade.
+        .field(resource::Gff::Field::newByte("UpgradeType", 255))
+>>>>>>> coop/harness
         .build();
 }
 
@@ -676,7 +687,10 @@ TEST(RuntimeSession, full_game_reset_still_clears_logical_state) {
     game.resetGame();
 
     EXPECT_FALSE(game.getGlobalBoolean("BOOL"));
+<<<<<<< HEAD
     // An unset custom token reads as the parser's unrecognized token.
+=======
+>>>>>>> coop/harness
     EXPECT_EQ("<UNRECOGNIZED TOKEN>", game.substituteCustomTokens("<CUSTOM31>"));
     EXPECT_TRUE(game.party().persistedState().pcName.empty());
     EXPECT_EQ(0, game.journal().getEntryState("old_plot"));
@@ -3279,4 +3293,196 @@ TEST(PartyTransferSpawn, session_replacement_does_not_leak_the_old_party) {
         // where its id has since been handed to a new object.
         EXPECT_NE(retiredCompanion, harness.game->getObjectById(retiredId));
     }
+}
+
+namespace {
+
+struct NavigationHarness {
+    TestEngine engine;
+    NiceMock<scene::MockSceneGraph> sceneGraph;
+    StubConsole console;
+    std::unique_ptr<Game> game;
+    std::shared_ptr<Area> area;
+    std::shared_ptr<Creature> pc;
+
+    NavigationHarness() {
+        engine.init();
+        configureRuntimeMocks(engine, sceneGraph);
+        game = std::make_unique<Game>(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+        area = game->newArea();
+        TestGameModule::setActiveModuleArea(*game, area);
+        pc = game->newCreature();
+        game->party().addMember(kNpcPlayer, pc);
+        game->party().setPlayer(pc);
+        area->add(pc);
+    }
+};
+
+} // namespace
+
+TEST(CreatureNavigation, clearing_actions_releases_the_path_slot) {
+    NavigationHarness harness;
+    Pathfinder &pf = harness.area->pathfinder();
+    TestGameModule::setAreaRuntimePath(*harness.pc, pf);
+    const size_t slot = pf.paths.size() - 1;
+    ASSERT_TRUE(pf.paths[slot].active);
+
+    harness.pc->clearAllActions();
+
+    EXPECT_FALSE(TestGameModule::hasAreaRuntimePath(*harness.pc));
+    EXPECT_FALSE(pf.paths[slot].active);
+}
+
+TEST(CreatureNavigation, repeated_path_failures_are_reported_and_reset_for_a_new_destination) {
+    NavigationHarness harness;
+    // The test area has no walkmesh, so no path can be planned.
+    const glm::vec3 unreachable(50.0f, 0.0f, 0.0f);
+    for (int i = 0; i < 29; ++i) {
+        EXPECT_FALSE(harness.pc->navigateTo(unreachable, true, 2.0f, 1.0f / 60.0f));
+    }
+    EXPECT_FALSE(harness.pc->navigationFailed());
+    EXPECT_FALSE(harness.pc->navigateTo(unreachable, true, 2.0f, 1.0f / 60.0f));
+    EXPECT_TRUE(harness.pc->navigationFailed());
+
+    EXPECT_FALSE(harness.pc->navigateTo(glm::vec3(-50.0f, 0.0f, 0.0f), true, 2.0f, 1.0f / 60.0f));
+    EXPECT_FALSE(harness.pc->navigationFailed());
+}
+
+TEST(CreatureNavigation, open_container_gives_up_when_the_container_is_unreachable) {
+    NavigationHarness harness;
+    auto container = harness.game->newPlaceable();
+    container->setPosition(glm::vec3(50.0f, 0.0f, 0.0f));
+    harness.area->add(container);
+    auto action = harness.game->newAction<OpenContainerAction>(container);
+    harness.pc->addAction(action);
+
+    for (int i = 0; i < 60 && !action->isCompleted(); ++i) {
+        harness.pc->update(1.0f / 60.0f);
+    }
+
+    EXPECT_TRUE(action->isCompleted());
+    // Completed actions are removed at the start of the next update.
+    harness.pc->update(1.0f / 60.0f);
+    EXPECT_TRUE(harness.pc->actions().empty());
+}
+
+// tar_m03ab StrongBox / tar_m03ad tar03_box: a locked container whose OnUsed
+// answers the click (k_ptar_boxused, k_ptar_puzzlebox). A click uses it: walk
+// up, then OnUsed with the clicker as the user.
+TEST(CreatureNavigation, a_locked_container_with_onused_is_used) {
+    NavigationHarness harness;
+    harness.game->initLocalServices(); // OnUsed runs through the game's script runner
+    countSpawnRuns(harness.engine, {"k_box_used"});
+    auto box = harness.game->newPlaceable();
+    box->setHasInventory(true);
+    box->setLocked(true);
+    box->setOnUsed("k_box_used");
+    box->setPosition(harness.pc->position());
+    harness.area->add(box);
+    ASSERT_EQ(Placeable::ClickAction::Use, box->clickAction());
+    auto action = harness.game->newAction<InteractObjectAction>(box);
+    harness.pc->addAction(action);
+
+    for (int i = 0; i < 10 && !action->isCompleted(); ++i) {
+        harness.pc->update(1.0f / 60.0f);
+    }
+
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_EQ(1, spawnRuns("k_box_used"));
+}
+
+TEST(CreatureNavigation, using_an_unreachable_placeable_gives_up) {
+    NavigationHarness harness;
+    countSpawnRuns(harness.engine, {"k_far_used"});
+    auto panel = harness.game->newPlaceable();
+    panel->setOnUsed("k_far_used");
+    panel->setPosition(glm::vec3(50.0f, 0.0f, 0.0f));
+    harness.area->add(panel);
+    auto action = harness.game->newAction<InteractObjectAction>(panel);
+    harness.pc->addAction(action);
+
+    for (int i = 0; i < 60 && !action->isCompleted(); ++i) {
+        harness.pc->update(1.0f / 60.0f);
+    }
+
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_EQ(0, spawnRuns("k_far_used"));
+}
+
+// tar_m09aa wall1-5: the walk stops short of a wall-mounted placeable's
+// origin. Close enough, it is used from where the walk gave up.
+TEST(CreatureNavigation, a_placeable_the_walk_cannot_quite_reach_is_used_from_close_by) {
+    NavigationHarness harness;
+    harness.game->initLocalServices();
+    countSpawnRuns(harness.engine, {"k_wall_used"});
+    auto wall = harness.game->newPlaceable();
+    wall->setOnUsed("k_wall_used");
+    wall->setPosition(glm::vec3(2.5f, 0.0f, 0.0f));
+    harness.area->add(wall);
+    auto action = harness.game->newAction<InteractObjectAction>(wall);
+    harness.pc->addAction(action);
+
+    for (int i = 0; i < 60 && !action->isCompleted(); ++i) {
+        harness.pc->update(1.0f / 60.0f);
+    }
+
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_EQ(1, spawnRuns("k_wall_used"));
+}
+
+TEST(CreatureNavigation, movement_restriction_does_not_outlive_the_action_queue) {
+    NavigationHarness harness;
+    harness.pc->setMovementRestricted(true);
+    ASSERT_TRUE(harness.pc->actions().empty());
+
+    harness.pc->update(1.0f / 60.0f);
+
+    EXPECT_FALSE(harness.pc->isMovementRestricted());
+}
+
+TEST(CreatureSavingThrows, each_save_uses_its_governing_ability) {
+    NavigationHarness harness;
+    auto &attributes = harness.pc->attributes();
+    attributes.setAbilityScore(Ability::Constitution, 10);
+    attributes.setAbilityScore(Ability::Dexterity, 16);
+    attributes.setAbilityScore(Ability::Wisdom, 6);
+    const int fortitude = harness.pc->getSavingThrow(1);
+
+    // Class bases and bonuses are shared; only the ability modifier differs.
+    EXPECT_EQ(fortitude, harness.pc->getFortitudeSave());
+    EXPECT_EQ(harness.pc->getSavingThrow(2) - fortitude,
+              harness.pc->getEffectiveAbilityModifier(Ability::Dexterity) -
+                  harness.pc->getEffectiveAbilityModifier(Ability::Constitution));
+    EXPECT_EQ(harness.pc->getSavingThrow(3) - fortitude,
+              harness.pc->getEffectiveAbilityModifier(Ability::Wisdom) -
+                  harness.pc->getEffectiveAbilityModifier(Ability::Constitution));
+    EXPECT_EQ(harness.pc->getEffectiveAbilityModifier(Ability::Dexterity), 3);
+    EXPECT_EQ(harness.pc->getEffectiveAbilityModifier(Ability::Wisdom), -2);
+}
+
+TEST(CreatureMovementSpeed, speeds_come_from_creaturespeed_by_movement_rate) {
+    NavigationHarness harness;
+    resource::TwoDA::Builder builder;
+    builder.columns({"label", "2daname", "walkrate", "runrate"});
+    builder.row({"PC_Movement", "PLAYER", "3.20", "5.40"});
+    builder.row({"Immobile", "NOMOVE", "0.00", "0.00"});
+    std::shared_ptr<resource::TwoDA> speeds(builder.build());
+    EXPECT_CALL(harness.engine.resourceModule().twoDas(), get("creaturespeed"))
+        .WillRepeatedly(Return(speeds));
+
+    harness.pc->setWalkRate(0); // retail saves record the PC with rate 0
+    EXPECT_FLOAT_EQ(harness.pc->runSpeed(), 5.4f);
+    EXPECT_FLOAT_EQ(harness.pc->walkSpeed(), 3.2f);
+
+    harness.pc->setWalkRate(1); // Immobile
+    EXPECT_FLOAT_EQ(harness.pc->runSpeed(), 0.0f);
+}
+
+TEST(ActionSnapshot, random_walk_is_skipped_so_transitions_are_not_blocked) {
+    NavigationHarness harness;
+    harness.pc->addAction(harness.game->newAction<RandomWalkAction>());
+    ASSERT_EQ(harness.pc->actions().size(), 1u);
+    std::vector<SavedActionRecord> saved;
+    EXPECT_NO_THROW(saved = harness.pc->saveActionSnapshot());
+    EXPECT_TRUE(saved.empty());
 }

@@ -50,6 +50,20 @@ public:
         const resource::Gff &gff,
         const SerializedIdentityContext &identityContext);
 
+    // BuySellFlag bits: the store sells to the player / buys from the player.
+    static constexpr uint8_t kSellsToPlayer = 1;
+    static constexpr uint8_t kBuysFromPlayer = 2;
+
+    int markUp() const { return _markUp; }
+    int markDown() const { return _markDown; }
+    const std::string &onOpenStore() const { return _onOpenStore; }
+    bool sellsToPlayer() const { return (_buySellFlag & kSellsToPlayer) != 0; }
+    bool buysFromPlayer() const { return (_buySellFlag & kBuysFromPlayer) != 0; }
+
+    void setMarkUp(int markUp) { _markUp = markUp; }
+    void setMarkDown(int markDown) { _markDown = markDown; }
+    void setBuySellFlag(uint8_t flag) { _buySellFlag = flag; }
+
 private:
     friend class ModuleSnapshotBuilder;
     // Serializable
@@ -57,7 +71,7 @@ private:
     int32_t _markDown {100};
     int32_t _markUp {100};
     std::string _onOpenStore;
-    uint8_t _buySellFlag {0};
+    uint8_t _buySellFlag {kSellsToPlayer | kBuysFromPlayer};
     // END Serializable
 
     void deserializeAll(

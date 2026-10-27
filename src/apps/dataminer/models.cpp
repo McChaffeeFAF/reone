@@ -255,18 +255,18 @@ static ModelStats analyzeModel(graphics::Model &model) {
             nodeStats = &stats.dummy;
         }
         for (const auto &[type, track] : node.quaternionTracks()) {
-            for (const auto &[time, value] : track.keyframes()) {
-                nodeStats->appendQuaternion(type, value);
+            for (const auto &keyframe : track.keyframes()) {
+                nodeStats->appendQuaternion(type, keyframe.value);
             }
         }
         for (const auto &[type, track] : node.vectorTracks()) {
-            for (const auto &[time, value] : track.keyframes()) {
-                nodeStats->appendVector(type, value);
+            for (const auto &keyframe : track.keyframes()) {
+                nodeStats->appendVector(type, keyframe.value);
             }
         }
         for (const auto &[type, track] : node.floatTracks()) {
-            for (const auto &[time, value] : track.keyframes()) {
-                nodeStats->appendFloat(type, value);
+            for (const auto &keyframe : track.keyframes()) {
+                nodeStats->appendFloat(type, keyframe.value);
             }
         }
     }

@@ -45,6 +45,8 @@ public:
     /** A saved JumpToObject command; none once the object is gone. */
     static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
 
+    const std::shared_ptr<Object> &target() const { return _toJumpTo; }
+
 private:
     std::shared_ptr<Object> _toJumpTo;
     bool _walkStraightLine;

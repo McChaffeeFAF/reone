@@ -17,7 +17,13 @@
 
 #include "reone/game/object.h"
 
+<<<<<<< HEAD
 #include <algorithm>
+=======
+#include "reone/game/effect/linkeffects.h"
+
+#include <boost/algorithm/string.hpp>
+>>>>>>> coop/harness
 #include <exception>
 #include <sstream>
 #include <typeinfo>
@@ -171,10 +177,32 @@ void Object::deserialize(
     gff.readBool(_interruptable, "Interruptable");
     const bool hasBaseHitPoints = gff.readShort(_hitPoints, "HitPoints");
     gff.readShort(_maxHitPoints, "MaxHitPoints");
+<<<<<<< HEAD
     // A record without current hit points starts at its own base hit points.
     int currentHitPoints = _hitPoints;
     if (gff.readShort(currentHitPoints, "CurrentHitPoints") || hasBaseHitPoints) {
         _currentHitPoints = currentHitPoints;
+=======
+    gff.readShort(_currentHitPoints, "CurrentHitPoints");
+
+    gff.readFloat(_position[0], "X");
+    gff.readFloat(_position[0], "XPosition");
+    gff.readFloat(_position[1], "Y");
+    gff.readFloat(_position[1], "YPosition");
+    gff.readFloat(_position[2], "Z");
+    gff.readFloat(_position[2], "ZPosition");
+
+    {
+        float cosine, sine;
+        if (gff.readFloat(cosine, "XOrientation") && gff.readFloat(sine, "YOrientation")) {
+            _orientation = yawQuat(-portable::atan2f(cosine, sine));
+        }
+
+        float bearing;
+        if (gff.readFloat(bearing, "Bearing")) {
+            _orientation = yawQuat(bearing);
+        }
+>>>>>>> coop/harness
     }
 
     deserializePlacement(gff);
@@ -331,8 +359,14 @@ void Object::update(float dt) {
     }
     updateActions(dt);
     updateEffects(dt);
+<<<<<<< HEAD
     updateShownVisuals(dt);
     executeActionsIfAble(dt);
+=======
+    if (!_dead && (canExecuteActions() || currentActionKeepsConversationTime())) {
+        executeActions(dt);
+    }
+>>>>>>> coop/harness
     if (_sceneNode && _sceneNode->type() == SceneNodeType::Model) {
         std::static_pointer_cast<ModelSceneNode>(_sceneNode)->setPickable(isSelectable());
     }
@@ -507,7 +541,7 @@ void Object::deserializeRuntimeState(
     if (gff.readDword(lastDamagerId, "LastDamager")) {
         _savedLastDamagerId = lastDamagerId;
     }
-    static const std::array<std::string_view, 8> referenceFields {
+    static const std::array<std::string_view, 9> referenceFields {
         "AreaId",
         "CreatorId",
         "LastAttacker",
@@ -515,6 +549,7 @@ void Object::deserializeRuntimeState(
         "LastPerceived",
         "MasterID",
         "OwnerId",
+        "ReoneEncounter",
         "TargetId",
     };
     for (auto field : referenceFields) {
@@ -646,6 +681,19 @@ std::vector<EffectInstance> Object::saveEffectSnapshot() const {
     return result;
 }
 
+EffectInstance *Object::findLinkedChildInstance(EffectId linkId, const Effect &child) {
+    auto it = _linkChildInstances.find(linkId);
+    if (it == _linkChildInstances.end()) {
+        return nullptr;
+    }
+    for (EffectInstance &instance : it->second) {
+        if (instance.effect.get() == &child) {
+            return &instance;
+        }
+    }
+    return nullptr;
+}
+
 EffectInstance *Object::findEffectInstance(const Effect &effect) {
     auto it = std::find_if(
         _effects.begin(),
@@ -656,8 +704,14 @@ EffectInstance *Object::findEffectInstance(const Effect &effect) {
     return it != _effects.end() ? &*it : nullptr;
 }
 
+<<<<<<< HEAD
 std::vector<SavedActionRecord> Object::saveActionSnapshot() const {
     // The same ordered nodes drive queries, execution and persistence.
+=======
+std::vector<SavedActionRecord> Object::saveActionSnapshot(bool dropUnsaveable) const {
+    // Loaded slots retain original order. Executed/cancelled actions cease to
+    // be live as soon as they leave (or complete within) the runtime queue.
+>>>>>>> coop/harness
     std::vector<SavedActionRecord> result;
     auto unsupportedAction = [this](const Action &action, size_t queueIndex) {
         std::ostringstream message;
@@ -711,12 +765,38 @@ std::vector<SavedActionRecord> Object::saveActionSnapshot() const {
                 result.push_back(*_publishedSavedActions[published].kept);
             }
         }
+<<<<<<< HEAD
     };
     saveKeptBehind(nullptr);
     for (size_t index = 0; index < _actions.nodes.size(); ++index) {
         const auto &node = _actions.nodes[index];
         const auto &action = node->action;
         if (action->isCompleted() || action->isCancelled()) {
+=======
+        auto action = slot.runtimeAction.lock();
+        bool queued = action &&
+                      std::find(_actions.begin(), _actions.end(), action) != _actions.end();
+        if (!queued || action->isCompleted() || action->isCancelled()) {
+            continue;
+        }
+        represented.insert(action.get());
+        auto position = std::find(_actions.begin(), _actions.end(), action);
+        auto queueIndex = static_cast<size_t>(
+            std::distance(_actions.begin(), position));
+        if (action->isEphemeral()) {
+            continue;
+        }
+        if (auto saved = saveAction(*action, queueIndex)) {
+            result.push_back(std::move(*saved));
+        } else if (!dropUnsaveable) {
+            throw unsupportedAction(*action, queueIndex);
+        }
+    }
+    for (size_t index = 0; index < _actions.size(); ++index) {
+        const auto &action = _actions[index];
+        if (represented.count(action.get()) != 0 ||
+            action->isCompleted() || action->isCancelled() || action->isEphemeral()) {
+>>>>>>> coop/harness
             continue;
         }
         if (auto saved = saveAction(*action, index)) {
@@ -728,8 +808,10 @@ std::vector<SavedActionRecord> Object::saveActionSnapshot() const {
                 saved->unknownFields = original->unknownFields;
             }
             result.push_back(std::move(*saved));
-        } else {
+        } else if (!dropUnsaveable) {
             throw unsupportedAction(*action, index);
+        } else {
+            debug(unsupportedAction(*action, index).what() + std::string(" (dropped at a module transition)"));
         }
         saveKeptBehind(node);
     }
@@ -989,6 +1071,7 @@ void Object::removeActionsOfType(ActionType type) {
     }
 }
 
+<<<<<<< HEAD
 // Clearing an action from a creature's queue releases its orientation lock.
 void Object::releaseOrientationLock() {
     if (auto *creature = dyn_cast<Creature>(this)) {
@@ -1198,18 +1281,139 @@ void Object::moveActionNodeToBack(const OrdinaryActionQueue::Node &node) {
     }
     nodes.erase(position);
     nodes.push_back(moved);
+=======
+void Object::removeRandomWalks(const Action &incoming) {
+    // "All commands will remove a RandomWalk() from the action queue"
+    // (nwscript.nss), a new random walk included.
+    auto executing = _executingAction.lock();
+    for (auto it = _actions.begin(); it != _actions.end();) {
+        const std::shared_ptr<Action> &queued = *it;
+        if (queued->type() != ActionType::RandomWalk || queued.get() == &incoming) {
+            ++it;
+            continue;
+        }
+        queued->cancel(queued, *this);
+        queued->markCancelled();
+        if (queued == executing) {
+            // Still on the call stack: finish it and let the queue drop it.
+            queued->complete();
+            ++it;
+        } else {
+            it = _actions.erase(it);
+        }
+    }
+}
+
+void Object::markScriptAction(Action &action) const {
+    // A story script driving this object (AssignCommand, an Action routine,
+    // DelayCommand). The auto-combat round a player's hand asks the AI for
+    // is the AI's, not a story's.
+    if (_game.inScriptRoutine() && !action.isUserAction() && _game.autoCombatScriptCaller() != _id) {
+        action.setScriptAction(true);
+    }
+}
+
+bool Object::isScriptSequenceType(ActionType type) {
+    switch (type) {
+    // Fighting, following and wandering: what the AI and fight scripts queue,
+    // which a player may take over at any time.
+    case ActionType::AttackObject:
+    case ActionType::CastSpell:
+    case ActionType::CastSpellAtObject:
+    case ActionType::CastSpellAtLocation:
+    case ActionType::UseFeat:
+    case ActionType::UseTalentOnObject:
+    case ActionType::UseTalentAtLocation:
+    case ActionType::Heal:
+    case ActionType::Taunt:
+    case ActionType::Follow:
+    case ActionType::FollowLeader:
+    case ActionType::FollowOwner:
+    case ActionType::ForceFollowObject:
+    case ActionType::RandomWalk:
+    case ActionType::Rest:
+    case ActionType::Sit:
+    case ActionType::EquipMostDamagingMelee:
+    case ActionType::EquipMostDamagingRanged:
+    case ActionType::EquipMostEffectiveArmor:
+    case ActionType::SwitchWeapons:
+        return false;
+    default:
+        return true;
+    }
+}
+
+bool Object::hasScriptSequence() const {
+    for (const auto &action : _actions) {
+        if (action->isScriptAction() && !action->isCompleted() && !action->isCancelled() && isScriptSequenceType(action->type())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Object::scriptDrivenSince(uint64_t tick) const {
+    return hasScriptSequence() || (_scriptActionTick && _scriptActionTick >= tick);
+}
+
+void Object::addAction(std::shared_ptr<Action> action) {
+    if (!isRuntimeLive()) return;
+    markScriptAction(*action);
+    if (auto conversation = dyn_cast<StartConversationAction>(action)) {
+        conversation->admit();
+    }
+    removeRandomWalks(*action);
+    _actions.push_back(std::move(action));
+}
+
+bool Object::cancelLastQueuedAction() {
+    for (auto it = _actions.rbegin(); it != _actions.rend(); ++it) {
+        if ((*it)->isUserAction()) {
+            _actions.erase(std::next(it).base());
+            return true;
+        }
+    }
+    return false;
+}
+
+void Object::addActionOnTop(std::shared_ptr<Action> action) {
+    if (!isRuntimeLive()) return;
+    markScriptAction(*action);
+    if (auto conversation = dyn_cast<StartConversationAction>(action)) {
+        conversation->admit();
+    }
+    removeRandomWalks(*action);
+    _actions.push_front(std::move(action));
+>>>>>>> coop/harness
 }
 
 void Object::delayAction(std::shared_ptr<Action> action, float seconds) {
     if (!isRuntimeLive()) return;
+<<<<<<< HEAD
     _game.postDelayedCommand(*this, std::move(action), seconds);
+=======
+    markScriptAction(*action);
+    DelayedAction delayed;
+    delayed.action = std::move(action);
+    delayed.timer = std::make_unique<Timer>(seconds);
+    _delayed.push_back(std::move(delayed));
+>>>>>>> coop/harness
 }
 
 void Object::updateActions(float dt) {
     // Nothing a dead object was to do can be done: each of its actions fails
     // as it comes up, whether or not the object can be commanded.
     if (isDead()) {
+<<<<<<< HEAD
         teardownActions();
+=======
+        clearAllActions(/*force=*/true);
+        // A DelayCommand is a timed event of its owner, not an action: it
+        // still fires once the owner has died. The Endar Spire soldiers'
+        // death events (k_pend_ud_cut*) cut the conversation to the next
+        // placeable camera this way while the player is moved.
+        updateDelayedActions(dt);
+>>>>>>> coop/harness
         return;
     }
     removeCompletedActions();
@@ -1225,6 +1429,58 @@ void Object::removeCompletedActions() {
     }
 }
 
+<<<<<<< HEAD
+=======
+void Object::updateDelayedActions(float dt) {
+    std::vector<std::shared_ptr<Action>> due;
+    for (auto &delayed : _delayed) {
+        delayed.timer->update(dt);
+        if (delayed.timer->elapsed()) {
+            due.push_back(std::move(delayed.action));
+        }
+    }
+    auto delayedToRemove = std::remove_if(
+        _delayed.begin(),
+        _delayed.end(),
+        [](const DelayedAction &delayed) { return delayed.timer->elapsed(); });
+    _delayed.erase(delayedToRemove, _delayed.end());
+
+    if (!canExecuteActions() || isDead()) {
+        // A DelayCommand is a timed event, not an action: it fires on time
+        // while its owner is held. k_ptar_calocut's delayed EffectDeath on
+        // a horrified Calo waited forever on the queue, and the Ebon Hawk's
+        // ramp (k_ptar_ramp) stayed shut while Calo lived.
+        for (auto &action : due) {
+            if (action->runtimeDependenciesLive()) {
+                action->execute(action, *this, 0.0f);
+            }
+        }
+        return;
+    }
+    // In reverse order, so addActionOnTop keeps the original order.
+    for (auto action = due.rbegin(), end = due.rend(); action != end; ++action) {
+        addActionOnTop(std::move(*action));
+    }
+}
+
+bool Object::currentActionKeepsConversationTime() const {
+    // A held conversation participant still keeps the conversation's time:
+    // k_ptar_calofade horrifies Calo for good, then queues pause, wait and
+    // resume on him. Bodily actions stay suspended.
+    if (!_isInConversation || _actions.empty()) {
+        return false;
+    }
+    switch (_actions.front()->type()) {
+    case ActionType::Wait:
+    case ActionType::PauseConversation:
+    case ActionType::ResumeConversation:
+        return true;
+    default:
+        return false;
+    }
+}
+
+>>>>>>> coop/harness
 void Object::executeActions(float dt) {
     if (_actions.nodes.empty()) {
         _spellScriptContext.clearActiveTarget();
@@ -1260,7 +1516,15 @@ void Object::executeActions(float dt) {
         }
         return;
     }
+<<<<<<< HEAD
     _executingActionNode = node;
+=======
+    _executingAction = action;
+    action->noteStarted(std::max<uint64_t>(_game.tickCount(), 1));
+    if (action->isScriptAction() && isScriptSequenceType(action->type())) {
+        _scriptActionTick = _game.tickCount();
+    }
+>>>>>>> coop/harness
     try {
         action->execute(action, *this, dt);
     } catch (...) {
@@ -1304,11 +1568,30 @@ int Object::currentScriptAction() const {
     return result;
 }
 
+<<<<<<< HEAD
 std::shared_ptr<Action> Object::getCurrentAction() const {
     return _actions.nodes.empty() ? nullptr : _actions.nodes.front()->action;
 }
 
 std::shared_ptr<Item> Object::addItem(const std::string &resRef, int stackSize, std::optional<bool> dropable) {
+=======
+std::shared_ptr<Item> Object::addItem(const std::string &resRef, int stackSize, bool dropable) {
+    // Credit items are money, not inventory: the party's gold takes the
+    // amount (the blueprint's own stack when the caller asked for one).
+    if (boost::istarts_with(resRef, "g_i_credits") && _game.party().isMember(*this)) {
+        if (auto credits = _game.newItemFromBlueprint(resRef)) {
+            if (credits->isCredits()) {
+                int amount = stackSize > 1 ? stackSize : credits->stackSize();
+                credits->setOwner(0);
+                _game.destroyRuntimeObjectGraph(credits);
+                _game.party().giveGold(amount);
+                return nullptr;
+            }
+            credits->setOwner(0);
+            _game.destroyRuntimeObjectGraph(credits);
+        }
+    }
+>>>>>>> coop/harness
     std::shared_ptr<Item> result;
     std::shared_ptr<Item> counted;
     std::vector<std::shared_ptr<Object>> noObsolete;
@@ -1363,6 +1646,12 @@ std::shared_ptr<Item> Object::addItem(const std::shared_ptr<Item> &item) {
     }
     if (item->isHeld() && item->owner() != _id) {
         throw ValidationException("Runtime item already has another owner");
+    }
+    if (item->isCredits() && _game.party().isMember(*this)) {
+        _game.party().giveGold(item->stackSize());
+        item->setOwner(0);
+        _game.destroyRuntimeObjectGraph(item);
+        return;
     }
     auto alreadyOwned = std::find(_items.begin(), _items.end(), item);
     if (alreadyOwned != _items.end()) {
@@ -1485,7 +1774,12 @@ void Object::face(const glm::vec3 &point) {
         return;
 
     glm::vec2 dir(glm::normalize(point - _position));
+<<<<<<< HEAD
     setFacing(-glm::atan(dir.x, dir.y));
+=======
+    _orientation = yawQuat(-portable::atan2f(dir.x, dir.y));
+    updateTransform();
+>>>>>>> coop/harness
 }
 
 void Object::faceAwayFrom(const Object &other) {
@@ -1493,7 +1787,37 @@ void Object::faceAwayFrom(const Object &other) {
         return;
 
     glm::vec2 dir(glm::normalize(_position - other.position()));
+<<<<<<< HEAD
     setFacing(-glm::atan(dir.x, dir.y));
+=======
+    _orientation = yawQuat(-portable::atan2f(dir.x, dir.y));
+    updateTransform();
+>>>>>>> coop/harness
+}
+
+bool Object::moveDropableItemTo(uint32_t itemId, Object &other) {
+    auto it = std::find_if(_items.begin(), _items.end(), [itemId](const auto &item) {
+        return item && item->id() == itemId;
+    });
+    if (it == _items.end() || !(*it)->isDropable()) {
+        return false;
+    }
+    std::shared_ptr<Item> item(*it);
+    _items.erase(it);
+    if (Creature *creature = dyn_cast<Creature>(this)) {
+        creature->itemAttributes().removeItem(item);
+    }
+    if (_game.party().isMember(other) && item->isCredits()) {
+        _game.party().giveGold(item->stackSize());
+        item->setOwner(0);
+        _game.destroyRuntimeObjectGraph(item);
+    } else {
+        std::string tag = item->tag();
+        item->setOwner(0);
+        other.addItem(item);
+        raisePartyItemEvents(_game, tag, item, this, &other);
+    }
+    return true;
 }
 
 void Object::moveDropableItemsTo(Object &other) {
@@ -1501,7 +1825,25 @@ void Object::moveDropableItemsTo(Object &other) {
         if ((*it)->isDropable()) {
             std::shared_ptr<Item> item(*it);
             it = _items.erase(it);
+<<<<<<< HEAD
             handOverItem(item, other);
+=======
+            if (Creature *creature = dyn_cast<Creature>(this)) {
+                creature->itemAttributes().removeItem(item);
+            }
+            // Credits looted by the party feed the shared gold pool instead of
+            // the inventory; the stack size is the credit amount.
+            if (otherInParty && item->isCredits()) {
+                _game.party().giveGold(item->stackSize());
+                item->setOwner(0);
+                _game.destroyRuntimeObjectGraph(item);
+            } else {
+                std::string tag = item->tag();
+                item->setOwner(0);
+                other.addItem(item);
+                raisePartyItemEvents(_game, tag, item, this, &other);
+            }
+>>>>>>> coop/harness
         } else {
             ++it;
         }
@@ -1611,6 +1953,7 @@ bool Object::admitEffect(EffectInstance effect) {
     if (result == EffectApplicationResult::Applied) {
         return true;
     }
+<<<<<<< HEAD
 
     if (effect.durationType() == DurationType::Temporary) {
         if (effect.expiryOrigin == EffectExpiryOrigin::RuntimeCountdown ||
@@ -1662,6 +2005,18 @@ bool Object::admitEffect(EffectInstance effect) {
     }
     if (changesVisibility && creature) {
         creature->refreshVisibilityPerception();
+=======
+    _effects.push_back(std::move(effect));
+    EffectId appliedId = _effects.back().id;
+    bool applied = !_effects.back().effect ||
+                   _effects.back().effect->onApply(*this, _effects.back());
+    // A query made while a link's children were still being applied may have
+    // cached children that were refused after it.
+    _linkChildInstances.erase(appliedId);
+    if (!applied) {
+        _effects.pop_back();
+        return false;
+>>>>>>> coop/harness
     }
     return true;
 }
@@ -1731,6 +2086,7 @@ EffectPackageApplicationResult Object::applyEffectPackage(const std::vector<Effe
 }
 
 void Object::updateEffects(float dt) {
+<<<<<<< HEAD
     // The effects are kept sorted by saved type and, within a type, by
     // application order, and are walked in that order. Each step looks for the
     // effect after the last one walked, so an update that removes or adds
@@ -1760,6 +2116,32 @@ void Object::updateEffects(float dt) {
         const bool retired = effect.durationType() == DurationType::Equipped &&
                              !effect.hasLiveRuntimeSource();
         const bool temporary = effect.durationType() == DurationType::Temporary;
+=======
+    // Periodic payloads (poison) run first. They may apply new effects to this
+    // object, so each one sees a copy and removals are made by id afterwards.
+    std::vector<EffectId> finished;
+    size_t count = _effects.size();
+    for (size_t i = 0; i < count && i < _effects.size(); ++i) {
+        std::shared_ptr<Effect> payload(_effects[i].effect);
+        if (!payload) {
+            continue;
+        }
+        EffectInstance instance(_effects[i]);
+        if (!payload->onUpdate(*this, instance, dt)) {
+            finished.push_back(instance.id);
+        }
+    }
+    for (EffectId id : finished) {
+        removeEffectsById(id);
+    }
+
+    for (auto it = _effects.begin(); it != _effects.end();) {
+        EffectInstance &effect = *it;
+        const bool retiredEquippedSource =
+            effect.durationType() == DurationType::Equipped &&
+            !effect.hasLiveRuntimeSource();
+        bool temporary = effect.durationType() == DurationType::Temporary && effect.remainingDuration;
+>>>>>>> coop/harness
         if (temporary) {
             effect.remainingDuration = _game.remainingEffectDuration(effect);
         }
@@ -1850,7 +2232,7 @@ void Object::updateTransform() {
 }
 
 void Object::setFacing(float facing) {
-    _orientation = glm::quat(glm::vec3(0.0f, 0.0f, facing));
+    _orientation = yawQuat(facing);
     updateTransform();
 }
 
@@ -1934,13 +2316,107 @@ void Object::queueScriptEffectRemoval(ScriptEffectRemovalMatch match, const Effe
     }
 }
 
+namespace {
+
+// A dynamic_cast to LinkEffectsEffect costs a type-name comparison per effect
+// for every effect that is not a link, and the effect lists are scanned many
+// times a tick. Only an effect typed LinkEffects can be one.
+std::shared_ptr<LinkEffectsEffect> asLink(const std::shared_ptr<Effect> &effect) {
+    if (!effect || effect->type() != EffectType::LinkEffects) {
+        return nullptr;
+    }
+    return std::dynamic_pointer_cast<LinkEffectsEffect>(effect);
+}
+
+void collectLinkChildren(
+    const EffectInstance &link,
+    const std::shared_ptr<Effect> &effect,
+    std::vector<EffectInstance> &out) {
+    if (!effect) {
+        return;
+    }
+    if (auto nested = std::dynamic_pointer_cast<LinkEffectsEffect>(effect)) {
+        // Children the target refused at apply do not count as applied.
+        for (const auto &child : {nested->childEffect(), nested->parentEffect()}) {
+            if (child && nested->accepts(link.id, *child)) {
+                collectLinkChildren(link, child, out);
+            }
+        }
+        return;
+    }
+    EffectInstance child;
+    try {
+        child = effect->saveFacingInstance();
+    } catch (const std::exception &) {
+        // Not representable as parameters: typed by the payload only.
+    }
+    child.effect = effect;
+    child.id = link.id;
+    child.subType = static_cast<uint16_t>((child.subType & ~static_cast<uint16_t>(0x7)) | (link.subType & 0x7));
+    child.duration = link.duration;
+    child.remainingDuration = link.remainingDuration;
+    child.creatorId = link.creatorId;
+    child.creator = link.creator;
+    child.spellId = link.spellId;
+    out.push_back(std::move(child));
+}
+
+} // namespace
+
+std::vector<const EffectInstance *> Object::flatEffects() const {
+    std::vector<const EffectInstance *> result;
+    result.reserve(_effects.size());
+    size_t links = 0;
+    for (const EffectInstance &applied : _effects) {
+        auto link = asLink(applied.effect);
+        if (!link) {
+            result.push_back(&applied);
+            continue;
+        }
+        ++links;
+        auto &children = _linkChildInstances[applied.id];
+        if (children.empty()) {
+            collectLinkChildren(applied, link, children);
+        }
+        for (const EffectInstance &child : children) {
+            result.push_back(&child);
+        }
+    }
+    if (_linkChildInstances.size() > links) {
+        for (auto it = _linkChildInstances.begin(); it != _linkChildInstances.end();) {
+            bool live = std::any_of(_effects.begin(), _effects.end(), [&it](const EffectInstance &applied) {
+                return applied.id == it->first;
+            });
+            it = live ? std::next(it) : _linkChildInstances.erase(it);
+        }
+    }
+    return result;
+}
+
 bool Object::hasEffect(EffectType type) const {
+    if (_effects.empty()) {
+        return false; // most creatures: and this is asked a few dozen times a tick
+    }
     return std::any_of(
         _effects.begin(),
         _effects.end(),
         [type](const EffectInstance &applied) {
-            return applied.hasLiveRuntimeSource() &&
-                   applied.type() == type;
+            // Settle the cheap type question first: only an effect of the type
+            // asked for, or a link that may carry it, can answer yes.
+            const EffectType appliedType = applied.type();
+            if (appliedType != type && appliedType != EffectType::LinkEffects) {
+                return false;
+            }
+            if (!applied.hasLiveRuntimeSource()) {
+                return false;
+            }
+            if (appliedType == type) {
+                return true;
+            }
+            // A linked effect carries its children's types (a linked stun
+            // still stops the creature acting).
+            auto link = std::dynamic_pointer_cast<LinkEffectsEffect>(applied.effect);
+            return link && link->containsType(type, applied.id);
         });
 }
 
@@ -2002,6 +2478,7 @@ void Object::startStuntMode() {
         _sceneNode->setLocalTransform(glm::mat4(1.0f));
         _sceneNode->setCullingEnabled(false);
     }
+    snapPresentation();
     _stunt = true;
 }
 
@@ -2013,6 +2490,7 @@ void Object::stopStuntMode() {
         _sceneNode->setLocalTransform(_transform);
         _sceneNode->setCullingEnabled(true);
     }
+    snapPresentation();
     _stunt = false;
 }
 

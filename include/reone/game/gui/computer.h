@@ -120,7 +120,18 @@ private:
 
     void configureMessage();
     void configureReplies();
+<<<<<<< HEAD
     void hideStaticBands();
+=======
+    void hideK1StaticBands();
+    /**
+     * The skill and consumable panel: the leader's Computer Use and Repair,
+     * and the shared inventory's computer spikes and repair parts. Refreshed
+     * on each entry, so a script that spends them shows at once
+     * (eval/spec/p2_ui.md, "Terminals").
+     */
+    void refreshCounts();
+>>>>>>> coop/harness
 
     void setMessage(std::string message) override;
     void setReplyLines(std::vector<std::string> lines) override;

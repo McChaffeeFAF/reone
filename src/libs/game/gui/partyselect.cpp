@@ -25,6 +25,12 @@
 #include "reone/game/portrait.h"
 #include "reone/game/portraits.h"
 #include "reone/game/script/runner.h"
+#include "reone/game/d20/classes.h"
+#include "reone/game/types.h"
+#include "reone/gui/sceneinitializer.h"
+#include "reone/resource/provider/models.h"
+#include "reone/scene/di/services.h"
+#include "reone/scene/graphs.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/provider/gffs.h"
 #include "reone/resource/provider/textures.h"
@@ -39,6 +45,7 @@ using namespace reone::audio;
 using namespace reone::graphics;
 using namespace reone::gui;
 using namespace reone::resource;
+using namespace reone::scene;
 using namespace reone::script;
 
 namespace reone {
@@ -58,10 +65,29 @@ static glm::vec3 g_kotorColorOn = {0.984314f, 1.0f, 0};
 static glm::vec3 g_kotorColorAdded = {0, 0.831373f, 0.090196f};
 static glm::vec3 g_tslColorAdded = {1.0f, 1.0f, 1.0f};
 
-PartySelection::PartySelection(Game &game, ServicesView &services) :
-    GameGUI(game, services) {
+static constexpr int kStrRefAvailableSlots = 1564;
+static constexpr int kStrRefLevel = 32154;
 
-    if (game.isTSL()) {
+// K1 companions on K2's ring (p3_menus.md): each takes the seat K2 gives its
+// nearest counterpart. G0-T0's seat and the two seats K2 shares
+// (Hanharr, the Disciple) stay empty.
+static constexpr int kK1NpcSeatInK2Ring[kKotorNpcCount] {
+    4, // Bastila: the Handmaiden's seat
+    2, // Canderous: Mandalore's (the same man)
+    0, // Carth: Atton's
+    5, // HK-47: HK-47's
+    6, // Jolee: Kreia's
+    9, // Juhani: Visas's
+    7, // Mission: Mira's
+    8, // T3-M4: T3-M4's
+    1, // Zaalbar: Bao-Dur's
+};
+
+PartySelection::PartySelection(Game &game, ServicesView &services, bool hosted) :
+    GameGUI(game, services),
+    _hosted(hosted) {
+
+    if (isTSL()) {
         _resRef = "partyselect_p";
     } else {
         _resRef = "partyselection";
@@ -73,7 +99,7 @@ void PartySelection::onGUILoaded() {
 
     bindControls();
 
-    if (_game.isTSL()) {
+    if (isTSL()) {
         // LBL_BAR1 and LBL_BAR2 are not a section-title strip here: they are
         // authored twenty pixels apart with the available-slot count centred
         // between them. Collapsing them the way the in-game menus do strands
@@ -86,7 +112,11 @@ void PartySelection::onGUILoaded() {
                  _controls.LBL_NA8, _controls.LBL_NA9, _controls.LBL_NA10, _controls.LBL_NA11}) {
             control->setTintBorderFill(true);
         }
-        useK2ShellTitle(_controls.LBL_TITLE);
+        // Inside the in-game menu the host draws the title; the stand-alone
+        // screen (ShowPartySelectionGUI) keeps its own.
+        if (_hosted) {
+            useK2ShellTitle(_controls.LBL_TITLE);
+        }
         for (auto &button : {_controls.BTN_ACCEPT, _controls.BTN_DONE, _controls.BTN_BACK}) {
             enableK2ButtonBodyFill(button);
         }
@@ -95,7 +125,7 @@ void PartySelection::onGUILoaded() {
     for (int i = 0; i < npcCount(); ++i) {
         ToggleButton &button = getNpcButton(i);
         button.setOnColor(g_kotorColorOn);
-        button.setBorderColorOverride(_game.isTSL() ? g_tslColorAdded : g_kotorColorAdded);
+        button.setBorderColorOverride(isTSL() ? g_tslColorAdded : g_kotorColorAdded);
         button.setUseBorderColorOverride(false);
     }
 
@@ -107,6 +137,7 @@ void PartySelection::bindEventHandlers() {
         onAcceptButtonClick();
     });
     _controls.BTN_DONE->setOnClick([this]() {
+<<<<<<< HEAD
         std::vector<int> selectedNpcs;
         for (int npc = 0; npc < npcCount(); ++npc) {
             if (_added[npc]) {
@@ -119,6 +150,9 @@ void PartySelection::bindEventHandlers() {
         if (!_context.exitScript.empty()) {
             _game.scriptRunner().run(_context.exitScript);
         }
+=======
+        onDoneButtonClick();
+>>>>>>> coop/harness
     });
     _controls.BTN_BACK->setOnClick([this]() {
         releaseMaterialized();
@@ -127,51 +161,30 @@ void PartySelection::bindEventHandlers() {
             _game.scriptRunner().run(_context.exitScript);
         }
     });
-    _controls.BTN_NPC0->setOnClick([this]() {
-        onNpcButtonClick(0);
-    });
-    _controls.BTN_NPC1->setOnClick([this]() {
-        onNpcButtonClick(1);
-    });
-    _controls.BTN_NPC2->setOnClick([this]() {
-        onNpcButtonClick(2);
-    });
-    _controls.BTN_NPC3->setOnClick([this]() {
-        onNpcButtonClick(3);
-    });
-    _controls.BTN_NPC4->setOnClick([this]() {
-        onNpcButtonClick(4);
-    });
-    _controls.BTN_NPC5->setOnClick([this]() {
-        onNpcButtonClick(5);
-    });
-    _controls.BTN_NPC6->setOnClick([this]() {
-        onNpcButtonClick(6);
-    });
-    _controls.BTN_NPC7->setOnClick([this]() {
-        onNpcButtonClick(7);
-    });
-    _controls.BTN_NPC8->setOnClick([this]() {
-        onNpcButtonClick(8);
-    });
-
-    if (_game.isTSL()) {
-        _controls.BTN_NPC9->setOnClick([this]() {
-            onNpcButtonClick(9);
-        });
-        _controls.BTN_NPC10->setOnClick([this]() {
-            onNpcButtonClick(10);
-        });
-        _controls.BTN_NPC11->setOnClick([this]() {
-            onNpcButtonClick(11);
-        });
+    for (int slot = 0; slot < slotCount(); ++slot) {
+        if (auto button = slotButton(slot)) {
+            button->setOnClick([this, slot]() {
+                int npc = npcOfSlot(slot);
+                if (npc >= 0) {
+                    onNpcButtonClick(npc);
+                }
+            });
+        }
     }
 }
 
 void PartySelection::prepare(const PartySelectionContext &ctx) {
     _gui->setEventListener(*this);
     bindEventHandlers();
+<<<<<<< HEAD
     _game.requestTutorialWindow(kPartySelectionTutorial);
+=======
+    if (isTSL() && _controls.LBL_TITLE) {
+        // The hosted and stand-alone screens share one GUI instance: each
+        // sets the title its own way when it opens.
+        _controls.LBL_TITLE->setVisible(!_hosted);
+    }
+>>>>>>> coop/harness
 
     _context = ctx;
     _availableCount = kMaxFollowerCount;
@@ -197,40 +210,24 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
     if (ctx.forceNpc2 >= 0) {
         addNpc(ctx.forceNpc2);
     }
-    std::vector<Label *> charLabels {
-        _controls.LBL_CHAR0.get(),
-        _controls.LBL_CHAR1.get(),
-        _controls.LBL_CHAR2.get(),
-        _controls.LBL_CHAR3.get(),
-        _controls.LBL_CHAR4.get(),
-        _controls.LBL_CHAR5.get(),
-        _controls.LBL_CHAR6.get(),
-        _controls.LBL_CHAR7.get(),
-        _controls.LBL_CHAR8.get(),
-    };
-    std::vector<Label *> naLabels {
-        _controls.LBL_NA0.get(),
-        _controls.LBL_NA1.get(),
-        _controls.LBL_NA2.get(),
-        _controls.LBL_NA3.get(),
-        _controls.LBL_NA4.get(),
-        _controls.LBL_NA5.get(),
-        _controls.LBL_NA6.get(),
-        _controls.LBL_NA7.get(),
-        _controls.LBL_NA8.get()};
-    if (_game.isTSL()) {
-        charLabels.push_back(_controls.LBL_CHAR9.get());
-        charLabels.push_back(_controls.LBL_CHAR10.get());
-        charLabels.push_back(_controls.LBL_CHAR11.get());
-        naLabels.push_back(_controls.LBL_NA9.get());
-        naLabels.push_back(_controls.LBL_NA10.get());
-        naLabels.push_back(_controls.LBL_NA11.get());
+    if (isK2LayoutInK1()) {
+        // K1's roster is nine NPCs: the seats no K1 companion takes stay empty.
+        for (int slot = 0; slot < slotCount(); ++slot) {
+            if (npcOfSlot(slot) >= 0) {
+                continue;
+            }
+            for (Control *control : std::initializer_list<Control *> {slotButton(slot), slotPortrait(slot), slotUnavailable(slot)}) {
+                if (control) {
+                    control->setVisible(false);
+                }
+            }
+        }
     }
 
     for (int i = 0; i < npcCount(); ++i) {
         ToggleButton &BTN_NPC = getNpcButton(i);
-        Label &LBL_CHAR = *charLabels[i];
-        Label &LBL_NA = *naLabels[i];
+        Label &LBL_CHAR = *slotPortrait(slotOf(i));
+        Label &LBL_NA = *slotUnavailable(slotOf(i));
 
         // A companion with no creature yet is brought into being for its
         // portrait, outside the area.
@@ -263,13 +260,152 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
         for (const auto &slot : kSharedSlots) {
             bool firstAvailable = party.isMemberAvailable(slot.first);
             bool secondAvailable = party.isMemberAvailable(slot.second);
-            naLabels[slot.first]->setVisible(!firstAvailable && !secondAvailable);
-            naLabels[slot.second]->setVisible(false);
+            slotUnavailable(slot.first)->setVisible(!firstAvailable && !secondAvailable);
+            slotUnavailable(slot.second)->setVisible(false);
             getNpcButton(slot.first).setVisible(firstAvailable || !secondAvailable);
             getNpcButton(slot.second).setVisible(secondAvailable);
         }
     }
     refreshAvailableCount();
+
+    if (isTSL()) {
+        // K2 opens on the first available member, in ring order, with its
+        // model and name shown; with nobody available the panel is empty.
+        for (int slot = 0; slot < slotCount(); ++slot) {
+            int npc = npcOfSlot(slot);
+            if (npc >= 0 && party.isMemberAvailable(npc)) {
+                _selectedNpc = npc;
+                break;
+            }
+        }
+        refreshNpcButtons();
+        if (_selectedNpc >= 0) {
+            refreshAcceptButton();
+        }
+        refreshPreview();
+    }
+}
+
+int PartySelection::slotCount() const {
+    return isTSL() ? kTSLNpcCount : kKotorNpcCount;
+}
+
+int PartySelection::slotOf(int npc) const {
+    if (isK2LayoutInK1() && npc >= 0 && npc < kKotorNpcCount) {
+        return kK1NpcSeatInK2Ring[npc];
+    }
+    return npc;
+}
+
+int PartySelection::npcOfSlot(int slot) const {
+    for (int npc = 0; npc < npcCount(); ++npc) {
+        if (slotOf(npc) == slot) {
+            return npc;
+        }
+    }
+    return -1;
+}
+
+ToggleButton *PartySelection::slotButton(int slot) const {
+    const std::shared_ptr<ToggleButton> *buttons[] {
+        &_controls.BTN_NPC0, &_controls.BTN_NPC1, &_controls.BTN_NPC2, &_controls.BTN_NPC3,
+        &_controls.BTN_NPC4, &_controls.BTN_NPC5, &_controls.BTN_NPC6, &_controls.BTN_NPC7,
+        &_controls.BTN_NPC8, &_controls.BTN_NPC9, &_controls.BTN_NPC10, &_controls.BTN_NPC11};
+    return slot >= 0 && slot < kMaxNpcCount ? buttons[slot]->get() : nullptr;
+}
+
+Label *PartySelection::slotPortrait(int slot) const {
+    const std::shared_ptr<Label> *labels[] {
+        &_controls.LBL_CHAR0, &_controls.LBL_CHAR1, &_controls.LBL_CHAR2, &_controls.LBL_CHAR3,
+        &_controls.LBL_CHAR4, &_controls.LBL_CHAR5, &_controls.LBL_CHAR6, &_controls.LBL_CHAR7,
+        &_controls.LBL_CHAR8, &_controls.LBL_CHAR9, &_controls.LBL_CHAR10, &_controls.LBL_CHAR11};
+    return slot >= 0 && slot < kMaxNpcCount ? labels[slot]->get() : nullptr;
+}
+
+Label *PartySelection::slotUnavailable(int slot) const {
+    const std::shared_ptr<Label> *labels[] {
+        &_controls.LBL_NA0, &_controls.LBL_NA1, &_controls.LBL_NA2, &_controls.LBL_NA3,
+        &_controls.LBL_NA4, &_controls.LBL_NA5, &_controls.LBL_NA6, &_controls.LBL_NA7,
+        &_controls.LBL_NA8, &_controls.LBL_NA9, &_controls.LBL_NA10, &_controls.LBL_NA11};
+    return slot >= 0 && slot < kMaxNpcCount ? labels[slot]->get() : nullptr;
+}
+
+void PartySelection::refreshPreview() {
+    if (!isTSL()) {
+        return;
+    }
+    std::shared_ptr<Creature> member;
+    if (_selectedNpc >= 0 && _game.party().isMemberAvailable(_selectedNpc)) {
+        member = _game.party().getAvailableMember(_selectedNpc, true);
+    }
+    for (auto &control : std::initializer_list<std::shared_ptr<Label>> {_controls.LBL_NPC_NAME, _controls.LBL_NPC_LEVEL, _controls.LBL_NAMEBACK}) {
+        if (control) {
+            control->setVisible(member != nullptr);
+        }
+    }
+    if (!member) {
+        if (_controls.LBL_3D) {
+            _controls.LBL_3D->setSceneName("");
+        }
+        return;
+    }
+    if (_controls.LBL_NPC_NAME) {
+        _controls.LBL_NPC_NAME->setTextMessage(member->name());
+    }
+    if (_controls.LBL_NPC_LEVEL) {
+        // "Level <n> <class>": K1 content, so K1's TLK and classes.
+        auto &attributes = member->attributes();
+        std::string className;
+        for (int position = 2; position >= 1 && className.empty(); --position) {
+            auto clazz = attributes.getClassByPosition(position);
+            if (clazz != ClassType::Invalid) {
+                className = _services.game.classes.get(clazz)->name();
+            }
+        }
+        std::string text = _services.resource.strings.getText(kStrRefLevel) + " " +
+                           std::to_string(attributes.getAggregateLevel());
+        if (!className.empty()) {
+            text += " " + className;
+        }
+        _controls.LBL_NPC_LEVEL->setTextMessage(text);
+    }
+    if (_controls.LBL_3D) {
+        auto &sceneGraph = _services.scene.graphs.get(kScenePartySelect);
+        const auto &extent = _controls.LBL_3D->extent();
+        float aspect = extent.height > 0 ? extent.width / static_cast<float>(extent.height) : 1.0f;
+        SceneInitializer(sceneGraph)
+            .aspect(aspect)
+            .depth(kDefaultClipPlaneNear, 10.0f)
+            .modelSupplier(std::bind(&PartySelection::getPreviewModel, this, std::placeholders::_1))
+            .modelOffset(glm::vec2(0.0f, 1.7f))
+            .cameraFromModelNode("camerahook")
+            .invoke();
+        _controls.LBL_3D->setSceneName(kScenePartySelect);
+    }
+}
+
+std::shared_ptr<ModelSceneNode> PartySelection::getPreviewModel(ISceneGraph &sceneGraph) const {
+    auto member = _game.party().getAvailableMember(_selectedNpc, true);
+    auto light = _services.resource.models.get("charrec_light");
+    if (!member || !light) {
+        return nullptr;
+    }
+    auto character = _game.newPresentationCreature(sceneGraph.name());
+    character->setFacing(-glm::half_pi<float>());
+    character->setAppearance(member->appearance());
+    for (auto &item : member->equipment()) {
+        if (item.first == InventorySlots::body) {
+            auto previewItem = _game.newPresentationItem();
+            previewItem->clone(*item.second);
+            character->equip(item.first, previewItem);
+        }
+    }
+    character->loadAppearance();
+    character->updateModelAnimation();
+
+    auto sceneModel = sceneGraph.newModel(*light, ModelUsage::GUI);
+    sceneModel->attach("charrec_light", *character->sceneNode());
+    return sceneModel;
 }
 
 void PartySelection::addNpc(int npc) {
@@ -284,20 +420,7 @@ void PartySelection::addNpc(int npc) {
 }
 
 ToggleButton &PartySelection::getNpcButton(int npc) {
-    std::vector<ToggleButton *> npcButtons {
-        _controls.BTN_NPC0.get(),
-        _controls.BTN_NPC1.get(),
-        _controls.BTN_NPC2.get(),
-        _controls.BTN_NPC3.get(),
-        _controls.BTN_NPC4.get(),
-        _controls.BTN_NPC5.get(),
-        _controls.BTN_NPC6.get(),
-        _controls.BTN_NPC7.get(),
-        _controls.BTN_NPC8.get(),
-        _controls.BTN_NPC9.get(),
-        _controls.BTN_NPC10.get(),
-        _controls.BTN_NPC11.get()};
-    return *npcButtons[npc];
+    return *slotButton(slotOf(npc));
 }
 
 bool PartySelection::isSupportedNpc(int npc) const {
@@ -306,6 +429,20 @@ bool PartySelection::isSupportedNpc(int npc) const {
 
 int PartySelection::npcCount() const {
     return _game.isTSL() ? kTSLNpcCount : kKotorNpcCount;
+}
+
+void PartySelection::onDoneButtonClick() {
+    std::vector<int> selectedNpcs;
+    for (int npc = 0; npc < npcCount(); ++npc) {
+        if (_added[npc]) {
+            selectedNpcs.push_back(npc);
+        }
+    }
+    _game.reconcilePartySelection(selectedNpcs);
+    _game.openInGame();
+    if (!_context.exitScript.empty()) {
+        _game.scriptRunner().run(_context.exitScript);
+    }
 }
 
 void PartySelection::onAcceptButtonClick() {
@@ -340,7 +477,16 @@ void PartySelection::releaseMaterialized() {
 }
 
 void PartySelection::refreshAvailableCount() {
-    _controls.LBL_COUNT->setTextMessage(std::to_string(_availableCount));
+    // K2's layout has no Available Slots label of its own: the count reads
+    // "Available Slots <n>". K1's label sits beside a bare number.
+    std::string count = std::to_string(_availableCount);
+    if (isTSL() && !_controls.LBL_AVAILABLE) {
+        std::string label = _services.resource.strings.getText(kStrRefAvailableSlots);
+        if (!label.empty()) {
+            count = label + " " + count;
+        }
+    }
+    _controls.LBL_COUNT->setTextMessage(count);
 }
 
 void PartySelection::refreshAcceptButton() {
@@ -363,6 +509,7 @@ void PartySelection::onNpcButtonClick(int npc) {
     _selectedNpc = npc;
     refreshNpcButtons();
     refreshAcceptButton();
+    refreshPreview();
 }
 
 void PartySelection::refreshNpcButtons() {

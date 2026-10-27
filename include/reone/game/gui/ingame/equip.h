@@ -76,7 +76,28 @@ public:
     /** While the roster is browsed, the roster index of the companion shown; -1 for the player or otherwise. */
     int browsedRosterIndex() const { return _backing ? _backing->browsedRosterIndex() : -1; }
 
+    using Extent = gui::Control::Extent;
+    /**
+     * K1 layout: where the "Set 2" weapon slots sit (640x480 canvas), in the
+     * gap under the portrait. Only the second set's left and right slots.
+     */
+    static Extent k1SecondSetExtent(Slot slot) {
+        return slot == Slot::WeapL2 ? Extent {52, 254, 56, 56} : Extent {107, 254, 56, 56};
+    }
+    /** K2 layout's BTN_SWAPWEAPONS: swap the subject's two sets. */
+    void swapWeaponSets() { swapWeaponSetsFromScreen(); }
+    /** Performs the swap; returns whether the sets changed now (false: queued or refused). */
+    void setOnSwapWeapons(std::function<bool()> fn) { _onSwapWeapons = std::move(fn); }
+
 private:
+    friend class EquipmentTestAccess;
+
+    std::function<bool()> _onSwapWeapons;
+    std::vector<std::shared_ptr<gui::Label>> _k1SecondSetMarks;
+    void addK1SecondSetSlots();
+    void swapWeaponSetsFromScreen();
+    int inventorySlotFor(Slot slot) const;
+
     static constexpr int kNumControlsBar = 5;
 
     struct Controls {

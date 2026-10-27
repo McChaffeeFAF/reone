@@ -54,6 +54,21 @@ public:
     void addClassLevels(CreatureClass *clazz, int levels);
 
     /**
+     * Give the creature a new class at level 0 (AddMultiClass): appended when
+     * it has fewer than two classes, otherwise replacing the second slot.
+     * @return false for a null class or one the creature already has
+     */
+    bool addMultiClass(CreatureClass *clazz);
+
+    /**
+     * Give the creature a prestige class in a third class slot at level 0
+     * (the K2 systems merge, eval/spec/k2_merge.md): base, Jedi, prestige.
+     * @return false for a null class, one the creature already has, or when
+     *         it already has three classes
+     */
+    bool addPrestigeClass(CreatureClass *clazz);
+
+    /**
      * @return class type at the specified position (1-based)
      */
     ClassType getClassByPosition(int position) const;
@@ -79,6 +94,7 @@ public:
     int getAggregateHitDie() const;
 
     /**
+<<<<<<< HEAD
      * Derive maximum vitality from the base maximum and a Constitution
      * modifier. hasVitalityFeat answers for the Toughness, War Veteran and
      * Wookiee endurance feats.
@@ -94,6 +110,15 @@ public:
      */
     int getLevelHistoryMaxHitPoints(const std::function<int(int)> &levelHitDie, int constitutionModifier,
                                     const std::function<bool(FeatType)> &hasVitalityFeat) const;
+=======
+     * @return base force points from class levels: forcedie per level of
+     *         every spellcaster class (ability modifiers not included)
+     */
+    int getAggregateForceDie() const;
+
+    /** Derive permanent runtime vitality from a serialized base maximum. */
+    int getPermanentMaxHitPoints(int baseHitPoints) const;
+>>>>>>> coop/harness
 
     ClassType getEffectiveClass() const;
     int getClassLevel(ClassType clazz) const;
@@ -105,6 +130,12 @@ public:
      */
     int getAggregateDefenseBonus(bool tsl) const;
     SavingThrows getAggregateSavingThrows() const;
+    /**
+     * ModifyFortitudeSavingThrowBase and its siblings: a script's change to the
+     * base saves, on top of what the classes grant. Saved games do not carry it.
+     * @param save 0 fortitude, 1 reflex, 2 will
+     */
+    void modifyBaseSavingThrow(int save, int delta);
     const std::vector<std::pair<CreatureClass *, int>> &classLevels() const {
         return _classLevels;
     }
@@ -183,6 +214,7 @@ public:
 
 private:
     std::vector<std::pair<CreatureClass *, int>> _classLevels;
+    SavingThrows _savingThrowAdjustments;
     std::map<Ability, int> _abilityScores;
     std::map<SkillType, int> _skillRanks;
     std::set<FeatType> _feats;

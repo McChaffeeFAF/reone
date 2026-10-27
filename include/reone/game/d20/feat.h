@@ -17,10 +17,18 @@
 
 #pragma once
 
+<<<<<<< HEAD
 #include <map>
 #include <optional>
 #include <string>
 #include <unordered_map>
+=======
+#include <optional>
+
+#include <functional>
+#include <memory>
+#include <set>
+>>>>>>> coop/harness
 #include <vector>
 
 #include "reone/graphics/texture.h"
@@ -70,6 +78,7 @@ struct Feat {
     std::optional<SkillType> requiredSkill;
     FeatType successor {FeatType::Invalid};
     uint32_t pips {1}; // 1-3, position in a feat chain
+<<<<<<< HEAD
     std::optional<int> spellId; /**< the spell whose effects count as this feat's effects */
     /**
      * TSL companion columns by lower-case companion tag: the character level
@@ -77,7 +86,25 @@ struct Feat {
      * companion is never granted. Only marked cells are kept.
      */
     std::unordered_map<std::string, std::optional<int>> companionLevels;
+=======
+    uint32_t category {0};  // talent category code (feat.2da category), 0 if none
+    int maxCR {0};          // feat.2da maxcr, used to rank talents
+    uint32_t exclusion {0}; // feat.2da exclusion bits
+    int useType {-1};       // feat.2da usetype: 0 melee attack feat, 1 ranged, -1 neither
+    std::optional<int> spellId; /**< feat.2da spellid: the spell whose effects count as this feat's effects */
+>>>>>>> coop/harness
 };
+
+/**
+ * The attack feats a creature can pick from the target menu for its weapon
+ * type: feats whose usetype matches (0 melee, 1 ranged), showing only the
+ * highest owned tier of each chain (a feat whose successor is also owned is
+ * left out). Sorted by feat id.
+ */
+std::vector<FeatType> selectAttackFeats(
+    const std::set<FeatType> &owned,
+    bool rangedWeapon,
+    const std::function<std::shared_ptr<Feat>(FeatType)> &lookup);
 
 } // namespace game
 

@@ -62,7 +62,10 @@
 #include "reone/game/pathfinder.h"
 
 #include <algorithm>
+<<<<<<< HEAD
 #include <cassert>
+=======
+>>>>>>> coop/harness
 
 #include "reone/game/debug.h"
 #include "reone/scene/drawdebug.h"
@@ -238,7 +241,11 @@ void uniwalkFinalize(struct Uniwalk &uni) {
     }
 
     // Faces joined through shared edges form one region; a path exists
+<<<<<<< HEAD
     // between two faces exactly when they share a region.
+=======
+    // between two faces exactly when they share a region (upstream #356).
+>>>>>>> coop/harness
     uni.regions.resize(uni.faces.size());
     for (uint32_t i = 0; i < uni.faces.size(); ++i) {
         uni.regions[i] = i;
@@ -252,7 +259,11 @@ void uniwalkFinalize(struct Uniwalk &uni) {
     };
     for (uint32_t i = 0; i < uni.faces.size(); ++i) {
         for (uint32_t adj : uni.faces[i].adjecent) {
+<<<<<<< HEAD
             if (adj == UINT32_MAX) {
+=======
+            if (adj == UINT32_MAX || adj >= uni.faces.size()) {
+>>>>>>> coop/harness
                 continue;
             }
             uni.regions[root(adj)] = root(i);
@@ -337,8 +348,55 @@ static AStarOpenFace popOpenFace(std::vector<AStarOpenFace> &open) {
     return face;
 }
 
+static bool segmentsCross(const glm::vec2 &p0, const glm::vec2 &p1, const glm::vec2 &q0, const glm::vec2 &q1) {
+    auto cross = [](const glm::vec2 &u, const glm::vec2 &v) { return u.x * v.y - u.y * v.x; };
+    glm::vec2 r = p1 - p0;
+    glm::vec2 s = q1 - q0;
+    float denom = cross(r, s);
+    if (glm::abs(denom) < 1e-9f) {
+        return false; // parallel
+    }
+    float t = cross(q0 - p0, s) / denom;
+    float u = cross(q0 - p0, r) / denom;
+    return t >= 0.0f && t <= 1.0f && u >= 0.0f && u <= 1.0f;
+}
+
+static float distanceToSegment2(const glm::vec2 &p, const glm::vec2 &a, const glm::vec2 &b) {
+    glm::vec2 ab = b - a;
+    float len2 = glm::dot(ab, ab);
+    float t = len2 > 0.0f ? glm::clamp(glm::dot(p - a, ab) / len2, 0.0f, 1.0f) : 0.0f;
+    return glm::distance2(p, a + ab * t);
+}
+
+// A barrier this close to either end of a path is the door being walked to
+// or away from, and does not block that path.
+static constexpr float kBarrierEndClearance = 2.0f;
+
+static std::vector<const PathBarrier *> activeBarriers(const Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to) {
+    std::vector<const PathBarrier *> result;
+    const float clearance2 = kBarrierEndClearance * kBarrierEndClearance;
+    for (const PathBarrier &barrier : pf.barriers) {
+        if (distanceToSegment2(glm::vec2(to), barrier.a, barrier.b) < clearance2 ||
+            distanceToSegment2(glm::vec2(from), barrier.a, barrier.b) < clearance2) {
+            continue;
+        }
+        result.push_back(&barrier);
+    }
+    return result;
+}
+
+static bool crossesBarrier(const std::vector<const PathBarrier *> &barriers, const glm::vec3 &a, const glm::vec3 &b) {
+    for (const PathBarrier *barrier : barriers) {
+        if (segmentsCross(glm::vec2(a), glm::vec2(b), barrier->a, barrier->b)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool findPathAStar(AStarPath &path, AStarContext &ctx, const Uniwalk &uni,
-                          uint32_t fromFace, uint32_t toFace) {
+                          uint32_t fromFace, uint32_t toFace,
+                          const std::vector<const PathBarrier *> &barriers) {
     // Reset the context.
     ctx.state.resize(uni.faces.size());
     memset(&ctx.state[0], 0xFF, sizeof(ctx.state[0]) * ctx.state.size());
@@ -374,6 +432,11 @@ static bool findPathAStar(AStarPath &path, AStarContext &ctx, const Uniwalk &uni
 
             // Skip adjacent vertex if it is closed.
             if (ctx.state[adj].flag == AStarFace::Closed) {
+                continue;
+            }
+            // Never step through an impassable doorway.
+            if (!barriers.empty() &&
+                crossesBarrier(barriers, uni.faces[current.index].centroid, uni.faces[adj].centroid)) {
                 continue;
             }
 
@@ -608,8 +671,10 @@ static glm::vec3 funnelPath(AStarPath &path, const Uniwalk &uni, const glm::vec3
     return path.to;
 }
 
-static bool findPath(AStarPath &path, AStarContext &astar, const Uniwalk &uni,
+static bool findPath(AStarPath &path, Pathfinder &pf,
                      const glm::vec3 &from, const glm::vec3 &to) {
+    AStarContext &astar = pf.astar;
+    const Uniwalk &uni = pf.uni;
     uint32_t fromFace = findFaceAt(uni, from);
     uint32_t toFace = findFaceAt(uni, to);
 
@@ -617,7 +682,7 @@ static bool findPath(AStarPath &path, AStarContext &astar, const Uniwalk &uni,
         return false;
     }
 
-    bool found = findPathAStar(path, astar, uni, fromFace, toFace);
+    bool found = findPathAStar(path, astar, uni, fromFace, toFace, activeBarriers(pf, from, to));
     if (!found) {
         return false;
     }
@@ -649,7 +714,11 @@ static bool findPath(AStarPath &path, AStarContext &astar, const Uniwalk &uni,
 bool pathExists(const Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to) {
     const uint32_t fromFace = findFaceAt(pf.uni, from);
     const uint32_t toFace = findFaceAt(pf.uni, to);
+<<<<<<< HEAD
     if (fromFace == UINT32_MAX || toFace == UINT32_MAX) {
+=======
+    if (fromFace == UINT32_MAX || toFace == UINT32_MAX || fromFace >= pf.uni.regions.size() || toFace >= pf.uni.regions.size()) {
+>>>>>>> coop/harness
         return false;
     }
     return pf.uni.regions[fromFace] == pf.uni.regions[toFace];
@@ -662,7 +731,7 @@ std::optional<Path> createPath(Pathfinder &pf, const glm::vec3 &from, const glm:
             continue;
         }
 
-        bool found = findPath(path, pf.astar, pf.uni, from, to);
+        bool found = findPath(path, pf, from, to);
         if (!found) {
             return std::nullopt;
         }
@@ -728,7 +797,7 @@ bool updatePath(Pathfinder &pf, Path p, const glm::vec3 &current) {
     }
     if (!isOnPath) {
         // Wandered off the path, recalculate.
-        bool foundNewPath = findPath(path, pf.astar, pf.uni, current, path.to);
+        bool foundNewPath = findPath(path, pf, current, path.to);
         if (!foundNewPath) {
             return false;
         }
@@ -960,6 +1029,55 @@ void insertAvoidanceWay(std::vector<glm::vec3> &points, uint32_t &next, int entr
     spliced.insert(spliced.end(), points.begin() + rejoin, points.end());
     points = std::move(spliced);
     next = std::min(next, static_cast<uint32_t>(entryIndex));
+}
+
+float getRemainingPathLength(Pathfinder &pf, Path p, const glm::vec3 &current) {
+    const AStarPath &path = pf.paths[p.index];
+    glm::vec2 from(current);
+    float length = 0.0f;
+    for (size_t i = path.next + 1; i < path.faces.size(); ++i) {
+        glm::vec2 centroid(pf.uni.faces[path.faces[i]].centroid);
+        length += glm::distance(from, centroid);
+        from = centroid;
+    }
+    return length + glm::distance(from, glm::vec2(path.to));
+}
+
+void setPathBarriers(Pathfinder &pf, std::vector<PathBarrier> barriers) {
+    auto same = [](const PathBarrier &x, const PathBarrier &y) {
+        return x.objectId == y.objectId && x.a == y.a && x.b == y.b;
+    };
+    if (barriers.size() == pf.barriers.size() &&
+        std::equal(barriers.begin(), barriers.end(), pf.barriers.begin(), same)) {
+        return;
+    }
+    pf.barriers = std::move(barriers);
+    ++pf.barrierRevision;
+}
+
+bool isOnWalkmesh(const Uniwalk &uni, const glm::vec3 &position) {
+    return findFaceAt(uni, position) != UINT32_MAX;
+}
+
+std::optional<float> walkmeshElevationAt(const Uniwalk &uni, const glm::vec2 &xy, float nearZ) {
+    std::optional<float> best;
+    for (const Uniroom &room : uni.rooms) {
+        if (xy.x > room.max.x || xy.y > room.max.y || xy.x < room.min.x || xy.y < room.min.y) {
+            continue;
+        }
+        glm::vec3 top(xy, room.max.z + 1.0f);
+        for (uint32_t i = room.begin; i < room.end; ++i) {
+            CastResult res = castFace(uni, i, top);
+            if (!res.intersects) {
+                continue;
+            }
+            float z = res.intersection.z;
+            if (!best || std::fabs(z - nearZ) < std::fabs(*best - nearZ)) {
+                best = z;
+            }
+        }
+    }
+    return best;
 }
 
 // Keepout vector points away from a border edge or a corner vertex.

@@ -47,6 +47,7 @@ namespace reone {
 
 namespace game {
 
+<<<<<<< HEAD
 // The spell of an effect that no spell made.
 static constexpr uint32_t kNoEffectSpell = std::numeric_limits<uint32_t>::max();
 
@@ -269,6 +270,52 @@ void SpellScriptContext::retireAreaRuntime(const std::set<uint32_t> &retainedObj
             reference->reset();
         }
     }
+=======
+CastAnimations castActionAnimations(const std::string &conjAnim, const std::string &castAnim,
+                                    bool fromItem, bool grenade, bool itemTargeting) {
+    if (grenade) {
+        return CastAnimations {"throwgren", ""};
+    }
+    if (!fromItem) {
+        if (auto anims = forceCastAnimations(conjAnim, castAnim)) {
+            return *anims;
+        }
+    }
+    return CastAnimations {itemTargeting ? "activate" : "inject", ""};
+}
+
+// The pose number of a spells.2da conjanim/castanim word, 0: none.
+static int castPose(const std::string &anim) {
+    std::string word(boost::to_lower_copy(anim));
+    if (word == "dark") {
+        return 1;
+    }
+    if (word == "self" || word == "hand") {
+        return 2;
+    }
+    if (word == "up") {
+        return 3;
+    }
+    return 0;
+}
+
+std::optional<CastAnimations> forceCastAnimations(const std::string &conjAnim, const std::string &castAnim) {
+    std::string cast(boost::to_lower_copy(castAnim));
+    if (cast == "throw") {
+        return CastAnimations {"throwsab", "throwsablp"};
+    }
+    int castNumber = castPose(cast);
+    if (castNumber == 0) {
+        return std::nullopt;
+    }
+    // A "hand" conjure has no clip of its own in K1: the caster raises
+    // straight into the cast pose. A dark or up conjure raises into its own.
+    int conjNumber = castPose(conjAnim);
+    if (conjNumber == 0 || boost::iequals(conjAnim, "hand")) {
+        conjNumber = castNumber;
+    }
+    return CastAnimations {"castout" + std::to_string(conjNumber), "castoutlp" + std::to_string(castNumber)};
+>>>>>>> coop/harness
 }
 
 SpellSchedule::State SpellSchedule::update(
@@ -319,9 +366,13 @@ SpellSchedule::State SpellSchedule::update(bool canStart, float dt) {
         break;
     }
     case SpellSchedule::WaitFinish: {
+<<<<<<< HEAD
         // The cast ends as its cast time runs out, caught or not; the catch
         // only lengthens the round pause.
         if (_time >= _conjTime + _castTime) {
+=======
+        if (round.hasEnded(action)) {
+>>>>>>> coop/harness
             _state = SpellSchedule::Finish;
         }
         break;

@@ -60,7 +60,15 @@ public:
         /** Uniformly fits the authored layout, centred horizontally and anchored to the top. */
         ScaledTopCenter,
         /** Uniformly fits the authored layout in the screen. The game-GUI default. */
-        Scaled
+        Scaled,
+        /**
+         * Fills the screen as K2's widescreen build does: the authored
+         * layout stretches to the screen on each axis, while controls that
+         * keep their aspect (portraits, icons, logos) take the limiting-axis
+         * size, centred on their stretched place. Text and frame slices
+         * follow the limiting axis. At the authored aspect it is Scaled.
+         */
+        Widescreen
     };
 
     enum class ControlCoordinates {
@@ -111,6 +119,15 @@ public:
     virtual void setTextScale(float scale) = 0;
     virtual void setTintBorderFills(bool tint) = 0;
     virtual void setControlScaling(const std::string &tag, ScalingMode scaling) = 0;
+    /** Widescreen mode: whether a control keeps its aspect, overriding the default rule. */
+    virtual void setControlKeepsAspect(const std::string &tag, bool keep) {}
+    /**
+     * Widescreen mode: controls of one group move as one picture - scaled
+     * uniformly about the group's centre, which takes its stretched place -
+     * so a cluster drawn to line up (item slots on their art, a portrait and
+     * its gauges) stays lined up.
+     */
+    virtual void setControlGroup(const std::string &tag, const std::string &group) {}
     virtual void setDefaultHilightColor(glm::vec3 color) = 0;
     virtual void setBackground(std::shared_ptr<graphics::Texture> texture) = 0;
 
@@ -170,6 +187,7 @@ public:
         case ScalingMode::ScaledTopCenter:
         case ScalingMode::PositionRelativeToCenter:
         case ScalingMode::ScaledRelativeToCenter:
+        case ScalingMode::Widescreen:
             return scaledFactor();
         default:
             return 1.0f;
@@ -228,6 +246,17 @@ public:
         _scalingByControlTag[tag] = scaling;
     }
 
+    void setControlKeepsAspect(const std::string &tag, bool keep) override {
+        _keepsAspectByControlTag[tag] = keep;
+    }
+
+    void setControlGroup(const std::string &tag, const std::string &group) override {
+        _groupByControlTag[tag] = group;
+    }
+
+    /** Widescreen mode's default rule for a control, before any per-tag override. */
+    bool keepsAspect(const Control &control) const;
+
     void setDefaultHilightColor(glm::vec3 color) override {
         _hasDefaultHilightColor = true;
         _defaultHilightColor = color;
@@ -260,7 +289,11 @@ private:
     glm::ivec2 _controlOffset {0};
     std::shared_ptr<graphics::Texture> _background;
     std::unordered_map<std::string, ScalingMode> _scalingByControlTag;
+    std::unordered_map<std::string, bool> _keepsAspectByControlTag;
+    std::unordered_map<std::string, std::string> _groupByControlTag;
     bool _leftMouseDown {false};
+    // The control the left button went down on; it receives drags.
+    Control *_pressedControl {nullptr};
 
     // Controls
 
@@ -304,6 +337,7 @@ private:
 
     void positionRelativeToCenter(Control &control);
     void scaleRelativeToCenter(Control &control);
+    void layoutWidescreen(Control &control);
     void applyControlLayout(Control &control);
     void applyLayout();
     ScalingMode controlScaling(const Control &control) const;
@@ -311,6 +345,9 @@ private:
     glm::ivec2 controlCoordinates(const Control &control, int screenX, int screenY) const;
     float scaledFactor() const;
     void updateSelection(int screenX, int screenY);
+    void setSelection(std::optional<std::reference_wrapper<Control>> control);
+    /** Gamepad navigation: move the focus, step into the focused control, or use it. */
+    bool handleNavigate(input::NavigateAction action);
 
     void renderBackground(scene::IRenderPass &pass);
 

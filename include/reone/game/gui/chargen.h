@@ -26,6 +26,7 @@
 #include "../character.h"
 #include "../gui.h"
 
+#include "../runtimeref.h"
 #include "chargen/abilities.h"
 #include "chargen/classselect.h"
 #include "chargen/custom.h"
@@ -34,6 +35,7 @@
 #include "chargen/nameentry.h"
 #include "chargen/portraitselect.h"
 #include "chargen/powers.h"
+#include "chargen/prestige.h"
 #include "chargen/quick.h"
 #include "chargen/quickorcustom.h"
 #include "chargen/skills.h"
@@ -48,6 +50,8 @@ class Label;
 
 namespace game {
 
+class Creature;
+
 enum class CharGenScreen {
     ClassSelection,
     QuickOrCustom,
@@ -59,7 +63,8 @@ enum class CharGenScreen {
     Skills,
     Feats,
     Powers,
-    LevelUp
+    LevelUp,
+    Prestige
 };
 
 class CharacterGeneration : public GameGUI {
@@ -71,6 +76,8 @@ public:
     };
 
     CharacterGeneration(Game &game, ServicesView &services);
+
+    Type type() const { return _type; }
 
     bool handle(const input::Event &event) override;
     void update(float dt) override;
@@ -84,18 +91,42 @@ public:
     void startCreation();
     void startQuick();
     void startCustom();
-    void startLevelUp();
+    /** Level up a party member (the leader when none is given). */
+    void startLevelUp(const std::shared_ptr<Creature> &member = nullptr);
+    /** The member the level-up screen is levelling. */
+    std::shared_ptr<Creature> levelUpMember() const;
 
     void finish();
     void cancel();
+
+    /**
+     * Complete a quick new game as if the player had picked the class slot
+     * (0-5, as laid out on the class-selection screen) and accepted the
+     * default portrait. An empty name keeps the randomly generated one. For
+     * scripted headless runs.
+     */
+    void finishQuickForAutomation(int classSlot, std::string name);
 
     void openClassSelection();
     void openNameEntry();
     void openAbilities();
     void openSkills();
+    CharGenAbilities &abilities() { return *_abilities; }
+    LevelUpMenu &levelUpMenu() { return *_levelUp; }
     CharGenSkills &skills() { return *_charGenSkills; }
     CharGenFeats &feats() { return *_charGenFeats; }
     CharGenPowers &powers() { return *_charGenPowers; }
+    PrestigeSelection &prestige() { return *_prestige; }
+    bool isPrestigeScreenOpen() const { return _screen == CharGenScreen::Prestige; }
+
+    /**
+     * The K2 prestige step of a level-up (eval/spec/k2_merge.md): take a
+     * prestige class into the third class slot, so this level and every later
+     * one go into it; or keep the Jedi class for this level.
+     */
+    void choosePrestigeClass(ClassType type);
+    void declinePrestigeClass();
+    void openPrestige();
 
     /**
      * Opens the feats screen for the choice of the level's normal feats, or,
@@ -230,9 +261,13 @@ private:
     CharGenScreen _screen {CharGenScreen::ClassSelection};
     Type _type {Type::Quick};
     Character _character;
+<<<<<<< HEAD
     LevelUpBase _levelUpBase;
     /** The panel's title as the layout gives it, which creation shows. */
     std::string _creationTitle;
+=======
+    RuntimeObjectRef<Creature> _levelUpMember;
+>>>>>>> coop/harness
 
     // Sub GUI
 
@@ -247,6 +282,7 @@ private:
     std::unique_ptr<CharGenPowers> _charGenPowers;
     std::unique_ptr<NameEntry> _nameEntry;
     std::unique_ptr<LevelUpMenu> _levelUp;
+    std::unique_ptr<PrestigeSelection> _prestige;
 
     // END Sub GUI
 
@@ -360,8 +396,12 @@ private:
     void loadFeats();
     void loadPowers();
     void loadLevelUp();
+    void loadPrestige();
 
     // END Loading
+
+    /// Force forms due at the member's new Force-class level (K2 merge).
+    void grantDueForms(CreatureAttributes &attributes, int goodEvil) const;
 };
 
 } // namespace game

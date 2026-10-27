@@ -32,6 +32,8 @@ set(SYSTEM_HEADERS
     ${SYSTEM_INCLUDE_DIR}/exception/notimplemented.h
     ${SYSTEM_INCLUDE_DIR}/exception/validation.h
     ${SYSTEM_INCLUDE_DIR}/fileutil.h
+    ${SYSTEM_INCLUDE_DIR}/fixedstep.h
+    ${SYSTEM_INCLUDE_DIR}/gamedetect.h
     ${SYSTEM_INCLUDE_DIR}/hexutil.h
     ${SYSTEM_INCLUDE_DIR}/logger.h
     ${SYSTEM_INCLUDE_DIR}/logutil.h
@@ -47,7 +49,9 @@ set(SYSTEM_HEADERS
     ${SYSTEM_INCLUDE_DIR}/stream/output.h
     ${SYSTEM_INCLUDE_DIR}/stringbuilder.h
     ${SYSTEM_INCLUDE_DIR}/stringutil.h
+    ${SYSTEM_INCLUDE_DIR}/textencoding.h
     ${SYSTEM_INCLUDE_DIR}/textbuffer.h
+    ${SYSTEM_INCLUDE_DIR}/textparse.h
     ${SYSTEM_INCLUDE_DIR}/textreader.h
     ${SYSTEM_INCLUDE_DIR}/textwriter.h
     ${SYSTEM_INCLUDE_DIR}/threadpool.h
@@ -65,11 +69,16 @@ set(SYSTEM_SOURCES
     ${SYSTEM_SOURCE_DIR}/clock.cpp
     ${SYSTEM_SOURCE_DIR}/di/module.cpp
     ${SYSTEM_SOURCE_DIR}/fileutil.cpp
+    ${SYSTEM_SOURCE_DIR}/fixedstep.cpp
+    ${SYSTEM_SOURCE_DIR}/gamedetect.cpp
     ${SYSTEM_SOURCE_DIR}/hexutil.cpp
     ${SYSTEM_SOURCE_DIR}/logger.cpp
     ${SYSTEM_SOURCE_DIR}/randomutil.cpp
+    ${SYSTEM_SOURCE_DIR}/renderdiag.cpp
+    ${SYSTEM_SOURCE_DIR}/frameperf.cpp
     ${SYSTEM_SOURCE_DIR}/stream/memoryinput.cpp
     ${SYSTEM_SOURCE_DIR}/stringutil.cpp
+    ${SYSTEM_SOURCE_DIR}/textencoding.cpp
     ${SYSTEM_SOURCE_DIR}/textbuffer.cpp
     ${SYSTEM_SOURCE_DIR}/textreader.cpp
     ${SYSTEM_SOURCE_DIR}/textwriter.cpp

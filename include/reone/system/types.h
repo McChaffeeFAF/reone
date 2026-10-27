@@ -44,7 +44,8 @@ enum class LogChannel {
     Combat = 256,
     Script = 512,
     Script2 = 1024,
-    Script3 = 2048
+    Script3 = 2048,
+    Render = 4096
 };
 
 using ByteBuffer = std::vector<char>;

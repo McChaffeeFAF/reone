@@ -21,6 +21,8 @@ in vec4 fragPosWorld;
 in vec3 fragNormalWorld;
 in vec2 fragUV1;
 in vec2 fragUV2;
+in vec3 fragObjectAmbient;
+in vec3 fragObjectDiffuse;
 in mat3 fragTBN;
 
 layout(location = 0) out vec4 fragColor1;
@@ -36,12 +38,50 @@ vec3 getNormal(vec2 uv) {
     }
 }
 
+// A programmed body overlay (eval/spec/v14_programmed_effects.md): the
+// texture on the mesh UVs, unlit, a flipbook frame when it is an array,
+// added to what is behind it when additive (as "Lighten" particles are not:
+// it is a layer, weighted by its brightness), else alpha blended.
+void shellMain(vec2 uv) {
+    vec4 texel = uSurfaceParams.z > 0.5
+                     ? texture(sBumpMapArray, vec3(uv, float(uBumpMapFrame)))
+                     : texture(sMainTex, uv);
+    vec3 color = texel.rgb * uColor.rgb;
+    float alpha;
+    if (uSurfaceParams.w > 0.5) {
+        color *= texel.a * uColor.a;
+        alpha = clamp(rgbToLuma(color), 0.0, 1.0);
+        if (alpha < 0.002) {
+            discard;
+        }
+        color /= alpha;
+    } else {
+        alpha = texel.a * uColor.a;
+        if (alpha < 0.002) {
+            discard;
+        }
+    }
+    float w = OIT_weight(gl_FragCoord.z, alpha);
+    fragColor1 = vec4(color * w, alpha);
+    fragColor2 = vec4(w, 0.0, 0.0, 0.0);
+}
+
 void main() {
     vec2 uv = vec2(uUV * vec3(fragUV1, 1.0));
+    if (isFeatureEnabled(FEATURE_SHELL)) {
+        shellMain(uv);
+        return;
+    }
 
     vec4 mainTexSample = texture(sMainTex, uv);
     vec3 diffuseColor = mainTexSample.rgb;
     float diffuseAlpha = mainTexSample.a;
+    if (isFeatureEnabled(FEATURE_SABER) && uParticleParams.z > 0.5) {
+        // Lightsaber glow: the bright middle of the blade texture goes
+        // towards white (the core); the edges keep the blade colour (the halo).
+        float core = smoothstep(0.45, 0.9, rgbToLuma(diffuseColor));
+        diffuseColor = mix(diffuseColor, vec3(1.0), 0.55 * core);
+    }
 
     vec3 normal = getNormal(uv);
 
@@ -61,16 +101,24 @@ void main() {
         if (isFeatureEnabled(FEATURE_WATER)) {
             diffuse = mix(vec3(1.0), diffuse, 0.2);
         }
-    } else if (!isFeatureEnabled(FEATURE_STATIC)) {
+    } else if (!isFeatureEnabled(FEATURE_STATIC) && !isFeatureEnabled(FEATURE_OBJECTLIGHTS)) {
         ambient += uAmbientColor.rgb * uWorldAmbientColor.rgb;
     }
+    if (isFeatureEnabled(FEATURE_OBJECTLIGHTS)) {
+        // Lit per vertex in v_model (fixed-function look).
+        ambient += fragObjectAmbient;
+        diffuse += fragObjectDiffuse;
+    }
     for (int i = 0; i < uNumLights; ++i) {
+        if (isFeatureEnabled(FEATURE_OBJECTLIGHTS)) {
+            break;
+        }
         if (isFeatureEnabled(FEATURE_STATIC) && uLights[i].dynamicType != LIGHT_DYNAMIC_TYPE_ALL) {
             continue;
         }
         vec3 lightPos = uLights[i].position.xyz - fragPosWorld.xyz;
         float lightDist = length(lightPos);
-        if (lightDist > uLights[i].radius * uLights[i].radius) {
+        if (lightDist > uLights[i].radius) { // reach ends at the radius (was compared with radius squared)
             continue;
         }
         vec3 lightDir = lightPos / max(1e-4, lightDist);
@@ -86,9 +134,15 @@ void main() {
     vec3 lighting = min(vec3(1.0), ambient + max(vec3(0.0), diffuse));
 
     vec3 objectColor = lighting * uColor.rgb * diffuseColor;
+<<<<<<< HEAD
     if (uForceSight != 0 && isFeatureEnabled(FEATURE_FORCEGLOW)) {
         // The glow is added over the scene: its own colour weighted by the
         // texture's coverage.
+=======
+    if (uForceSight.x > 0.5 && isFeatureEnabled(FEATURE_FORCEGLOW)) {
+        // Force Sight glow (upstream #356), added over the scene: its own
+        // colour weighted by the texture's coverage.
+>>>>>>> coop/harness
         objectAlpha = diffuseAlpha * FORCE_SIGHT_GLOW_ALPHA;
         if (objectAlpha == 0.0) {
             discard;
@@ -96,10 +150,17 @@ void main() {
         objectColor = forceSightGlow(diffuseColor, uForceSightColor) / objectAlpha;
         float glowWeight = OIT_weight(gl_FragCoord.z, objectAlpha);
         fragColor1 = vec4(objectColor * glowWeight, objectAlpha);
+<<<<<<< HEAD
         fragColor2 = vec4(glowWeight);
         return;
     }
     if (uForceSight != 0) {
+=======
+        fragColor2 = vec4(glowWeight, 0.0, 0.0, 0.0);
+        return;
+    }
+    if (uForceSight.x > 0.5) {
+>>>>>>> coop/harness
         objectColor = forceSightGrey(objectColor);
         objectAlpha *= uForceSightColor.a;
     } else {
@@ -127,5 +188,5 @@ void main() {
 
     float w = OIT_weight(gl_FragCoord.z, objectAlpha);
     fragColor1 = vec4(objectColor * w, objectAlpha);
-    fragColor2 = vec4(w);
+    fragColor2 = vec4(w, 0.0, 0.0, 0.0);
 }

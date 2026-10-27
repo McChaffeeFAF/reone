@@ -144,7 +144,7 @@ static FieldClassification getFieldData(const Gff::Field &field, uint32_t &simpl
         return FieldClassification::Complex;
 
     case Gff::FieldType::Float:
-        simple = *reinterpret_cast<const uint32_t *>(&field.floatValue);
+        memcpy(&simple, &field.floatValue, sizeof(float));
         return FieldClassification::Simple;
 
     case Gff::FieldType::Double:

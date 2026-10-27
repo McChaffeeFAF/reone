@@ -17,11 +17,20 @@
 
 #pragma once
 
+<<<<<<< HEAD
 #include <algorithm>
 #include <deque>
 #include <functional>
 #include <optional>
 
+=======
+#include <map>
+#include <set>
+
+#include "reone/game/areamusic.h"
+#include "reone/game/mapexploration.h"
+#include "reone/game/messagebus.h"
+>>>>>>> coop/harness
 #include "reone/game/minigame.h"
 #include "reone/game/transitioncandidate.h"
 #include "reone/graphics/aabb.h"
@@ -436,6 +445,7 @@ public:
     void startDialog(const std::shared_ptr<Object> &object, const std::string &resRef);
     void update3rdPersonCameraFacing();
     void update3rdPersonCameraTarget();
+<<<<<<< HEAD
     /**
      * Puts an object on the ground where it stands: at the height of the face
      * by which the room under it is found, or at height 0 over no room.
@@ -460,6 +470,15 @@ public:
      * area's origin.
      */
     glm::vec3 partySpawnPosition(const glm::vec3 &location, const Creature &creature) const;
+=======
+    bool landObject(Object &object);
+
+    /** The walkmesh point under `position`, if the ground there is walkable. */
+    std::optional<glm::vec3> walkablePointAt(const glm::vec3 &position);
+
+    /** True when a creature could step straight from origin to dest. */
+    bool isStraightWalkClear(const glm::vec3 &origin, const glm::vec3 &dest, const Object *exclude);
+>>>>>>> coop/harness
     void add(const std::shared_ptr<Object> &object);
 
     /** Keep a moved object in X order; it passes only objects strictly before or after it. */
@@ -500,8 +519,33 @@ public:
                         MoveFacing facing = MoveFacing::Turn);
 
     bool moveCreature(const std::shared_ptr<Creature> &creature, const glm::vec2 &dir, bool run, float dt,
+<<<<<<< HEAD
                       float maxDistance = FLT_MAX, MoveFacing facing = MoveFacing::Turn);
     /** Puts an object in the room found under it (see ISceneGraph::findRoomWalkmesh), or in none. */
+=======
+                      float maxDistance = FLT_MAX);
+
+    /**
+     * One step of a knockback throw (Force push): move the creature straight
+     * along dir by distance without turning it. The step must end on walkable
+     * walkmesh; unless ignoreObstacles, walls, doors, placeables and other
+     * creatures in the way block it. Returns false, leaving the creature
+     * where it was, when the step is blocked.
+     */
+    bool knockbackCreature(Creature &creature, const glm::vec2 &dir, float distance, bool ignoreObstacles);
+
+    /**
+     * True when no living creature that collides with \p mover stands within
+     * their combined personal space of \p point.
+     */
+    bool isPointClearOfCreatures(const Creature &mover, const glm::vec3 &point) const;
+
+    /**
+     * True when \p a and \p b pass through each other: creature collision,
+     * local avoidance and side-step probes skip the pair.
+     */
+    bool ignoresCreatureCollision(const Creature &a, const Creature &b) const;
+>>>>>>> coop/harness
     void determineObjectRoom(Object &object);
     /**
      * The TSL Force rating of the first room whose WalkCheck walkmesh lies
@@ -525,6 +569,26 @@ public:
 
     bool isUnescapable() const { return _unescapable; }
 
+    // ARE Flags bits.
+    static constexpr uint32_t kFlagInterior = 0x1;
+    static constexpr uint32_t kFlagUnderground = 0x2;
+    static constexpr uint32_t kFlagNatural = 0x4;
+
+    uint32_t flags() const { return _flags; }
+    bool isInterior() const { return (_flags & kFlagInterior) != 0; }
+    bool isUnderground() const { return (_flags & kFlagUnderground) != 0; }
+    bool isNatural() const { return (_flags & kFlagNatural) != 0; }
+
+    /** Weather chances, in percent; all zero in an interior area. */
+    struct Weather {
+        int chanceRain {0};
+        int chanceSnow {0};
+        int chanceLightning {0};
+        int windPower {0};
+    };
+
+    const Weather &weather() const { return _weather; }
+
     bool hasMinigame() const { return _miniGameSpec.has_value(); }
     const MinigameSpec &miniGame() const { return *_miniGameSpec; }
 
@@ -538,13 +602,73 @@ public:
     // Presentation-active module transitions, for the destination banner.
     // Read-only: no tenants, scripts or transitions are touched.
     std::vector<TransitionPortal> transitionPresentationPortals() const;
+
+    /**
+     * An area transition is refused while any party member is down. The
+     * refusal runs k_trg_transfail as the creature that tried to leave.
+     *
+     * @return true if the transition must not happen
+     */
+    bool refuseTransitionWhilePartyIsDown(const Object &activator);
     glm::vec3 getSelectableScreenCoords(const std::shared_ptr<Object> &object, const glm::mat4 &projection, const glm::mat4 &view) const;
 
     const CameraStyle &camStyleDefault() const { return _camStyleDefault; }
+<<<<<<< HEAD
     bool transitionPending() const { return _transitionPending; }
     bool playerRestrictMode() const { return _playerRestrictMode; }
     /** Turning restrict mode on ends the party's stealth. */
     void setPlayerRestrictMode(bool value);
+=======
+    /** The track the area's music controller selects now (may be empty). */
+    std::string music() const { return _musicState.current(); }
+    AreaMusic &musicState() { return _musicState; }
+    /** are Rooms/AmbientScale of a room (1 when not listed). */
+    float roomAmbientScale(const std::string &room) const;
+    const AreaMusic &musicState() const { return _musicState; }
+
+    enum class MusicSlot {
+        Day,
+        Night,
+        Battle
+    };
+
+    /** ambientmusic.2da row -> track (empty resref for silence). */
+    AreaMusic::Track musicTrack(int row) const;
+    /** ambientsound.2da row -> track (empty resref for silence). */
+    AreaMusic::Track ambientTrack(int row) const;
+
+    /**
+     * MusicBackgroundChange*, MusicBattleChange: store the row. Changing a
+     * background slot switches background music on (it restarts with the
+     * new track).
+     */
+    void changeMusic(MusicSlot slot, int row);
+    /** AmbientSoundChange*: store the row and switch the ambient bed on. */
+    void changeAmbient(bool day, int row);
+
+    /** Tell the game's players to follow this area if it is the current one. */
+    void refreshMusic();
+
+    /**
+     * Combat excitement (excitedduration.2da row: 1 damage, 2 spell cast).
+     * A party member with a living enemy within 30 m turns battle music on
+     * for the row's duration; see spec/c04_audio.md.
+     */
+    void exciteCombat(const Creature &creature, int excitedRow);
+    float combatExcitement() const { return _combatExcitement; }
+
+    /**
+     * PlayRoomAnimation: loop the room model's "scriptloopNN" animation,
+     * replacing the previous script loop. False if no such room/animation.
+     */
+    bool playRoomAnimation(const std::string &room, int animation);
+
+    /** RevealMap: the explored grid over this area's map. */
+    MapExploration &mapExploration() { return _mapExploration; }
+    const MapExploration &mapExploration() const { return _mapExploration; }
+    /** World point to the map's normalized texture space (ARE Map points). */
+    glm::vec2 worldToMapPoint(const glm::vec2 &world) const;
+>>>>>>> coop/harness
     const ObjectList &objects() const { return _objects; }
     const std::string &localizedName() const { return _localizedName; }
     const RoomMap &rooms() const { return _rooms; }
@@ -552,6 +676,17 @@ public:
     const glm::vec3 &ambientColor() const { return _ambientColor; }
 
     Pathfinder &pathfinder() { return _pathfinder; }
+    /**
+     * Rebuild the pathfinder's door barriers: every closed door that is
+     * locked or static blocks planning across its doorway.
+     */
+    void refreshPathBarriers();
+
+    /**
+     * Put a follower that fell behind back at its formation slot beside the
+     * leader, or the nearest free spot, as area entry places the party.
+     */
+    void regroupWithLeader(const std::shared_ptr<Creature> &follower);
 
     void setUnescapable(bool value);
 
@@ -580,9 +715,20 @@ public:
     // Objects
 
     /**
+<<<<<<< HEAD
      * @param appear whether a created creature appears, holding its actions for a while
      */
     std::shared_ptr<Object> createObject(ObjectType type, const std::string &blueprintResRef, const std::shared_ptr<Location> &location, bool appear = false);
+=======
+     * The nearest spot to \p position where \p creature stands on walkable
+     * ground clear of every living creature's personal space: \p position
+     * itself when that is free, else the first free spot on rings around it
+     * (nearest ring first, fixed order of directions), else \p position.
+     */
+    glm::vec3 findFreeCreaturePosition(const Creature &creature, const glm::vec3 &position) const;
+
+    std::shared_ptr<Object> createObject(ObjectType type, const std::string &blueprintResRef, const std::shared_ptr<Location> &location);
+>>>>>>> coop/harness
 
     /**
      * End this Area's ownership of an exact still-live runtime Object.
@@ -606,6 +752,12 @@ public:
     std::shared_ptr<scene::ModelSceneNode> takeCorpseBagBody(uint32_t bagId);
 
     bool isObjectSeen(const Creature &subject, const Object &object) const;
+    // Geometry only: nothing in the room geometry between the two at eye height.
+    bool hasLineOfSight(const Creature &subject, const Object &object) const;
+    /** Whether nothing but the ignored objects blocks the line between two points. */
+    bool hasLineOfSightBetween(const glm::vec3 &from, const glm::vec3 &to, const Object *ignoreA, const Object *ignoreB) const;
+    /** The shut door the sight line from subject to object meets first, if that is what blocks it. */
+    Door *closedDoorOnLineOfSight(const Creature &subject, const Object &object) const;
     void refreshPerceptionFor(Creature &creature);
     /**
      * Listen penalty for what lies between two creatures' eyes, or none when
@@ -707,6 +859,20 @@ public:
 
     void updatePerception(float dt);
 
+    /** GetLastTrapDetected: the trap a creature detected last (not saved). */
+    uint32_t lastTrapDetected(uint32_t creatureId) const;
+    void setLastTrapDetected(uint32_t creatureId, uint32_t trapId) { _lastTrapDetected[creatureId] = trapId; }
+
+    /**
+     * Stealth Mode (eval/spec/stealth.md): drop every observer's check
+     * against this creature, so the next perception pass checks afresh.
+     */
+    void forgetStealthChecks(uint32_t targetId);
+    /** Whether a hostile observer has noticed a stealthed creature (its last check passed). */
+    bool hasDetectedStealthed(uint32_t observerId, uint32_t targetId) const;
+    /** Observers whose notice of the party has cost the stealth XP pool in this area. */
+    const std::set<uint32_t> &stealthXPDetectors() const { return _stealthXPDetectors; }
+
     // END Perception
 
     // Object Selection
@@ -733,6 +899,12 @@ public:
     void setCurrentStealthXP(int value);
     void setStealthXPDecrement(int value);
 
+    /**
+     * AwardStealthXP: hand the current pool to the party once, then empty the
+     * pool and switch stealth XP off. Returns the amount awarded.
+     */
+    int awardStealthXP();
+
     // END Stealth
 
     // Fog
@@ -740,8 +912,14 @@ public:
     bool fogEnabled() const { return _fogEnabled; }
     float fogNear() const { return _fogNear; }
     float fogFar() const { return _fogFar; }
+<<<<<<< HEAD
     /** The fog colour, red, green and blue from 0 to 1. */
     glm::vec3 fogColor() const { return resource::Gff::colorFromUint32(_sunFogColor); }
+=======
+    const glm::vec3 &fogColor() const { return _fogColor; }
+    /** SetAreaFogColor: also pushes the fog to the scene. */
+    void setFogColor(const glm::vec3 &color);
+>>>>>>> coop/harness
 
     // END Fog
 
@@ -793,6 +971,7 @@ public:
     // END Scene
 
 private:
+    friend class CoopSession;
     friend class ModuleSnapshotBuilder;
     friend class TestGameModule;
     std::string _sceneName;
@@ -821,6 +1000,7 @@ private:
         [this](const scene::ModelSceneNode &model) { return isModelInShownRoom(model); })};
     CameraStyle _camStyleDefault;
     CameraStyle _camStyleCombat;
+<<<<<<< HEAD
     AmbientAudio _ambientAudio;
     bool _playerRestrictMode {false};
     uint32_t _lastEnteredId {script::kObjectInvalid};
@@ -848,6 +1028,41 @@ private:
     bool _perceptionPassActive {false};
     /** The IDs an observer already perceives, kept between perception passes to reuse its storage. */
     std::vector<uint32_t> _perceivedIds;
+=======
+    AreaMusic _musicState;
+    std::map<std::string, float> _roomAmbientScale;
+    float _combatExcitement {0.0f}; /**< seconds of battle music left */
+    std::unordered_map<std::string, std::string> _roomScriptLoops;
+    MapExploration _mapExploration;
+    Timer _heartbeatTimer;
+    bool _unescapable {false};
+    uint32_t _flags {0};
+    Weather _weather;
+    Grass _grass;
+    std::optional<MinigameSpec> _miniGameSpec;
+    glm::vec3 _ambientColor {0.0f};
+    Timer _perceptionTimer;
+    float _trapDetectAge {0.0f};
+    std::map<uint32_t, uint32_t> _lastTrapDetected;
+    // Stealth Mode: each hostile observer's check against each stealthed
+    // creature, the creature's own roll, and the clock they run on.
+    struct StealthWatch {
+        bool eligible {false}; // in sight (range and line of sight) at the last pass
+        bool detected {false};
+        float nextCheck {0.0f};
+    };
+    struct StealthRoll {
+        int roll {0};
+        float expires {0.0f};
+    };
+    std::map<std::pair<uint32_t, uint32_t>, StealthWatch> _stealthWatches; // (observer, target)
+    std::map<uint32_t, StealthRoll> _stealthRolls;
+    std::set<uint32_t> _stealthXPDetectors;
+    float _stealthClock {0.0f};
+    /** A hostile observer's check against a stealthed target; true when it notices. */
+    bool runStealthCheck(const Creature &observer, const Creature &target, StealthWatch &watch, bool eligible);
+    void noteNoticedByHostile(const Creature &observer, const Creature &target);
+>>>>>>> coop/harness
     std::shared_ptr<Object> _hilightedObject;
     std::shared_ptr<Object> _selectedObject;
     bool _forceSelection {false};
@@ -1064,12 +1279,15 @@ private:
     void loadCameraStyle(const resource::generated::ARE &are);
     void loadAmbientColor(const resource::generated::ARE &are);
     void loadScripts(const resource::generated::ARE &are);
+    void loadExploredMap(const resource::Gff &git);
+    void revealAroundParty();
     void loadMap(const resource::generated::ARE &are);
     void loadStealthXP(const resource::generated::ARE &are);
     void loadHearing(const resource::generated::ARE &are);
     void loadGrass(const resource::generated::ARE &are);
     void loadFog(const resource::generated::ARE &are);
     void loadMiniGame(const resource::generated::ARE &are);
+    void loadBehaviourFlags(const resource::generated::ARE &are);
 
     // END Loading ARE
 
@@ -1079,7 +1297,13 @@ private:
         const resource::Gff &gff,
         const SerializedIdentityContext &identityContext);
 
+<<<<<<< HEAD
     void loadProperties(const resource::Gff &git);
+=======
+    void loadProperties(const resource::generated::GIT &git);
+    void loadFlagsFromGit(const resource::Gff &gff);
+    void updateCombatMusic(float dt);
+>>>>>>> coop/harness
     void loadCreatures(const resource::Gff &gff, const SerializedIdentityContext &identityContext);
     void loadDoors(const resource::Gff &gff, const SerializedIdentityContext &identityContext);
     void loadPlaceables(const resource::Gff &gff, const SerializedIdentityContext &identityContext);

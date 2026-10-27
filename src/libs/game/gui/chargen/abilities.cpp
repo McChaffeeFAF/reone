@@ -78,7 +78,7 @@ void CharGenAbilities::onGUILoaded() {
     bindControls();
     showOnlyNamedControls(kPanelControls, _game.isTSL() ? kTSLPanelControls : kK1PanelControls);
 
-    styleChargenTitles(_game, *_controls.SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
+    styleChargenTitles(isTSL(), *_controls.SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
     _controls.LB_DESC->setProtoMatchContent(true);
 
     std::vector<Label *> labels {
@@ -101,22 +101,22 @@ void CharGenAbilities::onGUILoaded() {
     _controls.CHA_POINTS_BTN->setDisabled(true);
 
     _controls.BTN_ACCEPT->setOnClick([this]() {
+<<<<<<< HEAD
         if (_points > 0)
             return;
         _charGen.acceptAbilities();
         updateCharacter();
         _charGen.goToNextStep();
         _charGen.openSteps();
+=======
+        accept();
+>>>>>>> coop/harness
     });
     _controls.BTN_BACK->setOnClick([this]() {
         _charGen.openSteps();
     });
     _controls.BTN_RECOMMENDED->setOnClick([this]() {
-        ClassType classType = _charGen.character().attributes.getEffectiveClass();
-        std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(classType));
-        _attributes = clazz->defaultAttributes();
-        _points = 0;
-        refreshControls();
+        applyRecommended();
     });
 
     _controls.STR_LBL->setOnSelectionChanged([this](bool selected) {
@@ -177,6 +177,44 @@ void CharGenAbilities::onGUILoaded() {
     });
 }
 
+bool CharGenAbilities::accept() {
+    if (_points > 0) {
+        return false;
+    }
+    updateCharacter();
+    _charGen.goToNextStep();
+    _charGen.openSteps();
+    return true;
+}
+
+void CharGenAbilities::applyRecommended() {
+    ClassType classType = _charGen.character().attributes.getEffectiveClass();
+    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(classType));
+    if (!clazz) {
+        return;
+    }
+    if (_charGen.type() != CharacterGeneration::Type::LevelUp) {
+        _attributes = clazz->defaultAttributes();
+        _points = 0;
+        refreshControls();
+        return;
+    }
+    // A level-up has one point: it goes to the ability the class's
+    // recommended spread favours most.
+    _attributes = _charGen.character().attributes;
+    const CreatureAttributes &recommended = clazz->defaultAttributes();
+    Ability best = Ability::Strength;
+    for (Ability ability : {Ability::Strength, Ability::Dexterity, Ability::Constitution,
+                            Ability::Intelligence, Ability::Wisdom, Ability::Charisma}) {
+        if (recommended.getAbilityScore(ability) > recommended.getAbilityScore(best)) {
+            best = ability;
+        }
+    }
+    _attributes.setAbilityScore(best, _attributes.getAbilityScore(best) + 1);
+    _points = 0;
+    refreshControls();
+}
+
 void CharGenAbilities::reset(bool newGame) {
     _attributes = _charGen.character().attributes;
     _points = newGame ? kStartingPoints : 1;
@@ -196,7 +234,7 @@ void CharGenAbilities::reset(bool newGame) {
 void CharGenAbilities::refreshControls() {
     _controls.REMAINING_SELECTIONS_LBL->setTextMessage(std::to_string(_points));
     _controls.COST_POINTS_LBL->setTextMessage("");
-    if (!_game.isTSL()) {
+    if (_controls.LBL_ABILITY_MOD) {
         _controls.LBL_ABILITY_MOD->setTextMessage("");
     }
 

@@ -24,6 +24,7 @@
 #include "reone/script/routines.h"
 #include "reone/script/variable.h"
 #include "reone/system/logger.h"
+#include "reone/system/frameperf.h"
 #include "reone/system/logutil.h"
 
 namespace reone {
@@ -33,13 +34,40 @@ namespace script {
 static constexpr int kStartInstructionOffset = 13;
 static constexpr float kFloatTolerance = 1e-5;
 
+namespace {
+
+// Instruction budget of one top-level script run. A script started while
+// another runs (ExecuteScript) spends from the same budget; a run that uses
+// it up is ended. Content depends on this: k_ai_master has a loop that never
+// advances for a distant Hostile_1 creature of neutral reputation (the Sith
+// raid in tar_m02aa), and only the budget ends it.
+thread_local int g_runDepth = 0;
+thread_local int g_runInstructions = 0;
+
+struct RunDepthScope {
+    RunDepthScope() {
+        if (g_runDepth++ == 0) {
+            g_runInstructions = 0;
+        }
+    }
+    ~RunDepthScope() {
+        --g_runDepth;
+    }
+};
+
+} // namespace
+
 VirtualMachine::VirtualMachine(std::shared_ptr<ScriptProgram> program, std::unique_ptr<ExecutionContext> context) :
     _context(std::move(context)),
     _program(std::move(program)) {
 
     _logEnabled = Logger::instance.isChannelEnabled(LogChannel::Script3);
+}
 
-    static std::unordered_map<InstructionType, std::function<void(VirtualMachine *, const Instruction &)>> g_handlers {
+// One dispatch table for the process: building it per machine cost more than
+// running a short script.
+const std::unordered_map<InstructionType, VirtualMachine::Handler> &VirtualMachine::handlers() {
+    static const std::unordered_map<InstructionType, Handler> table {
         {InstructionType::CPDOWNSP, &VirtualMachine::executeCPDOWNSP},
         {InstructionType::RSADDI, &VirtualMachine::executeRSADDI},
         {InstructionType::RSADDF, &VirtualMachine::executeRSADDF},
@@ -122,6 +150,7 @@ VirtualMachine::VirtualMachine(std::shared_ptr<ScriptProgram> program, std::uniq
         {InstructionType::RETN, &VirtualMachine::executeRETN},
         {InstructionType::DESTRUCT, &VirtualMachine::executeDESTRUCT},
         {InstructionType::NOTI, &VirtualMachine::executeNOTI},
+        {InstructionType::COMPI, &VirtualMachine::executeCOMPI},
         {InstructionType::DECISP, &VirtualMachine::executeDECISP},
         {InstructionType::INCISP, &VirtualMachine::executeINCISP},
         {InstructionType::JNZ, &VirtualMachine::executeJNZ},
@@ -131,12 +160,13 @@ VirtualMachine::VirtualMachine(std::shared_ptr<ScriptProgram> program, std::uniq
         {InstructionType::INCIBP, &VirtualMachine::executeINCIBP},
         {InstructionType::SAVEBP, &VirtualMachine::executeSAVEBP},
         {InstructionType::RESTOREBP, &VirtualMachine::executeRESTOREBP},
-        {InstructionType::STORE_STATE, &VirtualMachine::executeSTORE_STATE}};
-    for (auto &pair : g_handlers) {
-        registerHandler(pair.first, pair.second);
-    }
-    _handlers.insert(std::make_pair(InstructionType::NOP, [](auto &) {}));
-    _handlers.insert(std::make_pair(InstructionType::NOP2, [](auto &) {}));
+        {InstructionType::STORE_STATE, &VirtualMachine::executeSTORE_STATE},
+        {InstructionType::NOP, &VirtualMachine::executeNOP},
+        {InstructionType::NOP2, &VirtualMachine::executeNOP}};
+    return table;
+}
+
+void VirtualMachine::executeNOP(const Instruction &ins) {
 }
 
 template <typename Iterator>
@@ -197,6 +227,8 @@ void VirtualMachine::logJump(JumpType type) {
 }
 
 int VirtualMachine::run() {
+    frameperf::Scope perfScope(frameperf::Phase::Script);
+    frameperf::countScriptRun();
     uint32_t insOff = kStartInstructionOffset;
 
     if (_context->savedState) {
@@ -225,11 +257,19 @@ int VirtualMachine::run() {
         debug(ss.str());
     }
 
+    RunDepthScope depthScope;
     while (insOff < _program->length()) {
+        if (++g_runInstructions > kMaxInstructionsPerRun) {
+            warn(str(boost::format("Script '%s' aborted at %04x: more than %d instructions in one run") %
+                     _program->name() % insOff % kMaxInstructionsPerRun),
+                 LogChannel::Script);
+            return -1;
+        }
         const Instruction &ins = _program->getInstruction(insOff);
-        auto handler = _handlers.find(ins.type);
+        const auto &table = handlers();
+        auto handler = table.find(ins.type);
 
-        if (handler == _handlers.end()) {
+        if (handler == table.end()) {
             error(str(boost::format("Instruction not implemented: %04x") % static_cast<int>(ins.type)), LogChannel::Script);
             return -1;
         }
@@ -237,7 +277,7 @@ int VirtualMachine::run() {
 
         bool halt = false;
         try {
-            handler->second(ins);
+            (this->*handler->second)(ins);
         } catch (const std::exception &ex) {
             error(str(boost::format("Script '%s' halted at %04x: %s") % _program->name() % insOff % ex.what()),
                   LogChannel::Script);
@@ -1013,6 +1053,14 @@ void VirtualMachine::executeINCISP(const Instruction &ins) {
     logOperandsIt(it, it + 1);
     _stack[dstIdx] = Variable::ofInt(_stack[dstIdx].intValue + 1);
     logResultsIt(it, it + 1);
+}
+
+void VirtualMachine::executeCOMPI(const Instruction &ins) {
+    // The ones' complement of the int on top of the stack (the ~ operator).
+    logOperands(1);
+    int value = getIntFromStack();
+    _stack.push_back(Variable::ofInt(~value));
+    logResults(1);
 }
 
 void VirtualMachine::executeNOTI(const Instruction &ins) {

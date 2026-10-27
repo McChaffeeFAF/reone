@@ -23,11 +23,16 @@ namespace reone {
 
 namespace game {
 
+<<<<<<< HEAD
 /**
  * Raises a skill: the skill is integer 0, the amount integer 1 and the racial
  * type integer 2.
  */
 class SkillIncreaseEffect : public CopyableEffect<SkillIncreaseEffect> {
+=======
+/** Contributes while applied, through Creature::getSkillValue. */
+class SkillIncreaseEffect : public Effect {
+>>>>>>> coop/harness
 public:
     SkillIncreaseEffect(SkillType skill, int value) :
         CopyableEffect(EffectType::SkillIncrease) {
@@ -36,7 +41,18 @@ public:
         setSaveFacingInteger(2, static_cast<int>(RacialType::All));
     }
 
+<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
+=======
+    void applyTo(Object &object) override {}
+
+    SkillType skill() const { return _skill; }
+    int value() const { return _value; }
+
+private:
+    SkillType _skill;
+    int _value;
+>>>>>>> coop/harness
 };
 
 } // namespace game

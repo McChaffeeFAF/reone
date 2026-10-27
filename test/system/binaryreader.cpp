@@ -150,3 +150,43 @@ TEST(BinaryReader, should_read_from_big_endian_stream) {
     EXPECT_EQ(expectedFloat, actualFloat);
     EXPECT_EQ(expectedDouble, actualDouble);
 }
+
+// Found by fuzzing: counts and lengths read from a file sized allocations
+// (vector::reserve, string and buffer resize) before anything checked them
+// against the bytes that were actually left.
+TEST(BinaryReader, should_reject_a_byte_count_larger_than_the_remaining_input) {
+    auto input = ByteBuffer {'a', 'b', 'c'};
+    auto stream = MemoryInputStream(input);
+    auto reader = BinaryReader(stream);
+
+    EXPECT_THROW(reader.readBytes(0x7fffffff), EndOfStreamException);
+    EXPECT_THROW(reader.readString(0x7fffffff), EndOfStreamException);
+}
+
+TEST(BinaryReader, should_reject_a_negative_count) {
+    auto input = ByteBuffer {'a', 'b', 'c'};
+    auto stream = MemoryInputStream(input);
+    auto reader = BinaryReader(stream);
+
+    EXPECT_THROW(reader.readBytes(-1), ValidationException);
+    EXPECT_THROW(reader.readString(-1), ValidationException);
+    EXPECT_THROW(reader.readFloatArray(-1), ValidationException);
+}
+
+TEST(BinaryReader, should_reject_an_array_count_larger_than_the_remaining_input) {
+    auto input = ByteBuffer {'a', 'b', 'c'};
+    auto stream = MemoryInputStream(input);
+    auto reader = BinaryReader(stream);
+
+    EXPECT_THROW(reader.readFloatArray(0x7fffffff), EndOfStreamException);
+    EXPECT_THROW(reader.readUint16Array(0x7fffffff), EndOfStreamException);
+}
+
+TEST(BinaryReader, should_reject_an_unreasonable_cstring_limit) {
+    auto input = ByteBuffer {'a', '\0'};
+    auto stream = MemoryInputStream(input);
+    auto reader = BinaryReader(stream);
+
+    EXPECT_THROW(reader.readCString(0x7fffffff), ValidationException);
+    EXPECT_EQ("a", reader.readCString(16));
+}

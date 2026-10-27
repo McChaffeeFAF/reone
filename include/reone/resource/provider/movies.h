@@ -50,24 +50,21 @@ public:
     }
 
     void clear() override {
-        _objects.clear();
     }
 
+    /**
+     * A fresh movie on every call. A movie is a one-shot stream: a cached
+     * one would come back already finished, and would keep its audio source
+     * (and so its sound) alive after it was skipped or ended.
+     */
     std::shared_ptr<movie::IMovie> get(const std::string &name) override {
-        auto maybeObject = _objects.find(name);
-        if (maybeObject != _objects.end()) {
-            return maybeObject->second;
-        }
-        auto object = doGet(name);
-        return _objects.insert(make_pair(name, std::move(object))).first->second;
+        return doGet(name);
     }
 
 private:
     std::filesystem::path _gamePath;
     graphics::GraphicsServices &_graphicsSvc;
     audio::IAudioMixer &_audioPlayer;
-
-    std::unordered_map<std::string, std::shared_ptr<movie::IMovie>> _objects;
 
     std::shared_ptr<movie::IMovie> doGet(std::string name);
 };

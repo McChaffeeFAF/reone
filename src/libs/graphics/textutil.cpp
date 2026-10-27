@@ -18,6 +18,7 @@
 #include "reone/graphics/textutil.h"
 
 #include "reone/graphics/font.h"
+#include "reone/system/textencoding.h"
 
 #include <cctype>
 #include <string_view>
@@ -26,12 +27,27 @@ namespace reone {
 
 namespace graphics {
 
-static float measureCharacter(Font &font, char ch, float scale) {
-    return font.measure(std::string_view(&ch, 1), scale);
+// The text is UTF-8: a character is a whole sequence, never one of its bytes.
+static size_t characterLength(const std::string &text, size_t pos) {
+    size_t length = utf8SequenceLength(static_cast<unsigned char>(text[pos]));
+    if (pos + length > text.size()) {
+        return 1;
+    }
+    for (size_t i = 1; i < length; ++i) {
+        if ((static_cast<unsigned char>(text[pos + i]) & 0xC0) != 0x80) {
+            return 1;
+        }
+    }
+    return length;
 }
 
+static float measureCharacter(Font &font, const std::string &text, size_t pos, size_t length, float scale) {
+    return font.measure(std::string_view(text.data() + pos, length), scale);
+}
+
+// Letters of other alphabets (any byte of a multi-byte sequence) count as letters.
 static bool isAlphabetic(char ch) {
-    return std::isalpha(static_cast<unsigned char>(ch)) != 0;
+    return std::isalpha(static_cast<unsigned char>(ch)) != 0 || static_cast<unsigned char>(ch) >= 0x80;
 }
 
 std::vector<std::string> breakText(const std::string &text, Font &font, int maxWidth, float scale) {
@@ -55,7 +71,8 @@ std::vector<std::string> breakText(const std::string &text, Font &font, int maxW
 
         while (cursor < text.size() && text[cursor] != '\n') {
             char ch = text[cursor];
-            width += measureCharacter(font, ch, scale);
+            size_t length = characterLength(text, cursor);
+            width += measureCharacter(font, text, cursor, length, scale);
 
             if (ch == ' ' && cursor > lineStart) {
                 breakAt = cursor;
@@ -78,8 +95,8 @@ std::vector<std::string> breakText(const std::string &text, Font &font, int maxW
                     lineEnd = cursor;
                     nextLineStart = cursor;
                 } else {
-                    lineEnd = cursor + 1;
-                    nextLineStart = cursor + 1;
+                    lineEnd = cursor + length;
+                    nextLineStart = cursor + length;
                 }
 
                 result.emplace_back(text.substr(lineStart, lineEnd - lineStart));
@@ -87,7 +104,7 @@ std::vector<std::string> breakText(const std::string &text, Font &font, int maxW
                 wrapped = true;
                 break;
             }
-            ++cursor;
+            cursor += length;
         }
 
         if (wrapped) {

@@ -23,11 +23,21 @@ namespace reone {
 
 namespace game {
 
+<<<<<<< HEAD
 class ParalyzeEffect : public CreatureStateEffect {
+=======
+/** Paralysed: holds the paralyzed pose, cannot act or move. */
+class ParalyzeEffect : public Effect {
+>>>>>>> coop/harness
 public:
     explicit ParalyzeEffect(bool bypassPackageInspection = false);
 
+<<<<<<< HEAD
     std::shared_ptr<script::EngineType> cloneForScript() const override;
+=======
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
+>>>>>>> coop/harness
 };
 
 } // namespace game

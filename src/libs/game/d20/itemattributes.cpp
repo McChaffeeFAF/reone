@@ -23,6 +23,13 @@
 namespace reone {
 namespace game {
 
+bool ItemAttributes::ItemById::operator()(const std::shared_ptr<Item> &a, const std::shared_ptr<Item> &b) const {
+    if (a && b && a->id() != b->id()) {
+        return a->id() < b->id();
+    }
+    return std::less<const Item *>()(a.get(), b.get());
+}
+
 void ItemAttributes::addItem(std::shared_ptr<Item> item, GameServices &game) {
     std::optional<SpellType> spellType = item->activateSpell();
     if (!spellType) {
@@ -51,6 +58,25 @@ void ItemAttributes::removeItem(std::shared_ptr<Item> item) {
     _healingSpells.erase(item);
     _defensiveSpells.erase(item);
     _attackingSpells.erase(item);
+}
+
+const ItemAttributes::ItemSpells &ItemAttributes::spells(Kind kind) const {
+    switch (kind) {
+    case Kind::Healing:
+        return _healingSpells;
+    case Kind::Defensive:
+        return _defensiveSpells;
+    default:
+        return _attackingSpells;
+    }
+}
+
+ItemAttributes::ItemSpells ItemAttributes::merge(const ItemSpells &own, const ItemSpells *shared) {
+    ItemSpells result(own);
+    if (shared) {
+        result.insert(shared->begin(), shared->end());
+    }
+    return result;
 }
 
 } // namespace game

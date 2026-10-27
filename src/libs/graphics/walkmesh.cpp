@@ -18,6 +18,11 @@
 #include "reone/graphics/walkmesh.h"
 
 #include <algorithm>
+<<<<<<< HEAD
+=======
+#include <cmath>
+#include "reone/system/exception/validation.h"
+>>>>>>> coop/harness
 
 namespace reone {
 
@@ -29,6 +34,16 @@ Raycast Walkmesh::raycast(
     const glm::vec3 &dir,
     float maxDistance,
     bool ignoreBackface) const {
+
+    // A degenerate or non-finite ray hits nothing, and a NaN direction would
+    // defeat the AABB slab test so the tree culls nothing. Negated `>` so a
+    // NaN takes this branch.
+    if (!(glm::dot(dir, dir) > 0.0f) || !std::isfinite(origin.x + origin.y + origin.z)) {
+        Raycast result = {0};
+        result.distance = FLT_MAX;
+        result.fail = RAYCAST_NO_INTERSECTION;
+        return result;
+    }
 
     // For area walkmeshes, find intersection via AABB tree
     if (_rootAabb) {
@@ -157,12 +172,20 @@ bool Walkmesh::contains(const glm::vec2 &point) const {
     return _rootAabb->value.contains(point);
 }
 
+<<<<<<< HEAD
 // Horizontal distance from a point to a segment; a segment of no length is
 // its end point.
 static float distanceToSegment2D(const glm::vec2 &point, const glm::vec2 &a, const glm::vec2 &b) {
     glm::vec2 ab {b - a};
     const float length2 = glm::dot(ab, ab);
     float t = length2 > 0.0f ? glm::clamp(glm::dot(point - a, ab) / length2, 0.0f, 1.0f) : 0.0f;
+=======
+// Horizontal distance from a point to a segment.
+static float distanceToSegment2D(const glm::vec2 &point, const glm::vec2 &a, const glm::vec2 &b) {
+    glm::vec2 ab {b - a};
+    float len2 = glm::dot(ab, ab);
+    float t = len2 > 0.0f ? glm::clamp(glm::dot(point - a, ab) / len2, 0.0f, 1.0f) : 0.0f;
+>>>>>>> coop/harness
     return glm::length(point - (a + t * ab));
 }
 
@@ -171,6 +194,7 @@ static float sideOf(const glm::vec2 &u, const glm::vec2 &v, const glm::vec2 &w) 
     return (v.x - u.x) * (w.y - u.y) - (v.y - u.y) * (w.x - u.x);
 }
 
+<<<<<<< HEAD
 // Whether two segments cross, horizontally, each passing between the ends of
 // the other.
 static bool segmentsCross2D(const glm::vec2 &a, const glm::vec2 &b, const glm::vec2 &c, const glm::vec2 &d) {
@@ -203,6 +227,16 @@ bool Walkmesh::hasFaceWithin(const std::set<uint32_t> &materials,
     glm::vec2 q {to};
     for (size_t index = 0; index < faces.size(); ++index) {
         if (!hasSurfaceMaterial(materials, this->materials[index])) {
+=======
+bool Walkmesh::hasFaceWithin(const std::set<uint32_t> &materials,
+                             const glm::vec3 &point,
+                             float radius,
+                             float minZ,
+                             float maxZ) const {
+    glm::vec2 p {point};
+    for (size_t index = 0; index < faces.size(); ++index) {
+        if (materials.count(this->materials[index]) == 0) {
+>>>>>>> coop/harness
             continue;
         }
         Face face = getFace(static_cast<uint32_t>(index));
@@ -214,26 +248,41 @@ bool Walkmesh::hasFaceWithin(const std::set<uint32_t> &materials,
         glm::vec2 a {face.vertices[0]};
         glm::vec2 b {face.vertices[1]};
         glm::vec2 c {face.vertices[2]};
+<<<<<<< HEAD
         if (std::min({a.x, b.x, c.x}) > std::max(p.x, q.x) + radius || std::max({a.x, b.x, c.x}) < std::min(p.x, q.x) - radius ||
             std::min({a.y, b.y, c.y}) > std::max(p.y, q.y) + radius || std::max({a.y, b.y, c.y}) < std::min(p.y, q.y) - radius) {
             continue;
         }
         // The segment starts inside the face, or passes within radius of one
         // of its edges.
+=======
+        if (std::min({a.x, b.x, c.x}) > p.x + radius || std::max({a.x, b.x, c.x}) < p.x - radius ||
+            std::min({a.y, b.y, c.y}) > p.y + radius || std::max({a.y, b.y, c.y}) < p.y - radius) {
+            continue;
+        }
+        // Inside the face, or within radius of one of its edges.
+>>>>>>> coop/harness
         float d0 = sideOf(a, b, p);
         float d1 = sideOf(b, c, p);
         float d2 = sideOf(c, a, p);
         bool inside = (d0 >= 0.0f && d1 >= 0.0f && d2 >= 0.0f) || (d0 <= 0.0f && d1 <= 0.0f && d2 <= 0.0f);
         if (inside ||
+<<<<<<< HEAD
             distanceBetweenSegments2D(p, q, a, b) <= radius ||
             distanceBetweenSegments2D(p, q, b, c) <= radius ||
             distanceBetweenSegments2D(p, q, c, a) <= radius) {
+=======
+            distanceToSegment2D(p, a, b) <= radius ||
+            distanceToSegment2D(p, b, c) <= radius ||
+            distanceToSegment2D(p, c, a) <= radius) {
+>>>>>>> coop/harness
             return true;
         }
     }
     return false;
 }
 
+<<<<<<< HEAD
 std::optional<Walkmesh::PerimeterCrossing> Walkmesh::findPerimeterCrossing(const glm::vec2 &from, const glm::vec2 &to, float after) const {
     const glm::vec2 line {to - from};
     std::optional<PerimeterCrossing> first;
@@ -264,12 +313,17 @@ std::optional<Walkmesh::PerimeterCrossing> Walkmesh::findPerimeterCrossing(const
     return first;
 }
 
+=======
+>>>>>>> coop/harness
 void Walkmesh::verify() const {
-    assert(faces.size() == normals.size());
-    assert(faces.size() == materials.size());
+    if (faces.size() != normals.size() || faces.size() != materials.size()) {
+        throw ValidationException("Walkmesh face, normal and material counts differ");
+    }
     for (const FaceVertices &face : faces) {
         for (uint32_t index : face.indices) {
-            assert(vertices.size() > index);
+            if (index >= vertices.size()) {
+                throw ValidationException("Walkmesh face refers to a vertex that does not exist");
+            }
         }
     }
 }

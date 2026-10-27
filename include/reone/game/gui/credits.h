@@ -19,15 +19,22 @@
 
 #include "../gui.h"
 
+<<<<<<< HEAD
 namespace reone {
 
 namespace graphics {
 class Font;
 }
+=======
+#include "reone/gui/control/listbox.h"
+
+namespace reone {
+>>>>>>> coop/harness
 
 namespace game {
 
 /**
+<<<<<<< HEAD
  * The closing credits, drawn over everything else on an opaque black screen,
  * or over the world when the background is transparent. Every row of the
  * credits table but the last is shown in turn, fading in and out; the last
@@ -91,6 +98,43 @@ private:
     int lineHeight() const;
     /** The area the text is drawn in: left, top, width and height in pixels. */
     glm::ivec4 textRegion() const;
+=======
+ * The end credits (StartCreditSequence): credits.2da's texts scrolling up
+ * LB_CREDITS. The scroll advances in simulation time (advance, from the
+ * tick), so the sequence ends on the same tick at any frame rate.
+ */
+class CreditsGUI : public GameGUI {
+public:
+    // Seconds each line takes to scroll past.
+    static constexpr float kSecondsPerLine = 0.6f;
+
+    CreditsGUI(Game &game, ServicesView &services) :
+        GameGUI(game, services) {
+        _resRef = guiResRef("credits");
+    }
+
+    bool handle(const input::Event &event) override;
+
+    void start(bool transparentBackground);
+    /** One tick of scrolling; false once the last line has gone. */
+    bool advance(float dt);
+    void finish() { _running = false; }
+
+    bool isRunning() const { return _running; }
+    bool transparentBackground() const { return _transparent; }
+    int lineCount() const { return _lineCount; }
+    int offset() const { return _offset; }
+
+private:
+    std::shared_ptr<gui::ListBox> _list;
+    bool _running {false};
+    bool _transparent {false};
+    float _elapsed {0.0f};
+    int _lineCount {0};
+    int _offset {0};
+
+    void onGUILoaded() override;
+>>>>>>> coop/harness
 };
 
 } // namespace game

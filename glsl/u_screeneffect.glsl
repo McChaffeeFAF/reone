@@ -16,6 +16,7 @@ layout(std140) uniform ScreenEffect {
     float uSSRPixelStride;
     float uSSRMaxSteps;
     float uSharpenAmount;
+<<<<<<< HEAD
     float uSpeedBlurRatio;
     float uVideoModulationR;
     float uVideoModulationG;
@@ -23,4 +24,22 @@ layout(std140) uniform ScreenEffect {
     float uVideoSaturation;
     float uVideoSaturationEnabled;
     float uVideoScanNoiseEnabled;
+=======
+    float uBloomLevels;
+    vec4 uBloomParams;
+    vec4 uTAAParams;
+    vec4 uAOParams;
+    mat4 uReprojection;
+    vec4 uToneParams;
+    vec4 uExposureParams;
+    vec4 uExposureRange;
+    vec4 uGIParams;
+    vec4 uSSRParams;
+    mat4 uSSRViewInv;
+    vec4 uDOFParams;
+    vec4 uMotionParams;
+    vec4 uLensFlags;
+    vec4 uLensParams;
+    vec4 uFrameEffectParams;
+>>>>>>> coop/harness
 };

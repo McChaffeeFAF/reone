@@ -17,6 +17,9 @@
 
 #include "reone/game/gui/loadscreen.h"
 
+#include "reone/resource/di/services.h"
+#include "reone/resource/provider/textures.h"
+
 #include "reone/game/game.h"
 #include "reone/game/twodautil.h"
 #include "reone/resource/2da.h"
@@ -34,22 +37,34 @@ namespace game {
 
 void LoadingScreen::preload(IGUI &gui) {
     GameGUI::preload(gui);
-    if (_game.isTSL()) {
+    if (isTSL()) {
         gui.setResolution(800, 600);
+        // The panel's fill is the load image, a 4:3 picture: it stays in
+        // its authored aspect, centred on black.
+        gui.setScaling(IGUI::ScalingMode::Scaled);
     }
 }
 
 void LoadingScreen::onGUILoaded() {
-    if (!_game.isTSL()) {
-        loadBackground(BackgroundType::Load);
-    }
+    // K1: its load backdrop. K2: black beside the 4:3 load image, which the
+    // previous frame showed through on a wide screen.
+    loadBackground(BackgroundType::Load);
 
     bindControls();
+
+    // The loading screen shows the game being loaded: a K1 session keeps
+    // K1's title logo in K2's frame.
+    if (isK2LayoutInK1()) {
+        if (auto logo = _gui->findControl("LBL_LOGO")) {
+            logo->setBorderFill(_services.resource.textures.get("logo_sw_02", TextureUsage::GUI));
+        }
+    }
 
     _controls.LBL_HINT->setTextMessage("");
     _loadScreens = getRequiredTwoDA(_services.resource.twoDas, "loadscreens");
 }
 
+<<<<<<< HEAD
 void LoadingScreen::setModuleImage(const std::string &moduleName) {
     static constexpr char kImageColumn[] = "bmpresref";
     static constexpr char kDefaultRow[] = "default";
@@ -65,6 +80,16 @@ void LoadingScreen::setModuleImage(const std::string &moduleName) {
         image = _loadScreens->getString(_loadScreens->indexByLabel(kDefaultRow), kImageColumn);
     }
     _gui->rootControl().setBorderFill(image);
+=======
+void LoadingScreen::setImage(const std::string &resRef) {
+    // The load image is the module's own art: K1 content in a K1 session,
+    // whatever layout frames it.
+    _gui->rootControl().setBorderFill(_services.resource.textures.get(resRef, TextureUsage::GUI));
+}
+
+void LoadingScreen::setHint(const std::string &text) {
+    _controls.LBL_HINT->setTextMessage(text);
+>>>>>>> coop/harness
 }
 
 void LoadingScreen::setProgress(int progress) {

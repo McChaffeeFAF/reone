@@ -41,6 +41,20 @@ void BwmReader::load() {
     }
     _walkmesh->position = readVector();
 
+    // The header, use points included, is kept even for a walkmesh without
+    // faces (upstream #356).
+    _walkmesh = std::make_shared<Walkmesh>();
+    _walkmesh->_area = _type == WalkmeshType::WOK;
+    _walkmesh->relativeUsePositions = {glm::make_vec3(relUsePosition1.data()), glm::make_vec3(relUsePosition2.data())};
+    _walkmesh->absoluteUsePositions = {glm::make_vec3(absUsePosition1.data()), glm::make_vec3(absUsePosition2.data())};
+    _walkmesh->position = _position;
+    for (const auto *use : {&relUsePosition1, &relUsePosition2}) {
+        glm::vec3 point(glm::make_vec3(use->data()));
+        if (point != glm::vec3(0.0f)) {
+            _walkmesh->usePositions.push_back(point);
+        }
+    }
+
     _numVertices = _bwm.readUint32();
     if (_numVertices == 0) {
         return;
@@ -72,9 +86,7 @@ void BwmReader::load() {
     loadMaterials();
     loadNormals();
 
-#ifndef _NDEBUG
     _walkmesh->verify();
-#endif
 
     if (_type == WalkmeshType::WOK) {
         loadAABB();
@@ -90,7 +102,9 @@ glm::vec3 BwmReader::readVector() {
 void BwmReader::loadVertices() {
     _bwm.seek(_offVertices);
     auto &array = _walkmesh->vertices;
+    _bwm.checkCount(_numVertices);
     array.reserve(_numVertices);
+<<<<<<< HEAD
     // A door or placeable walkmesh places its vertices by its position
     // offset; an area walkmesh's vertices are already where they lie.
     const glm::vec3 offset = _type == WalkmeshType::PWK_DWK ? _walkmesh->position : glm::vec3(0.0f);
@@ -99,12 +113,25 @@ void BwmReader::loadVertices() {
         float y = _bwm.readFloat();
         float z = _bwm.readFloat();
         array.emplace_back(glm::vec3(x, y, z) + offset);
+=======
+    // A door or placeable walkmesh places its vertices by its position offset
+    // (upstream #356): K1's open-door walkmeshes are authored at the hinge
+    // origin and offset to the jamb (dor_lhr011: -2.79 m). An area
+    // walkmesh's vertices are already where they lie.
+    const glm::vec3 offset = _type == WalkmeshType::PWK_DWK ? _position : glm::vec3(0.0f);
+    for (uint32_t i = 0; i < _numVertices; ++i) {
+        float x = _bwm.readFloat() + offset.x;
+        float y = _bwm.readFloat() + offset.y;
+        float z = _bwm.readFloat() + offset.z;
+        array.emplace_back(x, y, z);
+>>>>>>> coop/harness
     }
 }
 
 void BwmReader::loadFaces() {
     _bwm.seek(_offFaces);
     auto &array = _walkmesh->faces;
+    _bwm.checkCount(_numFaces);
     array.reserve(_numFaces);
     for (uint32_t i = 0; i < _numFaces; ++i) {
         uint32_t v0 = _bwm.readUint32();
@@ -118,6 +145,7 @@ void BwmReader::loadFaces() {
 void BwmReader::loadMaterials() {
     _bwm.seek(_offMaterials);
     auto &array = _walkmesh->materials;
+    _bwm.checkCount(_numFaces);
     array.reserve(_numFaces);
     for (uint32_t i = 0; i < _numFaces; ++i) {
         array.emplace_back(_bwm.readUint32());
@@ -127,6 +155,7 @@ void BwmReader::loadMaterials() {
 void BwmReader::loadNormals() {
     _bwm.seek(_offNormals);
     auto &array = _walkmesh->normals;
+    _bwm.checkCount(_numFaces);
     array.reserve(_numFaces);
     for (uint32_t i = 0; i < _numFaces; ++i) {
         float x = _bwm.readFloat();
@@ -139,6 +168,7 @@ void BwmReader::loadNormals() {
 void BwmReader::loadAABB() {
     _bwm.seek(_offAabb);
 
+    _bwm.checkCount(_numAabb);
     std::vector<std::shared_ptr<Walkmesh::AABB>> aabbs;
     aabbs.resize(_numAabb);
 
@@ -155,22 +185,55 @@ void BwmReader::loadAABB() {
 
         aabbs[i] = std::make_shared<Walkmesh::AABB>();
         aabbs[i]->value = AABB(glm::make_vec3(&bounds[0]), glm::make_vec3(&bounds[3]));
+        if (faceIdx < -1 || (faceIdx >= 0 && static_cast<uint32_t>(faceIdx) >= _numFaces)) {
+            throw ValidationException("BWM AABB face index out of range");
+        }
         aabbs[i]->faceIdx = faceIdx;
 
         aabbChildren[i] = std::make_pair(childIdx1, childIdx2);
     }
 
+    // The nodes must form a tree below the first one. Linking a cycle, or a node
+    // reachable twice, would leak (shared_ptr cycle) and send every later walk
+    // of the tree into an endless loop, so check the indices before linking.
+    std::vector<bool> reached(_numAabb, false);
+    if (!aabbs.empty()) {
+        std::vector<uint32_t> pending {0};
+        reached[0] = true;
+        while (!pending.empty()) {
+            uint32_t i = pending.back();
+            pending.pop_back();
+            if (aabbs[i]->faceIdx != -1) {
+                continue;
+            }
+            for (uint32_t child : {aabbChildren[i].first, aabbChildren[i].second}) {
+                if (child >= _numAabb || reached[child]) {
+                    throw ValidationException("BWM AABB nodes do not form a tree");
+                }
+                reached[child] = true;
+                pending.push_back(child);
+            }
+        }
+    }
+
     for (uint32_t i = 0; i < _numAabb; ++i) {
-        if (aabbs[i]->faceIdx != -1) {
+        // Nodes outside the tree stay unlinked: among themselves they could form
+        // a cycle the walk above never saw.
+        if (!reached[i] || aabbs[i]->faceIdx != -1) {
             continue;
         }
         uint32_t childIdx1 = aabbChildren[i].first;
         uint32_t childIdx2 = aabbChildren[i].second;
+        if (childIdx1 >= _numAabb || childIdx2 >= _numAabb) {
+            throw ValidationException("BWM AABB child index out of range");
+        }
         aabbs[i]->left = aabbs[childIdx1];
         aabbs[i]->right = aabbs[childIdx2];
     }
 
-    _walkmesh->_rootAabb = aabbs[0];
+    if (!aabbs.empty()) {
+        _walkmesh->_rootAabb = aabbs[0];
+    }
 }
 
 void BwmReader::loadPerimeter() {

@@ -36,8 +36,9 @@ struct InGameMenuFooter {
     bool subjectPresent {false};
     bool subjectDebilitated {false};
     std::string name;
-    std::array<std::string, 2> classes;
-    std::array<std::string, 2> levels;
+    /** Positions 1-3: base class, second class, and a K2 prestige class. */
+    std::array<std::string, 3> classes;
+    std::array<std::string, 3> levels;
     int vitalityPercent {0};
 };
 
@@ -115,6 +116,13 @@ private:
         std::shared_ptr<gui::Label> LBL_TOP_CLASS1LEVEL;
         std::shared_ptr<gui::Label> LBL_TOP_CLASS2;
         std::shared_ptr<gui::Label> LBL_TOP_CLASS2LEVEL;
+        /**
+         * Retail's top.gui has no third class line: K2 prestige classes
+         * (the K2 systems merge's third class slot) get one cloned from
+         * LBL_TOP_CLASS2 / LBL_TOP_CLASS2LEVEL (eval/local_data/briefs/third_class_line.md).
+         */
+        std::shared_ptr<gui::Label> LBL_TOP_CLASS3;
+        std::shared_ptr<gui::Label> LBL_TOP_CLASS3LEVEL;
         std::shared_ptr<gui::ProgressBar> PB_FORCE1;
         std::shared_ptr<gui::ProgressBar> PB_VIT1;
     };

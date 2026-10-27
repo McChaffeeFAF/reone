@@ -16,6 +16,16 @@
  */
 
 #include "reone/game/game.h"
+<<<<<<< HEAD
+=======
+
+#include "reone/game/autolevel.h"
+#include "reone/input/focus.h"
+
+#include "reone/game/coopsession.h"
+#include "reone/game/savedgame.h"
+#include "reone/game/savedruntime.h"
+>>>>>>> coop/harness
 
 #include <algorithm>
 #include <array>
@@ -26,9 +36,16 @@
 #include <numeric>
 #include <optional>
 
+<<<<<<< HEAD
 #include <boost/algorithm/string/case_conv.hpp>
 #include <boost/algorithm/string/predicate.hpp>
 #include <imgui.h>
+=======
+#include "reone/game/minigame.h"
+#include "reone/game/object/minigameobject.h"
+#include "reone/graphics/mesh.h"
+#include "reone/graphics/modelnode.h"
+>>>>>>> coop/harness
 
 #include "reone/audio/context.h"
 #include "reone/audio/di/services.h"
@@ -61,12 +78,20 @@
 #include "reone/game/projectiles.h"
 #include "reone/game/reputes.h"
 #include "reone/game/room.h"
+<<<<<<< HEAD
 #include "reone/game/savedruntime.h"
+=======
+#include "reone/game/gameclock.h"
+>>>>>>> coop/harness
 #include "reone/game/savewidesnapshot.h"
 #include "reone/game/script/routines.h"
+#include "reone/game/d20/class.h"
+#include "reone/game/d20/prestige.h"
+#include "reone/resource/k2merge.h"
 #include "reone/game/surfaces.h"
 #include "reone/game/twodautil.h"
 #include "reone/graphics/context.h"
+#include "reone/graphics/grading.h"
 #include "reone/graphics/di/services.h"
 #include "reone/graphics/font.h"
 #include "reone/graphics/format/tgawriter.h"
@@ -80,6 +105,7 @@
 #include "reone/gui/gui.h"
 #include "reone/movie/format/bikreader.h"
 #include "reone/resource/2da.h"
+#include "reone/game/object/camera.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/director.h"
 #include "reone/resource/exception/notfound.h"
@@ -110,8 +136,10 @@
 #include "reone/scene/di/services.h"
 #include "reone/scene/drawdebug.h"
 #include "reone/scene/graphs.h"
+#include "reone/scene/interp.h"
 #include "reone/scene/render/pipeline.h"
 #include "reone/script/di/services.h"
+#include "reone/system/frameperf.h"
 #include "reone/system/binarywriter.h"
 #include "reone/system/clock.h"
 #include "reone/system/di/services.h"
@@ -335,6 +363,12 @@ static const char *screenName(Game::Screen screen) {
         return "PazaakSetup";
     case Game::Screen::PazaakBoard:
         return "PazaakBoard";
+    case Game::Screen::Store:
+        return "Store";
+    case Game::Screen::Upgrade:
+        return "Upgrade";
+    case Game::Screen::Credits:
+        return "Credits";
     default:
         return "Unknown";
     }
@@ -595,6 +629,7 @@ static int getDebugFaction(const std::shared_ptr<Object> &object) {
 }
 
 void Game::init() {
+<<<<<<< HEAD
     _options.game.autoPause = AutoPauseOptions::load(_options.game.configurationPath, isTSL());
     _options.game.feedback = FeedbackOptions::load(_options.game.configurationPath);
     _options.game.clientDifficulty = loadDifficultyLevel(_options.game.configurationPath, _options.game.clientDifficulty);
@@ -604,12 +639,17 @@ void Game::init() {
         throw ValidationException("Invalid difficulty level in configuration: " + std::to_string(_options.game.clientDifficulty));
     }
     _options.game.mouse = MouseOptions::load(_options.game.configurationPath);
+=======
+    _simClock.setTickRate(_options.game.tickRate);
+    _tickGate = _options.game.tickGate;
+>>>>>>> coop/harness
     initConsole();
     initTables();
     resetGalaxyMap();
     initLocalServices();
     setSceneSurfaces();
     setCursorType(CursorType::Default);
+    loadUserSettings();
 
     _moduleNames = _services.resource.director.moduleNames();
     _saveNames = _services.resource.director.saveNames();
@@ -743,9 +783,11 @@ void Game::initConsole() {
     registerConsoleCommand("showpopup", "show the confirmation popup with an optional icon", &Game::consoleShowPopup);
     registerConsoleCommand("showgallerymode", "open a deterministic gameplay-mode gallery fixture", &Game::consoleShowGalleryMode);
     registerConsoleCommand("graphics", "toggle 3D scene rendering: graphics on|off", &Game::consoleGraphics);
-    registerConsoleCommand("seed", "reseed the shared random generator: seed <number>", &Game::consoleSeed);
+    registerConsoleCommand("seed", "reseed the gameplay random stream: seed <number>", &Game::consoleSeed);
+    registerConsoleCommand("cosmeticseed", "reseed the cosmetic (visual/audio) random stream: cosmeticseed <number>", &Game::consoleCosmeticSeed);
     registerConsoleCommand("showhud", "open the third-person gameplay HUD for a scripted capture", &Game::consoleShowHUD);
     registerConsoleCommand("showtransition", "show an area-transition banner for a scripted capture", &Game::consoleShowTransition);
+    registerConsoleCommand("showloadscreen", "hold the loading screen for a scripted capture: showloadscreen [image]", &Game::consoleShowLoadScreen);
     registerConsoleCommand("opencontainer", "open the container screen on the party leader for a scripted capture", &Game::consoleOpenContainer);
     registerConsoleCommand("selectdialogoption", "select a dialog option without activating it for a scripted capture", &Game::consoleSelectDialogOption);
     registerConsoleCommand("kill", "kill selected object", &Game::consoleKill);
@@ -769,6 +811,104 @@ void Game::initConsole() {
     registerConsoleCommand("autoskipentries", "add a sequence of entries to skip", &Game::consoleAutoSkipEntries);
     registerConsoleCommand("autoskipreplies", "add a sequence of replies to pick", &Game::consoleAutoSkipReplies);
     registerConsoleCommand("startconversation", "start a conversation with the selected object or a DLG resref", &Game::consoleStartConversation);
+    // Presentation probe: the recorded sound cues, one JSON line. Kept out of
+    // dumpstate, whose body must match across runs; cue choice is cosmetic.
+    registerCutsceneAuditCommand();
+    _console.registerCommand("soundcues", "print the recorded sound cues as JSON", [this](const ConsoleArgs &args) {
+        std::string out("[");
+        for (const auto &cue : _soundCues) {
+            if (out.size() > 1) {
+                out += ",";
+            }
+            out += str(boost::format("{\"tick\":%u,\"category\":\"%s\",\"resref\":\"%s\"}") % cue.tick % cue.category % cue.resRef);
+        }
+        out += "]";
+        _console.printLine(out);
+    });
+    // Presentation probe: EnableVideoEffect/DisableVideoEffect from the console.
+    _console.registerCommand("videoeffect", "videoeffect <row>|-1: show a videoeffects.2da row, or clear it", [this](const ConsoleArgs &args) {
+        auto row = args.get<int>(1);
+        if (!row || *row < 0) {
+            disableVideoEffect();
+        } else {
+            enableVideoEffect(*row);
+        }
+    });
+    // Presentation probe for upstream #356's scene support: frame effects and
+    // per-model looks. None of it reaches the simulation.
+    _console.registerCommand("sceneeffect",
+                             "sceneeffect speedblur <0|1> [ratio] | forcesight <0|1> | fade <id> <alpha> | hilite <id> <r g b>|off | "
+                             "sightstyle <id> grey|translucent|glow [r g b a] | lookat <id> <bone> <x y z>|off",
+                             [this](const ConsoleArgs &args) {
+        auto text = [&args](size_t index, const char *def) { auto arg = args[index]; return arg ? std::string(*arg) : std::string(def); };
+        auto what = text(1, "");
+        auto &graph = _services.scene.graphs.get(kSceneMain);
+        auto modelArg = [&](int index) -> scene::ModelSceneNode * {
+            auto id = args.get<int>(index);
+            auto object = id ? getObjectById(static_cast<uint32_t>(*id)) : nullptr;
+            auto node = object ? object->sceneNode() : nullptr;
+            if (!node || node->type() != scene::SceneNodeType::Model) {
+                throw std::runtime_error("no model for that object id");
+            }
+            return static_cast<scene::ModelSceneNode *>(node.get());
+        };
+        auto number = [&](int index, float def) { return args.get<float>(index).value_or(def); };
+        if (what == "speedblur") {
+            graph.setSpeedBlur(args.get<int>(2).value_or(0) != 0);
+            graph.setSpeedBlurRatio(number(3, 0.75f));
+        } else if (what == "forcesight") {
+            if (args.get<int>(2).value_or(0) != 0) {
+                scene::VideoEffect effect;
+                effect.forceSight = true;
+                graph.setVideoEffect(effect);
+            } else {
+                graph.setVideoEffect(std::nullopt);
+            }
+        } else if (what == "fade") {
+            modelArg(2)->setFadeAlpha(number(3, 1.0f));
+        } else if (what == "hilite") {
+            auto model = modelArg(2);
+            if (text(3, "off") == "off") {
+                model->setHiliteColor(std::nullopt);
+            } else {
+                model->setHiliteColor(glm::vec3(number(3, 0.0f), number(4, 0.0f), number(5, 0.0f)));
+            }
+        } else if (what == "sightstyle") {
+            auto model = modelArg(2);
+            auto style = text(3, "grey");
+            if (style == "glow") {
+                model->setForceSightStyle(scene::ModelSceneNode::ForceSightStyle::Glow,
+                                          glm::vec4(number(4, 1.0f), number(5, 0.2f), number(6, 0.2f), number(7, 0.6f)));
+            } else if (style == "translucent") {
+                model->setForceSightStyle(scene::ModelSceneNode::ForceSightStyle::Translucent);
+            } else {
+                model->setForceSightStyle(scene::ModelSceneNode::ForceSightStyle::Grey);
+            }
+        } else if (what == "lookat") {
+            auto model = modelArg(2);
+            // A K1 creature's head is a model of its own, at the head hook.
+            if (!model->getNodeByName(text(3, "")) && text(3, "off") != "off") {
+                if (auto head = model->getAttachment("headhook"); head && head->type() == scene::SceneNodeType::Model) {
+                    model = static_cast<scene::ModelSceneNode *>(head);
+                }
+            }
+            auto bone = text(3, "off");
+            if (bone == "off") {
+                model->endLookAt();
+                if (auto head = model->getAttachment("headhook"); head && head->type() == scene::SceneNodeType::Model) {
+                    static_cast<scene::ModelSceneNode *>(head)->endLookAt();
+                }
+            } else {
+                if (!model->isLookingAt() && !model->beginLookAt(bone, 60.0f, 30.0f)) {
+                    throw std::runtime_error("no such bone");
+                }
+                model->setLookAtPoint(glm::vec3(number(4, 0.0f), number(5, 0.0f), number(6, 0.0f)));
+            }
+        } else {
+            throw std::runtime_error("Usage: sceneeffect speedblur|forcesight|fade|hilite|sightstyle|lookat ...");
+        }
+        _console.printLine("sceneeffect " + what);
+    });
     registerConsoleCommand("cutsceneattack", "attack an object by id with a pre-determined animation and result", &Game::consoleCutsceneAttack);
     registerConsoleCommand("setability", "set ability value (strength, dexterity, etc.)", &Game::consoleSetAbility);
     registerConsoleCommand("setskill", "set skill value (computer use, repair, etc.)", &Game::consoleSetSkill);
@@ -784,18 +924,73 @@ void Game::initConsole() {
     registerConsoleCommand("savegame", "save to a semantic slot", &Game::consoleSaveGame);
     registerConsoleCommand("startpazaak", "start a development Pazaak match", &Game::consoleStartPazaak);
     registerConsoleCommand("showpath", "show debug overlay for pathfinding", &Game::consoleShowPath);
+    registerConsoleCommand("dumpstate", "print the game state as one line of JSON: dumpstate [radius]", &Game::consoleDumpState);
+    registerConsoleCommand("dumpobject", "print one object as one line of JSON: dumpobject <id|tag>", &Game::consoleDumpObject);
+    registerConsoleCommand("newgame", "start a quick new game: newgame [class slot 0-5] [name]", &Game::consoleNewGame);
+    registerConsoleCommand("moveto", "walk a creature to a point through the pathfinder: moveto x y [z] [run=1] [@id|tag]", &Game::consoleMoveTo);
+    registerConsoleCommand("movetoobject", "walk a creature to an object through the pathfinder: movetoobject id|tag [run=1] [distance] [@id|tag]", &Game::consoleMoveToObject);
+    registerConsoleCommand("click", "click an object as the player does, select then act: click id|tag [now|attack]", &Game::consoleClick);
+    registerConsoleCommand("targetmenu", "list the target menu the leader gets on an object, or pick an entry as the menu does: targetmenu id|tag [pick=N]", &Game::consoleTargetMenu);
+    registerConsoleCommand("instantdoors", "harness only: a transition door click leaves at once, with no walk to the door: instantdoors [1|0]", &Game::consoleInstantDoors);
+    registerConsoleCommand("clearactions", "clear a creature's action queue: clearactions [@id|tag]", &Game::consoleClearActions);
+    registerConsoleCommand("cancelcombat", "Cancel Combat as the HUD button does: cancelcombat [@id|tag]", &Game::consoleCancelCombat);
+    registerConsoleCommand("stealth", "enter or leave Stealth Mode as the Stealth key does (solo mode is turned on as if the player said yes): stealth [1|0] [@id|tag]", &Game::consoleStealth);
+    registerConsoleCommand("autocombat", "toggle or set a character's auto-combat: autocombat [1|0] [@id|tag]", &Game::consoleAutoCombat);
+    registerConsoleCommand("waitidle", "hold command execution until a creature's action queue is empty; prints nothing: waitidle [@id|tag] [maxframes=600]", &Game::consoleWaitIdle);
+    registerConsoleCommand("idlestatus", "print whether a creature's action queue is empty: idlestatus [@id|tag]", &Game::consoleIdleStatus);
+    registerConsoleCommand("closescreen", "close a container or in-game menu as its Close button does", &Game::consoleCloseScreen);
+    registerConsoleCommand("pickreply", "pick the conversation reply at a list row, as clicking it does: pickreply <row>", &Game::consolePickReply);
+    registerConsoleCommand("takeall", "take every item from the open container, as its OK button does", &Game::consoleTakeAll);
+    registerConsoleCommand("containergive", "move one item (or one of a stack) from the leader into a placeable container, as the container Give does: containergive <item resref> <container tag>", &Game::consoleContainerGive);
+    registerConsoleCommand("equipauto", "equip inventory items into empty slots: equipauto [@id|tag]", &Game::consoleEquipAuto);
+    registerConsoleCommand("equipslot", "equip an inventory item into a named or numbered slot, as the equipment screen does: equipslot <item tag|template> <slot|rightweapon2|leftweapon2|...> [@id|tag]", &Game::consoleEquipSlot);
+    registerConsoleCommand("swapweapons", "switch weapon sets as the HUD's swap button does: swapweapons [@id|tag]", &Game::consoleSwapWeapons);
+    registerConsoleCommand("partyselect", "add NPCs on the party selection screen and press Done: partyselect available|<npc>...", &Game::consolePartySelect);
+    registerConsoleCommand("switchleader", "switch the party leader as Tab does, until <tag> leads: switchleader [tag]", &Game::consoleSwitchLeader);
+    registerConsoleCommand("useskill", "use a skill on a target as the target menu does: useskill <security|demolitions|computeruse|repair|treatinjury|...> <id|tag> [@actor]", &Game::consoleUseSkill);
+    registerConsoleCommand("vfx", "present a visual effect row fire-and-forget, as a hit does: vfx <visualeffects row> <id|tag>; with a source, a beam from it: vfx <row> <target> <source> [seconds]", &Game::consoleVfx);
+    registerConsoleCommand("giveloot", "create a droppable item on an object as CreateItemOnObject does: giveloot <id|tag> <item template> [stack]", &Game::consoleGiveLoot);
+    registerConsoleCommand("tickgate", "close (1) or open (0) the tick gate; closed, the simulation runs only granted ticks: tickgate [1|0]", &Game::consoleTickGate);
+    registerConsoleCommand("step", "run exactly n simulation ticks, holding command execution until they have run: step <ticks>", &Game::consoleStep);
+    registerConsoleCommand("untiltick", "hold command execution until the simulation reaches a tick: untiltick <tick>", &Game::consoleUntilTick);
+    registerConsoleCommand("stepidle", "run ticks until a creature's action queue is empty: stepidle [@id|tag] [maxticks=300]", &Game::consoleStepIdle);
+    registerConsoleCommand("spawnfollowers", "spawn friendly co-op party characters that follow the leader: spawnfollowers <template> <count>", &Game::consoleSpawnFollowers);
+    registerConsoleCommand("setvitals", "set a creature's current hit points and force points: setvitals [hp=<n>] [fp=<n>] [@id|tag]", &Game::consoleSetVitals);
+    registerConsoleCommand("setalign", "set a creature's good/evil value (0 dark to 100 light) directly: setalign <0-100> [@id|tag]", &Game::consoleSetAlign);
+    registerConsoleCommand("interp", "render interpolation between ticks: interp [status|0|1|headless 0|1|trace <frames> [@id|tag]|dump]", &Game::consoleInterp);
+    registerConsoleCommand("tickstatus", "print the simulation tick, tick gate and gameplay random stream state", &Game::consoleTickStatus);
+    registerConsoleCommand("usedefitem", "use a defensive item (stim, energy shield) as the action bar does: usedefitem <item tag>", &Game::consoleUseDefensiveItem);
+    registerConsoleCommand("usehealitem", "use a healing item as the action bar does: usehealitem [n|item tag]", &Game::consoleUseHealItem);
+    registerConsoleCommand("useattackitem", "use an attacking item (grenade) on a target as the target menu does: useattackitem <item tag> <target id|tag>", &Game::consoleUseAttackItem);
+    registerConsoleCommand("k2merge", "K2 systems merge report, one JSON line per merged table: k2merge [table] | addclass <class id> [@member] | prestige [@member] | craft [status|list|create <template>|breakdown <item>|materials <c> <ch>] [@crafter]", &Game::consoleK2Merge);
+    registerConsoleCommand("form", "K2 Force forms: form [list|set <spell id>|clear|grant <spell id>] [@member]", &Game::consoleForm);
+    registerConsoleCommand("levelup", "take a pending level through the level-up screen, each step's Recommended pick then Accept: levelup [recommended=1] [@member]", &Game::consoleLevelUp);
+    registerConsoleCommand("store", "trade through the store screen: store [status|open <tag>|list [buy|sell]|buy <item> [n]|sell <item> [n]|close]", &Game::consoleStore);
+    registerConsoleCommand("upgrade", "install or remove an item upgrade through the upgrade bench, then Assemble: upgrade [list|open [item]|<item> <upgrade>|remove <item> <upgrade>]", &Game::consoleUpgrade);
+    registerConsoleCommand("credits", "the end credits: credits [status|start|skip]", &Game::consoleCredits);
+    registerConsoleCommand("guiclick", "click a control of the current screen, or of the confirmation pop-up when one is up, as the mouse does: guiclick <tag> [clicks=1|2]", &Game::consoleGuiClick);
+    registerConsoleCommand("guidump", "print named controls of the current screen: guidump <tag>...", &Game::consoleGuiDump);
+    registerConsoleCommand("guishow", "show or hide a control of the current screen: guishow <tag> 0|1", &Game::consoleGuiShow);
+    registerConsoleCommand("key", "press a key as the keyboard does (keymap applies): key <name> [down|up]", &Game::consoleKey);
+    registerConsoleCommand("pointer", "move the mouse pointer as the mouse does: pointer <x> <y> [middle]", &Game::consolePointer);
+    registerConsoleCommand("options", "open an options page over the in-game Options, as its button does: options [status|open <panel>|back]", &Game::consoleOptions);
+
+    registerConsoleCommand("setglobal", "set a global as a script does: setglobal number|boolean <name> <value>", &Game::consoleSetGlobal);
+    registerConsoleCommand("mgstate", "print the running minigame as one line of JSON", &Game::consoleMiniGameState);
+    registerConsoleCommand("mginput", "set the minigame input seam: mginput [steer=-1..1] [fire=0|1] [pitch=-1..1] [yaw=-1..1] [dpitch=deg] [dyaw=deg]", &Game::consoleMiniGameInputCommand);
+    registerConsoleCommand("swoopauto", "swoop autopilot: hold fire and steer for the pads: swoopauto [1|0]", &Game::consoleSwoopAuto);
+    registerConsoleCommand("turretauto", "turret autopilot: aim at the nearest fighter and fire: turretauto [1|0]", &Game::consoleTurretAuto);
+    registerConsoleCommand("pazaakstate", "print the Pazaak session as one line of JSON", &Game::consolePazaakState);
+    registerConsoleCommand("pazaakwager", "set and confirm the Pazaak wager: pazaakwager <credits>|confirm", &Game::consolePazaakWager);
+    registerConsoleCommand("pazaakdeck", "fill the side deck and confirm it: pazaakdeck [auto|confirm]", &Game::consolePazaakDeck);
+    registerConsoleCommand("pazaakplay", "play a hand card: pazaakplay <hand index> [plus|minus]", &Game::consolePazaakPlay);
+    registerConsoleCommand("pazaakend", "end the player's Pazaak turn", &Game::consolePazaakEnd);
+    registerConsoleCommand("pazaakstand", "stand in the current Pazaak set", &Game::consolePazaakStand);
+    registerConsoleCommand("pazaakforfeit", "forfeit the Pazaak match", &Game::consolePazaakForfeit);
+    initCoopConsole();
 
     if (_options.game.developer) {
         registerConsoleCommand("minigameinfo", "print minigame metadata for current area", &Game::consoleMiniGameInfo);
-        registerConsoleCommand("startswoop", "enter the developer swoop race mode for the current area", &Game::consoleStartSwoop);
-        registerConsoleCommand("stopswoop", "exit the developer swoop race mode", &Game::consoleStopSwoop);
-        registerConsoleCommand("swoopstate", "print the current swoop race progress/lateral state", &Game::consoleSwoopState);
-        registerConsoleCommand("startswooprace", "enter a swoop module from the current one and auto-start the race", &Game::consoleStartSwoopRace);
-        registerConsoleCommand("finishswoop", "finish the lifecycle swoop race (forced success) and return to origin", &Game::consoleFinishSwoop);
-        registerConsoleCommand("startturret", "enter the turret minigame for the current area", &Game::consoleStartTurret);
-        registerConsoleCommand("startturretgame", "enter a turret module from the current one and auto-start the minigame", &Game::consoleStartTurretGame);
-        registerConsoleCommand("stopturret", "exit the turret minigame", &Game::consoleStopTurret);
-        registerConsoleCommand("turretstate", "print the current turret aim/health/enemy state", &Game::consoleTurretState);
         registerConsoleCommand("showimgui", "open imgui demo", &Game::consoleShowImGui);
     }
 }
@@ -810,6 +1005,7 @@ void Game::initLocalServices() {
     _routines = std::move(routines);
 
     _scriptRunner = std::make_unique<ScriptRunner>(*_routines, _services.resource.scripts);
+    initK2Routines();
 
     if (!_saveSeams.captureScreenshot) {
         _saveSeams.captureScreenshot = [this]() {
@@ -818,6 +1014,45 @@ void Game::initLocalServices() {
     }
 
     _map = std::make_unique<Map>(*this, _services);
+}
+
+/**
+ * K2 programs that the K2 systems merge runs (appended power rows, forms)
+ * call routines by K2's numbering; they get K2's routine table. K2's ids for
+ * rows of visualeffects.2da (row labels) and effecticon.2da (row indices) are
+ * mapped to the merged table's on the way in (eval/spec/k2_merge.md).
+ */
+void Game::initK2Routines() {
+    auto *merge = _services.resource.k2Merge;
+    if (!merge) {
+        return;
+    }
+    auto routines = std::make_unique<Routines>(GameID::TSL, this, &_services);
+    routines->init();
+    routines->setArgumentRemap([merge](int routine, std::vector<script::Variable> &args) {
+        auto remapInt = [&](size_t index, const char *table) {
+            if (index < args.size() && args[index].type == script::VariableType::Int) {
+                int mapped = merge->mapK2Id(table, args[index].intValue);
+                if (mapped >= 0) {
+                    args[index].intValue = mapped;
+                }
+            }
+        };
+        switch (routine) {
+        case 180: // EffectVisualEffect
+        case 207: // EffectBeam
+        case 677: // PlayVisualAreaEffect
+            remapInt(0, "visualeffects");
+            break;
+        case 552: // SetEffectIcon
+            remapInt(1, "effecticon");
+            break;
+        default:
+            break;
+        }
+    });
+    _k2Routines = std::move(routines);
+    _scriptRunner->setK2Routines(_k2Routines.get());
 }
 
 void Game::setSceneSurfaces() {
@@ -832,6 +1067,7 @@ void Game::setSceneSurfaces() {
     }
 }
 
+<<<<<<< HEAD
 bool Game::handle(const input::Event &event) {
     // Either Shift is the alternate actions key: pressing one holds it and
     // releasing one lets it go. KotOR does not take it while the container
@@ -859,9 +1095,145 @@ bool Game::handle(const input::Event &event) {
             _pointer->setPressed(event.type == input::EventType::MouseButtonDown);
         }
         _confirmPopup->handle(event);
+=======
+PadMode Game::padMode() const {
+    if (_confirmPopup && _confirmPopup->isVisible()) {
+        return PadMode::Menu;
+    }
+    if (_movie) {
+        return PadMode::None;
+    }
+    switch (_screen) {
+    case Screen::InGame:
+        return _cameraType == CameraType::ThirdPerson ? PadMode::World : PadMode::None;
+    case Screen::SwoopRace:
+    case Screen::Turret:
+        return PadMode::Minigame;
+    default:
+        return PadMode::Menu;
+    }
+}
+
+bool Game::handlePad(const input::Event &event) {
+    if (_padCapture && event.type == input::EventType::GamepadButtonDown) {
+        auto capture = _padCapture;
+        if (capture(event.padButton.button)) {
+            return true;
+        }
+    }
+    for (const auto &output : _padInput.handle(event, padMode())) {
+        applyPadOutput(output);
+    }
+    return true;
+}
+
+void Game::updatePad(float dt) {
+    for (const auto &output : _padInput.update(dt, padMode())) {
+        applyPadOutput(output);
+    }
+}
+
+void Game::applyPadOutput(const PadOutput &output) {
+    switch (output.kind) {
+    case PadOutput::Kind::Key: {
+        auto key = input::KeyEvent(output.pressed, output.key, 0, false);
+        handle(output.pressed ? input::Event::newKeyDown(key) : input::Event::newKeyUp(key));
+        break;
+    }
+    case PadOutput::Kind::Navigate: {
+        auto event = input::Event::newNavigate(output.navigate);
+        if (_confirmPopup && _confirmPopup->isVisible()) {
+            _confirmPopup->handle(event);
+        } else if (!_movie) {
+            if (auto gui = getScreenGUI()) {
+                gui->handle(event);
+            }
+        }
+        break;
+    }
+    case PadOutput::Kind::Action: {
+        // As the action's own key would do, whatever that key is bound to now (or if it is bound to none).
+        auto translation = _keymap.translateAction(output.action);
+        if (translation.dispatch) {
+            if (output.pressed) {
+                dispatchKeyAction(*translation.dispatch);
+            }
+        } else {
+            auto key = input::KeyEvent(output.pressed, translation.forward, 0, false);
+            handleTranslated(output.pressed ? input::Event::newKeyDown(key) : input::Event::newKeyUp(key));
+        }
+        break;
+    }
+    }
+}
+
+bool Game::handle(const input::Event &rawEvent) {
+    if (rawEvent.isGamepad()) {
+        return handlePad(rawEvent);
+    }
+    if (_confirmPopup && _confirmPopup->isVisible()) {
+        _confirmPopup->handle(rawEvent);
+        // A release belongs to whatever saw the press: swallowing it here left
+        // mouse-look (and the hidden pointer) stuck on once the pop-up closed.
+        if (input::FocusTracker::reachesGameUnderModal(rawEvent.type)) {
+            handleTranslated(rawEvent);
+        } else if (input::FocusTracker::movesPointerUnderModal(rawEvent.type)) {
+            // The game draws the pointer: it follows the mouse over the pop-up
+            // too. Swallowing the motion froze it where it was when the pop-up
+            // came up (a player joining: the host's Accept / Decline).
+            handleMouseMotion(rawEvent.motion);
+        }
+>>>>>>> coop/harness
         return true;
     }
 
+    // In the world, keys go through the player's bindings (keymap.2da
+    // defaults): an action the game performs, or the key the existing
+    // handlers expect for it (eval/spec/p1_ui.md, "Key bindings").
+    if (handleChatInput(rawEvent)) {
+        return true;
+    }
+    input::Event event = rawEvent;
+    bool keyEvent = event.type == input::EventType::KeyDown || event.type == input::EventType::KeyUp;
+    if (keyEvent && !_movie && _screen == Screen::InGame && _cameraType == CameraType::ThirdPerson) {
+        auto translation = _keymap.translate(event.key.code);
+        if (translation.dispatch) {
+            if (event.type == input::EventType::KeyUp) {
+                return true;
+            }
+            if (event.key.repeat || dispatchKeyAction(*translation.dispatch)) {
+                return true;
+            }
+        } else {
+            event.key.code = translation.forward;
+            if (event.key.code == input::KeyCode::Unknown) {
+                return true;
+            }
+        }
+    }
+
+    return handleTranslated(event);
+}
+
+bool Game::isPopupVisible() const {
+    return _confirmPopup && _confirmPopup->isVisible();
+}
+
+bool Game::relativeMouseMode() const {
+    bool screenUsesIt = _screen == Screen::InGame || _screen == Screen::Turret;
+    return input::FocusTracker::allowRelativeMouse(_relativeMouseMode && screenUsesIt && !_movie, isPopupVisible(), true);
+}
+
+void Game::releaseHeldInput(const std::vector<input::Event> &releases) {
+    for (auto &event : releases) {
+        if (isPopupVisible()) {
+            _confirmPopup->handle(event);
+        }
+        handleTranslated(event);
+    }
+}
+
+bool Game::handleTranslated(const input::Event &event) {
     switch (event.type) {
     case input::EventType::KeyDown:
         if (handleKeyDown(event.key)) {
@@ -892,6 +1264,11 @@ bool Game::handle(const input::Event &event) {
         if (gui && gui->handle(event)) {
             return true;
         }
+        // Escape on a screen that did not take it: close it (keymap "GUI").
+        if (event.type == input::EventType::KeyDown && !event.key.repeat &&
+            event.key.code == input::KeyCode::Escape && handleEscape()) {
+            return true;
+        }
         switch (_screen) {
         case Screen::InGame: {
             if (_party.handle(event)) {
@@ -907,11 +1284,25 @@ bool Game::handle(const input::Event &event) {
             break;
         }
         case Screen::SwoopRace:
+            if (_coop && _coop->miniGameRemoteOwned()) {
+                return true; // a guest has the controls: the host's keys do nothing
+            }
+            if (_coop && _coop->isClient() && event.type == input::EventType::KeyDown &&
+                event.key.code == input::KeyCode::Escape && _coop->clientQuitMiniGame()) {
+                return true; // the owner lets go: the host plays it out
+            }
             if (_swoopRace.handle(event)) {
                 return true;
             }
             break;
         case Screen::Turret:
+            if (_coop && _coop->miniGameRemoteOwned()) {
+                return true;
+            }
+            if (_coop && _coop->isClient() && event.type == input::EventType::KeyDown &&
+                event.key.code == input::KeyCode::Escape && _coop->clientQuitMiniGame()) {
+                return true;
+            }
             if (_turret.handle(event)) {
                 return true;
             }
@@ -927,10 +1318,15 @@ bool Game::handle(const input::Event &event) {
 bool Game::consumeTimingDiscontinuity() {
     bool discontinuity = _timingDiscontinuity;
     _timingDiscontinuity = false;
+    if (discontinuity) {
+        // A load: nothing on screen continues from the last tick drawn.
+        scene::interp::snapAll();
+    }
     return discontinuity;
 }
 
 void Game::update(float frameTime) {
+<<<<<<< HEAD
     // The death sequence sets how fast the world, its presentation and the
     // fade run this frame. A pending end keeps the death GUI up while its
     // delay lasts, then returns to the main menu once the game is not over.
@@ -961,15 +1357,210 @@ void Game::update(float frameTime) {
         _worldClockSample.reset();
         _areaMusic.updateMusicFade();
         updateMovie(dt);
+=======
+    ++_frameCount;
+    updatePad(frameTime);
+    // Last frame's blend is presentation only: gone before anything else runs.
+    scene::interp::restore();
+    float frameDt = frameTime * _gameSpeed;
+    if (_coop) {
+        _coop->pollNetwork();
+    }
+    if (_chatInput.isOpen() && (!_coop || _screen != Screen::InGame || _movie)) {
+        // A conversation, a menu or the session ending takes the chat line away.
+        _chatInput.close();
+        if (_coop) {
+            _coop->chatLog().setOpen(false);
+        }
+    }
+    if (_coopRecord) {
+        recordCoopState(frameTime);
+    }
+    // Every other sound waits while a movie plays and goes on after it
+    // (upstream #356); the movie's own audio plays.
+    _services.audio.mixer.setSoundsHeldForMovie(static_cast<bool>(_movie));
+    if (_movie) {
+        // Movies play on wall time and hold the simulation: no ticks accrue.
+        updateMovie(frameDt);
+        if (_coop && _coop->isClient() && _movie) {
+            // A co-op client keeps reading the host's state: the host's skip
+            // (or its movie ending) is what ends this one.
+            _coop->clientTick(frameDt);
+        }
+>>>>>>> coop/harness
         return;
     }
-    updateMusic();
+    {
+        frameperf::Scope musicScope(frameperf::Phase::Present);
+        updateMusic(frameTime);
+    }
+
+    // Simulation: whole fixed ticks. The developer game speed scales how many
+    // ticks a frame runs, never how long a tick is, so the clamp scales too.
+    int speed = std::max(1, static_cast<int>(std::ceil(_gameSpeed)));
+    if (_options.game.variableStep) {
+        // Test hosts: one step of exactly this frame's length.
+        if (_coop) {
+            _coop->beforeTick();
+        }
+        frameperf::Scope simScope(frameperf::Phase::Sim);
+        frameperf::addTicks(1);
+        tick(frameDt);
+        if (_coop) {
+            _coop->afterTick();
+        }
+        checkTickWait();
+        speed = 0; // no fixed-step ticks below
+    }
+    int due = speed == 0 ? 0 : _simClock.advance(static_cast<double>(frameTime) * _gameSpeed, std::max(1, _options.game.maxTicksPerFrame) * speed);
+    if (_tickGate) {
+        due = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(due), _tickAllowance));
+    }
+    uint64_t ticksBefore = _tickCount;
+    for (int i = 0; i < due; ++i) {
+        frameperf::Scope simScope(frameperf::Phase::Sim);
+        if (_tickGate) {
+            --_tickAllowance;
+        }
+        if (_coop) {
+            _coop->beforeTick();
+        }
+        tick(_simClock.stepSeconds());
+        if (_coop) {
+            _coop->afterTick();
+        }
+        checkTickWait();
+        if (_tickGate && _tickAllowance == 0) {
+            break;
+        }
+        if (_movie || _timingDiscontinuity) {
+            // A tick blocked on a load or started a movie: the wall time this
+            // frame measured is stale, so do not spend it on further ticks.
+            _simClock.reset();
+            scene::interp::snapAll();
+            break;
+        }
+    }
+
+    frameperf::addTicks(static_cast<int>(_tickCount - ticksBefore));
+
+    // Per-frame presentation. Nothing below may change simulation state or
+    // draw from the gameplay random stream.
+    GameplayRandomForbidden presentation;
+    frameperf::Scope presentScope(frameperf::Phase::Present);
+    if (_coop) {
+        _coop->present(tickAlpha());
+    }
+    presentInterpolation();
+    updateCamera(frameDt);
+    auditCutsceneFrame();
+    bool updModule = !_movie && _module && worldRunsOnScreen();
+    if (updModule && !_paused) {
+        _floatingText.update(frameDt);
+    }
+    auto gui = getScreenGUI();
+    if (gui) {
+        gui->update(frameDt);
+    }
+    if (_screen == Screen::MainMenu && _mainMenu && _mainMenu->themeSwitchRequested()) {
+        switchMainMenuTheme();
+    }
+    if (_confirmPopup && _confirmPopup->isVisible()) {
+        _confirmPopup->update(frameDt);
+    }
+    updateVisualEffects(_paused ? 0.0f : frameDt);
+    updateSceneGraph(frameDt);
+    if (!_paused) {
+        updateDrawDebug(frameDt);
+    }
+    if (_showImGui) {
+        updateImGui(frameDt);
+    }
+}
+
+bool Game::worldRunsOnScreen() const {
+    switch (_screen) {
+    case Screen::InGame:
+    case Screen::Conversation:
+    case Screen::SwoopRace:
+    case Screen::Turret:
+        return true;
+    case Screen::InGameMenu:
+    case Screen::Container:
+    case Screen::Store:
+    case Screen::Upgrade:
+        return !_options.game.pauseInMenus;
+    case Screen::Credits:
+        // The end-game check that waits for the credits is a heartbeat.
+        return true;
+    default:
+        return false;
+    }
+}
+
+void Game::tick(float dt) {
+    // Scene-node writes from here on are simulation; the first of each node
+    // this tick keeps its previous transform for render interpolation.
+    scene::interp::TickScope interpTick;
+    ++_tickCount;
+    // Cleared at the conversation step, and on every way out of the tick.
+    struct ConversationStepScope {
+        bool &pending;
+        ~ConversationStepScope() { pending = false; }
+    } conversationStepScope {_conversationStepPending};
+    if (_coop && _coop->isClient()) {
+        // A co-op client does not simulate: it plays back the host's state.
+        tickCoopClient(dt);
+        return;
+    }
+    _conversationStepPending = true;
+    // The screen fade advances once per tick, before this tick's scripts can
+    // replace its request, so every frame rate sees the same fade state.
+    {
+        GameplayRandomForbidden fade;
+        _globalFade.update(dt);
+        _dialogFade.update(dt);
+    }
+    updateCameraType();
 
     // Requests made by scripts, console handlers or UI code in the previous
     // update execute only after those call stacks have unwound. This precedes
     // deferred module transition handling, so save+transition in one script
     // deterministically captures the source module first.
-    processPendingSave();
+    {
+        frameperf::Scope perfScope(frameperf::Phase::SimSave);
+        processPendingSave();
+    }
+    processPendingScreens();
+
+    if (_endGameRequested) {
+        _endGameRequested = false;
+        info("Game: the game has ended; returning to the main menu");
+        openMainMenu();
+        return;
+    }
+
+    if (_partyDefeatPending) {
+        _partyDefeatPending = false;
+        info("Game: the party is defeated");
+        if (_partyDefeatHandler) {
+            _partyDefeatHandler();
+        } else {
+            showDeathScreen();
+        }
+    }
+    processAutosaveOnEnter();
+    processCheckpointOnEnter();
+    // Options > Gameplay > Auto Level Up, single player only: companions take
+    // their pending levels by themselves with the Recommended picks.
+    if (!_coop && _module && _screen == Screen::InGame && _tickCount % 30 == 0 &&
+        _userSettings.getBool(kAutoLevelUpSetting, false)) {
+        autoLevelPartyCompanions(*this);
+    }
+
+    if (_tickCount % 15 == 0) {
+        _cameos.update(*this);
+    }
 
     if (_screen == Screen::PazaakBoard && _pazaakSession) {
         static constexpr float kPazaakOpponentEventDelay = 0.45f;
@@ -996,6 +1587,7 @@ void Game::update(float frameTime) {
     if (!_nextModule.empty()) {
         loadNextModule();
     }
+<<<<<<< HEAD
     // Sounds wait while a movie runs and resume once the frame's module
     // transition, if any, has been made.
     _services.audio.mixer.setSoundsHeldForMovie(static_cast<bool>(_movie), nullptr);
@@ -1081,6 +1673,14 @@ void Game::update(float frameTime) {
         } else {
             advanceWorldTime(elapsedSeconds);
         }
+=======
+
+    tickMiniGame(dt);
+
+    bool updModule = !_movie && _module && worldRunsOnScreen();
+    if (updModule && !_paused) {
+        advanceWorldTime(dt);
+>>>>>>> coop/harness
         advancePlayedTime(dt);
         // Inventory and equipped items are not necessarily area objects.
         // Refresh their readiness before scripts can query item talents.
@@ -1093,6 +1693,7 @@ void Game::update(float frameTime) {
         }
         auto updatedModule = _module;
         auto generation = _runtimeSessionGeneration;
+<<<<<<< HEAD
         updatedModule->update(dt);
         // A movie started in the update holds the rest of the world, and the
         // arrival, until it ends.
@@ -1110,6 +1711,24 @@ void Game::update(float frameTime) {
             updatedModule->dispatchDueSavedEvents();
         }
         if (current()) {
+=======
+        {
+            frameperf::Scope perfScope(frameperf::Phase::SimModule);
+            updatedModule->update(dt);
+        }
+        {
+            frameperf::Scope perfScope(frameperf::Phase::SimCombat);
+            _combat.update(dt);
+        }
+        if (_module == updatedModule && _runtimeSessionGeneration == generation) {
+            frameperf::Scope perfScope(frameperf::Phase::SimEvents);
+            _scriptEvents.runDue();
+            // Natural regeneration (eval/spec/regeneration.md), on the state
+            // this tick's events left.
+            _regeneration.update(dt);
+        }
+        if (_module == updatedModule && _runtimeSessionGeneration == generation) {
+>>>>>>> coop/harness
             settleFadeArrival();
         }
     }
@@ -1150,6 +1769,7 @@ void Game::update(float frameTime) {
         settleFadeArrival();
     }
 
+<<<<<<< HEAD
     if (isConversationActive()) {
         clearPlayerHostileActions();
     }
@@ -1158,10 +1778,21 @@ void Game::update(float frameTime) {
     auto gui = getScreenGUI();
     if (gui) {
         gui->update(dt);
+=======
+    // The credits scroll in simulation time; the last line ends the sequence.
+    if (_screen == Screen::Credits && _credits && !_movie && _credits->isRunning()) {
+        if (!_credits->advance(dt)) {
+            endCreditSequence();
+        }
+>>>>>>> coop/harness
     }
-    if (_confirmPopup && _confirmPopup->isVisible()) {
-        _confirmPopup->update(dt);
+
+    // Conversation timing: when an entry ends decides when its scripts run.
+    _conversationStepPending = false;
+    if (_screen == Screen::Conversation && _conversation && !_movie) {
+        _conversation->updateSimulation(dt);
     }
+<<<<<<< HEAD
     // The credits run in real time and hold still while the game is paused.
     if (_credits) {
         if (!_paused) {
@@ -1178,16 +1809,119 @@ void Game::update(float frameTime) {
     }
     if (_showImGui) {
         updateImGui(dt);
+=======
+
+    // Model animation is simulation: creatures and doors wait for their
+    // animations to finish. It advances here, at the tick rate, so an
+    // animation ends on the same tick at any frame rate.
+    if (!_movie && getActiveCamera()) {
+        auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
+        sceneGraph.setUpdateRoots(!_paused);
+        frameperf::Scope perfScope(frameperf::Phase::SimAnimation);
+        sceneGraph.updateModelRoots(dt);
+>>>>>>> coop/harness
     }
 }
 
+void Game::setTickGate(bool closed) {
+    _tickGate = closed;
+    if (!closed) {
+        _tickAllowance = 0;
+    }
+    _simClock.reset();
+}
+
+void Game::beginTickWait(std::string label, uint64_t untilTick, std::function<bool()> done) {
+    _tickWait.untilTick = untilTick;
+    _tickWait.done = std::move(done);
+    _tickWait.finished = false;
+    _tickWait.startTick = _tickCount;
+    _tickWait.label = std::move(label);
+    if ((_tickWait.done && _tickWait.done()) || _tickCount >= untilTick) {
+        _tickWait.finished = true;
+        info(str(boost::format("%s: done tick=%u ticks=0") % _tickWait.label % _tickCount));
+        return;
+    }
+    if (_tickGate) {
+        // Grant exactly the ticks the wait may take. A condition met early
+        // takes the rest back in checkTickWait.
+        _tickAllowance = untilTick - _tickCount;
+    }
+    setCommandBlocker([this]() {
+        return !_tickWait.finished;
+    });
+}
+
+void Game::checkTickWait() {
+    if (_tickWait.finished) {
+        return;
+    }
+    bool satisfied = _tickWait.done && _tickWait.done();
+    if (!satisfied && _tickCount < _tickWait.untilTick) {
+        return;
+    }
+    _tickWait.finished = true;
+    if (_tickGate) {
+        _tickAllowance = 0;
+    }
+    info(str(boost::format("%s: %s tick=%u ticks=%u") %
+             _tickWait.label %
+             (satisfied || !_tickWait.done ? "done" : "timeout") %
+             _tickCount %
+             (_tickCount - _tickWait.startTick)));
+}
+
 void Game::render() {
+    GameplayRandomForbidden presentation;
     if (_movie) {
         _movie->render();
     } else {
-        renderScene();
-        renderGUI();
+        // Credits on a black background hide the world.
+        bool blackCredits = _screen == Screen::Credits && _credits && !_credits->transparentBackground();
+        if (!blackCredits) {
+            renderScene();
+        }
+        if (_options.graphics.reshade && _lastRenderedSceneOutput) {
+            // ReShade-friendly mode (eval/spec/graphics_preset.md): the GUI
+            // goes inside a "reone.ui" debug group, the hook point for a
+            // ReShade add-on that renders effects before the UI, and the
+            // scene depth is written again after it, so whatever the GUI
+            // drew to depth never reaches ReShade.
+            writeSceneDepthToWindow();
+            _services.graphics.context.pushDebugGroup("reone.ui");
+            renderGUI();
+            _services.graphics.context.popDebugGroup();
+            writeSceneDepthToWindow();
+        } else {
+            renderGUI();
+        }
     }
+    // The frame is drawn: put the simulated transforms back.
+    scene::interp::restore();
+}
+
+float Game::presentationAlpha() const {
+    // Headless runs and a closed tick gate draw the last tick as it is, so
+    // captures and harness checkpoints do not depend on the frame rate.
+    if (!_options.game.interpolate || _options.game.variableStep) {
+        return 1.0f;
+    }
+    if ((_options.graphics.headless || _tickGate) && !_interpHeadless) {
+        return 1.0f;
+    }
+    return tickAlpha();
+}
+
+void Game::presentInterpolation() {
+    float alpha = presentationAlpha();
+    scene::interp::apply(alpha);
+    recordInterpTrace(alpha);
+    if (!(alpha < 1.0f) || _cameraType != CameraType::ThirdPerson || !_module || !_module->area()) {
+        return;
+    }
+    // The third-person camera follows the leader as drawn this frame (also
+    // when nothing blends, so it settles on the last tick's position).
+    _module->area()->update3rdPersonCameraTarget();
 }
 
 bool Game::handleKeyDown(const input::KeyEvent &event) {
@@ -1209,6 +1943,14 @@ bool Game::handleKeyDown(const input::KeyEvent &event) {
     case input::KeyCode::F4:
         if (_screen == Screen::InGame) {
             requestQuickSave();
+            return true;
+        }
+        break;
+
+    case input::KeyCode::U:
+        // Auto-combat toggle for the leader (the HUD button does the same).
+        if (_screen == Screen::InGame) {
+            toggleLeaderAutoCombat();
             return true;
         }
         break;
@@ -1296,12 +2038,19 @@ bool Game::handleDeveloperKeyDown(const input::KeyEvent &event) {
 
 bool Game::handleMouseMotion(const input::MouseMotionEvent &event) {
     _pointer->setPosition({event.x, event.y});
+    _cursorPosition = {event.x, event.y};
     return false;
 }
 
 bool Game::handleMouseButtonDown(const input::MouseButtonEvent &event) {
+<<<<<<< HEAD
     // Clicks do nothing in free-look.
     if (_freeLook && _screen == Screen::InGame) {
+=======
+    if (event.button == input::MouseButton::Middle && _coop && !_movie && _screen == Screen::InGame) {
+        // Co-op: the middle button pings, as the CoopPing key does.
+        pingAtCursor();
+>>>>>>> coop/harness
         return true;
     }
     if (event.button != input::MouseButton::Left) {
@@ -1309,10 +2058,11 @@ bool Game::handleMouseButtonDown(const input::MouseButtonEvent &event) {
     }
     _pointer->setPressed(true);
     if (_movie) {
-        _movie->finish();
+        // A queued movie flagged not skippable ignores the click.
+        skipMovie();
         return true;
     }
-    return false;
+    return areClicksBlocked();
 }
 
 bool Game::handleMouseButtonUp(const input::MouseButtonEvent &event) {
@@ -1320,7 +2070,7 @@ bool Game::handleMouseButtonUp(const input::MouseButtonEvent &event) {
         return false;
     }
     _pointer->setPressed(false);
-    return false;
+    return areClicksBlocked();
 }
 
 Game::PreparedDestinationModule Game::prepareDestinationModule(
@@ -1427,6 +2177,8 @@ bool Game::loadModule(
         error("Failed preparing module '" + name + "': " + e.what());
         return false;
     }
+    // Object ids do not carry across modules; neither do regeneration fractions.
+    _regeneration.reset();
     return loadPreparedModule(
         std::move(prepared),
         std::move(entry),
@@ -1632,7 +2384,83 @@ bool Game::loadPreparedModule(
         }
 
         try {
+<<<<<<< HEAD
             partyTransitionState = captureResidentPartyActions();
+=======
+            const auto &residentCreatures =
+                _module->area()->getObjectsByType(ObjectType::Creature);
+            std::set<const Creature *> captured;
+            for (const auto &object : _party.runtimeObjects()) {
+                auto creature = std::dynamic_pointer_cast<Creature>(object);
+                if (!creature || !captured.insert(creature.get()).second ||
+                    std::find(
+                        residentCreatures.begin(), residentCreatures.end(), creature) ==
+                        residentCreatures.end()) {
+                    continue;
+                }
+
+                PartyTransitionRuntimeState state;
+                state.creature = creature;
+                // A party member's in-progress action with no save form (a talent cast)
+                // is dropped rather than refusing the move, as for NPCs; the
+                // AI picks a new action in the destination.
+                state.actions.actions = creature->saveActionSnapshot(true);
+                for (auto &action : state.actions.actions) {
+                    // Bind while the source registry is authoritative. Copies of
+                    // these references retain exact C4 incarnation handles, never
+                    // a numeric promise that the destination may reinterpret.
+                    state.actionReferencesBound.push_back(
+                        action.bindObjectReferences(*this));
+                }
+
+                for (size_t index = 0; index < creature->_delayed.size(); ++index) {
+                    const auto &delayed = creature->_delayed[index];
+                    if (!delayed.action || delayed.action->isCompleted() ||
+                        delayed.action->isCancelled()) {
+                        continue;
+                    }
+                    auto savedAction = delayed.action->saveFacingState();
+                    if (!savedAction || savedAction->actionId != 37 ||
+                        savedAction->parameters.size() != 1) {
+                        throw ValidationException(
+                            "Party delayed action has no retail timed-event representation");
+                    }
+                    auto situation = std::get_if<SerializedScriptSituation>(
+                        &savedAction->parameters.front().payload);
+                    if (!situation) {
+                        throw ValidationException(
+                            "Party delayed DoCommand action lacks a script situation");
+                    }
+
+                    const double remainingSeconds = delayed.timer
+                                                        ? std::max(
+                                                              0.0f,
+                                                              delayed.timer->remaining())
+                                                        : 0.0f;
+                    const uint64_t absolute = _worldTimeMilliseconds +
+                        static_cast<uint64_t>(
+                            std::floor(remainingSeconds * 1000.0));
+                    const uint64_t millisecondsPerDay = millisecondsPerWorldDay();
+
+                    SavedEventRecord event;
+                    event.day = static_cast<uint32_t>(
+                        absolute / millisecondsPerDay);
+                    event.time = static_cast<uint32_t>(
+                        absolute % millisecondsPerDay);
+                    event.object =
+                        SavedObjectReference::fromRuntimeId(creature->id());
+                    event.caller =
+                        SavedObjectReference::fromRuntimeId(creature->id());
+                    event.eventId = static_cast<uint32_t>(SavedEventType::Timed);
+                    event.payload = *situation;
+                    const bool referencesBound =
+                        event.bindObjectReferences(*this);
+                    state.delayedEvents.push_back({
+                        std::move(event), referencesBound});
+                }
+                partyTransitionState.push_back(std::move(state));
+            }
+>>>>>>> coop/harness
         } catch (const std::exception &e) {
             error(
                 "Unable to snapshot Party transition state: " +
@@ -1660,6 +2488,7 @@ bool Game::loadPreparedModule(
     const auto sourceScreen = _screen;
     bool commitStarted = false;
     try {
+<<<<<<< HEAD
         withLoadingScreen(name, [this,
                                  &prepared,
                                  &name,
@@ -1674,6 +2503,31 @@ bool Game::loadPreparedModule(
                 commitStarted = true;
                 _globalFade.request(GlobalFade::Direction::Out);
                 endSourceSession(name);
+=======
+        auto loadscreens = _services.resource.twoDas.get("loadscreens");
+        withLoadingScreen(loadScreenImage(loadscreens.get(), name), [this,
+                                            &prepared,
+                                            &name,
+                                            &entry,
+                                            initialSaveRestore,
+                                            resourcesCommitted,
+                                            &sourceWorkingState,
+                                            &partyTransitionState,
+                                            &commitStarted,
+                                            &loaded]() {
+        try {
+            commitStarted = true;
+            _globalFade.request(GlobalFade::Direction::Out);
+            // Destination structure and the source snapshot are both viable.
+            // Technical teardown belongs on the commit side of that boundary:
+            // a rejected destination or failed snapshot must not abort an
+            // otherwise valid gameplay session.
+            abortPazaak();
+            endMiniGame();
+            if (_screen == Screen::Conversation && _conversation) {
+                _conversation->cleanupForModuleTransition();
+            }
+>>>>>>> coop/harness
 
                 if (!resourcesCommitted) {
                     _services.resource.director.commitModuleLoad(
@@ -1703,6 +2557,7 @@ bool Game::loadPreparedModule(
                 ModuleLoadContext context = prepared.context;
                 bool restoringSavedWorld = restoresSavedWorld(context);
 
+<<<<<<< HEAD
                 // Every module start takes its hour length from the module. A
                 // restored save has already set the calendar day and time of day
                 // from its own module record; any other start (a new game or a
@@ -1711,6 +2566,10 @@ bool Game::loadPreparedModule(
                 if (!initialSaveRestore) {
                     restoreWorldTime(*ifo, worldTimeDay(), worldTimeOfDay());
                 }
+=======
+            _visualEffectPresenter.clear();
+            _services.scene.graphs.get(kSceneMain).clear();
+>>>>>>> coop/harness
 
                 publishDestinationModule(name, *ifo, restoringSavedWorld);
                 _fadeArrival = _globalFade.beginArrival();
@@ -1723,9 +2582,72 @@ bool Game::loadPreparedModule(
                 destination->load(
                     name,
                     *ifo,
+<<<<<<< HEAD
                     *prepared.are,
                     *prepared.git,
                     restoringSavedWorld);
+=======
+                    SerializedIdentityContext::moduleGraph(name),
+                    SerializedGraphRoot::ModuleIfo);
+            }
+            std::shared_ptr<Module> destinationModule;
+            std::vector<std::shared_ptr<Object>> noObsolete;
+            replaceRuntimeObjectGraph(
+                noObsolete,
+                [&]() {
+                    destinationModule = restoringSavedWorld
+                                            ? newSavedModule()
+                                            : newModule();
+                    if (restoringSavedWorld) {
+                        registerSavedModuleReferenceTarget(
+                            destinationModule,
+                            SerializedIdentityContext::moduleGraph(name));
+                    }
+                },
+                [&]() noexcept {
+                    _module = std::move(destinationModule);
+                });
+            _fadeArrival = _globalFade.beginArrival();
+            _fadeArrivalModule = _module;
+            auto destination = _module;
+            auto arrival = _fadeArrival;
+            auto stillCurrent = [&]() {
+                return destination == _module && arrival == _fadeArrival;
+            };
+            destination->load(
+                name,
+                *ifo,
+                *prepared.are,
+                *prepared.git,
+                restoringSavedWorld);
+            if (!stillCurrent()) {
+                return;
+            }
+            if (_coop) {
+                // GIT objects exist and no script has run: co-op load keys.
+                _coop->onModuleStructureLoaded();
+            }
+            _loadedModules.insert(std::make_pair(name, destination));
+
+            // The IFO start fields set the clock for the first fresh module
+            // after a new game or a load; later modules carry it on.
+            if (_clockStartPending && context == ModuleLoadContext::FreshModule) {
+                const ModuleInfo &info = destination->info();
+                _minutesPerHour = info.minutesPerHour == 0 ? 5 : static_cast<uint8_t>(info.minutesPerHour);
+                _worldTimeMilliseconds =
+                    calendarDayIndex(info.startYear, info.startMonth, info.startDay) * millisecondsPerWorldDay() +
+                    static_cast<uint64_t>(std::clamp(info.startHour, 0, 23)) * _minutesPerHour * 60000u;
+                _worldTimeFraction = 0.0;
+            }
+            _clockStartPending = false;
+
+            // Structural construction is complete and the destination module
+            // is now the authoritative script caller. Authored gameplay begins
+            // here; failures from this point are terminal rather than rolled
+            // back as if arbitrary NWScript mutation were transactional.
+            if (!restoringSavedWorld) {
+                destination->runSpawnScripts();
+>>>>>>> coop/harness
                 if (!stillCurrent()) {
                     return;
                 }
@@ -1798,6 +2720,58 @@ bool Game::loadPreparedModule(
                 // retire the partial destination and land somewhere deliberate.
                 retireToMainMenu();
             }
+<<<<<<< HEAD
+=======
+            publishSavedRuntimeState();
+
+            // Whether the world came from persisted state decides what gets
+            // restored, not whether the module's authored entry hook runs.
+            // Content relies on that hook every time it is entered, including
+            // when revisiting a module whose world state is restored.
+            destination->runOnLoadScript();
+            if (!stillCurrent()) {
+                return;
+            }
+
+            destination->loadParty(entry, preservesSavedPlacement(context));
+            if (!stillCurrent()) {
+                return;
+            }
+
+            info("Module '" + name + "' loaded successfully");
+            deleteSaveGroupOnEnter(name);
+            if (!initialSaveRestore) {
+                queueAutosaveOnEnter(name);
+            }
+            // The area checkpoint (CO-OP_DESIGN.md "Party wipe"): every area
+            // entry, loads included, so "Retry this area" always has one.
+            // Not for a co-op client, whose world is the host's.
+            _checkpointOnEnterPending = !(_coop && _coop->isClient());
+
+            if (_loadScreen) {
+                _loadScreen->setProgress(100);
+            }
+            render();
+
+            refreshAreaMusic();
+
+            _globalFade.finishLoading(arrival);
+            if (!isConversationActive()) {
+                openInGame();
+            }
+            loaded = true;
+            if (_module && _module->area() && _module->area()->hasMinigame()) {
+                startMiniGame();
+            }
+        } catch (const std::exception &e) {
+            error("Failed loading module '" + name + "': " + std::string(e.what()));
+            // Source retirement is the commit boundary for an ordinary
+            // transition, just as resetGame is for a disk load. Authored or
+            // otherwise post-commit failure cannot resurrect the old world;
+            // retire the partial destination and land somewhere deliberate.
+            retireToMainMenu();
+        }
+>>>>>>> coop/harness
         });
     } catch (const std::exception &e) {
         error("Module load escaped its failure boundary for '" + name +
@@ -1826,6 +2800,7 @@ bool Game::loadPreparedModule(
 
 void Game::retireActiveModuleRuntime() {
     _globalFade.invalidateModule();
+    _dialogFade.resetSession();
     _fadeArrival.reset();
     _fadeArrivalModule.reset();
     _lastTarget.reset();
@@ -1908,7 +2883,10 @@ void Game::retireRuntimeSession() {
         finalizeSaveRequest(request, std::move(cancelled));
     }
     ++_runtimeSessionGeneration;
+    _scriptEvents.clear();
     _globalFade.resetSession();
+    _dialogFade.resetSession();
+    disableVideoEffect();
     _fadeArrival.reset();
     _fadeArrivalModule.reset();
     _runtimeSessionPlayable = false;
@@ -1918,15 +2896,7 @@ void Game::retireRuntimeSession() {
     abortPazaak();
     _lastPazaakResult.reset();
     _pazaakDevelopmentSelectedObjectOverride.reset();
-    if (_swoopRace.isActive()) {
-        _swoopRace.stop();
-    }
-    if (_turret.isActive()) {
-        _turret.stop();
-    }
-    _pendingTurret = PendingTurretRequest();
-    _swoopLifecycle = MinigameLifecycle();
-    _turretLifecycle = MinigameLifecycle();
+    endMiniGame();
 
     if (_conversation) {
         _conversation->cleanupForModuleTransition();
@@ -1937,6 +2907,9 @@ void Game::retireRuntimeSession() {
     _music.reset();
     _movie.reset();
     _musicResRef.clear();
+    _ambient.reset();
+    _ambientResRef.clear();
+    _fadingAudio.clear();
     while (!_moduleTransitionMovies.empty()) {
         _moduleTransitionMovies.pop();
     }
@@ -1963,6 +2936,8 @@ void Game::retireRuntimeSession() {
     if (_hud) {
         _hud->resetStatusSummaryPresentation();
     }
+    _dialogLocks.clear();
+    _tutorialWindowsShown.clear();
 
     // Drop GUI-owned object selections, conversation participants and
     // container/party bindings before releasing the runtime graph.
@@ -1985,6 +2960,7 @@ void Game::retireRuntimeSession() {
     _combat.reset();
     _party.retireRuntimeSession();
 
+    _visualEffectPresenter.clear();
     _services.scene.graphs.get(kSceneMain).clear();
     _module.reset();
     _loadedModules.clear();
@@ -1993,7 +2969,9 @@ void Game::retireRuntimeSession() {
     // allocated, but every exact runtime incarnation becomes semantically dead
     // before the registry is emptied and numeric IDs may restart.
     while (!_objectById.empty()) {
-        unregisterRuntimeObject(_objectById.begin()->second);
+        // Copy: unregistering erases the map node that owns the reference.
+        auto object = _objectById.begin()->second;
+        unregisterRuntimeObject(object);
     }
     retireSavedObjectGraph();
     _publishedRuntimeObjectIds.clear();
@@ -2002,7 +2980,11 @@ void Game::retireRuntimeSession() {
     _worldTimeMilliseconds = 0;
     _minutesPerHour = 5;
     _worldTimeFraction = 0.0;
+<<<<<<< HEAD
     _worldClockSample.reset();
+=======
+    _clockStartPending = true;
+>>>>>>> coop/harness
 
     _nextModule.clear();
     _nextEntry.clear();
@@ -2039,6 +3021,7 @@ void Game::resetGame() {
     retireRuntimeSession();
 
     _quitRequested = false;
+    _endGameRequested = false;
     _globalStrings.clear();
     _globalBooleans.clear();
     _globalNumbers.clear();
@@ -2265,6 +3248,12 @@ void Game::validatePartyLoad(const resource::Gff *partyTable) const {
     if (state.controlledNpc != -1 && !validNpc(state.controlledNpc)) {
         throw ValidationException("PartyTable controlled NPC is out of range");
     }
+    // The controlled creature binds to its roster slot once the module is up;
+    // a slot the table does not list as available would fail only then, past
+    // the point where the running session can still be kept.
+    if (state.controlledNpc != -1 && !state.npcAvailable[state.controlledNpc]) {
+        throw ValidationException("PartyTable controlled NPC is not an available roster member");
+    }
 
     std::set<int> members;
     for (int npc : state.memberIds) {
@@ -2384,7 +3373,18 @@ void Game::publishPartyRuntimeState(
             _party.setXP(xp);
         }
 
+<<<<<<< HEAD
         replacePartyTable(parsePartyTable(*ptGff));
+=======
+        std::vector<float> costMultipliers;
+        for (const auto &entry : ptGff->getList("PT_COST_MULT_LIST")) {
+            costMultipliers.push_back(entry->getFloat("PT_COST_MULT_VALUE", 1.0f));
+        }
+        _party.setItemCostMultipliers(std::move(costMultipliers));
+
+        Party::PersistedState partyState = parsePartyTable(*ptGff);
+        replacePartyTable(std::move(partyState));
+>>>>>>> coop/harness
         deserializePazaakPartyTable(*ptGff);
     }
 
@@ -2827,22 +3827,41 @@ void Game::loadDefaultParty() {
         member1.empty() ? nullptr : newCreatureFromBlueprint(member1);
     if (player) {
         player->setTag(kObjectTagPlayer);
+<<<<<<< HEAD
         // The stand-in is the player character, in the player faction.
         player->setPC(true);
         player->setFaction(Faction::Player);
         player->setImmortal(true);
+=======
+        player->setImmortal(_options.game.immortalPlayer);
+        player->setIsPC(true);
+>>>>>>> coop/harness
         _party.addMember(kNpcPlayer, player);
         _party.setPlayer(player);
         _party.setActualPlayer(player);
     }
+<<<<<<< HEAD
     if (auto companion = member2.empty() ? nullptr : newCreatureFromBlueprint(member2)) {
         companion->setImmortal(true);
+=======
+    if (!member2.empty()) {
+        std::shared_ptr<Creature> companion =
+            newCreatureFromBlueprint(member2);
+        companion->setImmortal(_options.game.immortalPlayer);
+>>>>>>> coop/harness
         companion->equip("g_w_dblsbr001");
         _party.addAvailableMember(0, companion);
         _party.addMember(0, companion);
     }
+<<<<<<< HEAD
     if (auto companion = member3.empty() ? nullptr : newCreatureFromBlueprint(member3)) {
         companion->setImmortal(true);
+=======
+    if (!member3.empty()) {
+        std::shared_ptr<Creature> companion =
+            newCreatureFromBlueprint(member3);
+        companion->setImmortal(_options.game.immortalPlayer);
+>>>>>>> coop/harness
         _party.addAvailableMember(1, companion);
         _party.addMember(1, companion);
     }
@@ -2857,12 +3876,17 @@ void Game::playVideo(const std::string &name, bool streamingMusic) {
     startVideo(name, streamingMusic);
 }
 
-void Game::playMusic(const std::string &resRef) {
-    if (_musicResRef == resRef) {
+// Stopping or switching music fades the old track (spec/c04_audio.md).
+static constexpr float kMusicFadeSeconds = 0.8f;
+static constexpr float kAmbientFadeSeconds = 6.0f;
+
+void Game::playMusic(const std::string &resRef, resource::IAudioClips *clips) {
+    if (_musicResRef == resRef && _musicClips == clips) {
         return;
     }
+    _musicClips = clips;
     if (_music) {
-        _music->stop();
+        fadeOutAudio(std::move(_music), kMusicFadeSeconds);
         _music.reset();
     }
     _musicResRef = resRef;
@@ -2872,18 +3896,178 @@ void Game::playMusic(const std::string &resRef) {
     }
 }
 
+void Game::playAmbient(const std::string &resRef, int volume) {
+    if (_ambientResRef == resRef) {
+        if (_ambientVolume != volume) {
+            _ambientVolume = volume;
+            if (_ambient) {
+                // Restarted by updateMusic at the new volume.
+                _ambient->stop();
+                _ambient.reset();
+            }
+        }
+        return;
+    }
+    if (_ambient) {
+        fadeOutAudio(std::move(_ambient), kAmbientFadeSeconds);
+        _ambient.reset();
+    }
+    _ambientResRef = resRef;
+    _ambientVolume = volume;
+}
+
+void Game::fadeOutAudio(std::shared_ptr<audio::AudioSource> source, float seconds) {
+    if (!source) {
+        return;
+    }
+    if (seconds <= 0.0f || !source->isPlaying()) {
+        source->stop();
+        return;
+    }
+    FadingSource fading;
+    fading.from = source->gainFactor();
+    fading.source = std::move(source);
+    fading.total = seconds;
+    fading.left = seconds;
+    _fadingAudio.push_back(std::move(fading));
+}
+
+void Game::setMusicVolume(float volume) {
+    _musicVolumeScale = std::clamp(volume, 0.0f, 1.0f);
+    if (_music) {
+        _music->setGainFactor(_musicVolumeScale);
+    }
+}
+
 void Game::renderScene() {
     if (!_module || !_options.graphics.sceneRender) {
         _lastRenderedSceneOutput = nullptr;
         return;
     }
     auto &scene = _services.scene.graphs.get(kSceneMain);
+    // Camera shake from visual effects moves only the drawn view: the offset
+    // goes on for this render and comes straight off again.
+    std::shared_ptr<scene::CameraSceneNode> shakenCamera;
+    glm::mat4 unshaken(1.0f);
+    const glm::vec3 &shake = _visualEffectPresenter.cameraShake();
+    if (shake != glm::vec3(0.0f)) {
+        if (Camera *camera = getActiveCamera()) {
+            shakenCamera = camera->cameraSceneNode();
+            if (shakenCamera) {
+                unshaken = shakenCamera->localTransform();
+                shakenCamera->setLocalTransform(glm::translate(shake) * unshaken);
+            }
+        }
+    }
+    captureReflectionProbeIfDue();
+    updateConversationFocus();
+    // The grading profile follows the module (presentation state only).
+    _options.graphics.gradingProfile = graphics::gradingProfileForModule(_module->name());
     auto &output = scene.render({_options.graphics.width, _options.graphics.height});
+    if (shakenCamera) {
+        shakenCamera->setLocalTransform(unshaken);
+    }
     _lastRenderedSceneOutput = &output;
     _services.graphics.uniforms.setLocals(std::bind(&LocalUniforms::reset, std::placeholders::_1));
-    _services.graphics.context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::ndcTexture));
+    if (_videoEffect.row >= 0) {
+        _services.graphics.uniforms.setLocals([this](auto &locals) {
+            locals.reset();
+            locals.color = glm::vec4(_videoEffect.modulation, 1.0f);
+            locals.ambientColor = glm::vec4(
+                _videoEffect.saturationAmount,
+                _videoEffect.saturation ? 1.0f : 0.0f,
+                _videoEffect.scanNoise ? 1.0f : 0.0f,
+                static_cast<float>(_frameCount % 100000) / 60.0f);
+        });
+        _services.graphics.context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::videoEffect));
+    } else {
+        _services.graphics.context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::ndcTexture));
+    }
     _services.graphics.context.bindTexture(output);
     _services.graphics.meshRegistry.get(MeshName::quadNDC).draw(_services.graphics.statistic);
+    _services.graphics.uniforms.setLocals(std::bind(&LocalUniforms::reset, std::placeholders::_1));
+}
+
+void Game::updateConversationFocus() {
+    auto &gfx = _options.graphics;
+    float dt = std::min(_dofFrameTime, 0.25f);
+    _dofFrameTime = 0.0f;
+    if (!gfx.dof) {
+        gfx.dofAmount = 0.0f;
+        return;
+    }
+    // The focus: the dialog camera's own target when it frames the pair,
+    // else the speaker's head seen from whatever camera is active.
+    bool active = false;
+    float focus = gfx.dofFocus;
+    if (_screen == Screen::Conversation && _dialog && getActiveCamera()) {
+        auto report = _dialog->presentationReport();
+        if (report.dialogShot) {
+            focus = glm::distance(report.eye, report.target);
+            active = true;
+        } else if (report.speaker) {
+            auto cameraNode = getActiveCamera()->cameraSceneNode();
+            if (cameraNode) {
+                focus = glm::distance(cameraNode->origin(), report.speaker->position() + glm::vec3(0.0f, 0.0f, 1.6f));
+                active = true;
+            }
+        }
+    }
+    // Ease in over about 0.4 s and out faster; a focus jump (a new shot) is taken at once.
+    float target = active ? 1.0f : 0.0f;
+    float rate = active ? 2.5f : 5.0f;
+    gfx.dofAmount += (target - gfx.dofAmount) * (1.0f - std::exp(-rate * dt));
+    if (std::abs(target - gfx.dofAmount) < 0.002f) {
+        gfx.dofAmount = target;
+    }
+    if (active) {
+        gfx.dofFocus = glm::clamp(focus, 0.5f, 30.0f);
+    }
+}
+
+void Game::captureReflectionProbeIfDue() {
+    // A static probe per area, captured on the first in-game frame there
+    // (and again when the pipeline is remade, e.g. reflections switched on)
+    // at the leader's eye height. Rendering only.
+    if (!_options.graphics.reflections) {
+        _reflectionProbeArea.clear();
+        return;
+    }
+    if (_screen != Screen::InGame || !_module || !_module->area()) {
+        return;
+    }
+    auto leader = _party.getLeader();
+    if (!leader) {
+        return;
+    }
+    auto &scene = _services.scene.graphs.get(kSceneMain);
+    std::string key = _module->area()->name() + "|" + scene::renderPipelineKey(_options.graphics);
+    if (key == _reflectionProbeArea) {
+        return;
+    }
+    _reflectionProbeArea = key;
+    scene.captureReflectionProbe(leader->position() + glm::vec3(0.0f, 0.0f, 1.6f),
+                                 {_options.graphics.width, _options.graphics.height});
+}
+
+void Game::writeSceneDepthToWindow() {
+    auto *depth = _services.scene.graphs.get(kSceneMain).sceneDepth();
+    if (!depth) {
+        return;
+    }
+    auto &context = _services.graphics.context;
+    context.resetDrawFramebuffer();
+    context.useProgram(_services.graphics.shaderRegistry.get(ShaderProgramId::postDepthCopy));
+    context.bindTexture(*depth, TextureUnits::gBufDepth);
+    context.withViewport(glm::ivec4(0, 0, _options.graphics.width, _options.graphics.height), [this, &context]() {
+        context.withDepthTestMode(DepthTestMode::Always, [this, &context]() {
+            context.withDepthMask(true, [this, &context]() {
+                context.withColorWrites(false, [this]() {
+                    _services.graphics.meshRegistry.get(MeshName::quadNDC).draw(_services.graphics.statistic);
+                });
+            });
+        });
+    });
 }
 
 // Temporary death
@@ -3364,9 +4548,46 @@ int Game::scaleDamageForDifficulty(
     }
 
     const DifficultyOption &difficulty =
+<<<<<<< HEAD
         _services.game.difficultyOptions.get(_options.game.clientDifficulty);
     return static_cast<int>(
+=======
+        _services.game.difficultyOptions.get(
+            static_cast<int>(_options.game.clientDifficulty));
+    int scaled = static_cast<int>(
+>>>>>>> coop/harness
         static_cast<float>(damage) * difficulty.damageMultiplier);
+    // diffsettings MinHP1 (off at the game's fixed "normal" column): damage
+    // never takes a party member below 1 hit point.
+    return applyMinHP1(_services.game.difficultyOptions, scaled, target.currentHitPoints());
+}
+
+std::shared_ptr<Object> Game::conversationOwner() const {
+    if (_screen != Screen::Conversation || !_conversation) {
+        return nullptr;
+    }
+    return _conversation->inspectionState().owner;
+}
+
+void Game::setAutoCombat(Creature &creature, bool on) {
+    creature.setAutoCombat(on);
+    if (on) {
+        creature.requestCombatHandover();
+    }
+}
+
+void Game::toggleLeaderAutoCombat() {
+    if (_coop && _coop->isClient()) {
+        // Co-op: the host switches the player's creature's AI.
+        if (auto leader = _party.getLeader()) {
+            _coop->submitRequest(net::CommandType::AutoCombat, 0, leader->autoCombat() ? 0 : 1);
+            leader->setAutoCombat(!leader->autoCombat()); // the button's look until the host's sheet says so
+        }
+        return;
+    }
+    if (auto leader = _party.getLeader()) {
+        setAutoCombat(*leader, !leader->autoCombat());
+    }
 }
 
 // The client difficulty settings that shift TSL trap DCs.
@@ -3407,6 +4628,18 @@ bool Game::isRuntimeObjectAttachable(const Object &object) const {
     auto found = _stagedRuntimeObjectGraph->objectById.find(object.id());
     return found != _stagedRuntimeObjectGraph->objectById.end() &&
            found->second.get() == &object;
+}
+
+Game::~Game() {
+    // An object owns its queued actions and an action can own its target, so
+    // an object that converses with itself (or two that target each other) is
+    // a shared_ptr cycle nothing else breaks. Drop the queues, without running
+    // any callback, so the registry's objects can be freed with the game.
+    for (auto &[id, object] : _objectById) {
+        object->_actions.clear();
+        object->_delayed.clear();
+        object->_executingAction.reset();
+    }
 }
 
 void Game::unregisterRuntimeObject(const std::shared_ptr<Object> &object) {
@@ -3532,7 +4765,11 @@ void Game::beginRuntimeObjectGraphReplacement(
     if (_stagedRuntimeObjectGraph) {
         throw ValidationException("Nested runtime object graph replacement");
     }
+<<<<<<< HEAD
     _stagedRuntimeObjectGraph.emplace(StagedRuntimeObjectGraph {});
+=======
+    _stagedRuntimeObjectGraph = StagedRuntimeObjectGraph {};
+>>>>>>> coop/harness
     _stagedRuntimeObjectGraph->initialNextObjectId = _nextObjectId;
 
     _stagedRuntimeObjectGraph->obsoleteGraph =
@@ -3832,6 +5069,22 @@ std::shared_ptr<Placeable> Game::newPlaceable(
         gff, identityContext, std::move(sceneName), *this, _services);
 }
 
+std::shared_ptr<Placeable> Game::newPlaceableFromGff(
+    const resource::Gff &gff,
+    const std::string &identity,
+    std::string sceneName) {
+    std::vector<std::shared_ptr<Object>> noObsolete;
+    std::shared_ptr<Placeable> placeable;
+    replaceRuntimeObjectGraph(
+        noObsolete,
+        [&]() {
+            placeable = newPlaceable(std::move(sceneName));
+            placeable->deserialize(gff, SerializedIdentityContext::templateResource(identity));
+        },
+        []() noexcept {});
+    return placeable;
+}
+
 std::shared_ptr<Placeable> Game::newPlaceableFromBlueprint(
     const std::string &resRef,
     std::string sceneName) {
@@ -4069,8 +5322,21 @@ void Game::publishSavedRuntimeState() {
     syncClientCombatMode();
 }
 
+<<<<<<< HEAD
 // One simulation second advances a clock by 1000 milliseconds.
 static void advanceClock(uint64_t &milliseconds, double &fraction, double dt) {
+=======
+void Game::setTimeOfDayForward(uint32_t timeOfDay) {
+    uint64_t day = worldTimeDay();
+    if (timeOfDay <= worldTimeOfDay()) {
+        ++day;
+    }
+    _worldTimeMilliseconds = day * millisecondsPerWorldDay() + timeOfDay % millisecondsPerWorldDay();
+    _worldTimeFraction = 0.0;
+}
+
+void Game::advanceWorldTime(float dt) {
+>>>>>>> coop/harness
     if (dt <= 0.0f) {
         return;
     }
@@ -4408,7 +5674,15 @@ void Game::renderGUI() {
             gui->render();
         }
     }
-    renderGlobalFade();
+    // A conversation's node fades cover the scene under the subtitles and
+    // under the screen fade.
+    if (_screen == Screen::Conversation) {
+        renderFade(_dialogFade);
+    }
+    renderFade(_globalFade);
+    if ((_screen == Screen::SwoopRace || _screen == Screen::Turret) && _coop) {
+        renderMiniGameResult();
+    }
     if (_screen == Screen::InGame && _cameraType == CameraType::ThirdPerson && _hud) {
         _hud->renderModal();
     }
@@ -4420,18 +5694,94 @@ void Game::renderGUI() {
     }
     if (_confirmPopup && _confirmPopup->isVisible()) {
         _confirmPopup->render();
+        // Over a pop-up the pointer is the plain one, whatever the world
+        // under it last asked for (a hidden trigger cursor draws nothing).
+        setCursorType(CursorType::Default);
     }
+<<<<<<< HEAD
     // The credits cover everything, the fade included, and hide the pointer.
     if (_credits) {
         _credits->render();
     } else {
         _pointer->render(_options.graphics, relativeMouseMode());
     }
+=======
+    _pointer->render(_options.graphics, relativeMouseMode());
+>>>>>>> coop/harness
     renderDeveloperOverlay();
 }
 
-void Game::renderGlobalFade() {
-    float alpha = _globalFade.opacity();
+void Game::recordSoundCue(const std::string &category, const std::string &resRef) {
+    static constexpr size_t kMaxSoundCues = 64;
+    if (_soundCues.size() >= kMaxSoundCues) {
+        _soundCues.pop_front();
+    }
+    _soundCues.push_back(SoundCue {_tickCount, category, resRef});
+    debug("Sound cue " + category + ": " + resRef, LogChannel::Audio);
+}
+
+std::shared_ptr<audio::AudioSource> Game::playSoundCue(
+    const std::string &category,
+    const std::string &resRef,
+    std::optional<glm::vec3> position,
+    audio::AudioType type,
+    bool loop,
+    float gain) {
+    if (resRef.empty()) {
+        return nullptr;
+    }
+    std::string lower(boost::to_lower_copy(resRef));
+    recordSoundCue(category, lower);
+    auto clip = _services.resource.audioClips.get(lower);
+    if (!clip) {
+        return nullptr;
+    }
+    return _services.audio.mixer.play(std::move(clip), type, gain, loop, std::move(position));
+}
+
+void Game::setVideoEffectRow(int row) {
+    VideoEffect effect;
+    auto table = row >= 0 ? _services.resource.twoDas.get("videoeffects") : nullptr;
+    if (table && row < table->getRowCount()) {
+        effect.row = row;
+        effect.saturation = table->getInt(row, "enablesaturation", 0) != 0;
+        // K2 splits the PC and console values; K1 has one set.
+        auto number = [&](const char *k1, const char *k2, float def) {
+            if (auto value = table->getFloatOpt(row, k1)) {
+                return *value;
+            }
+            return table->getFloat(row, k2, def);
+        };
+        effect.modulation = glm::vec3(
+            number("modulationred", "modulationred_pc", 1.0f),
+            number("modulationgreen", "modulationgreen_pc", 1.0f),
+            number("modulationblue", "modulationblue_pc", 1.0f));
+        effect.saturationAmount = number("saturation", "saturation_pc", 0.0f);
+        effect.scanNoise = table->getInt(row, "enablescannoise", 0) != 0;
+    }
+    _videoEffect = effect;
+}
+
+void Game::enableVideoEffect(int row) {
+    _scriptVideoEffect = true;
+    setVideoEffectRow(row);
+}
+
+void Game::disableVideoEffect() {
+    _scriptVideoEffect = false;
+    setVideoEffectRow(-1);
+}
+
+void Game::applyDialogVideoEffect(int row) {
+    if (row >= 0) {
+        setVideoEffectRow(row);
+    } else if (!_scriptVideoEffect) {
+        setVideoEffectRow(-1);
+    }
+}
+
+void Game::renderFade(const GlobalFade &fade) {
+    float alpha = fade.renderOpacity(tickAlpha());
     if (alpha <= 0.0f) {
         return;
     }
@@ -4455,7 +5805,7 @@ void Game::renderGlobalFade() {
                         // Inherit the GUI viewport, including window/drawable
                         // scaling. Logical GUI dimensions need not be pixels.
                         // Compatibility approximation: color, then blackfill.
-                        for (auto color : {_globalFade.color(), glm::vec3(0.0f)}) {
+                        for (auto color : {fade.color(), glm::vec3(0.0f)}) {
                             graphics.uniforms.setLocals([&](auto &locals) {
                                 locals.reset();
                                 locals.model = glm::scale(glm::mat4(1.0f),
@@ -4731,6 +6081,26 @@ void Game::renderDeveloperWatchedValues() {
         glm::vec3(0.92f));
 }
 
+void Game::renderMiniGameResult() {
+    // A co-op client's minigame just ended: its result over the last picture (even
+    // a race's closing fade to black) until the host's next module loads.
+    const std::string &text = _coop->clientMiniGameBanner();
+    if (text.empty()) {
+        return;
+    }
+    if (!_resultFont) {
+        _resultFont = _services.resource.fonts.get("dialogfont16x16");
+    }
+    if (!_resultFont) {
+        return;
+    }
+    glm::vec3 position(_options.graphics.width * 0.5f, _options.graphics.height * 0.42f, 0.0f);
+    _services.graphics.context.withBlendMode(graphics::BlendMode::Normal, [&]() {
+        _resultFont->render(text, position + glm::vec3(2.0f, 2.0f, 0.0f), glm::vec3(0.0f), graphics::TextGravity::CenterCenter);
+        _resultFont->render(text, position, glm::vec3(1.0f, 0.86f, 0.45f), graphics::TextGravity::CenterCenter);
+    });
+}
+
 void Game::renderDeveloperText(const std::string &text, const glm::vec3 &position, const glm::vec3 &color, TextGravity gravity) {
     if (!_developerFont) {
         return;
@@ -4775,37 +6145,90 @@ void Game::renderDeveloperRect(glm::vec2 position, glm::vec2 size, glm::vec4 col
     _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
 }
 
+<<<<<<< HEAD
 void Game::updateMusic() {
     _areaMusic.update();
+=======
+void Game::updateAmbientRoomScale(float dt) {
+    // are Rooms/AmbientScale of the leader's room scales the ambient bed,
+    // eased towards the new room's value over 1 s.
+    float target = 1.0f;
+    if (_module && _module->area()) {
+        if (auto leader = _party.getLeader(); leader && leader->room()) {
+            target = _module->area()->roomAmbientScale(leader->room()->name());
+        }
+    }
+    float step = std::max(0.0f, dt);
+    if (_ambientRoomScale < target) {
+        _ambientRoomScale = std::min(target, _ambientRoomScale + step);
+    } else {
+        _ambientRoomScale = std::max(target, _ambientRoomScale - step);
+    }
+}
+
+void Game::updateMusic(float dt) {
+    updateAmbientRoomScale(dt);
+    for (auto it = _fadingAudio.begin(); it != _fadingAudio.end();) {
+        it->left -= dt;
+        if (it->left <= 0.0f || !it->source->isPlaying()) {
+            it->source->stop();
+            it = _fadingAudio.erase(it);
+            continue;
+        }
+        it->source->setGainFactor(it->from * (it->left / it->total));
+        ++it;
+    }
+    if (_options.audio.muted) {
+        // Unattended headless runs: nothing to hear, so start nothing. The
+        // requested tracks stay set and play once audio is unmuted.
+        return;
+    }
+    // Music and ambience decode off the main thread (a whole track is
+    // hundreds of milliseconds of MP3 decoding) and start once ready.
+    bool pending = false;
+    if (!_ambientResRef.empty() && _ambientVolume > 0 && !(_ambient && _ambient->isPlaying())) {
+        auto clip = _services.resource.audioClips.getInBackground(_ambientResRef, pending);
+        if (!pending) {
+            _ambient = _services.audio.mixer.play(
+                std::move(clip), AudioType::Sound, _ambientVolume / 100.0f, /*loop=*/true);
+        }
+    }
+    if (_ambient) {
+        _ambient->setGainFactor(_ambientRoomScale);
+    }
+>>>>>>> coop/harness
     if (_musicResRef.empty()) {
         return;
     }
     if (_music && _music->isPlaying()) {
         return;
     }
+<<<<<<< HEAD
     auto clip = _services.resource.audioClips.get(_musicResRef);
     _music = _services.audio.mixer.play(std::move(clip), AudioType::Music, _areaMusic.musicGroupGain());
+=======
+    auto clip = (_musicClips ? *_musicClips : _services.resource.audioClips).getInBackground(_musicResRef, pending);
+    if (pending) {
+        return;
+    }
+    _music = _services.audio.mixer.play(std::move(clip), AudioType::Music);
+    if (_music && _musicVolumeScale != 1.0f) {
+        _music->setGainFactor(_musicVolumeScale);
+    }
+>>>>>>> coop/harness
 }
 
 void Game::loadNextModule() {
-    std::string target(_nextModule);
-
-    // Capture the origin (current module + leader location) before the deferred
-    // transition runs, so a swoop module entered from a script can return here.
-    std::string originModule;
-    glm::vec3 originPosition(0.0f);
-    float originFacing = 0.0f;
-    bool haveOrigin = false;
+    // The party leaves the module it is in: its OnClientLeave runs while it
+    // is still loaded. The script may redirect the transition.
     if (_module) {
-        originModule = _module->name();
         if (auto leader = _party.getLeader()) {
-            originPosition = leader->position();
-            originFacing = leader->getFacing();
-            haveOrigin = true;
+            _module->runOnClientLeaveScript(*leader);
+        }
+        if (_nextModule.empty()) {
+            return;
         }
     }
-    bool wasLifecycleActive = _swoopLifecycle.active || _turretLifecycle.active;
-
     bool loaded = loadModule(_nextModule, _nextEntry);
 
     _nextModule.clear();
@@ -4814,6 +6237,7 @@ void Game::loadNextModule() {
         return;
     }
 
+<<<<<<< HEAD
     // A transition into an area declaring a minigame enters its minigame session
     // automatically. A session scheduled by startturretgame carries the origin
     // captured before the transition was queued.
@@ -4884,6 +6308,10 @@ void Game::loadNextModule() {
         debug(str(boost::format("swoop: script lifecycle start origin=%s target=%s forcedSuccess=yes hook=StartNewModule")
                   % originModule % target));
     }
+=======
+    // A module whose area declares a minigame starts it once loaded (see
+    // loadPreparedModule); its scripts end it with StartNewModule.
+>>>>>>> coop/harness
 }
 
 void Game::stopMovement() {
@@ -4899,7 +6327,9 @@ void Game::stopMovement() {
     if (camera) {
         camera->stopMovement();
     }
-    _module->player().stopMovement();
+    if (_module->hasPlayer()) {
+        _module->player().stopMovement();
+    }
 }
 
 void Game::scheduleModuleTransition(const std::string &moduleName, const std::string &entry) {
@@ -4921,8 +6351,20 @@ void Game::scheduleModuleTransitionWithMovies(const std::string &moduleName, con
     }
 }
 
+<<<<<<< HEAD
 bool Game::startVideo(const std::string &name, bool streamingMusic) {
     _movie = _services.resource.movies.get(name);
+=======
+bool Game::startVideo(const std::string &name) {
+    // Music, ambience and sounds are held, not stopped: they go on when the
+    // movie ends (a module change clears them itself).
+    _movie = _services.resource.movies.get(name);
+    _services.audio.mixer.setSoundsHeldForMovie(static_cast<bool>(_movie));
+    _globalFade.setMovieOverride(static_cast<bool>(_movie));
+    if (_coop && _movie) {
+        _coop->onMovieStarted(name);
+    }
+>>>>>>> coop/harness
     _timingDiscontinuity = true;
     if (!_movie) {
         return false;
@@ -4954,10 +6396,13 @@ void Game::updateMovie(float dt) {
     if (_movie->isFinished()) {
         _movie.reset();
         _timingDiscontinuity = true;
-        playNextModuleTransitionMovie();
+        if (!playNextModuleTransitionMovie()) {
+            playNextQueuedMovie();
+        }
     }
 }
 
+<<<<<<< HEAD
 static constexpr float kThirdPersonListenerShare = 0.75f;
 
 void Game::updateCamera(float dt) {
@@ -4975,6 +6420,9 @@ void Game::updateCamera(float dt) {
         area.update3rdPersonCameraTarget();
     }
     auto &thirdPerson = *area.getCamera<ThirdPersonCamera>(CameraType::ThirdPerson);
+=======
+void Game::updateCameraType() {
+>>>>>>> coop/harness
     switch (_screen) {
     case Screen::Conversation: {
         int cameraId;
@@ -5004,6 +6452,10 @@ void Game::updateCamera(float dt) {
     default:
         break;
     }
+}
+
+void Game::updateCamera(float dt) {
+    updateCameraType();
     Camera *camera = getActiveCamera();
     if (camera) {
         camera->update(dt);
@@ -5017,6 +6469,38 @@ void Game::updateCamera(float dt) {
         }
         _services.audio.context.setListenerPosition(std::move(listenerPosition));
     }
+}
+
+void Game::updateVisualEffects(float dt) {
+    // Presentation: spawn, follow and retire the models of visual effects the
+    // simulation started or ended since the last frame.
+    if (!_module) {
+        return;
+    }
+    VisualEffectPresenter::Context ctx;
+    ctx.graph = &_services.scene.graphs.get(kSceneMain);
+    // The swoop minigame's speed blur (SWMG_SetSpeedBlurEffect), laid over
+    // the frame by the render pipeline (upstream #356's frame effect).
+    bool speedBlur = _miniGame && _miniGame->speedBlurEnabled() && _miniGame->speedBlurRatio() > 0.0f;
+    ctx.graph->setSpeedBlur(speedBlur);
+    if (speedBlur) {
+        ctx.graph->setSpeedBlurRatio(_miniGame->speedBlurRatio());
+    }
+    ctx.mixer = &_services.audio.mixer;
+    ctx.modelOf = [this](uint32_t id) -> scene::ModelSceneNode * {
+        auto object = getObjectById(id);
+        if (!object) {
+            return nullptr;
+        }
+        auto node = object->sceneNode();
+        return node && node->type() == scene::SceneNodeType::Model ? static_cast<scene::ModelSceneNode *>(node.get()) : nullptr;
+    };
+    if (Camera *camera = getActiveCamera()) {
+        if (camera->sceneNode()) {
+            ctx.cameraPosition = camera->sceneNode()->origin();
+        }
+    }
+    _visualEffectPresenter.update(dt, ctx);
 }
 
 void Game::updateSceneGraph(float dt) {
@@ -5044,7 +6528,9 @@ void Game::updateSceneGraph(float dt) {
                                    _developerOverlay.visible &&
                                    _developerOverlay.triggers;
     sceneGraph.setRenderTriggers(isShowTriggersEnabled() || renderDeveloperTriggers);
-    sceneGraph.update(dt);
+    // Model animation advanced in tick(); this is the per-frame half.
+    sceneGraph.updatePresentation(dt);
+    _dofFrameTime += dt;
 }
 
 bool Game::getGlobalBoolean(const std::string &name) const {
@@ -5071,6 +6557,7 @@ void Game::setCustomToken(int token, std::string value) {
     _customTokens[token] = std::move(value);
 }
 
+<<<<<<< HEAD
 static constexpr char kUnrecognizedToken[] = "<UNRECOGNIZED TOKEN>";
 
 // The calendar the date and time tokens read: years of 12 months of 28 days,
@@ -5280,11 +6767,96 @@ std::string Game::parseTokens(const std::string &text, const std::map<int, std::
                               bool &hidden) const {
     hidden = false;
     if (text.find_first_of("<{") == std::string::npos) {
+=======
+StringTokenSubject Game::stringTokenSubject() const {
+    StringTokenSubject subject;
+    subject.hour = static_cast<int>(worldTimeOfDay() / (60000u * (minutesPerHour() == 0 ? 5u : minutesPerHour())) % 24);
+    uint32_t day = worldTimeDay();
+    subject.year = static_cast<int>(day / (kClockMonthsPerYear * kClockDaysPerMonth));
+    subject.month = static_cast<int>((day / kClockDaysPerMonth) % kClockMonthsPerYear) + 1;
+    if (_module) {
+        int dawn = _module->info().dawnHour;
+        int dusk = _module->info().duskHour;
+        int hour = *subject.hour;
+        subject.quarterDay = (hour < dawn || dusk < hour) ? 0 : ((hour - dawn) * 3) / (dusk - dawn + 1) + 1;
+    }
+    subject.keyName = [this](int row, int direction) {
+        auto keymapTable = _services.resource.twoDas.get("keymap");
+        if (!keymapTable || row < 0) {
+            return std::string();
+        }
+        std::string label = "action" + std::to_string(row) + (direction == 1 ? "a" : (direction == 2 ? "b" : ""));
+        int index = keymapTable->indexByLabel(label);
+        if (index == -1) {
+            return std::string();
+        }
+        if (auto action = keyActionByName(keymapTable->getString(index, "name"))) {
+            return keyName(_keymap.keyFor(*action));
+        }
+        return keymapTable->getString(index, "character");
+    };
+    subject.tsl = isTSL();
+    if (isTSL()) {
+        // Nar Shaddaa's bounty on the player: 500 credits a point of the global.
+        static constexpr int kBountyCreditsPerPoint = 500;
+        subject.bounty = getGlobalNumber("300NAR_Bounty") * kBountyCreditsPerPoint;
+    }
+    auto player = _party.player();
+    if (!player) {
+        return subject;
+    }
+    subject.present = true;
+    subject.fullName = player->name();
+    subject.firstName = player->firstNameText();
+    subject.lastName = player->lastNameText();
+    subject.gender = static_cast<int>(player->gender());
+    subject.goodEvil = player->goodEvil();
+    subject.level = player->attributes().getAggregateLevel();
+    auto &strings = _services.resource.strings;
+    auto strRefText = [&](const std::shared_ptr<TwoDA> &table, int row, const char *column) {
+        if (!table || row < 0 || row >= table->getRowCount()) {
+            return std::string();
+        }
+        int strRef = table->getInt(row, column, -1);
+        return strRef >= 0 ? strings.getText(strRef) : std::string();
+    };
+    auto races = _services.resource.twoDas.get("racialtypes");
+    int race = static_cast<int>(player->racialType());
+    subject.race = strRefText(races, race, "convername");
+    subject.raceLower = strRefText(races, race, "convernamelower");
+    auto classes = _services.resource.twoDas.get("classes");
+    int clazz = static_cast<int>(player->attributes().getEffectiveClass());
+    subject.className = strRefText(classes, clazz, "name");
+    subject.classLower = strRefText(classes, clazz, "lower");
+    return subject;
+}
+
+std::string Game::resolveTokens(const std::string &str, const std::map<int, std::string> &customTokens) const {
+    if (str.find('<') == std::string::npos) {
+        return str;
+    }
+    if (!_stringTokensLoaded) {
+        _stringTokensLoaded = true;
+        if (auto table = _services.resource.twoDas.get("stringtokens")) {
+            _stringTokens.load(*table);
+        }
+    }
+    auto &strings = _services.resource.strings;
+    return _stringTokens.resolve(str, customTokens, stringTokenSubject(), [&strings](int strRef) { return strings.getText(strRef); });
+}
+
+// Text between "{" and "}" is dropped; "{{" stands for "{" (upstream #356). A
+// string with no note is returned as it is. Talk-table text arrives already
+// without notes (Strings::getText); a dialogue's own text may still carry them.
+static std::string dropNotes(const std::string &text) {
+    if (text.find('{') == std::string::npos) {
+>>>>>>> coop/harness
         return text;
     }
     std::string result;
     size_t start = 0;
     size_t i = 0;
+<<<<<<< HEAD
     const auto appendLiteral = [&](size_t end) {
         if (!hidden) {
             result.append(text, start, end - start);
@@ -5298,10 +6870,20 @@ std::string Game::parseTokens(const std::string &text, const std::map<int, std::
         }
         if (i + 1 < text.size() && text[i + 1] == c) {
             appendLiteral(i + 1);
+=======
+    while (i < text.size()) {
+        if (text[i] != '{') {
+            ++i;
+            continue;
+        }
+        if (i + 1 < text.size() && text[i + 1] == '{') {
+            result.append(text, start, i + 1 - start);
+>>>>>>> coop/harness
             i += 2;
             start = i;
             continue;
         }
+<<<<<<< HEAD
         appendLiteral(i);
         const size_t close = text.find(c == '<' ? '>' : '}', i + 1);
         if (c == '<') {
@@ -5547,10 +7129,84 @@ std::string Game::substituteLogTokens(std::string str) const {
 std::string Game::substituteLogTokens(std::string str, const Creature &subject) const {
     bool hidden = false;
     return parseTokens(str, _customTokens, subject, true, hidden);
+=======
+        result.append(text, start, i - start);
+        const size_t close = text.find('}', i + 1);
+        i = close == std::string::npos ? text.size() : close + 1;
+        start = i;
+    }
+    result.append(text, start, text.size() - start);
+    return result;
+}
+
+std::string Game::substituteCustomTokens(std::string str) const {
+    return resolveTokens(dropNotes(str), _customTokens);
+}
+
+std::string Game::substituteCustomToken(std::string str, int token, std::string value) const {
+    auto customTokens = _customTokens;
+    customTokens[token] = std::move(value);
+    return resolveTokens(str, customTokens);
+}
+
+std::string Game::substituteCustomTokens(std::string str, const std::map<int, std::string> &tokens) const {
+    auto customTokens = _customTokens;
+    for (const auto &[token, value] : tokens) {
+        customTokens[token] = value;
+    }
+    return resolveTokens(str, customTokens);
+>>>>>>> coop/harness
 }
 
 void Game::setGlobalBoolean(const std::string &name, bool value) {
+    // K2 systems merge: the prestige classes are offered by the PC's
+    // alignment at the Revan reveal, so it is recorded the first time K1's
+    // reveal flag is set (eval/spec/k2_merge.md, "Prestige classes").
+    if (value && _services.resource.k2Merge && name == prestige::kRevealGlobal &&
+        !getGlobalBoolean(name) && getGlobalNumber(prestige::kRevealAlignmentGlobal) <= 0) {
+        if (auto pc = _party.actualPlayer()) {
+            setGlobalNumber(prestige::kRevealAlignmentGlobal, pc->goodEvil() + 1);
+        }
+    }
     _globalBooleans[name] = value;
+}
+
+std::shared_ptr<Creature> Game::levelUpInProgress() const {
+    if (_screen != Screen::CharacterGeneration || !_charGen || _charGen->type() != CharacterGeneration::Type::LevelUp) {
+        return nullptr;
+    }
+    return _charGen->levelUpMember();
+}
+
+prestige::Facts Game::prestigeFactsFor(const Creature &creature, bool asPlayerCharacter) const {
+    prestige::Facts facts;
+    facts.k2Merged = _services.resource.k2Merge != nullptr;
+    auto pc = _party.actualPlayer();
+    facts.playerCharacter = asPlayerCharacter || pc.get() == &creature;
+    facts.revealed = getGlobalBoolean(prestige::kRevealGlobal);
+    int recorded = getGlobalNumber(prestige::kRevealAlignmentGlobal);
+    if (recorded > 0) {
+        facts.revealGoodEvil = recorded - 1;
+    }
+    facts.goodEvil = creature.goodEvil();
+    for (const auto &[clazz, level] : creature.attributes().classLevels()) {
+        facts.classes.push_back(clazz->type());
+    }
+    return facts;
+}
+
+std::vector<ClassType> Game::prestigeOffersFor(const Creature &creature, bool asPlayerCharacter) const {
+    if (!_services.resource.k2Merge) {
+        return {};
+    }
+    auto offered = prestige::offeredClasses(prestigeFactsFor(creature, asPlayerCharacter));
+    // Only classes the merged classes.2da defines.
+    auto classes = _services.resource.twoDas.get("classes");
+    offered.erase(std::remove_if(offered.begin(), offered.end(), [&classes](ClassType type) {
+                      return !classes || static_cast<int>(type) >= classes->getRowCount();
+                  }),
+                  offered.end());
+    return offered;
 }
 
 void Game::setGlobalNumber(const std::string &name, int value) {
@@ -5590,6 +7246,14 @@ void Game::syncClientCombatMode() {
     }
 }
 
+void Game::blockClicksFor(float seconds) {
+    if (!(seconds > 0.0f)) {
+        return;
+    }
+    uint64_t until = _worldTimeMilliseconds + static_cast<uint64_t>(std::llround(seconds * 1000.0f));
+    _clicksBlockedUntilMilliseconds = std::max(_clicksBlockedUntilMilliseconds, until);
+}
+
 void Game::setRelativeMouseMode(bool relative) {
     _relativeMouseMode = relative;
 }
@@ -5613,6 +7277,16 @@ void Game::withLoadingScreen(const std::string &moduleName, const std::function<
     if (_loadScreen) {
         _loadScreen->setModuleImage(moduleName);
         _loadScreen->setProgress(0);
+        // A gameplay hint from loadscreenhints.2da, picked on the cosmetic
+        // stream (presentation only).
+        std::string hint;
+        if (auto hints = _services.resource.twoDas.get("loadscreenhints"); hints && hints->getRowCount() > 0) {
+            int strref = loadScreenHint(*hints, cosmeticRandomInt(0, hints->getRowCount() - 1));
+            if (strref >= 0) {
+                hint = _services.resource.strings.getText(strref);
+            }
+        }
+        _loadScreen->setHint(hint);
     }
     changeScreen(Screen::Loading);
     render();
@@ -5649,19 +7323,29 @@ void Game::openMainMenu() {
         state.save(_options.game.configurationPath);
     }
     resetGame();
+<<<<<<< HEAD
     // The main menu is the game's home screen: failing to load it is an error
     // of its own, not a screen left blank.
     if (!_mainMenu) {
         auto mainMenu = std::make_unique<MainMenu>(*this, _services);
         mainMenu->init();
         _mainMenu = std::move(mainMenu);
+=======
+    if (menuThemesAvailable()) {
+        // Each show of the menu picks the next theme (spec p1_k2menus.md).
+        _menuIdleSwitches = 0;
+        _mainMenu = newThemedMainMenu();
+    } else if (!_mainMenu) {
+        _mainMenu = tryLoadGUI<MainMenu>();
+>>>>>>> coop/harness
     } else {
         _mainMenu->refreshScene();
     }
     if (!_saveLoad) {
         _saveLoad = tryLoadGUI<SaveLoad>();
     }
-    playMusic(_mainMenu->musicResRef());
+    playMusic(_mainMenu->musicResRef(), _mainMenu->musicClips());
+    playAmbient("", 0);
     changeScreen(Screen::MainMenu);
 }
 
@@ -7009,15 +8693,67 @@ void Game::openInGame() {
 
 namespace {
 
-// Result of trying to anchor the race to the authored player track.
-struct SwoopTrackFrame {
-    glm::vec3 position {0.0f};
-    float facing {0.0f};
-    std::string mode {"fallback"}; // "lyt-track", "track-model", or "fallback"
-    std::string reason;            // why fallback was used
-    std::string info;              // concise track inspection details
+// Runs a minigame's scripts through the game's script runner and forwards
+// everything else to the active view (swoop or turret).
+class GameMiniGameHost : public IMiniGameHost {
+public:
+    using Record = std::function<void(const MiniGameActor &, const std::string &, uint8_t)>;
+
+    GameMiniGameHost(std::function<void(const std::string &, uint32_t)> run, Record record = Record()) :
+        _run(std::move(run)), _record(std::move(record)) {
+    }
+
+    void setView(IMiniGameView *view) { _view = view; }
+
+    void runScript(const std::string &resRef, uint32_t callerId) override {
+        _run(resRef, callerId);
+    }
+    void playMiniGameAnimation(const MiniGameActor &actor, const std::string &name, bool looping, bool queue, bool overlay) override {
+        if (_view) {
+            _view->playMiniGameAnimation(actor, name, looping, queue, overlay);
+        }
+        if (_record) {
+            using A = net::MiniGameAnimation;
+            _record(actor, name, static_cast<uint8_t>((looping ? A::Looping : 0) | (queue ? A::Queue : 0) | (overlay ? A::Overlay : 0)));
+        }
+    }
+    void removeMiniGameAnimation(const MiniGameActor &actor, const std::string &name) override {
+        if (_view) {
+            _view->removeMiniGameAnimation(actor, name);
+        }
+        if (_record) {
+            _record(actor, name, net::MiniGameAnimation::Remove);
+        }
+    }
+    void playMiniGameSound(const std::string &resRef, const glm::vec3 &position) override {
+        if (_view) {
+            _view->playMiniGameSound(resRef, position);
+        }
+        if (_sound) {
+            _sound(resRef);
+        }
+    }
+
+    void setSoundRecord(std::function<void(const std::string &)> sound) { _sound = std::move(sound); }
+    void onMiniGameActorDied(const MiniGameActor &actor) override {
+        if (_view) {
+            _view->onMiniGameActorDied(actor);
+        }
+    }
+    void onMiniGameGunFired(const MiniGameActor &actor, size_t bankIndex) override {
+        if (_view) {
+            _view->onMiniGameGunFired(actor, bankIndex);
+        }
+    }
+
+private:
+    std::function<void(const std::string &, uint32_t)> _run;
+    Record _record;
+    std::function<void(const std::string &)> _sound;
+    IMiniGameView *_view {nullptr};
 };
 
+<<<<<<< HEAD
 // Max 2D distance (world units) the track's start hook may be from the party
 // leader to be trusted WITHOUT an LYT placement. With an LYT track placement the
 // hook is in module/world space, so this guard does not apply; without one a
@@ -7046,11 +8782,27 @@ SwoopTrackFrame deriveSwoopTrackFrame(const std::shared_ptr<graphics::Model> &tr
     if (trackResRef.empty()) {
         frame.reason = "no-track-ref";
         return frame;
+=======
+// World-space box of an obstacle model's "hitbump" node placed at \p position.
+bool obstacleHitbump(const graphics::Model &model, const glm::vec3 &position, glm::vec3 &outMin, glm::vec3 &outMax) {
+    auto node = model.getNodeByNameRecursive("hitbump");
+    if (!node || !node->mesh() || !node->mesh()->mesh) {
+        return false;
+>>>>>>> coop/harness
     }
-    if (!trackModel) {
-        frame.reason = "track-model-missing";
-        return frame;
+    const auto &aabb = node->mesh()->mesh->aabb();
+    glm::vec3 lo(std::numeric_limits<float>::max());
+    glm::vec3 hi(-std::numeric_limits<float>::max());
+    glm::mat4 transform = glm::translate(position) * node->absoluteTransform();
+    for (int corner = 0; corner < 8; ++corner) {
+        glm::vec3 local((corner & 1) ? aabb.max().x : aabb.min().x,
+                        (corner & 2) ? aabb.max().y : aabb.min().y,
+                        (corner & 4) ? aabb.max().z : aabb.min().z);
+        glm::vec3 world(transform * glm::vec4(local, 1.0f));
+        lo = glm::min(lo, world);
+        hi = glm::max(hi, world);
     }
+<<<<<<< HEAD
 
     size_t animCount = trackModel->getAnimationNames().size();
     auto hook = trackModel->getNodeByNameRecursive("modelhook");
@@ -7098,6 +8850,11 @@ SwoopTrackFrame deriveSwoopTrackFrame(const std::shared_ptr<graphics::Model> &tr
     frame.facing = facing;
     frame.mode = "track-model";
     return frame;
+=======
+    outMin = lo;
+    outMax = hi;
+    return true;
+>>>>>>> coop/harness
 }
 
 // The bike's models: every Player.Models entry except the camera mount
@@ -7190,29 +8947,95 @@ void logSwoopModelDiagnostics(const std::vector<std::string> &diagnostics) {
 
 } // namespace
 
-void Game::openSwoopRace() {
-    if (_swoopRace.isActive()) {
-        _console.printLine("swoop: already running");
-        return;
+bool Game::startMiniGame() {
+    if (_miniGame) {
+        return false;
     }
+<<<<<<< HEAD
     // The console command may be given outside a module.
     if (!_module) {
         _console.printLine("swoop: no module loaded");
         return;
+=======
+    if (!_module || !_module->area()) {
+        return false;
+>>>>>>> coop/harness
     }
     auto area = _module->area();
-    if (!area->hasMinigame() || area->miniGame().type != MinigameType::SwoopRace) {
-        _console.printLine("swoop: current area has no swoop minigame");
-        return;
+    if (!area->hasMinigame()) {
+        return false;
     }
-    auto leader = _party.getLeader();
-    if (!leader) {
-        _console.printLine("swoop: no party leader to anchor the race");
-        return;
+    const MinigameSpec spec = area->miniGame();
+    if (spec.type != MinigameType::SwoopRace && spec.type != MinigameType::Turret) {
+        return false;
     }
 
-    const auto &mg = area->miniGame();
+    // A co-op host passes on what the scripts animate (the gear lights, the engine glow): clients run no script.
+    GameMiniGameHost::Record record;
+    if (_coop && _coop->isHost()) {
+        record = [this](const MiniGameActor &actor, const std::string &name, uint8_t flags) {
+            if (_miniGame && _coop) {
+                _coop->onMiniGameAnimation(static_cast<size_t>(&actor - _miniGame->actors().data()), name, flags);
+            }
+        };
+    }
+    auto host = std::make_unique<GameMiniGameHost>([this](const std::string &resRef, uint32_t callerId) {
+        if (_scriptRunner) {
+            _scriptRunner->run(resRef, callerId);
+        }
+    }, std::move(record));
+    host->setSoundRecord([this](const std::string &resRef) { recordMiniGameSound(resRef); });
+    auto *hostView = host.get();
+    auto session = std::make_unique<MiniGameSession>(*host);
+
+    // Tracks and obstacles from the area layout.
+    auto layout = _services.resource.layouts.get(area->name());
+    auto trackFor = [&](const std::string &resRef) {
+        glm::vec3 placement(0.0f);
+        if (layout) {
+            if (auto track = layout->findTrackByName(resRef)) {
+                placement = track->get().position;
+            }
+        }
+        auto model = resRef.empty() ? nullptr : _services.resource.models.get(resRef);
+        return buildMiniGameTrack(model.get(), placement);
+    };
+    MiniGameTrack playerTrack = trackFor(spec.player.trackResRef);
+    std::vector<MiniGameTrack> enemyTracks;
+    for (const auto &enemy : spec.enemies) {
+        enemyTracks.push_back(trackFor(enemy.trackResRef));
+    }
+    std::vector<MiniGameSession::ObstaclePlacement> obstacles;
+    std::vector<glm::vec3> obstaclePositions;
+    for (const auto &obstacleSpec : spec.obstacles) {
+        MiniGameSession::ObstaclePlacement placement;
+        placement.name = obstacleSpec.name;
+        if (layout) {
+            if (auto obstacle = layout->findObstacleByName(obstacleSpec.name)) {
+                placement.position = obstacle->get().position;
+            }
+        }
+        if (auto model = _services.resource.models.get(obstacleSpec.name)) {
+            placement.hasHitbump = obstacleHitbump(*model, placement.position, placement.hitbumpMin, placement.hitbumpMax);
+        }
+        obstaclePositions.push_back(placement.position);
+        obstacles.push_back(std::move(placement));
+    }
+    session->load(spec, std::move(playerTrack), std::move(enemyTracks), std::move(obstacles));
+
+    // Every actor is a registered object: scripts see it as OBJECT_SELF and
+    // DelayCommand queues on it.
+    std::vector<std::shared_ptr<Object>> objects;
+    for (size_t i = 0; i < session->actors().size(); ++i) {
+        auto object = newObject<MiniGameObject>(kSceneMain, *this, _services);
+        object->setActorIndex(i);
+        object->setTag(session->actors()[i].name);
+        session->setObjectId(i, object->id());
+        objects.push_back(object);
+    }
+
     auto camera = area->getCamera<FirstPersonCamera>(CameraType::FirstPerson);
+<<<<<<< HEAD
     camera->stopMovement();
 
     auto bike = loadSwoopBikeModels(mg, _services, _options.graphics.drawDistance);
@@ -7243,24 +9066,53 @@ void Game::openSwoopRace() {
 
     _savedCameraType = _cameraType;
     _swoopRace.start(mg, camera, std::move(bike.root), std::move(bike.children), trackFrame.position, trackFrame.facing, finishProgress);
+=======
+    if (camera) {
+        camera->stopMovement();
+    }
+    _savedCameraType = _cameraType;
+    _miniGameInput = MiniGameInput();
+    // A co-op client loads the same module, models and camera as the host, and draws the
+    // host's simulation from MiniGameState: nothing here runs a script or moves an actor.
+    bool replica = _coop && _coop->isClient();
+    _turret.setReplica(replica);
+
+    bool started = false;
+    if (spec.type == MinigameType::SwoopRace) {
+        started = _swoopRace.start(*session, spec, obstaclePositions, camera);
+        hostView->setView(&_swoopRace);
+    } else {
+        started = _turret.start(*session, spec, camera, area->name());
+        hostView->setView(&_turret);
+    }
+    if (!started) {
+        for (auto &object : objects) {
+            unregisterRuntimeObject(object);
+        }
+        error("minigame: the " + std::string(minigameTypeName(spec.type)) + " view failed to start");
+        return false;
+    }
+
+    _miniGameHost = std::move(host);
+    _miniGame = std::move(session);
+    _miniGameObjects = std::move(objects);
+    _miniGameModule = _module->name();
+    _miniGameReplica = replica;
+>>>>>>> coop/harness
 
     _cameraType = CameraType::FirstPerson;
-    setRelativeMouseMode(false);
-    changeScreen(Screen::SwoopRace);
+    setRelativeMouseMode(spec.type == MinigameType::Turret);
+    changeScreen(spec.type == MinigameType::SwoopRace ? Screen::SwoopRace : Screen::Turret);
 
-    // The minigame is taking ownership of the party now, so discard any actions
-    // the party queued before the race. In particular the swoop entry dialogue
-    // queues a pre-race walk-off (e.g. a MoveToObject to a "flee" waypoint) on
-    // the player; left in place it survives the module transitions and, on
-    // return, sits in front of the post-race actions the result scripts queue,
-    // blocking them. This is scoped to swoop/minigame entry: ordinary module
-    // loads never reach openSwoopRace, so other scripted transitions (e.g. the
-    // Endar Spire Trask/Bandon cutscene) keep their queued party actions.
+    // The minigame owns the party now: drop what it had queued, and hide it.
+    // Vanilla does not add the party to the scene in a minigame module; the
+    // minigame actor represents the player.
     for (auto &member : _party.members()) {
         if (member.creature) {
             member.creature->teardownActions();
         }
     }
+<<<<<<< HEAD
 
     // Hide normal party models while the minigame actor represents the player. Restore them
     // on exit or when the return module spawns them.
@@ -7289,14 +9141,18 @@ void Game::openSwoopRace() {
                   % trackFrame.mode
                   % trackFrame.info
                   % trackFrame.facing));
+=======
+    setPartyVisible(false);
+    if (!spec.music.empty()) {
+        playMusic(spec.music);
+>>>>>>> coop/harness
     }
 
-    // Movement model: track-relative progress + lateral strafe (no turning).
-    debug(str(boost::format("swoop: movement=track-progress strafeOnly=yes progressAxis=trackForward lateralAxis=trackRight anim=deferred start=[%.1f,%.1f,%.1f] facing=%.2f finish=%.1f")
-              % trackFrame.position.x % trackFrame.position.y % trackFrame.position.z
-              % trackFrame.facing
-              % finishProgress));
+    info(str(boost::format("minigame: started %s module=%s actors=%zu enemies=%d obstacles=%d")
+             % minigameTypeName(spec.type) % _miniGameModule % _miniGame->actors().size()
+             % _miniGame->enemyCount() % _miniGame->obstacleCount()));
 
+<<<<<<< HEAD
     // Lateral bounds chosen for the strafe (see SwoopRace::computeLateralBounds).
     debug(str(boost::format("swoop: bounds lateral=[-%.1f,+%.1f] source=%s tunnelX=[%.1f,%.1f]")
               % _swoopRace.lateralLeftBound()
@@ -7313,25 +9169,284 @@ void Game::openSwoopRace() {
     // diagnostic, so avoid spam on the common success path.
     if (bike.anyMissing) {
         logSwoopModelDiagnostics(bike.diagnostics);
+=======
+    if (_coop) {
+        _coop->onMiniGameStarted(spec.type, _miniGameModule);
+    }
+    if (replica) {
+        info("minigame: drawing the host's " + std::string(minigameTypeName(spec.type)) + " (co-op client)");
+        return true;
+    }
+
+    // Creation scripts last: they may already use the view.
+    _miniGame->start();
+    return true;
+}
+
+void Game::endMiniGame() {
+    if (!_miniGame) {
+        return;
+    }
+    if (_coop) {
+        _coop->onMiniGameEnded(*_miniGame);
+    }
+    info(str(boost::format("minigame: ended %s module=%s ticks=%llu scripts=%zu")
+             % minigameTypeName(_miniGame->type()) % _miniGameModule
+             % static_cast<unsigned long long>(_miniGame->tickCount()) % _miniGame->scriptsRun()));
+    if (_swoopRace.isActive()) {
+        _swoopRace.stop();
+    }
+    if (_turret.isActive()) {
+        _turret.stop();
+    }
+    if (auto host = dynamic_cast<GameMiniGameHost *>(_miniGameHost.get())) {
+        host->setView(nullptr);
+    }
+    for (auto &object : _miniGameObjects) {
+        unregisterRuntimeObject(object);
+    }
+    _miniGameObjects.clear();
+    _miniGame.reset();
+    _miniGameHost.reset();
+    _miniGameInput = MiniGameInput();
+    _swoopAutopilot = false;
+    _turretAutopilot = false;
+    _miniGameReplica = false;
+    _turret.setReplica(false);
+    _miniGameModule.clear();
+    _cameraType = _savedCameraType;
+    setPartyVisible(true);
+}
+
+void Game::tickMiniGame(float dt) {
+    if (!_miniGame) {
+        return;
+    }
+    if (_coop && _coop->miniGameRemoteOwned()) {
+        // A guest steers it: its input replaces the host's before anything reads the seam.
+        _coop->applyMiniGameInput(_miniGameInput);
+    }
+    if (_swoopAutopilot) {
+        applySwoopAutopilot();
+    }
+    if (_turret.isActive()) {
+        if (_turretAutopilot) {
+            applyTurretAutopilot();
+        }
+        _turret.prepare(dt);
+    }
+    auto session = _miniGame.get();
+    session->update(dt, _miniGameInput);
+    if (_miniGame.get() != session) {
+        return;
+    }
+    // The minigame objects' own action queues: delayed commands scheduled by
+    // the slot scripts run here.
+    auto objects = _miniGameObjects;
+    for (auto &object : objects) {
+        object->update(dt);
+        if (_miniGame.get() != session) {
+            return;
+        }
+        _scriptEvents.runDue();
+        if (_miniGame.get() != session) {
+            return;
+        }
+    }
+    if (_swoopRace.isActive()) {
+        _swoopRace.update(dt);
+    }
+    if (_turret.isActive()) {
+        _turret.update(dt);
+>>>>>>> coop/harness
     }
 }
 
-void Game::closeSwoopRace() {
-    if (!_swoopRace.isActive()) {
-        debug("swoop: closeSwoopRace called but race not active");
+void Game::recordMiniGameSound(const std::string &resRef) {
+    if (_coop && _coop->isHost() && _miniGame && !resRef.empty()) {
+        _coop->onMiniGameSound(resRef);
+    }
+}
+
+void Game::tickMiniGameReplica(float dt) {
+    if (!_miniGame || !_coop) {
         return;
     }
-    auto &sceneGraph = _services.scene.graphs.get(kSceneMain);
-    auto bikeRoot = _swoopRace.bikeRoot();
-    if (bikeRoot) {
-        sceneGraph.removeRoot(*bikeRoot);
+    auto &replay = _coop->miniGameReplay();
+    // The harness autopilots steer from what is drawn, as a player would.
+    if (!replay.empty()) {
+        if (_swoopAutopilot) {
+            applySwoopAutopilot();
+        }
+        if (_turretAutopilot && _turret.isActive()) {
+            applyTurretAutopilot();
+        }
     }
-    _swoopRace.stop();
-    setPartyVisible(true);
-    _cameraType = _savedCameraType;
-    setRelativeMouseMode(_cameraType == CameraType::FirstPerson);
-    openInGame();
-    debug("swoop: stopped (race ended, party restored, camera reset)");
+    // The owner's input goes to the host, whose simulation is what everyone sees. A turret's
+    // keyboard aim is turned into the angle it gives this tick, for drawing the aim ahead.
+    glm::vec2 rateStep(0.0f);
+    if (_turret.isActive() && _coop->clientOwnsMiniGame()) {
+        rateStep = _turret.replicaRateStep(_miniGameInput, dt);
+    }
+    _coop->clientMiniGameInput(_miniGameInput, rateStep);
+    if (replay.empty()) {
+        return; // the host's first state is on its way: the scene stays as loaded
+    }
+    replay.advance(dt);
+    auto state = replay.sample();
+    _coop->clientPredictMiniGame(state);
+    auto died = applyMiniGameState(*_miniGame, state);
+    auto &actors = _miniGame->actors();
+    // What the host's scripts animated, on the same actors' models.
+    IMiniGameView *view = _swoopRace.isActive() ? static_cast<IMiniGameView *>(&_swoopRace)
+                          : _turret.isActive()  ? static_cast<IMiniGameView *>(&_turret)
+                                                : nullptr;
+    for (const auto &animation : _coop->takeMiniGameAnimations()) {
+        if (!view || animation.actor >= actors.size()) {
+            continue;
+        }
+        const auto &actor = actors[animation.actor];
+        if ((animation.flags & net::MiniGameAnimation::Remove) != 0) {
+            view->removeMiniGameAnimation(actor, animation.name);
+        } else {
+            view->playMiniGameAnimation(actor, animation.name, (animation.flags & net::MiniGameAnimation::Looping) != 0,
+                                        (animation.flags & net::MiniGameAnimation::Queue) != 0,
+                                        (animation.flags & net::MiniGameAnimation::Overlay) != 0);
+        }
+    }
+    // What the host played: script sounds, deaths, hits.
+    for (const auto &resRef : _coop->takeMiniGameSounds()) {
+        if (auto clip = _services.resource.audioClips.get(resRef)) {
+            _services.audio.mixer.play(std::move(clip), audio::AudioType::Sound);
+        }
+    }
+    for (size_t index : died) {
+        if (_swoopRace.isActive()) {
+            _swoopRace.onMiniGameActorDied(actors[index]);
+        }
+        if (_turret.isActive()) {
+            _turret.onMiniGameActorDied(actors[index]);
+        }
+    }
+    if (_swoopRace.isActive()) {
+        _swoopRace.update(dt);
+    }
+    if (_turret.isActive()) {
+        _turret.prepareReplica(dt, state.firing && state.active);
+        _turret.update(dt);
+    }
+}
+
+void Game::applySwoopAutopilot() {
+    auto session = _miniGame.get();
+    auto player = session ? session->player() : nullptr;
+    if (!player) {
+        return;
+    }
+    // Hold fire: onfire shifts up as soon as the speed allows and does
+    // nothing otherwise.
+    _miniGameInput.fire = true;
+
+    // Steer for the nearest live pad ahead, unless an obstacle sits on that
+    // line; then aim for the side of the obstacle away from it.
+    const glm::vec3 bike = player->position;
+    float speed = glm::max(session->playerSpeed(), 1.0f);
+    float lookAhead = glm::clamp(speed * 1.2f, 40.0f, 400.0f);
+    float targetX = bike.x;
+    float bestY = std::numeric_limits<float>::max();
+    for (int i = 0; i < session->enemyCount(); ++i) {
+        auto pad = session->enemy(i);
+        if (!pad || pad->dead || !pad->trigger) {
+            continue;
+        }
+        float ahead = pad->position.y - bike.y;
+        if (ahead > 2.0f && ahead < lookAhead && pad->position.y < bestY) {
+            bestY = pad->position.y;
+            targetX = pad->position.x;
+        }
+    }
+    for (int i = 0; i < session->obstacleCount(); ++i) {
+        auto obstacle = session->obstacle(i);
+        if (!obstacle || !obstacle->hasHitbump) {
+            continue;
+        }
+        float ahead = obstacle->hitbumpMin.y - bike.y;
+        if (ahead < -1.0f || ahead > glm::min(lookAhead, bestY - bike.y)) {
+            continue;
+        }
+        float margin = player->sphereRadius + 1.5f;
+        float lo = obstacle->hitbumpMin.x - margin;
+        float hi = obstacle->hitbumpMax.x + margin;
+        if (targetX > lo && targetX < hi) {
+            float centre = (obstacle->hitbumpMin.x + obstacle->hitbumpMax.x) * 0.5f;
+            targetX = (bike.x < centre) ? lo : hi;
+        }
+    }
+    // Local lateral error in the hook frame (the courses run along +Y).
+    float error = targetX - bike.x;
+    float lateral = session->lateralVelocity().x;
+    float command = error / 4.0f - lateral / glm::max(session->movementPerSec(), 1.0f);
+    _miniGameInput.steer = glm::clamp(command, -1.0f, 1.0f);
+}
+
+void Game::applyTurretAutopilot() {
+    auto session = _miniGame.get();
+    if (!session) {
+        return;
+    }
+    const auto &aim = _turret.aim();
+    glm::mat4 eye = _turret.eyeTransform();
+    glm::vec3 eyePos(eye[3]);
+    float bulletSpeed = glm::max(_turret.playerBulletSpeed(), 1.0f);
+    const Turret::Enemy *best = nullptr;
+    float bestDistance = std::numeric_limits<float>::max();
+    for (const auto &enemy : _turret.enemies()) {
+        if (!enemy.alive || !enemy.modelNode) {
+            continue;
+        }
+        float distance = glm::distance(enemy.position, eyePos);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            best = &enemy;
+        }
+    }
+    _miniGameInput.pitchRate = 0.0f;
+    _miniGameInput.yawRate = 0.0f;
+    if (!best) {
+        _miniGameInput.fire = false;
+        return;
+    }
+    // Lead the target by its motion over the bolt's flight time.
+    glm::vec3 velocity = (best->position - best->previousPosition) * 30.0f;
+    float lead = bestDistance / bulletSpeed;
+    if (_miniGameReplica && _coop && !_coop->miniGameReplay().empty()) {
+        // A co-op client sees the fighters a few ticks late: lead them by that too.
+        lead += (static_cast<float>(_coop->miniGameReplay().newest().tick) - _coop->miniGameReplay().clock() + kMiniGameStateEveryTicks) /
+                kMiniGameTicksPerSecond;
+    }
+    glm::vec3 target = best->position + velocity * lead;
+    // Aim in the anchor frame: the turret's forward is Rz(yaw) * Rx(pitch) * +Y.
+    glm::mat4 anchor = _turret.anchorTransform();
+    glm::vec3 local(glm::inverse(anchor) * glm::vec4(target, 1.0f));
+    local -= glm::vec3(glm::inverse(anchor) * glm::vec4(eyePos, 1.0f));
+    float desiredYaw = std::atan2(-local.x, local.y);
+    float desiredPitch = std::atan2(local.z, glm::length(glm::vec2(local.x, local.y)));
+    auto wrap = [](float a) {
+        while (a > glm::pi<float>()) {
+            a -= glm::two_pi<float>();
+        }
+        while (a < -glm::pi<float>()) {
+            a += glm::two_pi<float>();
+        }
+        return a;
+    };
+    float yawError = wrap(desiredYaw - aim.yaw());
+    float pitchError = desiredPitch - aim.pitch();
+    // At most 6 degrees per tick (180 degrees per second).
+    constexpr float kMaxStep = 6.0f;
+    _miniGameInput.yawDelta = glm::clamp(glm::degrees(yawError), -kMaxStep, kMaxStep);
+    _miniGameInput.pitchDelta = glm::clamp(glm::degrees(pitchError), -kMaxStep, kMaxStep);
+    _miniGameInput.fire = glm::abs(glm::degrees(yawError)) < 4.0f && glm::abs(glm::degrees(pitchError)) < 4.0f;
 }
 
 void Game::setPartyVisible(bool visible) {
@@ -7342,6 +9457,7 @@ void Game::setPartyVisible(bool visible) {
     }
 }
 
+<<<<<<< HEAD
 void Game::exitSwoopRace() {
     // Escape / stopswoop entry point. If a lifecycle race is in progress, return
     // to the origin module; otherwise just stop the dev race in place.
@@ -7682,6 +9798,8 @@ void Game::applyTurretResult(const std::string &turretModule, Turret::Outcome ou
         "turret: result module=m12ab outcome=won ebo_turret_done=1 ebo_num_fighters=0");
 }
 
+=======
+>>>>>>> coop/harness
 void Game::openInGameMenu(InGameMenuTab tab) {
     setCursorType(CursorType::Default);
     // The menus end the choice of a party member to use an item on.
@@ -7724,7 +9842,12 @@ void Game::openContainer(const std::shared_ptr<Object> &container) {
     stopMovement();
     setRelativeMouseMode(false);
     setCursorType(CursorType::Default);
-    _container->open(container);
+    if (_container) {
+        _container->open(container);
+    }
+    if (_coop) {
+        _coop->onContainerOpened(*container);
+    }
     changeScreen(Screen::Container);
 }
 
@@ -8263,6 +10386,10 @@ void Game::finishPazaak(PazaakCompletedResult result) {
     int wager = _pazaakSession->wager();
     _lastPazaakResult = result;
 
+    if (_coop && _coop->isClient()) {
+        // Co-op Free Mode: a guest's own game; its credits are the host's to settle.
+        _coop->clientPazaakFinished(result == PazaakCompletedResult::PlayerWon, wager);
+    }
     if (!developmentLaunch && !_pazaakSettlementApplied) {
         // A wager is won onto the party's credits or lost from them, down to
         // none; the change the wager makes, if any, is reported in the status
@@ -8345,6 +10472,14 @@ void Game::releasePazaakFlow(bool restoreOrigin) {
 }
 
 void Game::openLevelUp() {
+    openLevelUp(nullptr);
+}
+
+void Game::openLevelUp(const std::shared_ptr<Creature> &member) {
+    if (_coop && _coop->isClient() && !_coop->clientMayLevelUp()) {
+        // Co-op: only the companion's own level, within the host's level.
+        return;
+    }
     if (!_charGen) {
         _charGen = tryLoadGUI<CharacterGeneration>();
     }
@@ -8354,7 +10489,7 @@ void Game::openLevelUp() {
 
     setRelativeMouseMode(false);
     setCursorType(CursorType::Default);
-    _charGen->startLevelUp();
+    _charGen->startLevelUp(member);
     changeScreen(Screen::CharacterGeneration);
 }
 
@@ -8400,6 +10535,7 @@ void Game::startCharacterGeneration() {
         _loadScreen->setProgress(100);
         render();
         playMusic(_charGen->musicResRef());
+        playAmbient("", 0);
         changeScreen(Screen::CharacterGeneration);
     });
 }
@@ -8410,6 +10546,11 @@ void Game::startDialog(const std::shared_ptr<Object> &owner, const std::string &
         return;
     }
     if (admission && !_globalFade.isCurrentDialog(admission)) {
+        return;
+    }
+    if (_coop && _coop->holdConversation(owner, resRef, admission)) {
+        // Co-op host: a module's opening conversation waits for guests still
+        // loading the module; the session starts it when they are in.
         return;
     }
     std::shared_ptr<resource::Dialog> dialog;
@@ -8430,6 +10571,7 @@ void Game::startDialog(const std::shared_ptr<Object> &owner, const std::string &
         return;
     }
 
+    _lastConversation = resRef;
     bool computerConversation = dialog->conversationType == ConversationType::Computer;
     auto conversation = computerConversation ? _computer.get() : static_cast<Conversation *>(_dialog.get());
     if (!conversation) {
@@ -8438,6 +10580,10 @@ void Game::startDialog(const std::shared_ptr<Object> &owner, const std::string &
         return;
     }
 
+    if (!computerConversation) {
+        // Computers are a mundane task (TLK 38064); a conversation ends Stealth Mode.
+        endStealthForConversation();
+    }
     stopMovement();
     setRelativeMouseMode(false);
     setCursorType(CursorType::Default);
@@ -8608,12 +10754,22 @@ GameGUI *Game::getScreenGUI() const {
         return _pazaakBoard.get();
     case Screen::Turret:
         return nullptr; // the turret HUD is part of the player model set
+    case Screen::Store:
+        return _store.get();
+    case Screen::Upgrade:
+        return _upgrade.get();
+    case Screen::Credits:
+        return _credits.get();
     default:
         return nullptr;
     }
 }
 
 void Game::setBarkBubbleText(std::string text, float duration) {
+    if (_coop && _coop->isHost()) {
+        // Co-op: the host's barks show on every player's screen.
+        _coop->onBark(text, duration);
+    }
     _hud->barkBubble().setBarkText(text, duration);
 }
 
@@ -8652,6 +10808,17 @@ void Game::finishStatusSummaryCycle() {
     static constexpr char kAlignmentMovieScript[] = "k_align_movie";
     if (isTSL()) {
         _scriptRunner->run(kAlignmentMovieScript);
+    }
+}
+
+void Game::submitAlignmentShift(int shift) {
+    if (shift == 0) {
+        return;
+    }
+    _statusSummary.submitAlignment(shift);
+    if (_hud) {
+        _hud->activateStatusSummaryIndicator(
+            shift > 0 ? StatusSummaryCategory::LightSideShift : StatusSummaryCategory::DarkSideShift);
     }
 }
 
@@ -8698,6 +10865,275 @@ void Game::awardPlotXPByIndex(int plotIndex, float fraction) {
     }
     int amount = static_cast<int>(baseXP * fraction);
     _party.awardXP(amount, XPSource::Plot);
+}
+
+void Game::registerCutsceneAuditCommand() {
+    _console.registerCommand("cutsceneaudit", "cutsceneaudit on|off|stats: report visible scripted jumps in conversations", [this](const ConsoleArgs &args) {
+        auto &audit = _cutsceneAudit;
+        auto mode = args[1];
+        if (mode && *mode == "on") {
+            audit = CutsceneAudit();
+            audit.enabled = true;
+            if (auto dir = args[2]) {
+                audit.captureDir = std::string(*dir);
+            }
+        } else if (mode && *mode == "off") {
+            audit.enabled = false;
+            audit.pending.clear();
+        }
+        _console.printLine(str(boost::format("{\"enabled\":%s,\"jumps\":%d,\"cut\":%d,\"fade\":%d,\"offscreen\":%d,\"visible\":%d}") %
+                               (audit.enabled ? "true" : "false") % audit.jumps % audit.hiddenByCut % audit.hiddenByFade %
+                               audit.offscreen % audit.visible));
+    });
+}
+
+bool Game::conversationPauseQueued() const {
+    if (!_module || !_module->area()) {
+        return false;
+    }
+    for (const auto &object : _module->area()->objects()) {
+        if (!object) {
+            continue;
+        }
+        for (const auto &action : object->actions()) {
+            if (action && action->type() == ActionType::PauseConversation && !action->isCompleted()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void Game::noteScriptedJump(const Object &actor, const glm::vec3 &from, const glm::vec3 &to) {
+    if (!_cutsceneAudit.enabled || _screen != Screen::Conversation) {
+        return;
+    }
+    CutsceneAudit::Jump jump;
+    jump.tick = _tickCount;
+    jump.tag = actor.tag();
+    jump.from = from;
+    jump.to = to;
+    _cutsceneAudit.pending.push_back(std::move(jump));
+}
+
+void Game::auditCutsceneFrame() {
+    // Presentation only: reads the camera that is about to render and the
+    // jumps since the last frame; changes nothing.
+    auto &audit = _cutsceneAudit;
+    if (!audit.enabled) {
+        return;
+    }
+    Camera *camera = getActiveCamera();
+    if (!camera || !camera->sceneNode()) {
+        audit.pending.clear();
+        audit.havePose = false;
+        return;
+    }
+    const glm::mat4 &transform = camera->sceneNode()->absoluteTransform();
+    glm::vec3 eye(transform[3]);
+    glm::vec3 forward(-glm::vec3(transform[2]));
+    if (glm::dot(forward, forward) > 0.0f) {
+        forward = glm::normalize(forward);
+    }
+    int cameraId = 0;
+    if (_screen == Screen::Conversation && _conversation) {
+        _conversation->getCamera(cameraId);
+    }
+    int type = static_cast<int>(_cameraType);
+    static const float kCutCos = std::cos(glm::radians(25.0f));
+    static const float kViewCos = std::cos(glm::radians(50.0f));
+    bool cut = !audit.havePose || type != audit.cameraType || cameraId != audit.cameraId ||
+               glm::distance(eye, audit.eye) > 1.0f || glm::dot(forward, audit.forward) < kCutCos;
+    float fade = std::max(_globalFade.renderOpacity(tickAlpha()), _dialogFade.renderOpacity(tickAlpha()));
+    auto seen = [](glm::vec3 point, const glm::vec3 &from, const glm::vec3 &dir) {
+        point.z += 1.0f;
+        glm::vec3 d(point - from);
+        float length = glm::length(d);
+        if (length < 0.1f) {
+            return true;
+        }
+        return length < 40.0f && glm::dot(d / length, dir) > kViewCos;
+    };
+    for (const auto &jump : audit.pending) {
+        if (glm::distance(jump.from, jump.to) < 0.5f) {
+            continue; // a jump on the spot shows nothing
+        }
+        ++audit.jumps;
+        bool fromSeen = audit.havePose && seen(jump.from, audit.eye, audit.forward);
+        bool toSeen = seen(jump.to, eye, forward);
+        const char *verdict;
+        if (fade >= 0.75f) {
+            verdict = "hidden-fade";
+            ++audit.hiddenByFade;
+        } else if (cut) {
+            verdict = "hidden-cut";
+            ++audit.hiddenByCut;
+        } else if (!fromSeen && !toSeen) {
+            verdict = "offscreen";
+            ++audit.offscreen;
+        } else {
+            verdict = "VISIBLE";
+            ++audit.visible;
+            if (!audit.captureDir.empty() && !audit.pendingCapture) {
+                audit.pendingCapture = str(boost::format("%s/visible_%06u_%s.tga") % audit.captureDir % jump.tick % jump.tag);
+            }
+        }
+        std::string where;
+        if (_screen == Screen::Conversation && _conversation) {
+            auto state = _conversation->inspectionState();
+            if (state.dialog) {
+                where = state.dialog->resRef;
+                const auto &entries = state.dialog->entries;
+                if (state.entry && !entries.empty() && state.entry >= entries.data() && state.entry < entries.data() + entries.size()) {
+                    where += str(boost::format(" E%d") % (state.entry - entries.data()));
+                }
+            }
+        }
+        info(str(boost::format("Cutscene audit: tick %u jump %s %s (%.1f, %.1f) -> (%.1f, %.1f) in %s, camera %d/%d%s, fade %.2f") %
+                 jump.tick % jump.tag % verdict % jump.from.x % jump.from.y % jump.to.x % jump.to.y % where % type %
+                 cameraId % (cut ? " cut" : "") % fade));
+    }
+    audit.pending.clear();
+    audit.havePose = true;
+    audit.cameraType = type;
+    audit.cameraId = cameraId;
+    audit.eye = eye;
+    audit.forward = forward;
+}
+
+bool Game::setDialogPlaceableCamera(int cameraId) {
+    debug(str(boost::format("Cutscene: tick %u placeable camera %d (conversation %s)") % _tickCount % cameraId %
+              (isConversationActive() ? "active" : "inactive")),
+          LogChannel::Conversation);
+    if (!isConversationActive() || !_conversation || !_module || !_module->area()) {
+        return false;
+    }
+    bool found = false;
+    for (const auto &object : _module->area()->objects()) {
+        if (object->type() != ObjectType::Camera) {
+            continue;
+        }
+        if (static_cast<const Camera &>(*object).cameraId() == cameraId) {
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        return false;
+    }
+    _conversation->setPlaceableCamera(cameraId);
+    return true;
+}
+
+void Game::resetDialogState() {
+    if (isConversationActive()) {
+        return;
+    }
+    _globalFade.releaseDialogHold();
+}
+
+void Game::refreshAreaMusic() {
+    if (_module && _module->area()) {
+        const AreaMusic &music = _module->area()->musicState();
+        playMusic(music.current());
+        playAmbient(music.currentAmbient(), music.currentAmbientVolume());
+    }
+}
+
+void Game::showMessageBox(const std::string &text) {
+    if (text.empty()) {
+        return;
+    }
+    if (!_confirmPopup) {
+        _confirmPopup = tryLoadGUI<ConfirmPopup>();
+    }
+    if (_confirmPopup) {
+        _confirmPopup->show(text);
+    }
+}
+
+std::string tutorialKeyText(std::string text) {
+    // The tutorial strings name keys by binding ("<ActionLeft>", "<MGActionRight>"),
+    // which the retail game fills in from its key map. These are this engine's keys:
+    // movement on W/A/S/D, and the minigames steer with A/D (or the arrows).
+    static const std::pair<const char *, const char *> kKeys[] = {
+        {"<ActionUp>", "W"}, {"<ActionDown>", "S"}, {"<ActionLeft>", "A"}, {"<ActionRight>", "D"},
+        {"<MGActionUp>", "W"}, {"<MGActionDown>", "S"}, {"<MGActionLeft>", "A"}, {"<MGActionRight>", "D"}};
+    for (const auto &[token, key] : kKeys) {
+        boost::replace_all(text, token, key);
+    }
+    return text;
+}
+
+bool Game::showTutorialWindow(int window) {
+    if (!_tutorialWindowsEnabled || window < 0 || wasTutorialWindowShown(window)) {
+        return false;
+    }
+    std::shared_ptr<TwoDA> table(_services.resource.twoDas.get("tutorial"));
+    if (!table) {
+        return false;
+    }
+    // nWindow is a TUTORIAL_WINDOW_* constant of nwscript.nss, not a row: the
+    // constants name rows of tutorial.2da by label (the swoop race's 0 is the
+    // Start_Swoop_Race row, 9). Any other number is taken as a row.
+    int row = window;
+    static const char *kWindowLabels[] = {"Start_Swoop_Race", "Return_To_Base", "Movement_Keys"};
+    if (window < static_cast<int>(std::size(kWindowLabels))) {
+        row = -1;
+        for (int r = 0; r < table->getRowCount(); ++r) {
+            if (boost::iequals(table->getString(r, "label"), kWindowLabels[window])) {
+                row = r;
+                break;
+            }
+        }
+    }
+    if (row < 0 || row >= table->getRowCount()) {
+        return false;
+    }
+    int strref = table->getInt(row, "message0", -1);
+    if (strref < 0) {
+        return false;
+    }
+    std::string text(tutorialKeyText(_services.resource.strings.getText(strref)));
+    if (text.empty()) {
+        return false;
+    }
+    _tutorialWindowsShown.insert(window);
+    info(str(boost::format("Tutorial window %d: %s") % window % table->getString(row, "label")));
+    if (!_confirmPopup) {
+        _confirmPopup = tryLoadGUI<ConfirmPopup>();
+    }
+    if (_confirmPopup) {
+        _confirmPopup->show(text);
+    }
+    return true;
+}
+
+int Game::subScreenId() const {
+    if (_screen != Screen::InGameMenu || !_inGame) {
+        return 0;
+    }
+    // SUBSCREEN_ID_* in nwscript.nss.
+    switch (_inGame->activeTab()) {
+    case InGameMenuTab::Equipment:
+        return 1;
+    case InGameMenuTab::Inventory:
+        return 2;
+    case InGameMenuTab::Character:
+        return 3;
+    case InGameMenuTab::Abilities:
+        return 4;
+    case InGameMenuTab::Map:
+        return 5;
+    case InGameMenuTab::Journal:
+        return 6;
+    case InGameMenuTab::Options:
+        return 7;
+    case InGameMenuTab::Messages:
+        return 8;
+    default:
+        return 0;
+    }
 }
 
 void Game::onModuleSelected(const std::string &module) {
@@ -8860,6 +11296,14 @@ void Game::consolePlayAnim(const ConsoleArgs &args) {
 
 void Game::consoleKill(const ConsoleArgs &args) {
     auto object = getConsoleTargetObject();
+    if (args.size() > 1 && args[1] && *args[1] == "force") {
+        // Harness: past Min1HP and immortality too (a party wipe where the
+        // story keeps the party at 1 HP, as on the Endar Spire).
+        object->setMinOneHP(false);
+        if (auto creature = std::dynamic_pointer_cast<Creature>(object)) {
+            creature->setImmortal(false);
+        }
+    }
     auto effect = newEffect<DamageEffect>(
         100000,
         DamageType::Universal,
@@ -8937,22 +11381,33 @@ void Game::consoleCamStatus(const ConsoleArgs &args) {
 }
 
 void Game::consoleWarp(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 1, "module");
+    consoleCheckUsage(args, 1, 2, "module [entry waypoint]");
     // Gallery states share an engine process for speed. A warp is their scene
     // boundary, so fixture-only HUD state must not bleed into the next image.
     _captureHUDPresentation = false;
     if (_hud) {
         _hud->clearCapturePresentation();
     }
-    loadModule(std::string(args[1].value()));
+    loadModule(std::string(args[1].value()), args.size() > 2 ? std::string(args[2].value()) : std::string());
 }
 
 void Game::consoleOpenMenu(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 1, "main|equipment|equipment-items|inventory|character|abilities|party|messages|journal|map|options");
+    consoleCheckUsage(args, 1, 1, "main|save|load|equipment|equipment-items|inventory|character|abilities|party|partyselect|messages|journal|map|options");
 
     std::string_view name(args[1].value());
     if (boost::iequals(name, "main")) {
         openMainMenu();
+        return;
+    }
+    if (boost::iequals(name, "partyselect")) {
+        // The stand-alone screen, as ShowPartySelectionGUI opens it.
+        openPartySelection(PartySelectionContext());
+        return;
+    }
+    if (boost::iequals(name, "save") || boost::iequals(name, "load")) {
+        bool save = boost::iequals(name, "save");
+        openSaveLoad(save ? SaveLoadMode::Save
+                          : (_module ? SaveLoadMode::LoadFromInGame : SaveLoadMode::LoadFromMainMenu));
         return;
     }
     if (boost::iequals(name, "equipment-items")) {
@@ -8994,7 +11449,7 @@ static std::string joinConsoleArgs(const ConsoleArgs &args, size_t first) {
 }
 
 void Game::consoleOpenCharacterGeneration(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 2, "class|quick-or-custom|quick|portrait|name|custom|abilities|skills|feats|powers|level-up [select]");
+    consoleCheckUsage(args, 1, 2, "class|quick-or-custom|quick|portrait|name|custom|abilities|skills|feats|powers|level-up|prestige [select]");
 
     std::string_view screen(args[1].value());
     bool selectFirst = args.size() > 2 && boost::iequals(std::string(args[2].value()), "select");
@@ -9015,6 +11470,13 @@ void Game::consoleOpenCharacterGeneration(const ConsoleArgs &args) {
     }
     if (boost::iequals(screen, "level-up")) {
         _charGen->openLevelUp();
+        return;
+    }
+    if (boost::iequals(screen, "prestige")) {
+        // The K2 prestige step the level-up opened on (when it is offered).
+        if (!_charGen->isPrestigeScreenOpen()) {
+            throw std::runtime_error("No prestige class is offered to the party leader");
+        }
         return;
     }
 
@@ -9092,13 +11554,41 @@ void Game::consoleShowBark(const ConsoleArgs &args) {
 
 void Game::consoleSkipMovie(const ConsoleArgs &args) {
     consoleCheckUsage(args, 0, 0, "");
+    if (!_movie) {
+        return;
+    }
+    // End the movie as finishing it does. Leaving the movie override set froze
+    // the global fade at whatever it was when the movie started, so a skipped
+    // opening left the whole session behind an opaque fade.
     _movie.reset();
+    _globalFade.setMovieOverride(false);
+    _timingDiscontinuity = true;
+    if (!playNextModuleTransitionMovie()) {
+        playNextQueuedMovie();
+    }
 }
 
 void Game::consoleShowPopup(const ConsoleArgs &args) {
     consoleCheckUsage(args, 2, 1024, "icon|none message ...");
     std::shared_ptr<Texture> icon;
     std::string_view iconResRef(args[1].value());
+    if (iconResRef.rfind("buttons:", 0) == 0) {
+        // Harness capture of the stacked-button layouts: buttons:confirm (OK +
+        // Cancel) or buttons:0..4 (the death screen's choices).
+        std::string mode(iconResRef.substr(8));
+        std::string message = joinConsoleArgs(args, 2);
+        if (boost::iequals(mode, "confirm")) {
+            _confirmPopup->showConfirm(message, []() {});
+            return;
+        }
+        int count = std::clamp(std::atoi(mode.c_str()), 0, 4);
+        std::vector<ConfirmPopup::Choice> choices;
+        for (int i = 1; i <= count; ++i) {
+            choices.push_back({"Choice " + std::to_string(i), []() {}});
+        }
+        _confirmPopup->showChoices(message, std::move(choices));
+        return;
+    }
     if (!boost::iequals(iconResRef, "none")) {
         icon = _services.resource.textures.get(std::string(iconResRef), TextureUsage::GUI);
     }
@@ -9133,6 +11623,11 @@ bool Game::showMessagePopup(
 void Game::consoleSeed(const ConsoleArgs &args) {
     consoleCheckUsage(args, 1, 1, "number");
     setRandomSeed(static_cast<uint32_t>(args.get<int>(1).value()));
+}
+
+void Game::consoleCosmeticSeed(const ConsoleArgs &args) {
+    consoleCheckUsage(args, 1, 1, "number");
+    setCosmeticRandomSeed(static_cast<uint32_t>(args.get<int>(1).value()));
 }
 
 void Game::consoleGraphics(const ConsoleArgs &args) {
@@ -9197,7 +11692,7 @@ void Game::consoleShowGalleryMode(const ConsoleArgs &args) {
     std::string_view mode(args[1].value());
     if (boost::iequals(mode, "swoop")) {
         if (!_swoopRace.isActive()) {
-            openSwoopRace();
+            startMiniGame();
         }
         if (!_swoopRace.isActive()) {
             throw std::runtime_error("Swoop gallery fixture requires a loaded swoop minigame module");
@@ -9497,8 +11992,12 @@ void Game::consoleKillRoom(const ConsoleArgs &args) {
     auto leader = party().getLeader();
     bool killEnemies = target == leader;
 
+    // Tenants are ordered by address; kill them in id order so the deaths
+    // (and the scripts they fire) happen in the same order on every run.
+    std::vector<Object *> tenants(room->tenants().begin(), room->tenants().end());
+    std::sort(tenants.begin(), tenants.end(), [](const Object *a, const Object *b) { return a->id() < b->id(); });
     SmallSet<Creature *, 16> targets;
-    for (Object *object : room->tenants()) {
+    for (Object *object : tenants) {
         Creature *creature = dyn_cast<Creature>(object);
         if (!creature || creature->isDead()) {
             continue;
@@ -9817,242 +12316,17 @@ void Game::consoleMiniGameInfo(const ConsoleArgs &args) {
         return;
     }
     const auto &mg = area->miniGame();
-    _console.printLine(str(boost::format("minigame: type=%s camfov=%.1f lataccel=%.3f movePerSec=%.3f inertia=%d bumpPlane=%u doBumping=%d")
-                           % minigameTypeName(mg.type)
-                           % mg.cameraViewAngle
-                           % mg.lateralAccel
-                           % mg.movementPerSec
-                           % static_cast<int>(mg.useInertia)
-                           % mg.bumpPlane
-                           % static_cast<int>(mg.doBumping)));
-    _console.printLine(str(boost::format("  player: cam=%s track=%s spd=[%.1f,%.1f] accel=%.3f hp=%u models=%zu")
-                           % mg.player.cameraResRef
-                           % mg.player.trackResRef
-                           % mg.player.minimumSpeed
-                           % mg.player.maximumSpeed
-                           % mg.player.accelSecs
-                           % mg.player.hitPoints
-                           % mg.player.models.size()));
-    _console.printLine(str(boost::format("  tunnel (deg): X=[%.1f,%.1f] Y=[%.1f,%.1f] Z=[%.1f,%.1f]")
-                           % mg.player.tunnelXNeg % mg.player.tunnelXPos
-                           % mg.player.tunnelYNeg % mg.player.tunnelYPos
-                           % mg.player.tunnelZNeg % mg.player.tunnelZPos));
-    _console.printLine(str(boost::format("  tracks=%zu enemies=%zu obstacles=%zu")
-                           % mg.trackResRefs.size()
-                           % mg.enemies.size()
-                           % mg.obstacles.size()));
-    for (size_t i = 0; i < mg.trackResRefs.size(); ++i) {
-        _console.printLine(str(boost::format("    track[%zu] %s") % i % mg.trackResRefs[i]));
-    }
-    for (size_t i = 0; i < mg.enemies.size(); ++i) {
-        const auto &e = mg.enemies[i];
-        _console.printLine(str(boost::format("    enemy[%zu] track=%s hp=%u models=%zu")
-                               % i % e.trackResRef % e.hitPoints % e.models.size()));
-    }
-    for (size_t i = 0; i < mg.obstacles.size(); ++i) {
-        _console.printLine(str(boost::format("    obstacle[%zu] name=%s") % i % mg.obstacles[i].name));
-    }
-    if (auto layout = _services.resource.layouts.get(area->name())) {
-        auto placement = layout->findTrackByName(mg.player.trackResRef);
-        if (placement) {
-            const auto &p = placement->get().position;
-            _console.printLine(str(boost::format("  lyt tracks=%zu playerTrack=%s pos=[%.1f,%.1f,%.1f]")
-                                   % layout->tracks.size() % mg.player.trackResRef % p.x % p.y % p.z));
-        } else {
-            _console.printLine(str(boost::format("  lyt tracks=%zu playerTrack=%s pos=<not found>")
-                                   % layout->tracks.size() % mg.player.trackResRef));
+    _console.printLine(str(boost::format("minigame: type=%s track=%s models=%zu enemies=%zu obstacles=%zu movePerSec=%.1f lateralAccel=%.1f inertia=%d fov=%.1f")
+                           % minigameTypeName(mg.type) % mg.player.trackResRef % mg.player.models.size()
+                           % mg.enemies.size() % mg.obstacles.size() % mg.movementPerSec % mg.lateralAccel
+                           % static_cast<int>(mg.useInertia) % mg.cameraViewAngle));
+    for (size_t slot = 0; slot < kMiniGameSlotCount; ++slot) {
+        const auto &script = mg.player.slots[slot];
+        if (!script.empty()) {
+            _console.printLine(str(boost::format("  player %s=%s") % miniGameSlotName(static_cast<MiniGameSlot>(slot)) % script));
         }
-        size_t obstaclesMatched = 0;
-        for (const auto &obs : mg.obstacles) {
-            if (layout->findObstacleByName(obs.name)) {
-                ++obstaclesMatched;
-            }
-        }
-        _console.printLine(str(boost::format("  lyt obstacles=%zu (matched %zu of %zu .are obstacles)")
-                               % layout->obstacles.size() % obstaclesMatched % mg.obstacles.size()));
     }
-    const auto &sc = mg.player.scripts;
-    if (!sc.onCreate.empty() || !sc.onDeath.empty() || !sc.onTrackLoop.empty()) {
-        _console.printLine(str(boost::format("  scripts: create=%s death=%s loop=%s damage=%s")
-                               % sc.onCreate % sc.onDeath % sc.onTrackLoop % sc.onDamage));
-    }
-}
-
-void Game::consoleStartSwoop(const ConsoleArgs &args) {
-    openSwoopRace();
-}
-
-void Game::consoleStopSwoop(const ConsoleArgs &args) {
-    // If a lifecycle race is active, return to origin safely; otherwise stop in place.
-    exitSwoopRace();
-}
-
-void Game::consoleStartSwoopRace(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 1, "module");
-
-    if (_swoopLifecycle.active) {
-        _console.printLine("swoop: lifecycle already active");
-        return;
-    }
-    if (!_module) {
-        _console.printLine("swoop: no origin module loaded");
-        return;
-    }
-    std::string target(boost::to_lower_copy(std::string(args[1].value())));
-    if (_moduleNames.count(target) == 0) {
-        _console.printLine("swoop: unknown module '" + target + "'");
-        return;
-    }
-
-    // Capture origin module/state before transitioning.
-    MinigameLifecycle session;
-    session.originModule = _module->name();
-    session.forcedSuccess = true;
-    if (auto leader = _party.getLeader()) {
-        session.originPosition = leader->position();
-        session.originFacing = leader->getFacing();
-        session.haveOrigin = true;
-    }
-
-    // Transition to the target swoop module and auto-start the race.
-    loadModule(target);
-    openSwoopRace();
-
-    if (!_swoopRace.isActive()) {
-        // Target loaded but is not a swoop minigame (openSwoopRace printed why).
-        // Return to origin so the failed attempt does not strand the player.
-        _console.printLine("swoop: lifecycle aborted, returning to origin=" + session.originModule);
-        loadModule(session.originModule);
-        if (session.haveOrigin) {
-            if (auto mod = _module) {
-                if (auto area = mod->area()) {
-                    if (auto leader = _party.getLeader()) {
-                        leader->setPosition(session.originPosition);
-                        leader->setFacing(session.originFacing);
-                        area->determineObjectRoom(*leader);
-                        area->onPartyLeaderMoved(/*roomChanged=*/true);
-                    }
-                }
-            }
-        }
-        return;
-    }
-
-    _swoopLifecycle = session;
-    _swoopLifecycle.active = true;
-    _console.printLine(str(boost::format("swoop: lifecycle start origin=%s target=%s forcedSuccess=yes")
-                           % session.originModule % target));
-}
-
-void Game::consoleFinishSwoop(const ConsoleArgs &args) {
-    if (!_swoopLifecycle.active) {
-        _console.printLine("swoop: no lifecycle race active");
-        return;
-    }
-    finishSwoopLifecycle(/*success=*/true);
-}
-
-void Game::consoleSwoopState(const ConsoleArgs &args) {
-    if (!_swoopRace.isActive()) {
-        _console.printLine("swoop: not active");
-        return;
-    }
-    glm::vec3 pos = _swoopRace.position();
-    _console.printLine(str(boost::format("swoop: progress=%.1f finish=%.1f lateral=%.2f speed=%.1f elapsed=%.1f pos=[%.1f,%.1f,%.1f] bounds=[-%.1f,+%.1f] mode=track-progress")
-                           % _swoopRace.progress()
-                           % _swoopRace.finishProgress()
-                           % _swoopRace.lateralOffset()
-                           % _swoopRace.speed()
-                           % _swoopRace.elapsed()
-                           % pos.x % pos.y % pos.z
-                           % _swoopRace.lateralLeftBound()
-                           % _swoopRace.lateralRightBound()));
-}
-
-void Game::consoleStartTurret(const ConsoleArgs &args) {
-    openTurret();
-}
-
-void Game::consoleStartTurretGame(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 1, "module");
-
-    std::string target(boost::to_lower_copy(std::string(args[1].value())));
-    std::string originModule(_module ? _module->name() : "");
-    bool alreadyActive = _turretLifecycle.active || _pendingTurret.active || _turret.isActive();
-
-    auto error = validateTurretRequest(target,
-                                       originModule,
-                                       _moduleNames.count(target) > 0,
-                                       alreadyActive);
-    if (error != TurretRequestError::None) {
-        _console.printLine(str(boost::format("turret: %s") % turretRequestErrorMessage(error)));
-        return;
-    }
-
-    // Capture the origin now: the transition is deferred, and by the time it
-    // runs the current module is already gone.
-    _pendingTurret = PendingTurretRequest();
-    _pendingTurret.active = true;
-    _pendingTurret.targetModule = target;
-    _pendingTurret.originModule = originModule;
-    if (auto leader = _party.getLeader()) {
-        _pendingTurret.originPosition = leader->position();
-        _pendingTurret.originFacing = leader->getFacing();
-        _pendingTurret.haveOrigin = true;
-    }
-
-    // Go through the normal deferred transition so the Type 2 detection in
-    // loadNextModule starts the minigame, exactly as a script entry would.
-    scheduleModuleTransition(target, "");
-
-    _console.printLine(str(boost::format("turret: lifecycle scheduled origin=%s target=%s")
-                           % originModule % target));
-}
-
-void Game::consoleStopTurret(const ConsoleArgs &args) {
-    // If a lifecycle session is active, return to origin safely; otherwise stop
-    // in place.
-    exitTurret();
-}
-
-void Game::consoleTurretState(const ConsoleArgs &args) {
-    if (!_turret.isActive()) {
-        _console.printLine("turret: not active");
-        return;
-    }
-    glm::vec3 pos = _turret.position();
-    const char *outcome = "in-progress";
-    switch (_turret.outcome()) {
-    case Turret::Outcome::Won:
-        outcome = "won";
-        break;
-    case Turret::Outcome::Lost:
-        outcome = "lost";
-        break;
-    default:
-        break;
-    }
-    _console.printLine(str(boost::format("turret: pitch=%.1f yaw=%.1f hp=%d/%d enemies=%zu/%zu bullets=%zu elapsed=%.1f pos=[%.1f,%.1f,%.1f] outcome=%s")
-                           % glm::degrees(_turret.aim().pitch())
-                           % glm::degrees(_turret.aim().yaw())
-                           % _turret.hitPoints()
-                           % _turret.maxHitPoints()
-                           % _turret.enemiesAlive()
-                           % _turret.enemyCount()
-                           % _turret.bulletCount()
-                           % _turret.elapsed()
-                           % pos.x % pos.y % pos.z
-                           % outcome));
-    _console.printLine(str(boost::format("  hud: health=%d(%s) heading=%d alarm=%d contacts=%zu/%zu gauge=%d radar=%d radarChannels=%zu")
-                           % _turret.healthState()
-                           % turretHealthAnimation(_turret.healthState())
-                           % _turret.headingState()
-                           % static_cast<int>(_turret.alarmActive())
-                           % _turret.contactsLive()
-                           % kTurretContactCount
-                           % static_cast<int>(_turret.haveHealthHud())
-                           % static_cast<int>(_turret.haveRadarHud())
-                           % _turret.radarChannelCount()));
+    _console.printLine(str(boost::format("  running=%d") % static_cast<int>(_miniGame != nullptr)));
 }
 
 void Game::consoleShowImGui(const ConsoleArgs &args) {
@@ -10061,10 +12335,401 @@ void Game::consoleShowImGui(const ConsoleArgs &args) {
     _showImGui = show;
 }
 
+void Game::consoleNewGame(const ConsoleArgs &args) {
+    consoleCheckUsage(args, 0, 1024, "[class slot 0-5] [name ...]");
+    // Slot 2 is the male Soldier in KotOR and the male Jedi Guardian in TSL.
+    int slot = 2;
+    if (args.size() > 1) {
+        auto parsed = args.get<int>(1);
+        if (!parsed) {
+            throw std::runtime_error("Usage: newgame [class slot 0-5] [name ...]");
+        }
+        slot = *parsed;
+    }
+    std::string name = args.size() > 2 ? joinConsoleArgs(args, 2) : std::string();
+    startCharacterGeneration();
+    if (!_charGen) {
+        throw std::runtime_error("Character generation GUI is unavailable");
+    }
+    _charGen->finishQuickForAutomation(slot, std::move(name));
+}
+
 void Game::consoleShowPath(const ConsoleArgs &args) {
     consoleCheckUsage(args, 1, 1, "1|0");
     bool show = args.get<int>(1).value();
     setShowPath(show);
+}
+
+bool Game::menuThemesAvailable() const {
+    return _gameId == resource::GameID::KotOR && hudPresentationId() == resource::GameID::TSL;
+}
+
+MenuThemeMode Game::menuThemeMode() const {
+    auto value = _userSettings.get(kMenuThemeKey);
+    auto mode = value ? parseMenuThemeMode(*value) : std::nullopt;
+    return mode.value_or(MenuThemeMode::Rotate);
+}
+
+std::unique_ptr<MainMenu> Game::newThemedMainMenu(bool advanceTheme) {
+    auto last = _userSettings.get(kMenuLastThemeKey);
+    auto lastTheme = last ? parseMenuTheme(*last) : std::nullopt;
+    auto theme = nextMenuTheme(menuThemeMode(), menuThemesAvailable(), lastTheme);
+    if (!advanceTheme && lastTheme && nextMenuTheme(menuThemeMode(), menuThemesAvailable(), theme) == *lastTheme) {
+        // Only the character rotates: keep the theme shown now.
+        theme = *lastTheme;
+    }
+    _userSettings.set(kMenuLastThemeKey, menuThemeName(theme));
+    _userSettings.save();
+    auto menu = std::make_unique<MainMenu>(*this, _services, theme);
+    try {
+        menu->init();
+    } catch (const std::exception &e) {
+        error(str(boost::format("Error loading GUI: %s") % std::string(e.what())));
+        return nullptr;
+    }
+    return menu;
+}
+
+void Game::switchMainMenuTheme() {
+    // Idle: the next character every switch, the next theme every few.
+    bool advanceTheme = ++_menuIdleSwitches % MenuThemeFade::kSwitchesPerTheme == 0;
+    auto previousMusic = _mainMenu ? _mainMenu->musicResRef() : std::string();
+    auto menu = newThemedMainMenu(advanceTheme);
+    if (!menu) {
+        return;
+    }
+    menu->beginThemeFadeIn();
+    _mainMenu = std::move(menu);
+    if (_mainMenu->musicResRef() != previousMusic) {
+        playMusic(_mainMenu->musicResRef(), _mainMenu->musicClips());
+    }
+}
+
+resource::GameID Game::hudPresentationId() const {
+    switch (_options.game.hud) {
+    case HudProfile::K1:
+        // A K1 HUD in a K2 session has no resource set; the engine rejects it.
+        return _gameId;
+    case HudProfile::K2:
+        if (_gameId == resource::GameID::TSL || _services.gui.k2Guis) {
+            return resource::GameID::TSL;
+        }
+        return _gameId;
+    case HudProfile::Default:
+    default:
+        return _gameId;
+    }
+}
+
+HudPresentationServices Game::hudPresentation() const {
+    auto id = hudPresentationId();
+    bool k2Set = id == resource::GameID::TSL && _gameId != resource::GameID::TSL &&
+                 _services.gui.k2Guis && _services.gui.k2Resources;
+    if (k2Set) {
+        return {id, *_services.gui.k2Guis, *_services.gui.k2Resources};
+    }
+    return {id, _services.gui.guis, _services.resource};
+}
+
+} // namespace game
+
+} // namespace reone
+
+namespace reone {
+
+namespace game {
+
+// Party death (eval/spec/p1_game.md "Death screen").
+static constexpr int kStrRefPartyKilled = 42351;
+static constexpr int kStrRefNoSavedGames = 42491;
+static constexpr int kStrRefMainMenu = 49466;
+static constexpr int kStrRefLoadLastSave = 49467;
+static constexpr int kStrRefLoadGameList = 49468;
+
+static std::string textOr(resource::IStrings &strings, int strRef, const char *fallback) {
+    std::string text = strings.getText(strRef);
+    return text.empty() ? std::string(fallback) : text;
+}
+
+void Game::showDeathScreen() {
+    if (!_confirmPopup) {
+        _confirmPopup = tryLoadGUI<ConfirmPopup>();
+    }
+    if (!_confirmPopup) {
+        warn("Game: no popup for the death screen; returning to the main menu");
+        openMainMenu();
+        return;
+    }
+    auto &strings = _services.resource.strings;
+    // K1's line adds "Return to Main Menu." on a second line; the buttons
+    // say what happens now.
+    std::string message = textOr(strings, kStrRefPartyKilled, "Your entire party has been killed.");
+    if (auto newline = message.find('\n'); newline != std::string::npos) {
+        message.resize(newline);
+    }
+    setRelativeMouseMode(false);
+    setCursorType(CursorType::Default);
+    std::vector<ConfirmPopup::Choice> choices;
+    // Party wipe (CO-OP_DESIGN.md): the area checkpoint first.
+    if (canRetryArea()) {
+        choices.push_back({"Retry this area", [this]() { chooseDefeatOption("retry"); }});
+    }
+    choices.push_back({textOr(strings, kStrRefLoadLastSave, "Load Last Saved Game"), [this]() { chooseDefeatOption("last"); }});
+    choices.push_back({textOr(strings, kStrRefLoadGameList, "Go to Load Game List"), [this]() { chooseDefeatOption("load"); }});
+    choices.push_back({textOr(strings, kStrRefMainMenu, "Main Menu"), [this]() { chooseDefeatOption("menu"); }});
+    _confirmPopup->showChoices(message, std::move(choices));
+}
+
+namespace {
+
+const SavedGame *areaCheckpoint(const std::vector<SavedGame> &saves) {
+    for (const auto &save : saves) {
+        if (save.slot == kAreaCheckpointSlot) {
+            return &save;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+bool Game::canRetryArea() const {
+    if (!_module) {
+        return false;
+    }
+    auto saves = discoverSavedGames(_path);
+    return areaCheckpoint(saves) != nullptr;
+}
+
+bool Game::retryArea() {
+    if (!_module) {
+        return false;
+    }
+    auto saves = discoverSavedGames(_path);
+    auto save = areaCheckpoint(saves);
+    if (!save) {
+        return false;
+    }
+    info("Game: retrying from the area checkpoint (" + save->metadata.lastModule + ")");
+    return loadGame(save->descriptor);
+}
+
+bool Game::chooseDefeatOption(const std::string &choice) {
+    if (_confirmPopup && _confirmPopup->isVisible()) {
+        _confirmPopup->hide();
+    }
+    auto &strings = _services.resource.strings;
+    if (choice == "retry" || choice == "last") {
+        bool loaded = choice == "retry" ? retryArea() : loadLastSave();
+        if (!loaded && _confirmPopup) {
+            _confirmPopup->showChoices(
+                choice == "retry" ? std::string("There is no area checkpoint yet.")
+                                  : textOr(strings, kStrRefNoSavedGames, "You have no Saved Games."),
+                {{"OK", [this]() { showDeathScreen(); }}});
+        }
+        return loaded;
+    }
+    if (choice == "load") {
+        if (_coop && _coop->isHost()) {
+            // Keep the session: the load list over the game, and the
+            // clients follow whatever loads.
+            openSaveLoad(SaveLoadMode::LoadFromInGame);
+            return true;
+        }
+        openMainMenu();
+        if (_saveLoad) {
+            openSaveLoad(SaveLoadMode::LoadFromMainMenu);
+        }
+        return true;
+    }
+    if (choice == "menu") {
+        endCoopSession();
+        openMainMenu();
+        return true;
+    }
+    return false;
+}
+
+bool Game::loadLastSave() {
+    auto saves = discoverSavedGames(_path);
+    const SavedGame *latest = nullptr;
+    std::filesystem::file_time_type latestTime;
+    for (const auto &save : saves) {
+        std::error_code ec;
+        auto time = std::filesystem::last_write_time(save.descriptor.directory, ec);
+        if (ec) {
+            continue;
+        }
+        if (save.slot == kAreaCheckpointSlot) {
+            continue; // "Load last save" is the player's saves; Retry is the checkpoint
+        }
+        if (!latest || time > latestTime || (time == latestTime && save.slot < latest->slot)) {
+            latest = &save;
+            latestTime = time;
+        }
+    }
+    if (!latest) {
+        return false;
+    }
+    info("Game: loading the last save, slot " + std::to_string(latest->slot));
+    return loadGame(latest->descriptor);
+}
+
+// Autosave on module entry (modulesave.2da; eval/spec/c11_data.md "Autosave").
+static constexpr auto kAutosaveInterval = std::chrono::minutes(15);
+
+AutosaveOnEnter parseAutosaveOnEnter(const std::optional<std::string> &cell) {
+    if (!cell) {
+        return AutosaveOnEnter::Missing;
+    }
+    std::string value = boost::to_lower_copy(*cell);
+    if (value == "force") {
+        return AutosaveOnEnter::Force;
+    }
+    if (value == "no") {
+        return AutosaveOnEnter::No;
+    }
+    if (value == "yes") {
+        return AutosaveOnEnter::Yes;
+    }
+    return AutosaveOnEnter::Missing;
+}
+
+bool shouldAutosaveOnEnter(AutosaveOnEnter mode, bool autosaveOption, bool intervalElapsed) {
+    switch (mode) {
+    case AutosaveOnEnter::Force:
+        return true;
+    case AutosaveOnEnter::No:
+        return false;
+    case AutosaveOnEnter::Yes:
+        return autosaveOption && intervalElapsed;
+    case AutosaveOnEnter::Missing:
+    default:
+        return intervalElapsed;
+    }
+}
+
+void Game::queueAutosaveOnEnter(const std::string &moduleName) {
+    auto table = _services.resource.twoDas.get("modulesave");
+    std::optional<std::string> cell;
+    if (table) {
+        int row = table->indexByLabel(boost::to_lower_copy(moduleName));
+        if (row != -1) {
+            cell = table->getStringOpt(row, "autosaveonenter");
+        }
+    }
+    auto now = std::chrono::steady_clock::now();
+    if (!_lastSaveClock) {
+        // The interval counts from the start of the session.
+        _lastSaveClock = now;
+    }
+    bool elapsed = now - *_lastSaveClock >= kAutosaveInterval;
+    // The AutoSave game option defaults to on; there is no option screen
+    // toggle for it yet.
+    _autosaveOnEnterPending = shouldAutosaveOnEnter(parseAutosaveOnEnter(cell), true, elapsed);
+    if (_autosaveOnEnterPending) {
+        info("Game: autosave queued on entering '" + moduleName + "'");
+    }
+}
+
+std::vector<std::string> modulesDeletedOnEnter(const resource::TwoDA &modulesave, const std::string &moduleName) {
+    std::vector<std::string> result;
+    std::string entered = boost::to_lower_copy(moduleName);
+    int row = modulesave.indexByLabel(entered);
+    if (row == -1) {
+        return result;
+    }
+    auto group = modulesave.getStringOpt(row, "deletesavegrouponenter");
+    if (!group || group->empty()) {
+        return result;
+    }
+    for (int i = 0; i < modulesave.getRowCount(); ++i) {
+        auto savegroup = modulesave.getStringOpt(i, "savegroup");
+        if (!savegroup || *savegroup != *group) {
+            continue;
+        }
+        std::string name = boost::to_lower_copy(
+            modulesave.getString(i, "modulename", modulesave.rows()[i].label));
+        if (!name.empty() && name != entered) {
+            result.push_back(std::move(name));
+        }
+    }
+    return result;
+}
+
+std::string loadScreenImage(const resource::TwoDA *loadscreens, const std::string &moduleName) {
+    std::string name = boost::to_lower_copy(moduleName);
+    if (loadscreens) {
+        int row = loadscreens->indexByLabel(name);
+        if (row != -1) {
+            std::string image = boost::to_lower_copy(loadscreens->getString(row, "bmpresref"));
+            if (!image.empty()) {
+                return image;
+            }
+        }
+    }
+    return "load_" + name;
+}
+
+int loadScreenHint(const resource::TwoDA &hints, int row) {
+    if (row < 0 || row >= hints.getRowCount()) {
+        return -1;
+    }
+    return hints.getInt(row, "gameplayhint", -1);
+}
+
+void Game::deleteSaveGroupOnEnter(const std::string &moduleName) {
+    auto table = _services.resource.twoDas.get("modulesave");
+    if (!table) {
+        return;
+    }
+    auto modules = modulesDeletedOnEnter(*table, moduleName);
+    auto committed = _services.resource.director.committedSaveWorkingState();
+    if (modules.empty() || !committed) {
+        return;
+    }
+    auto candidate = resource::SaveWorkingStateCandidate::fromCommitted(committed);
+    bool changed = false;
+    for (const auto &name : modules) {
+        for (auto type : {ResType::Sav, ResType::Rsv}) {
+            ResourceId id(name, type);
+            if (candidate.contains(id)) {
+                candidate.erase(id);
+                changed = true;
+            }
+        }
+    }
+    if (changed) {
+        info("Game: dropped the cached states of save group entered from '" + moduleName + "'");
+        _services.resource.director.adoptSaveWorkingState(candidate.freeze());
+    }
+}
+
+void Game::processAutosaveOnEnter() {
+    if (!_autosaveOnEnterPending) {
+        return;
+    }
+    if (saveEligibility(false) != SaveEligibilityReason::None || _nextModule.size() > 0) {
+        return;
+    }
+    _autosaveOnEnterPending = false;
+    auto result = requestAutoSave();
+    if (result.status == SaveStatus::Accepted) {
+        _lastSaveClock = std::chrono::steady_clock::now();
+    }
+}
+
+void Game::processCheckpointOnEnter() {
+    // After the retail autosave (one save request at a time), never instead
+    // of it. It does not count as a save for the autosave interval.
+    if (!_checkpointOnEnterPending || _autosaveOnEnterPending || _pendingSave || _saveInProgress) {
+        return;
+    }
+    if (saveEligibility(false) != SaveEligibilityReason::None || _nextModule.size() > 0) {
+        return;
+    }
+    _checkpointOnEnterPending = false;
+    requestSave({SaveKind::Checkpoint, kAreaCheckpointSlot, "Area checkpoint", false});
 }
 
 } // namespace game

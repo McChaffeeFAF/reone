@@ -34,6 +34,7 @@ namespace reone {
 class TestEngine : boost::noncopyable {
 public:
     void init() {
+        ++_generation;
         static bool loggerInitialized = false;
         if (!loggerInitialized) {
             Logger::instance.init(LogSeverity::Error, {}, std::nullopt);
@@ -59,6 +60,12 @@ public:
         _scriptModule->init();
         _resourceModule->init();
         _systemModule->init();
+
+        // Scene graphs are looked up by name all over the game code. A test that
+        // does not care which graph it gets uses this one; it lives as long as
+        // the mocks that hand it out (a test's own ON_CALL still overrides it).
+        _defaultSceneGraph = std::make_unique<testing::NiceMock<scene::MockSceneGraph>>();
+        ON_CALL(_sceneModule->graphs(), get(testing::_)).WillByDefault(testing::ReturnRef(*_defaultSceneGraph));
 
         _services = std::make_unique<game::ServicesView>(
             _gameModule->services(),
@@ -118,6 +125,17 @@ public:
         _gameModule->combatTables().init(combatTables, resource::GameID::KotOR);
     }
 
+    /** Fresh mocks, services and options, as a newly constructed engine has after init(). */
+    void reset() {
+        _gameOpt = makeTestGameOptions();
+        _graphicsOpt = graphics::GraphicsOptions();
+        _audioOpt = audio::AudioOptions();
+        init();
+    }
+
+    /** Counts init() calls: tells a fixture that cached something on the mocks they were reset. */
+    unsigned generation() const { return _generation; }
+
     game::OptionsView &options() {
         return _options;
     }
@@ -158,11 +176,16 @@ public:
         return *_systemModule;
     }
 
+    game::GameOptions &gameOptions() {
+        return _gameOpt;
+    }
+
     game::ServicesView &services() {
         return *_services;
     }
 
 private:
+<<<<<<< HEAD
     /** The rows of racialtypes.2da a creature may name. */
     static constexpr int kRacialTypeCount = 9;
 
@@ -175,6 +198,19 @@ private:
     }
 
     game::GameOptions _gameOpt;
+=======
+    unsigned _generation {0};
+
+    // Unit tests drive Game::update frame by frame and expect each call to
+    // simulate exactly that frame, so they run the game in variable-step mode.
+    game::GameOptions _gameOpt {makeTestGameOptions()};
+
+    static game::GameOptions makeTestGameOptions() {
+        game::GameOptions options;
+        options.variableStep = true;
+        return options;
+    }
+>>>>>>> coop/harness
     graphics::GraphicsOptions _graphicsOpt;
     audio::AudioOptions _audioOpt;
     game::OptionsView _options {_gameOpt, _graphicsOpt, _audioOpt};
@@ -189,11 +225,16 @@ private:
     std::unique_ptr<resource::TestResourceModule> _resourceModule;
     std::unique_ptr<TestSystemModule> _systemModule;
 
+    std::unique_ptr<testing::NiceMock<scene::MockSceneGraph>> _defaultSceneGraph;
     std::unique_ptr<game::ServicesView> _services;
 };
 
 // TestEngine initializes the Logger singleton, which only tolerates a single
 // init per process.
+//
+// The shared engine is reset after every test (a gtest listener registered by
+// engine.cpp), so expectations, default actions and options one test sets on
+// it cannot reach the next one: the suite does not depend on test order.
 TestEngine &testEngine();
 
 } // namespace reone

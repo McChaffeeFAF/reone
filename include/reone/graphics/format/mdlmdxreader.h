@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <unordered_set>
+
 #include "reone/graphics/modelnode.h"
 #include "reone/system/binaryreader.h"
 #include "reone/system/stream/input.h"
@@ -45,6 +47,12 @@ public:
 
     std::shared_ptr<Model> model() const { return _model; }
 
+    /**
+     * Parse the emitter sub-header (public layout, 224 bytes, the same in K1
+     * and K2) at the MDL stream's current position.
+     */
+    std::shared_ptr<ModelNode::Emitter> readEmitterHeader();
+
 private:
     struct ArrayDefinition {
         uint32_t offset {0};
@@ -63,6 +71,12 @@ private:
     using MaterialMap = std::unordered_map<uint32_t, std::vector<uint32_t>>;
 
     BinaryReader _mdl;
+
+    static constexpr int kMaxNodeDepth = 256;
+    std::unordered_set<uint64_t> _visitedNodes;
+    int _nodeDepth {0};
+    std::unordered_set<uint32_t> _visitedAabbNodes;
+    int _aabbDepth {0};
     BinaryReader _mdx;
     IStatistic &_statistic;
 

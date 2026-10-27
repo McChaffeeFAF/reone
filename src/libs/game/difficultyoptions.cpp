@@ -22,8 +22,15 @@
 
 #include "reone/game/twodautil.h"
 #include "reone/resource/2da.h"
+#include "reone/resource/provider/2das.h"
 #include "reone/system/exception/validation.h"
 
+<<<<<<< HEAD
+=======
+#include <algorithm>
+#include <utility>
+
+>>>>>>> coop/harness
 namespace reone {
 
 namespace game {
@@ -60,6 +67,69 @@ void DifficultyOptions::init() {
     }
 
     _options = std::move(options);
+
+    // diffsettings.2da: optional. A missing table or an empty cell reads 0,
+    // which turns that setting off.
+    _settings = {};
+    static constexpr const char *kColumns[kDiffSettingsColumnCount] = {
+        "dmeasy", "easy", "normal", "hardcore", "dmplayers"};
+    if (auto settings = _twoDas.get("diffsettings")) {
+        const int rows = std::min(settings->getRowCount(), kDiffSettingsRowCount);
+        for (int column = 0; column < kDiffSettingsColumnCount; ++column) {
+            for (int row = 0; row < rows; ++row) {
+                _settings[column][row] = settings->getInt(row, kColumns[column], 0);
+            }
+        }
+    }
+}
+
+int DifficultyOptions::setting(DifficultySetting setting) const {
+    return this->setting(setting, kDiffSettingsColumn);
+}
+
+int DifficultyOptions::setting(DifficultySetting setting, int column) const {
+    int row = static_cast<int>(setting);
+    if (column < 0 || column >= kDiffSettingsColumnCount || row < 0 || row >= kDiffSettingsRowCount) {
+        return 0;
+    }
+    return _settings[column][row];
+}
+
+int applyMinHP1(const IDifficultyOptions &options, int damage, int currentHitPoints) {
+    if (options.setting(DifficultySetting::MinHP1) == 1 && currentHitPoints - damage < 1) {
+        return std::max(0, currentHitPoints - 1);
+    }
+    return damage;
+}
+
+int adjustDamageRollForDifficulty(const IDifficultyOptions &options, int roll, int maxRoll,
+                                  bool attackerIsPC, bool targetIsPC,
+                                  const std::function<int(int)> &randomBelow) {
+    if (maxRoll <= 0) {
+        return roll;
+    }
+    if (attackerIsPC && !targetIsPC) {
+        int percent = options.setting(DifficultySetting::MinPCDamagePercent);
+        if (percent <= 0) {
+            return roll;
+        }
+        if (percent >= 100 || percent * maxRoll / 100 == maxRoll) {
+            return maxRoll;
+        }
+        int raised = (randomBelow(100 - percent) + percent) * maxRoll / 100 + roll;
+        return std::min(raised, maxRoll);
+    }
+    if (!attackerIsPC && targetIsPC) {
+        int percent = options.setting(DifficultySetting::MaxNPCDamagePercent);
+        if (percent <= 0 || percent == 100) {
+            return roll;
+        }
+        if (percent < 100) {
+            return std::max(1, roll - (100 - percent) * maxRoll / 100);
+        }
+        return roll + randomBelow(percent - 100) * maxRoll / 100;
+    }
+    return roll;
 }
 
 const DifficultyOption &DifficultyOptions::get(int difficulty) const {

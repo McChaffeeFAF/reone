@@ -68,6 +68,7 @@ enum class EquipmentCandidateAction {
 /** Why a candidate is refused. */
 enum class EquipmentCandidateReason {
     None,
+<<<<<<< HEAD
     NotEquippableInActualSlot,
     OffHandWithoutMainHand,
     /** Item admission, in the order it is checked. */
@@ -82,6 +83,20 @@ enum class EquipmentCandidateReason {
     Attribute,
     ExcludedForCreature,
     MinimumLevel
+=======
+    NotEquippableInRequestedSlot,
+    OffHandRequiresMainHand,
+    TwoHandedInOffHand,
+    WeaponRequiresEmptyPairedSlot,
+    IncompatibleWithMainHand,
+    IncompatibleWithOffHand,
+    MainHandWeaponClearsOffHand,
+    MissingRequiredFeat,
+    WrongBodyType,
+    SubraceDenied,
+    // SetItemNonEquippable
+    NonEquippable
+>>>>>>> coop/harness
 };
 
 /**
@@ -160,6 +175,12 @@ struct EquipmentSlotActivationDecision {
     EquipmentSlotActivationReason reason {EquipmentSlotActivationReason::None};
 };
 
+/**
+ * baseitems.2da use limits: every reqfeat the item lists, droidorhuman
+ * (1 non-droids only, 2 droids only) and the denysubrace mask.
+ */
+EquipmentCandidateReason getItemUseRestriction(const Creature &creature, const Item &item);
+
 bool isMainHandWeaponSlot(int slot);
 bool isOffHandWeaponSlot(int slot);
 int getPairedMainHandSlot(int offHandSlot);
@@ -225,6 +246,44 @@ ItemTransfer transferItemTo(
     Game &game,
     const std::shared_ptr<Item> &item,
     Object &receiver);
+
+/**
+ * transferItemTo on behalf of actorId, raising the inventory-disturbed event
+ * on each party to the move that is not the actor: REMOVED on the object the
+ * item left, ADDED on the receiver. Returns what transferItemTo returns.
+ */
+bool transferItemAndSignalDisturbed(
+    Game &game,
+    const std::shared_ptr<Item> &item,
+    Object &receiver,
+    uint32_t actorId);
+
+/**
+ * The retail container "give": one item (one from a stack) leaves giver's
+ * inventory for the container's, merging into a stack there with the same tag
+ * or becoming a one-item clone. Raises the module's item-lost event and the
+ * container's inventory-disturbed event (ADDED, disturber giver). Returns the
+ * id of the item now in the container, or kObjectInvalid when giver does not
+ * hold the item.
+ */
+uint32_t giveItemToContainer(
+    Game &game,
+    Creature &giver,
+    const std::shared_ptr<Item> &item,
+    Object &container);
+
+/**
+ * The module's item events for an item that moved during play from `from`
+ * to `to` (either may be null): item-acquired when it came into a party
+ * member's hands from outside the party, item-lost when it left the party.
+ * tag finds the stack the item merged into when it no longer exists.
+ */
+void raisePartyItemEvents(
+    Game &game,
+    const std::string &tag,
+    const std::shared_ptr<Item> &item,
+    Object *from,
+    Object *to);
 
 } // namespace game
 

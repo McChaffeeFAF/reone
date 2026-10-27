@@ -17,16 +17,22 @@
 
 #pragma once
 
+<<<<<<< HEAD
+=======
+#include <functional>
+>>>>>>> coop/harness
 #include <optional>
 
 #include "reone/graphics/animation.h"
 #include "reone/graphics/lipanimation.h"
+#include "reone/graphics/material.h"
 #include "reone/graphics/model.h"
 #include "reone/graphics/types.h"
 
 #include "../animeventlistener.h"
 #include "../animproperties.h"
 #include "../node.h"
+#include "../objectlights.h"
 #include "../types.h"
 
 #include "dummy.h"
@@ -45,6 +51,25 @@ class Uniforms;
 
 namespace scene {
 
+/**
+ * A programmed body effect (visualeffects.2da progfx 14xx): a second,
+ * slightly inflated, additive pass over every mesh of a model and the models
+ * attached to it. See eval/spec/v14_programmed_effects.md.
+ */
+struct BodyOverlay {
+    graphics::Texture *texture {nullptr}; /**< drawn on the mesh UVs, with its own TXI (cycle, blending, decal) */
+    float strength {0.0f};                /**< 0-1: fade in and out */
+    float time {0.0f};                    /**< seconds since it started: the cycle frame */
+
+    // An afterimage (the speed effect, progfx 1500/1601): the mesh's own
+    // texture, tinted and added, drawn moved by offset and pushed out along
+    // the normals by inflate. Its texture is ignored.
+    bool ghost {false};
+    glm::vec3 offset {0.0f}; /**< world space */
+    glm::vec3 tint {1.0f};
+    float inflate {0.0f}; /**< metres */
+};
+
 class ModelSceneNode : public SceneNode {
 public:
     enum class AnimationBlendMode {
@@ -55,7 +80,11 @@ public:
 
     /**
      * How the model looks under Force Sight: grey, grey and see-through, or
+<<<<<<< HEAD
      * glowing in its glow colour.
+=======
+     * glowing in its glow colour (upstream #356).
+>>>>>>> coop/harness
      */
     enum class ForceSightStyle {
         Grey,
@@ -68,7 +97,11 @@ public:
         static constexpr int alpha = 2;
         static constexpr int selfIllumColor = 4;
         static constexpr int color = 8;
+<<<<<<< HEAD
         static constexpr int birthrate = 16;
+=======
+        static constexpr int controllers = 16; /**< emitter / light controller values */
+>>>>>>> coop/harness
     };
 
     struct AnimationState {
@@ -77,7 +110,12 @@ public:
         float alpha {0.0f};
         glm::vec3 selfIllumColor {0.0f};
         glm::vec3 color {0.0f};
+<<<<<<< HEAD
         float birthrate {0.0f};
+=======
+        std::vector<std::pair<uint16_t, float>> floats;      /**< emitter/light float controllers keyed now */
+        std::vector<std::pair<uint16_t, glm::vec3>> vectors; /**< emitter colour controllers keyed now */
+>>>>>>> coop/harness
     };
 
     struct AnimationChannel {
@@ -165,6 +203,27 @@ public:
     void setAnimationEventListener(IAnimationEventListener &listener) { _animEventListener = &listener; }
     /** Stops sending animation events to the listener. */
     void clearAnimationEventListener() { _animEventListener = nullptr; }
+<<<<<<< HEAD
+=======
+
+    /**
+     * Draws a copy of every mesh pushed out along its normals by \p offset,
+     * in \p texture, over the model and its attachments (the stealth and
+     * cloak shells). Drawn by the programmed-overlay pass.
+     */
+    void setBumpedOutShell(std::shared_ptr<graphics::Texture> texture, float offset) {
+        _bumpedOutShellTexture = std::move(texture);
+        _bumpedOutShellOffset = offset;
+    }
+    /** Stops drawing the shell. */
+    void clearBumpedOutShell() {
+        _bumpedOutShellTexture.reset();
+        _bumpedOutShellOffset = 0.0f;
+    }
+    bool hasBumpedOutShell() const { return static_cast<bool>(_bumpedOutShellTexture); }
+    const std::shared_ptr<graphics::Texture> &bumpedOutShellTexture() const { return _bumpedOutShellTexture; }
+    float bumpedOutShellOffset() const { return _bumpedOutShellOffset; }
+>>>>>>> coop/harness
 
     // Animation
 
@@ -206,7 +265,11 @@ public:
      *
      * @return true if a layer was found
      */
+<<<<<<< HEAD
     bool fadeOutLayer(const std::string &name);
+=======
+    bool fadeOutLayer(const std::string &name, bool propagate = false);
+>>>>>>> coop/harness
 
     /**
      * Stop every layer of this model, leaving the animations underneath and
@@ -214,6 +277,12 @@ public:
      */
     void removeLayers();
 
+<<<<<<< HEAD
+=======
+    /** The front channel under any layers, if there is one. */
+    std::optional<std::reference_wrapper<const AnimationChannel>> baseAnimationChannel() const;
+
+>>>>>>> coop/harness
     bool isAnimationPlaying(const std::string &name) const;
 
     size_t animationChannelCount() const { return _animChannels.size(); }
@@ -237,10 +306,39 @@ public:
 
     SceneNode *getAttachment(const std::string &parentName);
 
+<<<<<<< HEAD
     /** A whole-object fade applied over every mesh alpha, attachments included. */
     float fadeAlpha() const { return _fadeAlpha; }
     /** Sets the whole-object fade of this model and its attached models. */
     void setFadeAlpha(float alpha);
+=======
+    /**
+     * Move the model attached at a reference node onto another node, as an
+     * effect does with the end point of a beam. Only a reference flagged
+     * reattachable in the MDL may move; any other stays on its own node.
+     *
+     * @return true if the reference was moved
+     */
+    bool reattachReference(const std::string &referenceNodeName, SceneNode &newParent);
+
+    /**
+     * Hold every reattachable reference node at a world point (a beam's
+     * target), without moving it out of this model: the emitters above them
+     * then reach from where this model sits to that point. The aim is kept
+     * over animation updates until cleared.
+     *
+     * @return the number of references aimed
+     */
+    int aimReattachableReferences(const glm::vec3 &worldPoint);
+    void clearReferenceAim() { _referenceAim.reset(); }
+
+    /**
+     * A whole-object fade applied over every mesh alpha, attachments
+     * included (they read it from their lighting root).
+     */
+    float fadeAlpha() const { return _fadeAlpha; }
+    void setFadeAlpha(float alpha) { _fadeAlpha = alpha; }
+>>>>>>> coop/harness
 
     // END Attachments
 
@@ -256,6 +354,7 @@ public:
     void setLookAtPoint(const glm::vec3 &point);
     /** Return the bone to rest over a quarter second. */
     void endLookAt();
+<<<<<<< HEAD
 
     // END Head look-at
 
@@ -263,6 +362,19 @@ public:
 
     /** Multiply the diffuse colour and add to the emissive colour of every mesh, attachments included. */
     void setHiliteColor(std::optional<glm::vec3> color);
+=======
+    bool isLookingAt() const { return _lookAt.has_value() && !_lookAt->returning; }
+
+    // END Head look-at
+
+    // Hilite and Force Sight
+
+    /**
+     * Multiply the diffuse colour and add to the emissive colour of every
+     * mesh, attachments included (they read it from their lighting root).
+     */
+    void setHiliteColor(std::optional<glm::vec3> color) { _hiliteColor = color; }
+>>>>>>> coop/harness
     const std::optional<glm::vec3> &hiliteColor() const { return _hiliteColor; }
 
     /** Sets how the model looks under Force Sight and, for a glowing model, its glow colour. */
@@ -273,7 +385,47 @@ public:
     ForceSightStyle forceSightStyle() const { return _forceSightStyle; }
     const glm::vec4 &forceGlowColor() const { return _forceGlowColor; }
 
+<<<<<<< HEAD
     // END Hilite
+=======
+    // END Hilite and Force Sight
+
+    // Object lighting
+
+    /**
+     * Whether this model is lit as a dynamic object (its own few lights)
+     * rather than by the scene's light list. Rooms and GUI models are not.
+     */
+    bool usesObjectLighting() const;
+
+    /** The outermost model this one is attached to, which owns the light set. */
+    const ModelSceneNode &lightingRoot() const;
+
+    const std::vector<graphics::MaterialLight> &objectLights() const { return _objectLights; }
+    bool hasObjectLights() const { return _objectLightsValid; }
+
+    void setObjectLights(std::vector<graphics::MaterialLight> lights) {
+        _objectLights = std::move(lights);
+        _objectLightsValid = true;
+    }
+
+    // END Object lighting
+
+    // Programmed body effects
+
+    /**
+     * Overlays drawn over this model's meshes and its attachments', and the
+     * opacity they leave the model at (a cloak). Presentation only.
+     */
+    void setBodyOverlays(std::vector<BodyOverlay> overlays, float opacity) {
+        _bodyOverlays = std::move(overlays);
+        _bodyOpacity = opacity;
+    }
+    const std::vector<BodyOverlay> &bodyOverlays() const { return _bodyOverlays; }
+    float bodyOpacity() const { return _bodyOpacity; }
+
+    // END Programmed body effects
+>>>>>>> coop/harness
 
 private:
     /** A bone turned toward a world point, or returning to rest from one. */
@@ -288,6 +440,20 @@ private:
         glm::quat returnFrom {1.0f, 0.0f, 0.0f, 0.0f};
     };
 
+<<<<<<< HEAD
+=======
+    std::vector<BodyOverlay> _bodyOverlays;
+    float _bodyOpacity {1.0f};
+
+    float _fadeAlpha {1.0f};
+    std::optional<glm::vec3> _hiliteColor;
+    ForceSightStyle _forceSightStyle {ForceSightStyle::Grey};
+    glm::vec4 _forceGlowColor {0.0f};
+    std::shared_ptr<graphics::Texture> _bumpedOutShellTexture;
+    float _bumpedOutShellOffset {0.0f};
+    std::optional<LookAt> _lookAt;
+
+>>>>>>> coop/harness
     graphics::Model *_model;
     ModelUsage _usage;
 
@@ -298,6 +464,10 @@ private:
 
     std::unordered_map<uint16_t, ModelNodeSceneNode *> _nodeByNumber;
     std::unordered_map<std::string, ModelNodeSceneNode *> _nodeByName;
+
+    std::optional<glm::vec3> _referenceAim;
+
+    int applyReferenceAim();
     std::unordered_map<std::string, SceneNode *> _attachments;
 
     // END Lookups
@@ -310,6 +480,7 @@ private:
      */
     std::deque<AnimationChannel> _animChannels;
     AnimationBlendMode _animBlendMode {AnimationBlendMode::Single};
+    bool _culledLastTick {false}; /**< bone states were not applied last update */
 
     // END Animation
 
@@ -332,6 +503,16 @@ private:
 
     // END Flags
 
+    std::vector<graphics::MaterialLight> _objectLights;
+    bool _objectLightsValid {false};
+
+public:
+    /** This object's light set with fade weights (see updateObjectLightSlots). */
+    std::vector<ObjectLightSlot> &objectLightSlots() { return _objectLightSlots; }
+
+private:
+    std::vector<ObjectLightSlot> _objectLightSlots;
+
     void buildNodeTree(graphics::ModelNode &node, SceneNode &parent);
 
     // Animation
@@ -348,6 +529,12 @@ private:
     void rearmSingleEmitters(const std::string &animationRoot);
     void computeAnimationStates(AnimationChannel &channel, float time, const graphics::ModelNode &modelNode);
     void applyAnimationStates(const graphics::ModelNode &modelNode, size_t layers);
+<<<<<<< HEAD
+=======
+
+    /** Turns the look-at bone, if any, by one frame. */
+    void applyLookAt(float dt);
+>>>>>>> coop/harness
 
     static AnimationBlendMode getAnimationBlendMode(int flags);
 

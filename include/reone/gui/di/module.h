@@ -57,6 +57,7 @@ private:
     resource::ResourceModule &_resource;
 
     std::unique_ptr<GUIs> _guis;
+    std::unique_ptr<GUIs> _k2Guis;
 
     std::unique_ptr<GUIServices> _services;
 };

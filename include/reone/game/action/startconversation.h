@@ -65,6 +65,9 @@ public:
     void onQueued(Object &actor) override;
     void admit();
 
+    /** A player's click-to-talk: yields its admission to a scripted request. */
+    void setPlayerOrder(bool playerOrder) { _playerOrder = playerOrder; }
+
     std::optional<SavedActionRecord> saveFacingState() const override;
     /**
      * A saved StartConversation command, with whether its speaker has set off
@@ -92,6 +95,7 @@ private:
     int _barkY;
     bool _dontClearAllActions;
     bool _admitted {false};
+    bool _playerOrder {false};
     GlobalFade::DialogTicket _fadeDialog;
     /** The companion that handed this conversation to the player character. */
     std::shared_ptr<Creature> _transferredFrom;

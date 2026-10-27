@@ -18,6 +18,10 @@
 #include "reone/gui/control/togglebutton.h"
 
 #include "reone/graphics/renderbuffer.h"
+#include "reone/graphics/texture.h"
+#include "reone/resource/parser/gff/gui.h"
+#include "reone/resource/provider/textures.h"
+#include "reone/resource/di/services.h"
 
 namespace reone {
 
@@ -26,6 +30,7 @@ namespace gui {
 void ToggleButton::load(const resource::generated::GUI_BASECONTROL &gui, bool protoItem) {
     Button::load(gui, protoItem);
     if (protoItem) {
+<<<<<<< HEAD
         // A list prototype keeps its on frames for rows that carry a state;
         // it starts off, since every row shares it.
         auto &proto = static_cast<const resource::generated::GUI_CONTROLS_PROTOITEM &>(gui);
@@ -73,12 +78,84 @@ const std::shared_ptr<Control::Border> &ToggleButton::shownHilight() const {
     return _on && _onHilight ? _onHilight : _hilight;
 }
 
+=======
+        return;
+    }
+    const auto &controlStruct = *static_cast<const resource::generated::GUI_CONTROLS *>(&gui);
+    auto texture = [this](const std::string &resRef) -> std::shared_ptr<graphics::Texture> {
+        if (resRef.empty() || resRef == "0") {
+            return nullptr;
+        }
+        return _resourceSvc.textures.get(resRef, graphics::TextureUsage::GUI);
+    };
+    _offFill = _border ? _border->fill : nullptr;
+    _offHilightFill = _hilight ? _hilight->fill : nullptr;
+    if (controlStruct.SELECTED) {
+        _onFill = texture(controlStruct.SELECTED->FILL);
+    }
+    if (controlStruct.HILIGHTSELECTED) {
+        _onHilightFill = texture(controlStruct.HILIGHTSELECTED->FILL);
+    }
+}
+
+>>>>>>> coop/harness
 const glm::vec3 &ToggleButton::getBorderColor() const {
     return _on && _onColor ? *_onColor : Button::getBorderColor();
 }
 
 void ToggleButton::toggle() {
     _on = !_on;
+    applyCheckedFill();
+}
+
+void ToggleButton::setShowCheckedFill(bool show) {
+    _showCheckedFill = show;
+    applyCheckedFill();
+}
+
+void ToggleButton::copyCheckedFill(const ToggleButton &other) {
+    _offFill = other._offFill;
+    _offHilightFill = other._offHilightFill;
+    _onFill = other._onFill;
+    _onHilightFill = other._onHilightFill;
+    setShowCheckedFill(other._showCheckedFill);
+}
+
+void ToggleButton::setCheckedFills(std::shared_ptr<graphics::Texture> off, std::shared_ptr<graphics::Texture> offHilight,
+                                   std::shared_ptr<graphics::Texture> on, std::shared_ptr<graphics::Texture> onHilight) {
+    _offFill = std::move(off);
+    _offHilightFill = std::move(offHilight);
+    _onFill = std::move(on);
+    _onHilightFill = std::move(onHilight);
+    if (_border) {
+        _border->fill = _on && _showCheckedFill && _onFill ? _onFill : _offFill;
+    }
+    applyCheckedFill();
+}
+
+void ToggleButton::setOnTextColor(const glm::vec3 &color) {
+    _offTextColor = _text.color;
+    _onTextColor = color;
+    _hasOnTextColor = true;
+    setTextColor(_on ? _onTextColor : _offTextColor);
+}
+
+void ToggleButton::applyCheckedFill() {
+    if (_hasOnTextColor) {
+        setTextColor(_on ? _onTextColor : _offTextColor);
+    }
+    if (!_showCheckedFill || !_onFill) {
+        return;
+    }
+    if (_border) {
+        _border->fill = _on ? _onFill : _offFill;
+    }
+    if (_hilight) {
+        auto fill = _on ? (_onHilightFill ? _onHilightFill : _onFill) : _offHilightFill;
+        if (fill) {
+            _hilight->fill = fill;
+        }
+    }
 }
 
 void ToggleButton::setOnColor(const glm::vec3 &color) {

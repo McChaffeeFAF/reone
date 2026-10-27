@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 /*
  * Copyright (c) 2026 The reone project contributors
  *
@@ -18,6 +19,11 @@
 // Force Sight: every surface turns grey (the luminance of its lit colour,
 // darkened), and glowing bodies take their glow colour brightened by the
 // luminance of their texture.
+=======
+// Force Sight (upstream #356): every surface turns grey (the luminance of its
+// lit colour, darkened), and glowing bodies take their glow colour brightened
+// by the luminance of their texture.
+>>>>>>> coop/harness
 const vec3 FORCE_SIGHT_LUMINANCE = vec3(0.30, 0.59, 0.11);
 const float FORCE_SIGHT_GREY = 0.65;
 const float FORCE_SIGHT_GLOW_ALPHA = 0.8;

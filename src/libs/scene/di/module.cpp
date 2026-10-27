@@ -53,6 +53,7 @@ void SceneModule::init() {
     }
     _graphs->reserve(kScenePortraitSelect);
     _graphs->reserve(kSceneCharacter);
+    _graphs->reserve(kScenePartySelect);
 }
 
 void SceneModule::deinit() {

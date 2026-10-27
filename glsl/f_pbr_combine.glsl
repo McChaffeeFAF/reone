@@ -116,7 +116,7 @@ void main() {
             for (int i = 0; i < uNumLights; ++i) {
                 vec3 fragToLight = uLights[i].position.xyz - fragPosWorld;
                 float lightDist = length(fragToLight);
-                if (lightDist > uLights[i].radius * uLights[i].radius) {
+                if (lightDist > uLights[i].radius) { // the reach is the radius, not its square
                     continue;
                 }
                 float attenuation = lightAttenuationQuadratic(uLights[i], lightDist);
@@ -161,7 +161,12 @@ void main() {
     float selfillumed = max(selfillumstep.x, max(selfillumstep.y, selfillumstep.z));
 
     vec3 color = min(vec3(1.0), ao * ambientD + (1.0 - shadow) * (max(vec3(0.0), directD) + emission)) * albedo;
+<<<<<<< HEAD
     if (uForceSight != 0) {
+=======
+    if (uForceSight.x > 0.5) {
+        // Force Sight (upstream #356): grey, no specular.
+>>>>>>> coop/harness
         color = forceSightGrey(linearToGamma(color));
     } else {
         color += ao * ambientS;

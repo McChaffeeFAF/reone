@@ -43,6 +43,8 @@ public:
     /** A saved JumpToLocation command; none unless its area is the current one. */
     static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
 
+    const std::shared_ptr<Location> &location() const { return _location; }
+
 private:
     std::shared_ptr<Location> _location;
 };

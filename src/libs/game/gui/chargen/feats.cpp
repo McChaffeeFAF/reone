@@ -125,7 +125,7 @@ void CharGenFeats::onGUILoaded() {
     _defaultMainTitleText = _controls.MAIN_TITLE_LBL->text().text;
     _defaultSubTitleText = _controls.SUB_TITLE_LBL->text().text;
 
-    styleChargenTitles(_game, *_controls.STD_SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
+    styleChargenTitles(isTSL(), *_controls.STD_SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
 
     IconSelectionCallbacks callbacks;
     callbacks.onItemFocus = [this](const std::string &item) {
@@ -139,8 +139,8 @@ void CharGenFeats::onGUILoaded() {
     };
     _controls.ICONCHAIN_FEATS = addIconSelectionChain(
         *_gui,
-        _game,
-        _services,
+        isTSL(),
+        _presentation.textures,
         "ICONCHAIN_FEATS",
         *_controls.LB_FEATS,
         _hilightColor,
@@ -172,7 +172,36 @@ void CharGenFeats::onGUILoaded() {
         activateFocusedFeat();
     });
     _controls.BTN_SELECT->setDisabled(true);
-    _controls.BTN_RECOMMENDED->setDisabled(true);
+    _controls.BTN_RECOMMENDED->setOnClick([this]() {
+        applyRecommended();
+    });
+}
+
+void CharGenFeats::applyRecommended() {
+    const CreatureAttributes &attributes = _charGen.character().attributes;
+    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
+    if (!clazz) {
+        return;
+    }
+    _selectedFeats.clear();
+    for (auto feat : pickRecommendedFeats(_services.game.feats, attributes, *clazz, _points)) {
+        _selectedFeats.insert(feat);
+    }
+    refreshSelectionControls();
+    refreshIconChainSelection();
+    refreshListBox();
+}
+
+bool CharGenFeats::accept() {
+    if (_selectedFeats.size() != static_cast<size_t>(_points)) {
+        return false;
+    }
+    if (_points > 0) {
+        updateCharacter();
+    }
+    _charGen.goToNextStep();
+    _charGen.openSteps();
+    return true;
 }
 
 void CharGenFeats::reset(bool levelUp, bool bonus, std::set<FeatType> originalFeats, const std::vector<FeatType> &grantedFeats) {
@@ -208,7 +237,7 @@ void CharGenFeats::reset(bool levelUp, bool bonus, std::set<FeatType> originalFe
 
     refreshControls();
     _controls.BTN_SELECT->setDisabled(true);
-    _controls.BTN_RECOMMENDED->setDisabled(true);
+    _controls.BTN_RECOMMENDED->setDisabled(_points <= 0);
 }
 
 CreatureAttributes CharGenFeats::choiceAttributes() const {

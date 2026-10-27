@@ -71,6 +71,7 @@ private:
 
     void getMipMapSize(int index, int &width, int &height) const;
     int getMipMapDataSize(int width, int height) const;
+    int64_t getMipMapDataSize64(int64_t width, int64_t height) const;
 
     PixelFormat getPixelFormat() const;
 };

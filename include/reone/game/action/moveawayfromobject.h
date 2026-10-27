@@ -48,10 +48,17 @@ public:
     }
 
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
+<<<<<<< HEAD
     std::optional<SavedActionRecord> saveFacingState() const override;
 
     /** A saved MoveAwayFromObject command; none once the object is gone. */
     static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
+=======
+    void cancel(std::shared_ptr<Action> self, Object &actor) override;
+
+    /** The flee point, once chosen. */
+    const std::optional<glm::vec3> &destination() const { return _destination; }
+>>>>>>> coop/harness
 
 private:
     static constexpr int kMaxAttempts = 10;
@@ -59,7 +66,15 @@ private:
     std::shared_ptr<Object> _fleeFrom;
     bool _run;
     float _moveAwayRange;
+<<<<<<< HEAD
     int _attemptsLeft;
+=======
+    bool _started {false};
+    std::optional<glm::vec3> _destination;
+    glm::vec3 _fleeOrigin {0.0f};
+
+    std::optional<glm::vec3> chooseDestination(const Object &actor) const;
+>>>>>>> coop/harness
 };
 
 } // namespace game

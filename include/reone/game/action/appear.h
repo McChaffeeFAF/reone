@@ -19,6 +19,11 @@
 #include "reone/system/timer.h"
 
 #include "../action.h"
+<<<<<<< HEAD:include/reone/game/action/appear.h
+=======
+#include "../fakecast.h"
+#include "../location.h"
+>>>>>>> coop/harness:include/reone/game/action/castfakespellatlocation.h
 
 namespace reone {
 
@@ -44,6 +49,7 @@ public:
     }
 
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
+<<<<<<< HEAD:include/reone/game/action/appear.h
     std::optional<SavedActionRecord> saveFacingState() const override;
 
     /** A saved Appear command. */
@@ -51,6 +57,15 @@ public:
 
 private:
     Timer _timer;
+=======
+    void cancel(std::shared_ptr<Action> self, Object &actor) override;
+
+private:
+    FakeCast _cast;
+    SpellType _spell;
+    std::shared_ptr<Location> _target;
+    ProjectilePathType _projectilePathType;
+>>>>>>> coop/harness:include/reone/game/action/castfakespellatlocation.h
 };
 
 } // namespace game

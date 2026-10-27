@@ -70,6 +70,18 @@ public:
     virtual void update(float dt);
     virtual void render();
 
+    /**
+     * Escape on a screen without its own handling: press the screen's visible
+     * Back / Cancel / Close / Exit button. False when it has none.
+     */
+    virtual bool activateCancel();
+
+    /**
+     * True while this in-game menu page shows a full-screen panel of its
+     * own (K2's options pages), which the menu host must not draw over.
+     */
+    virtual bool coversMenuHost() const { return false; }
+
     virtual void clearSelection() {
         if (_gui)
             _gui->clearSelection();
@@ -82,6 +94,20 @@ public:
     void clickControl(const std::string &tag);
 
     std::shared_ptr<gui::Control> k2InGameTitleControl() const { return _k2InGameTitleControl; }
+
+    /**
+     * The page that takes input now: this GUI, or a sub-page it forwards
+     * events to (the upgrade bench's item and slot pages). Harness use.
+     */
+    virtual PresentationGUI *inputPage() { return this; }
+
+    /** A control of this GUI by tag, or null. Harness use. */
+    std::shared_ptr<gui::Control> controlByTag(const std::string &tag) const {
+        return _gui ? _gui->findControl(tag) : nullptr;
+    }
+
+    /** Screen pixels of this GUI's control-space origin. Harness use. */
+    glm::ivec2 guiControlOffset() const;
 
 protected:
     friend class HUDTestAccess;

@@ -27,11 +27,26 @@ namespace resource {
 
 class Strings;
 class TwoDAs;
+class ITwoDAs;
 class Textures;
 
 } // namespace resource
 
 namespace game {
+
+/**
+ * Spends points on skills in the given recommended order: each skill is
+ * raised to its maximum rank before the next is considered.
+ *
+ * @param ranks current ranks, updated in place
+ * @return points left over
+ */
+int allocateRecommendedSkills(
+    const std::vector<SkillType> &order,
+    std::map<SkillType, int> &ranks,
+    int points,
+    const std::function<int(SkillType)> &pointCost,
+    const std::function<int(SkillType)> &maxRank);
 
 class ISkills {
 public:
@@ -45,7 +60,7 @@ public:
     Skills(
         resource::Textures &textures,
         resource::Strings &strings,
-        resource::TwoDAs &twoDas) :
+        resource::ITwoDAs &twoDas) :
         _textures(textures),
         _strings(strings),
         _twoDas(twoDas) {
@@ -62,7 +77,7 @@ private:
 
     resource::Textures &_textures;
     resource::Strings &_strings;
-    resource::TwoDAs &_twoDas;
+    resource::ITwoDAs &_twoDas;
 
     // END Services
 };

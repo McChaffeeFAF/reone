@@ -75,6 +75,7 @@ public:
     struct Features {
         Blending blending {Blending::None};
         float waterAlpha {-1.0f};
+        float alphaTest {0.0f}; /**< TPC header: a cut-out texel's alpha must exceed this */
         bool cube {false};
         bool decal {false};
 
@@ -110,6 +111,9 @@ public:
 
     struct Layer {
         std::shared_ptr<ByteBuffer> pixels;
+
+        /** Pre-built levels 1..n of a block-compressed 2D texture (level 0 is `pixels`); empty to let the GPU generate them. */
+        std::vector<std::shared_ptr<ByteBuffer>> mipMaps;
     };
 
     Texture(std::string name,
@@ -153,8 +157,13 @@ public:
     void setFeatures(Features features) { _features = std::move(features); }
     void setPixelFormat(PixelFormat format) { _pixelFormat = format; }
     void setAnisotropy(float anisotropy) { _properties.anisotropy = anisotropy; }
+    /** Change the anisotropy of an initialized, mipmapped texture. */
+    void applyAnisotropy(float anisotropy);
 
     // Pixels
+
+    /** Whether the GPU takes BC7 (BPTC) data as it is; needs a current GL context. */
+    static bool supportsBC7();
 
     void clear(int w, int h, PixelFormat format, int numLayers = 1, bool refresh = false);
 

@@ -18,6 +18,11 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+<<<<<<< HEAD
+=======
+#include "../../fixtures/resource.h"
+
+>>>>>>> coop/harness
 #include "reone/game/d20/attributes.h"
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/feats.h"
@@ -309,4 +314,37 @@ TEST(CreatureClass, should_load_power_gains_for_k1_base_and_tsl_prestige_classes
     EXPECT_EQ(jediMaster->getPowerGain(1), 2);
     EXPECT_EQ(jediMaster->getPowerGain(4), 2);
     EXPECT_EQ(jediMaster->getPowerGain(99), 0);
+}
+
+TEST(CreatureAttributes, should_give_zero_level_multiclass_no_attack_save_or_defense_bonus) {
+    NiceMock<MockStrings> strings;
+    NiceMock<MockTwoDAs> twoDas;
+    auto classesTable = makeClassesTable();
+    auto skillsTable = makeTable({}, {});
+    auto savingThrowsTable = makeTable({"level", "fortsave", "refsave", "willsave"}, {{"1", "2", "1", "3"}});
+    auto attackBonusTable = makeTable({"bab"}, {{"1"}, {"2"}});
+
+    ON_CALL(twoDas, get("classes")).WillByDefault(Return(classesTable));
+    ON_CALL(twoDas, get("skills")).WillByDefault(Return(skillsTable));
+    ON_CALL(twoDas, get("save")).WillByDefault(Return(savingThrowsTable));
+    ON_CALL(twoDas, get("attack")).WillByDefault(Return(attackBonusTable));
+
+    Classes classes(strings, twoDas);
+    auto guardian = classes.get(ClassType::JediGuardian);
+    auto jediMaster = classes.get(ClassType::JediMaster);
+    ASSERT_TRUE(guardian);
+    ASSERT_TRUE(jediMaster);
+
+    CreatureAttributes attributes;
+    attributes.addClassLevels(guardian.get(), 1);
+    int attackBefore = attributes.getAggregateAttackBonus();
+    auto savesBefore = attributes.getAggregateSavingThrows();
+    ASSERT_TRUE(attributes.addMultiClass(jediMaster.get()));
+    ASSERT_EQ(attributes.getLevelByPosition(2), 0);
+
+    EXPECT_EQ(jediMaster->getAttackBonus(0), 0);
+    EXPECT_NO_THROW(attributes.getAggregateAttackBonus());
+    EXPECT_EQ(attributes.getAggregateAttackBonus(), attackBefore);
+    EXPECT_EQ(attributes.getAggregateSavingThrows().fortitude, savesBefore.fortitude);
+    EXPECT_EQ(attributes.getAggregateSavingThrows().will, savesBefore.will);
 }

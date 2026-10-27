@@ -95,6 +95,7 @@ private:
 
 /**
  * Combat round consists of either one or two actions. Second action is only
+<<<<<<< HEAD
  * present when both combatants are creatures. Each creature keeps its own
  * round in its action: its clock, length and pause, which nothing done to
  * the other creature moves.
@@ -102,6 +103,26 @@ private:
 struct CombatRound {
     /** The length of a round, in seconds, until something rescales it. */
     static constexpr float kDuration = 3.0f;
+=======
+ * present when both combatants are creatures.
+ *
+ * Each creature keeps its own round in its side of the round: its clock and
+ * how far it has got. A side that answers the other starts in step with it
+ * and goes on from there on its own, so nothing done to one creature moves
+ * the other's round (eval/spec/vrifftech_rules_triage.md, "Combat rounds").
+ */
+struct CombatRound {
+    /** The length of a creature's round, in seconds. */
+    static constexpr float kDuration = 3.0f;
+
+    explicit CombatRound(const std::shared_ptr<Action> &action,
+                         const std::shared_ptr<Creature> &attacker,
+                         const std::shared_ptr<Object> &target,
+                         bool actorQueueAssociated) {
+        actions.emplace_back(
+            action, attacker, target, actorQueueAssociated);
+    }
+>>>>>>> coop/harness
 
     enum State {
         Pending,
@@ -143,7 +164,23 @@ struct CombatRound {
         /** The round, restored without its command, is a spell round. */
         bool spellRound {false};
 
+<<<<<<< HEAD
         /** The attacker and the target of the command are still the objects it was given. */
+=======
+        /** How far the creature's round has got; Finished once it has ended. */
+        State state {Pending};
+        /** The seconds of the creature's round gone by. */
+        float time {0.0f};
+        /**
+         * The creature's command left the round (it was cleared, or finished
+         * early) after taking its turn; the creature's round runs on to its
+         * end, and its next attack waits for that end.
+         */
+        bool abandoned {false};
+        /** The command has been let take its turn in the round. */
+        mutable bool tookTurn {false};
+
+>>>>>>> coop/harness
         bool participantBindingsLive() const;
         /** The command is still in its creature's queue, if it was put there. */
         bool remainsInActorQueue() const;
@@ -155,6 +192,7 @@ struct CombatRound {
 
     SmallVector<RoundAction, 2> actions;
 
+<<<<<<< HEAD
     /** Two creatures take their turns in the round. */
     bool duel {false};
     uint64_t id {0};
@@ -180,8 +218,18 @@ struct CombatRound {
     /** The round of \p action's creature has ended. */
     bool hasEnded(const Action &action) const;
 
+=======
+    bool duel {false};
+
+    /** The side of the round \p action takes its turn in, if any. */
+    const RoundAction *sideOf(const Action &action) const;
+>>>>>>> coop/harness
     /** \p action may take its turn in the round now. */
     bool canExecute(Action &action) const;
+    /** The round of \p action's creature has ended; true for an action not in the round. */
+    bool hasEnded(const Action &action) const;
+    /** The round has ended for every creature in it. */
+    bool allEnded() const;
 };
 
 /**
@@ -366,6 +414,7 @@ public:
     void takeNewAttackTarget(Creature &attacker, const std::shared_ptr<Creature> &target);
     size_t roundCount() const { return _rounds.size(); }
 
+<<<<<<< HEAD
     // END Rounds
 
     // Scheduled entries
@@ -487,6 +536,10 @@ public:
                           const std::shared_ptr<Object> &pausedBy);
 
     // END Persistence
+=======
+    /** Read-only view of the active rounds, oldest first. */
+    const std::deque<std::unique_ptr<CombatRound>> &rounds() const { return _rounds; }
+>>>>>>> coop/harness
 
 private:
     using RoundQueue = std::deque<std::shared_ptr<CombatRound>>;
@@ -641,6 +694,7 @@ private:
      */
     void updateRound(CombatRound &round, float dt);
     /**
+<<<<<<< HEAD
      * Advances the round of the creature of entry \p index by \p dt seconds
      * and ends it when it has run out. A knocked-down creature's round stands
      * still. A round whose target is down also ends as a pause on it runs out,
@@ -651,6 +705,21 @@ private:
     void finishEntry(CombatRound &round, size_t index);
     /** Retires the round entries whose command or participants are gone, and drops empty rounds. */
     void pruneInvalidRounds();
+=======
+     * The rounds of the creatures of \p sides have ended: their attackers
+     * finish the round, the creatures not under a player's hand run their
+     * end-of-round script, and the player's hands fight on. A side whose
+     * command was given up (\p quiet) only finishes the round and lets its
+     * creatures leave combat.
+     */
+    void finishSides(CombatRound &round, const SmallVector<size_t, 2> &sides, bool quiet);
+    void continuePlayerAttack(CombatRound &round, const SmallVector<size_t, 2> &sides, const std::shared_ptr<Creature> &hand);
+    void pruneInvalidRounds();
+    void releaseSide(CombatRound::RoundAction &side);
+    void cancelSide(CombatRound::RoundAction &side);
+    /** A round the creature's given-up command took its turn in, still running out. */
+    CombatRound *findRunningAbandonedRound(const Creature &attacker);
+>>>>>>> coop/harness
 
     /** The round \p attacker takes \p action in, if any. */
     std::shared_ptr<CombatRound> findRoundForAction(

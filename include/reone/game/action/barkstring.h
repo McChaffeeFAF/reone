@@ -17,11 +17,18 @@
 
 #pragma once
 
+#include <string>
+
 #include "../action.h"
 
 namespace reone {
 
 namespace game {
+
+/** K2 behaviour: a bark stays up 1.0 s plus 0.11 s per character. */
+inline float barkDuration(const std::string &text) {
+    return 1.0f + 0.11f * static_cast<float>(text.size());
+}
 
 class BarkStringAction : public Action {
 public:

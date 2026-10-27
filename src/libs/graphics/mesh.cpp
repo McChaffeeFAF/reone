@@ -17,8 +17,11 @@
 
 #include "reone/graphics/mesh.h"
 
+#include <chrono>
+
 #include "reone/graphics/barycentricutil.h"
 #include "reone/graphics/statistic.h"
+#include "reone/graphics/surfacedetail.h"
 #include "reone/graphics/triangleutil.h"
 #include "reone/system/checkutil.h"
 #include "reone/system/threadutil.h"
@@ -57,42 +60,44 @@ void Mesh::init() {
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint16_t), &indices[0], GL_STATIC_DRAW);
     }
 
+    // An empty MDL mesh carries a negative MDX vertex size: GL refuses a
+    // negative stride (GL_INVALID_VALUE), and there is nothing to read anyway.
     glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(0));
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(0));
     if (_vertexLayout.offNormals != -1) {
         glEnableVertexAttribArray(1);
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offNormals)));
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offNormals)));
     }
     if (_vertexLayout.offUV1 != -1) {
         glEnableVertexAttribArray(2);
-        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offUV1)));
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offUV1)));
     }
     if (_vertexLayout.offUV2 != -1) {
         glEnableVertexAttribArray(3);
-        glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offUV2)));
+        glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offUV2)));
     }
     if (_vertexLayout.offTanSpace != -1) {
         // Bitangents
         glEnableVertexAttribArray(4);
-        glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offTanSpace)));
+        glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offTanSpace)));
         // Tangents
         glEnableVertexAttribArray(5);
-        glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offTanSpace + 3 * sizeof(float))));
+        glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offTanSpace + 3 * sizeof(float))));
         // Normals
         glEnableVertexAttribArray(6);
-        glVertexAttribPointer(6, 3, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offTanSpace + 6 * sizeof(float))));
+        glVertexAttribPointer(6, 3, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offTanSpace + 6 * sizeof(float))));
     }
     if (_vertexLayout.offBoneIndices != -1) {
         glEnableVertexAttribArray(7);
-        glVertexAttribPointer(7, 4, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offBoneIndices)));
+        glVertexAttribPointer(7, 4, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offBoneIndices)));
     }
     if (_vertexLayout.offBoneWeights != -1) {
         glEnableVertexAttribArray(8);
-        glVertexAttribPointer(8, 4, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offBoneWeights)));
+        glVertexAttribPointer(8, 4, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offBoneWeights)));
     }
     if (_vertexLayout.offMaterial != -1) {
         glEnableVertexAttribArray(9);
-        glVertexAttribPointer(9, 1, GL_FLOAT, GL_FALSE, _vertexLayout.stride, reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offMaterial)));
+        glVertexAttribPointer(9, 1, GL_FLOAT, GL_FALSE, std::max(0, _vertexLayout.stride), reinterpret_cast<void *>(static_cast<size_t>(_vertexLayout.offMaterial)));
     }
 
     glBindVertexArray(0);
@@ -118,12 +123,23 @@ void Mesh::update(const std::vector<Vertex> &vertices, const std::vector<Face> &
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, indexBytes, nullptr, GL_DYNAMIC_DRAW);
     if (indexBytes > 0) {
         auto indices = static_cast<uint16_t *>(glMapBufferRange(GL_ELEMENT_ARRAY_BUFFER, 0, indexBytes, GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT));
+<<<<<<< HEAD
         for (const auto &face : _faces) {
             *indices++ = face.vertices[0];
             *indices++ = face.vertices[1];
             *indices++ = face.vertices[2];
         }
         glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
+=======
+        if (indices) {
+            for (const auto &face : _faces) {
+                *indices++ = face.vertices[0];
+                *indices++ = face.vertices[1];
+                *indices++ = face.vertices[2];
+            }
+            glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
+        }
+>>>>>>> coop/harness
     }
     glBindVertexArray(0);
 }
@@ -136,7 +152,75 @@ void Mesh::deinit() {
     glDeleteVertexArrays(1, &_vaoId);
     glDeleteBuffers(1, &_iboId);
     glDeleteBuffers(1, &_vboId);
+    if (_tanVboId) {
+        glDeleteBuffers(1, &_tanVboId);
+        _tanVboId = 0;
+    }
     _inited = false;
+}
+
+bool Mesh::ensureTangentSpace() {
+    if (hasTangentSpace()) {
+        return true;
+    }
+    if (_tanSpaceUnavailable || !_inited) {
+        return false;
+    }
+    if (_vertexLayout.offNormals == -1 || _vertexLayout.offUV1 == -1 || _vertices.empty() || _faces.empty()) {
+        _tanSpaceUnavailable = true;
+        return false;
+    }
+    checkMainThread();
+    auto start = std::chrono::steady_clock::now();
+
+    std::vector<glm::vec3> positions;
+    std::vector<glm::vec3> normals;
+    std::vector<glm::vec2> uvs;
+    positions.reserve(_vertices.size());
+    normals.reserve(_vertices.size());
+    uvs.reserve(_vertices.size());
+    for (const auto &vertex : _vertices) {
+        positions.push_back(vertex.position);
+        normals.push_back(vertex.normal.value_or(glm::vec3(0.0f, 0.0f, 1.0f)));
+        uvs.push_back(vertex.uv1.value_or(glm::vec2(0.0f)));
+    }
+    std::vector<std::array<uint16_t, 3>> triangles;
+    triangles.reserve(_faces.size());
+    for (const auto &face : _faces) {
+        triangles.push_back(face.vertices);
+    }
+    auto frames = surfacedetail::computeTangentFrames(positions, normals, uvs, triangles);
+
+    // Same order as the MDX tangent space: bitangent, tangent, normal.
+    std::vector<float> data;
+    data.reserve(9 * _vertices.size());
+    for (size_t i = 0; i < _vertices.size(); ++i) {
+        glm::vec3 n = glm::length(normals[i]) > 1e-8f ? glm::normalize(normals[i]) : glm::vec3(0.0f, 0.0f, 1.0f);
+        for (const auto &v : {frames.bitangents[i], frames.tangents[i], n}) {
+            data.push_back(v.x);
+            data.push_back(v.y);
+            data.push_back(v.z);
+        }
+    }
+    glGenBuffers(1, &_tanVboId);
+    glBindVertexArray(_vaoId);
+    glBindBuffer(GL_ARRAY_BUFFER, _tanVboId);
+    glBufferData(GL_ARRAY_BUFFER, data.size() * sizeof(float), data.data(), GL_STATIC_DRAW);
+    constexpr GLsizei stride = 9 * sizeof(float);
+    glEnableVertexAttribArray(4);
+    glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void *>(0));
+    glEnableVertexAttribArray(5);
+    glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void *>(3 * sizeof(float)));
+    glEnableVertexAttribArray(6);
+    glVertexAttribPointer(6, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void *>(6 * sizeof(float)));
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    auto &stats = surfacedetail::tangentStats();
+    ++stats.meshes;
+    stats.vertices += static_cast<int64_t>(_vertices.size());
+    stats.micros += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
+    return true;
 }
 
 void Mesh::draw(IStatistic &statistic) {
@@ -203,7 +287,11 @@ void Mesh::computeVertexDataFromVertices() {
 }
 
 void Mesh::computeVerticesFromVertexData() {
-    size_t numVertices = _vertexData.size() / (_vertexLayout.stride / sizeof(float));
+    size_t strideFloats = std::max(0, _vertexLayout.stride) / sizeof(float);
+    if (strideFloats == 0) {
+        return; // no usable vertex layout, so no vertices to derive
+    }
+    size_t numVertices = _vertexData.size() / strideFloats;
     _vertices.reserve(numVertices);
     for (size_t i = 0; i < numVertices; ++i) {
         Vertex vertex;

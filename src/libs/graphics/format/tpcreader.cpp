@@ -22,6 +22,10 @@
 #include "reone/system/exception/validation.h"
 #include "reone/system/stream/memoryinput.h"
 
+#include <cmath>
+
+#include <glm/common.hpp>
+
 namespace reone {
 
 namespace graphics {
@@ -29,12 +33,18 @@ namespace graphics {
 void TpcReader::load() {
     uint32_t dataSize = _tpc.readUint32();
 
-    _tpc.skipBytes(4);
+    // The public TPC header's second field: the alpha a cut-out ("Punch-Through")
+    // texel must exceed to be drawn, as a fraction (1/255 steps in K1).
+    float alphaTest = _tpc.readFloat();
 
     uint16_t width = _tpc.readUint16();
     uint16_t height = _tpc.readUint16();
     _encoding = static_cast<EncodingType>(_tpc.readByte());
     _numMipMaps = _tpc.readByte();
+
+    if (width == 0 || height == 0) {
+        throw ValidationException("TPC has a zero dimension");
+    }
 
     bool cubemap = height / width == kNumCubeFaces;
     if (cubemap) {
@@ -58,12 +68,14 @@ void TpcReader::load() {
 
     loadLayers();
     loadFeatures();
+    _features.alphaTest = std::isfinite(alphaTest) ? glm::clamp(alphaTest, 0.0f, 1.0f) : 0.0f;
     loadTexture();
 }
 
 void TpcReader::loadLayers() {
     _tpc.seek(128);
 
+    _tpc.checkCount(_numLayers);
     _layers.reserve(_numLayers);
 
     for (int i = 0; i < _numLayers; ++i) {
@@ -105,17 +117,27 @@ void TpcReader::loadTexture() {
 }
 
 void TpcReader::getMipMapSize(int index, int &width, int &height) const {
-    width = glm::max(1, _width >> index);
-    height = glm::max(1, _height >> index);
+    // The mip count is a byte from the file; shifting an int by 32 or more is undefined.
+    int shift = glm::min(index, 31);
+    width = glm::max(1, _width >> shift);
+    height = glm::max(1, _height >> shift);
 }
 
 int TpcReader::getMipMapDataSize(int width, int height) const {
+    int64_t size = getMipMapDataSize64(width, height);
+    if (size > INT32_MAX) {
+        throw ValidationException("TPC mip map is too large");
+    }
+    return static_cast<int>(size);
+}
+
+int64_t TpcReader::getMipMapDataSize64(int64_t width, int64_t height) const {
     if (_compressed) {
         switch (_encoding) {
         case EncodingType::RGB:
-            return glm::max(8, ((width + 3) / 4) * ((height + 3) / 4) * 8);
+            return std::max<int64_t>(8, ((width + 3) / 4) * ((height + 3) / 4) * 8);
         case EncodingType::RGBA:
-            return glm::max(16, ((width + 3) / 4) * ((height + 3) / 4) * 16);
+            return std::max<int64_t>(16, ((width + 3) / 4) * ((height + 3) / 4) * 16);
         default:
             break;
         }
@@ -130,7 +152,7 @@ int TpcReader::getMipMapDataSize(int width, int height) const {
         }
     }
 
-    throw std::logic_error("Unable to compute TPC mip map size");
+    throw ValidationException("Unable to compute TPC mip map size");
 }
 
 PixelFormat TpcReader::getPixelFormat() const {

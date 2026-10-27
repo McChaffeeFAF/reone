@@ -36,6 +36,8 @@
 #include "../provider/textures.h"
 #include "../provider/visibilities.h"
 #include "../provider/walkmeshes.h"
+#include "../k2merge.h"
+#include "../presentationresources.h"
 #include "../replacements.h"
 #include "../resources.h"
 #include "../strings.h"
@@ -108,7 +110,7 @@ public:
     IResources &resources() { return *_resources; }
     IResourceReplacements &replacements() { return *_replacements; }
     Strings &strings() { return *_strings; }
-    TwoDAs &twoDas() { return *_twoDas; }
+    ITwoDAs &twoDas() { return _mergedTwoDas ? static_cast<ITwoDAs &>(*_mergedTwoDas) : *_twoDas; }
     Scripts &scripts() { return *_scripts; }
     Movies &movies() { return *_movies; }
     AudioClips &audioClips() { return *_audioClips; }
@@ -123,6 +125,36 @@ public:
     ResourceDirector &director() { return *_director; }
 
     ResourceServices &services() { return *_services; }
+
+    /**
+     * The K2 GUI resource set, when one is configured: a view over the main
+     * services whose GUI, texture, font and string lookups read the K2 install
+     * first and fall back to the main sources. Null otherwise.
+     */
+    ResourceServices *k2PresentationServices() { return _k2Services.get(); }
+
+    /**
+     * The K2 main-menu scene set, when a K2 install is configured: a view over
+     * the main services whose model, texture, 2DA and music lookups read only
+     * K2's models, world texture pack, 2DAs and stream music. Null otherwise.
+     */
+    ResourceServices *k2SceneServices() { return _k2SceneServices.get(); }
+
+    /// The K2 systems merge, when a K2 data path is set. Null otherwise.
+    K2MergedTwoDAs *k2Merge() { return _mergedTwoDas.get(); }
+
+    /**
+     * Merge K2's systems (feats, powers, classes, forms, the 50-level table,
+     * crafting) into K1's data from this K2 install on init. Empty disables.
+     */
+    void setK2DataPath(std::filesystem::path path) {
+        _k2DataPath = std::move(path);
+    }
+
+    /// Read the K2 GUI resource set from this install on init. Empty disables.
+    void setK2PresentationPath(std::filesystem::path path) {
+        _k2PresentationPath = std::move(path);
+    }
     const OdysseyResourceRoots &odysseyRoots() const { return _odysseyRoots; }
 
     void setGameID(GameID id) {
@@ -175,6 +207,37 @@ private:
     std::unique_ptr<ResourceDirector> _director;
 
     std::unique_ptr<ResourceServices> _services;
+
+    // K2 systems merge (data)
+
+    std::filesystem::path _k2DataPath;
+    std::unique_ptr<Resources> _k2DataResources;
+    std::unique_ptr<TwoDAs> _k2DataTwoDas;
+    std::unique_ptr<K2MergedTwoDAs> _mergedTwoDas;
+
+    // END K2 systems merge (data)
+
+    // K2 presentation set
+
+    std::filesystem::path _k2PresentationPath;
+    std::unique_ptr<LayeredPresentationResources> _k2Resources;
+    std::unique_ptr<Gffs> _k2Gffs;
+    std::unique_ptr<Textures> _k2Textures;
+    std::unique_ptr<Fonts> _k2Fonts;
+    std::unique_ptr<Strings> _k2Strings;
+    std::unique_ptr<ResourceServices> _k2Services;
+
+    std::unique_ptr<IResources> _k2SceneResources;
+    std::unique_ptr<Textures> _k2SceneTextures;
+    std::unique_ptr<Models> _k2SceneModels;
+    std::unique_ptr<TwoDAs> _k2SceneTwoDas;
+    std::unique_ptr<AudioClips> _k2SceneAudioClips;
+    std::unique_ptr<ResourceServices> _k2SceneServices;
+
+    // END K2 presentation set
+
+    void initK2Presentation();
+    void initK2Scene();
 };
 
 } // namespace resource

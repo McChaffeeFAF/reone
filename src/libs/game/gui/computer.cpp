@@ -19,6 +19,13 @@
 
 #include "reone/game/game.h"
 
+#include <boost/algorithm/string.hpp>
+
+#include "reone/game/di/services.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/item.h"
+#include "reone/game/party.h"
+
 using namespace reone::audio;
 
 using namespace reone::graphics;
@@ -49,6 +56,8 @@ bool ComputerGUI::handle(const input::Event &event) {
 
 void ComputerGUI::update(float dt) {
     Conversation::update(dt);
+    // Scripts on the running entry spend spikes and parts; show it at once.
+    refreshCounts();
     if (_presentation == Presentation::Camera) {
         _cameraGUI.update(dt);
     }
@@ -70,7 +79,37 @@ void ComputerGUI::onFinish() {
     _presentation = Presentation::Normal;
 }
 
+static void setText(const std::shared_ptr<Label> &control, const std::string &text) {
+    if (control) {
+        control->setTextMessage(text);
+    }
+}
+
+void ComputerGUI::refreshCounts() {
+    // Consumables are counted over the shared party inventory by item tag.
+    int spikes = 0;
+    int parts = 0;
+    auto &party = _game.party();
+    if (auto owner = party.sharedInventoryReceiver(party.actualPlayer())) {
+        for (const auto &item : owner->items()) {
+            if (boost::iequals(item->tag(), "k_computer_spike")) {
+                spikes += item->stackSize();
+            } else if (boost::iequals(item->tag(), "k_repair_part")) {
+                parts += item->stackSize();
+            }
+        }
+    }
+    setText(_controls.LBL_COMP_SPIKES_VAL, std::to_string(spikes));
+    setText(_controls.LBL_REP_UNITS_VAL, std::to_string(parts));
+
+    // The leader operates the terminal; its skills make the checks.
+    auto leader = party.getLeader();
+    setText(_controls.LBL_COMP_SKILL_VAL, leader ? std::to_string(leader->getSkillValue(SkillType::ComputerUse)) : "");
+    setText(_controls.LBL_REP_SKILL_VAL, leader ? std::to_string(leader->getSkillValue(SkillType::Repair)) : "");
+}
+
 void ComputerGUI::onLoadEntry() {
+    refreshCounts();
     int cameraId = 0;
     _presentation = getCamera(cameraId) == CameraType::Static ? Presentation::Camera : Presentation::Normal;
     if (_presentation == Presentation::Camera) {

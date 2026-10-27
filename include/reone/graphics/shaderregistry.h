@@ -43,6 +43,7 @@ struct ShaderProgramId {
     static constexpr char aabbColor[] = "aabb_color";
     static constexpr char mvpTexture[] = "mvp_texture";
     static constexpr char ndcTexture[] = "ndc_texture";
+    static constexpr char videoEffect[] = "video_effect";
     static constexpr char oitBlend[] = "oit_blend";
     static constexpr char oitModel[] = "oit_model";
     static constexpr char oitParticles[] = "oit_particles";
@@ -56,8 +57,37 @@ struct ShaderProgramId {
     static constexpr char postMedianFilter5[] = "post_median_filter5";
     static constexpr char postSharpen[] = "post_sharpen";
     static constexpr char postSpeedBlur[] = "post_speed_blur";
+<<<<<<< HEAD
     static constexpr char postVideoEffect[] = "post_video_effect";
     static constexpr char postDistortionOverlay[] = "post_distortion_overlay";
+=======
+    static constexpr char postDistortionOverlay[] = "post_distortion_overlay";
+    // Enhanced preset
+    static constexpr char postBloomExtract[] = "post_bloom_extract";
+    static constexpr char postBloomDown[] = "post_bloom_down";
+    static constexpr char postBloomUp[] = "post_bloom_up";
+    static constexpr char postBloomCombine[] = "post_bloom_combine";
+    static constexpr char postSMAAEdge[] = "post_smaa_edge";
+    static constexpr char postSMAAWeights[] = "post_smaa_weights";
+    static constexpr char postSMAABlend[] = "post_smaa_blend";
+    static constexpr char postTAA[] = "post_taa";
+    static constexpr char postGTAO[] = "post_gtao";
+    static constexpr char postAOBlur[] = "post_ao_blur";
+    static constexpr char postAOApply[] = "post_ao_apply";
+    static constexpr char postDepthCopy[] = "post_depth_copy";
+    static constexpr char postLumMeter[] = "post_lum_meter";
+    static constexpr char postExposure[] = "post_exposure";
+    static constexpr char postToneMap[] = "post_tonemap";
+    static constexpr char postVolumetric[] = "post_volumetric";
+    static constexpr char postVolumeComposite[] = "post_volume_composite";
+    static constexpr char postSSGI[] = "post_ssgi";
+    static constexpr char postSSGIApply[] = "post_ssgi_apply";
+    static constexpr char postSSR[] = "post_ssr";
+    static constexpr char postGrade[] = "post_grade";
+    static constexpr char postDOF[] = "post_dof";
+    static constexpr char postMotionBlur[] = "post_motion_blur";
+    static constexpr char postLens[] = "post_lens";
+>>>>>>> coop/harness
     static constexpr char text[] = "text";
     static constexpr char textBillboard[] = "textBillboard";
     static constexpr char pbrIrradiance[] = "pbr_irradiance";

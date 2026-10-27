@@ -7,7 +7,10 @@
  * (at your option) any later version.
  */
 
+#include "reone/game/scripteventqueue.h"
 #include "reone/game/modulesnapshot.h"
+
+#include "reone/system/portablemath.h"
 
 #include <cmath>
 #include <limits>
@@ -555,6 +558,7 @@ ModuleObjectIdContext ModuleSnapshotBuilder::buildObjectIdContext(
     addObject(area);
     for (const auto &object : area._objects) {
         if (!object || area._objectsToDestroy.count(object->id()) != 0) continue;
+        if (isCameoObject(*object)) continue; // an ambient cameo is never saved
         if (object->type() == ObjectType::Creature &&
             _game._party.isRetainedRuntimeRepresentation(
                 *static_cast<const Creature *>(object.get()))) continue;
@@ -657,10 +661,7 @@ std::optional<SerializedScriptSituation> exportScriptSituation(
         case script::VariableType::Event: {
             auto event = std::dynamic_pointer_cast<Event>(value.engineType);
             if (!event) { error = "live VM event has an unsupported engine value"; return std::nullopt; }
-            SavedScriptEvent payload;
-            payload.type = static_cast<uint16_t>(event->number());
-            payload.integers = event->integers(); payload.floats = event->floats(); payload.strings = event->strings();
-            for (auto id : event->objects()) payload.objects.emplace_back(id);
+            SavedScriptEvent payload = savedScriptEventOf(*event);
             saved.type = static_cast<int8_t>(SavedVmStackType::Event); saved.payload = std::move(payload); break;
         }
         case script::VariableType::Location: {
@@ -729,6 +730,23 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::objectBase(
     std::shared_ptr<Gff> result;
     if (object._saveRecordProvenance && object._saveRecordProvenance->shadow) {
         result = object._saveRecordProvenance->shadow.cloneForMerge();
+        // A door or placeable read from a module GIT carries only its instance
+        // fields; name, conversation and scripts live in its template. The
+        // record is restored without the template (it is serialized state), so
+        // lay the instance over the template here, as a retail save's GIT
+        // holds the whole object. A record that is already whole is unchanged.
+        if (templateType == ResType::Utd || templateType == ResType::Utp) {
+            std::string templateRes = result->getString("TemplateResRef");
+            if (!templateRes.empty()) {
+                if (auto blueprint = _game._services.resource.gffs.get(templateRes, templateType)) {
+                    auto whole = blueprint->deepCopy();
+                    for (const auto &field : result->fields()) {
+                        replaceSaveField(*whole, field.deepCopy());
+                    }
+                    result = std::move(whole);
+                }
+            }
+        }
     } else if (!object._blueprintResRef.empty()) {
         if (auto blueprint = _game._services.resource.gffs.get(
                 object._blueprintResRef, templateType)) {
@@ -766,7 +784,15 @@ void ModuleSnapshotBuilder::writeObjectState(
     put(record, Gff::Field::newList("EffectList", std::move(effects)));
 
     std::vector<std::shared_ptr<Gff>> actions;
-    for (auto action : object.saveActionSnapshot()) {
+    // Live actions with no save-facing representation (a talent dispatching
+    // a spell mid-cast, say) must not block a save or a module transition:
+    // both drop the action from the record and leave the live queue intact.
+    // This applies to every creature, party members included, or a mid-cast
+    // party member would still refuse the save the transition path fixed.
+    // Any object type can queue one (a placeable running a conversation
+    // script queues ActionResumeConversation, for instance).
+    bool dropUnsaveable = _dropUnsaveableNpcActions;
+    for (auto action : object.saveActionSnapshot(dropUnsaveable)) {
         normalizeActionReferences(action, ids);
         actions.push_back(actionToGff(action, &_game));
     }
@@ -1058,9 +1084,35 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeItem(
     put(*result, Gff::Field::newByte("NonEquippable", item._nonEquippable));
     std::vector<std::shared_ptr<Gff>> properties;
     for (const auto &property : item._properties) {
+<<<<<<< HEAD
         properties.push_back(Gff::Builder().type(0).field(Gff::Field::newByte("ChanceAppear", property.chanceAppear)).field(Gff::Field::newByte("CostTable", property.costTable)).field(Gff::Field::newWord("CostValue", property.costValue)).field(Gff::Field::newByte("Param1", property.paramTable)).field(Gff::Field::newByte("Param1Value", property.paramValue)).field(Gff::Field::newWord("PropertyName", property.propertyName)).field(Gff::Field::newWord("Subtype", property.subtype)).field(Gff::Field::newByte("UpgradeType", property.upgradeType)).field(Gff::Field::newByte("UsesPerDay", property.usesPerDay.value_or(Item::PropertyEntry::kUnrecordedUsesPerDay))).field(Gff::Field::newByte("Useable", property.usable)).field(Gff::Field::newDword("UsedDay", property.usedDay)).field(Gff::Field::newDword("UsedTime", property.usedTime)).build());
+=======
+        auto entry = Gff::Builder().type(0);
+        entry.field(Gff::Field::newByte("ChanceAppear", property.chanceAppear))
+            .field(Gff::Field::newByte("CostTable", property.costTable))
+            .field(Gff::Field::newWord("CostValue", property.costValue))
+            .field(Gff::Field::newByte("Param1", property.paramTable))
+            .field(Gff::Field::newByte("Param1Value", property.paramValue))
+            .field(Gff::Field::newWord("PropertyName", property.propertyName))
+            .field(Gff::Field::newWord("Subtype", property.subtype));
+        // 255 marks a base property; row 0 is a real upgrade.
+        entry.field(Gff::Field::newByte("UpgradeType", property.upgradeType));
+        properties.push_back(entry.build());
+>>>>>>> coop/harness
     }
     put(*result, Gff::Field::newList("PropertiesList", std::move(properties)));
+    put(*result, Gff::Field::newDword("Upgrades", item._upgrades));
+    if (item._infinite) {
+        put(*result, Gff::Field::newByte("Infinite", 1));
+    } else {
+        removeSaveField(*result, "Infinite");
+    }
+    // SetItemNonEquippable (c11_data.md): written only while set.
+    if (item._nonEquippable) {
+        put(*result, Gff::Field::newByte("NonEquippable", 1));
+    } else {
+        removeSaveField(*result, "NonEquippable");
+    }
     return result;
 }
 
@@ -1097,6 +1149,7 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeCreature(
     } else {
         removeSaveField(*result, "ObjectId");
     }
+<<<<<<< HEAD
     writeCreatureState(*result, creature);
     writeCreatureAttributes(*result, creature);
     writeCreatureScripts(*result, creature);
@@ -1115,10 +1168,30 @@ void ModuleSnapshotBuilder::writeCreatureState(Gff &record, const Creature &crea
     put(record, Gff::Field::newByte("IsPC", creature._isPC));
     put(record, Gff::Field::newInt("PlayerCreated", creature._playerCreated));
     put(record, Gff::Field::newByte("StealthMode", creature._stealthMode));
+=======
+    // Ours: K2 does not save a spawned creature's link to its encounter.
+    // Reone keeps it, so the encounter still exhausts and resets after a load.
+    {
+        auto encounter = _game.getObjectById(creature.encounterId());
+        if (encounter && ids.contains(*encounter)) {
+            put(*result, Gff::Field::newDword("ReoneEncounter", ids.objectId(*encounter)));
+        } else {
+            removeSaveField(*result, "ReoneEncounter");
+        }
+    }
+    putTransform(*result, creature);
+    const auto direction = glm::vec3(
+        -portable::sinf(creature.getFacing()), portable::cosf(creature.getFacing()), 0.0f);
+    put(*result, Gff::Field::newFloat("XOrientation", direction.x));
+    put(*result, Gff::Field::newFloat("YOrientation", direction.y));
+    put(*result, Gff::Field::newFloat("ZOrientation", direction.z));
+    put(*result, Gff::Field::newByte("IsPC", creature._isPC));
+>>>>>>> coop/harness
     if (_game.isTSL()) {
         put(record, Gff::Field::newInt(
                         "AssignedPup", creature._assignedPuppet));
     }
+<<<<<<< HEAD
     put(record, Gff::Field::newWord("FactionID", static_cast<uint16_t>(creature._faction)));
     put(record, Gff::Field::newWord("Appearance_Type", creature._appearance));
     put(record, Gff::Field::newByte("PM_IsDisguised", creature._disguised));
@@ -1226,6 +1299,54 @@ void ModuleSnapshotBuilder::writeCreatureState(Gff &record, const Creature &crea
     put(record, Gff::Field::newWord("SoundSetFile", creature._soundSetId));
     put(record, Gff::Field::newByte("BodyBag", creature._bodyBagId));
 }
+=======
+    put(*result, Gff::Field::newWord("FactionID", static_cast<uint16_t>(creature.serializedFaction())));
+    put(*result, Gff::Field::newWord("Appearance_Type", creature._appearance));
+    put(*result, Gff::Field::newByte("Gender", static_cast<uint8_t>(creature._gender)));
+    put(*result, Gff::Field::newShort("HitPoints", creature._hitPoints));
+    put(*result, Gff::Field::newShort("MaxHitPoints", creature._maxHitPoints));
+    put(*result, Gff::Field::newShort(
+        "CurrentHitPoints", creature.serializedCurrentHitPoints()));
+    put(*result, Gff::Field::newByte("Dead", creature._dead));
+    put(*result, Gff::Field::newShort("ForcePoints", creature._forcePoints));
+    // CurrentForce is on the base axis, like CurrentHitPoints; MaxForcePoints
+    // is the retail cache of the derived maximum.
+    put(*result, Gff::Field::newShort("CurrentForce", creature.serializedCurrentForce()));
+    put(*result, Gff::Field::newShort("MaxForcePoints", creature._maxForcePoints));
+    put(*result, Gff::Field::newDword("Experience", creature._xp));
+    put(*result, Gff::Field::newByte("GoodEvil", creature._goodEvil));
+    if (creature._activeForm != 0) {
+        // K2 systems merge: the active Force form, as K2 saves name it.
+        put(*result, Gff::Field::newInt("CurrentForm", creature._activeForm));
+    }
+    put(*result, Gff::Field::newByte("Race", static_cast<uint8_t>(creature._race)));
+    put(*result, Gff::Field::newByte("SubraceIndex", static_cast<uint8_t>(creature._subrace)));
+    put(*result, Gff::Field::newByte("Disarmable", creature._disarmable));
+    put(*result, Gff::Field::newByte("NoPermDeath", creature._noPermDeath));
+    put(*result, Gff::Field::newByte("NotReorienting", creature._notReorienting));
+    put(*result, Gff::Field::newByte("BodyVariation", creature._bodyVariation));
+    put(*result, Gff::Field::newByte("TextureVar", creature._textureVar));
+    put(*result, Gff::Field::newByte("PartyInteract", creature._partyInteract));
+    // Stealth Mode, as the creature's StealthMode byte; written only while on.
+    if (creature._stealthMode) {
+        put(*result, Gff::Field::newByte("StealthMode", 1));
+    } else {
+        removeSaveField(*result, "StealthMode");
+    }
+    put(*result, Gff::Field::newByte(
+        "CreatnScrptFird", creature._spawnScriptFired));
+    put(*result, Gff::Field::newByte(
+        "MovementRate", static_cast<uint8_t>(std::clamp(creature._walkRate, 0, 255))));
+    put(*result, Gff::Field::newByte("Listening", creature._isListening));
+    put(*result, Gff::Field::newByte("NaturalAC", creature._naturalAC));
+    put(*result, Gff::Field::newShort("refbonus", creature._refBonus));
+    put(*result, Gff::Field::newShort("willbonus", creature._willBonus));
+    put(*result, Gff::Field::newShort("fortbonus", creature._fortBonus));
+    put(*result, Gff::Field::newFloat("ChallengeRating", creature._challengeRating));
+    put(*result, Gff::Field::newWord("SoundSetFile", creature._soundSetId));
+    put(*result, Gff::Field::newByte("BodyBag", creature._bodyBagId));
+    put(*result, Gff::Field::newByte("PerceptionRange", creature._perceptionId));
+>>>>>>> coop/harness
 
 void ModuleSnapshotBuilder::writeCreatureAttributes(Gff &record, const Creature &creature) const {
     put(record, Gff::Field::newByte("Str", creature._attributes.strength()));
@@ -1293,6 +1414,7 @@ void ModuleSnapshotBuilder::writeCreatureAttributes(Gff &record, const Creature 
     put(record, Gff::Field::newList("SpecAbilityList", std::move(abilities)));
 }
 
+<<<<<<< HEAD
 void ModuleSnapshotBuilder::writeCreatureScripts(Gff &record, const Creature &creature) const {
     put(record, Gff::Field::newResRef("ScriptHeartbeat", creature._onHeartbeat));
     put(record, Gff::Field::newResRef("ScriptUserDefine", creature._onUserDefined));
@@ -1308,6 +1430,22 @@ void ModuleSnapshotBuilder::writeCreatureScripts(Gff &record, const Creature &cr
     put(record, Gff::Field::newResRef("ScriptDeath", creature._onDeath));
     put(record, Gff::Field::newResRef("ScriptOnBlocked", creature._onBlocked));
 }
+=======
+    put(*result, Gff::Field::newResRef("ScriptHeartbeat", creature._onHeartbeat));
+    put(*result, Gff::Field::newResRef("ScriptUserDefine", creature._onUserDefined));
+    put(*result, Gff::Field::newResRef("ScriptOnNotice", creature._onNotice));
+    put(*result, Gff::Field::newResRef("ScriptSpellAt", creature._onSpellAt));
+    put(*result, Gff::Field::newResRef("ScriptAttacked", creature._onAttacked));
+    put(*result, Gff::Field::newResRef("ScriptDamaged", creature._onDamaged));
+    put(*result, Gff::Field::newResRef("ScriptDisturbed", creature._onDisturbed));
+    put(*result, Gff::Field::newResRef("ScriptEndRound", creature._onEndRound));
+    put(*result, Gff::Field::newResRef("ScriptEndDialogu", creature._onEndDialogue));
+    put(*result, Gff::Field::newResRef("ScriptRested", creature._onRested));
+    put(*result, Gff::Field::newResRef("ScriptDialogue", creature._onDialogue));
+    put(*result, Gff::Field::newResRef("ScriptSpawn", creature._onSpawn));
+    put(*result, Gff::Field::newResRef("ScriptDeath", creature._onDeath));
+    put(*result, Gff::Field::newResRef("ScriptOnBlocked", creature._onBlocked));
+>>>>>>> coop/harness
 
 void ModuleSnapshotBuilder::writeCreatureItems(
     Gff &record, const Creature &creature, const ModuleObjectIdContext &ids, bool includeInventory) const {
@@ -1425,9 +1563,15 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writePlaceable(
     auto result = objectBase(placeable, ResType::Utp, 9);
     writeObjectState(*result, placeable, ids);
     putTransform(*result, placeable, true);
+<<<<<<< HEAD
     put(*result, Gff::Field::newInt("Animation", placeable._animation));
     put(*result, Gff::Field::newByte("Open", placeable._open));
     put(*result, Gff::Field::newDword("Faction", static_cast<uint32_t>(placeable._faction)));
+=======
+    put(*result, Gff::Field::newDword("Appearance", placeable._appearance));
+    put(*result, Gff::Field::newByte("Open", placeable._open));
+    put(*result, Gff::Field::newByte("AnimationState", static_cast<uint8_t>(placeable._animationState)));
+>>>>>>> coop/harness
     put(*result, Gff::Field::newByte("Locked", placeable._locked));
     put(*result, Gff::Field::newByte("Lockable", placeable._lockable));
     put(*result, Gff::Field::newShort("HP", placeable._hitPoints));
@@ -1484,7 +1628,9 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeTrigger(
     writeObjectState(*result, trigger, ids);
     putTransform(*result, trigger);
     put(*result, Gff::Field::newResRef("ScriptOnEnter", trigger._onEnter));
+    put(*result, Gff::Field::newResRef("OnClick", trigger._onClick));
     put(*result, Gff::Field::newResRef("ScriptOnExit", trigger._onExit));
+<<<<<<< HEAD
     put(*result, Gff::Field::newResRef("OnClick", trigger._onClick));
     put(*result, Gff::Field::newResRef("OnDisarm", trigger.trap().disarmScript()));
     put(*result, Gff::Field::newResRef("OnTrapTriggered", trigger.trap().triggeredScript()));
@@ -1492,6 +1638,22 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeTrigger(
     put(*result, Gff::Field::newByte("TrapOneShot", trigger.trapOneShot()));
     put(*result, Gff::Field::newByte("TrapDisarmable", trigger.trapDisarmable()));
     put(*result, Gff::Field::newByte("TrapDetectable", trigger.trapDetectable()));
+=======
+    put(*result, Gff::Field::newResRef("OnDisarm", trigger._onDisarm));
+    put(*result, Gff::Field::newResRef("OnTrapTriggered", trigger._onTrapTriggered));
+    put(*result, Gff::Field::newByte("TrapType", trigger._trapType));
+    put(*result, Gff::Field::newByte("TrapOneShot", trigger._trapOneShot));
+    put(*result, Gff::Field::newByte("TrapDisarmable", trigger._trapDisarmable));
+    put(*result, Gff::Field::newByte("TrapDetectable", trigger._trapDetectable));
+    put(*result, Gff::Field::newByte("TrapFlag", trigger._trapFlag));
+    put(*result, Gff::Field::newByte("TrapDetectDC", trigger._trapDetectDC));
+    put(*result, Gff::Field::newByte("DisarmDC", trigger._disarmDC));
+    put(*result, Gff::Field::newCExoString("KeyName", trigger._keyName));
+    put(*result, Gff::Field::newDword("Faction", static_cast<uint32_t>(trigger._faction)));
+    // reone-only trap state (eval/spec/c11_data.md).
+    put(*result, Gff::Field::newByte("TrapDetected", trigger._trapDetectedByParty));
+    put(*result, Gff::Field::newByte("TrapFlagged", trigger._trapFlagged));
+>>>>>>> coop/harness
     put(*result, Gff::Field::newInt("Type", trigger._triggerType));
     put(*result, Gff::Field::newDword("Faction", static_cast<uint32_t>(trigger._faction)));
     put(*result, Gff::Field::newByte("SetByPlayerParty", trigger._setByPlayerParty));
@@ -1562,6 +1724,16 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeEncounter(
                     : kSavedRuntimeInvalidObjectId)).build());
     }
     put(*result, Gff::Field::newList("AreaList", std::move(areaList)));
+
+    // Chosen but unplaced creatures (K2 SpawnList).
+    std::vector<std::shared_ptr<Gff>> spawnList;
+    for (size_t index = 0; index < encounter._pendingSpawns.size(); ++index) {
+        float cr = index < encounter._pendingSpawnCRs.size() ? encounter._pendingSpawnCRs[index] : 0.0f;
+        spawnList.push_back(Gff::Builder().type(0)
+            .field(Gff::Field::newResRef("SpawnResRef", encounter._pendingSpawns[index]))
+            .field(Gff::Field::newFloat("SpawnCR", cr)).build());
+    }
+    put(*result, Gff::Field::newList("SpawnList", std::move(spawnList)));
 
     std::vector<std::shared_ptr<Gff>> creatures;
     for (const auto &creature : encounter._creatures) {
@@ -1640,7 +1812,7 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeStore(
     auto result = objectBase(store, ResType::Utm, 11);
     writeObjectState(*result, store, ids);
     putTransform(*result, store);
-    const auto direction = glm::vec3(-std::sin(store.getFacing()), std::cos(store.getFacing()), 0.0f);
+    const auto direction = glm::vec3(-portable::sinf(store.getFacing()), portable::cosf(store.getFacing()), 0.0f);
     put(*result, Gff::Field::newFloat("XOrientation", direction.x));
     put(*result, Gff::Field::newFloat("YOrientation", direction.y));
     put(*result, Gff::Field::newInt("MarkDown", store._markDown));
@@ -1659,7 +1831,7 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeWaypoint(
     auto result = objectBase(waypoint, ResType::Utw, 5);
     writeObjectState(*result, waypoint, ids);
     putTransform(*result, waypoint);
-    auto direction = glm::vec3(-std::sin(waypoint.getFacing()), std::cos(waypoint.getFacing()), 0.0f);
+    auto direction = glm::vec3(-portable::sinf(waypoint.getFacing()), portable::cosf(waypoint.getFacing()), 0.0f);
     put(*result, Gff::Field::newFloat("XOrientation", direction.x));
     put(*result, Gff::Field::newFloat("YOrientation", direction.y));
     put(*result, Gff::Field::newByte("HasMapNote", waypoint._hasMapNote));
@@ -1781,6 +1953,7 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildGit(
     lists["CameraList"] = {};
     for (const auto &object : area._objects) {
         if (!object || area._objectsToDestroy.count(object->id()) != 0) continue;
+        if (isCameoObject(*object)) continue; // an ambient cameo is never saved
         if (object->type() == ObjectType::Creature &&
             _game._party.isRetainedRuntimeRepresentation(
                 *static_cast<const Creature *>(object.get()))) continue;
@@ -1844,6 +2017,49 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildGit(
     for (auto &[label, list] : lists) {
         put(*result, Gff::Field::newList(label, std::move(list)));
     }
+<<<<<<< HEAD
+=======
+    // E2 has no published runtime AreaEffectList representation. Keeping an
+    // authored/shadow list here would resurrect state absent from the graph.
+    removeSaveField(*result, "AreaEffectList");
+
+    // The music and ambient controller: scripts change these rows.
+    const AreaMusic &music = area._musicState;
+    auto authoredProps = result->findStruct("AreaProperties");
+    auto props = authoredProps ? authoredProps->deepCopy() : emptyRecord(100);
+    put(*props, Gff::Field::newInt("MusicDay", music.day().row));
+    put(*props, Gff::Field::newInt("MusicNight", music.night().row));
+    put(*props, Gff::Field::newInt("MusicBattle", music.battleTrack().row));
+    put(*props, Gff::Field::newInt("MusicDelay", music.delay()));
+    put(*props, Gff::Field::newInt("AmbientSndDay", music.ambientDay().row));
+    put(*props, Gff::Field::newInt("AmbientSndNight", music.ambientNight().row));
+    put(*props, Gff::Field::newInt("AmbientSndDayVol", music.ambientDayVolume()));
+    put(*props, Gff::Field::newInt("AmbientSndNitVol", music.ambientNightVolume()));
+    // The area flags, where the game keeps them. (Saves of older builds kept
+    // Unescapable in the ARE; Area::loadGIT still reads that when the GIT has none.)
+    put(*props, Gff::Field::newByte("Unescapable", area._unescapable));
+    if (_game.isTSL()) {
+        put(*props, Gff::Field::newByte("DisableTransit", _game.module() && _game.module()->scriptSetting("DisableTransit") != 0));
+    }
+    put(*props, Gff::Field::newByte("RestrictMode", _game.module() && _game.module()->hasPlayer() && _game.module()->player().isRestrictMode()));
+    put(*result, Gff::Field::newStruct("AreaProperties", std::move(props)));
+
+    // The explored map grid, as retail saves it (eval/spec/p1_game.md).
+    const auto &exploration = area._mapExploration;
+    auto words = exploration.packed();
+    ByteBuffer data(words.size() * 4);
+    for (size_t i = 0; i < words.size(); ++i) {
+        for (int b = 0; b < 4; ++b) {
+            data[4 * i + b] = static_cast<char>((words[i] >> (8 * b)) & 0xffu);
+        }
+    }
+    auto areaMap = emptyRecord(0x65);
+    put(*areaMap, Gff::Field::newInt("AreaMapResX", exploration.columns() - 1));
+    put(*areaMap, Gff::Field::newInt("AreaMapResY", exploration.rows() - 1));
+    put(*areaMap, Gff::Field::newDword("AreaMapDataSize", static_cast<uint32_t>(data.size())));
+    put(*areaMap, Gff::Field::newVoid("AreaMapData", std::move(data)));
+    put(*result, Gff::Field::newStruct("AreaMap", std::move(areaMap)));
+>>>>>>> coop/harness
     return result;
 }
 
@@ -1869,9 +2085,15 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildIfo(
     put(*result, Gff::Field::newFloat("Mod_Entry_X", module._info.entryPosition.x));
     put(*result, Gff::Field::newFloat("Mod_Entry_Y", module._info.entryPosition.y));
     put(*result, Gff::Field::newFloat("Mod_Entry_Z", module._info.entryPosition.z));
+<<<<<<< HEAD
     put(*result, Gff::Field::newFloat("Mod_Entry_Dir_X", -std::sin(module._info.entryFacing)));
     put(*result, Gff::Field::newFloat("Mod_Entry_Dir_Y", std::cos(module._info.entryFacing)));
     // Split the canonical clock into the day/time pair. Records written here are
+=======
+    put(*result, Gff::Field::newFloat("Mod_Entry_Dir_X", -portable::sinf(module._info.entryFacing)));
+    put(*result, Gff::Field::newFloat("Mod_Entry_Dir_Y", portable::cosf(module._info.entryFacing)));
+    // Split the canonical clock into the retail pair. Records written here are
+>>>>>>> coop/harness
     // therefore always normalized: Mod_PauseTime is below one day length.
     put(*result, Gff::Field::newDword("Mod_PauseDay", _game.worldTimeDay()));
     put(*result, Gff::Field::newDword("Mod_PauseTime", _game.worldTimeOfDay()));
@@ -1915,6 +2137,39 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildIfo(
 
     std::vector<std::shared_ptr<Gff>> events;
     std::vector<SavedEventRecord> eventSnapshot = module.saveEventSnapshot();
+<<<<<<< HEAD
+=======
+    std::set<const Object *> delayedOwners;
+    auto appendOwner = [&](const std::shared_ptr<Object> &owner) {
+        if (owner && delayedOwners.insert(owner.get()).second) {
+            appendRuntimeDelayedEvents(eventSnapshot, *owner, ids);
+        }
+    };
+    appendOwner(_game._module);
+    appendOwner(module._area);
+    for (const auto &object : area._objects) {
+        if (object && area._objectsToDestroy.count(object->id()) == 0) {
+            appendOwner(object);
+        }
+    }
+    appendOwner(_game._party.player());
+    appendOwner(_game._party.actualPlayer());
+    for (const auto &creature : module._limboCreatures) appendOwner(creature);
+    // Queued script events (SignalEvent) not yet run.
+    for (const auto &entry : _game._scriptEvents.entries()) {
+        const uint64_t millisecondsPerDay = _game.millisecondsPerWorldDay();
+        SavedEventRecord event;
+        event.day = static_cast<uint32_t>(entry.dueMilliseconds / millisecondsPerDay);
+        event.time = static_cast<uint32_t>(entry.dueMilliseconds % millisecondsPerDay);
+        event.object = SavedObjectReference::fromRuntimeId(entry.target);
+        event.caller = entry.caller == script::kObjectInvalid
+                           ? SavedObjectReference {}
+                           : SavedObjectReference::fromRuntimeId(entry.caller);
+        event.eventId = static_cast<uint32_t>(SavedEventType::SignalEvent);
+        event.payload = savedScriptEventOf(*entry.event);
+        eventSnapshot.push_back(std::move(event));
+    }
+>>>>>>> coop/harness
     std::stable_sort(
         eventSnapshot.begin(), eventSnapshot.end(),
         [](const SavedEventRecord &left, const SavedEventRecord &right) {

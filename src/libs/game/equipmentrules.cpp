@@ -29,17 +29,42 @@
 #include "reone/game/d20/spells.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/minigame.h"
 #include "reone/game/object.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
+<<<<<<< HEAD
+=======
+#include "reone/game/object/placeable.h"
+>>>>>>> coop/harness
 #include "reone/game/party.h"
 #include "reone/game/types.h"
 
 namespace reone {
 
 namespace game {
+
+EquipmentCandidateReason getItemUseRestriction(const Creature &creature, const Item &item) {
+    if (item.isNonEquippable()) {
+        return EquipmentCandidateReason::NonEquippable;
+    }
+    for (auto feat : item.requiredFeats()) {
+        if (!creature.hasEffectiveFeat(feat)) {
+            return EquipmentCandidateReason::MissingRequiredFeat;
+        }
+    }
+    bool droid = creature.racialType() == RacialType::Droid;
+    if ((item.droidOrHuman() == 1 && droid) || (item.droidOrHuman() == 2 && !droid)) {
+        return EquipmentCandidateReason::WrongBodyType;
+    }
+    int subrace = static_cast<int>(creature.subrace());
+    if (subrace > 0 && subrace < 32 && (item.denySubraceMask() & (1u << subrace)) != 0) {
+        return EquipmentCandidateReason::SubraceDenied;
+    }
+    return EquipmentCandidateReason::None;
+}
 
 bool isMainHandWeaponSlot(int slot) {
     return slot == InventorySlots::rightWeapon || slot == InventorySlots::rightWeapon2;
@@ -582,9 +607,20 @@ EquipmentCandidateDecision evaluateEquipmentCandidate(
         return result;
     }
 
+<<<<<<< HEAD
     if (!item->isEquippable(getCandidateEquipSlot(result.actualSlot))) {
         result.action = EquipmentCandidateAction::Reject;
         result.reason = EquipmentCandidateReason::NotEquippableInActualSlot;
+=======
+    result.visible = true;
+    result.actualSlot = resolveActualEquipSlot(requestedSlot, *item, creature);
+    // The equipment screen lists an item the creature cannot use, but will
+    // not equip it.
+    auto restriction = getItemUseRestriction(creature, *item);
+    if (restriction != EquipmentCandidateReason::None) {
+        result.action = EquipmentCandidateAction::Reject;
+        result.reason = restriction;
+>>>>>>> coop/harness
         return result;
     }
     result.valid = true;
@@ -686,6 +722,166 @@ ItemTransfer transferItemTo(
     }
 
     return {true, receiver.addItem(item)};
+}
+
+static void signalDisturbed(Object &object, InventoryDisturbType type, uint32_t actorId, uint32_t itemId) {
+    if (object.id() == actorId) {
+        return;
+    }
+    if (auto creature = dyn_cast<Creature>(&object)) {
+        creature->signalInventoryDisturbed(type, actorId, itemId);
+    } else if (auto placeable = dyn_cast<Placeable>(&object)) {
+        placeable->runOnInvDisturbed(actorId, type, itemId);
+    }
+}
+
+bool transferItemAndSignalDisturbed(
+    Game &game,
+    const std::shared_ptr<Item> &item,
+    Object &receiver,
+    uint32_t actorId) {
+    if (!item) {
+        return false;
+    }
+    uint32_t previousOwnerId = item->owner();
+    bool alreadyThere = previousOwnerId == receiver.id() && !item->isEquipped();
+    std::string tag = item->tag();
+    if (!transferItemTo(game, item, receiver)) {
+        return false;
+    }
+    if (alreadyThere) {
+        return true;
+    }
+    {
+        std::shared_ptr<Object> previousOwner;
+        if (previousOwnerId != 0 && previousOwnerId != script::kObjectInvalid) {
+            previousOwner = game.getObjectById(previousOwnerId);
+        }
+        raisePartyItemEvents(game, tag, item, previousOwner.get(), &receiver);
+    }
+    if (previousOwnerId != 0 && previousOwnerId != script::kObjectInvalid &&
+        previousOwnerId != receiver.id()) {
+        if (auto previousOwner = game.getObjectById(previousOwnerId)) {
+            signalDisturbed(*previousOwner, InventoryDisturbType::Removed, actorId, item->id());
+        }
+    }
+    signalDisturbed(receiver, InventoryDisturbType::Added, actorId, item->id());
+    return true;
+}
+
+uint32_t giveItemToContainer(
+    Game &game,
+    Creature &giver,
+    const std::shared_ptr<Item> &item,
+    Object &container) {
+    bool last = false;
+    if (!item || !giver.removeItem(item, last)) {
+        return script::kObjectInvalid;
+    }
+
+    // Add item to the container if it does not exist.
+    uint32_t itemId = script::kObjectInvalid;
+    for (const std::shared_ptr<Item> &containerItem : container.items()) {
+        if (containerItem->tag() == item->tag()) {
+            container.addItem(containerItem);
+            itemId = containerItem->id();
+            break;
+        }
+    }
+    if (itemId == script::kObjectInvalid) {
+        // No existing item in the container. Clone the item instead of
+        // adding it directly.
+        std::shared_ptr<Item> newItem = game.newItemClone(*item);
+        newItem->setStackSize(1);
+        container.addItem(newItem);
+        itemId = newItem->id();
+    }
+    // The item left the party for the container.
+    if (auto module = game.module()) {
+        if (auto given = game.getObjectById(itemId)) {
+            module->raiseItemLost(*given, giver.id());
+        }
+    }
+    if (last) {
+        game.destroyRuntimeObjectGraph(item);
+    }
+
+    // Execute a script for every item individually, because it only
+    // supports a single InventoryDisturbItem.
+    if (auto placeable = dyn_cast<Placeable>(&container)) {
+        placeable->runOnInvDisturbed(giver.id(), InventoryDisturbType::Added, itemId);
+    }
+    if (auto creature = dyn_cast<Creature>(&container)) {
+        creature->signalInventoryDisturbed(InventoryDisturbType::Added, giver.id(), itemId);
+    }
+    return itemId;
+}
+
+namespace {
+
+// Base item 86 (baseitems.2da "Pazaak_Card"): a side-deck card. Content
+// awards cards as items; acquiring one adds it to the party's Pazaak
+// collection, and the item does not stay in the inventory.
+constexpr int kPazaakCardBaseItem = 86;
+
+} // namespace
+
+bool absorbPazaakCard(Game &game, Object &receiver, const std::shared_ptr<Item> &item) {
+    if (!item || item->baseItemType() != kPazaakCardBaseItem) {
+        return false;
+    }
+    int card = pazaakCardIndexForModelVariation(item->modelVariation(), game.isTSL());
+    Party &party = game.party();
+    size_t cardCount = game.isTSL() ? Party::kK2PazaakCardCount : Party::kK1PazaakCardCount;
+    if (card < 0 || static_cast<size_t>(card) >= cardCount) {
+        return false;
+    }
+    Party::PazaakCardCounts counts = party.pazaakCardCounts();
+    Party::PazaakSideDeck sideDeck = party.pazaakSideDeck();
+    if (!party.hasValidPazaakData()) {
+        counts.fill(0);
+        sideDeck.fill(-1);
+    }
+    counts[card] += glm::max(1, item->stackSize());
+    party.setPazaakData(counts, sideDeck, cardCount);
+    receiver.removeItemStack(item);
+    game.destroyRuntimeObjectGraph(item);
+    return true;
+}
+
+void raisePartyItemEvents(
+    Game &game,
+    const std::string &tag,
+    const std::shared_ptr<Item> &item,
+    Object *from,
+    Object *to) {
+    auto module = game.module();
+    if (!module || !item) {
+        return;
+    }
+    const Party &party = game.party();
+    bool fromParty = from && party.isMember(*from);
+    bool toParty = to && party.isMember(*to);
+    if (fromParty == toParty) {
+        // Moved within the party, or between objects outside it.
+        return;
+    }
+    // An item that stacked onto another no longer exists; report the stack.
+    std::shared_ptr<Item> held = item;
+    if (!item->isRuntimeLive() && to) {
+        held = to->getItemByTag(tag);
+    }
+    if (!held) {
+        return;
+    }
+    if (toParty) {
+        if (absorbPazaakCard(game, *to, held)) {
+            return;
+        }
+        module->raiseItemAcquired(*held, from ? from->id() : script::kObjectInvalid);
+    } else {
+        module->raiseItemLost(*held, from->id());
+    }
 }
 
 } // namespace game

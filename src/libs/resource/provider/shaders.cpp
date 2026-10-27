@@ -76,11 +76,41 @@ static const std::string kFragPostMedianFilter3 = "f_pp_medianfilt3";
 static const std::string kFragPostMedianFilter5 = "f_pp_medianfilt5";
 static const std::string kFragPostSharpen = "f_pp_sharpen";
 static const std::string kFragPostSpeedBlur = "f_pp_speedblur";
+<<<<<<< HEAD
 static const std::string kFragPostVideoEffect = "f_pp_videofx";
 static const std::string kFragPostDistortionOverlay = "f_pp_distortion";
+=======
+static const std::string kFragPostDistortionOverlay = "f_pp_distortion";
+static const std::string kFragOITProjectedBeam = "f_oit_projbeam";
+static const std::string kFragPostBloomExtract = "f_pp_bloompass";
+static const std::string kFragPostBloomDown = "f_pp_bloomdown";
+static const std::string kFragPostBloomUp = "f_pp_bloomup";
+static const std::string kFragPostBloomCombine = "f_pp_bloomadd";
+static const std::string kFragPostSMAAEdge = "f_pp_smaaedge";
+static const std::string kFragPostSMAAWeights = "f_pp_smaaweights";
+static const std::string kFragPostSMAABlend = "f_pp_smaablend";
+static const std::string kFragPostTAA = "f_pp_taa";
+static const std::string kFragPostGTAO = "f_pp_gtao";
+static const std::string kFragPostAOBlur = "f_pp_aoblur";
+static const std::string kFragPostAOApply = "f_pp_aoapply";
+>>>>>>> coop/harness
 static const std::string kFragText = "f_text";
 static const std::string kFragTexture = "f_texture";
 static const std::string kFragTextureNoPerspective = "f_texnoper";
+static const std::string kFragPostDepthCopy = "f_pp_depthcopy";
+static const std::string kFragPostLumMeter = "f_pp_lummeter";
+static const std::string kFragPostExposure = "f_pp_exposure";
+static const std::string kFragPostToneMap = "f_pp_tonemap";
+static const std::string kFragPostVolumetric = "f_pp_volumetric";
+static const std::string kFragPostVolumeComposite = "f_pp_volcomp";
+static const std::string kFragPostSSGI = "f_pp_ssgi";
+static const std::string kFragPostSSGIApply = "f_pp_ssgiapply";
+static const std::string kFragPostSSR = "f_pp_ssr";
+static const std::string kFragPostGrade = "f_pp_grade";
+static const std::string kFragPostDOF = "f_pp_dof";
+static const std::string kFragPostMotionBlur = "f_pp_mblur";
+static const std::string kFragPostLens = "f_pp_lens";
+static const std::string kFragVideoEffect = "f_videofx";
 static const std::string kFragPBRIrradiance = "f_pbr_irradiance";
 static const std::string kFragPBRBRDF = "f_pbr_brdf";
 static const std::string kFragPBRPrefilter = "f_pbr_prefilter";
@@ -135,11 +165,41 @@ void Shaders::init() {
     auto fragPostMedianFilter5 = initShader(ShaderType::Fragment, kFragPostMedianFilter5);
     auto fragPostSharpen = initShader(ShaderType::Fragment, kFragPostSharpen);
     auto fragPostSpeedBlur = initShader(ShaderType::Fragment, kFragPostSpeedBlur);
+<<<<<<< HEAD
     auto fragPostVideoEffect = initShader(ShaderType::Fragment, kFragPostVideoEffect);
     auto fragPostDistortionOverlay = initShader(ShaderType::Fragment, kFragPostDistortionOverlay);
+=======
+    auto fragPostDistortionOverlay = initShader(ShaderType::Fragment, kFragPostDistortionOverlay);
+    auto fragOITProjectedBeam = initShader(ShaderType::Fragment, kFragOITProjectedBeam);
+    auto fragPostBloomExtract = initShader(ShaderType::Fragment, kFragPostBloomExtract);
+    auto fragPostBloomDown = initShader(ShaderType::Fragment, kFragPostBloomDown);
+    auto fragPostBloomUp = initShader(ShaderType::Fragment, kFragPostBloomUp);
+    auto fragPostBloomCombine = initShader(ShaderType::Fragment, kFragPostBloomCombine);
+    auto fragPostSMAAEdge = initShader(ShaderType::Fragment, kFragPostSMAAEdge);
+    auto fragPostSMAAWeights = initShader(ShaderType::Fragment, kFragPostSMAAWeights);
+    auto fragPostSMAABlend = initShader(ShaderType::Fragment, kFragPostSMAABlend);
+    auto fragPostTAA = initShader(ShaderType::Fragment, kFragPostTAA);
+    auto fragPostGTAO = initShader(ShaderType::Fragment, kFragPostGTAO);
+    auto fragPostAOBlur = initShader(ShaderType::Fragment, kFragPostAOBlur);
+    auto fragPostAOApply = initShader(ShaderType::Fragment, kFragPostAOApply);
+>>>>>>> coop/harness
     auto fragText = initShader(ShaderType::Fragment, kFragText);
     auto fragTexture = initShader(ShaderType::Fragment, kFragTexture);
     auto fragTextureNoPerspective = initShader(ShaderType::Fragment, kFragTextureNoPerspective);
+    auto fragPostDepthCopy = initShader(ShaderType::Fragment, kFragPostDepthCopy);
+    auto fragPostLumMeter = initShader(ShaderType::Fragment, kFragPostLumMeter);
+    auto fragPostExposure = initShader(ShaderType::Fragment, kFragPostExposure);
+    auto fragPostToneMap = initShader(ShaderType::Fragment, kFragPostToneMap);
+    auto fragPostVolumetric = initShader(ShaderType::Fragment, kFragPostVolumetric);
+    auto fragPostVolumeComposite = initShader(ShaderType::Fragment, kFragPostVolumeComposite);
+    auto fragPostSSGI = initShader(ShaderType::Fragment, kFragPostSSGI);
+    auto fragPostSSGIApply = initShader(ShaderType::Fragment, kFragPostSSGIApply);
+    auto fragPostSSR = initShader(ShaderType::Fragment, kFragPostSSR);
+    auto fragPostGrade = initShader(ShaderType::Fragment, kFragPostGrade);
+    auto fragPostDOF = initShader(ShaderType::Fragment, kFragPostDOF);
+    auto fragPostMotionBlur = initShader(ShaderType::Fragment, kFragPostMotionBlur);
+    auto fragPostLens = initShader(ShaderType::Fragment, kFragPostLens);
+    auto fragVideoEffect = initShader(ShaderType::Fragment, kFragVideoEffect);
     auto fragIrradiance = initShader(ShaderType::Fragment, kFragPBRIrradiance);
     auto fragPBRBRDF = initShader(ShaderType::Fragment, kFragPBRBRDF);
     auto fragPBRPrefilter = initShader(ShaderType::Fragment, kFragPBRPrefilter);
@@ -164,6 +224,7 @@ void Shaders::init() {
     _shaderRegistry.add(ShaderProgramId::mvpIcon, initShaderProgram({vertMVP, fragIcon}));
     _shaderRegistry.add(ShaderProgramId::mvpTexture, initShaderProgram({vertMVP, fragTexture}));
     _shaderRegistry.add(ShaderProgramId::ndcTexture, initShaderProgram({vertPassthrough, fragTextureNoPerspective}));
+    _shaderRegistry.add(ShaderProgramId::videoEffect, initShaderProgram({vertPassthrough, fragVideoEffect}));
     _shaderRegistry.add(ShaderProgramId::oitBlend, initShaderProgram({vertPassthrough, fragOITBlend}));
     _shaderRegistry.add(ShaderProgramId::oitModel, initShaderProgram({vertModel, fragOITModel}));
     _shaderRegistry.add(ShaderProgramId::oitParticles, initShaderProgram({vertParticles, fragOITParticles}));
@@ -177,8 +238,37 @@ void Shaders::init() {
     _shaderRegistry.add(ShaderProgramId::postMedianFilter5, initShaderProgram({vertPassthrough, fragPostMedianFilter5}));
     _shaderRegistry.add(ShaderProgramId::postSharpen, initShaderProgram({vertPassthrough, fragPostSharpen}));
     _shaderRegistry.add(ShaderProgramId::postSpeedBlur, initShaderProgram({vertPassthrough, fragPostSpeedBlur}));
+<<<<<<< HEAD
     _shaderRegistry.add(ShaderProgramId::postVideoEffect, initShaderProgram({vertPassthrough, fragPostVideoEffect}));
     _shaderRegistry.add(ShaderProgramId::postDistortionOverlay, initShaderProgram({vertPassthrough, fragPostDistortionOverlay}));
+=======
+    _shaderRegistry.add(ShaderProgramId::postDistortionOverlay, initShaderProgram({vertPassthrough, fragPostDistortionOverlay}));
+    _shaderRegistry.add(ShaderProgramId::oitProjectedBeam, initShaderProgram({vertMVP, fragOITProjectedBeam}));
+    _shaderRegistry.add(ShaderProgramId::postBloomExtract, initShaderProgram({vertPassthrough, fragPostBloomExtract}));
+    _shaderRegistry.add(ShaderProgramId::postBloomDown, initShaderProgram({vertPassthrough, fragPostBloomDown}));
+    _shaderRegistry.add(ShaderProgramId::postBloomUp, initShaderProgram({vertPassthrough, fragPostBloomUp}));
+    _shaderRegistry.add(ShaderProgramId::postBloomCombine, initShaderProgram({vertPassthrough, fragPostBloomCombine}));
+    _shaderRegistry.add(ShaderProgramId::postSMAAEdge, initShaderProgram({vertPassthrough, fragPostSMAAEdge}));
+    _shaderRegistry.add(ShaderProgramId::postSMAAWeights, initShaderProgram({vertPassthrough, fragPostSMAAWeights}));
+    _shaderRegistry.add(ShaderProgramId::postSMAABlend, initShaderProgram({vertPassthrough, fragPostSMAABlend}));
+    _shaderRegistry.add(ShaderProgramId::postTAA, initShaderProgram({vertPassthrough, fragPostTAA}));
+    _shaderRegistry.add(ShaderProgramId::postGTAO, initShaderProgram({vertPassthrough, fragPostGTAO}));
+    _shaderRegistry.add(ShaderProgramId::postAOBlur, initShaderProgram({vertPassthrough, fragPostAOBlur}));
+    _shaderRegistry.add(ShaderProgramId::postAOApply, initShaderProgram({vertPassthrough, fragPostAOApply}));
+    _shaderRegistry.add(ShaderProgramId::postDepthCopy, initShaderProgram({vertPassthrough, fragPostDepthCopy}));
+    _shaderRegistry.add(ShaderProgramId::postLumMeter, initShaderProgram({vertPassthrough, fragPostLumMeter}));
+    _shaderRegistry.add(ShaderProgramId::postExposure, initShaderProgram({vertPassthrough, fragPostExposure}));
+    _shaderRegistry.add(ShaderProgramId::postToneMap, initShaderProgram({vertPassthrough, fragPostToneMap}));
+    _shaderRegistry.add(ShaderProgramId::postVolumetric, initShaderProgram({vertPassthrough, fragPostVolumetric}));
+    _shaderRegistry.add(ShaderProgramId::postVolumeComposite, initShaderProgram({vertPassthrough, fragPostVolumeComposite}));
+    _shaderRegistry.add(ShaderProgramId::postSSGI, initShaderProgram({vertPassthrough, fragPostSSGI}));
+    _shaderRegistry.add(ShaderProgramId::postSSGIApply, initShaderProgram({vertPassthrough, fragPostSSGIApply}));
+    _shaderRegistry.add(ShaderProgramId::postSSR, initShaderProgram({vertPassthrough, fragPostSSR}));
+    _shaderRegistry.add(ShaderProgramId::postGrade, initShaderProgram({vertPassthrough, fragPostGrade}));
+    _shaderRegistry.add(ShaderProgramId::postDOF, initShaderProgram({vertPassthrough, fragPostDOF}));
+    _shaderRegistry.add(ShaderProgramId::postMotionBlur, initShaderProgram({vertPassthrough, fragPostMotionBlur}));
+    _shaderRegistry.add(ShaderProgramId::postLens, initShaderProgram({vertPassthrough, fragPostLens}));
+>>>>>>> coop/harness
     _shaderRegistry.add(ShaderProgramId::text, initShaderProgram({vertText, fragText}));
     _shaderRegistry.add(ShaderProgramId::textBillboard, initShaderProgram({vertTextBillboard, fragText}));
     _shaderRegistry.add(ShaderProgramId::pbrIrradiance, initShaderProgram({vertMVP, fragIrradiance}));
@@ -232,7 +322,7 @@ std::shared_ptr<Shader> Shaders::initShader(ShaderType type, std::string resRef)
     if (_graphicsOpt.ssr) {
         defines.append("#define R_SSR\n");
     }
-    if (_graphicsOpt.ssao) {
+    if (_graphicsOpt.ssao || (_graphicsOpt.pbr && _graphicsOpt.gtao)) {
         defines.append("#define R_SSAO\n");
     }
     if (!defines.empty()) {
@@ -256,6 +346,7 @@ std::shared_ptr<ShaderProgram> Shaders::initShaderProgram(std::vector<std::share
     program->setUniform("sLightmap", TextureUnits::lightmap);
     program->setUniform("sEnvMap", TextureUnits::envMap);
     program->setUniform("sNormalMap", TextureUnits::normalMap);
+    program->setUniform("sMaterialMap", TextureUnits::materialMap);
     program->setUniform("sGBufSelfIllum", TextureUnits::gBufSelfIllum);
     program->setUniform("sGBufDepth", TextureUnits::gBufDepth);
     program->setUniform("sGBufEyeNormal", TextureUnits::gBufEyeNormal);

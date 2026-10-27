@@ -46,6 +46,8 @@ public:
     /** A saved CloseDoor command; none once the door is gone. */
     static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
 
+    const std::shared_ptr<Door> &door() const { return _door; }
+
 private:
     std::shared_ptr<Door> _door;
 };

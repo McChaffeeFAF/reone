@@ -31,9 +31,17 @@ namespace scene {
 class MockSceneGraph : public ISceneGraph, boost::noncopyable {
 public:
     MOCK_METHOD(void, update, (float dt), (override));
+    MOCK_METHOD(void, updateModelRoots, (float dt), (override));
+    MOCK_METHOD(void, updatePresentation, (float dt), (override));
     MOCK_METHOD(graphics::Texture &, render, (const glm::ivec2 &dim), (override));
 
     MOCK_METHOD(void, clear, (), (override));
+    MOCK_METHOD(void, setSpeedBlur, (bool), (override));
+    MOCK_METHOD(void, setSpeedBlurRatio, (float), (override));
+    MOCK_METHOD(bool, isSpeedBlurEnabled, (), (const, override));
+    MOCK_METHOD(void, setVideoEffect, (std::optional<VideoEffect>), (override));
+    MOCK_METHOD(bool, isForceSightEnabled, (), (const, override));
+    MOCK_METHOD(float, forceSightPulse, (), (const, override));
 
     MOCK_METHOD(void, setSpeedBlur, (bool enabled), (override));
     MOCK_METHOD(void, setSpeedBlurRatio, (float ratio), (override));
@@ -60,7 +68,7 @@ public:
     MOCK_METHOD(std::optional<RoomFace>, findRoomFace, (const WalkmeshSceneNode &, const glm::vec3 &, RoomFaceProbe), (const override));
     MOCK_METHOD(bool, testRoomWalk, (const glm::vec3 &, const glm::vec3 &, float, float, std::optional<int>, std::vector<float> &, Collision &), (const override));
 
-    MOCK_METHOD(ModelSceneNode *, pickModelAt, (int, int, IUser *), (const override));
+    MOCK_METHOD(ModelSceneNode *, pickModelAt, (int, int, IUser *, float), (const override));
     MOCK_METHOD(std::optional<std::reference_wrapper<ModelSceneNode>>, pickModelRay, (const glm::vec3 &, const glm::vec3 &), (const override));
 
     MOCK_METHOD(const std::string &, name, (), (const override));

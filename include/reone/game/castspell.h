@@ -17,6 +17,7 @@
 
 #pragma once
 
+<<<<<<< HEAD
 #include <array>
 #include <functional>
 #include <optional>
@@ -28,6 +29,11 @@
 #include "savedruntime.h"
 #include "types.h"
 
+=======
+#include <optional>
+#include <string>
+
+>>>>>>> coop/harness
 namespace reone {
 
 namespace scene {
@@ -47,6 +53,7 @@ struct Spell;
 class Location;
 enum class SpellCastAnimation;
 
+<<<<<<< HEAD
 /** What a committed cast was cast with, as its impact script reads it. */
 struct SpellCastContext {
     /** The spell cast, or -1 for none. */
@@ -239,6 +246,33 @@ void runSpellImpact(Game &game, const Spell &spell, Object &caster,
                     std::optional<int> levelOverride = std::nullopt);
 
 /** The phases of a cast in time: the conjure, the cast and the catch. */
+=======
+/**
+ * The creature clips of a Force power's cast, from its spells.2da conjanim
+ * and castanim (eval/spec/v14_programmed_effects.md, section 9). K1's
+ * supermodel has three cast poses, each a short raise into the pose
+ * (castoutN, 0.33 s) and a held loop (castoutlpN): 1 a crouch with clawed
+ * hands ("dark"), 2 one arm out, palm open ("self", most powers), 3 an arm
+ * raised high ("up"). "throw" is the saber throw (throwsab, throwsablp).
+ */
+struct CastAnimations {
+    std::string conjure; /**< played once at the start of the conjure time */
+    std::string cast;    /**< looped through the cast time */
+};
+
+/** The clips for a spells.2da conjanim/castanim pair, or none ("jump", "monster", empty). */
+std::optional<CastAnimations> forceCastAnimations(const std::string &conjAnim, const std::string &castAnim);
+
+/**
+ * What CastSpellAtObject plays: a grenade is thrown (throwgren), an item is
+ * used (activate when it targets, inject otherwise), anything else - a Force
+ * power or ability - takes its forceCastAnimations, or the item clips when
+ * spells.2da names no pose. cast is empty when nothing is held.
+ */
+CastAnimations castActionAnimations(const std::string &conjAnim, const std::string &castAnim,
+                                    bool fromItem, bool grenade, bool itemTargeting);
+
+>>>>>>> coop/harness
 class SpellSchedule {
 public:
     explicit SpellSchedule(float conjTime, float castTime, float catchTime = 0.0f) :
@@ -390,8 +424,21 @@ public:
 private:
     std::optional<ItemUsePresentation> _item;
 
+<<<<<<< HEAD
     void updateItem(Creature &user, std::optional<std::reference_wrapper<Creature>> targetCreature,
                     const SpellSchedule &schedule, SpellSchedule::State state);
+=======
+private:
+    State _state {Swing};
+    std::shared_ptr<scene::ModelSceneNode> _projNode;
+    float _time {0.0f};
+    float _swingTime {0.0f};
+    float _throwTime {0.0f};
+    glm::vec3 _throwOrigin {0.0f};
+    glm::vec3 _throwTarget {0.0f};
+    glm::vec3 _throwVelocity {0.0f};
+    glm::vec3 _throwAccel {0.0f};
+>>>>>>> coop/harness
 };
 
 } // namespace game

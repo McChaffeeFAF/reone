@@ -22,11 +22,14 @@
 
 #include "../camera.h"
 
+#include "reone/graphics/aabb.h"
+
 namespace reone {
 
 namespace game {
 
 /**
+<<<<<<< HEAD
  * The camera of a conversation. Each shot frames a speaker and a listener;
  * the camera keeps to one side of the line between a pair for the whole
  * conversation, and follows the pair as they move.
@@ -50,6 +53,38 @@ public:
         float targetHeight {0.0f};
         /** Pulls a face shot back from the speaker, in metres. */
         float pullBack {0.0f};
+=======
+ * Conversation camera for nodes without a camera animation or a static
+ * camera: close-up, over-the-shoulder, wide and hold shots framed from the
+ * speaker's and the listener's anchors. Behaviour: eval/spec/p2_cine.md.
+ */
+class DialogCamera : public Camera {
+public:
+    /** Resolved shot kinds (a node's angle 0 is resolved before it gets here). */
+    enum class Angle {
+        CloseUp = 1,
+        OverShoulder = 2,
+        Wide = 3,
+        Hold = 4 // stay put and look at the speaker
+    };
+
+    struct Shot {
+        Angle angle {Angle::CloseUp};
+        /** Side of the speaker/listener line: 1 or 2. */
+        int side {1};
+        /** Blocked by the area: frame the close-up instead, with no range. */
+        bool closeUpFallback {false};
+        /** CU_PB_Range: how much further out the close-up sits, metres. */
+        float closeUpRange {0.0f};
+        /** Node CamHeightOffset / TarHeightOffset, metres. */
+        float cameraHeightOffset {0.0f};
+        float targetHeightOffset {0.0f};
+    };
+
+    struct Framing {
+        glm::vec3 eye {0.0f};
+        glm::vec3 target {0.0f};
+>>>>>>> coop/harness
     };
 
     DialogCamera(
@@ -66,6 +101,7 @@ public:
 
     void load();
 
+<<<<<<< HEAD
     /**
      * A conversation starts: the side each pair is seen from is chosen
      * afresh. With \p modelPoints, shots frame the participants' models
@@ -89,6 +125,39 @@ public:
     void takePlacedShot(const glm::vec3 &position);
     /** Frames the pair of the current shot where they stand now. */
     void followShot();
+=======
+    /** Anchors of the speaker and the listener; the shot follows them. */
+    void setEndpoints(glm::vec3 speaker, glm::vec3 listener);
+    void setShot(const Shot &shot);
+
+    const Shot &shot() const { return _shot; }
+    const Framing &framing() const { return _framing; }
+
+    /**
+     * Where `shot` puts the camera for these anchors. `holdEye` is where a
+     * hold shot keeps the camera.
+     */
+    static Framing frame(const Shot &shot, glm::vec3 speaker, glm::vec3 listener, glm::vec3 holdEye);
+
+    /**
+     * Number of these sight lines the area blocks: each goes from one of
+     * `from` to the camera of `shot`.
+     */
+    int countBlocked(const Shot &shot, glm::vec3 speaker, glm::vec3 listener, std::initializer_list<glm::vec3> from) const;
+
+    /** Whether the area blocks `shot` as a node's shot is checked. */
+    bool isBlocked(const Shot &shot, glm::vec3 speaker, glm::vec3 listener) const;
+
+    /**
+     * Whether the line from `from` to `to` enters `box` before reaching `to`.
+     * A box that contains `from` (a speaker sitting in a chair, standing in a
+     * console's bounds) does not block.
+     */
+    static bool lineEntersBox(const glm::vec3 &from, const glm::vec3 &to, const graphics::AABB &box);
+
+    /** The side of the line with fewer blocked views for this pair: 1 or 2. */
+    int chooseSide(glm::vec3 speaker, glm::vec3 listener) const;
+>>>>>>> coop/harness
 
 private:
     /** The side a pair is seen from: the first object, the second, and side 1 or 2 (0 for a free slot). */
@@ -98,6 +167,7 @@ private:
         int side {0};
     };
 
+<<<<<<< HEAD
     /** Where a shot's camera stands, the point it looks toward, and the heading it faces. */
     struct View {
         glm::vec3 eye {0.0f};
@@ -124,6 +194,21 @@ private:
     /** Where the last placed camera stood. */
     glm::vec3 _placedPosition {0.0f};
 
+=======
+    glm::vec3 _speakerPosition {0.0f};
+    glm::vec3 _listenerPosition {0.0f};
+    Shot _shot;
+    Framing _framing;
+
+    bool blocked(glm::vec3 from, glm::vec3 to) const;
+    /**
+     * The first closed door or placeable whose model box the line from
+     * `from` to `to` enters (one that contains `from` does not count), or
+     * nullptr. The walkmesh alone misses door leaves and set pieces.
+     */
+    const Object *blockingObject(glm::vec3 from, glm::vec3 to) const;
+    void updateSceneNode();
+>>>>>>> coop/harness
     float projectionFovy() const override;
 
     /**

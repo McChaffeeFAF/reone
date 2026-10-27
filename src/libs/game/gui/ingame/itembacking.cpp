@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/coopsession.h"
 #include "reone/game/gui/ingame/itembacking.h"
 
 #include "reone/game/attack.h"
@@ -635,12 +636,22 @@ public:
         // Invalidate all selections before calling authority, including on failure.
         ++_revision;
         _items.clear();
+<<<<<<< HEAD
         // A change made on the screen replaces whatever the character was
         // doing; one that is fighting takes up its round's target again.
         subject->clearAllActions(true);
         _game.combat().discardEquipment(*subject);
         // The item leaving the slot goes out at once, whatever the slot.
         subject->putOutItemLeavingSlot(slot);
+=======
+        if (auto *coop = _game.coop(); coop && coop->isClient()) {
+            // Co-op: the host is the authority. The request goes to it and
+            // the screen follows the sheet the host sends back.
+            coop->clientEquip(item, slot);
+            _result = EquipmentRequestResult {revision, EquipmentRequestOutcome::Unchanged};
+            return;
+        }
+>>>>>>> coop/harness
         auto outcome = applyEquipmentOperation(_game, *subject, *owner, item, slot);
         if (auto target = subject->isInCombat() ? subject->getRoundTarget() : nullptr) {
             _game.combat().scheduleAttack(*subject, target);

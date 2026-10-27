@@ -19,15 +19,51 @@
 
 #include "reone/game/game.h"
 #include "reone/gui/control.h"
+<<<<<<< HEAD
+=======
+#include "reone/gui/gui.h"
+>>>>>>> coop/harness
 
 namespace reone::game {
 
 GameGUI::GameGUI(Game &game, ServicesView &services) :
-    PresentationGUI(game.gameId(), game.options().graphics,
-                    {services.gui.guis, services.resource.textures,
+    GameGUI(game, services, PresentationFamily::Menu) {
+}
+
+static HudPresentationServices presentationFor(Game &game, ServicesView &services, PresentationFamily family) {
+    if (family == PresentationFamily::Hud || family == PresentationFamily::Menu) {
+        return game.hudPresentation();
+    }
+    return {game.gameId(), services.gui.guis, services.resource};
+}
+
+GameGUI::GameGUI(Game &game, ServicesView &services, PresentationFamily family) :
+    GameGUI(game, services, presentationFor(game, services, family)) {
+}
+
+GameGUI::GameGUI(Game &game, ServicesView &services, const HudPresentationServices &presentation) :
+    PresentationGUI(presentation.presentationId, game.options().graphics,
+                    {presentation.guis, presentation.resource.textures,
                      services.audio.mixer, services.game.guiSounds}),
     _game(game),
-    _services(services) {
+    _services(services),
+    _presentationResources(presentation.resource) {
+}
+
+bool GameGUI::isK2LayoutInK1() const {
+    return isTSL() && !_game.isTSL();
+}
+
+void GameGUI::hideK2OnlyControls(std::initializer_list<const char *> tags) {
+    if (!isK2LayoutInK1() || !_gui) {
+        return;
+    }
+    for (const char *tag : tags) {
+        if (auto control = _gui->findControl(tag)) {
+            control->setVisible(false);
+            control->setDisabled(true);
+        }
+    }
 }
 
 void GameGUI::showOnlyNamedControls(

@@ -61,9 +61,7 @@ void Movie::deinit() {
     if (!_inited) {
         return;
     }
-    if (_audioSource) {
-        _audioSource.reset();
-    }
+    stopAudio();
     if (_audioStream) {
         _audioStream.reset();
     }
@@ -76,6 +74,18 @@ void Movie::deinit() {
     _inited = false;
 }
 
+void Movie::stopAudio() {
+    if (_audioSource) {
+        _audioSource->stop();
+        _audioSource.reset();
+    }
+}
+
+void Movie::finish() {
+    _finished = true;
+    stopAudio();
+}
+
 void Movie::update(float dt) {
     if (!_videoStream || _finished) {
         return;
@@ -83,7 +93,7 @@ void Movie::update(float dt) {
     _time += dt;
     _videoStream->seek(_time);
     if (_videoStream->hasEnded()) {
-        _finished = true;
+        finish();
     }
 }
 

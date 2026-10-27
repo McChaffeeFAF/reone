@@ -113,6 +113,13 @@ public:
      */
     bool takeLevelUpSound();
 
+    /**
+     * An alignment shift (+ light, - dark). Light and dark gains in one batch
+     * net out: the side that gained more shows, and equal gains show neither
+     * (eval/spec/p2_ui.md, "Alignment feedback").
+     */
+    void submitAlignment(int shift);
+
     bool beginPresentation();
     void acknowledge();
     /** Drops what is pending without presenting it. */

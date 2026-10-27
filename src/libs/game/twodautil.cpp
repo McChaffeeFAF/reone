@@ -54,9 +54,24 @@ void validateTwoDARowIndex(
 
     if (row < 0 || row >= rowCount) {
         throw ValidationException(str(boost::format(
+<<<<<<< HEAD
                                           "%s.2da row out of range: %d/%d") %
                                       resRef % row % rowCount));
+=======
+            "%s.2da row out of range: %d/%d") %
+            resRef % row % rowCount));
+>>>>>>> coop/harness
     }
+}
+
+int readRacialAbilityAdjustment(
+    const TwoDA &table, int row, Ability ability) {
+    // By Ability.
+    static constexpr const char *kColumns[] = {
+        "stradjust", "dexadjust", "conadjust", "intadjust", "wisadjust", "chaadjust"};
+    validateTwoDARow(table, "racialtypes", row);
+    // A blank adjustment is zero.
+    return table.getInt(row, kColumns[static_cast<int>(ability)], 0);
 }
 
 } // namespace game

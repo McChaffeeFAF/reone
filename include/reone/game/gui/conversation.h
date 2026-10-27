@@ -40,16 +40,26 @@ class Conversation : public GameGUI {
 
 public:
     Conversation(Game &game, ServicesView &services) :
-        GameGUI(game, services) {
+        GameGUI(game, services, PresentationFamily::Game) {
     }
 
     bool handle(const input::Event &event) override;
+    /** Per-frame presentation only: GUI animation. */
     void update(float dt) override;
 
     /**
+<<<<<<< HEAD
      * Start \p dialog owned by \p owner. \p listener is the object that
      * started the conversation with the owner, when there is one.
      */
+=======
+     * Fixed-step half: entry timing and the owner check. Runs once per
+     * simulation tick while the conversation is the active screen, so when an
+     * entry ends (and its scripts run) does not depend on the frame rate.
+     */
+    void updateSimulation(float dt);
+
+>>>>>>> coop/harness
     void start(const std::shared_ptr<resource::Dialog> &dialog, const std::shared_ptr<Object> &owner,
                GlobalFade::DialogTicket admission = {},
                const std::shared_ptr<Object> &listener = nullptr);
@@ -57,12 +67,87 @@ public:
 
     CameraType getCamera(int &cameraId) const;
 
+    /**
+     * The node whose camera fields frame the screen: the current entry, or
+     * the first reply while the reply list is shown (eval/spec/p2_cine.md).
+     */
+    const resource::Dialog::EntryReply *cameraNode() const;
+    bool isReplyListShown() const;
+    /** Whether `node` is shown by the conversation's camera animation. */
+    bool usesCameraAnimation(const resource::Dialog::EntryReply *node) const;
+
+    /** Who speaks to whom and how the dialog camera frames it, for dumpstate. */
+    struct PresentationReport {
+        std::shared_ptr<Object> speaker;
+        std::shared_ptr<Object> listener;
+        bool dialogShot {false};
+        int angle {0};
+        int side {0};
+        bool closeUpFallback {false};
+        glm::vec3 eye {0.0f};
+        glm::vec3 target {0.0f};
+    };
+    virtual PresentationReport presentationReport() const { return {}; }
+
+    /**
+     * SetDialogPlaceableCamera: show static camera `cameraId` until the next
+     * entry loads, whatever the current entry asks for.
+     */
+    void setPlaceableCamera(int cameraId) { _placeableCamera = cameraId; }
+    std::optional<int> placeableCamera() const { return _placeableCamera; }
+
     void pause();
+
+    // Picks the reply shown at list row `row`, exactly as clicking it does.
+    // Returns false when no such row is shown.
+    bool pickReplyAtRow(int row);
 
     void resume();
 
+<<<<<<< HEAD
     /** The owner breaking off ends the conversation; any other participant leaves it. */
     void stopParticipant(const Object &object);
+=======
+    /**
+     * Cut the conversation off before it reaches an end node: the dialog's
+     * EndConverAbort script runs instead of EndConversation, and no creature
+     * receives the end-of-dialogue event. No-op without a running dialog.
+     */
+    void abort();
+
+    /** True from start() until the conversation has ended either way. */
+    bool isRunning() const { return _dialog && !_ended; }
+
+    // Co-op client: a replica of the host's conversation (eval/spec/coop_net.md).
+    // It shows the host's entries, speaker camera, animations and replies, but
+    // runs no condition, action, journal or XP: the host leads, so replies are
+    // shown and never picked here.
+
+    void startReplica(const std::shared_ptr<resource::Dialog> &dialog, const std::shared_ptr<Object> &owner);
+    /** Show entry `entry` with the host's reply list; entryEnded shows the replies. */
+    /**
+     * Co-op client: show the host's entry. The host's placeable camera cut
+     * (SetDialogPlaceableCamera) is mirrored too, so a cut that hides a
+     * scripted move hides it on every screen.
+     */
+    void showReplicaEntry(int entry, const std::vector<int> &replies, bool entryEnded,
+                          std::optional<int> placeableCamera = std::nullopt);
+    void endReplica();
+    bool isReplica() const { return _replica; }
+    /** The dialog entry shown, -1 for none. */
+    int currentEntryIndex() const;
+
+    /** How one conversation ended, for diagnostics (dumpstate). */
+    struct EndRecord {
+        std::string dialog;
+        int entry {-1}; // the last entry shown, -1 when none was
+        bool normal {false};
+        uint64_t tick {0};
+    };
+
+    // The most recent ends, oldest first; bounded.
+    const std::vector<EndRecord> &endHistory() const { return _endHistory; }
+>>>>>>> coop/harness
 
     struct AutoSkip {
         std::queue<std::optional<int>> replies;
@@ -75,6 +160,25 @@ public:
 
     void setAutoSkip(AutoSkip *skip) { _autoSkip = skip; }
 
+    /**
+     * Read-only snapshot of the running conversation for diagnostics. Reply
+     * positions match the rows of the reply list, and therefore the indices
+     * that the selectdialogoption console command accepts.
+     */
+    struct InspectionState {
+        std::shared_ptr<Object> owner;
+        std::shared_ptr<resource::Dialog> dialog;
+        const resource::Dialog::EntryReply *entry {nullptr};
+        std::vector<const resource::Dialog::EntryReply *> replies;
+        bool autoPickFirstReply {false};
+        bool entryEnded {false};
+        bool paused {false};
+    };
+
+    InspectionState inspectionState() const {
+        return {_owner.resolve(), _dialog, _currentEntry, _replies, _autoPickFirstReply, _entryEnded, _paused};
+    }
+
 protected:
     std::shared_ptr<Object> owner() const { return _owner.resolve(); }
     std::shared_ptr<resource::Dialog> _dialog;
@@ -84,8 +188,10 @@ protected:
     std::shared_ptr<graphics::Model> _cameraModel;
     std::shared_ptr<graphics::LipAnimation> _lipAnimation;
     const resource::Dialog::EntryReply *_currentEntry {nullptr};
+    std::optional<int> _placeableCamera;
     bool _entryEnded {false};
     bool _paused {false};
+    bool _replica {false};
 
     virtual void loadEntry(int index, bool start = false);
 
@@ -132,8 +238,23 @@ protected:
 
 private:
     std::shared_ptr<audio::AudioSource> _currentVoice;
+    std::shared_ptr<audio::AudioSource> _ambientTrack;
     Timer _endEntryTimer;
+    // Simulation time the current voice-over has been playing. Compared with
+    // the clip length instead of asking the mixer, which runs on wall time.
+    float _voiceElapsed {0.0f};
     float _entryDuration {0.0f};
+    // The entry started inside a tick before that tick's conversation step:
+    // its first timer update and end check wait for the next tick, after its
+    // script's queued actions (ActionPauseConversation) have run once.
+    bool _entryEndDeferred {false};
+    // The entry's end follows its camera animation, not its voice.
+    bool _entryTimedByAnimation {false};
+    // An empty node held by a pause its script queued: no time of its own.
+    bool _heldEmptyEntry {false};
+    // A click asked to skip this entry (it ends whatever its voice).
+    bool _skipRequested {false};
+    uint64_t _entryLoadTick {0};
     std::vector<const resource::Dialog::EntryReply *> _replies;
     bool _autoPickFirstReply {false};
     /** Whether the conversation has shown the entry it ends on. */
@@ -141,6 +262,7 @@ private:
     AutoSkip *_autoSkip {nullptr};
     GlobalFade::DialogTicket _fadeDialog;
     uint64_t _generation {0};
+<<<<<<< HEAD
     /** The objects this conversation has made its participants. */
     std::vector<RuntimeObjectRef<Object>> _dialogParticipants;
 
@@ -179,6 +301,13 @@ private:
     void releaseDialogParticipants(const std::shared_ptr<Object> &owner);
     /** Run the end-dialogue scripts of the creatures and placeables in \p owner's area. */
     void runAreaEndDialogScripts(const Object &owner);
+=======
+    bool _ended {true};
+    std::vector<EndRecord> _endHistory;
+    // Set while a one-liner resolves its terminal reply: its normal end
+    // reaches only the owner, not every creature in the area.
+    bool _oneLinerEnding {false};
+>>>>>>> coop/harness
 
     bool isCurrent(uint64_t generation) const;
 
@@ -196,6 +325,7 @@ private:
 
     void refreshReplies();
 
+<<<<<<< HEAD
     /**
      * Ends the conversation.
      *
@@ -211,6 +341,11 @@ private:
      * Runs the conversation's end script, with the owner as the caller.
      */
     void runEndScript(const resource::Dialog &dialog, const Object &owner);
+=======
+    void finish();
+    void end(bool normal);
+    void signalEndDialogue(const std::shared_ptr<Object> &owner);
+>>>>>>> coop/harness
 
     int indexOfFirstActive(const std::vector<resource::Dialog::EntryReplyLink> &links);
 
@@ -219,8 +354,12 @@ private:
     void runScript(const std::string &scriptResRef, const resource::Dialog::EntryReply::ActionParams &params);
     void runScripts(const resource::Dialog::EntryReply &node);
     void applyStatusSummaryEntries(const resource::Dialog::EntryReply &node);
+<<<<<<< HEAD
     /** Set or clear the video effect for the current entry's camera shot. */
     void applyShotVideoEffect();
+=======
+    void applyNodeFade(const resource::Dialog::EntryReply &node);
+>>>>>>> coop/harness
 
     virtual void setMessage(std::string message) = 0;
 

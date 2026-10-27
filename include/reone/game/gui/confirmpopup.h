@@ -37,6 +37,15 @@ namespace game {
  * dismissed with the OK button. An optional icon is shown above the message
  * text.
  */
+/**
+ * Height of a popup panel (authored units) that holds a stack of buttons whose
+ * last one starts at lastButtonTop: the button's bottom plus the same inset the
+ * panel keeps above its first element, plus any growth for a long message.
+ */
+inline int confirmPanelHeight(int lastButtonTop, int lastButtonHeight, int inset, int growth = 0) {
+    return lastButtonTop + lastButtonHeight + inset + growth;
+}
+
 class ConfirmPopup : public GameGUI {
 public:
     ConfirmPopup(Game &game, ServicesView &services) :
@@ -56,9 +65,23 @@ public:
     /** Relabel OK until the next show; the box is laid out again for the new label. */
     void setConfirmText(const std::string &text);
 
+    /**
+     * Up to four stacked buttons, top to bottom, each running its action
+     * after the popup closes. The death screen uses it. No choices: the
+     * message alone, until hide().
+     */
+    struct Choice {
+        std::string label;
+        std::function<void()> action;
+    };
+    void showChoices(const std::string &message, std::vector<Choice> choices);
+
     bool isVisible() const { return _visible; }
+    /** Changes with every show and hide: tells a caller whether what it put up is still what shows. */
+    uint64_t serial() const { return _serial; }
 
 private:
+    uint64_t _serial {0};
     struct Controls {
         std::shared_ptr<gui::Button> BTN_CANCEL;
         std::shared_ptr<gui::Button> BTN_OK;
@@ -69,7 +92,20 @@ private:
     bool _visible {false};
     std::function<void()> _onConfirm;
     std::function<void()> _onCancel;
+<<<<<<< HEAD
     std::string _defaultConfirmText;
+=======
+    std::function<void()> _onThird;
+    std::function<void()> _onFourth;
+    std::shared_ptr<gui::Button> _thirdButton;
+    std::shared_ptr<gui::Button> _fourthButton;
+    gui::Control::Extent _fourChoicesRootExtent;
+    std::string _okLabel;
+    std::string _cancelLabel;
+    gui::Control::Extent _trimmedRootExtent;
+    gui::Control::Extent _choicesRootExtent;
+    gui::Control::Extent _twoChoicesRootExtent;
+>>>>>>> coop/harness
 
     std::shared_ptr<gui::Control> _icon;
     /** The message shown, its tokens resolved. */
@@ -85,8 +121,22 @@ private:
     gui::Control::Extent _cancelExtent;
     gui::Control::Extent _scrollBarExtent;
 
+    // Authored extents of what moves when a long message needs more room
+    // (the panel is sized for about two lines), and the growth applied now.
+    gui::Control::Extent _baseOk;
+    gui::Control::Extent _baseCancel;
+    gui::Control::Extent _baseThird;
+    gui::Control::Extent _baseFourth;
+    gui::Control::Extent _baseMessageList;
+    int _growth {0};
+
+    void applyGrowth(int growth);
+    void fitPanelForTwoButtons();
+    int growthForMessageLines(size_t lines) const;
+
     void preload(gui::IGUI &gui) override;
     void onGUILoaded() override;
+    void createThirdButton(int bottomInset);
 
     /**
      * Shows a message, with OK and, when asked for, Cancel.

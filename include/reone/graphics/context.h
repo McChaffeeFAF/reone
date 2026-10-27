@@ -69,6 +69,19 @@ public:
     /** Reads the back buffer before presentation for automated screenshots. */
     virtual std::shared_ptr<Texture> captureScreen(int width, int height) = 0;
 
+    /** The window's depth buffer, bottom row first, as floats in [0, 1]; empty when unreadable. */
+    virtual std::vector<float> captureScreenDepth(int width, int height) { return {}; }
+
+    /**
+     * A KHR_debug group around a stretch of draws, visible to capture tools
+     * and ReShade add-ons; no-ops without the extension.
+     */
+    virtual void pushDebugGroup(const std::string &name) {}
+    virtual void popDebugGroup() {}
+
+    /** Run `block` with colour writes on or off (depth-only passes). */
+    virtual void withColorWrites(bool enabled, const std::function<void()> &block) { block(); }
+
     virtual void bindUniformBuffer(UniformBuffer &buffer, int index) = 0;
     virtual void bindTexture(Texture &texture, int unit = TextureUnits::mainTex) = 0;
 
@@ -95,6 +108,10 @@ public:
 
     virtual void withViewport(glm::ivec4 viewport, const std::function<void()> &block) = 0;
     virtual void withScissorTest(const glm::ivec4 &bounds, const std::function<void()> &block) = 0;
+<<<<<<< HEAD
+=======
+    /** Scissor to the bounds without clearing them (upstream #356). */
+>>>>>>> coop/harness
     virtual void withScissorTestNoClear(const glm::ivec4 &bounds, const std::function<void()> &block) = 0;
     virtual void withDepthTestMode(DepthTestMode mode, const std::function<void()> &block) = 0;
     virtual void withDepthMask(bool enabled, const std::function<void()> &block) = 0;
@@ -110,6 +127,12 @@ public:
     }
 
     void init();
+
+    /**
+     * Reports pending GL errors (glGetError) on the render diagnostics
+     * channel, keyed by where and error code so each is logged once.
+     */
+    void checkErrors(const char *where);
 
     void clearColor(glm::vec4 color = glm::vec4(0.0f, 0.0f, 0.0f, 0.0f)) override;
     void clearDepth() override;
@@ -132,6 +155,10 @@ public:
                          FramebufferBlitFilter filter = FramebufferBlitFilter::Nearest) override;
 
     std::shared_ptr<Texture> captureScreen(int width, int height) override;
+    std::vector<float> captureScreenDepth(int width, int height) override;
+    void pushDebugGroup(const std::string &name) override;
+    void popDebugGroup() override;
+    void withColorWrites(bool enabled, const std::function<void()> &block) override;
 
     void bindUniformBuffer(UniformBuffer &buffer, int index) override;
     void bindTexture(Texture &texture, int unit = TextureUnits::mainTex) override;
@@ -176,9 +203,13 @@ public:
 
     void withViewport(glm::ivec4 viewport, const std::function<void()> &block) override;
     void withScissorTest(const glm::ivec4 &bounds, const std::function<void()> &block) override;
+<<<<<<< HEAD
     void withScissorTestNoClear(
         const glm::ivec4 &bounds,
         const std::function<void()> &block) override;
+=======
+    void withScissorTestNoClear(const glm::ivec4 &bounds, const std::function<void()> &block) override;
+>>>>>>> coop/harness
     void withDepthTestMode(DepthTestMode mode, const std::function<void()> &block) override;
     void withDepthMask(bool enabled, const std::function<void()> &block) override;
     void withPolygonMode(PolygonMode mode, const std::function<void()> &block) override;
@@ -186,6 +217,7 @@ public:
     void withBlendMode(BlendMode mode, const std::function<void()> &block) override;
 
 private:
+    void installDebugOutput();
     GraphicsOptions &_options;
 
     bool _inited {false};

@@ -15,8 +15,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/coopsession.h"
 #include "reone/game/gui/actionbar.h"
 
+<<<<<<< HEAD
 #include <algorithm>
 #include <functional>
 
@@ -25,6 +27,16 @@
 #include "reone/game/combat.h"
 #include "reone/game/d20/feat.h"
 #include "reone/game/d20/feats.h"
+=======
+#include "reone/game/d20/forcepowers.h"
+#include "reone/game/d20/forms.h"
+#include "reone/game/d20/spells.h"
+#include "reone/game/action/castspellatobject.h"
+#include "reone/game/action/trap.h"
+#include "reone/game/object/item.h"
+#include "reone/game/party.h"
+#include "reone/game/traps.h"
+>>>>>>> coop/harness
 #include "reone/game/d20/spell.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/di/services.h"
@@ -160,8 +172,12 @@ void ActionBar::addDescription(std::shared_ptr<gui::Label> desc,
     _desc = desc;
     _descBg = background;
 
-    _desc->setVisible(false);
-    _descBg->setVisible(false);
+    if (_desc) {
+        _desc->setVisible(false);
+    }
+    if (_descBg) {
+        _descBg->setVisible(false);
+    }
 }
 
 void ActionBar::addNotice(std::shared_ptr<gui::Button> notice) {
@@ -248,10 +264,21 @@ void ActionBar::handleMouseWheel(Slot &guiSlot, int x, int y) {
     _feedback.scroll(_services);
 }
 
+<<<<<<< HEAD
 void ActionBar::handleMouseButtonDown(size_t slotIndex) {
     // Any entry ends the choice of a party member to use an item on.
     cancelPartyItemTarget();
     ActionSlot &slot = _slots[slotIndex].slot;
+=======
+void ActionBar::activateSlot(int index) {
+    if (index < 0 || index >= static_cast<int>(_slots.size())) {
+        return;
+    }
+    handleMouseButtonDown(_slots[index].slot);
+}
+
+void ActionBar::handleMouseButtonDown(ActionSlot &slot) {
+>>>>>>> coop/harness
     if (slot.actions.empty()) {
         return;
     }
@@ -262,6 +289,7 @@ void ActionBar::handleMouseButtonDown(size_t slotIndex) {
     }
 
     ContextAction &ctxAction = slot.actions[slot.indexSelected];
+<<<<<<< HEAD
     // A power the leader cannot use, or an item entry the bar offers but
     // refuses, is refused with its reason.
     if (!ctxAction.form && !ctxAction.implant && ctxAction.type == ActionType::CastSpellAtObject && !ctxAction.item) {
@@ -446,6 +474,49 @@ static std::string getDescription(const ContextAction &action, const Creature &c
         return game.getInterfaceText(action.behavior->nameStrRef);
     }
     if (action.type != ActionType::CastSpellAtObject && !(action.type == ActionType::UseSkill && action.item)) {
+=======
+    if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        // A co-op client asks the host: an item from the shared inventory,
+        // or a power of its own creature. The host checks and carries it out.
+        if (ctxAction.type == ActionType::SetTrap && ctxAction.item) {
+            // Mines: laid a metre ahead, as below, by the host.
+            float facing = leader->getFacing();
+            glm::vec3 at = leader->position() + glm::vec3(-std::sin(facing), std::cos(facing), 0.0f);
+            net::Command command;
+            command.type = net::CommandType::SetMine;
+            command.param = static_cast<int32_t>(coop->clientHostItemId(ctxAction.item->id()));
+            command.point = {at.x, at.y, at.z};
+            coop->submitCommand(command);
+        } else if (ctxAction.type == ActionType::CastSpellAtObject && ctxAction.item) {
+            coop->clientUseItem(ctxAction.item, 0);
+        } else if (ctxAction.type == ActionType::CastSpellAtObject && ctxAction.spell) {
+            coop->submitRequest(net::CommandType::UsePower, coop->controlledHostId(), static_cast<int32_t>(ctxAction.spell->type));
+        }
+        return;
+    }
+    if (ctxAction.type == ActionType::SetTrap) {
+        // Mines are laid a metre ahead of the leader (eval/spec/c11_data.md).
+        float facing = leader->getFacing();
+        glm::vec3 ahead(-std::sin(facing), std::cos(facing), 0.0f);
+        std::shared_ptr<Action> action = _game.newAction<SetTrapAction>(
+            ctxAction.item, leader->position() + ahead);
+        action->setUserAction(true);
+        leader->addAction(std::move(action));
+        return;
+    }
+    assert((ctxAction.type == ActionType::CastSpellAtObject) && "unexpected action");
+
+    std::optional<std::shared_ptr<Item>> item = ctxAction.item ? std::optional(ctxAction.item) : std::nullopt;
+
+    std::shared_ptr<Action> action = _game.newAction<CastSpellAtObjectAction>(
+        ctxAction.spell, leader, item);
+    action->setUserAction(true);
+    leader->addAction(std::move(action));
+}
+
+static std::string getDescription(const ContextAction &action, const Creature &creature) {
+    if (action.type != ActionType::CastSpellAtObject && action.type != ActionType::SetTrap) {
+>>>>>>> coop/harness
         return "";
     }
 
@@ -470,9 +541,16 @@ static std::string getDescription(const ContextAction &action, const Creature &c
         return game.substituteLogTokens(std::move(text));
     }
 
+<<<<<<< HEAD
     // A power a feat grants is named for its feat.
     if (action.feat != FeatType::Invalid) {
         return services.game.feats.get(action.feat)->name;
+=======
+    // A K2 Force form: marked while it is the active form.
+    if (action.spell && action.spell->userType == forms::kFormUserType &&
+        creature.activeForm() == static_cast<int>(action.spell->type)) {
+        return action.spell->name + " *";
+>>>>>>> coop/harness
     }
     return action.spell->name;
 }
@@ -502,6 +580,7 @@ void ActionBar::showCurrentSelection(Slot &guiSlot, const Creature &leader) cons
 void ActionBar::update(float dt) {
     _feedback.update(dt);
     std::shared_ptr<Creature> leader = _game.party().getLeader();
+<<<<<<< HEAD
     // With no one leading the menus are not filled.
     if (!leader) {
         return;
@@ -551,6 +630,24 @@ void ActionBar::update(float dt) {
     };
     const bool leaderChanged = leader->id() != _leaderId;
     _leaderId = leader->id();
+=======
+    if (!leader) {
+        return;
+    }
+    // A co-op client's companion uses the shared party inventory, which the
+    // host's player character holds: its usable items are the ones listed.
+    const ItemAttributes *sharedAttrs = nullptr;
+    if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        if (auto holder = std::dynamic_pointer_cast<Creature>(_game.party().sharedInventoryReceiver(leader))) {
+            sharedAttrs = &holder->itemAttributes();
+        }
+    }
+    // Otherwise a companion the player controls has its own items and the
+    // party's: K1 has one party inventory, held by the player character.
+    auto usable = [&](ItemAttributes::Kind kind) {
+        return sharedAttrs ? sharedAttrs->spells(kind) : _game.party().usableItemSpells(*leader, kind);
+    };
+>>>>>>> coop/harness
 
     for (size_t i = 0; i < _slots.size(); ++i) {
         Slot &guiSlot = _slots[i];
@@ -558,6 +655,7 @@ void ActionBar::update(float dt) {
         slot.actions.clear();
         switch (i) {
         case 0: {
+<<<<<<< HEAD
             slot.actions = leader->powerMenuActions(std::nullopt, false);
             break;
         }
@@ -588,6 +686,53 @@ void ActionBar::update(float dt) {
         case 5: {
             // Forms.
             slot.actions = leader->formMenuActions();
+=======
+            // The leader's personal Force powers, cast on the leader
+            // (k1hud_parity_2.md); hostile powers are on the target menu.
+            for (auto &power : hudForcePowers(leader->attributes().spells(), _services.game.spells, false)) {
+                slot.actions.push_back(ContextAction(nullptr, std::move(power)));
+            }
+            // K2 Force forms (the K2 systems merge): the forms the leader
+            // knows; using one makes it the active form (eval/spec/k2_merge.md).
+            if (_services.resource.k2Merge) {
+                for (int form = forms::kShiiCho; form <= forms::kMastery; ++form) {
+                    auto type = static_cast<SpellType>(form);
+                    if (!leader->attributes().hasSpell(type)) {
+                        continue;
+                    }
+                    if (auto spell = _services.game.spells.get(type)) {
+                        slot.actions.push_back(ContextAction(nullptr, spell));
+                    }
+                }
+            }
+            break;
+        }
+        case 1: {
+            // Healing items: medpacks, stimulants.
+            for (const auto &[item, spell] : usable(ItemAttributes::Kind::Healing)) {
+                slot.actions.push_back(ContextAction(item, spell));
+            }
+
+            break;
+        }
+        case 2: {
+            // Defensive items: shields.
+            for (const auto &[item, spell] : usable(ItemAttributes::Kind::Defensive)) {
+                slot.actions.push_back(ContextAction(item, spell));
+            }
+            break;
+        }
+        case 3: {
+            // Mines: items whose first property is a trap (traps.2da row).
+            auto holder = _game.party().sharedInventoryReceiver(leader);
+            for (const auto &item : (holder ? *holder : static_cast<Object &>(*leader)).items()) {
+                if (item && mineTrapRow(*item) >= 0) {
+                    ContextAction action(ActionType::SetTrap);
+                    action.item = item;
+                    slot.actions.push_back(std::move(action));
+                }
+            }
+>>>>>>> coop/harness
             break;
         }
         default:
@@ -631,6 +776,7 @@ void ActionBar::update(float dt) {
 
         showDesc = true;
         const ContextAction &selectedAction = slot.actions[slot.indexSelected];
+<<<<<<< HEAD
         _desc->setTextMessage(getDescription(selectedAction, *leader, _game, _services));
     }
 
@@ -643,6 +789,18 @@ void ActionBar::update(float dt) {
     _descBg->setVisible(showDesc);
     if (_game.isTSL()) {
         updateNotice();
+=======
+        if (_desc) {
+            _desc->setTextMessage(getDescription(selectedAction, *leader));
+        }
+    }
+
+    if (_desc) {
+        _desc->setVisible(showDesc);
+    }
+    if (_descBg) {
+        _descBg->setVisible(showDesc);
+>>>>>>> coop/harness
     }
 }
 
@@ -664,9 +822,14 @@ void ActionBar::render(float layoutScale) {
         glm::mat4 transform(1.0f);
         transform = glm::translate(transform, glm::vec3(x, y, 0.0f));
         transform = glm::scale(transform, glm::vec3(iconSize, iconSize, 1.0f));
+<<<<<<< HEAD
         // Every slot is greyed while the leader is down.
         const ContextAction &action = actions[slot.slot.indexSelected];
         renderContextActionIcon(action, transform, action.availability.available() && !_leaderDown, _services);
+=======
+        renderContextActionIcon(actions[slot.slot.indexSelected], transform, _services,
+                                _game.hudPresentation().resource.textures);
+>>>>>>> coop/harness
     }
 }
 

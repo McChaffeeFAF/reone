@@ -61,6 +61,7 @@ struct FeedbackOptions {
     void save(const std::filesystem::path &path) const;
 };
 
+<<<<<<< HEAD
 /** The difficulty level in the configuration's Game Options section, or level when the configuration does not set it. */
 int loadDifficultyLevel(const std::filesystem::path &path, int level);
 /** Write the difficulty level into the configuration, keeping every other line. */
@@ -84,6 +85,8 @@ struct MouseOptions {
     void save(const std::filesystem::path &path) const;
 };
 
+=======
+>>>>>>> coop/harness
 /** Situations that pause play on their own, stored in the configuration's Autopause Options section. */
 struct AutoPauseOptions {
     /** A combat round ends. */

@@ -34,6 +34,12 @@ struct Variable;
 
 class ScriptProgram;
 
+/**
+ * Instructions one top-level script run may execute, nested runs included,
+ * before the run is ended (see eval spec d1_autoplay.md).
+ */
+constexpr int kMaxInstructionsPerRun = 131071;
+
 class VirtualMachine : boost::noncopyable {
 public:
     VirtualMachine(std::shared_ptr<ScriptProgram> program, std::unique_ptr<ExecutionContext> context);
@@ -52,7 +58,6 @@ public:
 private:
     std::shared_ptr<ScriptProgram> _program;
     std::unique_ptr<ExecutionContext> _context;
-    std::unordered_map<InstructionType, std::function<void(const Instruction &)>> _handlers;
     std::vector<Variable> _stack;
     std::vector<uint32_t> _returnOffsets;
     uint32_t _nextInstruction {0};
@@ -61,9 +66,9 @@ private:
     std::stringstream _logStream;
     bool _logEnabled {false};
 
-    void registerHandler(InstructionType type, std::function<void(VirtualMachine *, const Instruction &)> handler) {
-        _handlers.insert(std::make_pair(type, std::bind(handler, this, std::placeholders::_1)));
-    }
+    using Handler = void (VirtualMachine::*)(const Instruction &);
+    static const std::unordered_map<InstructionType, Handler> &handlers();
+    void executeNOP(const Instruction &);
 
     int getIntFromStack();
     float getFloatFromStack();
@@ -186,6 +191,7 @@ private:
     R_INSTR_HANDLER(DESTRUCT)
     R_INSTR_HANDLER(DECISP)
     R_INSTR_HANDLER(INCISP)
+    R_INSTR_HANDLER(COMPI)
     R_INSTR_HANDLER(NOTI)
     R_INSTR_HANDLER(JNZ)
     R_INSTR_HANDLER(CPDOWNBP)

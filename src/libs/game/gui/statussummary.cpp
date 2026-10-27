@@ -124,14 +124,14 @@ StatusSummary::StatusSummary(
     Game &game,
     ServicesView &services,
     StatusSummaryAccumulator &accumulator) :
-    GameGUI(game, services),
+    GameGUI(game, services, PresentationFamily::Hud),
     _accumulator(accumulator) {
 
     _resRef = guiResRef("statussummary");
 }
 
 void StatusSummary::onGUILoaded() {
-    centerRootInCanvas(_game.isTSL() ? 800 : 640, _game.isTSL() ? 600 : 480);
+    centerRootInCanvas(isTSL() ? 800 : 640, isTSL() ? 600 : 480);
 
     _ok = findControl<Button>("BTN_OK");
     for (size_t i = 0; i < _rows.size(); ++i) {
@@ -339,11 +339,39 @@ void StatusSummary::layoutDisplayedBatch() {
     auto okExtent = _okExtent;
     okExtent.top = tsl ? y : y - px(kK1ButtonRaise);
     auto rootExtent = _rootExtent;
+<<<<<<< HEAD
     rootExtent.height = tsl ? y + okExtent.height + px(kTSLPanelBottomMargin) : y + px(kK1PanelBottomMargin);
     rootExtent.width = _rows.front().descriptionExtent.left + width + px(tsl ? kTSLPanelRightMargin : kK1PanelRightMargin);
     rootExtent.left = (px(tsl ? kTSLCanvasWidth : kK1CanvasWidth) - rootExtent.width) / 2;
     rootExtent.top = (px(tsl ? kTSLCanvasHeight : kK1CanvasHeight) - rootExtent.height) / 2;
     okExtent.left = (rootExtent.width - okExtent.width) / 2;
+=======
+    if (active.size() < _rows.size() && _rows[active.size()].icon) {
+        okExtent.top = _rows[active.size()].iconExtent.top;
+        int authoredBottomMargin = _rootExtent.height - (_okExtent.top + _okExtent.height);
+        rootExtent.height = okExtent.top + okExtent.height + authoredBottomMargin;
+    }
+
+    // The layout centres the box at its full eight-row height. Collapsing it
+    // keeps the top edge, so move the whole box down by half the removed
+    // height to keep it centred on screen.
+    int shift = (_rootExtent.height - rootExtent.height) / 2;
+    if (shift > 0) {
+        rootExtent.top += shift;
+        okExtent.top += shift;
+        for (auto category : active) {
+            auto &row = _rows[static_cast<size_t>(category)];
+            for (auto *control : {row.icon.get(), row.description.get()}) {
+                if (control) {
+                    auto extent = control->extent();
+                    extent.top += shift;
+                    control->setExtent(std::move(extent));
+                }
+            }
+        }
+    }
+
+>>>>>>> coop/harness
     _ok->setExtent(std::move(okExtent));
     _ok->setVisible(true);
     placed.push_back(*_ok);
@@ -366,6 +394,7 @@ std::string StatusSummary::descriptionText(
     const StatusSummaryEntry &entry,
     const std::string &authoredText) const {
 
+<<<<<<< HEAD
     switch (category) {
     case StatusSummaryCategory::Credits: {
         // A loss shows the amount lost; gains and losses together carry a
@@ -407,6 +436,27 @@ std::string StatusSummary::descriptionText(
     default:
         return authoredText;
     }
+=======
+    // Rows whose authored text carries <CUSTOM0> show the batch's value in
+    // it: the credits, plot XP and stealth XP amounts, and the item names on
+    // K2's item rows (eval/spec/p2_ui.md, "Status summary").
+    if (authoredText.find("<CUSTOM0>") == std::string::npos) {
+        return authoredText;
+    }
+    std::string value;
+    if (!entry.items.empty()) {
+        for (const auto &item : entry.items) {
+            if (!value.empty()) {
+                value += '\n';
+            }
+            value += item;
+        }
+    } else {
+        value = std::to_string(entry.amount);
+    }
+    (void)category;
+    return _game.substituteCustomToken(authoredText, 0, value);
+>>>>>>> coop/harness
 }
 
 } // namespace game

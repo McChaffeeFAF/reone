@@ -64,7 +64,8 @@ void AudioSource::init() {
 
     alGenBuffers(bufferCount, &_buffers[0]);
     alGenSources(1, &_source);
-    alSourcef(_source, AL_GAIN, _gain);
+    alSourcef(_source, AL_GAIN, _gain * _gainFactor);
+    alSourcef(_source, AL_PITCH, _pitch);
 
     if (_position) {
         alSource3f(_source, AL_POSITION, _position->x, _position->y, _position->z);
@@ -146,15 +147,26 @@ void AudioSource::play() {
 }
 
 void AudioSource::pause() {
+<<<<<<< HEAD
+=======
+    if (!_source) {
+        return;
+    }
+>>>>>>> coop/harness
     alSourcePause(_source);
 }
 
 // Only a source that is still playing, and paused or created paused, resumes:
 // one that was stopped, cancelled or ended stays so until the mixer drops it.
+<<<<<<< HEAD
 // A source cancelled before it ever started still reads as not started, so its
 // own state decides.
 void AudioSource::resume() {
     if (!_playing) {
+=======
+void AudioSource::resume() {
+    if (!_playing || !_source) {
+>>>>>>> coop/harness
         return;
     }
     ALint state = 0;
@@ -190,12 +202,45 @@ void AudioSource::setPosition(glm::vec3 position) {
     _position = std::move(position);
 }
 
+<<<<<<< HEAD
 void AudioSource::setGainScale(float scale) {
     alSourcef(_source, AL_GAIN, _gain * scale);
 }
 
 void AudioSource::setPitch(float pitch) {
     alSourcef(_source, AL_PITCH, pitch);
+=======
+void AudioSource::setGainFactor(float factor) {
+    factor = std::max(0.0f, factor);
+    if (_gainFactor == factor) {
+        return;
+    }
+    _gainFactor = factor;
+    if (_source) {
+        alSourcef(_source, AL_GAIN, _gain * _gainFactor);
+    }
+}
+
+void AudioSource::setGain(float gain) {
+    gain = std::max(0.0f, gain);
+    if (_gain == gain) {
+        return;
+    }
+    _gain = gain;
+    if (_source) {
+        alSourcef(_source, AL_GAIN, _gain * _gainFactor);
+    }
+}
+
+void AudioSource::setPitch(float pitch) {
+    if (pitch <= 0.0f || _pitch == pitch) {
+        return;
+    }
+    _pitch = pitch;
+    if (_source) {
+        alSourcef(_source, AL_PITCH, _pitch);
+    }
+>>>>>>> coop/harness
 }
 
 } // namespace audio

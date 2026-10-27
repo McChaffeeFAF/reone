@@ -55,6 +55,13 @@ public:
 
     std::shared_ptr<graphics::Model> get(const std::string &resRef) override;
 
+    /**
+     * get(), but a model the data does not ship is not reported: for tables
+     * that name models retail never had (visualeffects.2da rows drawn by a
+     * programmed effect instead).
+     */
+    std::shared_ptr<graphics::Model> getOptional(const std::string &resRef);
+
 private:
     Textures &_textures;
     IResources &_resources;
@@ -62,7 +69,7 @@ private:
 
     std::unordered_map<std::string, std::shared_ptr<graphics::Model>> _cache;
 
-    std::shared_ptr<graphics::Model> doGet(const std::string &resRef);
+    std::shared_ptr<graphics::Model> doGet(const std::string &resRef, bool reportMissing = true);
 };
 
 } // namespace resource

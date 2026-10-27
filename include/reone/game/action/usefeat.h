@@ -80,6 +80,11 @@ public:
     bool isInstantCastAttack() const { return _instantCastAttack; }
 
 private:
+<<<<<<< HEAD
+=======
+    bool _doorApproach {false};
+    void addProjectiles(const Creature &creature, FeatType feat);
+>>>>>>> coop/harness
     void finish(Creature &attacker);
 
     FeatType _feat;

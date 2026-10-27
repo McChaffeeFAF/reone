@@ -29,8 +29,13 @@ constexpr float kDefaultFollowDistance = 5.0f;
 constexpr char kObjectTagPlayer[] = "player";
 constexpr int kNumClasses = 6;
 
+// Upstream reone's pick and keep-selected range, metres from the camera.
 constexpr float kSelectionDistance = 16.0f;
 constexpr float kSelectionDistance2 = kSelectionDistance * kSelectionDistance;
+// The P1 default (option "select.radius", eval/spec/p1_ui.md): 2.5x upstream.
+constexpr float kDefaultSelectionRadius = 40.0f;
+constexpr float kMinSelectionRadius = 8.0f;
+constexpr float kMaxSelectionRadius = 100.0f;
 
 constexpr char kSceneMain[] = "main";
 constexpr char kSceneMainMenu[] = "mainmenu";
@@ -38,6 +43,7 @@ constexpr char kSceneCharGen[] = "chargen";
 constexpr char kSceneClassSelect[] = "classselect";
 constexpr char kScenePortraitSelect[] = "portraitselect";
 constexpr char kSceneCharacter[] = "character";
+constexpr char kScenePartySelect[] = "partyselect";
 
 constexpr glm::vec3 kGUIColorBase = glm::vec3(0.0f, 0.639216f, 0.952941f);
 constexpr glm::vec3 kGUIColorHilight = glm::vec3(0.980392f, 1.0f, 0.0f);
@@ -300,6 +306,7 @@ enum class ObjectType {
     Area = 0x1001,
     Room = 0x1002,
     Camera = 0x1003,
+    MiniGame = 0x1004,
 
     All = 0x7fff,
     Invalid = 0x7fff

@@ -26,11 +26,22 @@ namespace game {
 class ForceResistanceIncreaseEffect : public CopyableEffect<ForceResistanceIncreaseEffect> {
 public:
     ForceResistanceIncreaseEffect(int value) :
+<<<<<<< HEAD
         CopyableEffect(EffectType::ForceResistanceIncrease) {
         setSaveFacingInteger(0, value);
     }
 
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
+=======
+        Effect(EffectType::ForceResistanceIncrease),
+        _value(value) {
+        setSaveFacingInteger(0, value);
+    }
+
+    bool onApply(Object &object, const EffectInstance &instance) override;
+
+    int value() const { return _value; }
+>>>>>>> coop/harness
 
     void onRemove(Object &object, const EffectInstance &) override;
 };

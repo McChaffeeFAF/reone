@@ -28,12 +28,36 @@
 
 namespace reone {
 
+namespace resource {
+class IStrings;
+}
+
 namespace game {
 
 struct ServicesView;
 
 class Game;
 class Object;
+
+/**
+ * The "empty" mark on a looted container's title (a K2 feature, shown in
+ * both games): a container placeable or a dead creature with nothing left
+ * to take.
+ */
+namespace containerlabel {
+
+/** K2 dialog.tlk: "Empty". K1 has no string of its own for it. */
+constexpr int kK2EmptyStrRef = 125550;
+
+bool isEmptyContainer(const Object &object);
+
+/** K2's word (its own game, or the K2 install next to K1), else ours. */
+std::string emptyWord(resource::IStrings &strings, bool tsl);
+
+/** "Footlocker (Empty)" for an empty container, the plain name otherwise. */
+std::string title(const Object &object, const std::string &emptyWord);
+
+} // namespace containerlabel
 
 class SelectionOverlay {
     friend class TestGameModule;
@@ -50,7 +74,13 @@ public:
     void init(std::shared_ptr<gui::Control> arrowMargin);
 
     bool handle(const input::Event &event);
+<<<<<<< HEAD
     void update(float dt);
+=======
+    /** Act with a target action slot's current choice, as clicking it does. */
+    bool activateActionSlot(int index);
+    void update();
+>>>>>>> coop/harness
     void render();
 
 private:
@@ -89,7 +119,12 @@ private:
     bool _hilightedHostile {false};
     bool _selectedHostile {false};
     bool _hasActions {false};
+<<<<<<< HEAD
     ActionMenuFeedback _feedback;
+=======
+    /// Whether the HUD presents as K2 (colours and title text scale).
+    bool _presentationTSL {false};
+>>>>>>> coop/harness
 
     bool handleMouseMotion(const input::MouseMotionEvent &event);
     bool handleMouseButtonDown(const input::MouseButtonEvent &event);
@@ -106,6 +141,8 @@ private:
     void renderActionIcon(int index);
 
     bool getActionScreenCoords(int index, float &x, float &y) const;
+    /** Screen point the target action frames hang from: the reticle, or the fixed dock. */
+    glm::vec2 actionAnchor() const;
     float layoutScale() const;
     glm::vec3 getColorFromSelectedObject() const;
 };

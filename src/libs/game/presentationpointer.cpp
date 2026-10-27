@@ -17,6 +17,9 @@
 
 #include "reone/game/presentationpointer.h"
 
+#include "reone/resource/2da.h"
+#include "reone/resource/provider/2das.h"
+
 namespace reone::game {
 
 void PresentationPointer::setType(resource::CursorType type) {
@@ -42,6 +45,32 @@ void PresentationPointer::render(const graphics::GraphicsOptions &options, bool 
     static constexpr float kCursorSizeScale = 0.5f;
     float scale = std::min(options.width / 800.0f, options.height / 600.0f) * options.guiScale * kCursorSizeScale;
     _cursor->render(scale);
+}
+
+resource::CursorType cursorTypeForCursorsRow(resource::ITwoDAs &twoDas, int row) {
+    using resource::CursorType;
+    auto cursors = twoDas.get("cursors");
+    if (!cursors || row <= 0 || row >= cursors->getRowCount()) {
+        return CursorType::None;
+    }
+    switch (cursors->getInt(row, "cursorid", -1)) {
+    case 11:
+        return CursorType::Talk;
+    case 21:
+    case 23:
+        return CursorType::Door;
+    case 25:
+        return CursorType::Pickup;
+    case 33:
+        return CursorType::DisableMine;
+    case 37:
+        return CursorType::RecoverMine;
+    case 7:
+    case 51:
+        return CursorType::Attack;
+    default:
+        return CursorType::Default;
+    }
 }
 
 resource::CursorType contextualCursor(ObjectType type, bool dead, bool hostile) {

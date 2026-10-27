@@ -40,6 +40,7 @@ static Row rowOrBlank(const std::vector<Row> &rows, int row) {
     return row >= 0 && row < static_cast<int>(rows.size()) ? rows[row] : Row();
 }
 
+<<<<<<< HEAD
 // A regeneration value by its row's label; a missing label, or a blank value,
 // is zero.
 static float regenerationValue(const TwoDA &table, const std::string &label) {
@@ -47,6 +48,8 @@ static float regenerationValue(const TwoDA &table, const std::string &label) {
     return row >= 0 ? table.getFloat(row, "value", 0.0f) : 0.0f;
 }
 
+=======
+>>>>>>> coop/harness
 // A row of iprp_costtable that names no table adds none.
 static void readCostTable(ITwoDAs &twoDas, const std::string &resRef,
                           std::unordered_map<std::string, CostTable> &tables) {
@@ -97,10 +100,18 @@ void CombatTables::init(ITwoDAs &twoDas, GameID gameId) {
 
     // The first column is the label; each further one is an immunity.
     auto gameEffects = getRequiredTwoDA(twoDas, "gameeffects");
+<<<<<<< HEAD
     for (int row = 0; row < gameEffects->getRowCount(); ++row) {
         std::vector<int> immunities;
         for (int column = 1; column < gameEffects->getColumnCount(); ++column) {
             if (gameEffects->getInt(row, column, 0) != 0) {
+=======
+    const auto &columns = gameEffects->columns();
+    for (int row = 0; row < gameEffects->getRowCount(); ++row) {
+        std::vector<int> immunities;
+        for (int column = 1; column < static_cast<int>(columns.size()); ++column) {
+            if (gameEffects->getInt(row, columns[column], 0) != 0) {
+>>>>>>> coop/harness
                 immunities.push_back(column - 1);
             }
         }
@@ -169,6 +180,7 @@ void CombatTables::init(ITwoDAs &twoDas, GameID gameId) {
             set.levelMultiplier = multiplier("levelmult");
             _autoBalance.push_back(set);
         }
+<<<<<<< HEAD
         auto tags = getRequiredTwoDA(twoDas, "iprp_pc");
         for (int row = 0; row < tags->getRowCount(); ++row) {
             _playerCharacterLimitTags.push_back(tags->getString(row, "expectedtag"));
@@ -256,6 +268,8 @@ void CombatTables::init(ITwoDAs &twoDas, GameID gameId) {
     auto values = getRequiredTwoDA(twoDas, "itemvalue");
     for (int row = 0; row < values->getRowCount(); ++row) {
         _itemValueLimits.push_back(values->getInt(row, "maxsingleitemvalue", 0));
+=======
+>>>>>>> coop/harness
     }
 }
 
@@ -339,6 +353,7 @@ AutoBalanceRow CombatTables::autoBalance(int multiplierSet) const {
     return rowOrBlank(_autoBalance, multiplierSet);
 }
 
+<<<<<<< HEAD
 const std::vector<int> &CombatTables::deathKeptEffectTypes() const {
     return _deathKeptEffectTypes;
 }
@@ -397,6 +412,8 @@ const std::string &CombatTables::playerCharacterLimitTag(int subtype) const {
                : kNoTag;
 }
 
+=======
+>>>>>>> coop/harness
 } // namespace game
 
 } // namespace reone

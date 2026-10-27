@@ -21,6 +21,7 @@
 #include <cmath>
 #include <vector>
 
+<<<<<<< HEAD
 #include <boost/algorithm/string/case_conv.hpp>
 #include <boost/algorithm/string/predicate.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -36,6 +37,14 @@
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/game/twodautil.h"
+=======
+#include "reone/game/coopcontrol_policy.h"
+#include "reone/game/coopsession.h"
+#include "reone/game/game.h"
+#include "reone/game/object/area.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/module.h"
+>>>>>>> coop/harness
 #include "reone/game/types.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/provider/2das.h"
@@ -137,12 +146,16 @@ bool Party::handleKeyDown(const input::KeyEvent &event) {
 
     switch (event.code) {
     case input::KeyCode::Tab:
+<<<<<<< HEAD
         // The change-character key sounds the accepted cue whether or not
         // the lead moved.
         selectNextStandingMember();
         if (auto clip = _game.services().game.guiSounds.getActionAccepted()) {
             _game.services().audio.mixer.play(std::move(clip), audio::AudioType::Sound);
         }
+=======
+        playerSwitchLeader();
+>>>>>>> coop/harness
         return true;
     }
 
@@ -355,6 +368,7 @@ bool Party::addAvailableRosterRecord(
              std::string(e.what()));
         return false;
     }
+    retireStaleRosterBinding(identity, creature.get());
     return setRosterAvailable(identity, true);
 }
 
@@ -388,9 +402,11 @@ bool Party::addAvailableRosterRecord(
         return false;
     }
     _game.destroyRuntimeObjectGraph(creature);
+    retireStaleRosterBinding(identity);
     return setRosterAvailable(identity, true);
 }
 
+<<<<<<< HEAD
 std::shared_ptr<Creature> Party::bindPlacedCompanion(int npc, const Area &area) {
     // The tag by which each TSL companion slot finds its creature in an area.
     static const std::array<const char *, kK2NpcCount> kCompanionTags {
@@ -405,6 +421,34 @@ std::shared_ptr<Creature> Party::bindPlacedCompanion(int npc, const Area &area) 
         }
     }
     return nullptr;
+=======
+void Party::retireStaleRosterBinding(
+    const RosterIdentity &identity,
+    const Creature *keep) {
+    // K1 parks Trask in companion slot 0 on the Endar Spire; Bastila's
+    // AddAvailableNPCByTemplate(0, ...) on Taris replaces the record. The old
+    // runtime binding survived, so party selection spawned Trask again until
+    // a save/load dropped the in-memory bindings.
+    auto stale = rosterCreature(identity);
+    if (!stale || stale.get() == keep || stale == _player || stale == _actualPlayer) {
+        return;
+    }
+    for (const auto &member : _members) {
+        if (member.creature == stale) {
+            return;
+        }
+    }
+    clearRosterCreature(identity, stale.get());
+    bool inArea = false;
+    if (auto module = _game.module(); module && module->area()) {
+        const auto &objects = module->area()->objects();
+        inArea = std::any_of(objects.begin(), objects.end(),
+                             [&stale](const auto &object) { return object == stale; });
+    }
+    if (!inArea && _game.isRuntimeObjectLive(*stale)) {
+        _game.destroyRuntimeObjectGraph(stale);
+    }
+>>>>>>> coop/harness
 }
 
 bool Party::bindRosterCreature(
@@ -656,6 +700,8 @@ void Party::reset() {
     _solo = false;
     _gold = 0;
     _xp = 0;
+    _itemCostMultipliers.clear();
+    _postDialogSwitchBack = 0;
     _galaxyMap.clear();
     _pazaakDataValid = false;
     _pazaakCardCounts.fill(0);
@@ -679,6 +725,7 @@ void Party::clear() {
     _members.clear();
 }
 
+<<<<<<< HEAD
 static constexpr int kMaxGold = 999999999;
 static constexpr int kGoldGainedStrRef = 1493;
 static constexpr int kGoldLostStrRef = 1494;
@@ -689,6 +736,23 @@ static constexpr char kPazaakSideboardResRef[] = "g_i_pazsidebd001";
 // A count raised by amount, up to 999999999.
 static int raisedCount(int count, int amount) {
     return static_cast<int>(std::min<int64_t>(static_cast<int64_t>(count) + amount, kMaxGold));
+=======
+float Party::itemCostMultiplier(int baseItem) const {
+    if (baseItem < 0 || baseItem >= static_cast<int>(_itemCostMultipliers.size())) {
+        return 1.0f;
+    }
+    return _itemCostMultipliers[static_cast<size_t>(baseItem)];
+}
+
+void Party::setItemCostMultiplier(int baseItem, float multiplier) {
+    if (baseItem < 0) {
+        return;
+    }
+    if (baseItem >= static_cast<int>(_itemCostMultipliers.size())) {
+        _itemCostMultipliers.resize(static_cast<size_t>(baseItem) + 1, 1.0f);
+    }
+    _itemCostMultipliers[static_cast<size_t>(baseItem)] = multiplier;
+>>>>>>> coop/harness
 }
 
 void Party::giveGold(int amount) {
@@ -762,6 +826,7 @@ bool Party::isCountedItem(const Item &item) const {
     }
 }
 
+<<<<<<< HEAD
 // A party member's chemicals and components are the party's counts; the
 // creature the player controls is told the change. The acquirer of a pazaak
 // card is given a sideboard to hold the collection when it has none.
@@ -828,8 +893,26 @@ int Party::companionXPBonus(int amount) const {
 
 void Party::awardXP(int amount, XPSource source) {
     // Only positive awards are distributed.
+=======
+int Party::awardXP(int amount, XPSource source) {
+    // Mod_XPScale applies to the XP the engine works out itself, not to what
+    // a script or a conversation awards by name.
+    if (source == XPSource::Combat || source == XPSource::Stealth || source == XPSource::Skill) {
+        if (auto module = _game.module()) {
+            amount = module->scaleEngineXP(amount);
+        }
+    }
+    _xp += amount;
+    syncMembersXP();
+    if (auto *coop = _game.coop(); coop && amount > 0) {
+        // Co-op Free Mode: every award the host gets goes to each guest too.
+        coop->onPartyXP(amount);
+    }
+    // Preserve zero/negative pool semantics, but only positive awards are XP
+    // received. Submit the call amount once, not the pool total or per member.
+>>>>>>> coop/harness
     if (amount <= 0) {
-        return;
+        return amount;
     }
     // The pool takes the award at face value; the companion bonus is paid to
     // the recipients only.
@@ -856,14 +939,24 @@ void Party::awardXP(int amount, XPSource source) {
     case XPSource::Console:
         _game.submitStatusSummary(StatusSummaryCategory::PlotXP, amount);
         break;
+<<<<<<< HEAD
     case XPSource::Stealth:
         _game.submitStatusSummary(StatusSummaryCategory::StealthXP, amount);
         break;
     case XPSource::Combat:
     case XPSource::Skill:
     case XPSource::Script:
+=======
+    case XPSource::Combat:
+    case XPSource::Skill:
+        // Combat and trap-skill rewards are silent in the Status Summary.
+        break;
+    case XPSource::Stealth:
+        _game.submitStatusSummary(StatusSummaryCategory::StealthXP, amount);
+>>>>>>> coop/harness
         break;
     }
+    return amount;
 }
 
 void Party::setXP(int xp) {
@@ -1012,6 +1105,7 @@ void Party::syncMembersXP() {
     }
 }
 
+<<<<<<< HEAD
 static constexpr int kK1IdleCombatMessageStrRef = 48208;
 static constexpr int kTSLIdleCombatMessageStrRef = 111303;
 
@@ -1032,6 +1126,35 @@ void Party::setCombatMessage(const Creature &creature, int strref) {
 }
 
 void Party::switchLeader(bool sound) {
+=======
+bool Party::canPlayerLead(const Creature &creature) const {
+    // The rule is the control policy's (coopcontrol::mayLeadParty).
+    return coopcontrol::mayLeadParty(coopcontrol::observe(_game, creature), coopcontrol::observeWorld(_game));
+}
+
+void Party::playerSwitchLeader() {
+    // Rotate as Tab always has, past members the player may not lead.
+    for (size_t turn = 1; turn < _members.size(); ++turn) {
+        switchLeader();
+        if (_members[0].creature && canPlayerLead(*_members[0].creature)) {
+            return;
+        }
+    }
+    if (_members.size() > 1) {
+        switchLeader(); // all the way round: back to where it started
+    }
+}
+
+void Party::playerSetLeaderByIndex(int index) {
+    if (index < 0 || index >= static_cast<int>(_members.size()) || !_members[index].creature ||
+        !canPlayerLead(*_members[index].creature)) {
+        return;
+    }
+    setPartyLeaderByIndex(index);
+}
+
+void Party::switchLeader() {
+>>>>>>> coop/harness
     if (_members.size() <= 1) {
         return;
     }
@@ -1045,6 +1168,7 @@ void Party::switchLeader(bool sound) {
     onLeaderChanged(tmp.creature, sound);
 }
 
+<<<<<<< HEAD
 bool Party::changeToNextLivingMember(bool sound) {
     if (_members.empty()) {
         return false;
@@ -1111,6 +1235,27 @@ void Party::onLeaderChanged(const std::shared_ptr<Creature> &previous, bool soun
     if (leader && leader != previous) {
         resetFollowPath(area, leader->position(), leader->getFacing(), true);
         _game.scriptRunner().run(kLeaderChangedScript, leader->id());
+=======
+void Party::onLeaderChanged() {
+    auto entry = static_cast<resource::SoundSetEntry>(static_cast<int>(resource::SoundSetEntry::Select1) + cosmeticRandomInt(0, 2));
+    _members[0].creature->playSound(entry, false);
+
+    for (auto &member : _members) {
+        bool fighting = member.creature->isInCombat();
+        // Retail's leader switch clears no queue: an order the player gave a
+        // character out of combat (Carth picking a lock, walking to a door)
+        // goes on after control moves to someone else. Queues that hold only
+        // automatic actions (following) are reset for the new formation.
+        if (!fighting && member.creature->hasUserActionsPending()) {
+            continue;
+        }
+        member.creature->clearAllActions();
+        // A member that stops being leader mid-fight hands its combat to the
+        // party AI rather than standing idle until its next heartbeat.
+        if (fighting && member.creature != _members[0].creature) {
+            member.creature->requestCombatHandover();
+        }
+>>>>>>> coop/harness
     }
 
     // A dead or downed leader makes no select sound, and nor does a place
@@ -1320,11 +1465,27 @@ std::shared_ptr<Object> Party::sharedInventoryReceiver(const std::shared_ptr<Obj
     return receiver;
 }
 
+std::shared_ptr<Creature> Party::sharedItemHolder(const Creature &member) const {
+    auto holder = actualPlayer();
+    if (!holder || holder.get() == &member || !isMember(member)) {
+        return nullptr;
+    }
+    return holder;
+}
+
+ItemAttributes::ItemSpells Party::usableItemSpells(const Creature &member, ItemAttributes::Kind kind) const {
+    auto holder = sharedItemHolder(member);
+    return ItemAttributes::merge(
+        member.itemAttributes().spells(kind),
+        holder ? &holder->itemAttributes().spells(kind) : nullptr);
+}
+
 std::shared_ptr<Creature> Party::getLeader() const {
     return !_members.empty() ? _members[0].creature : nullptr;
 }
 
 bool Party::setPartyLeader(int npc) {
+<<<<<<< HEAD
     if (npc == kNpcPlayer) {
         // Handing the lead to the player character stands a downed player
         // character up first, whether or not it already leads, and leaves it
@@ -1342,6 +1503,8 @@ bool Party::setPartyLeader(int npc) {
         leadWithPlayerCharacter();
         return true;
     }
+=======
+>>>>>>> coop/harness
     int memberIdx = -1;
     for (int i = 0; i < static_cast<int>(_members.size()); ++i) {
         if (_members[i].npc == npc && _members[i].creature) {
@@ -1357,6 +1520,7 @@ bool Party::setPartyLeader(int npc) {
         setPartyLeaderByIndex(memberIdx);
     }
     return true;
+<<<<<<< HEAD
 }
 
 void Party::leadWithPlayerCharacter() {
@@ -1369,6 +1533,8 @@ void Party::leadWithPlayerCharacter() {
             return;
         }
     }
+=======
+>>>>>>> coop/harness
 }
 
 void Party::setPartyLeaderByIndex(int index) {

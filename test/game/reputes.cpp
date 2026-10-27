@@ -928,16 +928,23 @@ TEST(SavedCustomTokens, a_b_a_and_missing_lists_replace_without_contamination) {
     EXPECT_EQ("a/a-only", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
 
     TestGameModule::deserializeCustomTokens(fixture.game, *b);
+<<<<<<< HEAD
     // An unset custom token reads as the parser's unrecognized token.
+=======
+>>>>>>> coop/harness
     EXPECT_EQ("b/<UNRECOGNIZED TOKEN>", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
 
     TestGameModule::deserializeCustomTokens(fixture.game, *a);
     EXPECT_EQ("a/a-only", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
 
     TestGameModule::deserializeCustomTokens(fixture.game, *missing);
+<<<<<<< HEAD
     EXPECT_EQ(
         "<UNRECOGNIZED TOKEN>/<UNRECOGNIZED TOKEN>",
         fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
+=======
+    EXPECT_EQ("<UNRECOGNIZED TOKEN>/<UNRECOGNIZED TOKEN>", fixture.game.substituteCustomTokens("<CUSTOM31>/<CUSTOM32>"));
+>>>>>>> coop/harness
 }
 
 TEST(SavedCustomTokens, direct_script_style_assignment_remains_available) {
@@ -1252,4 +1259,41 @@ TEST(SavedPlayerRestoration,
     EXPECT_FALSE(fixture.game.party().isMember(*fixture.game.party().actualPlayer()));
     EXPECT_EQ(1, fixture.game.party().getSize());
     EXPECT_EQ(8, fixture.game.party().persistedState().controlledNpc);
+}
+
+TEST(Reputes, the_player_column_mirrors_the_player_row) {
+    // K1's repute.2da shape: a Player row but no Player column. Values are the
+    // retail relationships that matter on the Endar Spire.
+    TestEngine engine;
+    engine.init();
+    // Row index is the faction id, so Hostile_2 (3) is needed to put
+    // Friendly_2 at 4.
+    std::vector<std::string> columns {"label", "hostile_1", "friendly_1", "hostile_2", "friendly_2"};
+    std::vector<TwoDA::Row> rows {
+        TwoDA::newRow("0", {"Player", "0", "100", "0", "100"}),
+        TwoDA::newRow("1", {"Hostile_1", "100", "0", "0", "0"}),
+        TwoDA::newRow("2", {"Friendly_1", "0", "100", "0", "0"}),
+        TwoDA::newRow("3", {"Hostile_2", "0", "0", "100", "0"}),
+        TwoDA::newRow("4", {"Friendly_2", "0", "0", "0", "100"})};
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("repute"))
+        .WillOnce(Return(std::make_shared<TwoDA>(std::move(columns), std::move(rows))));
+    Reputes reputes(engine.services().resource.twoDas);
+    reputes.init();
+
+    EXPECT_FALSE(reputes.getIsEnemy(Faction::Player, Faction::Friendly2));
+    EXPECT_FALSE(reputes.getIsEnemy(Faction::Friendly2, Faction::Player));
+    EXPECT_TRUE(reputes.getIsEnemy(Faction::Hostile1, Faction::Player));
+    EXPECT_TRUE(reputes.getIsEnemy(Faction::Player, Faction::Hostile1));
+    EXPECT_EQ(reputes.getReputation(Faction::Player, Faction::Player), 100);
+    // Retail: the two friendly factions are mutually hostile.
+    EXPECT_TRUE(reputes.getIsEnemy(Faction::Friendly1, Faction::Friendly2));
+}
+
+TEST(SavedCustomTokens, resolving_a_line_drops_its_braced_notes) {
+    // Upstream #356: "{...}" is a developer note, "{{" a literal brace.
+    Fixture fixture(GameID::KotOR);
+    EXPECT_EQ("Hello  there.", fixture.game.substituteCustomTokens("Hello {Trask, warm} there."));
+    EXPECT_EQ("", fixture.game.substituteCustomTokens("{only a note}"));
+    EXPECT_EQ("a {b", fixture.game.substituteCustomTokens("a {{b"));
+    EXPECT_EQ("unclosed ", fixture.game.substituteCustomTokens("unclosed {note"));
 }

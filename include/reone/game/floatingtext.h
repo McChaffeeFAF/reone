@@ -51,6 +51,7 @@ public:
     void addDamage(const Object &object, int amount, int adjustedAmount, uint32_t damager);
     void addHeal(const Object &object, int amount);
     void addMiss(const Creature &attacker, const Object &target);
+<<<<<<< HEAD
     /**
      * Shows the experience a kill awarded, over the creature killed.
      *
@@ -58,6 +59,14 @@ public:
      * @param amount the experience awarded
      */
     void addExperience(const Object &object, int amount);
+=======
+    /** XP the party got for killing `victim`, floated over it (p2_ui.md). */
+    void addExperience(const Object &victim, int amount);
+    /** A line of script-supplied text floated over `object` (FloatingText*OnCreature). */
+    void addMessage(const Object &object, const std::string &text);
+    /** Whether `object` currently has `text` floating over it. */
+    bool hasText(uint32_t objectId, const std::string &text) const;
+>>>>>>> coop/harness
 
     void update(float dt);
     void render();
@@ -76,6 +85,7 @@ private:
         std::string text;
         Style style;
         float remaining;
+        float duration;
         int stack;
         std::optional<glm::vec2> anchorOffset;
     };
@@ -87,10 +97,14 @@ private:
     std::shared_ptr<graphics::Font> _font;
     std::string _fontResRef;
 
+<<<<<<< HEAD
     void add(const Object &object, std::string text, Style style);
 
     /** How long text of the style stays up, in seconds. */
     static float getDuration(Style style);
+=======
+    void add(const Object &object, std::string text, Style style, float duration);
+>>>>>>> coop/harness
 };
 
 } // namespace game

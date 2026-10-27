@@ -144,7 +144,17 @@ void AttackObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
         return;
     }
 
+<<<<<<< HEAD
     if (_game.combat().isActionPaused(*self)) {
+=======
+    if (!navigateToAttackTarget(_game, attacker, *target, dt, _reachedTarget, &_doorApproach)) {
+        if (attacker.navigationFailed()) {
+            // No path reaches the target (a locked room, off the walkmesh)
+            // or the walk made no progress: give up, as a walk does. The
+            // attack used to hold the attacker for good.
+            finish(attacker);
+        }
+>>>>>>> coop/harness
         return;
     }
 
@@ -212,8 +222,15 @@ void AttackObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
         }
         presentPhysicalAttack(attacker, *target, _services.game.animations, _attacks, *swing);
 
+<<<<<<< HEAD
         // Hits and discharges are released from the next update on.
         if (!swing->ranged) {
+=======
+        // The wield type (baseitems weaponwield) picks the animation, but the
+        // weapon type decides whether the attacks are ranged. Content where the
+        // two disagree resolves as ranged: projectiles, damage at impact time.
+        if (!isRangedWieldType(attacker.getWieldType()) && !_attacks.hasRangedAttack()) {
+>>>>>>> coop/harness
             _attacks.prepareMeleeSequence(
                 _services.game.animations,
                 swing->animations);

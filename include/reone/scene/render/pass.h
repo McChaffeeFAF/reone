@@ -46,6 +46,8 @@ enum class RenderPassName {
     DirLightShadowsPass,
     PointLightShadows,
     OpaqueGeometry,
+    /** Additive blades added to the opaque pass's glow (hilights) buffer. */
+    GlowGeometry,
     TransparentGeometry,
     PostProcessing,
     Debug
@@ -104,13 +106,20 @@ public:
                                const glm::mat4 &transformInv,
                                std::optional<float> size) = 0;
 
+    // cutout >= 0: a "Punch-Through" emitter, drawn where the texel's alpha
+    // exceeds it, at the particle's own alpha (eval/spec/v15_vfx_leftovers.md).
     virtual void drawParticles(graphics::Texture &texture,
                                graphics::FaceCullMode faceCulling,
                                bool premultipliedAlpha,
+                               float cutout,
                                const glm::ivec2 &gridSize,
                                const std::vector<ParticleInstance> &particles) = 0;
 
+<<<<<<< HEAD
     /** Draws a projected beam's geometry in a flat translucent colour. */
+=======
+    /** Draws a projected beam's geometry in a flat translucent colour (upstream #356). */
+>>>>>>> coop/harness
     virtual void drawProjectedBeam(graphics::Mesh &mesh,
                                    const glm::mat4 &transform,
                                    const glm::mat4 &transformInv,

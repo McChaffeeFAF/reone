@@ -23,6 +23,7 @@ namespace reone {
 
 namespace game {
 
+<<<<<<< HEAD:include/reone/game/effect/purealignmentpowers.h
 /**
  * Pure Good or Pure Evil powers, held innately at the ends of the good/evil
  * axis. The controlled creature gains a bonus per Jedi class; every holder
@@ -30,12 +31,21 @@ namespace game {
  * whenever the powers are applied or restored and removed with them.
  */
 class PureAlignmentPowersEffect : public CopyableEffect<PureAlignmentPowersEffect> {
+=======
+/** Horrified for cutscenes: as Horrified, ignoring immunities. */
+class CutsceneHorrifiedEffect : public Effect {
+>>>>>>> coop/harness:include/reone/game/effect/cutscenehorrified.h
 public:
     explicit PureAlignmentPowersEffect(bool good) :
         CopyableEffect(good ? EffectType::PureGoodPowers : EffectType::PureEvilPowers) {
     }
 
+<<<<<<< HEAD:include/reone/game/effect/purealignmentpowers.h
     EffectApplicationResult onApply(Object &object, EffectInstance &instance) override;
+=======
+    bool onApply(Object &object, const EffectInstance &instance) override;
+    void onRemove(Object &object, const EffectInstance &instance) override;
+>>>>>>> coop/harness:include/reone/game/effect/cutscenehorrified.h
 };
 
 } // namespace game

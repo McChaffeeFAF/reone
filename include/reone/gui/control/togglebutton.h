@@ -40,6 +40,7 @@ public:
             resourceSvc) {
     }
 
+<<<<<<< HEAD
     /**
      * Loads the button and the frames it shows while on: the SELECTED and
      * HILIGHTSELECTED borders.
@@ -54,10 +55,43 @@ public:
     void toggle();
     /** Turns the button on or off. */
     void setOn(bool on) { _on = on; }
+=======
+    void load(const resource::generated::GUI_BASECONTROL &gui, bool protoItem = false) override;
+
+    const glm::vec3 &getBorderColor() const override;
+
+    void toggle();
+    /** Turns the button on or off (upstream #356). */
+    void setOn(bool on) {
+        if (_on != on) {
+            toggle();
+        }
+    }
+>>>>>>> coop/harness
 
     bool isOn() const { return _on; }
+    /** Whether the control carries checked art to show (SELECTED fill). */
+    bool hasCheckedFill() const { return _onFill != nullptr; }
 
     void setOnColor(const glm::vec3 &color);
+    /**
+     * Label colour while on and not under the cursor, for art whose checked
+     * fill would swallow the usual label colour. The colour the label has now
+     * is the off colour.
+     */
+    void setOnTextColor(const glm::vec3 &color);
+
+    /**
+     * Show the authored check-box art: the SELECTED and HILIGHTSELECTED
+     * fills while on, the BORDER and HILIGHT fills while off. Off by
+     * default; screens whose toggles mark their state otherwise keep it off.
+     */
+    void setShowCheckedFill(bool show);
+    /** Copy the checked art (and whether it shows) from another toggle. */
+    void copyCheckedFill(const ToggleButton &other);
+    /** Set the four fills a layout would author (BORDER, HILIGHT, SELECTED, HILIGHTSELECTED). */
+    void setCheckedFills(std::shared_ptr<graphics::Texture> off, std::shared_ptr<graphics::Texture> offHilight,
+                         std::shared_ptr<graphics::Texture> on, std::shared_ptr<graphics::Texture> onHilight);
 
 protected:
     const std::shared_ptr<Border> &shownBorder() const override;
@@ -65,12 +99,26 @@ protected:
 
 private:
     bool _on {false};
+<<<<<<< HEAD
     std::optional<glm::vec3> _onColor;
     std::shared_ptr<Border> _onBorder;  /**< drawn while on, in place of the border */
     std::shared_ptr<Border> _onHilight; /**< drawn while on, in place of the hilight */
 
     /** Gives the on frames the presentation scale of the frames they replace. */
     void scaleOnFrames();
+=======
+    glm::vec3 _onColor {1.0f};
+    bool _showCheckedFill {false};
+    bool _hasOnTextColor {false};
+    glm::vec3 _onTextColor {1.0f};
+    glm::vec3 _offTextColor {1.0f};
+    std::shared_ptr<graphics::Texture> _offFill;
+    std::shared_ptr<graphics::Texture> _offHilightFill;
+    std::shared_ptr<graphics::Texture> _onFill;
+    std::shared_ptr<graphics::Texture> _onHilightFill;
+
+    void applyCheckedFill();
+>>>>>>> coop/harness
 };
 
 } // namespace gui

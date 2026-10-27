@@ -17,6 +17,7 @@
 
 #pragma once
 
+<<<<<<< HEAD
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -24,6 +25,12 @@
 #include <functional>
 #include <optional>
 #include <vector>
+=======
+#include <optional>
+
+#include <array>
+#include <deque>
+>>>>>>> coop/harness
 
 #include "reone/audio/clip.h"
 #include "reone/audio/source.h"
@@ -45,7 +52,11 @@
 #include "../menupresentation.h"
 #include "../object.h"
 #include "../pathfinder.h"
+<<<<<<< HEAD
 #include "../runtimeref.h"
+=======
+#include "../visualeffectpresenter.h"
+>>>>>>> coop/harness
 
 #include "item.h"
 
@@ -284,10 +295,21 @@ struct ContextAction;
 class CreatureClass;
 class Talent;
 
+/**
+ * Playback rate of a walk/run clip whose loop covers clipDistance metres in
+ * clipLength seconds, for a creature moving at groundSpeed metres per second.
+ * 1 when any input is missing.
+ */
+float gaitPlaybackRate(float groundSpeed, float clipLength, float clipDistance);
+
 class DamagePacket;
+<<<<<<< HEAD
 class Trigger;
 class Encounter;
 struct Spell;
+=======
+class Spell;
+>>>>>>> coop/harness
 class ModuleSnapshotBuilder;
 struct Race;
 struct AttackBonusBreakdown;
@@ -450,12 +472,15 @@ public:
         RuntimeObjectRef<Object> roundTarget;
         RuntimeObjectRef<Object> attemptedAttackTarget;
         RuntimeObjectRef<Object> attemptedSpellTarget;
+<<<<<<< HEAD
         /**
          * The target the player ordered the creature to attack while it was
          * attempting another, until its next round is taken on that target.
          * It is not saved, and leaving combat keeps it.
          */
         RuntimeObjectRef<Object> orderedAttackTarget;
+=======
+>>>>>>> coop/harness
         ActionType attackAction {ActionType::QueueEmpty};
         FeatType combatFeat {FeatType::Invalid};
         /** The power a cast took the current round with, 0 for an item use. */
@@ -781,6 +806,7 @@ public:
 
     glm::vec3 getSelectablePosition() const override;
     int getNeededXP() const;
+<<<<<<< HEAD
     /**
      * The experience the creature lacks for its next level: KotOR counts from
      * the level its experience reaches, TSL from the levels it has taken,
@@ -792,12 +818,23 @@ public:
     Gender gender() const { return _gender; }
     const std::string &firstName() const { return _firstName.str(); }
     const std::string &lastName() const { return _lastName.str(); }
+=======
+    float challengeRating() const { return _challengeRating; }
+    void setChallengeRating(float rating) { _challengeRating = rating; }
+    /** PartyInteract: a companion leading the party may talk to it itself. */
+    bool isPartyInteract() const { return _partyInteract; }
+
+    Gender gender() const { return _gender; }
+    const std::string &firstNameText() const { return _firstName.str(); }
+    const std::string &lastNameText() const { return _lastName.str(); }
+>>>>>>> coop/harness
     ModelType modelType() const { return _modelType; }
     int appearance() const { return _appearance; }
     CreaturePresentation presentation() const;
     void setPresentation(const CreaturePresentation &presentation);
     uint16_t portraitId() const { return _portraitId; }
     std::shared_ptr<graphics::Texture> portrait() const { return _portrait; }
+<<<<<<< HEAD
     float walkSpeed() const;
     /** The speed the player drives this creature at, and its appearance's limit. */
     float driveSpeed() const { return _driveSpeed; }
@@ -813,6 +850,14 @@ public:
     void setRunning(bool running) { _running = running; }
     float runSpeed() const;
     float personalSpace() const { return _personalSpace; }
+=======
+    // Movement speeds in m/s from creaturespeed.2da, selected by the
+    // creature's movement rate (7 = the appearance's moverate row).
+    float walkSpeed() const;
+    float runSpeed() const;
+    int walkRate() const { return _walkRate; }
+    void setWalkRate(int rate) { _walkRate = rate; }
+>>>>>>> coop/harness
     float creaturePersonalSpace() const { return _creaturePersonalSpace; }
     /** How far above its feet the creature's walking space reaches. */
     float collisionHeight() const { return _collisionHeight; }
@@ -824,6 +869,13 @@ public:
     ItemAttributes &itemAttributes() { return _itemAttributes; }
     const ItemAttributes &itemAttributes() const { return _itemAttributes; }
     Faction faction() const { return _faction; }
+
+    /**
+     * Faction used for reputation between creatures: a party member counts
+     * as the player faction whatever its own faction (K2 behaviour; Trask's
+     * template is Neutral). eval/spec/p1_combat.md.
+     */
+    Faction reputationFaction() const;
     int xp() const { return _xp; }
     /** Experience a roster companion brought with it beyond its share of the party pool. */
     int joiningXP() const { return _joiningXP; }
@@ -936,16 +988,28 @@ public:
 
     Alignment alignment() const;
     RacialType racialType() const { return _race; }
+<<<<<<< HEAD
     /** The creature's race: its names, ability adjustments and favoured class. */
     const Race &race() const;
     /** Set the race; a race without a row of the race table is invalid. */
     void setRacialType(RacialType race);
+=======
+
+    /**
+     * @return the skill value scripts see (GetSkillRank): ranks plus the key
+     *         ability modifier, or -1/0 per the skills.2da use rules
+     */
+    int getSkillValue(SkillType skill) const;
+>>>>>>> coop/harness
     Subrace subrace() const { return _subrace; }
+    void setRacialType(RacialType race) { _race = race; }
+    void setSubrace(Subrace subrace) { _subrace = subrace; }
     NPCAIStyle aiStyle() const { return _aiStyle; }
     /** The creature scripts name for this one to heal. It is not saved. */
     uint32_t healTarget() const { return _healTarget; }
     void setHealTarget(uint32_t target) { _healTarget = target; }
     bool isPC() const { return _isPC; }
+<<<<<<< HEAD
     /** Whether a click to talk leaves the creature facing the way it was. */
     bool isNotReorienting() const { return _notReorienting; }
     /** The character was made by the player (TSL item limitation). */
@@ -1034,6 +1098,17 @@ public:
     const AutoBalanceContext &autoBalanceContext() const {
         return _autoBalanceContext;
     }
+=======
+    /** Marks the player character (template/save IsPC); re-derives force points. */
+    void setIsPC(bool isPC);
+    int assignedPuppet() const { return _assignedPuppet; }
+    bool isPuppet() const { return _puppet; }
+    /**
+     * An ambient cameo (cameo.h): a stage prop. Scripts never see it (searches,
+     * shapes, faction loops), nothing perceives it, it is not saved.
+     */
+    bool isCameo() const { return _cameo; }
+>>>>>>> coop/harness
 
     void setGender(Gender gender) { _gender = gender; }
     /** The first and last name; the name is the two joined by a space. */
@@ -1072,10 +1147,174 @@ public:
     /** Current Force points translated back to the serialized base axis. */
     int serializedCurrentForce() const;
     void setMovementRestricted(bool restricted) { _movementRestricted = restricted; }
+    /**
+     * Its player is steering it right now (a co-op guest's movement keys):
+     * it is not idle, so the idle engage and the auto-combat retry wait.
+     */
+    void noteDirectControl() {
+        _engageIdle = 0.0f;
+        _autoCombatIdle = 0.0f;
+    }
     void setImmortal(bool immortal) { _immortal = immortal; }
+    // A friendly player character or companion that is not in the local
+    // party, e.g. another co-op player's. Friendly collision treats it like a
+    // party member.
+    void setCoopPartyCharacter(bool value) { _coopPartyCharacter = value; }
+    bool isCoopPartyCharacter() const { return _coopPartyCharacter; }
+
+    /**
+     * Encounter provenance (GetIsEncounterCreature): the encounter that
+     * spawned this creature, or kObjectInvalid.
+     */
+    uint32_t encounterId() const;
+    void setEncounterId(uint32_t encounterId) {
+        _encounterId = encounterId;
+        _encounterNotified = false;
+    }
+    /**
+     * Tell the spawning encounter, once, that this creature died or left
+     * alive; see Encounter::onSpawnedCreatureGone.
+     */
+    void notifyEncounterGone(bool died);
+
+    // Death handling (SetIsDestroyable). Defaults: destroyable, raiseable,
+    // not selectable when dead.
+    bool isDestroyable() const { return _destroyable; }
+    bool isRaiseable() const { return _raiseable; }
+    void setRaiseable(bool raiseable) { _raiseable = raiseable; }
+    bool isSelectableWhenDead() const { return _selectableWhenDead; }
+    void setDestroyable(bool destroyable, bool raiseable, bool selectableWhenDead);
+
+    /**
+     * Bring a dead, raiseable creature back to life with hpPercent of its
+     * maximum hit points (at least 1). Returns false when there was nothing
+     * to raise.
+     */
+    bool resurrect(int hpPercent);
+
+    /**
+     * Script control of the lightsaber blades (SetLightsaberPowered). While an
+     * override stands, the game's own power changes keep the overridden state.
+     */
+    void setLightsaberPowerOverride(bool override, bool powered, bool showTransition);
+    std::optional<bool> lightsaberPowerOverride() const { return _lightsaberPowerOverride; }
+
+    /** Held in the choke pose by a Choke effect. */
+    bool isChoked() const;
+
+    // Knockdown and held poses (eval/spec/c08_effects.md)
+
+    enum class KnockdownPhase {
+        None,
+        Falling,
+        Down,
+        GettingUp
+    };
+
+    /** Throw speed of a knockback, metres per second. */
+    // K2 behaviour: a pushed creature slides at 25 m/s (5 m in 0.2 s).
+    static constexpr float kKnockbackSpeed = 25.0f;
+
+    /**
+     * Knock the creature off its feet: the fall, held down while a knockdown
+     * effect remains, then the get-up. A creature already down is not knocked
+     * down again. Advanced in the simulation tick.
+     */
+    void knockDown();
+
+    /**
+     * Throw the creature along the ground, away along direction, over the
+     * following ticks. Walls, doors and creatures stop the throw unless
+     * ignoreObstacles; it never leaves the walkmesh.
+     */
+    void startKnockback(const glm::vec2 &direction, float distance, bool ignoreObstacles);
+
+    KnockdownPhase knockdownPhase() const { return _knockdown.phase; }
+    bool isKnockedDown() const { return _knockdown.phase != KnockdownPhase::None; }
+    float knockbackRemaining() const { return _knockback.remaining; }
+
+    /** The looping clip a held-state effect (whirlwind, paralysis, ...) keeps, if any. */
+    std::string getHeldPoseAnimation() const;
+
+    /**
+     * Knocked down or held in a pose by an effect: no actions, no movement,
+     * no combat reactions.
+     */
+    bool isHeldInPose() const;
+
+    /**
+     * SurrenderToEnemies / SurrenderRetainBuffs: become neutral to everyone
+     * and make every creature within 10 m stop what it is doing. Unless
+     * retainOwnEffects, effects another creature put on this one are removed
+     * (eval/spec/c08_effects.md). The player character is exempt.
+     */
+    void surrender(bool retainOwnEffects);
+
+    /** Re-evaluate the shown appearance after a Disguise effect or item changed. */
+    void refreshDisguise() { updateEquipmentPresentation(); }
+
+    /** Walk and run speed multiplier from movement speed effects. */
+    float getMovementSpeedFactor() const;
+
+    /** Held in place by an Entangle effect: it can act, but not move. */
+    bool isEntangled() const;
+
+    // Batch C08b effect queries (eval/spec/c08b_effects.md).
+
+    /** Blinded (EffectBlind): the creature sees nothing. */
+    bool isBlind() const;
+    /**
+     * Distracted by Mind Trick or Droid Trick: sees party members only when
+     * they come within kDistractedNoticeRange.
+     */
+    bool isDistracted() const;
+    static constexpr float kDistractedNoticeRange = 2.0f;
+    /** Under Psychic Static (a confusion effect). */
+    bool isConfused() const;
+    /** The best Force resistance increase, less every decrease, never below 0. */
+    int getForceResistance() const;
+    /** Blaster bolt deflection increases less decreases, from effects. */
+    int getBlasterDeflectionModifier() const;
+    /** Vitality / force point regeneration modifiers, percent, summed. */
+    int getVitalityRegenPercent() const;
+    int getForcePointRegenPercent() const;
+    /** Live VP regeneration modifier effects, counted (each doubles natural HP regeneration). */
+    int getVitalityRegenModifierCount() const;
+    /**
+     * Summed value of the equipped, active Regeneration (hit points) or
+     * RegenerationForcePoints (force points) item properties.
+     */
+    int getItemRegeneration(bool forcePoints) const;
+    /** Force Body level (0, 1, 2) while one applies, else -1; the best one wins. */
+    int getForceBodyLevel() const;
+    /** Body Fuel is on. */
+    bool hasBodyFuel() const;
+    /** Fury is on; each kill while it is adds 1 to its damage bonus, up to 6. */
+    bool isInFury() const;
+    int furyDamageBonus() const { return isInFury() ? _furyDamageBonus : 0; }
+    void resetFury() { _furyDamageBonus = 0; }
+    void addFuryKill();
+    static constexpr int kMaximumFuryDamageBonus = 6;
+
+    /**
+     * EffectFactionModifier: the creature belongs to another faction while
+     * the effect lasts. The latest modifier wins; with none left the creature
+     * returns to the faction it had before the first one.
+     */
+    void refreshFactionModifier();
+    /** The faction to save: the creature's own, not a modifier's. */
+    Faction serializedFaction() const;
+
+    /** A held-state effect began: stop moving and take its pose. */
+    void enterHeldPose();
+
+    /** A held-state effect ended: take whatever pose the state now calls for. */
+    void leaveHeldPose();
+
     void setAIStyle(NPCAIStyle style) { _aiStyle = style; }
     void setAssignedPuppet(int puppet) { _assignedPuppet = puppet; }
     void setPuppet(bool puppet) { _puppet = puppet; }
+<<<<<<< HEAD
     void setCurrentForm(CombatForm form) { _currentForm = form; }
     bool isStealthed() const { return _stealthMode; }
     /** Enters or leaves stealth, with its presentation. */
@@ -1127,6 +1366,10 @@ public:
      * starts battle music when an enemy is near.
      */
     void setExcitedState(int row);
+=======
+    void setCameo(bool cameo) { _cameo = cameo; }
+    void setWalkmeshMaterial(int material) { _walkmeshMaterial = material; }
+>>>>>>> coop/harness
 
     // Animation
 
@@ -1326,6 +1569,7 @@ public:
     int selectMeleeAttackVariant(bool cinematic);
 
     void updateModelAnimation();
+<<<<<<< HEAD
     /**
      * Each frame a standing creature's loop follows its state: the controlled
      * leader acting freely and following party members are held to their
@@ -1338,6 +1582,11 @@ public:
      * starts the first queued clip if the current clip loops.
      */
     void animateFireAndForget(float dt);
+=======
+    void syncTalkLayer(scene::ModelSceneNode &model);
+    void updateDecay(float dt);
+    void spawnBodyBag();
+>>>>>>> coop/harness
 
     // END Animation
 
@@ -1366,6 +1615,7 @@ public:
         const std::shared_ptr<Item> &item,
         Object &receiver);
 
+<<<<<<< HEAD
     std::shared_ptr<Item> getEquippedItem(int slot) const;
     CreatureWieldType getWieldType() const;
     /**
@@ -1377,6 +1627,36 @@ public:
     int getReadyWeaponClass() const;
     /** Whether the weapons in hand show the blaster stance an assassination needs. */
     bool hasAssassinateWeaponPresentation() const;
+=======
+    bool isSlotEquipped(int slot) const;
+
+    /**
+     * Exchange the two weapon sets: the items in the main- and off-hand slots
+     * trade places with those in the second set's slots, empty slots
+     * included. Returns false, changing nothing, when all four are empty.
+     */
+    bool swapWeaponSets();
+    /**
+     * Rebuild the effects of every equipped item and its presentation, after
+     * an equipped item's properties or model changed (an upgrade assembled).
+     */
+    void refreshEquippedItems();
+
+    std::shared_ptr<Item> getEquippedItem(int slot) const;
+    CreatureWieldType getWieldType() const;
+    /**
+     * Conversation UnequipItems/UnequipHItem: hide the weapon models and the
+     * head item for a scene. Presentation only; equipment is unchanged.
+     */
+    void setSceneHiddenEquipment(bool weapons, bool headItem);
+    /** Plays a sound-set entry: always for the leader, by chance for others within 30 m. */
+    bool bark(resource::SoundSetEntry entry, int othersPercent);
+    /** Swing/clash/parry and body-fall model events; true when handled. */
+    bool playFoleyEvent(const std::string &name);
+    void presentBladeContact();
+    bool sceneHidesWeapons() const { return _sceneHideWeapons; }
+    bool sceneHidesHeadItem() const { return _sceneHideHeadItem; }
+>>>>>>> coop/harness
 
     const std::map<int, std::shared_ptr<Item>> &equipment() const { return _equipment; }
     /**
@@ -1481,8 +1761,34 @@ public:
      */
     bool navigateToUse(const Object &target, float extra, float dt, bool run = true, bool followsPoint = false, bool targetsPath = true);
     void clearPath();
+    // True once repeated path requests toward the current destination have
+    // failed. Callers use it to abandon an action instead of waiting forever.
+    bool navigationFailed() const { return _pathRequestFailures >= kMaxPathRequestFailures; }
+    // Backstop (ours): seconds without getting closer to the destination
+    // before navigation gives up even when nothing counted as a bump.
+    static constexpr float kNavigationGiveUpSeconds = 6.0f;
     void advanceOnPath(const glm::vec3 &dest, const glm::vec3 &dir, bool run, float distance, float dt);
     glm::vec3 computeSteeringForce(const Uniwalk &uni, const glm::vec3 &next, float dt);
+    // Direction of a side-step away from an obstruction: perpendicular to
+    // \p desired, towards the side that is on the walkmesh and clear of
+    // creatures. Deterministic; attempts alternate sides.
+    glm::vec3 chooseSideStep(const Uniwalk &uni, const glm::vec3 &desired, const glm::vec3 &keepout) const;
+    // Lateral force that steers around creatures standing in the way along
+    // \p forward. Creatures are considered in object-id order; a creature
+    // straight ahead is passed on the right.
+    glm::vec3 computeCreatureAvoidance(const glm::vec3 &forward) const;
+    void registerBump();
+    void rememberPassSide();
+    MovementType movementType() const { return _movementType; }
+    bool isTalking() const { return _talking; }
+    /**
+     * A party member that arrived on a FollowLeader keeps following: when
+     * the leader moves off, it goes after it again at once instead of
+     * standing until its heartbeat re-issues the follow (up to 6 s, the
+     * follower's "inefficient" bursts). Anything else it is ordered ends it.
+     */
+    void setFollowingLeader(bool following) { _followingLeader = following; }
+    bool isFollowingLeader() const { return _followingLeader; }
     // END Pathfinding
 
     // Blocking doors
@@ -1491,7 +1797,34 @@ public:
      * The door the last blocked event was raised for. Each blocked event
      * replaces it and nothing else clears it, so later runs report it too.
      */
+<<<<<<< HEAD
     uint32_t lastBlockingDoorId() const { return _lastBlockingDoorId; }
+=======
+    void setBlockingDoor(uint32_t doorId) { _blockingDoorId = doorId; }
+
+    void clearBlockingDoor() { _blockingDoorId = script::kObjectInvalid; }
+    // What stopped this tick's step, if anything: another creature, or static
+    // geometry (walls, doors, placeables). Recorded by Area::moveCreature.
+    void recordStepBlock(uint32_t creatureId, bool staticObstruction) {
+        _stepBlockCreature = creatureId;
+        _stepBlockStatic = staticObstruction;
+    }
+    // The side this creature passes a blocker on when both sides score the
+    // same (K2: one remembered flag per creature, flipped by every detour).
+    bool passesOnLeft() const { return _passLeft; }
+    void setPassesOnLeft(bool left) { _passLeft = left; }
+    int bumpCount() const { return _bumpCount; }
+
+    uint32_t blockingDoorId() const { return _blockingDoorId; }
+
+    /**
+     * Edge-trigger ScriptOnBlocked for the door currently obstructing this
+     * creature. Called by navigation after each attempted step, so it only
+     * applies to AI, script and action driven movement. A continuous
+     * obstruction by the same door reports once; an unobstructed step re-arms.
+     */
+    void dispatchBlockedEvent();
+>>>>>>> coop/harness
 
     // END Blocking doors
     // Perception
@@ -1631,6 +1964,55 @@ public:
     void removeMindTrickEffects();
     uint32_t lastWeaponUsed() const { return _lastWeaponUsed; }
 
+    /**
+     * Hand this creature's combat to its AI: on its next update with an empty
+     * action queue, and while it is not a player-controlled leader, it runs
+     * its end-of-round script once (the generic AI decides its next round).
+     */
+    void requestCombatHandover() { _combatHandoverPending = true; }
+    bool isCombatHandoverPending() const { return _combatHandoverPending; }
+
+    /**
+     * Auto-combat (opt-in, per character; it stays with the character across
+     * leader switches): while this creature leads, its combat rounds are
+     * decided by the same generic AI party members use. Queued player actions
+     * run first.
+     */
+    bool autoCombat() const { return _autoCombat; }
+    void setAutoCombat(bool autoCombat) { _autoCombat = autoCombat; }
+    // Stealth Mode (eval/spec/stealth.md)
+
+    /** In Stealth Mode: hostile observers notice it only by an Awareness check. */
+    bool isStealthed() const { return _stealthMode; }
+    /** Turn the mode on or off with no checks (the game's request path checks). */
+    void setStealthMode(bool on);
+    /** A stealth unit (baseitems.2da Stealth_Unit) in the belt or creature armour slot. */
+    bool hasStealthUnitEquipped() const;
+    /** Stealthed and without K2's Stealth Run feat: walking only. */
+    bool stealthWalkOnly() const;
+    /** Co-op client: the host's word on the mode, for the HUD and walking (no visual of its own). */
+    void setReplicaStealthMode(bool on) { _stealthMode = on; }
+    /** Co-op client: the host's level-up state for this creature (HUD icon, level-up button). */
+    void setReplicaLevelUp(bool due);
+
+    bool brainRepositioned() const { return _brainRepositioned; }
+    void setBrainRepositioned(bool value) { _brainRepositioned = value; }
+
+    /**
+     * Cancel Combat: clear the queue and leave combat mode now.
+     */
+    void cancelCombatNow();
+
+    /**
+     * Cancel Combat holds a player's character back: no automatic attack is
+     * queued for it (end-of-round continuation, co-op idle engage) until its
+     * player gives another order or no enemy is in sight.
+     */
+    bool isCombatHeld() const { return _cancelCombatPending || _combatHeld; }
+
+    /** Run the end-of-round AI for this leader as if it were a follower. */
+    void runAutoCombatRound();
+
     bool isInCombat() const { return _combatState.active; }
     /**
      * Held helpless: by a state (in TSL any but the confusions), by a push, or
@@ -1685,7 +2067,9 @@ public:
     /** Show the fall of a knockdown under the given animation ID. */
     void showKnockdownFall(int animationId);
 
+    /** The stored base force points (ForcePoints), before Wisdom. */
     int forcePoints() const { return _forcePoints; }
+<<<<<<< HEAD
     int currentForce() const { return _currentForce + _temporaryForcePoints; }
     int currentForceWithoutTemporary() const { return _currentForce; }
     /** Regenerates \p amount Force points against the whole pool, up to the maximum. */
@@ -1736,6 +2120,83 @@ public:
      * when the other has been dealt with.
      */
     bool pushAside(Creature &other, glm::vec3 a, glm::vec3 b, const glm::vec2 &moverDir);
+=======
+    int currentForce() const { return _currentForce; }
+    /** The derived maximum (eval/spec/c03_stats.md, "Maximum"). */
+    int maxForcePoints() const { return _maxForcePoints; }
+
+    /**
+     * Raises the base (blueprint) force points, as a level-up does; the
+     * maximum is re-derived and current moves by the same change.
+     */
+    void addBaseForcePoints(int amount);
+
+    /**
+     * Re-derive the maximum after levels, classes or Wisdom change. Current
+     * force points move by the change and stay within 0..maximum.
+     */
+    void recalculateForcePoints();
+
+    /** Lowers the current force points, not below zero. */
+    void drainForcePoints(int amount);
+
+    /** Sets current force points within 0..maximum plus the temporary pool. */
+    void setCurrentForcePoints(int value);
+
+    /** Current force points on the serialized base axis (CurrentForce). */
+    int serializedCurrentForce() const;
+
+    /**
+     * Temporary force points and hit points (eval/spec/c08b_effects.md): a
+     * separate pool that the current value includes and the maximum does not.
+     * Adding raises the current value by the amount; removing lowers it by the
+     * amount (never below 0 for force points; hit points that fall below 1
+     * kill the creature).
+     */
+    int temporaryForcePoints() const { return _temporaryForce; }
+    void addTemporaryForcePoints(int amount);
+    void removeTemporaryForcePoints(int amount);
+    int temporaryHitPoints() const { return _temporaryHitPoints; }
+    void addTemporaryHitPoints(int amount);
+    void removeTemporaryHitPoints(int amount);
+
+    /**
+     * What spell costs this creature in force points (spells.2da forcepoints,
+     * forceadjust.2da; under Force Body, only its force point share).
+     */
+    int forcePowerCost(const Spell &spell) const;
+    /** Under Force Body, the share of a cost paid in force points (and again in hit points). */
+    int forceBodyShare(int cost) const;
+    bool canAffordForcePower(const Spell &spell) const;
+    /** Pays for a power at the start of its cast; never fails, clamps at 0. */
+    void spendForcePoints(const Spell &spell);
+    /**
+     * The cast of \p spell has begun: its force point cost is recorded as the
+     * charge stands now, whether or not this cast pays it (an item or cheat
+     * cast does not). GetSpellForcePointCost reads the recorded cost.
+     */
+    void recordSpellForcePointCost(const Spell &spell);
+    /** The cost recorded by the last cast of \p spell, if that was the last cast recorded. */
+    std::optional<int> recordedSpellForcePointCost(SpellType spell) const;
+
+    /**
+     * AddMultiClass: the class joins at level 0 (appended, or replacing the
+     * second slot) and XP is topped up to the next level's threshold.
+     * @return false if nothing changed
+     */
+    bool addMultiClass(ClassType classType);
+
+    /** Shift GoodEvil by delta, kept within 0..100. */
+    void adjustGoodEvil(int delta);
+    void setGoodEvil(int value) { _goodEvil = static_cast<uint8_t>(std::clamp(value, 0, 100)); }
+
+    /** GetDamageDealtByType: damage of one DAMAGE_TYPE_* bit in the last damage event. */
+    int lastDamageOfType(int damageTypeBit) const;
+    /** Record a typed part of damage about to be applied by damage(). */
+    void recordTypedDamage(int amount, int damageFlags, const std::shared_ptr<Object> &damager);
+    /** GetLastKiller: the object whose damage killed this creature. */
+    uint32_t lastKiller() const;
+>>>>>>> coop/harness
 
     uint32_t getAttemptedAttackTarget() const {
         auto target = _combatState.attemptedAttackTarget.resolve();
@@ -1762,10 +2223,39 @@ public:
         auto target = _lastHostileTarget.resolve();
         return target ? target->id() : script::kObjectInvalid;
     }
+<<<<<<< HEAD
     /** The action of the last combat round, or -1 before any and after leaving combat. */
     int getLastAttackAction() const { return _lastAttackAction; }
     /** The power the last spell round ended with: 0 after an item use, -1 when none since leaving combat. */
     int lastForcePowerUsed() const { return _lastForcePowerUsed; }
+=======
+    uint32_t getAttemptedSpellTarget() const {
+        auto target = _combatState.attemptedSpellTarget.resolve();
+        return target ? target->id() : script::kObjectInvalid;
+    }
+    ActionType getLastAttackAction() const { return _lastAttackAction; }
+    int getLastForcePower() const { return _lastForcePower; }
+    bool wasLastForcePowerSuccessful() const { return _lastForcePowerSuccess; }
+    int lastDamageTotal() const { return _lastDamageTotal; }
+    uint32_t blockingCreature() const {
+        auto blocker = _blockingCreature.resolve();
+        return blocker ? blocker->id() : script::kObjectInvalid;
+    }
+    uint32_t foundEnemyCreature() const {
+        auto enemy = _foundEnemyCreature.resolve();
+        return enemy ? enemy->id() : script::kObjectInvalid;
+    }
+    int goodEvil() const { return _goodEvil; }
+
+    // K2 Force forms (eval/spec/k2_merge.md): the active form, a spells.2da
+    // row of user type 6, or 0. Saved as "CurrentForm", only while set.
+    int activeForm() const { return _activeForm; }
+    void setActiveForm(int form) { _activeForm = form; }
+    /// True when the right-hand weapon (or a double-bladed one) is a lightsaber.
+    bool wieldsLightsaber() const;
+    /// The lightsaber form in effect (form and lightsaber both), or 0.
+    int saberFormInEffect() const;
+>>>>>>> coop/harness
     FeatType getLastCombatFeat() const { return _lastCombatFeat; }
     AttackResultType getLastAttackResult() const { return _lastAttackResult; }
     int modifiedAttacks() const { return _modifiedAttacks; }
@@ -1779,10 +2269,18 @@ public:
      *        by default that of an attack with \p weapon in the given hand
      */
     AttackBonusBreakdown getAttackBonusBreakdown(
+<<<<<<< HEAD
         std::optional<std::reference_wrapper<const Creature>> target,
         const std::shared_ptr<Item> &weapon,
         bool offHand,
         std::optional<AttackBonus> handType = std::nullopt) const;
+=======
+        const Creature *target,
+        const Item *weapon,
+        bool offHand) const;
+    /// Attack bonus from the K2 feats the K2 systems merge adds (0 without).
+    int getK2FeatAttackBonus(const Creature *target, const Item *weapon, bool offHand) const;
+>>>>>>> coop/harness
     int getAttackBonus(bool offHand = false) const;
     /** The touch-attack bonus: none when the right hand holds the other kind of weapon. */
     int getTouchAttackBonus(bool ranged) const;
@@ -1826,6 +2324,7 @@ public:
     int defenseDexterityModifier() const;
     int getDefense(std::optional<std::reference_wrapper<const Creature>> attacker, int damageFlags) const;
     int getDefense() const;
+<<<<<<< HEAD
     /** Ordinary ranged defense consumes the same permission as active saber throws. */
     bool canParryRangedWeapon(const Creature &shooter, int damageFlags, bool &canReturn) const;
     /**
@@ -1885,6 +2384,25 @@ public:
     DamagePower calculateDamagePower(
         std::optional<std::reference_wrapper<const Creature>> target,
         const std::shared_ptr<Item> &weapon,
+=======
+    int getFortitudeSave(SavingThrowType savingThrowType = SavingThrowType::All) const;
+    // savingThrow: 1 = Fortitude, 2 = Reflex, 3 = Will (nwscript SAVING_THROW_*).
+    int getSavingThrow(int savingThrow, SavingThrowType savingThrowType = SavingThrowType::All) const;
+    bool rollSavingThrow(int savingThrow, int difficultyClass, SavingThrowType savingThrowType = SavingThrowType::All) const;
+    /// A save against a Force power (or anything) cast by `versus`, whose
+    /// active form can lower it (Force Mastery).
+    bool rollSavingThrowVersus(int savingThrow, int difficultyClass, SavingThrowType savingThrowType, const Creature *versus) const;
+    bool rollFortitudeSave(
+        int difficultyClass,
+        SavingThrowType savingThrowType = SavingThrowType::All) const;
+    int getPhysicalDamageBonus(const Item *weapon, bool offHand) const;
+    int getMassiveCriticalDamage(const Item *weapon, bool criticalHit) const;
+    int getDamageResistanceFeatBonus() const;
+    void addPhysicalDamageModifiers(
+        DamagePacket &damage,
+        const Creature *target,
+        const Item *weapon,
+>>>>>>> coop/harness
         bool offHand,
         std::optional<AttackBonus> handType = std::nullopt) const;
     /**
@@ -1947,6 +2465,7 @@ public:
     float maxCleaveRange(std::optional<std::reference_wrapper<const Creature>> target) const;
     std::string getWeaponModelName(int slot) const;
     void setAttemptedAttackTarget(uint32_t target);
+<<<<<<< HEAD
     void beginCombatAttack(Object &target, FeatType feat);
     /** Attack records are stored in action-owned buffers, not in the creature. */
     void setCurrentCombatAction(const std::shared_ptr<Action> &action) { _currentCombatAction = action; }
@@ -1955,6 +2474,18 @@ public:
     int currentCombatAttackType() const;
     /** The result of the round's current attack. */
     AttackResultType currentCombatAttackResult() const;
+=======
+    /** A cast has begun at target: GetAttemptedSpellTarget / GetSpellTarget. */
+    void setAttemptedSpellTarget(const std::shared_ptr<Object> &target);
+    /** A cast reached its effect point; it counts as successful until resisted. */
+    void recordForcePowerUsed(SpellType spell);
+    void setLastForcePowerFailed() { _lastForcePowerSuccess = false; }
+    void setBlockingCreature(const std::shared_ptr<Object> &blocker) { _blockingCreature = blocker; }
+    void setFoundEnemyCreature(const std::shared_ptr<Object> &enemy) { _foundEnemyCreature = enemy; }
+    /** CancelCombat: end combat now and forget this creature's combat record. */
+    void cancelCombat();
+    void beginCombatAttack(std::shared_ptr<Object> target, FeatType feat);
+>>>>>>> coop/harness
     void finishCombatRound();
     /**
      * Leaves combat: actions, round and targets end; \p runEndRound tells whether the
@@ -2010,6 +2541,11 @@ public:
     }
     void clearBlockedAttackSight() { _blockedAttackSight.reset(); }
     void setLastAttackResult(AttackResultType result) { _lastAttackResult = result; }
+    /** The weapon of the creature's latest attack (GetLastWeaponUsed); invalid when unarmed. */
+    /** The combat feat mode in effect (power attack, flurry and so on), Invalid when none. */
+    FeatType activeCombatFeat() const { return _combatState.combatFeat; }
+    uint32_t lastWeaponUsed() const { return _lastWeaponUsed; }
+    void setLastWeaponUsed(uint32_t item) { _lastWeaponUsed = item; }
     void adjustModifiedAttacks(int amount);
     bool applyAssuredHit();
     void removeAssuredHit() { _assuredHit = false; }
@@ -2100,9 +2636,43 @@ public:
     void runSpawnScript();
     void runBlockedScript(uint32_t blockingDoorId);
     void runEndRoundScript();
+<<<<<<< HEAD
     /** In TSL restarts the three seconds to the next end-of-round decision. */
     void refreshCombatDecisionTimer();
+=======
+    void updateCombatHandover(float dt);
+    void updateIdleEngage(float dt);
+    void updateIdleFollow(float dt);
+    bool seesLiveEnemy() const;
+    void runDialogueScript(uint32_t speakerId, int32_t listenNumber);
+>>>>>>> coop/harness
     void runAttackedScript(uint32_t attackerId);
+
+    /**
+     * Another object changed this creature's inventory. The OnDisturbed
+     * script runs on the creature's next simulation update, with the
+     * disturber, the disturb type and the item as its event values.
+     */
+    void signalInventoryDisturbed(InventoryDisturbType type, uint32_t disturberId, uint32_t itemId);
+
+    /**
+     * A conversation ended normally. The OnEndDialogue script runs on the
+     * creature's next simulation update.
+     */
+    void signalEndDialogue();
+
+    /**
+     * A rest completed: the creature recovers its hit points and force
+     * points and its OnRested script runs.
+     */
+    void finishRest();
+    const std::string &getOnRested() const { return _onRested; }
+
+    /** Queued object events (disturbed, end of dialogue) not yet run. */
+    size_t pendingScriptEventCount() const { return _pendingScriptEvents.size(); }
+
+    const std::string &getOnDisturbed() const { return _onDisturbed; }
+    const std::string &getOnEndDialogue() const { return _onEndDialogue; }
 
     bool spawnScriptFired() const { return _spawnScriptFired; }
 
@@ -2111,17 +2681,27 @@ public:
     void setOnDeath(std::string onDeath) { _onDeath = onDeath; }
     void setOnNotice(std::string onNotice) { _onNotice = onNotice; }
     void setOnEndRound(std::string onEndRound) { _onEndRound = onEndRound; }
+<<<<<<< HEAD
     std::string getOnSpellCastAt() const override { return _onSpellAt; }
+=======
+    const std::string &getOnEndRound() const { return _onEndRound; }
+>>>>>>> coop/harness
     void setOnSpellAt(std::string onSpellAt) { _onSpellAt = onSpellAt; }
+    const std::string &getOnSpellAt() const { return _onSpellAt; }
     void setOnAttacked(std::string onAttacked) { _onAttacked = onAttacked; }
     void setOnDamaged(std::string onDamaged) { _onDamaged = onDamaged; }
     void setOnDisturbed(std::string onDisturbed) { _onDisturbed = onDisturbed; }
     void setOnEndDialogue(std::string onEndDialogue) { _onEndDialogue = onEndDialogue; }
+<<<<<<< HEAD
     /** Runs the end-of-conversation script. */
     void runEndDialogScript();
+=======
+    void setOnRested(std::string onRested) { _onRested = std::move(onRested); }
+>>>>>>> coop/harness
     void setOnBlocked(std::string onBlocked) { _onBlocked = onBlocked; }
     const std::string &onDialogue() const { return _onDialogue; }
     void setOnDialogue(std::string onDialogue) { _onDialogue = onDialogue; }
+    const std::string &getOnDialogue() const { return _onDialogue; }
 
     // END Scripts
 
@@ -2154,6 +2734,24 @@ public:
     /** In TSL a running Fury adds a point of damage, up to six. */
     void incrementFuryDamageBonus();
 
+    /**
+     * heads.2da row shown now: the DuplicateHeadAppearance override, else
+     * the appearance's normalhead, else -1.
+     */
+    int headRow() const;
+
+    /** DuplicateHeadAppearance: show this heads.2da row. Rebuilds the model. */
+    void setHeadOverride(int headRow);
+
+    /**
+     * Co-op: the body model letter (a = 0) and texture variation a stand-in
+     * shows, as the host built them; -1 for both returns to the body armour's.
+     * Presentation only. Rebuilds the model.
+     */
+    void setReplicaBodyLook(int bodyVariation, int textureVariation);
+    int replicaBodyVariation() const { return _replicaBodyVariation; }
+    int replicaTextureVariation() const { return _replicaTextureVariation; }
+
 protected:
     bool canExecuteActions() const override;
     /** A party member at zero vitality takes up its actions too, which mostly fail. */
@@ -2165,6 +2763,7 @@ protected:
 private:
     friend class ModuleSnapshotBuilder;
     friend class TestGameModule;
+<<<<<<< HEAD
 
     /** The bone a head turns by when the appearance names none. */
     static constexpr char kDefaultHeadBone[] = "hturn_g";
@@ -2321,6 +2920,11 @@ private:
         int smallOffhandBonus {0};
     };
 
+=======
+    std::optional<int> _headOverride; /**< DuplicateHeadAppearance; runtime only */
+    int _replicaBodyVariation {-1};    /**< co-op stand-in look; runtime only */
+    int _replicaTextureVariation {-1}; /**< co-op stand-in look; runtime only */
+>>>>>>> coop/harness
     // Serializable
     RacialType _race {RacialType::Unknown};
     Subrace _subrace {Subrace::None};
@@ -2335,8 +2939,14 @@ private:
     bool _bodyRefusedOnLoad {false};
     int32_t _assignedPuppet {-1};
     bool _puppet {false};
+    bool _cameo {false};
     Faction _faction {Faction::Invalid};
+<<<<<<< HEAD
     uint32_t _factionJoinOrder {0};
+=======
+    std::optional<Faction> _factionBeforeModifier;
+    int _furyDamageBonus {0};
+>>>>>>> coop/harness
     bool _disarmable {false};
     bool _noPermDeath {false};
     std::optional<std::string> _livingName;
@@ -2348,6 +2958,7 @@ private:
     bool _partyInteract {false};
     int _walkRate {0};
     uint8_t _naturalAC {0};
+<<<<<<< HEAD
     ArmorClassCache _armorClassCache;
     ArmorClassCursor _armorClassCursor;
     int _forcePoints {0};
@@ -2380,6 +2991,28 @@ private:
      * the good/evil value. A record without one takes its good/evil value.
      */
     int _baseCNPCAlignment {0};
+=======
+    int16_t _forcePoints {0};
+    int16_t _currentForce {0};
+    int _temporaryForce {0};
+    int _temporaryHitPoints {0};
+    int16_t _maxForcePoints {0};
+    // The last cast's spell and the force point cost recorded when it began
+    // (not saved: after a load the cost is worked out again).
+    std::optional<std::pair<SpellType, int>> _recordedSpellCost;
+    // GetDamageDealtByType: amounts per DAMAGE_TYPE_* bit of the last damage
+    // event (one damager, one tick).
+    std::array<int, 15> _lastDamageByType {};
+    uint64_t _lastDamageEventTick {0};
+    uint32_t _lastDamageEventDamager {0};
+    bool _lastDamageEventOpen {false};
+    RuntimeObjectRef<Object> _lastKiller;
+    int16_t _refBonus {0};
+    int16_t _willBonus {0};
+    int16_t _fortBonus {0};
+    uint8_t _goodEvil {0};
+    int32_t _activeForm {0};
+>>>>>>> coop/harness
     float _challengeRating {0};
     uint32_t _encounterId {script::kObjectInvalid};
     bool _leftEncounter {false};
@@ -2400,15 +3033,43 @@ private:
     std::string _onDisturbed;
     std::string _onEndRound;
     std::string _onEndDialogue;
+    std::string _onRested;
     std::string _onDialogue;
     std::string _onSpawn;
     std::string _onDeath;
     std::string _onBlocked;
 
+<<<<<<< HEAD
     /**
      * CreatnScrptFird: whether this creature has run its creation script.
      * It persists across area attachments and saves.
      */
+=======
+    struct PendingScriptEvent {
+        enum class Kind {
+            Disturbed,
+            EndDialogue
+        };
+        Kind kind {Kind::Disturbed};
+        InventoryDisturbType disturbType {InventoryDisturbType::Added};
+        uint32_t disturberId {0};
+        uint32_t itemId {0};
+    };
+
+    // Object events raised outside the creature's own update (inventory
+    // changes, conversation ends) wait here so their scripts run in the
+    // simulation tick, in the order they were raised.
+    std::deque<PendingScriptEvent> _pendingScriptEvents;
+
+    void runPendingScriptEvents();
+    void runDisturbedScript(InventoryDisturbType type, uint32_t disturberId, uint32_t itemId);
+    void runEndDialogueScript();
+    void runRestedScript();
+
+    // Retail CreatnScrptFird. The creation script belongs to the creature, not
+    // to any one area attachment: it fires at most once per creature and the
+    // flag travels with the creature through saves.
+>>>>>>> coop/harness
     bool _spawnScriptFired {false};
 
     // The door the last blocked event was raised for, as an object id, so a
@@ -2446,6 +3107,7 @@ private:
     // Current path that the creature is following, its velocity and position at
     // the previous frame.
     std::optional<Path> _path;
+<<<<<<< HEAD
     bool _navigationFailed {false};
     /** The path under way walks all the way onto its destination. */
     bool _walksOntoPoint {false};
@@ -2481,6 +3143,55 @@ private:
     float _driveMaxSpeed {0.0f};
     bool _running {false};
     float _personalSpace {0.6f};
+=======
+    // Destination the current path was planned for. A path planned for an
+    // earlier destination is stale and must be replanned.
+    glm::vec3 _pathDestination {0.0f};
+    // Door-barrier revision the path was planned against.
+    uint32_t _pathBarrierRevision {0};
+    // Consecutive failed path requests toward the same destination.
+    static constexpr int kMaxPathRequestFailures = 30;
+    int _pathRequestFailures {0};
+    glm::vec3 _pathRequestDestination {0.0f};
+    glm::vec3 _pathVelocity {0.0f};
+    glm::vec3 _previousPosition {0.0f};
+    // When steering makes no progress, the creature side-steps along the
+    // walkmesh (_stuckForce) for a moment and then replans. The side is
+    // chosen from the walkmesh and nearby creatures, never at random.
+    glm::vec3 _stuckForce {0.0f};
+    float _sideStepTime {0.0f};
+    int _sideStepCount {0};
+    bool _replanPending {false};
+    bool _steeringStarted {false};
+    // K2 give-up rule. A bump is a steering tick that made no progress
+    // because something blocked the step. The walk gives up on the sixth
+    // bump, or on bumping the same creature again when it has not moved.
+    // The count restarts when the destination moves 0.1 m or more.
+    static constexpr int kMaxBumps = 5;
+    int _bumpCount {0};
+    uint32_t _lastBumpCreature {script::kObjectInvalid};
+    glm::vec3 _lastBumpCreaturePosition {0.0f};
+    glm::vec3 _bumpDestination {0.0f};
+    bool _bumpGiveUp {false};
+    uint32_t _stepBlockCreature {script::kObjectInvalid};
+    bool _stepBlockStatic {false};
+    bool _passLeft {false};
+    // Give-up rule: the shortest remaining route this navigation has had,
+    // and how long it has gone without shortening it.
+    float _navBestDistance {FLT_MAX};
+    float _navNoProgressTime {0.0f};
+
+    // Ground one loop of the walk/run clip covers at normal playback
+    // (appearance.2da walkdist/rundist); playback is scaled to the actual speed.
+    float _walkSpeed {0.0f};
+    float _runSpeed {0.0f};
+    std::string _appearanceMoveRate;
+    mutable float _resolvedWalkSpeed {0.0f};
+    mutable float _resolvedRunSpeed {0.0f};
+    mutable int _resolvedForRate {-1};
+    mutable int _resolvedForAppearance {-1};
+    void resolveMovementSpeeds() const;
+>>>>>>> coop/harness
     float _creaturePersonalSpace {0.6f};
     /** The appearance's height, which the head falls back on; zero when blank. */
     float _height {0.0f};
@@ -2544,17 +3255,34 @@ private:
     RuntimeObjectRef<Object> _lastHostileTarget;
     int _lastAttackAction {-1};
     FeatType _lastCombatFeat {FeatType::Invalid};
+<<<<<<< HEAD
     /** The guard stance feat the creature holds; Invalid when it holds none. */
     FeatType _guardStanceFeat {FeatType::Invalid};
     int _lastForcePowerUsed {-1};
+=======
+    int _lastForcePower {-1};
+    bool _lastForcePowerSuccess {false};
+    int _lastDamageTotal {0};
+    RuntimeObjectRef<Object> _blockingCreature;
+    RuntimeObjectRef<Object> _foundEnemyCreature;
+    uint32_t _lastWeaponUsed {script::kObjectInvalid};
+>>>>>>> coop/harness
     AttackResultType _lastAttackResult {AttackResultType::Invalid};
     int _modifiedAttacks {0};
     bool _assuredHit {false};
     bool _assuredDeflection {false};
     bool _assuredReturn {false};
     bool _immortal {false};
+    bool _coopPartyCharacter {false};
     std::shared_ptr<resource::SoundSet> _soundSet;
+<<<<<<< HEAD
     uint32_t _spawnedBodyBag {script::kObjectInvalid};
+=======
+    BodyBag _bodyBag;
+    // Body decay (eval/spec/p1_game.md "Body decay and body bags").
+    std::optional<float> _decayTimer;
+    bool _decayed {false};
+>>>>>>> coop/harness
     Perception _perception;
     PerceptionRolls _perceptionRolls;
     float _perceptionPassTime {0.0f};
@@ -2638,17 +3366,48 @@ private:
     std::shared_ptr<audio::AudioSource> _audioSourceFootstep;
     bool _lightsaberIdlePowerDownPending {false};
     Timer _lightsaberIdlePowerDownTimer;
+<<<<<<< HEAD
     PoweredHands _poweredHands;
     /**
      * In KotOR a script can hold the hand items as it set them: nothing else
      * powers them on or off until a script lets go.
      */
     bool _handPowerHeld {false};
+=======
+    std::optional<bool> _lightsaberPowerOverride;
+
+    uint32_t _encounterId {script::kObjectInvalid};
+    bool _encounterNotified {false};
+    bool _combatHandoverPending {false};
+    bool _cancelCombatPending {false};
+    std::vector<std::weak_ptr<Action>> _cancelledActions;
+    bool _autoCombat {false};
+    // Smarter companions: the brain moved this creature last round (C13).
+    bool _brainRepositioned {false};
+    float _autoCombatIdle {0.0f};
+    // Cancel Combat's hold, see isCombatHeld.
+    bool _combatHeld {false};
+    // Co-op: how long a client's character has stood with nothing queued.
+    float _engageIdle {0.0f};
+    bool _followingLeader {false}; /**< arrived on a FollowLeader and nothing else ordered since */
+    float _followCheck {0.0f};
+    // Stealth Mode and the stealth field visual it wears while on.
+    bool _stealthMode {false};
+    std::optional<bool> _replicaLevelUp; // co-op client: the host's level-up state, when it sent one
+    std::shared_ptr<VisualEffectPresenter::Request> _stealthVisual;
+    uint32_t _stealthVisualGeneration {0};
+    void updateStealth();
+
+    bool _destroyable {true};
+    bool _raiseable {true};
+    bool _selectableWhenDead {false};
+>>>>>>> coop/harness
 
     // Animation
 
     bool _animDirty {true};
     bool _animFireForget {false};
+<<<<<<< HEAD
     bool _injuredPause {false};                /**< given the injured pause at a round pause end */
     bool _injuredIdle {false};                 /**< the idle pause turned into the injured pause */
     bool _damageFlinchHeld {false};            /**< flinched since another animation was chosen */
@@ -2671,8 +3430,33 @@ private:
      */
     int _fidgetTime {0};
     int _fidgetDelay {0};
+=======
+    bool _talkLayerOn {false};
+    std::shared_ptr<graphics::LipAnimation> _talkLayerLip;
+>>>>>>> coop/harness
     std::shared_ptr<graphics::LipAnimation> _lipAnimation;
     std::optional<DeathPose> _deathPose;
+
+    struct KnockdownState {
+        KnockdownPhase phase {KnockdownPhase::None};
+        float phaseTime {0.0f};
+        std::string fallAnim;
+        std::string downAnim; /**< empty: hold the fall's last frame */
+        std::string getUpAnim;
+        float fallLength {0.0f};
+        float getUpLength {0.0f};
+        bool clipStarted {false}; /**< this phase's clip is on the model */
+    } _knockdown;
+
+    struct KnockbackState {
+        glm::vec2 direction {0.0f};
+        float remaining {0.0f};
+        bool ignoreObstacles {false};
+    } _knockback;
+
+    bool isKnockdownHeld() const;
+    void updateKnockdown(float dt);
+    void setKnockdownPhase(KnockdownPhase phase);
 
     // END Animation
 
@@ -2719,6 +3503,7 @@ private:
     void updateLightsaberSoundPositions();
 
     void runDeathScript();
+    void awardKillExperience();
     void runDamagedScript();
 
     ModelType parseModelType(const std::string &s) const;
@@ -2849,6 +3634,9 @@ private:
     std::string getBodyModelName() const;
     std::string getBodyTextureName() const;
     std::string getHeadModelName() const;
+
+    bool _sceneHideWeapons {false};
+    bool _sceneHideHeadItem {false};
     std::string getMaskModelName() const;
 
     // END Appearance
@@ -3010,6 +3798,7 @@ private:
         const std::optional<std::reference_wrapper<const Item>> &source) const;
     std::deque<EffectInstance> rebuildEquippedItemEffects(
         const std::map<int, std::shared_ptr<Item>> &equipment) const;
+<<<<<<< HEAD
     void refreshVitalityConstitution();
     void followMaximumHitPoints(int previousMaximum);
     /**
@@ -3017,6 +3806,10 @@ private:
      * at -10 or less for a player character, else at 0 or less.
      */
     bool hitPointsAtDeathThreshold() const;
+=======
+    int derivePermanentMaxHitPoints() const;
+    int deriveMaxForcePoints() const;
+>>>>>>> coop/harness
     void restoreSerializedVitality();
     void applyHitPointDamage(int amount, const std::shared_ptr<Object> &damager,
                              std::optional<DamageReaction> reaction = std::nullopt);
@@ -3024,6 +3817,11 @@ private:
     void updateDeathFromCurrentHitPoints();
     // END Blueprint
 };
+
+/** Whether the object is an ambient cameo creature (see Creature::isCameo). */
+inline bool isCameoObject(const Object &object) {
+    return object.type() == ObjectType::Creature && static_cast<const Creature &>(object).isCameo();
+}
 
 } // namespace game
 

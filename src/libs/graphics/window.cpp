@@ -33,10 +33,14 @@ void Window::init() {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    // A 24-bit window depth buffer (SDL asks for 16), so ReShade-friendly
+    // mode can hand the scene depth over at full precision.
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     int flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-    if (_options.fullscreen) {
-        flags |= SDL_WINDOW_FULLSCREEN;
-    }
+    // Fullscreen is entered after creation, once the mode is chosen: SDL's
+    // default fullscreen mode is the desktop's (borderless), which suits
+    // fullscreen windowed; exclusive fullscreen needs a display mode first.
+    bool fullscreen = !_options.headless && (_options.fullscreen || _options.borderless);
     if (_options.headless) {
         flags |= SDL_WINDOW_HIDDEN;
     }
@@ -47,6 +51,15 @@ void Window::init() {
         flags);
     if (!_window) {
         throw std::runtime_error("SDL_CreateWindow failed: " + std::string(SDL_GetError()));
+    }
+    if (fullscreen) {
+        SDL_DisplayMode mode;
+        bool exclusive = !_options.borderless &&
+                         SDL_GetClosestFullscreenDisplayMode(SDL_GetDisplayForWindow(_window),
+                                                             _options.width, _options.height, 0.0f, false, &mode);
+        SDL_SetWindowFullscreenMode(_window, exclusive ? &mode : nullptr);
+        SDL_SetWindowFullscreen(_window, true);
+        SDL_SyncWindow(_window);
     }
     _windowID = SDL_GetWindowID(_window);
     _context = SDL_GL_CreateContext(_window);

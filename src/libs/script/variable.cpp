@@ -232,6 +232,8 @@ const char *argKindToString(ArgKind kind) {
         return "ObjectsInArea";
     case ArgKind::ObjectsInShape:
         return "ObjectsInShape";
+    case ArgKind::FactionMembers:
+        return "FactionMembers";
     case ArgKind::ScriptParam1:
         return "ScriptParam1";
     case ArgKind::ScriptParam2:
@@ -244,6 +246,28 @@ const char *argKindToString(ArgKind kind) {
         return "ScriptParam5";
     case ArgKind::ScriptStringParam:
         return "ScriptStringParam";
+    case ArgKind::SpellTargetObject:
+        return "SpellTargetObject";
+    case ArgKind::LastSpellCaster:
+        return "LastSpellCaster";
+    case ArgKind::LastSpell:
+        return "LastSpell";
+    case ArgKind::LastSpellHarmful:
+        return "LastSpellHarmful";
+    case ArgKind::SpellForcePointCost:
+        return "SpellForcePointCost";
+    case ArgKind::LastDisarmed:
+        return "LastDisarmed";
+    case ArgKind::SpellMetaMagic:
+        return "SpellMetaMagic";
+    case ArgKind::SpellCasterLevel:
+        return "SpellCasterLevel";
+    case ArgKind::ItemActivated:
+        return "ItemActivated";
+    case ArgKind::ItemActivator:
+        return "ItemActivator";
+    case ArgKind::SpellCastItem:
+        return "SpellCastItem";
     }
 
     throw std::logic_error("Unsupported arg kind: " +
@@ -354,6 +378,39 @@ Argument Argument::fromString(std::string str) {
     if (kind == "ScriptStringParam") {
         return {ArgKind::ScriptStringParam, Variable::ofString(value)};
     }
+    if (kind == "SpellTargetObject") {
+        return {ArgKind::SpellTargetObject, Variable::ofObject(std::stoul(value))};
+    }
+    if (kind == "LastSpellCaster") {
+        return {ArgKind::LastSpellCaster, Variable::ofObject(std::stoul(value))};
+    }
+    if (kind == "LastSpell") {
+        return {ArgKind::LastSpell, Variable::ofInt(std::stoi(value))};
+    }
+    if (kind == "LastSpellHarmful") {
+        return {ArgKind::LastSpellHarmful, Variable::ofInt(std::stoi(value))};
+    }
+    if (kind == "SpellForcePointCost") {
+        return {ArgKind::SpellForcePointCost, Variable::ofInt(std::stoi(value))};
+    }
+    if (kind == "LastDisarmed") {
+        return {ArgKind::LastDisarmed, Variable::ofObject(std::stoul(value))};
+    }
+    if (kind == "SpellMetaMagic") {
+        return {ArgKind::SpellMetaMagic, Variable::ofInt(std::stoi(value))};
+    }
+    if (kind == "SpellCasterLevel") {
+        return {ArgKind::SpellCasterLevel, Variable::ofInt(std::stoi(value))};
+    }
+    if (kind == "ItemActivated") {
+        return {ArgKind::ItemActivated, Variable::ofObject(std::stoul(value))};
+    }
+    if (kind == "SpellCastItem") {
+        return {ArgKind::SpellCastItem, Variable::ofObject(std::stoul(value))};
+    }
+    if (kind == "ItemActivator") {
+        return {ArgKind::ItemActivator, Variable::ofObject(std::stoul(value))};
+    }
 
     throw std::logic_error("Unsupported arg kind: " + kind);
 }
@@ -369,8 +426,18 @@ void Argument::verify() {
     case ArgKind::LastPerceived:
     case ArgKind::LastUsedBy:
     case ArgKind::LastAttacker:
+<<<<<<< HEAD
     case ArgKind::LastDisarmed:
     case ArgKind::LastDamager: {
+=======
+    case ArgKind::LastDamager:
+    case ArgKind::SpellTargetObject:
+    case ArgKind::LastSpellCaster:
+    case ArgKind::LastDisarmed:
+    case ArgKind::ItemActivated:
+    case ArgKind::SpellCastItem:
+    case ArgKind::ItemActivator: {
+>>>>>>> coop/harness
         if (var.type != VariableType::Object || var.objectId == kObjectSelf) {
             throw std::invalid_argument(toString() + ": expected an object != self");
         }
@@ -383,6 +450,11 @@ void Argument::verify() {
     case ArgKind::LastPerceptionSeen:
     case ArgKind::LastPerceptionVanished:
     case ArgKind::SpellId:
+    case ArgKind::LastSpell:
+    case ArgKind::LastSpellHarmful:
+    case ArgKind::SpellForcePointCost:
+    case ArgKind::SpellMetaMagic:
+    case ArgKind::SpellCasterLevel:
     case ArgKind::InventoryDisturbType: {
         if (var.type != VariableType::Int) {
             throw std::invalid_argument(toString() + ": expected an integer");
@@ -415,7 +487,8 @@ void Argument::verify() {
     }
 
     case ArgKind::ObjectsInArea:
-    case ArgKind::ObjectsInShape: {
+    case ArgKind::ObjectsInShape:
+    case ArgKind::FactionMembers: {
         if (var.type != VariableType::Custom) {
             throw std::invalid_argument(toString() + ": expected a custom object");
         }

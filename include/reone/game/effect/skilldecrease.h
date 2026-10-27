@@ -36,7 +36,19 @@ public:
         setSaveFacingInteger(2, static_cast<int>(RacialType::All));
     }
 
+<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &instance) override;
+=======
+    void applyTo(Object &object) override {
+    }
+
+    SkillType skill() const { return _skill; }
+    int value() const { return _value; }
+
+private:
+    SkillType _skill;
+    int _value;
+>>>>>>> coop/harness
 };
 
 } // namespace game

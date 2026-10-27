@@ -83,6 +83,26 @@ TEST(VirtualMachine, should_run_script_program__boolean_logic) {
     EXPECT_EQ(1, machine.getStackVariable(5).intValue);
 }
 
+TEST(VirtualMachine, should_run_script_program__complement) {
+    // given
+    auto program = std::make_shared<ScriptProgram>("some_program");
+    program->add(Instruction::newCONSTI(0));          // 0
+    program->add(Instruction(InstructionType::COMPI)); // -1
+    program->add(Instruction::newCONSTI(5));          // -1, 5
+    program->add(Instruction(InstructionType::COMPI)); // -1, -6
+    auto context = std::make_unique<ExecutionContext>();
+    auto machine = VirtualMachine(program, std::move(context));
+
+    // when
+    auto result = machine.run();
+
+    // then
+    EXPECT_EQ(-6, result);
+    EXPECT_EQ(2, machine.getStackSize());
+    EXPECT_EQ(-1, machine.getStackVariable(0).intValue);
+    EXPECT_EQ(-6, machine.getStackVariable(1).intValue);
+}
+
 TEST(VirtualMachine, should_run_script_program__math) {
     // given
     auto program = std::make_shared<ScriptProgram>("some_program");
@@ -502,4 +522,62 @@ TEST(VirtualMachine, should_run_script_program__structs) {
 
     // then
     EXPECT_EQ(1, result);
+}
+
+namespace {
+
+// A straight-line program of `count` instructions ending in CONSTI 7: pairs
+// of CONSTI/MOVSP leave the stack as it was, so a run that completes
+// returns 7.
+std::shared_ptr<ScriptProgram> makeStraightLine(int count) {
+    auto program = std::make_shared<ScriptProgram>("straight_line");
+    if (count % 2 == 0) {
+        program->add(Instruction::newCONSTI(1));
+        --count;
+    }
+    for (int i = 0; i < (count - 1) / 2; ++i) {
+        program->add(Instruction::newCONSTI(1));
+        program->add(Instruction::newMOVSP(-4));
+    }
+    program->add(Instruction::newCONSTI(7));
+    return program;
+}
+
+} // namespace
+
+TEST(VirtualMachine, should_complete_run_of_exactly_instruction_budget) {
+    // given
+    auto machine = VirtualMachine(makeStraightLine(kMaxInstructionsPerRun), std::make_unique<ExecutionContext>());
+
+    // when
+    auto result = machine.run();
+
+    // then
+    EXPECT_EQ(7, result);
+}
+
+TEST(VirtualMachine, should_abort_run_over_instruction_budget) {
+    // given
+    auto machine = VirtualMachine(makeStraightLine(kMaxInstructionsPerRun + 1), std::make_unique<ExecutionContext>());
+
+    // when
+    auto result = machine.run();
+
+    // then: aborted before the final CONSTI 7
+    EXPECT_EQ(-1, result);
+}
+
+TEST(VirtualMachine, should_end_endless_loop_and_give_next_run_fresh_budget) {
+    // given: CONSTI 3, then a jump to itself
+    auto loop = std::make_shared<ScriptProgram>("endless");
+    loop->add(Instruction::newCONSTI(3));
+    loop->add(Instruction::newJMP(0));
+
+    // when
+    auto looped = VirtualMachine(loop, std::make_unique<ExecutionContext>()).run();
+    auto next = VirtualMachine(makeStraightLine(kMaxInstructionsPerRun), std::make_unique<ExecutionContext>()).run();
+
+    // then
+    EXPECT_EQ(-1, looped);
+    EXPECT_EQ(7, next);
 }

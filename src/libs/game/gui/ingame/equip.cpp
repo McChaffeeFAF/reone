@@ -97,6 +97,20 @@ static void tintK2PanelFill(const std::shared_ptr<ListBox> &listBox, const glm::
 
 void Equipment::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
+    if (isTSL()) {
+        // On a wide screen the slots stay on their configuration art: the
+        // cluster moves as one picture (p3_menus.md).
+        for (auto tag : {"LBL_BACK1", "LBL_INV_HEAD", "LBL_INV_IMPLANT", "LBL_INV_HANDS", "LBL_INV_ARM_L",
+                         "LBL_INV_BODY", "LBL_INV_ARM_R", "LBL_INV_BELT", "LBL_INV_WEAP_L", "LBL_INV_WEAP_R",
+                         "LBL_INV_WEAP_L2", "LBL_INV_WEAP_R2", "BTN_INV_HEAD", "BTN_INV_IMPLANT", "BTN_INV_HANDS",
+                         "BTN_INV_ARM_L", "BTN_INV_BODY", "BTN_INV_ARM_R", "BTN_INV_BELT", "BTN_INV_WEAP_L",
+                         "BTN_INV_WEAP_R", "BTN_INV_WEAP_L2", "BTN_INV_WEAP_R2", "LBL_DEF_BACK", "LBL_DEF",
+                         "LBL_DEF_TEXT", "LBL_ATKL", "LBL_ATKR", "LBL_TOHITL", "LBL_TOHITR", "LBL_TOHIT",
+                         "LBL_DAMAGE", "LBL_ATTACKMOD", "LBL_DAMTEXT"}) {
+            _gui->setControlGroup(tag, "slots");
+        }
+        _gui->refreshLayout();
+    }
     bindControls();
 
     if (_controls.LBL_BAR1)
@@ -134,6 +148,7 @@ void Equipment::onGUILoaded() {
             enableK2ButtonBodyFill(button);
         }
     }
+<<<<<<< HEAD
     if (_controls.BTN_NEXTNPC)
         _controls.BTN_NEXTNPC->setOnClick([this]() {
             if (_backing) {
@@ -148,6 +163,18 @@ void Equipment::onGUILoaded() {
             }
             update();
         });
+=======
+    // _controls.btnCharLeft->setVisible(false);
+    // _controls.btnCharRight->setVisible(false);
+    if (!isTSL()) {
+        addK1SecondSetSlots();
+    } else if (_controls.BTN_SWAPWEAPONS) {
+        // K2's "Swap Weapons" on equip_p was styled but never wired.
+        _controls.BTN_SWAPWEAPONS->setOnClick([this]() {
+            swapWeaponSetsFromScreen();
+        });
+    }
+>>>>>>> coop/harness
     _controls.LB_DESC->setVisible(false);
     _controls.LB_DESC->setProtoMatchContent(true);
     _controls.LBL_CANTEQUIP->setVisible(false);
@@ -184,8 +211,12 @@ void Equipment::onGUILoaded() {
     for (auto &slotButton : _btnInv) {
         auto slot = slotButton.first;
         slotButton.second->setOnClick([this, slot]() {
+<<<<<<< HEAD
             _view = _backing ? _backing->readEquipment(getInventorySlot(slot)) : EquipmentView {};
             // A slot that will not open says why in a message box.
+=======
+            _view = _backing ? _backing->readEquipment(inventorySlotFor(slot)) : EquipmentView {};
+>>>>>>> coop/harness
             if (!_view.slotAvailable) {
                 if (_view.slotRefusalStrRef != 0 && _onMessage) {
                     _onMessage(_strings.getText(_view.slotRefusalStrRef));
@@ -204,8 +235,22 @@ void Equipment::onGUILoaded() {
 
             activateSlot(slot);
 
+<<<<<<< HEAD
             const auto &strRefs = kSlotStrRefs.at(slot);
             _controls.LBL_SLOTNAME->setTextMessage(interfaceText(_view.droid ? strRefs.droid : strRefs.normal));
+=======
+            std::string slotDesc;
+
+            auto maybeStrRef = g_slotStrRefs.find(slot);
+            if (maybeStrRef != g_slotStrRefs.end()) {
+                slotDesc = _strings.getText(maybeStrRef->second);
+            }
+
+            if (slot == Slot::WeapL2 || slot == Slot::WeapR2) {
+                slotDesc += " (2)";
+            }
+            _controls.LBL_SLOTNAME->setTextMessage(slotDesc);
+>>>>>>> coop/harness
         });
     }
 }
@@ -301,6 +346,72 @@ static int getInventorySlot(Equipment::Slot slot) {
     }
 }
 
+int Equipment::inventorySlotFor(Slot slot) const {
+    return getInventorySlot(slot);
+}
+
+void Equipment::addK1SecondSetSlots() {
+    // K1's screen authors only the first weapon set. The second set gets its
+    // own pair of slots, "Set 2" left and right, in the gap under the portrait,
+    // built like the first set's slots (same art, same selection frame) with the
+    // "2" on each so the pair reads as the second loadout. They edit
+    // inventory slots 18 and 19 and never change what is in hand.
+    auto sourceButton = _controls.BTN_INV_WEAP_L;
+    auto sourceLabel = _controls.LBL_INV_WEAP_L;
+    if (!sourceButton || !sourceLabel) {
+        return;
+    }
+    struct Spec {
+        Slot slot;
+        const char *tag;
+        Extent extent;
+    };
+    const Spec specs[] {
+        {Slot::WeapL2, "WEAP_L2", k1SecondSetExtent(Slot::WeapL2)},
+        {Slot::WeapR2, "WEAP_R2", k1SecondSetExtent(Slot::WeapR2)}};
+    for (const auto &spec : specs) {
+        auto label = std::static_pointer_cast<Label>(std::shared_ptr<Control>(_gui->newControl(ControlType::Label, std::string("LBL_INV_") + spec.tag)));
+        label->setBorder(sourceLabel->border());
+        label->setSelectable(false);
+        label->setSharpenBorderFillAlpha(true);
+        label->setAuthoredExtent(spec.extent);
+        label->setExtent(spec.extent);
+        _gui->addControlToFront(label, IGUI::ControlCoordinates::Authored);
+        _lblInv[spec.slot] = label;
+
+        auto button = std::static_pointer_cast<Button>(std::shared_ptr<Control>(_gui->newControl(ControlType::Button, std::string("BTN_INV_") + spec.tag)));
+        button->setBorder(sourceButton->border());
+        button->setHilight(sourceButton->hilight());
+        button->setAuthoredExtent(spec.extent);
+        button->setExtent(spec.extent);
+        _gui->addControlToFront(button, IGUI::ControlCoordinates::Authored);
+        _btnInv[spec.slot] = button;
+
+        // A "2" in the slot's corner, in the screen's own text style; added to
+        // the back of the child list, which draws last, so it lies over the slot art.
+        Extent markExtent {spec.extent.left + 9, spec.extent.top + 9, 16, 16};
+        auto mark = std::static_pointer_cast<Label>(std::shared_ptr<Control>(_gui->newControl(ControlType::Label, std::string("LBL_SET2_") + spec.tag)));
+        mark->setBorder(Control::Border());
+        if (_controls.BTN_EQUIP) {
+            mark->setText(_controls.BTN_EQUIP->text());
+        }
+        mark->setTextMessage("2");
+        mark->setSelectable(false);
+        mark->setAuthoredExtent(markExtent);
+        mark->setExtent(markExtent);
+        _gui->addControlToBack(mark, IGUI::ControlCoordinates::Authored);
+        _k1SecondSetMarks.push_back(std::move(mark));
+    }
+}
+
+void Equipment::swapWeaponSetsFromScreen() {
+    // The owner swaps (InGameMenu: the leader's sets); the screen then shows
+    // what is in hand now.
+    if (_onSwapWeapons && _onSwapWeapons()) {
+        updateEquipment();
+    }
+}
+
 void Equipment::confirmSelectedCandidate() {
     int selectedItemIdx = _controls.LB_ITEMS->selectedItemIndex();
     if (selectedItemIdx < 0 || selectedItemIdx >= _controls.LB_ITEMS->getItemCount())
@@ -319,7 +430,7 @@ void Equipment::confirmCandidateItem(const std::string &item) {
     auto clip = item == kNoneItemTag ? _presentation.sounds.getInventoryDrop() : _presentation.sounds.getInventorySelect();
     _audioSource = _presentation.mixer.play(std::move(clip), audio::AudioType::Sound);
     _awaitingRevision = _view.revision;
-    _backing->equip(_view.revision, _listedItems[index].handle, getInventorySlot(_selectedSlot));
+    _backing->equip(_view.revision, _listedItems[index].handle, inventorySlotFor(_selectedSlot));
     receiveEquipmentResult();
 }
 
@@ -445,6 +556,9 @@ void Equipment::selectSlot(Slot slot) {
     updateK2LoadoutOverlayVisibility(noneSelected);
 
     if (!isTSL()) {
+        for (auto &mark : _k1SecondSetMarks) {
+            mark->setVisible(noneSelected);
+        }
         _controls.LBL_PORT_BORD->setVisible(noneSelected);
         _controls.LBL_PORTRAIT->setVisible(noneSelected);
         _controls.LBL_TXTBAR->setVisible(noneSelected);
@@ -511,9 +625,13 @@ void Equipment::activateSlot(Slot slot) {
 }
 
 void Equipment::updateEquipment() {
+<<<<<<< HEAD
     _view = _backing ? _backing->readEquipmentOverview() : EquipmentView {};
+=======
+    _view = _backing ? _backing->readEquipment(_activeSlot == Slot::None ? -1 : inventorySlotFor(_activeSlot)) : EquipmentView {};
+>>>>>>> coop/harness
     for (auto &[slot, label] : _lblInv) {
-        auto equipped = _view.equipment.find(getInventorySlot(slot));
+        auto equipped = _view.equipment.find(inventorySlotFor(slot));
         label->setBorderFill(equipped == _view.equipment.end() ? getEmptySlotIcon(slot) : equipped->second);
     }
     _controls.LBL_ATKR->setTextMessage(_view.mainDamage);
@@ -577,7 +695,7 @@ std::shared_ptr<Texture> Equipment::getEmptySlotIcon(Slot slot) const {
 void Equipment::updateItems() {
     _controls.LB_ITEMS->clearItems();
     clearCandidateDescription();
-    _view = _backing ? _backing->readEquipment(_activeSlot == Slot::None ? -1 : getInventorySlot(_activeSlot)) : EquipmentView {};
+    _view = _backing ? _backing->readEquipment(_activeSlot == Slot::None ? -1 : inventorySlotFor(_activeSlot)) : EquipmentView {};
     _listedItems.clear();
     if (_activeSlot != Slot::None) {
         MenuItemView none;

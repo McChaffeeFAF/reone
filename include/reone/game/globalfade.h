@@ -22,7 +22,11 @@
 
 namespace reone::game {
 
-/** Transient, client presentation state. Independent of scripts and cameras. */
+/**
+ * Screen fade state. Scripts wait on fades, so the state advances in the
+ * fixed simulation tick (update is called once per tick). Rendering reads
+ * renderOpacity, which only interpolates between the last two ticks.
+ */
 class GlobalFade {
 public:
     enum class Direction { In, Out };
@@ -40,6 +44,8 @@ public:
     void update(float dt);
 
     void holdForDialog() { _hold = true; }
+    /** Drop a fade-in held for a dialog, fading in over 1 s (ResetDialogState). */
+    void releaseDialogHold() { consumeHold(); }
     void lockUntilScript() { _locked = true; }
     void setMovieOverride(bool active) { _movieOverride = active; }
 
@@ -48,18 +54,43 @@ public:
     void settleArrival(const ArrivalTicket &arrival);
     void invalidateModule();
 
-    DialogTicket admitDialog(bool replace = false);
+    /**
+     * Admit a dialog request. A pending request refuses later ones, except
+     * that a pending player order (click-to-talk still walking) yields to a
+     * scripted request: retail starts whichever conversation executes first
+     * and clears the participants' actions, so a cutscene a trigger, door or
+     * placeable starts is not lost to the player's earlier click.
+     */
+    DialogTicket admitDialog(bool replace = false, bool playerOrder = false);
     bool isCurrentDialog(const DialogTicket &dialog) const;
     void revealDialog(const DialogTicket &dialog);
     void finishDialog(const DialogTicket &dialog);
 
+    /**
+     * Co-op client: show the host's fade. The host's fade logic decides; the
+     * client only renders its opacity and colour.
+     */
+    void applyReplicated(float opacity, glm::vec3 color) {
+        _previousOpacity = opacity;
+        _opacity = opacity;
+        _color = color;
+        _active = false;
+    }
+
     /** New game/disk-load retirement, deliberately stronger than locked stop. */
     void resetSession();
 
+    /** Opacity at the last simulation tick (simulation state). */
     float opacity() const { return _opacity; }
+    /** Presentation only: opacity between the previous tick and the last one. */
+    float renderOpacity(float alpha) const;
     const glm::vec3 &color() const { return _color; }
     bool heldForDialog() const { return _hold; }
+<<<<<<< HEAD
     /** A requested fade is still moving toward its end. */
+=======
+    /** A requested fade is still moving toward its end (upstream #356). */
+>>>>>>> coop/harness
     bool fading() const { return _active && (_elapsed <= _wait || _elapsed - _wait < _length); }
     bool locked() const { return _locked; }
     bool dialogPending() const { return _hasDialog && !_dialog.expired(); }
@@ -72,11 +103,13 @@ private:
     float _wait {0.0f};
     float _length {0.0f};
     float _opacity {0.0f};
+    float _previousOpacity {0.0f};
     bool _active {false};
     bool _hold {false};
     bool _locked {false};
     bool _movieOverride {false};
     bool _hasDialog {false};
+    bool _dialogPlayerOrder {false};
     std::weak_ptr<const DialogIdentity> _dialog;
     ArrivalTicket _arrival;
     bool _arrivalConsumed {false};

@@ -33,6 +33,7 @@
 #include "reone/scene/node/grass.h"
 #include "reone/scene/node/grasscluster.h"
 #include "reone/scene/node/light.h"
+#include "reone/scene/objectlights.h"
 #include "reone/scene/node/mesh.h"
 #include "reone/scene/node/model.h"
 #include "reone/scene/node/particle.h"
@@ -41,6 +42,7 @@
 #include "reone/scene/node/walkmesh.h"
 #include "reone/scene/render/pipeline.h"
 #include "reone/system/logutil.h"
+#include "reone/system/renderdiag.h"
 
 using namespace reone::graphics;
 
@@ -74,7 +76,12 @@ void SceneGraph::clear() {
     _modelRoots.clear();
     _walkmeshRoots.clear();
     _triggerRoots.clear();
+<<<<<<< HEAD
     // A sound leaves the scene silent.
+=======
+    // A sound leaves the scene silent (#356): the mixer would otherwise keep
+    // playing a looping source no node owns any more.
+>>>>>>> coop/harness
     for (auto &root : _soundRoots) {
         root->stopSound();
     }
@@ -83,9 +90,23 @@ void SceneGraph::clear() {
     _roomWalkmeshes.clear();
     _roomTest.reset();
     _activeLights.clear();
+    _fadingModels.clear();
+}
+
+static void startLightPresence(SceneNode &node) {
+    if (node.type() == SceneNodeType::Light) {
+        static_cast<LightSceneNode &>(node).setPresence(0.0f);
+    }
+    for (auto &child : node.children()) {
+        startLightPresence(*child);
+    }
 }
 
 void SceneGraph::addRoot(std::shared_ptr<ModelSceneNode> node) {
+    // Lights of a model that joins a running scene fade in.
+    if (_updateRoots) {
+        startLightPresence(*node);
+    }
     _modelRoots.push_back(std::move(node));
 }
 
@@ -106,12 +127,29 @@ void SceneGraph::addRoot(std::shared_ptr<SoundSceneNode> node) {
 }
 
 void SceneGraph::removeRoot(ModelSceneNode &node) {
+    // A model with lit lights lingers (not drawn) until they fade out.
+    std::shared_ptr<ModelSceneNode> owner;
+    for (auto &root : _modelRoots) {
+        if (root.get() == &node) {
+            owner = root;
+            break;
+        }
+    }
+    bool fadeOut = false;
     for (auto it = _activeLights.begin(); it != _activeLights.end();) {
         if (&(*it)->model() == &node) {
-            it = _activeLights.erase(it);
+            if (owner && node.isEnabled() && (*it)->presence() > 0.0f && (*it)->strength() > 0.0f) {
+                fadeOut = true;
+                ++it;
+            } else {
+                it = _activeLights.erase(it);
+            }
         } else {
             ++it;
         }
+    }
+    if (fadeOut) {
+        _fadingModels.push_back(owner);
     }
     auto it = std::remove_if(
         _modelRoots.begin(),
@@ -157,10 +195,59 @@ static constexpr float kForceSightPulsePeriod = 2.048f;
 
 void SceneGraph::update(float dt) {
     _forceSightPhase = std::fmod(_forceSightPhase + dt, kForceSightPulsePeriod);
+<<<<<<< HEAD
     if (_updateRoots) {
         for (auto &root : _modelRoots) {
             root->update(dt);
+=======
+    updateModelRoots(dt);
+    updatePresentation(dt);
+}
+
+float SceneGraph::forceSightPulse() const {
+    return 0.75f + 0.25f * std::sin(glm::two_pi<float>() * _forceSightPhase / kForceSightPulsePeriod);
+}
+
+void SceneGraph::updateModelRoots(float dt) {
+    if (!_updateRoots) {
+        return;
+    }
+    for (auto &root : _modelRoots) {
+        root->update(dt);
+    }
+}
+
+// With tone mapping, retro lighting may reach twice the retail saturation;
+// the curve rolls the excess off instead of clipping it.
+static constexpr float kToneMappedLightClamp = 2.0f;
+
+void SceneGraph::updatePresentation(float dt) {
+    // Lights of removed models fade out, then go.
+    for (auto it = _fadingModels.begin(); it != _fadingModels.end();) {
+        bool lit = false;
+        for (auto &light : _activeLights) {
+            if (&light->model() == it->get()) {
+                light->setPresence(std::max(0.0f, light->presence() - dt / 0.08f));
+                lit = lit || light->presence() > 0.0f;
+            }
+>>>>>>> coop/harness
         }
+        if (lit) {
+            ++it;
+            continue;
+        }
+        for (auto lit2 = _activeLights.begin(); lit2 != _activeLights.end();) {
+            if (&(*lit2)->model() == it->get()) {
+                lit2 = _activeLights.erase(lit2);
+            } else {
+                ++lit2;
+            }
+        }
+        it = _fadingModels.erase(it);
+    }
+    _presentationTime = dt;
+    _trailFrameTime = dt;
+    if (_updateRoots) {
         for (auto &root : _grassRoots) {
             root->update(dt);
         }
@@ -174,11 +261,20 @@ void SceneGraph::update(float dt) {
     cullRoots();
     refresh();
     updateLighting();
+    updateObjectLighting(dt);
     updateShadowLight(dt);
     updateFlareLights();
     updateSounds();
     prepareOpaqueLeafs();
     prepareTransparentLeafs();
+    // Lightsaber trails follow the blades as drawn (presentation only).
+    for (auto *mesh : _glowMeshes) {
+        if (_graphicsOpt.saberFx) {
+            mesh->recordTrail(_trailFrameTime);
+        } else {
+            mesh->clearTrail();
+        }
+    }
 }
 
 // The glow pulses between half and full strength.
@@ -209,10 +305,18 @@ void SceneGraph::cullRoots() {
 
 void SceneGraph::updateLighting() {
     // Find closest lights and create a lookup
-    auto closestLights = computeClosestLights(kMaxLights, [](auto &light, float distance2) {
+    int inReach = 0;
+    auto closestLights = computeClosestLights(kMaxLights, [&inReach](auto &light, float distance2) {
         float radius = light.radius() + kLightRadiusBias;
-        return distance2 < radius * radius;
+        bool reach = distance2 < radius * radius;
+        inReach += reach ? 1 : 0;
+        return reach;
     });
+    if (inReach > kMaxLights) {
+        renderdiag::report("lights", "scene:" + _name,
+                           str(boost::format("Scene %s has %d lights in reach of the camera, over the budget of %d; the farthest are dropped") %
+                               _name % inReach % kMaxLights));
+    }
     std::set<LightSceneNode *> lookup;
     for (auto &light : closestLights) {
         lookup.insert(light);
@@ -241,6 +345,83 @@ void SceneGraph::updateLighting() {
         }
         light->setActive(true);
         _activeLights.push_back(light);
+    }
+}
+
+static void collectObjectLightSources(SceneNode &node,
+                                      std::vector<LightSceneNode *> &nodes,
+                                      std::vector<ObjectLightSource> &sources) {
+    if (!node.isEnabled()) {
+        return;
+    }
+    if (node.type() == SceneNodeType::Light) {
+        auto &lightNode = static_cast<LightSceneNode &>(node);
+        if (lightNode.modelNode().light() && lightNode.model().isEnabled()) {
+            ObjectLightSource source;
+            source.position = lightNode.origin();
+            source.color = lightNode.color();
+            source.multiplier = lightNode.multiplier() * lightNode.presence();
+            source.radius = lightNode.radius();
+            source.priority = lightNode.modelNode().light()->priority;
+            source.dynamicType = lightNode.modelNode().light()->dynamicType;
+            source.affectDynamic = lightNode.modelNode().light()->affectDynamic;
+            source.ambientOnly = lightNode.modelNode().light()->ambientOnly;
+            nodes.push_back(&lightNode);
+            sources.push_back(std::move(source));
+        }
+    }
+    for (auto &child : node.children()) {
+        collectObjectLightSources(*child, nodes, sources);
+    }
+}
+
+void SceneGraph::updateObjectLighting(float dt) {
+    // Every light of every enabled model is a candidate, culled or not: a
+    // light in a room behind the camera still lights a character in view.
+    std::vector<LightSceneNode *> lightNodes;
+    std::vector<ObjectLightSource> sources;
+    for (auto &root : _modelRoots) {
+        collectObjectLightSources(*root, lightNodes, sources);
+    }
+    for (auto &root : _fadingModels) {
+        collectObjectLightSources(*root, lightNodes, sources);
+    }
+    for (auto &root : _modelRoots) {
+        if (!root->isEnabled() || !root->usesObjectLighting()) {
+            continue;
+        }
+        glm::vec3 center = root->getWorldCenterOfAABB();
+        // K2 behaviour: the object keeps its own light set; lights flagged
+        // fading fade in and out of it (see updateObjectLightSlots).
+        std::vector<const void *> wanted;
+        bool requireReach = root->usage() != ModelUsage::GUI;
+        for (int index : selectObjectLights(sources, center, graphics::kMaxObjectLights, requireReach)) {
+            wanted.push_back(lightNodes[index]);
+        }
+        auto indexOf = [&lightNodes](const void *key) {
+            auto it = std::find(lightNodes.begin(), lightNodes.end(), key);
+            return it == lightNodes.end() ? -1 : static_cast<int>(it - lightNodes.begin());
+        };
+        auto &slots = root->objectLightSlots();
+        // A light that is gone from the scene leaves the set at once.
+        slots.erase(std::remove_if(slots.begin(), slots.end(), [&indexOf](const auto &slot) {
+            return indexOf(slot.key) < 0;
+        }), slots.end());
+        updateObjectLightSlots(slots, wanted, [&](const void *key) {
+            int index = indexOf(key);
+            return index >= 0 && lightNodes[index]->modelNode().light()->fading;
+        }, dt);
+        std::vector<MaterialLight> lights;
+        for (const auto &slot : slots) {
+            const auto &source = sources[indexOf(slot.key)];
+            MaterialLight light;
+            light.position = source.position;
+            light.color = slot.weight * source.multiplier * source.color;
+            light.radius = source.radius;
+            light.ambientOnly = source.ambientOnly;
+            lights.push_back(std::move(light));
+        }
+        root->setObjectLights(std::move(lights));
     }
 }
 
@@ -314,6 +495,7 @@ void SceneGraph::updateSounds() {
         distances.erase(distances.begin() + kMaxSoundCount, distances.end());
     }
 
+<<<<<<< HEAD
     // A sound is audible exactly when it is among the closest, so one that
     // stays audible keeps playing.
     for (auto &root : _soundRoots) {
@@ -321,13 +503,29 @@ void SceneGraph::updateSounds() {
             return pair.first == root.get();
         });
         root->setAudible(audible);
+=======
+    // Mark closest sounds as audible and the rest inaudible. Decide first and
+    // apply once: turning a sound inaudible stops it, so clearing every flag
+    // before setting the chosen ones would restart each sound every frame.
+    std::set<SoundSceneNode *> audible;
+    for (auto &pair : distances) {
+        audible.insert(pair.first);
+    }
+    for (auto &root : _soundRoots) {
+        root->setAudible(audible.count(root.get()) != 0);
+>>>>>>> coop/harness
     }
 }
 
 void SceneGraph::refresh() {
     _opaqueMeshes.clear();
     _transparentMeshes.clear();
+<<<<<<< HEAD
     _shellMeshes.clear();
+=======
+    _glowMeshes.clear();
+    _overlayMeshes.clear();
+>>>>>>> coop/harness
     _shadowMeshes.clear();
     _lights.clear();
     _emitters.clear();
@@ -364,8 +562,14 @@ void SceneGraph::refreshFromNode(SceneNode &node) {
             // Sort model nodes into transparent and opaque
             if (modelNode.isTransparent()) {
                 _transparentMeshes.push_back(&modelNode);
+                if (modelNode.isGlowMesh()) {
+                    _glowMeshes.push_back(&modelNode);
+                }
             } else {
                 _opaqueMeshes.push_back(&modelNode);
+            }
+            if (modelNode.hasOverlays()) {
+                _overlayMeshes.push_back(&modelNode);
             }
         }
         if (shouldRender && modelNode.model().hasBumpedOutShell()) {
@@ -429,8 +633,17 @@ bool SceneGraph::hasShadowLight() const {
     return _graphicsOpt.shadows && _shadowLight;
 }
 
+void sortByTransparencyHint(std::vector<MeshSceneNode *> &meshes) {
+    // A higher hint is composed over a lower one.
+    std::stable_sort(meshes.begin(), meshes.end(), [](auto a, auto b) {
+        return a->modelNode().mesh()->transparency < b->modelNode().mesh()->transparency;
+    });
+}
+
 void SceneGraph::prepareTransparentLeafs() {
     _transparentLeafs.clear();
+
+    sortByTransparencyHint(_transparentMeshes);
 
     auto camera = _activeCamera->camera();
 
@@ -444,13 +657,24 @@ void SceneGraph::prepareTransparentLeafs() {
     // that also stopped the simulation would move every later draw's noise and
     // make two builds disagree for a reason that is not what is being compared.
     if (_graphicsOpt.particles) {
-        for (auto &emitter : _emitters) {
+        // Emitters draw in ascending render order (the MDL emitter header's
+        // uint16), so a higher order is composed later.
+        std::vector<EmitterSceneNode *> emitters(_emitters.begin(), _emitters.end());
+        std::stable_sort(emitters.begin(), emitters.end(), [](auto a, auto b) {
+            return a->modelNode().emitter()->renderOrder < b->modelNode().emitter()->renderOrder;
+        });
+        for (auto &emitter : emitters) {
             for (auto &child : emitter->children()) {
                 if (child->type() != SceneNodeType::Particle) {
                     continue;
                 }
                 auto particle = static_cast<ParticleSceneNode *>(child);
-                if (!camera->isInFrustum(particle->origin())) {
+                // A particle is a quad about its position: one whose centre is
+                // out of view can still cover the screen's edge (the
+                // character screen's 3 m alignment streams and mist).
+                float extent = 0.5f * glm::max(particle->size().x, particle->size().y);
+                if (!camera->isInFrustum(AABB(particle->position() - glm::vec3(extent),
+                                              particle->position() + glm::vec3(extent)))) {
                     continue;
                 }
                 leafs.push_back(particle);
@@ -486,24 +710,93 @@ void SceneGraph::prepareTransparentLeafs() {
     }
 }
 
+<<<<<<< HEAD
 static const glm::vec3 kForceSightFogLuminance {0.30f, 0.59f, 0.11f};
 static constexpr float kForceSightFogGrey = 0.65f;
+=======
+void SceneGraph::captureReflectionProbe(const glm::vec3 &position, const glm::ivec2 &dim) {
+    if (!_activeCamera) {
+        return;
+    }
+    render(dim); // makes the pipeline for these options
+    if (!_renderPipeline) {
+        return;
+    }
+    if (!_probeCamera) {
+        _probeCamera = newCamera();
+        // 90 degrees both ways: rendered into the wide target stretched,
+        // and squeezed back square when the face is stored.
+        _probeCamera->setPerspectiveProjection(glm::radians(90.0f), 1.0f, graphics::kDefaultClipPlaneNear, graphics::kDefaultClipPlaneFar);
+    }
+    CameraSceneNode *previous = _activeCamera;
+    auto prepare = [this]() {
+        cullRoots();
+        refresh();
+        updateLighting();
+        updateFlareLights();
+        prepareOpaqueLeafs();
+        prepareTransparentLeafs();
+    };
+    for (int face = 0; face < 6; ++face) {
+        glm::vec3 dir = probeFaceDirection(face);
+        glm::mat4 view = glm::lookAt(position, position + dir, probeFaceUp(face));
+        _probeCamera->setLocalTransform(glm::inverse(view));
+        _activeCamera = _probeCamera.get();
+        prepare();
+        render(dim);
+        _renderPipeline->storeProbeFace(face);
+    }
+    _activeCamera = previous;
+    prepare();
+    _renderPipeline->setProbeValid(true);
+    _renderPipeline->resetTemporal();
+}
+>>>>>>> coop/harness
 
 Texture &SceneGraph::render(const glm::ivec2 &dim) {
+    // Options that change render targets make a new pipeline (Options >
+    // Graphics applies at once). The same options keep the same pipeline.
+    auto key = renderPipelineKey(_graphicsOpt);
+    if (_renderPipeline && key != _renderPipelineKey) {
+        _graphicsSvc.context.resetDrawFramebuffer();
+        _graphicsSvc.context.resetReadFramebuffer();
+        _renderPipeline.reset();
+    }
     if (!_renderPipeline) {
         auto rendererType = _graphicsOpt.pbr ? RendererType::PBR : RendererType::Retro;
         _renderPipeline = _renderPipelineFactory.create(rendererType, dim);
         _renderPipeline->init();
+        _renderPipelineKey = std::move(key);
     }
     auto &pipeline = *_renderPipeline;
     pipeline.reset();
+    pipeline.setFrameTime(_presentationTime);
+    pipeline.setGuiScene(!_modelRoots.empty() && std::all_of(_modelRoots.begin(), _modelRoots.end(), [](auto &root) {
+        return root->usage() == ModelUsage::GUI;
+    }));
 
     auto cameraNode = this->camera();
     if (cameraNode) {
         auto camera = cameraNode->get().camera();
-        _graphicsSvc.uniforms.setGlobals([this, &camera](auto &globals) {
+        // TAA jitters the projection of the draw only: the camera itself,
+        // picking and everything the simulation sees keep the plain one.
+        pipeline.setCamera(camera->projection(), camera->view());
+        glm::vec2 jitter = pipeline.projectionJitter();
+        float noiseFrame = pipeline.temporalNoiseFrame();
+        _graphicsSvc.uniforms.setGlobals([this, &camera, &jitter, &dim, &noiseFrame](auto &globals) {
+            // Soft shadows (PCSS) or the retail filter; read per frame.
+            globals.shadowSoftness = _graphicsOpt.softShadows ? 1.0f : 0.0f;
+            globals.shadowNoiseFrame = noiseFrame;
+            globals.lightClamp = _graphicsOpt.tonemap ? kToneMappedLightClamp : 1.0f;
+            globals.particleParams.y = _graphicsOpt.reflections ? 1.0f : 0.0f;
+            globals.particleParams.z = _graphicsOpt.saberFx ? 1.0f : 0.0f;
             globals.projection = camera->projection();
             globals.projectionInv = camera->projectionInv();
+            if (jitter != glm::vec2(0.0f)) {
+                globals.projection[2][0] += 2.0f * jitter.x / static_cast<float>(dim.x);
+                globals.projection[2][1] += 2.0f * jitter.y / static_cast<float>(dim.y);
+                globals.projectionInv = glm::inverse(globals.projection);
+            }
             globals.view = camera->view();
             globals.viewInv = camera->viewInv();
             globals.cameraPosition = glm::vec4(camera->position(), 1.0f);
@@ -515,7 +808,7 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 auto &light = globals.lights[i];
                 light.position = glm::vec4(_activeLights[i]->origin(), _activeLights[i]->isDirectional() ? 0.0f : 1.0f);
                 light.color = glm::vec4(_activeLights[i]->color(), 1.0f);
-                light.multiplier = _activeLights[i]->multiplier() * _activeLights[i]->strength();
+                light.multiplier = _activeLights[i]->multiplier() * _activeLights[i]->strength() * _activeLights[i]->presence();
                 light.radius = _activeLights[i]->radius();
                 light.ambientOnly = static_cast<int>(_activeLights[i]->modelNode().light()->ambientOnly);
                 light.dynamicType = _activeLights[i]->modelNode().light()->dynamicType;
@@ -530,14 +823,25 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 globals.shadowStrength = shadowStrength();
                 globals.shadowRadius = shadowRadius();
             }
+<<<<<<< HEAD
             globals.forceSight = isForceSightEnabled() ? 1 : 0;
+=======
+            globals.forceSight = glm::vec4(isForceSightEnabled() ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+>>>>>>> coop/harness
             if (isFogEnabled()) {
                 globals.fogNear = fogNear();
                 globals.fogFar = fogFar();
                 // Under Force Sight the fog turns to the darkened grey of its
+<<<<<<< HEAD
                 // colour.
                 globals.fogColor = isForceSightEnabled()
                                        ? glm::vec4(glm::vec3(glm::dot(fogColor(), kForceSightFogLuminance) * kForceSightFogGrey), 1.0f)
+=======
+                // colour (upstream #356).
+                static const glm::vec3 kForceSightFogLuminance {0.30f, 0.59f, 0.11f};
+                globals.fogColor = isForceSightEnabled()
+                                       ? glm::vec4(glm::vec3(glm::dot(fogColor(), kForceSightFogLuminance) * 0.65f), 1.0f)
+>>>>>>> coop/harness
                                        : glm::vec4(fogColor(), 1.0f);
             }
         });
@@ -565,6 +869,11 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
         pipeline.inRenderPass(RenderPassName::OpaqueGeometry, [this](auto &pass) {
             renderOpaque(pass);
         });
+        if (!_glowMeshes.empty()) {
+            pipeline.inRenderPass(RenderPassName::GlowGeometry, [this](auto &pass) {
+                renderGlow(pass);
+            });
+        }
         pipeline.inRenderPass(RenderPassName::TransparentGeometry, [this](auto &pass) {
             renderTransparent(pass);
         });
@@ -578,7 +887,12 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
         });
     }
 
+<<<<<<< HEAD
     return pipeline.render(_frameEffects);
+=======
+    pipeline.setFrameEffects(_frameEffects);
+    return pipeline.render();
+>>>>>>> coop/harness
 }
 
 void SceneGraph::renderShadows(IRenderPass &pass) {
@@ -645,9 +959,46 @@ void SceneGraph::renderTransparent(IRenderPass &pass) {
     for (auto &[node, leafs] : _transparentLeafs) {
         node->renderLeafs(pass, leafs);
     }
+<<<<<<< HEAD
     for (auto &mesh : _shellMeshes) {
         auto &model = mesh->model();
         mesh->renderBumpedOutShell(pass, *model.bumpedOutShellTexture(), model.bumpedOutShellOffset());
+=======
+    // Programmed body overlays: additive passes over the meshes beneath.
+    for (auto &mesh : _overlayMeshes) {
+        mesh->renderOverlays(pass);
+    }
+}
+
+// Lightsaber glow: the halo is the glow buffer at this strength, and each
+// trail interval is filled with this many interpolated blades.
+static constexpr float kSaberHaloBoost = 1.35f;
+static constexpr int kSaberTrailSubsteps = 4;
+static constexpr float kSaberTrailAlpha = 0.55f;
+
+void SceneGraph::renderGlow(IRenderPass &pass) {
+    if (!_activeCamera || _renderWalkmeshes) {
+        return;
+    }
+    for (auto &mesh : _glowMeshes) {
+        if (!_graphicsOpt.saberFx) {
+            mesh->render(pass);
+            continue;
+        }
+        mesh->renderAt(pass, mesh->absoluteTransform(), kSaberHaloBoost, 1.0f);
+        // The arc: blades between the remembered placements, fading out.
+        const auto &trail = mesh->trail();
+        int intervals = static_cast<int>(trail.size()) - 1;
+        for (int i = 0; i < intervals; ++i) {
+            for (int s = 1; s <= kSaberTrailSubsteps; ++s) {
+                float f = static_cast<float>(s) / kSaberTrailSubsteps;
+                glm::mat4 t = trail[i] * (1.0f - f) + trail[i + 1] * f;
+                float age = (static_cast<float>(i) + f) / static_cast<float>(intervals);
+                float fade = (1.0f - age) * (1.0f - age);
+                mesh->renderAt(pass, t, 1.0f, kSaberTrailAlpha * fade);
+            }
+        }
+>>>>>>> coop/harness
     }
 }
 
@@ -662,7 +1013,12 @@ void SceneGraph::renderLensFlares(IRenderPass &pass) {
             if (testLineOfSight(_activeCamera->origin(), light->origin(), collision)) {
                 continue;
             }
-            light->renderLensFlare(pass, light->modelNode().light()->flares.front());
+            // Every flare of the light, each at its own place on the line
+            // from the light through the middle of the screen.
+            const auto &flares = light->modelNode().light()->flares;
+            for (const auto &flare : flares) {
+                light->renderLensFlare(pass, flare);
+            }
         }
     });
 }
@@ -897,6 +1253,7 @@ bool SceneGraph::testWalk(const glm::vec3 &origin, const glm::vec3 &dest, const 
     return minDistance != std::numeric_limits<float>::max();
 }
 
+<<<<<<< HEAD
 void SceneGraph::setWalkableSurfaces(std::set<uint32_t> surfaces) {
     _walkableSurfaces = std::move(surfaces);
     updateBlockingSurfaces();
@@ -1041,9 +1398,13 @@ bool SceneGraph::testRoomWalk(const glm::vec3 &origin, const glm::vec3 &dest, fl
 }
 
 ModelSceneNode *SceneGraph::pickModelAt(int x, int y, IUser *except) const {
+=======
+ModelSceneNode *SceneGraph::pickModelAt(int x, int y, IUser *except, float maxDistance) const {
+>>>>>>> coop/harness
     if (!_activeCamera) {
         return nullptr;
     }
+    float range = maxDistance > 0.0f ? maxDistance : kMaxCollisionDistanceLineOfSight;
 
     auto camera = _activeCamera->camera();
     glm::vec4 viewport(0.0f, 0.0f, _graphicsOpt.width, _graphicsOpt.height);
@@ -1056,13 +1417,13 @@ ModelSceneNode *SceneGraph::pickModelAt(int x, int y, IUser *except) const {
         if (!model->isPickable() || (except == model->user())) {
             continue;
         }
-        if (model->getSquareDistanceTo(start) > kMaxCollisionDistanceLineOfSight2) {
+        if (model->getSquareDistanceTo(start) > range * range) {
             continue;
         }
         auto objSpaceStart = model->absoluteTransformInverse() * glm::vec4(start, 1.0f);
         auto objSpaceInvDir = 1.0f / (model->absoluteTransformInverse() * glm::vec4(dir, 0.0f));
         float distance;
-        if (model->aabb().raycast(objSpaceStart, objSpaceInvDir, kMaxCollisionDistanceLineOfSight, distance) && distance > 0.0f) {
+        if (model->aabb().raycast(objSpaceStart, objSpaceInvDir, range, distance) && distance > 0.0f) {
             Collision collision;
             if (testLineOfSight(start, start + distance * dir, collision) && collision.user != model->user()) {
                 continue;

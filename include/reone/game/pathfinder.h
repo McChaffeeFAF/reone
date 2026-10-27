@@ -54,13 +54,20 @@ struct Uniwalk {
     std::vector<glm::vec3> vertices;
     std::vector<Uniface> faces;
     std::vector<Uniroom> rooms;
+<<<<<<< HEAD
     /** Region of each face: faces joined through shared edges share one. */
+=======
+    /** Region of each face: faces joined through shared edges share one (upstream #356). */
+>>>>>>> coop/harness
     std::vector<uint32_t> regions;
 };
 
 /// State of a face for A* algorithm.
 struct AStarFace {
-    enum Flag {
+    // Fixed width: the search state is initialised with memset(0xFF), so the
+    // all-ones pattern must be a valid value ("not visited yet").
+    enum Flag : uint32_t {
+        Unvisited = UINT32_MAX,
         Open = 1,
         Closed = 2,
     };
@@ -108,23 +115,48 @@ struct Path {
     int32_t index;
 };
 
+/// A closed door that planning must not route through, as a segment across
+/// the doorway on the ground plane.
+struct PathBarrier {
+    uint32_t objectId;
+    glm::vec2 a;
+    glm::vec2 b;
+};
+
 struct Pathfinder : public boost::noncopyable {
     Uniwalk uni;
     AStarContext astar;
     std::vector<AStarPath> paths;
+
+    /// Doorways that are currently impassable. A path never crosses one,
+    /// unless the barrier is at the path's destination (walking to the door).
+    std::vector<PathBarrier> barriers;
+    /// Changes whenever the barrier set changes, so paths planned against an
+    /// older set can be replanned.
+    uint32_t barrierRevision {0};
 };
+
+/// Replace the barrier set. Bumps the revision only when it changed.
+void setPathBarriers(Pathfinder &pf, std::vector<PathBarrier> barriers);
 
 void uniwalkLoadRoom(struct Uniwalk &wm, graphics::Walkmesh &data, std::set<uint32_t> &walkableMaterial);
 void uniwalkFinalize(struct Uniwalk &uni);
 
 std::optional<Path> createPath(Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to);
+<<<<<<< HEAD
 /** Whether the walkmesh joins two points, without holding a path. */
+=======
+/** Whether the walkmesh joins two points, without holding a path (upstream #356). */
+>>>>>>> coop/harness
 bool pathExists(const Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to);
 bool updatePath(Pathfinder &pf, Path p, const glm::vec3 &current);
 void releasePath(Pathfinder &pf, Path path);
 
 glm::vec3 getNextPathPoint(Pathfinder &pf, Path path);
 glm::vec3 getLastPathPoint(Pathfinder &pf, Path path);
+/// Rough remaining length of a path on the ground plane: from \p current
+/// through the centres of the faces still ahead to the destination.
+float getRemainingPathLength(Pathfinder &pf, Path path, const glm::vec3 &current);
 
 /**
  * The points of a path, from the one last left behind to the destination, and
@@ -192,6 +224,14 @@ void insertAvoidanceWay(std::vector<glm::vec3> &points, uint32_t &next, int entr
                         const std::vector<glm::vec3> &way);
 
 glm::vec3 computeKeepoutForce(const Uniwalk &uni, const glm::vec3 &position);
+
+/// True when \p position lies over a walkable face of the unified walkmesh.
+bool isOnWalkmesh(const Uniwalk &uni, const glm::vec3 &position);
+
+/// Height of the walkable face under (x, y) that lies nearest to \p nearZ,
+/// searched over every room of the unified walkmesh (the scene graph only
+/// holds the rooms near the camera). Empty when no face lies under (x, y).
+std::optional<float> walkmeshElevationAt(const Uniwalk &uni, const glm::vec2 &xy, float nearZ);
 
 } // namespace game
 

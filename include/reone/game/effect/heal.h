@@ -37,7 +37,16 @@ public:
         setSaveFacingInteger(0, damageToHeal);
     }
 
+<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
+=======
+    void applyTo(Object &object) override;
+    /** Heals and tells the healed creature and the creator how much was restored. */
+    bool onApply(Object &object, const EffectInstance &instance) override;
+
+private:
+    int _damageToHeal;
+>>>>>>> coop/harness
 };
 
 } // namespace game

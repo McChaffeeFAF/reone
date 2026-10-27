@@ -51,6 +51,7 @@ public:
     static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
 
 private:
+    bool _doorApproach {false};
     std::shared_ptr<Object> _target;
     glm::vec3 _point {0.0f};
 };

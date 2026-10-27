@@ -150,6 +150,21 @@ void StatusSummaryAccumulator::suppress(int count) {
     }
 }
 
+void StatusSummaryAccumulator::submitAlignment(int shift) {
+    if (shift == 0) {
+        return;
+    }
+    auto &light = _pending.entries.at(categoryIndex(StatusSummaryCategory::LightSideShift));
+    auto &dark = _pending.entries.at(categoryIndex(StatusSummaryCategory::DarkSideShift));
+    if (shift > 0) {
+        light.amount += shift;
+    } else {
+        dark.amount -= shift;
+    }
+    light.active = light.amount > dark.amount;
+    dark.active = dark.amount > light.amount;
+}
+
 bool StatusSummaryAccumulator::beginPresentation() {
     if (_displayed || _pending.empty()) {
         return false;

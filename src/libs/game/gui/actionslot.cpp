@@ -45,6 +45,7 @@ namespace game {
 static std::string g_attackIcon("i_attack");
 static constexpr char kDoorSaberIcon[] = "i_doorsaber";
 
+<<<<<<< HEAD
 /** The menu messages of a refused power. */
 static constexpr uint32_t kInsufficientForceMessage = 38613;
 static constexpr uint32_t kForbiddenEquipmentMessage = 38614;
@@ -126,6 +127,10 @@ float ActionMenuFeedback::descriptionOpacity() const {
 }
 
 void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, bool enabled, ServicesView &services) {
+=======
+void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, ServicesView &services,
+                             resource::ITextures &guiTextures) {
+>>>>>>> coop/harness
     std::shared_ptr<graphics::Texture> texture;
 
     if (action.implant) {
@@ -136,7 +141,7 @@ void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, b
     }
     switch (action.type) {
     case ActionType::AttackObject:
-        texture = services.resource.textures.get(g_attackIcon, graphics::TextureUsage::GUI);
+        texture = guiTextures.get(g_attackIcon, graphics::TextureUsage::GUI);
         break;
     case ActionType::DoorSaber:
         texture = services.resource.textures.get(kDoorSaberIcon, graphics::TextureUsage::GUI);
@@ -148,17 +153,30 @@ void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, b
         }
         break;
     }
+    case ActionType::DisableTrap:
+    case ActionType::RecoverTrap:
     case ActionType::UseSkill: {
+<<<<<<< HEAD
         if (action.item) {
             texture = action.item->icon();
         } else if (action.skill == SkillType::Demolitions) {
             const bool recover = action.subSkill == static_cast<int>(SubSkill::RecoverTrap);
             texture = services.resource.textures.get(recover ? "i_recovermine" : "i_disablemine", graphics::TextureUsage::GUI);
         } else if (std::shared_ptr<Skill> skill = services.game.skills.get(action.skill)) {
+=======
+        SkillType skillType = action.type == ActionType::UseSkill ? action.skill : SkillType::Demolitions;
+        std::shared_ptr<Skill> skill(services.game.skills.get(skillType));
+        if (skill) {
+>>>>>>> coop/harness
             texture = skill->icon;
         }
         break;
     }
+    case ActionType::SetTrap:
+        if (action.item) {
+            texture = action.item->icon();
+        }
+        break;
     case ActionType::CastSpellAtObject: {
         // A power a feat grants shows its feat's icon.
         if (action.feat != FeatType::Invalid) {

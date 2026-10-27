@@ -55,6 +55,7 @@ void PeReader::loadHeader() {
     _pe.skipBytes(2);
 
     _sectionCount = _pe.readUint16();
+    _pe.checkCount(_sectionCount);
     _sections.reserve(_sectionCount);
 
     _pe.skipBytes(16);

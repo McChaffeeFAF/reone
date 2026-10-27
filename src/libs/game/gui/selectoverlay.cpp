@@ -47,8 +47,25 @@
 #include "reone/resource/di/services.h"
 #include "reone/resource/provider/fonts.h"
 #include "reone/resource/provider/textures.h"
+#include "reone/resource/k2merge.h"
 #include "reone/resource/resources.h"
 #include "reone/resource/strings.h"
+<<<<<<< HEAD
+=======
+
+#include "reone/game/action/attackobject.h"
+#include "reone/game/action/castspellatobject.h"
+#include "reone/game/action/usefeat.h"
+#include "reone/game/action/trap.h"
+#include "reone/game/action/useskill.h"
+#include "reone/game/di/services.h"
+#include "reone/game/coopsession.h"
+#include "reone/game/game.h"
+#include "reone/game/gui.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/object/placeable.h"
+#include "reone/game/party.h"
+>>>>>>> coop/harness
 
 using namespace reone::graphics;
 using namespace reone::resource;
@@ -58,6 +75,41 @@ namespace reone {
 namespace game {
 
 static constexpr int kOffsetToReticle = 8;
+namespace containerlabel {
+
+bool isEmptyContainer(const Object &object) {
+    if (auto *placeable = dyn_cast<const Placeable>(&object)) {
+        return placeable->hasInventory() && placeable->items().empty();
+    }
+    if (auto *creature = dyn_cast<const Creature>(&object)) {
+        if (!creature->isDead()) {
+            return false;
+        }
+        for (auto &item : creature->items()) {
+            if (item->isDropable()) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+std::string emptyWord(IStrings &strings, bool tsl) {
+    std::string word = strings.getText(tsl ? kK2EmptyStrRef : toK2StrRef(kK2EmptyStrRef));
+    return word.empty() ? std::string("Empty") : word;
+}
+
+std::string title(const Object &object, const std::string &emptyWord) {
+    const std::string &name = object.name();
+    if (name.empty() || emptyWord.empty() || !isEmptyContainer(object)) {
+        return name;
+    }
+    return name + " (" + emptyWord + ")";
+}
+
+} // namespace containerlabel
+
 static constexpr int kTitleBarWidth = 250;
 static constexpr int kTitleBarPadding = 6;
 static constexpr int kHealthBarHeight = 6;
@@ -68,6 +120,7 @@ static constexpr int kActionBarPadding = 3;
 static constexpr int kActionWidth = 35;
 static constexpr int kActionHeight = 59;
 static constexpr int kActionArrowHeight = (kActionHeight - kActionWidth) / 2;
+<<<<<<< HEAD
 /** The message shown when the area holds as many player mines as it allows. */
 static constexpr int kMineLimitStrRef = 47861;
 /** The tutorial windows that the first combat feat, grenade, mine and action-menu scroll bring. */
@@ -79,6 +132,10 @@ static constexpr int kActionMenuTutorial = 5;
 // arrow margin, and at this opacity.
 static constexpr float kHoverReticleEdge = 32.0f;
 static constexpr float kHoverReticleAlpha = 0.5f;
+=======
+// Fixed action bar: the frames' bottom edge, layout pixels above the screen edge.
+static constexpr float kFixedActionDock = 130.0f;
+>>>>>>> coop/harness
 
 // The hover reticle's sizes in pixels: near, and far for a creature and for
 // anything else.
@@ -164,6 +221,7 @@ SelectionOverlay::SelectionOverlay(
     _actionSlots.resize(kNumActionSlots);
 }
 
+<<<<<<< HEAD
 void SelectionOverlay::init(std::shared_ptr<gui::Control> arrowMargin) {
     _arrowMargin = std::move(arrowMargin);
     _font = _services.resource.fonts.get("dialogfont16x16");
@@ -177,6 +235,25 @@ void SelectionOverlay::init(std::shared_ptr<gui::Control> arrowMargin) {
     _actionArrow = _services.resource.textures.get("lbl_miarr_1", TextureUsage::GUI);
     _hilightedActionArrow = _services.resource.textures.get("lbl_miarr_2", TextureUsage::GUI);
     _reticleHeight = _friendlyReticle2->height();
+=======
+void SelectionOverlay::init() {
+    // Reticles, the title scroll and the action arrows are HUD art, so they
+    // follow the HUD profile (K2 art in a K2 HUD, even in a K1 session).
+    auto presentation = _game.hudPresentation();
+    _presentationTSL = presentation.isTSL();
+    auto &textures = presentation.resource.textures;
+    _font = presentation.resource.fonts.get("dialogfont16x16");
+    _friendlyReticle = textures.get("friendlyreticle", TextureUsage::GUI);
+    _friendlyReticle2 = textures.get("friendlyreticle2", TextureUsage::GUI);
+    _hostileReticle = textures.get("hostilereticle", TextureUsage::GUI);
+    _hostileReticle2 = textures.get("hostilereticle2", TextureUsage::GUI);
+    _friendlyScroll = textures.get("lbl_miscroll_f", TextureUsage::GUI);
+    _hostileScroll = textures.get("lbl_miscroll_h", TextureUsage::GUI);
+    _hilightedScroll = textures.get("lbl_miscroll_hi", TextureUsage::GUI);
+    _actionArrow = textures.get("lbl_miarr_1", TextureUsage::GUI);
+    _hilightedActionArrow = textures.get("lbl_miarr_2", TextureUsage::GUI);
+    _reticleHeight = _friendlyReticle2 ? _friendlyReticle2->height() : 0;
+>>>>>>> coop/harness
 }
 
 bool SelectionOverlay::handle(const input::Event &event) {
@@ -256,6 +333,15 @@ bool SelectionOverlay::handleMouseButtonDown(const input::MouseButtonEvent &even
         return true;
     }
 
+    activateActionSlot(_selectedActionSlot);
+    return true;
+}
+
+bool SelectionOverlay::activateActionSlot(int index) {
+    if (index < 0 || index >= static_cast<int>(_actionSlots.size()))
+        return false;
+    ActionSlot &slot = _actionSlots[index];
+
     std::shared_ptr<Creature> leader(_game.party().getLeader());
     if (!leader)
         return false;
@@ -268,6 +354,7 @@ bool SelectionOverlay::handleMouseButtonDown(const input::MouseButtonEvent &even
     if (slot.indexSelected >= slot.actions.size())
         return false;
 
+<<<<<<< HEAD
     ContextAction &ctxAction = slot.actions[slot.indexSelected];
     if (ctxAction.spell && !ctxAction.item) {
         ctxAction.availability = leader->powerMenuStatus(*ctxAction.spell, *selectedObject);
@@ -314,6 +401,14 @@ bool SelectionOverlay::handleMouseButtonDown(const input::MouseButtonEvent &even
             leader->addAction(action);
         };
     };
+=======
+    const ContextAction &ctxAction = slot.actions[slot.indexSelected];
+    if (auto *coop = _game.coop(); coop && coop->clientContextAction(ctxAction, selectedObject)) {
+        // A co-op client: the host carries it out on the player's creature.
+        return true;
+    }
+    std::shared_ptr<Action> action;
+>>>>>>> coop/harness
     switch (ctxAction.type) {
     case ActionType::AttackObject:
         if (bash ? _game.prepareMenuBash(*leader, selectedObject) : _game.prepareMenuAttack(*leader, selectedObject)) {
@@ -352,6 +447,7 @@ bool SelectionOverlay::handleMouseButtonDown(const input::MouseButtonEvent &even
             queued();
         };
         break;
+<<<<<<< HEAD
     case ActionType::DoorSaber: {
         // The door saber first clears the leader's orders, as the player's
         // controls clear them, and is taken up only by a door still locked.
@@ -365,6 +461,12 @@ bool SelectionOverlay::handleMouseButtonDown(const input::MouseButtonEvent &even
         };
         break;
     }
+=======
+    case ActionType::DisableTrap:
+    case ActionType::RecoverTrap:
+        action = _game.newAction<TrapSkillAction>(ctxAction.type, selectedObject);
+        break;
+>>>>>>> coop/harness
     case ActionType::CastSpellAtObject: {
         if (ctxAction.equipmentPower) {
             // A droid's item power enters combat mode as a power does, then
@@ -503,6 +605,7 @@ void SelectionOverlay::update(float dt) {
                         _actionSlots[0].actions.push_back(action);
                         break;
                     case ActionType::UseSkill:
+<<<<<<< HEAD
                         if (action.item) {
                             _actionSlots[2].actions.push_back(action);
                         } else if (action.skill == SkillType::Demolitions && action.subSkill == 0) {
@@ -510,6 +613,11 @@ void SelectionOverlay::update(float dt) {
                         } else {
                             _actionSlots[1].actions.push_back(action);
                         }
+=======
+                    case ActionType::DisableTrap:
+                    case ActionType::RecoverTrap:
+                        _actionSlots[1].actions.push_back(action);
+>>>>>>> coop/harness
                         break;
                     case ActionType::CastSpellAtObject: {
                         // Items other than a droid's item powers, and powers
@@ -593,7 +701,7 @@ void SelectionOverlay::renderTitleBar() {
     const GraphicsOptions &opts = _game.options().graphics;
     float scale = layoutScale();
     float titleScale = scale * kObjectTitleScale;
-    float fontScale = titleScale * opts.guiTextScale * (_game.isTSL() ? 1.0f : kK1CombatTextScale);
+    float fontScale = titleScale * opts.guiTextScale * (_presentationTSL ? 1.0f : kK1CombatTextScale);
     float barWidth = kTitleBarWidth * titleScale;
     float barHeight = _font->height() * fontScale + kTitleBarPadding * titleScale;
     float reticleHeight = _reticleHeight * scale;
@@ -628,7 +736,13 @@ void SelectionOverlay::renderTitleBar() {
             y -= actionHeight + 2 * actionMargin;
         }
         glm::vec3 position(x, y, 0.0f);
+<<<<<<< HEAD
         _font->render(title, position, getColorFromSelectedObject(), TextGravity::CenterCenter, fontScale);
+=======
+        // Re-read each frame: the mark appears as the last item is taken.
+        std::string text(containerlabel::title(*_selectedObject, containerlabel::emptyWord(_services.resource.strings, _game.isTSL())));
+        _font->render(text, position, getColorFromSelectedObject(), TextGravity::CenterCenter, fontScale);
+>>>>>>> coop/harness
     }
 }
 
@@ -734,14 +848,29 @@ void SelectionOverlay::renderActionArrow(int index, bool previous) {
     _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
 }
 
+glm::vec2 SelectionOverlay::actionAnchor() const {
+    const GraphicsOptions &opts = _game.options().graphics;
+    if (_game.fixedActionBar()) {
+        // "Fixed action bar" (p1_ui.md): the target's choices dock at the
+        // bottom centre, their frames' bottom edge kFixedActionDock above the
+        // screen edge, clear of the HUD's own bar.
+        float scale = layoutScale();
+        return {opts.width / 2.0f,
+                opts.height - (kFixedActionDock - _reticleHeight / 2.0f - kOffsetToReticle - kActionBarMargin) * scale};
+    }
+    // Retail: above the target's reticle, following it on screen.
+    return {opts.width * _selectedScreenCoords.x, opts.height * (1.0f - _selectedScreenCoords.y)};
+}
+
 bool SelectionOverlay::getActionScreenCoords(int index, float &x, float &y) const {
     if (!_selectedObject)
         return false;
 
     const GraphicsOptions &opts = _game.options().graphics;
     float scale = layoutScale();
-    x = opts.width * _selectedScreenCoords.x + ((static_cast<float>(index - 1) - 0.5f) * kActionWidth + (index - 1) * kActionBarMargin) * scale;
-    y = opts.height * (1.0f - _selectedScreenCoords.y) - (_reticleHeight / 2.0f + kActionHeight + kOffsetToReticle + kActionBarMargin) * scale;
+    glm::vec2 anchor = actionAnchor();
+    x = anchor.x + ((static_cast<float>(index - 1) - 0.5f) * kActionWidth + (index - 1) * kActionBarMargin) * scale;
+    y = anchor.y - (_reticleHeight / 2.0f + kActionHeight + kOffsetToReticle + kActionBarMargin) * scale;
 
     return true;
 }
@@ -758,13 +887,17 @@ void SelectionOverlay::renderActionIcon(int index) {
 
     const GraphicsOptions &opts = _game.options().graphics;
     float scale = layoutScale();
-    float y = opts.height * (1.0f - _selectedScreenCoords.y) - ((_reticleHeight + kActionHeight + kActionWidth) / 2.0f + kOffsetToReticle + kActionBarMargin) * scale;
+    float y = actionAnchor().y - ((_reticleHeight + kActionHeight + kActionWidth) / 2.0f + kOffsetToReticle + kActionBarMargin) * scale;
 
     glm::mat4 transform(1.0f);
     transform = glm::translate(transform, glm::vec3(frameX, y, 0.0f));
     transform = glm::scale(transform, glm::vec3(kActionWidth * scale, kActionWidth * scale, 1.0f));
 
+<<<<<<< HEAD
     renderContextActionIcon(action, transform, action.availability.available(), _services);
+=======
+    renderContextActionIcon(action, transform, _services, _game.hudPresentation().resource.textures);
+>>>>>>> coop/harness
 }
 
 float SelectionOverlay::layoutScale() const {
@@ -775,7 +908,7 @@ float SelectionOverlay::layoutScale() const {
 glm::vec3 SelectionOverlay::getColorFromSelectedObject() const {
     static glm::vec3 red(1.0f, 0.0f, 0.0f);
 
-    auto guiColorBase = _game.isTSL() ? kTSLGUIColorBase : kGUIColorBase;
+    auto guiColorBase = _presentationTSL ? kTSLGUIColorBase : kGUIColorBase;
 
     return (_selectedObject && _selectedHostile) ? red : guiColorBase;
 }

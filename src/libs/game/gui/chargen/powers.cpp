@@ -20,6 +20,9 @@
 #include "reone/game/gui/chargen/iconselection.h"
 
 #include "reone/game/d20/classes.h"
+#include "reone/game/d20/spells.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/party.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
 #include "reone/gui/control/button.h"
@@ -105,7 +108,7 @@ void CharGenPowers::onGUILoaded() {
     showOnlyNamedControls(kPanelControls, _game.isTSL() ? kTSLPanelControls : kK1PanelControls);
     _defaultPowerNameText = _controls.LBL_POWER->text().text;
 
-    styleChargenTitles(_game, *_controls.SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
+    styleChargenTitles(isTSL(), *_controls.SELECTIONS_REMAINING_LBL, *_controls.LB_DESC);
 
     IconSelectionCallbacks callbacks;
     callbacks.onItemFocus = [this](const std::string &item) {
@@ -119,8 +122,8 @@ void CharGenPowers::onGUILoaded() {
     };
     _controls.ICONCHAIN_POWERS = addIconSelectionChain(
         *_gui,
-        _game,
-        _services,
+        isTSL(),
+        _presentation.textures,
         "ICONCHAIN_POWERS",
         *_controls.LB_POWERS,
         _hilightColor,
@@ -132,19 +135,43 @@ void CharGenPowers::onGUILoaded() {
         activateFocusedPower();
     });
     _controls.SELECT_BTN->setVisible(true);
-    _controls.RECOMMENDED_BTN->setDisabled(true);
-    _controls.RECOMMENDED_BTN->setVisible(false);
+    _controls.RECOMMENDED_BTN->setOnClick([this]() {
+        applyRecommended();
+    });
     _controls.ACCEPT_BTN->setOnClick([this]() {
-        if (_selectedPowers.size() != static_cast<size_t>(_powerGain)) {
-            return;
-        }
-        updateCharacter();
-        _charGen.goToNextStep();
-        _charGen.openSteps();
+        accept();
     });
     _controls.BACK_BTN->setOnClick([this]() {
         _charGen.openSteps();
     });
+}
+
+void CharGenPowers::applyRecommended() {
+    const CreatureAttributes &attributes = _charGen.character().attributes;
+    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
+    if (!clazz || _powerGain <= 0) {
+        return;
+    }
+    // spells.2da keeps separate orders for dark- and light-side characters.
+    // A new character is neutral and gets the light-side order.
+    auto leader = _charGen.levelUpMember();
+    bool darkSide = _charGen.type() == CharacterGeneration::Type::LevelUp && leader && leader->goodEvil() < 50;
+    _selectedPowers.clear();
+    for (auto power : pickRecommendedPowers(_services.game.spells, attributes, *clazz, _powerGain, darkSide)) {
+        _selectedPowers.insert(power);
+    }
+    loadDisplayEntries();
+    refreshControls();
+}
+
+bool CharGenPowers::accept() {
+    if (_selectedPowers.size() != static_cast<size_t>(_powerGain)) {
+        return false;
+    }
+    updateCharacter();
+    _charGen.goToNextStep();
+    _charGen.openSteps();
+    return true;
 }
 
 void CharGenPowers::reset() {

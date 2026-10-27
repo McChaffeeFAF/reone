@@ -7,6 +7,23 @@
 #include "i_oit.glsl"
 
 uniform sampler2D sMainTex;
+uniform sampler2D sGBufDepth;
+
+float linearizeDepth(float depth) {
+    float z = depth * 2.0 - 1.0;
+    return (2.0 * uClipNear * uClipFar) / (uClipFar + uClipNear - z * (uClipFar - uClipNear));
+}
+
+// Soft particles: 1 in the open, falling to 0 where the particle meets the
+// opaque surface behind it (uParticleParams.x metres; 0 disables).
+float softParticleFade() {
+    if (uParticleParams.x <= 0.0) {
+        return 1.0;
+    }
+    float scene = linearizeDepth(texelFetch(sGBufDepth, ivec2(gl_FragCoord.xy), 0).r);
+    float particle = linearizeDepth(gl_FragCoord.z);
+    return clamp((scene - particle) / uParticleParams.x, 0.0, 1.0);
+}
 
 in vec2 fragUV1;
 flat in int fragInstanceID;
@@ -32,19 +49,52 @@ void main() {
     vec3 mainTexColor = mainTexSample.rgb;
     float mainTexAlpha = mainTexSample.a;
     if (isFeatureEnabled(FEATURE_PREMULALPHA)) {
-        mainTexAlpha = rgbToLuma(mainTexSample.rgb);
-        mainTexColor *= 1.0 / max(0.0001, mainTexAlpha);
+        // "Lighten" particles (flares, glows, sparks) add light and hide
+        // nothing. They go to a glow sum in the revealage target and leave the
+        // weighted average and the revealage alone. (As see-through layers,
+        // overlapping flares resolved to an opaque white burst.) That target
+        // adds r, g and b but multiplies a (cleared to 1), so blue goes in as
+        // 1 - exp(-b): the product of those terms is exp(-sum of b).
+        vec3 glow = uParticles[fragInstanceID].color.rgb * mainTexColor * mainTexSample.a * uParticles[fragInstanceID].color.a * softParticleFade();
+        if (max(glow.r, max(glow.g, glow.b)) <= 0.0) {
+            discard;
+        }
+        fragColor1 = vec4(0.0);
+        // Lighten keeps the brightest light rather than the sum (the retail
+        // blend is a max), so overlapping glows don't pile up to white. It is
+        // approximated by a 4-norm: the sum of glow^4 here, its 4th root in
+        // f_oit_blend.
+        glow = glow * glow * glow * glow;
+        fragColor2 = vec4(0.0, glow.r, glow.g, 1.0 - exp(-glow.b));
+        return;
     }
     vec3 objectColor = uParticles[fragInstanceID].color.rgb * mainTexColor;
+<<<<<<< HEAD
     if (uForceSight != 0) {
         objectColor = forceSightGrey(objectColor);
     }
     float objectAlpha = uParticles[fragInstanceID].color.a * mainTexAlpha;
+=======
+    if (uForceSight.x > 0.5) {
+        objectColor = forceSightGrey(objectColor);
+    }
+    float objectAlpha;
+    if (isFeatureEnabled(FEATURE_CUTOUT)) {
+        // "Punch-Through": a cut-out. Texels at or under the texture's alpha
+        // test are not drawn, the rest are as opaque as the particle is.
+        if (mainTexAlpha <= uSurfaceParams.x) {
+            discard;
+        }
+        objectAlpha = uParticles[fragInstanceID].color.a * softParticleFade();
+    } else {
+        objectAlpha = uParticles[fragInstanceID].color.a * mainTexAlpha * softParticleFade();
+    }
+>>>>>>> coop/harness
     if (objectAlpha == 0.0) {
         discard;
     }
 
     float w = OIT_weight(gl_FragCoord.z, objectAlpha);
     fragColor1 = vec4(objectColor * w, objectAlpha);
-    fragColor2 = vec4(w);
+    fragColor2 = vec4(w, 0.0, 0.0, 0.0);
 }

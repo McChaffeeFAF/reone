@@ -17,6 +17,8 @@
 
 #include "reone/gui/gui.h"
 
+#include "reone/gui/navigation.h"
+
 #include "reone/graphics/context.h"
 #include "reone/graphics/mesh.h"
 #include "reone/graphics/meshregistry.h"
@@ -152,8 +154,75 @@ void GUI::scaleRelativeToCenter(Control &control) {
     control.setExtent(std::move(extent));
 }
 
+bool GUI::keepsAspect(const Control &control) const {
+    auto overridden = _keepsAspectByControlTag.find(control.tag());
+    if (overridden != _keepsAspectByControlTag.end()) {
+        return overridden->second;
+    }
+    const auto &extent = control.authoredExtent();
+    if (extent.width <= 0 || extent.height <= 0) {
+        return false;
+    }
+    // A vertical track (the alignment bar) is a picture of a bar.
+    if (control.controlType() == ControlType::Slider) {
+        return extent.height > extent.width;
+    }
+    // Small, roughly square or tall controls are pictures - portraits, item
+    // and menu icons, portrait frames, vertical gauges - whether their image
+    // is authored or set later. Wider or larger controls are frames, strips,
+    // lists, buttons and text, whose slices and text stretch cleanly.
+    static constexpr int kMaxPictureSize = 160;
+    float aspect = extent.width / static_cast<float>(extent.height);
+    return std::max(extent.width, extent.height) <= kMaxPictureSize && aspect >= 0.25f && aspect <= 1.67f;
+}
+
+void GUI::layoutWidescreen(Control &control) {
+    float sx = _options.width / static_cast<float>(_resolutionX);
+    float sy = _options.height / static_cast<float>(_resolutionY);
+    float s = std::min(sx, sy);
+    const auto &authored = control.authoredExtent();
+    auto group = _groupByControlTag.find(control.tag());
+    if (&control != &_rootControl->get() && group != _groupByControlTag.end()) {
+        // The group's authored bounds, from every member.
+        int left = authored.left, top = authored.top;
+        int right = authored.left + authored.width, bottom = authored.top + authored.height;
+        for (const auto &other : _controls) {
+            auto it = _groupByControlTag.find(other->tag());
+            if (it == _groupByControlTag.end() || it->second != group->second) {
+                continue;
+            }
+            const auto &e = other->authoredExtent();
+            left = std::min(left, e.left);
+            top = std::min(top, e.top);
+            right = std::max(right, e.left + e.width);
+            bottom = std::max(bottom, e.top + e.height);
+        }
+        float groupX = 0.5f * (left + right);
+        float groupY = 0.5f * (top + bottom);
+        control.setExtent({static_cast<int>(groupX * sx + (authored.left - groupX) * s),
+                           static_cast<int>(groupY * sy + (authored.top - groupY) * s),
+                           static_cast<int>(authored.width * s),
+                           static_cast<int>(authored.height * s)});
+        control.setPresentationScale(s);
+        return;
+    }
+    if (&control == &_rootControl->get() || !keepsAspect(control)) {
+        control.stretch(sx, sy);
+        return;
+    }
+    float centerX = (authored.left + 0.5f * authored.width) * sx;
+    float centerY = (authored.top + 0.5f * authored.height) * sy;
+    int width = static_cast<int>(authored.width * s);
+    int height = static_cast<int>(authored.height * s);
+    control.setExtent({static_cast<int>(centerX - 0.5f * width), static_cast<int>(centerY - 0.5f * height), width, height});
+    control.setPresentationScale(s);
+}
+
 void GUI::applyControlLayout(Control &control) {
     switch (controlScaling(control)) {
+    case ScalingMode::Widescreen:
+        layoutWidescreen(control);
+        break;
     case ScalingMode::PositionRelativeToCenter:
         if (&control != &_rootControl->get()) {
             positionRelativeToCenter(control);
@@ -244,16 +313,34 @@ bool GUI::handle(const input::Event &event) {
             auto ctrlCoords = controlCoordinates(_selection->get(), event.motion.x, event.motion.y);
             _selection->get().handleMouseMotion(ctrlCoords.x, ctrlCoords.y);
         }
+        if (_leftMouseDown && _pressedControl) {
+            auto ctrlCoords = controlCoordinates(*_pressedControl, event.motion.x, event.motion.y);
+            if (_pressedControl->handleMouseDrag(ctrlCoords.x, ctrlCoords.y)) {
+                return true;
+            }
+        }
         break;
     }
     case input::EventType::MouseButtonDown:
         if (event.button.button == input::MouseButton::Left) {
             _leftMouseDown = true;
+            auto control = findControlAt(
+                event.button.x, event.button.y,
+                [](const auto &control) { return control.isSelectable(); });
+            // Only sliders take drags; other controls keep click-on-release.
+            _pressedControl = control && control->get().controlType() == ControlType::Slider ? &control->get() : nullptr;
+            if (_pressedControl) {
+                auto ctrlCoords = controlCoordinates(*_pressedControl, event.button.x, event.button.y);
+                if (_pressedControl->handleMouseDrag(ctrlCoords.x, ctrlCoords.y)) {
+                    return true;
+                }
+            }
         }
         break;
     case input::EventType::MouseButtonUp:
         if (_leftMouseDown && event.button.button == input::MouseButton::Left) {
             _leftMouseDown = false;
+            _pressedControl = nullptr;
             auto control = findControlAt(
                 event.button.x, event.button.y,
                 [](const auto &control) { return control.isSelectable(); });
@@ -269,6 +356,12 @@ bool GUI::handle(const input::Event &event) {
     case input::EventType::MouseWheel:
         if (_selection && _selection->get().handleMouseWheel(event.wheel.x, event.wheel.y))
             return true;
+        break;
+
+    case input::EventType::Navigate:
+        return handleNavigate(event.navigate.action);
+
+    default:
         break;
     }
 
@@ -291,6 +384,10 @@ void GUI::updateSelection(int screenX, int screenY) {
         (_selection && control && _selection->get().id() == control->get().id())) {
         return;
     }
+    setSelection(control);
+}
+
+void GUI::setSelection(std::optional<std::reference_wrapper<Control>> control) {
     if (_selection) {
         _selection->get().setSelected(false);
         onSelectionChanged(_selection->get().tag(), false);
@@ -300,6 +397,69 @@ void GUI::updateSelection(int screenX, int screenY) {
         control->get().setSelected(true);
         onSelectionChanged(control->get().tag(), true);
     }
+}
+
+bool GUI::handleNavigate(input::NavigateAction action) {
+    if (!_rootControl) {
+        return false;
+    }
+    if (action == input::NavigateAction::Accept) {
+        if (!_selection) {
+            return false;
+        }
+        auto &control = _selection->get();
+        debug("Control used with the gamepad: " + control.tag(), LogChannel::GUI);
+        onClick(control.tag());
+        control.handlePadAccept();
+        return true;
+    }
+    // The focused control may use the direction itself (a list steps its rows).
+    if (_selection && _selection->get().handlePadDirection(action)) {
+        return true;
+    }
+    std::vector<Control *> controls;
+    auto items = collectNavItems(
+        _rootControl->get(),
+        [](Control &control) {
+            std::vector<Control *> kids;
+            for (auto &child : control.children()) {
+                kids.push_back(&child.get());
+            }
+            return kids;
+        },
+        [](const Control &control) { return control.isVisible(); },
+        [](const Control &control) { return !control.isDisabled(); },
+        [](const Control &control) { return control.isSelectable(); },
+        [this, &controls](Control &control) {
+            auto offset = renderOffset(control);
+            controls.push_back(&control);
+            NavItem item;
+            item.id = static_cast<int>(controls.size()) - 1;
+            item.left = control.extent().left + offset.x;
+            item.top = control.extent().top + offset.y;
+            item.width = control.extent().width;
+            item.height = control.extent().height;
+            return item;
+        });
+    if (items.empty()) {
+        return false;
+    }
+    std::optional<int> current;
+    for (const auto &item : items) {
+        if (_selection && controls[item.id] == &_selection->get()) {
+            current = item.id;
+        }
+    }
+    auto target = navigateFocus(items, current, action);
+    if (!target) {
+        return false;
+    }
+    Control *chosen = controls[*target];
+    if (_selection && &_selection->get() == chosen) {
+        return true; // nowhere further that way
+    }
+    setSelection(*chosen);
+    return true;
 }
 
 std::optional<std::reference_wrapper<Control>> GUI::findControlAt(int x, int y,

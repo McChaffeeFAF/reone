@@ -127,11 +127,22 @@ int RetroRenderPass::materialFeatureMask(const Material &material) const {
     if (material.staticObject) {
         mask |= UniformsFeatureFlags::staticobj;
     }
+<<<<<<< HEAD
     if (material.shellOffset != 0.0f) {
         mask |= UniformsFeatureFlags::shell;
     }
     if (material.forceGlow) {
         mask |= UniformsFeatureFlags::forceglow;
+=======
+    if (material.objectLighting) {
+        mask |= UniformsFeatureFlags::objectlights;
+    }
+    if (material.surfaceDetail) {
+        mask |= UniformsFeatureFlags::surfacedetail;
+        if (textures.count(TextureUnits::materialMap) > 0) {
+            mask |= UniformsFeatureFlags::materialmap;
+        }
+>>>>>>> coop/harness
     }
     if (material.affectedByShadows) {
         mask |= UniformsFeatureFlags::shadows;
@@ -226,14 +237,18 @@ void RetroRenderPass::drawBillboard(Texture &texture,
 void RetroRenderPass::drawParticles(Texture &texture,
                                     FaceCullMode faceCulling,
                                     bool premultipliedAlpha,
+                                    float cutout,
                                     const glm::ivec2 &gridSize,
                                     const std::vector<ParticleInstance> &particles) {
     _context.useProgram(_shaderRegistry.get(ShaderProgramId::oitParticles));
     _context.bindTexture(texture, TextureUnits::mainTex);
-    _uniforms.setLocals([&premultipliedAlpha](auto &locals) {
+    _uniforms.setLocals([&premultipliedAlpha, &cutout](auto &locals) {
         locals.reset();
         if (premultipliedAlpha) {
             locals.featureMask |= UniformsFeatureFlags::premulalpha;
+        } else if (cutout >= 0.0f) {
+            locals.featureMask |= UniformsFeatureFlags::cutout;
+            locals.surfaceParams.x = cutout;
         }
     });
     _uniforms.setParticles([&gridSize, &premultipliedAlpha, &particles](auto &p) {
@@ -258,9 +273,15 @@ void RetroRenderPass::drawParticles(Texture &texture,
 }
 
 void RetroRenderPass::drawProjectedBeam(Mesh &mesh,
+<<<<<<< HEAD
                                         const glm::mat4 &transform,
                                         const glm::mat4 &transformInv,
                                         const glm::vec4 &color) {
+=======
+                                    const glm::mat4 &transform,
+                                    const glm::mat4 &transformInv,
+                                    const glm::vec4 &color) {
+>>>>>>> coop/harness
     _context.useProgram(_shaderRegistry.get(ShaderProgramId::oitProjectedBeam));
     _uniforms.setLocals([&transform, &transformInv, &color](auto &locals) {
         locals.reset();
@@ -319,8 +340,40 @@ void RetroRenderPass::applyMaterialToLocals(const Material &material,
     locals.ambientColor = glm::vec4 {material.ambientColor, 0.0f};
     locals.diffuseColor = glm::vec4 {material.diffuseColor, 0.0f};
     locals.selfIllumColor = glm::vec4(material.selfIllumColor, 1.0f);
+<<<<<<< HEAD
     locals.forceSightColor = material.forceSightColor;
     locals.shellOffset = material.shellOffset;
+=======
+    locals.uvJitterAmplitude = material.uvJitterAmplitude;
+    locals.uvJitterSpeed = material.uvJitterSpeed;
+    locals.uvJitterTime = material.uvJitterTime;
+    if (material.surfaceDetail) {
+        locals.surfaceParams.x = material.surfaceStrength;
+    }
+    locals.forceSightColor = material.forceSightColor;
+    if (material.forceGlow) {
+        locals.featureMask |= UniformsFeatureFlags::forceglow;
+    }
+    if (material.shell) {
+        locals.featureMask |= UniformsFeatureFlags::shell;
+        locals.surfaceParams.y = material.shell->x;
+        locals.surfaceParams.z = material.shell->y;
+        locals.surfaceParams.w = material.shell->z;
+    }
+    if (material.objectLighting) {
+        locals.numObjectLights = material.numObjectLights;
+        for (int i = 0; i < material.numObjectLights; ++i) {
+            const auto &src = material.objectLights[i];
+            auto &dst = locals.objectLights[i];
+            dst.position = glm::vec4(src.position, 1.0f);
+            dst.color = glm::vec4(src.color, 1.0f);
+            dst.multiplier = 1.0f;
+            dst.radius = src.radius;
+            dst.ambientOnly = static_cast<int>(src.ambientOnly);
+            dst.dynamicType = 0;
+        }
+    }
+>>>>>>> coop/harness
     if (material.textures.count(TextureUnits::mainTex) > 0) {
         const auto &mainTex = material.textures.at(TextureUnits::mainTex).get();
         if (mainTex.features().waterAlpha != -1.0f) {

@@ -37,7 +37,20 @@ public:
         setSaveFacingInteger(3, static_cast<int>(RacialType::All));
     }
 
+<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
+=======
+    bool onApply(Object &object, const EffectInstance &instance) override;
+
+    int save() const { return _save; }
+    int value() const { return _value; }
+    SavingThrowType savingThrowType() const { return _savingThrowType; }
+
+private:
+    int _save;
+    int _value;
+    SavingThrowType _savingThrowType;
+>>>>>>> coop/harness
 };
 
 } // namespace game

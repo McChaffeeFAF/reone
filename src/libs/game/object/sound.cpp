@@ -26,6 +26,7 @@
 #include "reone/scene/di/services.h"
 #include "reone/scene/graphs.h"
 #include "reone/scene/node/sound.h"
+#include "reone/system/randomutil.h"
 
 using namespace reone::audio;
 using namespace reone::resource;
@@ -116,7 +117,7 @@ void Sound::loadAppearance() {
 
 void Sound::update(float dt) {
     Object::update(dt);
-    if (!_active) {
+    if (!_active || !_sceneNode) {
         return;
     }
     auto &sceneNode = static_cast<SoundSceneNode &>(*_sceneNode);
@@ -148,6 +149,22 @@ void Sound::update(float dt) {
             return;
         }
     }
+<<<<<<< HEAD
+=======
+    // Volume and pitch variance are cosmetic draws: they never touch the
+    // gameplay random stream.
+    int volume = _volume;
+    if (_volumeVrtn > 0) {
+        volume += cosmeticRandomInt(-static_cast<int>(_volumeVrtn), _volumeVrtn);
+    }
+    float gain = std::clamp(volume, 0, 127) / 127.0f;
+    float pitch = basePitch();
+    if (_pitchVariation > 0.0f) {
+        pitch = std::clamp(pitch + cosmeticRandomFloat(-_pitchVariation, _pitchVariation), 0.5f, 2.0f);
+    }
+    bool loop = soundCount == 1 && _continuous;
+    sceneNode.playSound(sounds[_soundIdx], gain, _positional, loop, pitch);
+>>>>>>> coop/harness
     _timeout = _interval / 1000.0f;
     if (!continuous) {
         if (auto clip = _services.resource.audioClips.get(sounds[_soundIdx])) {
@@ -181,6 +198,45 @@ void Sound::setActive(bool active) {
         _timeout = 0.0f;
     }
     _active = active;
+}
+
+float Sound::basePitch() const {
+    if (_fixedVariance < 0.5f || _fixedVariance > 2.0f) {
+        return 1.0f;
+    }
+    return _fixedVariance;
+}
+
+void Sound::setVolume(int volume) {
+    volume = std::clamp(volume, 0, 127);
+    if (volume == _volume) {
+        return;
+    }
+    _volume = static_cast<uint8_t>(volume);
+    if (auto node = static_cast<SoundSceneNode *>(_sceneNode.get())) {
+        node->setGain(_volume / 127.0f);
+    }
+}
+
+void Sound::setFixedVariance(float variance) {
+    if (variance == _fixedVariance) {
+        return;
+    }
+    _fixedVariance = variance;
+    if (auto node = static_cast<SoundSceneNode *>(_sceneNode.get())) {
+        node->setPitch(basePitch());
+    }
+}
+
+void Sound::setPitchVariation(float variation) {
+    _pitchVariation = variation;
+}
+
+void Sound::fadeAndStop(float seconds) {
+    if (auto node = static_cast<SoundSceneNode *>(_sceneNode.get())) {
+        node->fadeOut(seconds);
+    }
+    setActive(false);
 }
 
 } // namespace game

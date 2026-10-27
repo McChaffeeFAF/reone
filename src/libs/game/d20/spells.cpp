@@ -17,6 +17,7 @@
 
 #include "reone/game/d20/spells.h"
 
+<<<<<<< HEAD
 #include <array>
 #include <cassert>
 
@@ -25,6 +26,10 @@
 #include "reone/game/d20/attributes.h"
 #include "reone/game/d20/class.h"
 #include "reone/game/twodautil.h"
+=======
+#include <cctype>
+
+>>>>>>> coop/harness
 #include "reone/resource/2da.h"
 #include "reone/resource/provider/2das.h"
 #include "reone/resource/provider/audioclips.h"
@@ -170,6 +175,7 @@ static SpellType getChainRoot(
     return result;
 }
 
+<<<<<<< HEAD
 // With merged tiers, a power of the higher slot of a pair takes the place of
 // an entry in the lower one.
 static constexpr int kLowerTierSlot1 = 16;
@@ -211,10 +217,38 @@ std::vector<std::shared_ptr<Spell>> ISpells::getActionSpells(
     std::vector<std::shared_ptr<Spell>> result;
     for (auto &entry : entries) {
         result.push_back(std::move(entry.spell));
+=======
+std::vector<SpellType> pickRecommendedPowers(
+    const ISpells &spells,
+    const CreatureAttributes &attributes,
+    const CreatureClass &clazz,
+    int count,
+    bool darkSide) {
+
+    std::vector<SpellType> result;
+    std::set<SpellType> chosen;
+    while (static_cast<int>(result.size()) < count) {
+        std::optional<SpellType> best;
+        int bestRank = 0;
+        for (auto type : spells.getLevelUpCandidates(attributes, clazz, chosen)) {
+            auto spell = spells.get(type);
+            int rank = spell ? (darkSide ? spell->darkRecommendation : spell->lightRecommendation) : 0;
+            if (rank > 0 && (!best || rank < bestRank)) {
+                best = type;
+                bestRank = rank;
+            }
+        }
+        if (!best) {
+            break;
+        }
+        result.push_back(*best);
+        chosen.insert(*best);
+>>>>>>> coop/harness
     }
     return result;
 }
 
+<<<<<<< HEAD
 /**
  * The cast animation of a spells.2da CastAnim cell, compared in lower case.
  * Only CastAnim picks a spell's clips; CatchAnim picks none. Fury, crush and
@@ -274,20 +308,55 @@ void Spells::init(resource::GameID gameId) {
         _ranges.push_back({ranges->getFloatOpt(row, "primaryrange"), ranges->getFloatOpt(row, "secondaryrange")});
     }
 
+=======
+int getSpellRangeRow(const std::string &letter) {
+    // ranges.2da labels these rows SpellRngPers, SpellRngTouch, SpellRngShrt,
+    // SpellRngMed, SpellRngLng and SpellRngThrow.
+    std::string key(boost::to_upper_copy(letter));
+    if (key == "P") {
+        return 0;
+    }
+    if (key == "T") {
+        return 1;
+    }
+    if (key == "S") {
+        return 2;
+    }
+    if (key == "M") {
+        return 3;
+    }
+    if (key == "L") {
+        return 4;
+    }
+    if (key == "W") {
+        return 19;
+    }
+    return -1;
+}
+
+void Spells::init() {
+>>>>>>> coop/harness
     std::shared_ptr<TwoDA> spells(_twoDas.get("spells"));
     if (!spells)
         return;
+    std::shared_ptr<TwoDA> ranges(_twoDas.get("ranges"));
 
     for (int row = 0; row < spells->getRowCount(); ++row) {
         SpellType type = static_cast<SpellType>(row);
         std::string name(_strings.getText(spells->getInt(row, "name", -1)));
         std::string description(_strings.getText(spells->getInt(row, "spelldesc", -1)));
-        std::shared_ptr<Texture> icon(_textures.get(spells->getString(row, "iconresref"), TextureUsage::GUI));
+        std::shared_ptr<Texture> icon(_textures.getIcon(spells->getString(row, "iconresref"), TextureUsage::GUI));
         uint32_t pips = spells->getHexInt(row, "pips");
         std::vector<SpellType> prerequisites(parsePrerequisites(spells->getString(row, "prerequisites")));
         std::optional<SpellType> masterSpell(parseSpellType(spells->getString(row, "masterspell")));
         int userType = spells->getInt(row, "usertype", -1);
+<<<<<<< HEAD
         auto category = static_cast<uint32_t>(spells->getInt(row, "category"));
+=======
+        uint32_t category = spells->getHexInt(row, "category");
+        int maxCR = spells->getInt(row, "maxcr");
+        uint32_t exclusion = spells->getHexInt(row, "exclusion");
+>>>>>>> coop/harness
         std::string impactScript = spells->getString(row, "impactscript");
         std::string castAnim = spells->getString(row, "castanim");
         std::string castSound = spells->getString(row, "castsound");
@@ -318,6 +387,7 @@ void Spells::init(resource::GameID gameId) {
         spell->exclusion = static_cast<uint32_t>(spells->getInt(row, "exclusion"));
         spell->type = type;
         spell->name = std::move(name);
+        spell->label = spells->getString(row, "label");
         spell->description = std::move(description);
         spell->icon = std::move(icon);
         spell->pips = pips;
@@ -335,9 +405,17 @@ void Spells::init(resource::GameID gameId) {
             }
         }
         spell->category = category;
+<<<<<<< HEAD
         spell->maxCR = spells->getInt(row, "maxcr");
         spell->impactScript = impactScript;
         spell->castAnimation = parseCastAnimation(castAnim, gameId);
+=======
+        spell->maxCR = maxCR;
+        spell->exclusion = exclusion;
+        spell->impactScript = impactScript;
+        spell->castAnim = castAnim;
+        spell->conjAnim = spells->getString(row, "conjanim");
+>>>>>>> coop/harness
         spell->castSound = castSound.empty() ? nullptr : _audioClips.get(castSound);
         spell->conjTime = conjTime;
         spell->castTime = castTime;
@@ -357,9 +435,24 @@ void Spells::init(resource::GameID gameId) {
         }
         spell->formMask = formMask;
         spell->hostile = hostile;
+<<<<<<< HEAD
         spell->hostileSlot = spells->getInt(row, "forcehostile", -1);
         spell->friendlySlot = spells->getInt(row, "forcefriendly", -1);
         spell->menuPriority = spells->getInt(row, "forcepriority");
+=======
+        int rangeRow = getSpellRangeRow(spells->getString(row, "range"));
+        if (ranges && rangeRow >= 0 && rangeRow < ranges->getRowCount()) {
+            spell->range = ranges->getFloat(rangeRow, "primaryrange", 0.0f);
+        }
+        spell->darkRecommendation = spells->getInt(row, "dark_recom", 0);
+        spell->lightRecommendation = spells->getInt(row, "light_recom", 0);
+        spell->forcePoints = std::max(0, spells->getInt(row, "forcepoints", 0));
+        std::string goodEvil = spells->getString(row, "goodevil");
+        if (!goodEvil.empty()) {
+            char tag = static_cast<char>(std::toupper(static_cast<unsigned char>(goodEvil[0])));
+            spell->goodEvil = (tag == 'G' || tag == 'E') ? tag : 0;
+        }
+>>>>>>> coop/harness
         spell->projModel = projModel.empty() ? nullptr : _models.get(projModel);
         _spells.insert(std::make_pair(type, std::move(spell)));
     }

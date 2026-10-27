@@ -20,10 +20,26 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+<<<<<<< HEAD
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/closedoor.h"
 #include "reone/game/action/docommand.h"
+=======
+#include <limits>
+
+#include "../fixtures/engine.h"
+
+#include "reone/game/action/closedoor.h"
+#include "reone/game/coopreplication.h"
+#include "reone/game/action/attackobject.h"
+#include "reone/game/action/useskill.h"
+#include "reone/game/combat.h"
+#include "reone/system/randomutil.h"
+#include "reone/game/action/movetolocation.h"
+#include "reone/game/action/movetoobject.h"
+>>>>>>> coop/harness
 #include "reone/game/action/movetopoint.h"
+#include "reone/game/action/opencontainer.h"
 #include "reone/game/action/opendoor.h"
 #include "reone/game/action/startconversation.h"
 #include "reone/game/action/unlockobject.h"
@@ -40,6 +56,9 @@
 #include "reone/game/gui/chargen/iconselection.h"
 #include "reone/game/gui/conversation.h"
 #include "reone/game/gui/dialog.h"
+#include "reone/game/gui/selectoverlay.h"
+#include "reone/resource/k2merge.h"
+#include "reone/resource/strings.h"
 #include "reone/game/gui/hud.h"
 #include "reone/game/gui/ingame.h"
 #include "reone/game/gui/loadscreen.h"
@@ -58,6 +77,7 @@
 #include "reone/game/object/placeable.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/object/waypoint.h"
+#include "reone/game/pathfinder.h"
 #include "reone/game/player.h"
 #include "reone/game/reputes.h"
 #include "reone/game/room.h"
@@ -273,6 +293,16 @@ std::pair<std::string, std::string> reone::game::TestGameModule::scheduledTransi
 void reone::game::TestGameModule::setActiveModuleArea(Game &game, std::shared_ptr<Area> area) {
     game._module = game.newModule();
     game._module->_area = std::move(area);
+}
+
+void reone::game::TestGameModule::replaceActiveModule(Game &game, std::shared_ptr<Area> area) {
+    game._module.reset();
+    game._module = game.newModule();
+    game._module->_area = std::move(area);
+}
+
+const void *reone::game::TestGameModule::activeModuleAddress(const Game &game) {
+    return game._module.get();
 }
 
 void reone::game::TestGameModule::setPerceptionRanges(
@@ -606,10 +636,21 @@ scene::MockSceneGraph &testSceneGraph(TestEngine &engine) {
     // have to retain them the same way.
     static std::vector<std::shared_ptr<scene::SceneNode>> createdNodes;
     static bool initialized = false;
-    if (!initialized) {
+    // The shared engine gets fresh mocks after every test, so the lookup that
+    // hands this graph out is installed once per engine generation.
+    static unsigned installedFor = 0;
+    if (installedFor != engine.generation()) {
+        // Expectations and default actions the previous test left on the
+        // graph go with the engine's mocks; the nodes it made go too.
+        Mock::VerifyAndClear(&graph);
+        createdNodes.clear();
+        initialized = false;
         EXPECT_CALL(engine.sceneModule().graphs(), get(_))
             .Times(AnyNumber())
             .WillRepeatedly(ReturnRef(graph));
+        installedFor = engine.generation();
+    }
+    if (!initialized) {
         ON_CALL(graph, newCamera())
             .WillByDefault(Invoke([&engine]() {
                 auto node = std::make_shared<scene::CameraSceneNode>(
@@ -838,11 +879,15 @@ std::shared_ptr<Creature> makeMovingCreature(
                    .build();
     auto creature = game.newCreature();
     creature->deserialize(*gff, SerializedIdentityContext::templateResource());
+<<<<<<< HEAD
     // Moving takes a creature that is standing: a party member at 0 hit points
     // is down and anyone else at 0 is dead. An ordinary creature's maximum is
     // its base hit points, which regeneration then keeps.
     creature->setPC(false);
     creature->setMaxHitPoints(10);
+=======
+    // Standing, not down: a party member down refuses area transitions.
+>>>>>>> coop/harness
     creature->setCurrentHitPoints(10);
     return creature;
 }
@@ -1794,6 +1839,54 @@ TEST(DialogGUI, should_preserve_cut_band_precedence_for_k1_direct_rows) {
     MixedStuntTestAccess::updateAnimationsForEntry(gui, entry);
 }
 
+// alpha-0.4.5: Trask talks (end_trask01 E54) as he runs in, then stops. The
+// run he stopped went on looping, footsteps and all, under the talk clips, and
+// a co-op client was sent the head's talk clip alone and showed his bind pose.
+TEST(Creature, a_talking_creature_that_stops_running_drops_the_run_and_replicates_its_body_clip) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    DialogAnimScene scene(engine);
+    auto model = makeModel("trask_body", {makeAnimation("crun", {{0.25f, "snd_footstep"}}), makeAnimation("cpause1"),
+                                          makeAnimation("tlknorm"), makeAnimation("talk")});
+    auto trask = scene.newCreature(game, engine, 1, "end_trask", model);
+    auto node = modelNodeOf(trask);
+    auto names = [&node]() {
+        std::vector<std::string> result;
+        for (const auto &channel : node->animationChannels()) {
+            result.push_back(channel.anim->name());
+        }
+        return result;
+    };
+    auto has = [&](const std::string &name) {
+        auto all = names();
+        return std::find(all.begin(), all.end(), name) != all.end();
+    };
+
+    trask->startTalking(nullptr);
+    trask->updateModelAnimation();
+    trask->setMovementType(Creature::MovementType::Run);
+    for (int i = 0; i < 5; ++i) {
+        trask->updateModelAnimation();
+        node->update(0.1f);
+    }
+    ASSERT_TRUE(has("crun"));
+    EXPECT_EQ("crun", CoopReplication::capture(*trask, "k").anim) << "the client gets the body clip, not the head's";
+
+    trask->setMovementType(Creature::MovementType::None);
+    for (int i = 0; i < 5; ++i) {
+        trask->resumeStateDrivenAnimation(); // a new line, a combat or state change
+        node->update(0.1f);
+    }
+    EXPECT_FALSE(has("crun")) << "the run he stopped does not go on underneath";
+    EXPECT_LE(node->animationChannelCount(), 3u) << "body, head talk and the talk layer at most";
+    EXPECT_EQ("tlknorm", CoopReplication::capture(*trask, "k").anim);
+
+    trask->stopTalking();
+    trask->updateModelAnimation();
+    EXPECT_EQ("cpause1", CoopReplication::capture(*trask, "k").anim);
+}
+
 TEST(DialogGUI, should_animate_the_real_player_when_an_animated_cut_authors_no_stunt_participants) {
     TestEngine &engine = testEngine();
     StubConsole console;
@@ -2152,7 +2245,33 @@ TEST(Object, should_convert_credits_to_party_gold_when_looted_by_party_member) {
     EXPECT_TRUE(footlocker->items().empty());
 }
 
+<<<<<<< HEAD
 TEST(Object, should_convert_credits_to_gold_for_any_creature) {
+=======
+TEST(Object, should_turn_a_credit_item_given_to_a_party_member_into_gold) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(makeBaseItemsTable()));
+    EXPECT_CALL(engine.resourceModule().textures(), get(AnyOf("ii_credits_000", "ii_datapad_000"), _))
+        .Times(AnyNumber());
+
+    auto player = game.newCreature();
+    game.party().addMember(kNpcPlayer, player);
+    game.party().setPlayer(player);
+
+    player->addItem(makeItem(game, "g_i_credits015", 0, 15));
+    player->addItem(makeItem(game, "g_i_datapad001", 1, 1));
+
+    EXPECT_EQ(game.party().gold(), 15);
+    ASSERT_EQ(player->items().size(), 1);
+    EXPECT_EQ(player->items().front()->tag(), "g_i_datapad001");
+}
+
+TEST(Object, should_move_credits_as_items_when_destination_is_not_in_party) {
+>>>>>>> coop/harness
     TestEngine &engine = testEngine();
     StubConsole console;
     Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
@@ -2534,7 +2653,7 @@ TEST(CharGenDescriptionLayout, should_preserve_k1_authored_description_width) {
     remaining.setExtent({20, 20, 200, 40});
     description.setExtent({300, 80, 260, 300});
 
-    styleChargenTitles(game, remaining, description);
+    styleChargenTitles(game.isTSL(), remaining, description);
 
     EXPECT_EQ(description.extent().left, 300);
     EXPECT_EQ(description.extent().width, 260);
@@ -2550,7 +2669,7 @@ TEST(CharGenDescriptionLayout, should_align_tsl_description_with_remaining_panel
     remaining.setExtent({300, 20, 320, 40});
     description.setExtent({340, 80, 240, 300});
 
-    styleChargenTitles(game, remaining, description);
+    styleChargenTitles(game.isTSL(), remaining, description);
 
     EXPECT_EQ(description.extent().left, 340);
     EXPECT_EQ(description.extent().width, 280);
@@ -2860,8 +2979,14 @@ TEST(LinkedDoorTransition, should_derive_threshold_from_closed_dwk_and_follow_do
     door->open();
 
     EXPECT_TRUE(trigger->isActive());
+<<<<<<< HEAD
     EXPECT_FALSE(door->isSelectable());
     EXPECT_TRUE(trigger->isIn(door->position()));
+=======
+    // An open area exit stays clickable (SWEEP_FINDINGS F4).
+    EXPECT_TRUE(door->isSelectable());
+    EXPECT_TRUE(trigger->isIn(glm::vec2(door->position())));
+>>>>>>> coop/harness
     EXPECT_EQ(scheduledTransition(engine, game), std::make_pair(std::string(), std::string()));
 
     door->close();
@@ -2871,7 +2996,7 @@ TEST(LinkedDoorTransition, should_derive_threshold_from_closed_dwk_and_follow_do
     door->open();
 
     EXPECT_TRUE(trigger->isActive());
-    EXPECT_FALSE(door->isSelectable());
+    EXPECT_TRUE(door->isSelectable());
 }
 
 TEST(LinkedDoorTransition, should_destroy_generated_threshold_with_its_source_door) {
@@ -4605,6 +4730,56 @@ TEST(AreaReputationSearch, judges_hostility_by_how_the_candidate_regards_the_cre
 
 namespace {
 
+struct NearestAliveFixture {
+    TestEngine &engine;
+    StubConsole console;
+    Game game;
+    std::shared_ptr<Area> area;
+    std::shared_ptr<Creature> searching, deadNear, liveFar;
+
+    NearestAliveFixture() :
+        engine(testEngine()),
+        game(GameID::KotOR, "", engine.options(), engine.services(), console) {
+        testSceneGraph(engine);
+        area = game.newArea();
+        searching = game.newCreature();
+        searching->setPosition(glm::vec3(0.0f));
+        deadNear = game.newCreature();
+        deadNear->setPosition(glm::vec3(1.0f, 0.0f, 0.0f));
+        deadNear->setCurrentHitPoints(0);
+        liveFar = game.newCreature();
+        liveFar->setPosition(glm::vec3(5.0f, 0.0f, 0.0f));
+        area->add(deadNear);
+        area->add(liveFar);
+        auto &reputes = static_cast<MockReputes &>(engine.services().game.reputes);
+        ON_CALL(reputes, getIsNeutral(_, _)).WillByDefault(Return(true));
+    }
+};
+
+} // namespace
+
+TEST(AreaNearestCreature, skips_dead_creatures_for_neutral_reputation_search) {
+    NearestAliveFixture f;
+    ASSERT_TRUE(f.deadNear->isDead());
+    Area::SearchCriteriaList criterias {
+        {CreatureType::Reputation, static_cast<int>(ReputationType::Neutral)}};
+    EXPECT_EQ(f.liveFar, f.area->getNearestCreature(f.searching, criterias));
+}
+
+TEST(AreaNearestCreature, skips_dead_creatures_for_non_reputation_search) {
+    NearestAliveFixture f;
+    Area::SearchCriteriaList criterias {{CreatureType::PlayerChar, 0}};
+    EXPECT_EQ(f.liveFar, f.area->getNearestCreature(f.searching, criterias));
+}
+
+TEST(AreaNearestCreature, returns_dead_creatures_when_is_alive_is_false) {
+    NearestAliveFixture f;
+    Area::SearchCriteriaList criterias {{CreatureType::IsAlive, 0}};
+    EXPECT_EQ(f.deadNear, f.area->getNearestCreature(f.searching, criterias));
+}
+
+namespace {
+
 // Script execution counts, keyed by resref. Static so the stub registered on the
 // shared scripts mock stays valid past the test that installed it.
 std::map<std::string, int> &scriptRunCounts() {
@@ -4806,7 +4981,290 @@ TEST(CombatVisibility, retired_subject_does_not_remain_perceived) {
     EXPECT_FALSE(fixture.observer->perception().sees(strongStorage->id()));
 }
 
+<<<<<<< HEAD
 TEST(CreatureBlockedByDoor, should_run_the_blocked_script_when_a_closed_door_stops_a_walk) {
+=======
+// Stealth Mode (eval/spec/stealth.md): the game side of the rules in
+// test/game/stealth.cpp.
+namespace {
+
+std::shared_ptr<TwoDA> makeStealthBaseItemsTable() {
+    TwoDA::Builder builder;
+    builder.columns({"label", "itemtype", "maxattackrange", "crithitmult", "critthreat", "damageflags", "dietoroll",
+                     "equipableslots", "itemclass", "numdice", "weapontype", "weaponwield",
+                     "ammunitiontype", "bodyvar"});
+    // Row 0: the stealth unit (K1 row 88, belt or creature armour); row 1: a plain belt (K1 row 47).
+    builder.row({"Stealth_Unit", "44", "", "", "", "", "", "0x20400", "I_Belt", "", "", "", "", ""});
+    builder.row({"Belt", "21", "", "", "", "", "", "0x00400", "I_Belt", "", "", "", "", ""});
+    return std::shared_ptr<TwoDA>(builder.build());
+}
+
+struct StealthFixture : VisibilityFixture {
+    MockReputes &reputes = static_cast<MockReputes &>(engine.services().game.reputes);
+    std::shared_ptr<Item> unit;
+
+    StealthFixture() {
+        EXPECT_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+            .Times(AnyNumber())
+            .WillRepeatedly(Return(makeStealthBaseItemsTable()));
+        EXPECT_CALL(engine.resourceModule().textures(), get(_, _)).Times(AnyNumber());
+        ON_CALL(reputes, getIsEnemy(A<const Creature &>(), A<const Creature &>())).WillByDefault(Return(true));
+        EXPECT_CALL(reputes, getIsEnemy(A<const Creature &>(), A<const Creature &>())).Times(AnyNumber());
+        game.party().addMember(kNpcPlayer, target);
+        game.party().setPlayer(target);
+        unit = makeItem(game, "g_i_belt010", 0, 1); // equipped straight from the template, as equip() wants
+        target->attributes().setSkillRank(SkillType::Stealth, 4);
+    }
+
+    void equipUnit() {
+        ASSERT_TRUE(target->equip(InventorySlots::belt, unit));
+    }
+    bool enter() {
+        return game.requestStealth(*target, true, Game::StealthAsk::NoPrompt);
+    }
+};
+
+} // namespace
+
+TEST(StealthMode, needs_an_equipped_stealth_unit_and_paid_points) {
+    StealthFixture fixture;
+    EXPECT_EQ(stealth::Refusal::Requirements, fixture.game.stealthRefusal(*fixture.target));
+    EXPECT_FALSE(fixture.enter());
+    EXPECT_FALSE(fixture.target->isStealthed());
+
+    fixture.equipUnit();
+    EXPECT_TRUE(fixture.target->hasStealthUnitEquipped());
+    fixture.target->attributes().setSkillRank(SkillType::Stealth, 0);
+    EXPECT_EQ(stealth::Refusal::Requirements, fixture.game.stealthRefusal(*fixture.target));
+
+    fixture.target->attributes().setSkillRank(SkillType::Stealth, 1);
+    EXPECT_EQ(stealth::Refusal::None, fixture.game.stealthRefusal(*fixture.target));
+    EXPECT_TRUE(fixture.enter());
+    EXPECT_TRUE(fixture.target->isStealthed());
+    EXPECT_TRUE(fixture.game.requestStealth(*fixture.target, false, Game::StealthAsk::NoPrompt));
+    EXPECT_FALSE(fixture.target->isStealthed());
+}
+
+TEST(StealthMode, a_plain_belt_is_not_a_stealth_unit) {
+    StealthFixture fixture;
+    auto belt = makeItem(fixture.game, "g_i_belt001", 1, 1);
+    ASSERT_TRUE(fixture.target->equip(InventorySlots::belt, belt));
+    EXPECT_FALSE(fixture.target->hasStealthUnitEquipped());
+    EXPECT_EQ(stealth::Refusal::Requirements, fixture.game.stealthRefusal(*fixture.target));
+}
+
+TEST(StealthMode, combat_refuses_entry_and_cancels_the_mode) {
+    StealthFixture fixture;
+    fixture.equipUnit();
+    fixture.target->activateCombat();
+    EXPECT_EQ(stealth::Refusal::InCombat, fixture.game.stealthRefusal(*fixture.target));
+    EXPECT_FALSE(fixture.enter());
+
+    StealthFixture second;
+    second.equipUnit();
+    ASSERT_TRUE(second.enter());
+    // The stealthed creature attacks: combat cancels the field.
+    auto attack = second.game.newAction<AttackObjectAction>(second.observer);
+    second.target->addAction(attack);
+    second.game.combat().addAction(attack, *second.target);
+    EXPECT_FALSE(second.target->isStealthed());
+}
+
+TEST(StealthMode, being_attacked_by_an_enemy_cancels_the_mode) {
+    StealthFixture fixture;
+    fixture.equipUnit();
+    ASSERT_TRUE(fixture.enter());
+    auto attack = fixture.game.newAction<AttackObjectAction>(fixture.target);
+    fixture.observer->addAction(attack);
+    fixture.game.combat().addAction(attack, *fixture.observer);
+    EXPECT_FALSE(fixture.target->isStealthed());
+}
+
+TEST(StealthMode, running_is_disabled_while_stealthed) {
+    StealthFixture fixture;
+    fixture.equipUnit();
+    ASSERT_TRUE(fixture.enter());
+    EXPECT_TRUE(fixture.target->stealthWalkOnly());
+    fixture.target->setMovementType(Creature::MovementType::Run);
+    EXPECT_EQ(Creature::MovementType::Walk, fixture.target->movementType());
+    fixture.game.requestStealth(*fixture.target, false, Game::StealthAsk::NoPrompt);
+    EXPECT_FALSE(fixture.target->stealthWalkOnly());
+    fixture.target->setMovementType(Creature::MovementType::Run);
+    EXPECT_EQ(Creature::MovementType::Run, fixture.target->movementType());
+}
+
+TEST(StealthMode, a_hostile_observer_loses_sight_until_a_check_succeeds) {
+    StealthFixture fixture;
+    fixture.equipUnit();
+    TestGameModule::updatePerception(*fixture.area);
+    ASSERT_TRUE(fixture.observer->perception().sees(fixture.target->id()));
+
+    // Stealth far above any awareness roll: never detected.
+    fixture.target->attributes().setSkillRank(SkillType::Stealth, 40);
+    ASSERT_TRUE(fixture.enter());
+    EXPECT_FALSE(fixture.observer->perception().sees(fixture.target->id()));
+    EXPECT_FALSE(fixture.observer->perception().hears(fixture.target->id()));
+    EXPECT_FALSE(fixture.area->hasDetectedStealthed(fixture.observer->id(), fixture.target->id()));
+
+    // The next pass inside 20 s does not re-check, even with a sharp observer.
+    fixture.observer->attributes().setSkillRank(SkillType::Awareness, 60);
+    fixture.area->updatePerception(1.0f);
+    EXPECT_FALSE(fixture.observer->perception().sees(fixture.target->id()));
+    // After 20 s it does, and awareness 60 beats stealth 40.
+    for (int i = 0; i < 21; ++i) {
+        fixture.area->updatePerception(1.0f);
+    }
+    EXPECT_TRUE(fixture.area->hasDetectedStealthed(fixture.observer->id(), fixture.target->id()));
+    EXPECT_TRUE(fixture.observer->perception().sees(fixture.target->id()));
+}
+
+TEST(StealthMode, a_sharp_observer_detects_at_once_and_a_friend_always_sees) {
+    StealthFixture fixture;
+    fixture.equipUnit();
+    fixture.observer->attributes().setSkillRank(SkillType::Awareness, 60);
+    ASSERT_TRUE(fixture.enter());
+    EXPECT_TRUE(fixture.area->hasDetectedStealthed(fixture.observer->id(), fixture.target->id()));
+    EXPECT_TRUE(fixture.observer->perception().sees(fixture.target->id()));
+
+    StealthFixture friendly;
+    ON_CALL(friendly.reputes, getIsEnemy(A<const Creature &>(), A<const Creature &>())).WillByDefault(Return(false));
+    friendly.equipUnit();
+    friendly.target->attributes().setSkillRank(SkillType::Stealth, 40);
+    ASSERT_TRUE(friendly.enter());
+    TestGameModule::updatePerception(*friendly.area);
+    EXPECT_TRUE(friendly.observer->perception().sees(friendly.target->id()));
+}
+
+TEST(StealthMode, the_checks_follow_the_seeded_gameplay_stream) {
+    auto run = [](uint32_t seed) {
+        setRandomSeed(seed);
+        StealthFixture fixture;
+        fixture.equipUnit();
+        fixture.target->attributes().setSkillRank(SkillType::Stealth, 2);
+        fixture.observer->attributes().setSkillRank(SkillType::Awareness, 2);
+        fixture.enter();
+        std::string trace;
+        for (int i = 0; i < 200; ++i) {
+            fixture.area->updatePerception(1.0f);
+            bool detected = fixture.area->hasDetectedStealthed(fixture.observer->id(), fixture.target->id());
+            trace += detected ? '1' : '0';
+            if (detected) {
+                fixture.area->forgetStealthChecks(fixture.target->id());
+            }
+        }
+        return trace;
+    };
+    EXPECT_EQ(run(7), run(7));
+    EXPECT_NE(std::string::npos, run(7).find('1')) << "an even contest should be won sometimes";
+}
+
+TEST(StealthMode, losing_the_unit_ends_the_mode) {
+    StealthFixture fixture;
+    fixture.equipUnit();
+    ASSERT_TRUE(fixture.enter());
+    ASSERT_TRUE(fixture.target->takeEquippedItem(fixture.unit));
+    fixture.target->update(0.0f);
+    EXPECT_FALSE(fixture.target->isStealthed());
+}
+
+TEST(StealthMode, the_leader_with_followers_needs_solo_mode) {
+    StealthFixture fixture;
+    fixture.equipUnit();
+    auto follower = makeMovingCreature(fixture.game, fixture.engine);
+    follower->setMaxHitPoints(10);
+    follower->setCurrentHitPoints(10);
+    fixture.area->add(follower);
+    fixture.game.party().addAvailableMember(0, follower);
+    ASSERT_TRUE(fixture.game.party().addMember(0, follower));
+    ASSERT_FALSE(follower->isDead());
+    ASSERT_EQ(fixture.target.get(), fixture.game.party().getLeader().get());
+    EXPECT_EQ(stealth::Refusal::NeedSolo, fixture.game.stealthRefusal(*fixture.target));
+    // The harness answers yes: solo mode comes on with the field.
+    EXPECT_TRUE(fixture.game.requestStealth(*fixture.target, true, Game::StealthAsk::AssumeYes));
+    EXPECT_TRUE(fixture.game.party().isSoloMode());
+    EXPECT_TRUE(fixture.target->isStealthed());
+}
+
+TEST(StealthMode, each_hostile_noticing_the_party_lowers_the_stealth_xp_pool_once) {
+    StealthFixture fixture;
+    fixture.area->setStealthXPEnabled(true);
+    fixture.area->setMaxStealthXP(500);
+    fixture.area->setCurrentStealthXP(500);
+    fixture.area->setStealthXPDecrement(125);
+    TestGameModule::updatePerception(*fixture.area);
+    EXPECT_EQ(375, fixture.area->currentStealthXP());
+    TestGameModule::updatePerception(*fixture.area);
+    EXPECT_EQ(375, fixture.area->currentStealthXP());
+    auto second = makeMovingCreature(fixture.game, fixture.engine);
+    second->setMaxHitPoints(10);
+    second->setCurrentHitPoints(10);
+    TestGameModule::setPerceptionRanges(*second, 10.0f, 10.0f);
+    second->setPosition(glm::vec3(2.0f, 0.0f, 0.0f));
+    fixture.area->add(second);
+    TestGameModule::updatePerception(*fixture.area);
+    EXPECT_EQ(250, fixture.area->currentStealthXP());
+}
+
+TEST(StealthMode, an_undetected_party_keeps_the_pool) {
+    StealthFixture fixture;
+    fixture.area->setStealthXPEnabled(true);
+    fixture.area->setMaxStealthXP(300);
+    fixture.area->setCurrentStealthXP(300);
+    fixture.area->setStealthXPDecrement(300);
+    fixture.equipUnit();
+    fixture.target->attributes().setSkillRank(SkillType::Stealth, 40);
+    ASSERT_TRUE(fixture.enter());
+    for (int i = 0; i < 30; ++i) {
+        fixture.area->updatePerception(1.0f);
+    }
+    EXPECT_EQ(300, fixture.area->currentStealthXP());
+}
+
+TEST(StealthMode, the_mode_loads_from_the_creature_record) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game {GameID::KotOR, "", engine.options(), engine.services(), console};
+    game.initLocalServices();
+    auto creature = makeMovingCreature(game, engine);
+    EXPECT_FALSE(creature->isStealthed());
+    auto gff = Gff::Builder().field(Gff::Field::newByte("StealthMode", 1)).build();
+    creature->deserialize(*gff, SerializedIdentityContext::templateResource());
+    EXPECT_TRUE(creature->isStealthed());
+}
+
+TEST(StealthMode, is_stealthed_reports_the_mode) {
+    StealthFixture fixture;
+    fixture.equipUnit();
+    Routines routines(GameID::TSL, &fixture.game, &fixture.engine.services());
+    routines.init();
+    script::ExecutionContext execution;
+    auto isStealthed = [&]() {
+        return routines.get(810).invoke({script::Variable::ofObject(fixture.target->id())}, execution).intValue;
+    };
+    EXPECT_EQ(0, isStealthed());
+    ASSERT_TRUE(fixture.enter());
+    EXPECT_EQ(1, isStealthed());
+}
+
+TEST(StealthMode, use_skill_stealth_toggles_the_mode) {
+    StealthFixture fixture;
+    fixture.equipUnit();
+    auto action = fixture.game.newAction<UseSkillAction>(SkillType::Stealth, nullptr, 0, nullptr);
+    action->execute(action, *fixture.target, 0.0f);
+    EXPECT_TRUE(fixture.target->isStealthed());
+    EXPECT_TRUE(action->isCompleted());
+}
+
+TEST(StealthMode, conversations_end_it_unless_the_script_keeps_it) {
+    StealthFixture fixture;
+    fixture.equipUnit();
+    ASSERT_TRUE(fixture.enter());
+    fixture.game.endStealthForConversation();
+    EXPECT_FALSE(fixture.target->isStealthed());
+}
+
+TEST(CreatureBlockedByDoor, should_record_the_door_that_obstructs_navigation) {
+>>>>>>> coop/harness
     BlockedDoorFixture fixture;
     auto npc = fixture.addCreature("k_def_blocked01");
     fixture.countScriptRuns("k_def_blocked01");
@@ -6005,6 +6463,56 @@ TEST(CreatureVitality, restores_and_serializes_genuine_damage_on_base_axis) {
     EXPECT_EQ(23, creature->serializedCurrentHitPoints());
 }
 
+// Gate G2: ClassList/KnownList0 SpellFlags bit 0x1 marks a power ready for
+// use. K1 sets it on every entry; an entry without it is not usable, and an
+// entry without the field counts as ready.
+TEST(CreatureKnownPowers, spell_flags_keep_only_ready_powers) {
+    TestEngine engine;
+    engine.init();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    VitalityTestClass soldier(10);
+    EXPECT_CALL(engine.gameModule().classes(), get(ClassType::Soldier))
+        .WillRepeatedly(Return(soldier.clazz));
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("appearance"))
+        .WillRepeatedly(Return(makeAppearanceTable()));
+    EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
+    EXPECT_CALL(
+        static_cast<MockPortraits &>(engine.services().game.portraits),
+        getTextureByAppearance(_))
+        .Times(AnyNumber());
+
+    auto power = [](int spell, std::optional<int> flags) {
+        Gff::Builder builder;
+        builder.field(Gff::Field::newWord("Spell", static_cast<uint16_t>(spell)));
+        if (flags) {
+            builder.field(Gff::Field::newByte("SpellFlags", static_cast<uint8_t>(*flags)));
+        }
+        return builder.build();
+    };
+    auto classRecord = Gff::Builder()
+                           .field(Gff::Field::newInt("Class", static_cast<int>(ClassType::Soldier)))
+                           .field(Gff::Field::newShort("ClassLevel", 1))
+                           .field(Gff::Field::newList("KnownList0", {power(5, 1), power(6, 0), power(7, std::nullopt)}))
+                           .build();
+    auto record = Gff::Builder()
+                      .field(Gff::Field::newDword("ObjectId", 83))
+                      .field(Gff::Field::newShort("HitPoints", 10))
+                      .field(Gff::Field::newShort("CurrentHitPoints", 10))
+                      .field(Gff::Field::newShort("MaxHitPoints", 10))
+                      .field(Gff::Field::newList("ClassList", {classRecord}))
+                      .field(Gff::Field::newDword("Appearance_Type", 0))
+                      .field(Gff::Field::newWord("SoundSetFile", 0xffff))
+                      .field(Gff::Field::newByte("BodyBag", 0xff))
+                      .field(Gff::Field::newByte("PerceptionRange", 0xff))
+                      .build();
+    auto creature = game.newCreature(*record, testModuleIdentity());
+
+    EXPECT_TRUE(creature->attributes().hasSpell(static_cast<SpellType>(5)));
+    EXPECT_FALSE(creature->attributes().hasSpell(static_cast<SpellType>(6)));
+    EXPECT_TRUE(creature->attributes().hasSpell(static_cast<SpellType>(7)));
+}
+
 TEST(CreatureVitality, restores_k1_and_k2_companion_witnesses_at_full_health) {
     TestEngine engine;
     engine.init();
@@ -6732,6 +7240,89 @@ struct HeartbeatFixture {
 
 } // namespace
 
+// A container broken open: in K1 it becomes plot and unlocked and opens for the
+// party leader a second later, however far away the leader stands.
+namespace {
+
+std::shared_ptr<Gff> makeLockedContainerGff() {
+    return Gff::Builder()
+        .field(Gff::Field::newCExoString("Tag", "crate"))
+        .field(Gff::Field::newDword("Appearance", 0))
+        .field(Gff::Field::newByte("HasInventory", 1))
+        .field(Gff::Field::newByte("Locked", 1))
+        .field(Gff::Field::newShort("HP", 5))
+        .field(Gff::Field::newShort("CurrentHP", 5))
+        .build();
+}
+
+void addLeader(Game &game, Area &area, const glm::vec3 &position) {
+    auto leader = game.newCreature();
+    leader->setPosition(position);
+    leader->setCurrentHitPoints(10);
+    area.add(leader);
+    game.party().addMember(kNpcPlayer, leader);
+    game.party().setPlayer(leader);
+}
+
+struct BrokenContainerFixture {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game;
+    std::shared_ptr<Area> area;
+
+    explicit BrokenContainerFixture(GameID id) :
+        game(id, "", engine.options(), engine.services(), console) {
+        testSceneGraph(engine);
+        EXPECT_CALL(engine.resourceModule().twoDas(), get("placeables"))
+            .Times(AnyNumber())
+            .WillRepeatedly(Return(makePlaceablesTable()));
+        EXPECT_CALL(engine.resourceModule().models(), get("plc_footlker"))
+            .Times(AnyNumber());
+        game.initLocalServices();
+        area = game.newArea();
+        TestGameModule::setActiveModuleArea(game, area);
+    }
+
+    std::shared_ptr<Placeable> addContainer() {
+        auto placeable = game.newPlaceable();
+        placeable->deserialize(*makeLockedContainerGff(), SerializedIdentityContext::templateResource());
+        area->add(placeable);
+        return placeable;
+    }
+};
+
+} // namespace
+
+TEST(BrokenContainer, k1_opens_for_a_distant_leader_after_a_second) {
+    BrokenContainerFixture fixture(GameID::KotOR);
+    addLeader(fixture.game, *fixture.area, glm::vec3(100.0f, 0.0f, 0.0f));
+    auto crate = fixture.addContainer();
+    ASSERT_TRUE(crate->isLocked());
+
+    crate->damage(std::numeric_limits<int>::max(), nullptr);
+    EXPECT_FALSE(crate->isDead());
+    EXPECT_TRUE(crate->plotFlag());
+    EXPECT_FALSE(crate->isLocked());
+    EXPECT_GT(crate->brokenOpenSeconds(), 0.0f);
+
+    crate->update(0.5f);
+    EXPECT_NE(Game::Screen::Container, fixture.game.currentScreen());
+    EXPECT_GE(crate->brokenOpenSeconds(), 0.0f);
+    crate->update(0.6f);
+    EXPECT_EQ(Game::Screen::Container, fixture.game.currentScreen());
+    EXPECT_LT(crate->brokenOpenSeconds(), 0.0f);
+}
+
+TEST(BrokenContainer, tsl_container_is_destroyed_as_before) {
+    BrokenContainerFixture fixture(GameID::TSL);
+    addLeader(fixture.game, *fixture.area, glm::vec3(100.0f, 0.0f, 0.0f));
+    auto crate = fixture.addContainer();
+
+    crate->damage(std::numeric_limits<int>::max(), nullptr);
+    EXPECT_TRUE(crate->isDead());
+    EXPECT_LT(crate->brokenOpenSeconds(), 0.0f);
+}
+
 // A. The shipped pattern: a placeable's heartbeat removes its own heartbeat
 // script. It runs once, and the area's heartbeat cadence never runs it again,
 // however long the object stays around.
@@ -7129,6 +7720,8 @@ protected:
         dialog->entries[0].replies.push_back(link);
         dialog->replies.resize(1);
         dialog->replies[0].text = "Finish";
+        // A conversation of another type is never a one-liner, so the reply is picked.
+        dialog->conversationType = static_cast<ConversationType>(2);
         EXPECT_CALL(fixture->engine.resourceModule().gffs(), get("fade_admission", ResType::Dlg))
             .Times(AnyNumber()).WillRepeatedly(Return(Gff::Builder().build()));
         EXPECT_CALL(static_cast<resource::MockDialogs &>(fixture->engine.services().resource.dialogs), get("fade_admission"))
@@ -7292,6 +7885,44 @@ TEST_P(GlobalFadeAdmission, area_retirement_discards_admission_without_waiting_f
     EXPECT_EQ(game.isTSL(), game.globalFade().locked());
 }
 
+// An NPC's ActionStartConversation stops the listener (retail ClearAllActions,
+// K2's bDontClearAllActions defaulting to FALSE): a walk the PC had queued
+// does not carry it on through the conversation. tar_m04aa: the PC walked on
+// into tar04_killsith, which destroyed the paused tar04_sithpatrol speaker.
+TEST_P(GlobalFadeAdmission, npc_conversation_start_clears_the_listeners_queued_walk) {
+    auto &game = fixture->game;
+    auto area = game.module()->area();
+    auto speaker = makeMovingCreature(game, fixture->engine);
+    area->add(speaker);
+    auto walk = game.newAction<MoveToPointAction>(leader->position() + glm::vec3(50.0f, 0.0f, 0.0f));
+    leader->addAction(walk);
+    auto start = game.newAction<StartConversationAction>(
+        leader, "fade_admission", false, ConversationType::Cinematic, /*ignoreStartRange=*/true);
+    speaker->addAction(start);
+    speaker->update(.1f);
+    ASSERT_TRUE(game.isConversationActive());
+    EXPECT_TRUE(walk->isCancelled());
+    EXPECT_TRUE(leader->actions().empty());
+}
+
+// K2 lets a script opt out with bDontClearAllActions: the listener keeps its walk.
+TEST_P(GlobalFadeAdmission, dont_clear_all_actions_keeps_the_listeners_queued_walk) {
+    auto &game = fixture->game;
+    auto area = game.module()->area();
+    auto speaker = makeMovingCreature(game, fixture->engine);
+    area->add(speaker);
+    auto walk = game.newAction<MoveToPointAction>(leader->position() + glm::vec3(50.0f, 0.0f, 0.0f));
+    leader->addAction(walk);
+    auto start = game.newAction<StartConversationAction>(
+        leader, "fade_admission", false, ConversationType::Cinematic, /*ignoreStartRange=*/true,
+        std::vector<std::string> {}, false, -1, -1, /*dontClearAllActions=*/true);
+    speaker->addAction(start);
+    speaker->update(.1f);
+    ASSERT_TRUE(game.isConversationActive());
+    EXPECT_FALSE(walk->isCancelled());
+    EXPECT_EQ(walk, leader->getCurrentAction());
+}
+
 // Between resetting the game and the destination module coming up there is no
 // module to stop anything on. Nothing is halted because nothing is moving, and
 // no state is conjured to stand in for the absent module.
@@ -7319,4 +7950,494 @@ TEST(StopMovement, should_halt_the_player_with_a_module) {
     TestGameModule::stopMovement(fixture.game);
 
     EXPECT_FALSE(player.isMovementRequested());
+}
+
+namespace {
+
+// A flat 20 m square the pathfinder can route across. The shared test scene
+// graph reports flat ground at z = 0 and no obstructions, so a creature
+// following a path here really walks.
+void addFlatPathfinderFloor(Area &area) {
+    Pathfinder &pf = area.pathfinder();
+    pf.uni.vertices = {
+        {-10.0f, -10.0f, 0.0f},
+        {-10.0f, 10.0f, 0.0f},
+        {10.0f, 10.0f, 0.0f},
+        {10.0f, -10.0f, 0.0f},
+    };
+    Uniface first {};
+    first.vertices[0] = 0;
+    first.vertices[1] = 1;
+    first.vertices[2] = 2;
+    Uniface second {};
+    second.vertices[0] = 0;
+    second.vertices[1] = 2;
+    second.vertices[2] = 3;
+    for (Uniface *face : {&first, &second}) {
+        for (uint32_t i = 0; i < 3; ++i) {
+            face->adjecent[i] = UINT32_MAX;
+        }
+        face->centroid = (pf.uni.vertices[face->vertices[0]] +
+                          pf.uni.vertices[face->vertices[1]] +
+                          pf.uni.vertices[face->vertices[2]]) /
+                         3.0f;
+    }
+    pf.uni.faces = {first, second};
+    pf.uni.rooms = {{0, 2, {-10.1f, -10.1f, -0.1f}, {10.1f, 10.1f, 0.1f}}};
+    uniwalkFinalize(pf.uni);
+    pf.paths.resize(4);
+}
+
+struct HarnessCommandFixture {
+    TestEngine &engine;
+    StubConsole console;
+    Game game;
+    std::shared_ptr<Area> area;
+    std::shared_ptr<Creature> leader;
+
+    HarnessCommandFixture() :
+        engine(testEngine()),
+        game(GameID::KotOR, "", engine.options(), engine.services(), console) {
+
+        game.initLocalServices();
+        testSceneGraph(engine);
+        area = game.newArea();
+        TestGameModule::setActiveModuleArea(game, area);
+        addFlatPathfinderFloor(*area);
+
+        leader = makeMovingCreature(game, engine);
+        leader->setTag("harness_leader");
+        leader->setPosition(glm::vec3(0.0f));
+        area->add(leader);
+        game.party().addMember(kNpcPlayer, leader);
+        game.party().setPlayer(leader);
+
+        TestGameModule::initConsole(game);
+    }
+
+    // One engine frame as far as the action queue and the scripted-command
+    // runner are concerned: run the front action, then poll the blocker.
+    bool frame(float dt = 0.1f) {
+        if (auto action = leader->getCurrentAction(); action && !action->isCompleted()) {
+            action->execute(action, *leader, dt);
+        }
+        return game.pollCommandBlocker();
+    }
+};
+
+} // namespace
+
+TEST(HarnessMoveTo, queues_pathfinder_movement_on_the_leader_and_walks_there) {
+    HarnessCommandFixture fixture;
+
+    fixture.console.execute("moveto", {"4", "3"});
+
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    auto move = dyn_cast<MoveToLocationAction>(fixture.leader->actions().front());
+    ASSERT_TRUE(move);
+    EXPECT_TRUE(move->isRun());
+    EXPECT_FALSE(move->isForced());
+    // z was omitted, so it comes from the walkmesh under (4, 3).
+    EXPECT_EQ(glm::vec3(4.0f, 3.0f, 0.0f), move->destination()->position());
+    ASSERT_EQ(1u, fixture.console.lines.size());
+    EXPECT_THAT(fixture.console.lines[0], HasSubstr("moveto queued id="));
+    EXPECT_THAT(fixture.console.lines[0], HasSubstr("to=[4.00, 3.00, 0.00]"));
+    EXPECT_THAT(fixture.console.lines[0], HasSubstr("z=walkmesh"));
+
+    // It walks, a frame at a time, rather than teleporting.
+    fixture.frame();
+    float firstStep = glm::length(glm::vec2(fixture.leader->position()));
+    EXPECT_GT(firstStep, 0.0f);
+    EXPECT_LT(firstStep, 1.0f);
+
+    fixture.console.execute("waitidle", {"maxframes=200"});
+    ASSERT_TRUE(fixture.game.hasCommandBlocker());
+    int frames = 0;
+    while (fixture.frame() && frames < 500) {
+        ++frames;
+    }
+    EXPECT_FALSE(fixture.game.hasCommandBlocker());
+    // waitidle itself prints nothing; idlestatus reports the outcome.
+    ASSERT_EQ(1u, fixture.console.lines.size());
+    fixture.console.execute("idlestatus");
+    ASSERT_EQ(2u, fixture.console.lines.size());
+    EXPECT_EQ("idle frames_waited=" + std::to_string(frames + 1), fixture.console.lines[1]);
+    EXPECT_LE(glm::distance(glm::vec2(4.0f, 3.0f), glm::vec2(fixture.leader->position())), 1.0f);
+    EXPECT_TRUE(fixture.leader->actions().front()->isCompleted());
+}
+
+TEST(HarnessMoveTo, honours_explicit_z_walk_flag_and_party_member_selector) {
+    HarnessCommandFixture fixture;
+    auto companion = makeMovingCreature(fixture.game, fixture.engine);
+    companion->setTag("end_trask");
+    companion->setPosition(glm::vec3(1.0f, 0.0f, 0.0f));
+    fixture.area->add(companion);
+
+    fixture.console.execute("moveto", {"12.5", "-3", "0.5", "0", "@end_trask"});
+
+    EXPECT_TRUE(fixture.leader->actions().empty());
+    ASSERT_EQ(1u, companion->actions().size());
+    auto move = dyn_cast<MoveToLocationAction>(companion->actions().front());
+    ASSERT_TRUE(move);
+    EXPECT_FALSE(move->isRun());
+    EXPECT_EQ(glm::vec3(12.5f, -3.0f, 0.5f), move->destination()->position());
+
+    fixture.console.execute("moveto", {"2", "2", "run=0"});
+    auto leaderMove = dyn_cast<MoveToLocationAction>(fixture.leader->actions().front());
+    ASSERT_TRUE(leaderMove);
+    EXPECT_FALSE(leaderMove->isRun());
+
+    EXPECT_THROW(fixture.console.execute("moveto", {"2"}), std::runtime_error);
+    EXPECT_THROW(fixture.console.execute("moveto", {"2", "2", "@nobody"}), std::runtime_error);
+}
+
+TEST(HarnessMoveTo, waitidle_times_out_naming_the_front_action) {
+    HarnessCommandFixture fixture;
+    // Off the pathfinder floor, so navigation never arrives.
+    fixture.console.execute("moveto", {"50", "50", "0"});
+    fixture.console.execute("waitidle", {"5"});
+
+    int frames = 0;
+    while (fixture.frame() && frames < 50) {
+        ++frames;
+    }
+    EXPECT_EQ(4, frames);
+    fixture.console.execute("idlestatus");
+    EXPECT_EQ("busy front=MoveToLocationAction queue=1 frames_waited=5", fixture.console.lines.back());
+}
+
+TEST(HarnessClearActions, clears_the_queue_as_a_click_does) {
+    HarnessCommandFixture fixture;
+    fixture.console.execute("moveto", {"4", "3"});
+    fixture.leader->addAction(fixture.game.newAction<MoveToPointAction>(glm::vec3(1.0f, 1.0f, 0.0f)));
+    ASSERT_EQ(2u, fixture.leader->actions().size());
+
+    fixture.console.execute("clearactions");
+
+    EXPECT_TRUE(fixture.leader->actions().empty());
+    EXPECT_THAT(fixture.console.lines.back(), HasSubstr("cleared=2 remaining=0"));
+
+    fixture.console.execute("waitidle");
+    EXPECT_FALSE(fixture.game.hasCommandBlocker());
+    fixture.console.execute("idlestatus");
+    EXPECT_EQ("idle frames_waited=0", fixture.console.lines.back());
+}
+
+TEST(HarnessMoveToObject, queues_move_to_object_with_run_and_distance) {
+    HarnessCommandFixture fixture;
+    auto target = makeMovingCreature(fixture.game, fixture.engine);
+    target->setTag("end_target");
+    target->setPosition(glm::vec3(5.0f, 0.0f, 0.0f));
+    fixture.area->add(target);
+
+    fixture.console.execute("movetoobject", {"end_target", "0", "2.5"});
+
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    auto move = dyn_cast<MoveToObjectAction>(fixture.leader->actions().front());
+    ASSERT_TRUE(move);
+    EXPECT_EQ(target, move->target());
+    EXPECT_FALSE(move->isRun());
+    EXPECT_FLOAT_EQ(2.5f, move->range());
+
+    fixture.console.execute("movetoobject", {std::to_string(target->id())});
+    move = dyn_cast<MoveToObjectAction>(fixture.leader->actions().front());
+    ASSERT_TRUE(move);
+    EXPECT_TRUE(move->isRun());
+    EXPECT_FLOAT_EQ(1.0f, move->range());
+}
+
+void reone::game::TestGameModule::setDead(Object &object, bool dead) {
+    object._dead = dead;
+}
+
+TEST(ContainerLabel, empty_container_placeable_and_looted_body_carry_the_mark) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(makeBaseItemsTable()));
+    EXPECT_CALL(engine.resourceModule().textures(), get(_, _)).Times(AnyNumber());
+
+    auto footlocker = game.newPlaceable();
+    footlocker->setName("Footlocker");
+    footlocker->setHasInventory(true);
+    footlocker->addItem(makeItem(game, "g_i_medeqpmnt01", 0, 1));
+    EXPECT_EQ("Footlocker", containerlabel::title(*footlocker, "Empty"));
+
+    // Live: the mark shows as soon as the last item is taken.
+    auto thug = game.newCreature();
+    footlocker->moveDropableItemsTo(*thug);
+    EXPECT_TRUE(containerlabel::isEmptyContainer(*footlocker));
+    EXPECT_EQ("Footlocker (Empty)", containerlabel::title(*footlocker, "Empty"));
+
+    // A placeable with no inventory is not a container.
+    auto console2 = game.newPlaceable();
+    console2->setName("Computer Panel");
+    EXPECT_EQ("Computer Panel", containerlabel::title(*console2, "Empty"));
+
+    // Bodies: only the dead, and only once nothing dropable is left.
+    auto body = game.newCreature();
+    body->setName("Sith Soldier");
+    body->addItem(makeItem(game, "g_w_blstrpstl001", 0, 1));
+    EXPECT_EQ("Sith Soldier", containerlabel::title(*body, "Empty"));
+    TestGameModule::setDead(*body, true);
+    EXPECT_EQ("Sith Soldier", containerlabel::title(*body, "Empty"));
+    body->moveDropableItemsTo(*thug);
+    EXPECT_EQ("Sith Soldier (Empty)", containerlabel::title(*body, "Empty"));
+}
+
+namespace {
+
+class TableStrings : public IStrings {
+public:
+    std::map<int, std::string> texts;
+    std::string getText(int strRef) override {
+        auto it = texts.find(strRef);
+        return it != texts.end() ? it->second : std::string();
+    }
+    std::string getSound(int strRef) override { return ""; }
+};
+
+} // namespace
+
+TEST(ContainerLabel, empty_word_prefers_k2s_string_then_our_own) {
+    TableStrings strings;
+    // No K2 talk table: our own word.
+    EXPECT_EQ("Empty", containerlabel::emptyWord(strings, false));
+    // K2 is the game: its own strref.
+    strings.texts[containerlabel::kK2EmptyStrRef] = "Leer";
+    EXPECT_EQ("Leer", containerlabel::emptyWord(strings, true));
+    // K1 with the K2 install next to it: the K2 talk table's string, never
+    // K1's row of the same number.
+    EXPECT_EQ("Empty", containerlabel::emptyWord(strings, false));
+    strings.texts[toK2StrRef(containerlabel::kK2EmptyStrRef)] = "Vide";
+    EXPECT_EQ("Vide", containerlabel::emptyWord(strings, false));
+}
+
+TEST(Placeable, opening_a_container_keeps_the_lid_open_after_its_screen_closes) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+
+    auto player = game.newCreature();
+    auto footlocker = game.newPlaceable();
+    footlocker->setHasInventory(true);
+    EXPECT_EQ(0, footlocker->animationState());
+
+    footlocker->openContainer(player->id());
+    EXPECT_EQ(1, footlocker->animationState()); // AnimationState open (saved)
+    footlocker->signalClosed(player->id());
+    EXPECT_FALSE(footlocker->isOpen());
+    EXPECT_EQ(1, footlocker->animationState());
+
+    footlocker->playAnimation(AnimationType::PlaceableClose);
+    EXPECT_EQ(2, footlocker->animationState());
+    footlocker->playAnimation(AnimationType::PlaceableActivate);
+    EXPECT_EQ(4, footlocker->animationState());
+    footlocker->playAnimation(AnimationType::PlaceableDeactivate);
+    EXPECT_EQ(5, footlocker->animationState());
+}
+
+TEST(Object, placeable_click_uses_onused_before_its_own_conversation) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+
+    // tar05_ffcontrol: conversation tar05_ff_dlg and OnUsed k_ptar_startconv,
+    // which starts Mission's tar05_ff_dlg2 when she is in the party.
+    auto terminal = game.newPlaceable();
+    terminal->setConversation("tar05_ff_dlg");
+    terminal->setOnUsed("k_ptar_startconv");
+    EXPECT_EQ(terminal->clickAction(), Placeable::ClickAction::Use);
+
+    auto talker = game.newPlaceable();
+    talker->setConversation("k_transabort");
+    EXPECT_EQ(talker->clickAction(), Placeable::ClickAction::Converse);
+
+    auto chest = game.newPlaceable();
+    chest->setHasInventory(true);
+    chest->setOnUsed("k_something");
+    EXPECT_EQ(chest->clickAction(), Placeable::ClickAction::OpenContainer);
+    chest->setLocked(true);
+    // A locked container is still used when it has OnUsed (tar03_box).
+    EXPECT_EQ(chest->clickAction(), Placeable::ClickAction::Use);
+    auto lockedChest = game.newPlaceable();
+    lockedChest->setHasInventory(true);
+    lockedChest->setLocked(true);
+    EXPECT_EQ(lockedChest->clickAction(), Placeable::ClickAction::None);
+
+    EXPECT_EQ(game.newPlaceable()->clickAction(), Placeable::ClickAction::None);
+}
+
+
+TEST(CreatureScriptAnimation, dead_prone_request_resolves_and_survives_the_first_state_refresh) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+
+    auto model = makeModel("creature", {makeAnimation("cpause1"), makeAnimation("cdead")});
+    graphics::GraphicsOptions graphicsOptions;
+    scene::SceneGraph graph(
+        "test",
+        engine.sceneModule().renderPipelineFactory(),
+        graphicsOptions,
+        engine.services().graphics,
+        engine.services().audio,
+        engine.services().resource);
+    auto modelNode = graph.newModel(*model, scene::ModelUsage::Creature);
+    TestCreature creature(1, "test", game, engine.services());
+    creature.setSceneNode(modelNode);
+    creature.resumeStateDrivenAnimation();
+
+    // An infinite-duration looping request installs the clip, and the first
+    // creature update must not hand the channel back to the idle refresh.
+    scene::AnimationProperties properties;
+    properties.duration = -1.0f;
+    creature.playAnimation(AnimationType::LoopingDeadProne, properties);
+    EXPECT_EQ("cdead", modelNode->activeAnimationName());
+    creature.update(0.0f);
+    modelNode->update(0.25f);
+    ASSERT_EQ(1u, modelNode->animationChannelCount());
+    EXPECT_EQ("cdead", modelNode->activeAnimationName());
+    EXPECT_FLOAT_EQ(0.25f, modelNode->animationChannels().front().time);
+    EXPECT_TRUE(modelNode->animationChannels().front().properties.flags & scene::AnimationFlags::loop);
+}
+
+TEST(CreatureScriptAnimation, a_missing_clip_leaves_the_pending_state_refresh_intact) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+
+    auto model = makeModel("creature", {makeAnimation("cpause1")});
+    graphics::GraphicsOptions graphicsOptions;
+    scene::SceneGraph graph(
+        "test",
+        engine.sceneModule().renderPipelineFactory(),
+        graphicsOptions,
+        engine.services().graphics,
+        engine.services().audio,
+        engine.services().resource);
+    auto modelNode = graph.newModel(*model, scene::ModelUsage::Creature);
+    TestCreature creature(1, "test", game, engine.services());
+    creature.setSceneNode(modelNode);
+
+    scene::AnimationProperties properties;
+    properties.flags = scene::AnimationFlags::loop;
+    creature.playAnimation(std::string("missing"), properties);
+    creature.update(0.0f);
+    modelNode->update(0.25f);
+    EXPECT_EQ("cpause1", modelNode->activeAnimationName());
+}
+
+// --- Ported from vrifftech 64f5cb984 (doors, entering objects) ---------------
+
+namespace {
+
+std::shared_ptr<Door> makeLinkableDoor(Game &game, TestEngine &engine, const std::string &tag, const std::string &linkedTo,
+                                       uint8_t linkedToFlags, bool locked, glm::vec3 position) {
+    testSceneGraph(engine);
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("genericdoors"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(makeGenericDoorsTable()));
+    EXPECT_CALL(engine.resourceModule().models(), get(_)).Times(AnyNumber());
+    EXPECT_CALL(engine.resourceModule().walkmeshes(), get(_, ResType::Dwk))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(makeDoorWalkmesh()));
+    auto gff = Gff::Builder()
+                   .field(Gff::Field::newCExoString("Tag", tag))
+                   .field(Gff::Field::newByte("GenericType", 1))
+                   .field(Gff::Field::newByte("Static", 0))
+                   .field(Gff::Field::newByte("Locked", locked ? 1 : 0))
+                   .field(Gff::Field::newShort("HP", 20))
+                   .field(Gff::Field::newCExoString("LinkedTo", linkedTo))
+                   .field(Gff::Field::newByte("LinkedToFlags", linkedToFlags))
+                   .field(Gff::Field::newFloat("X", position.x))
+                   .field(Gff::Field::newFloat("Y", position.y))
+                   .field(Gff::Field::newFloat("Z", position.z))
+                   .build();
+    auto door = game.newDoor();
+    door->deserialize(*gff, SerializedIdentityContext::templateResource());
+    return door;
+}
+
+} // namespace
+
+TEST(PortedDoors, a_door_swings_away_from_whoever_opens_it) {
+    BlockedDoorFixtureBase fixture;
+    auto door = makeLinkableDoor(fixture.game, fixture.engine, "door_a", "", 0, false, glm::vec3(0.0f));
+    fixture.area->add(door);
+    auto front = fixture.addCreature("");
+    front->setPosition(glm::vec3(0.0f, 2.0f, 0.0f)); // the door's local +Y side
+    door->open(front.get());
+    EXPECT_EQ(1, door->openSide());
+    EXPECT_EQ(DoorState::Opened1, door->state());
+
+    door->close();
+    auto behind = fixture.addCreature("");
+    behind->setPosition(glm::vec3(0.0f, -2.0f, 0.0f));
+    door->open(behind.get());
+    EXPECT_EQ(2, door->openSide());
+    EXPECT_EQ(DoorState::Opened2, door->state());
+}
+
+TEST(PortedDoors, a_door_linked_to_a_door_moves_it_too_but_an_area_exit_does_not) {
+    BlockedDoorFixtureBase fixture;
+    auto left = makeLinkableDoor(fixture.game, fixture.engine, "dbl_left", "dbl_right", 1, false, glm::vec3(0.0f));
+    auto right = makeLinkableDoor(fixture.game, fixture.engine, "dbl_right", "dbl_left", 1, false, glm::vec3(2.0f, 0.0f, 0.0f));
+    auto lone = makeLinkableDoor(fixture.game, fixture.engine, "lone", "dbl_left", 2, false, glm::vec3(5.0f, 0.0f, 0.0f));
+    fixture.area->add(left);
+    fixture.area->add(right);
+    fixture.area->add(lone);
+    EXPECT_EQ(right, left->linkedDoor());
+    EXPECT_EQ(nullptr, lone->linkedDoor()) << "LinkedToFlags 2 names a waypoint";
+
+    left->open();
+    EXPECT_TRUE(left->isOpen());
+    EXPECT_TRUE(right->isOpen());
+    right->close();
+    EXPECT_FALSE(left->isOpen());
+    EXPECT_FALSE(right->isOpen());
+    // A co-op client moves each door on its own.
+    left->open(nullptr, false);
+    EXPECT_FALSE(right->isOpen());
+}
+
+TEST(PortedDoors, anything_but_a_creature_opens_a_locked_door_outright) {
+    BlockedDoorFixtureBase fixture;
+    auto door = makeLinkableDoor(fixture.game, fixture.engine, "locked", "", 0, true, glm::vec3(0.0f));
+    fixture.area->add(door);
+    auto console = fixture.game.newPlaceable();
+    fixture.area->add(console);
+    auto action = fixture.game.newAction<OpenDoorAction>(door);
+    action->execute(action, *console, 0.0f);
+    EXPECT_TRUE(door->isOpen());
+    EXPECT_TRUE(action->isCompleted());
+}
+
+TEST(PortedEnteringObject, a_trigger_keeps_who_entered_and_left_for_later_scripts) {
+    BlockedDoorFixtureBase fixture;
+    auto trigger = fixture.game.newTrigger();
+    fixture.area->add(trigger);
+    auto walker = fixture.addCreature("");
+    trigger->addTenant(walker);
+    EXPECT_EQ(walker->id(), trigger->lastEnteredId());
+
+    // A script the trigger runs later (no event arguments) still reads it.
+    Routines routines(GameID::KotOR, &fixture.game, &fixture.engine.services());
+    routines.init();
+    script::ExecutionContext execution;
+    execution.args.emplace_back(script::ArgKind::Caller, script::Variable::ofObject(trigger->id()));
+    auto entering = routines.get(routines.getIndexByName("GetEnteringObject")).invoke({}, execution);
+    EXPECT_EQ(walker->id(), entering.objectId);
+    auto exiting = routines.get(routines.getIndexByName("GetExitingObject")).invoke({}, execution);
+    EXPECT_EQ(script::kObjectInvalid, exiting.objectId);
+
+    // Without a stored value the event's own argument still answers.
+    auto placeable = fixture.game.newPlaceable();
+    fixture.area->add(placeable);
+    script::ExecutionContext event;
+    event.args.emplace_back(script::ArgKind::Caller, script::Variable::ofObject(placeable->id()));
+    event.args.emplace_back(script::ArgKind::EnteringObject, script::Variable::ofObject(walker->id()));
+    EXPECT_EQ(walker->id(), routines.get(routines.getIndexByName("GetEnteringObject")).invoke({}, event).objectId);
 }
