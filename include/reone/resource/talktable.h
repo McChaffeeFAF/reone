@@ -50,14 +50,11 @@ public:
         uint32_t _languageId {0};
     };
 
-<<<<<<< HEAD
+    /// The strings are UTF-8, whatever code page the file they came from used.
     /**
      * @param strings the strings, by string reference
      * @param languageId the language the strings are written in
      */
-=======
-    /// The strings are UTF-8, whatever code page the file they came from used.
->>>>>>> coop/harness
     TalkTable(std::vector<String> strings, uint32_t languageId = 0) :
         _strings(std::move(strings)),
         _languageId(languageId) {

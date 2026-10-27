@@ -102,29 +102,21 @@ void SoundSceneNode::stopSound() {
         _source->stop();
         _source.reset();
     }
-<<<<<<< HEAD
-=======
     if (_fading) {
         _fading->stop();
         _fading.reset();
     }
->>>>>>> coop/harness
 }
 
 void SoundSceneNode::setAudible(bool audible) {
     if (_audible == audible) {
         return;
     }
-<<<<<<< HEAD
-    if (!audible) {
-        stopSound();
-=======
     if (!audible && _source) {
         // Falling out of range stops the sound; a fade already running
         // finishes on its own.
         _source->stop();
         _source.reset();
->>>>>>> coop/harness
     }
     _audible = audible;
 }

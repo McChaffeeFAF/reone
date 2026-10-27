@@ -119,15 +119,12 @@ public:
      *         the cell's text is missing
      */
     int getInt(int row, const std::string &column, int defValue = 0) const;
-<<<<<<< HEAD
     /**
      * An unsigned 32-bit cell: the integer getInt reads, taken as unsigned.
      *
      * @return the cell's value, or \p defValue when the row, the column or
      *         the cell's text is missing
      */
-=======
->>>>>>> coop/harness
     uint32_t getUint(int row, const std::string &column, uint32_t defValue = 0) const;
     uint32_t getHexInt(int row, const std::string &column, uint32_t defValue = 0) const;
     /**
@@ -166,13 +163,9 @@ public:
      *         cell's text is missing
      */
     std::optional<int> getIntOpt(int row, const std::string &column) const;
-<<<<<<< HEAD
     /** A cell read by its column's index rather than its name, as getIntOpt reads it. */
     std::optional<int> getIntOpt(int row, int column) const;
     /** An unsigned 32-bit cell, read as getUint reads it; none when the row, the column or the cell's text is missing. */
-=======
-    /** An unsigned 32-bit cell, decimal or 0x-prefixed hexadecimal; none when blank. */
->>>>>>> coop/harness
     std::optional<uint32_t> getUintOpt(int row, const std::string &column) const;
     std::optional<uint32_t> getHexIntOpt(int row, const std::string &column) const;
     /** A real cell, read as getFloat reads it; none when the row, the column or the cell's text is missing. */

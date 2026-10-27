@@ -128,9 +128,6 @@ enum class ArgKind {
     ScriptParam4,
     ScriptParam5,
     ScriptStringParam,
-<<<<<<< HEAD
-    LastDisarmed,
-=======
     SpellTargetObject,
     LastSpellCaster,
     LastSpell,
@@ -143,7 +140,6 @@ enum class ArgKind {
     SpellForcePointCost, /**< upstream #356 */
     LastDisarmed,        /**< upstream #356 */
     SpellCastItem,       /**< GetSpellCastItem: the item whose spell is cast */
->>>>>>> coop/harness
 };
 
 struct Argument {

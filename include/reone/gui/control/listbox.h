@@ -41,11 +41,7 @@ public:
         std::shared_ptr<graphics::Texture> iconTexture;
         std::shared_ptr<graphics::Texture> iconFrame;
         std::optional<glm::vec3> textColor;
-<<<<<<< HEAD
         /** A row drawn through a toggle-button prototype shows this state. */
-=======
-        /** A row drawn through a toggle-button prototype shows this state (upstream #356). */
->>>>>>> coop/harness
         std::optional<bool> on;
         bool invalid {false};
 

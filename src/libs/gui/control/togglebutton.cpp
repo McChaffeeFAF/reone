@@ -30,7 +30,6 @@ namespace gui {
 void ToggleButton::load(const resource::generated::GUI_BASECONTROL &gui, bool protoItem) {
     Button::load(gui, protoItem);
     if (protoItem) {
-<<<<<<< HEAD
         // A list prototype keeps its on frames for rows that carry a state;
         // it starts off, since every row shares it.
         auto &proto = static_cast<const resource::generated::GUI_CONTROLS_PROTOITEM &>(gui);
@@ -52,6 +51,21 @@ void ToggleButton::load(const resource::generated::GUI_BASECONTROL &gui, bool pr
             _onHilight = createBorder(*controlStruct.HILIGHTSELECTED);
         }
         _on = controlStruct.ISSELECTED != 0;
+        // Our checked-fill art: the fills of the four authored frames.
+        auto texture = [this](const std::string &resRef) -> std::shared_ptr<graphics::Texture> {
+            if (resRef.empty() || resRef == "0") {
+                return nullptr;
+            }
+            return _resourceSvc.textures.get(resRef, graphics::TextureUsage::GUI);
+        };
+        _offFill = _border ? _border->fill : nullptr;
+        _offHilightFill = _hilight ? _hilight->fill : nullptr;
+        if (controlStruct.SELECTED) {
+            _onFill = texture(controlStruct.SELECTED->FILL);
+        }
+        if (controlStruct.HILIGHTSELECTED) {
+            _onHilightFill = texture(controlStruct.HILIGHTSELECTED->FILL);
+        }
     }
     scaleOnFrames();
 }
@@ -71,34 +85,12 @@ void ToggleButton::scaleOnFrames() {
 }
 
 const std::shared_ptr<Control::Border> &ToggleButton::shownBorder() const {
-    return _on && _onBorder ? _onBorder : _border;
+    return _on && _onBorder && !_showCheckedFill ? _onBorder : _border;
 }
 
 const std::shared_ptr<Control::Border> &ToggleButton::shownHilight() const {
-    return _on && _onHilight ? _onHilight : _hilight;
+    return _on && _onHilight && !_showCheckedFill ? _onHilight : _hilight;
 }
-
-=======
-        return;
-    }
-    const auto &controlStruct = *static_cast<const resource::generated::GUI_CONTROLS *>(&gui);
-    auto texture = [this](const std::string &resRef) -> std::shared_ptr<graphics::Texture> {
-        if (resRef.empty() || resRef == "0") {
-            return nullptr;
-        }
-        return _resourceSvc.textures.get(resRef, graphics::TextureUsage::GUI);
-    };
-    _offFill = _border ? _border->fill : nullptr;
-    _offHilightFill = _hilight ? _hilight->fill : nullptr;
-    if (controlStruct.SELECTED) {
-        _onFill = texture(controlStruct.SELECTED->FILL);
-    }
-    if (controlStruct.HILIGHTSELECTED) {
-        _onHilightFill = texture(controlStruct.HILIGHTSELECTED->FILL);
-    }
-}
-
->>>>>>> coop/harness
 const glm::vec3 &ToggleButton::getBorderColor() const {
     return _on && _onColor ? *_onColor : Button::getBorderColor();
 }
