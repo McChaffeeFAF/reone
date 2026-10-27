@@ -86,11 +86,7 @@ public:
     float renderOpacity(float alpha) const;
     const glm::vec3 &color() const { return _color; }
     bool heldForDialog() const { return _hold; }
-<<<<<<< HEAD
     /** A requested fade is still moving toward its end. */
-=======
-    /** A requested fade is still moving toward its end (upstream #356). */
->>>>>>> coop/harness
     bool fading() const { return _active && (_elapsed <= _wait || _elapsed - _wait < _length); }
     bool locked() const { return _locked; }
     bool dialogPending() const { return _hasDialog && !_dialog.expired(); }

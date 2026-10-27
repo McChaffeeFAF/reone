@@ -26,10 +26,7 @@
 #include "../animations.h"
 #include "../camerastyles.h"
 #include "../combattables.h"
-<<<<<<< HEAD
 #include "../creaturespeeds.h"
-=======
->>>>>>> coop/harness
 #include "../d20/classes.h"
 #include "../d20/feats.h"
 #include "../d20/races.h"
@@ -104,10 +101,7 @@ private:
     std::unique_ptr<Animations> _animations;
     std::unique_ptr<VisualEffects> _visualEffects;
     std::unique_ptr<CombatTables> _combatTables;
-<<<<<<< HEAD
     std::unique_ptr<Races> _races;
-=======
->>>>>>> coop/harness
 
     std::unique_ptr<GameServices> _services;
 };

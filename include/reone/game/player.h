@@ -47,17 +47,11 @@ public:
     void stopMovement();
 
     bool isMovementRequested() const;
-<<<<<<< HEAD
     /** Whether the last update moved the leader under direct control. */
     bool isMoving() const { return _moving; }
-=======
 
     /** The direction the keys ask for (camera-relative, as update() moves), and walk or run. False when no key is held. */
     bool requestedMove(float &facing, bool &walk) const;
-    bool isRestrictMode() const { return _restrictMode; }
-
-    void setRestrictMode(bool value) { _restrictMode = value; }
->>>>>>> coop/harness
 
 private:
     Module &_module;
