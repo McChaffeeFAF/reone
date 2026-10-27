@@ -3102,8 +3102,10 @@ bool Area::moveCreatureByDistance(const std::shared_ptr<Creature> &creature,
     static glm::vec3 zOffset {0.0f, 0.0f, 0.1f};
 
     // Entangled or held creatures stay where they are (MERGE-NOTE: upstream's
-    // creature states take away the move action).
-    if (!creature->canMove()) {
+    // creature states take away the move action; only that mask is asked,
+    // not whether the creature may run actions, so direct co-op steering of
+    // a stand-in or replica still moves it).
+    if ((creature->effectAIStateMask() & Creature::kAIStateMove) == 0) {
         return false;
     }
 
