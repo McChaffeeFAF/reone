@@ -155,7 +155,7 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         // The HUD's combat queue of a player's character: a guest's client
         // runs none of its actions, so the host says what is queued.
         if (creature.isInCombat() && creature.reputationFaction() == Faction::Player) {
-            s.queue = combatqueue::entriesOf(creature);
+            s.queue = combatqueue::entriesOf(creature.game(), creature);
         }
         break;
     }
@@ -261,16 +261,8 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
         auto &door = static_cast<Door &>(object);
         auto transition = static_cast<DoorTransition>(state.doorTransition);
         auto resting = static_cast<DoorState>(state.doorState);
-        if (transition == DoorTransition::Opening && door._transition != DoorTransition::Opening) {
-            door.open(nullptr, false);
-        } else if (transition == DoorTransition::Closing && door._transition != DoorTransition::Closing) {
-            door.close(false);
-        } else if (transition == DoorTransition::None &&
-                   (door._state != resting || door._transition != DoorTransition::None)) {
-            door._transition = DoorTransition::None;
-            door._state = resting;
-            door.applyRestingState();
-        }
+        // Upstream's door has two opening sides; the door swings or rests itself.
+        door.applyReplicatedState(resting, transition);
     }
     if (fields & kFieldAnim) {
         auto model = modelOf(object);

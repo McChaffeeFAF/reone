@@ -683,8 +683,9 @@ private:
         uint32_t animTried {0};
     };
 
+    // MERGE-NOTE: a host bolt is drawn through upstream's IProjectiles
+    // (launchSafeProjectile); this only ages it to cap how many are in flight.
     struct ClientProjectile {
-        std::unique_ptr<Projectile> projectile;
         float age {0.0f};
     };
 

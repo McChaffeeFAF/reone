@@ -540,6 +540,16 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
         actor.addActionBefore(*this, _game.newAction<WaitAction>(kUseWaitAfterApproach));
         return;
     }
+    if (_onReached) {
+        // MERGE-NOTE: co-op host: a client's use, handled by the session.
+        auto handler = std::move(_onReached);
+        _onReached = nullptr;
+        if (!springTrapOnUse(*_object, actor)) {
+            handler(_object);
+        }
+        complete();
+        return;
+    }
     if (!placeable) {
         if (!springTrapOnUse(*_object, actor)) {
             _game.openContainer(_object);

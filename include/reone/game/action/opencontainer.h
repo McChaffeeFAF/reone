@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <functional>
+
 #include "../action.h"
 
 namespace reone {
@@ -43,8 +45,19 @@ public:
     /** A saved OpenContainer command. */
     static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
 
+    const std::shared_ptr<Object> &object() const { return _object; }
+
+    /**
+     * Ours (co-op host): a client's creature reached the object. The handler
+     * runs in place of the host's own open or use (the client opens its own
+     * screen), after the approach and any trap the use springs.
+     */
+    using ReachedHandler = std::function<void(const std::shared_ptr<Object> &container)>;
+    void setOnReached(ReachedHandler handler) { _onReached = std::move(handler); }
+
 private:
     std::shared_ptr<Object> _object;
+    ReachedHandler _onReached;
     /** Whether the creature walked up to the object for this use. */
     bool _approached {false};
 };

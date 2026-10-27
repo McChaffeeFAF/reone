@@ -69,6 +69,80 @@ std::string panelStem(const std::string &base) {
     return base;
 }
 
+// MERGE-NOTE: upstream keeps the autopause, feedback, mouse-look and
+// difficulty options in the configuration (Game::save*Options); these panels
+// read and write those options, not our user settings, for the controls
+// upstream's options menu had.
+std::optional<bool> upstreamToggle(const Game &game, const std::string &stem, const std::string &tag) {
+    if (stem == "optautopause") {
+        const auto &options = game.autoPauseOptions();
+        if (tag == "CB_ENDROUND") return options.endOfCombatRound;
+        if (tag == "CB_ENEMYSIGHTED") return options.enemySighted;
+        if (tag == "CB_MINESIGHTED") return options.mineSighted;
+        if (tag == "CB_PARTYKILLED") return options.partyKilled;
+        if (tag == "CB_ACTIONMENU") return options.actionMenu;
+        if (tag == "CB_TRIGGERS") return options.newTargetSelected;
+    }
+    if (stem == "optgameplay" && tag == "CB_INVERTCAM") {
+        return game.mouseLook(); // upstream: the box is mouse look
+    }
+    return std::nullopt;
+}
+
+bool writeUpstreamToggle(Game &game, const std::string &stem, const std::string &tag, bool on) {
+    if (stem == "optautopause") {
+        auto options = game.autoPauseOptions();
+        if (tag == "CB_ENDROUND") {
+            options.endOfCombatRound = on;
+        } else if (tag == "CB_ENEMYSIGHTED") {
+            options.enemySighted = on;
+        } else if (tag == "CB_MINESIGHTED") {
+            options.mineSighted = on;
+        } else if (tag == "CB_PARTYKILLED") {
+            options.partyKilled = on;
+        } else if (tag == "CB_ACTIONMENU") {
+            options.actionMenu = on;
+        } else if (tag == "CB_TRIGGERS") {
+            options.newTargetSelected = on;
+        } else {
+            return false;
+        }
+        game.setAutoPauseOptions(options);
+        game.saveAutoPauseOptions();
+        return true;
+    }
+    if (stem == "optgameplay" && tag == "CB_INVERTCAM") {
+        game.setMouseLook(on);
+        game.saveMouseOptions();
+        return true;
+    }
+    return false;
+}
+
+// Upstream's feedback rows: the option, its name and its description.
+struct FeedbackRow {
+    bool FeedbackOptions::*option;
+    int nameStrRef;
+    int descriptionStrRef;
+};
+
+std::vector<FeedbackRow> feedbackRows(bool tsl) {
+    std::vector<FeedbackRow> rows {
+        {&FeedbackOptions::hideUnequippable, 42279, 42286},
+        {&FeedbackOptions::tutorialPopups, 42280, 42287},
+        {&FeedbackOptions::subtitles, 42281, 42288},
+        {&FeedbackOptions::miniMap, 42283, 42289},
+        {&FeedbackOptions::floatingNumbers, 42285, 42291},
+        {&FeedbackOptions::statusSummary, 42450, 42451},
+        {&FeedbackOptions::hideInGameGui, tsl ? 48693 : 49061, tsl ? 48700 : 49065},
+    };
+    if (!tsl) {
+        rows.push_back({&FeedbackOptions::smallFonts, 49062, 49066});
+    }
+    rows.push_back({&FeedbackOptions::tooltips, tsl ? 48696 : 49115, tsl ? 48703 : 49114});
+    return rows;
+}
+
 bool isPopup(const std::string &base) {
     return base.rfind("optresolution", 0) == 0 || base.rfind("optkeyentry", 0) == 0;
 }
@@ -581,9 +655,42 @@ void OptionsPanel::onGUILoaded() {
         ToggleButton *raw = toggle.get();
         toggle->setOnClick([this, raw]() {
             raw->toggle();
+            if (writeUpstreamToggle(_game, panelStem(_base), raw->tag(), raw->isOn())) {
+                return;
+            }
             _game.userSettings().setBool(settingKey(*raw), raw->isOn());
             _game.applyUserSettings(false);
         });
+    }
+    // Feedback: upstream's option list (a click flips a row and saves it).
+    if (panelStem(_base) == "optfeedback") {
+        if (auto list = findControl<ListBox>("LB_OPTIONS")) {
+            auto rows = feedbackRows(isTSL());
+            list->clearItems();
+            for (size_t i = 0; i < rows.size(); ++i) {
+                ListBox::Item item;
+                item.tag = std::to_string(i);
+                item.text = _services.resource.strings.getText(rows[i].nameStrRef);
+                item.on = _game.feedbackOptions().*rows[i].option;
+                list->addItem(std::move(item));
+            }
+            ListBox *rawList = list.get();
+            list->setOnItemClick([this, rawList, rows](const std::string &tag) {
+                const size_t index = static_cast<size_t>(std::stoi(tag));
+                if (index >= rows.size()) {
+                    return;
+                }
+                auto options = _game.feedbackOptions();
+                options.*rows[index].option = !(options.*rows[index].option);
+                _game.setFeedbackOptions(options);
+                _game.saveFeedbackOptions();
+                rawList->setItemOn(static_cast<int>(index), options.*rows[index].option);
+                if (auto desc = findControl<ListBox>("LB_DESC")) {
+                    desc->clearItems();
+                    desc->addTextLinesAsItems(_services.resource.strings.getText(rows[index].descriptionStrRef));
+                }
+            });
+        }
     }
     // Volume sliders move and apply at once; the file is written on close.
     for (const auto &setting : kSliders) {
@@ -606,6 +713,7 @@ void OptionsPanel::onGUILoaded() {
             value = std::clamp(value + delta, 0, 2);
             _game.userSettings().setInt("gameplay.difficulty", value);
             _game.applyUserSettings(false);
+            _game.saveDifficultyLevel(); // upstream's configuration too
             refresh();
         };
         if (auto left = findControl<Button>("BTN_DIFFLEFT")) {
@@ -698,7 +806,8 @@ void OptionsPanel::refreshKeyList() {
 void OptionsPanel::refresh() {
     auto &settings = _game.userSettings();
     for (auto &toggle : _toggles) {
-        bool on = settings.getBool(settingKey(*toggle), toggleDefault(toggle->tag()));
+        auto upstream = upstreamToggle(_game, panelStem(_base), toggle->tag());
+        bool on = upstream ? *upstream : settings.getBool(settingKey(*toggle), toggleDefault(toggle->tag()));
         if (toggle->isOn() != on) {
             toggle->toggle();
         }

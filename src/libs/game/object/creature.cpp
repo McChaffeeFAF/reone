@@ -12617,9 +12617,9 @@ void Creature::updateCombatHandover(float dt) {
 }
 
 void Creature::updateIdleFollow(float dt) {
-    // MERGE-NOTE: only a FollowLeader that arrived sets _followingLeader (our
-    // followleader action did); with upstream's FollowLeader this stays off
-    // unless its new home sets it again.
+    // Upstream's FollowLeader (action/movement.cpp) sets _followingLeader
+    // once it has caught up; it keeps running, so this only resumes a follow
+    // that something else cleared.
     if (!_followingLeader) {
         return;
     }

@@ -14,6 +14,7 @@
 #include <glm/geometric.hpp>
 
 #include "reone/game/attack.h"
+#include "reone/game/projectiles.h"
 #include "reone/game/coopprogress.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopstandin.h"
@@ -245,10 +246,9 @@ CoopSession::~CoopSession() {
             _transport->send(_hostConnection, bytes, SendMode::Reliable);
         }
     }
-    for (auto &projectile : _projectiles) {
-        if (projectile.projectile) {
-            projectile.projectile->reset();
-        }
+    if (!_projectiles.empty()) {
+        _game._services.game.projectiles.clear();
+        _projectiles.clear();
     }
     if (isClient()) {
         // Back to single-player: the game's own scripts run again.
@@ -2456,8 +2456,8 @@ void CoopSession::clientEnterModule() {
         request->ended = true;
     }
     _clientVfx.clear();
-    for (auto &projectile : _projectiles) {
-        projectile.projectile->reset();
+    if (!_projectiles.empty()) {
+        _game._services.game.projectiles.clear();
     }
     _projectiles.clear();
     _moduleLoaded = false;
@@ -2646,7 +2646,6 @@ void CoopSession::clientTick(float dt) {
             auto &area = *module->area();
             flushDestroyedObjects(area);
             area.updateRoomVisibility();
-            area.updateVisibility();
             area.updateObjectSelection();
         }
     }
@@ -2975,11 +2974,11 @@ void CoopSession::clientApplyEvent(const NetEvent &event) {
     switch (event.kind) {
     case net::EventKind::VfxBegin: {
         auto desc = _game._services.game.visualEffects.get(event.row);
-        if (!desc || !*desc || _clientVfx.size() > 512) {
+        if (!desc || _clientVfx.size() > 512) {
             break;
         }
         auto request = std::make_shared<VisualEffectPresenter::Request>();
-        request->desc = *desc;
+        request->desc = &desc->get();
         request->location = glm::vec3(event.location.x, event.location.y, event.location.z);
         request->facing = event.facing;
         if (event.a) {
@@ -3014,11 +3013,17 @@ void CoopSession::clientApplyEvent(const NetEvent &event) {
         if (!attacker || !target || _projectiles.size() > 64) {
             break;
         }
-        ClientProjectile flying;
-        flying.projectile = std::make_unique<Projectile>((event.flags & 1) ? Projectile::Offhand : Projectile::Main,
-                                                         (event.flags & 2) != 0);
-        flying.projectile->fire(*attacker, *target, _game._services.scene.graphs.get(kSceneMain));
-        _projectiles.push_back(std::move(flying));
+        const bool offhand = (event.flags & 1) != 0;
+        auto weapon = attacker->getEquippedItem(offhand ? InventorySlots::leftWeapon : InventorySlots::rightWeapon);
+        if (!weapon) {
+            break;
+        }
+        SafeProjectileShot shot;
+        shot.result = (event.flags & 2) ? AttackResultType::Miss : AttackResultType::HitSuccessful;
+        shot.endpoint = target->position();
+        shot.hand = offhand ? 1 : 0;
+        _game._services.game.projectiles.launchSafeProjectile(*attacker, *target, *weapon, shot, _game, _game._services);
+        _projectiles.push_back(ClientProjectile {});
         break;
     }
     }
@@ -3138,14 +3143,13 @@ void CoopSession::flushDestroyedObjects(Area &area) {
 }
 
 void CoopSession::clientUpdateProjectiles(float dt) {
+    if (_projectiles.empty()) {
+        return;
+    }
+    _game._services.game.projectiles.update(dt, _game, _game._services);
     for (auto it = _projectiles.begin(); it != _projectiles.end();) {
         it->age += dt;
-        if (it->projectile->update(dt) || it->age > 5.0f) {
-            it->projectile->reset();
-            it = _projectiles.erase(it);
-        } else {
-            ++it;
-        }
+        it = it->age > 5.0f ? _projectiles.erase(it) : std::next(it);
     }
 }
 

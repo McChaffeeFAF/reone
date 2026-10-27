@@ -59,7 +59,7 @@ static void present(Game &game, ServicesView &services, int row, uint32_t target
         return;
     }
     auto request = std::make_shared<VisualEffectPresenter::Request>();
-    request->desc = *desc;
+    request->desc = &desc->get();
     request->targetId = targetId;
     request->location = location;
     request->facing = facing;
@@ -73,11 +73,11 @@ static void present(Game &game, ServicesView &services, int row, uint32_t target
 
 std::shared_ptr<VisualEffectPresenter::Request> beginCastHand(Game &game, ServicesView &services, int spellRow, const Object &caster) {
     auto desc = services.game.visualEffects.get(VisualEffectDesc::castHandId(spellRow));
-    if (!desc || !*desc) {
+    if (!desc) {
         return nullptr;
     }
     auto request = std::make_shared<VisualEffectPresenter::Request>();
-    request->desc = *desc;
+    request->desc = &desc->get();
     request->targetId = caster.id();
     request->location = caster.position();
     request->facing = caster.getFacing();

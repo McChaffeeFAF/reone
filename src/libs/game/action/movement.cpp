@@ -594,7 +594,11 @@ void FollowLeaderAction::execute(std::shared_ptr<Action> self, Object &actor, fl
     bool run = distance2 > kDistanceWalk;
 
     const glm::vec2 before {creatureActor->position()};
-    creatureActor->navigateTo(destination, run, kDefaultFollowDistance, dt);
+    if (creatureActor->navigateTo(destination, run, kDefaultFollowDistance, dt)) {
+        // Ours: caught up. Creature::updateIdleFollow resumes the follow if
+        // the queue is emptied while the party walks on.
+        creatureActor->setFollowingLeader(true);
+    }
     glanceAtLeader(*creatureActor, leader, before != glm::vec2(creatureActor->position()));
 }
 
