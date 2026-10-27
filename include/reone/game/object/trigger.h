@@ -20,7 +20,6 @@
 #include "reone/resource/format/gffreader.h"
 
 #include "../object.h"
-#include "../traps.h"
 
 #include "trap.h"
 
@@ -120,11 +119,30 @@ public:
      */
     void receiveClick(const std::shared_ptr<Object> &clicker);
     const std::string &getOnExit() const { return _onExit; }
-<<<<<<< HEAD
     /** The object that last came into the trigger, kept until the next one does. */
     uint32_t lastEnteredId() const { return _lastEnteredId; }
     /** The object that last left the trigger, kept until the next one does. */
     uint32_t lastLeftId() const { return _lastLeftId; }
+
+    // Co-op: the area-exit flow (coopflows) runs a transition's click script
+    // for the player who took it.
+
+    /** Whether the trigger has a click script of its own (not the stock transition one). */
+    bool hasClickScript() const;
+    void setOnClick(std::string script) { _onClick = std::move(script); }
+    void setOnEnter(std::string script) { _onEnter = std::move(script); }
+    /**
+     * The party leader took the area transition: its OnClick runs in place of
+     * the default transition. Goes through receiveClick, so the click script
+     * and the co-op clicker mapping are the same on both paths.
+     */
+    void runClickScript(uint32_t clickerId);
+
+    /**
+     * cursors.2da row shown over the trigger: row 1 for a transition (Type 1),
+     * row 10 for a trap (Type 2), otherwise the UTT Cursor.
+     */
+    int cursorRow() const;
 
     // Traps
 
@@ -191,59 +209,17 @@ public:
     /** The trap is disarmed by the caller: its disarm script runs. */
     void disarmTrap(const Object &caller) { _trap.runDisarmScript(*this, caller); }
 
+    // MERGE-NOTE: our trap system was replaced by upstream's Trap record.
+    // These keep the names the companion brain, co-op command and our trap
+    // search code read, answered from upstream's TrapDetection.
+
+    /** Trap centre: the trap's position (upstream traps reach by radius). */
+    glm::vec3 trapCenter() const { return _position; }
+    bool isTrapDetectedBy(const Object &creature) const { return _trap.detection().isDetectedBy(creature.id()); }
+    /** Flagged, or found by any party member. */
+    bool isTrapDetectedByParty() const;
+
     // END Traps
-=======
-    bool hasClickScript() const { return !_onClick.empty(); }
-    void setOnClick(std::string script) { _onClick = std::move(script); }
-    void setOnEnter(std::string script) { _onEnter = std::move(script); }
-
-    /**
-     * The party leader took the area transition: its OnClick runs in place of
-     * the default transition.
-     */
-    void runClickScript(uint32_t clickerId);
-
-    // Traps (eval/spec/c11_data.md, "Traps")
-
-    bool isTrapTrigger() const { return _triggerType == kTriggerTypeTrap; }
-    bool isTrap() const { return isTrapTrigger() && _trapFlag != 0; }
-    TrapFields trapFields() const;
-    Faction faction() const { return _faction; }
-    uint32_t trapCreatorId() const { return _creatorId; }
-    /** Trap centre: the trigger position plus the mean of its geometry points. */
-    glm::vec3 trapCenter() const;
-
-    bool isTrapDetectedBy(const Object &creature) const;
-    bool isTrapDetectedByParty() const { return _trapDetectedByParty; }
-    /** A party detection is shared by the whole party and shows the trap marker. */
-    void setTrapDetectedBy(uint32_t creatureId, bool byParty);
-    bool isTrapFlagged() const { return _trapFlagged; }
-    void setTrapFlagged(bool flagged) { _trapFlagged = flagged; }
-    uint32_t lastDisarmedBy() const { return _lastDisarmedBy; }
-
-    /** A trap fires on this creature when it enters (hostility rule). */
-    bool trapFiresOn(const Object &creature) const;
-    /** Runs OnTrapTriggered (or the traps.2da script); a one-shot trap is then removed. */
-    void fireTrap(uint32_t victimId);
-    /** Disarmed or recovered: OnDisarm runs, then the trap is removed. */
-    void disarmTrap(uint32_t disarmerId);
-    /** Turns the trap off and removes it (SetTrapDisabled). */
-    void disableTrap();
-
-    /** A mine laid by a creature: a 4 × 4 m trap trigger centred on position. */
-    void configureMine(int trapRow, const glm::vec3 &position, Faction faction,
-                       uint32_t creatorId, int detectDC, int disarmDC);
-    void removeTrapMarker();
-
-    /**
-     * cursors.2da row shown over the trigger: row 1 for a transition (Type 1),
-     * row 10 for a trap (Type 2), otherwise the UTT Cursor.
-     */
-    int cursorRow() const;
-
-    bool isSelectable() const override;
-    glm::vec3 getSelectablePosition() const override;
->>>>>>> coop/harness
 
     const std::string &linkedToModule() const { return _linkedToModule; }
     const std::string &linkedTo() const { return _linkedTo; }
@@ -257,13 +233,8 @@ private:
     std::string _onEnter;
     std::string _onExit;
     std::string _onClick;
-<<<<<<< HEAD
     uint32_t _lastEnteredId {script::kObjectInvalid};
     uint32_t _lastLeftId {script::kObjectInvalid};
-=======
-    std::string _onDisarm;
-    std::string _onTrapTriggered;
->>>>>>> coop/harness
 
     Trap _trap {Trap::Carrier::Trigger};
     std::string _linkedTo;
@@ -279,25 +250,13 @@ private:
     resource::LocString _transitionDestin;
     bool _setByPlayerParty {false};
     std::vector<glm::vec3> _geometry;
-    uint8_t _trapFlag {0};
-    uint8_t _trapDetectDC {0};
-    uint8_t _disarmDC {0};
-    uint32_t _creatorId {script::kObjectInvalid};
-    bool _trapDetectedByParty {false};
-    bool _trapFlagged {false};
     uint8_t _cursor {0};
     // END Serializable
 
-<<<<<<< HEAD
     bool _isTrap {false};
     SavedObjectReference _creator;
     std::shared_ptr<scene::ModelSceneNode> _trapModel;
     bool _trapShown {false};
-=======
-    std::set<uint32_t> _trapDetectedBy;
-    uint32_t _lastDisarmedBy {script::kObjectInvalid};
-    std::shared_ptr<scene::ModelSceneNode> _trapMarker;
->>>>>>> coop/harness
 
     std::set<std::shared_ptr<Object>> _tenants;
     RuntimeObjectRef<Door> _linkedDoor;
@@ -317,11 +276,10 @@ private:
     float trapRadius() const;
     /** Set the mine off on the entering creature, when there is one. */
     void fireMine(bool force);
+    /** The click path shared by receiveClick and runClickScript. */
+    void clickBy(uint32_t clickerId);
 
     void syncDebugVisual();
-    void showTrapMarker();
-    bool partyHoldsTrapKey() const;
-    void removeTrapFromArea();
 };
 
 } // namespace game

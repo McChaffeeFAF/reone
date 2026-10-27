@@ -25,7 +25,6 @@
 #include "reone/scene/node/walkmesh.h"
 
 #include "../object.h"
-#include "../traps.h"
 
 #include "trap.h"
 
@@ -34,6 +33,7 @@ namespace reone {
 namespace game {
 
 class Creature;
+class IReputes;
 class Trigger;
 struct AttackEventFields;
 
@@ -70,7 +70,6 @@ public:
     void update(float dt) override;
 
     /**
-<<<<<<< HEAD
      * Swings the door open away from the opener: to its first side when the
      * opener stands in front of the door, otherwise, or with no opener, to its
      * second. A door linked to another door swings that door to the same side.
@@ -80,21 +79,23 @@ public:
     void close();
     /** Runs the script for being closed, with the closer as the last to close the door. */
     void onClosed(uint32_t closerId);
-=======
-     * Swing open, away from the opener when one is given: a door opens to its Opened1 side for an
-     * opener in front of it (its local +Y side), else to Opened2. A door linked to another door
-     * (LinkedToFlags, LinkedTo naming a door in this area) moves it the same way, unless
-     * `linked` is false (a co-op client: each door is replicated on its own).
+
+    /**
+     * Ours: open or close with an explicit linked flag. linked=true is open()
+     * and close(); linked=false moves this door alone (a co-op client: each
+     * door is replicated on its own).
      */
-    void open(const Object *opener = nullptr, bool linked = true);
-    void close(bool linked = true);
-    /** The door LinkedTo names in this area, for a door linked to a door and no module. */
-    std::shared_ptr<Door> linkedDoor() const;
-    /** 1 or 2: the opened side the door last swung to. */
-    int openSide() const { return _openSide; }
+    void open(const Object *opener, bool linked);
+    void close(bool linked);
+    /**
+     * Co-op client: take the host's door state. A transition in flight swings
+     * this door alone; a resting state is taken at once.
+     */
+    void applyReplicatedState(DoorState resting, DoorTransition transition);
+    /** 1 or 2: the opened side the door is on or swinging to (1 when closed). */
+    int openSide() const;
     /** YavinHackCloseDoor: shut at once, no transition and no events. */
     void snapClosed();
->>>>>>> coop/harness
 
     /**
      * Resting state the door last physically reached. A door in transition
@@ -125,28 +126,10 @@ public:
     bool isLocked() const { return _locked; }
     bool isStatic() const { return _static; }
     bool isKeyRequired() const { return _keyRequired; }
-    bool isLockable() const { return _lockable; }
-    /** The Security check DC to lock it again (retail CloseLockDC). */
-    int closeLockDC() const { return _closeLockDC; }
-    /** Trap fields (read by the trap routines; K1 content traps none). */
-    TrapFields trapFields() const {
-        TrapFields fields;
-        fields.trapped = _trapFlag != 0;
-        fields.detectable = _trapDetectable;
-        fields.disarmable = _trapDisarmable;
-        fields.oneShot = _trapOneShot;
-        fields.baseType = _trapType;
-        fields.detectDC = _trapDetectDC;
-        fields.disarmDC = _disarmDC;
-        fields.keyTag = _keyName;
-        return fields;
-    }
-    void disableTrap() { _trapFlag = 0; }
     bool isAutoRemoveKey() const { return _autoRemoveKey; }
     bool isNotBlastable() const { return _notBlastable; }
 
     const std::string &keyName() const { return _keyName; }
-<<<<<<< HEAD
     uint8_t closeLockDC() const { return _closeLockDC; }
 
     void onOpen(uint32_t triggererId);
@@ -170,6 +153,40 @@ public:
     const std::string &getOnOpen() const { return _onOpen; }
     const std::string &getOnFailToOpen() const { return _onFailToOpen; }
     void setOnDialog(std::string onDialog) { _onDialog = std::move(onDialog); }
+
+    // Ours, kept on upstream's door (MERGE-NOTE: thin adapters where upstream
+    // has the same path under another name).
+
+    /** onFailToOpen(triggerer.id(), false). */
+    void onFailToOpen(const Object &triggerer) { onFailToOpen(triggerer.id(), false); }
+    /** closerId shut the door: onClosed. */
+    void runClosedScript(uint32_t closerId) { onClosed(closerId); }
+    /** A party member who set out to open the door reached it: OnClick, with the co-op clicker mapping. */
+    void runClickScript(uint32_t clickerId);
+    bool hasClickScript() const { return !_onClick.empty(); }
+    /** A creature's physical attack against the door was resolved: receiveAttackEvent. */
+    void runMeleeAttackedScript(uint32_t attackerId) { receiveAttackEvent(attackerId, std::nullopt); }
+    /** Records who locked or unlocked the object and runs its OnLock / OnUnlock script. */
+    void runLockScript(bool locked, uint32_t actor);
+    bool isLockable() const { return _lockable; }
+    /** The Security check DC to pick this lock. */
+    int openLockDC() const { return _openLockDC; }
+    void setOnClosed(std::string script) { _onClosed = std::move(script); }
+    void setOnClick(std::string script) { _onClick = std::move(script); }
+    void setOnFailToOpen(std::string script) { _onFailToOpen = std::move(script); }
+
+    /**
+     * The party leader tried to use this transition door while it was shut
+     * and locked. If the door opens within a few seconds (typically its
+     * OnFailToOpen script opens it for a disguised party), the leader goes on
+     * through it, as the leader's walk to the door would.
+     */
+    void setPendingTransitionUse(uint32_t userId);
+    uint32_t pendingTransitionUse() const { return _pendingTransitionUser; }
+    /** An area exit: a door that leads to another module and has no OnOpen of its own. */
+    bool isAreaExit() const { return !_linkedToModule.empty() && _onOpen.empty(); }
+    /** Where a creature stands to use the door, one per side, in world space (closed use points). */
+    std::vector<glm::vec3> useWorldPositions() const;
 
     /**
      * The object the door last saw come at it: one it failed to open for, one
@@ -208,33 +225,6 @@ public:
                  const std::shared_ptr<Creature> &setter, int blastBonus, bool blast);
 
     // END Traps
-=======
-    /** The Security check DC to pick this lock (retail OpenLockDC). */
-    int openLockDC() const { return _openLockDC; }
-
-    void onOpen(uint32_t triggererId);
-    void onFailToOpen(const Object &triggerer);
-    /** closerId shut the door: its OnClosed script. */
-    void runClosedScript(uint32_t closerId);
-    /** A party member who set out to open the door reached it: OnClick. */
-    void runClickScript(uint32_t clickerId);
-
-    /**
-     * The party leader tried to use this transition door while it was shut
-     * and locked. If the door opens within a few seconds (typically its
-     * OnFailToOpen script opens it for a disguised party), the leader goes on
-     * through it, as the leader's retail walk to the door would.
-     */
-    void setPendingTransitionUse(uint32_t userId);
-    uint32_t pendingTransitionUse() const { return _pendingTransitionUser; }
-    bool hasClickScript() const { return !_onClick.empty(); }
-    /** A creature's physical attack against the door was resolved. */
-    void runMeleeAttackedScript(uint32_t attackerId);
-
-    const std::string &getOnOpen() const { return _onOpen; }
-    const std::string &getOnFailToOpen() const { return _onFailToOpen; }
-    const std::string &getOnSpellCastAt() const { return _onSpellCastAt; }
->>>>>>> coop/harness
 
     int genericType() const { return _genericType; }
     /** The doortypes.2da row, the low byte of the appearance; 0 for a generic door. */
@@ -244,18 +234,11 @@ public:
     int savingThrow(SavingThrow save) const;
     void setFaction(Faction faction) { _faction = faction; }
     const std::string &linkedToModule() const { return _linkedToModule; }
-    /** An area exit: a door that leads to another module and has no OnOpen of its own. */
-    bool isAreaExit() const { return !_linkedToModule.empty() && _onOpen.empty(); }
     const std::string &linkedTo() const { return _linkedTo; }
     uint8_t linkedToFlags() const { return _linkedToFlags; }
     const std::string &transitionDestin() const { return _transitionDestin.str(); }
     const resource::LocString &transitionDestination() const { return _transitionDestin; }
     const std::vector<glm::vec3> &linkedTransitionGeometry() const { return _linkedTransitionGeometry; }
-    /** Where a creature stands to use the door, one per side, in world space (closed DWK use points). */
-    std::vector<glm::vec3> useWorldPositions() const;
-
-    /** Records who locked or unlocked the object and runs its OnLock / OnUnlock script. */
-    void runLockScript(bool locked, uint32_t actor);
 
     /** The door takes its destroyed pose. */
     void enterDestroyedState();
@@ -286,9 +269,6 @@ public:
     void receiveAttackEvent(uint32_t attackerId, std::optional<std::reference_wrapper<const AttackEventFields>> fields);
 
     void setLocked(bool locked);
-    void setOnClosed(std::string script) { _onClosed = std::move(script); }
-    void setOnClick(std::string script) { _onClick = std::move(script); }
-    void setOnFailToOpen(std::string script) { _onFailToOpen = std::move(script); }
 
     /** Whether a creature steps right up to the door's use point to use it while it is locked. */
     bool isPreciseUse() const { return _preciseUse; }
@@ -383,7 +363,6 @@ private:
     std::shared_ptr<scene::WalkmeshSceneNode> _walkmeshOpen2;
     std::shared_ptr<scene::WalkmeshSceneNode> _walkmeshClosed;
     std::vector<glm::vec3> _linkedTransitionGeometry;
-    std::vector<glm::vec3> _usePositions;
 
     // END Walkmeshes
 
@@ -400,7 +379,6 @@ private:
      * which is what stops the superseded transition from ever completing.
      */
     DoorTransition _transition {DoorTransition::None};
-<<<<<<< HEAD
     /** The loop a script set on the door, and its animation; none while the door shows its resting pose. */
     std::string _stateLoop;
     std::optional<int> _stateLoopAnimation;
@@ -414,11 +392,14 @@ private:
     std::optional<int> _lastStateOneShot;
     /** The door this one is linked to, once found. */
     RuntimeObjectRef<Door> _linkedDoor;
-=======
-    int _openSide {1};
     uint32_t _pendingTransitionUser {0};
     float _pendingTransitionTimeout {0.0f};
->>>>>>> coop/harness
+
+    void updatePendingTransitionUse(float dt);
+    /** The opening that swings the door away from the opener (upstream's open rule). */
+    DoorTransition openingAwayFrom(const Object *opener) const;
+    /** OnClick with the clicker as the clicking object, mapped for co-op scripts. */
+    void runClickScriptAs(uint32_t clickerId);
 
     void runDamagedScript();
     void runDeathScript();
@@ -458,16 +439,10 @@ private:
      * rest open or shut moves the creatures it no longer leaves room for.
      */
     void finishTransition();
-    void updatePendingTransitionUse(float dt);
     bool isTransitionComplete() const;
-<<<<<<< HEAD
     static DoorState transitionTarget(DoorTransition transition);
     /** The two use points of a resting state in the world; none for a destroyed door. */
     std::optional<std::array<glm::vec3, 2>> actionPoints(DoorState state) const;
-=======
-    const char *transitionAnimation(DoorTransition transition) const;
-    DoorState transitionTarget(DoorTransition transition) const;
->>>>>>> coop/harness
     void loadLinkedTransitionGeometry(const graphics::Walkmesh &walkmesh);
     void updateTransform() override;
 };
@@ -478,6 +453,11 @@ private:
  * script routines. Standing toward the door plays no part.
  */
 bool canBashDoor(const Door &door);
+/**
+ * MERGE-NOTE: our signature (combat's keep-bashing check). Upstream's rule
+ * leaves standing out, so the actor and reputes are not read.
+ */
+bool canBashDoor(const Door &door, const Creature &actor, const IReputes &reputes);
 
 } // namespace game
 
