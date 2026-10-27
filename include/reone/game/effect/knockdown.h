@@ -23,28 +23,19 @@ namespace reone {
 
 namespace game {
 
-<<<<<<< HEAD
 /**
  * Knocks a creature down: its round stands still and it takes no commands
  * until the effect ends, its AI stays restricted a second and a half longer,
  * and it shows the fall. In TSL it also lies in the knocked-down state.
  */
 class KnockdownEffect : public CopyableEffect<KnockdownEffect> {
-=======
-/** Knockdown: falls, stays down while the effect lasts, then gets up. */
-class KnockdownEffect : public Effect {
->>>>>>> coop/harness
 public:
     KnockdownEffect() :
         CopyableEffect(EffectType::Knockdown) {
     }
 
-<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &instance) override;
     void onRemove(Object &object, const EffectInstance &instance) override;
-=======
-    bool onApply(Object &object, const EffectInstance &instance) override;
->>>>>>> coop/harness
 };
 
 } // namespace game

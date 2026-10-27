@@ -70,7 +70,6 @@ public:
     void retarget(const std::shared_ptr<Object> &target);
 
     AttackResultType result() const { return _attacks.result(); }
-<<<<<<< HEAD
     /** Make this a cutscene attack: forced swing, result and damage, no end-of-round script. */
     void forceCutsceneAttack(const CutsceneAttack &cutscene) { _attacks.forceCutscene(cutscene); }
     bool isCutsceneAttack() const override { return _attacks.cutscene().has_value(); }
@@ -82,15 +81,6 @@ public:
     }
 
 private:
-=======
-    /** Still moving into attack range (the HUD's "Closing to attack range."). */
-    bool closingIn() const { return !_reachedTarget; }
-
-private:
-    bool _doorApproach {false};
-    void addProjectiles(const Creature &creature);
-
->>>>>>> coop/harness
     void finish(Creature &attacker);
 
     RuntimeObjectRef<Object> _target;

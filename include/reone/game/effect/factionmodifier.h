@@ -30,27 +30,12 @@ namespace game {
 class FactionModifierEffect : public CopyableEffect<FactionModifierEffect> {
 public:
     FactionModifierEffect(int newFaction) :
-<<<<<<< HEAD
         CopyableEffect(EffectType::FactionModifier) {
         setSaveFacingInteger(0, newFaction);
     }
 
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
     void onRemove(Object &object, const EffectInstance &) override;
-=======
-        Effect(EffectType::FactionModifier),
-        _newFaction(newFaction) {
-        setSaveFacingInteger(0, newFaction);
-    }
-
-    int newFaction() const { return _newFaction; }
-
-    bool onApply(Object &object, const EffectInstance &instance) override;
-    void onRemove(Object &object, const EffectInstance &instance) override;
-
-private:
-    int _newFaction;
->>>>>>> coop/harness
 };
 
 } // namespace game

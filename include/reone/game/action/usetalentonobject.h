@@ -51,12 +51,7 @@ public:
         }
     }
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
-<<<<<<< HEAD
     bool cancel(std::shared_ptr<Action> self, Object &actor) override;
-=======
-    /** Cancels the dispatched action too, so its combat round is released. */
-    void cancel(std::shared_ptr<Action> self, Object &actor) override;
->>>>>>> coop/harness
     std::optional<SavedActionRecord> saveFacingState() const override;
     uint32_t serializedActionId() const override {
         return _action ? _action->serializedActionId() : Action::serializedActionId();
@@ -84,7 +79,6 @@ private:
     std::shared_ptr<Talent> _chosenTalent;
     std::shared_ptr<Object> _target;
     std::shared_ptr<Action> _action;
-    bool _itemResolved {false};
 };
 
 } // namespace game

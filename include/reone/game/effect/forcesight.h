@@ -29,11 +29,7 @@ public:
         CopyableEffect(EffectType::ForceSight) {
     }
 
-<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
-=======
-    bool onApply(Object &object, const EffectInstance &instance) override;
->>>>>>> coop/harness
 };
 
 } // namespace game

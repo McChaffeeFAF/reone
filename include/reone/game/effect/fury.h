@@ -29,13 +29,8 @@ public:
         CopyableEffect(EffectType::Fury) {
     }
 
-<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
     void onRemove(Object &object, const EffectInstance &) override;
-=======
-    bool onApply(Object &object, const EffectInstance &instance) override;
-    void onRemove(Object &object, const EffectInstance &instance) override;
->>>>>>> coop/harness
 };
 
 } // namespace game

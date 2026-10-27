@@ -43,11 +43,7 @@ static const char kDefenseBonusTwoDAResRef[] = "acbonus";
 static const char kFeatTwoDAResRef[] = "feat";
 static const char kFeatGainTwoDAResRef[] = "featgain";
 static const char kPowerGainTwoDAResRef[] = "classpowergain";
-<<<<<<< HEAD
 static const char kPowerLevelsTwoDAResRef[] = "cls_spgn_jedi";
-=======
-static const char kSpellGainTwoDAResRef[] = "cls_spgn_jedi";
->>>>>>> coop/harness
 
 static bool hasColumn(const TwoDA &twoDa, const std::string &column) {
     return twoDa.getColumnIndex(column) != -1;
@@ -60,17 +56,6 @@ void CreatureClass::load(const TwoDA &twoDa, int row) {
     _hitdie = twoDa.getInt(row, "hitdie");
     _forcedie = twoDa.getInt(row, "forcedie");
     _skillPointBase = twoDa.getInt(row, "skillpointbase");
-    _forceDie = twoDa.getInt(row, "forcedie", 0);
-    _spellCaster = twoDa.getInt(row, "spellcaster", 0) != 0;
-    std::string primary(boost::to_upper_copy(twoDa.getString(row, "primaryabil")));
-    static const std::pair<const char *, Ability> kAbilities[] {
-        {"STR", Ability::Strength}, {"DEX", Ability::Dexterity}, {"CON", Ability::Constitution},
-        {"INT", Ability::Intelligence}, {"WIS", Ability::Wisdom}, {"CHA", Ability::Charisma}};
-    for (const auto &[label, ability] : kAbilities) {
-        if (primary == label) {
-            _primaryAbility = ability;
-        }
-    }
 
     _defaultAttributes.addClassLevels(this, 1);
     _defaultAttributes.setAbilityScore(Ability::Strength, twoDa.getInt(row, "str"));
@@ -100,7 +85,6 @@ void CreatureClass::load(const TwoDA &twoDa, int row) {
 
     std::string featsPrefix(boost::to_lower_copy(twoDa.getString(row, "featstable")));
     loadFeatListValues(featsPrefix);
-    grantFeatsUpToLevel(_defaultAttributes, 1);
 
     std::string featGainPrefix(boost::to_lower_copy(twoDa.getString(row, "featgain")));
     loadFeatGains(featGainPrefix);
@@ -111,22 +95,10 @@ void CreatureClass::load(const TwoDA &twoDa, int row) {
 
 void CreatureClass::loadClassSkills(const std::string &skillsTable) {
     std::shared_ptr<TwoDA> skills(_twoDas.get(kSkillsTwoDAResRef));
-    std::vector<std::pair<int, SkillType>> recommended;
     for (int row = 0; row < skills->getRowCount(); ++row) {
         if (skills->getInt(row, skillsTable + "_class") == 1) {
             _classSkills.insert(static_cast<SkillType>(row));
         }
-        // <table>_reco ranks the skills the Recommended button fills, 1 first.
-        int priority = skills->getInt(row, skillsTable + "_reco", -1);
-        if (priority > 0) {
-            recommended.emplace_back(priority, static_cast<SkillType>(row));
-        }
-    }
-    std::stable_sort(recommended.begin(), recommended.end(), [](const auto &left, const auto &right) {
-        return left.first < right.first;
-    });
-    for (const auto &[priority, skill] : recommended) {
-        _recommendedSkills.push_back(skill);
     }
 }
 
@@ -169,7 +141,6 @@ void CreatureClass::loadFeatListValues(const std::string &featsPrefix) {
         return;
     }
 
-<<<<<<< HEAD
     std::string listColumn(featsPrefix + "_list");
     auto grantedColumn = featsPrefix + "_granted";
     auto pcGrantedColumn = featsPrefix + "_pc_granted";
@@ -187,46 +158,6 @@ void CreatureClass::loadFeatListValues(const std::string &featsPrefix) {
             _featGrantedLevels.insert(std::make_pair(feat, feats->getInt(row, grantedColumn) & 0xff));
         } else if (listValue < kGrantedFeatListValue && (feats->getInt(row, pcGrantedColumn) & 0xff) == 1) {
             _pcGrantedFeats.insert(feat);
-=======
-    std::vector<std::pair<int, FeatType>> recommended;
-    for (int row = 0; row < feats->getRowCount(); ++row) {
-        auto feat = static_cast<FeatType>(row);
-        int listValue = feats->getInt(row, listColumn, 4);
-        _featListValues.insert(std::make_pair(feat, listValue));
-
-        // <prefix>_granted: the class level at which the class hands the feat
-        // out automatically (-1 or blank: never).
-        int grantedLevel = feats->getInt(row, featsPrefix + "_granted", -1);
-        if (grantedLevel > 0) {
-            _grantedFeatsByLevel[grantedLevel].push_back(feat);
-        }
-        // <prefix>_recom: order in which the Recommended button picks feats.
-        int priority = feats->getInt(row, featsPrefix + "_recom", -1);
-        if (priority > 0) {
-            recommended.emplace_back(priority, feat);
-        }
-    }
-    std::stable_sort(recommended.begin(), recommended.end(), [](const auto &left, const auto &right) {
-        return left.first < right.first;
-    });
-    for (const auto &[priority, feat] : recommended) {
-        _recommendedFeats.push_back(feat);
-    }
-}
-
-std::vector<FeatType> CreatureClass::getGrantedFeats(int classLevel) const {
-    auto it = _grantedFeatsByLevel.find(classLevel);
-    return it != _grantedFeatsByLevel.end() ? it->second : std::vector<FeatType>();
-}
-
-void CreatureClass::grantFeatsUpToLevel(CreatureAttributes &attributes, int classLevel) const {
-    for (const auto &[level, feats] : _grantedFeatsByLevel) {
-        if (level > classLevel) {
-            break;
-        }
-        for (auto feat : feats) {
-            attributes.addFeat(feat);
->>>>>>> coop/harness
         }
     }
 }
@@ -261,37 +192,14 @@ void CreatureClass::loadPowerGains(const std::string &powerGainPrefix) {
         return;
     }
 
-    // cls_spgn_jedi gates the gain (K2 behaviour, eval/spec/c11_data.md): a
-    // level whose numspelllevels is 0 gains no power. Every K1 row holds 1.
-    std::shared_ptr<TwoDA> spellGain(_twoDas.get(kSpellGainTwoDAResRef));
     for (int row = 0; row < powerGain->getRowCount(); ++row) {
-<<<<<<< HEAD
         // A level gains powers only when the power level table gives it at
         // least one power level (an unsigned byte). A power gain is an
         // unsigned byte; 255 means none.
         const bool hasPowerLevels = (powerLevels->getInt(row, "numspelllevels", 0) & 0xff) > 0;
         const int gain = powerGain->getInt(row, powerGainPrefix, 0) & 0xff;
         _powerGains.push_back(hasPowerLevels && gain != 0xff ? gain : 0);
-=======
-        auto level = getLevel(*powerGain, row);
-        if (level) {
-            int gain = powerGain->getInt(row, powerGainPrefix, 0);
-            if (spellGain && !powerGainAllowed(*spellGain, *level)) {
-                gain = 0;
-            }
-            _powerGainsByLevel.insert(std::make_pair(*level, gain));
-        }
->>>>>>> coop/harness
     }
-}
-
-bool powerGainAllowed(const TwoDA &spellGain, int level) {
-    for (int row = 0; row < spellGain.getRowCount(); ++row) {
-        if (spellGain.getInt(row, "level", -1) == level) {
-            return spellGain.getInt(row, "numspelllevels", 1) != 0;
-        }
-    }
-    return true;
 }
 
 bool CreatureClass::isClassSkill(SkillType skill) const {
@@ -313,17 +221,7 @@ SavingThrows CreatureClass::getSavingThrows(int level) const {
 }
 
 int CreatureClass::getAttackBonus(int level) const {
-<<<<<<< HEAD
     return levelRow(_attackBonuses, level);
-=======
-    if (level == 0) {
-        return 0; // a freshly added multiclass has no levels yet
-    }
-    if (level < 1 || level > static_cast<int>(_attackBonuses.size())) {
-        throw std::out_of_range(str(boost::format("Level out of range: %d/%d") % level % static_cast<int>(_attackBonuses.size())));
-    }
-    return _attackBonuses[level - 1];
->>>>>>> coop/harness
 }
 
 int CreatureClass::getDefenseBonus(int level) const {

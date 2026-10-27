@@ -330,41 +330,12 @@ bool isAttackSuccessful(AttackResultType result);
 bool isPhysicalAttackFeat(FeatType feat);
 
 /**
-<<<<<<< HEAD
  * A running physical attack is over once its target is dead, or is a party
  * member down at zero vitality.
  */
 bool isAttackTargetDown(const Object &target);
 
 /** The terms of an attack's bonus, each reported on its own in the combat feedback. */
-=======
- * Base physical damage of a weapon hit before item damage properties: at
- * least 1, or at least 0 for a weapon with the no-damage property.
- */
-int weaponBaseDamage(int amount, bool noDamage);
-
-/**
- * Whether a creature can attempt to deflect an incoming blaster bolt: a
- * lightsaber equipped in either hand, and Weapon Proficiency (Lightsaber).
- * True in both K1 and K2 (K2 additionally grants a bonus through the Deflect
- * feat; see blasterDeflectionFeatBonus).
- */
-bool canAttemptBlasterDeflection(const Creature &target);
-
-/**
- * K2's Deflect feat (Weapon Master's capstone; not present in K1's
- * feat.2da): +1 at level 1, plus 1 more every 2 levels after (+2 at 3rd, +3
- * at 5th, etc).
- */
-int blasterDeflectionFeatBonus(const Creature &target);
-
-/**
- * A lightsaber wielder's deflect roll (a d20 plus their Deflect feat bonus)
- * against the attacker's total ranged attack roll (roll plus attack bonus).
- */
-bool resolveBlasterDeflection(int deflectRoll, int deflectBonus, int attackTotal);
-
->>>>>>> coop/harness
 struct AttackBonusBreakdown {
     int baseAttackBonus {0};
     int strengthModifier {0};
@@ -382,15 +353,9 @@ struct AttackBonusBreakdown {
     int formBonus {0};
     int dualStrikeBonus {0};
     int effectBonus {0};
-<<<<<<< HEAD
     int inspireFollowersBonus {0};
     int leaderCharismaBonus {0};
     int crushOppositionPenalty {0};
-=======
-    /// K2 feats merged into K1 (Targeting, Close Combat, Superior Weapon
-    /// Focus: Lightsaber, Superior Two-Weapon Fighting, Dual Strike).
-    int k2FeatBonus {0};
->>>>>>> coop/harness
 
     int total() const {
         return baseAttackBonus +
@@ -403,7 +368,6 @@ struct AttackBonusBreakdown {
                closeProximityRangedBonus +
                meleeOnRangedBonus +
                weaponFocusBonus +
-<<<<<<< HEAD
                targetingBonus +
                superiorWeaponFocusBonus +
                formBonus +
@@ -412,10 +376,6 @@ struct AttackBonusBreakdown {
                inspireFollowersBonus +
                leaderCharismaBonus +
                crushOppositionPenalty;
-=======
-               effectBonus +
-               k2FeatBonus;
->>>>>>> coop/harness
     }
 };
 
@@ -608,8 +568,6 @@ public:
     void clearSpecialAttacks();
 
     bool hasPendingMelee() const;
-    // True when any attack in the buffer was made with a ranged weapon.
-    bool hasRangedAttack() const;
 
     /**
      * Get the best result for a series of attacks collected in AttackBuffer.
@@ -787,7 +745,6 @@ private:
         Object &target,
         const std::shared_ptr<Item> &weapon,
         Source source,
-<<<<<<< HEAD
         PhysicalAttackKind kind,
         size_t logicalIndex,
         FeatType feat,
@@ -856,13 +813,6 @@ private:
         const Creature &attacker, Object &target, Attack &attack);
 
     /** Release a melee hit: its attacked event, feedback, damage and effects. */
-=======
-        int attackRollBonus,
-        int attackThreatBonus,
-        int damageBonus);
-    void resolveDamage(Object &target);
-    void playAttackSounds(const Attack &attack, Game &game, ServicesView &services, Creature &attacker, Object &target);
->>>>>>> coop/harness
     void signalAttack(
         Attack &attack,
         Game &game,
@@ -1013,96 +963,6 @@ private:
     uint64_t _signalGeneration {0};
 };
 
-<<<<<<< HEAD
-=======
-/**
- * Projectile is a visual effect of a blaster shot flying from a weapon towards
- * a target on a straight line trajectory.
- */
-class Projectile {
-public:
-    enum Source {
-        Main,
-        Offhand,
-    };
-
-    /**
-     * Create a projectile that fires from either the main hand (from a single
-     * blaster or a rifle) or the offhand (dual blasters).
-     */
-    explicit Projectile(Source source, bool miss) :
-        _source(source), _miss(miss) {}
-
-    ~Projectile() { reset(); }
-
-    /**
-     * Fires a projectile from \p attacker to \p target. This adds a new model
-     * to the \p sceneGraph located at the weapon attachment slot.
-     */
-    void fire(Creature &attacker, Object &target, scene::ISceneGraph &sceneGraph);
-
-    /**
-     * Move the model created by fire() towards the target. When the target is
-     * reached, return true. The caller may either continue calling update() to
-     * keep the projectile flying in the same direction, or call reset() to
-     * remove it.
-     */
-    bool update(float dt);
-
-    /**
-     * Presentation when the projectile arrives: a hit shows its damage
-     * types' damagehitvisual rows on \p target, a miss that struck geometry
-     * the ground-impact sparks there.
-     */
-    void presentImpact(Creature &attacker, Object &target);
-
-    /**
-     * Remove the projectile model from the scene graph.
-     */
-    void reset();
-
-private:
-    Source _source;
-    bool _miss;
-    bool _struckGeometry {false};
-    int _damageFlags {0};
-    std::shared_ptr<scene::ModelSceneNode> _model;
-    std::shared_ptr<scene::ModelSceneNode> _flash;
-    glm::vec3 _target {0.0f};
-};
-
-/**
- * ProjectileSequence keeps track of multiple projectiles that are supposed to
- * fire at specific time points that match the animation.
- */
-class ProjectileSequence {
-public:
-    /**
-     * Add a projectile to the sequence.
-     */
-    void push_back(float time, Projectile::Source source, bool miss);
-
-    /**
-     * Keep track of time and fire projectiles when necessary. Remove
-     * projectiles that reach the target.
-     */
-    void update(float dt, Creature &attacker, Object &target, scene::ISceneGraph &sceneGraph);
-
-    /**
-     * Remove all projectile models.
-     */
-    void reset();
-
-    bool empty() const { return _projectiles.empty(); }
-
-private:
-    TimeEvents _events;
-    SmallVector<Projectile, 16> _projectiles;
-};
-
-void addProjectilesFromSpec(ProjectileSequence &seq, const ProjectileSpec &spec);
-
->>>>>>> coop/harness
 class AttackSchedule {
 public:
     enum State {
@@ -1159,7 +1019,6 @@ private:
     float _elapsedRemainderMilliseconds {0.0f};
 };
 
-<<<<<<< HEAD
 /** How far an attack has come in closing on its target. */
 struct AttackApproach {
     /** The attacker has reached its target, or leapt at it. */
@@ -1174,9 +1033,6 @@ struct AttackApproach {
     /** The attack is taken up where the attacker stands, but without a swing. */
     bool withoutSwing {false};
 };
-=======
-bool navigateToAttackTarget(Game &game, Creature &attacker, Object &actor, float dt, bool &reachedOnce, bool *doorApproach = nullptr);
->>>>>>> coop/harness
 
 /** The outcome of one update of an attack closing on its target. */
 enum class AttackApproachStep {

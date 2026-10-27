@@ -40,7 +40,6 @@ public:
     }
 
     void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
-<<<<<<< HEAD
     std::optional<SavedActionRecord> saveFacingState() const override;
 
     /** A saved RandomWalk command; none unless its area is the current one. */
@@ -50,26 +49,6 @@ public:
 
 private:
     glm::vec3 _home;
-=======
-    void cancel(std::shared_ptr<Action> self, Object &actor) override;
-
-    // Heartbeat and spawn scripts re-issue random walks, so saves skip them.
-    // Without this a module transition failed while a creature was wandering.
-    bool isEphemeral() const override { return true; }
-
-    /** Destinations stay within this distance of where the walk began. */
-    static constexpr float kRadius = 5.0f;
-
-    const std::optional<glm::vec3> &anchor() const { return _anchor; }
-    const std::optional<glm::vec3> &destination() const { return _destination; }
-
-private:
-    std::optional<glm::vec3> _anchor;
-    std::optional<glm::vec3> _destination;
-    int _failedLegs {0};
-
-    std::optional<glm::vec3> chooseDestination();
->>>>>>> coop/harness
 };
 
 } // namespace game

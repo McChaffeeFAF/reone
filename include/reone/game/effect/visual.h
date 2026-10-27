@@ -25,7 +25,6 @@
 
 namespace reone {
 
-<<<<<<< HEAD
 namespace scene {
 class ISceneGraph;
 class ModelSceneNode;
@@ -42,8 +41,6 @@ class Model;
 class Texture;
 } // namespace graphics
 
-=======
->>>>>>> coop/harness
 namespace game {
 
 class Area;
@@ -53,7 +50,6 @@ struct ServicesView;
 struct VisualEffectDesc;
 
 /**
-<<<<<<< HEAD
  * Where a visual's models attach on an object. Creatures name their nodes; a
  * placeable prefixes its with its model name after the first four characters,
  * a door with its whole model name. The sites are also the slots the models
@@ -77,19 +73,11 @@ void clearShell(scene::ModelSceneNode &body);
  * it shows. The row is integer 0 and the miss flag integer 2.
  */
 class VisualEffect : public CopyableEffect<VisualEffect> {
-=======
- * An EffectVisualEffect: the effect object is simulation (it exists and
- * expires on the tick like any effect); what it draws is handed to the
- * VisualEffectPresenter, which spawns and removes the models per frame.
- */
-class VisualEffect : public Effect {
->>>>>>> coop/harness
 public:
     VisualEffect(int visualEffectId, bool missEffect, ServicesView &services);
     VisualEffect(const VisualEffect &other);
     ~VisualEffect();
 
-<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
     void onRemove(Object &object, const EffectInstance &instance) override;
     void onUpdate(Object &object, const EffectInstance &, float dt) override;
@@ -105,24 +93,6 @@ public:
      * How long the visual shows at a point in the world: its impact model's
      * impact animation or its impact sound, whichever is longer. A row the
      * table does not have shows nothing.
-=======
-    void applyTo(Object &object) override;
-    void onRemove(Object &object, const EffectInstance &instance) override;
-    void retireAreaRuntime(
-        const std::set<const Object *> &retainedObjects) override;
-    void setLocation(glm::vec3 loc) { _location = loc; }
-    void setFacing(float facing) { _facing = facing; }
-
-    /** Draw this row's beam model from an effector (EffectBeam); 0 clears. */
-    void setBeamSource(uint32_t sourceId, int bodyNode) {
-        _beamSourceId = sourceId;
-        _beamBodyNode = bodyNode;
-    }
-
-    /**
-     * How long an instant visual at a location holds its slot: the longest
-     * impact animation or impact sound of its row. From model data only.
->>>>>>> coop/harness
      */
     float duration() const;
     /**
@@ -140,8 +110,6 @@ public:
     void detachFromBody();
     /** Puts the models taken off by detachFromBody on \p body, the rebuilt body of \p object. */
     void reattachToBody(Object &object, scene::ModelSceneNode &body);
-
-    const VisualEffectDesc *desc() const { return _desc; }
 
 private:
     /**
@@ -174,12 +142,10 @@ private:
     };
 
     std::optional<glm::vec3> _location;
-    float _facing {0.0f};
-    uint32_t _beamSourceId {0};
-    int _beamBodyNode {0};
+    /** The host-side request the co-op session replicates; its release ends the guests' copy. */
+    std::shared_ptr<VisualEffectPresenter::Request> _coopRequest;
     ServicesView &_services;
 
-<<<<<<< HEAD
     std::shared_ptr<scene::ModelSceneNode> _node;
     std::vector<NodeModel> _nodeModels;
     /** A missed beam ends at a point: a stand-in model there, and the node of it the beam reaches. */
@@ -266,12 +232,6 @@ private:
     void endPresentationButNodeModels(std::optional<std::reference_wrapper<Object>> holder);
     /** Stops the duration sound and takes the beam and its end off the scene. */
     void endSoundsAndBeams();
-=======
-    /** One presentation request per application of this effect. */
-    std::vector<std::shared_ptr<VisualEffectPresenter::Request>> _requests;
-
-    void endRequests(std::optional<uint32_t> targetId);
->>>>>>> coop/harness
 };
 
 } // namespace game
