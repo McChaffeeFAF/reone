@@ -33,12 +33,8 @@ class BlindEffect : public CopyableEffect<BlindEffect> {
 public:
     BlindEffect();
 
-<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &instance) override;
     void onRemove(Object &object, const EffectInstance &instance) override;
-=======
-    bool onApply(Object &object, const EffectInstance &instance) override;
->>>>>>> coop/harness
 };
 
 } // namespace game

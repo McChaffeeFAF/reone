@@ -17,8 +17,6 @@
 
 #pragma once
 
-#include <optional>
-
 #include "reone/resource/format/2dareader.h"
 
 #include "../types.h"
@@ -38,12 +36,6 @@ class ITwoDAs;
 namespace game {
 
 class Classes;
-
-/**
- * cls_spgn_jedi.2da: whether a level gains Force powers (numspelllevels is
- * not 0). A level without a row gains them.
- */
-bool powerGainAllowed(const resource::TwoDA &spellGain, int level);
 
 class CreatureClass {
 public:
@@ -120,7 +112,6 @@ public:
         return listValue == 0 || listValue == 1;
     }
 
-<<<<<<< HEAD
     /** @return whether a character of the class can take the feat as one of its bonus feats */
     bool isBonusFeat(FeatType feat) const {
         int listValue = getFeatListValue(feat);
@@ -150,43 +141,6 @@ public:
      *         the feat
      */
     bool isPCGrantedFeat(FeatType feat) const { return _pcGrantedFeats.count(feat) > 0; }
-=======
-    /**
-     * Force points the class adds per class level (classes.2da forcedie).
-     * Zero for classes that are not spellcasters.
-     */
-    int forcePointsPerLevel() const { return _spellCaster ? _forceDie : 0; }
-    bool isSpellCaster() const { return _spellCaster; }
-
-    /**
-     * @return feats the class grants automatically on reaching exactly the
-     *         given class level (feat.2da <prefix>_granted)
-     */
-    std::vector<FeatType> getGrantedFeats(int classLevel) const;
-
-    /**
-     * Adds every feat the class grants at class levels 1..classLevel.
-     */
-    void grantFeatsUpToLevel(CreatureAttributes &attributes, int classLevel) const;
-
-    /**
-     * @return feats in the class's recommended order (feat.2da <prefix>_recom,
-     *         1 first); feats without a recommendation are omitted
-     */
-    const std::vector<FeatType> &recommendedFeats() const { return _recommendedFeats; }
-
-    /**
-     * @return skills in the class's recommended order (skills.2da <table>_reco,
-     *         1 first); skills without a recommendation are omitted
-     */
-    const std::vector<SkillType> &recommendedSkills() const { return _recommendedSkills; }
-
-    /**
-     * @return the class's primary ability (classes.2da primaryabil: STR, DEX,
-     *         CON, INT, WIS or CHA), or none when the column is blank or missing
-     */
-    std::optional<Ability> primaryAbility() const { return _primaryAbility; }
->>>>>>> coop/harness
 
 private:
     ClassType _type;
@@ -200,7 +154,6 @@ private:
     std::unordered_set<SkillType> _classSkills;
     bool _hasSkills {false};
     std::unordered_map<FeatType, int> _featListValues;
-<<<<<<< HEAD
     std::unordered_map<FeatType, int> _featGrantedLevels;
     std::unordered_set<FeatType> _pcGrantedFeats;
     /** Per-level tables, by row: row n holds class level n + 1. */
@@ -208,17 +161,6 @@ private:
     std::vector<int> _featGains;
     std::vector<int> _bonusFeatGains;
     std::vector<int> _powerGains;
-=======
-    std::map<int, std::vector<FeatType>> _grantedFeatsByLevel;
-    std::vector<FeatType> _recommendedFeats;
-    std::vector<SkillType> _recommendedSkills;
-    int _forceDie {0};
-    bool _spellCaster {false};
-    std::optional<Ability> _primaryAbility;
-    std::unordered_map<int, SavingThrows> _savingThrowsByLevel;
-    std::unordered_map<int, int> _featGainsByLevel;
-    std::unordered_map<int, int> _powerGainsByLevel;
->>>>>>> coop/harness
     std::vector<int> _attackBonuses;
     std::vector<int> _defenseBonuses;
 

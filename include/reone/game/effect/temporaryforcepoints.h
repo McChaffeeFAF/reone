@@ -27,27 +27,12 @@ namespace game {
 class TemporaryForcePointsEffect : public CopyableEffect<TemporaryForcePointsEffect> {
 public:
     TemporaryForcePointsEffect(int tempForce) :
-<<<<<<< HEAD
         CopyableEffect(EffectType::TemporaryForcePoints) {
         setSaveFacingInteger(0, tempForce);
     }
 
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
     void onRemove(Object &object, const EffectInstance &) override;
-=======
-        Effect(EffectType::TemporaryForcePoints),
-        _tempForce(tempForce) {
-        setSaveFacingInteger(0, tempForce);
-    }
-
-    bool onApply(Object &object, const EffectInstance &instance) override;
-    void onRemove(Object &object, const EffectInstance &instance) override;
-
-    int amount() const { return _tempForce; }
-
-private:
-    int _tempForce;
->>>>>>> coop/harness
 };
 
 } // namespace game

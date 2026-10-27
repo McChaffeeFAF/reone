@@ -17,7 +17,6 @@
 
 #include "reone/game/combatfeedback.h"
 
-<<<<<<< HEAD
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -36,23 +35,11 @@
 #include "reone/system/exception/validation.h"
 
 using namespace reone::resource;
-=======
-#include <map>
-
-#include "reone/game/di/services.h"
-#include "reone/game/game.h"
-#include "reone/game/messagelog.h"
-#include "reone/game/object/creature.h"
-#include "reone/game/party.h"
-#include "reone/resource/di/services.h"
-#include "reone/resource/strings.h"
->>>>>>> coop/harness
 
 namespace reone {
 
 namespace game {
 
-<<<<<<< HEAD
 static constexpr int kStrRefSavingThrow = 1406;
 static constexpr int kStrRefSavingThrowFortitude = 1375;
 static constexpr int kStrRefSavingThrowReflex = 1374;
@@ -110,17 +97,12 @@ static constexpr int kStrRefSneakAttackImmunity = 1487;
 
 using Recipient = std::optional<std::reference_wrapper<const Object>>;
 using Observed = std::optional<std::reference_wrapper<const Creature>>;
-=======
-static constexpr int kStrRefHitPointHealing = 1495;
-static constexpr int kStrRefForceHealing = 1031;
->>>>>>> coop/harness
 
 bool canReceiveCombatFeedback(const Creature &controlled, const Creature &subject) {
     return controlled.faction() == subject.faction() &&
            controlled.getSquareDistanceTo(subject) <= kCombatFeedbackRangeSquared;
 }
 
-<<<<<<< HEAD
 // Recipients
 
 static Recipient recipientOf(const std::shared_ptr<Object> &object) {
@@ -293,17 +275,6 @@ void addStateImmunityFeedback(Game &game, const std::shared_ptr<Object> &creator
 // The line naming a creature immune to an effect, by the immunity that refused
 // it; none for the immunity types that report nothing.
 static std::optional<int> getLinkImmunityStrRef(ImmunityType immunity) {
-=======
-std::string feedbackText(Game &game, int strRef, std::initializer_list<std::pair<int, std::string>> tokens) {
-    // All the tokens at once: resolving one at a time would turn the tokens
-    // not yet filled into <UNRECOGNIZED TOKEN>.
-    std::map<int, std::string> values(tokens.begin(), tokens.end());
-    return game.substituteCustomTokens(game.services().resource.strings.getText(strRef), values);
-}
-
-std::optional<int> effectImmunityStrRef(ImmunityType immunity) {
-    // dialog.tlk 1479-1492, the same rows in both games.
->>>>>>> coop/harness
     switch (immunity) {
     case ImmunityType::Disease:
         return 1479;
@@ -321,11 +292,6 @@ std::optional<int> effectImmunityStrRef(ImmunityType immunity) {
         return 1485;
     case ImmunityType::Poison:
         return 1486;
-<<<<<<< HEAD
-=======
-    case ImmunityType::SneakAttack:
-        return 1487;
->>>>>>> coop/harness
     case ImmunityType::Sleep:
         return 1488;
     case ImmunityType::Confused:
@@ -337,7 +303,6 @@ std::optional<int> effectImmunityStrRef(ImmunityType immunity) {
         return 1491;
     case ImmunityType::Slow:
         return 1492;
-<<<<<<< HEAD
     case ImmunityType::Blindness:
     case ImmunityType::Deafness:
     case ImmunityType::Silence:
@@ -346,15 +311,10 @@ std::optional<int> effectImmunityStrRef(ImmunityType immunity) {
     case ImmunityType::Death:
         return 0;
     default:
-=======
-    default:
-        // Blindness, deafness, silence and the decreases have no line.
->>>>>>> coop/harness
         return std::nullopt;
     }
 }
 
-<<<<<<< HEAD
 void addLinkImmunityFeedback(Game &game, const std::shared_ptr<Object> &creator, const Creature &target,
                              ImmunityType immunity) {
     const auto strRef = getLinkImmunityStrRef(immunity);
@@ -908,56 +868,6 @@ std::optional<CombatFeedbackMessage> CombatFeedbackMessage::fromGff(const Gff &g
 
 // END Saved messages
 
-=======
-// Whether the leader is one of the recipients; a recipient named twice is
-// told once.
-static bool leaderAmong(Game &game, std::initializer_list<const Object *> recipients) {
-    auto leader = game.party().getLeader();
-    if (!leader) {
-        return false;
-    }
-    for (const Object *recipient : recipients) {
-        if (recipient == leader.get()) {
-            return true;
-        }
-    }
-    return false;
-}
-
-static void addLine(Game &game, std::string text) {
-    game.messageLog().add(MessageLog::kFeedbackMessageType, MessageLog::Style::Combat, std::move(text));
-}
-
-void addEffectImmunityFeedback(Game &game, const Object *creator, const Creature &target, ImmunityType immunity) {
-    auto strRef = effectImmunityStrRef(immunity);
-    if (!strRef) {
-        return;
-    }
-    const Object *creatorCreature = creator && creator->type() == ObjectType::Creature ? creator : nullptr;
-    if (!leaderAmong(game, {&target, creatorCreature})) {
-        return;
-    }
-    addLine(game, feedbackText(game, *strRef, {{0, target.name()}}));
-}
-
-void addHitPointHealingFeedback(Game &game, const Object *creator, const Creature &target, int amount) {
-    if (amount <= 0 || !leaderAmong(game, {&target, creator})) {
-        return;
-    }
-    game.messageLog().add(
-        MessageLog::kFeedbackMessageType,
-        MessageLog::Style::Normal,
-        feedbackText(game, kStrRefHitPointHealing, {{0, target.name()}, {1, std::to_string(amount)}}));
-}
-
-void addForceHealingFeedback(Game &game, const Creature &target, int amount) {
-    if (amount <= 0 || !leaderAmong(game, {&target})) {
-        return;
-    }
-    addLine(game, feedbackText(game, kStrRefForceHealing, {{0, target.name()}, {1, std::to_string(amount)}}));
-}
-
->>>>>>> coop/harness
 } // namespace game
 
 } // namespace reone

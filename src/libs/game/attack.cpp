@@ -15,11 +15,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "reone/game/coopsession.h"
-#include "reone/game/onhit.h"
 #include "reone/game/attack.h"
 
-<<<<<<< HEAD
 #include <algorithm>
 #include <cassert>
 #include <initializer_list>
@@ -34,21 +31,6 @@
 #include "reone/game/d20/feats.h"
 #include "reone/game/di/services.h"
 #include "reone/game/effect/abilitydecrease.h"
-=======
-#include "reone/game/d20/forms.h"
-#include "reone/game/d20/k2feats.h"
-
-#include "action/commonactions.h"
-#include "reone/game/hitvisuals.h"
-#include "reone/resource/provider/2das.h"
-
-#include "reone/game/animations.h"
-#include "reone/game/combatfeedback.h"
-#include "reone/game/combatsounds.h"
-#include "reone/game/d20/feats.h"
-#include "reone/game/di/services.h"
-#include "reone/game/difficultyoptions.h"
->>>>>>> coop/harness
 #include "reone/game/effect/acdecrease.h"
 #include "reone/game/effect/assassinate.h"
 #include "reone/game/effect/creaturestate.h"
@@ -68,14 +50,10 @@
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
-<<<<<<< HEAD
 #include "reone/game/physicalcombatrules.h"
 #include "reone/game/projectiles.h"
 #include "reone/game/shaperules.h"
 #include "reone/game/visualeffects.h"
-=======
-#include "reone/game/projectiles.h"
->>>>>>> coop/harness
 #include "reone/graphics/animation.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/graph.h"
@@ -163,92 +141,15 @@ bool isPhysicalAttackFeat(FeatType feat) {
     }
 }
 
-<<<<<<< HEAD
 bool isAttackTargetDown(const Object &target) {
     if (target.isDead()) {
-=======
-static bool hasActiveItemProperty(
-    const Item &item,
-    ItemProperty type,
-    int subtype = -1) {
-
-    for (const Item::PropertyEntry &property : item.properties()) {
-        if (!item.isPropertyActive(property) ||
-            property.propertyName != static_cast<uint16_t>(type) ||
-            (subtype >= 0 && property.subtype != subtype)) {
-            continue;
-        }
->>>>>>> coop/harness
         return true;
     }
     const auto *creature = dyn_cast<const Creature>(&target);
     return creature && creature->isTemporarilyDead();
 }
 
-<<<<<<< HEAD
 static int getBaseCriticalThreat(const std::shared_ptr<Item> &weapon) {
-=======
-static bool hasEffectImmunity(
-    const Creature &target,
-    ImmunityType immunityType) {
-
-    for (const EffectInstance *appliedPtr : target.flatEffects()) {
-        const EffectInstance &applied = *appliedPtr;
-        if (!applied.hasLiveRuntimeSource()) {
-            continue;
-        }
-        if (!applied.effect) {
-            continue;
-        }
-        if (applied.effect->type() != EffectType::Immunity) {
-            continue;
-        }
-
-        const auto &effect = static_cast<const ImmunityEffect &>(*applied.effect);
-        if (effect.immunityType() == immunityType) {
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool hasStunImmunity(const Creature &target) {
-    return hasEffectImmunity(target, ImmunityType::Stun) ||
-           target.hasEffectiveFeat(FeatType::ForceImmunityStun) ||
-           target.hasEffectiveFeat(FeatType::ForceImmunityParalysis);
-}
-
-static bool hasCriticalHitImmunity(const Creature &target) {
-    return hasEffectImmunity(target, ImmunityType::CriticalHit);
-}
-
-bool canAttemptBlasterDeflection(const Creature &target) {
-    if (!target.hasEffectiveFeat(FeatType::WeaponProficiencyLightsaber)) {
-        return false;
-    }
-    for (int slot : {InventorySlots::rightWeapon, InventorySlots::leftWeapon}) {
-        auto weapon = target.getEquippedItem(slot);
-        if (weapon && weapon->isLightsaber()) {
-            return true;
-        }
-    }
-    return false;
-}
-
-int blasterDeflectionFeatBonus(const Creature &target) {
-    if (!target.hasEffectiveFeat(FeatType::Deflect)) {
-        return 0;
-    }
-    int level = target.attributes().getAggregateLevel();
-    return 1 + std::max(0, (level - 1) / 2);
-}
-
-bool resolveBlasterDeflection(int deflectRoll, int deflectBonus, int attackTotal) {
-    return (deflectRoll + deflectBonus) >= attackTotal;
-}
-
-static int getBaseCriticalThreat(const Item *weapon) {
->>>>>>> coop/harness
     return weapon ? weapon->criticalThreat() : kUnarmedCriticalThreat;
 }
 
@@ -276,47 +177,15 @@ struct AttackResolution {
     bool criticalHitImmune {false};
 };
 
-/**
- * A ranged hit against a lightsaber wielder gets an independent deflect
- * roll; on success the shot misses instead (attack.cpp's blaster_deflect,
- * eval/local_data/briefs/blaster_deflect.md).
- */
-static void applyBlasterDeflection(
-    AttackResolution &resolution,
-    bool ranged,
-    const Creature *targetCreature,
-    int attackBonus) {
-
-    if (!ranged || !targetCreature || !isAttackSuccessful(resolution.result)) {
-        return;
-    }
-    if (!canAttemptBlasterDeflection(*targetCreature)) {
-        return;
-    }
-    int deflectRoll = randomInt(1, 20);
-    int deflectBonus = blasterDeflectionFeatBonus(*targetCreature);
-    int attackTotal = resolution.roll + attackBonus;
-    if (resolveBlasterDeflection(deflectRoll, deflectBonus, attackTotal)) {
-        resolution.result = AttackResultType::Deflected;
-        debug(str(boost::format("computeAttack: deflected: roll(%d), bonus(%d), attackTotal(%d)") %
-                  deflectRoll % deflectBonus % attackTotal),
-              LogChannel::Combat);
-    }
-}
-
 static AttackResolution computeAttack(
     const Creature &attacker,
     const Object &target,
     int attackBonus,
     int criticalThreat,
     int damageFlags,
-<<<<<<< HEAD
     bool ranged,
     std::optional<AttackResultType> forcedResult,
     DeflectionBreakdown &deflection) {
-=======
-    bool ranged) {
->>>>>>> coop/harness
 
     AttackResolution resolution;
 
@@ -359,7 +228,6 @@ static AttackResolution computeAttack(
         resolution.result = AttackResultType::HitSuccessful;
         debug(str(boost::format("computeAttack: assured hit: roll(%d)") % resolution.roll),
               LogChannel::Combat);
-        applyBlasterDeflection(resolution, ranged, targetCreature, attackBonus);
         return resolution;
     }
 
@@ -387,7 +255,6 @@ static AttackResolution computeAttack(
         return resolution;
     }
 
-<<<<<<< HEAD
     resolution.naturalTwenty = resolution.roll == 20;
 
     auto rightHand = attacker.getEquippedItem(InventorySlots::rightWeapon);
@@ -420,29 +287,12 @@ static AttackResolution computeAttack(
                                       ImmunityType::CriticalHit, attacker);
             resolution.criticalHitImmune = criticalHitImmune;
             if (!criticalHitImmune) {
-=======
-    // Critical threat
-    if (resolution.roll >= (21 - criticalThreat)) {
-        // Critical confirmation
-        int confirmationRoll = randomInt(1, 20);
-        // Juyo (a K2 lightsaber form): +4 to confirm.
-        int confirmationBonus = forms::criticalConfirmationBonus(attacker.saberFormInEffect());
-        if ((confirmationRoll + attackBonus + confirmationBonus) >= resolution.defense) {
-            bool criticalHitImmune =
-                targetCreature && hasCriticalHitImmunity(*targetCreature);
-            if (criticalHitImmune) {
-                // The confirmed critical lands as an ordinary hit; the
-                // target and the attacker are told why.
-                addEffectImmunityFeedback(attacker.game(), &attacker, *targetCreature, ImmunityType::CriticalHit);
-            } else {
->>>>>>> coop/harness
                 resolution.result = AttackResultType::CriticalHit;
                 debug(str(boost::format("computeAttack: critical hit: roll(%d), confirmation(%d),"
                                         " bonus(%d), defense(%d), critical threat(%d)") %
                           resolution.roll % resolution.criticalConfirmationRoll % attackBonus %
                           defense % criticalThreat),
                       LogChannel::Combat);
-                applyBlasterDeflection(resolution, ranged, targetCreature, attackBonus);
                 return resolution;
             }
         }
@@ -454,15 +304,7 @@ static AttackResolution computeAttack(
               resolution.roll % attackBonus % defense % criticalThreat),
           LogChannel::Combat);
 
-    applyBlasterDeflection(resolution, ranged, targetCreature, attackBonus);
     return resolution;
-}
-
-int weaponBaseDamage(int amount, bool noDamage) {
-    // A weapon with the no-damage property rolls no dice and has no one-point
-    // floor: it hurts only through its bonus-damage properties (the Endar
-    // Spire's end_onedam rifles deal exactly their +1).
-    return noDamage ? std::max(amount, 0) : std::max(amount, 1);
 }
 
 static int rollDamageDice(int numDice, int die) {
@@ -473,7 +315,6 @@ static int rollDamageDice(int numDice, int die) {
     return result;
 }
 
-<<<<<<< HEAD
 static int getResolvedCriticalMultiplier(
     const Creature &attacker,
     const std::shared_ptr<Item> &weapon,
@@ -496,21 +337,6 @@ static int getResolvedCriticalMultiplier(
  * hand-specific modifiers an extra attack takes; \p handDiceMultiplier
  * multiplies their dice.
  */
-=======
-/**
- * One roll of damage dice with the diffsettings damage-percent rule applied
- * (a no-op at the game's fixed "normal" column). "PC" is a party member.
- */
-static int rollDamageDiceForDifficulty(const Creature &attacker, const Object &target, int numDice, int die) {
-    int roll = rollDamageDice(numDice, die);
-    Game &game = attacker.game();
-    return adjustDamageRollForDifficulty(
-        game.services().game.difficultyOptions, roll, numDice * die,
-        game.party().isMember(attacker), game.party().isMember(target),
-        [](int n) { return n > 0 ? randomInt(0, n - 1) : 0; });
-}
-
->>>>>>> coop/harness
 static void computeWeaponDamage(
     const Creature &attacker, const Object &target, const std::shared_ptr<Item> &weapon,
     AttackBuffer::Source source, bool creatureWeapon, std::optional<AttackBonus> handType, AttackResultType result,
@@ -520,10 +346,6 @@ static void computeWeaponDamage(
     int multiplier = result == AttackResultType::CriticalHit
                          ? criticalMultiplier
                          : 1;
-    if (result == AttackResultType::CriticalHit && weapon.isLightsaber()) {
-        // Shien (a K2 lightsaber form): +1 critical multiplier.
-        multiplier += forms::criticalMultiplierModifier(attacker.saberFormInEffect());
-    }
     bool offHand = source == AttackBuffer::Source::Offhand;
     PhysicalDamageBonus physicalBonus = attacker.getPhysicalDamageBonus(
         weapon,
@@ -536,11 +358,7 @@ static void computeWeaponDamage(
         const auto dice = creatureWeapon ? weapon->monsterDamageDice()
                                          : std::make_pair(weapon->numDice(), weapon->dieToRoll());
         for (int multiple = 0; multiple < multiplier; ++multiple) {
-<<<<<<< HEAD
             baseDamage += rollDamageDice(dice.first, dice.second);
-=======
-            amount += rollDamageDiceForDifficulty(attacker, target, weapon.numDice(), weapon.dieToRoll());
->>>>>>> coop/harness
         }
         baseDamage *= attacker.getPhysicalDamageAutoBalanceFactor();
     }
@@ -554,7 +372,6 @@ static void computeWeaponDamage(
         weapon, result == AttackResultType::CriticalHit);
     amount += massiveCriticalDamage;
 
-<<<<<<< HEAD
     breakdown.strengthModifier = weapon->isRanged()
                                      ? 0
                                      : multiplier * physicalBonus.strengthModifier;
@@ -578,11 +395,6 @@ static void computeWeaponDamage(
     damage.setDamageFlags(weapon->damageFlags());
     damage.setBaseDamageAmounts(breakdown.rawDamageSlots);
     const auto targetCreature = Creature::asCreature(target);
-=======
-    DamageType type = getPrimaryDamageType(weapon.damageFlags());
-    damage.add(weaponBaseDamage(amount, hasActiveItemProperty(weapon, ItemProperty::NoDamage)), type);
-    damage.setDamageFlags(weapon.damageFlags());
->>>>>>> coop/harness
     attacker.addPhysicalDamageModifiers(
         damage,
         breakdown,
@@ -608,7 +420,6 @@ static void computeUnarmedDamage(
     AttackResultType result, bool criticalConfirmed, int criticalMultiplier,
     int damageBonus, int sneakDice, DamagePacket &damage, DamageBreakdown &breakdown) {
 
-<<<<<<< HEAD
     int multiplier = result == AttackResultType::CriticalHit
                          ? criticalMultiplier
                          : 1;
@@ -620,18 +431,6 @@ static void computeUnarmedDamage(
     if (kind != PhysicalAttackKind::Unarmed && kind != PhysicalAttackKind::ExtraUnarmed) {
         physicalBonus.unarmedDice209 = 0;
         physicalBonus.unarmedDice212 = 0;
-=======
-    int multiplier = (result == AttackResultType::CriticalHit) ? 2 : 1;
-
-    int amount = multiplier * (damageBonus + attacker.getPhysicalDamageBonus(nullptr, false));
-    // Unarmed Specialist (a K2 feat): the highest tier N adds Nd4.
-    int specialistDice = k2feats::unarmedSpecialistDice([&attacker](FeatType feat) { return attacker.hasEffectiveFeat(feat); });
-    for (int multiple = 0; multiple < multiplier; ++multiple) {
-        amount += rollDamageDiceForDifficulty(attacker, target, 1, getUnarmedDamageDie(attacker));
-        if (specialistDice > 0) {
-            amount += rollDamageDiceForDifficulty(attacker, target, specialistDice, 4);
-        }
->>>>>>> coop/harness
     }
 
     auto featDamage = rollUnarmedFeatDamage(
@@ -809,8 +608,6 @@ bool AttackBuffer::addPhysicalAttacks(Creature &attacker, Object &target,
     if (grantsExtraMainHandAttack(feat)) {
         ++mainHandAttacks;
     }
-    // Juyo (a K2 lightsaber form): one more attack per round.
-    mainHandAttacks += forms::extraAttacks(attacker.saberFormInEffect());
 
     const auto main = attacker.getEquippedItem(InventorySlots::rightWeapon);
     if (grantsJuyoExtraOnHandAttack(tsl, main && main->isLightsaber(), attacker.currentForm())) {
@@ -1895,104 +1692,10 @@ void AttackBuffer::resolveItemOnHitProperties(
         return;
     }
 
-<<<<<<< HEAD
     for (const ItemOnHitProperty &property :
          sourceItem->itemOnHitProperties()) {
         if (property.appliesStateForDuration &&
             (property.chance <= 0 || property.duration <= 0.0f)) {
-=======
-    int difficultyClass =
-        attacker.attributes().getAggregateLevel() +
-        attacker.getEffectiveAbilityModifier(Ability::Strength);
-    if (!targetCreature->rollFortitudeSave(difficultyClass)) {
-        _attacks.front().stunTarget = true;
-    }
-}
-
-void AttackBuffer::addPhysicalAttack(
-    const Creature &attacker,
-    const Object &target,
-    const Item *weapon,
-    Source source,
-    int attackRollBonus,
-    int attackThreatBonus,
-    int damageBonus) {
-
-    bool offHand = source == Source::Offhand;
-    const auto *targetCreature = dyn_cast<Creature>(&target);
-    AttackBonusBreakdown attackBonusBreakdown = attacker.getAttackBonusBreakdown(
-        targetCreature,
-        weapon,
-        offHand);
-    attackBonusBreakdown.featBonus = attackRollBonus;
-    attackRollBonus = attackBonusBreakdown.total();
-
-    auto handItem = weapon
-                        ? std::shared_ptr<Item>()
-                        : attacker.getEquippedItem(InventorySlots::hands);
-    const Item *criticalWeapon = weapon ? weapon : handItem.get();
-    if (weapon && weapon->isLightsaber()) {
-        // Soresu / Ataru (K2 lightsaber forms): threat range -1 / +1.
-        attackThreatBonus += forms::threatRangeModifier(attacker.saberFormInEffect());
-    }
-    int criticalThreat = getCriticalThreat(criticalWeapon, attackThreatBonus);
-    int damageFlags = weapon
-                          ? weapon->damageFlags()
-                          : static_cast<int>(DamageType::Bludgeoning);
-
-    AttackResolution resolution = computeAttack(
-        attacker,
-        target,
-        attackRollBonus,
-        criticalThreat,
-        damageFlags,
-        weapon && weapon->isRanged());
-
-    debug(str(boost::format("attackroll: %s -> %s weapon(%s) roll(%d) bab(%d) str(%d) dex(%d) "
-                            "effect(%d) feat(%d) total(%d) defense(%d) result(%d)") %
-              attacker.tag() % target.tag() % (weapon ? weapon->blueprintResRef() : std::string("unarmed")) %
-              resolution.roll % attackBonusBreakdown.baseAttackBonus %
-              attackBonusBreakdown.strengthModifier % attackBonusBreakdown.dexterityModifier %
-              attackBonusBreakdown.effectBonus % attackBonusBreakdown.featBonus %
-              attackRollBonus % resolution.defense % static_cast<int>(resolution.result)),
-          LogChannel::Combat);
-
-    _attacks.emplace_back(
-        source,
-        weapon && weapon->isRanged(),
-        resolution.result,
-        resolution.roll,
-        std::move(attackBonusBreakdown),
-        resolution.defense,
-        resolution.assuredHit);
-
-    if (!isAttackSuccessful(resolution.result)) {
-        return;
-    }
-
-    if (weapon) {
-        computeWeaponDamage(
-            attacker,
-            target,
-            *weapon,
-            source,
-            resolution.result,
-            damageBonus,
-            _attacks.back().damage);
-    } else {
-        computeUnarmedDamage(
-            attacker,
-            target,
-            resolution.result,
-            damageBonus,
-            _attacks.back().damage);
-    }
-}
-
-void AttackBuffer::resolveDamage(Object &target) {
-    for (Attack &attack : _attacks) {
-        if (attack.damage.empty()) {
->>>>>>> coop/harness
             continue;
         }
 
@@ -2177,7 +1880,6 @@ void AttackBuffer::reportEffectOutcome(Game &game, ServicesView &services, const
 void AttackBuffer::resolve(Creature &attacker, Object &target) {
     // A ranged animation without discharges resolves an empty round.
 
-<<<<<<< HEAD
     // Each hit is already resolved. Publish the round summary without
     // consuming protection again or rerunning post-roll work.
     int resolvedBaseDamage = 0;
@@ -2190,20 +1892,6 @@ void AttackBuffer::resolve(Creature &attacker, Object &target) {
                 resolvedBaseDamage += baseDamage;
             }
         }
-=======
-    resolveDamage(target);
-    attacker.setLastAttackResult(_attacks.back().result);
-    auto weapon = attacker.getEquippedItem(
-        _attacks.back().source == Source::Offhand ? InventorySlots::leftWeapon : InventorySlots::rightWeapon);
-    attacker.setLastWeaponUsed(weapon ? weapon->id() : script::kObjectInvalid);
-
-    if (auto *targetCreature = dyn_cast<Creature>(&target)) {
-        targetCreature->runAttackedScript(attacker.id());
-    } else if (auto *targetPlaceable = dyn_cast<Placeable>(&target)) {
-        targetPlaceable->runMeleeAttackedScript(attacker.id());
-    } else if (auto *targetDoor = dyn_cast<Door>(&target)) {
-        targetDoor->runMeleeAttackedScript(attacker.id());
->>>>>>> coop/harness
     }
     if (resolvedBaseDamage >= target.currentHitPoints()) {
         attacker.incrementFuryDamageBonus();
@@ -2440,7 +2128,6 @@ void AttackBuffer::signalAttack(
                     _roundFields ? _roundFields : attack.eventFields,
                     game, attacker, target, impactTime);
     addCombatFeedback(game, services, attacker, target, attack);
-<<<<<<< HEAD
     reportEffectOutcome(game, services, target, attack);
     addDeflectionFeedback(game, services, attacker, target, attack);
     // A hit sends the feedback the round has gathered, after its damage; a
@@ -2451,56 +2138,6 @@ void AttackBuffer::signalAttack(
     attack.onHitApplications.clear();
     applyEffects(attack, attacker, target, game, services, impactTime, std::move(applications));
     releaseDeferredFeedback(game, attacker, target, impactTime, std::move(feedback));
-=======
-    playAttackSounds(attack, game, services, attacker, target);
-    hitvisuals::presentAttack(game, services, target, attack.ranged,
-                              isAttackSuccessful(attack.result),
-                              attack.result == AttackResultType::Deflected,
-                              attack.damage.damageFlags());
-    applyEffects(attack, attacker, target, game);
-    // Weapon on-hit properties (eval/spec/c11_data.md, "Item properties").
-    auto *targetCreature = dyn_cast<Creature>(&target);
-    if (isAttackSuccessful(attack.result) && targetCreature && !targetCreature->isDead()) {
-        auto weapon = attacker.getEquippedItem(
-            attack.source == Source::Offhand ? InventorySlots::leftWeapon : InventorySlots::rightWeapon);
-        if (weapon) {
-            applyOnHitProperties(game, services, attacker, *weapon, *targetCreature);
-        }
-    }
-}
-
-void AttackBuffer::playAttackSounds(
-    const Attack &attack,
-    Game &game,
-    ServicesView &services,
-    Creature &attacker,
-    Object &target) {
-    // Presentation (K2 behaviour): a melee hit plays the weapon's sound for
-    // the target's material, a parried or deflected blow the parry sound.
-    // The attacker grunts (leader always, others 20%) and calls a critical.
-    if (attack.result == AttackResultType::CriticalHit) {
-        attacker.bark(resource::SoundSetEntry::CriticalHit, 100);
-    } else {
-        attacker.bark(static_cast<resource::SoundSetEntry>(
-                          static_cast<int>(resource::SoundSetEntry::AttackGrunt1) + cosmeticRandomInt(0, 2)),
-                      20);
-    }
-    if (attack.ranged) {
-        return;
-    }
-    auto &twoDas = services.resource.twoDas;
-    std::string family;
-    if (isAttackSuccessful(attack.result)) {
-        family = combatsounds::targetMaterial(twoDas, target);
-    } else if (attack.result == AttackResultType::Parried || attack.result == AttackResultType::Deflected) {
-        family = "parry";
-    } else {
-        return;
-    }
-    int row = combatsounds::weaponSoundRow(twoDas, attacker);
-    std::string sound(combatsounds::weaponSound(twoDas, row, family, cosmeticRandomInt(0, 1)));
-    game.playSoundCue("hit", sound, target.position() + glm::vec3(0.0f, 0.0f, 1.0f));
->>>>>>> coop/harness
 }
 
 void AttackBuffer::returnDeflected(
@@ -2861,13 +2498,6 @@ bool AttackBuffer::hasPendingMelee() const {
     return _meleeSequencePrepared && _pendingMeleeAttacks != 0;
 }
 
-<<<<<<< HEAD
-=======
-bool AttackBuffer::hasRangedAttack() const {
-    return std::any_of(_attacks.begin(), _attacks.end(), [](const Attack &attack) { return attack.ranged; });
-}
-
->>>>>>> coop/harness
 static constexpr int kStrRefAttackSummary = 42042;
 static constexpr int kStrRefAttackSuccessVerb = 42043;
 static constexpr int kStrRefAttackFailureVerb = 42044;
@@ -2941,16 +2571,11 @@ static constexpr int kCrushOppositionVIPenalty = -2;
 
 static void appendDefenseComponent(
     Game &game,
-<<<<<<< HEAD
     ServicesView &services,
     std::string &breakdown,
-=======
-    ServicesView &,
->>>>>>> coop/harness
     int strRef,
     int value) {
 
-<<<<<<< HEAD
     if (value == 0) {
         return;
     }
@@ -3408,9 +3033,6 @@ std::string AttackBuffer::getAttackRollFeedback(Game &game, ServicesView &servic
                                           {{0, std::to_string(bonus.effectBonus)}});
     }
     return breakdown;
-=======
-    return feedbackText(game, strRef, tokens);
->>>>>>> coop/harness
 }
 
 void AttackBuffer::addCombatFeedback(
@@ -3581,265 +3203,6 @@ AttackResultType AttackBuffer::result() const {
     return sortedByScore[bestIndex];
 }
 
-<<<<<<< HEAD
-=======
-std::shared_ptr<Item> determineProjectileWeapon(Creature &attacker, Projectile::Source source) {
-    int slot = (source == Projectile::Main)
-                   ? InventorySlots::rightWeapon
-                   : InventorySlots::leftWeapon;
-
-    std::shared_ptr<Item> weapon(attacker.getEquippedItem(slot));
-    if (!weapon) {
-        slot = (source == Projectile::Main)
-                   ? InventorySlots::leftWeapon
-                   : InventorySlots::rightWeapon;
-
-        weapon = attacker.getEquippedItem(slot);
-    }
-
-    return weapon;
-}
-
-static glm::vec3 determineProjectileOrigin(scene::ModelSceneNode &model, Projectile::Source source) {
-    std::string attachment = (source == Projectile::Main) ? "rhand" : "lhand";
-    auto weaponModel = static_cast<scene::ModelSceneNode *>(model.getAttachment(attachment));
-    if (weaponModel) {
-        auto bulletHook = weaponModel->getNodeByName("bullethook");
-        if (bulletHook) {
-            return bulletHook->origin();
-        }
-        return weaponModel->origin();
-    }
-
-    // Droids do not have weapon model, but they have hooks in the main (body) model.
-    std::string directAttachment = (source == Projectile::Main) ? "rbullet" : "lbullet";
-    if (scene::SceneNode *direct = model.getNodeByName(directAttachment)) {
-        return direct->origin();
-    }
-
-    return model.origin();
-}
-
-static std::optional<glm::vec3> determineMuzzleFlashOrigin(scene::ModelSceneNode &model, Projectile::Source source) {
-    std::string attachment = (source == Projectile::Main) ? "rhand" : "lhand";
-    auto weaponModel = static_cast<scene::ModelSceneNode *>(model.getAttachment(attachment));
-    if (weaponModel) {
-        if (auto muzzleHook = weaponModel->getNodeByName("muzzlehook")) {
-            return muzzleHook->origin();
-        }
-    }
-    return std::nullopt;
-}
-
-// Blaster bolt and muzzle-flash models point along their local +Y (their
-// emitters sit on +Y and emit along it). Turn +Y onto dir, yaw then pitch.
-static glm::mat4 orientAlongY(const glm::vec3 &position, const glm::vec3 &dir) {
-    glm::mat4 transform = glm::translate(glm::mat4(1.0f), position);
-    float length = glm::length(dir);
-    if (length < 1e-5f) {
-        return transform;
-    }
-    glm::vec3 d = dir / length;
-    float yaw = glm::atan(d.y, d.x) - glm::half_pi<float>();
-    float pitch = glm::asin(glm::clamp(d.z, -1.0f, 1.0f));
-    return transform * glm::eulerAngleZ(yaw) * glm::eulerAngleX(pitch);
-}
-
-// Plays an effect model's animation. The scene signals an animation's events
-// only once time has moved past them, so an event at time 0 (a bolt's
-// detonate, a muzzle flash's first burst) is signalled here instead.
-static void playEffectAnimation(scene::ModelSceneNode &model, const std::string &name) {
-    auto anim = model.model().getAnimation(name);
-    if (!anim) {
-        model.signalEvent(kModelEventDetonate);
-        return;
-    }
-    model.playAnimation(*anim, nullptr, scene::AnimationProperties::fromFlags(0));
-    for (const auto &event : anim->events()) {
-        if (event.time <= 0.0f) {
-            model.signalEvent(event.name);
-        }
-    }
-}
-
-void Projectile::fire(Creature &attacker, Object &target, scene::ISceneGraph &sceneGraph) {
-    auto attackerModel = std::static_pointer_cast<scene::ModelSceneNode>(attacker.sceneNode());
-    auto targetModel = std::static_pointer_cast<scene::ModelSceneNode>(target.sceneNode());
-    if (!attackerModel || !targetModel)
-        return;
-
-    std::shared_ptr<Item> weapon = determineProjectileWeapon(attacker, _source);
-    if (!weapon)
-        return;
-
-    std::shared_ptr<Item::AmmunitionType> ammunitionType(weapon->ammunitionType());
-    if (!ammunitionType)
-        return;
-
-    glm::vec3 projectilePos = determineProjectileOrigin(*attackerModel, _source);
-    _damageFlags = weapon->damageFlags();
-
-    // Determine projectile direction
-    auto impact = targetModel->getNodeByName("impact");
-    if (impact) {
-        _target = impact->origin();
-    } else {
-        _target = targetModel->origin();
-    }
-
-    if (_miss) {
-        float offsetRadius = 1.5f * glm::length(targetModel->origin() - _target);
-        // A miss flies past the target, not through it: aim at a point off
-        // to one side (cosmetic stream only) and carry on beyond it.
-        glm::vec3 offsetDir(cosmeticRandomFloat(-1.0f, 1.0f),
-                            cosmeticRandomFloat(-1.0f, 1.0f),
-                            cosmeticRandomFloat(-0.5f, 0.5f));
-        if (glm::length(offsetDir) < 1e-3f) {
-            offsetDir = glm::vec3(1.0f, 0.0f, 0.0f);
-        }
-        // Close enough to read as a near miss, never through the body.
-        offsetRadius = glm::clamp(offsetRadius, 0.5f, 1.0f);
-        glm::vec3 offsetTarget = _target + glm::normalize(offsetDir) * offsetRadius;
-        glm::vec3 dir = offsetTarget - projectilePos;
-        _target = projectilePos + dir * 1000.0f;
-
-        scene::Collision collision;
-        if (sceneGraph.testLineOfSight(projectilePos, _target, collision)) {
-            _target = collision.intersection;
-            _struckGeometry = true;
-        }
-    }
-
-    // Create and add a projectile to the scene graph, facing its flight.
-    glm::vec3 flight = _target - projectilePos;
-    _model = sceneGraph.newModel(*ammunitionType->model, scene::ModelUsage::Projectile);
-    _model->setLocalTransform(orientAlongY(projectilePos, flight));
-    sceneGraph.addRoot(_model);
-    // The bolt's travel animation keys its light colour and detonates the
-    // bolt emitter; a model without one is detonated directly.
-    playEffectAnimation(*_model, "travel01");
-
-    if (ammunitionType->muzzleFlash) {
-        glm::vec3 origin = determineMuzzleFlashOrigin(*attackerModel, _source)
-                               .value_or(projectilePos);
-
-        _flash = sceneGraph.newModel(*ammunitionType->muzzleFlash, scene::ModelUsage::Projectile);
-        _flash->setLocalTransform(orientAlongY(origin, _target - origin));
-        sceneGraph.addRoot(_flash);
-        // The flash's impact animation detonates its emitters in turn.
-        playEffectAnimation(*_flash, "impact");
-    }
-
-    // Play shot sound, if any
-    weapon->playShotSound(0, projectilePos);
-
-    if (auto *coop = attacker.game().coop()) {
-        coop->onProjectileFired(attacker, target, _source == Offhand, _miss);
-    }
-}
-
-bool Projectile::update(float dt) {
-    if (!_model) {
-        return false;
-    }
-
-    glm::vec3 position = _model->origin();
-    glm::vec3 vec = _target - position;
-    float length = glm::length(vec);
-
-    float dist = dt * kProjectileSpeed;
-    if (dist >= length) {
-        return true;
-    }
-
-    glm::vec3 dir = vec / length;
-    position += dir * dist;
-
-    _model->setLocalTransform(orientAlongY(position, dir));
-
-    return false;
-}
-
-void Projectile::presentImpact(Creature &attacker, Object &target) {
-    if (!_model) {
-        return;
-    }
-    Game &game = attacker.game();
-    ServicesView &services = game.services();
-    if (!_miss) {
-        if (auto table = services.resource.twoDas.get("damagehitvisual")) {
-            for (int row : hitvisuals::damageTypeVisuals(*table, _damageFlags, /*ranged=*/true)) {
-                hitvisuals::presentOn(game, services, row, target);
-            }
-        }
-    } else if (_struckGeometry) {
-        hitvisuals::presentAt(game, services, hitvisuals::kBlasterImpactGround, _target, 0.0f);
-    }
-}
-
-void Projectile::reset() {
-    if (!_model) {
-        return;
-    }
-
-    _model->graph().removeRoot(*_model);
-    _model.reset();
-    if (_flash) {
-        _flash->graph().removeRoot(*_flash);
-        _flash.reset();
-    }
-}
-
-void ProjectileSequence::push_back(float time, Projectile::Source source, bool miss) {
-    _projectiles.emplace_back(source, miss);
-    _events.push_back(time, _projectiles.size());
-}
-
-void ProjectileSequence::update(float dt, Creature &attacker, Object &target,
-                                scene::ISceneGraph &sceneGraph) {
-    // Update projectiles in flight
-    for (Projectile &proj : _projectiles) {
-        if (proj.update(dt)) {
-            // Projectile hit the target
-            proj.presentImpact(attacker, target);
-            proj.reset();
-        }
-    }
-
-    // Fire new projectiles
-    _events.update(dt);
-    while (TimeEvents::Event ev = _events.next()) {
-        size_t index = ev - 1;
-        _projectiles[index].fire(attacker, target, sceneGraph);
-    }
-}
-
-void ProjectileSequence::reset() {
-    for (Projectile &proj : _projectiles) {
-        proj.reset();
-    }
-}
-
-static void addProjectile(ProjectileSequence &seq, std::pair<float, int> timeKind, bool miss) {
-    float time = timeKind.first;
-    float kind = timeKind.second;
-    seq.push_back(time, kind == 0 ? Projectile::Main : Projectile::Offhand, miss);
-}
-
-void addProjectilesFromSpec(ProjectileSequence &seq, const ProjectileSpec &spec) {
-    uint32_t remainingMisses = spec.misses;
-    size_t numProjectiles = spec.projectiles.size();
-    for (size_t i = 0; i < numProjectiles; ++i) {
-        bool autoMiss = (i + remainingMisses) >= numProjectiles;
-        bool miss = autoMiss || (remainingMisses && cosmeticRandomInt(0, 1));
-        if (miss) {
-            --remainingMisses;
-        }
-        addProjectile(seq, spec.projectiles[i], miss);
-    }
-}
-
->>>>>>> coop/harness
 AttackSchedule::State AttackSchedule::update(
     const CombatRound &round, Action &action, float dt) {
 
@@ -3908,7 +3271,6 @@ void AttackSchedule::startClock(int completionMilliseconds) {
     _elapsedRemainderMilliseconds = 0.0f;
 }
 
-<<<<<<< HEAD
 void AttackSchedule::startMelee() {
     // Hits are released on the attack pause clock; its end releases the rest.
     _melee = true;
@@ -4133,94 +3495,6 @@ bool isCreatureCombat(
     const auto *targetCreature = dyn_cast<Creature>(&target);
     return targetCreature &&
            targetCreature->modelType() == Creature::ModelType::Creature;
-=======
-static constexpr float kLineOfFireCloseInDistance = 2.0f;
-// How near the attacker comes to a shut door between it and its target to open it.
-static constexpr float kDoorOpenDistance = 2.0f;
-
-bool navigateToAttackTarget(Game &game, Creature &attacker, Object &target, float dt, bool &reachedOnce, bool *doorApproach) {
-    if (reachedOnce) {
-        return true;
-    }
-
-    // A shut door stands in its doorway, often off the walkmesh: when no path
-    // leads to it, walk to where the door is used from, as for opening it.
-    if (auto door = dyn_cast<Door>(&target); door && doorApproach) {
-        if (!approachDoor(game, attacker, *door, *doorApproach, attacker.getAttackRange(), dt)) {
-            return false;
-        }
-        reachedOnce = true;
-        return true;
-    }
-
-    auto module = game.module();
-    auto area = module ? module->area() : nullptr;
-    float range = attacker.getAttackRange();
-
-    // A shut door between the two stops blows and bolts alike. In range, the
-    // attacker opens an unlocked one, as a player's click on it and the AI's
-    // OnBlocked (k_ai_master: DoDoorAction) do, and attacks once it stands
-    // open; behind a locked one the target is out of reach. Before, the
-    // close-in rule below let an attack land through a shut door (the
-    // tar_m10aa patrol droids, shot through ptar_secdoor from 2 m). Tested
-    // before the walk to the target: that walk ends (and drops its path) at
-    // once in range, which would undo the walk to the door every frame.
-    Door *door = nullptr;
-    if (area && attacker.getSquareDistanceTo(target) <= range * range) {
-        door = area->closedDoorOnLineOfSight(attacker, target);
-    }
-    if (door) {
-        if (door->isLocked() || door->isStatic()) {
-            // No blow lands through it, but the target may be reachable
-            // another way: walk the path to it (a locked door is a path
-            // barrier, so the path goes round) until the sight line clears.
-            // Before, the attacker stood in place for good (tar_m10aa: the
-            // PC 28 m from a rec-room Vulkar for 900 ticks while the Vulkar's
-            // friends shot it).
-            attacker.navigateTo(target.position(), true, kLineOfFireCloseInDistance, dt);
-            return false;
-        }
-        // Walk to where the door is used from, on the ground at the
-        // attacker's level: the use point's own height can lie off the
-        // walkmesh (ptar_highdoor in tar_m05aa, 0.2 m low), and a walk there
-        // plans no path and never starts.
-        glm::vec3 use = doorApproachPoint(game, *door, attacker);
-        if (auto z = walkmeshElevationAt(area->pathfinder().uni, glm::vec2(use), attacker.position().z)) {
-            use.z = *z;
-        }
-        if (!attacker.navigateTo(use, true, 0.5f, dt) &&
-            attacker.getSquareDistanceTo(glm::vec2(door->position())) > kDoorOpenDistance * kDoorOpenDistance) {
-            return false;
-        }
-        if (!door->isOpening()) {
-            attacker.face(*door);
-            door->open(&attacker);
-            door->onOpen(attacker.id());
-        }
-        return false;
-    }
-
-    // In range is not enough for a ranged attacker: with a wall in the way it
-    // closes in until it has a clear line of fire. Close up it attacks anyway,
-    // so an attack can never wait forever on the sight test. The close-in is
-    // its own walk, not a second one after the walk into range: that walk
-    // ended "reached" every frame and cleared the close-in's failed path
-    // requests and its no-progress clock, so an attack on a target behind a
-    // wall with no path to it (tar08_davikguest03, locked in a side room
-    // 23 m from the hall) never gave up.
-    float approach = range;
-    if (isRangedWieldType(attacker.getWieldType()) && area &&
-        attacker.getSquareDistanceTo(target) <= range * range &&
-        !area->hasLineOfSight(attacker, target)) {
-        approach = kLineOfFireCloseInDistance;
-    }
-    if (!attacker.navigateTo(target.position(), true, approach, dt)) {
-        return false;
-    }
-
-    reachedOnce = true;
-    return true;
->>>>>>> coop/harness
 }
 
 static bool hasAnim(const graphics::Model &model, const std::string &anim) {
@@ -4240,18 +3514,9 @@ static bool modelHasAnimation(const Creature &creature, const std::string &name)
     return model && !name.empty() && hasAnim(model->model(), name);
 }
 
-<<<<<<< HEAD
 static int pickRow(std::initializer_list<int> rows) {
     return *(rows.begin() + randomInt(0, static_cast<int>(rows.size()) - 1));
 }
-=======
-    // A headless creature (dedicated server, tests) has no model to animate.
-    auto attackerModel = std::static_pointer_cast<scene::ModelSceneNode>(attacker.sceneNode());
-    if (!attackerModel) {
-        return "";
-    }
-    const graphics::Model &model = attackerModel->model();
->>>>>>> coop/harness
 
 // A choreographed exchange needs a held weapon that is neither ranged, a
 // stun baton nor of the unarmed class.

@@ -121,7 +121,6 @@ struct AutoBalanceRow {
     float levelMultiplier {0.0f};
 };
 
-<<<<<<< HEAD
 /** A body bag (bodybag.2da). A blank cell, or a bag outside the table, has no value. */
 struct BodyBagRow {
     std::optional<int> appearance;
@@ -172,11 +171,6 @@ struct EffectIconRow {
  * effects and creature states, kill experience and challenge, regeneration
  * and the sounds of weapons. Every table is required; one that only TSL has
  * is read in TSL alone.
-=======
-/**
- * The tables the combat rules read on every attack, hit and effect, parsed
- * once at start-up. Every table is required.
->>>>>>> coop/harness
  */
 class ICombatTables {
 public:
@@ -233,7 +227,6 @@ public:
 
     /** A TSL autobalance multiplier set; zero outside autobalance.2da. */
     virtual AutoBalanceRow autoBalance(int multiplierSet) const = 0;
-<<<<<<< HEAD
 
     /** The effect types that survive the death of a creature (removefxondeath.2da). */
     virtual const std::vector<int> &deathKeptEffectTypes() const = 0;
@@ -277,20 +270,13 @@ public:
      * outside the table.
      */
     virtual const std::string &playerCharacterLimitTag(int subtype) const = 0;
-=======
->>>>>>> coop/harness
 };
 
 class CombatTables : public ICombatTables {
 public:
     /**
-<<<<<<< HEAD
      * Parse every table. autobalance.2da and iprp_pc.2da are read in TSL
      * alone, the only game that has them.
-=======
-     * Parse every table. autobalance.2da is read in TSL alone, the only game
-     * that has it.
->>>>>>> coop/harness
      */
     void init(resource::ITwoDAs &twoDas, resource::GameID gameId);
 
@@ -313,7 +299,6 @@ public:
     const std::string &stateScript(int row) const override;
     AutoBalanceRow autoBalance(int multiplierSet) const override;
 
-<<<<<<< HEAD
     const std::vector<int> &deathKeptEffectTypes() const override;
     uint32_t experienceThreshold(int levelRow) const override;
     float killExperience(int row, int column) const override;
@@ -332,12 +317,6 @@ private:
         /** The multiplier of a light side power. */
         float good {1.0f};
         /** The multiplier of a dark side power. */
-=======
-private:
-    /** A light side and a dark side Force cost multiplier. */
-    struct ForceCostMultipliers {
-        float good {1.0f};
->>>>>>> coop/harness
         float evil {1.0f};
     };
 
@@ -345,7 +324,6 @@ private:
     std::unordered_map<std::string, CostTable> _costTables;
     /** The lower-case table names of iprp_costtable, by row. */
     std::vector<std::string> _costTableNames;
-<<<<<<< HEAD
     /** iprp_damagecost.2da, by row. */
     std::vector<DamageCost> _damageCosts;
     /** iprp_monstcost.2da, by row. */
@@ -394,23 +372,6 @@ private:
     std::vector<int> _itemValueLimits;
     /** Empty in KotOR, which has no player character limits. */
     std::vector<std::string> _playerCharacterLimitTags;
-=======
-    std::vector<DamageCost> _damageCosts;
-    std::vector<MonsterDamageCost> _monsterDamageCosts;
-    int _damageTypeCount {0};
-    int _protectionCount {0};
-    std::vector<int> _onHitParameterTables;
-    std::vector<OnHitDuration> _onHitDurations;
-    std::vector<std::vector<int>> _gameEffectImmunities;
-    /** By lower-case label; the first row of a label is the one found. */
-    std::unordered_map<std::string, ForceShieldRow> _forceShields;
-    std::vector<ForceCostMultipliers> _forceCostMultipliers;
-    std::vector<uint32_t> _excitedDurations;
-    std::vector<PoisonData> _poisons;
-    std::vector<std::string> _stateScripts;
-    /** Empty in KotOR, which has no autobalance. */
-    std::vector<AutoBalanceRow> _autoBalance;
->>>>>>> coop/harness
 };
 
 } // namespace game

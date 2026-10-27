@@ -282,51 +282,6 @@ static bool hasOwnedChainMember(
     return false;
 }
 
-std::vector<FeatType> pickRecommendedFeats(
-    const IFeats &feats,
-    const CreatureAttributes &attributes,
-    const CreatureClass &clazz,
-    int count) {
-
-    std::vector<FeatType> result;
-    CreatureAttributes effective(attributes);
-    for (auto feat : clazz.recommendedFeats()) {
-        if (static_cast<int>(result.size()) >= count) {
-            break;
-        }
-        if (feats.isLevelUpCandidate(feat, effective, clazz)) {
-            result.push_back(feat);
-            effective.addFeat(feat);
-        }
-    }
-    return result;
-}
-
-std::vector<FeatType> selectAttackFeats(
-    const std::set<FeatType> &owned,
-    bool rangedWeapon,
-    const std::function<std::shared_ptr<Feat>(FeatType)> &lookup) {
-
-    std::vector<FeatType> result;
-    int wanted = rangedWeapon ? 1 : 0;
-    for (FeatType type : owned) {
-        auto feat = lookup(type);
-        if (!feat || feat->useType != wanted) {
-            continue;
-        }
-        // Blank successor cells read as 0, so the successor only counts when
-        // it is an attack feat of the same kind.
-        if (isValidFeat(feat->successor) && feat->successor != type && owned.count(feat->successor) > 0) {
-            auto next = lookup(feat->successor);
-            if (next && next->useType == wanted) {
-                continue;
-            }
-        }
-        result.push_back(type);
-    }
-    return result;
-}
-
 void Feats::init() {
     std::shared_ptr<TwoDA> feats(_twoDas.get("feat"));
     if (!feats) {
@@ -343,7 +298,6 @@ void Feats::init() {
         }
         std::string name(_strings.getText(*nameStrRef));
         std::string description(_strings.getText(feats->getInt(row, "description", -1)));
-<<<<<<< HEAD
         std::shared_ptr<Texture> icon(_textures.get(feats->getString(row, "icon"), TextureUsage::GUI));
         int category = feats->getInt(row, "category");
         // The uses a day and the minimum character level are bytes.
@@ -379,17 +333,6 @@ void Feats::init() {
         auto successor = static_cast<FeatType>(feats->getInt(row, "successor"));
         uint32_t pips = feats->getInt(row, "pips");
         std::optional<int> spellId = feats->getIntOpt(row, "spellid");
-=======
-        std::shared_ptr<Texture> icon(_textures.getIcon(feats->getString(row, "icon"), TextureUsage::GUI));
-        uint32_t minCharLevel = feats->getInt(row, "mincharlevel");
-        auto preReqFeat1 = static_cast<FeatType>(feats->getInt(row, "prereqfeat1"));
-        auto preReqFeat2 = static_cast<FeatType>(feats->getInt(row, "prereqfeat2"));
-        auto successor = static_cast<FeatType>(feats->getInt(row, "successor"));
-        uint32_t pips = feats->getInt(row, "pips");
-        uint32_t category = feats->getHexInt(row, "category");
-        int maxCR = feats->getInt(row, "maxcr");
-        uint32_t exclusion = feats->getHexInt(row, "exclusion");
->>>>>>> coop/harness
 
         auto feat = std::make_shared<Feat>();
         feat->name = std::move(name);
@@ -409,7 +352,6 @@ void Feats::init() {
         feat->requiredSkill = requiredSkill;
         feat->successor = successor;
         feat->pips = pips;
-<<<<<<< HEAD
         feat->spellId = spellId;
         for (auto column : kCompanionColumns) {
             // A companion level is a byte.
@@ -420,13 +362,6 @@ void Feats::init() {
                     level == kNeverGrantedCompanionLevel ? std::nullopt : std::optional<int>(level)));
             }
         }
-=======
-        feat->category = category;
-        feat->maxCR = maxCR;
-        feat->exclusion = exclusion;
-        feat->useType = feats->getInt(row, "usetype", -1);
-        feat->spellId = feats->getIntOpt(row, "spellid");
->>>>>>> coop/harness
         _feats.insert(std::make_pair(static_cast<FeatType>(row), std::move(feat)));
         _featOrder.push_back(static_cast<FeatType>(row));
     }

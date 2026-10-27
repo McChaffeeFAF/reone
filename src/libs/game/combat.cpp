@@ -23,7 +23,6 @@
 #include <cmath>
 
 #include "reone/game/action/attackobject.h"
-<<<<<<< HEAD
 #include "reone/game/action/castspellatlocation.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/movetolocation.h"
@@ -32,26 +31,15 @@
 #include "reone/game/action/usefeat.h"
 #include "reone/game/action/wait.h"
 #include "reone/game/d20/spell.h"
-=======
-#include "reone/game/action/cutsceneattack.h"
-#include "reone/game/action/usefeat.h"
-#include "reone/game/coopcontrol_policy.h"
-#include "reone/game/coopsession.h"
->>>>>>> coop/harness
 #include "reone/game/di/services.h"
 #include "reone/game/effect/creaturestate.h"
 #include "reone/game/equipmentoperation.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
 #include "reone/game/object/door.h"
-<<<<<<< HEAD
 #include "reone/game/object/item.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/party.h"
-=======
-#include "reone/game/object/placeable.h"
-#include "reone/game/reputes.h"
->>>>>>> coop/harness
 #include "reone/scene/di/services.h"
 #include "reone/scene/graphs.h"
 #include "reone/system/logutil.h"
@@ -65,7 +53,6 @@ namespace reone {
 
 namespace game {
 
-<<<<<<< HEAD
 // Reputations: hostile up to this one, friendly from the other.
 static constexpr int kHighestHostileReputation = 10;
 static constexpr int kLowestFriendReputation = 90;
@@ -78,21 +65,11 @@ static constexpr int kCastEntryMilliseconds = 500;
 static constexpr int kSwitchWeaponsEntryMilliseconds = 1000;
 // Taking up equipment rescales a round to leave this much of it.
 static constexpr int kEquipmentRoundMilliseconds = 1500;
-=======
-static constexpr float kDeactivateDelay = 8.0f;
-static constexpr float kMaxAttackRange = 20.0f;
-static constexpr float kAttackTargetSearchPadding = 2.0f;
-// Round time is a float sum of tick lengths: 90 ticks of 1/30 s come out a
-// hair under 3 s. Reaching a boundary within this counts as reaching it, so a
-// round is exactly 90 ticks and its reply starts on tick 45, not a tick later.
-static constexpr float kRoundTimeEpsilon = 1e-4f;
->>>>>>> coop/harness
 
 static bool isUnavailableAttackTarget(const Creature &creature) {
     return creature.isDead() || creature.isTemporarilyDead();
 }
 
-<<<<<<< HEAD
 // A pause on the creature's round with no one behind it, or held by another,
 // holds its entry. A knocked-down creature's entry waits until it is up again.
 bool CombatRound::suspends(const Action &action) const {
@@ -127,15 +104,6 @@ bool CombatRound::hasEnded(const Action &action) const {
         return (entry.action.get() == &action || &entry.action->combatAction() == &action) &&
                entry.state == Finished;
     });
-=======
-const CombatRound::RoundAction *CombatRound::sideOf(const Action &action) const {
-    for (const RoundAction &side : actions) {
-        if (side.action.get() == &action) {
-            return &side;
-        }
-    }
-    return nullptr;
->>>>>>> coop/harness
 }
 
 bool CombatRound::canExecute(Action &action) const {
@@ -145,7 +113,6 @@ bool CombatRound::canExecute(Action &action) const {
     State requiredState[] = {CombatRound::FirstAction, CombatRound::SecondAction};
     assert(actions.size() <= 2 && "no more than 2 actors in a round");
     for (unsigned i = 0; i < actions.size(); ++i) {
-<<<<<<< HEAD
         if (actions[i].action.get() == &action) {
             return !actions[i].retired && actions[i].participantBindingsLive() &&
                    actions[i].remainsInActorQueue() &&
@@ -154,35 +121,9 @@ bool CombatRound::canExecute(Action &action) const {
                    !action.isCancelled() &&
                    actions[i].state >= requiredState[actions[i].slot] &&
                    actions[i].state != CombatRound::Finished;
-=======
-        const RoundAction &side = actions[i];
-        if (side.action.get() == &action) {
-            bool can = !side.abandoned &&
-                       side.participantBindingsLive() &&
-                       side.remainsInActorQueue() &&
-                       action.runtimeDependenciesLive() &&
-                       !action.isCompleted() &&
-                       !action.isCancelled() &&
-                       side.state == requiredState[i];
-            if (can) {
-                side.tookTurn = true;
-            }
-            return can;
->>>>>>> coop/harness
         }
     }
     return false;
-}
-
-bool CombatRound::hasEnded(const Action &action) const {
-    const RoundAction *side = sideOf(action);
-    return !side || side->state == Finished;
-}
-
-bool CombatRound::allEnded() const {
-    return std::all_of(actions.begin(), actions.end(), [](const RoundAction &side) {
-        return side.state == Finished;
-    });
 }
 
 bool CombatRound::RoundAction::participantBindingsLive() const {
@@ -214,16 +155,8 @@ static std::shared_ptr<Object> getTarget(Action &queued, const Object &actor) {
     if (auto *feat = dyn_cast<UseFeatAction>(&action)) {
         return feat->target();
     }
-<<<<<<< HEAD
     if (auto *stance = dyn_cast<CombatStanceAction>(&action)) {
         return stance->stance() == CombatStance::TotalDefense ? stance->target() : nullptr;
-=======
-    // A scripted CutsceneAttack names its target too, so the opponent's
-    // reply joins the same round as a duel instead of opening a round of its
-    // own (P1 item 14).
-    if (auto *cutscene = dyn_cast<CutsceneAttackAction>(&action)) {
-        return cutscene->target();
->>>>>>> coop/harness
     }
 
     return nullptr;
@@ -248,7 +181,6 @@ static void recordCombatAction(
     }
 }
 
-<<<<<<< HEAD
 // An instant cast, or the attack an instant cast makes.
 static bool isInstantCast(Action &command) {
     if (auto *cast = dyn_cast<CastSpellAction>(&command)) {
@@ -258,10 +190,6 @@ static bool isInstantCast(Action &command) {
         return feat->isInstantCastAttack();
     }
     return false;
-=======
-static bool isRoundPastFirstAttack(float time) {
-    return time + kRoundTimeEpsilon >= 0.5f * CombatRound::kDuration;
->>>>>>> coop/harness
 }
 
 // A cast or item use, other than an instant cast, makes a spell round; a round
@@ -345,27 +273,17 @@ std::shared_ptr<CombatRound> Combat::tryAppendAction(
         if (round->actions.size() > 1) {
             continue;
         }
-<<<<<<< HEAD
         // A round whose creature's round has ended takes no one new.
         const auto reversed = std::find_if(round->actions.begin(), round->actions.end(), [&](const auto &roundAction) {
             return roundAction.running() && roundAction.attacker.resolve().get() == target.get() &&
                    roundAction.target.resolve().get() == attacker.get();
         });
         if (reversed == round->actions.end()) {
-=======
-        // A side whose round has ended, or whose command was given up, takes
-        // no one new.
-        const CombatRound::RoundAction &answered = round->actions.front();
-        if (answered.state == CombatRound::Finished || answered.abandoned ||
-            answered.attacker.resolve().get() != target.get() ||
-            answered.target.resolve().get() != attacker.get()) {
->>>>>>> coop/harness
             continue;
         }
 
         // Found a round to append. The new side starts in step with the
         // creature it answers, and its round goes on from there on its own.
-<<<<<<< HEAD
         const auto state = reversed->state;
         const float time = reversed->time;
         const float duration = reversed->duration;
@@ -376,14 +294,6 @@ std::shared_ptr<CombatRound> Combat::tryAppendAction(
         appended.state = state;
         appended.time = time;
         appended.duration = duration;
-=======
-        const CombatRound::State state = answered.state;
-        const float time = answered.time;
-        round->actions.emplace_back(
-            action, attacker, target, actorQueueAssociated);
-        round->actions.back().state = state;
-        round->actions.back().time = time;
->>>>>>> coop/harness
         round->duel = true;
         return round;
     }
@@ -404,7 +314,6 @@ const CombatRound &Combat::addAction(const std::shared_ptr<Action> &action, Obje
         return *round;
     }
 
-<<<<<<< HEAD
     auto &command = action->combatAction();
     std::shared_ptr<Object> target = getTarget(*action, *attacker);
     // Physical activation belongs to accepted submission and attacked events,
@@ -464,18 +373,6 @@ const CombatRound &Combat::addAction(const std::shared_ptr<Action> &action, Obje
     }
     // The round's owner locks its orientation on the round's target.
     attacker->setOrientationLock(target ? target->id() : script::kObjectInvalid);
-=======
-    // A creature fights one round at a time: when its last command was given
-    // up after taking its turn, its next attack waits for that round to run
-    // out. The waiting attack is handed the old round, in which it has no
-    // turn. A scripted cutscene attack does not wait.
-    if (isa<AttackObjectAction>(action.get()) || isa<UseFeatAction>(action.get())) {
-        if (CombatRound *running = findRunningAbandonedRound(*attacker)) {
-            return *running;
-        }
-    }
-
->>>>>>> coop/harness
     // Find an existing round where target and attacker roles are reversed, and
     // append the action to this round. An instant cast starts a round of its
     // own that engages no one.
@@ -497,17 +394,6 @@ const CombatRound &Combat::addAction(const std::shared_ptr<Action> &action, Obje
     CombatRound &newRound = *_rounds.back();
     newRound.id = _nextRoundId++;
 
-    // Two creatures fighting each other duel from the round's first swing. The
-    // opponent's reply is queued by its end-of-round script a moment after
-    // this round opens, so waiting for it to append would play every round's
-    // lead attack as a plain swing with no parry (P2 item 6). An opponent
-    // whose attack target is this attacker replies in this round.
-    if (auto *opponent = target ? dyn_cast<Creature>(target.get()) : nullptr) {
-        if (!isUnavailableAttackTarget(*opponent) && opponent->getAttackTarget().get() == attacker.get()) {
-            newRound.duel = true;
-        }
-    }
-
     if (target) {
         recordCombatAction(actor, target, *action);
         debug(str(boost::format("Start round: %s -> %s") % actor.tag() % target->tag()), LogChannel::Combat);
@@ -515,35 +401,7 @@ const CombatRound &Combat::addAction(const std::shared_ptr<Action> &action, Obje
         debug(str(boost::format("Start round: %s") % actor.tag()), LogChannel::Combat);
     }
 
-<<<<<<< HEAD
     configureSpellPair(newRound, action, *attacker);
-=======
-    // Stealth Mode: combat cancels it (TLK 248, 38064). An attack or a power
-    // at someone else ends the actor's; being set upon by an enemy ends the
-    // target's. A power on oneself or a friend is a mundane task.
-    if (auto *creature = dyn_cast<Creature>(&actor); creature && creature->isStealthed()) {
-        auto *other = target ? dyn_cast<Creature>(target.get()) : nullptr;
-        bool attack = isa<AttackObjectAction>(action.get()) || isa<UseFeatAction>(action.get());
-        bool atEnemy = other && other != creature && _services.game.reputes.getIsEnemy(*creature, *other);
-        if (attack || atEnemy) {
-            _game.endStealth(*creature);
-        }
-    }
-    if (auto *other = target ? dyn_cast<Creature>(target.get()) : nullptr; other && other->isStealthed() &&
-                                                                       other != &actor) {
-        if (auto *creature = dyn_cast<Creature>(&actor); creature && _services.game.reputes.getIsEnemy(*other, *creature)) {
-            _game.endStealth(*other);
-        }
-    }
-
-    if (auto *creature = dyn_cast<Creature>(&actor)) {
-        creature->activateCombat();
-    }
-    if (target && isa<Creature>(target)) {
-        cast<Creature>(target)->activateCombat();
-    }
-
->>>>>>> coop/harness
     return newRound;
 }
 
@@ -2248,7 +2106,6 @@ void Combat::update(float dt) {
     pruneInvalidRounds();
 }
 
-<<<<<<< HEAD
 // The entry is done with: it has left the round, or its creature's round has
 // ended and its command is over.
 static bool isEntryDone(const CombatRound::RoundAction &entry) {
@@ -2294,114 +2151,12 @@ void Combat::pruneInvalidRounds() {
             if (position != _rounds.end()) {
                 _rounds.erase(position);
             }
-=======
-static bool isActionFinished(const CombatRound::RoundAction &action) {
-    return action.action->isCompleted() || action.action->isCancelled();
-}
-
-CombatRound *Combat::findRunningAbandonedRound(const Creature &attacker) {
-    for (auto &round : _rounds) {
-        for (const CombatRound::RoundAction &side : round->actions) {
-            if (side.abandoned && side.state != CombatRound::Finished &&
-                side.attacker.resolve().get() == &attacker) {
-                return round.get();
-            }
-        }
-    }
-    return nullptr;
-}
-
-void Combat::cancelSide(CombatRound::RoundAction &side) {
-    if (side.action->isCompleted()) {
-        return;
-    }
-    if (side.action->isCancelled()) {
-        side.action->complete();
-        return;
-    }
-    auto attacker = side.attacker.resolve();
-    if (attacker) {
-        side.action->cancel(side.action, *attacker);
-    } else {
-        side.action->complete();
-    }
-    side.action->markCancelled();
-    if (!side.action->isCompleted()) {
-        side.action->complete();
-    }
-}
-
-// A side dropped before its round ended (its command was cleared: a leader
-// switch, Cancel Combat, a script's ClearAllActions) must still let its
-// creatures leave combat, as a finished round does. Otherwise they stay in
-// combat mode with nothing to end it (playtest 1, item 11).
-void Combat::releaseSide(CombatRound::RoundAction &side) {
-    if (auto attacker = side.attacker.resolve()) {
-        attacker->deactivateCombat(kDeactivateDelay);
-    }
-    if (auto target = side.target.resolve()) {
-        if (auto *creature = dyn_cast<Creature>(target.get())) {
-            creature->deactivateCombat(kDeactivateDelay);
-        }
-    }
-}
-
-void Combat::pruneInvalidRounds() {
-    for (auto it = _rounds.begin(); it != _rounds.end();) {
-        CombatRound &round = **it;
-        // A command that is cleared or done, or whose objects are gone, is
-        // given up; a live partner keeps its own. A side that took its turn
-        // runs its round out, unless its target is down or gone: then its
-        // round ends now, in full. One that never took its turn leaves at
-        // once.
-        SmallVector<size_t, 2> endedNow;
-        for (size_t index = 0; index < round.actions.size(); ++index) {
-            CombatRound::RoundAction &side = round.actions[index];
-            if (side.state == CombatRound::Finished || side.abandoned) {
-                continue;
-            }
-            bool bindingsLive = side.participantBindingsLive() &&
-                                side.remainsInActorQueue() &&
-                                side.action->runtimeDependenciesLive();
-            // A creature that has died leaves its round at once.
-            auto attacker = side.attacker.resolve();
-            bool attackerDown = attacker && attacker->isDead();
-            if (bindingsLive && !attackerDown && !isActionFinished(side)) {
-                continue;
-            }
-            cancelSide(side);
-            if (!side.tookTurn || !attacker || attackerDown) {
-                releaseSide(side);
-                side.state = CombatRound::Finished;
-                continue;
-            }
-            side.abandoned = true;
-            auto target = side.target.resolve();
-            auto *targetCreature = target ? dyn_cast<Creature>(target.get()) : nullptr;
-            bool targetDown = (!side.target.empty() && !target) ||
-                              (targetCreature && isUnavailableAttackTarget(*targetCreature));
-            if (targetDown) {
-                side.state = CombatRound::Finished;
-                endedNow.push_back(index);
-            }
-        }
-        if (!endedNow.empty()) {
-            finishSides(round, endedNow, false);
-        }
-        bool actionsFinished = std::all_of(
-            round.actions.begin(), round.actions.end(), isActionFinished);
-        if (round.allEnded() && actionsFinished) {
-            it = _rounds.erase(it);
-        } else {
-            ++it;
->>>>>>> coop/harness
         }
     }
     rounds.clear();
     _pruneBuffer = std::move(rounds);
 }
 
-<<<<<<< HEAD
 void Combat::updateRound(CombatRound &round, float dt) {
     for (size_t index = 0; index < round.actions.size(); ++index) {
         const auto &entry = round.actions[index];
@@ -2444,171 +2199,6 @@ void Combat::updateEntry(CombatRound &round, size_t index, float dt, bool settli
             if (creature && (creature == actor || master)) {
                 posing.emplace_back(std::move(creature), isCutsceneRoundFor(round, posed));
             }
-=======
-// Advances one creature's side of a round; true when its round has just ended.
-static bool advanceSide(CombatRound::RoundAction &side, float dt) {
-    side.time += dt;
-
-    switch (side.state) {
-    case CombatRound::Pending:
-        side.state = CombatRound::FirstAction;
-        return false;
-    case CombatRound::FirstAction:
-        if (isRoundPastFirstAttack(side.time)) {
-            side.state = CombatRound::SecondAction;
-        }
-        return false;
-    case CombatRound::SecondAction:
-        if (side.time + kRoundTimeEpsilon >= CombatRound::kDuration) {
-            side.state = CombatRound::Finished;
-            return true;
-        }
-        return false;
-    case CombatRound::Finished:
-        return false;
-    }
-    return false;
-}
-
-void Combat::updateRound(CombatRound &round, float dt) {
-    // Sides that end on the same frame end together; a given-up side ends
-    // quietly.
-    SmallVector<size_t, 2> ended;
-    SmallVector<size_t, 2> endedQuietly;
-    for (size_t index = 0; index < round.actions.size(); ++index) {
-        CombatRound::RoundAction &side = round.actions[index];
-        if (side.state == CombatRound::Finished) {
-            continue;
-        }
-        if (advanceSide(side, dt)) {
-            (side.abandoned ? endedQuietly : ended).push_back(index);
-        }
-    }
-    if (!ended.empty()) {
-        finishSides(round, ended, false);
-    }
-    if (!endedQuietly.empty()) {
-        finishSides(round, endedQuietly, true);
-    }
-}
-
-void Combat::finishSides(CombatRound &round, const SmallVector<size_t, 2> &sides, bool quiet) {
-    auto ends = [&](size_t index) {
-        return std::find(sides.begin(), sides.end(), index) != sides.end();
-    };
-    // The target of an ended side ends with it, unless it has a side of its
-    // own in the round still to end.
-    auto hasOwnRunningSide = [&](const Object *object) {
-        for (size_t index = 0; index < round.actions.size(); ++index) {
-            const CombatRound::RoundAction &side = round.actions[index];
-            if (!ends(index) && side.state != CombatRound::Finished &&
-                side.attacker.resolve().get() == object) {
-                return true;
-            }
-        }
-        return false;
-    };
-
-    SmallSet<Object *, 4> seenObjects;
-    SmallVector<RuntimeObjectRef<Object>, 4> objects;
-    SmallSet<Creature *, 2> seenAttackers;
-    SmallVector<RuntimeObjectRef<Creature>, 2> attackers;
-    for (size_t index : sides) {
-        CombatRound::RoundAction &action = round.actions[index];
-        auto attacker = action.attacker.resolve();
-        auto target = action.target.resolve();
-        if (!attacker || (!action.target.empty() && !target && !action.abandoned)) {
-            continue;
-        }
-        if (seenObjects.insert(attacker.get()).second) {
-            objects.emplace_back(attacker);
-        }
-        if (target && !hasOwnRunningSide(target.get()) && seenObjects.insert(target.get()).second) {
-            objects.emplace_back(target);
-        }
-        if (isHostileAction(*action.action) &&
-            seenAttackers.insert(attacker.get()).second) {
-            attackers.emplace_back(attacker);
-        }
-
-        if (Logger::instance.isChannelEnabled(LogChannel::Combat)) {
-            debug(str(boost::format("Finish round: %s") % attacker->tag()), LogChannel::Combat);
-        }
-    }
-
-    for (const auto &reference : attackers) {
-        if (auto attacker = reference.resolve()) {
-            attacker->finishCombatRound();
-        }
-    }
-
-    // A round that ran out after its command was given up runs no scripts
-    // and carries no attack on: its creatures may leave combat.
-    if (quiet) {
-        for (const auto &reference : objects) {
-            std::shared_ptr<Object> object = reference.resolve();
-            if (auto *creature = object ? dyn_cast<Creature>(object.get()) : nullptr) {
-                creature->deactivateCombat(kDeactivateDelay);
-            }
-        }
-        return;
-    }
-
-    std::shared_ptr<Creature> leader = _game.party().getLeader();
-    for (const auto &reference : objects) {
-        std::shared_ptr<Object> object = reference.resolve();
-        if (object && isa<Creature>(object)) {
-            auto &participant = cast<Creature>(*object);
-            // A co-op client's creature is its player's leader: no generic
-            // OnEndRound orders (k_ai_master would queue attacks straight
-            // back after Cancel Combat), only auto-combat when switched on.
-            if (coopcontrol::mayRunRoundScript(coopcontrol::observe(_game, participant))) {
-                participant.runEndRoundScript();
-            } else if (participant.autoCombat() && !participant.hasUserActionsPending()) {
-                // Auto-combat: the generic AI decides the leader's next round
-                // once the player's own queued actions have run.
-                participant.runAutoCombatRound();
-            }
-            participant.deactivateCombat(kDeactivateDelay);
-        }
-    }
-
-    // The player's hands keep fighting: the host's leader and every creature
-    // a co-op client controls take no OnEndRound orders, so the round's end
-    // carries their attack on.
-    SmallVector<std::shared_ptr<Creature>, 4> hands;
-    if (leader) {
-        hands.push_back(leader);
-    }
-    if (auto *coop = _game.coop()) {
-        for (const auto &reference : objects) {
-            auto object = reference.resolve();
-            auto creature = object ? dyn_cast<Creature>(object) : nullptr;
-            if (creature && creature != leader && coopcontrol::isPlayerHand(coopcontrol::observe(_game, *creature))) {
-                hands.push_back(std::move(creature));
-            }
-        }
-    }
-    for (const auto &hand : hands) {
-        continuePlayerAttack(round, sides, hand);
-    }
-}
-
-void Combat::continuePlayerAttack(CombatRound &round, const SmallVector<size_t, 2> &sides, const std::shared_ptr<Creature> &hand) {
-    if (!hand || !_game.isRuntimeObjectLive(*hand) ||
-        isUnavailableAttackTarget(*hand) || hand->autoCombat() || hand->isCombatHeld()) {
-        return;
-    }
-
-    for (size_t index : sides) {
-        CombatRound::RoundAction &action = round.actions[index];
-        if (action.attacker.resolve().get() != hand.get()) {
-            continue;
-        }
-
-        if (hand->hasUserActionsPending(action.action.get())) {
-            continue;
->>>>>>> coop/harness
         }
     }
     entry.time += advance;
@@ -2649,7 +2239,6 @@ bool Combat::isActionPaused(const Action &action) const {
     return false;
 }
 
-<<<<<<< HEAD
 bool Combat::isRoundMaster(const Creature &creature) const {
     for (const auto &round : _rounds) {
         if (round->master.resolve().get() == &creature &&
@@ -2864,28 +2453,6 @@ void Combat::beginCast(const std::shared_ptr<Action> &action, Creature &caster, 
             }
             const bool partner = target && entry.attacker.resolve() == target;
             if (!partner && (&round != owner.get() || entry.action != action)) {
-=======
-        std::shared_ptr<Object> target = action.target.resolve();
-        auto door = target ? dyn_cast<Door>(target) : nullptr;
-        auto placeable = target ? dyn_cast<Placeable>(target) : nullptr;
-        if (door || placeable) {
-            // Bashing: the hand goes on hitting a locked door or container
-            // until it breaks or the player gives another order.
-            bool bashable = door ? canBashDoor(*door, *hand, _services.game.reputes)
-                                 : canBashPlaceable(*placeable, *hand, _services.game.reputes);
-            if (isa<AttackObjectAction>(action.action.get()) && hand->getCurrentAction() == action.action && bashable) {
-                hand->addAction(_game.newAction<AttackObjectAction>(std::move(target)));
-            }
-            continue;
-        }
-        auto targetCreature = target ? dyn_cast<Creature>(target) : nullptr;
-        bool targetUnavailable = !targetCreature || isUnavailableAttackTarget(*targetCreature);
-        if (!targetUnavailable) {
-            if (hand->getCurrentAction() != action.action) {
-                continue;
-            }
-            if (!_services.game.reputes.getIsEnemy(*targetCreature, *hand)) {
->>>>>>> coop/harness
                 continue;
             }
             partnerHere = partnerHere || partner;
@@ -2910,7 +2477,6 @@ void Combat::beginCast(const std::shared_ptr<Action> &action, Creature &caster, 
     }
 }
 
-<<<<<<< HEAD
 void Combat::beginInstantCast(const std::shared_ptr<Action> &action, Creature &caster, const std::shared_ptr<Object> &target) {
     // The attack on a creature, door or container makes the round: a Power
     // Attack in front of the queue that needs no approach, engages no one and
@@ -3122,9 +2688,6 @@ void Combat::continueOwner(const CombatRound::RoundAction &entry, bool cutsceneR
     bool pending = hasScheduled(*actor);
     for (const auto &node : actor->actions().nodes) {
         if (!node->action || node->action == entry.action || node->action->isCompleted() || node->action->isCancelled()) {
-=======
-            hand->addAction(_game.newAction<AttackObjectAction>(std::move(target)));
->>>>>>> coop/harness
             continue;
         }
         Action &queued = node->action->combatAction();
@@ -3157,7 +2720,6 @@ void Combat::continueOwner(const CombatRound::RoundAction &entry, bool cutsceneR
     std::shared_ptr<Object> target = kept;
     if (retarget) {
         std::shared_ptr<Creature> enemy;
-<<<<<<< HEAD
         auto &area = *_game.module()->area();
         const float searchRange = actor->maxCleaveRange(*actor);
         // After a kill the search starts around the fallen target.
@@ -3166,32 +2728,6 @@ void Combat::continueOwner(const CombatRound::RoundAction &entry, bool cutsceneR
         }
         if (!enemy) {
             enemy = findNearestEnemy(area, *actor, *actor, searchRange);
-=======
-        std::shared_ptr<Area> area = module ? module->area() : nullptr;
-        if (area) {
-            float searchRange = getAttackTargetSearchRange(*hand);
-            if (targetCreature) {
-                enemy = findNearestEnemy(
-                    *area,
-                    *hand,
-                    *targetCreature,
-                    searchRange,
-                    _services.game.reputes);
-            }
-            if (!enemy) {
-                enemy = findNearestEnemy(
-                    *area,
-                    *hand,
-                    *hand,
-                    searchRange,
-                    _services.game.reputes);
-            }
-        }
-        if (enemy) {
-            hand->addAction(_game.newAction<AttackObjectAction>(std::move(enemy)));
-        } else {
-            hand->deactivateCombat(0.0f);
->>>>>>> coop/harness
         }
         // With no enemy left the creature drops its combat modes; its combat
         // state runs out on its own.

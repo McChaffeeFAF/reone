@@ -32,14 +32,9 @@
 #include "reone/game/object/door.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
-<<<<<<< HEAD
 #include "reone/game/object/trap.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
-=======
-#include "reone/game/object/trigger.h"
-#include "reone/game/traps.h"
->>>>>>> coop/harness
 #include "reone/game/script/runner.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/strings.h"
@@ -749,17 +744,6 @@ bool UseSkillAction::cancel(std::shared_ptr<Action> self, Object &actor) {
 
 void UseSkillAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
     switch (_skill) {
-    case SkillType::Stealth: {
-        // ActionUseSkill(SKILL_STEALTH): toggle the actor's Stealth Mode
-        // through the game's checks (eval/spec/stealth.md).
-        if (auto *creature = dyn_cast<Creature>(&actor)) {
-            if (auto self = _game.getObjectById<Creature>(creature->id())) {
-                _game.requestStealth(*self, !self->isStealthed(), Game::StealthAsk::NoPrompt);
-            }
-        }
-        complete();
-        return;
-    }
     case SkillType::Security: {
         if (!_target) {
             warn("ActionExecutor: unsupported Security target: null");
@@ -767,14 +751,8 @@ void UseSkillAction::execute(std::shared_ptr<Action> self, Object &actor, float 
             return;
         }
         if (_target->type() == ObjectType::Door) {
-<<<<<<< HEAD
             if (!workAtLock(*this, *_target, actor, _workingAtLock, dt)) {
                 return;
-=======
-            Door &door = static_cast<Door &>(*_target);
-            if (unlockDoor(_game, door, actor, _doorApproach, kDefaultMaxObjectDistance, dt)) {
-                complete();
->>>>>>> coop/harness
             }
             unlockDoor(static_cast<Door &>(*_target), actor);
             complete();
@@ -798,7 +776,6 @@ void UseSkillAction::execute(std::shared_ptr<Action> self, Object &actor, float 
         return;
     }
     case SkillType::Demolitions: {
-<<<<<<< HEAD
         auto *creature = dyn_cast<Creature>(&actor);
         if (!creature) {
             complete();
@@ -814,26 +791,6 @@ void UseSkillAction::execute(std::shared_ptr<Action> self, Object &actor, float 
             return;
         }
         executeTreatInjury(*creature, dt);
-=======
-        // On a trap: disarm, or the trap subskills (eval/spec/c11_data.md).
-        auto creature = dyn_cast<Creature>(&actor);
-        auto trap = dyn_cast<Trigger>(_target.get());
-        if (!creature || !trap) {
-            complete();
-            return;
-        }
-        TrapSkill skill = TrapSkill::Disarm;
-        if (_subSkill == static_cast<int>(SubSkill::FlagTrap)) {
-            skill = TrapSkill::Flag;
-        } else if (_subSkill == static_cast<int>(SubSkill::RecoverTrap)) {
-            skill = TrapSkill::Recover;
-        } else if (_subSkill == static_cast<int>(SubSkill::ExamineTrap)) {
-            skill = TrapSkill::Examine;
-        }
-        if (performTrapSkill(_game, _services, *creature, *trap, skill, dt)) {
-            complete();
-        }
->>>>>>> coop/harness
         return;
     }
     default:

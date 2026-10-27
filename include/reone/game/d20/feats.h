@@ -28,16 +28,9 @@ namespace reone {
 
 namespace resource {
 
-<<<<<<< HEAD
 class IStrings;
 class ITwoDAs;
 class ITextures;
-=======
-class Strings;
-class TwoDAs;
-class ITwoDAs;
-class Textures;
->>>>>>> coop/harness
 
 } // namespace resource
 
@@ -129,31 +122,14 @@ public:
     virtual std::vector<FeatType> addGrantedFeats(CreatureAttributes &attributes, RacialType race, const std::string &tag, bool tsl, bool newCharacter) const = 0;
 };
 
-/**
- * Picks up to count feats for the Recommended button: the class's
- * recommended feats in order, each taken when it is a level-up candidate
- * given the feats picked before it.
- */
-std::vector<FeatType> pickRecommendedFeats(
-    const IFeats &feats,
-    const CreatureAttributes &attributes,
-    const CreatureClass &clazz,
-    int count);
-
 class Feats : public IFeats, boost::noncopyable {
 public:
     Feats(
-<<<<<<< HEAD
         resource::ITextures &textures,
         resource::IStrings &strings,
         resource::ITwoDAs &twoDas,
         IRaces &races,
         ISkills &skills) :
-=======
-        resource::Textures &textures,
-        resource::Strings &strings,
-        resource::ITwoDAs &twoDas) :
->>>>>>> coop/harness
         _textures(textures),
         _strings(strings),
         _twoDas(twoDas),
@@ -177,17 +153,11 @@ private:
 
     // Services
 
-<<<<<<< HEAD
     resource::ITextures &_textures;
     resource::IStrings &_strings;
     resource::ITwoDAs &_twoDas;
     IRaces &_races;
     ISkills &_skills;
-=======
-    resource::Textures &_textures;
-    resource::Strings &_strings;
-    resource::ITwoDAs &_twoDas;
->>>>>>> coop/harness
 
     // END Services
 

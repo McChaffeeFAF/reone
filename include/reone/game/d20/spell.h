@@ -37,7 +37,6 @@ class Model;
 
 namespace game {
 
-<<<<<<< HEAD
 /** The spells.2da user types of Force powers, special abilities and item abilities. */
 constexpr int kSpellUserTypeForcePower = 1;
 constexpr int kSpellUserTypeSpecialAbility = 2;
@@ -65,13 +64,8 @@ struct Spell {
     /** The lowest caster level of a power used from an item or as a special ability. */
     static constexpr int kMinimumInnateCasterLevel = 10;
 
-=======
-class Spell {
-public:
->>>>>>> coop/harness
     SpellType type;
     std::string name;
-    std::string label;      // spells.2da label (ITEM_ABILITY_GRENADE_ION, FORCE_POWER_STUN)
     std::string description;
     std::shared_ptr<graphics::Texture> icon;
     uint32_t pips {1};
@@ -83,21 +77,12 @@ public:
     /** The power's side (spells.2da GoodEvil): 'G' light, 'E' dark, 'N' neither. */
     char alignment {'N'};
     std::unordered_map<ClassType, int> classLevelRequirements;
-<<<<<<< HEAD
     /** The talent category: four four-bit fields. */
     uint32_t category {0};
     /** The challenge rating that ranks the spell as a talent. */
     int maxCR {0};
     std::string impactScript;
     SpellCastAnimation castAnimation {SpellCastAnimation::Other};
-=======
-    uint32_t category {0};  // talent category code (spells.2da category), 0 if none
-    int maxCR {0};          // spells.2da maxcr, used to rank talents
-    uint32_t exclusion {0}; // spells.2da exclusion bits (0x01 droid-only, 0x02 organic-only)
-    std::string impactScript;
-    std::string castAnim;
-    std::string conjAnim; // spells.2da conjanim (hand, dark, up, throw)
->>>>>>> coop/harness
     std::shared_ptr<audio::AudioClip> castSound;
     float conjTime {0.0f};
     float castTime {0.0f};
@@ -120,19 +105,11 @@ public:
     /** The combat forms the power works in (TSL). */
     uint32_t formMask {0};
     bool hostile {false};
-<<<<<<< HEAD
     /** The slots of the hostile and friendly power menus; negative off that menu. */
     int hostileSlot {-1};
     int friendlySlot {-1};
     /** Of two powers in one menu slot, the higher priority is offered. */
     int menuPriority {0};
-=======
-    float range {0.0f};          // spells.2da range letter resolved through ranges.2da (0: personal / unknown)
-    int darkRecommendation {0};  // spells.2da dark_recom: Recommended order for dark-side characters (1 first)
-    int lightRecommendation {0}; // spells.2da light_recom: the same for light-side characters
-    int forcePoints {0};         // spells.2da forcepoints: base force point cost (0: free)
-    char goodEvil {0};           // spells.2da goodevil: 'G' light side, 'E' dark side, 0 neither
->>>>>>> coop/harness
     std::shared_ptr<graphics::Model> projModel;
     bool projectile {false};
     ProjectilePathType projectilePath {ProjectilePathType::Default};

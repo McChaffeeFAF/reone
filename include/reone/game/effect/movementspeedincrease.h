@@ -23,30 +23,16 @@ namespace reone {
 
 namespace game {
 
-<<<<<<< HEAD
 /** Speeds movement: the speed percentage is integer 0. */
 class MovementSpeedIncreaseEffect : public CopyableEffect<MovementSpeedIncreaseEffect> {
-=======
-/** Contributes while applied, through Creature::getMovementSpeedFactor. */
-class MovementSpeedIncreaseEffect : public Effect {
->>>>>>> coop/harness
 public:
     MovementSpeedIncreaseEffect(int newSpeedPercent) :
         CopyableEffect(EffectType::MovementSpeedIncrease) {
         setSaveFacingInteger(0, newSpeedPercent);
     }
 
-<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
     void onRemove(Object &object, const EffectInstance &) override;
-=======
-    void applyTo(Object &object) override {}
-
-    int newSpeedPercent() const { return _newSpeedPercent; }
-
-private:
-    int _newSpeedPercent;
->>>>>>> coop/harness
 };
 
 } // namespace game

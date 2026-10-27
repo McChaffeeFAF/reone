@@ -91,32 +91,12 @@
 #include "reone/game/effect/seeinvisible.h"
 #include "reone/game/effect/skilldecrease.h"
 #include "reone/game/effect/skillincrease.h"
-<<<<<<< HEAD
 #include "reone/game/effect/sleep.h"
 #include "reone/game/effect/spellimmunity.h"
 #include "reone/game/effect/stunned.h"
 #include "reone/game/effect/temporaryforcepoints.h"
 #include "reone/game/effect/temporaryhitpoints.h"
 #include "reone/game/effect/timestop.h"
-=======
-#include "reone/game/effect/blasterdeflectiondecrease.h"
-#include "reone/game/effect/blasterdeflectionincrease.h"
-#include "reone/game/effect/blind.h"
-#include "reone/game/effect/bodyfuel.h"
-#include "reone/game/effect/droidscramble.h"
-#include "reone/game/effect/factionmodifier.h"
-#include "reone/game/effect/forcebody.h"
-#include "reone/game/effect/forcesight.h"
-#include "reone/game/effect/fpregenmodifier.h"
-#include "reone/game/effect/fury.h"
-#include "reone/game/effect/mindtrick.h"
-#include "reone/game/effect/psychicstatic.h"
-#include "reone/game/effect/vpregenmodifier.h"
-#include "reone/game/effect/forceresistancedecrease.h"
-#include "reone/game/effect/forceresistanceincrease.h"
-#include "reone/game/effect/temporaryforcepoints.h"
-#include "reone/game/effect/temporaryhitpoints.h"
->>>>>>> coop/harness
 #include "reone/game/effect/trueseeing.h"
 #include "reone/game/effect/ultravision.h"
 #include "reone/game/effect/vpregenmodifier.h"
@@ -178,7 +158,6 @@ struct VersusParameterIndices {
 
 uint16_t serializedEffectType(EffectType type) {
     switch (type) {
-<<<<<<< HEAD
     case EffectType::Haste:
         return SavedEffectTypes::haste;
     case EffectType::Regenerate:
@@ -581,73 +560,6 @@ EffectType runtimeEffectType(uint16_t serializedType, int state) {
         return EffectType::ForceJump;
     default:
         return EffectType::Invalid; // The raw identity remains in EffectInstance.
-=======
-    case EffectType::DamageResistance: return 2;
-    case EffectType::TemporaryHitpoints: return 15;
-    case EffectType::TemporaryForcePoints: return 91;
-    case EffectType::ForceResistanceIncrease: return 33;
-    case EffectType::ForceResistanceDecrease: return 34;
-    case EffectType::AbilityIncrease: return 36;
-    case EffectType::AbilityDecrease: return 37;
-    case EffectType::AttackIncrease: return 10;
-    case EffectType::AttackDecrease: return 11;
-    case EffectType::DamageReduction: return 12;
-    case EffectType::DamageIncrease: return 13;
-    case EffectType::DamageDecrease: return 14;
-    case EffectType::DamageImmunityIncrease: return 16;
-    case EffectType::DamageImmunityDecrease: return 17;
-    case EffectType::Immunity: return 22;
-    case EffectType::SavingThrowIncrease: return 26;
-    case EffectType::SavingThrowDecrease: return 27;
-    case EffectType::Invisibility: return 47;
-    case EffectType::ACIncrease: return 48;
-    case EffectType::ACDecrease: return 49;
-    case EffectType::SkillIncrease: return 55;
-    case EffectType::SkillDecrease: return 56;
-    case EffectType::Sanctuary: return 63;
-    case EffectType::SeeInvisible: return 70;
-    case EffectType::Ultravision: return 71;
-    case EffectType::TrueSeeing: return 72;
-    case EffectType::Blindness: return 73;
-    case EffectType::Concealment: return 76;
-    case EffectType::BonusFeat: return 83;
-    default: return static_cast<uint16_t>(type);
-    }
-}
-
-EffectType runtimeEffectType(uint16_t retailType) {
-    switch (retailType) {
-    case 2: return EffectType::DamageResistance;
-    case 15: return EffectType::TemporaryHitpoints;
-    case 91: return EffectType::TemporaryForcePoints;
-    case 33: return EffectType::ForceResistanceIncrease;
-    case 34: return EffectType::ForceResistanceDecrease;
-    case 36: return EffectType::AbilityIncrease;
-    case 37: return EffectType::AbilityDecrease;
-    case 10: return EffectType::AttackIncrease;
-    case 11: return EffectType::AttackDecrease;
-    case 12: return EffectType::DamageReduction;
-    case 13: return EffectType::DamageIncrease;
-    case 14: return EffectType::DamageDecrease;
-    case 16: return EffectType::DamageImmunityIncrease;
-    case 17: return EffectType::DamageImmunityDecrease;
-    case 22: return EffectType::Immunity;
-    case 26: return EffectType::SavingThrowIncrease;
-    case 27: return EffectType::SavingThrowDecrease;
-    case 47: return EffectType::Invisibility;
-    case 48: return EffectType::ACIncrease;
-    case 49: return EffectType::ACDecrease;
-    case 55: return EffectType::SkillIncrease;
-    case 56: return EffectType::SkillDecrease;
-    case 63: return EffectType::Sanctuary;
-    case 70: return EffectType::SeeInvisible;
-    case 71: return EffectType::Ultravision;
-    case 72: return EffectType::TrueSeeing;
-    case 73: return EffectType::Blindness;
-    case 76: return EffectType::Concealment;
-    case 83: return EffectType::BonusFeat;
-    default: return static_cast<EffectType>(retailType);
->>>>>>> coop/harness
     }
 }
 
@@ -838,45 +750,7 @@ std::shared_ptr<Effect> executableEffect(const EffectInstance &instance) {
             static_cast<ImmunityType>(integer(0)));
     case SavedEffectTypes::concealment:
         return std::make_shared<ConcealmentEffect>(integer(0));
-<<<<<<< HEAD
     case SavedEffectTypes::damageImmunityIncrease:
-=======
-    case EffectType::TemporaryHitpoints:
-        return std::make_shared<TemporaryHitPointsEffect>(integer(0));
-    case EffectType::TemporaryForcePoints:
-        return std::make_shared<TemporaryForcePointsEffect>(integer(0));
-    case EffectType::BlasterDeflectionIncrease:
-        return std::make_shared<BlasterDeflectionIncreaseEffect>(integer(0));
-    case EffectType::BlasterDeflectionDecrease:
-        return std::make_shared<BlasterDeflectionDecreaseEffect>(integer(0));
-    case EffectType::ForceBody:
-        return std::make_shared<ForceBodyEffect>(integer(0));
-    case EffectType::FactionModifier:
-        return std::make_shared<FactionModifierEffect>(integer(0));
-    case EffectType::VPRegenModifier:
-        return std::make_shared<VPRegenModifierEffect>(integer(0));
-    case EffectType::FPRegenModifier:
-        return std::make_shared<FPRegenModifierEffect>(integer(0));
-    case EffectType::BodyFuel:
-        return std::make_shared<BodyFuelEffect>();
-    case EffectType::Fury:
-        return std::make_shared<FuryEffect>();
-    case EffectType::Blindness:
-        return std::make_shared<BlindEffect>();
-    case EffectType::MindTrick:
-        return std::make_shared<MindTrickEffect>();
-    case EffectType::DroidScramble:
-        return std::make_shared<DroidScrambleEffect>();
-    case EffectType::PsychicStatic:
-        return std::make_shared<PsychicStaticEffect>();
-    case EffectType::ForceSight:
-        return std::make_shared<ForceSightEffect>();
-    case EffectType::ForceResistanceIncrease:
-        return std::make_shared<ForceResistanceIncreaseEffect>(integer(0));
-    case EffectType::ForceResistanceDecrease:
-        return std::make_shared<ForceResistanceDecreaseEffect>(integer(0));
-    case EffectType::DamageImmunityIncrease:
->>>>>>> coop/harness
         return std::make_shared<DamageImmunityIncreaseEffect>(
             static_cast<DamageType>(integer(0)), integer(1));
     case SavedEffectTypes::damageImmunityDecrease:
@@ -996,19 +870,11 @@ EffectInstance Effect::saveFacingInstance() const {
             "live effect has no serializable value");
     }
     EffectInstance result;
-<<<<<<< HEAD
     result.id = _saveFacingId;
     result.serializedType = serializedEffectType(_type);
     result.setCategory(_category);
     result.exposed = 1;
     result.creatorId = _saveFacingCreatorId;
-=======
-    result.retailType = retailEffectType(_type);
-    // Retail VM-created effects remain engine values until ApplyEffectToObject
-    // supplies the duration bits. Bit 3 identifies that un-applied form.
-    result.subType = _semanticSubType;
-    result.creatorId = kSavedEffectInvalidObjectId;
->>>>>>> coop/harness
     result.spellId = _saveFacingSpellId;
     result.integerParameters = _saveFacingIntegers;
     result.floatParameters = _saveFacingFloats;
@@ -1027,10 +893,6 @@ EffectInstance Effect::saveFacingInstance() const {
         }
     }
     return result;
-}
-
-std::shared_ptr<Object> Effect::saveFacingCreator() const {
-    return _saveFacingCreator.resolve();
 }
 
 void Effect::setSaveFacingCreator(const std::shared_ptr<Object> &creator) {

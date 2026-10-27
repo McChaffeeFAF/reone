@@ -17,8 +17,6 @@
 
 #pragma once
 
-#include <map>
-
 #include "../effect.h"
 
 namespace reone {
@@ -31,20 +29,8 @@ public:
         CopyableEffect(EffectType::BodyFuel) {
     }
 
-<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
     void onRemove(Object &object, const EffectInstance &) override;
-=======
-    /** Force points are refilled every round (3 s) while it lasts. */
-    static constexpr float kRefillInterval = 3.0f;
-
-    bool onApply(Object &object, const EffectInstance &instance) override;
-    void onRemove(Object &object, const EffectInstance &instance) override;
-    bool onUpdate(Object &object, const EffectInstance &instance, float dt) override;
-
-private:
-    std::map<EffectId, float> _elapsed;
->>>>>>> coop/harness
 };
 
 } // namespace game

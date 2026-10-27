@@ -23,21 +23,11 @@ namespace reone {
 
 namespace game {
 
-<<<<<<< HEAD
 class SleepEffect : public CreatureStateEffect {
-=======
-/** Asleep: loops the sleep clip, cannot act or move. */
-class SleepEffect : public Effect {
->>>>>>> coop/harness
 public:
     SleepEffect();
 
-<<<<<<< HEAD
     std::shared_ptr<script::EngineType> cloneForScript() const override;
-=======
-    bool onApply(Object &object, const EffectInstance &instance) override;
-    void onRemove(Object &object, const EffectInstance &instance) override;
->>>>>>> coop/harness
 };
 
 } // namespace game

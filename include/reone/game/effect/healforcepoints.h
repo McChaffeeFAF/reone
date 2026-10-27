@@ -31,16 +31,7 @@ public:
         setSaveFacingInteger(0, heal);
     }
 
-<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
-=======
-    void applyTo(Object &object) override;
-    /** Restores the points and, in TSL, tells the healed creature's player. */
-    bool onApply(Object &object, const EffectInstance &instance) override;
-
-private:
-    int _heal;
->>>>>>> coop/harness
 };
 
 } // namespace game

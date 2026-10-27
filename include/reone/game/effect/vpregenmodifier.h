@@ -27,25 +27,11 @@ namespace game {
 class VPRegenModifierEffect : public CopyableEffect<VPRegenModifierEffect> {
 public:
     VPRegenModifierEffect(int percent) :
-<<<<<<< HEAD
         CopyableEffect(EffectType::VPRegenModifier) {
         setSaveFacingInteger(0, percent);
     }
 
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
-=======
-        Effect(EffectType::VPRegenModifier),
-        _percent(percent) {
-        setSaveFacingInteger(0, percent);
-    }
-
-    int percent() const { return _percent; }
-
-    bool onApply(Object &object, const EffectInstance &instance) override;
-
-private:
-    int _percent;
->>>>>>> coop/harness
 };
 
 } // namespace game

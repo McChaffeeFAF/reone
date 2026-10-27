@@ -27,25 +27,11 @@ namespace game {
 class ForceBodyEffect : public CopyableEffect<ForceBodyEffect> {
 public:
     ForceBodyEffect(int level) :
-<<<<<<< HEAD
         CopyableEffect(EffectType::ForceBody) {
         setSaveFacingInteger(0, level);
     }
 
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
-=======
-        Effect(EffectType::ForceBody),
-        _level(level) {
-        setSaveFacingInteger(0, level);
-    }
-
-    int level() const { return _level; }
-
-    bool onApply(Object &object, const EffectInstance &instance) override;
-
-private:
-    int _level;
->>>>>>> coop/harness
 };
 
 } // namespace game

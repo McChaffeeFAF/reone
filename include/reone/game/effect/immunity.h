@@ -35,16 +35,7 @@ public:
         setSaveFacingInteger(1, static_cast<int>(RacialType::All));
     }
 
-<<<<<<< HEAD
     EffectApplicationResult onApply(Object &object, EffectInstance &) override;
-=======
-    bool onApply(Object &object, const EffectInstance &instance) override;
-
-    ImmunityType immunityType() const { return _immunityType; }
-
-private:
-    ImmunityType _immunityType;
->>>>>>> coop/harness
 };
 
 } // namespace game

@@ -15,8 +15,6 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include <algorithm>
-
 #include "reone/game/d20/attributes.h"
 
 #include <algorithm>
@@ -123,41 +121,6 @@ void CreatureAttributes::addClassLevels(CreatureClass *clazz, int levels) {
     _classLevels.push_back(std::make_pair(clazz, levels));
 }
 
-bool CreatureAttributes::addMultiClass(CreatureClass *clazz) {
-    if (!clazz) {
-        return false;
-    }
-    for (const auto &classLevel : _classLevels) {
-        if (classLevel.first == clazz) {
-            return false;
-        }
-    }
-    constexpr size_t kMaxClassSlots = 2;
-    if (_classLevels.size() < kMaxClassSlots) {
-        _classLevels.push_back(std::make_pair(clazz, 0));
-    } else {
-        _classLevels.back() = std::make_pair(clazz, 0);
-    }
-    return true;
-}
-
-bool CreatureAttributes::addPrestigeClass(CreatureClass *clazz) {
-    if (!clazz) {
-        return false;
-    }
-    for (const auto &classLevel : _classLevels) {
-        if (classLevel.first == clazz) {
-            return false;
-        }
-    }
-    constexpr size_t kMaxClassSlotsWithPrestige = 3;
-    if (_classLevels.size() >= kMaxClassSlotsWithPrestige) {
-        return false;
-    }
-    _classLevels.push_back(std::make_pair(clazz, 0));
-    return true;
-}
-
 ClassType CreatureAttributes::getClassByPosition(int position) const {
     return position > 0 && (position - 1) < static_cast<int>(_classLevels.size()) ? _classLevels[static_cast<size_t>(position) - 1].first->type() : ClassType::Invalid;
 }
@@ -186,7 +149,6 @@ int CreatureAttributes::getAggregateHitDie() const {
     return result;
 }
 
-<<<<<<< HEAD
 // War Veteran's vitality, which counts once for the level history and for
 // every level otherwise.
 static constexpr int kWarVeteranHitPoints = 25;
@@ -212,17 +174,6 @@ int CreatureAttributes::getLevelHistoryMaxHitPoints(const std::function<int(int)
 
 int CreatureAttributes::getMaxHitPoints(int baseHitPoints, int constitutionModifier,
                                         const std::function<bool(FeatType)> &hasVitalityFeat) const {
-=======
-int CreatureAttributes::getAggregateForceDie() const {
-    int result = 0;
-    for (auto &pair : _classLevels) {
-        result += pair.second * pair.first->forcePointsPerLevel();
-    }
-    return result;
-}
-
-int CreatureAttributes::getPermanentMaxHitPoints(int baseHitPoints) const {
->>>>>>> coop/harness
     const int level = getAggregateLevel();
     if (level <= 0) {
         return std::max(0, baseHitPoints);
@@ -267,13 +218,8 @@ int CreatureAttributes::getJediLevel() const {
 int CreatureAttributes::getAggregateAttackBonus() const {
     int result = 0;
     for (auto &pair : _classLevels) {
-<<<<<<< HEAD
         if (pair.second == 0) {
             continue;
-=======
-        if (pair.second <= 0) {
-            continue; // addMultiClass creates the class at level 0
->>>>>>> coop/harness
         }
         result += pair.first->getAttackBonus(pair.second);
     }
@@ -283,11 +229,7 @@ int CreatureAttributes::getAggregateAttackBonus() const {
 int CreatureAttributes::getAggregateDefenseBonus(bool tsl) const {
     int result = 0;
     for (auto &pair : _classLevels) {
-<<<<<<< HEAD
         if (pair.second == 0 && tsl) {
-=======
-        if (pair.second <= 0) {
->>>>>>> coop/harness
             continue;
         }
         result += pair.first->getDefenseBonus(pair.second);
@@ -301,11 +243,7 @@ SavingThrows CreatureAttributes::getAggregateSavingThrows() const {
     result.reflex = 0;
     result.will = 0;
     for (auto &pair : _classLevels) {
-<<<<<<< HEAD
         if (pair.second == 0) {
-=======
-        if (pair.second <= 0) {
->>>>>>> coop/harness
             continue;
         }
         auto classThrows = pair.first->getSavingThrows(pair.second);
@@ -313,24 +251,7 @@ SavingThrows CreatureAttributes::getAggregateSavingThrows() const {
         result.reflex += classThrows.reflex;
         result.will += classThrows.will;
     }
-    result.fortitude = std::max(0, result.fortitude + _savingThrowAdjustments.fortitude);
-    result.reflex = std::max(0, result.reflex + _savingThrowAdjustments.reflex);
-    result.will = std::max(0, result.will + _savingThrowAdjustments.will);
     return result;
-}
-
-void CreatureAttributes::modifyBaseSavingThrow(int save, int delta) {
-    switch (save) {
-    case 0:
-        _savingThrowAdjustments.fortitude += delta;
-        break;
-    case 1:
-        _savingThrowAdjustments.reflex += delta;
-        break;
-    default:
-        _savingThrowAdjustments.will += delta;
-        break;
-    }
 }
 
 bool CreatureAttributes::hasSkill(SkillType skill) const {

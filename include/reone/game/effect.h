@@ -322,7 +322,6 @@ public:
     /** Undoes the effect on \p object as it is removed. */
     virtual void onRemove(Object &object, const EffectInstance &instance);
     /**
-<<<<<<< HEAD
      * Advances a kept effect on \p object by \p dt seconds. \p instance is the
      * kept record, which an update that changes the object's effects must no
      * longer read afterwards.
@@ -333,14 +332,6 @@ public:
      *
      * @param retainedObjectIds ids of the session objects that outlive the Area
      */
-=======
-     * Called once per simulation step while the effect is on an object.
-     * The instance is a copy; the call may apply further effects to the
-     * object. Return false to have the effect removed.
-     */
-    virtual bool onUpdate(Object &object, const EffectInstance &instance, float dt) { return true; }
-    /** Release executable payload owned by the outgoing Area lifetime. */
->>>>>>> coop/harness
     virtual void retireAreaRuntime(
         const std::set<uint32_t> &retainedObjectIds) {}
 
@@ -374,21 +365,6 @@ public:
 
     EffectType type() const { return _type; }
 
-    /**
-     * Magical (8), supernatural (16) or extraordinary (24): the SUBTYPE_*
-     * value MagicalEffect and its siblings stamp on an effect value. An
-     * effect starts out magical, which is also the retail un-applied form.
-     */
-    virtual uint16_t semanticSubType() const { return _semanticSubType; }
-    virtual void setSemanticSubType(uint16_t subType) { _semanticSubType = subType & 0x18; }
-
-    /** The object that made this effect value (OBJECT_SELF of its script), if still live. */
-    std::shared_ptr<Object> saveFacingCreator() const;
-
-    /** effecticon.2da row linked by SetEffectIcon (0: none). */
-    int effectIcon() const { return _effectIcon; }
-    void setEffectIcon(int icon) { _effectIcon = icon; }
-
 protected:
     /** The saved integer at \p index; 0 when the effect has none there. */
     int32_t saveFacingInteger(size_t index) const {
@@ -402,8 +378,6 @@ protected:
         const std::shared_ptr<Object> &object);
 
     EffectType _type;
-    int _effectIcon {0};
-    uint16_t _semanticSubType {0x8};
 
 private:
     EffectId _saveFacingId {kUnassignedEffectId};
@@ -563,17 +537,10 @@ public:
     const EffectInstance &instance() const { return _instance; }
     uint64_t scriptValueId() const override { return _instance.id; }
     EffectInstance saveFacingInstance() const override { return _instance; }
-<<<<<<< HEAD
     void setCategory(EffectCategory category) override;
     EffectCategory category() const override { return _instance.category(); }
     bool setVersusAlignment(int lawChaos, int goodEvil) override;
     bool setVersusRacialType(int racialType) override;
-=======
-    uint16_t semanticSubType() const override { return _instance.semanticSubType(); }
-    void setSemanticSubType(uint16_t subType) override {
-        _instance.subType = static_cast<uint16_t>((_instance.subType & ~0x18) | (subType & 0x18));
-    }
->>>>>>> coop/harness
 
 private:
     EffectInstance _instance;
