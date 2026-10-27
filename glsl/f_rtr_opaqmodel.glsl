@@ -126,10 +126,6 @@ void main() {
     float shadow = isFeatureEnabled(FEATURE_SHADOWS)
                        ? getShadow(viewPos, fragPosWorld.xyz, surfaceDetail ? geomNormal : normal, sShadowMap, sShadowMapCube)
                        : 0.0;
-<<<<<<< HEAD
-    vec3 color = min(vec3(1.0), (ambient + (1.0 - shadow) * max(vec3(0.0), diffuse))) * mainTexSample.rgb;
-    if (uForceSight != 0) {
-=======
     // Lighting is exact up to 1 (retail saturation); the headroom above it, up to
     // uLightClamp with tone mapping, is approached smoothly. A hard clamp let
     // several overlapping lights drive a surface to the ceiling, which the
@@ -150,7 +146,6 @@ void main() {
     }
     if (uForceSight.x > 0.5) {
         // Force Sight (upstream #356): the lit colour turns grey.
->>>>>>> coop/harness
         color = forceSightGrey(color);
     } else if (isFeatureEnabled(FEATURE_ENVMAP)) {
         vec3 R = reflect(-viewDir, normal);

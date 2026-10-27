@@ -17,11 +17,8 @@
 
 #pragma once
 
-<<<<<<< HEAD
-=======
 #include <deque>
 
->>>>>>> coop/harness
 #include "reone/graphics/mesh.h"
 
 #include "modelnode.h"
@@ -29,16 +26,11 @@
 namespace reone {
 
 namespace graphics {
-<<<<<<< HEAD
-struct Material;
-}
-=======
 
 class Mesh;
 struct Material;
 
 } // namespace graphics
->>>>>>> coop/harness
 
 namespace scene {
 
@@ -72,13 +64,6 @@ public:
     void update(float dt) override;
 
     void render(IRenderPass &pass);
-<<<<<<< HEAD
-    /**
-     * Draws the mesh pushed out along its normals by \p offset, in \p texture,
-     * over itself.
-     */
-    void renderBumpedOutShell(IRenderPass &pass, graphics::Texture &texture, float offset);
-=======
 
     /**
      * Lightsaber trails (rendering only): remember where the blade was
@@ -89,7 +74,6 @@ public:
     void clearTrail() { _trail.clear(); }
     const std::deque<glm::mat4> &trail() const { return _trail; }
     void renderAt(IRenderPass &pass, const glm::mat4 &transform, float colorScale, float alpha);
->>>>>>> coop/harness
     void renderShadow(IRenderPass &pass);
 
     /**
@@ -117,14 +101,6 @@ public:
     void setSelfIllumColor(glm::vec3 color) { _selfIllumColor = std::move(color); }
     /**
      * Draws this mesh as a beam: a translucent shadow its silhouette casts
-     * away from \p target, in place of the mesh itself.
-     */
-    void setProjectedBeamTarget(const SceneNode &target);
-    /** Leaves the beam without a target; it is not drawn until it has one. */
-    void clearProjectedBeamTarget();
-
-    /**
-     * Draws this mesh as a beam: a translucent shadow its silhouette casts
      * away from \p target, in place of the mesh itself (upstream #356; a
      * mesh flagged "beaming" in its MDL).
      */
@@ -136,11 +112,7 @@ public:
 private:
     /** A beam's target and the geometry it is rebuilt in each frame. */
     struct ProjectedBeam {
-<<<<<<< HEAD
-        std::optional<std::reference_wrapper<const SceneNode>> target;
-=======
         const SceneNode *target {nullptr};
->>>>>>> coop/harness
         std::unique_ptr<graphics::Mesh> mesh;
         std::vector<glm::vec3> sourceVertices;
         std::vector<float> faceSides;
@@ -150,8 +122,6 @@ private:
         std::vector<graphics::Mesh::Vertex> vertices;
         std::vector<graphics::Mesh::Face> faces;
     };
-<<<<<<< HEAD
-=======
     std::unique_ptr<ProjectedBeam> _projectedBeam;
 
     /** The skinning transforms of the bones, in this node's space. */
@@ -166,7 +136,6 @@ private:
     std::deque<glm::mat4> _trail; /**< newest first; presentation frames */
     float _renderColorScale {1.0f};
 
->>>>>>> coop/harness
 
     struct NodeTextures {
         graphics::Texture *diffuse {nullptr};
@@ -219,14 +188,10 @@ private:
 
     float _windTime {0.0f};
 
-<<<<<<< HEAD
-    std::unique_ptr<ProjectedBeam> _projectedBeam;
-=======
     /** The opacity a cloak (BodyOverlay) leaves this mesh at, times its own alpha. */
     float effectiveAlpha() const;
 
     void drawMesh(IRenderPass &pass, graphics::Material &material, const glm::vec3 &worldOffset = glm::vec3(0.0f));
->>>>>>> coop/harness
 
     void initTextures();
     void initDanglyMesh();
@@ -234,14 +199,6 @@ private:
     void refreshAdditionalTextures();
 
     bool isLightingEnabled() const;
-    /** The skinning transforms of the bones, in this node's space. */
-    std::vector<glm::mat4> buildSkinBoneTransforms() const;
-    /** Draws the mesh, skinned or dangling as it is, with \p material. */
-    void drawWithMaterial(IRenderPass &pass, graphics::Material &material);
-    /** Sets the Force Sight look of the model on \p material. */
-    void applyForceSight(graphics::Material &material) const;
-    /** Rebuilds the beam geometry for where the target is now and draws it. */
-    void renderProjectedBeam(IRenderPass &pass);
 
     // Animation
 

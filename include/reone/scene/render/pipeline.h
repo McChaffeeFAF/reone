@@ -60,7 +60,6 @@ enum class RendererType {
 };
 
 /**
-<<<<<<< HEAD
  * A treatment of the whole finished frame: scan noise added from a noise
  * texture, then desaturation toward luminance with a per-channel modulation.
  * Force Sight also changes how the scene itself is drawn. The clairvoyance and
@@ -72,16 +71,6 @@ struct VideoEffect {
     bool saturation {false};
     glm::vec3 modulation {1.0f};
     float saturationAmount {1.0f};
-=======
- * Treatments of the whole finished frame that a power or a shot names
- * (upstream #356). Force Sight also changes how the scene itself is drawn.
- * The clairvoyance and Fury overlays each lay their texture over a distorted
- * low-resolution copy of the frame. (The dialogue / script video effects of
- * videoeffects.2da - tint, desaturation, scan noise - are drawn by the game
- * over the frame, see Game::VideoEffect.)
- */
-struct VideoEffect {
->>>>>>> coop/harness
     bool forceSight {false};
     std::shared_ptr<graphics::Texture> distortion;
     std::shared_ptr<graphics::Texture> clairvoyance;
@@ -103,19 +92,13 @@ class IRenderPipeline {
 public:
     virtual ~IRenderPipeline() = default;
 
-    /** The frame effects the next render() lays over its output. */
-    virtual void setFrameEffects(const FrameEffects &effects) {}
-
     virtual void init() = 0;
 
     virtual void reset() = 0;
     virtual void inRenderPass(RenderPassName name, std::function<void(IRenderPass &)> block) = 0;
 
-<<<<<<< HEAD
     /** Renders the frame and lays \p effects over it. */
     virtual graphics::Texture &render(const FrameEffects &effects) = 0;
-=======
-    virtual graphics::Texture &render() = 0;
 
     /**
      * This frame's camera, before render(). Temporal effects keep it for
@@ -150,7 +133,6 @@ public:
      * eye adaptation are left out.
      */
     virtual void setGuiScene(bool gui) {}
->>>>>>> coop/harness
 };
 
 /** Reflection probe faces: direction and up of face i (world, Z up), shared with f_pp_ssr. */
@@ -254,40 +236,16 @@ protected:
     void applyMedianFilter(graphics::Texture &tex, graphics::Framebuffer &dst, const glm::ivec2 &size, bool strong = false);
     void applyFXAA(graphics::Texture &tex, graphics::Framebuffer &dst, const glm::ivec2 &size);
     void applySharpen(graphics::Texture &tex, graphics::Framebuffer &dst, const glm::ivec2 &size, float amount);
-<<<<<<< HEAD
     /**
      * When \p effects has the speed blur, blends \p output with the history
      * if the previous frame was blurred too, using \p scratch, then shrinks
      * \p output into the history.
      */
     void applySpeedBlur(const FrameEffects &effects, graphics::Framebuffer &output, graphics::Texture &outputColor, graphics::Framebuffer &scratch);
-=======
-
-    // Frame effects (upstream #356)
-
-    FrameEffects _frameEffects;
-    bool _previousFrameWasSpeed {false};
-    std::shared_ptr<graphics::Texture> _speedBlurHistoryColor;
-    std::unique_ptr<graphics::Framebuffer> _speedBlurHistory;
-
-public:
-    void setFrameEffects(const FrameEffects &effects) override { _frameEffects = effects; }
-
-protected:
-    /** Lays the speed blur and the distortion overlays over \p output, through \p scratch. */
-    void applyFrameEffects(graphics::Framebuffer &output, graphics::Texture &outputColor, graphics::Framebuffer &scratch);
-    /**
-     * When the frame effects have the speed blur, blends \p output with the
-     * history if the previous frame was blurred too, then shrinks \p output
-     * into the history.
-     */
-    void applySpeedBlur(graphics::Framebuffer &output, graphics::Texture &outputColor, graphics::Framebuffer &scratch);
->>>>>>> coop/harness
     /** The 128x128 copy of earlier output the speed blur and the overlays read. */
     void initSpeedBlurHistory();
     /** Lays \p overlay over \p output, showing the history distorted by \p distortion through it. */
     void drawDistortionOverlay(graphics::Texture &distortion, graphics::Texture &overlay, graphics::Framebuffer &output, graphics::Texture &outputColor, graphics::Framebuffer &scratch);
-<<<<<<< HEAD
     /** Lays the video effect of \p effects, if any, over \p output through \p scratch. */
     void applyVideoEffect(const FrameEffects &effects, graphics::Framebuffer &output, graphics::Texture &outputColor, graphics::Framebuffer &scratch);
     /**
@@ -295,7 +253,6 @@ protected:
      * \p effects, if any, over \p output through \p scratch.
      */
     void applyDistortionOverlays(const FrameEffects &effects, graphics::Framebuffer &output, graphics::Texture &outputColor, graphics::Framebuffer &scratch);
-=======
 
     // Enhanced preset post-processing, shared by both pipelines. Each init
     // makes targets only for the features on (renderPipelineKey).
@@ -448,7 +405,6 @@ protected:
                                    graphics::Framebuffer &pong);
 
     void drawFullscreen(const std::string &program, graphics::Framebuffer &dst, const glm::ivec2 &size);
->>>>>>> coop/harness
 };
 
 class RenderPipelineFactory : public IRenderPipelineFactory, boost::noncopyable {

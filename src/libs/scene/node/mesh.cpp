@@ -198,11 +198,7 @@ bool MeshSceneNode::shouldRender() const {
     if (_projectedBeam) {
         return mesh && mesh->beaming && _projectedBeam->target;
     }
-<<<<<<< HEAD
-    if (!mesh || !mesh->render || _alpha * _model.fadeAlpha() == 0.0f) {
-=======
     if (!mesh || !mesh->render || effectiveAlpha() == 0.0f) {
->>>>>>> coop/harness
         return false;
     }
     // Renderability depends on the diffuse texture effectively bound to this node,
@@ -220,11 +216,7 @@ bool MeshSceneNode::shouldCastShadows() const {
         return false;
     }
     // A model faded out completely casts no shadow.
-<<<<<<< HEAD
-    if (_model.fadeAlpha() == 0.0f) {
-=======
     if (_model.lightingRoot().fadeAlpha() == 0.0f) {
->>>>>>> coop/harness
         return false;
     }
     if (_model.usage() == ModelUsage::Creature) {
@@ -248,11 +240,7 @@ bool MeshSceneNode::isTransparent() const {
     }
     // Under Force Sight, glowing and see-through models are blended over the
     // scene.
-<<<<<<< HEAD
-    if (_sceneGraph.isForceSightEnabled() && _model.forceSightStyle() != ModelSceneNode::ForceSightStyle::Grey) {
-=======
     if (_sceneGraph.isForceSightEnabled() && _model.lightingRoot().forceSightStyle() != ModelSceneNode::ForceSightStyle::Grey) {
->>>>>>> coop/harness
         return true;
     }
     if (!_nodeTextures.diffuse) {
@@ -267,11 +255,7 @@ bool MeshSceneNode::isTransparent() const {
     default:
         break;
     }
-<<<<<<< HEAD
-    if (_alpha * _model.fadeAlpha() < 1.0f) {
-=======
     if (effectiveAlpha() < 1.0f) {
->>>>>>> coop/harness
         return true;
     }
     if (_nodeTextures.envmap || _nodeTextures.bumpmap) {
@@ -291,145 +275,11 @@ static bool isReceivingShadows(const ModelSceneNode &model, const MeshSceneNode 
     return model.usage() == ModelUsage::Room;
 }
 
-static constexpr float kProjectedBeamDepth = 20.0f;
-static constexpr glm::vec4 kProjectedBeamColor {0.0f, 0.0f, 0.0f, 0.2f};
-static constexpr uint16_t kNoAdjacentFace = 0xffff;
-
-void MeshSceneNode::setProjectedBeamTarget(const SceneNode &target) {
-    if (!_projectedBeam) {
-        _projectedBeam = std::make_unique<ProjectedBeam>();
-    }
-    _projectedBeam->target = target;
-}
-
-void MeshSceneNode::clearProjectedBeamTarget() {
-    _projectedBeam->target.reset();
-}
-
-// The beam is the shadow volume of the mesh's silhouette as seen from the
-// target: each silhouette edge is extruded away from the target, closed by a
-// fan from the node's origin at the near end and a point beyond the target at
-// the far end.
-void MeshSceneNode::renderProjectedBeam(IRenderPass &pass) {
-    auto &beam = *_projectedBeam;
-    const auto &sourceMesh = *_modelNode.mesh()->mesh;
-    const auto &sourceFaces = sourceMesh.faces();
-    bool deformed = _modelNode.isSkinMesh();
-    glm::vec3 targetLocal {_absTransformInv * glm::vec4 {beam.target->get().origin(), 1.0f}};
-
-    beam.sourceVertices.clear();
-    if (deformed) {
-        auto bones = buildSkinBoneTransforms();
-        for (const auto &vertex : sourceMesh.vertices()) {
-            glm::vec3 position {0.0f};
-            for (int i = 0; i < 4; ++i) {
-                int boneIndex = std::max(0, (*vertex.boneIndices)[i]);
-                position += glm::vec3 {bones[boneIndex] * glm::vec4 {vertex.position, 1.0f}} * (*vertex.boneWeights)[i];
-            }
-            beam.sourceVertices.push_back(position);
-        }
-    } else {
-        for (const auto &vertex : sourceMesh.vertices()) {
-            beam.sourceVertices.push_back(vertex.position);
-        }
-    }
-    const auto &sourceVertices = beam.sourceVertices;
-
-    beam.faceSides.clear();
-    for (const auto &face : sourceFaces) {
-        glm::vec3 normal = face.normal;
-        glm::vec3 centroid = face.centroid;
-        if (deformed) {
-            const glm::vec3 &a = sourceVertices[face.vertices[0]];
-            const glm::vec3 &b = sourceVertices[face.vertices[1]];
-            const glm::vec3 &c = sourceVertices[face.vertices[2]];
-            normal = glm::normalize(glm::cross(b - a, c - a));
-            centroid = (a + b + c) / 3.0f;
-        }
-        beam.faceSides.push_back(glm::dot(normal, targetLocal - centroid));
-    }
-
-    beam.edges.clear();
-    beam.usedVertices.assign(sourceVertices.size(), false);
-    for (size_t faceIndex = 0; faceIndex < sourceFaces.size(); ++faceIndex) {
-        if (beam.faceSides[faceIndex] < 0.0f) {
-            continue;
-        }
-        const auto &face = sourceFaces[faceIndex];
-        for (size_t edgeIndex = 0; edgeIndex < face.vertices.size(); ++edgeIndex) {
-            uint16_t adjacent = face.adjacentFaces[edgeIndex];
-            if (adjacent != kNoAdjacentFace && beam.faceSides[faceIndex] * beam.faceSides[adjacent] > 0.0f) {
-                continue;
-            }
-            uint16_t from = face.vertices[edgeIndex];
-            uint16_t to = face.vertices[(edgeIndex + 1) % face.vertices.size()];
-            beam.edges.emplace_back(from, to);
-            beam.usedVertices[from] = true;
-            beam.usedVertices[to] = true;
-        }
-    }
-
-    beam.vertices.clear();
-    beam.nearBySource.assign(sourceVertices.size(), 0);
-    for (size_t i = 0; i < sourceVertices.size(); ++i) {
-        if (!beam.usedVertices[i]) {
-            continue;
-        }
-        glm::vec3 direction {glm::normalize(sourceVertices[i] - targetLocal)};
-        beam.nearBySource[i] = static_cast<uint16_t>(beam.vertices.size());
-        beam.vertices.push_back(Mesh::VertexBuilder().position(sourceVertices[i]).build());
-        beam.vertices.push_back(Mesh::VertexBuilder().position(targetLocal + kProjectedBeamDepth * direction).build());
-    }
-    auto cap = static_cast<uint16_t>(beam.vertices.size());
-    beam.vertices.push_back(Mesh::VertexBuilder().position(glm::vec3 {0.0f}).build());
-    auto sink = static_cast<uint16_t>(beam.vertices.size());
-    beam.vertices.push_back(Mesh::VertexBuilder().position(targetLocal - kProjectedBeamDepth * glm::normalize(targetLocal)).build());
-
-    // Each edge is a strip of four triangles, consecutive edges wound in turn.
-    beam.faces.clear();
-    for (size_t edgeIndex = 0; edgeIndex < beam.edges.size(); ++edgeIndex) {
-        const auto &[from, to] = beam.edges[edgeIndex];
-        uint16_t nearFrom = beam.nearBySource[from];
-        uint16_t nearTo = beam.nearBySource[to];
-        auto farFrom = static_cast<uint16_t>(nearFrom + 1);
-        auto farTo = static_cast<uint16_t>(nearTo + 1);
-        std::array<uint16_t, 6> strip;
-        if (edgeIndex % 2 == 0) {
-            strip = {cap, nearFrom, nearTo, farFrom, farTo, sink};
-        } else {
-            strip = {sink, farTo, farFrom, nearTo, nearFrom, cap};
-        }
-        for (size_t i = 0; i < 4; ++i) {
-            if (i % 2 == 0) {
-                beam.faces.emplace_back(std::array<uint16_t, 3> {strip[i], strip[i + 1], strip[i + 2]});
-            } else {
-                beam.faces.emplace_back(std::array<uint16_t, 3> {strip[i + 1], strip[i], strip[i + 2]});
-            }
-        }
-    }
-
-    if (!beam.mesh) {
-        Mesh::VertexLayout layout;
-        layout.stride = 3 * sizeof(float);
-        layout.offPosition = 0;
-        beam.mesh = std::make_unique<Mesh>(beam.vertices, std::move(layout), beam.faces);
-        beam.mesh->init();
-    } else {
-        beam.mesh->update(beam.vertices, beam.faces);
-    }
-
-    pass.drawProjectedBeam(*beam.mesh, _absTransform, _absTransformInv, kProjectedBeamColor);
-}
-
 void MeshSceneNode::render(IRenderPass &pass) {
     if (_projectedBeam) {
         renderProjectedBeam(pass);
         return;
     }
-<<<<<<< HEAD
-
-=======
->>>>>>> coop/harness
     auto mesh = _modelNode.mesh();
     if (!mesh || !_nodeTextures.diffuse) {
         return;
@@ -464,19 +314,11 @@ void MeshSceneNode::render(IRenderPass &pass) {
         glm::vec4(1.0f, 0.0f, 0.0f, 0.0f),
         glm::vec4(0.0f, 1.0f, 0.0f, 0.0f),
         glm::vec4(_uvOffset.x, _uvOffset.y, 0.0f, 0.0f));
-<<<<<<< HEAD
-    material.color = glm::vec4(1.0f, 1.0f, 1.0f, _alpha * _model.fadeAlpha());
-    material.ambientColor = mesh->ambient;
-    material.diffuseColor = mesh->diffuse;
-    material.selfIllumColor = _selfIllumColor;
-    if (const auto &hilite = _model.hiliteColor()) {
-=======
     material.color = glm::vec4(glm::vec3(_renderColorScale), effectiveAlpha());
     material.ambientColor = mesh->ambient;
     material.diffuseColor = mesh->diffuse;
     material.selfIllumColor = _selfIllumColor;
     if (const auto &hilite = _model.lightingRoot().hiliteColor()) {
->>>>>>> coop/harness
         material.diffuseColor *= *hilite;
         material.selfIllumColor += *hilite;
     }
@@ -503,35 +345,21 @@ void MeshSceneNode::render(IRenderPass &pass) {
     }
     material.faceCulling = _nodeTextures.diffuse->features().decal ? FaceCullMode::None : FaceCullMode::Back;
     applyForceSight(material);
-<<<<<<< HEAD
-    drawWithMaterial(pass, material);
-}
-
-// Force Sight: a glowing model shows its glow colour, its alpha pulsing; a
-// see-through model is drawn grey at three quarters.
-=======
     drawMesh(pass, material);
 }
 
 // Force Sight (upstream #356): a glowing model shows its glow colour, its
 // alpha pulsing; a see-through model is drawn grey at three quarters.
->>>>>>> coop/harness
 static constexpr float kForceSightTranslucentAlpha = 0.75f;
 
 void MeshSceneNode::applyForceSight(Material &material) const {
     if (!_sceneGraph.isForceSightEnabled()) {
         return;
     }
-<<<<<<< HEAD
-    switch (_model.forceSightStyle()) {
-    case ModelSceneNode::ForceSightStyle::Glow: {
-        const glm::vec4 &glow = _model.forceGlowColor();
-=======
     const auto &root = _model.lightingRoot();
     switch (root.forceSightStyle()) {
     case ModelSceneNode::ForceSightStyle::Glow: {
         const glm::vec4 &glow = root.forceGlowColor();
->>>>>>> coop/harness
         material.forceGlow = true;
         material.forceSightColor = glm::vec4(glm::vec3(glow), glow.a * _sceneGraph.forceSightPulse());
         break;
@@ -544,9 +372,6 @@ void MeshSceneNode::applyForceSight(Material &material) const {
     }
 }
 
-<<<<<<< HEAD
-void MeshSceneNode::renderBumpedOutShell(IRenderPass &pass, Texture &texture, float offset) {
-=======
 float MeshSceneNode::effectiveAlpha() const {
     const auto &root = _model.lightingRoot();
     return _alpha * root.bodyOpacity() * root.fadeAlpha();
@@ -570,27 +395,10 @@ void MeshSceneNode::renderBumpedOutShell(IRenderPass &pass) {
     if (!texture.is2D()) {
         return;
     }
->>>>>>> coop/harness
     Material material;
     material.type = MaterialType::TransparentModel;
     material.textures.insert({TextureUnits::mainTex, texture});
     material.color = glm::vec4(1.0f);
-<<<<<<< HEAD
-    material.ambientColor = glm::vec3(1.0f);
-    material.diffuseColor = glm::vec3(1.0f);
-    material.selfIllumColor = glm::vec3(1.0f);
-    material.shellOffset = offset;
-    material.faceCulling = texture.features().decal ? FaceCullMode::None : FaceCullMode::Back;
-    applyForceSight(material);
-    drawWithMaterial(pass, material);
-}
-
-void MeshSceneNode::drawWithMaterial(IRenderPass &pass, Material &material) {
-    auto mesh = _modelNode.mesh();
-    if (_modelNode.isSkinMesh()) {
-        auto bones = buildSkinBoneTransforms();
-        pass.drawSkinned(*mesh->mesh, material, _absTransform, _absTransformInv, std::move(bones));
-=======
     bool additive = texture.features().blending == Texture::Blending::Additive;
     material.shell = glm::vec3(root.bumpedOutShellOffset(), 0.0f, additive ? 1.0f : 0.0f);
     material.faceCulling = texture.features().decal ? FaceCullMode::None : FaceCullMode::Back;
@@ -840,7 +648,6 @@ void MeshSceneNode::drawMesh(IRenderPass &pass, Material &material, const glm::v
     if (_modelNode.isSkinMesh()) {
         auto bones = buildSkinBoneTransforms();
         pass.drawSkinned(*mesh->mesh, material, transform, transformInv, std::move(bones));
->>>>>>> coop/harness
     } else if (_modelNode.isDanglymesh()) {
         std::vector<glm::vec4> positions;
         positions.reserve(_dangly.vertices.size());
@@ -863,29 +670,6 @@ void MeshSceneNode::drawMesh(IRenderPass &pass, Material &material, const glm::v
     }
 }
 
-<<<<<<< HEAD
-std::vector<glm::mat4> MeshSceneNode::buildSkinBoneTransforms() const {
-    const auto &skin = *_modelNode.mesh()->skin;
-    auto bones = std::vector<glm::mat4>(kMaxBones, glm::mat4(1.0f));
-    for (size_t i = 0; i < kMaxBones; ++i) {
-        if (i >= skin.boneNodeNumber.size()) {
-            break;
-        }
-        uint16_t nodeNumber = skin.boneNodeNumber[i];
-        if (nodeNumber == 0xffff) {
-            continue;
-        }
-        auto bone = _model.getNodeByNumber(nodeNumber);
-        if (!bone) {
-            continue;
-        }
-        bones[i] = _modelNode.absoluteTransformInverse(); // convert bone transform in model space to bone transform in this model node space
-        bones[i] *= _model.absoluteTransformInverse();    // convert bone transform in world space to bone transform in model space
-        bones[i] *= bone->absoluteTransform();
-        bones[i] *= skin.boneMatrices[skin.boneSerial[i]]; // extract changes to the bone transform in this model node space
-    }
-    return bones;
-=======
 void MeshSceneNode::applySurfaceDetail(Mesh &mesh, Material &material) {
     auto state = _resourceSvc.textures.surfaceDetail();
     if (!state.enabled || state.strength <= 0.0f) {
@@ -946,7 +730,6 @@ void MeshSceneNode::renderAt(IRenderPass &pass, const glm::mat4 &transform, floa
     _absTransformInv = absTransformInv;
     _alpha = previousAlpha;
     _renderColorScale = 1.0f;
->>>>>>> coop/harness
 }
 
 void MeshSceneNode::renderShadow(IRenderPass &pass) {
@@ -958,7 +741,7 @@ void MeshSceneNode::renderShadow(IRenderPass &pass) {
     material.type = _sceneGraph.isShadowLightDirectional()
                         ? MaterialType::DirLightShadow
                         : MaterialType::PointLightShadow;
-    material.color = glm::vec4(1.0f, 1.0f, 1.0f, _alpha * _model.fadeAlpha());
+    material.color = glm::vec4(1.0f, 1.0f, 1.0f, _alpha * _model.lightingRoot().fadeAlpha());
     pass.draw(*mesh->mesh, material, _absTransform, _absTransformInv);
 }
 

@@ -188,9 +188,6 @@ void RetroRenderPipeline::initRenderTargets() {
     _targets.output->init();
 }
 
-<<<<<<< HEAD
-Texture &RetroRenderPipeline::render(const FrameEffects &effects) {
-=======
 void RetroRenderPipeline::storeProbeFace(int face) {
     if (!_probe.texture) {
         return;
@@ -203,8 +200,7 @@ void RetroRenderPipeline::storeProbeFace(int face) {
     _context.resetReadFramebuffer();
 }
 
-Texture &RetroRenderPipeline::render() {
->>>>>>> coop/harness
+Texture &RetroRenderPipeline::render(const FrameEffects &effects) {
     auto pass = RetroRenderPass {_options,
                                  _context,
                                  _shaderRegistry,
@@ -440,21 +436,17 @@ Texture &RetroRenderPipeline::render() {
             _context.blitFramebuffer(*_targets.ping, *_targets.output, screenRect, screenRect, 0, 0);
         }
 
-        // Frame effects a power or a minigame names (speed blur, distortion
-        // overlays): in every preset, they are game effects.
-        applyFrameEffects(*_targets.output, *_targets.outputColor, *_targets.ping);
+        // Frame effects a power, a minigame or a dialog names (speed blur,
+        // distortion overlays, video effect): in every preset, they are game effects.
+        applySpeedBlur(effects, *_targets.output, *_targets.outputColor, *_targets.ping);
+        applyDistortionOverlays(effects, *_targets.output, *_targets.outputColor, *_targets.ping);
+        applyVideoEffect(effects, *_targets.output, *_targets.outputColor, *_targets.ping);
 
         // Post-processing effects
         if (_passCallbacks.count(RenderPassName::PostProcessing) > 0) {
             _passCallbacks.at(RenderPassName::PostProcessing)(pass);
         }
-<<<<<<< HEAD
-        applySpeedBlur(effects, *_targets.output, *_targets.outputColor, *_targets.ping);
-        applyDistortionOverlays(effects, *_targets.output, *_targets.outputColor, *_targets.ping);
-        applyVideoEffect(effects, *_targets.output, *_targets.outputColor, *_targets.ping);
-=======
         _context.checkErrors("composite and post-processing");
->>>>>>> coop/harness
 
         // Draw debug elements (lines, points, etc.)
         _context.bindDrawFramebuffer(*_targets.output, {0});

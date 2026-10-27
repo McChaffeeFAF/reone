@@ -115,11 +115,7 @@ public:
                                const glm::ivec2 &gridSize,
                                const std::vector<ParticleInstance> &particles) = 0;
 
-<<<<<<< HEAD
     /** Draws a projected beam's geometry in a flat translucent colour. */
-=======
-    /** Draws a projected beam's geometry in a flat translucent colour (upstream #356). */
->>>>>>> coop/harness
     virtual void drawProjectedBeam(graphics::Mesh &mesh,
                                    const glm::mat4 &transform,
                                    const glm::mat4 &transformInv,
