@@ -77,7 +77,7 @@ public:
     static K1HUDControls *k1Controls(HUD &hud) { return hud._k1Controls.get(); }
     static void refreshQueue(HUD &hud) { hud.refreshActionQueueItems(); }
     static void updateToggles(HUD &hud) { hud.updateModeToggles(); }
-    static void updateParty(HUD &) {} // MERGE-NOTE(buildfix): upstream presents the party inside update(), which needs a running game; not exercised here
+    static void updateParty(HUD &hud) { hud.updatePartyPortraits(); }
 };
 
 } // namespace reone::game
@@ -499,11 +499,8 @@ TEST_F(K1HUD, pause_and_solo_toggles_show_and_follow_the_game_on_both_layouts) {
     }
 }
 
-// MERGE-NOTE(testaudit): FINDING (HUD), still off. With gameeffects rows now served by the test engine the test runs:
-// HUD::memberStatus reports debilitated and down correctly, but after updateParty neither LBL_DEBILATATED1 (stunned)
-// nor LBL_DISABLE1 (down) is visible, on the K1 or K2 layout. The portrait status overlays may not be drawn from
-// memberStatus any more; needs a live check.
-#if 0
+// k1_hud_parity: upstream's portrait update shows LBL_DEBILATATED from isDebilitated and no down mark; the
+// parity pass draws both from memberStatus.
 TEST_F(K1HUD, portrait_status_shows_a_downed_member_on_both_layouts) {
     engine.initCombatTables(); // upstream's effects read gameeffects.2da
     for (bool k2 : {false, true}) {
@@ -518,6 +515,8 @@ TEST_F(K1HUD, portrait_status_shows_a_downed_member_on_both_layouts) {
         pc->setPC(false); // upstream's PC maximum is its level history; the base counts for an NPC record
         pc->setMaxHitPoints(20);
         pc->setCurrentHitPoints(20);
+        // A creature with no class levels is due a level, whose mark upstream shows ahead of the stunned one.
+        pc->setReplicaLevelUp(false);
 
         auto status = HUD::memberStatus(engine.services().resource.twoDas, *pc);
         EXPECT_FALSE(status.down);
@@ -544,7 +543,6 @@ TEST_F(K1HUD, portrait_status_shows_a_downed_member_on_both_layouts) {
         EXPECT_FALSE(gui->findControl("LBL_DISABLE2")->isVisible()) << "no second member";
     }
 }
-#endif
 
 // MERGE-NOTE(next/D): effect_icon_rows_clear_the_toggles_and_portraits was
 // removed with our leader effect-icon row; upstream's effect stacks over each

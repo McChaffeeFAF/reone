@@ -368,6 +368,8 @@ private:
      * empty. None for an empty portrait.
      */
     std::optional<int> portraitMemberIndex(int portrait) const;
+    /** Present the party portraits: portrait, level-up and status marks, vitality and force bars. */
+    void updatePartyPortraits();
     /** TSL: build the box the action bar's announcements and prompts show in. */
     void loadNoticeBox();
 
