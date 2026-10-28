@@ -37,6 +37,7 @@
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
 #include "reone/game/object/item.h"
+#include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/party.h"
 #include "reone/game/script/runner.h"
@@ -258,6 +259,25 @@ static constexpr float kDoorMovedWait = 0.5f;
 // past: a door told to open itself, or a placeable or trigger running a
 // script.
 void OpenDoorAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
+    if (_useTransition && actor.type() == ObjectType::Creature) {
+        // MERGE-NOTE (ours, from opendoor.cpp): a click on an area exit walks
+        // the leader up to it, open or shut, and goes through on arrival as
+        // the retail click does; Module::useTransitionDoorOnArrival handles a
+        // locked door's fail-to-open and a door still swinging open.
+        auto &creature = static_cast<Creature &>(actor);
+        if (!creature.navigateToUse(*_door, 0.0f, dt, true, false, false)) {
+            return;
+        }
+        creature.turnToward(*_door);
+        auto door = _door;
+        complete();
+        if (auto module = _game.module()) {
+            if (auto user = _game.getObjectById<Creature>(creature.id())) {
+                module->useTransitionDoorOnArrival(door, user);
+            }
+        }
+        return;
+    }
     if (actor.type() == ObjectType::Creature) {
         if (_door->actionState() != DoorState::Closed) {
             // A creature has nothing to do at a door that is open or on its way.
