@@ -142,6 +142,9 @@ struct World {
     World() {
         engine.init();
         ON_CALL(engine.sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(sceneGraph));
+        // The game asks for the scene graph millions of times over a sweep; an expected call keeps
+        // gmock from printing a warning for each (tests.md, slow tests).
+        EXPECT_CALL(engine.sceneModule().graphs(), get(_)).Times(AnyNumber());
         ON_CALL(sceneGraph, testElevation(_, _))
             .WillByDefault(Invoke([](const glm::vec3 &position, scene::Collision &collision) {
                 if (glm::abs(position.x) > 30.0f || glm::abs(position.y) > 6.0f) {
@@ -714,8 +717,6 @@ TEST(Determinism, scenarios_actually_change_the_world) {
 
 // std::sort is free to order equal keys however it likes, and libstdc++, libc++
 // and MSVC's STL do not agree once a range outgrows the insertion-sort cutoff.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: found
-#if 0
 TEST(Determinism, equidistant_creatures_are_found_in_id_order) {
     World world;
     auto centre = world.spawn(glm::vec3(0.0f));
@@ -725,12 +726,13 @@ TEST(Determinism, equidistant_creatures_are_found_in_id_order) {
     }
     ASSERT_TRUE(std::is_sorted(ids.begin(), ids.end()));
     for (int nth = 0; nth < 48; ++nth) {
-        auto found = world.area->getNearestCreature(centre, {}, nth + 1);
+        // Upstream's search takes nth from 0 (the routine passes nNth - 1) and an empty criteria
+        // list matches nothing, so ask for what every spawned creature is.
+        auto found = world.area->getNearestCreature(centre, {{CreatureType::PlayerChar, static_cast<int>(centre->isPC())}}, nth);
         ASSERT_TRUE(found) << nth;
         EXPECT_EQ(ids[nth], found->id()) << "nth " << nth;
     }
 }
-#endif
 
 TEST(Determinism, per_tick_hashes_can_be_dumped_for_a_cross_platform_comparison) {
     const char *path = std::getenv("KOTOR_DETERMINISM_DUMP");

@@ -175,8 +175,10 @@ TEST(AssignCommand, should_run_the_command_as_the_subject_not_the_saving_caller)
     EXPECT_EQ(1u, saver->actions().size());
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'EquipMostEffectiveArmor': undeclared identifier
-#if 0
+// MERGE-NOTE(testaudit): upstream's own test, rewritten. Upstream queues ActionRandomWalk first; our
+// Object::removeRandomWalks (object.cpp: "All commands will remove a RandomWalk() from the action queue",
+// nwscript.nss) drops it when the next command lands, so the order is read off ActionResumeConversation
+// instead (our pre-merge variant used ActionEquipMostEffectiveArmor, an ActionType upstream lacks).
 TEST(AssignCommand, should_keep_the_order_of_commands_assigned_in_sequence) {
     // given
     TestEngine &engine = testEngine();
@@ -191,18 +193,16 @@ TEST(AssignCommand, should_keep_the_order_of_commands_assigned_in_sequence) {
     // when
     // Two commands, each queueing a different action, so the order they landed
     // in is readable off the queue.
-    // (Not ActionRandomWalk: every later command removes a queued random walk.)
-    assignCommand(routines, subject->id(), newCommandCalling(routines, "ActionEquipMostEffectiveArmor"));
+    assignCommand(routines, subject->id(), newCommandCalling(routines, "ActionResumeConversation"));
     assignCommand(routines, subject->id(), newCommandCallingWithFloat(routines, "ActionWait", 0.5f));
 
     // then
     // Running in place has to leave the sequence as written. Dispatching onto
     // the front of the queue instead would hand these back reversed.
     ASSERT_EQ(2u, subject->actions().size());
-    EXPECT_EQ(ActionType::EquipMostEffectiveArmor, subject->actions()[0]->type());
+    EXPECT_EQ(ActionType::ResumeConversation, subject->actions()[0]->type());
     EXPECT_EQ(ActionType::Wait, subject->actions()[1]->type());
 }
-#endif
 
 TEST(AssignCommand, should_not_leak_the_rewritten_caller_into_the_saved_command) {
     // given

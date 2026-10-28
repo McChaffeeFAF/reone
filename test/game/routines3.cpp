@@ -263,15 +263,16 @@ TEST_P(Tranche3Routines, transition_target_is_the_waypoint_a_door_or_trigger_lin
 
 // Area fog
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_P(Tranche3Routines, area_fog_colour_is_stored_clamped_and_pushed_to_the_scene) {
     scene::FogProperties pushed;
     EXPECT_CALL(sceneGraph, setFog(_)).WillOnce(SaveArg<0>(&pushed));
     call("SetAreaFogColor", {object(area), Variable::ofFloat(0.25f), Variable::ofFloat(2.0f), Variable::ofFloat(-1.0f)});
-    EXPECT_EQ(glm::vec3(0.25f, 1.0f, 0.0f), area->fogColor());
-    EXPECT_EQ(glm::vec3(0.25f, 1.0f, 0.0f), pushed.color);
+    // Upstream keeps the colour as the area file does (a byte per channel), so 0.25 reads back as 64/255.
+    const glm::vec3 expected(0.25f, 1.0f, 0.0f);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_NEAR(expected[i], area->fogColor()[i], 0.5f / 255.0f) << i;
+        EXPECT_NEAR(expected[i], pushed.color[i], 0.5f / 255.0f) << i;
+    }
 }
-#endif
 
 INSTANTIATE_TEST_SUITE_P(BothGames, Tranche3Routines, Values(GameID::KotOR, GameID::TSL));

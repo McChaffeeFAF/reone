@@ -112,7 +112,10 @@ TEST(K2Merge, index_aligned_counts_shared_rows_whose_labels_differ) {
     EXPECT_EQ("EVASION", merged->getString(2, "label"));
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: merged->getIntOpt(1, "effcrlvl01").has_value()
+// MERGE-NOTE(testaudit): FINDING, still off. Upstream reads an int cell of "****" as 0 (TwoDA::getIntOpt scans the raw
+// cell; ours treated it as blank), and our merge writes "****" into K1-only columns of appended K2 rows (k2merge.cpp
+// kDeletedCell), so getInt(row, col, default) on those cells gives 0, not the default. Binary 2DAs store blanks as
+// empty cells; writing "" there would match them. Needs an owner decision.
 #if 0
 TEST(K2Merge, k1_only_columns_are_blank_on_appended_rows) {
     auto k1 = table({"label", "effcrlvl01"}, {{"Soldier", "1"}});

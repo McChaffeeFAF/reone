@@ -3518,14 +3518,14 @@ TEST(CreatureMovementSpeed, speeds_come_from_creaturespeed_by_movement_rate) {
 }
 #endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: saved.empty()
-#if 0
+// MERGE-NOTE(testaudit): upstream gives ActionRandomWalk a save form (SavedActionType::RandomWalk),
+// so it is saved rather than skipped; either way it must not block a transition save.
 TEST(ActionSnapshot, random_walk_is_skipped_so_transitions_are_not_blocked) {
     NavigationHarness harness;
     harness.pc->addAction(harness.game->newAction<RandomWalkAction>(harness.pc->position()));
     ASSERT_EQ(harness.pc->actions().size(), 1u);
     std::vector<SavedActionRecord> saved;
     EXPECT_NO_THROW(saved = harness.pc->saveActionSnapshot());
-    EXPECT_TRUE(saved.empty());
+    ASSERT_EQ(1u, saved.size());
+    EXPECT_EQ(static_cast<uint32_t>(SavedActionType::RandomWalk), saved.front().actionId);
 }
-#endif

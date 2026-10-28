@@ -147,3 +147,8 @@ TEST_F(ConversationLeaderTest, a_players_order_survives_a_leader_switch_out_of_c
 
 // Retired: automatic_actions_are_reset_by_a_leader_switch. Upstream lets every member carry on
 // across a leader switch (Party::onLeaderChanged MERGE-NOTE); only the combat hand-over is kept.
+
+// Retired by the next/tests pass (eval/local_data/next/report_tests.md): a_leading_companion_hands_an_npc_conversation_to_the_pc,
+// a_party_interact_object_talks_to_the_companion, the_pc_leading_keeps_its_conversation and
+// a_companion_talking_to_a_party_member_is_not_handed_over tested handConversationToPlayer, which has
+// no callers since upstream's StartConversationAction (handOffToPlayer / takeOverFromCompanion) owns the hand-off.

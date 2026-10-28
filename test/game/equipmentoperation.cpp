@@ -305,8 +305,6 @@ TEST_F(EquipmentOperation, equip_action_refuses_an_off_hand_weapon_beside_a_two_
     EXPECT_EQ(subject->id(), pistol->owner());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(EquipmentOperation, equips_a_busy_companion_at_once_from_the_inventory_that_holds_the_item) {
     // The harness's equipslot queued ActionEquipItem behind the creature's
     // actions: a companion still holding an attack (Canderous at Davik's
@@ -314,6 +312,7 @@ TEST_F(EquipmentOperation, equips_a_busy_companion_at_once_from_the_inventory_th
     // equipment at once and leaves the creature's actions alone.
     auto holder = game.newCreature();
     auto companion = game.newCreature();
+    companion->setPC(false); // upstream creatures start IsPC=1, whose equip level gate a level-0 creature fails
     auto worn = makeItem(game, "worn", 3, 1);
     auto better = makeItem(game, "better", 8, 1);
     ASSERT_TRUE(companion->equip(InventorySlots::rightWeapon, worn));
@@ -336,4 +335,3 @@ TEST_F(EquipmentOperation, equips_a_busy_companion_at_once_from_the_inventory_th
     EXPECT_EQ(EquipmentOperationOutcome::Rejected,
               applyEquipmentFromHolder(game, *companion, nullptr, InventorySlots::rightWeapon));
 }
-#endif

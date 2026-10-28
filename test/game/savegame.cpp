@@ -188,6 +188,9 @@ struct SaveFixture : Test {
         engine.init();
         ON_CALL(engine.sceneModule().graphs(), get(_))
             .WillByDefault(ReturnRef(sceneGraph));
+        // The game asks for the scene graph millions of times over a sweep; an expected call keeps
+        // gmock from printing a warning for each (tests.md, slow tests).
+        EXPECT_CALL(engine.sceneModule().graphs(), get(_)).Times(AnyNumber());
         portraitRows.push_back({"po_live_player", 0, -1, -1, true, 0});
         EXPECT_CALL(engine.gameModule().portraits(), portraits())
             .Times(AnyNumber())
@@ -1150,6 +1153,9 @@ struct LoadTransactionFixture : TestWithParam<GameID> {
         engine.options().graphics.sceneRender = false;
         ON_CALL(engine.sceneModule().graphs(), get(_))
             .WillByDefault(ReturnRef(sceneGraph));
+        // The game asks for the scene graph millions of times over a sweep; an expected call keeps
+        // gmock from printing a warning for each (tests.md, slow tests).
+        EXPECT_CALL(engine.sceneModule().graphs(), get(_)).Times(AnyNumber());
         ON_CALL(sceneGraph, newCamera())
             .WillByDefault(Invoke([this]() {
                 auto node = std::make_shared<scene::CameraSceneNode>(

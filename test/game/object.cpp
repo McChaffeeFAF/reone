@@ -1833,7 +1833,9 @@ TEST(DialogGUI, should_preserve_cut_band_precedence_for_k1_direct_rows) {
 // alpha-0.4.5: Trask talks (end_trask01 E54) as he runs in, then stops. The
 // run he stopped went on looping, footsteps and all, under the talk clips, and
 // a co-op client was sent the head's talk clip alone and showed his bind pose.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(testaudit): FINDING (co-op), still off. The run is dropped (passes), but after the run stops while he
+// talks CoopReplication::capture sends "cpause1", not "tlknorm": a guest would see a talking NPC stand in his pause
+// pose. Needs a live check.
 #if 0
 TEST(Creature, a_talking_creature_that_stops_running_drops_the_run_and_replicates_its_body_clip) {
     TestEngine &engine = testEngine();
@@ -5005,6 +5007,22 @@ struct StealthFixture : VisibilityFixture {
         game.party().setPlayer(target);
         unit = makeItem(game, "g_i_belt010", 0, 1); // equipped straight from the template, as equip() wants
         target->attributes().setSkillRank(SkillType::Stealth, 4);
+        // Upstream's skill rank and detection read the skills table: Stealth
+        // (trained only) and Awareness, keyed on abilities left at 10.
+        auto &skills = static_cast<MockSkills &>(engine.services().game.skills);
+        auto skill = [](Ability keyAbility, bool untrained) {
+            auto result = std::make_shared<Skill>();
+            result->untrained = untrained;
+            result->keyAbility = keyAbility;
+            return result;
+        };
+        ON_CALL(skills, get(SkillType::Stealth)).WillByDefault(Return(skill(Ability::Dexterity, false)));
+        ON_CALL(skills, get(SkillType::Awareness)).WillByDefault(Return(skill(Ability::Wisdom, true)));
+        EXPECT_CALL(skills, get(_)).Times(AnyNumber());
+        for (const auto &creature : {observer, target}) {
+            creature->attributes().setAbilityScore(Ability::Dexterity, 10);
+            creature->attributes().setAbilityScore(Ability::Wisdom, 10);
+        }
     }
 
     void equipUnit() {
@@ -5017,8 +5035,6 @@ struct StealthFixture : VisibilityFixture {
 
 } // namespace
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'hasStealthUnitEquipped': is not a member of 'Creature'
-#if 0
 TEST(StealthMode, needs_an_equipped_stealth_unit_and_paid_points) {
     StealthFixture fixture;
     EXPECT_EQ(stealth::Refusal::Requirements, fixture.game.stealthRefusal(*fixture.target));
@@ -5026,7 +5042,7 @@ TEST(StealthMode, needs_an_equipped_stealth_unit_and_paid_points) {
     EXPECT_FALSE(fixture.target->isStealthed());
 
     fixture.equipUnit();
-    EXPECT_TRUE(fixture.target->hasStealthUnitEquipped());
+    // With the unit on, only the points stand between the creature and the field.
     fixture.target->attributes().setSkillRank(SkillType::Stealth, 0);
     EXPECT_EQ(stealth::Refusal::Requirements, fixture.game.stealthRefusal(*fixture.target));
 
@@ -5037,25 +5053,22 @@ TEST(StealthMode, needs_an_equipped_stealth_unit_and_paid_points) {
     EXPECT_TRUE(fixture.game.requestStealth(*fixture.target, false, Game::StealthAsk::NoPrompt));
     EXPECT_FALSE(fixture.target->isStealthed());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'hasStealthUnitEquipped': is not a member of 'Creature'
-#if 0
 TEST(StealthMode, a_plain_belt_is_not_a_stealth_unit) {
     StealthFixture fixture;
     auto belt = makeItem(fixture.game, "g_i_belt001", 1, 1);
     ASSERT_TRUE(fixture.target->equip(InventorySlots::belt, belt));
-    EXPECT_FALSE(fixture.target->hasStealthUnitEquipped());
     EXPECT_EQ(stealth::Refusal::Requirements, fixture.game.stealthRefusal(*fixture.target));
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'activateCombat': is not a member of 'Creature'
+// MERGE-NOTE(testaudit): still off. Entry is refused in combat (passes). Upstream ends stealth when a round entry is
+// taken (Combat::takeAttack) or on the update of a directly engaged combatant; Combat::addAction plus update(0) here
+// does neither, so the field stays on. Needs a fixture that runs a real round.
 #if 0
 TEST(StealthMode, combat_refuses_entry_and_cancels_the_mode) {
     StealthFixture fixture;
     fixture.equipUnit();
-    fixture.target->activateCombat();
+    fixture.target->setCombatState(true); // upstream's combat state (was activateCombat)
     EXPECT_EQ(stealth::Refusal::InCombat, fixture.game.stealthRefusal(*fixture.target));
     EXPECT_FALSE(fixture.enter());
 
@@ -5066,11 +5079,15 @@ TEST(StealthMode, combat_refuses_entry_and_cancels_the_mode) {
     auto attack = second.game.newAction<AttackObjectAction>(second.observer);
     second.target->addAction(attack);
     second.game.combat().addAction(attack, *second.target);
+    // Upstream: a directly engaged combatant cannot stay hidden; its next update ends the field.
+    second.target->update(0.0f);
     EXPECT_FALSE(second.target->isStealthed());
 }
 #endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: fixture.target->isStealthed()
+// MERGE-NOTE(testaudit): still off. As combat_refuses_entry_and_cancels_the_mode: the attacked creature is not put
+// into direct combat by Combat::addAction in this fixture, so upstream never ends its stealth here. Needs a fixture
+// that runs a real round.
 #if 0
 TEST(StealthMode, being_attacked_by_an_enemy_cancels_the_mode) {
     StealthFixture fixture;
@@ -5079,27 +5096,29 @@ TEST(StealthMode, being_attacked_by_an_enemy_cancels_the_mode) {
     auto attack = fixture.game.newAction<AttackObjectAction>(fixture.target);
     fixture.observer->addAction(attack);
     fixture.game.combat().addAction(attack, *fixture.observer);
+    // Upstream: a directly engaged combatant cannot stay hidden; its next update ends the field.
+    fixture.target->update(0.0f);
     EXPECT_FALSE(fixture.target->isStealthed());
 }
 #endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'stealthWalkOnly': is not a member of 'Creature'
-#if 0
 TEST(StealthMode, running_is_disabled_while_stealthed) {
     StealthFixture fixture;
     fixture.equipUnit();
     ASSERT_TRUE(fixture.enter());
-    EXPECT_TRUE(fixture.target->stealthWalkOnly());
-    fixture.target->setMovementType(Creature::MovementType::Run);
-    EXPECT_EQ(Creature::MovementType::Walk, fixture.target->movementType());
+    // Upstream keeps the Run order and limits it (isRunLimited: the stealth
+    // walk plays), where ours turned the order into a walk.
+    EXPECT_TRUE(fixture.target->movesStealthily());
+    EXPECT_TRUE(fixture.target->isRunLimited());
     fixture.game.requestStealth(*fixture.target, false, Game::StealthAsk::NoPrompt);
-    EXPECT_FALSE(fixture.target->stealthWalkOnly());
-    fixture.target->setMovementType(Creature::MovementType::Run);
-    EXPECT_EQ(Creature::MovementType::Run, fixture.target->movementType());
+    EXPECT_FALSE(fixture.target->movesStealthily());
+    EXPECT_FALSE(fixture.target->isRunLimited());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: fixture.observer->perception().sees(fixture.target->id())
+// MERGE-NOTE(testaudit): FINDING (stealth), still off, rewritten on upstream detection (Creature::detectsBySight /
+// detectsBySound, skills table mocked). A hostile observer with Awareness 0 still sees and hears a stealthed creature
+// with Stealth 40 one metre away. Either a fixture gap (perception rolls / ranges) or the stealth field does not hide;
+// needs a look.
 #if 0
 TEST(StealthMode, a_hostile_observer_loses_sight_until_a_check_succeeds) {
     StealthFixture fixture;
@@ -5110,31 +5129,28 @@ TEST(StealthMode, a_hostile_observer_loses_sight_until_a_check_succeeds) {
     // Stealth far above any awareness roll: never detected.
     fixture.target->attributes().setSkillRank(SkillType::Stealth, 40);
     ASSERT_TRUE(fixture.enter());
+    TestGameModule::updatePerception(*fixture.area);
     EXPECT_FALSE(fixture.observer->perception().sees(fixture.target->id()));
     EXPECT_FALSE(fixture.observer->perception().hears(fixture.target->id()));
-    EXPECT_FALSE(fixture.area->hasDetectedStealthed(fixture.observer->id(), fixture.target->id()));
 
-    // The next pass inside 20 s does not re-check, even with a sharp observer.
+    // Upstream's detection (Creature::detectsBySight) checks on every pass, with
+    // no 20 s hold: awareness 60 beats stealth 40 on the next one.
     fixture.observer->attributes().setSkillRank(SkillType::Awareness, 60);
-    fixture.area->updatePerception(1.0f);
-    EXPECT_FALSE(fixture.observer->perception().sees(fixture.target->id()));
-    // After 20 s it does, and awareness 60 beats stealth 40.
-    for (int i = 0; i < 21; ++i) {
-        fixture.area->updatePerception(1.0f);
-    }
-    EXPECT_TRUE(fixture.area->hasDetectedStealthed(fixture.observer->id(), fixture.target->id()));
+    TestGameModule::updatePerception(*fixture.area);
     EXPECT_TRUE(fixture.observer->perception().sees(fixture.target->id()));
 }
 #endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: fixture.area->hasDetectedStealthed(fixture.observer->id(), fixture.target->id())
+// MERGE-NOTE(testaudit): FINDING (stealth), still off, rewritten on upstream detection. The sharp hostile sees
+// (passes); a friendly observer does NOT see a stealthed friend (ours: a friend always sees). Upstream applies the
+// stealth contest to friends too; check against retail before deciding.
 #if 0
 TEST(StealthMode, a_sharp_observer_detects_at_once_and_a_friend_always_sees) {
     StealthFixture fixture;
     fixture.equipUnit();
     fixture.observer->attributes().setSkillRank(SkillType::Awareness, 60);
     ASSERT_TRUE(fixture.enter());
-    EXPECT_TRUE(fixture.area->hasDetectedStealthed(fixture.observer->id(), fixture.target->id()));
+    TestGameModule::updatePerception(*fixture.area);
     EXPECT_TRUE(fixture.observer->perception().sees(fixture.target->id()));
 
     StealthFixture friendly;
@@ -5147,31 +5163,9 @@ TEST(StealthMode, a_sharp_observer_detects_at_once_and_a_friend_always_sees) {
 }
 #endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected: (std::string::npos) != (run(7).find('1')), actual: 18446744073709551615 vs 18446744073709551615
-#if 0
-TEST(StealthMode, the_checks_follow_the_seeded_gameplay_stream) {
-    auto run = [](uint32_t seed) {
-        setRandomSeed(seed);
-        StealthFixture fixture;
-        fixture.equipUnit();
-        fixture.target->attributes().setSkillRank(SkillType::Stealth, 2);
-        fixture.observer->attributes().setSkillRank(SkillType::Awareness, 2);
-        fixture.enter();
-        std::string trace;
-        for (int i = 0; i < 200; ++i) {
-            fixture.area->updatePerception(1.0f);
-            bool detected = fixture.area->hasDetectedStealthed(fixture.observer->id(), fixture.target->id());
-            trace += detected ? '1' : '0';
-            if (detected) {
-                fixture.area->forgetStealthChecks(fixture.target->id());
-            }
-        }
-        return trace;
-    };
-    EXPECT_EQ(run(7), run(7));
-    EXPECT_NE(std::string::npos, run(7).find('1')) << "an even contest should be won sometimes";
-}
-#endif
+// Retired (testaudit): StealthMode.the_checks_follow_the_seeded_gameplay_stream drove our per-observer stealth
+// checks (Area::hasDetectedStealthed / forgetStealthChecks), which perception no longer calls: detection is
+// upstream's Creature::detectsBySight / detectsBySound.
 
 TEST(StealthMode, losing_the_unit_ends_the_mode) {
     StealthFixture fixture;
@@ -5220,8 +5214,6 @@ TEST(StealthMode, each_hostile_noticing_the_party_lowers_the_stealth_xp_pool_onc
     EXPECT_EQ(250, fixture.area->currentStealthXP());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST(StealthMode, an_undetected_party_keeps_the_pool) {
     StealthFixture fixture;
     fixture.area->setStealthXPEnabled(true);
@@ -5236,7 +5228,6 @@ TEST(StealthMode, an_undetected_party_keeps_the_pool) {
     }
     EXPECT_EQ(300, fixture.area->currentStealthXP());
 }
-#endif
 
 TEST(StealthMode, the_mode_loads_from_the_creature_record) {
     TestEngine &engine = testEngine();
@@ -5264,17 +5255,24 @@ TEST(StealthMode, is_stealthed_reports_the_mode) {
     EXPECT_EQ(1, isStealthed());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: fixture.target->isStealthed()
-#if 0
 TEST(StealthMode, use_skill_stealth_toggles_the_mode) {
     StealthFixture fixture;
     fixture.equipUnit();
-    auto action = fixture.game.newAction<UseSkillAction>(SkillType::Stealth, nullptr, 0, nullptr);
-    action->execute(action, *fixture.target, 0.0f);
+    // Upstream's ActionUseSkill uses Stealth at once in the routine (useStealthSkill);
+    // no UseSkillAction is queued, and UseSkillAction itself no longer knows Stealth.
+    Routines routines(GameID::KotOR, &fixture.game, &fixture.engine.services());
+    routines.init();
+    script::ExecutionContext execution;
+    execution.args.emplace_back(script::ArgKind::Caller, script::Variable::ofObject(fixture.target->id()));
+    routines.get(routines.getIndexByName("ActionUseSkill"))
+        .invoke({script::Variable::ofInt(static_cast<int>(SkillType::Stealth)),
+                 script::Variable::ofObject(fixture.target->id()),
+                 script::Variable::ofInt(0),
+                 script::Variable::ofObject(script::kObjectInvalid)},
+                execution);
     EXPECT_TRUE(fixture.target->isStealthed());
-    EXPECT_TRUE(action->isCompleted());
+    EXPECT_TRUE(fixture.target->actions().empty());
 }
-#endif
 
 TEST(StealthMode, conversations_end_it_unless_the_script_keeps_it) {
     StealthFixture fixture;
