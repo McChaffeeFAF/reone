@@ -5891,6 +5891,11 @@ TEST_F(CoopNetTest, a_script_driving_the_guest_s_companion_holds_its_input_until
     // Fights, follows and wanders a script queues do not hold: the player may take over.
     queueAsScript(*_game, *_trask, _game->newAction<AttackObjectAction>(_sith));
     EXPECT_EQ(net::CommandReject::None, check(net::CommandType::MoveTo));
+    // Nor does upstream's round dispatcher an attack leaves queued (live_hud:
+    // Cancel answered "busy" while it sat behind the swing).
+    queueAsScript(*_game, *_trask, _game->newAction<CombatDispatchAction>());
+    EXPECT_FALSE(_trask->hasScriptSequence());
+    EXPECT_EQ(net::CommandReject::None, check(net::CommandType::Cancel));
     _trask->clearAllActions();
 
     // NoClicksFor holds every player's clicks, the host's and a guest's.

@@ -851,6 +851,55 @@ TEST(C10DoorBetween, an_attack_on_an_unreachable_target_gives_up) {
     EXPECT_EQ(40, target->currentHitPoints());
 }
 
+// A party member with a blaster that is not the player character, in range of its target but
+// without a clear line to it, closes in until it sees it. Before, it turned
+// to the target and waited where it stood for good (end_m01aa: Trask 20 m
+// from end_reinforce4 for the whole Jedi-duel fight, 930+ ticks).
+TEST(C10DoorBetween, a_ranged_party_member_without_sight_closes_in) {
+    MovementHarness harness;
+    ON_CALL(harness.engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(pistolBaseItems()));
+    auto gff = resource::Gff::Builder()
+                   .field(resource::Gff::Field::newCExoString("Tag", "pistol"))
+                   .field(resource::Gff::Field::newInt("BaseItem", kDoorTestPistol))
+                   .field(resource::Gff::Field::newWord("StackSize", 1))
+                   .build();
+    auto pistol = harness.game->newItem();
+    pistol->deserialize(*gff, SerializedIdentityContext::templateResource());
+    ASSERT_TRUE(harness.pc->equip(InventorySlots::rightWeapon, pistol));
+    // A companion under the party AI: in the party, without the PC flag.
+    harness.pc->setPC(false);
+    harness.pc->setMaxHitPoints(20);
+    harness.pc->setCurrentHitPoints(20);
+
+    auto target = harness.spawn(glm::vec3(16.0f, 0.0f, 0.0f));
+    target->setFaction(Faction::Hostile1);
+    target->setMaxHitPoints(40);
+    target->setCurrentHitPoints(40);
+    // Something stands in the line from anywhere short of x = 6.
+    ON_CALL(harness.sceneGraph, testLineOfSight(_, _, _))
+        .WillByDefault(Invoke([](const glm::vec3 &origin, const glm::vec3 &dest, scene::Collision &collision) {
+            if (origin.x >= 6.0f) {
+                return false;
+            }
+            collision.user = nullptr;
+            collision.intersection = glm::vec3(6.0f, origin.y, origin.z);
+            return true;
+        }));
+    float before = glm::distance(glm::vec2(harness.pc->position()), glm::vec2(target->position()));
+    ASSERT_LT(before, 23.0f) << "within the pistol's reach";
+
+    harness.pc->addAction(harness.game->newAction<AttackObjectAction>(target));
+    for (int tick = 0; tick < 10; ++tick) {
+        harness.pc->update(kTick);
+        harness.game->combat().update(kTick);
+    }
+    // (The harness walkmesh does not carry a walk under the merged movement
+    // rules, so the test reads the order rather than the distance walked.)
+    ASSERT_EQ(2u, harness.pc->actions().size());
+    EXPECT_EQ(ActionType::MoveToObject, harness.pc->actions().front()->type()) << "it closes in for a clear line";
+    EXPECT_EQ(ActionType::AttackObject, harness.pc->actions().back()->type());
+}
 // Interactions with a placeable no path reaches (a container in a room not
 // yet open, as metalbox 102 is when coop_n2 sends Trask to it) give up as an
 // attack does, instead of holding the queue: opening it, using it, and

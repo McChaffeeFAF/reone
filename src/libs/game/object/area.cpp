@@ -4405,6 +4405,15 @@ void Area::dispatchPerceptionNotices() {
 // Other creatures exist for the player only while the controlled creature
 // sees or hears them.
 void Area::updateClientPresence() {
+    // Co-op client: its controlled creature is a replica that perceives
+    // nothing (the host perceives). What exists for the guest is the host's
+    // to say: every creature it replicates is present, drawn and pickable.
+    if (auto *coop = _game.coop(); coop && coop->isClient()) {
+        for (const auto &object : getObjectsByType(ObjectType::Creature)) {
+            object->setClientPresent(true);
+        }
+        return;
+    }
     auto leader = _game.party().getLeader();
     if (!leader || !isObjectResident(*leader)) {
         return;
