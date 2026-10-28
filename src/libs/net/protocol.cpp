@@ -19,6 +19,31 @@ constexpr float kTwoPi = 6.28318530717958647692f;
 // Replication tolerances: below these a change is not worth a byte.
 constexpr float kPositionEpsilon = 0.001f;
 
+// Why the last snapshot decode on this thread failed (lastSnapshotDecodeError).
+thread_local std::string g_snapshotError;
+
+// The first failing section of a snapshot decode is the one worth naming:
+// once the reader fails every later read fails too.
+std::string hex16(uint16_t value) {
+    static const char kDigits[] = "0123456789abcdef";
+    std::string text(4, '0');
+    for (int i = 3; i >= 0; --i) {
+        text[i] = kDigits[value & 0xf];
+        value >>= 4;
+    }
+    return text;
+}
+
+void note(const ByteReader &r, const std::string &section) {
+    if (r.ok() || !g_snapshotError.empty()) {
+        return;
+    }
+    g_snapshotError = section + ": " + r.failure() + " at byte " + std::to_string(r.failureOffset());
+    if (r.failureLength() > 0) {
+        g_snapshotError += " (length " + std::to_string(r.failureLength()) + ")";
+    }
+}
+
 ByteWriter begin(MessageType type) {
     ByteWriter w;
     w.u8(static_cast<uint8_t>(type));
@@ -168,9 +193,15 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
     s.id = r.u32();
     uint16_t f = r.u16();
     if (!r.ok() || (f & ~kFieldAllMask) != 0 || s.id == 0) {
-        r.fail();
+        r.fail("bad entity id or field mask");
+        note(r, "entity " + std::to_string(s.id) + " header (fields 0x" + hex16(f) + ")");
         return false;
     }
+    auto where = [&](const char *section) {
+        if (!r.ok()) {
+            note(r, "entity " + std::to_string(s.id) + " " + section);
+        }
+    };
     record.fields = f;
     if (f & kFieldIdentity) {
         s.type = r.u8();
@@ -178,12 +209,18 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
         s.tag = r.str();
         s.resref = r.str();
     }
+    where("identity");
+
     if (f & kFieldPosition) {
         s.position = readVec3(r);
     }
+    where("position");
+
     if (f & kFieldFacing) {
         s.facing = dequantizeFacing(r.u16());
     }
+    where("facing");
+
     if (f & kFieldAnim) {
         s.anim = r.str();
         s.animTime = r.f32();
@@ -191,48 +228,64 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
         s.animSpeed = r.f32();
         s.animSerial = r.u8();
         if (s.animTime < 0.0f || s.animTime > 3600.0f || s.animSpeed < 0.0f || s.animSpeed > 100.0f) {
-            r.fail();
+            r.fail("anim time or speed out of range");
         }
     }
+    where("anim");
+
     if (f & kFieldVitals) {
         s.hp = r.i16();
         s.maxHp = r.i16();
         s.dead = r.boolean();
     }
+    where("vitals");
+
     if (f & kFieldWeapons) {
         s.rightWeapon = r.str();
         s.leftWeapon = r.str();
         s.armor = r.str();
         s.headgear = r.str();
     }
+    where("weapons");
+
     if (f & kFieldOpenLock) {
         uint8_t bits = r.u8();
         if (bits > 3) {
-            r.fail();
+            r.fail("open/lock bits out of range");
         }
         s.open = (bits & 1) != 0;
         s.locked = (bits & 2) != 0;
     }
+    where("openlock");
+
     if (f & kFieldDoor) {
         s.doorState = r.u8();
         s.doorTransition = r.u8();
-        if (s.doorState > 3 || s.doorTransition > 2) {
-            r.fail();
+        if (s.doorState > kMaxDoorState || s.doorTransition > kMaxDoorTransition) {
+            r.fail("door state out of range");
         }
     }
+    where("door");
+
     if (f & kFieldFlags) {
         s.flags = r.u8();
         // Every bit is a flag since protocol 11 (kFlagAutoCombat is bit 7).
     }
+    where("flags");
+
     if (f & kFieldTarget) {
         s.attackTarget = r.u32();
     }
+    where("target");
+
     if (f & kFieldFaction) {
         s.faction = r.u8();
         if (s.faction >= kMaxFactions && s.faction != kNoFaction) {
-            r.fail();
+            r.fail("faction out of range");
         }
     }
+    where("faction");
+
     if (f & kFieldLook) {
         auto &look = s.look;
         look = EntityLook();
@@ -243,7 +296,8 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
         look.textureVariation = r.i16();
         uint8_t count = r.u8();
         if (count > kMaxLookSlots) {
-            r.fail();
+            r.fail("too many look slots");
+            where("look");
             return false;
         }
         for (uint8_t i = 0; i < count && r.ok(); ++i) {
@@ -253,19 +307,24 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
             look.slots.push_back(std::move(slot));
         }
         if (look.headRow < -1 || look.bodyVariation < -1 || look.bodyVariation > 25 || look.textureVariation < -1 || look.textureVariation > 255) {
-            r.fail();
+            r.fail("look variation out of range");
         }
     }
+    where("look");
+
     if (f & kFieldProgress) {
         s.progress = r.u8();
         if ((s.progress & ~kProgressLevelUp) != 0) {
-            r.fail();
+            r.fail("unknown progress bits");
         }
     }
+    where("progress");
+
     if (f & kFieldQueue) {
         uint8_t count = r.u8();
         if (count > kMaxQueueEntries) {
-            r.fail();
+            r.fail("too many queue entries");
+            where("queue");
             return false;
         }
         s.queue.clear();
@@ -274,11 +333,13 @@ bool readEntity(ByteReader &r, EntityRecord &record) {
             entry.kind = r.u8();
             entry.param = r.u16();
             if (entry.kind > kQueueOther) {
-                r.fail();
+                r.fail("unknown queue kind");
             }
             s.queue.push_back(entry);
         }
     }
+    where("queue");
+
     return r.ok();
 }
 
@@ -331,27 +392,38 @@ void writeWorld(ByteWriter &w, uint16_t fields, const WorldState &s) {
 bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
     fields = r.u16();
     if ((fields & ~kWorldAllMask) != 0) {
-        r.fail();
+        r.fail("unknown world field");
+    }
+    note(r, "world header (fields 0x" + hex16(fields) + ")");
+    if (!r.ok()) {
         return false;
     }
     if (fields & kWorldScreen) {
         s.screen = r.u8();
     }
+    note(r, "world screen");
+
     if (fields & kWorldFade) {
         s.fadeOpacity = r.f32();
         s.fadeColor = readVec3(r);
         if (s.fadeOpacity < 0.0f || s.fadeOpacity > 1.0f) {
-            r.fail();
+            r.fail("fade opacity out of range");
         }
     }
+    note(r, "world fade");
+
     if (fields & kWorldMovie) {
         s.movie = r.boolean();
         s.movieName = r.str();
     }
+    note(r, "world movie");
+
     if (fields & kWorldCamera) {
         s.cameraType = r.u8();
         s.cameraId = r.u32();
     }
+    note(r, "world camera");
+
     if (fields & kWorldConversation) {
         auto &c = s.conversation;
         c.active = r.boolean();
@@ -362,7 +434,8 @@ bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
         c.speaker = r.str();
         uint16_t count = r.u16();
         if (count > kMaxReplies || c.kind > 1) {
-            r.fail();
+            r.fail(count > kMaxReplies ? "too many replies" : "bad conversation kind");
+            note(r, "world conversation");
             return false;
         }
         c.replies.clear();
@@ -372,10 +445,13 @@ bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
         c.entryEnded = r.boolean();
         c.placeableCamera = r.i32();
     }
+    note(r, "world conversation");
+
     if (fields & kWorldParty) {
         uint8_t count = r.u8();
         if (count > kMaxPartyEntries) {
-            r.fail();
+            r.fail("too many party entries");
+            note(r, "world party");
             return false;
         }
         s.party.clear();
@@ -387,10 +463,14 @@ bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
         }
         s.leader = r.u32();
     }
+    note(r, "world party");
+
     if (fields & kWorldPause) {
         s.paused = r.boolean();
         s.pausedBy = r.str();
     }
+    note(r, "world pause");
+
     return r.ok();
 }
 
@@ -967,38 +1047,52 @@ std::vector<uint8_t> encode(const Snapshot &m) {
 }
 
 bool decode(const std::vector<uint8_t> &bytes, Snapshot &out) {
-    if (bytes.size() > kMaxHostMessageBytes) {
+    g_snapshotError.clear();
+    auto failed = [](const std::string &why) {
+        if (g_snapshotError.empty()) {
+            g_snapshotError = why;
+        }
         return false;
+    };
+    if (bytes.size() > kMaxHostMessageBytes) {
+        return failed("message of " + std::to_string(bytes.size()) + " bytes over the limit");
     }
     ByteReader r(bytes, kMaxStringBytes);
     if (!expect(r, MessageType::Snapshot)) {
-        return false;
+        return failed("not a snapshot");
     }
     out.tick = r.u32();
     out.generation = r.u32();
     out.baseTick = r.u32();
     // A base is an earlier snapshot of the same module visit.
     if (!r.ok() || out.tick == 0 || out.baseTick >= out.tick) {
-        return false;
+        return failed("header: tick " + std::to_string(out.tick) + ", base " + std::to_string(out.baseTick));
     }
     out.world = WorldState();
     if (!readWorld(r, out.worldFields, out.world)) {
-        return false;
+        return failed("world");
     }
     uint16_t entityCount = r.u16();
     if (!r.ok() || entityCount > kMaxEntities) {
-        return false;
+        return failed("entity count " + std::to_string(entityCount));
     }
     out.entities.clear();
     out.entities.reserve(entityCount);
     for (uint16_t i = 0; i < entityCount; ++i) {
         EntityRecord record;
         if (!readEntity(r, record)) {
-            return false;
+            return failed("entity " + std::to_string(i) + " of " + std::to_string(entityCount));
         }
         out.entities.push_back(std::move(record));
     }
-    return finish(r);
+    if (!finish(r)) {
+        return failed(std::to_string(r.remaining()) + " bytes left over after the entities");
+    }
+    return true;
+}
+
+const std::string &lastSnapshotDecodeError() {
+    return g_snapshotError;
 }
 
 // SnapshotAck

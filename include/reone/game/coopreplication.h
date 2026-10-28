@@ -6,6 +6,8 @@
 
 #include "reone/net/protocol.h"
 
+#include "reone/game/types.h"
+
 namespace reone {
 
 namespace game {
@@ -25,6 +27,10 @@ constexpr const char *kAppearancePrefix = "@appearance:";
 
 class CoopReplication {
 public:
+    /** A door transition as the wire carries it (net::DoorTransitionWire), and back. */
+    static uint8_t wireDoorTransition(DoorTransition transition);
+    static DoorTransition doorTransitionFromWire(uint8_t value);
+
     /** Host: one object's replicated state. */
     static net::EntityState capture(const Object &object, const std::string &key);
 

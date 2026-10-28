@@ -764,6 +764,26 @@ void reone::game::TestGameModule::setDoorLink(Door &door, std::string module, st
 
 // N2: ready check, enemy scaling, pause cooldown
 
+TEST(CoopReplicationDoor, every_door_transition_survives_the_wire) {
+    // The wire values are fixed, not upstream's enum: a door swinging shut
+    // was sent as 3 after #357 and every client dropped those snapshots.
+    for (auto transition : {DoorTransition::None, DoorTransition::Opening1, DoorTransition::Opening2, DoorTransition::Closing}) {
+        net::Snapshot snapshot;
+        snapshot.tick = 10;
+        net::EntityRecord record;
+        record.fields = net::kFieldDoor;
+        record.state.id = 5;
+        record.state.doorState = static_cast<uint8_t>(DoorState::Opened2);
+        record.state.doorTransition = CoopReplication::wireDoorTransition(transition);
+        snapshot.entities.push_back(record);
+        net::Snapshot out;
+        ASSERT_TRUE(net::decode(net::encode(snapshot), out)) << net::lastSnapshotDecodeError();
+        EXPECT_EQ(transition, CoopReplication::doorTransitionFromWire(out.entities[0].state.doorTransition));
+    }
+    EXPECT_EQ(net::kDoorClosing, CoopReplication::wireDoorTransition(DoorTransition::Closing)) << "2 kept its pre-#357 meaning";
+    EXPECT_EQ(DoorTransition::None, CoopReplication::doorTransitionFromWire(200));
+}
+
 TEST(CoopReadyCheck, everyone_ready_passes_at_once) {
     CoopReadyCheck check;
     check.start(1, 0, "end_m01ab", 10.0f, {{0, "Host"}, {1, "Guest"}});

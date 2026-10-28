@@ -1740,7 +1740,9 @@ std::vector<CoopSession::MapMarker> CoopSession::mapMarkers() const {
 WorldState CoopSession::hostCaptureWorld() const {
     WorldState world;
     world.screen = static_cast<uint8_t>(_game._screen);
-    world.fadeOpacity = std::clamp(_game._globalFade.opacity(), 0.0f, 1.0f);
+    // std::clamp keeps a NaN, which the reader rejects: no fade then.
+    float opacity = _game._globalFade.opacity();
+    world.fadeOpacity = std::isfinite(opacity) ? std::clamp(opacity, 0.0f, 1.0f) : 0.0f;
     const auto &color = _game._globalFade.color();
     world.fadeColor = {color.x, color.y, color.z};
     world.movie = static_cast<bool>(_game._movie);
@@ -2404,7 +2406,11 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
     }
     if (!ok) {
         ++_hostMessageViolations;
-        warn(std::string("Co-op: malformed ") + messageTypeName(*type) + " from the host");
+        std::string detail;
+        if (*type == MessageType::Snapshot && !net::lastSnapshotDecodeError().empty()) {
+            detail = " (" + net::lastSnapshotDecodeError() + ")";
+        }
+        warn(std::string("Co-op: malformed ") + messageTypeName(*type) + " from the host" + detail);
     }
 }
 
