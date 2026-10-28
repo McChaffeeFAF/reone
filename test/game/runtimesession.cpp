@@ -3390,6 +3390,35 @@ TEST(CreatureNavigation, a_locked_container_with_onused_is_used) {
 }
 #endif
 
+// tar_m02af workbench: a conversation (k_ptar_workbench) and an OnUsed. A
+// click uses it, so OnUsed runs with the clicker as the user and picks the
+// talk; only a placeable without OnUsed starts its own conversation.
+TEST(CreatureNavigation, clicking_a_placeable_with_onused_and_a_conversation_uses_it) {
+    NavigationHarness harness;
+    auto bench = harness.game->newPlaceable();
+    bench->setConversation("k_bench_talk");
+    bench->setOnUsed("k_bench_used");
+    bench->setPosition(glm::vec3(1.0f, 0.0f, 0.0f));
+    harness.area->add(bench);
+    auto talker = harness.game->newPlaceable();
+    talker->setConversation("k_talker");
+    talker->setPosition(glm::vec3(-1.0f, 0.0f, 0.0f));
+    harness.area->add(talker);
+    auto module = harness.game->module();
+    ASSERT_TRUE(module);
+
+    module->clickObject(bench); // selects
+    ASSERT_TRUE(module->clickObject(bench));
+    ASSERT_FALSE(harness.pc->actions().empty());
+    EXPECT_EQ(ActionType::OpenContainer, harness.pc->actions().back()->type());
+
+    harness.pc->clearAllActions();
+    module->clickObject(talker);
+    ASSERT_TRUE(module->clickObject(talker));
+    ASSERT_FALSE(harness.pc->actions().empty());
+    EXPECT_EQ(ActionType::StartConversation, harness.pc->actions().back()->type());
+}
+
 TEST(CreatureNavigation, using_an_unreachable_placeable_gives_up) {
     NavigationHarness harness;
     countSpawnRuns(harness.engine, {"k_far_used"});
