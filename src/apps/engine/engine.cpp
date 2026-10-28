@@ -342,6 +342,10 @@ int Engine::run() {
     // system boot, so it was routinely days.
     _ticks = clock.micros();
 
+    // Wall pacing for free-running headless engines (see the end of the loop).
+    using PaceClock = std::chrono::steady_clock;
+    auto paceDeadline = PaceClock::now();
+
     bool quit = false;
     while (!quit) {
         frameperf::beginFrame(_frame + 1);
@@ -471,6 +475,40 @@ int Engine::run() {
             _services->audio.mixer.render();
         });
         frameperf::endFrame();
+        // Headless swaps never wait for the display (window.cpp). Pacing instead:
+        // - a free-running engine (a co-op guest, an ungated host) has no gate to
+        //   hold it, so it keeps the pace vsync gave it: one frame of
+        //   headlessFrameTime per frame of wall time; its game time stays wall time.
+        // - a tick-gated engine runs granted ticks (a step) and a reply it owes
+        //   unpaced. Otherwise it is waiting for the harness (or in a `pause`): it
+        //   also takes the vsync pace, so idle engines do not spin the GPU against
+        //   the busy ones, but a newly queued command ends the wait at once.
+        // --vsync 0 runs every headless engine unpaced.
+        bool gated = _game->isTickGateClosed();
+        bool busy = gated && (_game->hasCommandBlocker() || _pendingReply || _captureRequest ||
+                              !_scriptedCommands.empty() || (_channel && _channel->hasPending()));
+        if (_options.graphics.headless && _options.graphics.vsync && !busy) {
+            auto frame = std::chrono::duration_cast<PaceClock::duration>(
+                std::chrono::duration<double>(_options.headlessFrameTime));
+            paceDeadline += frame;
+            auto now = PaceClock::now();
+            if (paceDeadline < now - frame) {
+                paceDeadline = now; // a long frame (a load): do not race to catch up
+            } else if (gated) {
+                // Nothing advances while it waits: poll for the next command. SDL's
+                // delays use a high-resolution timer; std::this_thread::sleep_for
+                // rounds up to the 15.6 ms system tick on Windows.
+                while (PaceClock::now() < paceDeadline && !(_channel && _channel->hasPending())) {
+                    SDL_DelayNS(250000);
+                }
+                paceDeadline = std::min(paceDeadline, PaceClock::now());
+            } else if (paceDeadline > now) {
+                SDL_DelayPrecise(static_cast<Uint64>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(paceDeadline - now).count()));
+            }
+        } else {
+            paceDeadline = PaceClock::now();
+        }
     }
 
     imguiShutdown();
