@@ -119,30 +119,23 @@ TEST(P2UIStatusSummary, light_and_dark_gains_in_one_batch_net_out) {
     EXPECT_FALSE(summary.beginPresentation());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: summary.beginPresentation()
-#if 0
-TEST(P2UIStatusSummary, a_new_batch_starts_its_alignment_totals_afresh) {
-    StatusSummaryAccumulator summary;
-    summary.submitAlignment(-4);
-    ASSERT_TRUE(summary.beginPresentation());
-    EXPECT_TRUE(summary.displayed()->entry(StatusSummaryCategory::DarkSideShift).active);
-    summary.submitAlignment(1);
-    EXPECT_TRUE(summary.pending().entry(StatusSummaryCategory::LightSideShift).active);
-    EXPECT_FALSE(summary.pending().entry(StatusSummaryCategory::DarkSideShift).active);
-}
-#endif
+// Retired (testaudit): P2UIStatusSummary.a_new_batch_starts_its_alignment_totals_afresh tested
+// StatusSummaryAccumulator::submitAlignment, which nothing calls now (upstream's AdjustAlignment uses submit(), and a
+// batch presents only once a report requests it).
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: _game->statusSummary().pending().entry(StatusSummaryCategory::LightSideShift).active
-#if 0
+// MERGE-NOTE(testaudit): upstream's AdjustAlignment submits each side on its own and shows the
+// net shift beside them (StatusSummaryAccumulator::submit), where ours netted the two sides.
 TEST_F(P2UITest, adjust_alignment_on_the_player_feeds_the_status_summary) {
     auto pc = addPlayer();
     adjust(pc, kLightSide, 4);
     EXPECT_TRUE(_game->statusSummary().pending().entry(StatusSummaryCategory::LightSideShift).active);
     adjust(pc, kDarkSide, 10);
-    EXPECT_TRUE(_game->statusSummary().pending().entry(StatusSummaryCategory::DarkSideShift).active);
-    EXPECT_FALSE(_game->statusSummary().pending().entry(StatusSummaryCategory::LightSideShift).active);
+    const auto &pending = _game->statusSummary().pending();
+    EXPECT_TRUE(pending.entry(StatusSummaryCategory::DarkSideShift).active);
+    EXPECT_TRUE(pending.entry(StatusSummaryCategory::LightSideShift).active);
+    EXPECT_TRUE(pending.entry(StatusSummaryCategory::NetShift).active);
+    EXPECT_EQ(4 - 10, pending.entry(StatusSummaryCategory::NetShift).amount);
 }
-#endif
 
 TEST_F(P2UITest, neutral_shift_counts_towards_the_side_it_moves) {
     auto pc = addPlayer();

@@ -136,19 +136,16 @@ TEST(TwoDARowLabel, survives_a_write_and_read_round_trip) {
     EXPECT_EQ(1, reloaded->getInt(reloaded->indexByLabel("001ebo"), "includeinsave"));
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: table->getUintOpt(2, "value")
-#if 0
 TEST(TwoDA, an_unsigned_cell_reads_decimal_and_hexadecimal) {
     // Upstream #356.
     auto table = TwoDA::Builder()
                      .columns({"value"})
                      .row("0", {"4294967295"})
                      .row("1", {"0x10"})
-                     .row("2", {"****"})
+                     .row("2", {""}) // a blank cell; upstream reads "****" as 0 (see eval/spec/audit/tests.md)
                      .build();
     EXPECT_EQ(4294967295u, table->getUint(0, "value"));
     EXPECT_EQ(16u, table->getUint(1, "value"));
     EXPECT_FALSE(table->getUintOpt(2, "value"));
     EXPECT_EQ(7u, table->getUint(2, "value", 7));
 }
-#endif

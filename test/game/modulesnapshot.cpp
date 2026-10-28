@@ -1741,28 +1741,21 @@ TEST_F(SnapshotFixture, transition_drops_an_npc_action_with_no_save_form) {
     EXPECT_EQ(npc->actions().size(), 1u); // the live world is not touched
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: withoutDrop
-#if 0
+// MERGE-NOTE(testaudit): upstream gives ActionResumeConversation a save form, so a placeable's
+// queued resume (dan14_bay) no longer blocks a save and is kept; the drop path is covered above.
 TEST_F(SnapshotFixture, save_drops_a_placeables_action_with_no_save_form) {
-    // A placeable's script can queue ActionResumeConversation, which has no
-    // save form. The drop applies to every object type, not just creatures.
     auto placeable = game.newPlaceable();
     placeable->setTag("dan14_bay");
     TestGameModule::addSnapshotObject(*area, placeable);
     placeable->addAction(game.newAction<ResumeConversationAction>());
 
-    auto withoutDrop = ModuleSnapshotBuilder(game, "module007").build();
-    EXPECT_FALSE(withoutDrop);
-    EXPECT_EQ(withoutDrop.error, ModuleSnapshotError::UnsupportedLiveState);
-
-    auto save = ModuleSnapshotBuilder(game, "module007").dropUnsaveableNpcActions().build();
+    auto save = ModuleSnapshotBuilder(game, "module007").build();
     ASSERT_TRUE(save) << save.message;
     auto record = recordById(*save.snapshot->git, "Placeable List", placeable->id());
     ASSERT_TRUE(record);
-    EXPECT_TRUE(record->getList("ActionList").empty());
+    EXPECT_EQ(1u, record->getList("ActionList").size());
     EXPECT_EQ(placeable->actions().size(), 1u); // the live world is not touched
 }
-#endif
 
 TEST_F(SnapshotFixture, save_drops_a_party_members_action_with_no_save_form) {
     // The party leader/actual-player creature is itself a party member; the

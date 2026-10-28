@@ -193,6 +193,16 @@ private:
         if (resRef == "excitedduration") {
             return resource::TwoDA::Builder().columns({"duration"}).row({"0"}).row({"0"}).row({"0"}).build();
         }
+        // Every effect row the game names, with no immunities (retail's gameeffects.2da has fewer
+        // than 64 rows): an effect applied in a test reads a blank row instead of throwing.
+        if (resRef == "gameeffects") {
+            resource::TwoDA::Builder builder;
+            builder.columns({"label"});
+            for (int row = 0; row < 64; ++row) {
+                builder.row({""});
+            }
+            return builder.build();
+        }
         return resource::TwoDA::Builder().build();
     }
 

@@ -36,10 +36,12 @@
 #include "reone/game/object/module.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
+#include "reone/game/room.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/node/trigger.h"
+#include "reone/scene/node/walkmesh.h"
 #include "reone/script/program.h"
 
 #include <algorithm>
@@ -92,6 +94,15 @@ protected:
     void SetUp() override {
         _engine.init();
         transitionSceneGraph(_engine, _sceneGraph);
+        // Upstream steps a creature on the room walkmesh found under it (as in coopnet.cpp).
+        _roomNode = std::make_shared<scene::WalkmeshSceneNode>(
+            _roomWalkmesh, _sceneGraph, _engine.services().graphics, _engine.services().audio, _engine.services().resource);
+        _roomNode->setUser(_room);
+        ON_CALL(_sceneGraph, findRoomWalkmesh(_)).WillByDefault(Return(_roomNode));
+        ON_CALL(_sceneGraph, findRoomFace(_, _, _))
+            .WillByDefault(Invoke([](const scene::WalkmeshSceneNode &, const glm::vec3 &, scene::RoomFaceProbe) {
+                return std::optional<scene::RoomFace>(scene::RoomFace {0, 0.0f, glm::vec3(0.0f, 0.0f, 1.0f)});
+            }));
         ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(appearanceTable()));
         ON_CALL(_engine.resourceModule().twoDas(), get("genericdoors")).WillByDefault(Return(genericDoorsTable()));
 
@@ -239,6 +250,9 @@ protected:
 
     TestEngine _engine;
     NiceMock<scene::MockSceneGraph> _sceneGraph;
+    Room _room {"transition_room", glm::vec3(0.0f), nullptr, nullptr, nullptr};
+    graphics::Walkmesh _roomWalkmesh;
+    std::shared_ptr<scene::WalkmeshSceneNode> _roomNode;
     StubConsole _console;
     std::unique_ptr<Game> _game;
     std::shared_ptr<Area> _area;
@@ -254,7 +268,11 @@ protected:
 
 // --- Transition doors --------------------------------------------------------
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(testaudit): POSSIBLE REGRESSION (party transitions), still off. With the room walkmesh mocks the walk-
+// over line tests pass again, but after a click on a transition door the leader placed at the door and updated for
+// three frames neither moves the party (scheduled() stays empty) nor runs the fail-to-open script; the click itself
+// still queues OpenDoorAction with usesTransition (transition_door_click_from_afar_walks_before_it_moves_the_party passes). Upstream OpenDoorAction may need a path
+// or more frames here; check with run_checks area transitions before deciding.
 #if 0
 TEST_F(TransitionsTest, unlocked_transition_door_click_moves_the_party) {
     auto door = addTransitionDoor(/*locked=*/false);
@@ -277,7 +295,11 @@ TEST_F(TransitionsTest, locked_transition_door_click_does_not_move_the_party) {
 
 // k_ptar_alertsith, the elevator's OnFailToOpen, opens the door for a party in
 // Sith uniform without unlocking it. The leader's try goes on through.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(testaudit): POSSIBLE REGRESSION (party transitions), still off. With the room walkmesh mocks the walk-
+// over line tests pass again, but after a click on a transition door the leader placed at the door and updated for
+// three frames neither moves the party (scheduled() stays empty) nor runs the fail-to-open script; the click itself
+// still queues OpenDoorAction with usesTransition (transition_door_click_from_afar_walks_before_it_moves_the_party passes). Upstream OpenDoorAction may need a path
+// or more frames here; check with run_checks area transitions before deciding.
 #if 0
 TEST_F(TransitionsTest, locked_transition_door_opened_by_its_fail_script_moves_the_party) {
     auto door = addTransitionDoor(/*locked=*/true);
@@ -294,7 +316,11 @@ TEST_F(TransitionsTest, locked_transition_door_opened_by_its_fail_script_moves_t
 
 // A later click on the open, still locked door uses it: retail checks the lock
 // only on a shut door.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(testaudit): POSSIBLE REGRESSION (party transitions), still off. With the room walkmesh mocks the walk-
+// over line tests pass again, but after a click on a transition door the leader placed at the door and updated for
+// three frames neither moves the party (scheduled() stays empty) nor runs the fail-to-open script; the click itself
+// still queues OpenDoorAction with usesTransition (transition_door_click_from_afar_walks_before_it_moves_the_party passes). Upstream OpenDoorAction may need a path
+// or more frames here; check with run_checks area transitions before deciding.
 #if 0
 TEST_F(TransitionsTest, open_locked_transition_door_click_moves_the_party) {
     auto door = addTransitionDoor(/*locked=*/true);
@@ -351,7 +377,11 @@ TEST_F(TransitionsTest, transition_door_click_from_afar_walks_before_it_moves_th
 }
 
 // Nor does a locked exit's fail-to-open run until the leader stands at it.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(testaudit): POSSIBLE REGRESSION (party transitions), still off. With the room walkmesh mocks the walk-
+// over line tests pass again, but after a click on a transition door the leader placed at the door and updated for
+// three frames neither moves the party (scheduled() stays empty) nor runs the fail-to-open script; the click itself
+// still queues OpenDoorAction with usesTransition (transition_door_click_from_afar_walks_before_it_moves_the_party passes). Upstream OpenDoorAction may need a path
+// or more frames here; check with run_checks area transitions before deciding.
 #if 0
 TEST_F(TransitionsTest, locked_transition_door_fail_script_waits_for_the_leader) {
     auto door = addTransitionDoor(/*locked=*/true, "k_fail_open");
@@ -381,8 +411,6 @@ TEST_F(TransitionsTest, instant_door_transitions_skip_the_walk) {
 
 // --- Walk-over transition triggers -------------------------------------------
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: walkNorth(_leader)
-#if 0
 TEST_F(TransitionsTest, leader_walking_into_a_transition_line_moves_the_party_without_a_click) {
     auto trigger = addTransitionTrigger();
 
@@ -391,9 +419,12 @@ TEST_F(TransitionsTest, leader_walking_into_a_transition_line_moves_the_party_wi
     EXPECT_TRUE(trigger->isTenant(_leader));
     EXPECT_EQ(scheduled(), matale());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: companion->isDead()
+// MERGE-NOTE(testaudit): REGRESSION, still off. A party member at 0 hit points is temporarily dead on upstream's
+// rules, never dead, and Area::refuseTransitionWhilePartyIsDown (area.cpp) asks only isDead(): a party with a downed
+// member walks over a transition line and leaves the area, and k_trg_transfail never runs. Fix: also ask
+// isTemporarilyDead() of the members (and of the activator when it is a creature). The door case
+// (a_party_member_down_refuses_a_transition_door) passes.
 #if 0
 TEST_F(TransitionsTest, a_party_member_down_refuses_the_transition_line) {
     auto trigger = addTransitionTrigger();
@@ -403,7 +434,8 @@ TEST_F(TransitionsTest, a_party_member_down_refuses_the_transition_line) {
     _game->party().addAvailableMember(0, companion);
     _game->party().addMember(0, companion);
     companion->setCurrentHitPoints(0); // down
-    ASSERT_TRUE(companion->isDead());
+    // Upstream never marks a party member dead: one at 0 is temporarily dead.
+    ASSERT_TRUE(companion->isDead() || companion->isTemporarilyDead());
 
     ASSERT_TRUE(walkNorth(_leader));
 
@@ -414,8 +446,6 @@ TEST_F(TransitionsTest, a_party_member_down_refuses_the_transition_line) {
 }
 #endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: walkNorth(companion)
-#if 0
 TEST_F(TransitionsTest, a_follower_crossing_the_line_does_not_move_the_party) {
     addTransitionTrigger();
     auto companion = newCreature();
@@ -428,7 +458,6 @@ TEST_F(TransitionsTest, a_follower_crossing_the_line_does_not_move_the_party) {
 
     EXPECT_EQ(scheduled(), none());
 }
-#endif
 
 TEST_F(TransitionsTest, a_party_member_down_refuses_a_transition_door) {
     auto door = addTransitionDoor(/*locked=*/false);

@@ -379,7 +379,9 @@ TEST_F(K1HUD, indicator_shows_the_in_hand_set_and_the_stowed_set) {
     // (The swap itself is upstream's SwitchWeapons action, run by the round dispatcher.)
 }
 
-// MERGE-NOTE(tests): still off, a switch scheduled on upstream's round dispatcher draws no K1 queue art; needs a look at the K1 HUD queue on upstream's model (live check, buildfix MERGE-NOTE 6)
+// MERGE-NOTE(testaudit): FINDING (HUD), still off. A switch scheduled on upstream round dispatcher
+// (Combat::scheduleSwitchWeapons) draws nothing in LBL_QUEUE0 on either layout (K1 art or K2 i_swtchwpn): the HUD
+// queue does not show scheduled switches (buildfix MERGE-NOTE 6). Needs a live check.
 #if 0
 TEST_F(K1HUD, queued_weapon_switch_shows_k1_art_in_the_k1_queue) {
     for (bool k2 : {false, true}) {
@@ -497,7 +499,10 @@ TEST_F(K1HUD, pause_and_solo_toggles_show_and_follow_the_game_on_both_layouts) {
     }
 }
 
-// MERGE-NOTE(tests): still off, upstream's Stunned effect needs gameeffects.2da rows the shared test engine does not serve
+// MERGE-NOTE(testaudit): FINDING (HUD), still off. With gameeffects rows now served by the test engine the test runs:
+// HUD::memberStatus reports debilitated and down correctly, but after updateParty neither LBL_DEBILATATED1 (stunned)
+// nor LBL_DISABLE1 (down) is visible, on the K1 or K2 layout. The portrait status overlays may not be drawn from
+// memberStatus any more; needs a live check.
 #if 0
 TEST_F(K1HUD, portrait_status_shows_a_downed_member_on_both_layouts) {
     engine.initCombatTables(); // upstream's effects read gameeffects.2da

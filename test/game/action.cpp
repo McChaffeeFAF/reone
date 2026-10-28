@@ -1116,7 +1116,9 @@ std::shared_ptr<Spell> stubHealingSpell(TestEngine &engine, SpellType type) {
 // its own items, so with Carth leading the party's medpacs were out of reach
 // (the tar_m05aa raid wipe), and an item use from the shared inventory was
 // dropped at the conjure step unless co-op or Smarter companions was on.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: player->items().empty()
+// MERGE-NOTE(testaudit): still off. Upstream consumes the medpac by posting a DestroyObject event on the module event
+// queue (CastSpellAction::release -> postObjectDestruction); this test game has no module, so the item is never
+// removed. Needs a module fixture that drains the queue; behaviour not judged.
 #if 0
 TEST(Action, a_companion_uses_a_medpac_from_the_shared_party_inventory) {
     TestEngine &engine = testEngine();
