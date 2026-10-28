@@ -30,6 +30,7 @@
 #include "coopidmap.h"
 #include "coopjoinqueue.h"
 #include "guestbenchscreen.h"
+#include "coopvisual.h"
 #include "visualeffectpresenter.h"
 
 #include "reone/game/coopcast.h"
@@ -205,8 +206,15 @@ public:
     void onModuleStructureLoaded();
     /** Client: a world click turns into a command. True when consumed. */
     bool interceptClick(const std::shared_ptr<Object> &object);
-    /** Host: a visual effect started; replicated with its target. */
+    /** Host: one of our fire-and-forget rows started (hit sparks); replicated with its target. */
     void onVisualEffectBegin(const std::shared_ptr<VisualEffectPresenter::Request> &request);
+    /** Host: upstream's VisualEffect was applied; guests present it with the same code (VfxApply). */
+    void onVisualEffectApplied(const std::shared_ptr<CoopVisualApplication> &application);
+    /**
+     * Client: the visualeffects.2da rows it presents from the host's
+     * applications on \p localId and not yet ended (inspection).
+     */
+    std::vector<uint32_t> clientVisualRows(uint32_t localId) const;
     /** Host: a projectile left a weapon. */
     void onProjectileFired(const Creature &attacker, const Object &target, bool offhand, bool miss);
     /**
@@ -762,6 +770,11 @@ private:
         std::shared_ptr<VisualEffectPresenter::Request> request;
     };
     std::vector<HostVfx> _hostVfx;
+    struct HostVisual {
+        uint32_t handle {0};
+        std::shared_ptr<CoopVisualApplication> application;
+    };
+    std::vector<HostVisual> _hostVisuals;
     uint32_t _nextVfxHandle {1};
     // A conversation held at a module load until guests have loaded (holdConversation).
     struct HeldConversation {
@@ -976,6 +989,14 @@ private:
     uint32_t _nextSeq {1};
     std::deque<net::CommandResult> _results;
     std::map<uint32_t, std::shared_ptr<VisualEffectPresenter::Request>> _clientVfx; // by host handle
+    /** The host's kept VisualEffect applications this guest presents, by host handle (coopsession.cpp). */
+    struct ClientVisual;
+    std::map<uint32_t, std::shared_ptr<ClientVisual>> _clientVisuals;
+    /** Local objects showing visuals this guest presents (shown-once ones run on the object itself). */
+    std::set<uint32_t> _clientVisualHolders;
+    void clientApplyVisual(const net::NetEvent &event);
+    void clientUpdateVisuals(float dt);
+    void clientClearVisuals();
     std::vector<ClientProjectile> _projectiles;
     uint32_t _unmatchedSpawns {0};
     uint32_t _spawnFailures {0};

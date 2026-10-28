@@ -878,11 +878,19 @@ EffectApplicationResult VisualEffect::present(Object &object, EffectInstance &in
     // the target's feet and its root otherwise; any other missed visual is
     // shown at the point. TSL still draws the point's random terms but aims
     // every miss at the world origin.
+    std::optional<glm::vec3> relayedMissPoint;
     if (missEffect) {
-        auto caster = instance.boundCreator();
-        const auto drawnPoint = spellRangedMissPoint(
-            caster ? std::optional<std::reference_wrapper<const Object>>(*caster) : std::nullopt, object);
-        const auto missPoint = tsl ? glm::vec3 {0.0f} : drawnPoint;
+        glm::vec3 missPoint {0.0f};
+        if (_replicaMissPoint) {
+            // A co-op guest aims where the host's draw did.
+            missPoint = *_replicaMissPoint;
+        } else {
+            auto caster = instance.boundCreator();
+            const auto drawnPoint = spellRangedMissPoint(
+                caster ? std::optional<std::reference_wrapper<const Object>>(*caster) : std::nullopt, object);
+            missPoint = tsl ? glm::vec3 {0.0f} : drawnPoint;
+        }
+        relayedMissPoint = missPoint;
         if (beamRow) {
             _beamEndNode = missPoint.z == object.position().z + 1.0f ? "impact" : "root";
             auto standIn = graph ? _services.resource.models.get(kBeamStandInModel) : nullptr;
@@ -898,28 +906,24 @@ EffectApplicationResult VisualEffect::present(Object &object, EffectInstance &in
     const glm::vec3 position = _location.value_or(object.position());
     float presentationDuration = 0.0f;
 
-    // Co-op: the host announces each fresh visual so guests draw it too. The
-    // request is held by this effect; its release ends the guests' copy.
-    if (auto *coop = object.game().coop(); coop && !instance.restoring) {
-        auto request = std::make_shared<VisualEffectPresenter::Request>();
-        request->desc = &desc;
-        if (_location || dyn_cast<Area>(&object)) {
-            request->targetId = 0;
-            request->location = position;
-            request->facing = 0.0f;
-        } else {
-            request->targetId = object.id();
-            request->location = object.position();
-            request->facing = object.getFacing();
+    // Co-op: the host relays each fresh application, and a guest presents
+    // it with this same code on its copy of the object (VfxApply). The
+    // application is held by this effect; its removal or release ends the
+    // guests' copy.
+    if (auto *coop = object.game().coop(); coop && coop->isHost() && !instance.restoring) {
+        auto application = std::make_shared<CoopVisualApplication>();
+        application->row = static_cast<int>(desc.id);
+        application->targetId = dyn_cast<Area>(&object) ? 0 : object.id();
+        if (auto source = visualSource(instance)) {
+            application->sourceId = source->id();
+            application->sourceBodyNode = instance.integerParameter(1);
         }
-        if (beamRow) {
-            if (auto source = visualSource(instance)) {
-                request->sourceId = source->id();
-                request->sourceBodyNode = instance.integerParameter(1);
-            }
-        }
-        _coopRequest = request;
-        coop->onVisualEffectBegin(request);
+        application->durationType = instance.durationType();
+        application->duration = instance.duration;
+        application->miss = missEffect;
+        application->missPoint = relayedMissPoint.value_or(glm::vec3(0.0f));
+        _coopApplication = application;
+        coop->onVisualEffectApplied(application);
     }
 
     if (graph) {
@@ -1027,6 +1031,11 @@ void VisualEffect::onUpdate(Object &object, const EffectInstance &instance, floa
     }
 }
 
+EffectApplicationResult VisualEffect::presentReplica(Object &object, EffectInstance &instance, std::optional<glm::vec3> missPoint) {
+    _replicaMissPoint = missPoint;
+    return present(object, instance);
+}
+
 // A kept application ends in its cessation. Its node models play their
 // cessation animation, where they have one (see startNodeModelCessation). The
 // impact or duration program running stops, and the cessation program, if
@@ -1036,6 +1045,10 @@ void VisualEffect::onUpdate(Object &object, const EffectInstance &instance, floa
 // models stay until both they and the cessation program are done; with
 // neither to wait for, everything goes at once.
 void VisualEffect::onRemove(Object &object, const EffectInstance &instance) {
+    if (_coopApplication) {
+        // The guests' copy ends (begins its cessation) with this one.
+        _coopApplication->ended = true;
+    }
     if (!_kept || _ceasing) {
         clearPresentation(object);
         return;

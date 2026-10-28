@@ -476,6 +476,16 @@ void Game::initCoopConsole() {
         command.item = which;
         submit(command, "select_mode");
     });
+    _console.registerCommand("coopstealth", "co-op client: ask the host for Stealth Mode, as the Stealth key does: coopstealth <1|0>", [=](const ConsoleArgs &args) {
+        auto on = args.get<int>(1);
+        if (args.size() != 2 || !on || (*on != 0 && *on != 1)) {
+            throw std::runtime_error("Usage: coopstealth <1|0>");
+        }
+        net::Command command;
+        command.type = net::CommandType::Stealth;
+        command.param = *on;
+        submit(command, "stealth");
+    });
     _console.registerCommand("coopskill", "co-op client: use a skill on an object: coopskill <security|computeruse|repair|demolitions> <host id|tag>", [=](const ConsoleArgs &args) {
         static const std::map<std::string, int> kSkills {
             {"computeruse", 0}, {"demolitions", 1}, {"repair", 5}, {"security", 6}};

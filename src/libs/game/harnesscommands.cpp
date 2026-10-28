@@ -1027,7 +1027,9 @@ void Game::consoleVfx(const ConsoleArgs &args) {
         _console.printLine("vfx " + parsed.positional[0] + " " + source->tag() + " -> " + target->tag());
         return;
     }
-    hitvisuals::presentOn(*this, _services, row, *target);
+    // The row as EffectVisualEffect applied instant: upstream's visual, shown
+    // once, which co-op guests present with the same code.
+    target->applyEffect(newEffect<VisualEffect>(row, false, _services), DurationType::Instant);
     _console.printLine("vfx " + parsed.positional[0] + " -> " + target->tag());
 }
 

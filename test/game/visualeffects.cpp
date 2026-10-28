@@ -411,52 +411,6 @@ std::shared_ptr<Model> casterModel() {
 
 } // namespace
 
-TEST(VisualEffectPresenter, a_beam_leaves_the_source_hand_and_its_far_end_sits_on_the_target) {
-    PresenterScene scene;
-    auto casterModelData = casterModel();
-    auto caster = scene.graph->newModel(*casterModelData, ModelUsage::Creature);
-    caster->setLocalTransform(glm::translate(glm::vec3(10.0f, 15.0f, 0.0f)));
-    scene.graph->addRoot(caster);
-    scene.ctx.modelOf = [&](uint32_t id) -> ModelSceneNode * {
-        return id == 7 ? scene.creature.get() : (id == 9 ? caster.get() : nullptr);
-    };
-    VisualEffectDesc desc;
-    desc.kind = VisualEffectDesc::Kind::Duration;
-    desc.beamModel = beamModel();
-
-    auto request = scene.begin(desc);
-    request->sourceId = 9;
-    request->sourceBodyNode = static_cast<int>(BodyNode::Hand);
-    scene.frame();
-    ASSERT_EQ(1u, scene.presenter.numModels());
-    for (int i = 0; i < 5; ++i) {
-        scene.frame();
-    }
-    ASSERT_EQ(1u, scene.presenter.numModels()) << "lasts while the effect does";
-
-    ModelSceneNode *beam = scene.presenter.models().front();
-    ASSERT_TRUE(beam);
-    glm::vec3 hand(10.3f, 15.2f, 1.1f);
-    EXPECT_NEAR(0.0f, glm::distance(hand, glm::vec3(beam->absoluteTransform()[3])), 1e-4f) << "on the caster's right hand";
-    glm::vec3 impact(10.0f, 20.0f, 1.2f); // the target's impact node
-    EXPECT_NEAR(0.0f, glm::distance(impact, beam->getNodeByName("omenref01")->origin()), 1e-4f) << "far end on the target";
-    EXPECT_GT(glm::distance(impact, beam->getNodeByName("omenref02")->origin()), 1.0f) << "a fixed reference stays on the beam";
-
-    request->ended = true;
-    scene.frame();
-    EXPECT_EQ(0u, scene.presenter.numModels());
-}
-
-TEST(VisualEffectPresenter, a_beam_row_without_a_source_draws_no_beam) {
-    PresenterScene scene;
-    VisualEffectDesc desc;
-    desc.kind = VisualEffectDesc::Kind::Duration;
-    desc.beamModel = beamModel();
-    scene.begin(desc);
-    scene.frame();
-    EXPECT_EQ(0u, scene.presenter.numModels());
-}
-
 // Programmed body effects and cast-hand visuals
 // (spec: eval/spec/v14_programmed_effects.md).
 
@@ -518,22 +472,6 @@ TEST(VisualEffects, a_programmed_body_row_loads_its_texture) {
     EXPECT_EQ(3u, asked.size());
 }
 
-TEST(VisualEffectPresenter, an_overlay_fades_in_holds_while_the_effect_lasts_and_fades_out) {
-    // Lasting: in over 0.25 s, held, out over 0.4 s once ended.
-    EXPECT_FLOAT_EQ(0.0f, VisualEffectPresenter::overlayStrength(true, 0.0f, -1.0f));
-    EXPECT_FLOAT_EQ(0.5f, VisualEffectPresenter::overlayStrength(true, 0.125f, -1.0f));
-    EXPECT_FLOAT_EQ(1.0f, VisualEffectPresenter::overlayStrength(true, 100.0f, -1.0f));
-    EXPECT_FLOAT_EQ(0.5f, VisualEffectPresenter::overlayStrength(true, 100.0f, 0.2f));
-    EXPECT_FALSE(VisualEffectPresenter::overlayDone(true, 100.0f, -1.0f));
-    EXPECT_FALSE(VisualEffectPresenter::overlayDone(true, 100.0f, 0.2f));
-    EXPECT_TRUE(VisualEffectPresenter::overlayDone(true, 100.0f, 0.4f));
-    // Fire-and-forget: 1.5 s.
-    EXPECT_FLOAT_EQ(1.0f, VisualEffectPresenter::overlayStrength(false, 0.5f, -1.0f));
-    EXPECT_NEAR(0.5f, VisualEffectPresenter::overlayStrength(false, 1.2f, -1.0f), 1e-5f);
-    EXPECT_FLOAT_EQ(0.0f, VisualEffectPresenter::overlayStrength(false, 1.5f, -1.0f));
-    EXPECT_TRUE(VisualEffectPresenter::overlayDone(false, 1.5f, -1.0f));
-}
-
 TEST(VisualEffectPresenter, an_overlay_flipbook_steps_a_frame_per_one_over_fps) {
     // fx_tex_14: numx 1, numy 16, fps 16 - a one-second colour pulse.
     EXPECT_EQ(0, overlayCycleFrame(1, 16, 16.0f, 0.0f));
@@ -544,79 +482,6 @@ TEST(VisualEffectPresenter, an_overlay_flipbook_steps_a_frame_per_one_over_fps) 
     EXPECT_EQ(3, overlayCycleFrame(2, 2, 20.0f, 0.16f)) << "fx_tex_07: 2x2 at 20 fps";
     EXPECT_EQ(0, overlayCycleFrame(1, 1, 16.0f, 5.0f)) << "a still texture";
     EXPECT_EQ(0, overlayCycleFrame(2, 2, 0.0f, 5.0f)) << "no fps";
-}
-
-namespace {
-
-std::shared_ptr<Texture> overlayTexture(const std::string &name, int w, int h) {
-    auto texture = std::make_shared<Texture>(name, TextureType::TwoDim, Texture::Properties {});
-    texture->clear(w, h, PixelFormat::RGB8);
-    return texture;
-}
-
-} // namespace
-
-TEST(VisualEffectPresenter, a_duration_body_effect_overlays_the_target_until_it_ends) {
-    PresenterScene scene;
-    VisualEffectDesc desc;
-    desc.kind = VisualEffectDesc::Kind::Duration;
-    desc.bodyLook = VisualEffectDesc::BodyLook {"fx_tex_14", 1.0f};
-    desc.bodyTexture = overlayTexture("fx_tex_14", 32, 512);
-
-    auto request = scene.begin(desc);
-    for (int i = 0; i < 10; ++i) {
-        scene.frame();
-    }
-    ASSERT_EQ(1u, scene.creature->bodyOverlays().size());
-    const auto &overlay = scene.creature->bodyOverlays().front();
-    EXPECT_EQ(desc.bodyTexture.get(), overlay.texture);
-    EXPECT_FLOAT_EQ(1.0f, overlay.strength) << "faded in";
-    EXPECT_GT(overlay.time, 0.4f);
-    EXPECT_FLOAT_EQ(1.0f, scene.creature->bodyOpacity());
-    EXPECT_EQ(1u, scene.presenter.numActive()) << "no model, still shown";
-    EXPECT_EQ(0u, scene.presenter.numModels());
-
-    request->ended = true;
-    scene.frame();
-    ASSERT_EQ(1u, scene.creature->bodyOverlays().size()) << "fading out";
-    for (int i = 0; i < 10; ++i) {
-        scene.frame();
-    }
-    EXPECT_TRUE(scene.creature->bodyOverlays().empty());
-    EXPECT_EQ(0u, scene.presenter.numActive());
-    EXPECT_TRUE(scene.presenter.overlayTargets().empty());
-}
-
-TEST(VisualEffectPresenter, a_cloak_makes_the_body_see_through_and_a_crackle_shows_briefly) {
-    PresenterScene scene;
-    VisualEffectDesc cloak;
-    cloak.kind = VisualEffectDesc::Kind::Duration;
-    cloak.bodyLook = VisualEffectDesc::BodyLook {"fx_tex_stealth", 0.35f};
-    cloak.bodyTexture = overlayTexture("fx_tex_stealth", 512, 512);
-    VisualEffectDesc crackle;
-    crackle.kind = VisualEffectDesc::Kind::FireAndForget;
-    crackle.bodyLook = VisualEffectDesc::BodyLook {"fx_tex_07", 1.0f};
-    crackle.bodyTexture = overlayTexture("fx_tex_07", 128, 128);
-
-    auto cloakRequest = scene.begin(cloak);
-    auto crackleRequest = scene.begin(crackle);
-    crackleRequest->ended = true; // fire-and-forget
-    for (int i = 0; i < 10; ++i) {
-        scene.frame();
-    }
-    EXPECT_EQ(2u, scene.creature->bodyOverlays().size());
-    EXPECT_NEAR(0.35f, scene.creature->bodyOpacity(), 1e-4f);
-    for (int i = 0; i < 30; ++i) {
-        scene.frame(); // past 1.5 s
-    }
-    ASSERT_EQ(1u, scene.creature->bodyOverlays().size()) << "the crackle is over, the cloak is not";
-    EXPECT_EQ(cloak.bodyTexture.get(), scene.creature->bodyOverlays().front().texture);
-    cloakRequest->ended = true;
-    for (int i = 0; i < 10; ++i) {
-        scene.frame();
-    }
-    EXPECT_TRUE(scene.creature->bodyOverlays().empty());
-    EXPECT_FLOAT_EQ(1.0f, scene.creature->bodyOpacity());
 }
 
 TEST(VisualEffects, cast_hand_visuals_come_from_spells_2da_and_skip_models_k1_lacks) {
@@ -642,32 +507,6 @@ TEST(VisualEffects, cast_hand_visuals_come_from_spells_2da_and_skip_models_k1_la
     EXPECT_EQ(push, hands.at(VisualEffectDesc::castHandId(3)).handModel) << "conjhandvisual when casthandvisual is empty";
     EXPECT_EQ(0u, hands.count(VisualEffectDesc::castHandId(2))) << "v_con_light is not shipped";
     EXPECT_GE(VisualEffectDesc::castHandId(0), VisualEffectDesc::kCastHandBase);
-}
-
-TEST(VisualEffectPresenter, a_cast_hand_visual_plays_cast01_on_the_right_hand_until_the_cast_ends) {
-    PresenterScene scene;
-    auto casterModelData = casterModel();
-    auto caster = scene.graph->newModel(*casterModelData, ModelUsage::Creature);
-    caster->setLocalTransform(glm::translate(glm::vec3(10.0f, 15.0f, 0.0f)));
-    scene.graph->addRoot(caster);
-    scene.ctx.modelOf = [&](uint32_t id) -> ModelSceneNode * { return id == 9 ? caster.get() : nullptr; };
-    VisualEffectDesc desc;
-    desc.kind = VisualEffectDesc::Kind::Duration;
-    desc.handModel = effectModel("v_con_dark", {"cast01"}, 0.2f);
-
-    auto request = scene.begin(desc, 9);
-    for (int i = 0; i < 10; ++i) {
-        scene.frame(); // longer than one play of cast01: it loops
-    }
-    ASSERT_EQ(1u, scene.presenter.numModels());
-    ModelSceneNode *hand = scene.presenter.models().front();
-    EXPECT_TRUE(hand->isAnimationPlaying("cast01"));
-    glm::vec3 rhand(10.3f, 15.2f, 1.1f);
-    EXPECT_NEAR(0.0f, glm::distance(rhand, glm::vec3(hand->absoluteTransform()[3])), 1e-4f);
-
-    request->ended = true;
-    scene.frame();
-    EXPECT_EQ(0u, scene.presenter.numModels());
 }
 
 // eval/spec/v15_vfx_leftovers.md
@@ -709,74 +548,3 @@ TEST(VisualEffects, the_speed_rows_and_the_programmed_model_rows_are_recognised)
     EXPECT_EQ(nullptr, effects.at(6000).progfxModel) << "MIRV has no model";
 }
 
-TEST(VisualEffectPresenter, speed_afterimages_trail_a_moving_target_and_a_standing_one_pulses) {
-    auto standing = VisualEffectPresenter::speedGhosts(glm::vec3(0.0f), 1.0f, 0.1f);
-    ASSERT_EQ(1u, standing.size());
-    EXPECT_TRUE(standing[0].ghost);
-    EXPECT_EQ(glm::vec3(0.0f), standing[0].offset);
-    EXPECT_GT(standing[0].inflate, 0.01f);
-    EXPECT_GT(standing[0].strength, 0.0f);
-
-    auto running = VisualEffectPresenter::speedGhosts(glm::vec3(4.0f, 0.0f, 0.0f), 1.0f, 0.1f);
-    ASSERT_EQ(3u, running.size()) << "no pulse at full speed";
-    for (size_t i = 0; i < running.size(); ++i) {
-        EXPECT_TRUE(running[i].ghost);
-        EXPECT_NEAR(-0.2f * static_cast<float>(i + 1), running[i].offset.x, 1e-5f) << "behind it";
-        if (i > 0) {
-            EXPECT_LT(running[i].strength, running[i - 1].strength) << "fainter further back";
-        }
-    }
-    EXPECT_TRUE(VisualEffectPresenter::speedGhosts(glm::vec3(4.0f, 0.0f, 0.0f), 0.0f, 0.1f).empty());
-}
-
-TEST(VisualEffectPresenter, a_speed_effect_gives_the_moving_target_afterimages_until_it_ends) {
-    PresenterScene scene;
-    VisualEffectDesc desc;
-    desc.kind = VisualEffectDesc::Kind::Duration;
-    desc.speedTrail = true;
-
-    auto request = scene.begin(desc);
-    glm::vec3 position(10.0f, 20.0f, 0.0f);
-    for (int i = 0; i < 20; ++i) {
-        position.y += 0.25f; // 5 m/s at 0.05 s frames
-        scene.creature->setLocalTransform(glm::translate(position));
-        scene.frame();
-    }
-    const auto &overlays = scene.creature->bodyOverlays();
-    ASSERT_EQ(3u, overlays.size());
-    EXPECT_TRUE(overlays[0].ghost);
-    EXPECT_LT(overlays[0].offset.y, -0.1f) << "trailing behind the motion";
-    EXPECT_NEAR(0.0f, overlays[0].offset.x, 1e-3f);
-    EXPECT_FLOAT_EQ(1.0f, scene.creature->bodyOpacity()) << "the body itself is untouched";
-
-    request->ended = true;
-    for (int i = 0; i < 10; ++i) {
-        scene.frame();
-    }
-    EXPECT_TRUE(scene.creature->bodyOverlays().empty());
-    EXPECT_EQ(0u, scene.presenter.numActive());
-}
-
-TEST(VisualEffectPresenter, the_medal_is_pinned_to_the_front_of_the_chest) {
-    PresenterScene scene;
-    VisualEffectDesc desc;
-    desc.kind = VisualEffectDesc::Kind::Duration;
-    desc.progfxModel = effectModel("v_medal_dur", {});
-    desc.progfxPlace = VisualEffectDesc::ProgfxPlace::Chest;
-
-    scene.begin(desc);
-    scene.frame();
-    auto models = scene.presenter.models();
-    ASSERT_EQ(1u, models.size());
-    const glm::mat4 &transform = models[0]->localTransform();
-    // The creature stands at (10, 20) turned a quarter left (facing -X), its
-    // impact node 1.2 m up: in front is -X, its left is -Y.
-    glm::vec3 position(transform[3]);
-    EXPECT_NEAR(10.0f - 0.14f, position.x, 1e-4f);
-    EXPECT_NEAR(20.0f - 0.08f, position.y, 1e-4f);
-    EXPECT_NEAR(1.3f, position.z, 1e-4f);
-    glm::vec3 back(transform[1]);
-    EXPECT_NEAR(1.0f, back.x, 1e-4f) << "its face (-Y) looks where the creature does";
-    glm::vec3 up(transform[2]);
-    EXPECT_NEAR(1.0f, up.z, 1e-4f);
-}

@@ -895,7 +895,7 @@ TEST(NetCoverage, notice_offer_event_and_ready_values_decode_only_in_their_range
         event.handle = 1;
         batch.events.push_back(event);
         EventBatch batchOut;
-        EXPECT_EQ(value >= 1 && value <= 3, decode(encode(batch), batchOut)) << "event kind " << value;
+        EXPECT_EQ(value >= 1 && value <= 4, decode(encode(batch), batchOut)) << "event kind " << value;
 
         ReadyCheck check;
         check.id = 1;
@@ -946,6 +946,46 @@ TEST(NetCoverage, a_message_type_byte_is_a_message_exactly_when_the_protocol_nam
     EXPECT_GE(named, 30);
     EXPECT_TRUE(isHostMessage(MessageType::ReputationTable));
     EXPECT_FALSE(isClientMessage(MessageType::ReputationTable));
+}
+
+TEST(NetCoverage, a_vfx_apply_event_round_trips_and_bad_modes_are_refused) {
+    EventBatch batch;
+    batch.tick = 3;
+    NetEvent event;
+    event.kind = EventKind::VfxApply;
+    event.handle = 11;
+    event.row = 2038;
+    event.a = 5;
+    event.b = 6;
+    event.flags = 3;
+    event.mode = 2 | kVfxApplyMiss;
+    event.duration = 2.5f;
+    event.location = {1.0f, 2.0f, 3.0f};
+    batch.events.push_back(event);
+    EventBatch back;
+    ASSERT_TRUE(decode(encode(batch), back));
+    ASSERT_EQ(1u, back.events.size());
+    const auto &got = back.events[0];
+    EXPECT_EQ(EventKind::VfxApply, got.kind);
+    EXPECT_EQ(11u, got.handle);
+    EXPECT_EQ(2038u, got.row);
+    EXPECT_EQ(5u, got.a);
+    EXPECT_EQ(6u, got.b);
+    EXPECT_EQ(3, got.flags);
+    EXPECT_EQ(2 | kVfxApplyMiss, got.mode);
+    EXPECT_FLOAT_EQ(2.5f, got.duration);
+    EXPECT_FLOAT_EQ(3.0f, got.location.z);
+
+    batch.events[0].mode = 3; // no duration type 3
+    EXPECT_FALSE(decode(encode(batch), back));
+    batch.events[0].mode = 0x08;
+    EXPECT_FALSE(decode(encode(batch), back));
+    batch.events[0].mode = 0;
+    batch.events[0].duration = -1.0f;
+    EXPECT_FALSE(decode(encode(batch), back));
+    batch.events[0].duration = 0.0f;
+    batch.events[0].flags = 9; // no such body node
+    EXPECT_FALSE(decode(encode(batch), back));
 }
 
 TEST(NetCoverage, protocol_9_carries_factions_and_stealth_without_colliding) {

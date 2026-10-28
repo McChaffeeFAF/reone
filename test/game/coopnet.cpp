@@ -46,6 +46,7 @@
 #include "reone/game/coopreplication.h"
 #include "reone/game/companionbrain.h"
 #include "reone/game/coopsession.h"
+#include "reone/game/coopvisual.h"
 #include "reone/game/gui/conversation.h"
 #include "reone/game/guestbenchscreen.h"
 #include "reone/resource/dialog.h"
@@ -1489,31 +1490,46 @@ TEST_F(CoopSessionTest, events_go_reliably_beside_the_snapshot_of_their_tick) {
     EXPECT_EQ(2, batches[0].events[0].flags);
 }
 
-TEST_F(CoopSessionTest, a_beam_event_names_its_source_so_guests_can_draw_it) {
-    // eval/spec/v14_programmed_effects.md, section 6.
+TEST_F(CoopSessionTest, an_upstream_visual_goes_to_guests_with_its_source_duration_and_end) {
+    // The host's VisualEffect relays each application (VfxApply), and its
+    // removal ends the guests' copy (VfxEnd).
     _client.send(hello());
     exchange();
     tick();
-    VisualEffectDesc desc;
-    desc.id = 2038;
-    auto request = std::make_shared<VisualEffectPresenter::Request>();
-    request->desc = &desc;
-    request->targetId = _sith->id();
-    request->sourceId = _player->id();
-    request->sourceBodyNode = static_cast<int>(BodyNode::HandRight);
-    _session->onVisualEffectBegin(request);
+    auto application = std::make_shared<CoopVisualApplication>();
+    application->row = 2038;
+    application->targetId = _sith->id();
+    application->sourceId = _player->id();
+    application->sourceBodyNode = static_cast<int>(BodyNode::HandRight);
+    application->durationType = DurationType::Temporary;
+    application->duration = 1.5f;
+    application->miss = true;
+    application->missPoint = glm::vec3(1.0f, 2.0f, 3.0f);
+    _session->onVisualEffectApplied(application);
     _client.inbox.clear();
     tick();
     auto batches = _client.take<net::EventBatch>(net::MessageType::Events);
     ASSERT_EQ(1u, batches.size());
     ASSERT_EQ(1u, batches[0].events.size());
     const auto &event = batches[0].events[0];
-    EXPECT_EQ(net::EventKind::VfxBegin, event.kind);
+    EXPECT_EQ(net::EventKind::VfxApply, event.kind);
     EXPECT_EQ(2038u, event.row);
     EXPECT_NE(0u, event.a);
     EXPECT_NE(0u, event.b) << "the beam's source travels";
-    EXPECT_NE(event.a, event.b);
     EXPECT_EQ(static_cast<int>(BodyNode::HandRight), event.flags);
+    EXPECT_EQ(1 | net::kVfxApplyMiss, event.mode) << "temporary, a miss";
+    EXPECT_FLOAT_EQ(1.5f, event.duration);
+    EXPECT_FLOAT_EQ(2.0f, event.location.y) << "the host's miss point";
+
+    // Removed on the host: the guests' copy ends with it.
+    application->ended = true;
+    _client.inbox.clear();
+    tick();
+    batches = _client.take<net::EventBatch>(net::MessageType::Events);
+    ASSERT_EQ(1u, batches.size());
+    ASSERT_EQ(1u, batches[0].events.size());
+    EXPECT_EQ(net::EventKind::VfxEnd, batches[0].events[0].kind);
+    EXPECT_EQ(event.handle, batches[0].events[0].handle);
 }
 
 namespace reone {
@@ -1611,47 +1627,47 @@ TEST_F(CoopClientSessionTest, a_guest_session_keeps_upstream_autopause_and_tutor
     expectUpstreamPausesFollowTheSession(*_game, shared);
 }
 
-TEST_F(CoopClientSessionTest, a_guest_draws_a_beam_from_its_own_copy_of_the_source) {
-    // eval/spec/v14_programmed_effects.md, section 6: the guest side.
+TEST_F(CoopClientSessionTest, a_guest_presents_the_hosts_visual_with_upstreams_effect_until_its_end) {
+    // The guest side of VfxApply: upstream's VisualEffect on the guest's own
+    // copy of the target, kept until the host's VfxEnd.
     VisualEffectDesc desc;
-    desc.id = 2038;
+    desc.id = 2040;
     desc.kind = VisualEffectDesc::Kind::Duration;
-    ON_CALL(_engine.gameModule().visualEffects(), get(2038u))
+    ON_CALL(_engine.gameModule().visualEffects(), get(2040u))
         .WillByDefault(Return(std::optional<std::reference_wrapper<const VisualEffectDesc>>(std::cref(desc))));
 
-    net::NetEvent begin;
-    begin.kind = net::EventKind::VfxBegin;
-    begin.handle = 7;
-    begin.row = 2038;
-    begin.a = kHostSith;
-    begin.b = kHostPlayer;
-    begin.flags = static_cast<uint8_t>(BodyNode::HandRight);
-    TestCoopSession::applyEvent(*_session, begin);
+    net::NetEvent apply;
+    apply.kind = net::EventKind::VfxApply;
+    apply.handle = 7;
+    apply.row = 2040;
+    apply.a = kHostSith;
+    apply.b = kHostPlayer;
+    apply.mode = 1; // temporary
+    apply.duration = 3.0f;
+    TestCoopSession::applyEvent(*_session, apply);
+    EXPECT_EQ(std::vector<uint32_t>({2040u}), _session->clientVisualRows(_sith->id())) << "by the guest's own id";
+    EXPECT_TRUE(_game->visualEffectPresenter().pending().empty()) << "not our presenter's copy";
 
-    const auto &pending = _game->visualEffectPresenter().pending();
-    ASSERT_EQ(1u, pending.size());
-    EXPECT_EQ(&desc, pending[0]->desc);
-    EXPECT_EQ(_sith->id(), pending[0]->targetId) << "the target, by the guest's own id";
-    EXPECT_EQ(_player->id(), pending[0]->sourceId) << "the beam leaves the guest's copy of the source";
-    EXPECT_EQ(static_cast<int>(BodyNode::HandRight), pending[0]->sourceBodyNode);
-
-    // A source the guest does not know: the row still shows on the target,
-    // with no beam.
-    net::NetEvent unknown = begin;
+    // A target the guest does not know shows nothing.
+    net::NetEvent unknown = apply;
     unknown.handle = 8;
-    unknown.b = 4242;
+    unknown.a = 4242;
     TestCoopSession::applyEvent(*_session, unknown);
-    ASSERT_EQ(2u, pending.size());
-    EXPECT_EQ(_sith->id(), pending[1]->targetId);
-    EXPECT_EQ(0u, pending[1]->sourceId);
+    EXPECT_TRUE(_session->clientVisualRows(4242).empty());
 
-    // The host's end reaches the right request.
+    // Shown once (instant): it runs on the object itself, nothing is kept.
+    net::NetEvent once = apply;
+    once.handle = 9;
+    once.mode = 0;
+    TestCoopSession::applyEvent(*_session, once);
+    EXPECT_EQ(1u, _session->clientVisualRows(_sith->id()).size());
+
+    // The host's end reaches the kept one.
     net::NetEvent end;
     end.kind = net::EventKind::VfxEnd;
     end.handle = 7;
     TestCoopSession::applyEvent(*_session, end);
-    EXPECT_TRUE(pending[0]->ended);
-    EXPECT_FALSE(pending[1]->ended);
+    EXPECT_TRUE(_session->clientVisualRows(_sith->id()).empty());
 }
 
 TEST_F(CoopClientSessionTest, a_respawned_stand_in_is_found_by_its_tag_when_the_slot_lags) {

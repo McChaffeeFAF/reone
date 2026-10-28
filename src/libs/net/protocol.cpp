@@ -109,7 +109,7 @@ bool validCommandReject(uint8_t value) {
 
 bool validEventKind(uint8_t value) {
     return value >= static_cast<uint8_t>(EventKind::VfxBegin) &&
-           value <= static_cast<uint8_t>(EventKind::Projectile);
+           value <= static_cast<uint8_t>(EventKind::VfxApply);
 }
 
 void writeEntity(ByteWriter &w, const EntityRecord &record) {
@@ -1145,6 +1145,15 @@ std::vector<uint8_t> encode(const EventBatch &m) {
             w.u32(event.b);
             w.u8(event.flags);
             break;
+        case EventKind::VfxApply:
+            w.u32(event.row);
+            w.u32(event.a);
+            w.u32(event.b);
+            w.u8(event.flags);
+            w.u8(event.mode);
+            w.f32(event.duration);
+            writeVec3(w, event.location);
+            break;
         }
     }
     return w.take();
@@ -1192,6 +1201,19 @@ bool decode(const std::vector<uint8_t> &bytes, EventBatch &out) {
             event.b = r.u32();
             event.flags = r.u8();
             if (event.flags > 3) {
+                return false;
+            }
+            break;
+        case EventKind::VfxApply:
+            event.row = r.u32();
+            event.a = r.u32();
+            event.b = r.u32();
+            event.flags = r.u8();
+            event.mode = r.u8();
+            event.duration = r.f32();
+            event.location = readVec3(r);
+            if (event.flags > kMaxVfxBodyNode || (event.mode & ~(kVfxApplyDurationMask | kVfxApplyMiss)) != 0 ||
+                (event.mode & kVfxApplyDurationMask) > 2 || !std::isfinite(event.duration) || event.duration < 0.0f) {
                 return false;
             }
             break;

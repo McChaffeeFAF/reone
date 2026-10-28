@@ -1115,17 +1115,20 @@ public:
      * Co-op client: the host's word on Stealth Mode, for the HUD, walking and
      * the stealth field (no rules of its own).
      */
-    // MERGE-NOTE: upstream's stealth field is a shell the creature draws for
-    // itself (presentStealth), not a visual effect the host relays, so the
-    // replica now presents it locally.
+    // Upstream's stealth field is a shell the creature draws for itself
+    // (presentStealth), not a visual effect the host relays: the replica
+    // presents it as the host's creature does, with its sounds and the
+    // cloak-removal flash on leaving (updateReplicaPresentation ends it).
     void setReplicaStealthMode(bool on) {
         if (_stealthMode == on) {
             return;
         }
         _stealthMode = on;
         _animDirty = true;
-        presentStealth(on, false);
+        presentStealth(on, true);
     }
+    /** Co-op client, each tick: what Creature::update presents that a replica needs (the cloak-removal flash's end). */
+    void updateReplicaPresentation(float dt);
     /** Co-op client: the host's level-up state for this creature (HUD icon, level-up button). */
     void setReplicaLevelUp(bool due);
     void setCurrentForm(CombatForm form) { _currentForm = form; }

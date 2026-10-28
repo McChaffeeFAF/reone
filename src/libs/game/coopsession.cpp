@@ -18,6 +18,7 @@
 #include "reone/game/coopprogress.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/coopstandin.h"
+#include "reone/game/effect/visual.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/computer.h"
 #include "reone/game/gui/confirmpopup.h"
@@ -1809,6 +1810,18 @@ WorldState CoopSession::hostCaptureWorld() const {
 }
 
 void CoopSession::hostCollectVfxEnds() {
+    for (auto it = _hostVisuals.begin(); it != _hostVisuals.end();) {
+        // Removed (its cessation began), or the effect is gone.
+        if (!it->application || it->application->ended || it->application.use_count() == 1) {
+            NetEvent event;
+            event.kind = net::EventKind::VfxEnd;
+            event.handle = it->handle;
+            _pendingEvents.push_back(event);
+            it = _hostVisuals.erase(it);
+        } else {
+            ++it;
+        }
+    }
     for (auto it = _hostVfx.begin(); it != _hostVfx.end();) {
         // Ended by the simulation, or finished and dropped by the presenter.
         if (!it->request || it->request->ended || it->request.use_count() == 1) {
@@ -1834,11 +1847,137 @@ void CoopSession::onVisualEffectBegin(const std::shared_ptr<VisualEffectPresente
     event.a = request->targetId;
     event.location = {request->location.x, request->location.y, request->location.z};
     event.facing = request->facing;
-    // A beam's effector, so a guest can draw it (v14_programmed_effects.md, section 6).
-    event.b = request->sourceId;
-    event.flags = static_cast<uint8_t>(std::clamp(request->sourceBodyNode, 0, static_cast<int>(net::kMaxVfxBodyNode)));
     _pendingEvents.push_back(event);
     _hostVfx.push_back({event.handle, request});
+}
+
+void CoopSession::onVisualEffectApplied(const std::shared_ptr<CoopVisualApplication> &application) {
+    if (!isHost() || !application || _pendingEvents.size() >= kMaxEvents / 2) {
+        return;
+    }
+    NetEvent event;
+    event.kind = net::EventKind::VfxApply;
+    event.handle = _nextVfxHandle++;
+    event.row = static_cast<uint32_t>(std::max(0, application->row));
+    event.a = application->targetId;
+    event.b = application->sourceId;
+    event.flags = static_cast<uint8_t>(std::clamp(application->sourceBodyNode, 0, static_cast<int>(net::kMaxVfxBodyNode)));
+    uint8_t duration = 0;
+    switch (application->durationType) {
+    case DurationType::Instant:
+        duration = 0;
+        break;
+    case DurationType::Temporary:
+        duration = 1;
+        break;
+    default:
+        duration = 2; // permanent, equipped, innate: kept until removed
+        break;
+    }
+    event.mode = static_cast<uint8_t>(duration | (application->miss ? net::kVfxApplyMiss : 0));
+    event.duration = std::isfinite(application->duration) ? std::max(0.0f, application->duration) : 0.0f;
+    event.location = {application->missPoint.x, application->missPoint.y, application->missPoint.z};
+    _pendingEvents.push_back(event);
+    _hostVisuals.push_back({event.handle, application});
+}
+
+// A guest's copy of one of the host's kept VisualEffect applications: the
+// same effect code, on the guest's own object, updated by the session.
+struct CoopSession::ClientVisual {
+    uint32_t localId {0};
+    EffectInstance instance;
+    std::shared_ptr<VisualEffect> effect;
+};
+
+void CoopSession::clientApplyVisual(const NetEvent &event) {
+    if (!_game._services.game.visualEffects.get(event.row) || _clientVisuals.size() > 512) {
+        return;
+    }
+    std::shared_ptr<Object> target;
+    if (event.a) {
+        target = localObjectForHost(event.a);
+    } else if (auto module = _game.module(); module && module->area()) {
+        target = module->area();
+    }
+    if (!target) {
+        return;
+    }
+    const bool miss = (event.mode & net::kVfxApplyMiss) != 0;
+    auto effect = std::make_shared<VisualEffect>(static_cast<int>(event.row), miss, _game._services);
+    if (event.b) {
+        // The beam's effector (or the creator); without it the row still shows on the target.
+        if (auto source = localObjectForHost(event.b)) {
+            effect->setSaveFacingCreator(source);
+        }
+    }
+    EffectInstance instance = effect->saveFacingInstance();
+    instance.effect = effect;
+    static constexpr DurationType kTypes[] {DurationType::Instant, DurationType::Temporary, DurationType::Permanent};
+    instance.setDuration(kTypes[event.mode & net::kVfxApplyDurationMask], event.duration);
+    instance.setIntegerParameter(1, event.flags);
+    std::optional<glm::vec3> missPoint;
+    if (miss) {
+        missPoint = glm::vec3(event.location.x, event.location.y, event.location.z);
+    }
+    auto result = effect->presentReplica(*target, instance, missPoint);
+    _clientVisualHolders.insert(target->id());
+    if (result == EffectApplicationResult::Retained) {
+        // Kept until the host's VfxEnd; one shown once runs on the object.
+        auto visual = std::make_shared<ClientVisual>();
+        visual->localId = target->id();
+        visual->instance = std::move(instance);
+        visual->effect = std::move(effect);
+        _clientVisuals[event.handle] = std::move(visual);
+    }
+}
+
+void CoopSession::clientUpdateVisuals(float dt) {
+    if (_game.isPaused()) {
+        return; // the host's pause freezes its visuals too
+    }
+    if (auto module = _game.module(); module && module->area()) {
+        for (const auto &object : module->area()->getObjectsByType(ObjectType::Creature)) {
+            static_cast<Creature &>(*object).updateReplicaPresentation(dt);
+        }
+    }
+    for (auto it = _clientVisuals.begin(); it != _clientVisuals.end();) {
+        auto object = _game.getObjectById(it->second->localId);
+        if (!object || !object->isRuntimeLive()) {
+            it = _clientVisuals.erase(it);
+            continue;
+        }
+        it->second->effect->onUpdate(*object, it->second->instance, dt);
+        ++it;
+    }
+    for (auto it = _clientVisualHolders.begin(); it != _clientVisualHolders.end();) {
+        auto object = _game.getObjectById(*it);
+        bool showing = object && object->isRuntimeLive() && CoopReplication::updateShownVisuals(*object, dt);
+        uint32_t id = *it;
+        bool kept = std::any_of(_clientVisuals.begin(), _clientVisuals.end(), [id](const auto &entry) {
+            return entry.second->localId == id;
+        });
+        if (!showing && !kept) {
+            it = _clientVisualHolders.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void CoopSession::clientClearVisuals() {
+    // The effects take their models and sounds with them.
+    _clientVisuals.clear();
+    _clientVisualHolders.clear();
+}
+
+std::vector<uint32_t> CoopSession::clientVisualRows(uint32_t localId) const {
+    std::vector<uint32_t> rows;
+    for (const auto &[handle, visual] : _clientVisuals) {
+        if (visual->localId == localId) {
+            rows.push_back(static_cast<uint32_t>(visual->instance.integerParameter(0)));
+        }
+    }
+    return rows;
 }
 
 void CoopSession::onProjectileFired(const Creature &attacker, const Object &target, bool offhand, bool miss) {
@@ -2473,6 +2612,7 @@ void CoopSession::clientEnterModule() {
         request->ended = true;
     }
     _clientVfx.clear();
+    clientClearVisuals();
     if (!_projectiles.empty()) {
         _game._services.game.projectiles.clear();
     }
@@ -2675,6 +2815,7 @@ void CoopSession::clientTick(float dt) {
                               (replica.previousPosition != replica.state.position || replica.previousFacing != replica.state.facing);
     }
     clientUpdateProjectiles(dt);
+    clientUpdateVisuals(dt);
     clientPromptReady();
 }
 
@@ -3005,18 +3146,23 @@ void CoopSession::clientApplyEvent(const NetEvent &event) {
             }
             request->targetId = *local;
         }
-        if (event.b) {
-            // The beam's source; without it the row still shows on the target.
-            if (auto source = _ids.local(event.b)) {
-                request->sourceId = *source;
-                request->sourceBodyNode = event.flags;
-            }
-        }
         _game.visualEffectPresenter().begin(request);
         _clientVfx[event.handle] = request;
         break;
     }
+    case net::EventKind::VfxApply:
+        clientApplyVisual(event);
+        break;
     case net::EventKind::VfxEnd: {
+        if (auto kept = _clientVisuals.find(event.handle); kept != _clientVisuals.end()) {
+            // The host removed it: its cessation, as upstream's onRemove runs it.
+            auto visual = kept->second;
+            _clientVisuals.erase(kept);
+            if (auto object = _game.getObjectById(visual->localId)) {
+                visual->effect->onRemove(*object, visual->instance);
+            }
+            break;
+        }
         auto it = _clientVfx.find(event.handle);
         if (it != _clientVfx.end()) {
             it->second->ended = true;

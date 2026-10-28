@@ -21,7 +21,7 @@
 #include <optional>
 
 #include "../effect.h"
-#include "../visualeffectpresenter.h"
+#include "../coopvisual.h"
 
 namespace reone {
 
@@ -110,6 +110,13 @@ public:
     void detachFromBody();
     /** Puts the models taken off by detachFromBody on \p body, the rebuilt body of \p object. */
     void reattachToBody(Object &object, scene::ModelSceneNode &body);
+    /**
+     * Co-op guest: presents the host's application of this visual on the
+     * guest's copy of \p object, with this same effect code; \p instance
+     * must already hold this effect. A miss is aimed at \p missPoint, the
+     * host's point, rather than one drawn here. Nothing is relayed.
+     */
+    EffectApplicationResult presentReplica(Object &object, EffectInstance &instance, std::optional<glm::vec3> missPoint);
 
 private:
     /**
@@ -142,8 +149,10 @@ private:
     };
 
     std::optional<glm::vec3> _location;
-    /** The host-side request the co-op session replicates; its release ends the guests' copy. */
-    std::shared_ptr<VisualEffectPresenter::Request> _coopRequest;
+    /** Co-op host: the application the session relays to guests (VfxApply). */
+    std::shared_ptr<CoopVisualApplication> _coopApplication;
+    /** Co-op guest: the host's miss point, used instead of drawing one. */
+    std::optional<glm::vec3> _replicaMissPoint;
     ServicesView &_services;
 
     std::shared_ptr<scene::ModelSceneNode> _node;

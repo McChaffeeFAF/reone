@@ -427,11 +427,19 @@ struct WorldState {
 };
 
 enum class EventKind : uint8_t {
-    VfxBegin = 1,  // handle, row, a: target (0: at location), location, facing,
-                   // b: beam source (0: none), flags: the source's BodyNode (0-4)
-    VfxEnd = 2,    // handle
-    Projectile = 3 // a: attacker, b: target, flags: bit0 offhand, bit1 miss
+    VfxBegin = 1,  // one of our fire-and-forget rows (hit sparks): handle, row, a: target (0: at location),
+                   // location, facing; b and flags are 0 (since 16; they named a beam source before)
+    VfxEnd = 2,    // handle: a VfxBegin's request or a VfxApply's application ended
+    Projectile = 3, // a: attacker, b: target, flags: bit0 offhand, bit1 miss
+    VfxApply = 4   // upstream's VisualEffect applied on the host (16): handle, row, a: target (0: the area),
+                   // b: its source (beam effector or creator, 0: none), flags: the source's BodyNode (0-4),
+                   // mode: bits 0-1 duration type (0 instant, 1 temporary, 2 permanent), bit 2 a miss,
+                   // duration: seconds, location: a miss's point
 };
+
+/** VfxApply mode bits. */
+constexpr uint8_t kVfxApplyDurationMask = 0x03;
+constexpr uint8_t kVfxApplyMiss = 0x04;
 
 /** The largest BodyNode a VfxBegin may name (game::BodyNode::HandRight). */
 constexpr uint8_t kMaxVfxBodyNode = 4;
@@ -445,6 +453,8 @@ struct NetEvent {
     Vec3 location;
     float facing {0.0f};
     uint8_t flags {0};
+    uint8_t mode {0};       // VfxApply
+    float duration {0.0f};  // VfxApply
 };
 
 /**
