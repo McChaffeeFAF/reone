@@ -1205,6 +1205,8 @@ void CoopSession::clientOpenGuestCreation() {
         _game._charGen = _game.tryLoadGUI<CharacterGeneration>();
     }
     if (_game._charGen) {
+        // A fresh creation sets up the class buttons (only startCreation does).
+        _game._charGen->startCreation();
         _game.changeScreen(Game::Screen::CharacterGeneration);
     }
 }
