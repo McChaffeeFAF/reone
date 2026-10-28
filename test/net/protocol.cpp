@@ -536,6 +536,65 @@ TEST(NetProtocol, snapshot_rejects_invalid_fields) {
     EXPECT_FALSE(decode(encode(tooManyReplies), out));
 }
 
+TEST(NetProtocol, snapshot_carries_every_door_transition_including_the_second_side) {
+    // Upstream's two-sided doors (#357) gave a door four transitions; the
+    // reader stopped at 2, so a door swinging shut (sent as 3) or open to its
+    // second side dropped every snapshot that carried it.
+    auto snapshot = sampleSnapshot();
+    Snapshot out;
+    for (uint8_t transition : {kDoorStill, kDoorOpening1, kDoorClosing, kDoorOpening2}) {
+        for (uint8_t state = 0; state <= kMaxDoorState; ++state) {
+            auto door = snapshot;
+            door.entities[0].state.doorState = state;
+            door.entities[0].state.doorTransition = transition;
+            ASSERT_TRUE(decode(encode(door), out)) << int(state) << "/" << int(transition) << ": " << lastSnapshotDecodeError();
+            EXPECT_EQ(state, out.entities[0].state.doorState);
+            EXPECT_EQ(transition, out.entities[0].state.doorTransition);
+            EXPECT_EQ("", lastSnapshotDecodeError());
+        }
+    }
+    auto bad = snapshot;
+    bad.entities[0].state.doorTransition = kMaxDoorTransition + 1;
+    EXPECT_FALSE(decode(encode(bad), out));
+}
+
+TEST(NetProtocol, a_failed_snapshot_decode_names_the_entity_and_field) {
+    auto snapshot = sampleSnapshot();
+    Snapshot out;
+    auto id = std::to_string(snapshot.entities[0].state.id);
+
+    auto badDoor = snapshot;
+    badDoor.entities[0].state.doorTransition = kMaxDoorTransition + 1;
+    ASSERT_FALSE(decode(encode(badDoor), out));
+    EXPECT_NE(std::string::npos, lastSnapshotDecodeError().find("entity " + id + " door: door state out of range"))
+        << lastSnapshotDecodeError();
+
+    auto longAnim = snapshot;
+    longAnim.entities[0].state.anim = std::string(kMaxStringBytes + 1, 'a');
+    ASSERT_FALSE(decode(encode(longAnim), out));
+    EXPECT_NE(std::string::npos, lastSnapshotDecodeError().find("entity " + id + " anim: string over the length limit"))
+        << lastSnapshotDecodeError();
+    EXPECT_NE(std::string::npos, lastSnapshotDecodeError().find("(length 129)")) << lastSnapshotDecodeError();
+
+    auto nanFade = snapshot;
+    nanFade.world.fadeOpacity = std::numeric_limits<float>::quiet_NaN();
+    ASSERT_FALSE(decode(encode(nanFade), out));
+    EXPECT_NE(std::string::npos, lastSnapshotDecodeError().find("world fade: non-finite float")) << lastSnapshotDecodeError();
+
+    auto replies = snapshot;
+    replies.world.conversation.replies.assign(kMaxReplies + 1, 1);
+    ASSERT_FALSE(decode(encode(replies), out));
+    EXPECT_NE(std::string::npos, lastSnapshotDecodeError().find("world conversation: too many replies")) << lastSnapshotDecodeError();
+
+    auto bytes = encode(snapshot);
+    bytes.push_back(0);
+    ASSERT_FALSE(decode(bytes, out));
+    EXPECT_NE(std::string::npos, lastSnapshotDecodeError().find("left over")) << lastSnapshotDecodeError();
+
+    ASSERT_TRUE(decode(encode(snapshot), out));
+    EXPECT_EQ("", lastSnapshotDecodeError()) << "a success clears the reason";
+}
+
 TEST(NetProtocol, command_round_trips_and_is_bounded) {
     Command command;
     command.seq = 17;

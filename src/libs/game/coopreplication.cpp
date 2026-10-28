@@ -91,22 +91,50 @@ bool CoopReplication::isReplicated(const Object &object) {
     }
 }
 
+uint8_t CoopReplication::wireDoorTransition(DoorTransition transition) {
+    switch (transition) {
+    case DoorTransition::Opening1:
+        return kDoorOpening1;
+    case DoorTransition::Opening2:
+        return kDoorOpening2;
+    case DoorTransition::Closing:
+        return kDoorClosing;
+    default:
+        return kDoorStill;
+    }
+}
+
+DoorTransition CoopReplication::doorTransitionFromWire(uint8_t value) {
+    switch (value) {
+    case kDoorOpening1:
+        return DoorTransition::Opening1;
+    case kDoorOpening2:
+        return DoorTransition::Opening2;
+    case kDoorClosing:
+        return DoorTransition::Closing;
+    default:
+        return DoorTransition::None;
+    }
+}
+
 EntityState CoopReplication::capture(const Object &object, const std::string &key) {
     EntityState s;
     s.id = object.id();
     s.type = static_cast<uint8_t>(object.type());
-    s.key = key;
-    s.tag = object.tag();
-    s.resref = object.blueprintResRef();
+    // Strings over the wire limit would make the client drop the whole snapshot.
+    s.key = key.substr(0, kMaxStringBytes);
+    s.tag = object.tag().substr(0, kMaxStringBytes);
+    s.resref = object.blueprintResRef().substr(0, kMaxStringBytes);
     s.position = {object.position().x, object.position().y, object.position().z};
     s.facing = dequantizeFacing(quantizeFacing(object.getFacing()));
     if (auto model = modelOf(object)) {
         if (const auto *body = replicatedChannel(*model)) {
             const auto &channel = *body;
-            s.anim = channel.anim->name();
-            s.animTime = std::max(0.0f, channel.time);
+            s.anim = channel.anim->name().substr(0, kMaxStringBytes);
+            // The reader's bounds (and no NaN): an out-of-range clip time drops the snapshot.
+            s.animTime = std::isfinite(channel.time) ? std::clamp(channel.time, 0.0f, 3600.0f) : 0.0f;
             s.animFlags = static_cast<uint16_t>(channel.properties.flags & 0xffff);
-            s.animSpeed = std::clamp(channel.properties.speed, 0.0f, 100.0f);
+            s.animSpeed = std::isfinite(channel.properties.speed) ? std::clamp(channel.properties.speed, 0.0f, 100.0f) : 1.0f;
         }
     }
     uint8_t flags = 0;
@@ -163,8 +191,11 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
         auto &door = static_cast<const Door &>(object);
         s.open = door.isOpen();
         s.locked = door.isLocked();
-        s.doorState = static_cast<uint8_t>(door.state());
-        s.doorTransition = static_cast<uint8_t>(door.transition());
+        {
+            int state = static_cast<int>(door.state());
+            s.doorState = state >= 0 && state <= kMaxDoorState ? static_cast<uint8_t>(state) : 0;
+        }
+        s.doorTransition = wireDoorTransition(door.transition());
         s.hp = clamp16(door.currentHitPoints());
         s.maxHp = clamp16(door.maxHitPoints());
         s.dead = door.isDead();
@@ -259,7 +290,7 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
     }
     if ((fields & kFieldDoor) && object.type() == ObjectType::Door) {
         auto &door = static_cast<Door &>(object);
-        auto transition = static_cast<DoorTransition>(state.doorTransition);
+        auto transition = doorTransitionFromWire(state.doorTransition);
         auto resting = static_cast<DoorState>(state.doorState);
         // Upstream's door has two opening sides; the door swings or rests itself.
         door.applyReplicatedState(resting, transition);

@@ -274,6 +274,21 @@ enum QueueKind : uint8_t {
     kQueueOther = 5  // an order with no icon of its own
 };
 
+/**
+ * A door's transition on the wire (kFieldDoor, second byte). Fixed values,
+ * not the game's DoorTransition: 0..2 keep their meaning from before
+ * upstream's two-sided doors (#357), Opening2 took the next free value.
+ */
+enum DoorTransitionWire : uint8_t {
+    kDoorStill = 0,
+    kDoorOpening1 = 1,
+    kDoorClosing = 2,
+    kDoorOpening2 = 3
+};
+
+constexpr uint8_t kMaxDoorState = 3;      // Closed, Opened1, Opened2, Destroyed
+constexpr uint8_t kMaxDoorTransition = kDoorOpening2;
+
 /** The HUD shows four queue slots. */
 constexpr size_t kMaxQueueEntries = 4;
 
@@ -1067,6 +1082,11 @@ bool decode(const std::vector<uint8_t> &bytes, SlotRequest &out);
 bool decode(const std::vector<uint8_t> &bytes, SlotAssign &out);
 bool decode(const std::vector<uint8_t> &bytes, ModuleInfo &out);
 bool decode(const std::vector<uint8_t> &bytes, Snapshot &out);
+/**
+ * Why the last decode(Snapshot) on this thread failed: the section, entity
+ * and field, and the reader's reason ("" after a success). For the log.
+ */
+const std::string &lastSnapshotDecodeError();
 bool decode(const std::vector<uint8_t> &bytes, Command &out);
 bool decode(const std::vector<uint8_t> &bytes, CommandResult &out);
 bool decode(const std::vector<uint8_t> &bytes, Bye &out);
