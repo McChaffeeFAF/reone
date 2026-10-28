@@ -9498,15 +9498,27 @@ bool Creature::navigateToUse(const Object &target, float extra, float dt, bool r
     if (targetsPath) {
         pathTarget = target;
     }
+    if (_shortUseWalksTarget != target.id()) {
+        _shortUseWalksTarget = target.id();
+        _shortUseWalks = 0;
+        _useApproachNearest = -1.0f;
+        _useApproachStalled = 0.0f;
+    }
     if (isInUseRange(target, extra)) {
         setMovementType(MovementType::None);
         clearPath();
         _useApproach.reset();
+        _shortUseWalks = 0;
+        _useApproachNearest = -1.0f;
+        _useApproachStalled = 0.0f;
         return true;
     }
     const UseRange use = useRange(target);
+    noteUseApproachProgress(use.point, dt);
     if (target.type() != ObjectType::Door && target.type() != ObjectType::Placeable) {
-        navigateTo(use.point, run, use.range + extra, dt, pathTarget);
+        if (navigateTo(use.point, run, use.range + extra, dt, pathTarget)) {
+            ++_shortUseWalks;
+        }
         return false;
     }
     if (!_useApproach || _useApproach->target != target.id()) {
@@ -9517,8 +9529,43 @@ bool Creature::navigateToUse(const Object &target, float extra, float dt, bool r
     // Arriving ends the walk; the next one sets out afresh.
     if (navigateTo(_useApproach->use.point, run, _useApproach->use.range + extra, dt, pathTarget)) {
         _useApproach.reset();
+        // Ended, yet not in range (that returned above): short of the point.
+        ++_shortUseWalks;
     }
     return false;
+}
+
+// Walks in a row that may end short of a use point before the approach gives
+// out (ours): a walk ends at a creature in the way once it has bumped it six
+// times or finds it still standing there, so a few walks rule out one that
+// just stepped aside.
+static constexpr int kMaxShortUseWalks = 4;
+// Seconds a walk to a use point may come no nearer it (by kUseApproachStep)
+// before the approach gives out (ours): a walk standing still, held up
+// against a creature it cannot get past, has no other end.
+static constexpr float kUseApproachPatience = 3.0f;
+static constexpr float kUseApproachStep = 0.1f;
+
+void Creature::noteUseApproachProgress(const glm::vec3 &point, float dt) {
+    const float distance = glm::distance(glm::vec2(_position), glm::vec2(point));
+    if (_useApproachNearest < 0.0f || distance < _useApproachNearest - kUseApproachStep) {
+        _useApproachNearest = distance;
+        _useApproachStalled = 0.0f;
+        return;
+    }
+    _useApproachStalled += std::max(0.0f, dt);
+}
+
+bool Creature::useApproachGaveOut(const Object &target) {
+    const bool sameTarget = _shortUseWalksTarget == target.id();
+    if (!_navigationFailed && !(sameTarget && (_shortUseWalks >= kMaxShortUseWalks || _useApproachStalled >= kUseApproachPatience))) {
+        return false;
+    }
+    _shortUseWalks = 0;
+    _useApproachNearest = -1.0f;
+    _useApproachStalled = 0.0f;
+    _useApproach.reset();
+    return true;
 }
 
 void Creature::advanceOnPath(const glm::vec3 &dest, const glm::vec3 &dir, bool run, float distance, float dt) {

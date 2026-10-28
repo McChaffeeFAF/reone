@@ -1532,6 +1532,15 @@ public:
      * @param targetsPath whether a planned path is recorded as heading for the target
      */
     bool navigateToUse(const Object &target, float extra, float dt, bool run = true, bool followsPoint = false, bool targetsPath = true);
+    /**
+     * The walks of navigateToUse toward \p target cannot get there (ours): no
+     * path was found, kMaxShortUseWalks walks in a row ended short of its use
+     * range, as one does against a creature standing on the use point, or
+     * the walk came no nearer the point for kUseApproachPatience seconds.
+     * An action that keeps walking would wait for good; it gives up instead.
+     * Answering true starts the count afresh for the next try.
+     */
+    bool useApproachGaveOut(const Object &target);
     void clearPath();
     /**
      * A party member that arrived on a FollowLeader keeps following: when
@@ -2644,6 +2653,13 @@ private:
     bool _walksOntoPoint {false};
     /** The walk of navigateToUse under way. */
     std::optional<UseApproach> _useApproach;
+    /** navigateToUse's walks toward _shortUseWalksTarget that ended in a row short of its use range. */
+    int _shortUseWalks {0};
+    uint32_t _shortUseWalksTarget {script::kObjectInvalid};
+    /** The nearest navigateToUse has come to its use point, and the seconds since it last came nearer. */
+    float _useApproachNearest {-1.0f};
+    float _useApproachStalled {0.0f};
+    void noteUseApproachProgress(const glm::vec3 &point, float dt);
     RuntimeObjectRef<Object> _attemptedMovementTarget;
     glm::vec3 _pathVelocity;
     /**

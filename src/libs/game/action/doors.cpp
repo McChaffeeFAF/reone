@@ -109,6 +109,11 @@ bool workAtLock(Action &action, Object &target, Object &actor, bool &working, fl
     }
     // The walk to a lock takes the use point anew once when it changes, and runs.
     if (!creature->navigateToUse(target, 0.0f, dt, true, true)) {
+        // Ours: a lock that cannot be reached (no path, or a creature standing
+        // on the use point) is given up rather than walked at for good.
+        if (creature->useApproachGaveOut(target)) {
+            action.complete();
+        }
         return false;
     }
     creature->turnToward(target);
@@ -266,6 +271,9 @@ void OpenDoorAction::execute(std::shared_ptr<Action> self, Object &actor, float 
         // locked door's fail-to-open and a door still swinging open.
         auto &creature = static_cast<Creature &>(actor);
         if (!creature.navigateToUse(*_door, 0.0f, dt, true, false, false)) {
+            if (creature.useApproachGaveOut(*_door)) {
+                complete();
+            }
             return;
         }
         creature.turnToward(*_door);
@@ -287,6 +295,10 @@ void OpenDoorAction::execute(std::shared_ptr<Action> self, Object &actor, float 
         auto &creature = static_cast<Creature &>(actor);
         if (!creature.navigateToUse(*_door, 0.0f, dt, true, false, false)) {
             _waitAfterApproach = _door->isPreciseUse() && _door->isLocked();
+            // Ours: a door that cannot be reached is given up, not walked at for good.
+            if (creature.useApproachGaveOut(*_door)) {
+                complete();
+            }
             return;
         }
         creature.turnToward(*_door);
