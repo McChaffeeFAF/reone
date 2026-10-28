@@ -699,6 +699,10 @@ void CharacterGeneration::finishQuickForAutomation(int classSlot, std::string na
         setCharacterName(std::move(name));
     }
     _type = Type::Quick;
+    // MERGE-NOTE(next/scenefix): as startQuick, which the Quick button takes:
+    // upstream grants a quick character its class's feats there (a Soldier's
+    // Power Attack), and this shortcut never passes through it.
+    _services.game.feats.addGrantedFeats(_character.attributes, RacialType::Human, kObjectTagPlayer, _game.isTSL(), true);
     finish();
 }
 
