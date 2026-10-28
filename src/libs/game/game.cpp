@@ -6935,7 +6935,20 @@ static constexpr float kPartyKilledAutoPauseInterval = 2.0f;
 static constexpr float kAutoPauseDelayWindow = 5.0f;
 static constexpr float kDeferredAutoPauseDelay = 1.0f;
 
+// Co-op (ours): while a session runs, as host or guest, upstream's autopause
+// and tutorial windows stay off, as in headless runs (Game::init). Either
+// would pause the shared world until this player lifts it, holding everyone
+// else; the co-op pause (CommandType::Pause) is the session's own. The
+// configuration is not rewritten, so single player keeps the player's
+// settings.
+static bool coopHoldsUpstreamPauses(const Game &game) {
+    return game.coop() != nullptr;
+}
+
 void Game::requestAutoPause(AutoPauseReason reason) {
+    if (coopHoldsUpstreamPauses(*this)) {
+        return;
+    }
     const auto &options = _options.game.autoPause;
     bool enabled = false;
     switch (reason) {
@@ -6966,7 +6979,7 @@ void Game::requestAutoPause(AutoPauseReason reason) {
 
 void Game::autoPause(AutoPauseReason reason) {
     // Autopause never stacks on an existing pause.
-    if (_autoPaused || _paused) {
+    if (_autoPaused || _paused || coopHoldsUpstreamPauses(*this)) {
         return;
     }
     // Within the delay window the request is deferred, even one made during
@@ -7074,7 +7087,7 @@ bool Game::isTutorialWindowValid(int id) const {
 }
 
 bool Game::requestTutorialWindow(int id, uint32_t actor, uint32_t subject, uint32_t param) {
-    if (!tutorialWindowsEnabled() || id < 0 || id > kLastTutorial) {
+    if (!tutorialWindowsEnabled() || coopHoldsUpstreamPauses(*this) || id < 0 || id > kLastTutorial) {
         return false;
     }
     if (!isTSL() && id > kK1LastTutorial) {
@@ -7094,7 +7107,7 @@ void Game::commitTutorialWindow() {
     }
     const auto request = *_tutorialPending;
     _tutorialPending.reset();
-    if (!tutorialWindowsEnabled() || _party.isTutorialShown(request.id)) {
+    if (!tutorialWindowsEnabled() || coopHoldsUpstreamPauses(*this) || _party.isTutorialShown(request.id)) {
         return;
     }
     _party.setTutorialShown(request.id);
@@ -9939,7 +9952,7 @@ std::string tutorialKeyText(std::string text) {
 }
 
 bool Game::showTutorialWindow(int window) {
-    if (!tutorialWindowsEnabled() || window < 0 || wasTutorialWindowShown(window)) {
+    if (!tutorialWindowsEnabled() || coopHoldsUpstreamPauses(*this) || window < 0 || wasTutorialWindowShown(window)) {
         return false;
     }
     std::shared_ptr<TwoDA> table(_services.resource.twoDas.get("tutorial"));

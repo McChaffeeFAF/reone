@@ -954,6 +954,37 @@ TEST_F(CoopSessionTest, a_controlled_companion_leaves_the_ai_until_its_player_dr
 // Co-op companion combat: a creature a client controls is a player's hand,
 // like the host's leader. It takes no party-AI orders, so the engine itself
 // must keep it fighting.
+// Upstream's autopause and tutorial windows pause the shared world until this
+// player lifts them; while a session runs they stay off, as in headless runs.
+static void expectUpstreamPausesFollowTheSession(Game &game, const std::shared_ptr<CoopSession> &session) {
+    AutoPauseOptions every {true, true, true, true, true, true};
+    game.setAutoPauseOptions(every);
+    game.setTutorialWindowsEnabled(true);
+
+    game.setCoopSession(session);
+    for (auto reason : {AutoPauseReason::EnemySighted, AutoPauseReason::PartyKilled, AutoPauseReason::NewTargetSelected,
+                        AutoPauseReason::EndOfCombatRound, AutoPauseReason::MineSighted, AutoPauseReason::ActionMenu}) {
+        game.requestAutoPause(reason);
+        EXPECT_FALSE(game.isPaused()) << static_cast<int>(reason);
+        EXPECT_FALSE(game.isAutoPaused()) << static_cast<int>(reason);
+    }
+    EXPECT_FALSE(game.requestTutorialWindow(0, 0, 0, 0));
+    EXPECT_FALSE(game.showTutorialWindow(0));
+    EXPECT_TRUE(game.tutorialWindowsEnabled()) << "the player's setting is kept";
+    EXPECT_TRUE(game.autoPauseOptions().enemySighted) << "the player's setting is kept";
+
+    // Single player is unchanged: the same request pauses.
+    game.setCoopSession(nullptr);
+    game.requestAutoPause(AutoPauseReason::EnemySighted);
+    EXPECT_TRUE(game.isPaused());
+    EXPECT_TRUE(game.isAutoPaused());
+    game.setPaused(false);
+}
+
+TEST_F(CoopSessionTest, a_host_session_keeps_upstream_autopause_and_tutorial_windows_off) {
+    expectUpstreamPausesFollowTheSession(*_game, _session);
+}
+
 class CoopCompanionCombatTest : public CoopSessionTest {
 protected:
     void SetUp() override {
@@ -1459,6 +1490,11 @@ protected:
     std::unique_ptr<net::ITransport> _host;
     std::unique_ptr<CoopSession> _session;
 };
+
+TEST_F(CoopClientSessionTest, a_guest_session_keeps_upstream_autopause_and_tutorial_windows_off) {
+    std::shared_ptr<CoopSession> shared(_session.get(), [](CoopSession *) {}); // _session keeps ownership
+    expectUpstreamPausesFollowTheSession(*_game, shared);
+}
 
 TEST_F(CoopClientSessionTest, a_guest_draws_a_beam_from_its_own_copy_of_the_source) {
     // eval/spec/v14_programmed_effects.md, section 6: the guest side.
