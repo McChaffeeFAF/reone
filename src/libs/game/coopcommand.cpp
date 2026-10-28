@@ -18,6 +18,7 @@
 #include "reone/game/action/switchweapons.h"
 #include "reone/game/action/useskill.h"
 #include "reone/game/action/usefeat.h"
+#include "reone/game/combat.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/game.h"
 #include "reone/game/script/runner.h"
@@ -143,6 +144,14 @@ std::optional<glm::vec3> floorUnder(Game &game, ServicesView &services, const gl
         return glm::vec3(point.x, point.y, collision.intersection.z);
     }
     return std::nullopt;
+}
+
+// A player's attack order, as upstream's Game::sendAttack gives it (without
+// its TSL party join, which is the host's leader's).
+void queuePlayerAttack(Game &game, Creature &actor, const std::shared_ptr<Object> &target) {
+    if (auto action = game.combat().scheduleAttack(actor, target)) {
+        action->setUserAction(true);
+    }
 }
 
 } // namespace
@@ -479,10 +488,13 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
     }
 
     case CommandType::Attack: {
+        // As upstream's own attack order (Game::sendAttack): an entry on the
+        // creature's round, a player's, then the round's dispatcher. A bare
+        // AttackObjectAction sat behind the round, and a scene's ActionAttack
+        // given a moment later (end_room3's end on the Endar Spire) was
+        // dispatched in front of it: the guest's pick was never fought.
         actor->clearAllActions();
-        auto action = game.newAction<AttackObjectAction>(targets.target);
-        action->setUserAction(true);
-        actor->addAction(std::move(action));
+        queuePlayerAttack(game, *actor, targets.target);
         break;
     }
 
@@ -500,9 +512,7 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         }
         if (auto creature = std::dynamic_pointer_cast<Creature>(targets.target)) {
             actor->clearAllActions();
-            auto action = game.newAction<AttackObjectAction>(creature);
-            action->setUserAction(true);
-            actor->addAction(std::move(action));
+            queuePlayerAttack(game, *actor, creature);
         }
         break;
     }

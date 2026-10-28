@@ -153,11 +153,14 @@ void Routines::insert(
         [this, index, fn, retType, constructsEffect, stamp, stampsTypeless](auto &args, auto &execution) {
             RoutineContext ctx(*_game, *_services, execution);
             // Actions this routine queues are a script's (guest-controlled companions, coopcommand.cpp).
+            // The routine is named for diagnostics (Game::scriptRoutineName).
             struct Depth {
                 Game &game;
-                explicit Depth(Game &game) : game(game) { game.enterScriptRoutine(); }
-                ~Depth() { game.leaveScriptRoutine(); }
-            } depth(*_game);
+                const std::string *previous;
+                Depth(Game &game, const std::string *name) :
+                    game(game), previous(game.enterScriptRoutine(name)) {}
+                ~Depth() { game.leaveScriptRoutine(previous); }
+            } depth(*_game, &_routines[index].name());
             Variable result;
             if (_argumentRemap) {
                 std::vector<Variable> remapped(args);

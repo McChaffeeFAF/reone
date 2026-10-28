@@ -69,6 +69,7 @@
 #include "reone/game/action/useskill.h"
 #include "reone/game/action/barkstring.h"
 #include "reone/game/action/movetolocation.h"
+#include "reone/game/companionbrain.h"
 #include "reone/game/coopcontrol_policy.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/creaturestates.h"
@@ -376,6 +377,19 @@ static Variable ExecuteScript(const std::vector<Variable> &args, const RoutineCo
     // Transform
 
     // Execute
+    // Co-op: the generic combat AI does not order a creature a guest plays
+    // (coopcontrol::mayRunRoundScript), however it is reached: another
+    // script's ExecuteScript("k_ai_master", it) queued attacks on the guest's
+    // companion right after its player pressed Cancel Combat. On the host's
+    // own leader the scripts skip party member 0 themselves. Auto-combat's
+    // round, which the player asked for, still runs.
+    if (auto *creature = dyn_cast<Creature>(oTarget.get());
+        creature && ctx.game.autoCombatScriptCaller() != creature->id() &&
+        companion::isGenericCombatScript(sScript) &&
+        !coopcontrol::mayRunRoundScript(coopcontrol::observe(ctx.game, *creature)) &&
+        !coopcontrol::observe(ctx.game, *creature).hostLeader) {
+        return Variable::ofNull();
+    }
     std::vector<script::Argument> scriptArgs;
     scriptArgs.emplace_back(script::ArgKind::Caller, Variable::ofObject(oTarget->id()));
     scriptArgs.emplace_back(script::ArgKind::ScriptVar, Variable::ofInt(nScriptVar));

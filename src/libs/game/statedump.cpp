@@ -254,6 +254,9 @@ static json::object actionJson(Action &action) {
     if (action.locked()) {
         result["locked"] = true;
     }
+    if (action.isScriptAction()) {
+        result["script"] = true;
+    }
 
     std::shared_ptr<Object> target;
     const Location *location = nullptr;
