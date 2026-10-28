@@ -48,6 +48,8 @@ constexpr float kMinTravelJump = 2.0f;
 constexpr uint64_t kReputationCheckTicks = 10;
 /** A conversation starting this soon after a module load waits for guests still loading it, at most this long. */
 constexpr float kConversationHoldSeconds = 10.0f;
+/** A held conversation waits while a join prompt is up (the host answering), at most this long in all. */
+constexpr float kConversationHoldForPromptSeconds = 60.0f;
 
 /** A leader this far from where it stood when a player's character went away was moved by the scene: the party goes with it. */
 constexpr float kPartyMovedDistance = 4.0f;
@@ -212,13 +214,22 @@ bool CoopSession::hostGuestsLoading() const {
 
 bool CoopSession::holdConversation(const std::shared_ptr<Object> &owner, const std::string &resRef,
                                    const GlobalFade::DialogTicket &admission) {
-    if (!isHost() || _releasingConversation || !hasHostModule() || !hostGuestsLoading()) {
+    if (!isHost() || _releasingConversation || !hasHostModule()) {
         return false;
     }
     auto now = std::chrono::steady_clock::now();
     std::chrono::duration<float> sinceLoad = now - _moduleChangedAt;
     if (sinceLoad.count() > kConversationHoldSeconds) {
         return false; // not a module's opening conversation: a slow guest catches up as it can
+    }
+    if (!hostGuestsLoading()) {
+        // An opening conversation with every player in already: nothing to
+        // wait for (statusJson "openingsAllLoaded"; a fast guest's load beats
+        // a slow host frame).
+        if (!_heldConversation.active) {
+            ++_openingsAllLoaded;
+        }
+        return false;
     }
     if (auto placeable = std::dynamic_pointer_cast<Placeable>(owner);
         placeable && !placeable->getOnUsed().empty() && coopScriptBench(_game, placeable->getOnUsed()) != CoopBench::None) {
@@ -243,8 +254,15 @@ void CoopSession::hostUpdateHeldConversation() {
         return;
     }
     std::chrono::duration<float> waited = std::chrono::steady_clock::now() - _heldConversation.since;
-    bool timedOut = waited.count() >= kConversationHoldSeconds;
-    if (hostGuestsLoading() && !timedOut) {
+    // Not while a join prompt is up: the conversation would take it down
+    // unanswered, and a joiner it waits for loads only once accepted.
+    bool answering = _joinQueue.keepsConversationHeld(waited.count(), kConversationHoldForPromptSeconds);
+    bool timedOut = waited.count() >= kConversationHoldSeconds && !answering;
+    if ((hostGuestsLoading() || answering) && !timedOut) {
+        if (answering && !_heldConversation.waitedForPrompt) {
+            _heldConversation.waitedForPrompt = true;
+            info("Co-op: conversation " + _heldConversation.resRef + " waits for the host's answer to the join prompt");
+        }
         return;
     }
     auto held = std::move(_heldConversation);

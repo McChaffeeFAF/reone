@@ -5529,6 +5529,10 @@ TEST_F(CoopSessionTest, a_conversation_right_after_a_load_waits_for_a_guest_stil
     EXPECT_CALL(_engine.resourceModule().gffs(), get("scenes_later", ResType::Dlg)).Times(1);
     _game->startDialog(npc, "scenes_later");
     EXPECT_FALSE(_session->conversationHeld());
+    // Counted as an opening that found everyone in (the probe tells a held
+    // opening from one with nothing to wait for).
+    EXPECT_EQ(1u, _session->statusJson().at("standIns").as_object().at("openingsAllLoaded").to_number<uint64_t>());
+    EXPECT_EQ(1u, _session->statusJson().at("standIns").as_object().at("conversationsHeld").to_number<uint64_t>());
 }
 
 // Row 10: a late-loading guest gets each clip at the host's time now.

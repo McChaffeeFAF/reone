@@ -259,3 +259,31 @@ TEST(CoopJoinQueue, a_conversation_said_to_be_coming_that_never_comes_does_not_h
     EXPECT_FALSE(queue.mayPrompt(true, true, 10.0, 1.0, 10.0)) << "then it settles as play with nothing coming";
     EXPECT_TRUE(queue.mayPrompt(true, true, 11.0, 1.0, 10.0));
 }
+
+// coop_join_race (next_coop_5): after a load the opening conversation was held
+// for the players loading, a joiner still waiting for the host among them; the
+// next prompt waited out the 10 s cap, went up 1.6 s before the hold timed
+// out, and the conversation took it down unanswered.
+TEST(CoopJoinQueue, a_conversation_held_for_loading_players_does_not_hold_the_prompt_back) {
+    CoopJoinQueue queue;
+    EXPECT_FALSE(queue.mayPrompt(true, false, 0.0, 1.0, 10.0));
+    EXPECT_TRUE(queue.mayPrompt(true, false, 1.0, 1.0, 10.0));
+    EXPECT_TRUE(queue.mayPrompt(true, true, 1.5, 1.0, 10.0, true)) << "held for the players: the host may answer now";
+    EXPECT_TRUE(queue.mayPrompt(true, true, 5.0, 1.0, 10.0, true));
+    // Released, it runs: no prompt over it, and a second of play after it.
+    EXPECT_FALSE(queue.mayPrompt(true, true, 6.0, 1.0, 10.0, false));
+    EXPECT_FALSE(queue.mayPrompt(true, false, 20.0, 1.0, 10.0));
+    EXPECT_TRUE(queue.mayPrompt(true, false, 21.0, 1.0, 10.0));
+}
+
+TEST(CoopJoinQueue, a_held_conversation_waits_while_a_prompt_is_up_but_not_for_good) {
+    CoopJoinQueue queue;
+    EXPECT_FALSE(queue.keepsConversationHeld(12.0, 60.0)) << "no prompt up";
+    queue.request(3, 0.0);
+    queue.request(4, 0.0);
+    queue.shown(3, 7);
+    EXPECT_TRUE(queue.keepsConversationHeld(12.0, 60.0)) << "past the loading hold, the host is answering";
+    EXPECT_FALSE(queue.keepsConversationHeld(60.0, 60.0)) << "a host who never answers";
+    queue.remove(3);
+    EXPECT_FALSE(queue.keepsConversationHeld(12.0, 60.0)) << "answered: the next prompt waits for the conversation";
+}
