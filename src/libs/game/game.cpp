@@ -2174,7 +2174,12 @@ void Game::endSourceSession(const std::string &destination) {
     // MERGE-NOTE: minigames are our MiniGameSession (co-op replicated); it
     // ends here in place of upstream's swoop/turret lifecycle teardown.
     endMiniGame();
-    if (_screen == Screen::Conversation && _conversation) {
+    // The loading screen is already up here (withLoadingScreen changes the
+    // screen first), so a conversation the transition cuts off is found by its
+    // own state too: left running, its participants would keep their
+    // in-conversation flag in the next module (for co-op, a leader held "in
+    // conversation" keeps every guest out of the world).
+    if (_conversation && (_screen == Screen::Conversation || _conversation->isRunning())) {
         _conversation->cleanupForModuleTransition();
     }
 
