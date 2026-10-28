@@ -645,6 +645,25 @@ void Game::initCoopConsole() {
         session.clientUseItem(item, targetId);
         _console.printLine("coop use_item host_item=" + std::to_string(session.clientHostItemId(item->id())));
     });
+    _console.registerCommand("coopmine", "co-op client: set a mine from the shared inventory at a point, as the mines slot does: coopmine <template|tag> <x> <y> [z]", [=](const ConsoleArgs &args) {
+        auto x = args.get<float>(2);
+        auto y = args.get<float>(3);
+        if (args.size() < 4 || args.size() > 5 || !x || !y) {
+            throw std::runtime_error("Usage: coopmine <item> <x> <y> [z]");
+        }
+        auto &session = clientSession();
+        auto item = sharedItem(std::string(*args[1]));
+        if (!item) {
+            throw std::runtime_error("no shared inventory item " + std::string(*args[1]));
+        }
+        auto leader = _party.getLeader();
+        float z = args.size() == 5 && args.get<float>(4) ? *args.get<float>(4) : (leader ? leader->position().z : 0.0f);
+        net::Command command;
+        command.type = net::CommandType::SetMine;
+        command.param = static_cast<int32_t>(session.clientHostItemId(item->id()));
+        command.point = {*x, *y, z};
+        submit(command, "set_mine");
+    });
     _console.registerCommand("coopequip", "co-op client: equip a shared inventory item on the companion as the equipment screen does: coopequip <template|tag|none> <slot>", [=](const ConsoleArgs &args) {
         auto slot = args.get<int>(2);
         if (args.size() != 3 || !slot) {

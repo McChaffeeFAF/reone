@@ -27,6 +27,7 @@
 #include "reone/game/cooploot.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/usefeat.h"
+#include "reone/game/action/useskill.h"
 #include "reone/game/action/usetalentonobject.h"
 #include "reone/game/combatqueue.h"
 #include "reone/game/talent.h"
@@ -370,6 +371,33 @@ TEST_F(CoopNetTest, a_guest_selects_a_form_an_implant_mode_and_a_behaviour_throu
     _area->setPlayerRestrictMode(false);
     EXPECT_EQ(34, static_cast<int>(net::CommandType::SelectMode));
     EXPECT_STREQ("select_mode", net::commandTypeName(net::CommandType::SelectMode));
+}
+
+// A guest's mine goes at its chosen spot (checked within reach by
+// validateCoopCommand), not where the setter stands: upstream's mine set,
+// told the spot, walks up to it and lays the mine there.
+TEST_F(CoopNetTest, a_guests_mine_is_set_at_its_chosen_point) {
+    traskJoins();
+    auto kit = _game->newItem();
+    kit->setTag("g_i_trapkit001");
+    _trask->addItem(kit);
+    net::Command command;
+    command.type = net::CommandType::SetMine;
+    command.actor = _trask->id();
+    command.param = static_cast<int32_t>(kit->id());
+    glm::vec3 from = _trask->position();
+    command.point = {from.x + 1.0f, from.y, from.z + 0.4f};
+    CoopCommandTargets targets;
+    targets.actor = _trask;
+    executeCoopCommand(*_game, command, targets);
+    ASSERT_EQ(1u, _trask->actions().size());
+    auto *action = dynamic_cast<UseSkillAction *>(_trask->actions().front().get());
+    ASSERT_NE(nullptr, action);
+    EXPECT_EQ(SkillType::Demolitions, action->skill());
+    ASSERT_TRUE(action->minePoint());
+    EXPECT_FLOAT_EQ(from.x + 1.0f, action->minePoint()->x);
+    EXPECT_FLOAT_EQ(from.y, action->minePoint()->y);
+    EXPECT_FLOAT_EQ(0.0f, action->minePoint()->z) << "on the floor under the spot";
 }
 
 TEST_F(CoopNetTest, skills_go_on_objects_and_only_the_object_skills) {

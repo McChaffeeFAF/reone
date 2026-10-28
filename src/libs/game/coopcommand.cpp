@@ -523,10 +523,15 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
     case CommandType::SetMine: {
         auto item = game.getObjectById<Item>(static_cast<uint32_t>(command.param));
         if (item) {
-            // MERGE-NOTE: upstream sets a kit where the setter stands
-            // (UseSkillAction Demolitions with the kit); the guest's point
-            // is only validated, not used.
+            // Upstream's mine set (UseSkillAction Demolitions with the kit),
+            // at the guest's chosen spot (checked within reach): the setter
+            // walks up to it and the mine goes there, as OLD's SetTrapAction.
+            glm::vec3 point(command.point.x, command.point.y, command.point.z);
+            if (auto floor = floorUnder(game, game.services(), point, actor->position().z)) {
+                point = *floor;
+            }
             auto action = game.newAction<UseSkillAction>(SkillType::Demolitions, actor, 0, item);
+            action->setMinePoint(point);
             action->setUserAction(true);
             actor->addAction(std::move(action));
         }

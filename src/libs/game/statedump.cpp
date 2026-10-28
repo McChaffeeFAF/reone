@@ -57,6 +57,7 @@
 #include "reone/game/object/door.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
 #include "reone/system/logutil.h"
@@ -474,6 +475,15 @@ static json::object objectJson(const Object &object,
         }
         if (!placeable.conversation().empty()) {
             result["dialog"] = placeable.conversation();
+        }
+        break;
+    }
+    case ObjectType::Trigger: {
+        // A mine (a trap trigger), laid or placed: where it is and whose.
+        auto &trigger = static_cast<const Trigger &>(object);
+        if (trigger.isTrap()) {
+            result["trap"] = true;
+            result["playerMine"] = trigger.isSetByPlayerParty();
         }
         break;
     }
