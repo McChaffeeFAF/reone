@@ -954,6 +954,37 @@ TEST_F(CoopSessionTest, a_controlled_companion_leaves_the_ai_until_its_player_dr
 // Co-op companion combat: a creature a client controls is a player's hand,
 // like the host's leader. It takes no party-AI orders, so the engine itself
 // must keep it fighting.
+// Upstream's autopause and tutorial windows pause the shared world until this
+// player lifts them; while a session runs they stay off, as in headless runs.
+static void expectUpstreamPausesFollowTheSession(Game &game, const std::shared_ptr<CoopSession> &session) {
+    AutoPauseOptions every {true, true, true, true, true, true};
+    game.setAutoPauseOptions(every);
+    game.setTutorialWindowsEnabled(true);
+
+    game.setCoopSession(session);
+    for (auto reason : {AutoPauseReason::EnemySighted, AutoPauseReason::PartyKilled, AutoPauseReason::NewTargetSelected,
+                        AutoPauseReason::EndOfCombatRound, AutoPauseReason::MineSighted, AutoPauseReason::ActionMenu}) {
+        game.requestAutoPause(reason);
+        EXPECT_FALSE(game.isPaused()) << static_cast<int>(reason);
+        EXPECT_FALSE(game.isAutoPaused()) << static_cast<int>(reason);
+    }
+    EXPECT_FALSE(game.requestTutorialWindow(0, 0, 0, 0));
+    EXPECT_FALSE(game.showTutorialWindow(0));
+    EXPECT_TRUE(game.tutorialWindowsEnabled()) << "the player's setting is kept";
+    EXPECT_TRUE(game.autoPauseOptions().enemySighted) << "the player's setting is kept";
+
+    // Single player is unchanged: the same request pauses.
+    game.setCoopSession(nullptr);
+    game.requestAutoPause(AutoPauseReason::EnemySighted);
+    EXPECT_TRUE(game.isPaused());
+    EXPECT_TRUE(game.isAutoPaused());
+    game.setPaused(false);
+}
+
+TEST_F(CoopSessionTest, a_host_session_keeps_upstream_autopause_and_tutorial_windows_off) {
+    expectUpstreamPausesFollowTheSession(*_game, _session);
+}
+
 class CoopCompanionCombatTest : public CoopSessionTest {
 protected:
     void SetUp() override {
@@ -1459,6 +1490,11 @@ protected:
     std::unique_ptr<net::ITransport> _host;
     std::unique_ptr<CoopSession> _session;
 };
+
+TEST_F(CoopClientSessionTest, a_guest_session_keeps_upstream_autopause_and_tutorial_windows_off) {
+    std::shared_ptr<CoopSession> shared(_session.get(), [](CoopSession *) {}); // _session keeps ownership
+    expectUpstreamPausesFollowTheSession(*_game, shared);
+}
 
 TEST_F(CoopClientSessionTest, a_guest_draws_a_beam_from_its_own_copy_of_the_source) {
     // eval/spec/v14_programmed_effects.md, section 6: the guest side.
@@ -3171,6 +3207,26 @@ TEST_F(CoopHostileTest, a_mismatched_protocol_or_build_ends_the_join_and_later_t
     EXPECT_EQ(0u, _session->players().size());
 }
 
+TEST_F(CoopHostileTest, a_protocol_15_peer_is_refused_as_a_version_mismatch_before_any_module_traffic) {
+    // Protocol 16 changed ModuleInfo (content-toggle trailer) and the door
+    // transition byte (kDoorOpening2); an alpha-0.5.2 peer must hear "version
+    // mismatch" at the Hello, never a ModuleInfo it would call malformed.
+    ASSERT_EQ(16, net::kProtocolVersion);
+    traskJoins();
+    auto old = hello("Guest");
+    old.protocol = 15;
+    _fake->connect(1);
+    say(1, old);
+    exchange();
+    auto rejects = _fake->received<net::Reject>(1, net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::ProtocolMismatch, rejects[0].reason);
+    EXPECT_EQ("host protocol 16, client 15", rejects[0].detail);
+    EXPECT_TRUE(_fake->received<net::ModuleInfo>(1, net::MessageType::ModuleInfo).empty());
+    EXPECT_TRUE(_fake->received<net::Welcome>(1, net::MessageType::Welcome).empty());
+    EXPECT_TRUE(_fake->wasClosedByHost(1));
+}
+
 TEST_F(CoopHostileTest, every_command_type_from_a_player_with_no_companion_changes_nothing) {
     traskJoins();
     join(1, "Guest");
@@ -3922,6 +3978,16 @@ TEST_F(CoopClientHostileTest, snapshots_for_a_module_visit_the_client_is_not_in_
     EXPECT_EQ(0, root.at("snapshotsApplied").to_number<int64_t>());
     EXPECT_EQ(0, root.at("acksSent").to_number<int64_t>()) << "a snapshot the client cannot use is not acknowledged";
     EXPECT_EQ(0, root.at("appliedTick").to_number<int64_t>());
+}
+
+TEST_F(CoopClientHostileTest, a_host_of_another_protocol_shows_a_version_mismatch) {
+    net::Reject reject;
+    reject.reason = net::RejectReason::ProtocolMismatch;
+    reject.detail = "host protocol 15, client 16";
+    hostSends(net::encode(reject));
+
+    EXPECT_EQ(CoopSession::JoinProgress::Failed, _session->joinProgress());
+    EXPECT_EQ("Version mismatch: you and the host need the same build of the game.", _session->failureMessage());
 }
 
 TEST_F(CoopClientHostileTest, messages_a_host_never_sends_are_counted_and_change_nothing) {

@@ -57,7 +57,9 @@
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetoobject.h"
 #include "reone/game/action/useskill.h"
+#include "reone/game/combat.h"
 #include "reone/game/location.h"
+#include "reone/system/smallvector.h"
 #include "reone/game/object/area.h"
 #include "reone/system/randomutil.h"
 #include "reone/game/gui/container.h"
@@ -417,9 +419,26 @@ void Game::consoleClick(const ConsoleArgs &args) {
         return;
     }
 
+    // Upstream's attacks are entries on the attacker's combat round
+    // (Combat::scheduleAttack, up to four), handed on by one dispatcher
+    // action: a click that adds an entry need not add an action.
+    auto pendingEntries = [this, &leader]() {
+        SmallVector<Combat::PendingEntry, 8> pending;
+        _combat.pendingScheduled(*leader, pending);
+        return pending.size();
+    };
+    const size_t pendingBefore = pendingEntries();
+    auto entryOutcome = [&](const std::string &none) {
+        const size_t pendingAfter = pendingEntries();
+        if (pendingAfter > pendingBefore) {
+            return str(boost::format("round entry scheduled (%u pending)") % pendingAfter);
+        }
+        return none + str(boost::format(" (%u pending)") % pendingAfter);
+    };
+
     if (attack) {
         // The target menu's attack entry (bash, for a door or placeable), as
-        // SelectionOverlay queues it when the player picks it.
+        // SelectionOverlay sends it when the player picks it.
         auto actions = mod->getContextActions(object);
         bool offered = std::any_of(actions.begin(), actions.end(), [](const ContextAction &action) {
             return action.type == ActionType::AttackObject;
@@ -428,10 +447,13 @@ void Game::consoleClick(const ConsoleArgs &args) {
             report(prefix + " -> attack not offered");
             return;
         }
-        auto action = newAction<AttackObjectAction>(object);
-        action->setUserAction(true);
-        leader->addAction(std::move(action));
-        report(prefix + " -> AttackObjectAction");
+        const bool bash = object->type() != ObjectType::Creature;
+        if (!(bash ? prepareMenuBash(*leader, object) : prepareMenuAttack(*leader, object))) {
+            report(prefix + " -> attack refused");
+            return;
+        }
+        sendAttack(*leader, object);
+        report(prefix + " -> " + entryOutcome("no round entry added"));
         return;
     }
 
@@ -448,7 +470,11 @@ void Game::consoleClick(const ConsoleArgs &args) {
         outcome = "ModuleTransition " + _nextModule;
     } else {
         auto queued = leader->actions().empty() ? nullptr : leader->actions().back();
-        outcome = (queued && queued != lastQueued) ? describeActionType(queued->type()) : "no action queued";
+        if (queued && queued != lastQueued && queued->type() != ActionType::CombatDispatch) {
+            outcome = describeActionType(queued->type());
+        } else {
+            outcome = entryOutcome("no action queued");
+        }
     }
     report(prefix + " -> " + outcome);
 }
@@ -492,16 +518,22 @@ void Game::consoleTargetMenu(const ConsoleArgs &args) {
             action->setUserAction(true);
             leader->addAction(std::move(action));
             line += " -> UseSkillAction";
-        } else if (a.type == ActionType::AttackObject) {
-            auto action = newAction<AttackObjectAction>(object);
-            action->setUserAction(true);
-            leader->addAction(std::move(action));
-            line += " -> AttackObjectAction";
-        } else if (a.type == ActionType::UseFeat) {
-            auto action = newAction<UseFeatAction>(a.feat, object);
-            action->setUserAction(true);
-            leader->addAction(std::move(action));
-            line += " -> UseFeatAction";
+        } else if (a.type == ActionType::AttackObject || a.type == ActionType::UseFeat) {
+            // As SelectionOverlay sends them: entries on the leader's round.
+            SmallVector<Combat::PendingEntry, 8> before;
+            _combat.pendingScheduled(*leader, before);
+            const bool bash = a.type == ActionType::AttackObject && object->type() != ObjectType::Creature;
+            if (a.type == ActionType::AttackObject &&
+                !(bash ? prepareMenuBash(*leader, object) : prepareMenuAttack(*leader, object))) {
+                line += " -> attack refused";
+            } else {
+                sendAttack(*leader, object, a.type == ActionType::UseFeat ? a.feat : FeatType::Invalid);
+                SmallVector<Combat::PendingEntry, 8> after;
+                _combat.pendingScheduled(*leader, after);
+                line += str(boost::format(" -> %s, round entry %s (%u pending)") %
+                            (a.type == ActionType::UseFeat ? "UseFeatAction" : "AttackObjectAction") %
+                            (after.size() > before.size() ? "scheduled" : "not added") % after.size());
+            }
         } else {
             throw std::runtime_error("targetmenu picks a skill, an attack or an attack feat only");
         }

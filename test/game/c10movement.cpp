@@ -1015,6 +1015,31 @@ TEST(C10DoorBetween, picking_the_lock_of_an_unreachable_container_gives_up) {
     EXPECT_TRUE(box->isLocked());
 }
 
+// A lock with creatures standing between the picker and its use point: each
+// walk there ends at them, short of the point, and the next one sets out the
+// same way. The Security try gives up instead of walking at it for good
+// (Trask at end_door10_cut2 with the player on the use point, perf audit).
+TEST(C10DoorBetween, picking_the_lock_of_a_door_creatures_stand_in_front_of_gives_up) {
+    MovementHarness harness;
+    wallOfCreatures(harness);
+    harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
+    // Standing: a party member at zero vitality is down, and refused the try outright.
+    harness.pc->setPC(false);
+    harness.pc->setMaxHitPoints(10);
+    harness.pc->setCurrentHitPoints(10);
+    ASSERT_FALSE(harness.pc->isTemporarilyDead());
+    auto door = harness.game->newDoor();
+    door->setPosition(glm::vec3(10.0f, 0.0f, 0.0f));
+    door->setLocked(true);
+    harness.area->add(door);
+
+    harness.pc->addAction(harness.game->newAction<UseSkillAction>(SkillType::Security, door));
+    int ticks = ticksUntilIdle(harness);
+    EXPECT_TRUE(harness.pc->actions().empty()) << "still queued after " << ticks << " ticks";
+    EXPECT_TRUE(door->isLocked());
+    EXPECT_FALSE(door->isOpen());
+}
+
 // The same for a ranged attacker in range with a wall in the way and no path
 // to close in: the close-in walk is one walk, so its failures add up. Before,
 // the walk into range ended "reached" every frame and reset them, and the PC

@@ -103,6 +103,9 @@ protected:
             .WillByDefault(Invoke([](const scene::WalkmeshSceneNode &, const glm::vec3 &, scene::RoomFaceProbe) {
                 return std::optional<scene::RoomFace>(scene::RoomFace {0, 0.0f, glm::vec3(0.0f, 0.0f, 1.0f)});
             }));
+        // The ground is walkable: a door's action points stand on it, else its use
+        // point is upstream's fallback, the world origin (Door::nearestActionPoint).
+        ON_CALL(dynamic_cast<MockSurfaces &>(_engine.services().game.surfaces), isWalkable(_)).WillByDefault(Return(true));
         ON_CALL(_engine.resourceModule().twoDas(), get("appearance")).WillByDefault(Return(appearanceTable()));
         ON_CALL(_engine.resourceModule().twoDas(), get("genericdoors")).WillByDefault(Return(genericDoorsTable()));
 
@@ -268,12 +271,6 @@ protected:
 
 // --- Transition doors --------------------------------------------------------
 
-// MERGE-NOTE(testaudit): POSSIBLE REGRESSION (party transitions), still off. With the room walkmesh mocks the walk-
-// over line tests pass again, but after a click on a transition door the leader placed at the door and updated for
-// three frames neither moves the party (scheduled() stays empty) nor runs the fail-to-open script; the click itself
-// still queues OpenDoorAction with usesTransition (transition_door_click_from_afar_walks_before_it_moves_the_party passes). Upstream OpenDoorAction may need a path
-// or more frames here; check with run_checks area transitions before deciding.
-#if 0
 TEST_F(TransitionsTest, unlocked_transition_door_click_moves_the_party) {
     auto door = addTransitionDoor(/*locked=*/false);
 
@@ -281,7 +278,6 @@ TEST_F(TransitionsTest, unlocked_transition_door_click_moves_the_party) {
 
     EXPECT_EQ(scheduled(), lowerCity());
 }
-#endif
 
 TEST_F(TransitionsTest, locked_transition_door_click_does_not_move_the_party) {
     auto door = addTransitionDoor(/*locked=*/true);
@@ -295,12 +291,6 @@ TEST_F(TransitionsTest, locked_transition_door_click_does_not_move_the_party) {
 
 // k_ptar_alertsith, the elevator's OnFailToOpen, opens the door for a party in
 // Sith uniform without unlocking it. The leader's try goes on through.
-// MERGE-NOTE(testaudit): POSSIBLE REGRESSION (party transitions), still off. With the room walkmesh mocks the walk-
-// over line tests pass again, but after a click on a transition door the leader placed at the door and updated for
-// three frames neither moves the party (scheduled() stays empty) nor runs the fail-to-open script; the click itself
-// still queues OpenDoorAction with usesTransition (transition_door_click_from_afar_walks_before_it_moves_the_party passes). Upstream OpenDoorAction may need a path
-// or more frames here; check with run_checks area transitions before deciding.
-#if 0
 TEST_F(TransitionsTest, locked_transition_door_opened_by_its_fail_script_moves_the_party) {
     auto door = addTransitionDoor(/*locked=*/true);
 
@@ -312,16 +302,9 @@ TEST_F(TransitionsTest, locked_transition_door_opened_by_its_fail_script_moves_t
     EXPECT_TRUE(door->isLocked());
     EXPECT_EQ(scheduled(), lowerCity());
 }
-#endif
 
 // A later click on the open, still locked door uses it: retail checks the lock
 // only on a shut door.
-// MERGE-NOTE(testaudit): POSSIBLE REGRESSION (party transitions), still off. With the room walkmesh mocks the walk-
-// over line tests pass again, but after a click on a transition door the leader placed at the door and updated for
-// three frames neither moves the party (scheduled() stays empty) nor runs the fail-to-open script; the click itself
-// still queues OpenDoorAction with usesTransition (transition_door_click_from_afar_walks_before_it_moves_the_party passes). Upstream OpenDoorAction may need a path
-// or more frames here; check with run_checks area transitions before deciding.
-#if 0
 TEST_F(TransitionsTest, open_locked_transition_door_click_moves_the_party) {
     auto door = addTransitionDoor(/*locked=*/true);
     door->open();
@@ -332,7 +315,6 @@ TEST_F(TransitionsTest, open_locked_transition_door_click_moves_the_party) {
 
     EXPECT_EQ(scheduled(), lowerCity());
 }
-#endif
 
 TEST_F(TransitionsTest, locked_transition_door_opened_long_after_the_click_does_not_move_the_party) {
     auto door = addTransitionDoor(/*locked=*/true);
@@ -377,27 +359,23 @@ TEST_F(TransitionsTest, transition_door_click_from_afar_walks_before_it_moves_th
 }
 
 // Nor does a locked exit's fail-to-open run until the leader stands at it.
-// MERGE-NOTE(testaudit): POSSIBLE REGRESSION (party transitions), still off. With the room walkmesh mocks the walk-
-// over line tests pass again, but after a click on a transition door the leader placed at the door and updated for
-// three frames neither moves the party (scheduled() stays empty) nor runs the fail-to-open script; the click itself
-// still queues OpenDoorAction with usesTransition (transition_door_click_from_afar_walks_before_it_moves_the_party passes). Upstream OpenDoorAction may need a path
-// or more frames here; check with run_checks area transitions before deciding.
-#if 0
 TEST_F(TransitionsTest, locked_transition_door_fail_script_waits_for_the_leader) {
     auto door = addTransitionDoor(/*locked=*/true, "k_fail_open");
     _scriptRequests.clear();
 
     click(door);
+    // Upstream signals a failed open as a module event (signalFailToOpen).
+    _game->module()->dispatchDueSavedEvents();
     EXPECT_EQ(requests("k_fail_open"), 0);
 
     _leader->setPosition(door->position() - glm::vec3(0.0f, 1.0f, 0.0f));
     for (int i = 0; i < 3; ++i) {
         _leader->update(1.0f / 30.0f);
     }
+    _game->module()->dispatchDueSavedEvents();
     EXPECT_EQ(requests("k_fail_open"), 1);
     EXPECT_EQ(scheduled(), none());
 }
-#endif
 
 // Test harness escape hatch: instantdoors takes the exit where the leader stands.
 TEST_F(TransitionsTest, instant_door_transitions_skip_the_walk) {
@@ -420,12 +398,6 @@ TEST_F(TransitionsTest, leader_walking_into_a_transition_line_moves_the_party_wi
     EXPECT_EQ(scheduled(), matale());
 }
 
-// MERGE-NOTE(testaudit): REGRESSION, still off. A party member at 0 hit points is temporarily dead on upstream's
-// rules, never dead, and Area::refuseTransitionWhilePartyIsDown (area.cpp) asks only isDead(): a party with a downed
-// member walks over a transition line and leaves the area, and k_trg_transfail never runs. Fix: also ask
-// isTemporarilyDead() of the members (and of the activator when it is a creature). The door case
-// (a_party_member_down_refuses_a_transition_door) passes.
-#if 0
 TEST_F(TransitionsTest, a_party_member_down_refuses_the_transition_line) {
     auto trigger = addTransitionTrigger();
     auto companion = newCreature();
@@ -435,7 +407,7 @@ TEST_F(TransitionsTest, a_party_member_down_refuses_the_transition_line) {
     _game->party().addMember(0, companion);
     companion->setCurrentHitPoints(0); // down
     // Upstream never marks a party member dead: one at 0 is temporarily dead.
-    ASSERT_TRUE(companion->isDead() || companion->isTemporarilyDead());
+    ASSERT_TRUE(companion->isTemporarilyDead());
 
     ASSERT_TRUE(walkNorth(_leader));
 
@@ -444,7 +416,6 @@ TEST_F(TransitionsTest, a_party_member_down_refuses_the_transition_line) {
     // The leader stays inside: standing there does not retry.
     EXPECT_TRUE(trigger->isTenant(_leader));
 }
-#endif
 
 TEST_F(TransitionsTest, a_follower_crossing_the_line_does_not_move_the_party) {
     addTransitionTrigger();
