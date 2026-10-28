@@ -420,12 +420,6 @@ TEST_F(TransitionsTest, leader_walking_into_a_transition_line_moves_the_party_wi
     EXPECT_EQ(scheduled(), matale());
 }
 
-// MERGE-NOTE(testaudit): REGRESSION, still off. A party member at 0 hit points is temporarily dead on upstream's
-// rules, never dead, and Area::refuseTransitionWhilePartyIsDown (area.cpp) asks only isDead(): a party with a downed
-// member walks over a transition line and leaves the area, and k_trg_transfail never runs. Fix: also ask
-// isTemporarilyDead() of the members (and of the activator when it is a creature). The door case
-// (a_party_member_down_refuses_a_transition_door) passes.
-#if 0
 TEST_F(TransitionsTest, a_party_member_down_refuses_the_transition_line) {
     auto trigger = addTransitionTrigger();
     auto companion = newCreature();
@@ -435,7 +429,7 @@ TEST_F(TransitionsTest, a_party_member_down_refuses_the_transition_line) {
     _game->party().addMember(0, companion);
     companion->setCurrentHitPoints(0); // down
     // Upstream never marks a party member dead: one at 0 is temporarily dead.
-    ASSERT_TRUE(companion->isDead() || companion->isTemporarilyDead());
+    ASSERT_TRUE(companion->isTemporarilyDead());
 
     ASSERT_TRUE(walkNorth(_leader));
 
@@ -444,7 +438,6 @@ TEST_F(TransitionsTest, a_party_member_down_refuses_the_transition_line) {
     // The leader stays inside: standing there does not retry.
     EXPECT_TRUE(trigger->isTenant(_leader));
 }
-#endif
 
 TEST_F(TransitionsTest, a_follower_crossing_the_line_does_not_move_the_party) {
     addTransitionTrigger();

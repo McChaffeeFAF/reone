@@ -3637,9 +3637,18 @@ void Area::checkTriggersIntersection(const std::shared_ptr<Object> &triggerrer, 
 }
 
 bool Area::refuseTransitionWhilePartyIsDown(const Object &activator) {
+    // Upstream never marks a party member dead: at 0 vitality one is
+    // temporarily dead (Creature::isTemporarilyDead), so ask both.
+    auto isDown = [](const Object &object) {
+        if (object.isDead()) {
+            return true;
+        }
+        auto creature = dynamic_cast<const Creature *>(&object);
+        return creature && creature->isTemporarilyDead();
+    };
     const auto &members = _game.party().members();
-    bool anyDown = activator.isDead() || std::any_of(members.begin(), members.end(), [](const auto &member) {
-        return member.creature && member.creature->isDead();
+    bool anyDown = isDown(activator) || std::any_of(members.begin(), members.end(), [&isDown](const auto &member) {
+        return member.creature && isDown(*member.creature);
     });
     if (!anyDown) {
         return false;
