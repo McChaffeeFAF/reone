@@ -1287,9 +1287,13 @@ void CoopSession::hostPromptJoin() {
         // of leaving the player waiting with no way for the host to answer.
         info("Co-op: the join prompt for client " + std::to_string(lost) + " was taken down unanswered; asking again");
     }
-    // One prompt at a time, in the game, when no other prompt is up.
+    // One prompt at a time, in the game, when no other prompt is up, and not
+    // in the moment a conversation is starting: the game settled in play first.
+    bool inGame = _game.currentScreen() == Game::Screen::InGame && !_game.movie();
+    bool conversationComing = _game.isConversationActive() || _game.isDialogUnderWay();
+    bool settled = _joinQueue.mayPrompt(inGame, conversationComing, now, kJoinPromptSettleSeconds, kJoinPromptMaxDeferSeconds);
     uint32_t id = _joinQueue.next();
-    if (!id || !showsPrompts() || _game.currentScreen() != Game::Screen::InGame) {
+    if (!id || !showsPrompts() || !settled) {
         return;
     }
     if (!_game._confirmPopup) {

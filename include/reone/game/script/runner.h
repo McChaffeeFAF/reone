@@ -17,6 +17,10 @@
 
 #pragma once
 
+#include <memory>
+#include <string>
+#include <vector>
+
 #include "reone/script/types.h"
 #include "reone/script/variable.h"
 
@@ -26,6 +30,7 @@ namespace script {
 
 class IRoutines;
 class ScriptProgram;
+struct ExecutionContext;
 
 }
 
@@ -79,6 +84,9 @@ public:
      */
     void setK2Routines(script::IRoutines *routines) { _k2Routines = routines; }
 
+    /** The script running now (the innermost, by resref), for diagnostics; empty outside a script. */
+    const std::string &currentScript() const;
+
     /// The routine table a program runs against.
     script::IRoutines *routinesFor(const script::ScriptProgram &program);
 
@@ -87,6 +95,9 @@ private:
     resource::IScripts &_scripts;
     script::IRoutines *_k2Routines {nullptr};
     bool _suppressed {false};
+    std::vector<std::string> _running;
+
+    int runProgram(const std::shared_ptr<script::ScriptProgram> &program, std::unique_ptr<script::ExecutionContext> ctx);
 };
 
 } // namespace game

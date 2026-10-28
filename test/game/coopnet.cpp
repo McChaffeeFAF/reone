@@ -32,9 +32,11 @@
 #include "reone/game/talent.h"
 #include "reone/game/action/jumptolocation.h"
 #include "reone/game/action/movetolocation.h"
+#include "reone/game/action/movetoobject.h"
 #include "reone/game/action/wait.h"
 #include "reone/game/location.h"
 #include "reone/game/combat.h"
+#include "reone/system/smallvector.h"
 #include "reone/game/effect.h"
 #include "reone/game/effect/invisibility.h"
 #include "reone/game/coopreplication.h"
@@ -382,6 +384,27 @@ TEST_F(CoopNetTest, disarm_trap_requires_control_detection_and_reach) {
     EXPECT_EQ(net::CommandReject::NotControlled, check(net::CommandType::DisarmTrap, trap->id(), _trask->id(), _player->id()));
 }
 
+namespace {
+
+// The target of each attack entry waiting on a creature's round, in order.
+std::vector<std::shared_ptr<Object>> pendingAttackTargets(Game &game, const Creature &creature) {
+    SmallVector<Combat::PendingEntry, 4> pending;
+    game.combat().pendingScheduled(creature, pending);
+    std::vector<std::shared_ptr<Object>> targets;
+    for (const auto &entry : pending) {
+        if (entry.command) {
+            if (auto *attack = dyn_cast<AttackObjectAction>(&entry.command->get())) {
+                targets.push_back(attack->target());
+                continue;
+            }
+        }
+        targets.push_back(nullptr);
+    }
+    return targets;
+}
+
+} // namespace
+
 TEST_F(CoopNetTest, validated_commands_queue_the_actions_a_click_queues) {
     traskJoins();
     net::Command attack;
@@ -391,9 +414,19 @@ TEST_F(CoopNetTest, validated_commands_queue_the_actions_a_click_queues) {
     CoopCommandTargets targets;
     ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, attack, _trask->id(), targets));
     executeCoopCommand(*_game, attack, targets);
+    // As upstream's own attack order: an entry on Trask's round (a player's
+    // attack) and the round's dispatcher.
     ASSERT_EQ(1u, _trask->actions().size());
-    EXPECT_EQ(ActionType::AttackObject, _trask->actions().front()->type());
-    EXPECT_TRUE(_trask->actions().front()->isUserAction());
+    EXPECT_EQ(ActionType::CombatDispatch, _trask->actions().front()->type());
+    EXPECT_EQ(_sith->id(), _trask->getAttemptedAttackTarget());
+    auto pending = pendingAttackTargets(*_game, *_trask);
+    ASSERT_EQ(1u, pending.size());
+    EXPECT_EQ(_sith, pending.front());
+    SmallVector<Combat::PendingEntry, 4> entries;
+    _game->combat().pendingScheduled(*_trask, entries);
+    ASSERT_TRUE(entries.front().command);
+    EXPECT_TRUE(entries.front().command->get().isUserAction()) << "the player's order";
+    _trask->clearAllActions();
 
     net::Command move;
     move.type = net::CommandType::MoveTo;
@@ -413,6 +446,7 @@ TEST_F(CoopNetTest, validated_commands_queue_the_actions_a_click_queues) {
 }
 
 namespace {
+
 
 /** The test plays the client end of a loopback link with raw messages. */
 struct RawClient {
@@ -640,7 +674,8 @@ TEST_F(CoopSessionTest, a_slot_waits_for_a_companion_then_commands_reach_the_hos
     EXPECT_FALSE(results[1].accepted);
     EXPECT_EQ(net::CommandReject::NotControlled, results[1].reason);
     ASSERT_EQ(1u, _trask->actions().size());
-    EXPECT_EQ(ActionType::AttackObject, _trask->actions().front()->type());
+    EXPECT_EQ(ActionType::CombatDispatch, _trask->actions().front()->type()) << "the attack is an entry on his round";
+    EXPECT_EQ(_sith->id(), _trask->getAttemptedAttackTarget());
     EXPECT_TRUE(_player->actions().empty());
 }
 
@@ -5921,6 +5956,50 @@ TEST_F(CoopNetTest, a_script_driving_the_guest_s_companion_holds_its_input_until
     // NoClicksFor holds every player's clicks, the host's and a guest's.
     _game->blockClicksFor(0.5f);
     EXPECT_EQ(net::CommandReject::Busy, check(net::CommandType::MoveTo));
+}
+
+TEST_F(CoopNetTest, a_script_s_run_at_an_enemy_is_the_fight_s_and_the_player_may_take_over) {
+    traskJoins();
+    ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+        .WillByDefault(Invoke([](const Creature &source, const Creature &target) {
+            return (source.faction() == Faction::Hostile1) != (target.faction() == Faction::Hostile1);
+        }));
+    // end_room3's end on the Endar Spire: the party is sent running at the
+    // Sith (ActionMoveToObject, run), then ActionAttack. The guest's click on
+    // a Sith answered "busy" for the whole run (coop_n2 live_attack).
+    queueAsScript(*_game, *_trask, _game->newAction<MoveToObjectAction>(_sith, true, 1.0f));
+    EXPECT_FALSE(_trask->hasScriptSequence());
+    EXPECT_EQ(net::CommandReject::None, check(net::CommandType::Attack, _sith->id()));
+    EXPECT_EQ(net::CommandReject::None, check(net::CommandType::MoveTo));
+    _trask->clearAllActions();
+
+    // A run to a friend (a scene walking him up to someone) still holds.
+    queueAsScript(*_game, *_trask, _game->newAction<MoveToObjectAction>(_player, true, 1.0f));
+    EXPECT_TRUE(_trask->hasScriptSequence());
+    EXPECT_EQ(net::CommandReject::Busy, check(net::CommandType::Attack, _sith->id()));
+    _trask->clearAllActions();
+}
+
+TEST_F(CoopNetTest, a_guest_s_attack_comes_before_a_scene_s_attack_order_given_after_it) {
+    traskJoins();
+    auto other = addCreature("end_sith", glm::vec3(8.0f, 2.0f, 0.0f), Faction::Hostile1);
+    net::Command attack;
+    attack.type = net::CommandType::Attack;
+    attack.actor = _trask->id();
+    attack.target = _sith->id();
+    CoopCommandTargets targets;
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, attack, _trask->id(), targets));
+    executeCoopCommand(*_game, attack, targets);
+    // end_room3's end: a DelayCommand'd ActionAttack on another Sith lands a
+    // moment after the guest's pick. It goes behind on his round; a bare
+    // attack action was overtaken by it.
+    _game->enterScriptRoutine();
+    _game->combat().scheduleAttack(*_trask, other);
+    _game->leaveScriptRoutine();
+    auto pending = pendingAttackTargets(*_game, *_trask);
+    ASSERT_EQ(2u, pending.size());
+    EXPECT_EQ(_sith, pending[0]) << "the guest's pick is fought first";
+    EXPECT_EQ(other, pending[1]);
 }
 
 TEST_F(CoopNetTest, a_script_action_left_running_for_long_no_longer_holds_the_player) {

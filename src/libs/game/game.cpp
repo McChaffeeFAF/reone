@@ -1162,7 +1162,10 @@ bool Game::handle(const input::Event &rawEvent) {
         // The drawn pointer keeps following the mouse while the popup takes
         // the input.
         if (rawEvent.type == input::EventType::MouseMotion) {
-            _pointer->setPosition({rawEvent.motion.x, rawEvent.motion.y});
+            // The game's cursor position too (focus state, the next click's
+            // pick): setting only the drawn pointer left it where it was when
+            // the pop-up came up (a player joining: the host's Accept / Decline).
+            handleMouseMotion(rawEvent.motion);
         } else if ((rawEvent.type == input::EventType::MouseButtonDown || rawEvent.type == input::EventType::MouseButtonUp) &&
                    rawEvent.button.button == input::MouseButton::Left) {
             _pointer->setPressed(rawEvent.type == input::EventType::MouseButtonDown);

@@ -55,8 +55,32 @@ int ScriptRunner::run(const std::string &resRef, const std::vector<Argument> &ar
     ctx->routines = routines;
     ctx->args = args;
 
+    return runProgram(program, std::move(ctx));
+}
+
+int ScriptRunner::runProgram(const std::shared_ptr<ScriptProgram> &program, std::unique_ptr<ExecutionContext> ctx) {
+    // The running scripts, innermost last, for diagnostics (currentScript).
+    _running.push_back(program ? program->name() : std::string());
+    struct Pop {
+        std::vector<std::string> &running;
+        ~Pop() { running.pop_back(); }
+    } pop {_running};
     return VirtualMachine(program, std::move(ctx)).run();
 }
+
+const std::string &ScriptRunner::currentScript() const {
+    // The whole chain, outermost first ("k_hen_combend01 > k_ai_master").
+    thread_local std::string chain;
+    chain.clear();
+    for (const auto &name : _running) {
+        if (!chain.empty()) {
+            chain += " > ";
+        }
+        chain += name;
+    }
+    return chain;
+}
+
 
 int ScriptRunner::run(const std::string &resRef, uint32_t callerId) {
     std::vector<Argument> args;
@@ -86,7 +110,7 @@ int ScriptRunner::run(
     ctx->routines = routines;
     ctx->args = args;
     ctx->savedState = std::make_shared<ExecutionState>(*continuation._state);
-    return VirtualMachine(continuation._state->program, std::move(ctx)).run();
+    return runProgram(continuation._state->program, std::move(ctx));
 }
 
 int ScriptRunner::run(

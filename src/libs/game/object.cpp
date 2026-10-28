@@ -26,17 +26,21 @@
 #include <boost/algorithm/string.hpp>
 
 #include "reone/game/action/castspell.h"
+#include "reone/game/action/movetoobject.h"
 #include "reone/game/action/startconversation.h"
 #include "reone/game/action/usefeat.h"
 #include "reone/game/di/services.h"
 #include "reone/game/effect/damage.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
+#include "reone/game/reputes.h"
 #include "reone/game/room.h"
+#include "reone/game/script/runner.h"
 #include "reone/game/script/savedsituation.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/scripts.h"
@@ -1243,6 +1247,13 @@ void Object::markScriptAction(Action &action) const {
     // is the AI's, not a story's.
     if (_game.inScriptRoutine() && !action.isUserAction() && _game.autoCombatScriptCaller() != _id) {
         action.setScriptAction(true);
+        // Co-op: a script's action holds a player's input (coopScriptHoldsCreature);
+        // name the script and routine, so a hold can be traced to its source.
+        if (auto *coop = _game.coop(); coop && coop->isHost() && coop->isPlayerControlled(_id)) {
+            const std::string script = _game.hasScriptRunner() ? _game.scriptRunner().currentScript() : std::string();
+            info("Co-op: script " + (script.empty() ? std::string("(a command continuation)") : script) + " (" + _game.scriptRoutineName() + ") queued " +
+                 std::string(actionTypeName(action.type())) + " on player-controlled " + _tag);
+        }
     }
 }
 
@@ -1277,9 +1288,25 @@ bool Object::isScriptSequenceType(ActionType type) {
     }
 }
 
+// A script's run at a living enemy (a scene's end ordering the party at the
+// Sith: ActionMoveToObject, then ActionAttack) is the fight's approach, not a
+// scene: as a fight it may be taken over by its player at once, and in single
+// player a click replaces a queued move. Upstream's ActionAttack no longer
+// moves by itself, so these scripts queue the run as a move of its own.
+static bool isApproachToEnemy(const Object &object, const Action &action, ServicesView &services) {
+    if (action.type() != ActionType::MoveToObject) {
+        return false;
+    }
+    const auto *self = dyn_cast<Creature>(&object);
+    const auto target = static_cast<const MoveToObjectAction &>(action).target();
+    const auto *enemy = target ? dyn_cast<Creature>(target.get()) : nullptr;
+    return self && enemy && !enemy->isDead() && services.game.reputes.getIsEnemy(*self, *enemy);
+}
+
 bool Object::hasScriptSequence() const {
     for (const auto &action : _actions) {
-        if (action->isScriptAction() && !action->isCompleted() && !action->isCancelled() && isScriptSequenceType(action->type())) {
+        if (action->isScriptAction() && !action->isCompleted() && !action->isCancelled() && isScriptSequenceType(action->type()) &&
+            !isApproachToEnemy(*this, *action, _services)) {
             return true;
         }
     }

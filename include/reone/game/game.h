@@ -521,6 +521,7 @@ public:
     FloatingText &floatingText() { return _floatingText; }
     VisualEffectPresenter &visualEffectPresenter() { return _visualEffectPresenter; }
     ScriptRunner &scriptRunner() { return *_scriptRunner; }
+    bool hasScriptRunner() const { return _scriptRunner != nullptr; }
     /** The next place in the order in which creatures join their factions. */
     uint32_t nextFactionJoinOrder() { return ++_factionJoinOrder; }
     ScriptEventQueue &scriptEvents() { return _scriptEvents; }
@@ -1418,6 +1419,22 @@ public:
     bool inScriptRoutine() const { return _scriptRoutineDepth > 0; }
     void enterScriptRoutine() { ++_scriptRoutineDepth; }
     void leaveScriptRoutine() { --_scriptRoutineDepth; }
+    /** The same, naming the routine (for diagnostics); returns the name to restore on leaving. */
+    const std::string *enterScriptRoutine(const std::string *name) {
+        ++_scriptRoutineDepth;
+        auto previous = _scriptRoutineName;
+        _scriptRoutineName = name;
+        return previous;
+    }
+    void leaveScriptRoutine(const std::string *previous) {
+        --_scriptRoutineDepth;
+        _scriptRoutineName = previous;
+    }
+    /** The routine running now, or empty. */
+    const std::string &scriptRoutineName() const {
+        static const std::string none;
+        return _scriptRoutineName ? *_scriptRoutineName : none;
+    }
     void setAutoCombatScriptCaller(uint32_t id) { _autoCombatScriptCaller = id; }
 
     // End the semantic lifetime of this exact object and every runtime object
@@ -2270,6 +2287,7 @@ public:
 private:
     uint32_t _autoCombatScriptCaller {script::kObjectInvalid};
     int _scriptRoutineDepth {0};
+    const std::string *_scriptRoutineName {nullptr};
     GlobalFade::ArrivalTicket _fadeArrival;
     std::weak_ptr<Module> _fadeArrivalModule;
     std::set<std::string> _moduleNames;
