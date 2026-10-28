@@ -342,6 +342,10 @@ int Engine::run() {
     // system boot, so it was routinely days.
     _ticks = clock.micros();
 
+    // Wall pacing for free-running headless engines (see the end of the loop).
+    using PaceClock = std::chrono::steady_clock;
+    auto paceDeadline = PaceClock::now();
+
     bool quit = false;
     while (!quit) {
         frameperf::beginFrame(_frame + 1);
@@ -471,6 +475,29 @@ int Engine::run() {
             _services->audio.mixer.render();
         });
         frameperf::endFrame();
+        if (_options.graphics.headless && _options.graphics.vsync && !_game->isTickGateClosed()) {
+            // Headless swaps never wait for the display (window.cpp), which lets a
+            // tick-gated engine run its granted ticks as fast as it can. A free-running
+            // one (a co-op guest, an ungated host) has no gate to hold it, so it keeps
+            // the pace vsync gave it: one frame of headlessFrameTime per frame of wall
+            // time, and its game time stays wall time. --vsync 0 runs it unpaced.
+            auto frame = std::chrono::duration_cast<PaceClock::duration>(
+                std::chrono::duration<double>(_options.headlessFrameTime));
+            paceDeadline += frame;
+            auto now = PaceClock::now();
+            if (paceDeadline < now - frame) {
+                paceDeadline = now; // a long frame (a load): do not race to catch up
+            } else if (paceDeadline > now) {
+                if (paceDeadline - now > std::chrono::milliseconds {2}) {
+                    std::this_thread::sleep_until(paceDeadline - std::chrono::milliseconds {2});
+                }
+                while (PaceClock::now() < paceDeadline) {
+                    std::this_thread::yield();
+                }
+            }
+        } else {
+            paceDeadline = PaceClock::now();
+        }
     }
 
     imguiShutdown();
