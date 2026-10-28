@@ -734,6 +734,9 @@ void Game::initCoopConsole() {
         if (!_charGen) {
             throw std::runtime_error("Character generation GUI is unavailable");
         }
+        // The class buttons are set up when a creation starts, not when the
+        // screen loads: a guest's creation starts here as a new game's does.
+        _charGen->startCreation();
         _charGen->finishQuickForAutomation(slot, name);
         _console.printLine("coop guest " + session.guestPath().string());
     });
