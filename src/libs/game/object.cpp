@@ -1257,6 +1257,9 @@ bool Object::isScriptSequenceType(ActionType type) {
     case ActionType::UseFeat:
     case ActionType::UseTalentOnObject:
     case ActionType::UseTalentAtLocation:
+    // Upstream's round dispatcher, queued beside any attack (Combat
+    // ensureDispatcher): the fight's, not a story's.
+    case ActionType::CombatDispatch:
     case ActionType::Heal:
     case ActionType::Taunt:
     case ActionType::Follow:
