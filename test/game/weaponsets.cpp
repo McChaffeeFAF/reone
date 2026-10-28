@@ -24,13 +24,17 @@
 #include "../fixtures/engine.h"
 #include "reone/game/action/switchweapons.h"
 #include "reone/game/action/wait.h"
+#include "reone/game/combat.h"
 #include "reone/game/game.h"
 #include "reone/game/modulesnapshot.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
+#include "reone/game/party.h"
+#include "reone/game/savedruntime.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
+#include "reone/system/smallvector.h"
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
@@ -176,6 +180,13 @@ TEST_F(WeaponSets, script_switch_does_not_clear_queue) {
 
 TEST_F(WeaponSets, player_request_out_of_combat_clears_queue_and_swaps) {
     auto creature = armedCreature();
+    // Upstream's request reads the module's area (its player restrict mode).
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
+    area->add(creature);
+    // The player's request is the leader's: out of combat upstream clears the leader's queue first.
+    ASSERT_TRUE(game.party().addMember(kNpcPlayer, creature));
+    game.party().setPlayer(creature);
     creature->addAction(game.newAction<WaitAction>(5.0f));
     requestWeaponSwitch(game, *creature);
     ASSERT_EQ(1u, creature->actions().size());
@@ -196,12 +207,20 @@ TEST_F(WeaponSets, player_request_in_combat_waits_behind_current_action_then_res
     creature->beginCombatAttack(*enemy, FeatType::Invalid);
     creature->addAction(game.newAction<WaitAction>(5.0f));
     requestWeaponSwitch(game, *creature);
+    // Upstream's request: the swap waits on the round dispatcher behind the Wait.
     ASSERT_EQ(2u, creature->actions().size());
     EXPECT_EQ(ActionType::Wait, creature->actions().front()->type());
-    EXPECT_EQ(ActionType::SwitchWeapons, creature->actions().back()->type());
+    EXPECT_EQ(SavedActionType::CombatDispatch, creature->actions().nodes.back()->type());
+    SmallVector<Combat::PendingEntry, 4> pending;
+    game.combat().pendingScheduled(*creature, pending);
+    ASSERT_EQ(1u, pending.size());
+    EXPECT_EQ(SavedScheduledAction::kSwitchWeaponsType, pending.front().type);
     EXPECT_EQ("pistol_a", tagAt(*creature, InventorySlots::rightWeapon));
 
-    auto swap = creature->actions().back();
+    // The entry's swap, as the dispatcher runs it (Combat: addSwitchWeaponsAction(true)).
+    ASSERT_TRUE(creature->addSwitchWeaponsAction(true));
+    auto swap = creature->actions().front();
+    ASSERT_EQ(ActionType::SwitchWeapons, swap->type());
     swap->execute(swap, *creature, 0.0f);
     EXPECT_EQ("saber", tagAt(*creature, InventorySlots::rightWeapon));
     // Upstream's swap clears the queue (the Wait goes too) and resumes the fight

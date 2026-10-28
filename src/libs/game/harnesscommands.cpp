@@ -1674,6 +1674,13 @@ void Game::consoleGuiClick(const ConsoleArgs &args) {
     info(line);
 }
 
+// The border fill a control shows (" fill=<texture>"), or nothing without one: the
+// HUD queue and portrait marks are told apart by their art.
+static std::string guiDumpFill(const gui::Control &control) {
+    const auto *border = control.borderOrNull();
+    return border && border->fill ? " fill=" + border->fill->name() : std::string();
+}
+
 void Game::consoleGuiDump(const ConsoleArgs &args) {
     // One line per named control of the current page: screen extent,
     // visibility and text, for layout checks.
@@ -1706,7 +1713,7 @@ void Game::consoleGuiDump(const ConsoleArgs &args) {
                 glm::ivec2 tabOffset = tabPage->inputPage()->guiControlOffset();
                 _console.printLine(str(boost::format("%s at=%d,%d size=%dx%d visible=%d text=\"%s\"") % tag %
                                        (tabOffset.x + e.left) % (tabOffset.y + e.top) % e.width % e.height %
-                                       (control->isVisible() ? 1 : 0) % control->text().text));
+                                       (control->isVisible() ? 1 : 0) % control->text().text) + guiDumpFill(*control));
                 continue;
             }
         }
@@ -1717,7 +1724,7 @@ void Game::consoleGuiDump(const ConsoleArgs &args) {
         const auto &e = control->extent();
         _console.printLine(str(boost::format("%s at=%d,%d size=%dx%d visible=%d text=\"%s\"") % tag %
                                (offset.x + e.left) % (offset.y + e.top) % e.width % e.height %
-                               (control->isVisible() ? 1 : 0) % control->text().text));
+                               (control->isVisible() ? 1 : 0) % control->text().text) + guiDumpFill(*control));
     }
 }
 

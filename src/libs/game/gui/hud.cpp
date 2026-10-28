@@ -1581,6 +1581,11 @@ void HUD::refreshActionQueueItems() const {
     auto namedIcon = [this](const std::string &resRef) {
         return _services.resource.textures.get(resRef, graphics::TextureUsage::GUI);
     };
+    // K1 has no switch icon: with k1_hud_parity the K1 layout shows its swap
+    // button's K1 art for a queued swap (k1hud_parity.md).
+    const std::string switchIcon = !isTSL() && _game.contentToggles().k1HudParity
+                                       ? std::string(K1HUDControls::kQueuedSwapIcon)
+                                       : kSwitchWeaponsIcon;
 
     if (replicated) {
         // The host's queue for this character (protocol 15), drawn with the
@@ -1595,7 +1600,7 @@ void HUD::refreshActionQueueItems() const {
                 show(namedIcon(g_attackIcon));
                 break;
             case net::kQueueSwap:
-                show(namedIcon(isTSL() ? kSwitchWeaponsIcon : std::string(K1HUDControls::kQueuedSwapIcon)));
+                show(namedIcon(switchIcon));
                 break;
             case net::kQueueFeat: {
                 std::shared_ptr<Feat> feat(_services.game.feats.get(static_cast<FeatType>(entry.param)));
@@ -1648,7 +1653,7 @@ void HUD::refreshActionQueueItems() const {
         case SavedScheduledAction::kCombatStanceType:
             return dispatcher ? namedIcon(kDefensiveStanceIcon) : nullptr;
         case SavedScheduledAction::kSwitchWeaponsType:
-            return dispatcher ? namedIcon(kSwitchWeaponsIcon) : nullptr;
+            return dispatcher ? namedIcon(switchIcon) : nullptr;
         default:
             return nullptr;
         }

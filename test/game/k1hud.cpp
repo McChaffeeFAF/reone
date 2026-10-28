@@ -379,11 +379,14 @@ TEST_F(K1HUD, indicator_shows_the_in_hand_set_and_the_stowed_set) {
     // (The swap itself is upstream's SwitchWeapons action, run by the round dispatcher.)
 }
 
-// MERGE-NOTE(testaudit): FINDING (HUD), still off. A switch scheduled on upstream round dispatcher
-// (Combat::scheduleSwitchWeapons) draws nothing in LBL_QUEUE0 on either layout (K1 art or K2 i_swtchwpn): the HUD
-// queue does not show scheduled switches (buildfix MERGE-NOTE 6). Needs a live check.
-#if 0
+// A switch scheduled on upstream's round dispatcher (Combat::scheduleSwitchWeapons) shows in LBL_QUEUE0: K2's
+// i_swtchwpn on the K2 layout, the swap button's K1 art on the K1 layout (K1 has no switch icon).
 TEST_F(K1HUD, queued_weapon_switch_shows_k1_art_in_the_k1_queue) {
+    // Every texture asked for exists, under its own name.
+    ON_CALL(engine.resourceModule().textures(), get(_, _))
+        .WillByDefault([](const std::string &name, graphics::TextureUsage) {
+            return std::make_shared<graphics::Texture>(name, graphics::TextureType::TwoDim, graphics::Texture::Properties {});
+        });
     for (bool k2 : {false, true}) {
         SCOPED_TRACE(k2 ? "k2" : "k1");
         Session session(engine, k2);
@@ -399,13 +402,17 @@ TEST_F(K1HUD, queued_weapon_switch_shows_k1_art_in_the_k1_queue) {
         K1HUDTestAccess::refreshQueue(hud);
         auto queue = K1HUDTestAccess::gui(hud)->findControl("LBL_QUEUE0");
         ASSERT_TRUE(queue);
-        EXPECT_EQ(k2 ? "i_swtchwpn" : K1HUDControls::kQueuedSwapIcon, queue->borderFillResRef());
+        EXPECT_TRUE(queue->isVisible());
+        const auto *border = queue->borderOrNull();
+        ASSERT_TRUE(border && border->fill);
+        const std::string shown = border->fill->name();
+        EXPECT_EQ(k2 ? std::string("i_swtchwpn") : std::string(K1HUDControls::kQueuedSwapIcon), shown);
         if (!k2) {
-            EXPECT_TRUE(isK1Art(queue->borderFillResRef()));
+            EXPECT_TRUE(isK1Art(shown));
         }
     }
+    ON_CALL(engine.resourceModule().textures(), get(_, _)).WillByDefault(Return(nullptr));
 }
-#endif
 
 // Pass 2
 
