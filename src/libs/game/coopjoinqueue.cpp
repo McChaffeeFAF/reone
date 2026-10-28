@@ -87,7 +87,11 @@ uint32_t CoopJoinQueue::checkPrompt(bool popupVisible, uint64_t popupSerial) {
     return client;
 }
 
-bool CoopJoinQueue::mayPrompt(bool inGame, bool conversationComing, double now, double settle, double maxDefer) {
+bool CoopJoinQueue::mayPrompt(bool inGame, bool conversationComing, double now, double settle, double maxDefer,
+                              bool heldForPlayers) {
+    if (heldForPlayers) {
+        conversationComing = false; // it waits for the players, the prompt's joiner among them
+    }
     if (!inGame) {
         _quietSince = -1.0;
         _comingSince = -1.0;

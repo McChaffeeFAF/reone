@@ -1291,7 +1291,12 @@ void CoopSession::hostPromptJoin() {
     // in the moment a conversation is starting: the game settled in play first.
     bool inGame = _game.currentScreen() == Game::Screen::InGame && !_game.movie();
     bool conversationComing = _game.isConversationActive() || _game.isDialogUnderWay();
-    bool settled = _joinQueue.mayPrompt(inGame, conversationComing, now, kJoinPromptSettleSeconds, kJoinPromptMaxDeferSeconds);
+    // A conversation held for loading players is not about to start: it waits
+    // for them, a joiner waiting for this answer among them, and it waits
+    // while the prompt is up (hostUpdateHeldConversation).
+    bool heldForPlayers = conversationHeld() && !_game.isConversationActive();
+    bool settled = _joinQueue.mayPrompt(inGame, conversationComing, now, kJoinPromptSettleSeconds, kJoinPromptMaxDeferSeconds,
+                                        heldForPlayers);
     uint32_t id = _joinQueue.next();
     if (!id || !showsPrompts() || !settled) {
         return;
@@ -3635,6 +3640,7 @@ json::object CoopSession::statusJson() const {
             standIns["returned"] = _guestsReturned;
             standIns["heldConversation"] = _heldConversation.active ? boost::json::value(_heldConversation.resRef) : boost::json::value(nullptr);
             standIns["conversationsHeld"] = _conversationsHeld;
+            standIns["openingsAllLoaded"] = _openingsAllLoaded;
             standIns["sharedScene"] = hostSharedScene();
             standIns["rule"] = module ? coopStandInRuleName(coopStandInRule(module->name())) : "play";
             standIns["soloMode"] = _game.party().isSoloMode();

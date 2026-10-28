@@ -70,8 +70,24 @@ public:
      * host could not answer. A conversation said to be coming that has not
      * come for `maxDefer` seconds no longer holds the prompt back. Called on
      * every host update.
+     *
+     * `heldForPlayers`: the conversation under way is one the session holds
+     * at a module load until the players loading it are in. It does not hold
+     * the prompt back: a joiner waiting for the host's answer is one of the
+     * players it waits for (it loads once accepted), and the held conversation
+     * waits while a prompt is up (keepsConversationHeld). Deferring the prompt
+     * to its own 10 s cap left the host answering only as the hold timed out
+     * and its conversation took the prompt down.
      */
-    bool mayPrompt(bool inGame, bool conversationComing, double now, double settle, double maxDefer);
+    bool mayPrompt(bool inGame, bool conversationComing, double now, double settle, double maxDefer,
+                   bool heldForPlayers = false);
+
+    /**
+     * Does a conversation held for loading players (held `waited` seconds so
+     * far) keep waiting because a join prompt is up? It would take the prompt
+     * down unanswered. At most `maxHold` seconds, for a host who never answers.
+     */
+    bool keepsConversationHeld(double waited, double maxHold) const { return _prompted != 0 && waited < maxHold; }
 
     /** The request whose prompt is up, 0 for none, and that pop-up's serial. */
     uint32_t prompted() const { return _prompted; }

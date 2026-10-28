@@ -771,10 +771,13 @@ private:
         std::string resRef;
         GlobalFade::DialogTicket admission;
         std::chrono::steady_clock::time_point since;
+        bool waitedForPrompt {false};
     };
     HeldConversation _heldConversation;
     bool _releasingConversation {false};
     uint64_t _conversationsHeld {0};
+    /** Opening conversations (soon after a load) that found every player loaded: nothing held. */
+    uint64_t _openingsAllLoaded {0};
     std::chrono::steady_clock::time_point _moduleChangedAt;
     bool hostGuestsLoading() const;
     void hostUpdateHeldConversation();
