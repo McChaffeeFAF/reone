@@ -888,7 +888,13 @@ void Module::onPlaceableClick(const std::shared_ptr<Placeable> &placeable) {
         if (!placeable->isLocked()) {
             partyLeader->addAction(_game.newAction<OpenContainerAction>(placeable));
         }
-    } else if (!placeable->conversation().empty()) {
+    } else if (placeable->clickAction() == Placeable::ClickAction::Converse) {
+        // MERGE-NOTE(next/scenefix): only a placeable without OnUsed starts its
+        // own conversation. One with OnUsed is used (the branch below queues
+        // OnUsed with the clicker as the user) and its script picks the
+        // conversation. K1's Taris workbench has both: started directly, its
+        // tutorial talk skips OnUsed, the last entry's script finds no user
+        // and the upgrade screen never opens.
         partyLeader->clearOrdersUnlessBusy();
         _game.setDialogUnderWay(true);
         partyLeader->addAction(_game.newAction<StartConversationAction>(placeable, ""));
