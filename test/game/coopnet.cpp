@@ -26,6 +26,9 @@
 #include "reone/game/coopidmap.h"
 #include "reone/game/cooploot.h"
 #include "reone/game/action/attackobject.h"
+#include "reone/game/action/castspellatobject.h"
+#include "reone/game/d20/spell.h"
+#include "reone/game/savedruntime.h"
 #include "reone/game/action/usefeat.h"
 #include "reone/game/action/useskill.h"
 #include "reone/game/action/usetalentonobject.h"
@@ -398,6 +401,33 @@ TEST_F(CoopNetTest, a_guests_mine_is_set_at_its_chosen_point) {
     EXPECT_FLOAT_EQ(from.x + 1.0f, action->minePoint()->x);
     EXPECT_FLOAT_EQ(from.y, action->minePoint()->y);
     EXPECT_FLOAT_EQ(0.0f, action->minePoint()->z) << "on the floor under the spot";
+}
+
+// A companion brain's kit on an ally (companionbrainrunner): the retail
+// item script heals OBJECT_SELF, so the cast's impact runs as the ally.
+TEST_F(CoopNetTest, a_cast_given_an_impact_caller_runs_its_impact_as_that_object) {
+    traskJoins();
+    auto spell = std::make_shared<Spell>();
+    spell->impactScript = "k_test_impact";
+    spell->range = 50.0f;
+    auto cast = _game->newAction<CastSpellAtObjectAction>(spell, _trask, std::nullopt, /*cheat=*/true,
+                                                         ProjectilePathType::Default, /*instantSpell=*/true);
+    cast->setImpactCaller(_trask->id());
+    auto impactCasters = [this]() {
+        std::vector<uint32_t> casters;
+        for (const auto &event : _game->module()->saveEventSnapshot()) {
+            if (const auto *impact = std::get_if<SavedSpellImpact>(&event.payload)) {
+                casters.push_back(impact->caster.id);
+            }
+        }
+        return casters;
+    };
+    for (int i = 0; i < 60 && impactCasters().empty() && !cast->isCompleted(); ++i) {
+        cast->execute(cast, *_player, 1.0f / 30.0f);
+    }
+    auto casters = impactCasters();
+    ASSERT_EQ(1u, casters.size()) << "the cast released its impact";
+    EXPECT_EQ(_trask->id(), casters[0]) << "the impact runs as the ally, not as the user";
 }
 
 TEST_F(CoopNetTest, skills_go_on_objects_and_only_the_object_skills) {

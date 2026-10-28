@@ -19,6 +19,7 @@
 // actions its decision queues. Behaviour notes: eval/spec/c13_companions.md.
 
 #include "reone/game/companionbrain.h"
+#include "reone/game/castspell.h"
 
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
@@ -469,16 +470,20 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
             break;
         }
         if (givenItem(decision, creature.id())) {
-            // The companion walks to the ally and uses the item; its effect
-            // lands on the ally (the retail script heals OBJECT_SELF).
+            // The companion walks to the ally and uses the item through
+            // upstream's item use (the item's own property, the ally's spot
+            // as the command location, as Game::useMenuItem gives a party
+            // item on another member). The retail item script (k_sup_healing)
+            // heals or cures OBJECT_SELF, so the impact runs as the ally.
             auto spell = spells.get(static_cast<SpellType>(decision.talent.id));
             auto item = game.getObjectById<Item>(decision.talent.item);
-            if (spell && item) {
+            auto property = item && spell ? item->spellProperty(spell->type) : std::nullopt;
+            if (spell && item && property) {
                 auto cast = game.newAction<CastSpellAtObjectAction>(
-                    std::move(spell), target, std::optional<std::shared_ptr<Item>>(std::move(item)), /*cheat=*/false);
-                // MERGE-NOTE: our setImpactCaller (an ally item's impact runs
-                // as the ally) is gone; upstream's item use at another
-                // creature must heal the ally. Needs a live check.
+                    std::move(spell), target, std::optional<std::shared_ptr<Item>>(item), /*cheat=*/false,
+                    ProjectilePathType::Default, /*instantSpell=*/false, property);
+                cast->setCommandLocation(menuItemLocation(creature, *target));
+                cast->setImpactCaller(target->id());
                 creature.addAction(std::move(cast));
             }
             break;

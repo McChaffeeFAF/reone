@@ -507,7 +507,14 @@ void CastSpellAction::release(Object &actor) {
     // replaces when the impact is delivered.
     const glm::vec3 impactPosition = _instantSpell ? glm::vec3(0.0f) : _location;
     // A fake cast shows the projectile and has no impact.
-    _dispatched = _fake || queueSpellImpact(_game, *_spell, actor, _target, impactPosition, _castContext,
+    // A kit used on an ally runs its impact as the ally (setImpactCaller).
+    Object *impactCaller = &actor;
+    if (_impactCallerId != 0) {
+        if (auto caller = _game.getObjectById(_impactCallerId); caller && caller->isRuntimeLive()) {
+            impactCaller = caller.get();
+        }
+    }
+    _dispatched = _fake || queueSpellImpact(_game, *_spell, *impactCaller, _target, impactPosition, _castContext,
                                             _item ? *_item : nullptr, projectileMilliseconds);
     if (!_dispatched) {
         finish(actor);
