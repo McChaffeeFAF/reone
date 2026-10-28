@@ -403,6 +403,11 @@ static json::object objectJson(const Object &object,
             result["hostile"] = reputes.getIsEnemy(*leader, creature);
         }
         result["inCombat"] = creature.isInCombat();
+        // The bar's modes: the current form (a spells.2da form row, none: absent) and the behaviour.
+        if (creature.currentForm() != CombatForm::None) {
+            result["form"] = static_cast<int>(creature.currentForm());
+        }
+        result["aiStyle"] = static_cast<int>(creature.aiStyle());
         if (creature.autoCombat()) {
             result["autoCombat"] = true; // the HUD toggle is lit (a co-op client: the host's word)
         }

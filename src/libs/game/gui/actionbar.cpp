@@ -288,9 +288,27 @@ void ActionBar::handleMouseButtonDown(size_t slotIndex) {
     if (auto *coop = _game.coop(); coop && coop->isClient()) {
         // A co-op client asks the host: an item from the shared inventory,
         // or a power of its own creature. The host checks and carries it out.
-        // MERGE-NOTE: forms, implant modes and behaviours have no co-op
-        // request yet; a client's choice of one is not sent.
-        if (ctxAction.type == ActionType::UseSkill && ctxAction.item) {
+        // A form, an implant mode or a behaviour is asked of the host too
+        // (a form as UsePower with its row, the others as SelectMode); the
+        // bar shows and announces the choice at once, as for the host's
+        // leader. The host's creature carries it out (a_swapimplant runs there).
+        if (ctxAction.form) {
+            coop->submitRequest(net::CommandType::UsePower, 0, static_cast<int32_t>(ctxAction.spell->type));
+            leader->setCurrentForm(static_cast<CombatForm>(ctxAction.spell->type));
+            _feedback.announce(kFirstFormMessage + static_cast<uint32_t>(ctxAction.spell->type) -
+                               static_cast<uint32_t>(SpellType::FormSaberIShiiCho));
+        } else if (ctxAction.implant) {
+            coop->submitRequest(net::CommandType::SelectMode, 0, ctxAction.implant->mode, "implant");
+            _feedback.announce(ctxAction.implant->messageStrRef);
+        } else if (ctxAction.behavior) {
+            if (auto selection = behaviorSelection(ctxAction.behavior->style, *leader)) {
+                coop->submitRequest(net::CommandType::SelectMode, 0, static_cast<int32_t>(ctxAction.behavior->style), "behavior");
+                leader->setAIStyle(ctxAction.behavior->style);
+                _feedback.announce(selection->message);
+            } else {
+                _feedback.announce(std::nullopt);
+            }
+        } else if (ctxAction.type == ActionType::UseSkill && ctxAction.item) {
             // Mines: set a metre ahead by the host.
             float facing = leader->getFacing();
             glm::vec3 at = leader->position() + glm::vec3(-std::sin(facing), std::cos(facing), 0.0f);

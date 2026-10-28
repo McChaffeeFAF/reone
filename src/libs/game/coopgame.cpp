@@ -463,6 +463,19 @@ void Game::initCoopConsole() {
         command.target = args.size() > 2 ? target(args, 2) : 0;
         submit(command, "use_power");
     });
+    _console.registerCommand("coopmode", "co-op client: select an implant mode or behaviour: coopmode <implant|behavior> <value> (a form is cooppower <form row>)", [=](const ConsoleArgs &args) {
+        auto kind = args[1];
+        auto value = args.get<int>(2);
+        std::string which = kind ? boost::to_lower_copy(std::string(*kind)) : std::string();
+        if ((which != "implant" && which != "behavior") || !value || args.size() != 3) {
+            throw std::runtime_error("Usage: coopmode <implant|behavior> <value>");
+        }
+        net::Command command;
+        command.type = net::CommandType::SelectMode;
+        command.param = *value;
+        command.item = which;
+        submit(command, "select_mode");
+    });
     _console.registerCommand("coopskill", "co-op client: use a skill on an object: coopskill <security|computeruse|repair|demolitions> <host id|tag>", [=](const ConsoleArgs &args) {
         static const std::map<std::string, int> kSkills {
             {"computeruse", 0}, {"demolitions", 1}, {"repair", 5}, {"security", 6}};

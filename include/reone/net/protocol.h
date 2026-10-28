@@ -518,7 +518,8 @@ enum class CommandType : uint8_t {
     BenchBreak = 30,     // param: host id of the item to break down
     BenchClose = 31,
     MiniGameQuit = 32,   // the owner of the running minigame leaves it
-    Stealth = 33         // param: 1 enter Stealth Mode, 0 leave it (eval/spec/stealth.md)
+    Stealth = 33,        // param: 1 enter Stealth Mode, 0 leave it (eval/spec/stealth.md)
+    SelectMode = 34      // item: "implant" (param: implant mode 1-4) or "behavior" (param: party AI style); a form is UsePower with a form row
 };
 
 const char *commandTypeName(CommandType type);

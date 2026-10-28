@@ -100,7 +100,7 @@ bool validSlotStatus(uint8_t value) {
 
 bool validCommandType(uint8_t value) {
     return value >= static_cast<uint8_t>(CommandType::MoveTo) &&
-           value <= static_cast<uint8_t>(CommandType::Stealth);
+           value <= static_cast<uint8_t>(CommandType::SelectMode);
 }
 
 bool validCommandReject(uint8_t value) {
@@ -745,6 +745,8 @@ const char *commandTypeName(CommandType type) {
         return "minigame_quit";
     case CommandType::Stealth:
         return "stealth";
+    case CommandType::SelectMode:
+        return "select_mode";
     }
     return "unknown";
 }

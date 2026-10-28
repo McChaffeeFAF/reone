@@ -19,6 +19,7 @@
 #include "reone/game/action/useskill.h"
 #include "reone/game/action/usefeat.h"
 #include "reone/game/combat.h"
+#include "reone/game/contextaction.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/game.h"
 #include "reone/game/script/runner.h"
@@ -146,6 +147,54 @@ std::optional<glm::vec3> floorUnder(Game &game, ServicesView &services, const gl
     return std::nullopt;
 }
 
+bool isFormRow(int32_t id) {
+    return id >= static_cast<int32_t>(SpellType::FormSaberIShiiCho) && id <= static_cast<int32_t>(SpellType::FormForceIVMastery);
+}
+
+bool isPartyBehavior(int32_t style) {
+    switch (static_cast<NPCAIStyle>(style)) {
+    case NPCAIStyle::PartyAggro:
+    case NPCAIStyle::PartyRanged:
+    case NPCAIStyle::PartyStationary:
+    case NPCAIStyle::PartySupport:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/**
+ * A mode the action bar selects at once: a form (UsePower with a form row),
+ * an implant mode or a behaviour (SelectMode). As upstream's bar, it takes
+ * effect whatever the creature's state, so it is checked before the
+ * commandable and script checks. nullopt: not a mode command.
+ */
+std::optional<CommandReject> modeReject(Game &game, const net::Command &command, const Creature &actor, const Area &area) {
+    if (command.type == CommandType::UsePower && isFormRow(command.param)) {
+        // Upstream's form menu offers nothing while the area restricts the player.
+        if (area.playerRestrictMode() || !actor.attributes().hasSpell(static_cast<SpellType>(command.param))) {
+            return CommandReject::PowerUnavailable;
+        }
+        return CommandReject::None;
+    }
+    if (command.type != CommandType::SelectMode) {
+        return std::nullopt;
+    }
+    if (command.item == "implant") {
+        if (!actor.attributes().hasFeat(FeatType::ImplantSwitching)) {
+            return CommandReject::FeatUnavailable;
+        }
+        bool known = std::any_of(kImplantModes.begin(), kImplantModes.end(), [&command](const ImplantMode &mode) {
+            return mode.mode == command.param;
+        });
+        return known ? CommandReject::None : CommandReject::PointInvalid;
+    }
+    if (command.item == "behavior") {
+        return isPartyBehavior(command.param) ? CommandReject::None : CommandReject::PointInvalid;
+    }
+    return CommandReject::NotSupported;
+}
+
 // A player's attack order, as upstream's Game::sendAttack gives it (without
 // its TSL party join, which is the host's leader's).
 void queuePlayerAttack(Game &game, Creature &actor, const std::shared_ptr<Object> &target) {
@@ -183,6 +232,12 @@ net::CommandReject validateCoopCommand(
         !(standIn || game.party().isMember(*actor))) {
         return CommandReject::ActorUnavailable;
     }
+    if (auto mode = modeReject(game, command, *actor, area)) {
+        if (*mode == CommandReject::None) {
+            targets.actor = actor;
+        }
+        return *mode;
+    }
     if (!actor->isCommandable()) {
         // A script took the creature for a scene (SetCommandable FALSE).
         return CommandReject::Busy;
@@ -217,6 +272,9 @@ net::CommandReject validateCoopCommand(
 
     case CommandType::SwitchWeapons:
         return CommandReject::None;
+
+    case CommandType::SelectMode:
+        return CommandReject::NotSupported; // modeReject answered it
 
     case CommandType::AutoCombat:
         return command.param == 0 || command.param == 1 ? CommandReject::None : CommandReject::PointInvalid;
@@ -540,7 +598,21 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         break;
     }
 
+    case CommandType::SelectMode:
+        // As the bar does for the host's leader (ActionBar::handleMouseButtonDown).
+        if (command.item == "implant") {
+            actor->switchImplantMode(command.param);
+        } else if (command.item == "behavior") {
+            actor->setAIStyle(static_cast<NPCAIStyle>(command.param));
+        }
+        break;
+
     case CommandType::UsePower: {
+        if (isFormRow(command.param)) {
+            // A form takes effect at once, as the bar's form entry.
+            actor->setCurrentForm(static_cast<CombatForm>(command.param));
+            break;
+        }
         auto spell = game.services().game.spells.get(static_cast<SpellType>(command.param));
         if (!spell) {
             break;

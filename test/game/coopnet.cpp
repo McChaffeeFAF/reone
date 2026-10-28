@@ -315,6 +315,63 @@ TEST_F(CoopNetTest, doors_points_items_feats_and_powers_are_checked) {
     EXPECT_EQ(net::CommandReject::PowerUnavailable, validateCoopCommand(*_game, power, _trask->id(), targets));
 }
 
+// A guest's form, implant mode and behaviour go to the host as commands
+// (a form as UsePower with its row, the others as SelectMode) and take effect
+// on its creature at once, as upstream's bar does for the host's leader.
+TEST_F(CoopNetTest, a_guest_selects_a_form_an_implant_mode_and_a_behaviour_through_the_host) {
+    traskJoins();
+    CoopCommandTargets targets;
+    net::Command form;
+    form.type = net::CommandType::UsePower;
+    form.actor = _trask->id();
+    form.param = static_cast<int32_t>(SpellType::FormSaberIIMakashi);
+    EXPECT_EQ(net::CommandReject::PowerUnavailable, validateCoopCommand(*_game, form, _trask->id(), targets))
+        << "a form the creature does not know";
+    _trask->attributes().addSpell(SpellType::FormSaberIIMakashi);
+    // As upstream's bar: a form takes effect whatever the creature's state.
+    _trask->setCommandable(false);
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, form, _trask->id(), targets));
+    executeCoopCommand(*_game, form, targets);
+    EXPECT_EQ(CombatForm::SaberIIMakashi, _trask->currentForm());
+    EXPECT_TRUE(_trask->actions().empty()) << "a form is not cast";
+    _trask->setCommandable(true);
+
+    net::Command behavior;
+    behavior.type = net::CommandType::SelectMode;
+    behavior.actor = _trask->id();
+    behavior.item = "behavior";
+    behavior.param = static_cast<int32_t>(NPCAIStyle::PartyRanged);
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, behavior, _trask->id(), targets));
+    executeCoopCommand(*_game, behavior, targets);
+    EXPECT_EQ(NPCAIStyle::PartyRanged, _trask->aiStyle());
+    behavior.param = static_cast<int32_t>(NPCAIStyle::PartyDefense);
+    EXPECT_EQ(net::CommandReject::PointInvalid, validateCoopCommand(*_game, behavior, _trask->id(), targets))
+        << "the bar never offers the defensive row";
+
+    net::Command implant;
+    implant.type = net::CommandType::SelectMode;
+    implant.actor = _trask->id();
+    implant.item = "implant";
+    implant.param = 2;
+    EXPECT_EQ(net::CommandReject::FeatUnavailable, validateCoopCommand(*_game, implant, _trask->id(), targets));
+    _trask->attributes().addFeat(FeatType::ImplantSwitching);
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, implant, _trask->id(), targets));
+    executeCoopCommand(*_game, implant, targets);
+    EXPECT_EQ(2, _trask->implantMode());
+    implant.param = 7;
+    EXPECT_EQ(net::CommandReject::PointInvalid, validateCoopCommand(*_game, implant, _trask->id(), targets));
+    implant.item = "nonsense";
+    implant.param = 2;
+    EXPECT_EQ(net::CommandReject::NotSupported, validateCoopCommand(*_game, implant, _trask->id(), targets));
+
+    // The form menu offers nothing while the area restricts the player.
+    _area->setPlayerRestrictMode(true);
+    EXPECT_EQ(net::CommandReject::PowerUnavailable, validateCoopCommand(*_game, form, _trask->id(), targets));
+    _area->setPlayerRestrictMode(false);
+    EXPECT_EQ(34, static_cast<int>(net::CommandType::SelectMode));
+    EXPECT_STREQ("select_mode", net::commandTypeName(net::CommandType::SelectMode));
+}
+
 TEST_F(CoopNetTest, skills_go_on_objects_and_only_the_object_skills) {
     traskJoins();
     net::Command skill;
