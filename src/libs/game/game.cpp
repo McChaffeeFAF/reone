@@ -635,6 +635,14 @@ void Game::init() {
     _options.game.mouse = MouseOptions::load(_options.game.configurationPath);
     _simClock.setTickRate(_options.game.tickRate);
     _tickGate = _options.game.tickGate;
+    if (_options.graphics.headless || _tickGate) {
+        // A headless or tick-gated (harness) run has nobody to close a
+        // tutorial window or lift an autopause, and either pauses the world
+        // until then (upstream's popups and autopause). Both stay off there;
+        // the configuration file is not rewritten.
+        _options.game.feedback.tutorialPopups = false;
+        _options.game.autoPause = AutoPauseOptions {false, false, false, false, false, false};
+    }
     initConsole();
     initTables();
     resetGalaxyMap();
