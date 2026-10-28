@@ -1833,10 +1833,8 @@ TEST(DialogGUI, should_preserve_cut_band_precedence_for_k1_direct_rows) {
 // alpha-0.4.5: Trask talks (end_trask01 E54) as he runs in, then stops. The
 // run he stopped went on looping, footsteps and all, under the talk clips, and
 // a co-op client was sent the head's talk clip alone and showed his bind pose.
-// MERGE-NOTE(testaudit): FINDING (co-op), still off. The run is dropped (passes), but after the run stops while he
-// talks CoopReplication::capture sends "cpause1", not "tlknorm": a guest would see a talking NPC stand in his pause
-// pose. Needs a live check.
-#if 0
+// On upstream's rule the host stands a talker in his pause under the head's talk layer;
+// a client gets the body clip alone, so capture sends the talk loop that pause stands for.
 TEST(Creature, a_talking_creature_that_stops_running_drops_the_run_and_replicates_its_body_clip) {
     TestEngine &engine = testEngine();
     StubConsole console;
@@ -1881,7 +1879,6 @@ TEST(Creature, a_talking_creature_that_stops_running_drops_the_run_and_replicate
     trask->updateModelAnimation();
     EXPECT_EQ("cpause1", CoopReplication::capture(*trask, "k").anim);
 }
-#endif
 
 TEST(DialogGUI, should_animate_the_real_player_when_an_animated_cut_authors_no_stunt_participants) {
     TestEngine &engine = testEngine();

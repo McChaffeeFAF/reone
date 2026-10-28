@@ -80,6 +80,31 @@ static const scene::ModelSceneNode::AnimationChannel *replicatedChannel(const sc
     return channel->anim ? channel : nullptr;
 }
 
+/**
+ * The body talk loop a client shows for a creature that talks standing in its
+ * pause, or empty. The host shows that pause under the head's talk layer
+ * (upstream's rule); a client is sent the body clip alone and would show an
+ * idle creature with a still mouth, so it gets the talk loop the pause stands
+ * for (tlknorm, or talkinj for the injured pause) when the model has it.
+ */
+std::string replicatedTalkPose(const Creature &creature, const scene::ModelSceneNode &model, const std::string &body) {
+    if (!creature.isTalking() || creature.movementType() != Creature::MovementType::None || creature.isDead() ||
+        creature.isInCombat()) {
+        return std::string();
+    }
+    const Object &object = creature;
+    std::string talk;
+    if (boost::iequals(body, object.getAnimationName(AnimationType::LoopingPause))) {
+        talk = object.getAnimationName(AnimationType::LoopingTalkNormal);
+    } else if (boost::iequals(body, "pauseinj")) {
+        talk = object.getAnimationName(AnimationType::LoopingTalkInjured);
+    }
+    if (talk.empty() || !model.model().getAnimation(talk)) {
+        return std::string();
+    }
+    return talk;
+}
+
 bool CoopReplication::isReplicated(const Object &object) {
     switch (object.type()) {
     case ObjectType::Creature:
@@ -135,6 +160,14 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
             s.animTime = std::isfinite(channel.time) ? std::clamp(channel.time, 0.0f, 3600.0f) : 0.0f;
             s.animFlags = static_cast<uint16_t>(channel.properties.flags & 0xffff);
             s.animSpeed = std::isfinite(channel.properties.speed) ? std::clamp(channel.properties.speed, 0.0f, 100.0f) : 1.0f;
+            if (object.type() == ObjectType::Creature) {
+                const auto talk = replicatedTalkPose(static_cast<const Creature &>(object), *model, s.anim);
+                if (!talk.empty()) {
+                    s.anim = talk.substr(0, kMaxStringBytes);
+                    const float length = model->model().getAnimation(talk)->length();
+                    s.animTime = length > 0.0f ? std::fmod(s.animTime, length) : 0.0f;
+                }
+            }
         }
     }
     uint8_t flags = 0;

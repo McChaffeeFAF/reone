@@ -994,6 +994,115 @@ HUD::MemberStatus HUD::memberStatus(resource::ITwoDAs &twoDas, const Creature &m
     return status;
 }
 
+// The party portraits: portrait, level-up and status marks, vitality and force.
+void HUD::updatePartyPortraits() {
+    Party &party = _game.party();
+    auto &summary = _game.statusSummary();
+    const std::array<Label *, 3> charLabels {
+        _controls.LBL_CHAR1.get(),
+        _controls.LBL_CHAR2.get(),
+        _controls.LBL_CHAR3.get()};
+    const std::array<Label *, 3> backLabels {
+        _controls.LBL_BACK1.get(),
+        _controls.LBL_BACK2.get(),
+        _controls.LBL_BACK3.get()};
+    // K1 layouts only; null in a K2 layout, which a K1 session can present.
+    const std::array<Label *, 3> lvlUpBgLabels {
+        _controls.LBL_LVLUPBG1.get(),
+        _controls.LBL_LVLUPBG2.get(),
+        _controls.LBL_LVLUPBG3.get()};
+    const std::array<Label *, 3> levelUpLabels {
+        _controls.LBL_LEVELUP1.get(),
+        _controls.LBL_LEVELUP2.get(),
+        _controls.LBL_LEVELUP3.get()};
+    const std::array<Label *, 3> debilitatedLabels {
+        _controls.LBL_DEBILATATED1.get(),
+        _controls.LBL_DEBILATATED2.get(),
+        _controls.LBL_DEBILATATED3.get()};
+    const std::array<Label *, 3> disableLabels {
+        _controls.LBL_DISABLE1.get(),
+        _controls.LBL_DISABLE2.get(),
+        _controls.LBL_DISABLE3.get()};
+    const std::array<ProgressBar *, 3> vitalityBars {
+        _controls.PB_VIT1.get(),
+        _controls.PB_VIT2.get(),
+        _controls.PB_VIT3.get()};
+    const std::array<ProgressBar *, 3> forceBars {
+        _controls.PB_FORCE1.get(),
+        _controls.PB_FORCE2.get(),
+        _controls.PB_FORCE3.get()};
+    // Any control the presented layout lacks is skipped.
+    auto show = [](Control *control, bool visible) {
+        if (control) {
+            control->setVisible(visible);
+        }
+    };
+
+    for (int i = 0; i < 3; ++i) {
+        auto memberIndex = portraitMemberIndex(i);
+        std::shared_ptr<Creature> member(memberIndex ? party.getMember(*memberIndex) : nullptr);
+        if (member) {
+            show(charLabels[i], true);
+            if (charLabels[i]) {
+                charLabels[i]->setBorderFill(member->portrait());
+            }
+            show(backLabels[i], true);
+            // A fallen member shows no mark; otherwise a pending level-up
+            // shows ahead of being held helpless.
+            // k1_hud_parity (k1hud_parity_2.md gap 3): a member down (dead or
+            // at 0 hit points) shows LBL_DISABLE, and every cannot-act effect
+            // (memberStatus) shows LBL_DEBILATATED, on both layouts.
+            const bool parity = _game.contentToggles().k1HudParity;
+            const auto status = parity ? std::optional<MemberStatus>(memberStatus(_services.resource.twoDas, *member))
+                                       : std::nullopt;
+            const bool down = member->isDead() || member->isTemporarilyDead() || (status && status->down);
+            const bool levelUp = !down && member->isLevelUpPending();
+            const bool debilitated = !down && !levelUp && (status ? status->debilitated : member->isDebilitated());
+            show(disableLabels[i], parity && down);
+            // A member standing able to level up raises the level-up chime
+            // once, until it levels up again.
+            if (levelUp && member->isLevelUpChimeArmed()) {
+                summary.submitLevelUpSound();
+                member->setLevelUpChimeArmed(false);
+            }
+            show(levelUpLabels[i], levelUp);
+            show(lvlUpBgLabels[i], levelUp);
+            show(debilitatedLabels[i], debilitated);
+            // A helpless leader says so on the combat line. Any member able
+            // to act, the leader included, returns it to the idle line, so
+            // it stays only while the whole party is helpless or fallen.
+            if (*memberIndex == 0 && debilitated) {
+                setCombatMessage(kLeaderDebilitatedCombatMessage);
+            }
+            if (!member->isDebilitated() && _combatMessageStrref == kLeaderDebilitatedCombatMessage) {
+                setCombatMessage(party.idleCombatMessage());
+            }
+            int maxHitPoints = member->maxHitPoints();
+            show(vitalityBars[i], true);
+            if (vitalityBars[i]) {
+                vitalityBars[i]->setValue(maxHitPoints > 0
+                    ? std::clamp(100 * member->currentHitPoints() / maxHitPoints, 0, 100)
+                    : 0);
+            }
+            int forcePoints = member->maxForcePoints();
+            show(forceBars[i], forcePoints > 0);
+            if (forceBars[i]) {
+                forceBars[i]->setValue(forcePoints > 0
+                    ? std::clamp(100 * member->currentForce() / forcePoints, 0, 100)
+                    : 0);
+            }
+        } else {
+            for (Control *control : {static_cast<Control *>(charLabels[i]), static_cast<Control *>(backLabels[i]),
+                                     static_cast<Control *>(levelUpLabels[i]), static_cast<Control *>(lvlUpBgLabels[i]),
+                                     static_cast<Control *>(debilitatedLabels[i]), static_cast<Control *>(disableLabels[i]),
+                                     static_cast<Control *>(vitalityBars[i]),
+                                     static_cast<Control *>(forceBars[i])}) {
+                show(control, false);
+            }
+        }
+    }
+}
+
 void HUD::update(float dt) {
     _gui->update(dt);
     // The pause toggle shows any pause, not only the player's; solo mode
@@ -1040,97 +1149,7 @@ void HUD::update(float dt) {
     }
 
     Party &party = _game.party();
-    const std::array<Label *, 3> charLabels {
-        _controls.LBL_CHAR1.get(),
-        _controls.LBL_CHAR2.get(),
-        _controls.LBL_CHAR3.get()};
-    const std::array<Label *, 3> backLabels {
-        _controls.LBL_BACK1.get(),
-        _controls.LBL_BACK2.get(),
-        _controls.LBL_BACK3.get()};
-    // K1 layouts only; null in a K2 layout, which a K1 session can present.
-    const std::array<Label *, 3> lvlUpBgLabels {
-        _controls.LBL_LVLUPBG1.get(),
-        _controls.LBL_LVLUPBG2.get(),
-        _controls.LBL_LVLUPBG3.get()};
-    const std::array<Label *, 3> levelUpLabels {
-        _controls.LBL_LEVELUP1.get(),
-        _controls.LBL_LEVELUP2.get(),
-        _controls.LBL_LEVELUP3.get()};
-    const std::array<Label *, 3> debilitatedLabels {
-        _controls.LBL_DEBILATATED1.get(),
-        _controls.LBL_DEBILATATED2.get(),
-        _controls.LBL_DEBILATATED3.get()};
-    const std::array<ProgressBar *, 3> vitalityBars {
-        _controls.PB_VIT1.get(),
-        _controls.PB_VIT2.get(),
-        _controls.PB_VIT3.get()};
-    const std::array<ProgressBar *, 3> forceBars {
-        _controls.PB_FORCE1.get(),
-        _controls.PB_FORCE2.get(),
-        _controls.PB_FORCE3.get()};
-    // Any control the presented layout lacks is skipped.
-    auto show = [](Control *control, bool visible) {
-        if (control) {
-            control->setVisible(visible);
-        }
-    };
-
-    for (int i = 0; i < 3; ++i) {
-        auto memberIndex = portraitMemberIndex(i);
-        std::shared_ptr<Creature> member(memberIndex ? party.getMember(*memberIndex) : nullptr);
-        if (member) {
-            show(charLabels[i], true);
-            if (charLabels[i]) {
-                charLabels[i]->setBorderFill(member->portrait());
-            }
-            show(backLabels[i], true);
-            // A fallen member shows no mark; otherwise a pending level-up
-            // shows ahead of being held helpless.
-            const bool down = member->isDead() || member->isTemporarilyDead();
-            const bool levelUp = !down && member->isLevelUpPending();
-            const bool debilitated = !down && !levelUp && member->isDebilitated();
-            // A member standing able to level up raises the level-up chime
-            // once, until it levels up again.
-            if (levelUp && member->isLevelUpChimeArmed()) {
-                summary.submitLevelUpSound();
-                member->setLevelUpChimeArmed(false);
-            }
-            show(levelUpLabels[i], levelUp);
-            show(lvlUpBgLabels[i], levelUp);
-            show(debilitatedLabels[i], debilitated);
-            // A helpless leader says so on the combat line. Any member able
-            // to act, the leader included, returns it to the idle line, so
-            // it stays only while the whole party is helpless or fallen.
-            if (*memberIndex == 0 && debilitated) {
-                setCombatMessage(kLeaderDebilitatedCombatMessage);
-            }
-            if (!member->isDebilitated() && _combatMessageStrref == kLeaderDebilitatedCombatMessage) {
-                setCombatMessage(party.idleCombatMessage());
-            }
-            int maxHitPoints = member->maxHitPoints();
-            show(vitalityBars[i], true);
-            if (vitalityBars[i]) {
-                vitalityBars[i]->setValue(maxHitPoints > 0
-                    ? std::clamp(100 * member->currentHitPoints() / maxHitPoints, 0, 100)
-                    : 0);
-            }
-            int forcePoints = member->maxForcePoints();
-            show(forceBars[i], forcePoints > 0);
-            if (forceBars[i]) {
-                forceBars[i]->setValue(forcePoints > 0
-                    ? std::clamp(100 * member->currentForce() / forcePoints, 0, 100)
-                    : 0);
-            }
-        } else {
-            for (Control *control : {static_cast<Control *>(charLabels[i]), static_cast<Control *>(backLabels[i]),
-                                     static_cast<Control *>(levelUpLabels[i]), static_cast<Control *>(lvlUpBgLabels[i]),
-                                     static_cast<Control *>(debilitatedLabels[i]), static_cast<Control *>(vitalityBars[i]),
-                                     static_cast<Control *>(forceBars[i])}) {
-                show(control, false);
-            }
-        }
-    }
+    updatePartyPortraits();
 
     // With no one under control there is no combat mode to show. A co-op
     // client's creature fights on the host: its combat state is the
@@ -1562,6 +1581,11 @@ void HUD::refreshActionQueueItems() const {
     auto namedIcon = [this](const std::string &resRef) {
         return _services.resource.textures.get(resRef, graphics::TextureUsage::GUI);
     };
+    // K1 has no switch icon: with k1_hud_parity the K1 layout shows its swap
+    // button's K1 art for a queued swap (k1hud_parity.md).
+    const std::string switchIcon = !isTSL() && _game.contentToggles().k1HudParity
+                                       ? std::string(K1HUDControls::kQueuedSwapIcon)
+                                       : kSwitchWeaponsIcon;
 
     if (replicated) {
         // The host's queue for this character (protocol 15), drawn with the
@@ -1576,7 +1600,7 @@ void HUD::refreshActionQueueItems() const {
                 show(namedIcon(g_attackIcon));
                 break;
             case net::kQueueSwap:
-                show(namedIcon(isTSL() ? kSwitchWeaponsIcon : std::string(K1HUDControls::kQueuedSwapIcon)));
+                show(namedIcon(switchIcon));
                 break;
             case net::kQueueFeat: {
                 std::shared_ptr<Feat> feat(_services.game.feats.get(static_cast<FeatType>(entry.param)));
@@ -1629,7 +1653,7 @@ void HUD::refreshActionQueueItems() const {
         case SavedScheduledAction::kCombatStanceType:
             return dispatcher ? namedIcon(kDefensiveStanceIcon) : nullptr;
         case SavedScheduledAction::kSwitchWeaponsType:
-            return dispatcher ? namedIcon(kSwitchWeaponsIcon) : nullptr;
+            return dispatcher ? namedIcon(switchIcon) : nullptr;
         default:
             return nullptr;
         }

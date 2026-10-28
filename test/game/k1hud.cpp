@@ -77,7 +77,7 @@ public:
     static K1HUDControls *k1Controls(HUD &hud) { return hud._k1Controls.get(); }
     static void refreshQueue(HUD &hud) { hud.refreshActionQueueItems(); }
     static void updateToggles(HUD &hud) { hud.updateModeToggles(); }
-    static void updateParty(HUD &) {} // MERGE-NOTE(buildfix): upstream presents the party inside update(), which needs a running game; not exercised here
+    static void updateParty(HUD &hud) { hud.updatePartyPortraits(); }
 };
 
 } // namespace reone::game
@@ -379,11 +379,14 @@ TEST_F(K1HUD, indicator_shows_the_in_hand_set_and_the_stowed_set) {
     // (The swap itself is upstream's SwitchWeapons action, run by the round dispatcher.)
 }
 
-// MERGE-NOTE(testaudit): FINDING (HUD), still off. A switch scheduled on upstream round dispatcher
-// (Combat::scheduleSwitchWeapons) draws nothing in LBL_QUEUE0 on either layout (K1 art or K2 i_swtchwpn): the HUD
-// queue does not show scheduled switches (buildfix MERGE-NOTE 6). Needs a live check.
-#if 0
+// A switch scheduled on upstream's round dispatcher (Combat::scheduleSwitchWeapons) shows in LBL_QUEUE0: K2's
+// i_swtchwpn on the K2 layout, the swap button's K1 art on the K1 layout (K1 has no switch icon).
 TEST_F(K1HUD, queued_weapon_switch_shows_k1_art_in_the_k1_queue) {
+    // Every texture asked for exists, under its own name.
+    ON_CALL(engine.resourceModule().textures(), get(_, _))
+        .WillByDefault([](const std::string &name, graphics::TextureUsage) {
+            return std::make_shared<graphics::Texture>(name, graphics::TextureType::TwoDim, graphics::Texture::Properties {});
+        });
     for (bool k2 : {false, true}) {
         SCOPED_TRACE(k2 ? "k2" : "k1");
         Session session(engine, k2);
@@ -399,13 +402,17 @@ TEST_F(K1HUD, queued_weapon_switch_shows_k1_art_in_the_k1_queue) {
         K1HUDTestAccess::refreshQueue(hud);
         auto queue = K1HUDTestAccess::gui(hud)->findControl("LBL_QUEUE0");
         ASSERT_TRUE(queue);
-        EXPECT_EQ(k2 ? "i_swtchwpn" : K1HUDControls::kQueuedSwapIcon, queue->borderFillResRef());
+        EXPECT_TRUE(queue->isVisible());
+        const auto *border = queue->borderOrNull();
+        ASSERT_TRUE(border && border->fill);
+        const std::string shown = border->fill->name();
+        EXPECT_EQ(k2 ? std::string("i_swtchwpn") : std::string(K1HUDControls::kQueuedSwapIcon), shown);
         if (!k2) {
-            EXPECT_TRUE(isK1Art(queue->borderFillResRef()));
+            EXPECT_TRUE(isK1Art(shown));
         }
     }
+    ON_CALL(engine.resourceModule().textures(), get(_, _)).WillByDefault(Return(nullptr));
 }
-#endif
 
 // Pass 2
 
@@ -499,11 +506,8 @@ TEST_F(K1HUD, pause_and_solo_toggles_show_and_follow_the_game_on_both_layouts) {
     }
 }
 
-// MERGE-NOTE(testaudit): FINDING (HUD), still off. With gameeffects rows now served by the test engine the test runs:
-// HUD::memberStatus reports debilitated and down correctly, but after updateParty neither LBL_DEBILATATED1 (stunned)
-// nor LBL_DISABLE1 (down) is visible, on the K1 or K2 layout. The portrait status overlays may not be drawn from
-// memberStatus any more; needs a live check.
-#if 0
+// k1_hud_parity: upstream's portrait update shows LBL_DEBILATATED from isDebilitated and no down mark; the
+// parity pass draws both from memberStatus.
 TEST_F(K1HUD, portrait_status_shows_a_downed_member_on_both_layouts) {
     engine.initCombatTables(); // upstream's effects read gameeffects.2da
     for (bool k2 : {false, true}) {
@@ -518,6 +522,8 @@ TEST_F(K1HUD, portrait_status_shows_a_downed_member_on_both_layouts) {
         pc->setPC(false); // upstream's PC maximum is its level history; the base counts for an NPC record
         pc->setMaxHitPoints(20);
         pc->setCurrentHitPoints(20);
+        // A creature with no class levels is due a level, whose mark upstream shows ahead of the stunned one.
+        pc->setReplicaLevelUp(false);
 
         auto status = HUD::memberStatus(engine.services().resource.twoDas, *pc);
         EXPECT_FALSE(status.down);
@@ -544,7 +550,6 @@ TEST_F(K1HUD, portrait_status_shows_a_downed_member_on_both_layouts) {
         EXPECT_FALSE(gui->findControl("LBL_DISABLE2")->isVisible()) << "no second member";
     }
 }
-#endif
 
 // MERGE-NOTE(next/D): effect_icon_rows_clear_the_toggles_and_portraits was
 // removed with our leader effect-icon row; upstream's effect stacks over each

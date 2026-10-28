@@ -384,12 +384,10 @@ void requestWeaponSwitch(Game &game, Creature &creature) {
     if (creature.isDead() || game.isConversationActive()) {
         return;
     }
-    auto action = game.newAction<SwitchWeaponsAction>();
-    action->setUserAction(true);
-    if (!creature.isInCombat()) {
-        creature.clearAllActions();
-    }
-    creature.addAction(std::move(action));
+    // Upstream's request, as its HUD swap button makes it: after the swap
+    // cooldown, a swap behind queued commands waits on the round dispatcher
+    // (where the HUD queue shows it); with nothing queued it is made at once.
+    creature.requestSwitchWeapons(false);
 }
 
 bool SwitchWeaponsAction::cancel(std::shared_ptr<Action>, Object &actor) {
