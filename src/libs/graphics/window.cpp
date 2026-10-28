@@ -66,7 +66,10 @@ void Window::init() {
     if (!_context) {
         throw std::runtime_error("SDL_GL_CreateContext failed: " + std::string(SDL_GetError()));
     }
-    SDL_GL_SetSwapInterval(_options.vsync ? 1 : 0);
+    // Headless runs use a fixed frame time (engine.cpp, headlessFrameTime), so
+    // nothing needs wall pacing: vsync would only pin scripted runs to the
+    // display rate. Windowed runs keep the vsync option.
+    SDL_GL_SetSwapInterval((_options.vsync && !_options.headless) ? 1 : 0);
 
     _inited = true;
 }
