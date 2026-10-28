@@ -3050,6 +3050,7 @@ void CoopSession::clientShowConversation(const ConversationState &conversation) 
     if (!gui || !module || !module->area()) {
         return;
     }
+    int entryBefore = replicaRunning && current == gui && _replicaDialog == conversation.dialog ? gui->currentEntryIndex() : -1;
     if (!replicaRunning || current != gui || _replicaDialog != conversation.dialog) {
         std::shared_ptr<resource::Dialog> dialog;
         try {
@@ -3071,6 +3072,35 @@ void CoopSession::clientShowConversation(const ConversationState &conversation) 
     }
     gui->showReplicaEntry(conversation.entry, conversation.replies, conversation.entryEnded,
                           conversation.placeableCamera >= 0 ? std::optional<int>(conversation.placeableCamera) : std::nullopt);
+    if (gui->currentEntryIndex() != entryBefore) {
+        // MERGE-NOTE(next/scenefix): the replica's new entry poses the speaker
+        // pair by the dialog's rules (DialogGUI::onLoadEntry), after this
+        // state's clips were applied. The host's clip is the truth: the host
+        // can show another pose than those rules give (tar02_carth022 entry
+        // 10: Carth's pause under the talk layer, where the replica posed him
+        // talking), and it resends a clip only when the clip changes there,
+        // so the local pose would stay. Show the host's again.
+        float dt = _game.tickSeconds();
+        for (auto &[id, replica] : _replicas) {
+            if (!replica.localId || replica.state.anim.empty() || id == controlledHostId()) {
+                continue;
+            }
+            auto object = _game.getObjectById(replica.localId);
+            if (!object || object->type() != ObjectType::Creature || !object->sceneNode()) {
+                continue;
+            }
+            std::string playing;
+            float time = 0.0f;
+            if (CoopReplication::playingAnimation(*object, playing, time) && playing == replica.state.anim) {
+                continue;
+            }
+            EntityState state = replica.state;
+            if (_applyingTick > replica.animTick) {
+                state.animTime += static_cast<float>(_applyingTick - replica.animTick) * dt * state.animSpeed;
+            }
+            CoopReplication::apply(_game, *object, state, kFieldAnim);
+        }
+    }
     if (_game._screen != Game::Screen::Conversation) {
         if (_game._container && _game._screen == Game::Screen::Container) {
             clientCloseContainerScreen(true);
