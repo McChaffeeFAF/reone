@@ -1179,6 +1179,10 @@ private:
     void hostPromptJoin();
     /** How often a player whose join request waits hears that it still does. */
     static constexpr double kJoinReminderSeconds = 60.0;
+    /** The host is in play this long, with no conversation coming, before a join prompt goes up. */
+    static constexpr double kJoinPromptSettleSeconds = 1.0;
+    /** A conversation said to be coming holds a join prompt back this long at most. */
+    static constexpr double kJoinPromptMaxDeferSeconds = 10.0;
     void hostUpdateServiceLock();
     void hostPartyDefeated();
     void hostCollectVfxEnds();

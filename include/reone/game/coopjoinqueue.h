@@ -62,6 +62,17 @@ public:
      */
     uint32_t checkPrompt(bool popupVisible, uint64_t popupSerial);
 
+    /**
+     * May a prompt go up now? Only once the host has been in the game for
+     * `settle` seconds with no conversation starting or running: a prompt
+     * raised as the game comes back from a load or a movie was taken down by
+     * the opening scene's conversation a tenth of a second later, a flash the
+     * host could not answer. A conversation said to be coming that has not
+     * come for `maxDefer` seconds no longer holds the prompt back. Called on
+     * every host update.
+     */
+    bool mayPrompt(bool inGame, bool conversationComing, double now, double settle, double maxDefer);
+
     /** The request whose prompt is up, 0 for none, and that pop-up's serial. */
     uint32_t prompted() const { return _prompted; }
     uint64_t promptSerial() const { return _serial; }
@@ -92,6 +103,8 @@ private:
     uint32_t _prompted {0};
     uint64_t _serial {0};
     uint64_t _lost {0};
+    double _quietSince {-1.0};
+    double _comingSince {-1.0};
 };
 
 } // namespace game
