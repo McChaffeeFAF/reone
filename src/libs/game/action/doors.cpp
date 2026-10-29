@@ -569,10 +569,12 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
 
     auto &creatureActor = cast<Creature>(actor);
     if (!creatureActor.navigateToUse(*_object, 0.0f, dt)) {
-        // Co-op fork: an object that cannot be reached (no path, or walks that
-        // keep ending short of its use point) is given up rather than walked
-        // at for good, as a lock is (workAtLock).
-        if (creatureActor.useApproachGaveOut(*_object)) {
+        // Co-op fork: an object there is no way to is given up rather than
+        // walked at for good (the no-path leg of useApproachGaveOut). Its
+        // other legs are not used here: a walk held up behind a creature on
+        // the use point, as a second guest looting the same container is
+        // behind the first, waits for it to step away instead.
+        if (creatureActor.navigationFailed()) {
             complete();
             return;
         }
