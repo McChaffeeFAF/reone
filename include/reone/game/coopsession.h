@@ -1237,6 +1237,8 @@ private:
     void clientShowPause();
     /** Battle music follows the host's: upstream's area music API, on the client's current area. */
     void clientShowBattleMusic();
+    /** Upstream's area music starts on the guest's arrival: the host's first state of the visit. */
+    void clientStartAreaMusic();
     void clientCloseContainerScreen(bool silent);
     void showNotice(net::NoticeKind kind, const std::string &text);
 };

@@ -3623,7 +3623,7 @@ void Area::playBattleMusic(bool play) {
         return;
     }
     _ambientAudio.battleMusicPlaying = play;
-    info(std::string("Area music: battle music ") + (play ? "on" : "off") + " in " + _tag);
+    info(std::string("Area music: battle music ") + (play ? "on" : "off") + " in " + (tag().empty() ? name() : tag()));
     _game.areaMusic().playBattleMusic(*this, play);
 }
 

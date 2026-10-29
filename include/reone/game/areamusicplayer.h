@@ -123,6 +123,10 @@ public:
     /** The gain of the area-wide ambient priority group, which the credits music plays in too. */
     float ambientGroupGain() const { return _ambientGroupGain; }
 
+    /** An area is loaded, and whether it has been arrived in (start()). */
+    bool loaded() const { return static_cast<bool>(_area); }
+    bool started() const { return _started; }
+
     // Diagnostics (the state dump and tests): what plays, read without a device.
 
     /** Battle music is on: playing, handing over or waiting to repeat. */
