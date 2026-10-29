@@ -523,17 +523,28 @@ std::shared_ptr<Action> MoveAwayFromLocation::restore(const SavedActionRecord &r
 
 void FollowAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
     auto creatureActor = _game.getObjectById<Creature>(actor.id());
-    if (!creatureActor) {
+    if (!creatureActor || _follow.get() == &actor) {
         complete();
         return;
     }
 
     auto dest = _follow->position();
     float distance2 = creatureActor->getSquareDistanceTo(glm::vec2(dest));
+    // Co-op fork (owner decision): ActionForceFollowObject follows until the
+    // queue is cleared (nwscript.nss), so arriving does not complete it. At
+    // rest the follower waits near the followee and sets off again once it
+    // is kResumeSlack farther away than the follow distance.
+    if (!_moving) {
+        const float resume = _followDistance + kResumeSlack;
+        if (distance2 <= resume * resume) {
+            return;
+        }
+        _moving = true;
+    }
     bool run = distance2 > kDistanceWalk * kDistanceWalk;
 
     if (creatureActor->navigateTo(dest, run, _followDistance, dt, *_follow)) {
-        complete();
+        _moving = false;
     }
 }
 
