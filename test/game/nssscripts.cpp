@@ -133,8 +133,6 @@ TEST_F(NssScriptsTest, a_trigger_on_enter_has_the_npc_start_a_conversation_with_
 }
 
 // A locked door's OnFailToOpen that counts the attempts and gives way on the third.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(NssScriptsTest, a_door_on_fail_to_open_counts_attempts_and_unlocks_on_the_third) {
     auto player = addPlayer();
     script("door_fail",
@@ -154,15 +152,16 @@ TEST_F(NssScriptsTest, a_door_on_fail_to_open_counts_attempts_and_unlocks_on_the
     for (int attempt = 1; attempt <= 2; ++attempt) {
         auto action = _game->newAction<OpenDoorAction>(door);
         action->execute(action, *player, 0.0f);
+        _game->module()->dispatchDueSavedEvents(); // upstream queues OnFailToOpen on the module
         EXPECT_EQ(attempt, door->getLocalNumber(1));
         EXPECT_TRUE(door->isLocked()) << "attempt " << attempt;
     }
     auto third = _game->newAction<OpenDoorAction>(door);
     third->execute(third, *player, 0.0f);
+    _game->module()->dispatchDueSavedEvents();
     EXPECT_EQ(3, door->getLocalNumber(1));
     EXPECT_FALSE(door->isLocked());
 }
-#endif
 
 // A conditional script, as a conversation or a trigger asks one: its return is the answer.
 TEST_F(NssScriptsTest, a_starting_conditional_answers_from_the_game_state) {

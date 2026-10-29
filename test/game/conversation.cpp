@@ -797,13 +797,12 @@ TEST_F(ConversationTest, other_conversation_types_are_never_one_liners) {
     EXPECT_EQ(0, _conversation->barkCount());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
-TEST_F(ConversationTest, entry_with_no_replies_is_not_a_one_liner_yet) {
+// Upstream's rule (Conversation::loadEntry): an opening entry with no replies
+// is a one-liner too, and is barked (was entry_with_no_replies_is_not_a_one_liner_yet).
+TEST_F(ConversationTest, entry_with_no_replies_is_a_one_liner) {
     _conversation->start(makeShapedDialog(ConversationType::Cinematic, "", 0), nullptr);
-    EXPECT_EQ(0, _conversation->barkCount());
+    EXPECT_EQ(1, _conversation->barkCount());
 }
-#endif
 
 TEST_F(ConversationTest, entry_with_a_reply_leading_on_is_not_a_one_liner) {
     auto dialog = makeShapedDialog(ConversationType::Cinematic, "");
@@ -816,9 +815,9 @@ TEST_F(ConversationTest, entry_with_a_reply_leading_on_is_not_a_one_liner) {
     EXPECT_EQ(0, _conversation->barkCount());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
-TEST_F(ConversationTest, one_liner_still_awards_its_journal_entries) {
+// Upstream's rule (Conversation::loadEntry): neither a one-liner's entry nor
+// its reply adds a journal entry or plot experience (was one_liner_still_awards_its_journal_entries).
+TEST_F(ConversationTest, one_liner_awards_no_journal_entries) {
     auto dialog = makeOneLinerDialog("", "");
     dialog->entries[0].quest = "entry_quest";
     dialog->entries[0].questEntry = 10;
@@ -826,10 +825,9 @@ TEST_F(ConversationTest, one_liner_still_awards_its_journal_entries) {
     dialog->replies[0].questEntry = 20;
     _conversation->start(dialog, nullptr);
     EXPECT_EQ(1, _conversation->barkCount());
-    EXPECT_EQ(10, _game->journal().getEntryState("entry_quest"));
-    EXPECT_EQ(20, _game->journal().getEntryState("reply_quest"));
+    EXPECT_EQ(0, _game->journal().getEntryState("entry_quest"));
+    EXPECT_EQ(0, _game->journal().getEntryState("reply_quest"));
 }
-#endif
 
 TEST_F(ConversationTest, sole_reply_that_resolves_to_nothing_is_taken_when_the_entry_ends) {
     auto dialog = makeDialog();
@@ -1002,18 +1000,20 @@ TEST_F(ConversationTest, an_empty_entry_with_nothing_queued_passes_straight_on) 
     EXPECT_EQ("second", _conversation->currentText());
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'PauseConversationAction': undeclared identifier
+// MERGE-NOTE(t4): kept off, BUG-conversation-1: our hold of an empty entry (Conversation::loadEntry, gui/conversation.cpp
+// 548-560) asks Game::conversationPauseQueued(), which looks for a queued PauseConversation action; upstream's
+// ActionPauseConversation never queues one (script/routine/impl/action.cpp 596: it pauses at once), and pickReply does
+// not ask _paused, so an empty node whose script pauses passes straight on (tar08_davik081 E14). Once fixed, drive the
+// pause from the node's script (an NSS round trip as in nssscripts.cpp); the fixture's pauseOnFirstEntryLoad comes
+// after the check and cannot stand in for it.
 #if 0
 TEST_F(ConversationTest, an_empty_entry_whose_script_queued_a_pause_is_held_until_the_resume) {
     auto area = _game->newArea();
     TestGameModule::setActiveModuleArea(*_game, area);
-    auto owner = _game->newCreature();
-    area->add(owner);
-    owner->addAction(_game->newAction<PauseConversationAction>()); // as the node's script does
+    _conversation->pauseOnFirstEntryLoad(); // as the node's script does
     _conversation->start(makeEmptyFirstEntryDialog(), nullptr);
     EXPECT_EQ("", _conversation->currentText());
 
-    _conversation->pause(); // the owner's queued pause runs in the next world step
     _conversation->updateSimulation(kTickSeconds);
     _conversation->updateSimulation(1.0f);
     EXPECT_EQ("", _conversation->currentText());
