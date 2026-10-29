@@ -552,9 +552,13 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
             point = *floor;
         }
         // As a player click: drop what the creature was doing, then walk.
+        // The walk is the player's order, as every other guest order is: the
+        // AI's fight-back (idle engage, an auto-combat round) waits until it
+        // has run, and it ends Cancel Combat's hold.
         actor->clearAllActions();
-        actor->addAction(game.newAction<MoveToLocationAction>(
-            std::make_shared<Location>(point, actor->getFacing()), command.run));
+        auto walk = game.newAction<MoveToLocationAction>(std::make_shared<Location>(point, actor->getFacing()), command.run);
+        walk->setUserAction(true);
+        actor->addAction(std::move(walk));
         break;
     }
 
@@ -577,7 +581,9 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         if (auto door = std::dynamic_pointer_cast<Door>(targets.target)) {
             if (!door->isOpen()) {
                 actor->clearAllActions();
-                actor->addAction(game.newAction<OpenDoorAction>(door));
+                auto open = game.newAction<OpenDoorAction>(door);
+                open->setUserAction(true); // the player's order, as MoveTo
+                actor->addAction(std::move(open));
             }
             break;
         }
