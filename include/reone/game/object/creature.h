@@ -1050,6 +1050,8 @@ public:
      * game is paused or a menu is open.
      */
     bool requestSwitchWeapons(bool immediate);
+    /** Whether requestSwitchWeapons would refuse a swap now (the cooldown, restrict mode). */
+    bool isSwitchWeaponsRequestRefused() const;
     /** An item used in combat holds back the next item use for three seconds of game time. */
     bool isItemUseCoolingDown() const { return _itemUseCooldown > 0.0f; }
     void startItemUseCooldown();

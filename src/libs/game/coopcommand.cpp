@@ -511,9 +511,10 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
     case CommandType::SwitchWeapons:
         // The guest's creature is its player's controlled one: out of combat its
         // queue goes first, as upstream clears the leader's (Combat::
-        // clearControlledActions), and the swap is made at once.
+        // clearControlledActions), and the swap is made at once. A request the
+        // cooldown or restrict mode refuses leaves the queue as it is.
         if (!actor->isDead() && !game.isConversationActive() && !actor->isInCombat() &&
-            !game.combat().hasScheduled(*actor)) {
+            !game.combat().hasScheduled(*actor) && !actor->isSwitchWeaponsRequestRefused()) {
             actor->clearAllActions(true);
         }
         requestWeaponSwitch(game, *actor);

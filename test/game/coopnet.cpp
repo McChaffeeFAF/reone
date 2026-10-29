@@ -561,6 +561,38 @@ TEST_F(CoopNetTest, validated_commands_queue_the_actions_a_click_queues) {
     EXPECT_TRUE(_trask->actions().empty());
 }
 
+// Out of combat a guest's swap clears its queue first, as upstream clears the
+// leader's; a swap the cooldown refuses changes nothing, the queue included.
+TEST_F(CoopNetTest, a_guest_swap_the_cooldown_refuses_keeps_the_guests_queue) {
+    traskJoins();
+    CoopCommandTargets targets;
+    net::Command move;
+    move.type = net::CommandType::MoveTo;
+    move.actor = _trask->id();
+    move.point = {4.0f, 3.0f, 0.0f};
+    net::Command swap;
+    swap.type = net::CommandType::SwitchWeapons;
+    swap.actor = _trask->id();
+
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, move, _trask->id(), targets));
+    executeCoopCommand(*_game, move, targets);
+    ASSERT_EQ(1u, _trask->actions().size());
+    ASSERT_FALSE(_trask->isSwitchWeaponsRequestRefused());
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, swap, _trask->id(), targets));
+    executeCoopCommand(*_game, swap, targets);
+    ASSERT_EQ(1u, _trask->actions().size()) << "the move went, the swap took its place";
+    EXPECT_EQ(ActionType::SwitchWeapons, _trask->actions().front()->type());
+
+    // Within the cooldown (the test clock stands still): refused, the queue stays.
+    EXPECT_TRUE(_trask->isSwitchWeaponsRequestRefused());
+    executeCoopCommand(*_game, move, targets);
+    ASSERT_EQ(1u, _trask->actions().size());
+    ASSERT_EQ(ActionType::MoveToLocation, _trask->actions().front()->type());
+    executeCoopCommand(*_game, swap, targets);
+    ASSERT_EQ(1u, _trask->actions().size());
+    EXPECT_EQ(ActionType::MoveToLocation, _trask->actions().front()->type()) << "a refused swap keeps the guest's move";
+}
+
 namespace {
 
 

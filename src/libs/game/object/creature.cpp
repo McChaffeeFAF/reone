@@ -2172,6 +2172,14 @@ void Creature::startItemUseCooldown() {
     _itemUseCooldown = kItemUseCooldown;
 }
 
+bool Creature::isSwitchWeaponsRequestRefused() const {
+    if (isSwitchWeaponsCoolingDown()) {
+        return true;
+    }
+    auto module = _game.module();
+    return module && module->area() && module->area()->playerRestrictMode();
+}
+
 bool Creature::requestSwitchWeapons(bool immediate) {
     if (isSwitchWeaponsCoolingDown()) {
         return false;
