@@ -56,7 +56,8 @@ AutoLevelPicks autoLevelPicks(
     const ISpells &spells,
     const CreatureClass &clazz,
     const CreatureAttributes &attributes,
-    bool darkSide) {
+    bool darkSide,
+    const std::function<bool(const std::string &, int)> &hiddenRow) {
 
     AutoLevelPicks picks;
     picks.clazz = clazz.type();
@@ -92,7 +93,11 @@ AutoLevelPicks autoLevelPicks(
     // Feats: as many as the new class level grants.
     picks.featChoices = feats.getLevelUpChoiceCount(working, clazz);
     if (picks.featChoices > 0) {
-        picks.feats = pickRecommendedFeats(feats, working, clazz, picks.featChoices);
+        std::function<bool(FeatType)> hiddenFeat;
+        if (hiddenRow) {
+            hiddenFeat = [&hiddenRow](FeatType feat) { return hiddenRow("feat", static_cast<int>(feat)); };
+        }
+        picks.feats = pickRecommendedFeats(feats, working, clazz, picks.featChoices, hiddenFeat);
         for (auto feat : picks.feats) {
             working.addFeat(feat);
         }
@@ -101,7 +106,11 @@ AutoLevelPicks autoLevelPicks(
     // Powers: as many as the class gains at its new level.
     picks.powerChoices = std::max(0, clazz.getPowerGain(working.getClassLevel(clazz.type()) + 1));
     if (picks.powerChoices > 0) {
-        picks.powers = pickRecommendedPowers(spells, working, clazz, picks.powerChoices, darkSide);
+        std::function<bool(SpellType)> hiddenPower;
+        if (hiddenRow) {
+            hiddenPower = [&hiddenRow](SpellType power) { return hiddenRow("spells", static_cast<int>(power)); };
+        }
+        picks.powers = pickRecommendedPowers(spells, working, clazz, picks.powerChoices, darkSide, hiddenPower);
     }
     return picks;
 }
@@ -147,7 +156,9 @@ int autoLevelCreature(Game &game, Creature &creature, int targetLevel) {
         if (!clazz) {
             break;
         }
-        auto picks = autoLevelPicks(services.feats, services.spells, *clazz, creature.attributes(), creature.goodEvil() < 50);
+        // K2 merge rows stay out with k2_content_in_k1 off, as on the level-up screens.
+        auto picks = autoLevelPicks(services.feats, services.spells, *clazz, creature.attributes(), creature.goodEvil() < 50,
+                                    [&game](const std::string &table, int row) { return game.hidesK2Row(table, row); });
         creature.attributes() = applyAutoLevelPicks(*clazz, creature.attributes(), picks);
         creature.setMaxHitPoints(creature.hitPoints() + clazz->hitdie());
         creature.addBaseForcePoints(clazz->forcePointsPerLevel());

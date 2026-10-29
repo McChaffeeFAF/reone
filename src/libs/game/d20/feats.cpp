@@ -640,13 +640,17 @@ std::vector<FeatType> pickRecommendedFeats(
     const IFeats &feats,
     const CreatureAttributes &attributes,
     const CreatureClass &clazz,
-    int count) {
+    int count,
+    const std::function<bool(FeatType)> &hidden) {
 
     std::vector<FeatType> result;
     CreatureAttributes effective(attributes);
     for (auto feat : clazz.recommendedFeats()) {
         if (static_cast<int>(result.size()) >= count) {
             break;
+        }
+        if (hidden && hidden(feat)) {
+            continue;
         }
         if (isLevelUpFeatCandidate(feats, feat, effective, clazz)) {
             result.push_back(feat);

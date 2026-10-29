@@ -189,12 +189,17 @@ private:
 /** Whether the class's next level may choose the feat (any normal or bonus pick). */
 bool isLevelUpFeatCandidate(const IFeats &feats, FeatType type, const CreatureAttributes &attributes, const CreatureClass &clazz);
 
-/** Up to count feats for the Recommended button, in the class's recommended order. */
+/**
+ * Up to count feats for the Recommended button, in the class's recommended
+ * order. A feat \p hidden answers true for is passed over (K2 merge rows with
+ * k2_content_in_k1 off: Game::hidesK2Row).
+ */
 std::vector<FeatType> pickRecommendedFeats(
     const IFeats &feats,
     const CreatureAttributes &attributes,
     const CreatureClass &clazz,
-    int count);
+    int count,
+    const std::function<bool(FeatType)> &hidden = {});
 
 /** The best attack feats of a chain the creature owns, melee (usetype 0) or ranged (1). */
 std::vector<FeatType> selectAttackFeats(

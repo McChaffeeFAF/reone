@@ -162,7 +162,8 @@ std::vector<SpellType> pickRecommendedPowers(
     const CreatureAttributes &attributes,
     const CreatureClass &clazz,
     int count,
-    bool darkSide) {
+    bool darkSide,
+    const std::function<bool(SpellType)> &hidden) {
 
     std::vector<SpellType> result;
     std::set<SpellType> chosen;
@@ -170,6 +171,9 @@ std::vector<SpellType> pickRecommendedPowers(
         std::optional<SpellType> best;
         int bestRank = 0;
         for (auto type : spells.getLevelUpCandidates(attributes, clazz, chosen)) {
+            if (hidden && hidden(type)) {
+                continue;
+            }
             auto spell = spells.get(type);
             int rank = spell ? (darkSide ? spell->darkRecommendation : spell->lightRecommendation) : 0;
             if (rank > 0 && (!best || rank < bestRank)) {

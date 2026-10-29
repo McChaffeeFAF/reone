@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include <functional>
 #include <map>
+#include <string>
 #include <vector>
 
 #include "reone/game/d20/attributes.h"
@@ -55,13 +57,19 @@ struct AutoLevelPicks {
 /** The ability a class raises every fourth level. */
 Ability autoLevelAbility(const CreatureClass &clazz);
 
-/** The next level's picks in the class, from attributes before the level. */
+/**
+ * The next level's picks in the class, from attributes before the level. A
+ * feat.2da or spells.2da row \p hiddenRow answers true for is never picked:
+ * autoLevelCreature passes Game::hidesK2Row, as the level-up screens hide the
+ * K2 merge's rows with k2_content_in_k1 off.
+ */
 AutoLevelPicks autoLevelPicks(
     const IFeats &feats,
     const ISpells &spells,
     const CreatureClass &clazz,
     const CreatureAttributes &attributes,
-    bool darkSide);
+    bool darkSide,
+    const std::function<bool(const std::string &, int)> &hiddenRow = {});
 
 /** The attributes after the level the picks make (the class level added, its granted feats). */
 CreatureAttributes applyAutoLevelPicks(
