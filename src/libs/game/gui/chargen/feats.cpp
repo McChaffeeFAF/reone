@@ -248,6 +248,11 @@ void CharGenFeats::loadDisplayEntries() {
     _points = _bonus ? _bonusFeats : _normalFeats;
     _remaining = _points;
     _displayEntries = _services.game.feats.getLevelUpDisplayEntries(attributes, *clazz);
+    // k2_content_in_k1 off: the merge's appended feats are not offered.
+    _displayEntries.erase(std::remove_if(_displayEntries.begin(), _displayEntries.end(), [this](const auto &entry) {
+                              return _game.hidesK2Row("feat", static_cast<int>(entry.type));
+                          }),
+                          _displayEntries.end());
 }
 
 void CharGenFeats::buildAvailableFeats() {
@@ -265,7 +270,9 @@ void CharGenFeats::buildAvailableFeats() {
         _levelUp ? _game.party().getLeader()->tag() : kObjectTagPlayer,
         _game.isTSL()};
     for (auto feat : _services.game.feats.getChoosableFeats(choice)) {
-        _availableFeats.insert(feat);
+        if (!_game.hidesK2Row("feat", static_cast<int>(feat))) {
+            _availableFeats.insert(feat);
+        }
     }
 }
 

@@ -6647,6 +6647,15 @@ bool Game::k2Merged() const {
     return _services.resource.k2Merge != nullptr;
 }
 
+bool Game::hidesK2Row(const std::string &table, int row) const {
+    auto *merge = _services.resource.k2Merge;
+    if (isTSL() || !merge || k2ContentInK1()) {
+        return false;
+    }
+    const int k1Rows = merge->k1RowCount(table);
+    return k1Rows >= 0 && row >= k1Rows;
+}
+
 void Game::refreshContentToggles() {
     auto toggles = ContentToggles::fromSettings(_userSettings);
     if (_coop && _coop->isClient()) {
