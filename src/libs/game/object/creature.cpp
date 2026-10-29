@@ -2414,6 +2414,16 @@ void Creature::updateExcitement() {
     }
 }
 
+void Creature::updateReplicaPresentation(float dt) {
+    if (_cloakRemovalTime > 0.0f) {
+        _cloakRemovalTime -= dt;
+        if (_cloakRemovalTime <= 0.0f) {
+            _cloakRemovalShell.reset();
+            VisualEffect::showLatestShell(*this);
+        }
+    }
+}
+
 void Creature::update(float dt) {
     _frameMilliseconds = static_cast<int>(dt * 1000.0f);
     updateExcitement();

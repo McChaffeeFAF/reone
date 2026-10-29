@@ -92,6 +92,12 @@ public:
      * check of its line to its target.
      */
     void restartItemUse(const SavedCastAction &state);
+    /**
+     * The impact script runs as \p callerId rather than as the caster: a kit
+     * a companion uses on an ally, whose item scripts (k_sup_healing) act on
+     * OBJECT_SELF. A caller that is gone by then leaves the caster.
+     */
+    void setImpactCaller(uint32_t callerId) { _impactCallerId = callerId; }
 
     /** The cast has reached its end and no longer occupies its creature. */
     bool castEnded() const { return !_schedule.awaitingRelease(); }
@@ -155,6 +161,8 @@ protected:
     bool _commitAttempted {false};
     bool _committed {false};
     bool _dispatched {false};
+    /** The object the impact script runs as; 0: the caster. */
+    uint32_t _impactCallerId {0};
 
     /**
      * @param target the object the cast is aimed at, or none for a cast at

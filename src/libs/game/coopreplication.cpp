@@ -255,6 +255,14 @@ EntityState CoopReplication::capture(const Object &object, const std::string &ke
     return s;
 }
 
+bool CoopReplication::updateShownVisuals(Object &object, float dt) {
+    if (object._shownVisuals.empty()) {
+        return false;
+    }
+    object.updateShownVisuals(dt);
+    return !object._shownVisuals.empty();
+}
+
 void CoopReplication::apply(Game &game, Object &object, const EntityState &state, uint16_t fields) {
     if (fields & kFieldPosition) {
         object.setPosition(glm::vec3(state.position.x, state.position.y, state.position.z));

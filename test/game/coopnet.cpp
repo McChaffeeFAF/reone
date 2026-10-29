@@ -26,7 +26,11 @@
 #include "reone/game/coopidmap.h"
 #include "reone/game/cooploot.h"
 #include "reone/game/action/attackobject.h"
+#include "reone/game/action/castspellatobject.h"
+#include "reone/game/d20/spell.h"
+#include "reone/game/savedruntime.h"
 #include "reone/game/action/usefeat.h"
+#include "reone/game/action/useskill.h"
 #include "reone/game/action/usetalentonobject.h"
 #include "reone/game/combatqueue.h"
 #include "reone/game/talent.h"
@@ -42,6 +46,7 @@
 #include "reone/game/coopreplication.h"
 #include "reone/game/companionbrain.h"
 #include "reone/game/coopsession.h"
+#include "reone/game/coopvisual.h"
 #include "reone/game/gui/conversation.h"
 #include "reone/game/guestbenchscreen.h"
 #include "reone/resource/dialog.h"
@@ -313,6 +318,117 @@ TEST_F(CoopNetTest, doors_points_items_feats_and_powers_are_checked) {
     power.actor = _trask->id();
     power.param = 5;
     EXPECT_EQ(net::CommandReject::PowerUnavailable, validateCoopCommand(*_game, power, _trask->id(), targets));
+}
+
+// A guest's form, implant mode and behaviour go to the host as commands
+// (a form as UsePower with its row, the others as SelectMode) and take effect
+// on its creature at once, as upstream's bar does for the host's leader.
+TEST_F(CoopNetTest, a_guest_selects_a_form_an_implant_mode_and_a_behaviour_through_the_host) {
+    traskJoins();
+    CoopCommandTargets targets;
+    net::Command form;
+    form.type = net::CommandType::UsePower;
+    form.actor = _trask->id();
+    form.param = static_cast<int32_t>(SpellType::FormSaberIIMakashi);
+    EXPECT_EQ(net::CommandReject::PowerUnavailable, validateCoopCommand(*_game, form, _trask->id(), targets))
+        << "a form the creature does not know";
+    _trask->attributes().addSpell(SpellType::FormSaberIIMakashi);
+    // As upstream's bar: a form takes effect whatever the creature's state.
+    _trask->setCommandable(false);
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, form, _trask->id(), targets));
+    executeCoopCommand(*_game, form, targets);
+    EXPECT_EQ(CombatForm::SaberIIMakashi, _trask->currentForm());
+    EXPECT_TRUE(_trask->actions().empty()) << "a form is not cast";
+    _trask->setCommandable(true);
+
+    net::Command behavior;
+    behavior.type = net::CommandType::SelectMode;
+    behavior.actor = _trask->id();
+    behavior.item = "behavior";
+    behavior.param = static_cast<int32_t>(NPCAIStyle::PartyRanged);
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, behavior, _trask->id(), targets));
+    executeCoopCommand(*_game, behavior, targets);
+    EXPECT_EQ(NPCAIStyle::PartyRanged, _trask->aiStyle());
+    behavior.param = static_cast<int32_t>(NPCAIStyle::PartyDefense);
+    EXPECT_EQ(net::CommandReject::PointInvalid, validateCoopCommand(*_game, behavior, _trask->id(), targets))
+        << "the bar never offers the defensive row";
+
+    net::Command implant;
+    implant.type = net::CommandType::SelectMode;
+    implant.actor = _trask->id();
+    implant.item = "implant";
+    implant.param = 2;
+    EXPECT_EQ(net::CommandReject::FeatUnavailable, validateCoopCommand(*_game, implant, _trask->id(), targets));
+    _trask->attributes().addFeat(FeatType::ImplantSwitching);
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, implant, _trask->id(), targets));
+    executeCoopCommand(*_game, implant, targets);
+    EXPECT_EQ(2, _trask->implantMode());
+    implant.param = 7;
+    EXPECT_EQ(net::CommandReject::PointInvalid, validateCoopCommand(*_game, implant, _trask->id(), targets));
+    implant.item = "nonsense";
+    implant.param = 2;
+    EXPECT_EQ(net::CommandReject::NotSupported, validateCoopCommand(*_game, implant, _trask->id(), targets));
+
+    // The form menu offers nothing while the area restricts the player.
+    _area->setPlayerRestrictMode(true);
+    EXPECT_EQ(net::CommandReject::PowerUnavailable, validateCoopCommand(*_game, form, _trask->id(), targets));
+    _area->setPlayerRestrictMode(false);
+    EXPECT_EQ(34, static_cast<int>(net::CommandType::SelectMode));
+    EXPECT_STREQ("select_mode", net::commandTypeName(net::CommandType::SelectMode));
+}
+
+// A guest's mine goes at its chosen spot (checked within reach by
+// validateCoopCommand), not where the setter stands: upstream's mine set,
+// told the spot, walks up to it and lays the mine there.
+TEST_F(CoopNetTest, a_guests_mine_is_set_at_its_chosen_point) {
+    traskJoins();
+    auto kit = _game->newItem();
+    kit->setTag("g_i_trapkit001");
+    _trask->addItem(kit);
+    net::Command command;
+    command.type = net::CommandType::SetMine;
+    command.actor = _trask->id();
+    command.param = static_cast<int32_t>(kit->id());
+    glm::vec3 from = _trask->position();
+    command.point = {from.x + 1.0f, from.y, from.z + 0.4f};
+    CoopCommandTargets targets;
+    targets.actor = _trask;
+    executeCoopCommand(*_game, command, targets);
+    ASSERT_EQ(1u, _trask->actions().size());
+    auto *action = dynamic_cast<UseSkillAction *>(_trask->actions().front().get());
+    ASSERT_NE(nullptr, action);
+    EXPECT_EQ(SkillType::Demolitions, action->skill());
+    ASSERT_TRUE(action->minePoint());
+    EXPECT_FLOAT_EQ(from.x + 1.0f, action->minePoint()->x);
+    EXPECT_FLOAT_EQ(from.y, action->minePoint()->y);
+    EXPECT_FLOAT_EQ(0.0f, action->minePoint()->z) << "on the floor under the spot";
+}
+
+// A companion brain's kit on an ally (companionbrainrunner): the retail
+// item script heals OBJECT_SELF, so the cast's impact runs as the ally.
+TEST_F(CoopNetTest, a_cast_given_an_impact_caller_runs_its_impact_as_that_object) {
+    traskJoins();
+    auto spell = std::make_shared<Spell>();
+    spell->impactScript = "k_test_impact";
+    spell->range = 50.0f;
+    auto cast = _game->newAction<CastSpellAtObjectAction>(spell, _trask, std::nullopt, /*cheat=*/true,
+                                                         ProjectilePathType::Default, /*instantSpell=*/true);
+    cast->setImpactCaller(_trask->id());
+    auto impactCasters = [this]() {
+        std::vector<uint32_t> casters;
+        for (const auto &event : _game->module()->saveEventSnapshot()) {
+            if (const auto *impact = std::get_if<SavedSpellImpact>(&event.payload)) {
+                casters.push_back(impact->caster.id);
+            }
+        }
+        return casters;
+    };
+    for (int i = 0; i < 60 && impactCasters().empty() && !cast->isCompleted(); ++i) {
+        cast->execute(cast, *_player, 1.0f / 30.0f);
+    }
+    auto casters = impactCasters();
+    ASSERT_EQ(1u, casters.size()) << "the cast released its impact";
+    EXPECT_EQ(_trask->id(), casters[0]) << "the impact runs as the ally, not as the user";
 }
 
 TEST_F(CoopNetTest, skills_go_on_objects_and_only_the_object_skills) {
@@ -1374,31 +1490,46 @@ TEST_F(CoopSessionTest, events_go_reliably_beside_the_snapshot_of_their_tick) {
     EXPECT_EQ(2, batches[0].events[0].flags);
 }
 
-TEST_F(CoopSessionTest, a_beam_event_names_its_source_so_guests_can_draw_it) {
-    // eval/spec/v14_programmed_effects.md, section 6.
+TEST_F(CoopSessionTest, an_upstream_visual_goes_to_guests_with_its_source_duration_and_end) {
+    // The host's VisualEffect relays each application (VfxApply), and its
+    // removal ends the guests' copy (VfxEnd).
     _client.send(hello());
     exchange();
     tick();
-    VisualEffectDesc desc;
-    desc.id = 2038;
-    auto request = std::make_shared<VisualEffectPresenter::Request>();
-    request->desc = &desc;
-    request->targetId = _sith->id();
-    request->sourceId = _player->id();
-    request->sourceBodyNode = static_cast<int>(BodyNode::HandRight);
-    _session->onVisualEffectBegin(request);
+    auto application = std::make_shared<CoopVisualApplication>();
+    application->row = 2038;
+    application->targetId = _sith->id();
+    application->sourceId = _player->id();
+    application->sourceBodyNode = static_cast<int>(BodyNode::HandRight);
+    application->durationType = DurationType::Temporary;
+    application->duration = 1.5f;
+    application->miss = true;
+    application->missPoint = glm::vec3(1.0f, 2.0f, 3.0f);
+    _session->onVisualEffectApplied(application);
     _client.inbox.clear();
     tick();
     auto batches = _client.take<net::EventBatch>(net::MessageType::Events);
     ASSERT_EQ(1u, batches.size());
     ASSERT_EQ(1u, batches[0].events.size());
     const auto &event = batches[0].events[0];
-    EXPECT_EQ(net::EventKind::VfxBegin, event.kind);
+    EXPECT_EQ(net::EventKind::VfxApply, event.kind);
     EXPECT_EQ(2038u, event.row);
     EXPECT_NE(0u, event.a);
     EXPECT_NE(0u, event.b) << "the beam's source travels";
-    EXPECT_NE(event.a, event.b);
     EXPECT_EQ(static_cast<int>(BodyNode::HandRight), event.flags);
+    EXPECT_EQ(1 | net::kVfxApplyMiss, event.mode) << "temporary, a miss";
+    EXPECT_FLOAT_EQ(1.5f, event.duration);
+    EXPECT_FLOAT_EQ(2.0f, event.location.y) << "the host's miss point";
+
+    // Removed on the host: the guests' copy ends with it.
+    application->ended = true;
+    _client.inbox.clear();
+    tick();
+    batches = _client.take<net::EventBatch>(net::MessageType::Events);
+    ASSERT_EQ(1u, batches.size());
+    ASSERT_EQ(1u, batches[0].events.size());
+    EXPECT_EQ(net::EventKind::VfxEnd, batches[0].events[0].kind);
+    EXPECT_EQ(event.handle, batches[0].events[0].handle);
 }
 
 namespace reone {
@@ -1496,47 +1627,47 @@ TEST_F(CoopClientSessionTest, a_guest_session_keeps_upstream_autopause_and_tutor
     expectUpstreamPausesFollowTheSession(*_game, shared);
 }
 
-TEST_F(CoopClientSessionTest, a_guest_draws_a_beam_from_its_own_copy_of_the_source) {
-    // eval/spec/v14_programmed_effects.md, section 6: the guest side.
+TEST_F(CoopClientSessionTest, a_guest_presents_the_hosts_visual_with_upstreams_effect_until_its_end) {
+    // The guest side of VfxApply: upstream's VisualEffect on the guest's own
+    // copy of the target, kept until the host's VfxEnd.
     VisualEffectDesc desc;
-    desc.id = 2038;
+    desc.id = 2040;
     desc.kind = VisualEffectDesc::Kind::Duration;
-    ON_CALL(_engine.gameModule().visualEffects(), get(2038u))
+    ON_CALL(_engine.gameModule().visualEffects(), get(2040u))
         .WillByDefault(Return(std::optional<std::reference_wrapper<const VisualEffectDesc>>(std::cref(desc))));
 
-    net::NetEvent begin;
-    begin.kind = net::EventKind::VfxBegin;
-    begin.handle = 7;
-    begin.row = 2038;
-    begin.a = kHostSith;
-    begin.b = kHostPlayer;
-    begin.flags = static_cast<uint8_t>(BodyNode::HandRight);
-    TestCoopSession::applyEvent(*_session, begin);
+    net::NetEvent apply;
+    apply.kind = net::EventKind::VfxApply;
+    apply.handle = 7;
+    apply.row = 2040;
+    apply.a = kHostSith;
+    apply.b = kHostPlayer;
+    apply.mode = 1; // temporary
+    apply.duration = 3.0f;
+    TestCoopSession::applyEvent(*_session, apply);
+    EXPECT_EQ(std::vector<uint32_t>({2040u}), _session->clientVisualRows(_sith->id())) << "by the guest's own id";
+    EXPECT_TRUE(_game->visualEffectPresenter().pending().empty()) << "not our presenter's copy";
 
-    const auto &pending = _game->visualEffectPresenter().pending();
-    ASSERT_EQ(1u, pending.size());
-    EXPECT_EQ(&desc, pending[0]->desc);
-    EXPECT_EQ(_sith->id(), pending[0]->targetId) << "the target, by the guest's own id";
-    EXPECT_EQ(_player->id(), pending[0]->sourceId) << "the beam leaves the guest's copy of the source";
-    EXPECT_EQ(static_cast<int>(BodyNode::HandRight), pending[0]->sourceBodyNode);
-
-    // A source the guest does not know: the row still shows on the target,
-    // with no beam.
-    net::NetEvent unknown = begin;
+    // A target the guest does not know shows nothing.
+    net::NetEvent unknown = apply;
     unknown.handle = 8;
-    unknown.b = 4242;
+    unknown.a = 4242;
     TestCoopSession::applyEvent(*_session, unknown);
-    ASSERT_EQ(2u, pending.size());
-    EXPECT_EQ(_sith->id(), pending[1]->targetId);
-    EXPECT_EQ(0u, pending[1]->sourceId);
+    EXPECT_TRUE(_session->clientVisualRows(4242).empty());
 
-    // The host's end reaches the right request.
+    // Shown once (instant): it runs on the object itself, nothing is kept.
+    net::NetEvent once = apply;
+    once.handle = 9;
+    once.mode = 0;
+    TestCoopSession::applyEvent(*_session, once);
+    EXPECT_EQ(1u, _session->clientVisualRows(_sith->id()).size());
+
+    // The host's end reaches the kept one.
     net::NetEvent end;
     end.kind = net::EventKind::VfxEnd;
     end.handle = 7;
     TestCoopSession::applyEvent(*_session, end);
-    EXPECT_TRUE(pending[0]->ended);
-    EXPECT_FALSE(pending[1]->ended);
+    EXPECT_TRUE(_session->clientVisualRows(_sith->id()).empty());
 }
 
 TEST_F(CoopClientSessionTest, a_respawned_stand_in_is_found_by_its_tag_when_the_slot_lags) {

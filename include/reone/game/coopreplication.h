@@ -64,6 +64,12 @@ public:
 
     /** Client: does this object take part in replication at all? */
     static bool isReplicated(const Object &object);
+    /**
+     * Co-op guest: runs the visuals \p object shows once (upstream's
+     * VisualEffect, presented from the host's VfxApply), which a viewer's
+     * object does not update itself. False when it shows none.
+     */
+    static bool updateShownVisuals(Object &object, float dt);
 };
 
 } // namespace game

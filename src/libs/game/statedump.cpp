@@ -57,6 +57,9 @@
 #include "reone/game/object/door.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/object/trigger.h"
+#include "reone/game/effect.h"
+#include "reone/game/stealth.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
 #include "reone/system/logutil.h"
@@ -341,6 +344,32 @@ static json::object actionJson(Action &action) {
     return result;
 }
 
+static std::vector<uint32_t> visualRowsOn(const Creature &creature) {
+    std::vector<uint32_t> rows;
+    for (const auto &effect : creature.effects()) {
+        if (effect.type() == EffectType::Visual) {
+            rows.push_back(static_cast<uint32_t>(effect.integerParameter(0)));
+        }
+    }
+    for (const EffectInstance &visual : creature.shownVisuals()) {
+        rows.push_back(static_cast<uint32_t>(visual.integerParameter(0)));
+    }
+    auto &game = creature.game();
+    if (auto *coop = game.coop(); coop && coop->isClient()) {
+        for (uint32_t row : coop->clientVisualRows(creature.id())) {
+            rows.push_back(row);
+        }
+    }
+    for (uint32_t row : game.visualEffectPresenter().rowsOn(creature.id())) {
+        rows.push_back(row);
+    }
+    if (creature.isStealthed() && creature.sceneNode()) {
+        rows.push_back(static_cast<uint32_t>(stealth::kStealthFieldVisual));
+    }
+    std::sort(rows.begin(), rows.end());
+    return rows;
+}
+
 static json::object objectJson(const Object &object,
                                const Creature *leader,
                                IReputes &reputes,
@@ -403,16 +432,26 @@ static json::object objectJson(const Object &object,
             result["hostile"] = reputes.getIsEnemy(*leader, creature);
         }
         result["inCombat"] = creature.isInCombat();
+        // The bar's modes: the current form (a spells.2da form row, none: absent) and the behaviour.
+        if (creature.currentForm() != CombatForm::None) {
+            result["form"] = static_cast<int>(creature.currentForm());
+        }
+        result["aiStyle"] = static_cast<int>(creature.aiStyle());
         if (creature.autoCombat()) {
             result["autoCombat"] = true; // the HUD toggle is lit (a co-op client: the host's word)
         }
         if (creature.isStealthed()) {
             result["stealth"] = true;
-            // The stealth field's shimmer (row 8002) as the presenter holds it.
-            json::array rows;
-            for (uint32_t row : creature.game().visualEffectPresenter().rowsOn(creature.id())) {
-                rows.push_back(row);
-            }
+        }
+        // The visualeffects.2da rows the creature shows, the same on a host
+        // and a co-op guest: upstream's visual effects applied and shown once
+        // (a guest's from the host's VfxApply), our presenter's rows, and the
+        // stealth field's shell (8002) while stealthed.
+        json::array rows;
+        for (uint32_t row : visualRowsOn(creature)) {
+            rows.push_back(row);
+        }
+        if (!rows.empty()) {
             result["vfx"] = std::move(rows);
         }
         // Animation advances with the simulation tick, and gameplay waits on it.
@@ -469,6 +508,15 @@ static json::object objectJson(const Object &object,
         }
         if (!placeable.conversation().empty()) {
             result["dialog"] = placeable.conversation();
+        }
+        break;
+    }
+    case ObjectType::Trigger: {
+        // A mine (a trap trigger), laid or placed: where it is and whose.
+        auto &trigger = static_cast<const Trigger &>(object);
+        if (trigger.isTrap()) {
+            result["trap"] = true;
+            result["playerMine"] = trigger.isSetByPlayerParty();
         }
         break;
     }

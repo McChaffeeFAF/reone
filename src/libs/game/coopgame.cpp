@@ -463,6 +463,29 @@ void Game::initCoopConsole() {
         command.target = args.size() > 2 ? target(args, 2) : 0;
         submit(command, "use_power");
     });
+    _console.registerCommand("coopmode", "co-op client: select an implant mode or behaviour: coopmode <implant|behavior> <value> (a form is cooppower <form row>)", [=](const ConsoleArgs &args) {
+        auto kind = args[1];
+        auto value = args.get<int>(2);
+        std::string which = kind ? boost::to_lower_copy(std::string(*kind)) : std::string();
+        if ((which != "implant" && which != "behavior") || !value || args.size() != 3) {
+            throw std::runtime_error("Usage: coopmode <implant|behavior> <value>");
+        }
+        net::Command command;
+        command.type = net::CommandType::SelectMode;
+        command.param = *value;
+        command.item = which;
+        submit(command, "select_mode");
+    });
+    _console.registerCommand("coopstealth", "co-op client: ask the host for Stealth Mode, as the Stealth key does: coopstealth <1|0>", [=](const ConsoleArgs &args) {
+        auto on = args.get<int>(1);
+        if (args.size() != 2 || !on || (*on != 0 && *on != 1)) {
+            throw std::runtime_error("Usage: coopstealth <1|0>");
+        }
+        net::Command command;
+        command.type = net::CommandType::Stealth;
+        command.param = *on;
+        submit(command, "stealth");
+    });
     _console.registerCommand("coopskill", "co-op client: use a skill on an object: coopskill <security|computeruse|repair|demolitions> <host id|tag>", [=](const ConsoleArgs &args) {
         static const std::map<std::string, int> kSkills {
             {"computeruse", 0}, {"demolitions", 1}, {"repair", 5}, {"security", 6}};
@@ -631,6 +654,25 @@ void Game::initCoopConsole() {
         uint32_t targetId = args.size() > 2 ? target(args, 2) : 0;
         session.clientUseItem(item, targetId);
         _console.printLine("coop use_item host_item=" + std::to_string(session.clientHostItemId(item->id())));
+    });
+    _console.registerCommand("coopmine", "co-op client: set a mine from the shared inventory at a point, as the mines slot does: coopmine <template|tag> <x> <y> [z]", [=](const ConsoleArgs &args) {
+        auto x = args.get<float>(2);
+        auto y = args.get<float>(3);
+        if (args.size() < 4 || args.size() > 5 || !x || !y) {
+            throw std::runtime_error("Usage: coopmine <item> <x> <y> [z]");
+        }
+        auto &session = clientSession();
+        auto item = sharedItem(std::string(*args[1]));
+        if (!item) {
+            throw std::runtime_error("no shared inventory item " + std::string(*args[1]));
+        }
+        auto leader = _party.getLeader();
+        float z = args.size() == 5 && args.get<float>(4) ? *args.get<float>(4) : (leader ? leader->position().z : 0.0f);
+        net::Command command;
+        command.type = net::CommandType::SetMine;
+        command.param = static_cast<int32_t>(session.clientHostItemId(item->id()));
+        command.point = {*x, *y, z};
+        submit(command, "set_mine");
     });
     _console.registerCommand("coopequip", "co-op client: equip a shared inventory item on the companion as the equipment screen does: coopequip <template|tag|none> <slot>", [=](const ConsoleArgs &args) {
         auto slot = args.get<int>(2);

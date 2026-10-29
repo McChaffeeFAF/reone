@@ -53,6 +53,8 @@ static constexpr float kMineWorkTime = 4.5f;
 static constexpr float kSetMineWorkTime = 2.0f;
 static constexpr float kMineUseRangeExtra = 0.25f;
 static constexpr float kSetMineUseRangeExtra = 0.5f;
+// Co-op: how near a guest's chosen mine spot the setter comes before it works.
+static constexpr float kMinePointApproachDistance = 1.0f;
 static constexpr int kDisarmActionStrRef = 1529;
 static constexpr int kSetMineActionStrRef = 1530;
 static constexpr int kRecoverActionStrRef = 1531;
@@ -218,7 +220,13 @@ void UseSkillAction::executeDemolitions(Creature &actor, float dt) {
     const bool onSelf = !_target || _target.get() == &actor;
     if (_phase == 0) {
         // Approach to use range.
-        if (!onSelf) {
+        if (setMine && onSelf && _minePoint) {
+            // Co-op: a chosen spot on the ground is walked up to first.
+            if (!actor.navigateTo(*_minePoint, true, kMinePointApproachDistance, dt)) {
+                return;
+            }
+            actor.turnToward(*_minePoint);
+        } else if (!onSelf) {
             float extra = 0.0f;
             if (setMine) {
                 extra = kSetMineUseRangeExtra;
@@ -482,7 +490,7 @@ void UseSkillAction::resolveSetMine(Creature &actor) {
     if (planted) {
         std::shared_ptr<Trigger> groundMine;
         if (!onObject) {
-            groundMine = area->spawnMine(trapType, actor.position(), actorPtr, actor.faction(), detectDC, disarmDC, rank);
+            groundMine = area->spawnMine(trapType, _minePoint ? *_minePoint : actor.position(), actorPtr, actor.faction(), detectDC, disarmDC, rank);
         } else {
             auto *door = dyn_cast<Door>(_target.get());
             auto *placeable = dyn_cast<Placeable>(_target.get());
@@ -663,7 +671,7 @@ std::optional<SavedActionRecord> UseSkillAction::saveFacingState() const {
     switch (_skill) {
     case SkillType::Demolitions:
         if (setsMine()) {
-            const glm::vec3 point = _target ? _target->position() : glm::vec3(0.0f);
+            const glm::vec3 point = _minePoint ? *_minePoint : _target ? _target->position() : glm::vec3(0.0f);
             parameters = {savedObject(_itemUsed), savedObject(_target), {kSavedFloatParameter, point.x}, {kSavedFloatParameter, point.y}, {kSavedFloatParameter, point.z}};
         } else {
             parameters = {savedObject(_target)};

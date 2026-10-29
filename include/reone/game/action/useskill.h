@@ -73,6 +73,13 @@ public:
     static std::shared_ptr<Action> restore(const SavedActionRecord &record, Game &game);
     /** A heal taken up again after its approach works where the healer stands. */
     void skipApproach();
+    /**
+     * Co-op: a mine set on the ground goes at \p point (a guest's chosen
+     * spot, checked by the host) rather than where the setter stands; the
+     * setter first walks up to it.
+     */
+    void setMinePoint(const glm::vec3 &point) { _minePoint = point; }
+    const std::optional<glm::vec3> &minePoint() const { return _minePoint; }
 
 private:
     bool _doorApproach {false};
@@ -80,6 +87,7 @@ private:
     std::shared_ptr<Object> _target;
     int _subSkill;
     std::shared_ptr<Item> _itemUsed;
+    std::optional<glm::vec3> _minePoint;
 
     /** Demolitions and Treat Injury: approach, then work for a while, then resolve. */
     int _phase {0};
