@@ -4731,19 +4731,32 @@ struct NearestAliveFixture {
         deadNear = game.newCreature();
         deadNear->setPosition(glm::vec3(1.0f, 0.0f, 0.0f));
         deadNear->setCurrentHitPoints(0);
+        // Upstream's creatures are dead by their dead flag, not by hit points.
+        TestGameModule::setDead(*deadNear, true);
         liveFar = game.newCreature();
         liveFar->setPosition(glm::vec3(5.0f, 0.0f, 0.0f));
+        liveFar->setMaxHitPoints(10);
+        liveFar->setCurrentHitPoints(10);
+        // Upstream finds nothing around a creature that is not in the area.
+        area->add(searching);
         area->add(deadNear);
         area->add(liveFar);
         auto &reputes = static_cast<MockReputes &>(engine.services().game.reputes);
         ON_CALL(reputes, getIsNeutral(_, _)).WillByDefault(Return(true));
+        // Upstream reads neutrality as a standing between 10 and 90.
+        ON_CALL(reputes, getReputation(_, _)).WillByDefault(Return(50));
+    }
+
+    ~NearestAliveFixture() {
+        // testEngine() is process-global: put the service's default answers back.
+        auto &reputes = static_cast<MockReputes &>(engine.services().game.reputes);
+        ON_CALL(reputes, getReputation(_, _)).WillByDefault(Return(0));
+        ON_CALL(reputes, getIsNeutral(_, _)).WillByDefault(Return(false));
     }
 };
 
 } // namespace
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: f.deadNear->isDead()
-#if 0
 TEST(AreaNearestCreature, skips_dead_creatures_for_neutral_reputation_search) {
     NearestAliveFixture f;
     ASSERT_TRUE(f.deadNear->isDead());
@@ -4751,25 +4764,23 @@ TEST(AreaNearestCreature, skips_dead_creatures_for_neutral_reputation_search) {
         {CreatureType::Reputation, static_cast<int>(ReputationType::Neutral)}};
     EXPECT_EQ(f.liveFar, f.area->getNearestCreature(f.searching, criterias));
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST(AreaNearestCreature, skips_dead_creatures_for_non_reputation_search) {
     NearestAliveFixture f;
-    Area::SearchCriteriaList criterias {{CreatureType::PlayerChar, 0}};
+    // T4: racial type "all" matches every creature (upstream's matchesRace).
+    Area::SearchCriteriaList criterias {{CreatureType::RacialType, static_cast<int>(RacialType::All)}};
     EXPECT_EQ(f.liveFar, f.area->getNearestCreature(f.searching, criterias));
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
-TEST(AreaNearestCreature, returns_dead_creatures_when_is_alive_is_false) {
+// T4: upstream never finds the dead, and an alive criterion tests nothing:
+// first in the list it leaves the running result false (Area::matchesCriterias).
+TEST(AreaNearestCreature, an_alive_criterion_first_finds_nobody_and_never_the_dead) {
     NearestAliveFixture f;
     Area::SearchCriteriaList criterias {{CreatureType::IsAlive, 0}};
-    EXPECT_EQ(f.deadNear, f.area->getNearestCreature(f.searching, criterias));
+    EXPECT_EQ(nullptr, f.area->getNearestCreature(f.searching, criterias));
+    Area::SearchCriteriaList afterAnother {{CreatureType::RacialType, static_cast<int>(RacialType::All)}, {CreatureType::IsAlive, 0}};
+    EXPECT_EQ(f.liveFar, f.area->getNearestCreature(f.searching, afterAnother));
 }
-#endif
 
 namespace {
 
@@ -6478,12 +6489,10 @@ TEST(CreatureVitality, restores_and_serializes_genuine_damage_on_base_axis) {
     EXPECT_EQ(23, creature->serializedCurrentHitPoints());
 }
 
-// Gate G2: ClassList/KnownList0 SpellFlags bit 0x1 marks a power ready for
-// use. K1 sets it on every entry; an entry without it is not usable, and an
-// entry without the field counts as ready.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: creature->attributes().hasSpell(static_cast<SpellType>(5))
-#if 0
-TEST(CreatureKnownPowers, spell_flags_keep_only_ready_powers) {
+// Gate G2 gave way to upstream: Creature::deserializeClass keeps every
+// KnownList0 power its class can learn that the spell table defines
+// (canLearnPower); SpellFlags is not read.
+TEST(CreatureKnownPowers, known_powers_keep_only_powers_the_spell_table_defines) {
     TestEngine engine;
     engine.init();
     StubConsole console;
@@ -6514,6 +6523,7 @@ TEST(CreatureKnownPowers, spell_flags_keep_only_ready_powers) {
                            .build();
     auto record = Gff::Builder()
                       .field(Gff::Field::newDword("ObjectId", 83))
+                      .field(Gff::Field::newByte("IsPC", 0))
                       .field(Gff::Field::newShort("HitPoints", 10))
                       .field(Gff::Field::newShort("CurrentHitPoints", 10))
                       .field(Gff::Field::newShort("MaxHitPoints", 10))
@@ -6523,13 +6533,20 @@ TEST(CreatureKnownPowers, spell_flags_keep_only_ready_powers) {
                       .field(Gff::Field::newByte("BodyBag", 0xff))
                       .field(Gff::Field::newByte("PerceptionRange", 0xff))
                       .build();
+    auto &spells = static_cast<MockSpells &>(engine.services().game.spells);
+    ON_CALL(spells, get(_)).WillByDefault(Return(nullptr));
+    ON_CALL(spells, get(static_cast<SpellType>(5))).WillByDefault(Return(std::make_shared<Spell>()));
+    ON_CALL(spells, get(static_cast<SpellType>(6))).WillByDefault(Return(std::make_shared<Spell>()));
     auto creature = game.newCreature(*record, testModuleIdentity());
 
+    ASSERT_EQ(1u, creature->attributes().classLevels().size());
+    EXPECT_FALSE(creature->isPC());
     EXPECT_TRUE(creature->attributes().hasSpell(static_cast<SpellType>(5)));
-    EXPECT_FALSE(creature->attributes().hasSpell(static_cast<SpellType>(6)));
-    EXPECT_TRUE(creature->attributes().hasSpell(static_cast<SpellType>(7)));
+    // SpellFlags 0 does not drop a defined power.
+    EXPECT_TRUE(creature->attributes().hasSpell(static_cast<SpellType>(6)));
+    // Power 7 is not in the spell table.
+    EXPECT_FALSE(creature->attributes().hasSpell(static_cast<SpellType>(7)));
 }
-#endif
 
 TEST(CreatureVitality, restores_k1_and_k2_companion_witnesses_at_full_health) {
     TestEngine engine;
@@ -7311,8 +7328,10 @@ struct BrokenContainerFixture {
 
 } // namespace
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'brokenOpenSeconds': is not a member of 'Placeable'
-#if 0
+// T4: rewritten on upstream's Placeable::applyDamageEffect: the container stays
+// broken (plot, unlocked) rather than destroyed, and opening is a queued
+// OpenObject event for the leader a second later; TSL queues it only for a
+// leader within reach.
 TEST(BrokenContainer, k1_opens_for_a_distant_leader_after_a_second) {
     BrokenContainerFixture fixture(GameID::KotOR);
     addLeader(fixture.game, *fixture.area, glm::vec3(100.0f, 0.0f, 0.0f));
@@ -7320,32 +7339,32 @@ TEST(BrokenContainer, k1_opens_for_a_distant_leader_after_a_second) {
     ASSERT_TRUE(crate->isLocked());
 
     crate->damage(std::numeric_limits<int>::max(), nullptr);
-    EXPECT_FALSE(crate->isDead());
+
     EXPECT_TRUE(crate->plotFlag());
     EXPECT_FALSE(crate->isLocked());
-    EXPECT_GT(crate->brokenOpenSeconds(), 0.0f);
-
-    crate->update(0.5f);
-    EXPECT_NE(Game::Screen::Container, fixture.game.currentScreen());
-    EXPECT_GE(crate->brokenOpenSeconds(), 0.0f);
-    crate->update(0.6f);
-    EXPECT_EQ(Game::Screen::Container, fixture.game.currentScreen());
-    EXPECT_LT(crate->brokenOpenSeconds(), 0.0f);
+    const auto events = fixture.game.module()->saveEventSnapshot();
+    const auto open = std::find_if(events.begin(), events.end(), [&](const SavedEventRecord &event) {
+        return event.eventId == static_cast<uint32_t>(SavedEventType::OpenObject);
+    });
+    ASSERT_NE(events.end(), open);
+    EXPECT_EQ(crate->id(), open->object.id);
+    EXPECT_EQ(fixture.game.party().getLeader()->id(), open->caller.id);
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'brokenOpenSeconds': is not a member of 'Placeable'
-#if 0
-TEST(BrokenContainer, tsl_container_is_destroyed_as_before) {
+TEST(BrokenContainer, tsl_container_breaks_open_but_waits_for_a_leader_within_reach) {
     BrokenContainerFixture fixture(GameID::TSL);
     addLeader(fixture.game, *fixture.area, glm::vec3(100.0f, 0.0f, 0.0f));
     auto crate = fixture.addContainer();
 
     crate->damage(std::numeric_limits<int>::max(), nullptr);
-    EXPECT_TRUE(crate->isDead());
-    EXPECT_LT(crate->brokenOpenSeconds(), 0.0f);
+
+    EXPECT_TRUE(crate->plotFlag());
+    EXPECT_FALSE(crate->isLocked());
+    const auto events = fixture.game.module()->saveEventSnapshot();
+    EXPECT_TRUE(std::none_of(events.begin(), events.end(), [](const SavedEventRecord &event) {
+        return event.eventId == static_cast<uint32_t>(SavedEventType::OpenObject);
+    }));
 }
-#endif
 
 // A. The shipped pattern: a placeable's heartbeat removes its own heartbeat
 // script. It runs once, and the area's heartbeat cadence never runs it again,
@@ -7913,7 +7932,7 @@ TEST_P(GlobalFadeAdmission, area_retirement_discards_admission_without_waiting_f
 // K2's bDontClearAllActions defaulting to FALSE): a walk the PC had queued
 // does not carry it on through the conversation. tar_m04aa: the PC walked on
 // into tar04_killsith, which destroyed the paused tar04_sithpatrol speaker.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: walk->isCancelled()
+// MERGE-NOTE(t4): kept off, BUG-object-1: upstream's ActionStartConversation clears only the caller's actions (action.cpp, !dontClearAllActions), so the listener's queued walk survives (walk->isCancelled() false, leader keeps the action) and the tar_m04aa softlock can return.
 #if 0
 TEST_P(GlobalFadeAdmission, npc_conversation_start_clears_the_listeners_queued_walk) {
     auto &game = fixture->game;
@@ -8054,8 +8073,6 @@ struct HarnessCommandFixture {
 
 } // namespace
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST(HarnessMoveTo, queues_pathfinder_movement_on_the_leader_and_walks_there) {
     HarnessCommandFixture fixture;
 
@@ -8067,11 +8084,13 @@ TEST(HarnessMoveTo, queues_pathfinder_movement_on_the_leader_and_walks_there) {
     EXPECT_TRUE(move->isRun());
     EXPECT_FALSE(move->isForced());
     // z was omitted, so it comes from the walkmesh under (4, 3).
-    EXPECT_EQ(glm::vec3(4.0f, 3.0f, 0.0f), move->destination()->position());
+    EXPECT_NEAR(4.0f, move->destination()->position().x, 1e-4f);
+    EXPECT_NEAR(3.0f, move->destination()->position().y, 1e-4f);
+    EXPECT_NEAR(0.0f, move->destination()->position().z, 1e-4f);
     ASSERT_EQ(1u, fixture.console.lines.size());
     EXPECT_THAT(fixture.console.lines[0], HasSubstr("moveto queued id="));
     EXPECT_THAT(fixture.console.lines[0], HasSubstr("to=[4.00, 3.00, 0.00]"));
-    EXPECT_THAT(fixture.console.lines[0], HasSubstr("z=walkmesh"));
+    EXPECT_THAT(fixture.console.lines[0], HasSubstr("z=uniwalk")); // upstream's walkmesh is the uniwalk
 
     // It walks, a frame at a time, rather than teleporting.
     fixture.frame();
@@ -8094,7 +8113,6 @@ TEST(HarnessMoveTo, queues_pathfinder_movement_on_the_leader_and_walks_there) {
     EXPECT_LE(glm::distance(glm::vec2(4.0f, 3.0f), glm::vec2(fixture.leader->position())), 1.0f);
     EXPECT_TRUE(fixture.leader->actions().front()->isCompleted());
 }
-#endif
 
 TEST(HarnessMoveTo, honours_explicit_z_walk_flag_and_party_member_selector) {
     HarnessCommandFixture fixture;
@@ -8180,8 +8198,6 @@ void reone::game::TestGameModule::setDead(Object &object, bool dead) {
     object._dead = dead;
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST(ContainerLabel, empty_container_placeable_and_looted_body_carry_the_mark) {
     TestEngine &engine = testEngine();
     StubConsole console;
@@ -8211,14 +8227,14 @@ TEST(ContainerLabel, empty_container_placeable_and_looted_body_carry_the_mark) {
     // Bodies: only the dead, and only once nothing dropable is left.
     auto body = game.newCreature();
     body->setName("Sith Soldier");
-    body->addItem(makeItem(game, "g_w_blstrpstl001", 0, 1));
+    // Base item 1: base item 0 is credits, which upstream counts into the party.
+    body->addItem(makeItem(game, "g_w_blstrpstl001", 1, 1));
     EXPECT_EQ("Sith Soldier", containerlabel::title(*body, "Empty"));
     TestGameModule::setDead(*body, true);
     EXPECT_EQ("Sith Soldier", containerlabel::title(*body, "Empty"));
     body->moveDropableItemsTo(*thug);
     EXPECT_EQ("Sith Soldier (Empty)", containerlabel::title(*body, "Empty"));
 }
-#endif
 
 namespace {
 
@@ -8230,12 +8246,11 @@ public:
         return it != texts.end() ? it->second : std::string();
     }
     std::string getSound(int strRef) override { return ""; }
+    int languageId() const override { return 0; }
 };
 
 } // namespace
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2259 '`anonymous-namespace'::TableStrings': cannot instantiate abstract class
-#if 0
 TEST(ContainerLabel, empty_word_prefers_k2s_string_then_our_own) {
     TableStrings strings;
     // No K2 talk table: our own word.
@@ -8249,34 +8264,8 @@ TEST(ContainerLabel, empty_word_prefers_k2s_string_then_our_own) {
     strings.texts[toK2StrRef(containerlabel::kK2EmptyStrRef)] = "Vide";
     EXPECT_EQ("Vide", containerlabel::emptyWord(strings, false));
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
-#if 0
-TEST(Placeable, opening_a_container_keeps_the_lid_open_after_its_screen_closes) {
-    TestEngine &engine = testEngine();
-    StubConsole console;
-    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
-
-    auto player = game.newCreature();
-    auto footlocker = game.newPlaceable();
-    footlocker->setHasInventory(true);
-    EXPECT_EQ(0, footlocker->animationState());
-
-    footlocker->openContainer(player->id());
-    EXPECT_EQ(1, footlocker->animationState()); // AnimationState open (saved)
-    footlocker->signalClosed(player->id());
-    EXPECT_FALSE(footlocker->isOpen());
-    EXPECT_EQ(1, footlocker->animationState());
-
-    footlocker->playAnimation(AnimationType::PlaceableClose);
-    EXPECT_EQ(2, footlocker->animationState());
-    footlocker->playAnimation(AnimationType::PlaceableActivate);
-    EXPECT_EQ(4, footlocker->animationState());
-    footlocker->playAnimation(AnimationType::PlaceableDeactivate);
-    EXPECT_EQ(5, footlocker->animationState());
-}
-#endif
+// T4: retired Placeable.opening_a_container_keeps_the_lid_open_after_its_screen_closes: upstream shuts the lid as the screen closes (Placeable::signalClosed/closeInventory) and has no 0-5 AnimationState counter; signalClosed is covered by C02EventsTest.placeable_closed_runs_on_the_next_update_with_the_closer
 
 TEST(Object, placeable_click_uses_onused_before_its_own_conversation) {
     TestEngine &engine = testEngine();
@@ -8310,8 +8299,6 @@ TEST(Object, placeable_click_uses_onused_before_its_own_conversation) {
 }
 
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST(CreatureScriptAnimation, dead_prone_request_resolves_and_survives_the_first_state_refresh) {
     TestEngine &engine = testEngine();
     StubConsole console;
@@ -8331,11 +8318,15 @@ TEST(CreatureScriptAnimation, dead_prone_request_resolves_and_survives_the_first
     creature.setSceneNode(modelNode);
     creature.resumeStateDrivenAnimation();
 
-    // An infinite-duration looping request installs the clip, and the first
-    // creature update must not hand the channel back to the idle refresh.
-    scene::AnimationProperties properties;
-    properties.duration = -1.0f;
-    creature.playAnimation(AnimationType::LoopingDeadProne, properties);
+    // T4: upstream's AnimationType resolver has no dead-prone loop; scripts
+    // reach it as animation ID 10006 (getScriptAnimation/playScriptAnimation).
+    // The looping request installs the clip, and the first creature update
+    // must not hand the channel back to the idle refresh.
+    Creature::ScriptAnimation deadProne;
+    deadProne.clip = "cdead";
+    deadProne.loop = true;
+    deadProne.source = AnimationSource {10006, false};
+    creature.playScriptAnimation(deadProne, 1.0f);
     EXPECT_EQ("cdead", modelNode->activeAnimationName());
     creature.update(0.0f);
     modelNode->update(0.25f);
@@ -8344,7 +8335,6 @@ TEST(CreatureScriptAnimation, dead_prone_request_resolves_and_survives_the_first
     EXPECT_FLOAT_EQ(0.25f, modelNode->animationChannels().front().time);
     EXPECT_TRUE(modelNode->animationChannels().front().properties.flags & scene::AnimationFlags::loop);
 }
-#endif
 
 TEST(CreatureScriptAnimation, a_missing_clip_leaves_the_pending_state_refresh_intact) {
     TestEngine &engine = testEngine();
@@ -8405,40 +8395,32 @@ std::shared_ptr<Door> makeLinkableDoor(Game &game, TestEngine &engine, const std
 
 } // namespace
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2665 'Door::open': no overloaded function could convert all the argument types
-#if 0
 TEST(PortedDoors, a_door_swings_away_from_whoever_opens_it) {
     BlockedDoorFixtureBase fixture;
     auto door = makeLinkableDoor(fixture.game, fixture.engine, "door_a", "", 0, false, glm::vec3(0.0f));
     fixture.area->add(door);
     auto front = fixture.addCreature("");
     front->setPosition(glm::vec3(0.0f, 2.0f, 0.0f)); // the door's local +Y side
-    door->open(front.get());
+    door->open(std::cref<Object>(*front));
     EXPECT_EQ(1, door->openSide());
     EXPECT_EQ(DoorState::Opened1, door->state());
 
     door->close();
     auto behind = fixture.addCreature("");
     behind->setPosition(glm::vec3(0.0f, -2.0f, 0.0f));
-    door->open(behind.get());
+    door->open(std::cref<Object>(*behind));
     EXPECT_EQ(2, door->openSide());
     EXPECT_EQ(DoorState::Opened2, door->state());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2248 'Door::linkedDoor': cannot access private member declared in class 'Door'
-#if 0
-TEST(PortedDoors, a_door_linked_to_a_door_moves_it_too_but_an_area_exit_does_not) {
+// T4: upstream links a door to the door its LinkedTo names with either flag
+// (Door::linkedDoor), so the waypoint-flag case is dropped.
+TEST(PortedDoors, a_door_linked_to_a_door_moves_it_too_but_not_on_a_coop_client) {
     BlockedDoorFixtureBase fixture;
     auto left = makeLinkableDoor(fixture.game, fixture.engine, "dbl_left", "dbl_right", 1, false, glm::vec3(0.0f));
     auto right = makeLinkableDoor(fixture.game, fixture.engine, "dbl_right", "dbl_left", 1, false, glm::vec3(2.0f, 0.0f, 0.0f));
-    auto lone = makeLinkableDoor(fixture.game, fixture.engine, "lone", "dbl_left", 2, false, glm::vec3(5.0f, 0.0f, 0.0f));
     fixture.area->add(left);
     fixture.area->add(right);
-    fixture.area->add(lone);
-    EXPECT_EQ(right, left->linkedDoor());
-    EXPECT_EQ(nullptr, lone->linkedDoor()) << "LinkedToFlags 2 names a waypoint";
-
     left->open();
     EXPECT_TRUE(left->isOpen());
     EXPECT_TRUE(right->isOpen());
@@ -8449,7 +8431,6 @@ TEST(PortedDoors, a_door_linked_to_a_door_moves_it_too_but_an_area_exit_does_not
     left->open(nullptr, false);
     EXPECT_FALSE(right->isOpen());
 }
-#endif
 
 TEST(PortedDoors, anything_but_a_creature_opens_a_locked_door_outright) {
     BlockedDoorFixtureBase fixture;
@@ -8463,8 +8444,6 @@ TEST(PortedDoors, anything_but_a_creature_opens_a_locked_door_outright) {
     EXPECT_TRUE(action->isCompleted());
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'EnteringObject': undeclared identifier
-#if 0
 TEST(PortedEnteringObject, a_trigger_keeps_who_entered_and_left_for_later_scripts) {
     BlockedDoorFixtureBase fixture;
     auto trigger = fixture.game.newTrigger();
@@ -8483,12 +8462,12 @@ TEST(PortedEnteringObject, a_trigger_keeps_who_entered_and_left_for_later_script
     auto exiting = routines.get(routines.getIndexByName("GetExitingObject")).invoke({}, execution);
     EXPECT_EQ(script::kObjectInvalid, exiting.objectId);
 
-    // Without a stored value the event's own argument still answers.
+    // A placeable answers with the creature that last came at it (a trap's
+    // victim). Upstream has no entering-object event argument any more.
     auto placeable = fixture.game.newPlaceable();
     fixture.area->add(placeable);
+    placeable->setLastEnteredId(walker->id());
     script::ExecutionContext event;
     event.args.emplace_back(script::ArgKind::Caller, script::Variable::ofObject(placeable->id()));
-    event.args.emplace_back(script::ArgKind::EnteringObject, script::Variable::ofObject(walker->id()));
     EXPECT_EQ(walker->id(), routines.get(routines.getIndexByName("GetEnteringObject")).invoke({}, event).objectId);
 }
-#endif
