@@ -175,16 +175,6 @@ static std::shared_ptr<Talent> getTalentOrNull(const std::vector<Variable> &args
     return talent && talent->type() != TalentType::Invalid ? talent : nullptr;
 }
 
-// An object the module stored when it last handled an event of some kind;
-// OBJECT_INVALID with no module or before any such event.
-static Variable moduleEventObject(const RoutineContext &ctx, uint32_t ModuleEventRecord::*field) {
-    auto module = ctx.game.module();
-    if (!module) {
-        return Variable::ofObject(kObjectInvalid);
-    }
-    return Variable::ofObject(module->eventRecord().*field);
-}
-
 // AddToParty/RemoveFromParty act on the party of networked players, not on
 // the companion party (eval/spec/c03_stats.md, "Party routines"). A creature
 // counts only if a player controls it: here, the one local player character.
@@ -4963,8 +4953,9 @@ static Variable GetGold(const std::vector<Variable> &args, const RoutineContext 
 
 static Variable GetLastRespawnButtonPresser(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    // The player of the module's last respawn-button event.
-    return moduleEventObject(ctx, &ModuleEventRecord::lastRespawnButtonPresser);
+    // Nothing raises a respawn-button event (no death screen offers a
+    // respawn), so there is never a presser to report.
+    return Variable::ofObject(kObjectInvalid);
 }
 
 static Variable SetLightsaberPowered(const std::vector<Variable> &args, const RoutineContext &ctx) {

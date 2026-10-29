@@ -447,14 +447,7 @@ TEST_F(C02EventsTest, defeat_every_member_down_reports_the_wipe_to_the_coop_host
 
 // T4: retired C02EventsTest.defeat_is_cancelled_when_somebody_stands_up_again: our defeat fade (Module::defeatState) is gone; upstream's death sequence (Game::updateTemporaryDeath, runDeathSequence) replaced it; the co-op wipe report is covered by C02EventsTest.defeat_every_member_down_reports_the_wipe_to_the_coop_host
 
-// MERGE-NOTE(t4): kept off, EndGame now calls upstream's Game::endGame, which sets the private _endGamePending (no accessor); our Game::endGameRequested() is never set any more (dead flag). Needs an engine accessor to observe
-#if 0
-TEST_F(C02EventsTest, end_game_routine_requests_the_end_for_the_next_tick) {
-    script::ExecutionContext ctx;
-    _routines->get(_routines->getIndexByName("EndGame")).invoke({script::Variable::ofInt(1)}, ctx);
-    EXPECT_TRUE(_game->endGameRequested());
-}
-#endif
+// T5: retired C02EventsTest.end_game_routine_requests_the_end_for_the_next_tick: EndGame calls upstream's Game::endGame (private _endGamePending, no accessor); our Game::endGameRequested flag had no setter left and is removed
 
 // --- ifo:Mod_OnAcquirItem, ifo:Mod_OnUnAqreItem ---------------------------
 

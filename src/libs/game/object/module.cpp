@@ -330,17 +330,6 @@ void Module::loadInfo(const resource::generated::IFO &ifo) {
 // A caller must raise an event through one path only, or its script runs
 // twice. Upstream's game-over and temporary-death recovery replace our
 // party defeat/vitality flow, and Module::update runs the heartbeat.
-void Module::raisePlayerDeath(const Creature &creature) {
-    // Dying first, then the death. K1 has no bleeding-out phase, so the two
-    // are raised together.
-    _moduleEvents.push_back({ModuleEvent::Kind::PlayerDying, creature.id(), script::kObjectInvalid});
-    _moduleEvents.push_back({ModuleEvent::Kind::PlayerDeath, creature.id(), script::kObjectInvalid});
-}
-
-void Module::raiseRespawnButton(const Object &presser) {
-    _moduleEvents.push_back({ModuleEvent::Kind::RespawnButton, presser.id(), script::kObjectInvalid});
-}
-
 void Module::raiseItemAcquired(const Object &item, uint32_t from) {
     _moduleEvents.push_back({ModuleEvent::Kind::ItemAcquired, item.id(), from});
 }
@@ -386,21 +375,12 @@ void Module::updateEvents(float dt) {
 
 void Module::dispatchModuleEvent(const ModuleEvent &event) {
     switch (event.kind) {
-    case ModuleEvent::Kind::PlayerDying:
-        _eventRecord.lastPlayerDying = event.object;
-        runPlayerDyingScript(event.object);
-        break;
-    case ModuleEvent::Kind::PlayerDeath:
-        _eventRecord.lastPlayerDied = event.object;
-        runPlayerDeathScript(event.object);
-        break;
-    case ModuleEvent::Kind::RespawnButton:
-        _eventRecord.lastRespawnButtonPresser = event.object;
-        runRespawnButtonScript(event.object);
-        break;
+    // Our raised item events record their objects where upstream's
+    // receiveItemEvent does, so GetModuleItemAcquired/AcquiredFrom/Lost/LostBy
+    // answer the same whichever path delivered the event.
     case ModuleEvent::Kind::ItemAcquired:
-        _eventRecord.itemAcquired = event.object;
-        _eventRecord.itemAcquiredFrom = event.other;
+        _itemEvents.acquired = event.object;
+        _itemEvents.acquiredFrom = event.other;
         runAcquireItemScript(event.object, event.other);
         break;
     case ModuleEvent::Kind::ItemLost:
@@ -414,29 +394,8 @@ void Module::dispatchModuleEvent(const ModuleEvent &event) {
     }
 }
 
-// The event's objects are on the module's event record, which the Get*
-// routines read; the scripts run as the module.
-
-void Module::runPlayerDyingScript(uint32_t creature) {
-    if (_info.onPlayerDying.empty()) {
-        return;
-    }
-    _game.scriptRunner().run(_info.onPlayerDying, _id);
-}
-
-void Module::runPlayerDeathScript(uint32_t creature) {
-    if (_info.onPlayerDeath.empty()) {
-        return;
-    }
-    _game.scriptRunner().run(_info.onPlayerDeath, _id);
-}
-
-void Module::runRespawnButtonScript(uint32_t presser) {
-    if (_info.onRespawnButton.empty()) {
-        return;
-    }
-    _game.scriptRunner().run(_info.onRespawnButton, _id);
-}
+// The event's objects are where the Get* routines read them (itemEvents);
+// the scripts run as the module.
 
 void Module::runAcquireItemScript(uint32_t item, uint32_t from) {
     if (_info.onAcquireItem.empty()) {
