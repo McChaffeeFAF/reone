@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/displayname.h"
 #include "reone/game/gui/conversation.h"
 
 #include <array>
@@ -916,7 +917,7 @@ void Conversation::pickReply(int index) {
     const Dialog::EntryReply &reply = *_replies[index];
     // The chosen reply goes to the dialog list under the party leader's name.
     if (auto leader = _game.party().getLeader()) {
-        _game.messageLog().addDialog(leader->name(), getParsedReplyText(reply, _game));
+        _game.messageLog().addDialog(displayName(leader->name()), getParsedReplyText(reply, _game));
     }
     // A sole reply taken when the entry ends is not chosen by the player.
     if (!_autoPickFirstReply) {
@@ -996,7 +997,7 @@ void Conversation::logEntryLine(const std::string &text) {
         speaker = owner;
     }
     if (speaker) {
-        _game.messageLog().addDialog(speaker->name(), text);
+        _game.messageLog().addDialog(displayName(speaker->name()), text);
     }
 }
 

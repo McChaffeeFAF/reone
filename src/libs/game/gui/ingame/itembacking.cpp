@@ -16,6 +16,7 @@
  */
 
 #include "reone/game/coopsession.h"
+#include "reone/game/displayname.h"
 #include "reone/game/gui/ingame/itembacking.h"
 
 #include "reone/game/attack.h"
@@ -750,7 +751,7 @@ private:
         MenuItemView view;
         view.handle = _nextHandle++;
         _items.emplace(view.handle, BoundItem {RuntimeObjectRef<Item>(item), item->stackSize()});
-        view.name = item->localizedName();
+        view.name = displayName(item->localizedName());
         view.description = buildItemDescription(*item, _game, _services);
         // TSL shows item names and descriptions with their actions hidden.
         if (_game.isTSL()) {

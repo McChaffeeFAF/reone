@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/displayname.h"
 #include "reone/game/gui/selectoverlay.h"
 
 #include <cmath>
@@ -87,7 +88,7 @@ std::string emptyWord(IStrings &strings, bool tsl) {
 }
 
 std::string title(const Object &object, const std::string &emptyWord) {
-    const std::string &name = object.name();
+    const std::string name = displayName(object.name());
     if (name.empty() || emptyWord.empty() || !isEmptyContainer(object)) {
         return name;
     }

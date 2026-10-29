@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/displayname.h"
 #include "reone/game/gui/ingame.h"
 
 #include <algorithm>
@@ -300,7 +301,7 @@ InGameMenuFooter InGameMenu::footer() const {
     // A fallen character or one with a level-up pending shows no helpless mark.
     view.subjectDebilitated = !leader->isDead() && !leader->isTemporarilyDead() &&
                               !leader->isLevelUpPending() && leader->isDebilitated();
-    view.name = leader->name();
+    view.name = displayName(leader->name());
     // TSL shows the character's name with its actions hidden, resolved for
     // that character.
     if (_game.isTSL()) {

@@ -29,6 +29,7 @@
 #include "reone/game/d20/feats.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/difficultyoptions.h"
+#include "reone/game/displayname.h"
 #include "reone/game/effect/creaturestate.h"
 #include "reone/game/effect/linkeffects.h"
 #include "reone/game/effect/visual.h"
@@ -734,7 +735,7 @@ static Variable CreateItemOnObject(const std::vector<Variable> &args, const Rout
     }
     item->setStackSize(stackSize);
     item->setDropable(true);
-    const std::string name = item->localizedName();
+    const std::string name = displayName(item->localizedName());
     // The object answered is the stack now holding the item, or none when the
     // item was counted instead of kept.
     auto held = ctx.game.party().sharedInventoryReceiver(oTarget)->addItem(item);
@@ -2126,10 +2127,10 @@ static Variable SetItemStackSize(const std::vector<Variable> &args, const Routin
     auto possessor = ctx.game.getObjectById(item->owner());
     if (!ctx.game.isTSL() || (possessor && ctx.game.party().isMember(*possessor))) {
         if (possessor && possessor == ctx.game.party().getLeader()) {
-            ctx.game.addFeedbackMessage(size > previous ? kStackGrewStrRef : kStackShrankStrRef, {{0, item->localizedName()}});
+            ctx.game.addFeedbackMessage(size > previous ? kStackGrewStrRef : kStackShrankStrRef, {{0, displayName(item->localizedName())}});
         }
         if (size > previous) {
-            ctx.game.submitStatusSummary(StatusSummaryCategory::ItemsReceived, 0, {item->localizedName()});
+            ctx.game.submitStatusSummary(StatusSummaryCategory::ItemsReceived, 0, {displayName(item->localizedName())});
         } else {
             ctx.game.submitStatusSummary(StatusSummaryCategory::ItemsLost);
         }

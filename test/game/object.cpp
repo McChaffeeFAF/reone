@@ -29,6 +29,7 @@
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/useskill.h"
 #include "reone/game/combat.h"
+#include "reone/game/displayname.h"
 #include "reone/system/randomutil.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetoobject.h"
@@ -8261,6 +8262,38 @@ TEST(ContainerLabel, empty_word_prefers_k2s_string_then_our_own) {
     EXPECT_EQ("Empty", containerlabel::emptyWord(strings, false));
     strings.texts[toK2StrRef(containerlabel::kK2EmptyStrRef)] = "Vide";
     EXPECT_EQ("Vide", containerlabel::emptyWord(strings, false));
+}
+
+// TSL's object and item names carry talk-table notes, which a shown name
+// drops; "{{" is the escape for a brace and stays as written.
+TEST(DisplayName, a_shown_name_drops_its_notes_and_keeps_the_brace_escape) {
+    EXPECT_EQ("Kreia", displayName("Kreia{Temp}"));
+    EXPECT_EQ("Kreia", displayName("{Temp} Kreia "));
+    EXPECT_EQ("Vibroblade Mk II", displayName("Vibroblade{cut} Mk II"));
+    EXPECT_EQ("Footlocker", displayName("Footlocker"));
+    EXPECT_EQ(" Spaced ", displayName(" Spaced ")) << "a name without a note is left alone";
+    EXPECT_EQ("a {{b}} c", displayName("a {{b}} c"));
+    EXPECT_EQ("Datapad", displayName("Datapad{unclosed"));
+    EXPECT_EQ("", displayName("{only a note}"));
+}
+
+TEST(DisplayName, the_target_title_shows_the_name_without_its_notes) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::TSL, "", engine.options(), engine.services(), console);
+    auto kreia = game.newCreature();
+    kreia->setName("Kreia{Temp}");
+    EXPECT_EQ("Kreia", containerlabel::title(*kreia, "Empty"));
+}
+
+// GetGoingToBeAttackedBy with nobody coming is OBJECT_INVALID, not the saved
+// invalid id the empty reference holds.
+TEST(GoingToBeAttackedBy, nobody_coming_is_object_invalid) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto creature = game.newCreature();
+    EXPECT_EQ(script::kObjectInvalid, creature->getGoingToBeAttackedBy());
 }
 
 // T4: retired Placeable.opening_a_container_keeps_the_lid_open_after_its_screen_closes: upstream shuts the lid as the screen closes (Placeable::signalClosed/closeInventory) and has no 0-5 AnimationState counter; signalClosed is covered by C02EventsTest.placeable_closed_runs_on_the_next_update_with_the_closer

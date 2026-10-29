@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/displayname.h"
 #include "reone/game/gui/container.h"
 
 #include "reone/game/coopsession.h"
@@ -114,7 +115,7 @@ void ContainerGUI::populateItems(Object &source, bool onlyDropable, bool skipCre
         // An entry names the stack it shows.
         ListBox::Item lbItem;
         lbItem.tag = std::to_string(item->id());
-        lbItem.text = item->localizedName();
+        lbItem.text = displayName(item->localizedName());
         // TSL shows item names with their actions hidden.
         if (_game.isTSL()) {
             lbItem.text = _game.substituteLogTokens(std::move(lbItem.text));
