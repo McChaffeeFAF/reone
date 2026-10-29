@@ -1000,18 +1000,23 @@ TEST_F(ConversationTest, an_empty_entry_with_nothing_queued_passes_straight_on) 
     EXPECT_EQ("second", _conversation->currentText());
 }
 
-// MERGE-NOTE(t4): kept off, BUG-conversation-1: our hold of an empty entry (Conversation::loadEntry, gui/conversation.cpp
-// 548-560) asks Game::conversationPauseQueued(), which looks for a queued PauseConversation action; upstream's
-// ActionPauseConversation never queues one (script/routine/impl/action.cpp 596: it pauses at once), and pickReply does
-// not ask _paused, so an empty node whose script pauses passes straight on (tar08_davik081 E14). Once fixed, drive the
-// pause from the node's script (an NSS round trip as in nssscripts.cpp); the fixture's pauseOnFirstEntryLoad comes
-// after the check and cannot stand in for it.
-#if 0
+// Upstream's ActionPauseConversation pauses at once rather than queueing an
+// action, so the node's own script pausing it holds the node too.
 TEST_F(ConversationTest, an_empty_entry_whose_script_queued_a_pause_is_held_until_the_resume) {
     auto area = _game->newArea();
     TestGameModule::setActiveModuleArea(*_game, area);
-    _conversation->pauseOnFirstEntryLoad(); // as the node's script does
-    _conversation->start(makeEmptyFirstEntryDialog(), nullptr);
+    attachConversation(Game::Screen::Conversation);
+    auto speaker = _game->newCreature();
+    auto dialog = makeEmptyFirstEntryDialog();
+    dialog->entries[0].script = "pause_here";
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("pause_here"))
+        .WillOnce(Invoke([&](const std::string &) {
+            // What the script's ActionPauseConversation does.
+            _game->pauseConversationBy(*speaker);
+            return nullptr;
+        }));
+    _conversation->start(dialog, nullptr);
+    ASSERT_TRUE(_conversation->isPaused());
     EXPECT_EQ("", _conversation->currentText());
 
     _conversation->updateSimulation(kTickSeconds);
@@ -1022,4 +1027,3 @@ TEST_F(ConversationTest, an_empty_entry_whose_script_queued_a_pause_is_held_unti
     _conversation->updateSimulation(kTickSeconds);
     EXPECT_EQ("second", _conversation->currentText()); // no time of its own after the resume
 }
-#endif

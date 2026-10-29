@@ -549,10 +549,11 @@ void Conversation::loadEntry(int index, bool start) {
     // queued a pause: then it is held like any entry (and ends at once on
     // the resume). tar08_davik081 E14 pauses, fades out and moves the party
     // behind the black before Davik resumes; passing it on let E15's fade-in
-    // and the jumps play in view.
+    // and the jumps play in view. Upstream's ActionPauseConversation pauses
+    // at once rather than queueing, so a pause already taken holds it too.
     _heldEmptyEntry = false;
     if (!oneLiner && isNonPresentationalEntry()) {
-        if (!_game.conversationPauseQueued()) {
+        if (!_paused && !_game.conversationPauseQueued()) {
             pickReply(0);
             return;
         }
