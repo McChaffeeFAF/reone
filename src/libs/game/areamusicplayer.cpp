@@ -107,9 +107,25 @@ const std::string &AreaMusicPlayer::ambientTrack(int row) const {
     return row >= 0 && row < static_cast<int>(_ambientTracks.size()) ? _ambientTracks[row] : kNoSound;
 }
 
+// MERGE-NOTE: ours, the room's AmbientScale over upstream's area volume.
 float AreaMusicPlayer::ambientVolumeScale() const {
+    if (!_area) {
+        return 0.0f;
+    }
     const int volume = _area->ambientAudio().ambientSoundDayVolume;
-    return std::min(volume, kMaxVolume) / static_cast<float>(kMaxVolume);
+    return std::min(volume, kMaxVolume) / static_cast<float>(kMaxVolume) * _roomAmbientScale;
+}
+
+void AreaMusicPlayer::setRoomAmbientScale(float scale) {
+    scale = std::clamp(scale, 0.0f, 1.0f);
+    if (scale == _roomAmbientScale) {
+        return;
+    }
+    _roomAmbientScale = scale;
+    // A fading loop takes the scale with its next fade step.
+    if (_area && _ambient && _ambient->isPlaying() && !_ambientFadeEnd) {
+        _ambient->setGainScale(ambientVolumeScale());
+    }
 }
 
 // A fading track sounds until its fade ends.

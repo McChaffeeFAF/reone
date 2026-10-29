@@ -2634,8 +2634,6 @@ void Game::retireRuntimeSession() {
     _music.reset();
     _movie.reset();
     _musicResRef.clear();
-    _ambient.reset();
-    _ambientResRef.clear();
     _fadingAudio.clear();
     while (!_moduleTransitionMovies.empty()) {
         _moduleTransitionMovies.pop();
@@ -3580,7 +3578,6 @@ void Game::playVideo(const std::string &name, bool streamingMusic) {
 
 // Stopping or switching music fades the old track (spec/c04_audio.md).
 static constexpr float kMusicFadeSeconds = 0.8f;
-static constexpr float kAmbientFadeSeconds = 6.0f;
 
 void Game::playMusic(const std::string &resRef, resource::IAudioClips *clips) {
     if (_musicResRef == resRef && _musicClips == clips) {
@@ -3596,26 +3593,6 @@ void Game::playMusic(const std::string &resRef, resource::IAudioClips *clips) {
     if (!resRef.empty()) {
         _areaMusic.stopSounds();
     }
-}
-
-void Game::playAmbient(const std::string &resRef, int volume) {
-    if (_ambientResRef == resRef) {
-        if (_ambientVolume != volume) {
-            _ambientVolume = volume;
-            if (_ambient) {
-                // Restarted by updateMusic at the new volume.
-                _ambient->stop();
-                _ambient.reset();
-            }
-        }
-        return;
-    }
-    if (_ambient) {
-        fadeOutAudio(std::move(_ambient), kAmbientFadeSeconds);
-        _ambient.reset();
-    }
-    _ambientResRef = resRef;
-    _ambientVolume = volume;
 }
 
 void Game::fadeOutAudio(std::shared_ptr<audio::AudioSource> source, float seconds) {
@@ -5793,8 +5770,8 @@ void Game::renderDeveloperRect(glm::vec2 position, glm::vec2 size, glm::vec4 col
 }
 
 void Game::updateAmbientRoomScale(float dt) {
-    // are Rooms/AmbientScale of the leader's room scales the ambient bed,
-    // eased towards the new room's value over 1 s.
+    // are Rooms/AmbientScale of the leader's room scales upstream's area-wide
+    // ambient loop (AreaMusicPlayer), eased towards the new room's value over 1 s.
     float target = 1.0f;
     if (_module && _module->area()) {
         if (auto leader = _party.getLeader(); leader && leader->room()) {
@@ -5807,6 +5784,7 @@ void Game::updateAmbientRoomScale(float dt) {
     } else {
         _ambientRoomScale = std::max(target, _ambientRoomScale - step);
     }
+    _areaMusic.setRoomAmbientScale(_ambientRoomScale);
 }
 
 void Game::updateMusic(float dt) {
@@ -5828,19 +5806,9 @@ void Game::updateMusic(float dt) {
         // requested tracks stay set and play once audio is unmuted.
         return;
     }
-    // Music and ambience decode off the main thread (a whole track is
-    // hundreds of milliseconds of MP3 decoding) and start once ready.
+    // Menu music decodes off the main thread (a whole track is hundreds of
+    // milliseconds of MP3 decoding) and starts once ready.
     bool pending = false;
-    if (!_ambientResRef.empty() && _ambientVolume > 0 && !(_ambient && _ambient->isPlaying())) {
-        auto clip = _services.resource.audioClips.getInBackground(_ambientResRef, pending);
-        if (!pending) {
-            _ambient = _services.audio.mixer.play(
-                std::move(clip), AudioType::Sound, _ambientVolume / 100.0f, /*loop=*/true);
-        }
-    }
-    if (_ambient) {
-        _ambient->setGainFactor(_ambientRoomScale);
-    }
     if (_musicResRef.empty()) {
         return;
     }
@@ -6828,7 +6796,6 @@ void Game::openMainMenu() {
         _saveLoad = tryLoadGUI<SaveLoad>();
     }
     playMusic(_mainMenu->musicResRef(), _mainMenu->musicClips());
-    playAmbient("", 0);
     changeScreen(Screen::MainMenu);
 }
 
@@ -9429,7 +9396,6 @@ void Game::startCharacterGeneration() {
         _loadScreen->setProgress(100);
         render();
         playMusic(_charGen->musicResRef());
-        playAmbient("", 0);
         changeScreen(Screen::CharacterGeneration);
     });
 }
