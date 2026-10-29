@@ -44,6 +44,7 @@
 #include "reone/resource/gff.h"
 #include "reone/game/object/item.h"
 #include "reone/scene/collision.h"
+#include "reone/scene/node/walkmesh.h"
 #include "reone/system/randomutil.h"
 
 using namespace reone;
@@ -1083,3 +1084,35 @@ TEST(C10DoorBetween, a_ranged_attack_with_no_line_of_fire_and_no_path_gives_up) 
     EXPECT_EQ(40, target->currentHitPoints());
 }
 #endif
+
+// Friendly collision on this build (t4fix item 8): upstream's
+// findCreatureCollision blocks every live creature, a companion included, in
+// K1 and K2 alike; friendlyCollisionOff is ours and lets party pairs pass.
+// Upstream steps a creature only onto a room walkmesh (stepCreatureTo), so
+// the step is given one here.
+TEST(C10FriendlyCollision, the_leader_is_stopped_by_a_companion_as_upstream_unless_the_option_lets_it_through) {
+    for (bool off : {false, true}) {
+        MovementHarness harness;
+        graphics::Walkmesh walkmesh;
+        auto room = std::make_shared<scene::WalkmeshSceneNode>(
+            walkmesh, harness.sceneGraph, harness.engine.services().graphics, harness.engine.services().audio,
+            harness.engine.services().resource);
+        ON_CALL(harness.sceneGraph, findRoomWalkmesh(_)).WillByDefault(Return(room));
+        harness.engine.options().game.friendlyCollisionOff = off;
+        harness.pc->setPosition(glm::vec3(-2.0f, 0.0f, 0.0f));
+        auto companion = addFollower(harness, glm::vec3(0.0f, 0.0f, 0.0f));
+        // A party member at 0 HP is down and blocks nobody (upstream).
+        companion->setMaxHitPoints(10);
+        companion->setCurrentHitPoints(10);
+        // One straight 3 m step through the companion's spot.
+        harness.area->moveCreatureByDistance(harness.pc, glm::vec2(1.0f, 0.0f), 3.0f, Area::MoveFacing::Turn);
+        const float x = harness.pc->position().x;
+        if (off) {
+            EXPECT_FLOAT_EQ(1.0f, x) << "the option off: through the companion";
+        } else {
+            EXPECT_LT(x, 0.0f) << "upstream: stopped at the companion";
+            EXPECT_GT(x, -2.0f) << "it still stepped up to the companion";
+        }
+        harness.engine.options().game.friendlyCollisionOff = false;
+    }
+}
