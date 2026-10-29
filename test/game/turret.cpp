@@ -1051,465 +1051,57 @@ TEST(TurretDestruction, death_effects_of_separate_fighters_are_independent) {
     EXPECT_FALSE(turretDeathEffectComplete(second, duration));
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretIsDestroyed': identifier not found
-#if 0
-TEST(TurretDestruction, the_hawk_is_lost_below_the_gauge_floor_not_at_zero) {
-    EXPECT_FALSE(turretIsDestroyed(3000));
-    EXPECT_FALSE(turretIsDestroyed(2001));
-    EXPECT_FALSE(turretIsDestroyed(2000));
-    EXPECT_TRUE(turretIsDestroyed(1999));
-    EXPECT_TRUE(turretIsDestroyed(0));
-    EXPECT_TRUE(turretIsDestroyed(-50));
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretIsDestroyed': identifier not found
-#if 0
-TEST(TurretDestruction, the_authored_survivable_band_is_one_thousand_points) {
-    // A 3000 point hawk is destroyed after 1001 points of damage, not 3000.
-    EXPECT_FALSE(turretIsDestroyed(3000 - 1000));
-    EXPECT_TRUE(turretIsDestroyed(3000 - 1001));
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretHealthState': identifier not found
-#if 0
-TEST(TurretDestruction, the_destruction_band_selects_the_empty_gauge) {
-    EXPECT_EQ(turretHealthState(1999), 0);
-    EXPECT_EQ(turretHealthAnimation(turretHealthState(1999)), "health00");
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretHealthState': identifier not found
-#if 0
-TEST(TurretHealthGauge, an_undamaged_hawk_reads_full) {
-    // 3000 is the authored Hit_Points/Max_HPs; the first damage lands below it.
-    EXPECT_EQ(turretHealthState(2999), 12);
-    EXPECT_EQ(turretHealthAnimation(12), "health12");
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretHealthState': identifier not found
-#if 0
-TEST(TurretHealthGauge, the_destruction_floor_reads_the_lowest_live_state) {
-    EXPECT_EQ(turretHealthState(2000), 1);
-    EXPECT_EQ(turretHealthAnimation(1), "health01");
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretHealthState': identifier not found
-#if 0
-TEST(TurretHealthGauge, below_the_floor_reads_empty) {
-    EXPECT_EQ(turretHealthState(1999), 0);
-    EXPECT_EQ(turretHealthState(0), 0);
-    EXPECT_EQ(turretHealthAnimation(0), "health00");
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretHealthState': identifier not found
-#if 0
-TEST(TurretHealthGauge, every_authored_state_band_is_reachable) {
-    // Each state n covers hp in [2000 + ceil((n-1)*1000/12), ...]; walking the
-    // whole range must visit all thirteen states.
-    std::set<int> seen;
-    for (int hp = 0; hp <= 3000; ++hp) {
-        seen.insert(turretHealthState(hp));
-    }
-    for (int state = 0; state < kTurretHealthStateCount; ++state) {
-        EXPECT_TRUE(seen.count(state) == 1) << "state " << state << " unreachable";
-    }
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretHealthState': identifier not found
-#if 0
-TEST(TurretHealthGauge, state_boundaries_match_the_shipped_arithmetic) {
-    // Spot-check the exact truncating-division boundaries.
-    EXPECT_EQ(turretHealthState(2083), 1);
-    EXPECT_EQ(turretHealthState(2084), 2);
-    EXPECT_EQ(turretHealthState(2166), 2);
-    EXPECT_EQ(turretHealthState(2167), 3);
-    EXPECT_EQ(turretHealthState(2249), 3);
-    EXPECT_EQ(turretHealthState(2250), 4);
-    EXPECT_EQ(turretHealthState(2916), 11);
-    EXPECT_EQ(turretHealthState(2917), 12);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretHealthState': identifier not found
-#if 0
-TEST(TurretHealthGauge, the_gauge_never_rises_as_hit_points_fall) {
-    int previous = turretHealthState(3000);
-    for (int hp = 3000; hp >= 0; --hp) {
-        int state = turretHealthState(hp);
-        EXPECT_LE(state, previous) << "gauge rose at hp " << hp;
-        previous = state;
-    }
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'kTurretHealthStateCount': undeclared identifier
-#if 0
-TEST(TurretHealthGauge, values_beyond_the_authored_range_clamp) {
-    EXPECT_EQ(turretHealthState(999999), kTurretHealthStateCount - 1);
-    EXPECT_EQ(turretHealthState(-999999), 0);
-    EXPECT_EQ(turretHealthAnimation(99), "health12");
-    EXPECT_EQ(turretHealthAnimation(-5), "health00");
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretHealthState': identifier not found
-#if 0
-TEST(TurretHealthGauge, unchanged_hit_points_select_the_same_state) {
-    EXPECT_EQ(turretHealthState(2500), turretHealthState(2500));
-    // A hit too small to cross a band boundary must not change the state, so
-    // the caller can skip restarting the animation. 2500 and 2502 both sit in
-    // the band that truncates to 6, i.e. state 7.
-    EXPECT_EQ(turretHealthState(2500), 7);
-    EXPECT_EQ(turretHealthState(2502), 7);
-}
-#endif
-
-// Alarm01: the shipped script plays the authored looping sound object when the
-// computed state is exactly 3, and stops it only in the destruction branch.
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretAlarmStartsAtState': identifier not found
-#if 0
-TEST(TurretAlarm, it_triggers_only_on_the_authored_state) {
-    EXPECT_TRUE(turretAlarmStartsAtState(3));
-    EXPECT_FALSE(turretAlarmStartsAtState(2));
-    EXPECT_FALSE(turretAlarmStartsAtState(4));
-    EXPECT_FALSE(turretAlarmStartsAtState(0));
-    EXPECT_FALSE(turretAlarmStartsAtState(12));
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretAlarmStartsAtState': identifier not found
-#if 0
-TEST(TurretAlarm, the_trigger_band_matches_the_shipped_hit_points) {
-    EXPECT_FALSE(turretAlarmStartsAtState(turretHealthState(2250)));
-    EXPECT_TRUE(turretAlarmStartsAtState(turretHealthState(2249)));
-    EXPECT_TRUE(turretAlarmStartsAtState(turretHealthState(2167)));
-    EXPECT_FALSE(turretAlarmStartsAtState(turretHealthState(2166)));
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'kTurretAlarmTag': undeclared identifier
-#if 0
-TEST(TurretAlarm, it_uses_the_authored_module_sound_object_tag) {
-    EXPECT_EQ(kTurretAlarmTag, "Alarm01");
-}
-#endif
-
-// Radar contacts: one authored loop per enemy track, plus a removal pose.
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretContactAnimation': identifier not found
-#if 0
-TEST(TurretRadar, every_enemy_maps_to_its_authored_contact_loop) {
-    EXPECT_EQ(turretContactAnimation(0), "sithloop02");
-    EXPECT_EQ(turretContactAnimation(1), "sithloop03");
-    EXPECT_EQ(turretContactAnimation(2), "sithloop04");
-    EXPECT_EQ(turretContactAnimation(3), "sithloop05");
-    EXPECT_EQ(turretContactAnimation(4), "sithloop06");
-    EXPECT_EQ(turretContactAnimation(5), "sithloop07");
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'kTurretContactCount': undeclared identifier
-#if 0
-TEST(TurretRadar, each_contact_has_a_matching_removal_pose) {
-    for (size_t i = 0; i < kTurretContactCount; ++i) {
-        EXPECT_EQ(turretContactDeathAnimation(i), turretContactAnimation(i) + "d");
-    }
-    EXPECT_EQ(turretContactDeathAnimation(0), "sithloop02d");
-    EXPECT_EQ(turretContactDeathAnimation(5), "sithloop07d");
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'kTurretContactCount': undeclared identifier
-#if 0
-TEST(TurretRadar, an_index_beyond_the_authored_contacts_has_no_channel) {
-    EXPECT_TRUE(turretContactAnimation(kTurretContactCount).empty());
-    EXPECT_TRUE(turretContactDeathAnimation(99).empty());
-}
-#endif
-
-// Radar heading: one authored pose per whole degree.
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretHeadingState': identifier not found
-#if 0
-TEST(TurretHeading, zero_yaw_selects_the_authored_forward_pose) {
-    EXPECT_EQ(turretHeadingState(0.0f), 0);
-    EXPECT_EQ(turretHeadingAnimation(0), "hudrot_000");
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretHeadingState': identifier not found
-#if 0
-TEST(TurretHeading, positive_yaw_counts_up_in_whole_degrees) {
-    EXPECT_EQ(turretHeadingState(glm::radians(1.0f)), 1);
-    EXPECT_EQ(turretHeadingState(glm::radians(90.0f)), 90);
-    EXPECT_EQ(turretHeadingAnimation(90), "hudrot_090");
-    EXPECT_EQ(turretHeadingAnimation(359), "hudrot_359");
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretHeadingState': identifier not found
-#if 0
-TEST(TurretHeading, negative_yaw_wraps_into_the_authored_range) {
-    EXPECT_EQ(turretHeadingState(glm::radians(-1.0f)), 359);
-    EXPECT_EQ(turretHeadingState(glm::radians(-90.0f)), 270);
-    EXPECT_EQ(turretHeadingAnimation(turretHeadingState(glm::radians(-90.0f))), "hudrot_270");
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretHeadingState': identifier not found
-#if 0
-TEST(TurretHeading, it_wraps_cleanly_across_the_seam) {
-    EXPECT_EQ(turretHeadingState(glm::radians(359.6f)), 0);
-    EXPECT_EQ(turretHeadingState(glm::radians(360.0f)), 0);
-    EXPECT_EQ(turretHeadingState(glm::radians(361.0f)), 1);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretHeadingState': identifier not found
-#if 0
-TEST(TurretHeading, several_full_rotations_stay_in_range) {
-    for (float turns = -5.0f; turns <= 5.0f; turns += 0.25f) {
-        int heading = turretHeadingState(turns * glm::two_pi<float>());
-        EXPECT_GE(heading, 0);
-        EXPECT_LT(heading, 360);
-    }
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretHeadingState': identifier not found
-#if 0
-TEST(TurretHeading, a_yaw_within_the_same_degree_does_not_change_state) {
-    int before = turretHeadingState(glm::radians(45.1f));
-    int after = turretHeadingState(glm::radians(45.2f));
-    EXPECT_EQ(before, after);
-}
-#endif
-
-// The startturretgame lifecycle: the command validates what it can up front,
-// schedules an ordinary module transition, and the request is resolved against
-// whatever module actually loaded.
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'None': undeclared identifier
-#if 0
-TEST(TurretRequest, a_valid_request_from_a_gameplay_module_is_accepted) {
-    EXPECT_EQ(validateTurretRequest("m12ab", "ebo_m12aa", /*moduleKnown=*/true, /*alreadyActive=*/false),
-              TurretRequestError::None);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'MissingModule': undeclared identifier
-#if 0
-TEST(TurretRequest, the_module_argument_is_required) {
-    EXPECT_EQ(validateTurretRequest("", "ebo_m12aa", /*moduleKnown=*/false, /*alreadyActive=*/false),
-              TurretRequestError::MissingModule);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'UnknownModule': undeclared identifier
-#if 0
-TEST(TurretRequest, an_unknown_module_is_rejected) {
-    EXPECT_EQ(validateTurretRequest("not_a_module", "ebo_m12aa", /*moduleKnown=*/false, /*alreadyActive=*/false),
-              TurretRequestError::UnknownModule);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'SameModule': undeclared identifier
-#if 0
-TEST(TurretRequest, requesting_the_current_module_is_rejected) {
-    EXPECT_EQ(validateTurretRequest("m12ab", "M12ab", /*moduleKnown=*/true, /*alreadyActive=*/false),
-              TurretRequestError::SameModule);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2653 'TurretRequestError': is not a class or namespace name
-#if 0
-TEST(TurretRequest, a_request_without_an_origin_module_is_rejected) {
-    EXPECT_EQ(validateTurretRequest("m12ab", "", /*moduleKnown=*/true, /*alreadyActive=*/false),
-              TurretRequestError::NoOrigin);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'AlreadyActive': undeclared identifier
-#if 0
-TEST(TurretRequest, a_second_request_is_rejected_while_one_is_active) {
-    EXPECT_EQ(validateTurretRequest("m12ab", "ebo_m12aa", /*moduleKnown=*/true, /*alreadyActive=*/true),
-              TurretRequestError::AlreadyActive);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'MissingModule': undeclared identifier
-#if 0
-TEST(TurretRequest, every_rejection_carries_a_message) {
-    for (auto error : {TurretRequestError::MissingModule,
-                       TurretRequestError::UnknownModule,
-                       TurretRequestError::SameModule,
-                       TurretRequestError::NoOrigin,
-                       TurretRequestError::AlreadyActive}) {
-        EXPECT_STRNE(turretRequestErrorMessage(error), "");
-    }
-    EXPECT_STREQ(turretRequestErrorMessage(TurretRequestError::None), "");
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'Start': undeclared identifier
-#if 0
-TEST(TurretRequest, a_loaded_turret_module_starts_the_minigame) {
-    EXPECT_EQ(resolveTurretRequest(/*pendingForModule=*/true, /*hasMinigame=*/true, MinigameType::Turret),
-              TurretRequestResolution::Start);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'AbortNoMinigame': undeclared identifier
-#if 0
-TEST(TurretRequest, a_module_without_a_minigame_aborts_the_session) {
-    EXPECT_EQ(resolveTurretRequest(/*pendingForModule=*/true, /*hasMinigame=*/false, MinigameType::None),
-              TurretRequestResolution::AbortNoMinigame);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'AbortWrongType': undeclared identifier
-#if 0
-TEST(TurretRequest, a_module_with_a_different_minigame_aborts_the_session) {
-    EXPECT_EQ(resolveTurretRequest(/*pendingForModule=*/true, /*hasMinigame=*/true, MinigameType::SwoopRace),
-              TurretRequestResolution::AbortWrongType);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'NotPending': undeclared identifier
-#if 0
-TEST(TurretRequest, an_unrelated_module_load_leaves_the_request_alone) {
-    EXPECT_EQ(resolveTurretRequest(/*pendingForModule=*/false, /*hasMinigame=*/true, MinigameType::Turret),
-              TurretRequestResolution::NotPending);
-    EXPECT_EQ(resolveTurretRequest(/*pendingForModule=*/false, /*hasMinigame=*/false, MinigameType::None),
-              TurretRequestResolution::NotPending);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'AbortNoMinigame': undeclared identifier
-#if 0
-TEST(TurretRequest, only_the_aborting_resolutions_carry_a_message) {
-    EXPECT_STRNE(turretRequestResolutionMessage(TurretRequestResolution::AbortNoMinigame), "");
-    EXPECT_STRNE(turretRequestResolutionMessage(TurretRequestResolution::AbortWrongType), "");
-    EXPECT_STREQ(turretRequestResolutionMessage(TurretRequestResolution::Start), "");
-    EXPECT_STREQ(turretRequestResolutionMessage(TurretRequestResolution::NotPending), "");
-}
-#endif
-
-// Return-destination precedence. Note that starting m12ab from ebo_m12aa
-// cannot distinguish these cases, because the authored return and the captured
-// origin are the same module there; each case below uses a distinct origin.
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretReturnModule': identifier not found
-#if 0
-TEST(TurretReturn, an_authored_destination_overrides_the_captured_origin) {
-    // K1 m12ab always returns to ebo_m12aa, wherever the session started.
-    EXPECT_EQ(turretReturnModule("m12ab", "tar_m02ab"), "ebo_m12aa");
-    EXPECT_EQ(turretReturnModule("M12ab", "somewhere_else"), "ebo_m12aa");
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretReturnModule': identifier not found
-#if 0
-TEST(TurretReturn, the_captured_origin_is_used_when_no_destination_is_authored) {
-    EXPECT_EQ(turretReturnModule("custom_mg", "tar_m02ab"), "tar_m02ab");
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretReturnModule': identifier not found
-#if 0
-TEST(TurretReturn, with_neither_destination_no_module_is_named) {
-    // An empty result is the caller's signal to stay put rather than schedule a
-    // transition to an empty module name.
-    EXPECT_EQ(turretReturnModule("custom_mg", ""), "");
-    EXPECT_EQ(turretReturnModule("", ""), "");
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretReturnModule': identifier not found
-#if 0
-TEST(TurretReturn, an_authored_destination_still_applies_with_no_captured_origin) {
-    EXPECT_EQ(turretReturnModule("m12ab", ""), "ebo_m12aa");
-}
-#endif
-
-// Session entry paths: startturret has no origin, while startturretgame
-// captures the module it came from. Both resolve outcomes identically;
-// only the return destination depends on the entry path.
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretReturnModule': identifier not found
-#if 0
-TEST(TurretReturn, both_launch_routes_resolve_a_win_the_same_way) {
-    const auto direct = turretReturnModule("m12ab", "");                 // startturret
-    const auto viaTransition = turretReturnModule("m12ab", "ebo_m12aa"); // startturretgame
-
-    EXPECT_EQ(direct, viaTransition);
-    EXPECT_EQ(direct, "ebo_m12aa");
-    EXPECT_TRUE(turretSessionSucceeded(Turret::Outcome::Won));
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretReturnModule': identifier not found
-#if 0
-TEST(TurretReturn, a_direct_session_stays_put_only_when_nothing_is_authored) {
-    // No authored destination and no captured origin: the only case in which a
-    // resolved session leaves the player where they are.
-    EXPECT_EQ(turretReturnModule("custom_mg", ""), "");
-    // An authored destination is honoured even without an origin, so a direct
-    // session is not stranded in the minigame module.
-    EXPECT_FALSE(turretReturnModule("m12ab", "").empty());
-}
-#endif
-
-// Outcome semantics. Only a victory may emit the completion state; a defeat and
-// an abandoned session must both be distinguishable from it and from each other.
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretSessionSucceeded': identifier not found
-#if 0
-TEST(TurretOutcome, only_a_victory_is_a_success) {
-    EXPECT_TRUE(turretSessionSucceeded(Turret::Outcome::Won));
-    EXPECT_FALSE(turretSessionSucceeded(Turret::Outcome::Lost));
-    EXPECT_FALSE(turretSessionSucceeded(Turret::Outcome::InProgress));
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretSessionAborted': identifier not found
-#if 0
-TEST(TurretOutcome, an_abandoned_session_is_neither_a_win_nor_a_loss) {
-    EXPECT_TRUE(turretSessionAborted(Turret::Outcome::InProgress));
-    EXPECT_FALSE(turretSessionSucceeded(Turret::Outcome::InProgress));
-    EXPECT_FALSE(turretSessionAborted(Turret::Outcome::Won));
-    EXPECT_FALSE(turretSessionAborted(Turret::Outcome::Lost));
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretSessionSucceeded': identifier not found
-#if 0
-TEST(TurretOutcome, a_defeat_does_not_masquerade_as_a_victory) {
-    EXPECT_FALSE(turretSessionSucceeded(Turret::Outcome::Lost));
-    EXPECT_FALSE(turretSessionAborted(Turret::Outcome::Lost));
-    EXPECT_STREQ(turretOutcomeName(Turret::Outcome::Lost), "lost");
-}
-#endif
+// T4: the turret HUD, hit point and session-lifecycle helpers of upstream's turret are
+// not merged: MiniGameSession runs the module scripts, which own HP, gauge, alarm, radar
+// and the return (eval/spec/minigames.md 'Our design'). Retired here:
+// T4: retired TurretDestruction.the_hawk_is_lost_below_the_gauge_floor_not_at_zero: HP/loss floor are k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretDestruction.the_authored_survivable_band_is_one_thousand_points: HP/loss floor are k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretDestruction.the_destruction_band_selects_the_empty_gauge: HP/loss floor are k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.an_undamaged_hawk_reads_full: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.the_destruction_floor_reads_the_lowest_live_state: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.below_the_floor_reads_empty: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.every_authored_state_band_is_reachable: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.state_boundaries_match_the_shipped_arithmetic: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.the_gauge_never_rises_as_hit_points_fall: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.values_beyond_the_authored_range_clamp: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.unchanged_hit_points_select_the_same_state: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretAlarm.it_triggers_only_on_the_authored_state: Alarm01 is started by k_pebo_hawkhit; no engine code left
+// T4: retired TurretAlarm.the_trigger_band_matches_the_shipped_hit_points: Alarm01 is started by k_pebo_hawkhit; no engine code left
+// T4: retired TurretAlarm.it_uses_the_authored_module_sound_object_tag: Alarm01 is started by k_pebo_hawkhit; no engine code left
+// T4: retired TurretRadar.every_enemy_maps_to_its_authored_contact_loop: contact loops are k_heartbeat/k_pebo_sthdeathN's; MiniGameSession.the_heartbeat_runs_every_update
+// T4: retired TurretRadar.each_contact_has_a_matching_removal_pose: contact loops are k_heartbeat/k_pebo_sthdeathN's; MiniGameSession.the_heartbeat_runs_every_update
+// T4: retired TurretRadar.an_index_beyond_the_authored_contacts_has_no_channel: contact loops are k_heartbeat/k_pebo_sthdeathN's; MiniGameSession.the_heartbeat_runs_every_update
+// T4: retired TurretHeading.zero_yaw_selects_the_authored_forward_pose: heading is k_heartbeat's; MiniGameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretHeading.positive_yaw_counts_up_in_whole_degrees: heading is k_heartbeat's; MiniGameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretHeading.negative_yaw_wraps_into_the_authored_range: heading is k_heartbeat's; MiniGameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretHeading.it_wraps_cleanly_across_the_seam: heading is k_heartbeat's; MiniGameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretHeading.several_full_rotations_stay_in_range: heading is k_heartbeat's; MiniGameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretHeading.a_yaw_within_the_same_degree_does_not_change_state: heading is k_heartbeat's; MiniGameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretRequest.a_valid_request_from_a_gameplay_module_is_accepted: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.the_module_argument_is_required: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.an_unknown_module_is_rejected: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.requesting_the_current_module_is_rejected: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.a_request_without_an_origin_module_is_rejected: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.a_second_request_is_rejected_while_one_is_active: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.every_rejection_carries_a_message: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.a_loaded_turret_module_starts_the_minigame: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.a_module_without_a_minigame_aborts_the_session: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.a_module_with_a_different_minigame_aborts_the_session: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.an_unrelated_module_load_leaves_the_request_alone: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretRequest.only_the_aborting_resolutions_carry_a_message: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
+// T4: retired TurretReturn.an_authored_destination_overrides_the_captured_origin: no engine-side return; the scripts' StartNewModule
+// T4: retired TurretReturn.the_captured_origin_is_used_when_no_destination_is_authored: no engine-side return; the scripts' StartNewModule
+// T4: retired TurretReturn.with_neither_destination_no_module_is_named: no engine-side return; the scripts' StartNewModule
+// T4: retired TurretReturn.an_authored_destination_still_applies_with_no_captured_origin: no engine-side return; the scripts' StartNewModule
+// T4: retired TurretReturn.both_launch_routes_resolve_a_win_the_same_way: no engine-side return; the scripts' StartNewModule
+// T4: retired TurretReturn.a_direct_session_stays_put_only_when_nothing_is_authored: no engine-side return; the scripts' StartNewModule
+// T4: retired TurretOutcome.only_a_victory_is_a_success: lifecycle helpers gone; TurretOutcome.every_outcome_reports_a_distinct_name
+// T4: retired TurretOutcome.an_abandoned_session_is_neither_a_win_nor_a_loss: lifecycle helpers gone; TurretOutcome.every_outcome_reports_a_distinct_name
+// T4: retired TurretOutcome.a_defeat_does_not_masquerade_as_a_victory: lifecycle helpers gone; TurretOutcome.every_outcome_reports_a_distinct_name
+// T4: retired TurretOutcome.a_defeat_and_an_abort_still_name_a_return_destination: lifecycle helpers gone; TurretOutcome.every_outcome_reports_a_distinct_name
 
 TEST(TurretOutcome, every_outcome_reports_a_distinct_name) {
     EXPECT_STREQ(turretOutcomeName(Turret::Outcome::Won), "won");
     EXPECT_STREQ(turretOutcomeName(Turret::Outcome::Lost), "lost");
     EXPECT_STREQ(turretOutcomeName(Turret::Outcome::InProgress), "aborted");
 }
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'turretReturnModule': identifier not found
-#if 0
-TEST(TurretOutcome, a_defeat_and_an_abort_still_name_a_return_destination) {
-    // Every outcome returns; only the completion state is victory-gated.
-    EXPECT_EQ(turretReturnModule("m12ab", "tar_m02ab"), "ebo_m12aa");
-    EXPECT_FALSE(turretSessionSucceeded(Turret::Outcome::Lost));
-    EXPECT_FALSE(turretSessionSucceeded(Turret::Outcome::InProgress));
-}
-#endif
