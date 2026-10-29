@@ -4008,13 +4008,15 @@ void Area::updatePerception(float dt) {
 }
 
 // Each creature perceives on its own schedule. A creature outside the party
-// checks the party every update; the controlled creature looks around every
-// 0.2 s and everyone else every 4 s. A creature's first update does both.
+// checks the party every update; the controlled creature (and on a co-op host
+// each guest's character) looks around every 0.2 s and everyone else every 4 s.
+// A creature's first update does both.
 //
 // No script runs during a pass, as notices wait for its end, and creatures are
 // destroyed only between updates, so the creature list holds still.
 void Area::updatePerceptionPasses(float dt, bool all) {
     auto leader = _game.party().getLeader();
+    const auto *coop = _game.coop();
     const ObjectList &creatures = getObjectsByType(ObjectType::Creature);
     _perceptionPassActive = true;
     for (size_t i = 0; i < creatures.size(); ++i) {
@@ -4033,10 +4035,16 @@ void Area::updatePerceptionPasses(float dt, bool all) {
         const bool inParty = _game.party().isMember(*observer);
         const bool started = observer->perceptionStarted();
         observer->setPerceptionPassTime(observer->perceptionPassTime() + dt);
-        const float interval = controlled ? kLeaderPerceptionPass : kPerceptionPass;
+        // Co-op host: a guest's character (its companion or stand-in) is the
+        // controlled creature of its player and looks around as often. On the
+        // 4 s schedule a hostile that appeared beside it stayed unknown to its
+        // auto-combat and fight-back for up to 4 s. Only the schedule: sight
+        // still needs a clear line, as for any creature but the leader.
+        const bool guestHand = !controlled && coop && coop->isPlayerControlled(observer->id());
+        const float interval = (controlled || guestHand) ? kLeaderPerceptionPass : kPerceptionPass;
         bool fullPass = all || !started || observer->perceptionPassTime() >= interval;
         // A priority-0 creature waits out its throttle before a timed pass.
-        if (fullPass && started && !all && observer->throttlesPerceptionPass()) {
+        if (fullPass && started && !all && !guestHand && observer->throttlesPerceptionPass()) {
             fullPass = false;
         }
         if (fullPass) {

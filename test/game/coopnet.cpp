@@ -2191,6 +2191,168 @@ TEST_F(CoopStandInSessionTest, a_player_with_no_companion_plays_a_stand_in_outsi
     EXPECT_EQ(ActionType::MoveToLocation, standIn->actions().front()->type());
 }
 
+// coop_control guest_auto_combat: a Dark Jedi appears 3 m from the guest's
+// stand-in and the guest turns auto-combat on. The stand-in perceived on the
+// 4 s schedule of creatures nobody controls, so the round AI and the plain
+// attack fallback found no target, and the next try came 3 s later.
+class CoopStandInCombatTest : public CoopStandInSessionTest {
+protected:
+    void SetUp() override {
+        CoopStandInSessionTest::SetUp();
+        ON_CALL(_engine.gameModule().reputes(), getIsEnemy(An<const Creature &>(), An<const Creature &>()))
+            .WillByDefault(Invoke([](const Creature &source, const Creature &target) {
+                return (source.faction() == Faction::Hostile1) != (target.faction() == Faction::Hostile1);
+            }));
+        _game->setCoopSession(_session);
+        _sith->setPosition(glm::vec3(-500.0f, 0.0f, 0.0f)); // only the foes each test brings near
+    }
+
+    void TearDown() override {
+        _game->setCoopSession(nullptr);
+        CoopStandInSessionTest::TearDown();
+    }
+
+    std::shared_ptr<Creature> spawnStandIn() {
+        join();
+        _client.inbox.clear();
+        tick();
+        auto standIn = _game->getObjectById<Creature>(standInId());
+        EXPECT_TRUE(standIn && _session->isPlayerControlled(standIn->id()));
+        return standIn;
+    }
+
+    // The foe swings at the stand-in: a fight is on around it.
+    void attacks(const std::shared_ptr<Creature> &foe, const std::shared_ptr<Creature> &victim) {
+        auto swing = _game->newAction<AttackObjectAction>(victim);
+        foe->addAction(swing);
+        _game->combat().addAction(swing, *foe);
+        victim->setCombatState(true); // attacked: in combat whether the swing has reached it or not
+    }
+
+    static std::shared_ptr<Object> attackTarget(const Creature &creature) {
+        auto action = creature.getCurrentAction();
+        auto *attack = action ? dyn_cast<AttackObjectAction>(action.get()) : nullptr;
+        return attack ? attack->target() : nullptr;
+    }
+};
+
+TEST_F(CoopStandInCombatTest, auto_combat_on_beside_a_hostile_that_just_appeared_attacks_on_the_first_try) {
+    auto standIn = spawnStandIn();
+    ASSERT_TRUE(standIn);
+    auto foe = addCreature("fresh_sith", standIn->position() + glm::vec3(3.0f, 1.0f, 0.0f), Faction::Hostile1);
+    ASSERT_FALSE(standIn->perception().sees(foe->id())) << "no perception pass since it appeared";
+
+    _game->setAutoCombat(*standIn, true);
+    standIn->updateCombatHandover(1.0f / 30.0f); // the next tick
+    EXPECT_EQ(foe, attackTarget(*standIn)) << "the first try queues the attack";
+    ASSERT_TRUE(standIn->getCurrentAction());
+    EXPECT_FALSE(standIn->getCurrentAction()->isUserAction()) << "the AI's order, which the player's own replaces";
+}
+
+TEST_F(CoopStandInCombatTest, the_fallback_attacks_a_hostile_in_clear_sight_before_perception_has_it) {
+    auto standIn = spawnStandIn();
+    ASSERT_TRUE(standIn);
+    auto foe = addCreature("fresh_sith", standIn->position() + glm::vec3(3.0f, 1.0f, 0.0f), Faction::Hostile1);
+    attacks(foe, standIn);
+    ASSERT_TRUE(standIn->isInCombat());
+    ASSERT_FALSE(standIn->perception().sees(foe->id()));
+    standIn->setAutoCombat(true);
+
+    // A wall between them: nothing to attack.
+    ON_CALL(_sceneGraph, testLineOfSight(_, _, _))
+        .WillByDefault(Invoke([](const glm::vec3 &from, const glm::vec3 &to, scene::Collision &collision) {
+            collision.intersection = (from + to) * 0.5f;
+            collision.user = nullptr;
+            return true;
+        }));
+    standIn->runAutoCombatRound();
+    EXPECT_TRUE(standIn->actions().empty()) << "a hostile behind a wall is not in reach of sight";
+
+    // In clear sight: attacked though its perception has not caught it yet.
+    ON_CALL(_sceneGraph, testLineOfSight(_, _, _)).WillByDefault(Return(false));
+    standIn->runAutoCombatRound();
+    EXPECT_EQ(foe, attackTarget(*standIn));
+}
+
+TEST_F(CoopStandInCombatTest, a_guest_s_auto_combat_tries_again_a_second_after_a_round_that_queued_nothing) {
+    auto standIn = spawnStandIn();
+    ASSERT_TRUE(standIn);
+    standIn->setOnEndRound("k_ai_test_round");
+    // Swinging from out of sight and reach: in combat, nothing to attack.
+    auto foe = addCreature("far_sith", standIn->position() + glm::vec3(40.0f, 0.0f, 0.0f), Faction::Hostile1);
+    attacks(foe, standIn);
+    ASSERT_TRUE(standIn->isInCombat());
+    auto &scripts = _engine.resourceModule().scripts();
+    auto anyScript = [&scripts]() {
+        EXPECT_CALL(scripts, get(_)).Times(AnyNumber()).WillRepeatedly(Return(std::shared_ptr<script::ScriptProgram>()));
+    };
+    auto step = [&](int quarters) {
+        for (int i = 0; i < quarters; ++i) {
+            standIn->updateCombatHandover(0.25f);
+        }
+    };
+
+    auto expectTries = [&](int tries, int quarters) {
+        Mock::VerifyAndClearExpectations(&scripts);
+        anyScript();
+        EXPECT_CALL(scripts, get("k_ai_test_round"))
+            .Times(tries)
+            .WillRepeatedly(Return(std::shared_ptr<script::ScriptProgram>()));
+        step(quarters);
+        Mock::VerifyAndClearExpectations(&scripts);
+        anyScript();
+    };
+
+    // Turned on: one try at once (the next update), then none for most of a
+    // second, then the next, and so on: not every tick, not 3 s apart.
+    _game->setAutoCombat(*standIn, true);
+    expectTries(1, 1);
+    EXPECT_TRUE(standIn->actions().empty());
+    expectTries(0, 3);
+    expectTries(1, 1);
+    expectTries(0, 3);
+
+    // The foe comes close: the next try attacks it.
+    foe->setPosition(standIn->position() + glm::vec3(3.0f, 0.0f, 0.0f));
+    step(1);
+    EXPECT_EQ(foe, attackTarget(*standIn));
+}
+
+TEST_F(CoopStandInCombatTest, auto_combat_leaves_the_guest_s_own_order_running) {
+    auto standIn = spawnStandIn();
+    ASSERT_TRUE(standIn);
+    auto foe = addCreature("fresh_sith", standIn->position() + glm::vec3(3.0f, 1.0f, 0.0f), Faction::Hostile1);
+    attacks(foe, standIn);
+    // The guest's walk, sent as its client sends it.
+    net::Command move;
+    move.seq = 1;
+    move.type = net::CommandType::MoveTo;
+    move.actor = standIn->id();
+    move.point = {-3.0f, 2.0f, 0.0f};
+    _client.send(move);
+    _session->pollNetwork();
+    tick();
+    ASSERT_EQ(1u, standIn->actions().size());
+    auto walk = standIn->actions().front();
+    ASSERT_EQ(ActionType::MoveToLocation, walk->type());
+    ASSERT_TRUE(walk->isUserAction());
+
+    _game->setAutoCombat(*standIn, true);
+    for (int i = 0; i < 12; ++i) {
+        standIn->updateCombatHandover(0.25f);
+    }
+    ASSERT_FALSE(standIn->actions().empty());
+    EXPECT_EQ(walk, standIn->actions().front()) << "the walk is never replaced";
+    EXPECT_EQ(1u, standIn->actions().size());
+
+    // Its walk done: auto-combat takes the fight up again.
+    standIn->clearAllActions();
+    for (int i = 0; i < 4; ++i) {
+        standIn->updateCombatHandover(0.25f);
+    }
+    EXPECT_EQ(foe, attackTarget(*standIn));
+}
+
 TEST_F(CoopStandInSessionTest, a_stand_in_leaves_for_conversations_and_comes_back_with_its_wounds) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);

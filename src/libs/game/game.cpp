@@ -4236,6 +4236,12 @@ std::shared_ptr<Object> Game::conversationOwner() const {
 void Game::setAutoCombat(Creature &creature, bool on) {
     creature.setAutoCombat(on);
     if (on) {
+        // Co-op host: a guest's character looks around before its first
+        // round, so the AI and the fallback attack see a hostile that only
+        // just appeared beside it (coop_control guest_auto_combat).
+        if (_coop && _coop->isPlayerControlled(creature.id()) && _module && _module->area()) {
+            _module->area()->perceiveNow(getObjectById<Creature>(creature.id()));
+        }
         creature.requestCombatHandover();
     }
 }
