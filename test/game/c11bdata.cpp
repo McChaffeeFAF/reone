@@ -38,7 +38,6 @@
 #include "reone/game/gameclock.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/presentationpointer.h"
-#include "reone/game/stringtokens.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -919,18 +918,6 @@ TEST(C11bFields, a_module_in_loadscreens_uses_its_image) {
     std::shared_ptr<TwoDA> hints(hintBuilder.build());
     EXPECT_EQ(48412, loadScreenHint(*hints, 0));
     EXPECT_EQ(-1, loadScreenHint(*hints, 1));
-}
-
-TEST(C11bFields, calendar_and_key_tokens_resolve) {
-    StringTokens tokens;
-    tokens.add("GameYear", StringTokenRow {15, -1, {-1, -1, -1, -1}});
-    tokens.add("GameMonth", StringTokenRow {17, -1, {-1, -1, -1, -1}});
-    tokens.add("DefaultAction", StringTokenRow {25, 239, {0, -1, -1, -1}});
-    StringTokenSubject subject;
-    subject.year = 1372;
-    subject.month = 6;
-    subject.keyName = [](int row, int direction) { return row == 239 && direction == 0 ? std::string("R") : std::string(); };
-    EXPECT_EQ("1372/6 R", tokens.resolve("<GameYear>/<GameMonth> <DefaultAction>", {}, subject, nullptr));
 }
 
 // T4: upstream counts the icons on the creature (Creature::addEffectIcon), so

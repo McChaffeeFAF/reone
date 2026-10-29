@@ -54,4 +54,5 @@
 //   RegenerationTest.fractional_accumulation_is_exact_and_repeatable
 //   RegenerationTest.k1_table_force_values_are_read_and_zero_health_keeps_the_defaults
 //   RegenerationTest.k2_table_values_are_read_by_row_label
-// Finding: the --regen-rate option (GameOptions::regenRate) is still parsed but nothing reads it.
+// The --regen-rate option (GameOptions::regenRate) scales upstream's out-of-combat HP and FP rates
+// (Creature::updateK1*/update*Regeneration); eval/probes/regen_probe.py measures it.

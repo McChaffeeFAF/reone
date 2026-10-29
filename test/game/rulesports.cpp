@@ -39,7 +39,6 @@
 #include "reone/game/messagelog.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/party.h"
-#include "reone/game/stringtokens.h"
 #include "reone/resource/2da.h"
 
 using namespace reone;
@@ -212,35 +211,10 @@ TEST(RulesPortsLog, an_empty_line_is_not_written) {
 
 // --- String tokens 26 and 27 ----------------------------------------------------------
 
-TEST(RulesPortsTokens, mouse_button_tokens_name_the_button_by_their_default) {
-    auto row = [](int action, int def) {
-        StringTokenRow r;
-        r.actionCode = action;
-        r.defaultStrRef = def;
-        return r;
-    };
-    StringTokens tokens;
-    tokens.add("L_CAPMouseButton", row(26, 1));
-    tokens.add("r_mouse", row(26, 2));
-    tokens.add("bad", row(26, 9));
-    tokens.add("BountyValue", row(27, -1));
-    auto tlk = [](int strRef) { return "#" + std::to_string(strRef); };
-
-    StringTokenSubject k1;
-    EXPECT_EQ("#48482 #48485 #0", tokens.resolve("<L_CAPMouseButton> <r_mouse> <bad>", {}, k1, tlk));
-    EXPECT_EQ(kUnrecognizedToken, tokens.resolve("<BountyValue>", {}, k1, tlk));
-
-    StringTokenSubject tsl;
-    tsl.tsl = true;
-    tsl.bounty = 2500;
-    EXPECT_EQ("#48725 #48728", tokens.resolve("<L_CAPMouseButton> <r_mouse>", {}, tsl, tlk));
-    EXPECT_EQ("Bounty = 2500 credits.", tokens.resolve("Bounty = <BountyValue> credits.", {}, tsl, tlk));
-}
-
 // MERGE-NOTE(t4): kept off, upstream reads stringtokens.2da in Game::initTables, which only
 // Game::init runs (initLocalServices does not), so a table the test serves after the game is made is
 // never read and <BountyValue> stays unrecognized. Needs a fixture that runs the game's table
-// init; the token resolution itself is covered by RulesPortsTokens.mouse_button_tokens_name_the_button_by_their_default.
+// init. Our StringTokens table is gone (tier 4 cleanup); upstream resolves the tokens.
 #if 0
 TEST_F(RulesPorts, the_bounty_token_reads_the_nar_shaddaa_global_in_tsl) {
     for (GameID id : {GameID::TSL, GameID::KotOR}) {

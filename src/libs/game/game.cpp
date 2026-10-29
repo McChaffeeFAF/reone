@@ -1683,11 +1683,6 @@ void Game::tick(float dt) {
         if (current()) {
             frameperf::Scope perfScope(frameperf::Phase::SimEvents);
             updatedModule->dispatchDueSavedEvents();
-            // MERGE-NOTE: our ScriptEventQueue drains here too, but nothing
-            // posts to it any more (SignalEvent and the engine's events go
-            // through upstream's queueScriptEvent), so no event runs twice.
-            // Remove it with its drains in module.cpp and area.cpp.
-            _scriptEvents.runDue();
             // MERGE-NOTE: natural regeneration is upstream's (Creature::
             // updateRegeneration); our Regeneration pass is gone.
         }
@@ -2610,7 +2605,6 @@ void Game::retireRuntimeSession() {
         finalizeSaveRequest(request, std::move(cancelled));
     }
     ++_runtimeSessionGeneration;
-    _scriptEvents.clear();
     _globalFade.resetSession();
     _dialogFade.resetSession();
     disableVideoEffect();
@@ -6096,7 +6090,7 @@ void Game::setCustomToken(int token, std::string value) {
     _customTokens[token] = std::move(value);
 }
 
-// kUnrecognizedToken: stringtokens.h.
+// kUnrecognizedToken: game.h.
 
 // The calendar the date and time tokens read: years of 12 months of 28 days,
 // days of 24 hours. A year beyond the last one the calendar counts reads 1340.
@@ -8453,10 +8447,6 @@ void Game::tickMiniGame(float dt) {
         if (_miniGame.get() != session) {
             return;
         }
-        _scriptEvents.runDue();
-        if (_miniGame.get() != session) {
-            return;
-        }
     }
     if (_swoopRace.isActive()) {
         _swoopRace.update(dt);
@@ -9669,17 +9659,6 @@ void Game::finishStatusSummaryCycle() {
     static constexpr char kAlignmentMovieScript[] = "k_align_movie";
     if (isTSL()) {
         _scriptRunner->run(kAlignmentMovieScript);
-    }
-}
-
-void Game::submitAlignmentShift(int shift) {
-    if (shift == 0) {
-        return;
-    }
-    _statusSummary.submitAlignment(shift);
-    if (_hud) {
-        _hud->activateStatusSummaryIndicator(
-            shift > 0 ? StatusSummaryCategory::LightSideShift : StatusSummaryCategory::DarkSideShift);
     }
 }
 

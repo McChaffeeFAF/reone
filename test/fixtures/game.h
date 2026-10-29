@@ -326,7 +326,6 @@ public:
         float sight,
         float hearing);
     static void setOnNotice(Creature &creature, std::string script);
-    static void setOnUserDefined(Object &object, std::string script);
     static void setDead(Object &object, bool dead);
     /** Put an item in a slot with no item rules (no baseitems table in a test). */
     static void equipForTest(Creature &creature, int slot, const std::shared_ptr<Item> &item);

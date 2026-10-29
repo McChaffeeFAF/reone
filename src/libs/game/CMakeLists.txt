@@ -411,7 +411,6 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/coopcontrol_policy.h
     ${GAME_INCLUDE_DIR}/combatqueue.h
     ${GAME_INCLUDE_DIR}/weaponchoice.h
-    ${GAME_INCLUDE_DIR}/conversationleader.h
     ${GAME_INCLUDE_DIR}/transitioncandidate.h
     ${GAME_INCLUDE_DIR}/turret.h
     ${GAME_INCLUDE_DIR}/twodautil.h
@@ -452,7 +451,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/d20/classes.cpp
     ${GAME_SOURCE_DIR}/d20/feats.cpp
     ${GAME_SOURCE_DIR}/d20/forcepoints.cpp
-    ${GAME_SOURCE_DIR}/d20/forcepowers.cpp
     ${GAME_SOURCE_DIR}/d20/forms.cpp
     ${GAME_SOURCE_DIR}/d20/k2feats.cpp
     ${GAME_SOURCE_DIR}/d20/prestige.cpp
@@ -531,7 +529,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/k1hudcontrols.cpp
     ${GAME_SOURCE_DIR}/stealth.cpp
     ${GAME_SOURCE_DIR}/stealthgame.cpp
-    ${GAME_SOURCE_DIR}/stringtokens.cpp
     ${GAME_SOURCE_DIR}/gui/ingame/abilities.cpp
     ${GAME_SOURCE_DIR}/gui/ingame/character.cpp
     ${GAME_SOURCE_DIR}/gui/ingame/equip.cpp
@@ -615,7 +612,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/companionbrainrunner.cpp
     ${GAME_SOURCE_DIR}/talents.cpp
     ${GAME_SOURCE_DIR}/weaponchoice.cpp
-    ${GAME_SOURCE_DIR}/conversationleader.cpp
     ${GAME_SOURCE_DIR}/transitioncandidate.cpp
     ${GAME_SOURCE_DIR}/turret.cpp
     ${GAME_SOURCE_DIR}/twodautil.cpp

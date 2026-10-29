@@ -45,7 +45,6 @@
 #include "action.h"
 #include "areamusicplayer.h"
 #include "combat.h"
-#include "stringtokens.h"
 #include "console.h"
 #include "contenttoggles.h"
 #include "di/services.h"
@@ -84,7 +83,6 @@
 #include "padinput.h"
 #include "location.h"
 #include "messagelog.h"
-#include "scripteventqueue.h"
 #include "usersettings.h"
 #include "object/area.h"
 #include "object/areaofeffect.h"
@@ -139,6 +137,9 @@ class SaveWorkingState;
 }
 
 namespace game {
+
+/** What a talk-table token with no value reads as. */
+inline constexpr const char *kUnrecognizedToken = "<UNRECOGNIZED TOKEN>";
 
 /**
  * Temporary death recovery's millisecond counters, independent of world simulation.
@@ -529,8 +530,6 @@ public:
     bool hasScriptRunner() const { return _scriptRunner != nullptr; }
     /** The next place in the order in which creatures join their factions. */
     uint32_t nextFactionJoinOrder() { return ++_factionJoinOrder; }
-    ScriptEventQueue &scriptEvents() { return _scriptEvents; }
-    const ScriptEventQueue &scriptEvents() const { return _scriptEvents; }
     Map &map() { return *_map; }
     script::IRoutines &routines() { return *_routines; }
 
@@ -1028,12 +1027,6 @@ public:
      * the story's reaction to the player character's alignment.
      */
     void finishStatusSummaryCycle();
-    /**
-     * The player's alignment moved by `shift` (+ light, - dark): the status
-     * summary's light/dark row and the HUD's shift flash (p2_ui.md).
-     */
-    void submitAlignmentShift(int shift);
-
     int getPlotXP(const std::string &plotName);
 
     /** Award the whole-number percentage used by the GivePlotXP script routine. */
@@ -2421,7 +2414,6 @@ private:
     std::unique_ptr<script::IRoutines> _routines;
     std::unique_ptr<script::IRoutines> _k2Routines; // K2 systems merge only
     std::unique_ptr<ScriptRunner> _scriptRunner;
-    ScriptEventQueue _scriptEvents {*this};
 
     // END Services
 
@@ -2617,8 +2609,6 @@ private:
     void queueAutosaveOnEnter(const std::string &moduleName);
     void deleteSaveGroupOnEnter(const std::string &moduleName);
     void processAutosaveOnEnter();
-    // MERGE-NOTE: string tokens resolve through upstream's parseTokens; our
-    // StringTokens table (stringtokens.h) is no longer used here.
     SaveResourceShadows _saveResourceShadows;
 
     // END Global variables

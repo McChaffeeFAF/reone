@@ -3772,7 +3772,9 @@ float Creature::k1ForcePointRegenPercent(const RegenerationRates &rates, bool in
 void Creature::updateK1HitPointRegeneration(float dt) {
     const int maximum = maxHitPoints();
     const bool inCombat = _combatState.active && _combatState.activationType != CombatActivation::Indirect;
-    const float rate = k1HitPointRegenPercent(_services.game.combatTables.regeneration(), inCombat);
+    // --regen-rate scales the out-of-combat rate only (eval/spec/regeneration.md).
+    const float rate = k1HitPointRegenPercent(_services.game.combatTables.regeneration(), inCombat) *
+                       (inCombat ? 1.0f : _game.options().game.regenRate);
     const float pointsPerSecond = std::max(
         0.0001f,
         static_cast<float>(maximum) * rate / 100.0f);
@@ -3794,9 +3796,8 @@ void Creature::updateHitPointRegeneration(float dt) {
         return;
     const auto &rates = _services.game.combatTables.regeneration();
     const float timePerPoint = rates.timePerHitPoint;
-    float rate = !_combatState.active || _combatState.activationType == CombatActivation::Indirect
-                     ? rates.outOfCombatHitPointBase
-                     : rates.inCombatHitPointBase;
+    const bool outOfCombat = !_combatState.active || _combatState.activationType == CombatActivation::Indirect;
+    float rate = outOfCombat ? rates.outOfCombatHitPointBase : rates.inCombatHitPointBase;
     rate += getEffectiveAbilityModifier(Ability::Constitution) * rates.constitutionBonus;
     const auto skill = racialType() == RacialType::Droid ? SkillType::Repair : SkillType::TreatInjury;
     rate += getUnopposedSkillRank(skill) * rates.skillRankBonus;
@@ -3808,6 +3809,10 @@ void Creature::updateHitPointRegeneration(float dt) {
         if (effect.type() == EffectType::VPRegenModifier) {
             rate += rate;
         }
+    }
+    // --regen-rate scales the out-of-combat rate only (eval/spec/regeneration.md).
+    if (outOfCombat) {
+        rate *= _game.options().game.regenRate;
     }
     const float change = dt * std::max(0.0001f, 1.0f / std::max(0.0001f, timePerPoint)) * rate;
     if (change != 0.0f) {
@@ -3826,7 +3831,8 @@ void Creature::updateK1ForcePointRegeneration(float dt) {
     }
 
     const bool inCombat = _combatState.active && _combatState.activationType != CombatActivation::Indirect;
-    const float rate = k1ForcePointRegenPercent(_services.game.combatTables.regeneration(), inCombat);
+    const float rate = k1ForcePointRegenPercent(_services.game.combatTables.regeneration(), inCombat) *
+                       (inCombat ? 1.0f : _game.options().game.regenRate);
     const int totalMaximum = maximum + _temporaryForcePoints;
     const float pointsPerSecond = std::max(
         0.0001f,
@@ -3860,7 +3866,8 @@ void Creature::updateForcePointRegeneration(float dt) {
     // Niman needs a lightsaber in the right hand.
     const auto right = getEquippedItem(InventorySlots::rightWeapon);
     const bool lightsaber = right && right->isLightsaber();
-    if (!_combatState.active || _combatState.activationType == CombatActivation::Indirect) {
+    const bool outOfCombat = !_combatState.active || _combatState.activationType == CombatActivation::Indirect;
+    if (outOfCombat) {
         rate = rates.outOfCombatForcePointBase;
     } else if (_currentForm == CombatForm::SaberVINiman && lightsaber) {
         rate = rates.outOfCombatForcePointBase * 0.3f;
@@ -3886,6 +3893,9 @@ void Creature::updateForcePointRegeneration(float dt) {
         rate -= roomChange;
     } else if (_goodEvil >= 60) {
         rate += roomChange;
+    }
+    if (outOfCombat) {
+        rate *= _game.options().game.regenRate;
     }
     const float change = dt * (rate / std::max(0.0001f, time) * totalMaximum);
     if (change != 0.0f) {

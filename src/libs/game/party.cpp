@@ -690,7 +690,6 @@ void Party::reset() {
     _gold = 0;
     _xp = 0;
     _itemCostMultipliers.clear();
-    _postDialogSwitchBack = 0;
     _galaxyMap.clear();
     _pazaakDataValid = false;
     _pazaakCardCounts.fill(0);

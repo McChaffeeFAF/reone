@@ -100,28 +100,10 @@ constexpr int kNeutral = 1;
 
 // --- Alignment feedback (item 20) -----------------------------------------------
 
-TEST(P2UIStatusSummary, light_and_dark_gains_in_one_batch_net_out) {
-    StatusSummaryAccumulator summary;
-    summary.submitAlignment(5);
-    summary.submitAlignment(-2);
-    EXPECT_TRUE(summary.pending().entry(StatusSummaryCategory::LightSideShift).active);
-    EXPECT_FALSE(summary.pending().entry(StatusSummaryCategory::DarkSideShift).active);
-
-    summary.submitAlignment(-6);
-    EXPECT_FALSE(summary.pending().entry(StatusSummaryCategory::LightSideShift).active);
-    EXPECT_TRUE(summary.pending().entry(StatusSummaryCategory::DarkSideShift).active);
-
-    // Equal gains show neither, and leave nothing to present.
-    summary.submitAlignment(3);
-    EXPECT_FALSE(summary.pending().entry(StatusSummaryCategory::LightSideShift).active);
-    EXPECT_FALSE(summary.pending().entry(StatusSummaryCategory::DarkSideShift).active);
-    EXPECT_TRUE(summary.pending().empty());
-    EXPECT_FALSE(summary.beginPresentation());
-}
-
-// Retired (testaudit): P2UIStatusSummary.a_new_batch_starts_its_alignment_totals_afresh tested
-// StatusSummaryAccumulator::submitAlignment, which nothing calls now (upstream's AdjustAlignment uses submit(), and a
-// batch presents only once a report requests it).
+// Retired: P2UIStatusSummary.light_and_dark_gains_in_one_batch_net_out and
+// a_new_batch_starts_its_alignment_totals_afresh tested StatusSummaryAccumulator::submitAlignment, removed with
+// Game::submitAlignmentShift (upstream's AdjustAlignment uses submit(), and a batch presents only once a report
+// requests it).
 
 // MERGE-NOTE(testaudit): upstream's AdjustAlignment submits each side on its own and shows the
 // net shift beside them (StatusSummaryAccumulator::submit), where ours netted the two sides.

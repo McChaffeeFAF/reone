@@ -41,7 +41,6 @@ namespace reone::game {
 class HUDTagTestAccess {
 public:
     static std::shared_ptr<IGUI> gui(HUD &hud) { return hud._gui; }
-    static void updateParty(HUD &) {} // MERGE-NOTE(buildfix): upstream presents the party inside update(), which needs a running game; not exercised here
     static void toggleCombat(HUD &hud, bool enabled) { hud.toggleCombat(enabled); }
     static void refreshQueue(HUD &hud) { hud.refreshActionQueueItems(); }
     static bool presentsTSL(HUD &hud) { return hud.isTSL(); }
@@ -171,7 +170,6 @@ protected:
     /** Inits a HUD and runs every per-frame path that touches bound controls. */
     static void exercise(HUD &hud) {
         hud.init();
-        HUDTagTestAccess::updateParty(hud);
         HUDTagTestAccess::toggleCombat(hud, true);
         HUDTagTestAccess::refreshQueue(hud);
         HUDTagTestAccess::toggleCombat(hud, false);

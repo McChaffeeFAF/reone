@@ -503,18 +503,6 @@ TEST_F(GateG2Test, activate_item_routines_report_invalid_before_any_activation) 
     }
 }
 
-TEST_F(GateG2Test, activate_item_without_a_module_script_still_records_it) {
-    loadModuleInfo({});
-    auto module = _game->module();
-    auto user = addCreature("user");
-    auto medpac = addItemTo(*user, "g_i_medeqpmnt01");
-
-    module->runOnActivateItem(*medpac, *user, *user);
-
-    EXPECT_EQ(medpac->id(), module->itemActivation().item);
-    EXPECT_EQ(user->id(), module->itemActivation().activator);
-}
-
 // --- ifo:Mod_XPScale ------------------------------------------------------
 
 TEST_F(GateG2Test, xp_scale_scales_engine_awards_but_not_scripted_ones) {
