@@ -403,7 +403,6 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/surfaces.h
     ${GAME_INCLUDE_DIR}/swooprace.h
     ${GAME_INCLUDE_DIR}/talent.h
-    ${GAME_INCLUDE_DIR}/areamusic.h
     ${GAME_INCLUDE_DIR}/dialoglocks.h
     ${GAME_INCLUDE_DIR}/mapexploration.h
     ${GAME_INCLUDE_DIR}/shapequery.h

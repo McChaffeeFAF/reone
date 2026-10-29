@@ -1880,10 +1880,6 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildGit(
     for (auto &[label, list] : lists) {
         put(*result, Gff::Field::newList(label, std::move(list)));
     }
-    // MERGE-NOTE: upstream writes AreaProperties from its AmbientAudio; our
-    // AreaMusic controller (still changed by our music routines) is not saved
-    // until those routines move to upstream's AmbientAudio.
-
     // The explored map grid, as retail saves it (eval/spec/p1_game.md).
     const auto &exploration = area._mapExploration;
     auto words = exploration.packed();

@@ -9918,14 +9918,6 @@ void Game::resetDialogState() {
     _globalFade.releaseDialogHold();
 }
 
-void Game::refreshAreaMusic() {
-    // MERGE-NOTE: the area's music and ambient loop now play through
-    // upstream's AreaMusicPlayer (_areaMusic), which the area tells of its
-    // changes. Starting our AreaMusic tracks here as well would play them
-    // twice (and playMusic stops the area player), so this no longer plays
-    // anything; callers can move to the area's AreaMusicPlayer notifications.
-}
-
 void Game::showMessageBox(const std::string &text) {
     if (text.empty()) {
         return;

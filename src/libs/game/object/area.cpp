@@ -352,9 +352,6 @@ void Area::loadARE(const resource::generated::ARE &are) {
         }
     }
     loadBehaviourFlags(are);
-    // K1 has no day/night cycle (spec/c04_audio.md); IsNight alone selects
-    // the night tracks, and no K1 area sets it.
-    _musicState.setNightArea(are.IsNight != 0);
     _roomAmbientScale.clear();
     for (const auto &room : are.Rooms) {
         _roomAmbientScale[boost::to_lower_copy(room.RoomName)] = std::clamp(room.AmbientScale, 0.0f, 1.0f);
@@ -579,143 +576,6 @@ void Area::loadProperties(const resource::Gff &git) {
     properties->readInt(audio.ambientSoundNight, "AmbientSndNight");
     properties->readInt(audio.ambientSoundDayVolume, "AmbientSndDayVol");
     properties->readInt(audio.ambientSoundNightVolume, "AmbientSndNitVol");
-    // MERGE-NOTE: upstream's AmbientAudio + AreaMusicPlayer and our AreaMusic
-    // controller both model area music; ours is kept in step here until the
-    // script routines and Game::refreshAreaMusic move to upstream's player.
-    _musicState.setDay(musicTrack(audio.musicDay));
-    _musicState.setNight(musicTrack(audio.musicNight));
-    _musicState.setBattle(musicTrack(audio.musicBattle));
-    _musicState.setDelay(audio.musicDelay);
-    _musicState.setAmbientDay(ambientTrack(audio.ambientSoundDay));
-    _musicState.setAmbientNight(ambientTrack(audio.ambientSoundNight));
-    _musicState.setAmbientDayVolume(audio.ambientSoundDayVolume);
-    _musicState.setAmbientNightVolume(audio.ambientSoundNightVolume);
-}
-
-static AreaMusic::Track trackFromTable(resource::ITwoDAs &twoDas, const char *table, int row) {
-    AreaMusic::Track track;
-    track.row = row;
-    if (row <= 0 && std::string(table) == "ambientmusic") {
-        // Row 0 of ambientmusic.2da is the "none" entry.
-        return track;
-    }
-    if (row < 0) {
-        return track;
-    }
-    std::shared_ptr<TwoDA> twoDa(twoDas.get(table));
-    if (twoDa && row < twoDa->getRowCount()) {
-        track.resRef = boost::to_lower_copy(twoDa->getString(row, "resource"));
-        for (const char *column : {"stinger1", "stinger2", "stinger3"}) {
-            std::string stinger(boost::to_lower_copy(twoDa->getString(row, column)));
-            if (stinger.empty()) {
-                break;
-            }
-            track.stingers.push_back(std::move(stinger));
-        }
-    }
-    return track;
-}
-
-AreaMusic::Track Area::musicTrack(int row) const {
-    return trackFromTable(_services.resource.twoDas, "ambientmusic", row);
-}
-
-AreaMusic::Track Area::ambientTrack(int row) const {
-    return trackFromTable(_services.resource.twoDas, "ambientsound", row);
-}
-
-void Area::changeMusic(MusicSlot slot, int row) {
-    switch (slot) {
-    case MusicSlot::Day:
-        _musicState.setDay(musicTrack(row));
-        _musicState.setBackgroundPlaying(true);
-        break;
-    case MusicSlot::Night:
-        _musicState.setNight(musicTrack(row));
-        _musicState.setBackgroundPlaying(true);
-        break;
-    case MusicSlot::Battle:
-        _musicState.setBattle(musicTrack(row));
-        break;
-    }
-    refreshMusic();
-}
-
-void Area::changeAmbient(bool day, int row) {
-    if (day) {
-        _musicState.setAmbientDay(ambientTrack(row));
-    } else {
-        _musicState.setAmbientNight(ambientTrack(row));
-    }
-    _musicState.setAmbientPlaying(true);
-    refreshMusic();
-}
-
-void Area::refreshMusic() {
-    if (auto module = _game.module(); module && module->area().get() == this) {
-        _game.refreshAreaMusic();
-    }
-}
-
-// Battle music follows combat excitement: see spec/c04_audio.md.
-static constexpr float kExcitementEnemyRange = 30.0f;
-static constexpr int kDefaultExcitedDurationMs = 10000;
-
-void Area::exciteCombat(const Creature &creature, int excitedRow) {
-    if (creature.isDead() || !_game.party().isMember(creature)) {
-        return;
-    }
-    int durationMs = kDefaultExcitedDurationMs;
-    if (auto table = _services.resource.twoDas.get("excitedduration");
-        table && excitedRow >= 0 && excitedRow < table->getRowCount()) {
-        durationMs = table->getInt(excitedRow, "duration", kDefaultExcitedDurationMs);
-    }
-    if (durationMs <= 0) {
-        return;
-    }
-    const float range2 = kExcitementEnemyRange * kExcitementEnemyRange;
-    bool enemyNear = false;
-    for (const auto &object : getObjectsByType(ObjectType::Creature)) {
-        auto other = std::static_pointer_cast<Creature>(object);
-        if (other.get() == &creature || other->isDead()) {
-            continue;
-        }
-        if (creature.getSquareDistanceTo(*other) <= range2 &&
-            _services.game.reputes.getIsEnemy(creature, *other)) {
-            enemyNear = true;
-            break;
-        }
-    }
-    if (!enemyNear) {
-        return;
-    }
-    _combatExcitement = std::max(_combatExcitement, durationMs / 1000.0f);
-    if (!_musicState.isBattlePlaying()) {
-        _musicState.setBattlePlaying(true);
-        refreshMusic();
-    }
-}
-
-void Area::updateCombatMusic(float dt) {
-    if (_combatExcitement <= 0.0f) {
-        return;
-    }
-    _combatExcitement -= dt;
-    if (_combatExcitement > 0.0f) {
-        return;
-    }
-    _combatExcitement = 0.0f;
-    if (_musicState.isBattlePlaying()) {
-        _musicState.setBattlePlaying(false);
-        refreshMusic();
-        // K2 behaviour: the end of battle music plays a stinger, chosen at
-        // random among the battle track's (presentation only).
-        const auto &stingers = _musicState.battleTrack().stingers;
-        if (!stingers.empty() && _game.module() && _game.module()->area().get() == this) {
-            int pick = cosmeticRandomInt(0, static_cast<int>(stingers.size()) - 1);
-            _game.playSoundCue("stinger", stingers[pick], std::nullopt, audio::AudioType::Music);
-        }
-    }
 }
 
 bool Area::playRoomAnimation(const std::string &roomName, int animation) {
@@ -3004,7 +2864,6 @@ void Area::update(float dt) {
     // MERGE-NOTE: trap detection is upstream's (Creature detects mines in
     // its own update); our periodic party roll is gone.
     events.runDue();
-    updateCombatMusic(dt);
 }
 
 void Area::updateHeartbeat() {
@@ -3764,6 +3623,7 @@ void Area::playBattleMusic(bool play) {
         return;
     }
     _ambientAudio.battleMusicPlaying = play;
+    info(std::string("Area music: battle music ") + (play ? "on" : "off") + " in " + _tag);
     _game.areaMusic().playBattleMusic(*this, play);
 }
 

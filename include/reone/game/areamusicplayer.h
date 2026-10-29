@@ -123,6 +123,16 @@ public:
     /** The gain of the area-wide ambient priority group, which the credits music plays in too. */
     float ambientGroupGain() const { return _ambientGroupGain; }
 
+    // Diagnostics (the state dump and tests): what plays, read without a device.
+
+    /** Battle music is on: playing, handing over or waiting to repeat. */
+    bool battleOn() const { return _battleOn; }
+    /** The sound of the music track last started; empty before any. */
+    const std::string &playingResRef() const { return _playingResRef; }
+    /** The stingers played since start-up, and the last one's sound. */
+    int stingersPlayed() const { return _stingersPlayed; }
+    const std::string &lastStinger() const { return _lastStinger; }
+
 private:
     /** An ambientmusic.2da row: the track and the stingers that may end it. */
     struct Track {
@@ -182,6 +192,8 @@ private:
     std::string _playingResRef;
     /** The clock time the music's fade ends, while it fades. */
     std::optional<uint32_t> _fadeEnd;
+    int _stingersPlayed {0};
+    std::string _lastStinger;
     /** The ambient loop playing or fading, if any. */
     std::shared_ptr<audio::AudioSource> _ambient;
     /** The clock time the ambient loop's fade ends, while it fades. */

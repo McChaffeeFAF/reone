@@ -984,13 +984,6 @@ public:
      */
     void resetDialogState();
 
-    /**
-     * Make the music and ambient players follow the current area's music
-     * controller. Presentation only: it reads the controller, never the
-     * other way round.
-     */
-    void refreshAreaMusic();
-
     /** SetMusicVolume: 0.0-1.0 scale on the music from now on. */
     void setMusicVolume(float volume);
     float musicVolume() const { return _musicVolumeScale; }

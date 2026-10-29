@@ -33,6 +33,7 @@
 #include "reone/resource/provider/audioclips.h"
 #include "reone/system/clock.h"
 #include "reone/system/di/services.h"
+#include "reone/system/logutil.h"
 #include "reone/system/randomutil.h"
 
 using namespace reone::audio;
@@ -161,6 +162,9 @@ void AreaMusicPlayer::playStinger(const Track &track) {
     }
     int count = track.stingers[1].empty() ? 1 : (track.stingers[2].empty() ? 2 : 3);
     const std::string &resRef = track.stingers[randomInt(0, count - 1)];
+    ++_stingersPlayed;
+    _lastStinger = resRef;
+    info("Area music: stinger " + resRef);
     _services.audio.mixer.play(_services.resource.audioClips.get(resRef), AudioType::Music, _stingerGroupGain);
 }
 
