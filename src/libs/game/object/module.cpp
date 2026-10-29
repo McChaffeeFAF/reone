@@ -861,7 +861,10 @@ void Module::onPlaceableClick(const std::shared_ptr<Placeable> &placeable) {
 
     if (placeable->hasInventory()) {
         partyLeader->clearOrdersUnlessBusy();
-        if (!placeable->isLocked()) {
+        // Co-op fork: a locked container with OnUsed is used (walk up, then
+        // OnUsed), as Placeable::clickAction answers; any other locked one
+        // only stops what the leader did.
+        if (!placeable->isLocked() || placeable->clickAction() == Placeable::ClickAction::Use) {
             partyLeader->addAction(_game.newAction<OpenContainerAction>(placeable));
         }
     } else if (placeable->clickAction() == Placeable::ClickAction::Converse) {

@@ -3369,8 +3369,6 @@ TEST(CreatureNavigation, open_container_gives_up_when_the_container_is_unreachab
 // up, then OnUsed with the clicker as the user.
 // MERGE-NOTE(next/D): InteractObjectAction is gone upstream; ActionInteractObject queues
 // OpenContainerAction, so these three placeable-use tests now drive that action.
-// MERGE-NOTE(t4): kept off, BUG-runtimesession-1: a locked container's OnUsed never runs on a click: Module::onPlaceableClick queues nothing for a locked container (object/module.cpp 886-890) and OpenContainerAction completes at once for one (action/doors.cpp 559), so Placeable::clickAction's Use answer for it (placeable.cpp 864) has no caller; K1's tar_m03ab StrongBox / tar_m03ad tar03_box (k_ptar_boxused, k_ptar_puzzlebox) need it. Check live first; the fix is to queue the OnUsed for ClickAction::Use in onPlaceableClick
-#if 0
 TEST(CreatureNavigation, a_locked_container_with_onused_is_used) {
     NavigationHarness harness;
     harness.game->initLocalServices(); // OnUsed runs through the game's script runner
@@ -3379,6 +3377,7 @@ TEST(CreatureNavigation, a_locked_container_with_onused_is_used) {
     box->setHasInventory(true);
     box->setLocked(true);
     box->setOnUsed("k_box_used");
+    box->setUsable(true); // as the box templates are (Useable)
     box->setPosition(harness.pc->position());
     harness.area->add(box);
     ASSERT_EQ(Placeable::ClickAction::Use, box->clickAction());
@@ -3390,9 +3389,10 @@ TEST(CreatureNavigation, a_locked_container_with_onused_is_used) {
     }
 
     EXPECT_TRUE(action->isCompleted());
+    // OnUsed is a queued event (upstream), delivered with the module's due events.
+    harness.game->module()->dispatchDueSavedEvents();
     EXPECT_EQ(1, spawnRuns("k_box_used"));
 }
-#endif
 
 // tar_m02af workbench: a conversation (k_ptar_workbench) and an OnUsed. A
 // click uses it, so OnUsed runs with the clicker as the user and picks the

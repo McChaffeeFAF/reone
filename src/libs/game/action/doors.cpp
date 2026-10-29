@@ -556,7 +556,13 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
         return;
     }
     auto *placeable = dyn_cast<Placeable>(_object.get());
-    if (placeable && placeable->hasInventory() && placeable->isLocked()) {
+    // Co-op fork: a locked container with OnUsed is still used, its script
+    // answering the use (Placeable::clickAction; K1's tar03_box and StrongBox
+    // carry a "box used" OnUsed on a locked container). Any other locked
+    // container refuses the use.
+    const bool usedWhileLocked = placeable && placeable->hasInventory() && placeable->isLocked() &&
+                                 placeable->clickAction() == Placeable::ClickAction::Use;
+    if (placeable && placeable->hasInventory() && placeable->isLocked() && !usedWhileLocked) {
         complete();
         return;
     }
@@ -600,7 +606,7 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
         complete();
         return;
     }
-    if (!placeable->hasInventory()) {
+    if (!placeable->hasInventory() || usedWhileLocked) {
         _game.queueScriptEvent(*placeable, actor, Event(kUsedEvent));
         complete();
         return;
