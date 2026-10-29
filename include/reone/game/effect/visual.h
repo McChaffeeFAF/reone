@@ -115,8 +115,14 @@ public:
      * guest's copy of \p object, with this same effect code; \p instance
      * must already hold this effect. A miss is aimed at \p missPoint, the
      * host's point, rather than one drawn here. Nothing is relayed.
+     * \p keptRows are the rows of the guest's kept copies on \p object,
+     * which are not in its effects(): a second Speed Knight visual is passed
+     * over for them as upstream passes it over for an applied one.
      */
-    EffectApplicationResult presentReplica(Object &object, EffectInstance &instance, std::optional<glm::vec3> missPoint);
+    EffectApplicationResult presentReplica(Object &object, EffectInstance &instance, std::optional<glm::vec3> missPoint,
+                                           const std::vector<int> &keptRows = {});
+    /** The application was kept but shows nothing: a second Speed Knight visual. */
+    bool passedOver() const { return _passedOver; }
 
 private:
     /**
@@ -153,6 +159,9 @@ private:
     std::shared_ptr<CoopVisualApplication> _coopApplication;
     /** Co-op guest: the host's miss point, used instead of drawing one. */
     std::optional<glm::vec3> _replicaMissPoint;
+    /** Co-op guest: a kept copy on the object shows a Speed Knight visual (presentReplica). */
+    bool _replicaKeepsSpeedKnight {false};
+    bool _passedOver {false};
     ServicesView &_services;
 
     std::shared_ptr<scene::ModelSceneNode> _node;

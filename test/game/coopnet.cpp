@@ -1630,6 +1630,11 @@ public:
         session.clientSteer(dt);
     }
 
+    /** Whether the guest's kept copy under the host's handle shows nothing (a second Speed Knight visual). */
+    static bool keptVisualPassedOver(CoopSession &session, uint32_t handle) {
+        return session.clientVisualPassedOver(handle);
+    }
+
     static void applyWorld(CoopSession &session, uint16_t fields, const net::WorldState &world) {
         session.clientApplyWorld(fields, world);
     }
@@ -1732,6 +1737,37 @@ TEST_F(CoopClientSessionTest, a_guest_presents_the_hosts_visual_with_upstreams_e
     end.handle = 7;
     TestCoopSession::applyEvent(*_session, end);
     EXPECT_TRUE(_session->clientVisualRows(_sith->id()).empty());
+}
+
+TEST_F(CoopClientSessionTest, a_guests_second_speed_knight_visual_is_passed_over_as_upstream_passes_it_over) {
+    // Upstream shows no second Speed Knight visual (1020) while the object
+    // has one; the guest's kept copies are not in the creature's effects(),
+    // so the guest asks its kept copies instead.
+    VisualEffectDesc desc;
+    desc.id = 1020;
+    desc.kind = VisualEffectDesc::Kind::Duration;
+    ON_CALL(_engine.gameModule().visualEffects(), get(1020u))
+        .WillByDefault(Return(std::optional<std::reference_wrapper<const VisualEffectDesc>>(std::cref(desc))));
+    net::NetEvent apply;
+    apply.kind = net::EventKind::VfxApply;
+    apply.handle = 11;
+    apply.row = 1020;
+    apply.a = kHostPlayer;
+    apply.mode = 1; // temporary
+    apply.duration = 5.0f;
+    TestCoopSession::applyEvent(*_session, apply);
+    EXPECT_FALSE(TestCoopSession::keptVisualPassedOver(*_session, 11));
+    net::NetEvent second = apply;
+    second.handle = 12;
+    TestCoopSession::applyEvent(*_session, second);
+    EXPECT_EQ(2u, _session->clientVisualRows(_player->id()).size()) << "kept, as upstream keeps the application";
+    EXPECT_TRUE(TestCoopSession::keptVisualPassedOver(*_session, 12));
+    // Another creature's first one shows.
+    net::NetEvent other = apply;
+    other.handle = 13;
+    other.a = kHostSith;
+    TestCoopSession::applyEvent(*_session, other);
+    EXPECT_FALSE(TestCoopSession::keptVisualPassedOver(*_session, 13));
 }
 
 TEST_F(CoopClientSessionTest, a_respawned_stand_in_is_found_by_its_tag_when_the_slot_lags) {

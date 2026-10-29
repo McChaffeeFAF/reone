@@ -831,9 +831,10 @@ EffectApplicationResult VisualEffect::present(Object &object, EffectInstance &in
     };
     const auto shown = object.shownVisuals();
     if (visualEffectId == kSpeedKnightVisual &&
-        (std::any_of(object.effects().begin(), object.effects().end(), isSpeedKnight) ||
+        (_replicaKeepsSpeedKnight || std::any_of(object.effects().begin(), object.effects().end(), isSpeedKnight) ||
          std::any_of(shown.begin(), shown.end(), [&](const EffectInstance &visual) { return isSpeedKnight(visual); }))) {
         _kept = instance.durationType() != DurationType::Instant && !missEffect && !(row && row->get().fireAndForget);
+        _passedOver = true;
         return _kept ? EffectApplicationResult::Retained : EffectApplicationResult::Applied;
     }
     if (row) {
@@ -1031,9 +1032,14 @@ void VisualEffect::onUpdate(Object &object, const EffectInstance &instance, floa
     }
 }
 
-EffectApplicationResult VisualEffect::presentReplica(Object &object, EffectInstance &instance, std::optional<glm::vec3> missPoint) {
+EffectApplicationResult VisualEffect::presentReplica(Object &object, EffectInstance &instance, std::optional<glm::vec3> missPoint,
+                                                     const std::vector<int> &keptRows) {
     _replicaMissPoint = missPoint;
-    return present(object, instance);
+    // The guest's kept copies stand for the host's applied visuals.
+    _replicaKeepsSpeedKnight = std::find(keptRows.begin(), keptRows.end(), kSpeedKnightVisual) != keptRows.end();
+    auto result = present(object, instance);
+    _replicaKeepsSpeedKnight = false;
+    return result;
 }
 
 // A kept application ends in its cessation. Its node models play their

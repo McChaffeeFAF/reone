@@ -1923,7 +1923,11 @@ void CoopSession::clientApplyVisual(const NetEvent &event) {
     if (miss) {
         missPoint = glm::vec3(event.location.x, event.location.y, event.location.z);
     }
-    auto result = effect->presentReplica(*target, instance, missPoint);
+    std::vector<int> keptRows;
+    for (uint32_t row : clientVisualRows(target->id())) {
+        keptRows.push_back(static_cast<int>(row));
+    }
+    auto result = effect->presentReplica(*target, instance, missPoint, keptRows);
     _clientVisualHolders.insert(target->id());
     if (result == EffectApplicationResult::Retained) {
         // Kept until the host's VfxEnd; one shown once runs on the object.
@@ -1982,6 +1986,11 @@ std::vector<uint32_t> CoopSession::clientVisualRows(uint32_t localId) const {
         }
     }
     return rows;
+}
+
+bool CoopSession::clientVisualPassedOver(uint32_t handle) const {
+    auto it = _clientVisuals.find(handle);
+    return it != _clientVisuals.end() && it->second->effect->passedOver();
 }
 
 void CoopSession::onProjectileFired(const Creature &attacker, const Object &target, bool offhand, bool miss) {
