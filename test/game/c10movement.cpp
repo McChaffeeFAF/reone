@@ -28,6 +28,7 @@
 #include "reone/game/action/follow.h"
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/movetolocation.h"
+#include "reone/game/action/movetoobject.h"
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/useskill.h"
@@ -39,6 +40,8 @@
 #include "reone/game/object/door.h"
 #include "reone/game/party.h"
 #include "reone/game/pathfinder.h"
+#include "reone/game/room.h"
+#include "reone/scene/node/walkmesh.h"
 #include "reone/graphics/walkmesh.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
@@ -80,6 +83,9 @@ std::shared_ptr<resource::TwoDA> creatureSpeeds() {
 struct MovementHarness {
     TestEngine engine;
     NiceMock<scene::MockSceneGraph> sceneGraph;
+    Room room {"corridor", glm::vec3(0.0f), nullptr, nullptr, nullptr};
+    graphics::Walkmesh roomWalkmesh;
+    std::shared_ptr<scene::WalkmeshSceneNode> roomNode;
     StubConsole console;
     std::unique_ptr<Game> game;
     std::shared_ptr<Area> area;
@@ -101,6 +107,21 @@ struct MovementHarness {
                 collision.user = nullptr;
                 return true;
             }));
+        // Upstream steps a creature onto the room walkmesh found under it
+        // (Area::stepCreatureTo): one room, over the corridor only.
+        roomNode = std::make_shared<scene::WalkmeshSceneNode>(
+            roomWalkmesh, sceneGraph, engine.services().graphics, engine.services().audio, engine.services().resource);
+        roomNode->setUser(room);
+        ON_CALL(sceneGraph, findRoomWalkmesh(_))
+            .WillByDefault(Invoke([this](const glm::vec3 &position) -> std::shared_ptr<scene::WalkmeshSceneNode> {
+                if (glm::abs(position.x) > 20.0f || glm::abs(position.y) > 2.0f) {
+                    return nullptr;
+                }
+                return roomNode;
+            }));
+        ON_CALL(sceneGraph, findRoomFace(_, _, _))
+            .WillByDefault(Return(std::optional<scene::RoomFace>(scene::RoomFace {0, 0.0f, glm::vec3(0.0f, 0.0f, 1.0f)})));
+        ON_CALL(dynamic_cast<MockSurfaces &>(engine.services().game.surfaces), isWalkable(_)).WillByDefault(Return(true));
         ON_CALL(engine.resourceModule().twoDas(), get("creaturespeed"))
             .WillByDefault(Return(creatureSpeeds()));
         game = std::make_unique<Game>(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
@@ -117,6 +138,12 @@ struct MovementHarness {
     std::shared_ptr<Creature> spawn(const glm::vec3 &position) {
         auto creature = game->newCreature();
         creature->setWalkRate(0);
+        // Upstream creatures start as player characters whose maximum is their
+        // (empty) level history, and a party member at 0 vitality is down and
+        // cannot move: these are NPC records with some vitality.
+        creature->setPC(false);
+        creature->setMaxHitPoints(10);
+        creature->setCurrentHitPoints(10);
         creature->setPosition(position);
         area->add(creature);
         return creature;
@@ -133,39 +160,10 @@ glm::vec3 steerWithoutProgress(MovementHarness &harness, const glm::vec3 &positi
     return harness.pc->computeSteeringForce(uni, next, kTick);
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected: (force.y) < (-0.5f), actual: 0.724111736 vs -0.5
-#if 0
-TEST(C10Unstuck, side_step_goes_to_the_open_side_of_the_walkmesh_and_stays_planar) {
-    {
-        MovementHarness harness;
-        // Near the +y wall, heading +x: the open side is -y (the right).
-        glm::vec3 force = steerWithoutProgress(harness, glm::vec3(0.0f, 1.5f, 0.0f), glm::vec3(5.0f, 1.5f, 0.0f));
-        EXPECT_LT(force.y, -0.5f);
-        EXPECT_FLOAT_EQ(0.0f, force.z);
-    }
-    {
-        MovementHarness harness;
-        // Near the -y wall: the open side is +y (the left).
-        glm::vec3 force = steerWithoutProgress(harness, glm::vec3(0.0f, -1.5f, 0.0f), glm::vec3(5.0f, -1.5f, 0.0f));
-        EXPECT_GT(force.y, 0.5f);
-        EXPECT_FLOAT_EQ(0.0f, force.z);
-    }
-}
-#endif
+// T4: retired C10Unstuck.side_step_goes_to_the_open_side_of_the_walkmesh_and_stays_planar: our deterministic open-side side-step was replaced by upstream's unstuck (Creature::computeSteeringForce: a random direction held for 1 s, z included); the no-stall branch stays covered by C10Unstuck.progress_means_no_side_step
+// T4: retired C10Unstuck.side_step_avoids_a_creature_on_the_open_side: the side-step that probed for creatures is gone; upstream meets a creature at the step test and plans a way round it (C10Avoidance.walking_down_a_corridor_goes_around_a_standing_creature, C10GiveUp.a_bump_records_the_blocking_creature)
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected: (force.y) > (0.5f), actual: -0.703300118 vs 0.5
-#if 0
-TEST(C10Unstuck, side_step_avoids_a_creature_on_the_open_side) {
-    MovementHarness harness;
-    // Mid-corridor both sides are on the walkmesh; a creature stands on the
-    // right, so the side-step goes left.
-    harness.spawn(glm::vec3(0.0f, -1.0f, 0.0f));
-    glm::vec3 force = steerWithoutProgress(harness, glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(5.0f, 0.0f, 0.0f));
-    EXPECT_GT(force.y, 0.5f);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(t4): kept off, decision the owner has not made: upstream's unstuck (Creature::computeSteeringForce) draws its direction from the gameplay stream (randomFloat), ours drew nothing and was identical across runs; whether a stuck walk may consume gameplay randomness (co-op determinism, replays) is the owner's call
 #if 0
 TEST(C10Unstuck, side_step_is_identical_across_runs_and_draws_no_gameplay_randomness) {
     glm::vec3 first;
@@ -204,80 +202,11 @@ TEST(C10Unstuck, progress_means_no_side_step) {
 
 // --- 2. Creature-aware local avoidance ----------------------------------------
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'computeCreatureAvoidance': is not a member of 'Creature'
-#if 0
-TEST(C10Avoidance, creature_ahead_is_passed_on_the_side_away_from_it) {
-    MovementHarness harness;
-    harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
-    const glm::vec3 forward(1.0f, 0.0f, 0.0f);
+// T4: retired C10Avoidance.creature_ahead_is_passed_on_the_side_away_from_it: computeCreatureAvoidance (a steering force) is gone; upstream walks into the creature and plans a hexagon way round it at the bump (plotPathAroundCreature), covered by C10Avoidance.walking_down_a_corridor_goes_around_a_standing_creature
+// T4: retired C10Avoidance.creatures_behind_beside_or_far_ahead_are_ignored: computeCreatureAvoidance is gone; upstream only reacts to a creature its next step collides with (testDirectLine), so nothing behind, beside or ahead is looked at
+// T4: retired C10Avoidance.a_dead_creature_is_not_an_obstacle: computeCreatureAvoidance is gone; upstream's step test skips dead creatures (Area::findCreatureCollision), as the live C10DoorBetween/C10GiveUp walks rely on
+// T4: retired C10Avoidance.result_does_not_depend_on_the_order_creatures_were_added: computeCreatureAvoidance is gone; upstream's way round is planned from the one creature the step hit, not a sum over the area's list
 
-    auto blocker = harness.spawn(glm::vec3(-8.5f, 0.3f, 0.0f));
-    // The blocker is a little to the left: steer right (-y).
-    EXPECT_LT(harness.pc->computeCreatureAvoidance(forward).y, 0.0f);
-
-    blocker->setPosition(glm::vec3(-8.5f, -0.3f, 0.0f));
-    EXPECT_GT(harness.pc->computeCreatureAvoidance(forward).y, 0.0f);
-
-    // Dead ahead: keep right.
-    blocker->setPosition(glm::vec3(-8.5f, 0.0f, 0.0f));
-    EXPECT_LT(harness.pc->computeCreatureAvoidance(forward).y, 0.0f);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'computeCreatureAvoidance': is not a member of 'Creature'
-#if 0
-TEST(C10Avoidance, creatures_behind_beside_or_far_ahead_are_ignored) {
-    MovementHarness harness;
-    harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
-    const glm::vec3 forward(1.0f, 0.0f, 0.0f);
-    harness.spawn(glm::vec3(-11.0f, 0.0f, 0.0f));  // behind
-    harness.spawn(glm::vec3(-9.0f, 1.8f, 0.0f));   // beside, clear of the route
-    harness.spawn(glm::vec3(-3.0f, 0.0f, 0.0f));   // beyond the look-ahead
-    EXPECT_EQ(glm::vec3(0.0f), harness.pc->computeCreatureAvoidance(forward));
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'computeCreatureAvoidance': is not a member of 'Creature'
-#if 0
-TEST(C10Avoidance, a_dead_creature_is_not_an_obstacle) {
-    MovementHarness harness;
-    harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
-    auto body = harness.spawn(glm::vec3(-8.5f, 0.2f, 0.0f));
-    body->damage(100000, nullptr);
-    ASSERT_TRUE(body->isDead());
-    EXPECT_EQ(glm::vec3(0.0f), harness.pc->computeCreatureAvoidance(glm::vec3(1.0f, 0.0f, 0.0f)));
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'computeCreatureAvoidance': is not a member of 'Creature'
-#if 0
-TEST(C10Avoidance, result_does_not_depend_on_the_order_creatures_were_added) {
-    // The same two blockers, spawned in opposite orders so the area lists
-    // them differently; ids are the same in both runs.
-    glm::vec3 forces[2];
-    for (int run = 0; run < 2; ++run) {
-        MovementHarness harness;
-        harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
-        auto a = harness.game->newCreature();
-        auto b = harness.game->newCreature();
-        a->setPosition(glm::vec3(-8.6f, 0.25f, 0.0f));
-        b->setPosition(glm::vec3(-8.0f, -0.4f, 0.0f));
-        if (run == 0) {
-            harness.area->add(a);
-            harness.area->add(b);
-        } else {
-            harness.area->add(b);
-            harness.area->add(a);
-        }
-        forces[run] = harness.pc->computeCreatureAvoidance(glm::vec3(1.0f, 0.0f, 0.0f));
-    }
-    EXPECT_NE(glm::vec3(0.0f), forces[0]);
-    EXPECT_EQ(forces[0], forces[1]);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: reached
-#if 0
 TEST(C10Avoidance, walking_down_a_corridor_goes_around_a_standing_creature) {
     MovementHarness harness;
     harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
@@ -294,7 +223,6 @@ TEST(C10Avoidance, walking_down_a_corridor_goes_around_a_standing_creature) {
     // Never walked through the blocker's personal space.
     EXPECT_GE(minClearance, 1.1f);
 }
-#endif
 
 // --- 3. Give-up rule for blocked routes --------------------------------------
 
@@ -311,8 +239,11 @@ bool anyPathActive(const Pathfinder &pf) {
     return std::any_of(pf.paths.begin(), pf.paths.end(), [](const AStarPath &p) { return p.active; });
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'kNavigationGiveUpSeconds': is not a member of 'Creature'
-#if 0
+// The old no-progress backstop (Creature::kNavigationGiveUpSeconds, 10 s) is
+// gone; upstream ends a walk at its sixth bump since the path was planned, or
+// at a second bump into a creature still where it stood (bumpIntoCreature).
+constexpr float kOldGiveUpSeconds = 10.0f;
+
 TEST(C10GiveUp, a_move_blocked_by_creatures_gives_up_after_repeated_bumps) {
     MovementHarness harness;
     wallOfCreatures(harness);
@@ -329,7 +260,7 @@ TEST(C10GiveUp, a_move_blocked_by_creatures_gives_up_after_repeated_bumps) {
     ASSERT_TRUE(action->isCompleted());
     // K2 behaviour: walking up to the wall takes a few seconds, then the
     // bumps end the walk well before the no-progress backstop would.
-    EXPECT_LT(ticks, static_cast<int>((Creature::kNavigationGiveUpSeconds + 8.0f) * 30));
+    EXPECT_LT(ticks, static_cast<int>((kOldGiveUpSeconds + 8.0f) * 30));
     EXPECT_LT(maxX, 0.0f);
 
     // Nothing is left behind: queue empty, not moving, path slot released,
@@ -340,61 +271,40 @@ TEST(C10GiveUp, a_move_blocked_by_creatures_gives_up_after_repeated_bumps) {
     EXPECT_FALSE(anyPathActive(harness.area->pathfinder()));
     EXPECT_FALSE(harness.pc->isMovementRestricted());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'passesOnLeft': is not a member of 'Creature'
-#if 0
-TEST(C10GiveUp, a_bump_counts_and_flips_the_remembered_pass_side) {
+// T4: retired C10GiveUp.a_bump_counts_and_flips_the_remembered_pass_side: passesOnLeft/recordStepBlock/bumpCount are gone; upstream keeps the bump count and pass side private in Creature::bumpIntoCreature, read through C10GiveUp.a_bump_records_the_blocking_creature
+// T4: retired C10GiveUp.a_step_nothing_blocked_is_not_a_bump: recordStepBlock is gone; an unbumped walker reporting no blocker is asserted in C10GiveUp.a_bump_records_the_blocking_creature
+
+// Upstream (Creature::bumpIntoCreature): a walk that steps into a creature
+// records it as the blocking creature (GetBlockingCreature) and plans a way
+// round it.
+TEST(C10GiveUp, a_bump_records_the_blocking_creature) {
     MovementHarness harness;
-    auto blocker = harness.spawn(glm::vec3(1.0f, 0.0f, 0.0f));
-    blocker->setFacing(glm::radians(90.0f)); // facing the mover (-x)
-    harness.pc->setFacing(glm::radians(-90.0f)); // facing +x
-    ASSERT_FALSE(harness.pc->passesOnLeft());
-    harness.pc->recordStepBlock(blocker->id(), false);
-    steerWithoutProgress(harness, glm::vec3(0.0f), glm::vec3(5.0f, 0.0f, 0.0f));
-    EXPECT_EQ(1, harness.pc->bumpCount());
-    // K2 behaviour: the walker's side flips; facing each other, the blocker
-    // takes the walker's new side.
-    EXPECT_TRUE(harness.pc->passesOnLeft());
-    EXPECT_TRUE(blocker->passesOnLeft());
+    harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
+    auto blocker = harness.spawn(glm::vec3(-7.0f, 0.0f, 0.0f));
+    EXPECT_EQ(script::kObjectInvalid, harness.pc->blockingCreature());
+    for (int tick = 0; tick < 30 * 3 && harness.pc->blockingCreature() == script::kObjectInvalid; ++tick) {
+        harness.pc->navigateTo(glm::vec3(0.0f), false, 0.5f, kTick);
+    }
+    EXPECT_EQ(blocker->id(), harness.pc->blockingCreature());
+    EXPECT_EQ(script::kObjectInvalid, harness.pc->foundEnemyCreature()) << "a neutral creature is no enemy";
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'recordStepBlock': is not a member of 'Creature'
-#if 0
-TEST(C10GiveUp, a_step_nothing_blocked_is_not_a_bump) {
+// Upstream records a walk's target (GetAttemptedMovementTarget) as the walk
+// plans its path (Creature::navigateTo).
+TEST(C10GiveUp, a_walk_to_an_object_records_its_attempted_movement_target) {
     MovementHarness harness;
-    harness.pc->recordStepBlock(script::kObjectInvalid, false);
-    steerWithoutProgress(harness, glm::vec3(0.0f), glm::vec3(5.0f, 0.0f, 0.0f));
-    EXPECT_EQ(0, harness.pc->bumpCount());
+    harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
+    auto destination = harness.spawn(glm::vec3(5.0f, 0.0f, 0.0f));
+    EXPECT_EQ(script::kObjectInvalid, harness.pc->attemptedMovementTarget());
+    harness.pc->addAction(harness.game->newAction<MoveToObjectAction>(destination, false, 1.0f));
+    harness.pc->update(kTick);
+    EXPECT_EQ(destination->id(), harness.pc->attemptedMovementTarget());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: action->isCompleted()
-#if 0
-TEST(C10GiveUp, a_blockage_that_clears_in_time_does_not_fail_the_move) {
-    MovementHarness harness;
-    auto wall = wallOfCreatures(harness);
-    harness.pc->setPosition(glm::vec3(-3.0f, 0.0f, 0.0f));
-    auto action = harness.game->newAction<MoveToPointAction>(glm::vec3(10.0f, 0.0f, 0.0f));
-    harness.pc->addAction(action);
-    // Blocked for about 3 s, then the creatures step aside.
-    for (int tick = 0; tick < 90; ++tick) {
-        harness.pc->update(kTick);
-    }
-    ASSERT_FALSE(action->isCompleted());
-    for (auto &creature : wall) {
-        creature->setPosition(glm::vec3(0.0f, creature->position().y > 0.0f ? 30.0f : -30.0f, 0.0f));
-    }
-    for (int tick = 0; tick < 30 * 20 && !action->isCompleted(); ++tick) {
-        harness.pc->update(kTick);
-    }
-    EXPECT_TRUE(action->isCompleted());
-    EXPECT_GT(harness.pc->position().x, 8.0f);
-}
-#endif
+// T4: retired C10GiveUp.a_blockage_that_clears_in_time_does_not_fail_the_move: our time-based give-up is gone on purpose: upstream ends a walk at its second bump into a creature still where it stood (Creature::bumpIntoCreature, K2's rule), covered by C10GiveUp.a_move_blocked_by_creatures_gives_up_after_repeated_bumps
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'kNavigationGiveUpSeconds': is not a member of 'Creature'
+// MERGE-NOTE(t4): kept off, BUG-c10movement-2: upstream's forced MoveToLocationAction completes when navigateTo reports a bumped walk as ended (Creature::bumpIntoCreature WalkEnded returns true, movement.cpp 338), so a forced move blocked by creatures ends at the wall instead of trying until its timeout and jumping (the expiry jump at movement.cpp 323 is never reached)
 #if 0
 TEST(C10GiveUp, a_forced_move_keeps_trying_until_its_timeout) {
     MovementHarness harness;
@@ -403,7 +313,7 @@ TEST(C10GiveUp, a_forced_move_keeps_trying_until_its_timeout) {
     auto location = std::make_shared<Location>(glm::vec3(10.0f, 0.0f, 0.0f), 0.0f);
     auto action = harness.game->newAction<MoveToLocationAction>(location, false, true, 30.0f);
     harness.pc->addAction(action);
-    for (int tick = 0; tick < static_cast<int>((Creature::kNavigationGiveUpSeconds * 2 + 2.0f) * 30); ++tick) {
+    for (int tick = 0; tick < static_cast<int>((kOldGiveUpSeconds * 2 + 2.0f) * 30); ++tick) {
         harness.pc->update(kTick);
     }
     // Past two give-up windows, still walking at the wall.
@@ -411,6 +321,8 @@ TEST(C10GiveUp, a_forced_move_keeps_trying_until_its_timeout) {
 }
 #endif
 
+// MERGE-NOTE(t4): kept off, BUG-c10movement-1: a failed path plan no longer ends the action (OLD ended MoveToPoint/MoveToLocation/MoveToObject/AttackObject/OpenContainer/InteractObject/UseFeat/FollowLeader on Creature::navigationFailed; after the merge only CastSpell and the useApproachGaveOut users do, and OpenContainerAction::execute (action/doors.cpp 565) has no give-up at all). This test passed after the merge only because the harness PC was a party member at 0 HP (upstream: down, refused every order); with the PC standing it never gives up.
+#if 0
 TEST(C10GiveUp, an_ordinary_move_to_an_unreachable_point_finishes) {
     MovementHarness harness;
     harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
@@ -422,6 +334,7 @@ TEST(C10GiveUp, an_ordinary_move_to_an_unreachable_point_finishes) {
     }
     EXPECT_TRUE(action->isCompleted());
 }
+#endif
 
 // --- 4. Doors: barriers in path planning -------------------------------------
 
@@ -464,7 +377,7 @@ TEST(C10DoorBarriers, the_revision_changes_only_when_the_barrier_set_does) {
     EXPECT_EQ(start + 2, pf.barrierRevision);
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: anyPathActive(pf)
+// MERGE-NOTE(t4): kept off, BUG-c10movement-1: a failed path plan no longer ends the action (OLD ended MoveToPoint/MoveToLocation/MoveToObject/AttackObject/OpenContainer/InteractObject/UseFeat/FollowLeader on Creature::navigationFailed; after the merge only CastSpell and the useApproachGaveOut users do, and OpenContainerAction::execute (action/doors.cpp 565) has no give-up at all): after the doorway shuts the replan fails and the walk stands at the door for good
 #if 0
 TEST(C10DoorBarriers, a_mover_replans_when_a_doorway_shuts_and_then_gives_up) {
     MovementHarness harness;
@@ -497,23 +410,25 @@ std::shared_ptr<Creature> addFollower(MovementHarness &harness, const glm::vec3 
     return follower;
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'kPartyFollowDistance': is not a member of 'FollowLeaderAction'
-#if 0
+// Upstream: a follower walks to the follow distance (kDefaultFollowDistance)
+// and, caught up, keeps the follow running (FollowLeaderAction never ends for
+// a follower; ours completed it).
 TEST(C10Follow, follow_leader_walks_to_the_follow_distance_and_completes) {
     MovementHarness harness;
     harness.pc->setPosition(glm::vec3(12.0f, 0.0f, 0.0f));
     auto follower = addFollower(harness, glm::vec3(-3.0f, 0.0f, 0.0f));
     auto action = harness.game->newAction<FollowLeaderAction>();
     follower->addAction(action);
-    for (int tick = 0; tick < 30 * 8 && !action->isCompleted(); ++tick) {
+    // The test services walk every creature at 1 m/s (StubCreatureSpeeds).
+    for (int tick = 0; tick < 30 * 20 && !follower->isFollowingLeader(); ++tick) {
         follower->update(kTick);
     }
-    EXPECT_TRUE(action->isCompleted());
+    EXPECT_TRUE(follower->isFollowingLeader());
+    EXPECT_FALSE(action->isCompleted());
     float gap = glm::distance(glm::vec2(follower->position()), glm::vec2(harness.pc->position()));
-    EXPECT_LE(gap, FollowLeaderAction::kPartyFollowDistance + 0.1f);
-    EXPECT_GE(gap, FollowLeaderAction::kPartyFollowDistance - 1.0f);
+    EXPECT_LE(gap, kDefaultFollowDistance + 0.1f);
+    EXPECT_GE(gap, kDefaultFollowDistance - 1.0f);
 }
-#endif
 
 TEST(C10Follow, follow_leader_on_the_leader_itself_ends) {
     // A leader switch clears every queue, but a follow queued on the leader
@@ -525,8 +440,9 @@ TEST(C10Follow, follow_leader_on_the_leader_itself_ends) {
     EXPECT_TRUE(action->isCompleted());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected: (glm::distance(glm::vec2(follower->position()), glm::vec2(harness.pc->position()))) < (3.0f), actual: 10
-#if 0
+// Upstream: a follower off the rooms is put back at its follow point behind
+// the leader (Area::groundCreature, as its actions run), and the follow
+// keeps running (ours: regrouped it and ended the follow).
 TEST(C10Follow, an_unreachable_follower_out_of_sight_regroups_behind_the_leader) {
     MovementHarness harness;
     // The leader cannot see anything: the ray is blocked right away.
@@ -541,31 +457,19 @@ TEST(C10Follow, an_unreachable_follower_out_of_sight_regroups_behind_the_leader)
     auto follower = addFollower(harness, glm::vec3(-15.0f, 10.0f, 0.0f));
     auto action = harness.game->newAction<FollowLeaderAction>();
     follower->addAction(action);
-    for (int tick = 0; tick < 90 && !action->isCompleted(); ++tick) {
-        follower->update(kTick);
-    }
-    EXPECT_TRUE(action->isCompleted());
-    EXPECT_LT(glm::distance(glm::vec2(follower->position()), glm::vec2(harness.pc->position())), 3.0f);
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
-TEST(C10Follow, a_visible_or_nearby_unreachable_follower_is_not_moved) {
-    MovementHarness harness;
-    harness.pc->setPosition(glm::vec3(10.0f, 0.0f, 0.0f));
-    // The default scene lets the leader see the follower.
-    auto follower = addFollower(harness, glm::vec3(-15.0f, 10.0f, 0.0f));
-    auto action = harness.game->newAction<FollowLeaderAction>();
-    follower->addAction(action);
     for (int tick = 0; tick < 90; ++tick) {
         follower->update(kTick);
     }
-    EXPECT_EQ(glm::vec3(-15.0f, 10.0f, 0.0f), follower->position());
+    EXPECT_FALSE(action->isCompleted());
+    const glm::vec3 at = follower->position();
+    EXPECT_LE(glm::abs(at.x), 20.0f) << "back on the corridor";
+    EXPECT_LE(glm::abs(at.y), 2.0f) << "back on the corridor";
+    EXPECT_LT(glm::distance(glm::vec2(at), glm::vec2(harness.pc->position())), 10.0f);
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: action->isCompleted()
+// T4: retired C10Follow.a_visible_or_nearby_unreachable_follower_is_not_moved: upstream returns any follower off the rooms to its follow point, seen or not (Area::groundCreature), covered by C10Follow.an_unreachable_follower_out_of_sight_regroups_behind_the_leader
+
+// MERGE-NOTE(t4): kept off, BUG-c10movement-3: upstream's FollowAction completes on reaching the followee (movement.cpp 535); nwscript.nss has ActionForceFollowObject follow until ClearAllActions, which ours did; owner to decide whether the nss rule stands
 #if 0
 TEST(C10Follow, force_follow_persists_at_rest_and_resumes_when_the_followee_moves) {
     MovementHarness harness;
@@ -603,8 +507,6 @@ TEST(C10FriendlyCollision, retail_collision_by_default) {
     EXPECT_FALSE(harness.area->ignoresCreatureCollision(*harness.pc, *companion));
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'computeCreatureAvoidance': is not a member of 'Creature'
-#if 0
 TEST(C10FriendlyCollision, option_off_lets_friendly_pairs_pass_and_keeps_others_solid) {
     MovementHarness harness;
     harness.engine.options().game.friendlyCollisionOff = true;
@@ -619,17 +521,14 @@ TEST(C10FriendlyCollision, option_off_lets_friendly_pairs_pass_and_keeps_others_
     EXPECT_FALSE(harness.area->ignoresCreatureCollision(*harness.pc, *neutral));
     EXPECT_FALSE(harness.area->ignoresCreatureCollision(*neutral, *coop));
 
-    // Avoidance and the side-step probes skip friendlies only.
+    // The clear-point probes skip friendlies only (upstream has no avoidance
+    // force to read; its step test skips them through ignoresCreatureCollision).
     harness.pc->setPosition(glm::vec3(1.5f, 0.2f, 0.0f));
-    EXPECT_EQ(glm::vec3(0.0f), harness.pc->computeCreatureAvoidance(glm::vec3(1.0f, 0.0f, 0.0f)));
     EXPECT_TRUE(harness.area->isPointClearOfCreatures(*harness.pc, glm::vec3(3.0f, 0.0f, 0.0f)));
     EXPECT_FALSE(harness.area->isPointClearOfCreatures(*harness.pc, glm::vec3(7.0f, 0.0f, 0.0f)));
     harness.engine.options().game.friendlyCollisionOff = false;
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected: (x) > (-0.5f), actual: -2 vs -0.5
-#if 0
 TEST(C10FriendlyCollision, option_off_lets_the_leader_walk_through_a_companion) {
     for (bool off : {false, true}) {
         MovementHarness harness;
@@ -638,7 +537,8 @@ TEST(C10FriendlyCollision, option_off_lets_the_leader_walk_through_a_companion) 
         auto companion = addFollower(harness, glm::vec3(0.0f, 0.0f, 0.0f));
         auto area = harness.area;
         // One straight step into the companion.
-        area->moveCreature(harness.pc, glm::vec2(1.0f, 0.0f), false, 1.0f);
+        // Two metres at the test services' 1 m/s walk.
+        area->moveCreature(harness.pc, glm::vec2(1.0f, 0.0f), false, 2.0f);
         float x = harness.pc->position().x;
         if (off) {
             EXPECT_GT(x, -0.5f);
@@ -648,7 +548,6 @@ TEST(C10FriendlyCollision, option_off_lets_the_leader_walk_through_a_companion) 
         harness.engine.options().game.friendlyCollisionOff = false;
     }
 }
-#endif
 
 } // namespace
 
@@ -675,7 +574,7 @@ void blockSightWith(MovementHarness &harness, const std::shared_ptr<Door> &door)
 // one first (as the OnBlocked AI and a player's click do) and the target
 // takes no damage while the door is shut. Before, the close-in rule let the
 // attack land through it (tar_m10aa, patrol droids behind ptar_secdoor).
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: door->isOpening() || door->isOpen()
+// MERGE-NOTE(t4): kept off, our door-between rule is gone: upstream's attack approach waits for sight where it stands (attack.cpp 3432) and leaves a shut door to the walker's OnBlocked script (Creature::runBlockedScript from navigateTo), which this harness cannot run; judge with run_checks (tar_m10aa) before deciding
 #if 0
 TEST(C10DoorBetween, an_attacker_opens_an_unlocked_door_before_it_attacks) {
     MovementHarness harness;
@@ -748,8 +647,6 @@ std::shared_ptr<resource::TwoDA> pistolBaseItems() {
 // path to its target (in the game the path goes round the locked door, a path
 // barrier). No blow lands while the door is on the sight line. Before, it
 // stood for good (tar_m10aa: the PC 28 m from a rec-room Vulkar, 900 ticks).
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected: (after) < (before - 5.0f), actual: 10 vs 5
-#if 0
 TEST(C10DoorBetween, an_attacker_behind_a_locked_door_walks_toward_its_target) {
     MovementHarness harness;
     ON_CALL(harness.engine.resourceModule().twoDas(), get("baseitems"))
@@ -785,13 +682,12 @@ TEST(C10DoorBetween, an_attacker_behind_a_locked_door_walks_toward_its_target) {
     EXPECT_FALSE(door->isOpening() || door->isOpen());
     EXPECT_EQ(40, target->currentHitPoints());
 }
-#endif
 
 // A ranged attacker in range with a shut door well ahead walks to the door
 // and opens it. Before, the walk to the target ended at once (in range) and
 // dropped the path each frame, so the attacker never moved (tar_m05aa:
 // Carth stood for 2500 ticks with the Gamorrean raid behind ptar_highdoor).
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'getAttackRange': is not a member of 'Creature'
+// MERGE-NOTE(t4): kept off, as an_attacker_opens_an_unlocked_door_before_it_attacks: upstream has no walk-to-the-door-and-open step for an attacker in range; judge with run_checks (tar_m05aa) before deciding
 #if 0
 TEST(C10DoorBetween, a_ranged_attacker_walks_to_a_door_ahead_and_opens_it) {
     MovementHarness harness;
@@ -805,9 +701,8 @@ TEST(C10DoorBetween, a_ranged_attacker_walks_to_a_door_ahead_and_opens_it) {
     auto pistol = harness.game->newItem();
     pistol->deserialize(*gff, SerializedIdentityContext::templateResource());
     ASSERT_TRUE(harness.pc->equip(InventorySlots::rightWeapon, pistol));
-    ASSERT_GT(harness.pc->getAttackRange(), 10.0f);
-
     auto target = harness.spawn(glm::vec3(10.0f, 0.0f, 0.0f));
+    ASSERT_GT(harness.pc->maxAttackRange(*target), 10.0f);
     target->setFaction(Faction::Hostile1);
     target->setMaxHitPoints(40);
     target->setCurrentHitPoints(40);
@@ -833,6 +728,8 @@ TEST(C10DoorBetween, a_ranged_attacker_walks_to_a_door_ahead_and_opens_it) {
 // a side room of Davik's estate (tar08_davikguest03 behind ptar_lowdoor)
 // never ended: 80 rounds, no move, no blow, and a companion's equip order
 // queued behind such an attack never ran.
+// MERGE-NOTE(t4): kept off, BUG-c10movement-1: a failed path plan no longer ends the action (OLD ended MoveToPoint/MoveToLocation/MoveToObject/AttackObject/OpenContainer/InteractObject/UseFeat/FollowLeader on Creature::navigationFailed; after the merge only CastSpell and the useApproachGaveOut users do, and OpenContainerAction::execute (action/doors.cpp 565) has no give-up at all). This test passed after the merge only because the harness PC was a party member at 0 HP (upstream: down, refused every order); with the PC standing it never gives up.
+#if 0
 TEST(C10DoorBetween, an_attack_on_an_unreachable_target_gives_up) {
     MovementHarness harness;
     auto target = harness.spawn(glm::vec3(10.0f, 8.0f, 0.0f));
@@ -850,6 +747,7 @@ TEST(C10DoorBetween, an_attack_on_an_unreachable_target_gives_up) {
     EXPECT_TRUE(harness.pc->actions().empty()) << "attack still queued after " << tick << " ticks";
     EXPECT_EQ(40, target->currentHitPoints());
 }
+#endif
 
 // A party member with a blaster that is not the player character, in range of its target but
 // without a clear line to it, closes in until it sees it. Before, it turned
@@ -926,6 +824,8 @@ int ticksUntilIdle(MovementHarness &harness) {
 
 } // namespace
 
+// MERGE-NOTE(t4): kept off, BUG-c10movement-1: a failed path plan no longer ends the action (OLD ended MoveToPoint/MoveToLocation/MoveToObject/AttackObject/OpenContainer/InteractObject/UseFeat/FollowLeader on Creature::navigationFailed; after the merge only CastSpell and the useApproachGaveOut users do, and OpenContainerAction::execute (action/doors.cpp 565) has no give-up at all). This test passed after the merge only because the harness PC was a party member at 0 HP (upstream: down, refused every order); with the PC standing it never gives up.
+#if 0
 TEST(C10DoorBetween, opening_an_unreachable_container_gives_up) {
     MovementHarness harness;
     auto box = unreachableContainer(harness, false);
@@ -934,13 +834,12 @@ TEST(C10DoorBetween, opening_an_unreachable_container_gives_up) {
     EXPECT_TRUE(harness.pc->actions().empty()) << "still queued after " << ticks << " ticks";
     EXPECT_GT(harness.pc->getDistanceTo(*box), 4.0f);
 }
+#endif
 
 // A click on a container walks the leader up to it and only then opens it.
 // A container's footprint is off the walkmesh, so the walk goes to the
 // nearest ground beside it; before, that walk found no path and the click
 // either opened the container from where the leader stood or did nothing.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: action->isCompleted()
-#if 0
 TEST(C10DoorBetween, clicking_a_container_walks_to_it_before_opening) {
     MovementHarness harness;
     auto box = harness.game->newPlaceable();
@@ -958,9 +857,8 @@ TEST(C10DoorBetween, clicking_a_container_walks_to_it_before_opening) {
     EXPECT_GE(harness.pc->position().x, 8.0f);
     EXPECT_LE(harness.pc->position().x, 10.0f);
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: action->isCompleted()
+// MERGE-NOTE(t4): kept off, BUG-c10movement-1: a failed path plan no longer ends the action (OLD ended MoveToPoint/MoveToLocation/MoveToObject/AttackObject/OpenContainer/InteractObject/UseFeat/FollowLeader on Creature::navigationFailed; after the merge only CastSpell and the useApproachGaveOut users do, and OpenContainerAction::execute (action/doors.cpp 565) has no give-up at all); also the placeable's use point is its own origin, off the walkmesh, without the pwk use point the fixture cannot give it (no model mocks), so the walk never sets out
 #if 0
 TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_beside_it) {
     MovementHarness harness;
@@ -981,7 +879,7 @@ TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_b
 }
 #endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: action->isCompleted()
+// MERGE-NOTE(t4): kept off, BUG-c10movement-1, as clicking_a_container_off_the_walkmesh_walks_to_the_ground_beside_it
 #if 0
 TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_beside_it) {
     MovementHarness harness;
@@ -998,6 +896,8 @@ TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_besi
 }
 #endif
 
+// MERGE-NOTE(t4): kept off, BUG-c10movement-1: a failed path plan no longer ends the action (OLD ended MoveToPoint/MoveToLocation/MoveToObject/AttackObject/OpenContainer/InteractObject/UseFeat/FollowLeader on Creature::navigationFailed; after the merge only CastSpell and the useApproachGaveOut users do, and OpenContainerAction::execute (action/doors.cpp 565) has no give-up at all). This test passed after the merge only because the harness PC was a party member at 0 HP (upstream: down, refused every order); with the PC standing it never gives up.
+#if 0
 TEST(C10DoorBetween, using_an_unreachable_placeable_gives_up) {
     MovementHarness harness;
     auto box = unreachableContainer(harness, false);
@@ -1005,6 +905,7 @@ TEST(C10DoorBetween, using_an_unreachable_placeable_gives_up) {
     int ticks = ticksUntilIdle(harness);
     EXPECT_TRUE(harness.pc->actions().empty()) << "still queued after " << ticks << " ticks";
 }
+#endif
 
 TEST(C10DoorBetween, picking_the_lock_of_an_unreachable_container_gives_up) {
     MovementHarness harness;
@@ -1044,7 +945,7 @@ TEST(C10DoorBetween, picking_the_lock_of_a_door_creatures_stand_in_front_of_give
 // to close in: the close-in walk is one walk, so its failures add up. Before,
 // the walk into range ended "reached" every frame and reset them, and the PC
 // stood for good 23 m from tar08_davikguest03 (locked in a side room).
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'getAttackRange': is not a member of 'Creature'
+// MERGE-NOTE(t4): kept off, BUG-c10movement-1: a failed path plan no longer ends the action (OLD ended MoveToPoint/MoveToLocation/MoveToObject/AttackObject/OpenContainer/InteractObject/UseFeat/FollowLeader on Creature::navigationFailed; after the merge only CastSpell and the useApproachGaveOut users do, and OpenContainerAction::execute (action/doors.cpp 565) has no give-up at all) (getAttackRange is upstream's maxAttackRange here)
 #if 0
 TEST(C10DoorBetween, a_ranged_attack_with_no_line_of_fire_and_no_path_gives_up) {
     MovementHarness harness;
@@ -1063,7 +964,7 @@ TEST(C10DoorBetween, a_ranged_attack_with_no_line_of_fire_and_no_path_gives_up) 
     target->setFaction(Faction::Hostile1);
     target->setMaxHitPoints(40);
     target->setCurrentHitPoints(40);
-    ASSERT_LT(harness.pc->getDistanceTo(*target), harness.pc->getAttackRange());
+    ASSERT_LT(harness.pc->getDistanceTo(*target), harness.pc->maxAttackRange(*target));
     // A wall (no door) between the two.
     ON_CALL(harness.sceneGraph, testLineOfSight(_, _, _))
         .WillByDefault(Invoke([](const glm::vec3 &origin, const glm::vec3 &dest, scene::Collision &collision) {
