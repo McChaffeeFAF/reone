@@ -1407,6 +1407,50 @@ TEST_F(CoopCompanionCombatTest, an_idle_client_s_companion_joins_a_fight_against
     EXPECT_FALSE(_trask->getCurrentAction()->isUserAction());
 }
 
+// Owner rule (vanilla K1): a character fights back on its own, but its
+// player's input overrides that while the order runs. coop_n2 live_hud: after
+// Cancel Combat the guest walks Trask away from a Sith still hitting him.
+TEST_F(CoopCompanionCombatTest, a_guest_s_walk_runs_under_attack_and_the_character_fights_back_after) {
+    traskTaken();
+    _trask->setObjectSeen(_sith, true);
+    auto swing = _game->newAction<AttackObjectAction>(_trask);
+    _sith->addAction(swing);
+    _game->combat().addAction(swing, *_sith);
+
+    // Idle and attacked: it fights back.
+    idle(1.25f);
+    ASSERT_EQ(_sith, traskTarget()) << "an idle guest's character fights back";
+
+    // Cancel Combat, then the guest's walk.
+    _trask->cancelCombatNow();
+    _trask->clearAllActions();
+    CoopCommandTargets targets;
+    net::Command move;
+    move.type = net::CommandType::MoveTo;
+    move.actor = _trask->id();
+    move.point = {4.0f, 3.0f, 0.0f};
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, move, _trask->id(), targets));
+    executeCoopCommand(*_game, move, targets);
+    ASSERT_EQ(1u, _trask->actions().size());
+    auto walk = _trask->actions().front();
+    EXPECT_EQ(ActionType::MoveToLocation, walk->type());
+    EXPECT_TRUE(walk->isUserAction()) << "the player's order: the round AI waits for it";
+    EXPECT_TRUE(_trask->hasUserActionsPending());
+
+    // Under attack the whole time: nothing replaces or jumps ahead of the walk.
+    idle(4.0f);
+    finishRounds();
+    ASSERT_FALSE(_trask->actions().empty());
+    EXPECT_EQ(walk, _trask->actions().front());
+    EXPECT_EQ(1u, _trask->actions().size());
+    EXPECT_FALSE(_trask->isCombatHeld()) << "a new order ends Cancel Combat's hold";
+
+    // The walk done and idle again: it fights back.
+    _trask->clearAllActions();
+    idle(1.25f);
+    EXPECT_EQ(_sith, traskTarget());
+}
+
 TEST_F(CoopCompanionCombatTest, a_creature_its_player_steers_is_not_idle) {
     // Playtest 2026-10-22: a guest walking with its movement keys through a
     // fight stalled every second: steering leaves the queue empty, so idle
