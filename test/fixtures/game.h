@@ -332,6 +332,9 @@ public:
     static void equipForTest(Creature &creature, int slot, const std::shared_ptr<Item> &item);
     static void updatePerception(Area &area);
     static void checkTriggers(Area &area, const std::shared_ptr<Object> &object);
+    static void updateMineCheck(Creature &creature, float dt);
+    /** The tables Game::init reads (videoeffects, traps, ...), without the rest of init. */
+    static void initTables(Game &game);
     static void publishPartyRuntimeState(
         Game &game,
         resource::Gff &ifoGff,
