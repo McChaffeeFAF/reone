@@ -3440,27 +3440,7 @@ TEST(CreatureNavigation, using_an_unreachable_placeable_gives_up) {
 
 // tar_m09aa wall1-5: the walk stops short of a wall-mounted placeable's
 // origin. Close enough, it is used from where the walk gave up.
-// MERGE-NOTE(t5): kept off, the give-up of BUG-c10movement-1 is restored (OpenContainerAction gives up by Creature::useApproachGaveOut), but our use-from-close-by on giving up is not: a use that gives out is dropped, as a lock's is (workAtLock). Bringing back "close enough counts as reached" is a separate rule to decide on, best judged live at tar_m09aa wall1-5
-#if 0
-TEST(CreatureNavigation, a_placeable_the_walk_cannot_quite_reach_is_used_from_close_by) {
-    NavigationHarness harness;
-    harness.game->initLocalServices();
-    countSpawnRuns(harness.engine, {"k_wall_used"});
-    auto wall = harness.game->newPlaceable();
-    wall->setOnUsed("k_wall_used");
-    wall->setPosition(glm::vec3(2.5f, 0.0f, 0.0f));
-    harness.area->add(wall);
-    auto action = harness.game->newAction<OpenContainerAction>(wall);
-    harness.pc->addAction(action);
-
-    for (int i = 0; i < 60 && !action->isCompleted(); ++i) {
-        harness.pc->update(1.0f / 60.0f);
-    }
-
-    EXPECT_TRUE(action->isCompleted());
-    EXPECT_EQ(1, spawnRuns("k_wall_used"));
-}
-#endif
+// T5: retired CreatureNavigation.a_placeable_the_walk_cannot_quite_reach_is_used_from_close_by: the live check at tar_m09aa wall1-5 (eval probe wall_use, 2026-10-29) found every panel used from both sides; the walk stops ~1.7-1.8 m from the origin inside the wall and upstream's approach counts that as reached, so no use-from-close-by rule is needed (owner decision)
 
 // T4: retired CreatureNavigation.movement_restriction_does_not_outlive_the_action_queue: our queue-empty safety net is gone; upstream lifts the restriction in the actions that set it (attack, cast and feat cancels, Combat round end at combat.cpp 2032)
 
