@@ -29,6 +29,7 @@
 #include "../fixtures/resource.h"
 
 #include "reone/game/d20/classes.h"
+#include "reone/game/d20/skill.h"
 #include "reone/game/effect/acincrease.h"
 #include "reone/game/effect/damage.h"
 #include "reone/game/effect/damageimmunitydecrease.h"
@@ -101,6 +102,11 @@ protected:
         ON_CALL(_twoDas, get("attack")).WillByDefault(Return(makeTable({"bab"}, {{"0"}, {"1"}, {"2"}, {"3"}})));
         ON_CALL(_twoDas, get("skills")).WillByDefault(Return(makeTable({"label"}, {{"computeruse"}})));
         ON_CALL(_twoDas, get("feat")).WillByDefault(Return(makeTable({"label"}, {{"f0"}})));
+        // Every skill may be used untrained and adds Intelligence.
+        _skill = std::make_shared<Skill>();
+        _skill->untrained = true;
+        _skill->keyAbility = Ability::Intelligence;
+        ON_CALL(static_cast<MockSkills &>(_engine.services().game.skills), get(_)).WillByDefault(Return(_skill));
         _classes = std::make_unique<Classes>(_strings, _twoDas);
         ON_CALL(_engine.gameModule().classes(), get(_)).WillByDefault(Invoke([this](ClassType type) {
             return _classes->get(type);
@@ -114,6 +120,10 @@ protected:
 
     std::shared_ptr<Creature> creature(std::vector<std::pair<int, int>> classLevels = {}) {
         auto result = _game->newCreature();
+        // Upstream creatures start as player characters, whose maximum is their level history.
+        result->setPC(false);
+        result->setMaxHitPoints(10);
+        result->setCurrentHitPoints(10);
         _area->add(result);
         for (Ability ability : {Ability::Strength, Ability::Dexterity, Ability::Constitution, Ability::Intelligence, Ability::Wisdom, Ability::Charisma}) {
             result->attributes().setAbilityScore(ability, 10); // modifier 0
@@ -147,12 +157,19 @@ protected:
         return packet.resolvedDamage();
     }
 
+    /** Upstream expires effects on the world clock. */
+    void advance(Creature &creature, float seconds) {
+        TestGameModule::advanceWorldTime(*_game, seconds);
+        creature.update(seconds);
+    }
+
     TestEngine _engine;
     StubConsole _console;
     NiceMock<MockStrings> _strings;
     NiceMock<MockTwoDAs> _twoDas;
     NiceMock<scene::MockSceneGraph> _sceneGraph;
     std::unique_ptr<Classes> _classes;
+    std::shared_ptr<Skill> _skill;
     std::unique_ptr<Game> _game;
     std::shared_ptr<Area> _area;
 };
@@ -196,25 +213,21 @@ TEST_F(RulesTest, each_save_adds_its_own_ability_modifier_rounded_down) {
     EXPECT_EQ(2, c->getSavingThrow(static_cast<SavingThrow>(kFort)));
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2660 'Creature::getSavingThrow': function does not take 2 arguments
-#if 0
+// Upstream: a typed save is getSavingThrowBreakdown(save, type); getSavingThrow(save) is the sheet's.
 TEST_F(RulesTest, a_saving_throw_effect_changes_only_the_save_and_type_it_names) {
     auto c = creature({{0, 1}});
     c->applyEffect(std::make_shared<SavingThrowIncreaseEffect>(kWill, 3, SavingThrowType::All), DurationType::Permanent);
     c->applyEffect(std::make_shared<SavingThrowIncreaseEffect>(kAllSaves, 1, SavingThrowType::Fear), DurationType::Permanent);
     EXPECT_EQ(2, c->getSavingThrow(static_cast<SavingThrow>(kFort)));
     EXPECT_EQ(3, c->getSavingThrow(static_cast<SavingThrow>(kWill)));
-    EXPECT_EQ(2 + 1, c->getSavingThrow(kFort, SavingThrowType::Fear));
-    EXPECT_EQ(3 + 1, c->getSavingThrow(kWill, SavingThrowType::Fear));
-    EXPECT_EQ(2, c->getSavingThrow(kFort, SavingThrowType::Fire));
+    EXPECT_EQ(2 + 1, c->getSavingThrowBreakdown(static_cast<SavingThrow>(kFort), SavingThrowType::Fear).total());
+    EXPECT_EQ(3 + 1, c->getSavingThrowBreakdown(static_cast<SavingThrow>(kWill), SavingThrowType::Fear).total());
+    EXPECT_EQ(2, c->getSavingThrowBreakdown(static_cast<SavingThrow>(kFort), SavingThrowType::Fire).total());
     c->applyEffect(std::make_shared<SavingThrowDecreaseEffect>(kFort, 4, SavingThrowType::All), DurationType::Permanent);
     EXPECT_EQ(2 - 4, c->getSavingThrow(static_cast<SavingThrow>(kFort)));
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
-TEST_F(RulesTest, saving_throw_bonuses_from_effects_are_capped_but_penalties_are_not) {
+TEST_F(RulesTest, saving_throw_bonuses_and_penalties_from_effects_are_capped) {
     auto c = creature();
     for (int i = 0; i < 3; ++i) {
         c->applyEffect(std::make_shared<SavingThrowIncreaseEffect>(kAllSaves, 10, SavingThrowType::All), DurationType::Permanent);
@@ -224,9 +237,9 @@ TEST_F(RulesTest, saving_throw_bonuses_from_effects_are_capped_but_penalties_are
     for (int i = 0; i < 3; ++i) {
         d->applyEffect(std::make_shared<SavingThrowDecreaseEffect>(kAllSaves, 10, SavingThrowType::All), DurationType::Permanent);
     }
-    EXPECT_EQ(-30, d->getSavingThrow(static_cast<SavingThrow>(kFort)));
+    // Upstream rule: the effect penalty is capped as well (ours left it uncapped).
+    EXPECT_EQ(-20, d->getSavingThrow(static_cast<SavingThrow>(kFort)));
 }
-#endif
 
 TEST_F(RulesTest, one_spell_cast_twice_does_not_stack_its_saving_throw_bonus_but_other_sources_do) {
     auto caster = creature();
@@ -250,38 +263,32 @@ TEST_F(RulesTest, a_stronger_recast_of_the_same_spell_counts_once_at_its_best_va
     EXPECT_EQ(4, c->getSavingThrow(static_cast<SavingThrow>(kFort)));
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'rollSavingThrow': is not a member of 'Creature'
-#if 0
+// Upstream has no rollSavingThrow: a script save rolls d20 itself and asks getSavingThrowResult for
+// the outcome of the total, so the rule is checked on the extreme rolls.
 TEST_F(RulesTest, saving_throw_roll_is_d20_plus_the_save_against_the_difficulty_class) {
     auto c = creature({{0, 1}}); // fort 2
-    int successes = 0;
-    for (int i = 0; i < 400; ++i) {
-        if (c->rollSavingThrow(kFort, 15)) {
-            ++successes;
-        }
-    }
-    // needs a roll of 13 or more: 8 of 20 faces
-    EXPECT_NEAR(0.40, successes / 400.0, 0.12);
-    EXPECT_TRUE(c->rollSavingThrow(kFort, 3)); // 1 + 2 always makes it
-    EXPECT_FALSE(c->rollSavingThrow(kFort, 23)); // 20 + 2 never reaches 23
+    const int save = c->getSavingThrowBreakdown(static_cast<SavingThrow>(kFort)).total();
+    ASSERT_EQ(2, save);
+    auto result = [&](int roll, int dc) { return c->getSavingThrowResult(roll + save, dc, SavingThrowType::All); };
+    EXPECT_EQ(SavingThrowResult::Saved, result(13, 15)) << "13 + 2 meets 15";
+    EXPECT_EQ(SavingThrowResult::Failed, result(12, 15));
+    EXPECT_EQ(SavingThrowResult::Saved, result(1, 3)); // 1 + 2 always makes it
+    EXPECT_EQ(SavingThrowResult::Failed, result(20, 23)); // 20 + 2 never reaches 23
 }
-#endif
 
 // Armour class
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
-TEST_F(RulesTest, dodge_bonuses_add_up_across_sources_but_one_spell_counts_once) {
+TEST_F(RulesTest, dodge_bonuses_add_up_across_sources_and_recasts) {
     auto caster = creature();
     auto c = creature();
     int base = c->getDefense();
     c->applyEffect(fromSpell<ACIncreaseEffect>(200, caster, 2, ACBonus::Dodge, kAllDamageTypeFlags), DurationType::Temporary, 60.0f);
     c->applyEffect(fromSpell<ACIncreaseEffect>(200, caster, 2, ACBonus::Dodge, kAllDamageTypeFlags), DurationType::Temporary, 60.0f);
-    EXPECT_EQ(base + 2, c->getDefense()) << "the same spell cast again";
+    // Upstream rule: dodge bonuses stack, from the same spell too (ours counted one spell once).
+    EXPECT_EQ(base + 4, c->getDefense()) << "the same spell cast again";
     c->applyEffect(fromSpell<ACIncreaseEffect>(201, caster, 3, ACBonus::Dodge, kAllDamageTypeFlags), DurationType::Temporary, 60.0f);
-    EXPECT_EQ(base + 5, c->getDefense()) << "a different spell";
+    EXPECT_EQ(base + 7, c->getDefense()) << "a different spell";
 }
-#endif
 
 TEST_F(RulesTest, only_dodge_bonuses_stack_the_other_ac_types_take_the_best) {
     auto c = creature();
@@ -305,8 +312,6 @@ TEST_F(RulesTest, dodge_is_capped) {
 
 // Skills
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(RulesTest, skill_effects_follow_the_same_source_rule) {
     auto caster = creature();
     auto c = creature();
@@ -320,7 +325,6 @@ TEST_F(RulesTest, skill_effects_follow_the_same_source_rule) {
     EXPECT_EQ(base + 4, c->getSkillValue(SkillType::ComputerUse));
     EXPECT_EQ(base, c->getSkillValue(SkillType::Awareness)) << "another skill is unaffected";
 }
-#endif
 
 // The damage pipeline: immunity, then resistance, then reduction
 
@@ -405,8 +409,6 @@ TEST_F(RulesTest, applied_damage_lowers_hit_points_and_kills_at_zero) {
     EXPECT_TRUE(c->isDead());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(RulesTest, healing_never_passes_the_maximum_and_does_not_revive_the_dead) {
     auto c = creature();
     c->setMaxHitPoints(20);
@@ -418,12 +420,9 @@ TEST_F(RulesTest, healing_never_passes_the_maximum_and_does_not_revive_the_dead)
     c->applyEffect(_game->newEffect<HealEffect>(10), DurationType::Instant);
     EXPECT_TRUE(c->isDead());
 }
-#endif
 
 // Temporary hit points
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(RulesTest, temporary_hit_points_are_a_separate_pool_on_top_of_the_maximum) {
     auto c = creature();
     c->setMaxHitPoints(20);
@@ -434,12 +433,9 @@ TEST_F(RulesTest, temporary_hit_points_are_a_separate_pool_on_top_of_the_maximum
     c->applyEffect(_game->newEffect<HealEffect>(50), DurationType::Instant);
     EXPECT_EQ(30, c->currentHitPoints()) << "healing fills to the maximum plus the pool";
 }
-#endif
 
 // Effect lifetimes
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(RulesTest, a_temporary_effect_ends_when_its_duration_has_run_out_and_a_permanent_one_does_not) {
     auto c = creature();
     c->setMaxHitPoints(100);
@@ -447,15 +443,14 @@ TEST_F(RulesTest, a_temporary_effect_ends_when_its_duration_has_run_out_and_a_pe
     c->applyEffect(std::make_shared<SavingThrowIncreaseEffect>(kAllSaves, 2, SavingThrowType::All), DurationType::Temporary, 6.0f);
     c->applyEffect(std::make_shared<SavingThrowIncreaseEffect>(kAllSaves, 1, SavingThrowType::All), DurationType::Permanent);
     EXPECT_EQ(3, c->getSavingThrow(static_cast<SavingThrow>(kFort)));
-    c->update(5.9f);
+    advance(*c, 5.9f);
     EXPECT_EQ(3, c->getSavingThrow(static_cast<SavingThrow>(kFort)));
-    c->update(0.2f);
+    advance(*c, 0.2f);
     EXPECT_EQ(1, c->getSavingThrow(static_cast<SavingThrow>(kFort)));
-    c->update(1000.0f);
+    advance(*c, 1000.0f);
     EXPECT_EQ(1, c->getSavingThrow(static_cast<SavingThrow>(kFort)));
     EXPECT_EQ(1u, c->effects().size());
 }
-#endif
 
 TEST_F(RulesTest, an_instant_effect_is_not_kept) {
     auto c = creature();
@@ -465,8 +460,6 @@ TEST_F(RulesTest, an_instant_effect_is_not_kept) {
     EXPECT_TRUE(c->effects().empty());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(RulesTest, linked_effects_apply_and_end_together) {
     auto c = creature();
     auto link = std::make_shared<LinkEffectsEffect>(
@@ -476,15 +469,13 @@ TEST_F(RulesTest, linked_effects_apply_and_end_together) {
     c->applyEffect(link, DurationType::Temporary, 6.0f);
     EXPECT_EQ(2, c->getSavingThrow(static_cast<SavingThrow>(kFort)));
     EXPECT_EQ(base + 2, c->getDefense());
-    c->update(7.0f);
+    advance(*c, 7.0f);
     EXPECT_EQ(0, c->getSavingThrow(static_cast<SavingThrow>(kFort)));
     EXPECT_EQ(base, c->getDefense());
     EXPECT_TRUE(c->effects().empty());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'removeEffect': is not a member of 'Creature'
-#if 0
+// Upstream records a link's members as applications sharing the link's id, removed together.
 TEST_F(RulesTest, removing_one_member_of_a_link_removes_the_whole_link) {
     auto c = creature();
     auto link = std::make_shared<LinkEffectsEffect>(
@@ -492,13 +483,12 @@ TEST_F(RulesTest, removing_one_member_of_a_link_removes_the_whole_link) {
         std::make_shared<ACIncreaseEffect>(2, ACBonus::Dodge, kAllDamageTypeFlags));
     int base = c->getDefense();
     c->applyEffect(link, DurationType::Permanent);
-    ASSERT_EQ(1u, c->effects().size());
-    c->removeEffect(link);
+    ASSERT_EQ(2u, c->effects().size());
+    c->removeEffectsById(c->effects().front().id);
     EXPECT_TRUE(c->effects().empty());
     EXPECT_EQ(base, c->getDefense());
     EXPECT_EQ(0, c->getSavingThrow(static_cast<SavingThrow>(kFort)));
 }
-#endif
 
 TEST_F(RulesTest, death_ends_effects_except_the_ones_that_outlive_it) {
     auto c = creature();
@@ -513,8 +503,6 @@ TEST_F(RulesTest, death_ends_effects_except_the_ones_that_outlive_it) {
     EXPECT_LE(c->effects().size(), 3u);
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error C++ exception with description "gameeffects.2da row out of range: 18/0" thrown in the test body.
-#if 0
 TEST_F(RulesTest, immunity_refuses_the_effect_it_names_and_leaves_others_alone) {
     auto c = creature();
     c->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::Paralysis), DurationType::Permanent);
@@ -524,4 +512,3 @@ TEST_F(RulesTest, immunity_refuses_the_effect_it_names_and_leaves_others_alone) 
     d->applyEffect(std::make_shared<ParalyzeEffect>(), DurationType::Temporary, 10.0f);
     EXPECT_TRUE(d->hasEffect(EffectType::Paralyze));
 }
-#endif

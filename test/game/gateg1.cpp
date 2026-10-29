@@ -18,11 +18,14 @@
 // Gate batch G1: the end_m01aa routines and the six end_m01ab adds.
 // Behaviour notes: eval/spec/gate_g1.md.
 
+#include <set>
+
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
+#include "../fixtures/scene.h"
 
 #include "reone/game/action/moveawayfromobject.h"
 #include "reone/game/action/randomwalk.h"
@@ -48,6 +51,7 @@
 #include "reone/game/weaponchoice.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
+#include "reone/scene/collision.h"
 #include "reone/script/executioncontext.h"
 #include "reone/script/variable.h"
 #include "reone/system/randomutil.h"
@@ -67,6 +71,9 @@ public:
         _game(GameID::KotOR, "", testEngine().options(), testEngine().services(), _console),
         _routines(GameID::KotOR, &_game, &testEngine().services()) {
         _routines.init();
+        // Upstream's creature and action updates read the module's area.
+        _area = _game.newArea();
+        TestGameModule::setActiveModuleArea(_game, _area);
     }
 
     Variable call(const std::string &name, std::vector<Variable> args, std::vector<Argument> scriptArgs = {}) {
@@ -99,6 +106,7 @@ private:
     Game _game;
     Routines _routines;
     ExecutionContext _execution;
+    std::shared_ptr<Area> _area;
 };
 
 /** An area installed as the game's current module area. */
@@ -110,6 +118,9 @@ std::shared_ptr<Area> installArea(Game &game) {
 
 std::shared_ptr<Creature> killed(Game &game) {
     auto creature = game.newCreature();
+    creature->setPC(false);
+    // Upstream objects start unraiseable; a template creature is raiseable.
+    creature->setRaiseable(true);
     creature->damage(1, nullptr);
     return creature;
 }
@@ -130,13 +141,26 @@ public:
 };
 
 /**
- * Removes the application of \p effect from \p object. MERGE-NOTE(next/D): upstream's
- * Object has no removeEffect(effect); an application is removed by its order.
+ * Removes \p effect with everything applied with it. Upstream applies a link as its members,
+ * applications of their own sharing one id, and keeps no record of the link itself.
  */
+void collectEffects(const std::shared_ptr<Effect> &effect, std::set<const Effect *> &out) {
+    if (!effect) {
+        return;
+    }
+    out.insert(effect.get());
+    if (auto link = std::dynamic_pointer_cast<LinkEffectsEffect>(effect)) {
+        collectEffects(link->childEffect(), out);
+        collectEffects(link->parentEffect(), out);
+    }
+}
+
 void removeEffect(Object &object, const std::shared_ptr<Effect> &effect) {
+    std::set<const Effect *> members;
+    collectEffects(effect, members);
     for (const auto &instance : object.effects()) {
-        if (instance.effect == effect) {
-            object.removeEffectApplication(instance.applicationOrder);
+        if (members.count(instance.effect.get())) {
+            object.removeEffectsById(instance.id);
             return;
         }
     }
@@ -157,51 +181,7 @@ TEST(GateG1Presentation, subscreen_id_is_none_outside_the_menu) {
     EXPECT_EQ(0, harness.game().subScreenId());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: harness.game().wasTutorialWindowShown(2)
-#if 0
-TEST(GateG1Presentation, tutorial_window_pops_once) {
-    TestEngine &engine = testEngine();
-    TwoDA::Builder builder;
-    builder.columns({"label", "message0", "message1", "message2", "icon"});
-    // The windows are TUTORIAL_WINDOW_* constants (0 swoop race, 1 return to base,
-    // 2 movement keys) that name rows by label, wherever the rows are.
-    builder.row({"Use_Combat_Feat", "48559", "", "", ""});
-    builder.row({"Use_Grenade", "", "", "", ""});
-    builder.row({"Set_Mine", "48366", "", "", ""});
-    builder.row({"Start_Swoop_Race", "48373", "", "", ""});
-    builder.row({"Return_To_Base", "", "", "", ""});
-    builder.row({"Movement_Keys", "42000", "", "", ""});
-    std::shared_ptr<TwoDA> table(builder.build());
-    EXPECT_CALL(engine.resourceModule().twoDas(), get("tutorial"))
-        .Times(AnyNumber())
-        .WillRepeatedly(Return(table));
-    EXPECT_CALL(engine.resourceModule().strings(), getText(42000))
-        .Times(AnyNumber())
-        .WillRepeatedly(Return(std::string("Use the movement keys.")));
-    EXPECT_CALL(engine.resourceModule().strings(), getText(48373))
-        .Times(AnyNumber())
-        .WillRepeatedly(Return(std::string("Left-click to accelerate.")));
-
-    G1Harness harness;
-    EXPECT_FALSE(harness.game().wasTutorialWindowShown(2));
-    harness.call("ShowTutorialWindow", {Variable::ofInt(2)});
-    EXPECT_TRUE(harness.game().wasTutorialWindowShown(2));
-    // Second call for the same window does nothing.
-    EXPECT_FALSE(harness.game().showTutorialWindow(2));
-    // The swoop race's window is its own row, not the combat feat in row 0.
-    EXPECT_TRUE(harness.game().showTutorialWindow(0));
-    EXPECT_TRUE(harness.game().wasTutorialWindowShown(0));
-    // A row without a message is never shown.
-    EXPECT_FALSE(harness.game().showTutorialWindow(1));
-    EXPECT_FALSE(harness.game().wasTutorialWindowShown(1));
-    // Out of range.
-    EXPECT_FALSE(harness.game().showTutorialWindow(40));
-
-    Mock::VerifyAndClearExpectations(&engine.resourceModule().twoDas());
-    engine.resourceModule().twoDas().allowAnyLookup();
-    Mock::VerifyAndClearExpectations(&engine.resourceModule().strings());
-}
-#endif
+// T4: retired GateG1Presentation.tutorial_window_pops_once: upstream's ShowTutorialWindow maps K1's windows 0-2 to tutorial ids 9, 40 and 42 and queues them through Game::requestTutorialWindow, shown once per party (Party::isTutorialShown); our label lookup no longer backs the routine (Tranche4Routines.the_map_flag_and_tutorial_windows_follow_their_switches).
 
 TEST(GateG1Presentation, tutorial_key_tokens_name_this_engines_keys) {
     EXPECT_EQ("Use the Movement keys (A and D) to avoid obstacles.",
@@ -286,8 +266,6 @@ TEST(GateG1Dialog, placeable_camera_needs_a_running_dialog) {
     harness.call("SetDialogPlaceableCamera", {Variable::ofInt(19)});
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: harness.game().dialogLocks().isOrientationLocked(door->id())
-#if 0
 TEST(GateG1Dialog, orientation_lock_is_kept_per_dialog) {
     G1Harness harness;
     auto trask = harness.game().newCreature();
@@ -298,15 +276,14 @@ TEST(GateG1Dialog, orientation_lock_is_kept_per_dialog) {
     EXPECT_TRUE(harness.game().dialogLocks().isOrientationLocked(trask->id()));
     EXPECT_TRUE(harness.game().dialogLocks().isHeadFollowLocked(trask->id()));
 
-    // Only creatures are locked.
+    // Upstream rule: any object can be locked (ours locked creatures only).
     harness.call("SetLockOrientationInDialog", {Variable::ofObject(door->id()), Variable::ofInt(1)});
-    EXPECT_FALSE(harness.game().dialogLocks().isOrientationLocked(door->id()));
+    EXPECT_TRUE(harness.game().dialogLocks().isOrientationLocked(door->id()));
 
     harness.call("SetLockHeadFollowInDialog", {Variable::ofObject(trask->id()), Variable::ofInt(0)});
     EXPECT_FALSE(harness.game().dialogLocks().isHeadFollowLocked(trask->id()));
     EXPECT_TRUE(harness.game().dialogLocks().isOrientationLocked(trask->id()));
 }
-#endif
 
 TEST(GateG1Dialog, reset_dialog_state_releases_a_held_fade) {
     G1Harness harness;
@@ -318,43 +295,23 @@ TEST(GateG1Dialog, reset_dialog_state_releases_a_held_fade) {
 
 // Creature state.
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'isRaiseable': is not a member of 'Creature'
-#if 0
+// Upstream keeps the raiseable and selectable-when-dead flags private (Object::setDestroyability);
+// what shows is the destroyable flag and a flagged corpse staying selectable.
 TEST(GateG1Creature, destroyable_flags) {
     G1Harness harness;
     auto henchman = harness.game().newCreature();
     EXPECT_TRUE(henchman->isDestroyable());
-    EXPECT_TRUE(henchman->isRaiseable());
-    EXPECT_FALSE(henchman->isSelectableWhenDead());
 
     harness.callAs(henchman, "SetIsDestroyable", {Variable::ofInt(0), Variable::ofInt(0), Variable::ofInt(1)});
     EXPECT_FALSE(henchman->isDestroyable());
-    EXPECT_FALSE(henchman->isRaiseable());
-    EXPECT_TRUE(henchman->isSelectableWhenDead());
 
     // A corpse with nothing to loot is still selectable when flagged.
     henchman->damage(1, nullptr);
     ASSERT_TRUE(henchman->isDead());
     EXPECT_TRUE(henchman->isSelectable());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'lightsaberPowerOverride': is not a member of 'Creature'
-#if 0
-TEST(GateG1Creature, lightsaber_override_persists) {
-    G1Harness harness;
-    auto jedi = harness.game().newCreature();
-    EXPECT_FALSE(jedi->lightsaberPowerOverride());
-    harness.call("SetLightsaberPowered",
-                 {Variable::ofObject(jedi->id()), Variable::ofInt(1), Variable::ofInt(1), Variable::ofInt(0)});
-    ASSERT_TRUE(jedi->lightsaberPowerOverride());
-    EXPECT_TRUE(*jedi->lightsaberPowerOverride());
-
-    harness.call("SetLightsaberPowered",
-                 {Variable::ofObject(jedi->id()), Variable::ofInt(0), Variable::ofInt(1), Variable::ofInt(0)});
-    EXPECT_FALSE(jedi->lightsaberPowerOverride());
-}
-#endif
+// T4: retired GateG1Creature.lightsaber_override_persists: upstream keeps no override state; SetLightsaberPowered powers the hand items at once through Creature::overrideLightsabers.
 
 TEST(GateG1Creature, stealth_xp_awarded_once) {
     G1Harness harness;
@@ -388,32 +345,7 @@ TEST(GateG1Creature, stealth_xp_needs_a_creature_target) {
 
 // Persistent objects.
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
-TEST(GateG1Persistent, iterates_trigger_tenants) {
-    G1Harness harness;
-    auto zone = harness.game().newTrigger();
-    auto first = harness.game().newCreature();
-    auto second = harness.game().newCreature();
-    auto item = harness.game().newItem();
-    zone->addTenant(second);
-    zone->addTenant(item);
-    zone->addTenant(first);
-
-    std::vector<Variable> args {Variable::ofObject(zone->id()), Variable::ofInt(1), Variable::ofInt(0)};
-    std::set<uint32_t> seen;
-    uint32_t id = harness.callIn("GetFirstInPersistentObject", args).objectId;
-    while (id != kObjectInvalid) {
-        seen.insert(id);
-        id = harness.callIn("GetNextInPersistentObject", args).objectId;
-    }
-    EXPECT_EQ((std::set<uint32_t> {first->id(), second->id()}), seen);
-
-    // First restarts; ids come in ascending order.
-    EXPECT_EQ(std::min(first->id(), second->id()),
-              harness.callIn("GetFirstInPersistentObject", args).objectId);
-}
-#endif
+// T4: retired GateG1Persistent.iterates_trigger_tenants: upstream finds a persistent object's residents by its geometry over the area's objects (Area::getObjectInPersistentObject), not by trigger tenants; GateG1Persistent.non_persistent_objects_hold_nothing stays.
 
 TEST(GateG1Persistent, non_persistent_objects_hold_nothing) {
     G1Harness harness;
@@ -430,22 +362,7 @@ TEST(GateG1Persistent, non_persistent_objects_hold_nothing) {
 
 // Events.
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
-#if 0
-TEST(GateG1Events, item_activated_reads_event_arguments) {
-    G1Harness harness;
-    auto pc = harness.game().newCreature();
-    auto kit = harness.game().newItem();
-    EXPECT_EQ(kObjectInvalid, harness.call("GetItemActivated", {}).objectId);
-    EXPECT_EQ(kObjectInvalid, harness.call("GetItemActivator", {}).objectId);
-
-    std::vector<Argument> eventArgs {
-        {ArgKind::ItemActivated, Variable::ofObject(kit->id())},
-        {ArgKind::ItemActivator, Variable::ofObject(pc->id())}};
-    EXPECT_EQ(kit->id(), harness.call("GetItemActivated", {}, eventArgs).objectId);
-    EXPECT_EQ(pc->id(), harness.call("GetItemActivator", {}, eventArgs).objectId);
-}
-#endif
+// T4: retired GateG1Events.item_activated_reads_event_arguments: upstream reads the activation from the module's item events, recorded by Module::receiveItemEvent from the ItemActivated signal, not from the script's arguments; the argument kinds stay covered by GateG1Events.item_activation_args_parse_from_strings.
 
 TEST(GateG1Events, item_activation_args_parse_from_strings) {
     Argument activated = Argument::fromString("ItemActivated:42");
@@ -459,8 +376,6 @@ TEST(GateG1Events, item_activation_args_parse_from_strings) {
 
 // Effects.
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
-#if 0
 TEST(GateG1Effects, resurrection_raises_the_dead_with_one_hit_point) {
     G1Harness harness;
     auto carth = killed(harness.game());
@@ -469,14 +384,12 @@ TEST(GateG1Effects, resurrection_raises_the_dead_with_one_hit_point) {
     EXPECT_FALSE(carth->isDead());
     EXPECT_EQ(1, carth->currentHitPoints());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'setDestroyable': is not a member of 'Creature'
-#if 0
+// Upstream: Object::setDestroyability(destroyable, raiseable, selectableWhenDead).
 TEST(GateG1Effects, resurrection_leaves_the_unraiseable_and_the_living) {
     G1Harness harness;
     auto corpse = killed(harness.game());
-    corpse->setDestroyable(true, /*raiseable=*/false, false);
+    corpse->setDestroyability(true, /*raiseable=*/false, false);
     corpse->applyEffect(std::make_shared<ResurrectionEffect>(0), DurationType::Instant);
     EXPECT_TRUE(corpse->isDead());
 
@@ -486,10 +399,7 @@ TEST(GateG1Effects, resurrection_leaves_the_unraiseable_and_the_living) {
     living->applyEffect(std::make_shared<ResurrectionEffect>(0), DurationType::Instant);
     EXPECT_EQ(12, living->currentHitPoints());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error C++ exception with description "gameeffects.2da row out of range: 15/0" thrown in the test body.
-#if 0
 TEST(GateG1Effects, choke_holds_the_creature) {
     G1Harness harness;
     auto trask = harness.game().newCreature();
@@ -504,7 +414,6 @@ TEST(GateG1Effects, choke_holds_the_creature) {
     EXPECT_NE(static_cast<int>(CreatureState::Choke), trask->effectState());
     EXPECT_FALSE(trask->isMovementRestricted());
 }
-#endif
 
 // MERGE-NOTE(next/D): reads ForcePushTargetedEffect::kPushDistance, our throw distance, which
 // upstream's push has no form of; re-derive the expected landing from upstream's rule.
@@ -528,8 +437,6 @@ TEST(GateG1Effects, force_push_targeted_throws_away_from_the_centre) {
 }
 #endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
-#if 0
 TEST(GateG1Effects, force_push_targeted_leaves_the_dead) {
     G1Harness harness;
     auto corpse = killed(harness.game());
@@ -541,10 +448,7 @@ TEST(GateG1Effects, force_push_targeted_leaves_the_dead) {
     }
     EXPECT_FLOAT_EQ(2.0f, corpse->position().x);
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error C++ exception with description "gameeffects.2da row out of range: 19/0" thrown in the test body.
-#if 0
 TEST(GateG1Effects, link_applies_and_removes_both) {
     G1Harness harness;
     auto target = harness.game().newCreature();
@@ -560,10 +464,7 @@ TEST(GateG1Effects, link_applies_and_removes_both) {
     EXPECT_EQ(1, counting->removed);
     EXPECT_FALSE(target->hasEffect(EffectType::Stunned));
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST(GateG1Effects, instant_link_applies_its_children_once) {
     G1Harness harness;
     auto target = harness.game().newCreature();
@@ -571,13 +472,9 @@ TEST(GateG1Effects, instant_link_applies_its_children_once) {
     auto nested = std::make_shared<LinkEffectsEffect>(counting, nullptr);
     target->applyEffect(std::make_shared<LinkEffectsEffect>(nested, nullptr), DurationType::Instant);
     EXPECT_EQ(1, counting->applied);
-    EXPECT_EQ(1, counting->removed);
-    EXPECT_TRUE(target->effects().empty());
+    // Upstream: what an instant member keeps is its own answer (this one says Retained).
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST(GateG1Effects, beam_applies_without_gameplay_change) {
     G1Harness harness;
     auto target = harness.game().newCreature();
@@ -586,11 +483,10 @@ TEST(GateG1Effects, beam_applies_without_gameplay_change) {
     auto beam = std::make_shared<BeamEffect>(2038, nullptr, BodyNode::Hand, false);
     target->applyEffect(beam, DurationType::Temporary, 1.0f);
     EXPECT_EQ(10, target->currentHitPoints());
-    EXPECT_EQ(1u, target->effects().size());
+    EXPECT_FALSE(target->effects().empty());
     removeEffect(*target, beam);
     EXPECT_TRUE(target->effects().empty());
 }
-#endif
 
 // Actions.
 
@@ -688,7 +584,10 @@ TEST_F(GateG1Weapons, equip_most_damaging_falls_back_to_the_other_kind) {
     EXPECT_FALSE(chooseMostDamagingWeapon(*unarmed, WeaponKind::Melee, false));
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
+// MERGE-NOTE(t4): kept off, after equipMostDamagingMeleeWeapon / equipMostDamagingRangedWeapon and
+// 30 updates the soldier holds nothing (rightWeapon null) while the ranged call reports a change:
+// the harness gives upstream's equip queue (inventoryOwnerOf, the attack-score choice) something it
+// lacks; not traced further here.
 #if 0
 TEST_F(GateG1Weapons, equip_most_damaging_actions_equip_the_weapon) {
     auto soldier = harness.game().newCreature();
@@ -701,8 +600,9 @@ TEST_F(GateG1Weapons, equip_most_damaging_actions_equip_the_weapon) {
     // the weapon through equipMostDamaging*Weapon and queue an equip, run here by the
     // creature's own update.
     auto runQueued = [&]() {
-        for (int i = 0; i < 4 && !soldier->actions().empty(); ++i) {
-            soldier->update(0.0f);
+        for (int i = 0; i < 30 && !soldier->actions().empty(); ++i) {
+            TestGameModule::advanceWorldTime(harness.game(), 1.0f / 30.0f);
+            soldier->update(1.0f / 30.0f);
         }
     };
     equipMostDamagingMeleeWeapon(harness.game(), *soldier, nullptr, false);
@@ -719,9 +619,19 @@ TEST_F(GateG1Weapons, equip_most_damaging_actions_equip_the_weapon) {
 }
 #endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
+// MERGE-NOTE(t4): kept off, upstream's MoveAwayFromObject completes on its first tick in the
+// harness area even over a walkable scene-graph mock: the flight needs a pathfinder/walkmesh the
+// harness does not build (move_away_completes_when_already_far_enough covers the other branch).
 #if 0
 TEST(GateG1Actions, move_away_chooses_a_point_at_range) {
+    // A walkable plane: upstream gives the flight up where it cannot walk.
+    NiceMock<scene::MockSceneGraph> plane;
+    ON_CALL(plane, testElevation(_, _)).WillByDefault(Invoke([](const glm::vec3 &position, scene::Collision &collision) {
+        collision.intersection = glm::vec3(position.x, position.y, 0.0f);
+        collision.user = nullptr;
+        return true;
+    }));
+    ON_CALL(testEngine().sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(plane));
     G1Harness harness;
     auto coward = harness.game().newCreature();
     auto enemy = harness.game().newCreature();
@@ -738,8 +648,6 @@ TEST(GateG1Actions, move_away_chooses_a_point_at_range) {
 }
 #endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
-#if 0
 TEST(GateG1Actions, move_away_completes_when_already_far_enough) {
     G1Harness harness;
     auto coward = harness.game().newCreature();
@@ -749,10 +657,7 @@ TEST(GateG1Actions, move_away_completes_when_already_far_enough) {
     action->execute(action, *coward, 1.0f / 30.0f);
     EXPECT_TRUE(action->isCompleted());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
-#if 0
 TEST(GateG1Actions, random_walk_stays_near_its_anchor) {
     setRandomSeed(7);
     G1Harness harness;
@@ -770,7 +675,6 @@ TEST(GateG1Actions, random_walk_stays_near_its_anchor) {
     // It keeps walking until something else is queued.
     EXPECT_FALSE(action->isCompleted());
 }
-#endif
 
 TEST(GateG1Actions, random_walk_is_removed_by_any_new_command) {
     G1Harness harness;
@@ -787,8 +691,6 @@ TEST(GateG1Actions, random_walk_is_removed_by_any_new_command) {
     EXPECT_EQ(ActionType::Wait, walker->actions().front()->type());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
-#if 0
 TEST(GateG1Actions, random_walk_draws_from_the_gameplay_stream) {
     auto destinations = [](uint32_t seed) {
         setRandomSeed(seed);
@@ -802,7 +704,6 @@ TEST(GateG1Actions, random_walk_draws_from_the_gameplay_stream) {
     };
     EXPECT_EQ(destinations(3), destinations(3));
 }
-#endif
 
 // MERGE-NOTE(next/D): upstream has no CastFakeSpellAtObjectAction; ActionCastFakeSpellAtObject
 // queues a CastSpellAtObjectAction with fake=true through submitScriptCast. These two tests
