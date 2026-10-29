@@ -64,6 +64,7 @@ Snapshot sampleSnapshot() {
     snapshot.world.fadeColor = {0.0f, 0.0f, 0.0f};
     snapshot.world.movie = false;
     snapshot.world.cameraType = 1;
+    snapshot.world.battleMusic = true;
     snapshot.world.conversation.active = true;
     snapshot.world.conversation.dialog = "end_trask01";
     snapshot.world.conversation.entry = 3;
@@ -313,6 +314,7 @@ TEST(NetProtocol, snapshot_round_trips_every_field) {
     EXPECT_EQ(snapshot.world.conversation, out.world.conversation);
     EXPECT_EQ(snapshot.world.party, out.world.party);
     EXPECT_EQ(3u, out.world.leader);
+    EXPECT_TRUE(out.world.battleMusic);
     EXPECT_EQ("01a", out.world.movieName);
     EXPECT_TRUE(out.world.paused);
     EXPECT_EQ("Guest", out.world.pausedBy);
@@ -444,6 +446,13 @@ TEST(NetProtocol, exact_diffs_see_every_change_and_restarts) {
     mergeWorld(w, v, kWorldPause);
     EXPECT_EQ("Guest", w.pausedBy);
     EXPECT_EQ(0.0f, w.fadeOpacity);
+
+    // Battle music on/off (17).
+    v = w;
+    v.battleMusic = true;
+    EXPECT_EQ(kWorldBattleMusic, exactDiffWorld(w, v));
+    mergeWorld(w, v, kWorldBattleMusic);
+    EXPECT_TRUE(w.battleMusic);
 }
 
 TEST(NetJoinCode, codes_ignore_case_and_one_dash_and_refuse_look_alikes) {

@@ -387,6 +387,9 @@ void writeWorld(ByteWriter &w, uint16_t fields, const WorldState &s) {
         w.boolean(s.paused);
         w.str(s.pausedBy);
     }
+    if (fields & kWorldBattleMusic) {
+        w.boolean(s.battleMusic);
+    }
 }
 
 bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
@@ -470,6 +473,11 @@ bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
         s.pausedBy = r.str();
     }
     note(r, "world pause");
+
+    if (fields & kWorldBattleMusic) {
+        s.battleMusic = r.boolean();
+    }
+    note(r, "world battle music");
 
     return r.ok();
 }
@@ -1629,6 +1637,9 @@ uint16_t exactDiffWorld(const WorldState &prev, const WorldState &cur) {
     if (prev.paused != cur.paused || prev.pausedBy != cur.pausedBy) {
         fields |= kWorldPause;
     }
+    if (prev.battleMusic != cur.battleMusic) {
+        fields |= kWorldBattleMusic;
+    }
     return fields;
 }
 
@@ -1658,6 +1669,9 @@ void mergeWorld(WorldState &dst, const WorldState &src, uint16_t mask) {
     if (mask & kWorldPause) {
         dst.paused = src.paused;
         dst.pausedBy = src.pausedBy;
+    }
+    if (mask & kWorldBattleMusic) {
+        dst.battleMusic = src.battleMusic;
     }
 }
 

@@ -1235,6 +1235,8 @@ private:
     void clientShowConversation(const net::ConversationState &conversation);
     void clientShowMovie();
     void clientShowPause();
+    /** Battle music follows the host's: upstream's area music API, on the client's current area. */
+    void clientShowBattleMusic();
     void clientCloseContainerScreen(bool silent);
     void showNotice(net::NoticeKind kind, const std::string &text);
 };

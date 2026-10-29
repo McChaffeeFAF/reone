@@ -828,6 +828,22 @@ TEST_F(CoopSessionTest, snapshots_start_full_then_carry_only_changes) {
     EXPECT_TRUE(snapshots[0].entities.empty());
     EXPECT_EQ(0, snapshots[0].worldFields);
 
+    // The host's area starts battle music: the world carries it, and only it.
+    _area->playBattleMusic(true);
+    _client.inbox.clear();
+    tick();
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    EXPECT_EQ(net::kWorldBattleMusic, snapshots[0].worldFields);
+    EXPECT_TRUE(snapshots[0].world.battleMusic);
+    _area->playBattleMusic(false);
+    _client.inbox.clear();
+    tick();
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    EXPECT_EQ(net::kWorldBattleMusic, snapshots[0].worldFields);
+    EXPECT_FALSE(snapshots[0].world.battleMusic);
+
     // One creature moves and is hurt: exactly those fields travel.
     _sith->setPosition(glm::vec3(11.0f, 0.0f, 0.0f));
     _sith->setCurrentHitPoints(4);
@@ -1582,6 +1598,10 @@ public:
         session.clientSteer(dt);
     }
 
+    static void applyWorld(CoopSession &session, uint16_t fields, const net::WorldState &world) {
+        session.clientApplyWorld(fields, world);
+    }
+
     static void receiveReputation(CoopSession &session, net::ReputationTable table) {
         session._hostReputation = std::move(table);
         session.clientApplyReputation();
@@ -1621,6 +1641,18 @@ protected:
     std::unique_ptr<net::ITransport> _host;
     std::unique_ptr<CoopSession> _session;
 };
+
+TEST_F(CoopClientSessionTest, the_guest_s_area_plays_battle_music_while_the_host_s_does) {
+    // Guests do not simulate combat: the host's battle music on/off drives
+    // upstream's area music API on the guest's copy of the area.
+    net::WorldState world;
+    world.battleMusic = true;
+    TestCoopSession::applyWorld(*_session, net::kWorldBattleMusic, world);
+    EXPECT_TRUE(_area->ambientAudio().battleMusicPlaying);
+    world.battleMusic = false;
+    TestCoopSession::applyWorld(*_session, net::kWorldBattleMusic, world);
+    EXPECT_FALSE(_area->ambientAudio().battleMusicPlaying);
+}
 
 TEST_F(CoopClientSessionTest, a_guest_session_keeps_upstream_autopause_and_tutorial_windows_off) {
     std::shared_ptr<CoopSession> shared(_session.get(), [](CoopSession *) {}); // _session keeps ownership
@@ -3342,7 +3374,7 @@ TEST_F(CoopHostileTest, a_protocol_15_peer_is_refused_as_a_version_mismatch_befo
     // Protocol 16 changed ModuleInfo (content-toggle trailer) and the door
     // transition byte (kDoorOpening2); an alpha-0.5.2 peer must hear "version
     // mismatch" at the Hello, never a ModuleInfo it would call malformed.
-    ASSERT_EQ(16, net::kProtocolVersion);
+    ASSERT_GE(net::kProtocolVersion, 16);
     traskJoins();
     auto old = hello("Guest");
     old.protocol = 15;
@@ -3352,7 +3384,7 @@ TEST_F(CoopHostileTest, a_protocol_15_peer_is_refused_as_a_version_mismatch_befo
     auto rejects = _fake->received<net::Reject>(1, net::MessageType::Reject);
     ASSERT_EQ(1u, rejects.size());
     EXPECT_EQ(net::RejectReason::ProtocolMismatch, rejects[0].reason);
-    EXPECT_EQ("host protocol 16, client 15", rejects[0].detail);
+    EXPECT_EQ("host protocol " + std::to_string(net::kProtocolVersion) + ", client 15", rejects[0].detail);
     EXPECT_TRUE(_fake->received<net::ModuleInfo>(1, net::MessageType::ModuleInfo).empty());
     EXPECT_TRUE(_fake->received<net::Welcome>(1, net::MessageType::Welcome).empty());
     EXPECT_TRUE(_fake->wasClosedByHost(1));
