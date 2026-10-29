@@ -820,6 +820,17 @@ std::string Game::dumpStateJson(float radius) const {
     combat["party"] = std::move(engaged);
     root["combat"] = std::move(combat);
 
+    // Area music as upstream's player has it (no audio device needed): the
+    // area's battle music request, what the player has on, its last track
+    // and the stingers that ended battle music.
+    json::object music;
+    music["areaBattle"] = area ? area->ambientAudio().battleMusicPlaying : false;
+    music["battle"] = _areaMusic.battleOn();
+    music["track"] = _areaMusic.playingResRef();
+    music["stingers"] = _areaMusic.stingersPlayed();
+    music["lastStinger"] = _areaMusic.lastStinger();
+    root["music"] = std::move(music);
+
     // Draw counts diverge at the first roll that differs between two runs,
     // usually well before any position or hit point does.
     json::object rng;

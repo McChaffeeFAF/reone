@@ -1806,6 +1806,10 @@ WorldState CoopSession::hostCaptureWorld() const {
     if (world.paused) {
         world.pausedBy = _pausedBy.substr(0, kMaxStringBytes);
     }
+    // Guests do not simulate combat, so they hear battle music when the host does.
+    if (auto module = _game.module(); module && module->area()) {
+        world.battleMusic = module->area()->ambientAudio().battleMusicPlaying;
+    }
     return world;
 }
 
@@ -2103,6 +2107,9 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
         }
         if (base.paused != world.paused || base.pausedBy != world.pausedBy) {
             fields |= kWorldPause;
+        }
+        if (base.battleMusic != world.battleMusic) {
+            fields |= kWorldBattleMusic;
         }
         mergeWorld(next.world, world, fields);
     } else {
@@ -2865,6 +2872,7 @@ void CoopSession::clientApplyRecon(const std::shared_ptr<const Recon> &recon) {
     if (first) {
         clientRetireUnbound();
         clientMirrorParty();
+        clientStartAreaMusic();
         info("Co-op: first state at host tick " + std::to_string(recon->tick) + ": " + std::to_string(_replicas.size()) +
              " objects, " + std::to_string(_idsBoundByKey) + " bound by load key (" + std::to_string(_idsEqual) +
              " with the same id), " + std::to_string(_unmatchedSpawns) + " spawned, " + std::to_string(_spawnFailures) + " unmatched");
@@ -3121,6 +3129,10 @@ void CoopSession::clientApplyWorld(uint16_t fields, const WorldState &world) {
         _world.pausedBy = world.pausedBy;
         clientShowPause();
     }
+    if (fields & kWorldBattleMusic) {
+        _world.battleMusic = world.battleMusic;
+        clientShowBattleMusic();
+    }
     if (fields & kWorldParty) {
         _world.party = world.party;
         _world.leader = world.leader;
@@ -3292,6 +3304,22 @@ void CoopSession::clientShowPause() {
         showNotice(NoticeKind::Pause, "Paused by " + (_world.pausedBy.empty() ? std::string("the host") : _world.pausedBy));
     } else {
         showNotice(NoticeKind::Pause, std::string());
+    }
+}
+
+void CoopSession::clientStartAreaMusic() {
+    // The host starts the area's music on arrival (Game::settleFadeArrival,
+    // in the simulation tick a guest does not run). A guest starts it with
+    // the host's first state of the visit, battle music already set from it.
+    auto &music = _game._areaMusic;
+    if (music.loaded() && !music.started() && _game._musicResRef.empty()) {
+        music.start();
+    }
+}
+
+void CoopSession::clientShowBattleMusic() {
+    if (auto module = _game.module(); module && module->area()) {
+        module->area()->playBattleMusic(_world.battleMusic);
     }
 }
 

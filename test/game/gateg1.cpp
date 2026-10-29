@@ -27,7 +27,6 @@
 #include "reone/game/action/moveawayfromobject.h"
 #include "reone/game/action/randomwalk.h"
 #include "reone/game/action/wait.h"
-#include "reone/game/areamusic.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/equipmentoperation.h"
 #include "reone/game/effect/beam.h"
@@ -261,44 +260,22 @@ TEST(GateG1Map, reveal_map_routine_reveals_the_whole_area) {
 
 // Music.
 
-TEST(GateG1Music, battle_music_takes_precedence) {
-    AreaMusic music;
-    music.setTracks("mus_area_endar", "mus_bat_endar");
-    EXPECT_EQ("mus_area_endar", music.current());
-    music.setBattlePlaying(true);
-    EXPECT_EQ("mus_bat_endar", music.current());
-    music.setBackgroundPlaying(false);
-    EXPECT_EQ("mus_bat_endar", music.current());
-    // Ending battle music hands the area back to its background music
-    // (spec/c04_audio.md), even though a script stopped it.
-    music.setBattlePlaying(false);
-    EXPECT_EQ("mus_area_endar", music.current());
-    music.setBackgroundPlaying(false);
-    EXPECT_EQ("", music.current());
-    music.setBackgroundPlaying(true);
-    EXPECT_EQ("mus_area_endar", music.current());
-}
-
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: area->musicState().isBackgroundPlaying()
-#if 0
-TEST(GateG1Music, routines_switch_the_area_controller) {
+TEST(GateG1Music, routines_switch_the_area_music) {
     G1Harness harness;
     auto area = installArea(harness.game());
-    area->musicState().setTracks("background", "battle");
 
     // k_pend_camera: stop the level theme, start battle music.
     harness.call("MusicBackgroundStop", {Variable::ofObject(area->id())});
     harness.call("MusicBattlePlay", {Variable::ofObject(area->id())});
-    EXPECT_FALSE(area->musicState().isBackgroundPlaying());
-    EXPECT_TRUE(area->musicState().isBattlePlaying());
-    EXPECT_EQ("battle", area->music());
+    EXPECT_FALSE(area->ambientAudio().musicPlaying);
+    EXPECT_TRUE(area->ambientAudio().battleMusicPlaying);
 
     // k_pend_cut1_end: the reverse.
     harness.call("MusicBattleStop", {Variable::ofObject(area->id())});
     harness.call("MusicBackgroundPlay", {Variable::ofObject(area->id())});
-    EXPECT_EQ("background", area->music());
+    EXPECT_FALSE(area->ambientAudio().battleMusicPlaying);
+    EXPECT_TRUE(area->ambientAudio().musicPlaying);
 }
-#endif
 
 // Dialogue camera and participants.
 
