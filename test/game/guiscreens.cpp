@@ -510,15 +510,16 @@ TEST(UpgradeLayout, a_borrowed_proto_item_keeps_its_offset_and_narrows_with_the_
 
 // --- Routines -----------------------------------------------------------------
 
-// MERGE-NOTE(tests): still off, upstream's level-up rule: a level-0 creature with no class has no pending level
-#if 0
 TEST_F(GuiScreensTest, show_level_up_gui_answers_whether_a_level_is_pending) {
-    // Level 0 needs no XP, so the player has a level pending.
+    // Level 0 needs no XP, so the player has a level pending -- once it is
+    // standing: upstream holds a party member at 0 HP down, and a downed
+    // character has no level pending.
+    _player->setMaxHitPoints(10);
+    _player->setCurrentHitPoints(10);
     EXPECT_EQ(1, call("ShowLevelUpGUI", {}).intValue);
     _game->party().reset();
     EXPECT_EQ(0, call("ShowLevelUpGUI", {}).intValue);
 }
-#endif
 
 TEST_F(GuiScreensTest, set_map_pin_enabled_shows_a_waypoint_note) {
     auto pin = _game->newWaypoint();

@@ -100,32 +100,27 @@ TEST_P(Tranche1Routines, fabs_drops_the_sign) {
     EXPECT_FLOAT_EQ(0.0f, number("fabs", {f(0.0f)}));
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error The difference between -1.0f and number("cos", {f(pi)}) is 1.9984971284866333, which exceeds 1e-6, where
-#if 0
-TEST_P(Tranche1Routines, trigonometry_works_in_radians) {
-    const float pi = 3.14159265f;
+// Upstream's routines take and give angles in degrees, as the scripts use them
+// (k_inc_* passes facings in degrees); kept as upstream has it (owner: upstream rules).
+TEST_P(Tranche1Routines, trigonometry_works_in_degrees) {
     EXPECT_NEAR(1.0f, number("cos", {f(0.0f)}), 1e-6);
-    EXPECT_NEAR(-1.0f, number("cos", {f(pi)}), 1e-6);
-    EXPECT_NEAR(1.0f, number("sin", {f(pi / 2)}), 1e-6);
+    EXPECT_NEAR(-1.0f, number("cos", {f(180.0f)}), 1e-6);
+    EXPECT_NEAR(1.0f, number("sin", {f(90.0f)}), 1e-6);
     EXPECT_NEAR(0.0f, number("sin", {f(0.0f)}), 1e-6);
-    EXPECT_NEAR(1.0f, number("tan", {f(pi / 4)}), 1e-5);
-    EXPECT_NEAR(pi / 4, number("atan", {f(1.0f)}), 1e-6);
-    EXPECT_NEAR(pi / 2, number("acos", {f(0.0f)}), 1e-6);
-    EXPECT_NEAR(pi / 2, number("asin", {f(1.0f)}), 1e-6);
+    EXPECT_NEAR(1.0f, number("tan", {f(45.0f)}), 1e-5);
+    EXPECT_NEAR(45.0f, number("atan", {f(1.0f)}), 1e-4);
+    EXPECT_NEAR(90.0f, number("acos", {f(0.0f)}), 1e-4);
+    EXPECT_NEAR(90.0f, number("asin", {f(1.0f)}), 1e-4);
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error The difference between 3.14159265f and number("acos", {f(-1.0f)}) is 176.85840725898743, which exceeds 1e-6, where
-#if 0
 TEST_P(Tranche1Routines, arc_functions_give_zero_outside_their_domain) {
     for (float v : {1.0001f, -1.0001f, 10.0f, -1e9f}) {
         EXPECT_FLOAT_EQ(0.0f, number("acos", {f(v)})) << v;
         EXPECT_FLOAT_EQ(0.0f, number("asin", {f(v)})) << v;
     }
     EXPECT_NEAR(0.0f, number("acos", {f(1.0f)}), 1e-6);
-    EXPECT_NEAR(3.14159265f, number("acos", {f(-1.0f)}), 1e-6);
+    EXPECT_NEAR(180.0f, number("acos", {f(-1.0f)}), 1e-4) << "degrees, as upstream has it";
 }
-#endif
 
 TEST_P(Tranche1Routines, log_is_natural_and_zero_for_non_positive_values) {
     EXPECT_NEAR(1.0f, number("log", {f(2.71828183f)}), 1e-6);
@@ -184,20 +179,19 @@ TEST_P(Tranche1Routines, vector_magnitude_is_the_length) {
     EXPECT_NEAR(std::sqrt(3.0f), number("VectorMagnitude", {Variable::ofVector(glm::vec3(1.0f, -1.0f, 1.0f))}), 1e-6);
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error The difference between 90.0f and angle(0.0f, 1.0f) is 88.429203629493713, which exceeds 1e-4, where
-#if 0
-TEST_P(Tranche1Routines, vector_to_angle_is_degrees_counter_clockwise_from_east) {
+// Upstream reproduces the engine's VectorToAngle: the arc cosine of the unit
+// vector's x, in radians, taken from 360 when y is negative (owner: upstream rules).
+TEST_P(Tranche1Routines, vector_to_angle_is_the_arc_cosine_of_x_taken_from_360_below_the_axis) {
+    const float pi = 3.14159265f;
     auto angle = [&](float x, float y) { return number("VectorToAngle", {Variable::ofVector(glm::vec3(x, y, 0.0f))}); };
     EXPECT_NEAR(0.0f, angle(1.0f, 0.0f), 1e-4);
-    EXPECT_NEAR(90.0f, angle(0.0f, 1.0f), 1e-4);
-    EXPECT_NEAR(180.0f, angle(-1.0f, 0.0f), 1e-4);
-    EXPECT_NEAR(270.0f, angle(0.0f, -1.0f), 1e-4);
-    EXPECT_NEAR(45.0f, angle(2.0f, 2.0f), 1e-4);
-    EXPECT_NEAR(315.0f, angle(1.0f, -1.0f), 1e-4);
-    EXPECT_GE(angle(1.0f, -1e-6f), 0.0f);
-    EXPECT_LT(angle(1.0f, -1e-6f), 360.0f);
+    EXPECT_NEAR(pi / 2, angle(0.0f, 1.0f), 1e-4);
+    EXPECT_NEAR(pi, angle(-1.0f, 0.0f), 1e-4);
+    EXPECT_NEAR(360.0f - pi / 2, angle(0.0f, -1.0f), 1e-3);
+    EXPECT_NEAR(pi / 4, angle(2.0f, 2.0f), 1e-4);
+    EXPECT_NEAR(360.0f - pi / 4, angle(1.0f, -1.0f), 1e-3);
+    EXPECT_NEAR(0.0f, number("VectorToAngle", {Variable::ofVector(glm::vec3(0.0f))}), 1e-4) << "no direction points along x";
 }
-#endif
 
 TEST_P(Tranche1Routines, length_conversions_use_the_international_units) {
     EXPECT_NEAR(0.3048f, number("FeetToMeters", {f(1.0f)}), 1e-6);
@@ -249,15 +243,14 @@ TEST_P(Tranche1Routines, lock_queries_read_a_doors_lock) {
     EXPECT_EQ(31, integer("GetLockLockDC", {id}));
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
+// The placeable template field is OpenLockDC (our old reader looked for "OpenLockDCk").
 TEST_P(Tranche1Routines, lock_queries_read_a_placeables_lock) {
     auto gff = Gff::Builder()
                    .field(Gff::Field::newByte("Lockable", 1))
                    .field(Gff::Field::newByte("Locked", 1))
                    .field(Gff::Field::newByte("KeyRequired", 0))
                    .field(Gff::Field::newCExoString("KeyName", "chest_key"))
-                   .field(Gff::Field::newByte("OpenLockDCk", 12))
+                   .field(Gff::Field::newByte("OpenLockDC", 12))
                    .field(Gff::Field::newByte("CloseLockDC", 14))
                    .field(Gff::Field::newFloat("X", 0.0f))
                    .field(Gff::Field::newFloat("Y", 0.0f))
@@ -273,7 +266,6 @@ TEST_P(Tranche1Routines, lock_queries_read_a_placeables_lock) {
     EXPECT_EQ(12, integer("GetLockUnlockDC", {id}));
     EXPECT_EQ(14, integer("GetLockLockDC", {id}));
 }
-#endif
 
 TEST_P(Tranche1Routines, lock_queries_on_anything_without_a_lock_give_the_empty_answer) {
     auto creature = game.newCreature();

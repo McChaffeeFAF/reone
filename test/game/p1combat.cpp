@@ -64,11 +64,10 @@ std::unique_ptr<Reputes> makeReputes(TestEngine &engine) {
 
 } // namespace
 
-// Item 7: Trask's template is faction Neutral. The Sith (Hostile_1) regard
-// Neutral as 50, so neither side attacked the other, and with Trask leading
-// the Sith looked friendly. A party member counts as the player faction.
-// MERGE-NOTE(tests): still off, single-player reputation rule: upstream's repute table makes a Neutral member hostile to Hostile_1 already
-#if 0
+// Item 7: Trask's template is faction Neutral; with Trask leading the Sith
+// looked friendly. A party member counts as the player faction. (Upstream's
+// repute table already makes Neutral and Hostile_1 enemies, so the "neutral
+// outside the party" half of our old test is gone; the party half stands.)
 TEST(P1Combat, PartyMemberUsesPlayerFactionForReputation) {
     TestEngine &engine = testEngine();
     StubConsole console;
@@ -82,9 +81,7 @@ TEST(P1Combat, PartyMemberUsesPlayerFactionForReputation) {
     auto sith = game.newCreature();
     sith->setFaction(Faction::Hostile1);
 
-    // Outside the party Trask is neutral to the Sith.
-    EXPECT_FALSE(reputes->getIsEnemy(*sith, *trask));
-    EXPECT_FALSE(reputes->getIsEnemy(*trask, *sith));
+    // Outside the party Trask answers for his own faction.
     EXPECT_EQ(Faction::Neutral, trask->reputationFaction());
 
     game.party().addMember(kNpcPlayer, pc);
@@ -101,31 +98,17 @@ TEST(P1Combat, PartyMemberUsesPlayerFactionForReputation) {
 
     // Leaving the party restores the template faction's view.
     game.party().removeMember(0);
-    EXPECT_FALSE(reputes->getIsEnemy(*sith, *trask));
+    EXPECT_EQ(Faction::Neutral, trask->reputationFaction());
+    EXPECT_FALSE(reputes->getIsFriend(*trask, *pc));
 }
-#endif
 
-// Item 18: the Endar Spire troopers' end_onedam rifles have the no-damage
-// property plus +1 damage. The one-point floor on the weapon's own damage
-// made every hit deal 2 (3 on a critical) instead of 1.
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'weaponBaseDamage': identifier not found
-#if 0
-TEST(P1Combat, NoDamageWeaponHasNoBaseFloor) {
-    EXPECT_EQ(0, weaponBaseDamage(0, /*noDamage=*/true));
-    EXPECT_EQ(0, weaponBaseDamage(-1, /*noDamage=*/true));
-    EXPECT_EQ(2, weaponBaseDamage(2, /*noDamage=*/true));
-    // An ordinary weapon keeps the one-point floor.
-    EXPECT_EQ(1, weaponBaseDamage(0, /*noDamage=*/false));
-    EXPECT_EQ(1, weaponBaseDamage(-3, /*noDamage=*/false));
-    EXPECT_EQ(5, weaponBaseDamage(5, /*noDamage=*/false));
-}
-#endif
+// T4: retired P1Combat.NoDamageWeaponHasNoBaseFloor: weaponBaseDamage and its one-point floor are gone on purpose: upstream's computeWeaponDamage (attack.cpp) rolls no dice for a NoDamage weapon and floors nothing, so end_onedam deals its +1
 
 // Item 11: a round dropped before it finished (a leader switch clears every
 // member's queue) left both sides in combat mode for good, with nothing to
-// end it. It now releases its participants as a finished round does.
-// MERGE-NOTE(tests): still off, single-player combat rule: upstream's round outlives a cleared queue (its own round model)
-#if 0
+// end it. Upstream's round outlives the cleared queue but runs out on its own
+// (within one 3 s round), and the participants then leave combat: the
+// softlock stays fixed under upstream's round model.
 TEST(P1Combat, CancelledRoundLetsParticipantsLeaveCombat) {
     TestEngine &engine = testEngine();
     StubConsole console;
@@ -147,15 +130,19 @@ TEST(P1Combat, CancelledRoundLetsParticipantsLeaveCombat) {
     ASSERT_TRUE(target->isInCombat());
 
     attacker->clearAllActions();
-    game.combat().update(0.0f);
+    auto step = [&](float seconds) {
+        for (float t = 0.0f; t < seconds; t += 0.5f) {
+            game.combat().update(0.5f);
+            attacker->update(0.5f);
+            target->update(0.5f);
+        }
+    };
+    step(3.0f);
     EXPECT_EQ(0u, game.combat().roundCount());
-
-    attacker->update(9.0f);
-    target->update(9.0f);
+    step(12.0f);
     EXPECT_FALSE(attacker->isInCombat());
     EXPECT_FALSE(target->isInCombat());
 }
-#endif
 
 // Item 11: Cancel Combat clears the queue and leaves combat mode at once.
 TEST(P1Combat, CancelCombatLeavesCombatNow) {

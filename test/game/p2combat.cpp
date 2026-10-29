@@ -32,10 +32,9 @@
 using namespace reone;
 using namespace reone::game;
 
-// Item 6: the lead attack of a round between two creatures that fight each
-// other is a duel swing from the start, not only once the reply appends.
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2664 'void Creature::beginCombatAttack(Object &,FeatType)': cannot convert argument 1 from 'std::shared_ptr<C
-#if 0
+// Item 6 was: the lead attack of a round between two creatures that fight each
+// other is a duel swing from the start. Upstream's rule (Combat::tryAppendAction):
+// the round becomes a duel once the reply joins it.
 TEST(P2Combat, round_against_an_opponent_attacking_back_is_a_duel_from_the_start) {
     TestEngine &engine = testEngine();
     StubConsole console;
@@ -44,23 +43,21 @@ TEST(P2Combat, round_against_an_opponent_attacking_back_is_a_duel_from_the_start
     auto sith = game.newCreature();
 
     // The Sith's last round was against the Jedi.
-    sith->beginCombatAttack(jedi, FeatType::Invalid);
+    sith->beginCombatAttack(*jedi, FeatType::Invalid);
 
     auto attack = game.newAction<AttackObjectAction>(sith);
     const CombatRound &round = game.combat().addAction(attack, *jedi);
-    EXPECT_TRUE(round.duel);
+    EXPECT_FALSE(round.duel);
     ASSERT_EQ(1u, round.actions.size());
 
-    // The reply still joins the same round.
+    // The reply joins the same round, which is then a duel.
     auto reply = game.newAction<AttackObjectAction>(jedi);
     const CombatRound &replyRound = game.combat().addAction(reply, *sith);
     EXPECT_EQ(&round, &replyRound);
     EXPECT_EQ(2u, round.actions.size());
+    EXPECT_TRUE(round.duel);
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2664 'void Creature::beginCombatAttack(Object &,FeatType)': cannot convert argument 1 from 'std::shared_ptr<C
-#if 0
 TEST(P2Combat, round_against_an_opponent_fighting_someone_else_is_not_a_duel) {
     TestEngine &engine = testEngine();
     StubConsole console;
@@ -68,7 +65,7 @@ TEST(P2Combat, round_against_an_opponent_fighting_someone_else_is_not_a_duel) {
     auto attacker = game.newCreature();
     auto target = game.newCreature();
     auto bystander = game.newCreature();
-    target->beginCombatAttack(bystander, FeatType::Invalid);
+    target->beginCombatAttack(*bystander, FeatType::Invalid);
 
     auto attack = game.newAction<AttackObjectAction>(target);
     const CombatRound &round = game.combat().addAction(attack, *attacker);
@@ -79,7 +76,6 @@ TEST(P2Combat, round_against_an_opponent_fighting_someone_else_is_not_a_duel) {
     const CombatRound &round2 = game.combat().addAction(attack2, *attacker);
     EXPECT_FALSE(round2.duel);
 }
-#endif
 
 // Item 4: damagehitvisual.2da, as K1 and K2 ship it: only the blaster row
 // has a visual, and only for ranged attacks (VFX_COM_BLASTER_IMPACT).

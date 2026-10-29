@@ -749,8 +749,6 @@ TEST(Determinism, per_tick_hashes_can_be_dumped_for_a_cross_platform_comparison)
     }
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST(DeterminismGolden, hashes_match_the_ones_recorded_on_linux) {
     std::map<std::string, std::string> recorded; // "scenario tick" -> hash
     std::ostringstream fresh;
@@ -793,7 +791,6 @@ TEST(DeterminismGolden, hashes_match_the_ones_recorded_on_linux) {
         }
     }
 }
-#endif
 
 // The same run with the heap laid out differently: nothing may follow addresses.
 TEST(Determinism, a_shuffled_allocation_order_gives_the_same_state_every_tick) {

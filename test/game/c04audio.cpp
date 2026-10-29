@@ -363,17 +363,18 @@ TEST_F(C04Test, sound_object_fade_and_stop_deactivates_at_once) {
     EXPECT_FALSE(sound->isActive());
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected: (cosmeticBefore) < (cosmeticRandom().draws()), actual: 16 vs 16
-#if 0
+// Upstream plays a sound only once the scene has told it is audible.
 TEST_F(C04Test, sound_variance_draws_from_the_cosmetic_stream_only) {
     auto sound = newSound(0.2f, 10);
+    auto node = std::dynamic_pointer_cast<scene::SoundSceneNode>(sound->sceneNode());
+    ASSERT_TRUE(node);
+    node->setAudible(true);
     uint64_t gameplayBefore = gameplayRandom().draws();
     uint64_t cosmeticBefore = cosmeticRandom().draws();
     sound->update(0.1f);
     EXPECT_EQ(gameplayBefore, gameplayRandom().draws());
     EXPECT_LT(cosmeticBefore, cosmeticRandom().draws());
 }
-#endif
 
 // PlaySound.
 

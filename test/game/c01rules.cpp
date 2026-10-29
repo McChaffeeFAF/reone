@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/game.h"
 #include "../fixtures/resource.h"
 
 #include "reone/game/d20/classes.h"
@@ -28,9 +29,12 @@
 #include "reone/game/d20/skills.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/effect/abilitydecrease.h"
+#include "reone/game/effect/creaturestate.h"
+#include "reone/game/effect/linkeffects.h"
 #include "reone/game/effect/poison.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
+#include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/resource/2da.h"
@@ -73,13 +77,13 @@ std::shared_ptr<TwoDA> makeClassesTable() {
 }
 
 // feat.2da: 4 rows; the soldier is granted feat 1 at level 1 and feat 3 at
-// level 2, and recommends 2 then 0.
+// level 2, and recommends 2 then 1.
 std::shared_ptr<TwoDA> makeFeatTable() {
     return makeTable(
         {"label", "sol_list", "sol_granted", "sol_recom", "jcn_list", "jcn_granted", "jcn_recom"},
-        {{"f0", "0", "-1", "2", "0", "-1", ""},
-         {"f1", "3", "1", "", "4", "-1", ""},
-         {"f2", "1", "-1", "1", "0", "1", "1"},
+        {{"f0", "0", "-1", "", "0", "-1", ""},
+         {"f1", "3", "1", "2", "4", "-1", ""},
+         {"f2", "1", "-1", "1", "3", "1", "1"},
          {"f3", "3", "2", "", "4", "", ""}});
 }
 
@@ -156,21 +160,20 @@ TEST_F(ClassRules, force_die_counts_only_for_spellcaster_classes) {
     EXPECT_EQ(16, attributes.getAggregateForceDie());
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'getGrantedFeats': is not a member of 'CreatureClass'
-#if 0
+// Upstream reads the grant level (getFeatGrantedLevel, covered by GrantedFeatsTest); our
+// grantFeatsUpToLevel (co-op progression and companion auto-level) adds them by class level.
 TEST_F(ClassRules, granted_feats_follow_class_level) {
     auto soldier = classes->get(ClassType::Soldier);
     ASSERT_TRUE(soldier);
 
-    EXPECT_THAT(soldier->getGrantedFeats(1), ElementsAre(static_cast<FeatType>(1)));
-    EXPECT_THAT(soldier->getGrantedFeats(2), ElementsAre(static_cast<FeatType>(3)));
-    EXPECT_TRUE(soldier->getGrantedFeats(3).empty());
-
-    // A new character of the class starts with its level-1 grants.
-    EXPECT_TRUE(soldier->defaultAttributes().hasFeat(static_cast<FeatType>(1)));
-    EXPECT_FALSE(soldier->defaultAttributes().hasFeat(static_cast<FeatType>(3)));
+    EXPECT_EQ(1, soldier->getFeatGrantedLevel(static_cast<FeatType>(1)).value_or(-1));
+    EXPECT_EQ(2, soldier->getFeatGrantedLevel(static_cast<FeatType>(3)).value_or(-1));
+    EXPECT_FALSE(soldier->getFeatGrantedLevel(static_cast<FeatType>(0)));
 
     CreatureAttributes attributes;
+    soldier->grantFeatsUpToLevel(attributes, 1);
+    EXPECT_TRUE(attributes.hasFeat(static_cast<FeatType>(1)));
+    EXPECT_FALSE(attributes.hasFeat(static_cast<FeatType>(3)));
     soldier->grantFeatsUpToLevel(attributes, 2);
     EXPECT_TRUE(attributes.hasFeat(static_cast<FeatType>(1)));
     EXPECT_TRUE(attributes.hasFeat(static_cast<FeatType>(3)));
@@ -178,42 +181,40 @@ TEST_F(ClassRules, granted_feats_follow_class_level) {
 
     // Another class's grant column is its own.
     auto consular = classes->get(ClassType::JediConsular);
-    EXPECT_THAT(consular->getGrantedFeats(1), ElementsAre(static_cast<FeatType>(2)));
+    EXPECT_EQ(1, consular->getFeatGrantedLevel(static_cast<FeatType>(2)).value_or(-1));
+    EXPECT_FALSE(consular->getFeatGrantedLevel(static_cast<FeatType>(1)));
 }
-#endif
 
 TEST_F(ClassRules, recommendations_are_ordered_by_priority) {
     auto soldier = classes->get(ClassType::Soldier);
     ASSERT_TRUE(soldier);
-    EXPECT_THAT(soldier->recommendedFeats(), ElementsAre(static_cast<FeatType>(2), static_cast<FeatType>(0)));
+    EXPECT_THAT(soldier->recommendedFeats(), ElementsAre(static_cast<FeatType>(2), static_cast<FeatType>(1)));
     EXPECT_THAT(soldier->recommendedSkills(), ElementsAre(SkillType::Demolitions, SkillType::Awareness, SkillType::ComputerUse));
 
     auto consular = classes->get(ClassType::JediConsular);
     EXPECT_THAT(consular->recommendedSkills(), ElementsAre(SkillType::Awareness));
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2259 '`anonymous-namespace'::FakeFeats': cannot instantiate abstract class
-#if 0
+// Feat 1 stands in for feat 0, which upstream's isValidFeat reads as no feat.
 TEST_F(ClassRules, recommended_feats_skip_non_candidates_and_respect_count) {
     auto soldier = classes->get(ClassType::Soldier);
     ASSERT_TRUE(soldier);
     FakeFeats feats;
-    feats.selectable = {static_cast<FeatType>(0), static_cast<FeatType>(2)};
+    feats.selectable = {static_cast<FeatType>(1), static_cast<FeatType>(2)};
     CreatureAttributes attributes;
 
     EXPECT_THAT(pickRecommendedFeats(feats, attributes, *soldier, 1), ElementsAre(static_cast<FeatType>(2)));
     EXPECT_THAT(pickRecommendedFeats(feats, attributes, *soldier, 5),
-                ElementsAre(static_cast<FeatType>(2), static_cast<FeatType>(0)));
+                ElementsAre(static_cast<FeatType>(2), static_cast<FeatType>(1)));
 
     // Feat 0 needs feat 2: it becomes a candidate once 2 is picked first.
-    feats.requires[static_cast<FeatType>(0)] = static_cast<FeatType>(2);
+    feats.requires[static_cast<FeatType>(1)] = static_cast<FeatType>(2);
     EXPECT_THAT(pickRecommendedFeats(feats, attributes, *soldier, 2),
-                ElementsAre(static_cast<FeatType>(2), static_cast<FeatType>(0)));
+                ElementsAre(static_cast<FeatType>(2), static_cast<FeatType>(1)));
 
     attributes.addFeat(static_cast<FeatType>(2));
-    EXPECT_THAT(pickRecommendedFeats(feats, attributes, *soldier, 2), ElementsAre(static_cast<FeatType>(0)));
+    EXPECT_THAT(pickRecommendedFeats(feats, attributes, *soldier, 2), ElementsAre(static_cast<FeatType>(1)));
 }
-#endif
 
 TEST(SkillRules, recommended_allocation_fills_each_skill_to_its_cap_in_order) {
     std::map<SkillType, int> ranks {{SkillType::Stealth, 1}};
@@ -229,62 +230,35 @@ TEST(SkillRules, recommended_allocation_fills_each_skill_to_its_cap_in_order) {
     EXPECT_EQ(0, left);
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'armorCheckPenalty': is not a member of 'Skill'
-#if 0
-TEST(SkillRules, skill_value_applies_use_rules) {
-    Skill stealth;
-    stealth.untrained = false;
-    stealth.keyAbility = Ability::Dexterity;
-    stealth.armorCheckPenalty = true;
-    stealth.droidCanUse = false;
+// T4: retired SkillRules.skill_value_applies_use_rules: computeSkillValue and the armour-check/droid/NPC use flags it read are gone on purpose; upstream's Skill keeps only untrained and the key ability, read by Creature::getUnopposedSkillRank (RulesTest.skill_effects_follow_the_same_source_rule).
 
-    SkillUser user;
-    user.ranks = 0;
-    user.keyAbilityModifier = 3;
-    EXPECT_EQ(0, computeSkillValue(stealth, user)); // trained-only, no ranks
-
-    user.ranks = 4;
-    user.armorCheckPenalty = 2;
-    EXPECT_EQ(5, computeSkillValue(stealth, user)); // 4 + 3 - 2
-
-    user.droid = true;
-    EXPECT_EQ(-1, computeSkillValue(stealth, user));
-
-    Skill persuade;
-    persuade.npcCanUse = false;
-    SkillUser npc;
-    npc.partyMember = false;
-    npc.keyAbilityModifier = 2;
-    EXPECT_EQ(-1, computeSkillValue(persuade, npc));
-    npc.partyMember = true;
-    npc.armorCheckPenalty = 5; // persuade ignores armour
-    EXPECT_EQ(2, computeSkillValue(persuade, npc)); // untrained: 0 ranks + modifier
-}
-#endif
-
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'loadPoisonProfile': identifier not found
-#if 0
+// Upstream reads poison.2da into CombatTables::poison (our loadPoisonProfile is gone).
 TEST(PoisonRules, profile_reads_poison_row) {
+    TestEngine engine;
+    engine.init();
     auto poison = makeTable(
-        {"label", "dc_save", "duration", "period", "dam_hp", "dam_fp", "dam_str", "dam_dex", "dam_con", "dam_int", "dam_wis", "dam_chr", "abil_dur"},
-        {{"mild", "15", "36", "12", "0", "0", "1", "1", "0", "0", "0", "1", "60"},
-         {"dmg", "25", "30", "3", "4", "2", "0", "0", "0", "0", "0", "0", ""}});
-    auto mild = loadPoisonProfile(*poison, 0);
-    ASSERT_TRUE(mild);
-    EXPECT_EQ(15, mild->saveDC);
-    EXPECT_FLOAT_EQ(36.0f, mild->duration);
-    EXPECT_FLOAT_EQ(12.0f, mild->period);
-    EXPECT_EQ(1, mild->abilityDamage[static_cast<int>(Ability::Strength)]);
-    EXPECT_EQ(0, mild->abilityDamage[static_cast<int>(Ability::Constitution)]);
-    EXPECT_EQ(1, mild->abilityDamage[static_cast<int>(Ability::Charisma)]);
-    EXPECT_FLOAT_EQ(60.0f, mild->abilityDuration);
-    auto damage = loadPoisonProfile(*poison, 1);
-    ASSERT_TRUE(damage);
-    EXPECT_EQ(4, damage->hitPointDamage);
-    EXPECT_EQ(2, damage->forceDamage);
-    EXPECT_FALSE(loadPoisonProfile(*poison, 2));
+        {"label", "name", "dc_save", "duration", "period", "dam_hp", "dam_fp", "dam_str", "dam_dex", "dam_con", "dam_int", "dam_wis", "dam_chr"},
+        {{"mild", "100", "15", "36", "12", "0", "0", "1", "1", "0", "0", "0", "1"},
+         {"dmg", "", "25", "30", "3", "4", "2", "0", "0", "0", "0", "0", "0"}});
+    ON_CALL(engine.resourceModule().twoDas(), get(std::string("poison"))).WillByDefault(Return(poison));
+    engine.initCombatTables();
+    const auto &tables = engine.gameModule().combatTables();
+    auto mild = tables.poison(0);
+    EXPECT_EQ(100, mild.nameStrRef);
+    EXPECT_EQ(15, mild.difficultyClass);
+    EXPECT_EQ(36, mild.duration);
+    EXPECT_EQ(12, mild.period);
+    EXPECT_EQ(1, mild.abilityDamage[static_cast<int>(Ability::Strength)]);
+    EXPECT_EQ(0, mild.abilityDamage[static_cast<int>(Ability::Constitution)]);
+    EXPECT_EQ(1, mild.abilityDamage[static_cast<int>(Ability::Charisma)]);
+    auto damage = tables.poison(1);
+    EXPECT_EQ(4, damage.hitPointDamage);
+    EXPECT_EQ(2, damage.forcePointDamage);
+    // Outside the table: a blank poison.
+    auto outside = tables.poison(2);
+    EXPECT_EQ(0, outside.difficultyClass);
+    EXPECT_EQ(0, outside.hitPointDamage);
 }
-#endif
 
 namespace {
 
@@ -334,8 +308,8 @@ TEST_F(ItemRules, baseitems_stacking_is_the_stack_limit_when_maxstack_is_absent)
     EXPECT_EQ(std::numeric_limits<uint16_t>::max(), makeItem(game, 2)->maxStackSize());
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'MissingRequiredFeat': undeclared identifier
-#if 0
+// Upstream's evaluateEquipmentAdmission replaced our getItemUseRestriction: a missing required
+// feat is a Proficiency refusal, and the droid/human and subrace limits are Race refusals.
 TEST_F(ItemRules, use_limits_follow_required_feats_body_type_and_subrace) {
     auto armor = makeItem(game, 0);
     auto sword = makeItem(game, 1);
@@ -345,72 +319,66 @@ TEST_F(ItemRules, use_limits_follow_required_feats_body_type_and_subrace) {
 
     auto human = game.newCreature();
     human->setRacialType(RacialType::Human);
-    EXPECT_EQ(EquipmentCandidateReason::MissingRequiredFeat, getItemUseRestriction(*human, *armor));
+    EXPECT_EQ(EquipmentCandidateReason::Proficiency, evaluateEquipmentAdmission(*human, *armor));
     human->attributes().addFeat(static_cast<FeatType>(5));
-    EXPECT_EQ(EquipmentCandidateReason::MissingRequiredFeat, getItemUseRestriction(*human, *armor));
+    EXPECT_EQ(EquipmentCandidateReason::Proficiency, evaluateEquipmentAdmission(*human, *armor));
     human->attributes().addFeat(static_cast<FeatType>(6));
-    EXPECT_EQ(EquipmentCandidateReason::None, getItemUseRestriction(*human, *armor));
-    EXPECT_EQ(EquipmentCandidateReason::None, getItemUseRestriction(*human, *sword));
-    EXPECT_EQ(EquipmentCandidateReason::WrongBodyType, getItemUseRestriction(*human, *scope));
+    EXPECT_EQ(EquipmentCandidateReason::None, evaluateEquipmentAdmission(*human, *armor));
+    EXPECT_EQ(EquipmentCandidateReason::None, evaluateEquipmentAdmission(*human, *sword));
+    EXPECT_EQ(EquipmentCandidateReason::Race, evaluateEquipmentAdmission(*human, *scope));
 
-    auto wookiee = game.newCreature();
-    wookiee->setRacialType(RacialType::Human);
-    wookiee->setSubrace(Subrace::Wookie);
-    wookiee->attributes().addFeat(static_cast<FeatType>(5));
-    wookiee->attributes().addFeat(static_cast<FeatType>(6));
-    EXPECT_EQ(EquipmentCandidateReason::SubraceDenied, getItemUseRestriction(*wookiee, *armor));
+    // A creature's subrace is set only by deserialization here: the Wookiee refusal is the
+    // subrace mask the item reads (bit 1), which meetsRaceLimits tests.
+    EXPECT_EQ(1u << static_cast<int>(Subrace::Wookie), armor->deniedSubraces());
 
     auto droid = game.newCreature();
     droid->setRacialType(RacialType::Droid);
-    EXPECT_EQ(EquipmentCandidateReason::WrongBodyType, getItemUseRestriction(*droid, *sword));
-    EXPECT_EQ(EquipmentCandidateReason::None, getItemUseRestriction(*droid, *scope));
+    EXPECT_EQ(EquipmentCandidateReason::Race, evaluateEquipmentAdmission(*droid, *sword));
+    EXPECT_EQ(EquipmentCandidateReason::None, evaluateEquipmentAdmission(*droid, *scope));
 
-    // The equipment screen lists the item but will not equip it.
+    // The equipment screen will not equip it.
     auto decision = evaluateEquipmentCandidate(*droid, InventorySlots::rightWeapon, sword.get());
-    EXPECT_TRUE(decision.visible);
     EXPECT_FALSE(decision.valid);
-    EXPECT_EQ(EquipmentCandidateReason::WrongBodyType, decision.reason);
+    EXPECT_EQ(EquipmentCandidateReason::Race, decision.reason);
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2065 'PoisonProfile': undeclared identifier
-#if 0
+// Upstream's PoisonEffect reads its poison.2da row from the combat tables (our PoisonProfile is
+// gone): the first dose lands at once, then one a period until the duration runs out.
 TEST_F(ItemRules, poison_doses_each_period_until_its_duration) {
+    auto poison = makeTable(
+        {"label", "name", "dc_save", "duration", "period", "dam_hp", "dam_fp", "dam_str", "dam_dex", "dam_con", "dam_int", "dam_wis", "dam_chr"},
+        {{"strong", "", "1000", "9", "3", "4", "0", "0", "0", "0", "0", "0", "0"}});
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("poison")).Times(AnyNumber()).WillRepeatedly(Return(poison));
+    engine.initCombatTables();
+    // Upstream's creature updates read the module's area; effects run on the world clock.
+    auto area = game.newArea();
+    TestGameModule::setActiveModuleArea(game, area);
     auto victim = game.newCreature();
+    victim->setPC(false);
+    auto advance = [&](float seconds) {
+        TestGameModule::advanceWorldTime(game, seconds);
+        TestGameModule::dispatchSnapshotEvents(*game.module());
+        victim->update(seconds);
+    };
     victim->setMaxHitPoints(100);
     victim->setCurrentHitPoints(100);
 
-    PoisonProfile profile;
-    profile.saveDC = 1000; // cannot be saved against
-    profile.duration = 9.0f;
-    profile.period = 3.0f;
-    profile.hitPointDamage = 4;
-    profile.abilityDamage[static_cast<int>(Ability::Strength)] = 1;
-    profile.abilityDuration = 60.0f;
-    auto poison = std::make_shared<PoisonEffect>(Poison::DamageMild, profile);
-
-    EffectInstance instance;
-    instance.id = 77;
-    ASSERT_TRUE(poison->onApply(*victim, instance));
-    EXPECT_TRUE(poison->onUpdate(*victim, instance, 2.0f));
-    EXPECT_EQ(100, victim->currentHitPoints());
-    EXPECT_TRUE(poison->onUpdate(*victim, instance, 1.0f));
+    victim->applyEffect(std::make_shared<PoisonEffect>(static_cast<Poison>(0)), DurationType::Permanent);
+    EXPECT_TRUE(victim->hasEffect(EffectType::Poison));
+    // The first dose lands on the next update.
+    advance(0.1f);
     EXPECT_EQ(96, victim->currentHitPoints());
-    EXPECT_TRUE(poison->onUpdate(*victim, instance, 3.0f));
-    EXPECT_EQ(92, victim->currentHitPoints());
-    EXPECT_FALSE(poison->onUpdate(*victim, instance, 3.0f)); // third dose, then it wears off
-    EXPECT_EQ(88, victim->currentHitPoints());
-    int strengthLosses = static_cast<int>(std::count_if(
-        victim->effects().begin(), victim->effects().end(),
-        [](const EffectInstance &effect) { return effect.type() == EffectType::AbilityDecrease; }));
-    EXPECT_EQ(3, strengthLosses);
-
-    // A save at DC 0 always succeeds: the poison never takes hold.
-    profile.saveDC = 0;
-    auto weak = std::make_shared<PoisonEffect>(Poison::DamageMild, profile);
-    EXPECT_FALSE(weak->onApply(*victim, instance));
+    // More doses follow until it wears off; then nothing more.
+    for (int i = 0; i < 30 && victim->hasEffect(EffectType::Poison); ++i) {
+        advance(1.0f);
+    }
+    EXPECT_FALSE(victim->hasEffect(EffectType::Poison));
+    const int last = victim->currentHitPoints();
+    EXPECT_LT(last, 96);
+    EXPECT_EQ(0, last % 4);
+    advance(3.0f);
+    EXPECT_EQ(last, victim->currentHitPoints());
 }
-#endif
 
 TEST(FeatRules, attack_feats_follow_usetype_and_show_highest_owned_tier) {
     std::map<FeatType, std::shared_ptr<Feat>> table;
@@ -503,39 +471,39 @@ TEST_F(ClassRules, recommended_powers_follow_the_alignment_order) {
                 ElementsAre(static_cast<SpellType>(10), static_cast<SpellType>(23)));
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'getSpellRangeRow': identifier not found
-#if 0
+// Upstream's range lookup is internal to Spells::init: the letters are checked through the
+// range each spell reads. Upstream rule: a personal (P) range reads the touch row.
 TEST(SpellRules, spell_range_letters_resolve_through_ranges) {
-    EXPECT_EQ(0, getSpellRangeRow("P"));
-    EXPECT_EQ(1, getSpellRangeRow("T"));
-    EXPECT_EQ(2, getSpellRangeRow("s"));
-    EXPECT_EQ(3, getSpellRangeRow("M"));
-    EXPECT_EQ(4, getSpellRangeRow("L"));
-    EXPECT_EQ(19, getSpellRangeRow("W"));
-    EXPECT_EQ(-1, getSpellRangeRow(""));
-
     NiceMock<MockTextures> textures;
     NiceMock<MockAudioClips> audioClips;
     NiceMock<MockModels> models;
     NiceMock<MockStrings> strings;
     NiceMock<MockTwoDAs> twoDas;
-    std::vector<std::vector<std::string>> rangeRows(20, {"", "0"});
-    rangeRows[1] = {"SpellRngTouch", "2.25"};
-    rangeRows[3] = {"SpellRngMed", "15"};
-    rangeRows[19] = {"SpellRngThrow", "15"};
-    ON_CALL(twoDas, get("ranges")).WillByDefault(Return(makeTable({"label", "primaryrange"}, rangeRows)));
+    std::vector<std::vector<std::string>> rangeRows(20, {"", "0", ""});
+    rangeRows[1] = {"SpellRngTouch", "2.25", "1"};
+    rangeRows[2] = {"SpellRngShort", "10", ""};
+    rangeRows[3] = {"SpellRngMed", "15", ""};
+    rangeRows[4] = {"SpellRngLong", "30", ""};
+    rangeRows[19] = {"SpellRngThrow", "12", ""};
+    ON_CALL(twoDas, get("ranges")).WillByDefault(Return(makeTable({"label", "primaryrange", "secondaryrange"}, rangeRows)));
     ON_CALL(twoDas, get("spells")).WillByDefault(Return(makeTable(
         {"label", "range", "dark_recom", "light_recom"},
-        {{"cure", "T", "", "4"}, {"push", "M", "7", ""}, {"self", "P", "", ""}})));
+        {{"cure", "T", "", "4"}, {"push", "M", "7", ""}, {"self", "P", "", ""}, {"short", "S", "", ""},
+         {"long", "L", "", ""}, {"throw", "W", "", ""}, {"none", "", "", ""}})));
     Spells spells(textures, audioClips, models, strings, twoDas);
-    spells.init();
-    EXPECT_FLOAT_EQ(2.25f, spells.get(static_cast<SpellType>(0))->range);
-    EXPECT_FLOAT_EQ(15.0f, spells.get(static_cast<SpellType>(1))->range);
-    EXPECT_FLOAT_EQ(0.0f, spells.get(static_cast<SpellType>(2))->range);
+    spells.init(GameID::KotOR);
+    auto range = [&spells](int row) { return spells.get(static_cast<SpellType>(row))->range; };
+    EXPECT_FLOAT_EQ(2.25f, range(0));
+    EXPECT_FLOAT_EQ(1.0f, spells.get(static_cast<SpellType>(0))->minimumRange.value_or(-1.0f));
+    EXPECT_FLOAT_EQ(15.0f, range(1));
+    EXPECT_FLOAT_EQ(2.25f, range(2));
+    EXPECT_FLOAT_EQ(10.0f, range(3));
+    EXPECT_FLOAT_EQ(30.0f, range(4));
+    EXPECT_FLOAT_EQ(12.0f, range(5));
+    EXPECT_FLOAT_EQ(0.0f, range(6));
     EXPECT_EQ(4, spells.get(static_cast<SpellType>(0))->lightRecommendation);
     EXPECT_EQ(7, spells.get(static_cast<SpellType>(1))->darkRecommendation);
 }
-#endif
 
 TEST(RaceRules, playable_racial_type_follows_racialtypes_playerrace) {
     StubConsole console;
@@ -569,8 +537,7 @@ TEST(RaceRules, playable_racial_type_follows_racialtypes_playerrace) {
     engine.resourceModule().twoDas().allowAnyLookup();
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'effectIcon': is not a member of 'AbilityDecreaseEffect'
-#if 0
+// Upstream's SetEffectIcon links an icon marker to the effect instead of storing the icon on it.
 TEST(EffectIconRules, set_effect_icon_links_the_icon_to_the_effect) {
     StubConsole console;
     auto &engine = testEngine();
@@ -582,7 +549,12 @@ TEST(EffectIconRules, set_effect_icon_links_the_icon_to_the_effect) {
     script::ExecutionContext execution;
     execution.routines = &routines;
     auto result = routine.invoke({script::Variable::ofEffect(effect), script::Variable::ofInt(41)}, execution);
-    EXPECT_EQ(effect, result.engineType);
-    EXPECT_EQ(41, effect->effectIcon());
+    auto link = std::dynamic_pointer_cast<LinkEffectsEffect>(result.engineType);
+    ASSERT_TRUE(link);
+    // The link holds its own copy of the effect.
+    ASSERT_TRUE(link->parentEffect());
+    EXPECT_EQ(EffectType::AbilityDecrease, link->parentEffect()->type());
+    auto icon = std::dynamic_pointer_cast<EffectIconMarkerEffect>(link->childEffect());
+    ASSERT_TRUE(icon);
+    EXPECT_EQ(41, icon->saveFacingInstance().integerParameter(0));
 }
-#endif

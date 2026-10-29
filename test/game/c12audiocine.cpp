@@ -128,13 +128,28 @@ protected:
         _engine.init();
         _engine.gameOptions().variableStep = false;
         _game = std::make_unique<Game>(GameID::KotOR, std::filesystem::path {}, _engine.options(), _engine.services(), _console);
-        _game->initLocalServices();
-        _conversation = std::make_unique<C12Conversation>(*_game, _engine.services());
-        // K1's videoeffects.2da, first two rows.
+        // K1's videoeffects.2da, first two rows. T4: upstream reads the table
+        // once, when the game's tables load.
         ON_CALL(_engine.resourceModule().twoDas(), get("videoeffects")).WillByDefault(Return(makeTable(
             {"label", "enablesaturation", "modulationred", "modulationgreen", "modulationblue", "saturation", "enablescannoise"},
             {{"VIDEO_EFFECT_SECURITY_CAMERA", "1", "1", "1.4", "2", "0.15", "1"},
              {"VIDEO_EFFECT_FREELOOK_T3M4", "1", "1", "1.4", "2", "0.15", "1"}})));
+        _game->initLocalServices();
+        // Game::initTables also reads the key bindings.
+        for (const char *table : {"keymap", "bindablekeys"}) {
+            ON_CALL(_engine.resourceModule().twoDas(), get(std::string(table))).WillByDefault(Return(std::shared_ptr<TwoDA>(TwoDA::Builder().build())));
+        }
+        TestGameModule::initTables(*_game);
+        _conversation = std::make_unique<C12Conversation>(*_game, _engine.services());
+    }
+
+    // The video effects the game lays on the main scene, in order (none: taken away).
+    std::vector<std::optional<scene::VideoEffect>> &recordVideoEffects() {
+        auto &graph = static_cast<scene::MockSceneGraph &>(_engine.sceneModule().graphs().get(kSceneMain));
+        ON_CALL(graph, setVideoEffect(_)).WillByDefault(Invoke([this](std::optional<scene::VideoEffect> effect) {
+            _videoEffects.push_back(std::move(effect));
+        }));
+        return _videoEffects;
     }
 
     // Whole fixed ticks (30 Hz) of simulated time.
@@ -148,6 +163,7 @@ protected:
     StubConsole _console;
     std::unique_ptr<Game> _game;
     std::unique_ptr<C12Conversation> _conversation;
+    std::vector<std::optional<scene::VideoEffect>> _videoEffects;
 };
 
 } // namespace
@@ -268,51 +284,52 @@ TEST_F(C12Test, a_new_conversation_starts_with_a_clear_fade_layer) {
 
 // --- Video effects ------------------------------------------------------------
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'videoEffect': is not a member of 'Game'
-#if 0
+// T4: rewritten on upstream's video effect (Game::enableVideoEffect, observed
+// on the main scene; Conversation::applyShotVideoEffect). In K1 a placed-camera
+// node lays its effect, a node without a placed camera takes it away, and a
+// script's effect is not held.
 TEST_F(C12Test, a_node_video_effect_applies_its_row_and_the_next_plain_node_clears_it) {
+    auto &effects = recordVideoEffects();
     auto dialog = makeTwoEntryDialog();
     dialog->entries[0].camVidEffect = 0;
+    dialog->entries[0].cameraAngle = 6; // placed camera
     _conversation->start(dialog, nullptr);
-    const auto &effect = _game->videoEffect();
-    EXPECT_EQ(0, effect.row);
+    ASSERT_FALSE(effects.empty());
+    ASSERT_TRUE(effects.back());
+    const auto &effect = *effects.back();
     EXPECT_TRUE(effect.saturation);
     EXPECT_FLOAT_EQ(1.4f, effect.modulation.g);
     EXPECT_FLOAT_EQ(2.0f, effect.modulation.b);
     EXPECT_FLOAT_EQ(0.15f, effect.saturationAmount);
-    EXPECT_TRUE(effect.scanNoise);
 
-    _conversation->pickReplyForTest(0); // entry 1 has -1
-    EXPECT_EQ(-1, _game->videoEffect().row);
+    _conversation->pickReplyForTest(0); // entry 1: no placed camera
+    ASSERT_FALSE(effects.empty());
+    EXPECT_FALSE(effects.back());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'videoEffect': is not a member of 'Game'
-#if 0
-TEST_F(C12Test, a_script_video_effect_survives_plain_nodes_but_not_the_conversation_end) {
-    _game->enableVideoEffect(1);
+TEST_F(C12Test, k1_a_plain_node_takes_a_script_video_effect_away) {
+    auto &effects = recordVideoEffects();
+    _game->enableScriptVideoEffect(1);
+    ASSERT_FALSE(effects.empty());
+    EXPECT_TRUE(effects.back());
+    EXPECT_FALSE(_game->isVideoEffectHeldByScript());
     _conversation->start(makeTwoEntryDialog(), nullptr);
-    EXPECT_EQ(1, _game->videoEffect().row);
-    _conversation->pickReplyForTest(0);
-    EXPECT_EQ(1, _game->videoEffect().row);
-    _conversation->pickReplyForTest(0); // ends
-    EXPECT_EQ(-1, _game->videoEffect().row);
-    EXPECT_FALSE(_game->scriptVideoEffect());
+    EXPECT_FALSE(effects.back());
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'videoEffect': is not a member of 'Game'
-#if 0
 TEST_F(C12Test, enable_and_disable_video_effect_outside_a_conversation) {
+    auto &effects = recordVideoEffects();
     _game->enableVideoEffect(0);
-    EXPECT_EQ(0, _game->videoEffect().row);
-    _game->enableVideoEffect(7); // no such row: nothing shows
-    EXPECT_EQ(-1, _game->videoEffect().row);
+    ASSERT_EQ(1u, effects.size());
+    EXPECT_TRUE(effects.back());
+    _game->enableVideoEffect(7); // no such row: the current one goes, nothing shows
+    ASSERT_EQ(2u, effects.size());
+    EXPECT_FALSE(effects.back());
     _game->enableVideoEffect(0);
     _game->disableVideoEffect();
-    EXPECT_EQ(-1, _game->videoEffect().row);
+    ASSERT_EQ(4u, effects.size());
+    EXPECT_FALSE(effects.back());
 }
-#endif
 
 // --- Foley tables ---------------------------------------------------------------
 
