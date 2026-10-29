@@ -50,9 +50,10 @@ void reone::game::TestGameModule::loadAreaBehaviourFlags(Area &area, const resou
     area.loadBehaviourFlags(are);
 }
 
-// MERGE-NOTE(buildfix): upstream reads the GIT AreaProperties itself; our
-// loadFlagsFromGit is gone, so the helper does nothing and its tests are off.
-void reone::game::TestGameModule::loadAreaFlagsFromGit(Area &, const resource::Gff &) {
+// Upstream reads the GIT AreaProperties in Area::loadProperties (our
+// loadFlagsFromGit is gone); the helper drives it.
+void reone::game::TestGameModule::loadAreaFlagsFromGit(Area &area, const resource::Gff &git) {
+    area.loadProperties(git);
 }
 
 namespace {
@@ -259,55 +260,12 @@ TEST_F(GateG2Test, disturbed_runs_in_the_next_update_with_its_event_values) {
     EXPECT_EQ(static_cast<int>(InventoryDisturbType::Stolen), owner->getLocalNumber(kLocalThird));
 }
 
-// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
-#if 0
-TEST_F(GateG2Test, disturbed_take_item_action_reports_removed_to_the_owner) {
-    auto owner = addCreature("owner");
-    auto taker = addCreature("taker");
-    auto item = addItemTo(*owner, "thing");
-    owner->setOnDisturbed("g2_disturbed");
-    probe("g2_disturbed", {{"GetLastDisturbed", taker->id(), kLocalFirst},
-                           {"GetInventoryDisturbType", std::nullopt, kLocalThird}});
-
-    auto action = _game->newAction<TakeItemAction>(item, owner);
-    action->execute(action, *taker, 0.0f);
-    EXPECT_TRUE(action->isCompleted());
-    EXPECT_EQ(taker->id(), item->owner());
-
-    owner->update(0.0f);
-    EXPECT_EQ(1, requests("g2_disturbed"));
-    EXPECT_EQ(1, owner->getLocalNumber(kLocalFirst));
-    EXPECT_EQ(static_cast<int>(InventoryDisturbType::Removed), owner->getLocalNumber(kLocalThird));
-}
-#endif
-
-// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
-#if 0
-TEST_F(GateG2Test, disturbed_give_item_action_reports_added_to_the_receiver) {
-    auto giver = addCreature("giver");
-    auto receiver = addCreature("receiver");
-    auto item = addItemTo(*giver, "thing");
-    receiver->setOnDisturbed("g2_disturbed");
-    giver->setOnDisturbed("g2_giver_disturbed");
-    probe("g2_disturbed", {{"GetLastDisturbed", giver->id(), kLocalFirst},
-                           {"GetInventoryDisturbItem", item->id(), kLocalSecond},
-                           {"GetInventoryDisturbType", std::nullopt, kLocalThird}});
-    countRequests("g2_giver_disturbed");
-
-    auto action = _game->newAction<GiveItemAction>(item, receiver, 1, true);
-    action->execute(action, *giver, 0.0f);
-    EXPECT_EQ(receiver->id(), item->owner());
-
-    receiver->update(0.0f);
-    giver->update(0.0f);
-    EXPECT_EQ(1, requests("g2_disturbed"));
-    EXPECT_EQ(1, receiver->getLocalNumber(kLocalFirst));
-    EXPECT_EQ(1, receiver->getLocalNumber(kLocalSecond));
-    EXPECT_EQ(static_cast<int>(InventoryDisturbType::Added), receiver->getLocalNumber(kLocalThird));
-    // The giver moved its own item: nothing disturbed it.
-    EXPECT_EQ(0, requests("g2_giver_disturbed"));
-}
-#endif
+// T4: retired GateG2Test.disturbed_take_item_action_reports_removed_to_the_owner and
+// GateG2Test.disturbed_give_item_action_reports_added_to_the_receiver: upstream's TakeItemAction and
+// GiveItemAction raise no creature OnDisturbed (upstream runs none; GiveItemAction disturbs only a
+// placeable receiver). Our remaining raisers (GiveItem routine, container screen, co-op flows) go
+// through transferItemAndSignalDisturbed / signalInventoryDisturbed, covered by
+// disturbed_runs_in_the_next_update_with_its_event_values and disturbed_is_not_raised_by_the_owner_moving_its_own_item.
 
 TEST_F(GateG2Test, container_give_moves_one_of_a_stack_and_disturbs_the_container) {
     auto leader = addCreature("leader");
@@ -368,8 +326,8 @@ TEST_F(GateG2Test, disturbed_is_not_raised_by_the_owner_moving_its_own_item) {
 
 // --- utc:ScriptEndDialogu, dlg:EndConversation / EndConverAbort -----------
 
-// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
-#if 0
+// Upstream's rule: the end of a conversation runs every area creature's
+// end-dialogue script at once, after the dialogue's end script.
 TEST_F(GateG2Test, end_dialogue_normal_end_runs_end_script_then_every_creature_hears_it) {
     auto owner = addCreature("owner");
     auto bystander = addCreature("bystander");
@@ -389,39 +347,31 @@ TEST_F(GateG2Test, end_dialogue_normal_end_runs_end_script_then_every_creature_h
     EXPECT_FALSE(conversation.isRunning());
     EXPECT_EQ(1, requests("g2_end"));
     EXPECT_EQ(0, requests("g2_abort"));
-    // Queued on every creature in the area, run in their next update.
-    EXPECT_EQ(0, requests("g2_enddlg"));
-    EXPECT_EQ(1u, owner->pendingScriptEventCount());
-    EXPECT_EQ(1u, bystander->pendingScriptEventCount());
-
-    owner->update(0.0f);
-    bystander->update(0.0f);
     EXPECT_EQ(2, requests("g2_enddlg"));
+    EXPECT_EQ(0u, owner->pendingScriptEventCount());
+    EXPECT_EQ(0u, bystander->pendingScriptEventCount());
 }
-#endif
 
-// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
-#if 0
 TEST_F(GateG2Test, end_dialogue_script_runs_as_the_creature) {
     auto owner = addCreature("owner");
     auto bystander = addCreature("bystander");
     bystander->setOnEndDialogue("g2_enddlg");
     probe("g2_enddlg", {{"GetInventoryDisturbType", std::nullopt, kLocalFirst}});
     countRequests("g2_end");
+    owner->setOnEndDialogue("g2_owner_enddlg"); // upstream asks for every area creature's script
+    countRequests("g2_owner_enddlg");
+    bystander->setLocalNumber(kLocalFirst, 7);
 
     G2Conversation conversation(*_game, _engine.services());
     conversation.start(makeEndDialog(), owner);
     conversation.updateSimulation(2.0f);
     ASSERT_TRUE(conversation.pickReplyAtRow(0));
     conversation.updateSimulation(2.0f);
-    bystander->setLocalNumber(kLocalFirst, 7);
-    bystander->update(0.0f);
 
     // The probe wrote to OBJECT_SELF: the bystander ran its own script.
     EXPECT_EQ(1, requests("g2_enddlg"));
     EXPECT_NE(7, bystander->getLocalNumber(kLocalFirst));
 }
-#endif
 
 TEST_F(GateG2Test, abort_runs_the_abort_script_and_nobody_hears_an_end) {
     auto owner = addCreature("owner");
@@ -445,9 +395,9 @@ TEST_F(GateG2Test, abort_runs_the_abort_script_and_nobody_hears_an_end) {
     EXPECT_EQ(1, requests("g2_abort"));
 }
 
-// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
-#if 0
-TEST_F(GateG2Test, abort_when_a_new_conversation_replaces_a_running_one) {
+// Upstream's rule: a conversation replaced by a new one ends without either
+// of its end scripts (ours ran the abort script).
+TEST_F(GateG2Test, a_new_conversation_replacing_a_running_one_runs_neither_end_script) {
     auto owner = addCreature("owner");
     countRequests("g2_end");
     countRequests("g2_abort");
@@ -456,19 +406,19 @@ TEST_F(GateG2Test, abort_when_a_new_conversation_replaces_a_running_one) {
     conversation.start(makeEndDialog(), owner);
     conversation.start(makeEndDialog(), owner);
 
-    EXPECT_EQ(1, requests("g2_abort"));
+    EXPECT_EQ(0, requests("g2_abort"));
     EXPECT_EQ(0, requests("g2_end"));
     EXPECT_TRUE(conversation.isRunning());
 }
-#endif
 
-// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
-#if 0
-TEST_F(GateG2Test, abort_when_the_conversation_never_shows_an_entry) {
+// Upstream's rule (MERGE-NOTE in Conversation::loadStartEntry): a
+// conversation with no active start entry ends normally (ours aborted it).
+TEST_F(GateG2Test, a_conversation_that_never_shows_an_entry_ends_normally) {
     auto owner = addCreature("owner");
     owner->setOnEndDialogue("g2_enddlg");
     countRequests("g2_end");
     countRequests("g2_abort");
+    countRequests("g2_enddlg");
     auto dialog = makeEndDialog();
     dialog->startEntries.clear(); // no start entry can become active
 
@@ -476,33 +426,38 @@ TEST_F(GateG2Test, abort_when_the_conversation_never_shows_an_entry) {
     conversation.start(dialog, owner);
 
     EXPECT_FALSE(conversation.isRunning());
-    EXPECT_EQ(1, requests("g2_abort"));
-    EXPECT_EQ(0, requests("g2_end"));
-    EXPECT_EQ(0u, owner->pendingScriptEventCount());
+    EXPECT_EQ(0, requests("g2_abort"));
+    EXPECT_EQ(1, requests("g2_end"));
+    EXPECT_EQ(1, requests("g2_enddlg"));
 }
-#endif
 
-// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
-#if 0
+// Upstream's rule: only a cinematic (or, in K1, computer) conversation is a
+// one-liner; its bark runs the end script and the owner's own end-dialogue
+// script, but no other's.
 TEST_F(GateG2Test, end_dialogue_one_liner_reaches_only_the_owner) {
     auto owner = addCreature("owner");
     auto bystander = addCreature("bystander");
+    owner->setOnEndDialogue("g2_owner_enddlg");
+    bystander->setOnEndDialogue("g2_enddlg");
     countRequests("g2_end");
+    countRequests("g2_owner_enddlg");
+    countRequests("g2_enddlg");
+    auto dialog = makeOneLiner();
+    dialog->conversationType = ConversationType::Cinematic;
 
     G2Conversation conversation(*_game, _engine.services());
-    conversation.start(makeOneLiner(), owner);
+    conversation.start(dialog, owner);
 
     EXPECT_FALSE(conversation.isRunning());
     EXPECT_EQ(1, requests("g2_end"));
-    EXPECT_EQ(1u, owner->pendingScriptEventCount());
-    EXPECT_EQ(0u, bystander->pendingScriptEventCount());
+    EXPECT_EQ(1, requests("g2_owner_enddlg"));
+    EXPECT_EQ(0, requests("g2_enddlg"));
 }
-#endif
 
 // --- ifo:Mod_OnActvtItem ----------------------------------------------------
 
-// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
-#if 0
+// Upstream's path: EventActivateItem signalled to the module records the
+// activation in Module::itemEvents and runs Mod_OnActvtItem at delivery.
 TEST_F(GateG2Test, activate_item_records_the_activation_and_runs_the_module_script) {
     loadModuleInfo({Gff::Field::newResRef("Mod_OnActvtItem", "g2_activate")});
     auto module = _game->module();
@@ -515,7 +470,17 @@ TEST_F(GateG2Test, activate_item_records_the_activation_and_runs_the_module_scri
                           {"GetItemActivator", user->id(), kLocalSecond},
                           {"GetItemActivatedTarget", target->id(), kLocalThird}});
 
-    module->runOnActivateItem(*medpac, *user, *target);
+    script::ExecutionContext ctx;
+    ctx.args.push_back(script::Argument(script::ArgKind::Caller, script::Variable::ofObject(user->id())));
+    auto routine = [&](const char *name, const std::vector<script::Variable> &args) {
+        return _routines->get(_routines->getIndexByName(name)).invoke(args, ctx);
+    };
+    auto event = routine("EventActivateItem",
+                         {script::Variable::ofObject(medpac->id()),
+                          script::Variable::ofLocation(std::make_shared<Location>(target->position(), 0.0f)),
+                          script::Variable::ofObject(target->id())});
+    routine("SignalEvent", {script::Variable::ofObject(module->id()), event});
+    module->dispatchDueSavedEvents();
 
     EXPECT_EQ(1, requests("g2_activate"));
     // The module script runs as the module.
@@ -523,15 +488,12 @@ TEST_F(GateG2Test, activate_item_records_the_activation_and_runs_the_module_scri
     EXPECT_EQ(1, module->getLocalNumber(kLocalSecond));
     EXPECT_EQ(1, module->getLocalNumber(kLocalThird));
 
-    // The target location is the target's position, facing away from the user.
-    script::ExecutionContext ctx;
-    auto location = _routines->get(_routines->getIndexByName("GetItemActivatedTargetLocation")).invoke({}, ctx);
+    // The target location is the point the item was used at.
+    auto location = routine("GetItemActivatedTargetLocation", {});
     ASSERT_TRUE(location.engineType);
     auto loc = std::static_pointer_cast<Location>(location.engineType);
     EXPECT_FLOAT_EQ(2.0f, loc->position().y);
-    EXPECT_NEAR(0.0f, loc->facing(), 1e-5f);
 }
-#endif
 
 TEST_F(GateG2Test, activate_item_routines_report_invalid_before_any_activation) {
     script::ExecutionContext ctx;
@@ -591,8 +553,6 @@ TEST_F(GateG2Test, unescapable_is_loaded_from_the_are_and_read_by_the_routine) {
 }
 
 // The game keeps the area flags in the GIT's AreaProperties.
-// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
-#if 0
 TEST_F(GateG2Test, area_flags_are_read_from_the_git_area_properties) {
     auto properties = Gff::Builder()
                           .type(100)
@@ -613,7 +573,6 @@ TEST_F(GateG2Test, area_flags_are_read_from_the_git_area_properties) {
     TestGameModule::loadAreaFlagsFromGit(*_area, *git);
     EXPECT_TRUE(_area->isUnescapable());
 }
-#endif
 
 // A save of an older build kept Unescapable in the ARE and none in the GIT.
 TEST_F(GateG2Test, area_flags_of_an_older_save_still_come_from_the_are) {
