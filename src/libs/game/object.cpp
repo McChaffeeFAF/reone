@@ -1390,8 +1390,12 @@ void Object::executeActions(float dt) {
     }
     // An action that cannot be cleared is refused only to a party member at
     // zero vitality.
+    // A held (paralysed, sleeping, stunned) conversation participant's wait,
+    // pause or resume keeps the conversation's time and is not refused
+    // (co-op fork; see currentActionKeepsConversationTime).
     const bool refused = creature && (action->isClearable() || creature->isTemporarilyDead()) &&
-                         !creature->permitsAction(*action);
+                         !creature->permitsAction(*action) &&
+                         (creature->isTemporarilyDead() || !currentActionKeepsConversationTime());
     // A physical attack its creature is no longer able to make fails, and
     // ends the creature's combat modes.
     Action &command = action->combatAction();
