@@ -102,7 +102,7 @@ bool hasStateSpecificImmunity(const Creature &target, CreatureState state, std::
                target.hasEffectiveFeat(FeatType::ForceImmunityParalysis);
     case CreatureState::Fear:
         return target.hasEffectImmunity(ImmunityType::Fear, creator) ||
-               (target.game().isTSL() && target.hasEffectiveFeat(FeatType::MandalorianCourage));
+               (target.game().k2Rules() && target.hasEffectiveFeat(FeatType::MandalorianCourage));
     case CreatureState::Confusion:
         return target.hasEffectImmunity(ImmunityType::Confused, creator);
     case CreatureState::Knockdown:
@@ -115,7 +115,7 @@ bool hasStateSpecificImmunity(const Creature &target, CreatureState state, std::
         return false;
     case CreatureState::Horrified:
         return target.hasEffectiveFeat(FeatType::ForceImmunityFear) ||
-               (target.game().isTSL() && target.hasEffectiveFeat(FeatType::MandalorianCourage));
+               (target.game().k2Rules() && target.hasEffectiveFeat(FeatType::MandalorianCourage));
     case CreatureState::DroidStun:
     case CreatureState::Choke:
     case CreatureState::Whirlwind:
@@ -227,7 +227,9 @@ EffectApplicationResult CreatureStateEffect::onApply(Object &object, EffectInsta
         return EffectApplicationResult::Retained;
     }
     const auto state = static_cast<CreatureState>(instance.integerParameter(0));
-    if ((state == CreatureState::MindTrick || state == CreatureState::DroidScramble) && !object.game().isTSL()) {
+    // Mind Trick and Droid Scramble are K2 states: K2 scripts may apply them in
+    // K1 wherever K2's rules govern K2 content (k2_content_in_k1).
+    if ((state == CreatureState::MindTrick || state == CreatureState::DroidScramble) && !object.game().k2Rules()) {
         return EffectApplicationResult::Rejected;
     }
     if (!stateHasConsumer(state)) {
@@ -318,7 +320,7 @@ EffectApplicationResult CreatureStateInternalEffect::onApply(Object &object, Eff
         members.push_back(instance.linkedChild(std::make_shared<SavingThrowDecreaseEffect>(kAllSavingThrows, kStateSavingThrowPenalty, SavingThrowType::All)));
     }
     const bool stunnedVisual = is(CreatureState::Stun) ||
-                               (tsl && (is(CreatureState::MindTrick) || is(CreatureState::DroidScramble)));
+                               (object.game().k2Rules() && (is(CreatureState::MindTrick) || is(CreatureState::DroidScramble)));
     // TSL also holds the AI of a creature knocked down, crushed or in its
     // otherwise unused state 17.
     const bool auxiliaryAI = tsl && (is(CreatureState::Knockdown) || is(CreatureState::Crush) || state == 17);
