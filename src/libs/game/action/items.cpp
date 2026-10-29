@@ -26,6 +26,7 @@
 #include "reone/game/action/unequipitem.h"
 #include "reone/game/combat.h"
 #include "reone/game/coopsession.h"
+#include "reone/game/displayname.h"
 #include "reone/game/equipmentoperation.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
@@ -120,7 +121,7 @@ void GiveItemAction::execute(std::shared_ptr<Action> self, Object &actor, float 
         break;
     }
     case ObjectType::Creature: {
-        const std::string name = _item->localizedName();
+        const std::string name = displayName(_item->localizedName());
         deliver(*party.sharedInventoryReceiver(_giveTo));
         if (_givenByScript && party.isMember(*_giveTo)) {
             _game.submitStatusSummary(StatusSummaryCategory::ItemsReceived, 0, {name});

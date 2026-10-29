@@ -29,6 +29,7 @@
 #include "reone/game/d20/feats.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/difficultyoptions.h"
+#include "reone/game/displayname.h"
 #include "reone/game/effect/creaturestate.h"
 #include "reone/game/effect/linkeffects.h"
 #include "reone/game/effect/visual.h"
@@ -173,16 +174,6 @@ static std::shared_ptr<Talent> getTalentOrNull(const std::vector<Variable> &args
     }
     auto talent = std::static_pointer_cast<Talent>(args[index].engineType);
     return talent && talent->type() != TalentType::Invalid ? talent : nullptr;
-}
-
-// An object the module stored when it last handled an event of some kind;
-// OBJECT_INVALID with no module or before any such event.
-static Variable moduleEventObject(const RoutineContext &ctx, uint32_t ModuleEventRecord::*field) {
-    auto module = ctx.game.module();
-    if (!module) {
-        return Variable::ofObject(kObjectInvalid);
-    }
-    return Variable::ofObject(module->eventRecord().*field);
 }
 
 // AddToParty/RemoveFromParty act on the party of networked players, not on
@@ -744,7 +735,7 @@ static Variable CreateItemOnObject(const std::vector<Variable> &args, const Rout
     }
     item->setStackSize(stackSize);
     item->setDropable(true);
-    const std::string name = item->localizedName();
+    const std::string name = displayName(item->localizedName());
     // The object answered is the stack now holding the item, or none when the
     // item was counted instead of kept.
     auto held = ctx.game.party().sharedInventoryReceiver(oTarget)->addItem(item);
@@ -2136,10 +2127,10 @@ static Variable SetItemStackSize(const std::vector<Variable> &args, const Routin
     auto possessor = ctx.game.getObjectById(item->owner());
     if (!ctx.game.isTSL() || (possessor && ctx.game.party().isMember(*possessor))) {
         if (possessor && possessor == ctx.game.party().getLeader()) {
-            ctx.game.addFeedbackMessage(size > previous ? kStackGrewStrRef : kStackShrankStrRef, {{0, item->localizedName()}});
+            ctx.game.addFeedbackMessage(size > previous ? kStackGrewStrRef : kStackShrankStrRef, {{0, displayName(item->localizedName())}});
         }
         if (size > previous) {
-            ctx.game.submitStatusSummary(StatusSummaryCategory::ItemsReceived, 0, {item->localizedName()});
+            ctx.game.submitStatusSummary(StatusSummaryCategory::ItemsReceived, 0, {displayName(item->localizedName())});
         } else {
             ctx.game.submitStatusSummary(StatusSummaryCategory::ItemsLost);
         }
@@ -4963,8 +4954,9 @@ static Variable GetGold(const std::vector<Variable> &args, const RoutineContext 
 
 static Variable GetLastRespawnButtonPresser(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    // The player of the module's last respawn-button event.
-    return moduleEventObject(ctx, &ModuleEventRecord::lastRespawnButtonPresser);
+    // Nothing raises a respawn-button event (no death screen offers a
+    // respawn), so there is never a presser to report.
+    return Variable::ofObject(kObjectInvalid);
 }
 
 static Variable SetLightsaberPowered(const std::vector<Variable> &args, const RoutineContext &ctx) {

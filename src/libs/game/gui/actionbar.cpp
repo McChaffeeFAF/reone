@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/displayname.h"
 #include "reone/game/gui/actionbar.h"
 
 #include <algorithm>
@@ -474,7 +475,7 @@ std::string ActionBar::partyItemTargetPrompt() const {
     const Item &item = *_partyItemTarget->item;
     const bool usable = item.isRuntimeLive() && canUseItem(*member, item, true);
     return _game.getInterfaceText(usable ? kPartyItemTargetCanUse : kPartyItemTargetCannotUse) + " " +
-           member->name() + "\n" + _game.getInterfaceText(kPartyItemTargetHint);
+           displayName(member->name()) + "\n" + _game.getInterfaceText(kPartyItemTargetHint);
 }
 
 void ActionBar::updateNotice() {
@@ -507,7 +508,7 @@ static std::string getDescription(const ContextAction &action, const Creature &c
     }
 
     if (action.item) {
-        const std::string &name = action.item->localizedName();
+        const std::string &name = displayName(action.item->localizedName());
         const int stackSize = action.item->stackSize();
         if (!game.isTSL()) {
             // KotOR labels every item, then counts a stack.

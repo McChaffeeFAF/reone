@@ -1545,13 +1545,6 @@ void Game::tick(float dt) {
     }
     processPendingScreens();
 
-    if (_endGameRequested) {
-        _endGameRequested = false;
-        info("Game: the game has ended; returning to the main menu");
-        openMainMenu();
-        return;
-    }
-
     if (_partyDefeatPending) {
         _partyDefeatPending = false;
         info("Game: the party is defeated");
@@ -2737,7 +2730,6 @@ void Game::resetGame() {
     retireRuntimeSession();
 
     _quitRequested = false;
-    _endGameRequested = false;
     _globalStrings.clear();
     _globalBooleans.clear();
     _globalNumbers.clear();

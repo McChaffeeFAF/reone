@@ -702,9 +702,6 @@ public:
     MenuThemeMode menuThemeMode() const;
     void openInGame();
 
-    // MERGE-NOTE: requestEndGame is upstream's (end-game pending with the
-    // death GUI delay); our tick still honours _endGameRequested.
-
     /**
      * The whole party is down and no script raised anyone. The host decides
      * what follows: by default the death screen (Load Last Saved Game, Load
@@ -732,7 +729,6 @@ public:
     /** Write the area checkpoint at the next stable point (area entry does this; harness too). */
     void requestAreaCheckpoint() { _checkpointOnEnterPending = true; }
     bool partyDefeatPending() const { return _partyDefeatPending; }
-    bool endGameRequested() const { return _endGameRequested; }
 
     bool hasPlayableRuntimeSession() const { return _runtimeSessionPlayable; }
 
@@ -2566,7 +2562,6 @@ private:
     // Modules
 
     std::string _nextModule;
-    bool _endGameRequested {false};
     std::string _nextEntry;
     std::shared_ptr<Module> _module;
     std::map<std::string, std::shared_ptr<Module>> _loadedModules;

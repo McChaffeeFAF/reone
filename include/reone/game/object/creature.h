@@ -2094,7 +2094,10 @@ public:
      * leader learns who comes for it, and combat spreads.
      */
     void recordQueuedAttack(Object &target);
-    uint32_t getGoingToBeAttackedBy() const { return _incomingAttacker.id; }
+    /** OBJECT_INVALID when nobody is coming (the empty reference holds the saved invalid id). */
+    uint32_t getGoingToBeAttackedBy() const {
+        return _incomingAttacker.isInvalid() ? script::kObjectInvalid : _incomingAttacker.id;
+    }
     /** The first creature of the area attacking this one, starting the attacker walk. */
     uint32_t getFirstAttacker();
     uint32_t getNextAttacker() { return _attackerList.next(); }

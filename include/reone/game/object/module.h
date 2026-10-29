@@ -75,21 +75,6 @@ struct ModuleInfo {
 };
 
 /**
- * The values the module stored when it last handled each kind of event, as
- * the GetLastPlayerDied / GetModuleItemAcquired / ... routines read them.
- * Each stays until the next event of its kind replaces it.
- */
-struct ModuleEventRecord {
-    uint32_t lastPlayerDied {script::kObjectInvalid};
-    uint32_t lastPlayerDying {script::kObjectInvalid};
-    uint32_t lastRespawnButtonPresser {script::kObjectInvalid};
-    uint32_t itemAcquired {script::kObjectInvalid};
-    uint32_t itemAcquiredFrom {script::kObjectInvalid};
-    uint32_t itemLost {script::kObjectInvalid};
-    uint32_t itemLostBy {script::kObjectInvalid};
-};
-
-/**
  * What the last item events told the module scripts. Each event overwrites
  * its own fields; nothing here is saved.
  */
@@ -158,10 +143,6 @@ public:
     // Module events. Raising one queues it; updateEvents() (the simulation
     // tick) records its values and runs the module's script for it.
 
-    /** A party member reached 0 hit points and died: dying, then death. */
-    void raisePlayerDeath(const Creature &creature);
-    /** The player asked to respawn (the death screen's respawn button). */
-    void raiseRespawnButton(const Object &presser);
     /** item came into the party's hands; from is where it came from. */
     void raiseItemAcquired(const Object &item, uint32_t from);
     /** item left the party member lostBy. */
@@ -179,7 +160,6 @@ public:
     void updateEvents(float dt);
 
     size_t pendingModuleEventCount() const { return _moduleEvents.size(); }
-    const ModuleEventRecord &eventRecord() const { return _eventRecord; }
 
     /** Mod_XPScale in tenths (10 is 100 %). */
     int xpScale() const { return _info.xpScale; }
@@ -373,25 +353,18 @@ private:
 
     struct ModuleEvent {
         enum class Kind {
-            PlayerDying,
-            PlayerDeath,
-            RespawnButton,
             ItemAcquired,
             ItemLost,
             PlayerRest
         };
-        Kind kind {Kind::PlayerDeath};
+        Kind kind {Kind::ItemAcquired};
         uint32_t object {script::kObjectInvalid};
         uint32_t other {script::kObjectInvalid};
     };
 
     std::vector<ModuleEvent> _moduleEvents;
-    ModuleEventRecord _eventRecord;
 
     void dispatchModuleEvent(const ModuleEvent &event);
-    void runPlayerDyingScript(uint32_t creature);
-    void runPlayerDeathScript(uint32_t creature);
-    void runRespawnButtonScript(uint32_t presser);
     void runAcquireItemScript(uint32_t item, uint32_t from);
     void runUnacquireItemScript(uint32_t item, uint32_t lostBy);
     void runPlayerRestScript(uint32_t creature);

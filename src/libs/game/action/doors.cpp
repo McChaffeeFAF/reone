@@ -556,13 +556,28 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
         return;
     }
     auto *placeable = dyn_cast<Placeable>(_object.get());
-    if (placeable && placeable->hasInventory() && placeable->isLocked()) {
+    // Co-op fork: a locked container with OnUsed is still used, its script
+    // answering the use (Placeable::clickAction; K1's tar03_box and StrongBox
+    // carry a "box used" OnUsed on a locked container). Any other locked
+    // container refuses the use.
+    const bool usedWhileLocked = placeable && placeable->hasInventory() && placeable->isLocked() &&
+                                 placeable->clickAction() == Placeable::ClickAction::Use;
+    if (placeable && placeable->hasInventory() && placeable->isLocked() && !usedWhileLocked) {
         complete();
         return;
     }
 
     auto &creatureActor = cast<Creature>(actor);
     if (!creatureActor.navigateToUse(*_object, 0.0f, dt)) {
+        // Co-op fork: an object there is no way to is given up rather than
+        // walked at for good (the no-path leg of useApproachGaveOut). Its
+        // other legs are not used here: a walk held up behind a creature on
+        // the use point, as a second guest looting the same container is
+        // behind the first, waits for it to step away instead.
+        if (creatureActor.navigationFailed()) {
+            complete();
+            return;
+        }
         _approached = true;
         return;
     }
@@ -593,7 +608,7 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
         complete();
         return;
     }
-    if (!placeable->hasInventory()) {
+    if (!placeable->hasInventory() || usedWhileLocked) {
         _game.queueScriptEvent(*placeable, actor, Event(kUsedEvent));
         complete();
         return;

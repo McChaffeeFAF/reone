@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/displayname.h"
 #include "reone/game/gui/upgrade.h"
 
 #include <boost/algorithm/string.hpp>
@@ -146,7 +147,7 @@ void UpgradeItemsPanel::refresh() {
     for (const auto &item : _items) {
         ListBox::Item row;
         row.tag = std::to_string(item->id());
-        row.text = item->localizedName();
+        row.text = displayName(item->localizedName());
         if (guest) {
             // A guest's stand-ins all sit in one bag: say which the character wears.
             const auto *entry = guest->item(guest->hostId(item->id()));
@@ -418,7 +419,7 @@ void CraftingPanel::refresh() {
             const auto &item = _breakable[i];
             ListBox::Item row;
             row.tag = std::to_string(item->id());
-            row.text = str(boost::format("%s (+%d %s)") % item->localizedName() %
+            row.text = str(boost::format("%s (+%d %s)") % displayName(item->localizedName()) %
                            yieldOf(i, *item, leader.get()) %
                            materialName(crafting::materialOfBaseItem(item->baseItemType())));
             row.iconTexture = item->icon();
@@ -527,7 +528,7 @@ void CraftingPanel::describeSelection() {
                        (entry.skilled ? "" : "\nYour skill is too low.") % (entry.affordable ? "" : "\nNot enough material."));
         } else if (_mode == Mode::BreakDown && index < _breakable.size()) {
             const auto &item = *_breakable[index];
-            text = str(boost::format("%s\n\nBreaks down into %d %s") % item.localizedName() % yieldOf(index, item, leader.get()) %
+            text = str(boost::format("%s\n\nBreaks down into %d %s") % displayName(item.localizedName()) % yieldOf(index, item, leader.get()) %
                        materialName(crafting::materialOfBaseItem(item.baseItemType())));
         }
         _description->addTextLinesAsItems(text + "\n\n" + totals);
@@ -545,7 +546,7 @@ void CraftingPanel::describeSelection() {
     } else if (_mode == Mode::BreakDown && index < _breakable.size()) {
         const auto &item = *_breakable[index];
         auto material = crafting::materialOfBaseItem(item.baseItemType());
-        text = str(boost::format("%s\n\n%sBreaks down into %d %s (%s %d)") % item.localizedName() %
+        text = str(boost::format("%s\n\n%sBreaks down into %d %s (%s %d)") % displayName(item.localizedName()) %
                    (item.description().empty() ? "" : item.description() + "\n\n") %
                    _crafting.breakdownYieldFor(item, *leader) % materialName(material) %
                    skillName(_services, crafting::breakdownSkill(material)) %
@@ -753,7 +754,7 @@ void UpgradeSlotsPanel::refresh() {
     }
     if (_slotName) {
         _slotName->setVisible(!saber);
-        _slotName->setTextMessage(item ? item->localizedName() : "");
+        _slotName->setTextMessage(item ? displayName(item->localizedName()) : "");
     }
     if (_property) {
         _property->setVisible(!saber);
@@ -761,7 +762,7 @@ void UpgradeSlotsPanel::refresh() {
     }
     if (_title && isTSL()) {
         // K2's title line is the item name (its bench title is LBL_TITLE2).
-        _title->setTextMessage(item ? item->localizedName() : "");
+        _title->setTextMessage(item ? displayName(item->localizedName()) : "");
     }
     for (auto &control : {std::static_pointer_cast<Control>(_descriptionSaber),
                           std::static_pointer_cast<Control>(_descBackgroundSaber)}) {
@@ -803,7 +804,7 @@ void UpgradeSlotsPanel::refresh() {
             for (const auto &candidate : bench.candidates(_selectedSlot)) {
                 ListBox::Item row;
                 row.tag = std::to_string(candidate->id());
-                row.text = candidate->localizedName();
+                row.text = displayName(candidate->localizedName());
                 row.iconTexture = candidate->icon();
                 row.iconFrame = itemFrameTexture(candidate->stackSize());
                 if (candidate->stackSize() > 1) {
@@ -985,7 +986,7 @@ void UpgradeGUI::refreshSelectList() {
     for (const auto &item : _selectItems) {
         ListBox::Item row;
         row.tag = std::to_string(item->id());
-        row.text = item->localizedName();
+        row.text = displayName(item->localizedName());
         row.iconTexture = item->icon();
         row.iconFrame = itemFrameTexture(item->stackSize());
         _selectList->addItem(std::move(row));

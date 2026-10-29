@@ -647,11 +647,8 @@ TEST_F(C08Test, a_held_conversation_participant_keeps_the_conversation_s_time) {
     EXPECT_TRUE(ran);
 }
 
-// MERGE-NOTE(t4): kept off, BUG-c08effects-1: a paralysed conversation participant's wait does not keep
-// the conversation's time: our Object::currentActionKeepsConversationTime lets the queue run, but
-// upstream's Creature::permitsAction then refuses the Wait (canExecuteActions is false) and
-// Object::executeActions cancels it on the first tick (isCancelled() true at 0.1 s of 0.3 s).
-#if 0
+// A paralysed participant's wait keeps the conversation's time too (upstream's permitsAction would
+// refuse it: Object::executeActions lets it through).
 TEST_F(C08Test, a_paralysed_conversation_participant_keeps_the_conversation_s_time) {
     bool ran = false;
     auto calo = creature();
@@ -668,7 +665,6 @@ TEST_F(C08Test, a_paralysed_conversation_participant_keeps_the_conversation_s_ti
     // The bodily command after it stays suspended while the paralysis holds.
     EXPECT_FALSE(ran);
 }
-#endif
 
 TEST_F(C08Test, a_delayed_command_fires_on_time_while_its_owner_is_held) {
     // k_ptar_calocut: DelayCommand(0.5, death) on a horrified Calo.

@@ -325,6 +325,18 @@ void StartConversationAction::execute(std::shared_ptr<Action> self, Object &acto
     }
 
     const auto listener = dialogOwner == actorPtr ? _objectToConverse : actorPtr;
+    // Co-op fork: unless told not to (K2's bDontClearAllActions; K1 always
+    // clears), the listener of a conversation its caller owns (an NPC talking
+    // to the PC) stops what it was doing, before the start so that actions
+    // the first entry's script gives it survive. Without it a walk the PC had
+    // queued carried it on through the conversation: tar_m04aa, into
+    // tar04_killsith, which destroyed the paused tar04_sithpatrol speaker.
+    // When the target owns the dialog (the PC clicked it) its queue is left
+    // alone. (upstream may land its own fix; compare then)
+    if (!_dontClearAllActions && _objectToConverse && _objectToConverse.get() != &actor &&
+        dialogOwner != _objectToConverse) {
+        _objectToConverse->clearAllActions();
+    }
     // The conversation owns the admission from here on, while its first
     // entry's scripts run too (see cancel).
     auto admission = std::move(_fadeDialog);

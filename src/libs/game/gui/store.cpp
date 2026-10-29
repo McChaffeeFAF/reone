@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/displayname.h"
 #include "reone/game/gui/store.h"
 
 #include "reone/gui/control/imagebutton.h"
@@ -211,7 +212,7 @@ void StoreGUI::refresh() {
         for (const auto &item : _shownItems) {
             ListBox::Item row;
             row.tag = std::to_string(item->id());
-            row.text = item->localizedName();
+            row.text = displayName(item->localizedName());
             row.iconTexture = item->icon();
             row.iconFrame = itemFrameTexture(item->stackSize());
             if (item->stackSize() > 1 && !(buy && item->isInfinite())) {

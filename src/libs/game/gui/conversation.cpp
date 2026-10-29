@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/displayname.h"
 #include "reone/game/gui/conversation.h"
 
 #include <array>
@@ -549,10 +550,11 @@ void Conversation::loadEntry(int index, bool start) {
     // queued a pause: then it is held like any entry (and ends at once on
     // the resume). tar08_davik081 E14 pauses, fades out and moves the party
     // behind the black before Davik resumes; passing it on let E15's fade-in
-    // and the jumps play in view.
+    // and the jumps play in view. Upstream's ActionPauseConversation pauses
+    // at once rather than queueing, so a pause already taken holds it too.
     _heldEmptyEntry = false;
     if (!oneLiner && isNonPresentationalEntry()) {
-        if (!_game.conversationPauseQueued()) {
+        if (!_paused && !_game.conversationPauseQueued()) {
             pickReply(0);
             return;
         }
@@ -915,7 +917,7 @@ void Conversation::pickReply(int index) {
     const Dialog::EntryReply &reply = *_replies[index];
     // The chosen reply goes to the dialog list under the party leader's name.
     if (auto leader = _game.party().getLeader()) {
-        _game.messageLog().addDialog(leader->name(), getParsedReplyText(reply, _game));
+        _game.messageLog().addDialog(displayName(leader->name()), getParsedReplyText(reply, _game));
     }
     // A sole reply taken when the entry ends is not chosen by the player.
     if (!_autoPickFirstReply) {
@@ -995,7 +997,7 @@ void Conversation::logEntryLine(const std::string &text) {
         speaker = owner;
     }
     if (speaker) {
-        _game.messageLog().addDialog(speaker->name(), text);
+        _game.messageLog().addDialog(displayName(speaker->name()), text);
     }
 }
 

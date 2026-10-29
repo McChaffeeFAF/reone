@@ -305,8 +305,6 @@ TEST(C10GiveUp, a_walk_to_an_object_records_its_attempted_movement_target) {
 
 // T4: retired C10GiveUp.a_blockage_that_clears_in_time_does_not_fail_the_move: our time-based give-up is gone on purpose: upstream ends a walk at its second bump into a creature still where it stood (Creature::bumpIntoCreature, K2's rule), covered by C10GiveUp.a_move_blocked_by_creatures_gives_up_after_repeated_bumps
 
-// MERGE-NOTE(t4): kept off, BUG-c10movement-2: upstream's forced MoveToLocationAction completes when navigateTo reports a bumped walk as ended (Creature::bumpIntoCreature WalkEnded returns true, movement.cpp 338), so a forced move blocked by creatures ends at the wall instead of trying until its timeout and jumping (the expiry jump at movement.cpp 323 is never reached)
-#if 0
 TEST(C10GiveUp, a_forced_move_keeps_trying_until_its_timeout) {
     MovementHarness harness;
     wallOfCreatures(harness);
@@ -320,10 +318,7 @@ TEST(C10GiveUp, a_forced_move_keeps_trying_until_its_timeout) {
     // Past two give-up windows, still walking at the wall.
     EXPECT_FALSE(action->isCompleted());
 }
-#endif
 
-// MERGE-NOTE(t4): kept off, BUG-c10movement-1: a failed path plan no longer ends the action (OLD ended MoveToPoint/MoveToLocation/MoveToObject/AttackObject/OpenContainer/InteractObject/UseFeat/FollowLeader on Creature::navigationFailed; after the merge only CastSpell and the useApproachGaveOut users do, and OpenContainerAction::execute (action/doors.cpp 565) has no give-up at all). This test passed after the merge only because the harness PC was a party member at 0 HP (upstream: down, refused every order); with the PC standing it never gives up.
-#if 0
 TEST(C10GiveUp, an_ordinary_move_to_an_unreachable_point_finishes) {
     MovementHarness harness;
     harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
@@ -335,7 +330,6 @@ TEST(C10GiveUp, an_ordinary_move_to_an_unreachable_point_finishes) {
     }
     EXPECT_TRUE(action->isCompleted());
 }
-#endif
 
 // --- 4. Doors: barriers in path planning -------------------------------------
 
@@ -378,7 +372,7 @@ TEST(C10DoorBarriers, the_revision_changes_only_when_the_barrier_set_does) {
     EXPECT_EQ(start + 2, pf.barrierRevision);
 }
 
-// MERGE-NOTE(t4): kept off, BUG-c10movement-1: a failed path plan no longer ends the action (OLD ended MoveToPoint/MoveToLocation/MoveToObject/AttackObject/OpenContainer/InteractObject/UseFeat/FollowLeader on Creature::navigationFailed; after the merge only CastSpell and the useApproachGaveOut users do, and OpenContainerAction::execute (action/doors.cpp 565) has no give-up at all): after the doorway shuts the replan fails and the walk stands at the door for good
+// MERGE-NOTE(t5): kept off, not BUG-c10movement-1 after all (that give-up is restored): a walk under way does not replan when the barrier set changes (pf.barrierRevision has no reader since the merge; updatePath replans only off its path), so it carries on along the old path to the shut doorway; in play the door's own walkmesh stops the step there (Area::testDirectLine Blocked ends the walk). Replanning on a barrier change is a separate feature to decide on
 #if 0
 TEST(C10DoorBarriers, a_mover_replans_when_a_doorway_shuts_and_then_gives_up) {
     MovementHarness harness;
@@ -470,8 +464,6 @@ TEST(C10Follow, an_unreachable_follower_out_of_sight_regroups_behind_the_leader)
 
 // T4: retired C10Follow.a_visible_or_nearby_unreachable_follower_is_not_moved: upstream returns any follower off the rooms to its follow point, seen or not (Area::groundCreature), covered by C10Follow.an_unreachable_follower_out_of_sight_regroups_behind_the_leader
 
-// MERGE-NOTE(t4): kept off, BUG-c10movement-3: upstream's FollowAction completes on reaching the followee (movement.cpp 535); nwscript.nss has ActionForceFollowObject follow until ClearAllActions, which ours did; owner to decide whether the nss rule stands
-#if 0
 TEST(C10Follow, force_follow_persists_at_rest_and_resumes_when_the_followee_moves) {
     MovementHarness harness;
     auto followee = harness.spawn(glm::vec3(0.0f, 0.0f, 0.0f));
@@ -488,7 +480,7 @@ TEST(C10Follow, force_follow_persists_at_rest_and_resumes_when_the_followee_move
     EXPECT_LE(gap, 3.1f);
 
     followee->setPosition(glm::vec3(12.0f, 0.0f, 0.0f));
-    for (int tick = 0; tick < 30 * 10; ++tick) {
+    for (int tick = 0; tick < 30 * 20; ++tick) {
         harness.pc->update(kTick);
     }
     EXPECT_FALSE(action->isCompleted());
@@ -498,7 +490,6 @@ TEST(C10Follow, force_follow_persists_at_rest_and_resumes_when_the_followee_move
     harness.pc->clearAllActions();
     EXPECT_TRUE(harness.pc->actions().empty() || action->isCompleted());
 }
-#endif
 
 // --- 6. Friendly collision option ---------------------------------------------
 
@@ -729,8 +720,6 @@ TEST(C10DoorBetween, a_ranged_attacker_walks_to_a_door_ahead_and_opens_it) {
 // a side room of Davik's estate (tar08_davikguest03 behind ptar_lowdoor)
 // never ended: 80 rounds, no move, no blow, and a companion's equip order
 // queued behind such an attack never ran.
-// MERGE-NOTE(t4): kept off, BUG-c10movement-1: a failed path plan no longer ends the action (OLD ended MoveToPoint/MoveToLocation/MoveToObject/AttackObject/OpenContainer/InteractObject/UseFeat/FollowLeader on Creature::navigationFailed; after the merge only CastSpell and the useApproachGaveOut users do, and OpenContainerAction::execute (action/doors.cpp 565) has no give-up at all). This test passed after the merge only because the harness PC was a party member at 0 HP (upstream: down, refused every order); with the PC standing it never gives up.
-#if 0
 TEST(C10DoorBetween, an_attack_on_an_unreachable_target_gives_up) {
     MovementHarness harness;
     auto target = harness.spawn(glm::vec3(10.0f, 8.0f, 0.0f));
@@ -748,7 +737,6 @@ TEST(C10DoorBetween, an_attack_on_an_unreachable_target_gives_up) {
     EXPECT_TRUE(harness.pc->actions().empty()) << "attack still queued after " << tick << " ticks";
     EXPECT_EQ(40, target->currentHitPoints());
 }
-#endif
 
 // A party member with a blaster that is not the player character, in range of its target but
 // without a clear line to it, closes in until it sees it. Before, it turned
@@ -825,8 +813,6 @@ int ticksUntilIdle(MovementHarness &harness) {
 
 } // namespace
 
-// MERGE-NOTE(t4): kept off, BUG-c10movement-1: a failed path plan no longer ends the action (OLD ended MoveToPoint/MoveToLocation/MoveToObject/AttackObject/OpenContainer/InteractObject/UseFeat/FollowLeader on Creature::navigationFailed; after the merge only CastSpell and the useApproachGaveOut users do, and OpenContainerAction::execute (action/doors.cpp 565) has no give-up at all). This test passed after the merge only because the harness PC was a party member at 0 HP (upstream: down, refused every order); with the PC standing it never gives up.
-#if 0
 TEST(C10DoorBetween, opening_an_unreachable_container_gives_up) {
     MovementHarness harness;
     auto box = unreachableContainer(harness, false);
@@ -835,7 +821,6 @@ TEST(C10DoorBetween, opening_an_unreachable_container_gives_up) {
     EXPECT_TRUE(harness.pc->actions().empty()) << "still queued after " << ticks << " ticks";
     EXPECT_GT(harness.pc->getDistanceTo(*box), 4.0f);
 }
-#endif
 
 // A click on a container walks the leader up to it and only then opens it.
 // A container's footprint is off the walkmesh, so the walk goes to the
@@ -859,7 +844,7 @@ TEST(C10DoorBetween, clicking_a_container_walks_to_it_before_opening) {
     EXPECT_LE(harness.pc->position().x, 10.0f);
 }
 
-// MERGE-NOTE(t4): kept off, BUG-c10movement-1: a failed path plan no longer ends the action (OLD ended MoveToPoint/MoveToLocation/MoveToObject/AttackObject/OpenContainer/InteractObject/UseFeat/FollowLeader on Creature::navigationFailed; after the merge only CastSpell and the useApproachGaveOut users do, and OpenContainerAction::execute (action/doors.cpp 565) has no give-up at all); also the placeable's use point is its own origin, off the walkmesh, without the pwk use point the fixture cannot give it (no model mocks), so the walk never sets out
+// MERGE-NOTE(t5): kept off, the give-up of BUG-c10movement-1 is restored, so the action now ends; what is left is the fixture gap: the placeable's use point is its own origin, off the walkmesh, without the pwk use point the fixture cannot give it (no model mocks), so the walk to it finds no path and gives up where it stands
 #if 0
 TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_beside_it) {
     MovementHarness harness;
@@ -880,7 +865,7 @@ TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_b
 }
 #endif
 
-// MERGE-NOTE(t4): kept off, BUG-c10movement-1, as clicking_a_container_off_the_walkmesh_walks_to_the_ground_beside_it
+// MERGE-NOTE(t5): kept off, the give-up of BUG-c10movement-1 is restored, so the action now ends; what is left is the fixture gap: the placeable's use point is its own origin, off the walkmesh, without the pwk use point the fixture cannot give it (no model mocks), so the walk to it finds no path and gives up where it stands
 #if 0
 TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_beside_it) {
     MovementHarness harness;
@@ -897,8 +882,6 @@ TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_besi
 }
 #endif
 
-// MERGE-NOTE(t4): kept off, BUG-c10movement-1: a failed path plan no longer ends the action (OLD ended MoveToPoint/MoveToLocation/MoveToObject/AttackObject/OpenContainer/InteractObject/UseFeat/FollowLeader on Creature::navigationFailed; after the merge only CastSpell and the useApproachGaveOut users do, and OpenContainerAction::execute (action/doors.cpp 565) has no give-up at all). This test passed after the merge only because the harness PC was a party member at 0 HP (upstream: down, refused every order); with the PC standing it never gives up.
-#if 0
 TEST(C10DoorBetween, using_an_unreachable_placeable_gives_up) {
     MovementHarness harness;
     auto box = unreachableContainer(harness, false);
@@ -906,7 +889,6 @@ TEST(C10DoorBetween, using_an_unreachable_placeable_gives_up) {
     int ticks = ticksUntilIdle(harness);
     EXPECT_TRUE(harness.pc->actions().empty()) << "still queued after " << ticks << " ticks";
 }
-#endif
 
 TEST(C10DoorBetween, picking_the_lock_of_an_unreachable_container_gives_up) {
     MovementHarness harness;
@@ -946,8 +928,6 @@ TEST(C10DoorBetween, picking_the_lock_of_a_door_creatures_stand_in_front_of_give
 // to close in: the close-in walk is one walk, so its failures add up. Before,
 // the walk into range ended "reached" every frame and reset them, and the PC
 // stood for good 23 m from tar08_davikguest03 (locked in a side room).
-// MERGE-NOTE(t4): kept off, BUG-c10movement-1: a failed path plan no longer ends the action (OLD ended MoveToPoint/MoveToLocation/MoveToObject/AttackObject/OpenContainer/InteractObject/UseFeat/FollowLeader on Creature::navigationFailed; after the merge only CastSpell and the useApproachGaveOut users do, and OpenContainerAction::execute (action/doors.cpp 565) has no give-up at all) (getAttackRange is upstream's maxAttackRange here)
-#if 0
 TEST(C10DoorBetween, a_ranged_attack_with_no_line_of_fire_and_no_path_gives_up) {
     MovementHarness harness;
     ON_CALL(harness.engine.resourceModule().twoDas(), get("baseitems"))
@@ -984,7 +964,6 @@ TEST(C10DoorBetween, a_ranged_attack_with_no_line_of_fire_and_no_path_gives_up) 
     EXPECT_TRUE(harness.pc->actions().empty()) << "attack still queued after " << tick << " ticks";
     EXPECT_EQ(40, target->currentHitPoints());
 }
-#endif
 
 // Friendly collision on this build (t4fix item 8): upstream's
 // findCreatureCollision blocks every live creature, a companion included, in
