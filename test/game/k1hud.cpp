@@ -429,37 +429,6 @@ std::shared_ptr<Spell> makeSpell(SpellType type, int userType, uint32_t category
 
 } // namespace
 
-TEST(K1HUDPass2, force_powers_split_between_quick_bar_and_target_menu) {
-    // spells.2da: 8 Speed Burst (personal), 28 Heal (personal), 46 Stun
-    // (hostile), 6 Affect Mind (no category: conversation only), and a K2
-    // form (usertype 6); the last two never reach the HUD's power lists.
-    NiceMock<MockSpells> spells;
-    std::map<int, std::shared_ptr<Spell>> table {
-        {8, makeSpell(static_cast<SpellType>(8), kForcePowerUserType, 0x1808, false)},
-        {28, makeSpell(static_cast<SpellType>(28), kForcePowerUserType, 0x2441, false)},
-        {46, makeSpell(static_cast<SpellType>(46), kForcePowerUserType, 0x1201, true)},
-        {6, makeSpell(static_cast<SpellType>(6), kForcePowerUserType, 0, false)},
-        {260, makeSpell(static_cast<SpellType>(260), 6, 0x1000, false)}};
-    ON_CALL(spells, get(_)).WillByDefault([&table](SpellType type) -> std::shared_ptr<Spell> {
-        auto it = table.find(static_cast<int>(type));
-        return it == table.end() ? nullptr : it->second;
-    });
-    std::set<SpellType> known;
-    for (int row : {6, 8, 28, 46, 260, 999}) {
-        known.insert(static_cast<SpellType>(row));
-    }
-
-    auto personal = hudForcePowers(known, spells, false);
-    ASSERT_EQ(2u, personal.size());
-    EXPECT_EQ(static_cast<SpellType>(8), personal[0]->type);
-    EXPECT_EQ(static_cast<SpellType>(28), personal[1]->type);
-    auto hostile = hudForcePowers(known, spells, true);
-    ASSERT_EQ(1u, hostile.size());
-    EXPECT_EQ(static_cast<SpellType>(46), hostile[0]->type);
-    EXPECT_FALSE(isHUDForcePower(*table[6]));
-    EXPECT_FALSE(isHUDForcePower(*table[260]));
-}
-
 TEST_F(K1HUD, pause_and_solo_toggles_show_and_follow_the_game_on_both_layouts) {
     for (bool k2 : {false, true}) {
         SCOPED_TRACE(k2 ? "k2" : "k1");

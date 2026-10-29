@@ -90,18 +90,6 @@ struct ModuleEventRecord {
 };
 
 /**
- * The last item activation, as the module's OnActivateItem script and the
- * GetItemActivated* routines see it. It stays until the next activation.
- */
-struct ItemActivation {
-    uint32_t item {script::kObjectInvalid};
-    uint32_t activator {script::kObjectInvalid};
-    uint32_t target {script::kObjectInvalid};
-    glm::vec3 targetPosition {0.0f};
-    float targetFacing {0.0f};
-};
-
-/**
  * What the last item events told the module scripts. Each event overwrites
  * its own fields; nothing here is saved.
  */
@@ -162,14 +150,6 @@ public:
      */
     void signalLoaded();
     void runOnStartScript();
-
-    /**
-     * An item's Activate Item property was used by activator on target.
-     * Records the activation, then runs the module's OnActivateItem script.
-     */
-    void runOnActivateItem(const Object &item, const Object &activator, const Object &target);
-
-    const ItemActivation &itemActivation() const { return _itemActivation; }
 
     /** GetLastItemEquipped: the item most recently equipped by a creature. */
     uint32_t lastItemEquipped() const { return _lastItemEquipped; }
@@ -339,7 +319,6 @@ private:
     uint32_t _lastEnteredId {script::kObjectInvalid};
     uint32_t _lastLeftId {script::kObjectInvalid};
     ReturnOption _returnOption;
-    ItemActivation _itemActivation;
     uint32_t _lastItemEquipped {script::kObjectInvalid};
     std::shared_ptr<Area> _area;
     std::unique_ptr<Player> _player;

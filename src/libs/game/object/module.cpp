@@ -18,7 +18,6 @@
 #include "reone/system/portablemath.h"
 #include "reone/game/cameo.h"
 #include "reone/game/coopsession.h"
-#include "reone/game/scripteventqueue.h"
 #include "reone/game/object/module.h"
 
 #include <algorithm>
@@ -321,29 +320,6 @@ void Module::loadInfo(const resource::generated::IFO &ifo) {
     _info.startMonth = ifo.Mod_StartMonth;
     _info.startDay = ifo.Mod_StartDay;
     _info.startHour = ifo.Mod_StartHour;
-}
-
-void Module::runOnActivateItem(const Object &item, const Object &activator, const Object &target) {
-    _itemActivation.item = item.id();
-    _itemActivation.activator = activator.id();
-    _itemActivation.target = target.id();
-    _itemActivation.targetPosition = target.position();
-    // The target location faces along the line from the activator to the
-    // target; the activator's own facing when the two coincide.
-    glm::vec2 delta(target.position() - activator.position());
-    _itemActivation.targetFacing = glm::length(delta) > 0.0f
-                                       ? -portable::atan2f(delta.x, delta.y)
-                                       : activator.getFacing();
-    if (_info.onActivateItem.empty()) {
-        return;
-    }
-    // GetItemActivated/GetItemActivator read the event's own arguments; the
-    // target and its location come from the record above.
-    _game.scriptRunner().run(
-        _info.onActivateItem,
-        {{script::ArgKind::Caller, script::Variable::ofObject(_id)},
-         {script::ArgKind::ItemActivated, script::Variable::ofObject(item.id())},
-         {script::ArgKind::ItemActivator, script::Variable::ofObject(activator.id())}});
 }
 
 // Module events -------------------------------------------------------------
@@ -1531,16 +1507,11 @@ void Module::update(float dt) {
     auto held = [this]() { return static_cast<bool>(_game.movie()); };
     // Due events are delivered before the world moves and again once it has
     // moved. The module's own actions and heartbeat come last.
-    // MERGE-NOTE: our ScriptEventQueue drains beside upstream's event delivery
-    // (script events signalled outside the tick run at the first drain).
-    _game.scriptEvents().runDue();
     dispatchDueSavedEvents();
     if (held()) {
         return;
     }
-    _game.scriptEvents().runDue();
     updateEvents(dt);
-    _game.scriptEvents().runDue();
     if (_game.module().get() != this) {
         return;
     }

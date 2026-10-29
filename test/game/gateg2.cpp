@@ -501,56 +501,12 @@ TEST_F(GateG2Test, end_dialogue_one_liner_reaches_only_the_owner) {
 
 // --- ifo:Mod_OnActvtItem ----------------------------------------------------
 
-// MERGE-NOTE(tests): still off, single-player event rule replaced by upstream's (script events run at once / upstream's conversation end and abort, item activation, area flags); no co-op behaviour in it
-#if 0
-TEST_F(GateG2Test, activate_item_records_the_activation_and_runs_the_module_script) {
-    loadModuleInfo({Gff::Field::newResRef("Mod_OnActvtItem", "g2_activate")});
-    auto module = _game->module();
-    auto user = addCreature("user");
-    auto target = addCreature("target");
-    auto medpac = addItemTo(*user, "g_i_medeqpmnt01");
-    user->setPosition(glm::vec3(0.0f));
-    target->setPosition(glm::vec3(0.0f, 2.0f, 0.0f));
-    probe("g2_activate", {{"GetItemActivated", medpac->id(), kLocalFirst},
-                          {"GetItemActivator", user->id(), kLocalSecond},
-                          {"GetItemActivatedTarget", target->id(), kLocalThird}});
-
-    module->runOnActivateItem(*medpac, *user, *target);
-
-    EXPECT_EQ(1, requests("g2_activate"));
-    // The module script runs as the module.
-    EXPECT_EQ(1, module->getLocalNumber(kLocalFirst));
-    EXPECT_EQ(1, module->getLocalNumber(kLocalSecond));
-    EXPECT_EQ(1, module->getLocalNumber(kLocalThird));
-
-    // The target location is the target's position, facing away from the user.
-    script::ExecutionContext ctx;
-    auto location = _routines->get(_routines->getIndexByName("GetItemActivatedTargetLocation")).invoke({}, ctx);
-    ASSERT_TRUE(location.engineType);
-    auto loc = std::static_pointer_cast<Location>(location.engineType);
-    EXPECT_FLOAT_EQ(2.0f, loc->position().y);
-    EXPECT_NEAR(0.0f, loc->facing(), 1e-5f);
-}
-#endif
-
 TEST_F(GateG2Test, activate_item_routines_report_invalid_before_any_activation) {
     script::ExecutionContext ctx;
     for (const char *name : {"GetItemActivated", "GetItemActivator", "GetItemActivatedTarget"}) {
         auto result = _routines->get(_routines->getIndexByName(name)).invoke({}, ctx);
         EXPECT_EQ(script::kObjectInvalid, result.objectId) << name;
     }
-}
-
-TEST_F(GateG2Test, activate_item_without_a_module_script_still_records_it) {
-    loadModuleInfo({});
-    auto module = _game->module();
-    auto user = addCreature("user");
-    auto medpac = addItemTo(*user, "g_i_medeqpmnt01");
-
-    module->runOnActivateItem(*medpac, *user, *user);
-
-    EXPECT_EQ(medpac->id(), module->itemActivation().item);
-    EXPECT_EQ(user->id(), module->itemActivation().activator);
 }
 
 // --- ifo:Mod_XPScale ------------------------------------------------------

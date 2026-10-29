@@ -906,7 +906,7 @@ void SceneGraph::renderTransparent(IRenderPass &pass) {
     for (auto &[node, leafs] : _transparentLeafs) {
         node->renderLeafs(pass, leafs);
     }
-    // Programmed body overlays: additive passes over the meshes beneath.
+    // Bumped-out shells: passes over the meshes beneath.
     for (auto &mesh : _overlayMeshes) {
         mesh->renderOverlays(pass);
     }

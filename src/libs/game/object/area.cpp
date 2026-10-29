@@ -2826,15 +2826,6 @@ void Area::update(float dt) {
     if (held()) {
         return;
     }
-    // K2 behaviour: queued script events run right after each object's
-    // update, so an event signalled by an object's scripts runs before the
-    // next object updates.
-    // MERGE-NOTE: our ScriptEventQueue (Game::scriptEvents) kept beside
-    // upstream's Game::queueScriptEvent; drop these runDue calls once one
-    // queue remains.
-    auto &events = _game.scriptEvents();
-    events.runDue();
-
     // A creature placed since the last update runs its creation script first,
     // even when a time stop holds it.
     runSpawnScripts();
@@ -2852,18 +2843,14 @@ void Area::update(float dt) {
             continue;
         }
         _objects[i]->update(dt);
-        events.runDue();
     }
     if (held()) {
         return;
     }
     updateLeaderTriggerOccupancy();
-    events.runDue();
     revealAroundParty();
-    events.runDue();
     // MERGE-NOTE: trap detection is upstream's (Creature detects mines in
     // its own update); our periodic party roll is gone.
-    events.runDue();
 }
 
 void Area::updateHeartbeat() {
@@ -4439,78 +4426,9 @@ void Area::updatePerceptionPair(
     }
 }
 
-// MERGE-NOTE: stealth detection is upstream's (Creature::detectsBySight /
-// detectsBySound in updatePerceptionPair). Our per-observer stealth checks
-// below are no longer called from perception; forgetStealthChecks and
-// hasDetectedStealthed stay for their callers and tests. Only the stealth XP
-// pool (noteNoticedByHostile, which upstream lacks) is still wired in.
-void Area::forgetStealthChecks(uint32_t targetId) {
-    for (auto it = _stealthWatches.begin(); it != _stealthWatches.end();) {
-        if (it->first.second == targetId) {
-            it = _stealthWatches.erase(it);
-        } else {
-            ++it;
-        }
-    }
-    _stealthRolls.erase(targetId);
-}
-
-bool Area::hasDetectedStealthed(uint32_t observerId, uint32_t targetId) const {
-    auto it = _stealthWatches.find({observerId, targetId});
-    return it != _stealthWatches.end() && it->second.detected;
-}
-
-bool Area::runStealthCheck(const Creature &observer, const Creature &target, StealthWatch &watch, bool eligible) {
-    if (!eligible) {
-        // Out of sight: the next meeting is a first meeting again.
-        watch.eligible = false;
-        watch.detected = false;
-        return false;
-    }
-    bool due = !watch.eligible || (!watch.detected && _stealthClock >= watch.nextCheck);
-    watch.eligible = true;
-    if (!due) {
-        return watch.detected;
-    }
-    watch.nextCheck = _stealthClock + stealth::kRecheckInterval;
-
-    // One stealth roll stands against every observer for a while; each
-    // observer rolls its own Awareness (gameplay stream, deterministic).
-    auto &roll = _stealthRolls[target.id()];
-    if (roll.roll == 0 || _stealthClock >= roll.expires) {
-        roll.roll = randomInt(1, 20);
-        roll.expires = _stealthClock + stealth::kStealthRollLifetime;
-    }
-    stealth::AwarenessInputs inputs;
-    inputs.awarenessSkill = observer.getSkillValue(SkillType::Awareness);
-    inputs.distance = observer.getDistanceTo(target);
-    inputs.observerRunning = observer.movementType() == Creature::MovementType::Run;
-    glm::vec3 toTarget = target.position() - observer.position();
-    inputs.targetBehind = stealth::isBehind(observer.getFacing(), toTarget.x, toTarget.y);
-    inputs.observerInCombat = observer.isInCombat();
-    int awarenessRoll = randomInt(1, 20);
-    auto result = stealth::check(awarenessRoll, stealth::awarenessModifier(inputs), roll.roll,
-                                 target.getSkillValue(SkillType::Stealth));
-    debug(str(boost::format("Stealth check: %s vs %s: awareness %d vs stealth %d -> %s") % observer.tag() %
-              target.tag() % result.awarenessTotal % result.stealthTotal %
-              (result.detected ? "detected" : "hidden")),
-          LogChannel::Perception);
-    if (!result.detected) {
-        return false;
-    }
-    watch.detected = true;
-    if (_game.party().isMember(target) || target.isCoopPartyCharacter()) {
-        // TLK 38023: "<observer> successfully detects <target>: awareness N vs. stealth N"
-        _game.messageLog().add(
-            MessageLog::kFeedbackMessageType,
-            MessageLog::Style::Normal,
-            _game.substituteCustomTokens(_services.resource.strings.getText(stealth::kStrRefDetected),
-                                         {{0, observer.name()}, {1, target.name()},
-                                          {2, std::to_string(result.awarenessTotal)}, {3, std::to_string(result.stealthTotal)}}));
-    }
-    return true;
-}
-
+// Stealth detection is upstream's (Creature::detectsBySight / detectsBySound
+// in updatePerceptionPair). Only the stealth XP pool, which upstream lacks,
+// is ours.
 void Area::noteNoticedByHostile(const Creature &observer, const Creature &target) {
     // Stealth XP: each hostile that notices one of the players' characters
     // lowers the area's pool once (ARE StealthXPLoss).

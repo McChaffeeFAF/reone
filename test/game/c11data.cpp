@@ -185,10 +185,6 @@ TEST_F(C11Routines, video_effect_holds_until_disabled_and_cancel_clears_switch_b
     EXPECT_TRUE(game.scriptVideoEffect());
     call("DisableVideoEffect", {});
     EXPECT_FALSE(game.scriptVideoEffect());
-
-    game.party().setPostDialogSwitchBack(1234);
-    call("CancelPostDialogCharacterSwitch", {});
-    EXPECT_EQ(0u, game.party().postDialogSwitchBack());
 }
 #endif
 

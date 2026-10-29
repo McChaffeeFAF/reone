@@ -373,13 +373,11 @@ void MeshSceneNode::applyForceSight(Material &material) const {
 }
 
 float MeshSceneNode::effectiveAlpha() const {
-    const auto &root = _model.lightingRoot();
-    return _alpha * root.bodyOpacity() * root.fadeAlpha();
+    return _alpha * _model.lightingRoot().fadeAlpha();
 }
 
 bool MeshSceneNode::hasOverlays() const {
-    const auto &root = _model.lightingRoot();
-    return (!root.bodyOverlays().empty() || root.hasBumpedOutShell()) && !_modelNode.isSaberMesh() && !_projectedBeam;
+    return _model.lightingRoot().hasBumpedOutShell() && !_modelNode.isSaberMesh() && !_projectedBeam;
 }
 
 // The bumped-out shell (upstream #356): the mesh pushed out along its normals
@@ -572,18 +570,6 @@ std::vector<glm::mat4> MeshSceneNode::buildSkinBoneTransforms() const {
     return bones;
 }
 
-// Programmed body overlays are pushed out this far along the normals, so
-// they do not fight the body for depth (v14_programmed_effects.md).
-static constexpr float kOverlayInflate = 0.01f;
-
-int overlayCycleFrame(int numX, int numY, float fps, float time) {
-    int count = numX * numY;
-    if (count <= 1 || fps <= 0.0f || time <= 0.0f) {
-        return 0;
-    }
-    return static_cast<int>(time * fps) % count;
-}
-
 void MeshSceneNode::renderOverlays(IRenderPass &pass) {
     auto mesh = _modelNode.mesh();
     if (!mesh || _modelNode.isSaberMesh() || _projectedBeam) {
@@ -592,58 +578,11 @@ void MeshSceneNode::renderOverlays(IRenderPass &pass) {
     if (_model.lightingRoot().hasBumpedOutShell()) {
         renderBumpedOutShell(pass);
     }
-    for (const auto &overlay : _model.lightingRoot().bodyOverlays()) {
-        if (overlay.ghost) {
-            renderGhost(pass, overlay);
-            continue;
-        }
-        if (!overlay.texture || overlay.strength <= 0.0f) {
-            continue;
-        }
-        // The texture is drawn on the mesh UVs as its TXI says: K1's fx_tex
-        // overlays are additive flipbooks ("proceduretype cycle"), loaded as
-        // a texture array, a frame per 1/fps seconds.
-        Texture &texture = *overlay.texture;
-        const auto &features = texture.features();
-        bool array = texture.is2DArray();
-        Material material;
-        material.type = MaterialType::TransparentModel;
-        material.textures.insert({array ? TextureUnits::bumpMapArray : TextureUnits::mainTex, texture});
-        if (array) {
-            material.bumpMapFrame = overlayCycleFrame(features.numX, features.numY, static_cast<float>(features.fps), overlay.time);
-        }
-        material.color = glm::vec4(1.0f, 1.0f, 1.0f, overlay.strength);
-        bool additive = features.blending == Texture::Blending::Additive;
-        material.shell = glm::vec3(kOverlayInflate, array ? 1.0f : 0.0f, additive ? 1.0f : 0.0f);
-        material.faceCulling = features.decal ? FaceCullMode::None : FaceCullMode::Back;
-        drawMesh(pass, material);
-    }
 }
 
-void MeshSceneNode::renderGhost(IRenderPass &pass, const BodyOverlay &overlay) {
-    // An afterimage: the mesh again, its own texture tinted and added (the
-    // shell pass, unlit), moved and inflated as the overlay says.
-    if (overlay.strength <= 0.0f || !_nodeTextures.diffuse || _modelNode.isSaberMesh()) {
-        return;
-    }
-    Texture &texture = *_nodeTextures.diffuse;
-    if (!texture.is2D()) {
-        return;
-    }
-    Material material;
-    material.type = MaterialType::TransparentModel;
-    material.textures.insert({TextureUnits::mainTex, texture});
-    material.color = glm::vec4(overlay.tint, overlay.strength);
-    material.shell = glm::vec3(overlay.inflate, 0.0f, 1.0f);
-    material.faceCulling = FaceCullMode::Back;
-    drawMesh(pass, material, overlay.offset);
-}
-
-void MeshSceneNode::drawMesh(IRenderPass &pass, Material &material, const glm::vec3 &worldOffset) {
-    // Drawn moved (an afterimage): the same mesh, the world transform shifted.
-    bool moved = worldOffset != glm::vec3(0.0f);
-    glm::mat4 transform = moved ? glm::translate(worldOffset) * _absTransform : _absTransform;
-    glm::mat4 transformInv = moved ? glm::inverse(transform) : _absTransformInv;
+void MeshSceneNode::drawMesh(IRenderPass &pass, Material &material) {
+    const glm::mat4 &transform = _absTransform;
+    const glm::mat4 &transformInv = _absTransformInv;
     auto mesh = _modelNode.mesh();
     if (_modelNode.isSkinMesh()) {
         auto bones = buildSkinBoneTransforms();

@@ -1966,22 +1966,6 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildIfo(
 
     std::vector<std::shared_ptr<Gff>> events;
     std::vector<SavedEventRecord> eventSnapshot = module.saveEventSnapshot();
-    // MERGE-NOTE: our ScriptEventQueue (kept beside upstream's event
-    // delivery) saves its pending SignalEvents with the module's queue.
-    // Queued script events (SignalEvent) not yet run.
-    for (const auto &entry : _game._scriptEvents.entries()) {
-        const uint64_t millisecondsPerDay = _game.millisecondsPerWorldDay();
-        SavedEventRecord event;
-        event.day = static_cast<uint32_t>(entry.dueMilliseconds / millisecondsPerDay);
-        event.time = static_cast<uint32_t>(entry.dueMilliseconds % millisecondsPerDay);
-        event.object = SavedObjectReference::fromRuntimeId(entry.target);
-        event.caller = entry.caller == script::kObjectInvalid
-                           ? SavedObjectReference {}
-                           : SavedObjectReference::fromRuntimeId(entry.caller);
-        event.eventId = static_cast<uint32_t>(SavedEventType::SignalEvent);
-        event.payload = savedScriptEventOf(*entry.event);
-        eventSnapshot.push_back(std::move(event));
-    }
     std::stable_sort(
         eventSnapshot.begin(), eventSnapshot.end(),
         [](const SavedEventRecord &left, const SavedEventRecord &right) {
