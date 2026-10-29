@@ -744,22 +744,34 @@ static void getSituationalAttackBonuses(
 
     closeProximityRangedBonus = 0;
     meleeOnRangedBonus = 0;
+    // K2's Close Combat feats in K1 (k2_content_in_k1): K1 keeps its own
+    // bonus and adds TSL's feat terms, +1 each to the shooter and -2 each to a
+    // melee attacker's bonus against their owner, so a K1 creature without
+    // them is unchanged.
+    const bool k2Feats = attacker.game().k2ContentInK1();
 
     if (weapon && weapon->isRanged()) {
+        const bool close = attacker.getSquareDistanceTo(target) <= kCloseRangeAttackDistance2;
+        const bool closeCombat = attacker.hasEffectiveFeat(FeatType::CloseCombat);
+        const bool improved = attacker.hasEffectiveFeat(FeatType::ImprovedCloseCombat);
         closeProximityRangedBonus = getCloseProximityRangedAttackBonus(
-            attacker.game().isTSL(),
-            attacker.getSquareDistanceTo(target) <= kCloseRangeAttackDistance2,
-            attacker.hasEffectiveFeat(FeatType::CloseCombat),
-            attacker.hasEffectiveFeat(FeatType::ImprovedCloseCombat));
+            attacker.game().isTSL(), close, closeCombat, improved);
+        if (k2Feats) {
+            closeProximityRangedBonus += getCloseProximityRangedAttackBonus(true, close, closeCombat, improved);
+        }
         return;
     }
 
     auto targetWeapon = target.getEquippedItem(InventorySlots::rightWeapon);
+    const bool rangedTarget = targetWeapon && targetWeapon->isRanged();
+    const bool closeCombat = target.hasEffectiveFeat(FeatType::CloseCombat);
+    const bool improved = target.hasEffectiveFeat(FeatType::ImprovedCloseCombat);
     meleeOnRangedBonus = getMeleeOnRangedAttackBonus(
-        attacker.game().isTSL(),
-        targetWeapon && targetWeapon->isRanged(),
-        target.hasEffectiveFeat(FeatType::CloseCombat),
-        target.hasEffectiveFeat(FeatType::ImprovedCloseCombat));
+        attacker.game().isTSL(), rangedTarget, closeCombat, improved);
+    if (k2Feats) {
+        meleeOnRangedBonus += getMeleeOnRangedAttackBonus(true, rangedTarget, closeCombat, improved) -
+                              getMeleeOnRangedAttackBonus(true, rangedTarget, false, false);
+    }
 }
 
 /**
@@ -2364,7 +2376,7 @@ void Creature::useStealthSkill() {
 }
 
 void Creature::updateMindTrickPerception(const Creature &target, bool heard, bool seen) {
-    if (!_game.isTSL() || (!heard && !seen) || target.isStealthed()) {
+    if (!_game.k2Rules() || (!heard && !seen) || target.isStealthed()) {
         return;
     }
     if (_effectState != static_cast<int>(CreatureState::MindTrick) &&
@@ -3724,12 +3736,33 @@ void Creature::updateRegeneration(float dt) {
     }
 }
 
+float Creature::k1HitPointRegenPercent(const RegenerationRates &rates, bool inCombat) const {
+    float rate = rates.healthRegen[inCombat ? RegenerationRates::kInCombatRow : RegenerationRates::kOutOfCombatRow];
+    if (_game.k2ContentInK1() && hasEffectiveFeat(FeatType::RegenerateVitalityPoints)) {
+        rate += 0.5f * rates.healthRegen[RegenerationRates::kOutOfCombatRow];
+    }
+    return rate;
+}
+
+float Creature::k1ForcePointRegenPercent(const RegenerationRates &rates, bool inCombat) const {
+    const float outOfCombat = rates.forceRegen[RegenerationRates::kOutOfCombatRow];
+    if (!_game.k2ContentInK1()) {
+        return inCombat ? rates.forceRegen[RegenerationRates::kInCombatRow] : outOfCombat;
+    }
+    float rate = inCombat ? forms::inCombatForceRegenBase(activeForm(), wieldsLightsaber(),
+                                                          rates.forceRegen[RegenerationRates::kInCombatRow], outOfCombat)
+                          : outOfCombat;
+    float bonus = forms::forceRegenBonus(activeForm());
+    if (hasEffectiveFeat(FeatType::RegenerateForcePoints)) {
+        bonus += 0.25f;
+    }
+    return rate + bonus * outOfCombat;
+}
+
 void Creature::updateK1HitPointRegeneration(float dt) {
     const int maximum = maxHitPoints();
-    const int row = !_combatState.active || _combatState.activationType == CombatActivation::Indirect
-                        ? RegenerationRates::kOutOfCombatRow
-                        : RegenerationRates::kInCombatRow;
-    const float rate = _services.game.combatTables.regeneration().healthRegen[row];
+    const bool inCombat = _combatState.active && _combatState.activationType != CombatActivation::Indirect;
+    const float rate = k1HitPointRegenPercent(_services.game.combatTables.regeneration(), inCombat);
     const float pointsPerSecond = std::max(
         0.0001f,
         static_cast<float>(maximum) * rate / 100.0f);
@@ -3782,10 +3815,8 @@ void Creature::updateK1ForcePointRegeneration(float dt) {
         return;
     }
 
-    const int row = !_combatState.active || _combatState.activationType == CombatActivation::Indirect
-                        ? RegenerationRates::kOutOfCombatRow
-                        : RegenerationRates::kInCombatRow;
-    const float rate = _services.game.combatTables.regeneration().forceRegen[row];
+    const bool inCombat = _combatState.active && _combatState.activationType != CombatActivation::Indirect;
+    const float rate = k1ForcePointRegenPercent(_services.game.combatTables.regeneration(), inCombat);
     const int totalMaximum = maximum + _temporaryForcePoints;
     const float pointsPerSecond = std::max(
         0.0001f,
@@ -7823,7 +7854,9 @@ bool Creature::projectileDefenseEligible(const Creature &shooter, int damageFlag
             return true;
         }
     }
-    if (!_game.isTSL() || !canAct || _throwParryBlocked || !facingShot) {
+    // Force Redirection and Force Repulsion are K2 powers: TSL's rule wherever
+    // K2's rules govern them (k2_content_in_k1).
+    if (!_game.k2Rules() || !canAct || _throwParryBlocked || !facingShot) {
         return false;
     }
     const bool redirect = _attributes.hasSpell(SpellType::ForceRedirection);
@@ -7869,7 +7902,9 @@ AttackResultType Creature::resolveRangedDefense(const Creature &shooter, int dam
         record.jediDefenseBonus = 3;
         bonuses += record.jediDefenseBonus;
     }
-    if (_game.isTSL()) {
+    // Force Redirection, Deflect, the forms and Precise Shot are K2 content:
+    // TSL's terms wherever K2's rules govern it (k2_content_in_k1).
+    if (_game.k2Rules()) {
         if (_attributes.hasSpell(SpellType::ForceRedirection)) {
             record.redirectionBonus = 3;
             bonuses += record.redirectionBonus;
@@ -8125,7 +8160,7 @@ DefenseBreakdown Creature::getDefenseBreakdown(std::optional<std::reference_wrap
     // attacker; the general Defense has none of them.
     if (attacker) {
         breakdown.stance = getTotalDefenseBonus(
-            _game.isTSL(),
+            _game.k2Rules(), // a K2 stance (k2_content_in_k1 in K1)
             isInTotalDefense(),
             getHighestTotalDefenseClassLevel(_attributes));
         const bool attackerIsCombatTarget =
@@ -8328,7 +8363,8 @@ bool Creature::hasGreyFeat() const {
 
 // K2 content in K1 (k2_content_in_k1, eval/spec/k2_merge.md): upstream has no
 // such terms. The Grey feat adds +1 to every save while its owner stays in
-// the neutral band; against a Force power the defender's form (Makashi,
+// the neutral band; TSL's Survival adds its bonus while wounded, on top of
+// K1's capped effects; against a Force power the defender's form (Makashi,
 // Niman, Juyo with a lightsaber; Channel, Mastery) and the caster's Force
 // Mastery change the save.
 int Creature::k2ContentSaveBonus(std::optional<std::reference_wrapper<const Object>> versus) const {
@@ -8336,6 +8372,7 @@ int Creature::k2ContentSaveBonus(std::optional<std::reference_wrapper<const Obje
         return 0;
     }
     int bonus = prestige::greySavingThrowBonus(hasGreyFeat(), _goodEvil);
+    bonus += getSurvivalSavingThrowBonus(true, hasEffectiveFeat(FeatType::Survival), currentHitPoints(), maxHitPoints());
     if (!versus) {
         return bonus;
     }

@@ -296,6 +296,7 @@ struct DefenseBreakdown;
 struct DeflectionBreakdown;
 struct DamageBreakdown;
 struct PhysicalDamageBonus;
+struct RegenerationRates;
 struct DamageResolution;
 
 /** A saving throw: the creature's base bonus and the modifier of the moment. */
@@ -2358,6 +2359,16 @@ public:
     bool wieldsLightsaber() const;
     /// The lightsaber form in effect (form and lightsaber both), or 0.
     int saberFormInEffect() const;
+    /**
+     * K1's regeneration rates, percent of the maximum per second (the
+     * regeneration.2da row). With k2_content_in_k1 the K2 regeneration feats
+     * and forms count in K1 too, scaled to K1's out-of-combat rate as K2
+     * scales them to its own: Regenerate Vitality Points +0.5 of it; in
+     * combat Niman (with a lightsaber) 0.3 of it and Force Affinity 0.6;
+     * Regenerate Force Points +0.25 and Force Channel +0.5 of it.
+     */
+    float k1HitPointRegenPercent(const RegenerationRates &rates, bool inCombat) const;
+    float k1ForcePointRegenPercent(const RegenerationRates &rates, bool inCombat) const;
 
 protected:
     bool canExecuteActions() const override;

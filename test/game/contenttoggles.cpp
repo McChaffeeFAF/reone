@@ -19,24 +19,31 @@
 // upstream's behaviour, on is ours; k2_content_in_k1 brings K2's feats,
 // forms and the Grey save into K1's rules.
 
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
 #include "../fixtures/game.h"
 #include "../fixtures/resource.h"
 
+#include "reone/game/attack.h"
 #include "reone/game/cameo.h"
+#include "reone/game/combattables.h"
 #include "reone/game/contenttoggles.h"
 #include "reone/game/d20/forms.h"
 #include "reone/game/d20/prestige.h"
 #include "reone/game/d20/spell.h"
+#include "reone/game/effect/creaturestate.h"
 #include "reone/game/forcerules.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
+#include "reone/game/object/item.h"
 #include "reone/game/physicalcombatrules.h"
+#include "reone/game/saveprovenance.h"
 #include "reone/game/usersettings.h"
 #include "reone/net/protocol.h"
 #include "reone/resource/2da.h"
+#include "reone/resource/gff.h"
 #include "reone/resource/k2merge.h"
 #include "reone/resource/provider/textures.h"
 
@@ -89,6 +96,38 @@ struct K1WithMerge {
     }
     int greyRow() { return merged->ownRowIndex("feat", prestige::kGreyFeatLabel); }
 };
+
+constexpr int kTestSaber = 8;
+constexpr int kTestPistol = 12;
+
+// A lightsaber (row 8) and a blaster pistol (row 12).
+std::shared_ptr<resource::TwoDA> weaponsTable() {
+    resource::TwoDA::Builder builder;
+    builder.columns({"maxattackrange", "damageflags", "dietoroll", "equipableslots", "itemclass", "numdice",
+                     "weapontype", "weaponwield"});
+    for (int i = 0; i <= kTestPistol; ++i) {
+        if (i == kTestSaber) {
+            builder.row({"1.5", "2", "8", "48", "w_lghtsbr", "1", "1", "2"});
+        } else if (i == kTestPistol) {
+            builder.row({"23", "2", "6", "48", "w_blstrpstl", "1", "4", "4"});
+        } else {
+            builder.row({"", "", "", "", "", "", "", ""});
+        }
+    }
+    return builder.build();
+}
+
+std::shared_ptr<Item> wield(Game &game, Creature &creature, int baseItem) {
+    ON_CALL(testEngine().resourceModule().twoDas(), get("baseitems")).WillByDefault(testing::Return(weaponsTable()));
+    auto gff = resource::Gff::Builder()
+                   .field(resource::Gff::Field::newInt("BaseItem", baseItem))
+                   .field(resource::Gff::Field::newWord("StackSize", 1))
+                   .build();
+    auto item = game.newItem();
+    item->deserialize(*gff, SerializedIdentityContext::templateResource());
+    TestGameModule::equipForTest(creature, InventorySlots::rightWeapon, item);
+    return item;
+}
 
 } // namespace
 
@@ -311,4 +350,132 @@ TEST(ContentToggles, k2_resistance_feats_in_k1_keep_k1s_flat_terms) {
     // Wookiee Toughness III: 8 plus 10% of what is left above it.
     auto wookiee = getK1ResistanceWithK2Feats(40, 0, false, true, false, true);
     EXPECT_EQ(8 + (40 - 8) * 10 / 100, wookiee.endurance);
+}
+
+// --- K2 content in K1: the TSL-only rules (features audit item 4) ----------------------
+
+TEST(ContentToggles, k1_regeneration_counts_the_k2_regeneration_feats_and_forms_only_with_the_toggle) {
+    K1WithMerge k1;
+    auto creature = k1.game->newCreature();
+    RegenerationRates rates;
+    rates.healthRegen = {0.0f, 2.0f}; // in combat, out of combat
+    rates.forceRegen = {0.0f, 1.0f};
+    creature->attributes().addFeat(FeatType::RegenerateVitalityPoints);
+    creature->attributes().addFeat(FeatType::RegenerateForcePoints);
+    creature->setActiveForm(forms::kAffinity);
+    // Vitality +0.5 of the out-of-combat rate; Affinity regenerates in combat at
+    // 0.6 of it, the feat adds 0.25.
+    EXPECT_FLOAT_EQ(1.0f, creature->k1HitPointRegenPercent(rates, true));
+    EXPECT_FLOAT_EQ(3.0f, creature->k1HitPointRegenPercent(rates, false));
+    EXPECT_FLOAT_EQ(0.85f, creature->k1ForcePointRegenPercent(rates, true));
+    EXPECT_FLOAT_EQ(1.25f, creature->k1ForcePointRegenPercent(rates, false));
+    creature->setActiveForm(forms::kChannel); // +0.5, in combat and out
+    EXPECT_FLOAT_EQ(0.75f, creature->k1ForcePointRegenPercent(rates, true));
+    EXPECT_FLOAT_EQ(1.75f, creature->k1ForcePointRegenPercent(rates, false));
+    k1.set("k2_content_in_k1", false); // upstream: the table's rows alone
+    EXPECT_FLOAT_EQ(0.0f, creature->k1HitPointRegenPercent(rates, true));
+    EXPECT_FLOAT_EQ(2.0f, creature->k1HitPointRegenPercent(rates, false));
+    EXPECT_FLOAT_EQ(0.0f, creature->k1ForcePointRegenPercent(rates, true));
+    EXPECT_FLOAT_EQ(1.0f, creature->k1ForcePointRegenPercent(rates, false));
+}
+
+TEST(ContentToggles, close_combat_feats_change_k1s_situational_attack_bonuses_only_with_the_toggle) {
+    K1WithMerge k1;
+    auto shooter = k1.game->newCreature();
+    auto target = k1.game->newCreature();
+    shooter->setPosition(glm::vec3(0.0f));
+    target->setPosition(glm::vec3(1.0f, 0.0f, 0.0f));
+    auto pistol = wield(*k1.game, *shooter, kTestPistol);
+    ASSERT_TRUE(pistol->isRanged());
+    shooter->attributes().addFeat(FeatType::CloseCombat);
+    shooter->attributes().addFeat(FeatType::ImprovedCloseCombat);
+    // K1's point-blank bonus and TSL's +1 for each feat.
+    EXPECT_EQ(12, shooter->getAttackBonusBreakdown(*target, pistol, false).closeProximityRangedBonus);
+    // A melee attack on the shooter: K1's 10, less TSL's 2 for each of its feats.
+    auto brawler = k1.game->newCreature();
+    EXPECT_EQ(6, brawler->getAttackBonusBreakdown(*shooter, nullptr, false).meleeOnRangedBonus);
+    k1.set("k2_content_in_k1", false);
+    EXPECT_EQ(10, shooter->getAttackBonusBreakdown(*target, pistol, false).closeProximityRangedBonus);
+    EXPECT_EQ(10, brawler->getAttackBonusBreakdown(*shooter, nullptr, false).meleeOnRangedBonus);
+}
+
+TEST(ContentToggles, k2_deflection_terms_count_in_a_k1_deflection_roll_only_with_the_toggle) {
+    K1WithMerge k1;
+    auto shooter = k1.game->newCreature();
+    auto jedi = k1.game->newCreature();
+    jedi->setFacing(0.0f);
+    shooter->setFacing(3.14159265f); // face to face
+    wield(*k1.game, *jedi, kTestSaber);
+    jedi->attributes().addFeat(FeatType::JediDefense);
+    jedi->attributes().addSpell(SpellType::ForceRedirection);
+    jedi->setActiveForm(forms::kSoresu);
+    shooter->attributes().addFeat(FeatType::PreciseShot);
+    DeflectionBreakdown record;
+    jedi->resolveRangedDefense(*shooter, 0, 100, record);
+    EXPECT_EQ(3, record.redirectionBonus);
+    EXPECT_EQ(4, record.formBonus);
+    EXPECT_EQ(-2, record.shooterFeatPenalty);
+    k1.set("k2_content_in_k1", false); // upstream K1: Jedi Defense alone
+    DeflectionBreakdown upstream;
+    jedi->resolveRangedDefense(*shooter, 0, 100, upstream);
+    EXPECT_EQ(0, upstream.redirectionBonus);
+    EXPECT_EQ(0, upstream.formBonus);
+    EXPECT_EQ(0, upstream.shooterFeatPenalty);
+}
+
+TEST(ContentToggles, survival_raises_a_wounded_k1_creatures_saves_only_with_the_toggle) {
+    K1WithMerge k1;
+    auto creature = k1.game->newCreature();
+    creature->setPC(false); // a PC's maximum is its level history
+    creature->setMaxHitPoints(100);
+    creature->setCurrentHitPoints(5); // below a tenth: +5
+    const int before = creature->getSavingThrow(SavingThrow::Fortitude);
+    creature->attributes().addFeat(FeatType::Survival);
+    EXPECT_EQ(before + 5, creature->getSavingThrow(SavingThrow::Fortitude));
+    k1.set("k2_content_in_k1", false);
+    EXPECT_EQ(before, creature->getSavingThrow(SavingThrow::Fortitude));
+}
+
+TEST(ContentToggles, total_defense_raises_k1_defense_only_with_the_toggle) {
+    K1WithMerge k1;
+    auto attacker = k1.game->newCreature();
+    auto defender = k1.game->newCreature();
+    defender->setCombatStance(CombatStance::TotalDefense);
+    EXPECT_EQ(4, defender->getDefenseBreakdown(*attacker, 0).stance);
+    k1.set("k2_content_in_k1", false);
+    EXPECT_EQ(0, defender->getDefenseBreakdown(*attacker, 0).stance);
+}
+
+TEST(ContentToggles, mandalorian_courage_and_k2s_mind_trick_state_apply_in_k1_only_with_the_toggle) {
+    K1WithMerge k1;
+    auto creature = k1.game->newCreature();
+    creature->attributes().addFeat(FeatType::MandalorianCourage);
+    EXPECT_TRUE(hasStateSpecificImmunity(*creature, CreatureState::Fear, std::nullopt));
+    EXPECT_TRUE(hasStateSpecificImmunity(*creature, CreatureState::Horrified, std::nullopt));
+    auto tricked = k1.game->newCreature();
+    tricked->applyEffect(k1.game->newEffect<CreatureStateEffect>(CreatureState::MindTrick), DurationType::Temporary, 5.0f);
+    EXPECT_TRUE(tricked->hasEffect(EffectType::MindTrick));
+    k1.set("k2_content_in_k1", false); // upstream K1: no such feat or state
+    EXPECT_FALSE(hasStateSpecificImmunity(*creature, CreatureState::Fear, std::nullopt));
+    EXPECT_FALSE(hasStateSpecificImmunity(*creature, CreatureState::Horrified, std::nullopt));
+    auto untouched = k1.game->newCreature();
+    untouched->applyEffect(k1.game->newEffect<CreatureStateEffect>(CreatureState::MindTrick), DurationType::Temporary, 5.0f);
+    EXPECT_FALSE(untouched->hasEffect(EffectType::MindTrick));
+}
+
+TEST(ContentToggles, the_merges_appended_feat_rows_are_hidden_in_k1_level_up_only_with_the_toggle_off) {
+    K1WithMerge k1;
+    // The merged feat table: K1's row 0, then the appended K2 row and our Grey row.
+    EXPECT_FALSE(k1.game->hidesK2Row("feat", 0));
+    EXPECT_FALSE(k1.game->hidesK2Row("feat", 1));
+    k1.set("k2_content_in_k1", false);
+    EXPECT_FALSE(k1.game->hidesK2Row("feat", 0));
+    EXPECT_TRUE(k1.game->hidesK2Row("feat", 1));
+    EXPECT_TRUE(k1.game->hidesK2Row("feat", k1.greyRow()));
+    K1WithMerge unmerged(false);
+    unmerged.set("k2_content_in_k1", false);
+    EXPECT_FALSE(unmerged.game->hidesK2Row("feat", 1)); // upstream: no merge, nothing to hide
+    K1WithMerge tsl(false, resource::GameID::TSL);
+    tsl.set("k2_content_in_k1", false);
+    EXPECT_FALSE(tsl.game->hidesK2Row("feat", 1));
 }

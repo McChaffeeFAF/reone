@@ -158,7 +158,9 @@ void CharGenPowers::applyRecommended() {
     bool darkSide = _charGen.type() == CharacterGeneration::Type::LevelUp && leader && leader->goodEvil() < 50;
     _selectedPowers.clear();
     for (auto power : pickRecommendedPowers(_services.game.spells, attributes, *clazz, _powerGain, darkSide)) {
-        _selectedPowers.insert(power);
+        if (!_game.hidesK2Row("spells", static_cast<int>(power))) {
+            _selectedPowers.insert(power);
+        }
     }
     loadDisplayEntries();
     refreshControls();
@@ -196,6 +198,11 @@ void CharGenPowers::loadDisplayEntries() {
     int targetClassLevel = attributes.getClassLevel(clazz->type()) + 1;
     _powerGain = clazz->getPowerGain(targetClassLevel);
     _displayEntries = _services.game.spells.getLevelUpDisplayEntries(attributes, *clazz, _selectedPowers);
+    // k2_content_in_k1 off: the merge's appended powers are not offered.
+    _displayEntries.erase(std::remove_if(_displayEntries.begin(), _displayEntries.end(), [this](const auto &entry) {
+                              return _game.hidesK2Row("spells", static_cast<int>(entry.type));
+                          }),
+                          _displayEntries.end());
 }
 
 void CharGenPowers::refreshControls() {

@@ -496,6 +496,11 @@ public:
     bool k2ContentInK1() const { return k2ContentInK1Applies(isTSL(), k2Merged(), _contentToggles); }
     /** K2's rules govern K2 content (feats, forms, K2 powers): TSL, or k2ContentInK1(). */
     bool k2Rules() const { return isTSL() || k2ContentInK1(); }
+    /**
+     * A row the merge appended to K1's table (K2's rows and ours) while
+     * k2_content_in_k1 is off: K1 offers it nowhere, as upstream has no such row.
+     */
+    bool hidesK2Row(const std::string &table, int row) const;
     /** The quick-bar keys 1-7 and the weapon-switch key act: in TSL, or in K1 with k1_hud_parity. */
     bool k1HudParityKeys() const { return isTSL() || _contentToggles.k1HudParity; }
 
