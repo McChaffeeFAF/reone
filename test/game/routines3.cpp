@@ -127,15 +127,13 @@ TEST_P(Tranche3Routines, saving_throw_queries_follow_the_creatures_fortitude_ref
     }
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
-TEST_P(Tranche3Routines, armour_class_is_the_creatures_defense_and_zero_for_other_objects) {
+// Upstream: -1 when there is no object.
+TEST_P(Tranche3Routines, armour_class_is_the_creatures_defense_and_minus_one_without_an_object) {
     auto creature = addCreature();
     EXPECT_EQ(creature->getDefense(), call("GetAC", {object(creature)}).intValue);
     EXPECT_EQ(creature->getDefense(), call("GetAC", {object(creature), i(1)}).intValue);
-    EXPECT_EQ(0, call("GetAC", {Variable::ofObject(kObjectInvalid)}).intValue);
+    EXPECT_EQ(-1, call("GetAC", {Variable::ofObject(kObjectInvalid)}).intValue);
 }
-#endif
 
 TEST_P(Tranche3Routines, challenge_rating_is_a_float_and_zero_for_other_objects) {
     auto creature = addCreature();
@@ -176,57 +174,66 @@ TEST_P(Tranche3Routines, weapon_ranged_tells_ranged_weapons_from_the_rest) {
 
 // Searches around a location
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
-TEST_P(Tranche3Routines, nearest_object_to_location_counts_from_one_and_breaks_ties_by_the_search_order) {
+// Upstream reproduces the engine's search: it walks out from the first object
+// at or east of the location in the x-ordered list and never visits that
+// one; with nothing at or east of the location there is no result.
+TEST_P(Tranche3Routines, nearest_object_to_location_counts_from_one_and_skips_the_search_base) {
     auto far = addCreature(glm::vec3(10.0f, 0.0f, 0.0f));
     auto near = addCreature(glm::vec3(2.0f, 0.0f, 0.0f));
-    auto mid = addCreature(glm::vec3(0.0f, 5.0f, 0.0f));
+    auto base = addCreature(glm::vec3(0.0f, 5.0f, 0.0f)); // first at x >= 0: never visited
     EXPECT_EQ(near->id(), call("GetNearestObjectToLocation", {i(kObjectTypeCreature), at(0.0f, 0.0f)}).objectId);
-    EXPECT_EQ(mid->id(), call("GetNearestObjectToLocation", {i(kObjectTypeCreature), at(0.0f, 0.0f), i(2)}).objectId);
-    EXPECT_EQ(far->id(), call("GetNearestObjectToLocation", {i(kObjectTypeCreature), at(0.0f, 0.0f), i(3)}).objectId);
-    EXPECT_EQ(kObjectInvalid, call("GetNearestObjectToLocation", {i(kObjectTypeCreature), at(0.0f, 0.0f), i(4)}).objectId);
-    // Measured from the location, not from the creatures.
-    EXPECT_EQ(far->id(), call("GetNearestObjectToLocation", {i(kObjectTypeCreature), at(11.0f, 0.0f)}).objectId);
+    EXPECT_EQ(far->id(), call("GetNearestObjectToLocation", {i(kObjectTypeCreature), at(0.0f, 0.0f), i(2)}).objectId);
+    EXPECT_EQ(kObjectInvalid, call("GetNearestObjectToLocation", {i(kObjectTypeCreature), at(0.0f, 0.0f), i(3)}).objectId);
+    EXPECT_EQ(kObjectInvalid, call("GetNearestObjectToLocation", {i(kObjectTypeCreature), at(11.0f, 0.0f)}).objectId);
     EXPECT_EQ(kObjectInvalid, call("GetNearestObjectToLocation", {i(kObjectTypeWaypoint), at(0.0f, 0.0f)}).objectId);
+    (void)base;
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Value of: near->isDead()
-#if 0
-TEST_P(Tranche3Routines, nearest_creature_to_location_skips_the_dead_unless_asked_for_them) {
+TEST_P(Tranche3Routines, nearest_creature_to_location_never_finds_the_dead) {
+    constexpr int kCreatureTypePlayerChar = 1;
     constexpr int kCreatureTypeIsAlive = 4;
+    auto base = addCreature(glm::vec3(0.0f, 0.0f, 0.0f)); // the search base, never visited (see above)
     auto near = addCreature(glm::vec3(1.0f, 0.0f, 0.0f));
     auto far = addCreature(glm::vec3(8.0f, 0.0f, 0.0f));
-    near->setCurrentHitPoints(0);
-    near->setMaxHitPoints(10);
-    far->setMaxHitPoints(10);
-    far->setCurrentHitPoints(10);
+    // Upstream: death is a state of its own, not zero hit points.
+    TestGameModule::setDead(*near, true);
     ASSERT_TRUE(near->isDead());
 
-    EXPECT_EQ(far->id(), call("GetNearestCreatureToLocation", {i(kCreatureTypeIsAlive), i(1), at(0.0f, 0.0f)}).objectId);
-    EXPECT_EQ(near->id(), call("GetNearestCreatureToLocation", {i(kCreatureTypeIsAlive), i(0), at(0.0f, 0.0f)}).objectId);
-    EXPECT_EQ(kObjectInvalid, call("GetNearestCreatureToLocation", {i(kCreatureTypeIsAlive), i(1), at(0.0f, 0.0f), i(2)}).objectId);
+    // Upstream creatures start as player characters.
+    EXPECT_EQ(far->id(), call("GetNearestCreatureToLocation", {i(kCreatureTypePlayerChar), i(1), at(0.0f, 0.0f)}).objectId);
+    EXPECT_EQ(kObjectInvalid, call("GetNearestCreatureToLocation", {i(kCreatureTypePlayerChar), i(1), at(0.0f, 0.0f), i(2)}).objectId);
+    // The engine's rule: the alive criterion tests nothing, so first it rejects everyone.
+    EXPECT_EQ(kObjectInvalid, call("GetNearestCreatureToLocation", {i(kCreatureTypeIsAlive), i(0), at(0.0f, 0.0f)}).objectId);
+    (void)base;
 }
-#endif
 
 // Encounters
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
-TEST_P(Tranche3Routines, encounter_difficulty_reads_back_what_was_set) {
+// Upstream: SetEncounterDifficulty takes the value of the encdifficulty.2da
+// row; a row outside the table leaves the difficulty as it was.
+TEST_P(Tranche3Routines, encounter_difficulty_is_the_value_of_the_table_row) {
+    TwoDA::Builder difficulties;
+    difficulties.columns({"value"});
+    for (const char *value : {"0", "1", "2", "5"}) {
+        difficulties.row({value});
+    }
+    ON_CALL(engine.resourceModule().twoDas(), get(std::string("encdifficulty")))
+        .WillByDefault(Return(std::shared_ptr<TwoDA>(difficulties.build())));
+    engine.initCombatTables();
+
     auto encounter = game->newEncounter();
     area->add(encounter);
     call("SetEncounterDifficulty", {i(3), object(encounter)});
-    EXPECT_EQ(3, call("GetEncounterDifficulty", {object(encounter)}).intValue);
-    EXPECT_EQ(3, encounter->difficulty());
+    EXPECT_EQ(5, call("GetEncounterDifficulty", {object(encounter)}).intValue);
+    EXPECT_EQ(5, encounter->difficulty());
+    call("SetEncounterDifficulty", {i(9), object(encounter)});
+    EXPECT_EQ(5, encounter->difficulty()) << "outside the table";
 
     // Not an encounter: nothing to set, nothing to read.
     auto creature = addCreature();
     call("SetEncounterDifficulty", {i(2), object(creature)});
     EXPECT_EQ(0, call("GetEncounterDifficulty", {object(creature)}).intValue);
 }
-#endif
 
 // Transitions
 
