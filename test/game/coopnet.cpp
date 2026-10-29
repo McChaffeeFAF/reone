@@ -827,6 +827,45 @@ TEST_F(CoopSessionTest, a_slot_waits_for_a_companion_then_commands_reach_the_hos
     EXPECT_TRUE(_player->actions().empty());
 }
 
+// Scripts change an area's tracks on the host only; the world carries them
+// (kWorldAreaMusic), and the traps and mines the host's party sees (kWorldTraps).
+TEST_F(CoopSessionTest, the_world_carries_the_areas_tracks_and_the_partys_traps_when_they_change) {
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    EXPECT_EQ(_area->ambientAudio().musicBattle, snapshots[0].world.areaMusic.musicBattle);
+    EXPECT_TRUE(snapshots[0].world.traps.empty());
+
+    _area->setBattleMusicTrack(5);
+    _area->setAmbientSoundDayTrack(9);
+    _client.inbox.clear();
+    tick();
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    EXPECT_EQ(net::kWorldAreaMusic, snapshots[0].worldFields);
+    EXPECT_EQ(5, snapshots[0].world.areaMusic.musicBattle);
+    EXPECT_EQ(9, snapshots[0].world.areaMusic.ambientDay);
+
+    // The party's own mine is shown to it, so every guest draws it.
+    auto mine = _area->spawnMine(2, glm::vec3(3.0f, 4.0f, 0.0f), _player, _player->faction(), 10, 10, 4);
+    ASSERT_TRUE(mine);
+    // A hostile trap nobody found stays unseen.
+    _area->spawnMine(1, glm::vec3(8.0f, 0.0f, 0.0f), _sith, Faction::Hostile1, 99, 99, 0);
+    _client.inbox.clear();
+    tick();
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    EXPECT_EQ(net::kWorldTraps, snapshots[0].worldFields);
+    ASSERT_EQ(1u, snapshots[0].world.traps.size());
+    EXPECT_EQ(mine->id(), snapshots[0].world.traps[0].id);
+    EXPECT_EQ(2, snapshots[0].world.traps[0].trapType);
+    EXPECT_EQ(3.0f, snapshots[0].world.traps[0].position.x);
+    EXPECT_EQ(1u, _session->visibleTraps().size());
+}
+
 TEST_F(CoopSessionTest, snapshots_start_full_then_carry_only_changes) {
     _client.send(hello());
     exchange();
@@ -1689,6 +1728,46 @@ TEST_F(CoopClientSessionTest, the_guest_s_area_plays_battle_music_while_the_host
     world.battleMusic = false;
     TestCoopSession::applyWorld(*_session, net::kWorldBattleMusic, world);
     EXPECT_FALSE(_area->ambientAudio().battleMusicPlaying);
+}
+
+TEST_F(CoopClientSessionTest, the_guests_area_takes_the_hosts_tracks_through_upstreams_area_setters) {
+    net::WorldState world;
+    auto &music = world.areaMusic;
+    music.musicDay = 11;
+    music.musicNight = 12;
+    music.musicBattle = 13;
+    music.musicDelay = 2000;
+    music.musicPlaying = false;
+    music.ambientDay = 4;
+    music.ambientNight = 5;
+    music.ambientDayVolume = 40;
+    music.ambientPlaying = false;
+    TestCoopSession::applyWorld(*_session, net::kWorldAreaMusic, world);
+    const auto &audio = _area->ambientAudio();
+    EXPECT_EQ(11, audio.musicDay);
+    EXPECT_EQ(12, audio.musicNight);
+    EXPECT_EQ(13, audio.musicBattle);
+    EXPECT_EQ(2000, audio.musicDelay);
+    EXPECT_FALSE(audio.musicPlaying) << "the host's off, after the track set turned it on";
+    EXPECT_EQ(4, audio.ambientSoundDay);
+    EXPECT_EQ(5, audio.ambientSoundNight);
+    EXPECT_EQ(40, audio.ambientSoundDayVolume);
+    EXPECT_FALSE(audio.ambientSoundPlaying);
+    music.musicPlaying = true;
+    TestCoopSession::applyWorld(*_session, net::kWorldAreaMusic, world);
+    EXPECT_TRUE(audio.musicPlaying);
+    EXPECT_EQ(11, audio.musicDay);
+}
+
+TEST_F(CoopClientSessionTest, the_guest_keeps_the_hosts_trap_list_and_drops_a_trap_the_host_drops) {
+    net::WorldState world;
+    world.traps = {{77, 2, {3.0f, 4.0f, 0.0f}}, {78, 1, {1.0f, 1.0f, 0.0f}}};
+    TestCoopSession::applyWorld(*_session, net::kWorldTraps, world);
+    EXPECT_EQ(world.traps, _session->visibleTraps());
+    EXPECT_EQ(0, _session->clientTrapModelsDrawn()) << "no trap model in the test resources";
+    world.traps.erase(world.traps.begin());
+    TestCoopSession::applyWorld(*_session, net::kWorldTraps, world);
+    EXPECT_EQ(world.traps, _session->visibleTraps());
 }
 
 TEST_F(CoopClientSessionTest, a_guest_session_keeps_upstream_autopause_and_tutorial_windows_off) {

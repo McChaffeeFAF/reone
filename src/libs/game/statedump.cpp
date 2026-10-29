@@ -829,7 +829,35 @@ std::string Game::dumpStateJson(float radius) const {
     music["track"] = _areaMusic.playingResRef();
     music["stingers"] = _areaMusic.stingersPlayed();
     music["lastStinger"] = _areaMusic.lastStinger();
+    if (area) {
+        // The area's tracks (a co-op guest takes the host's: kWorldAreaMusic).
+        const auto &audio = area->ambientAudio();
+        music["day"] = audio.musicDay;
+        music["night"] = audio.musicNight;
+        music["battleTrack"] = audio.musicBattle;
+        music["playing"] = audio.musicPlaying;
+        music["ambientDay"] = audio.ambientSoundDay;
+        music["ambientVolume"] = audio.ambientSoundDayVolume;
+        music["ambientPlaying"] = audio.ambientSoundPlaying;
+    }
+    music["roomAmbientScale"] = _areaMusic.roomAmbientScale();
     root["music"] = std::move(music);
+    if (_coop) {
+        // The traps and mines the host's party sees, which every guest draws.
+        json::array traps;
+        for (const auto &marker : _coop->visibleTraps()) {
+            json::object trap;
+            trap["id"] = marker.id;
+            trap["type"] = marker.trapType;
+            trap["x"] = marker.position.x;
+            trap["y"] = marker.position.y;
+            traps.push_back(std::move(trap));
+        }
+        root["coopTraps"] = std::move(traps);
+        if (_coop->isClient()) {
+            root["coopTrapModels"] = _coop->clientTrapModelsDrawn();
+        }
+    }
 
     // Draw counts diverge at the first roll that differs between two runs,
     // usually well before any position or hit point does.
