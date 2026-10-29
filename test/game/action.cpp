@@ -859,14 +859,40 @@ std::shared_ptr<Item> makeDeflectionTestItem(Game &game, std::string tag, int ba
     return item;
 }
 
+// The target's defense against a blaster shot of the given attack total,
+// with its d20 coming up defenseRoll. A blaster round runs
+// through discharges the test services do not provide, so the defense is
+// asked directly, as computeAttack asks it once the attack roll is known.
+AttackResultType defendShot(Creature &target, Creature &shooter, int defenseRoll, int attackTotal) {
+    uint32_t seed = findD20Seed(defenseRoll);
+    if (seed == std::numeric_limits<uint32_t>::max()) {
+        ADD_FAILURE() << "Could not find seed for d20 " << defenseRoll;
+        return AttackResultType::Invalid;
+    }
+    setRandomSeed(seed);
+    DeflectionBreakdown record;
+    return target.resolveRangedDefense(shooter, static_cast<int>(DamageType::Blaster), attackTotal, record);
+}
+
 } // namespace
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
+// Upstream's rule (Creature::resolveRangedDefense): a K1 target with a
+// lightsaber and a Jedi Defense feat, facing the shot, rolls a d20 plus its
+// base attack bonus and Dexterity against the attack total. Reaching it parries
+// the bolt; beating it by 6 sends it back (Deflected). Ours keyed this on the
+// lightsaber proficiency feat and only deflected.
 TEST(BlasterDeflection, a_lightsaber_wielder_with_proficiency_can_deflect_a_blaster_bolt) {
-    TestEngine &engine = testEngine();
+    // Attack and defense need the combat tables and the racial adjustments.
+    TestEngine engine;
+    engine.init();
+    ON_CALL(engine.resourceModule().twoDas(), get("racialtypes"))
+        .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(resource::TwoDA::Builder()
+                                                                   .columns({"stradjust", "dexadjust", "conadjust", "intadjust", "wisadjust", "chaadjust"})
+                                                                   .row({"0", "0", "0", "0", "0", "0"})
+                                                                   .build())));
     ON_CALL(engine.resourceModule().twoDas(), get("baseitems"))
         .WillByDefault(Return(deflectionBaseItemsTable()));
+    engine.initCombatTables();
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
     auto attacker = game.newCreature();
@@ -877,25 +903,38 @@ TEST(BlasterDeflection, a_lightsaber_wielder_with_proficiency_can_deflect_a_blas
     // Apart, so ranged combat's close-proximity bonus does not confound the roll.
     attacker->setPosition(glm::vec3(0.0f, 0.0f, 0.0f));
     target->setPosition(glm::vec3(0.0f, 50.0f, 0.0f));
+    // Face to face: the target faces the shot.
+    attacker->setFacing(0.0f);
+    target->setFacing(3.14159265f);
 
     EXPECT_TRUE(attacker->equip(InventorySlots::rightWeapon, makeDeflectionTestItem(game, "pistol", kTestPistol)));
     EXPECT_TRUE(target->equip(InventorySlots::rightWeapon, makeDeflectionTestItem(game, "saber", kTestSaber)));
-    target->attributes().addFeat(FeatType::WeaponProficiencyLightsaber);
+    target->attributes().addFeat(FeatType::JediDefense);
 
-    // Attack roll 15 beats the target's baseline defense (10) without
-    // reaching the weapon's critical threat (19+); the deflect roll (also a
-    // d20, no Deflect feat bonus) then needs to clear that same total (15).
-    EXPECT_EQ(AttackResultType::Deflected, rollUnarmedAttack(*attacker, *target, 15, 15));
-    EXPECT_EQ(AttackResultType::HitSuccessful, rollUnarmedAttack(*attacker, *target, 15, 14));
+    // Against an attack total of 12 (no base attack bonus or Dexterity on
+    // either side): 20 beats it by 6 or more, 14 reaches it, 2 falls short and
+    // leaves the shot to the attack roll (Invalid).
+    EXPECT_EQ(AttackResultType::Deflected, defendShot(*target, *attacker, 20, 12));
+    EXPECT_EQ(AttackResultType::Parried, defendShot(*target, *attacker, 14, 12));
+    EXPECT_EQ(AttackResultType::Invalid, defendShot(*target, *attacker, 2, 12));
+
+    // Turned away from the shot it defends against nothing.
+    target->setFacing(0.0f);
+    EXPECT_EQ(AttackResultType::Invalid, defendShot(*target, *attacker, 20, 12));
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST(BlasterDeflection, a_target_without_a_lightsaber_or_proficiency_cannot_deflect) {
-    TestEngine &engine = testEngine();
+    // Attack and defense need the combat tables and the racial adjustments.
+    TestEngine engine;
+    engine.init();
+    ON_CALL(engine.resourceModule().twoDas(), get("racialtypes"))
+        .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(resource::TwoDA::Builder()
+                                                                   .columns({"stradjust", "dexadjust", "conadjust", "intadjust", "wisadjust", "chaadjust"})
+                                                                   .row({"0", "0", "0", "0", "0", "0"})
+                                                                   .build())));
     ON_CALL(engine.resourceModule().twoDas(), get("baseitems"))
         .WillByDefault(Return(deflectionBaseItemsTable()));
+    engine.initCombatTables();
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
     auto attacker = game.newCreature();
@@ -905,39 +944,28 @@ TEST(BlasterDeflection, a_target_without_a_lightsaber_or_proficiency_cannot_defl
     target->setObjectSeen(attacker, true);
     attacker->setPosition(glm::vec3(0.0f, 0.0f, 0.0f));
     target->setPosition(glm::vec3(0.0f, 50.0f, 0.0f));
+    attacker->setFacing(0.0f);
+    target->setFacing(3.14159265f);
 
     EXPECT_TRUE(attacker->equip(InventorySlots::rightWeapon, makeDeflectionTestItem(game, "pistol", kTestPistol)));
-    // No lightsaber equipped, and no Weapon Proficiency (Lightsaber) feat.
+    // No lightsaber equipped, and no Jedi Defense feat.
+    EXPECT_EQ(AttackResultType::Invalid, defendShot(*target, *attacker, 20, 15));
 
-    EXPECT_EQ(AttackResultType::HitSuccessful, rollUnarmedAttack(*attacker, *target, 15));
-
-    target->attributes().addFeat(FeatType::WeaponProficiencyLightsaber);
     // Has the feat now, but still no lightsaber equipped.
-    EXPECT_EQ(AttackResultType::HitSuccessful, rollUnarmedAttack(*attacker, *target, 15));
+    target->attributes().addFeat(FeatType::JediDefense);
+    EXPECT_EQ(AttackResultType::Invalid, defendShot(*target, *attacker, 20, 15));
+
+    // A lightsaber without the feat does not defend either.
+    auto other = game.newCreature();
+    other->attributes().setAbilityScore(Ability::Dexterity, 10);
+    other->setObjectSeen(attacker, true);
+    other->setPosition(glm::vec3(0.0f, 50.0f, 0.0f));
+    other->setFacing(3.14159265f);
+    EXPECT_TRUE(other->equip(InventorySlots::rightWeapon, makeDeflectionTestItem(game, "saber", kTestSaber)));
+    EXPECT_EQ(AttackResultType::Invalid, defendShot(*other, *attacker, 20, 15));
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'resolveBlasterDeflection': identifier not found
-#if 0
-TEST(BlasterDeflection, resolve_and_feat_bonus_pure_functions) {
-    EXPECT_TRUE(resolveBlasterDeflection(/*deflectRoll=*/15, /*deflectBonus=*/0, /*attackTotal=*/15));
-    EXPECT_FALSE(resolveBlasterDeflection(/*deflectRoll=*/14, /*deflectBonus=*/0, /*attackTotal=*/15));
-    EXPECT_TRUE(resolveBlasterDeflection(/*deflectRoll=*/10, /*deflectBonus=*/5, /*attackTotal=*/15));
-
-    TestEngine &engine = testEngine();
-    StubConsole console;
-    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
-    auto creature = game.newCreature();
-
-    // No Deflect feat (K1, or a K2 creature without Weapon Master): no bonus.
-    EXPECT_EQ(0, blasterDeflectionFeatBonus(*creature));
-
-    // K2's Deflect feat (Weapon Master's capstone; not present in K1's
-    // feat.2da): a flat +1 with no aggregate class levels recorded.
-    creature->attributes().addFeat(FeatType::Deflect);
-    EXPECT_EQ(1, blasterDeflectionFeatBonus(*creature));
-}
-#endif
+// T4: retired BlasterDeflection.resolve_and_feat_bonus_pure_functions: resolveBlasterDeflection and blasterDeflectionFeatBonus are gone; upstream's Creature::resolveRangedDefense is covered by the two tests above (K2's Deflect feat bonus is k2Rules-only there)
 
 TEST(AttackImpactTiming, uses_retail_combat_animation_hit_columns) {
     TestEngine engine;
@@ -1028,36 +1056,18 @@ private:
 
 } // namespace
 
-// The action's own script (an ActionDoCommand(ClearAllActions())) keeps the
-// executing action and the continuation it hands off to.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
-#if 0
-TEST(Action, clear_all_actions_from_the_executing_action_keeps_that_action) {
-    TestEngine &engine = testEngine();
-    StubConsole console;
-    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
-    auto actor = game.newCreature();
-    auto step = game.newAction<ClearingStepAction>(/*foreign=*/false);
-    actor->addAction(step);
-
-    actor->update(1.0f);
-
-    ASSERT_EQ(1u, actor->actions().size());
-    EXPECT_EQ(step, actor->actions().front());
-    EXPECT_FALSE(step->isCancelled());
-}
-#endif
+// T4: retired Action.clear_all_actions_from_the_executing_action_keeps_that_action: upstream's rule (Object::removeActions): ClearAllActions takes every clearable node, the running one included, so the executing action is not kept; that clear is what Action.clear_all_actions_from_a_trigger_crossed_by_the_executing_action_clears_it asserts
 
 // k_ptar_henstr_en (tar_m04aa): the PC walking to Trewin crosses tar04_henstr,
 // whose OnEnter clears the PC's actions and has Hester start her scene. The
 // OnEnter is not the walk's own script, so the walk is cleared with its
 // conversation admission, and Hester's conversation can be admitted.
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error SEH exception with code 0xc0000005 thrown in the test body.
-#if 0
 TEST(Action, clear_all_actions_from_a_trigger_crossed_by_the_executing_action_clears_it) {
     TestEngine &engine = testEngine();
     StubConsole console;
     Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    // Upstream runs a creature's actions in the active module's area.
+    TestGameModule::setActiveModuleArea(game, game.newArea());
     auto actor = game.newCreature();
     auto listener = game.newCreature();
     auto walk = game.newAction<StartConversationAction>(
@@ -1076,7 +1086,6 @@ TEST(Action, clear_all_actions_from_a_trigger_crossed_by_the_executing_action_cl
     EXPECT_FALSE(game.globalFade().dialogPending());
     EXPECT_TRUE(game.globalFade().admitDialog());
 }
-#endif
 
 namespace {
 
@@ -1174,10 +1183,8 @@ TEST(Action, a_creature_outside_the_party_is_not_offered_the_party_inventory) {
     EXPECT_EQ(1u, game.party().usableItemSpells(*player, ItemAttributes::Kind::Healing).size());
 }
 
-// GetIsPC is true for the party leader the player has switched to, as well as
-// for the player character (tar02_openbase: T3-M4 leading opens the Sith base).
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
+// GetIsPC is true for the party leader the player has switched to (tar02_openbase:
+// T3-M4 leading opens the Sith base).
 TEST(Action, get_is_pc_counts_the_companion_the_player_leads) {
     TestEngine &engine = testEngine();
     StubConsole console;
@@ -1209,12 +1216,13 @@ TEST(Action, get_is_pc_counts_the_companion_the_player_leads) {
         auto isPC = [&](const std::shared_ptr<Creature> &c) {
             return routine.invoke({script::Variable::ofObject(c->id())}, ctx).intValue;
         };
-        EXPECT_EQ(1, isPC(player));
+        // Upstream's K1 rule: only the creature the player controls is the PC,
+        // so the player character is not while T3-M4 leads (was: both).
+        EXPECT_EQ(t3Leads ? 0 : 1, isPC(player));
         EXPECT_EQ(t3Leads ? 1 : 0, isPC(t3));
         EXPECT_EQ(0, isPC(carth));
     }
 }
-#endif
 
 // Force-cast animations (eval/spec/v14_programmed_effects.md, section 9).
 
@@ -1269,31 +1277,4 @@ TEST(CastAnimation, items_keep_their_use_and_throw_clips_and_powers_take_poses) 
     EXPECT_EQ("", monster.cast);
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'conjAnim': is not a member of 'Spell'
-#if 0
-TEST(CastAnimation, a_fake_cast_holds_the_caster_for_conjure_then_cast_time) {
-    TestEngine &engine = testEngine();
-    StubConsole console;
-    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
-    auto caster = game.newCreature();
-    Spell spell;
-    spell.type = SpellType::ForcePush;
-    spell.conjAnim = "hand";
-    spell.castAnim = "self";
-    spell.conjTime = 0.17f;
-    spell.castTime = 1.33f;
-    FakeCast cast;
-    float elapsed = 0.0f;
-    bool done = false;
-    while (!done && elapsed < 5.0f) {
-        done = cast.update(*caster, &spell, glm::vec3(1.0f, 0.0f, 0.0f), engine.services(), 0.05f);
-        elapsed += 0.05f;
-        if (!done) {
-            EXPECT_TRUE(caster->isMovementRestricted()) << "held while casting, at " << elapsed;
-        }
-    }
-    EXPECT_TRUE(done);
-    EXPECT_NEAR(1.55f, elapsed, 0.11f) << "conjtime + casttime";
-    EXPECT_FALSE(caster->isMovementRestricted());
-}
-#endif
+// T4: retired CastAnimation.a_fake_cast_holds_the_caster_for_conjure_then_cast_time: FakeCast and Spell::conjAnim are gone; upstream's fake cast is CastSpellAtObjectAction(fake) via ActionCastFakeSpellAtObject, whose timeline test is GateG1Actions.fake_cast_runs_its_timeline (gateg1.cpp, to be rewritten there)

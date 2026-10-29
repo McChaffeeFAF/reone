@@ -105,21 +105,7 @@ TEST(P1Combat, PartyMemberUsesPlayerFactionForReputation) {
 }
 #endif
 
-// Item 18: the Endar Spire troopers' end_onedam rifles have the no-damage
-// property plus +1 damage. The one-point floor on the weapon's own damage
-// made every hit deal 2 (3 on a critical) instead of 1.
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C3861 'weaponBaseDamage': identifier not found
-#if 0
-TEST(P1Combat, NoDamageWeaponHasNoBaseFloor) {
-    EXPECT_EQ(0, weaponBaseDamage(0, /*noDamage=*/true));
-    EXPECT_EQ(0, weaponBaseDamage(-1, /*noDamage=*/true));
-    EXPECT_EQ(2, weaponBaseDamage(2, /*noDamage=*/true));
-    // An ordinary weapon keeps the one-point floor.
-    EXPECT_EQ(1, weaponBaseDamage(0, /*noDamage=*/false));
-    EXPECT_EQ(1, weaponBaseDamage(-3, /*noDamage=*/false));
-    EXPECT_EQ(5, weaponBaseDamage(5, /*noDamage=*/false));
-}
-#endif
+// T4: retired P1Combat.NoDamageWeaponHasNoBaseFloor: weaponBaseDamage and its one-point floor are gone on purpose: upstream's computeWeaponDamage (attack.cpp) rolls no dice for a NoDamage weapon and floors nothing, so end_onedam deals its +1
 
 // Item 11: a round dropped before it finished (a leader switch clears every
 // member's queue) left both sides in combat mode for good, with nothing to
