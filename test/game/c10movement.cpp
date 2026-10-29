@@ -372,29 +372,7 @@ TEST(C10DoorBarriers, the_revision_changes_only_when_the_barrier_set_does) {
     EXPECT_EQ(start + 2, pf.barrierRevision);
 }
 
-// MERGE-NOTE(t5): kept off, not BUG-c10movement-1 after all (that give-up is restored): a walk under way does not replan when the barrier set changes (pf.barrierRevision has no reader since the merge; updatePath replans only off its path), so it carries on along the old path to the shut doorway; in play the door's own walkmesh stops the step there (Area::testDirectLine Blocked ends the walk). Replanning on a barrier change is a separate feature to decide on
-#if 0
-TEST(C10DoorBarriers, a_mover_replans_when_a_doorway_shuts_and_then_gives_up) {
-    MovementHarness harness;
-    Pathfinder &pf = harness.area->pathfinder();
-    harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
-    auto action = harness.game->newAction<MoveToPointAction>(glm::vec3(10.0f, 0.0f, 0.0f));
-    harness.pc->addAction(action);
-    for (int tick = 0; tick < 10; ++tick) {
-        harness.pc->update(kTick);
-    }
-    ASSERT_TRUE(anyPathActive(pf));
-    // The door ahead shuts and locks.
-    setPathBarriers(pf, {PathBarrier {7, glm::vec2(0.0f, -3.0f), glm::vec2(0.0f, 3.0f)}});
-    for (int tick = 0; tick < 60 && !action->isCompleted(); ++tick) {
-        harness.pc->update(kTick);
-    }
-    // The replan finds no route; the move ends instead of walking into the
-    // door.
-    EXPECT_TRUE(action->isCompleted());
-    EXPECT_LT(harness.pc->position().x, -1.0f);
-}
-#endif
+// T5: retired C10DoorBarriers.a_mover_replans_when_a_doorway_shuts_and_then_gives_up: owner decision 2026-10-29: no replan on a barrier change (upstream); no KotOR scene shuts a door across a walk in progress, and the door's walkmesh still stops the step
 
 // --- 5. Party following -----------------------------------------------------
 
@@ -562,34 +540,7 @@ void blockSightWith(MovementHarness &harness, const std::shared_ptr<Door> &door)
 
 } // namespace
 
-// Blows do not pass a shut door: in range, the attacker opens an unlocked
-// one first (as the OnBlocked AI and a player's click do) and the target
-// takes no damage while the door is shut. Before, the close-in rule let the
-// attack land through it (tar_m10aa, patrol droids behind ptar_secdoor).
-// MERGE-NOTE(t4): kept off, our door-between rule is gone: upstream's attack approach waits for sight where it stands (attack.cpp 3432) and leaves a shut door to the walker's OnBlocked script (Creature::runBlockedScript from navigateTo), which this harness cannot run; judge with run_checks (tar_m10aa) before deciding
-#if 0
-TEST(C10DoorBetween, an_attacker_opens_an_unlocked_door_before_it_attacks) {
-    MovementHarness harness;
-    auto target = harness.spawn(glm::vec3(1.5f, 0.0f, 0.0f));
-    target->setFaction(Faction::Hostile1);
-    target->setMaxHitPoints(40);
-    target->setCurrentHitPoints(40);
-    auto door = harness.game->newDoor();
-    door->setPosition(glm::vec3(0.75f, 0.0f, 0.0f));
-    harness.area->add(door);
-    blockSightWith(harness, door);
-    int hp = target->currentHitPoints();
-
-    auto action = harness.game->newAction<AttackObjectAction>(target);
-    harness.pc->addAction(action);
-    for (int tick = 0; tick < 30 && !door->isOpening() && !door->isOpen(); ++tick) {
-        harness.pc->update(kTick);
-        harness.game->combat().update(kTick);
-    }
-    EXPECT_TRUE(door->isOpening() || door->isOpen());
-    EXPECT_EQ(hp, target->currentHitPoints());
-}
-#endif
+// T5: retired C10DoorBetween.an_attacker_opens_an_unlocked_door_before_it_attacks: owner decision 2026-10-29 after the door_between live check (tar_m10aa, tar_m05aa): keep upstream's rule. No blow passes a shut door; NPCs and companions open it through their OnBlocked script; the party leader waits at the door until the player clicks it, as in the original game
 
 TEST(C10DoorBetween, no_attack_lands_through_a_locked_door) {
     MovementHarness harness;
@@ -675,45 +626,7 @@ TEST(C10DoorBetween, an_attacker_behind_a_locked_door_walks_toward_its_target) {
     EXPECT_EQ(40, target->currentHitPoints());
 }
 
-// A ranged attacker in range with a shut door well ahead walks to the door
-// and opens it. Before, the walk to the target ended at once (in range) and
-// dropped the path each frame, so the attacker never moved (tar_m05aa:
-// Carth stood for 2500 ticks with the Gamorrean raid behind ptar_highdoor).
-// MERGE-NOTE(t4): kept off, as an_attacker_opens_an_unlocked_door_before_it_attacks: upstream has no walk-to-the-door-and-open step for an attacker in range; judge with run_checks (tar_m05aa) before deciding
-#if 0
-TEST(C10DoorBetween, a_ranged_attacker_walks_to_a_door_ahead_and_opens_it) {
-    MovementHarness harness;
-    ON_CALL(harness.engine.resourceModule().twoDas(), get("baseitems"))
-        .WillByDefault(Return(pistolBaseItems()));
-    auto gff = resource::Gff::Builder()
-                   .field(resource::Gff::Field::newCExoString("Tag", "pistol"))
-                   .field(resource::Gff::Field::newInt("BaseItem", kDoorTestPistol))
-                   .field(resource::Gff::Field::newWord("StackSize", 1))
-                   .build();
-    auto pistol = harness.game->newItem();
-    pistol->deserialize(*gff, SerializedIdentityContext::templateResource());
-    ASSERT_TRUE(harness.pc->equip(InventorySlots::rightWeapon, pistol));
-    auto target = harness.spawn(glm::vec3(10.0f, 0.0f, 0.0f));
-    ASSERT_GT(harness.pc->maxAttackRange(*target), 10.0f);
-    target->setFaction(Faction::Hostile1);
-    target->setMaxHitPoints(40);
-    target->setCurrentHitPoints(40);
-    auto door = harness.game->newDoor();
-    door->setPosition(glm::vec3(5.0f, 0.0f, 0.0f));
-    harness.area->add(door);
-    blockSightWith(harness, door);
-
-    auto action = harness.game->newAction<AttackObjectAction>(target);
-    harness.pc->addAction(action);
-    for (int tick = 0; tick < 30 * 8 && !door->isOpening() && !door->isOpen(); ++tick) {
-        harness.pc->update(kTick);
-        harness.game->combat().update(kTick);
-    }
-    EXPECT_TRUE(door->isOpening() || door->isOpen());
-    EXPECT_LT(glm::distance(glm::vec2(harness.pc->position()), glm::vec2(door->position())), 3.0f);
-    EXPECT_EQ(40, target->currentHitPoints());
-}
-#endif
+// T5: retired C10DoorBetween.a_ranged_attacker_walks_to_a_door_ahead_and_opens_it: owner decision 2026-10-29 after the door_between live check (tar_m10aa, tar_m05aa): keep upstream's rule. No blow passes a shut door; NPCs and companions open it through their OnBlocked script; the party leader waits at the door until the player clicks it, as in the original game
 
 // An attack on a target no path reaches gives up, as a walk does, rather than
 // holding the attacker for good. Before, the PC's attack on a guest locked in
