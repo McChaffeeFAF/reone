@@ -34,6 +34,7 @@
 #include "reone/game/d20/prestige.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/effect/creaturestate.h"
+#include "reone/game/effect/immunity.h"
 #include "reone/game/forcerules.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
@@ -461,6 +462,45 @@ TEST(ContentToggles, mandalorian_courage_and_k2s_mind_trick_state_apply_in_k1_on
     auto untouched = k1.game->newCreature();
     untouched->applyEffect(k1.game->newEffect<CreatureStateEffect>(CreatureState::MindTrick), DurationType::Temporary, 5.0f);
     EXPECT_FALSE(untouched->hasEffect(EffectType::MindTrick));
+}
+
+// The Mind Trick and Droid Scramble states read K2's gameeffects.2da rows
+// (26, 25) for an immunity where K2's rules apply; upstream K1 has no such row.
+TEST(ContentToggles, mind_trick_and_droid_scramble_read_their_immunity_rows_in_k1_only_with_the_toggle) {
+    K1WithMerge k1;
+    auto &twoDas = k1.engine.resourceModule().twoDas();
+    // Column 1 is immunity 0, column 2 immunity 1 (Mind Spells).
+    resource::TwoDA::Builder table;
+    table.columns({"label", "all", "mind"});
+    for (int row = 0; row < 27; ++row) {
+        table.row({"", "", row >= 25 ? "1" : ""});
+    }
+    ON_CALL(twoDas, get(std::string("gameeffects"))).WillByDefault(testing::Return(std::shared_ptr<resource::TwoDA>(table.build())));
+    k1.engine.initCombatTables();
+
+    auto immune = k1.game->newCreature();
+    immune->applyEffect(k1.game->newEffect<ImmunityEffect>(ImmunityType::MindSpells), DurationType::Permanent);
+    auto trick = k1.game->newEffect<CreatureStateEffect>(CreatureState::MindTrick);
+    auto scramble = k1.game->newEffect<CreatureStateEffect>(CreatureState::DroidScramble);
+    EXPECT_TRUE(immune->isEffectLinkImmune(*trick));
+    EXPECT_TRUE(immune->isEffectLinkImmune(*scramble));
+    k1.set("k2_content_in_k1", false); // upstream K1: no row for either
+    EXPECT_FALSE(immune->isEffectLinkImmune(*trick));
+    EXPECT_FALSE(immune->isEffectLinkImmune(*scramble));
+
+    // A K1 table that stops short of the rows reads as no immunity, never out of range.
+    k1.set("k2_content_in_k1", true);
+    resource::TwoDA::Builder shortTable;
+    shortTable.columns({"label", "all", "mind"});
+    for (int row = 0; row < 20; ++row) {
+        shortTable.row({"", "", ""});
+    }
+    ON_CALL(twoDas, get(std::string("gameeffects"))).WillByDefault(testing::Return(std::shared_ptr<resource::TwoDA>(shortTable.build())));
+    k1.engine.initCombatTables();
+    EXPECT_FALSE(immune->isEffectLinkImmune(*trick));
+
+    ON_CALL(twoDas, get(std::string("gameeffects"))).WillByDefault(testing::Return(std::shared_ptr<resource::TwoDA>()));
+    k1.engine.initCombatTables();
 }
 
 TEST(ContentToggles, the_merges_appended_feat_rows_are_hidden_in_k1_level_up_only_with_the_toggle_off) {

@@ -459,3 +459,44 @@ TEST_F(AutoLevel, a_consular_gains_the_classpowergain_count_in_the_alignment_ord
     EXPECT_TRUE(after.hasSpell(static_cast<SpellType>(23)));
     EXPECT_EQ(5, after.getClassLevel(ClassType::JediConsular));
 }
+
+// With k2_content_in_k1 off the level-up screens hide the K2 merge's feat and
+// power rows (Game::hidesK2Row); companion auto-level and co-op progression
+// pass the same rule, and a hidden row gives its place to the next pick.
+TEST_F(AutoLevel, a_hidden_feat_or_power_row_is_passed_over_for_the_next_pick) {
+    auto soldier = classes->get(ClassType::Soldier);
+    ASSERT_TRUE(soldier);
+    FakeFeats feats;
+    feats.selectable = {static_cast<FeatType>(4), static_cast<FeatType>(2)};
+    FakeSpells noSpells;
+    CreatureAttributes attributes;
+    attributes.addClassLevels(soldier.get(), 1);
+    auto open = autoLevelPicks(feats, noSpells, *soldier, attributes, false);
+    ASSERT_EQ(1u, open.feats.size());
+    const FeatType first = open.feats.front();
+    const FeatType other = first == static_cast<FeatType>(2) ? static_cast<FeatType>(4) : static_cast<FeatType>(2);
+    std::vector<std::pair<std::string, int>> asked;
+    auto hiding = autoLevelPicks(feats, noSpells, *soldier, attributes, false, [&](const std::string &table, int row) {
+        asked.emplace_back(table, row);
+        return table == "feat" && row == static_cast<int>(first);
+    });
+    EXPECT_THAT(hiding.feats, ElementsAre(other));
+    EXPECT_FALSE(asked.empty());
+
+    auto consular = classes->get(ClassType::JediConsular);
+    ASSERT_TRUE(consular);
+    FakeFeats noFeats;
+    FakeSpells spells;
+    spells.add(10, 0, 1);
+    spells.add(23, 2, 2);
+    spells.add(30, 3, 3);
+    CreatureAttributes jedi;
+    jedi.addClassLevels(consular.get(), 4);
+    auto powers = autoLevelPicks(noFeats, spells, *consular, jedi, false, [](const std::string &table, int row) {
+        return table == "spells" && row == 10;
+    });
+    EXPECT_THAT(powers.powers, ElementsAre(static_cast<SpellType>(23), static_cast<SpellType>(30)));
+    // No rule: upstream's picks.
+    auto all = autoLevelPicks(noFeats, spells, *consular, jedi, false);
+    EXPECT_THAT(all.powers, ElementsAre(static_cast<SpellType>(10), static_cast<SpellType>(23)));
+}

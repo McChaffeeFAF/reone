@@ -32,6 +32,7 @@
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
 #include "reone/game/script/runner.h"
@@ -1808,9 +1809,66 @@ WorldState CoopSession::hostCaptureWorld() const {
     }
     // Guests do not simulate combat, so they hear battle music when the host does.
     if (auto module = _game.module(); module && module->area()) {
-        world.battleMusic = module->area()->ambientAudio().battleMusicPlaying;
+        const auto &audio = module->area()->ambientAudio();
+        world.battleMusic = audio.battleMusicPlaying;
+        // Scripts change the tracks on the host only (MusicBattleChange and the like).
+        auto &music = world.areaMusic;
+        music.musicDay = audio.musicDay;
+        music.musicNight = audio.musicNight;
+        music.musicBattle = audio.musicBattle;
+        music.musicDelay = audio.musicDelay;
+        music.musicPlaying = audio.musicPlaying;
+        music.ambientDay = audio.ambientSoundDay;
+        music.ambientNight = audio.ambientSoundNight;
+        music.ambientDayVolume = std::clamp(audio.ambientSoundDayVolume, 0, 100);
+        music.ambientPlaying = audio.ambientSoundPlaying;
     }
+    world.traps = hostCaptureTraps();
     return world;
+}
+
+// As the host draws a trap (Trigger::updateTrapPresentation): flagged, found,
+// or not hostile to the leader (the party's own mines); here found by anyone
+// in the party, guests' characters included. A mine standing for a trapped
+// door or placeable is the door's or placeable's and is not drawn.
+std::vector<TrapMarker> CoopSession::hostCaptureTraps() const {
+    std::vector<TrapMarker> traps;
+    auto module = _game.module();
+    if (!module || !module->area()) {
+        return traps;
+    }
+    auto leader = _game.party().getLeader();
+    for (const auto &object : module->area()->getObjectsByType(ObjectType::Trigger)) {
+        const auto &trigger = static_cast<const Trigger &>(*object);
+        if (!trigger.isTrapped() || (!trigger.trapDetectable() && !trigger.trapDisarmable())) {
+            continue;
+        }
+        const bool seen = trigger.isTrapDetectedByParty() || (leader && !trigger.isTrapHostileTo(*leader));
+        if (!seen) {
+            continue;
+        }
+        TrapMarker marker;
+        marker.id = trigger.id();
+        marker.trapType = static_cast<int16_t>(std::clamp(trigger.trapBaseType(), 0, 32767));
+        const glm::vec3 position = trigger.trapCenter();
+        marker.position = {position.x, position.y, position.z};
+        traps.push_back(marker);
+    }
+    std::sort(traps.begin(), traps.end(), [](const TrapMarker &a, const TrapMarker &b) { return a.id < b.id; });
+    if (traps.size() > kMaxTrapMarkers) {
+        traps.resize(kMaxTrapMarkers);
+    }
+    return traps;
+}
+
+std::vector<TrapMarker> CoopSession::visibleTraps() const {
+    return isHost() ? hostCaptureTraps() : _world.traps;
+}
+
+int CoopSession::clientTrapModelsDrawn() const {
+    return static_cast<int>(std::count_if(_clientTraps.begin(), _clientTraps.end(), [](const auto &entry) {
+        return static_cast<bool>(entry.second.model);
+    }));
 }
 
 void CoopSession::hostCollectVfxEnds() {
@@ -1923,7 +1981,11 @@ void CoopSession::clientApplyVisual(const NetEvent &event) {
     if (miss) {
         missPoint = glm::vec3(event.location.x, event.location.y, event.location.z);
     }
-    auto result = effect->presentReplica(*target, instance, missPoint);
+    std::vector<int> keptRows;
+    for (uint32_t row : clientVisualRows(target->id())) {
+        keptRows.push_back(static_cast<int>(row));
+    }
+    auto result = effect->presentReplica(*target, instance, missPoint, keptRows);
     _clientVisualHolders.insert(target->id());
     if (result == EffectApplicationResult::Retained) {
         // Kept until the host's VfxEnd; one shown once runs on the object.
@@ -1982,6 +2044,11 @@ std::vector<uint32_t> CoopSession::clientVisualRows(uint32_t localId) const {
         }
     }
     return rows;
+}
+
+bool CoopSession::clientVisualPassedOver(uint32_t handle) const {
+    auto it = _clientVisuals.find(handle);
+    return it != _clientVisuals.end() && it->second->effect->passedOver();
 }
 
 void CoopSession::onProjectileFired(const Creature &attacker, const Object &target, bool offhand, bool miss) {
@@ -2110,6 +2177,12 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
         }
         if (base.battleMusic != world.battleMusic) {
             fields |= kWorldBattleMusic;
+        }
+        if (base.areaMusic != world.areaMusic) {
+            fields |= kWorldAreaMusic;
+        }
+        if (base.traps != world.traps) {
+            fields |= kWorldTraps;
         }
         mergeWorld(next.world, world, fields);
     } else {
@@ -2620,6 +2693,7 @@ void CoopSession::clientEnterModule() {
     }
     _clientVfx.clear();
     clientClearVisuals();
+    clientClearTraps();
     if (!_projectiles.empty()) {
         _game._services.game.projectiles.clear();
     }
@@ -3129,9 +3203,19 @@ void CoopSession::clientApplyWorld(uint16_t fields, const WorldState &world) {
         _world.pausedBy = world.pausedBy;
         clientShowPause();
     }
+    // The tracks first: a battle track change hands over the battle music
+    // that plays, which the on/off below then follows.
+    if (fields & kWorldAreaMusic) {
+        _world.areaMusic = world.areaMusic;
+        clientShowAreaMusic();
+    }
     if (fields & kWorldBattleMusic) {
         _world.battleMusic = world.battleMusic;
         clientShowBattleMusic();
+    }
+    if (fields & kWorldTraps) {
+        _world.traps = world.traps;
+        clientShowTraps();
     }
     if (fields & kWorldParty) {
         _world.party = world.party;
@@ -3321,6 +3405,91 @@ void CoopSession::clientShowBattleMusic() {
     if (auto module = _game.module(); module && module->area()) {
         module->area()->playBattleMusic(_world.battleMusic);
     }
+}
+
+// Each setter only where the guest's area differs: upstream restarts the
+// background music on a day track set even when it is unchanged.
+void CoopSession::clientShowAreaMusic() {
+    auto module = _game.module();
+    if (!module || !module->area()) {
+        return;
+    }
+    auto &area = *module->area();
+    const auto &host = _world.areaMusic;
+    if (area.ambientAudio().musicDelay != host.musicDelay) {
+        area.setMusicDelay(host.musicDelay);
+    }
+    bool trackSet = false;
+    if (area.ambientAudio().musicDay != host.musicDay) {
+        area.setMusicDayTrack(host.musicDay, false);
+        trackSet = true;
+    }
+    if (area.ambientAudio().musicNight != host.musicNight) {
+        area.setMusicNightTrack(host.musicNight, false);
+        trackSet = true;
+    }
+    if (area.ambientAudio().musicBattle != host.musicBattle) {
+        area.setBattleMusicTrack(host.musicBattle);
+    }
+    // A day or night track set restarts the background music (upstream's
+    // player): the host's on/off follows the tracks.
+    if (trackSet || area.ambientAudio().musicPlaying != host.musicPlaying) {
+        area.playMusic(host.musicPlaying);
+    }
+    if (area.ambientAudio().ambientSoundDayVolume != host.ambientDayVolume) {
+        area.setAmbientSoundDayVolume(host.ambientDayVolume);
+    }
+    if (area.ambientAudio().ambientSoundDay != host.ambientDay) {
+        area.setAmbientSoundDayTrack(host.ambientDay);
+    }
+    if (area.ambientAudio().ambientSoundNight != host.ambientNight) {
+        area.setAmbientSoundNightTrack(host.ambientNight);
+    }
+    if (area.ambientAudio().ambientSoundPlaying != host.ambientPlaying) {
+        area.playAmbientSound(host.ambientPlaying);
+    }
+}
+
+void CoopSession::clientShowTraps() {
+    auto module = _game.module();
+    if (!module || !module->area()) {
+        return;
+    }
+    auto &sceneGraph = _game._services.scene.graphs.get(kSceneMain);
+    std::set<uint32_t> listed;
+    for (const auto &marker : _world.traps) {
+        listed.insert(marker.id);
+        auto it = _clientTraps.find(marker.id);
+        if (it != _clientTraps.end() && it->second.marker == marker) {
+            continue;
+        }
+        if (it != _clientTraps.end() && it->second.model) {
+            sceneGraph.removeRoot(*it->second.model);
+        }
+        ClientTrap trap;
+        trap.marker = marker;
+        trap.model = Trigger::newShownTrapModel(
+            _game, _game._services, kSceneMain, marker.trapType, glm::vec3(marker.position.x, marker.position.y, marker.position.z));
+        if (trap.model) {
+            sceneGraph.addRoot(trap.model);
+        }
+        _clientTraps[marker.id] = std::move(trap);
+    }
+    for (auto it = _clientTraps.begin(); it != _clientTraps.end();) {
+        if (listed.count(it->first)) {
+            ++it;
+            continue;
+        }
+        if (it->second.model) {
+            sceneGraph.removeRoot(*it->second.model);
+        }
+        it = _clientTraps.erase(it);
+    }
+}
+
+// On leaving the module the scene goes with it: the models are only dropped.
+void CoopSession::clientClearTraps() {
+    _clientTraps.clear();
 }
 
 void CoopSession::showNotice(NoticeKind kind, const std::string &text) {

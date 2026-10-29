@@ -167,6 +167,13 @@ public:
     /** Point of this trigger nearest to a position: the trap radius, or the polygon outline. */
     glm::vec3 nearestPoint(const glm::vec3 &from) const;
     std::shared_ptr<scene::ModelSceneNode> trapModel() const { return _trapModel; }
+    /**
+     * A trap type's model at a point, playing its shown animation, as a found
+     * trap draws; not added to the scene graph. None when the type has no
+     * model. A co-op guest draws the host party's traps with it.
+     */
+    static std::shared_ptr<scene::ModelSceneNode> newShownTrapModel(
+        Game &game, ServicesView &services, const std::string &sceneName, int trapType, const glm::vec3 &position);
     glm::vec3 getSelectablePosition() const override;
 
     /** The creature that set this trap, or none. */

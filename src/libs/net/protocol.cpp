@@ -390,6 +390,26 @@ void writeWorld(ByteWriter &w, uint16_t fields, const WorldState &s) {
     if (fields & kWorldBattleMusic) {
         w.boolean(s.battleMusic);
     }
+    if (fields & kWorldAreaMusic) {
+        const auto &m = s.areaMusic;
+        w.i32(m.musicDay);
+        w.i32(m.musicNight);
+        w.i32(m.musicBattle);
+        w.i32(m.musicDelay);
+        w.boolean(m.musicPlaying);
+        w.i32(m.ambientDay);
+        w.i32(m.ambientNight);
+        w.i32(m.ambientDayVolume);
+        w.boolean(m.ambientPlaying);
+    }
+    if (fields & kWorldTraps) {
+        w.u8(static_cast<uint8_t>(std::min(s.traps.size(), kMaxTrapMarkers)));
+        for (size_t i = 0; i < s.traps.size() && i < kMaxTrapMarkers; ++i) {
+            w.u32(s.traps[i].id);
+            w.i16(s.traps[i].trapType);
+            writeVec3(w, s.traps[i].position);
+        }
+    }
 }
 
 bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
@@ -478,6 +498,44 @@ bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
         s.battleMusic = r.boolean();
     }
     note(r, "world battle music");
+
+    if (fields & kWorldAreaMusic) {
+        auto &m = s.areaMusic;
+        m.musicDay = r.i32();
+        m.musicNight = r.i32();
+        m.musicBattle = r.i32();
+        m.musicDelay = r.i32();
+        m.musicPlaying = r.boolean();
+        m.ambientDay = r.i32();
+        m.ambientNight = r.i32();
+        m.ambientDayVolume = r.i32();
+        m.ambientPlaying = r.boolean();
+        if (m.ambientDayVolume < 0 || m.ambientDayVolume > 100) {
+            r.fail("ambient volume out of range");
+        }
+    }
+    note(r, "world area music");
+
+    if (fields & kWorldTraps) {
+        uint8_t count = r.u8();
+        if (count > kMaxTrapMarkers) {
+            r.fail("too many trap markers");
+            note(r, "world traps");
+            return false;
+        }
+        s.traps.clear();
+        for (uint8_t i = 0; i < count && r.ok(); ++i) {
+            TrapMarker marker;
+            marker.id = r.u32();
+            marker.trapType = r.i16();
+            marker.position = readVec3(r);
+            if (marker.trapType < 0) {
+                r.fail("bad trap type");
+            }
+            s.traps.push_back(marker);
+        }
+    }
+    note(r, "world traps");
 
     return r.ok();
 }
@@ -1640,6 +1698,12 @@ uint16_t exactDiffWorld(const WorldState &prev, const WorldState &cur) {
     if (prev.battleMusic != cur.battleMusic) {
         fields |= kWorldBattleMusic;
     }
+    if (prev.areaMusic != cur.areaMusic) {
+        fields |= kWorldAreaMusic;
+    }
+    if (prev.traps != cur.traps) {
+        fields |= kWorldTraps;
+    }
     return fields;
 }
 
@@ -1672,6 +1736,12 @@ void mergeWorld(WorldState &dst, const WorldState &src, uint16_t mask) {
     }
     if (mask & kWorldBattleMusic) {
         dst.battleMusic = src.battleMusic;
+    }
+    if (mask & kWorldAreaMusic) {
+        dst.areaMusic = src.areaMusic;
+    }
+    if (mask & kWorldTraps) {
+        dst.traps = src.traps;
     }
 }
 

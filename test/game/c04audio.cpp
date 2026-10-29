@@ -241,6 +241,20 @@ TEST_F(C04Test, ambient_sound_stop_and_play_switch_the_ambient_bed) {
     EXPECT_EQ(60, _area->ambientAudio().ambientSoundDayVolume);
 }
 
+// A room's AmbientScale (are Rooms) scales upstream's area-wide ambient loop.
+TEST_F(C04Test, the_leaders_room_scales_upstreams_area_ambient_loop) {
+    startAreaMusic();
+    call("AmbientSoundSetDayVolume", {areaArg(), Variable::ofInt(64)});
+    auto &music = _game->areaMusic();
+    EXPECT_FLOAT_EQ(1.0f, music.roomAmbientScale());
+    EXPECT_FLOAT_EQ(64.0f / 127.0f, music.ambientGainScale()) << "upstream's volume";
+    music.setRoomAmbientScale(0.25f);
+    EXPECT_FLOAT_EQ(0.25f, music.roomAmbientScale());
+    EXPECT_FLOAT_EQ(0.25f * 64.0f / 127.0f, music.ambientGainScale());
+    music.setRoomAmbientScale(2.0f);
+    EXPECT_FLOAT_EQ(1.0f, music.roomAmbientScale()) << "kept within 0..1";
+}
+
 // Battle music.
 
 TEST_F(C04Test, battle_music_play_and_stop_switch_the_player_and_end_on_a_stinger) {

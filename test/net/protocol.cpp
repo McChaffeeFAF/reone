@@ -78,6 +78,16 @@ Snapshot sampleSnapshot() {
     snapshot.world.movieName = "01a";
     snapshot.world.paused = true;
     snapshot.world.pausedBy = "Guest";
+    snapshot.world.areaMusic.musicDay = 12;
+    snapshot.world.areaMusic.musicNight = 13;
+    snapshot.world.areaMusic.musicBattle = 30;
+    snapshot.world.areaMusic.musicDelay = 90000;
+    snapshot.world.areaMusic.musicPlaying = true;
+    snapshot.world.areaMusic.ambientDay = 7;
+    snapshot.world.areaMusic.ambientNight = 8;
+    snapshot.world.areaMusic.ambientDayVolume = 60;
+    snapshot.world.areaMusic.ambientPlaying = true;
+    snapshot.world.traps = {{77, 3, {1.0f, 2.0f, 0.5f}}, {78, 0, {-4.0f, 0.0f, 0.0f}}};
     EntityRecord full;
     full.fields = static_cast<uint16_t>(kFieldAllMask & ~kFieldRemoved);
     full.state = sampleEntity();
@@ -318,6 +328,8 @@ TEST(NetProtocol, snapshot_round_trips_every_field) {
     EXPECT_EQ("01a", out.world.movieName);
     EXPECT_TRUE(out.world.paused);
     EXPECT_EQ("Guest", out.world.pausedBy);
+    EXPECT_EQ(snapshot.world.areaMusic, out.world.areaMusic);
+    EXPECT_EQ(snapshot.world.traps, out.world.traps);
 
     ASSERT_EQ(3u, out.entities.size());
     const auto &a = out.entities[0].state;
@@ -453,6 +465,36 @@ TEST(NetProtocol, exact_diffs_see_every_change_and_restarts) {
     EXPECT_EQ(kWorldBattleMusic, exactDiffWorld(w, v));
     mergeWorld(w, v, kWorldBattleMusic);
     EXPECT_TRUE(w.battleMusic);
+
+    // The area's music and ambient tracks, and the traps the party sees (17).
+    v = w;
+    v.areaMusic.musicBattle = 31;
+    v.traps.push_back({5, 2, {1.0f, 1.0f, 0.0f}});
+    EXPECT_EQ(kWorldAreaMusic | kWorldTraps, exactDiffWorld(w, v));
+    mergeWorld(w, v, kWorldAreaMusic);
+    EXPECT_EQ(31, w.areaMusic.musicBattle);
+    EXPECT_TRUE(w.traps.empty());
+    mergeWorld(w, v, kWorldTraps);
+    EXPECT_EQ(v.traps, w.traps);
+}
+
+TEST(NetProtocol, world_area_music_and_traps_refuse_bad_values) {
+    Snapshot snapshot;
+    snapshot.tick = 5;
+    snapshot.worldFields = kWorldAreaMusic | kWorldTraps;
+    snapshot.world.areaMusic.ambientDayVolume = 101;
+    Snapshot out;
+    EXPECT_FALSE(decode(encode(snapshot), out)) << "ambient volume above 100";
+    snapshot.world.areaMusic.ambientDayVolume = 100;
+    snapshot.world.traps = {{1, -1, {0.0f, 0.0f, 0.0f}}};
+    EXPECT_FALSE(decode(encode(snapshot), out)) << "negative trap type";
+    snapshot.world.traps[0].trapType = 4;
+    ASSERT_TRUE(decode(encode(snapshot), out));
+    EXPECT_EQ(snapshot.world.traps, out.world.traps);
+    // Over the cap: the writer sends the first kMaxTrapMarkers.
+    snapshot.world.traps.assign(kMaxTrapMarkers + 3, TrapMarker {2, 1, {0.0f, 0.0f, 0.0f}});
+    ASSERT_TRUE(decode(encode(snapshot), out));
+    EXPECT_EQ(kMaxTrapMarkers, out.world.traps.size());
 }
 
 TEST(NetJoinCode, codes_ignore_case_and_one_dash_and_refuse_look_alikes) {

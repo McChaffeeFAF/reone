@@ -129,14 +129,17 @@ public:
 /**
  * Picks up to count powers for the Recommended button: repeatedly the
  * level-up candidate with the best (lowest) dark_recom or light_recom rank,
- * given the powers picked before it. Powers with no rank are never picked.
+ * given the powers picked before it. Powers with no rank are never picked,
+ * nor one \p hidden answers true for (K2 merge rows with k2_content_in_k1
+ * off: Game::hidesK2Row).
  */
 std::vector<SpellType> pickRecommendedPowers(
     const ISpells &spells,
     const CreatureAttributes &attributes,
     const CreatureClass &clazz,
     int count,
-    bool darkSide);
+    bool darkSide,
+    const std::function<bool(SpellType)> &hidden = {});
 
 class Spells : public ISpells, boost::noncopyable {
 public:

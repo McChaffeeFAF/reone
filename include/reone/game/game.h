@@ -993,7 +993,6 @@ public:
     void setMusicVolume(float volume);
     float musicVolume() const { return _musicVolumeScale; }
     const std::string &musicResRef() const { return _musicResRef; }
-    const std::string &ambientResRef() const { return _ambientResRef; }
 
     /**
      * ShowTutorialWindow: pop tutorial window `window` (a TUTORIAL_WINDOW_* constant,
@@ -2591,11 +2590,6 @@ private:
     resource::IAudioClips *_musicClips {nullptr};
     float _musicVolumeScale {1.0f}; /**< SetMusicVolume */
 
-    // The area's ambient bed (a looping sound, volume 0-100).
-    std::string _ambientResRef;
-    int _ambientVolume {0};
-    std::shared_ptr<audio::AudioSource> _ambient;
-
     // Sources fading out on wall time, then stopped.
     struct FadingSource {
         std::shared_ptr<audio::AudioSource> source;
@@ -2744,7 +2738,6 @@ private:
     std::unique_ptr<MainMenu> newThemedMainMenu(bool advanceTheme = true);
     int _menuIdleSwitches {0};
     void switchMainMenuTheme();
-    void playAmbient(const std::string &resRef, int volume);
     void fadeOutAudio(std::shared_ptr<audio::AudioSource> source, float seconds);
     void toggleInGameCameraType();
     void enterFreeLook();

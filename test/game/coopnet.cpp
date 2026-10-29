@@ -561,6 +561,38 @@ TEST_F(CoopNetTest, validated_commands_queue_the_actions_a_click_queues) {
     EXPECT_TRUE(_trask->actions().empty());
 }
 
+// Out of combat a guest's swap clears its queue first, as upstream clears the
+// leader's; a swap the cooldown refuses changes nothing, the queue included.
+TEST_F(CoopNetTest, a_guest_swap_the_cooldown_refuses_keeps_the_guests_queue) {
+    traskJoins();
+    CoopCommandTargets targets;
+    net::Command move;
+    move.type = net::CommandType::MoveTo;
+    move.actor = _trask->id();
+    move.point = {4.0f, 3.0f, 0.0f};
+    net::Command swap;
+    swap.type = net::CommandType::SwitchWeapons;
+    swap.actor = _trask->id();
+
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, move, _trask->id(), targets));
+    executeCoopCommand(*_game, move, targets);
+    ASSERT_EQ(1u, _trask->actions().size());
+    ASSERT_FALSE(_trask->isSwitchWeaponsRequestRefused());
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, swap, _trask->id(), targets));
+    executeCoopCommand(*_game, swap, targets);
+    ASSERT_EQ(1u, _trask->actions().size()) << "the move went, the swap took its place";
+    EXPECT_EQ(ActionType::SwitchWeapons, _trask->actions().front()->type());
+
+    // Within the cooldown (the test clock stands still): refused, the queue stays.
+    EXPECT_TRUE(_trask->isSwitchWeaponsRequestRefused());
+    executeCoopCommand(*_game, move, targets);
+    ASSERT_EQ(1u, _trask->actions().size());
+    ASSERT_EQ(ActionType::MoveToLocation, _trask->actions().front()->type());
+    executeCoopCommand(*_game, swap, targets);
+    ASSERT_EQ(1u, _trask->actions().size());
+    EXPECT_EQ(ActionType::MoveToLocation, _trask->actions().front()->type()) << "a refused swap keeps the guest's move";
+}
+
 namespace {
 
 
@@ -793,6 +825,45 @@ TEST_F(CoopSessionTest, a_slot_waits_for_a_companion_then_commands_reach_the_hos
     EXPECT_EQ(ActionType::CombatDispatch, _trask->actions().front()->type()) << "the attack is an entry on his round";
     EXPECT_EQ(_sith->id(), _trask->getAttemptedAttackTarget());
     EXPECT_TRUE(_player->actions().empty());
+}
+
+// Scripts change an area's tracks on the host only; the world carries them
+// (kWorldAreaMusic), and the traps and mines the host's party sees (kWorldTraps).
+TEST_F(CoopSessionTest, the_world_carries_the_areas_tracks_and_the_partys_traps_when_they_change) {
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    EXPECT_EQ(_area->ambientAudio().musicBattle, snapshots[0].world.areaMusic.musicBattle);
+    EXPECT_TRUE(snapshots[0].world.traps.empty());
+
+    _area->setBattleMusicTrack(5);
+    _area->setAmbientSoundDayTrack(9);
+    _client.inbox.clear();
+    tick();
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    EXPECT_EQ(net::kWorldAreaMusic, snapshots[0].worldFields);
+    EXPECT_EQ(5, snapshots[0].world.areaMusic.musicBattle);
+    EXPECT_EQ(9, snapshots[0].world.areaMusic.ambientDay);
+
+    // The party's own mine is shown to it, so every guest draws it.
+    auto mine = _area->spawnMine(2, glm::vec3(3.0f, 4.0f, 0.0f), _player, _player->faction(), 10, 10, 4);
+    ASSERT_TRUE(mine);
+    // A hostile trap nobody found stays unseen.
+    _area->spawnMine(1, glm::vec3(8.0f, 0.0f, 0.0f), _sith, Faction::Hostile1, 99, 99, 0);
+    _client.inbox.clear();
+    tick();
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    EXPECT_EQ(net::kWorldTraps, snapshots[0].worldFields);
+    ASSERT_EQ(1u, snapshots[0].world.traps.size());
+    EXPECT_EQ(mine->id(), snapshots[0].world.traps[0].id);
+    EXPECT_EQ(2, snapshots[0].world.traps[0].trapType);
+    EXPECT_EQ(3.0f, snapshots[0].world.traps[0].position.x);
+    EXPECT_EQ(1u, _session->visibleTraps().size());
 }
 
 TEST_F(CoopSessionTest, snapshots_start_full_then_carry_only_changes) {
@@ -1598,6 +1669,11 @@ public:
         session.clientSteer(dt);
     }
 
+    /** Whether the guest's kept copy under the host's handle shows nothing (a second Speed Knight visual). */
+    static bool keptVisualPassedOver(CoopSession &session, uint32_t handle) {
+        return session.clientVisualPassedOver(handle);
+    }
+
     static void applyWorld(CoopSession &session, uint16_t fields, const net::WorldState &world) {
         session.clientApplyWorld(fields, world);
     }
@@ -1654,6 +1730,46 @@ TEST_F(CoopClientSessionTest, the_guest_s_area_plays_battle_music_while_the_host
     EXPECT_FALSE(_area->ambientAudio().battleMusicPlaying);
 }
 
+TEST_F(CoopClientSessionTest, the_guests_area_takes_the_hosts_tracks_through_upstreams_area_setters) {
+    net::WorldState world;
+    auto &music = world.areaMusic;
+    music.musicDay = 11;
+    music.musicNight = 12;
+    music.musicBattle = 13;
+    music.musicDelay = 2000;
+    music.musicPlaying = false;
+    music.ambientDay = 4;
+    music.ambientNight = 5;
+    music.ambientDayVolume = 40;
+    music.ambientPlaying = false;
+    TestCoopSession::applyWorld(*_session, net::kWorldAreaMusic, world);
+    const auto &audio = _area->ambientAudio();
+    EXPECT_EQ(11, audio.musicDay);
+    EXPECT_EQ(12, audio.musicNight);
+    EXPECT_EQ(13, audio.musicBattle);
+    EXPECT_EQ(2000, audio.musicDelay);
+    EXPECT_FALSE(audio.musicPlaying) << "the host's off, after the track set turned it on";
+    EXPECT_EQ(4, audio.ambientSoundDay);
+    EXPECT_EQ(5, audio.ambientSoundNight);
+    EXPECT_EQ(40, audio.ambientSoundDayVolume);
+    EXPECT_FALSE(audio.ambientSoundPlaying);
+    music.musicPlaying = true;
+    TestCoopSession::applyWorld(*_session, net::kWorldAreaMusic, world);
+    EXPECT_TRUE(audio.musicPlaying);
+    EXPECT_EQ(11, audio.musicDay);
+}
+
+TEST_F(CoopClientSessionTest, the_guest_keeps_the_hosts_trap_list_and_drops_a_trap_the_host_drops) {
+    net::WorldState world;
+    world.traps = {{77, 2, {3.0f, 4.0f, 0.0f}}, {78, 1, {1.0f, 1.0f, 0.0f}}};
+    TestCoopSession::applyWorld(*_session, net::kWorldTraps, world);
+    EXPECT_EQ(world.traps, _session->visibleTraps());
+    EXPECT_EQ(0, _session->clientTrapModelsDrawn()) << "no trap model in the test resources";
+    world.traps.erase(world.traps.begin());
+    TestCoopSession::applyWorld(*_session, net::kWorldTraps, world);
+    EXPECT_EQ(world.traps, _session->visibleTraps());
+}
+
 TEST_F(CoopClientSessionTest, a_guest_session_keeps_upstream_autopause_and_tutorial_windows_off) {
     std::shared_ptr<CoopSession> shared(_session.get(), [](CoopSession *) {}); // _session keeps ownership
     expectUpstreamPausesFollowTheSession(*_game, shared);
@@ -1700,6 +1816,37 @@ TEST_F(CoopClientSessionTest, a_guest_presents_the_hosts_visual_with_upstreams_e
     end.handle = 7;
     TestCoopSession::applyEvent(*_session, end);
     EXPECT_TRUE(_session->clientVisualRows(_sith->id()).empty());
+}
+
+TEST_F(CoopClientSessionTest, a_guests_second_speed_knight_visual_is_passed_over_as_upstream_passes_it_over) {
+    // Upstream shows no second Speed Knight visual (1020) while the object
+    // has one; the guest's kept copies are not in the creature's effects(),
+    // so the guest asks its kept copies instead.
+    VisualEffectDesc desc;
+    desc.id = 1020;
+    desc.kind = VisualEffectDesc::Kind::Duration;
+    ON_CALL(_engine.gameModule().visualEffects(), get(1020u))
+        .WillByDefault(Return(std::optional<std::reference_wrapper<const VisualEffectDesc>>(std::cref(desc))));
+    net::NetEvent apply;
+    apply.kind = net::EventKind::VfxApply;
+    apply.handle = 11;
+    apply.row = 1020;
+    apply.a = kHostPlayer;
+    apply.mode = 1; // temporary
+    apply.duration = 5.0f;
+    TestCoopSession::applyEvent(*_session, apply);
+    EXPECT_FALSE(TestCoopSession::keptVisualPassedOver(*_session, 11));
+    net::NetEvent second = apply;
+    second.handle = 12;
+    TestCoopSession::applyEvent(*_session, second);
+    EXPECT_EQ(2u, _session->clientVisualRows(_player->id()).size()) << "kept, as upstream keeps the application";
+    EXPECT_TRUE(TestCoopSession::keptVisualPassedOver(*_session, 12));
+    // Another creature's first one shows.
+    net::NetEvent other = apply;
+    other.handle = 13;
+    other.a = kHostSith;
+    TestCoopSession::applyEvent(*_session, other);
+    EXPECT_FALSE(TestCoopSession::keptVisualPassedOver(*_session, 13));
 }
 
 TEST_F(CoopClientSessionTest, a_respawned_stand_in_is_found_by_its_tag_when_the_slot_lags) {

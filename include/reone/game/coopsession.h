@@ -215,6 +215,16 @@ public:
      * applications on \p localId and not yet ended (inspection).
      */
     std::vector<uint32_t> clientVisualRows(uint32_t localId) const;
+    /** Client: the kept copy under the host's handle shows nothing (a second Speed Knight visual; inspection). */
+    bool clientVisualPassedOver(uint32_t handle) const;
+    /**
+     * The trap and mine triggers the host's party sees (kWorldTraps): on the
+     * host those of its current area now, on a guest the host's last list,
+     * which it draws (inspection).
+     */
+    std::vector<net::TrapMarker> visibleTraps() const;
+    /** Client: the host's traps it draws a model for (none without a model to draw). */
+    int clientTrapModelsDrawn() const;
     /** Host: a projectile left a weapon. */
     void onProjectileFired(const Creature &attacker, const Object &target, bool offhand, bool miss);
     /**
@@ -1237,6 +1247,17 @@ private:
     void clientShowPause();
     /** Battle music follows the host's: upstream's area music API, on the client's current area. */
     void clientShowBattleMusic();
+    /** The area's music and ambient tracks follow the host's: upstream's Area setters, on a change only. */
+    void clientShowAreaMusic();
+    /** Draws the host party's traps (a guest runs no trigger updates, so its own stay hidden). */
+    void clientShowTraps();
+    void clientClearTraps();
+    struct ClientTrap {
+        net::TrapMarker marker;
+        std::shared_ptr<scene::ModelSceneNode> model;
+    };
+    std::map<uint32_t, ClientTrap> _clientTraps;
+    std::vector<net::TrapMarker> hostCaptureTraps() const;
     /** Upstream's area music starts on the guest's arrival: the host's first state of the visit. */
     void clientStartAreaMusic();
     void clientCloseContainerScreen(bool silent);

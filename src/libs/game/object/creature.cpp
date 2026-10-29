@@ -245,8 +245,10 @@ void removeResurrectionEffects(Collection &effects, RemovePackage removePackage)
 }
 
 // The gameeffects.2da row an effect-immunity query of a saved effect type
-// reads; a state effect picks its row by its state.
-constexpr std::optional<int> getEffectImmunityRow(bool tsl, int type, int state = 0) {
+// reads; a state effect picks its row by its state. Mind Trick and Droid
+// Scramble are K2's states, so their rows follow K2's rules (k2Rules():
+// TSL, or K1 with k2_content_in_k1).
+constexpr std::optional<int> getEffectImmunityRow(bool k2Rules, int type, int state = 0) {
     switch (type) {
     case SavedEffectTypes::setState:
         switch (static_cast<CreatureState>(state)) {
@@ -267,9 +269,9 @@ constexpr std::optional<int> getEffectImmunityRow(bool tsl, int type, int state 
         case CreatureState::Horrified:
             return 13;
         case CreatureState::MindTrick:
-            return tsl ? std::optional<int>(26) : std::nullopt;
+            return k2Rules ? std::optional<int>(26) : std::nullopt;
         case CreatureState::DroidScramble:
-            return tsl ? std::optional<int>(25) : std::nullopt;
+            return k2Rules ? std::optional<int>(25) : std::nullopt;
         default:
             return std::nullopt;
         }
@@ -2168,6 +2170,14 @@ void Creature::startSwitchWeaponsCooldown() {
 
 void Creature::startItemUseCooldown() {
     _itemUseCooldown = kItemUseCooldown;
+}
+
+bool Creature::isSwitchWeaponsRequestRefused() const {
+    if (isSwitchWeaponsCoolingDown()) {
+        return true;
+    }
+    auto module = _game.module();
+    return module && module->area() && module->area()->playerRestrictMode();
 }
 
 bool Creature::requestSwitchWeapons(bool immediate) {
@@ -7107,8 +7117,10 @@ bool Creature::isEffectLinkImmune(const Effect &effect) const {
     }
     EffectInstance record = effect.saveFacingInstance();
     int state = record.serializedType == SavedEffectTypes::setState ? record.integerParameter(0) : 0;
-    auto row = getEffectImmunityRow(_game.isTSL(), record.serializedType, state);
-    if (!row) {
+    auto row = getEffectImmunityRow(_game.k2Rules(), record.serializedType, state);
+    // K1's own gameeffects.2da may stop short of K2's state rows (the merge
+    // does not extend it): a row it does not have reads as no immunity.
+    if (!row || *row >= _services.game.combatTables.gameEffectRowCount()) {
         return false;
     }
     // An immunity the table has no column or no value for reads as none, as

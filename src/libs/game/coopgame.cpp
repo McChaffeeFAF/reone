@@ -655,6 +655,42 @@ void Game::initCoopConsole() {
         session.clientUseItem(item, targetId);
         _console.printLine("coop use_item host_item=" + std::to_string(session.clientHostItemId(item->id())));
     });
+    _console.registerCommand("areamusic", "the current area's music and ambient settings through upstream's Area setters, as the music routines set them: areamusic <day|night|battle|delay|music|ambient|ambientnight|ambientvolume|ambientplay> <value>", [=](const ConsoleArgs &args) {
+        auto value = args.get<int>(2);
+        if (args.size() != 3 || !value) {
+            throw std::runtime_error("Usage: areamusic <setting> <value>");
+        }
+        if (!_module || !_module->area()) {
+            throw std::runtime_error("no area");
+        }
+        auto &area = *_module->area();
+        const std::string setting = boost::to_lower_copy(std::string(*args[1]));
+        if (setting == "day") {
+            area.setMusicDayTrack(*value, false);
+        } else if (setting == "night") {
+            area.setMusicNightTrack(*value, false);
+        } else if (setting == "battle") {
+            area.setBattleMusicTrack(*value);
+        } else if (setting == "delay") {
+            area.setMusicDelay(*value);
+        } else if (setting == "music") {
+            area.playMusic(*value != 0);
+        } else if (setting == "ambient") {
+            area.setAmbientSoundDayTrack(*value);
+        } else if (setting == "ambientnight") {
+            area.setAmbientSoundNightTrack(*value);
+        } else if (setting == "ambientvolume") {
+            area.setAmbientSoundDayVolume(*value);
+        } else if (setting == "ambientplay") {
+            area.playAmbientSound(*value != 0);
+        } else {
+            throw std::runtime_error("unknown setting " + setting);
+        }
+        const auto &audio = area.ambientAudio();
+        _console.printLine("areamusic day=" + std::to_string(audio.musicDay) + " night=" + std::to_string(audio.musicNight) +
+                           " battle=" + std::to_string(audio.musicBattle) + " ambient=" + std::to_string(audio.ambientSoundDay) +
+                           " volume=" + std::to_string(audio.ambientSoundDayVolume));
+    });
     _console.registerCommand("coopmine", "co-op client: set a mine from the shared inventory at a point, as the mines slot does: coopmine <template|tag> <x> <y> [z]", [=](const ConsoleArgs &args) {
         auto x = args.get<float>(2);
         auto y = args.get<float>(3);

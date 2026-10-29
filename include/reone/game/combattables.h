@@ -202,6 +202,8 @@ public:
 
     /** The immunities whose gameeffects.2da column is set for the row. */
     virtual const std::vector<int> &gameEffectImmunities(int row) const = 0;
+    /** The rows gameeffects.2da has. */
+    virtual int gameEffectRowCount() const = 0;
 
     /** The shield's row, or none when forceshields.2da has no such shield. */
     virtual std::optional<std::reference_wrapper<const ForceShieldRow>> findForceShield(int shield) const = 0;
@@ -291,6 +293,7 @@ public:
     OnHitDuration onHitDuration(int row) const override;
 
     const std::vector<int> &gameEffectImmunities(int row) const override;
+    int gameEffectRowCount() const override { return static_cast<int>(_gameEffectImmunities.size()); }
     std::optional<std::reference_wrapper<const ForceShieldRow>> findForceShield(int shield) const override;
     ForceShieldRow forceShield(int shield) const override;
     float forceCostMultiplier(int row, bool good) const override;

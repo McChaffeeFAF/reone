@@ -117,6 +117,14 @@ public:
     void ambientNightTrackChanged(const Area &area);
     /** The area set its ambient day volume. */
     void ambientDayVolumeChanged(const Area &area);
+    /**
+     * The leader's room scales the ambient loop (are Rooms/AmbientScale, 0..1;
+     * ours, eased by Game::updateAmbientRoomScale). 1 is upstream's volume.
+     */
+    void setRoomAmbientScale(float scale);
+    float roomAmbientScale() const { return _roomAmbientScale; }
+    /** The scale the ambient loop plays at, out of a fade: the area's volume times the room's (diagnostics). */
+    float ambientGainScale() const { return ambientVolumeScale(); }
 
     /** The gain of streamed music, menu music included: its priority group's volume as a share of the loudest. */
     float musicGroupGain() const { return _musicGroupGain; }
@@ -202,6 +210,8 @@ private:
     std::shared_ptr<audio::AudioSource> _ambient;
     /** The clock time the ambient loop's fade ends, while it fades. */
     std::optional<uint32_t> _ambientFadeEnd;
+    /** The leader's room's ambient scale (setRoomAmbientScale). */
+    float _roomAmbientScale {1.0f};
 
     /** Whether \p area is the one the player follows. */
     bool plays(const Area &area) const { return _area.get() == &area; }
@@ -212,7 +222,7 @@ private:
     const Track &battleTrack() const;
     /** The sound of the ambientsound.2da row \p row; empty for a row outside the table. */
     const std::string &ambientTrack(int row) const;
-    /** The area's ambient volume as a share of the loudest. */
+    /** The area's ambient volume as a share of the loudest, times the room's scale; 0 with no area. */
     float ambientVolumeScale() const;
 
     /** Whether music sounds, a fading track until its fade ends. */
