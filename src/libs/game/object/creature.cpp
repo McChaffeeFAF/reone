@@ -166,6 +166,11 @@ static coopcontrol::CreatureFacts controlFacts(const Creature &creature) {
 
 // Auto-combat asks the AI again after this long with nothing queued.
 static constexpr float kAutoCombatRetry = 3.0f;
+// A co-op guest's character asks again sooner: a try that found no target (a
+// hostile that only just appeared) is not left standing for a whole round.
+// Once a second, about the next round boundary of the fight around it, so the
+// round script does not run every tick either.
+static constexpr float kGuestAutoCombatRetry = 1.0f;
 // The party follow between heartbeats (see setFollowingLeader).
 static constexpr float kIdleFollowCheckInterval = 0.2f;
 // A follower that arrived goes after the leader again, without waiting for
@@ -12764,13 +12769,15 @@ void Creature::updateCombatHandover(float dt) {
     auto control = controlFacts(*this);
     bool playerHand = coopcontrol::isPlayerHand(control);
     // Auto-combat on a player's hand: with its queue empty and a fight on,
-    // ask the AI for a round, at most once per round length.
+    // ask the AI for a round, at most once per round length (a guest's
+    // character once a second).
     if (_autoCombat) {
         _autoCombatIdle += dt;
     }
     // Stealth Mode: party members do not enter combat on their own.
+    const float retry = control.guestControlled ? kGuestAutoCombatRetry : kAutoCombatRetry;
     if (_autoCombat && !_combatHandoverPending && !_dead && actions().empty() &&
-        _autoCombatIdle >= kAutoCombatRetry && playerHand && !_stealthMode &&
+        _autoCombatIdle >= retry && playerHand && !_stealthMode &&
         (isInCombat() || seesLiveEnemy())) {
         _combatHandoverPending = true;
     }
@@ -12965,17 +12972,37 @@ void Creature::runAutoCombatRound() {
     if (actions().empty() && !_dead) {
         std::shared_ptr<Creature> nearest;
         float nearestDistance = kIdleEngageRange;
-        for (const auto &[id, reference] : _perception.seen) {
-            auto object = reference.resolve();
-            auto enemy = object ? std::dynamic_pointer_cast<Creature>(object) : nullptr;
-            if (!enemy || enemy->isDead() || enemy->isTemporarilyDead() ||
+        auto consider = [&](const std::shared_ptr<Creature> &enemy) {
+            if (!enemy || enemy.get() == this || enemy->isDead() || enemy->isTemporarilyDead() ||
                 !_services.game.reputes.getIsEnemy(*this, *enemy)) {
-                continue;
+                return;
             }
             float distance = getDistanceTo(enemy->position());
             if (distance < nearestDistance) {
                 nearest = enemy;
                 nearestDistance = distance;
+            }
+        };
+        for (const auto &[id, reference] : _perception.seen) {
+            auto object = reference.resolve();
+            consider(object ? std::dynamic_pointer_cast<Creature>(object) : nullptr);
+        }
+        // A guest's character also takes on a nearer hostile it can see right
+        // now that its perception has not caught yet (one that just appeared
+        // beside it): within engage range, in a clear line, not invisible to
+        // it, and not stealthed past its spot check.
+        auto module = control.guestControlled ? _game.module() : nullptr;
+        if (auto area = module ? module->area() : nullptr; area && area->isObjectResident(*this)) {
+            for (const auto &object : area->getObjectsByType(ObjectType::Creature)) {
+                auto enemy = std::static_pointer_cast<Creature>(object);
+                if (enemy.get() == this || _perception.sees(enemy->id()) || enemy->isCameo() ||
+                    getDistanceTo(enemy->position()) >= nearestDistance) {
+                    continue;
+                }
+                if ((enemy->_stealthMode && !detectsBySight(*enemy, false)) || !area->isObjectSeen(*this, *enemy)) {
+                    continue;
+                }
+                consider(enemy);
             }
         }
         if (nearest) {
