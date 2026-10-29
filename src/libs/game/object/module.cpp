@@ -404,8 +404,8 @@ void Module::dispatchModuleEvent(const ModuleEvent &event) {
         runAcquireItemScript(event.object, event.other);
         break;
     case ModuleEvent::Kind::ItemLost:
-        _eventRecord.itemLost = event.object;
-        _eventRecord.itemLostBy = event.other;
+        _itemEvents.lost = event.object;
+        _itemEvents.lostBy = event.other;
         runUnacquireItemScript(event.object, event.other);
         break;
     case ModuleEvent::Kind::PlayerRest:

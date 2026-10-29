@@ -458,8 +458,6 @@ TEST_F(C02EventsTest, end_game_routine_requests_the_end_for_the_next_tick) {
 
 // --- ifo:Mod_OnAcquirItem, ifo:Mod_OnUnAqreItem ---------------------------
 
-// MERGE-NOTE(t4): kept off, BUG-c02events-1: Module::dispatchModuleEvent (our raise path) records the item in _eventRecord, but upstream's GetModuleItemAcquired/AcquiredFrom/Lost/LostBy read Module::itemEvents(): the script runs and every getter gives OBJECT_INVALID
-#if 0
 TEST_F(C02EventsTest, acquire_item_given_to_a_party_member_records_item_and_source) {
     loadModuleInfo({Gff::Field::newResRef("Mod_OnAcquirItem", "c02_acquire")});
     auto module = _game->module();
@@ -477,10 +475,7 @@ TEST_F(C02EventsTest, acquire_item_given_to_a_party_member_records_item_and_sour
     EXPECT_EQ(1, module->getLocalNumber(kLocalFirst));
     EXPECT_EQ(1, module->getLocalNumber(kLocalSecond));
 }
-#endif
 
-// MERGE-NOTE(t4): kept off, BUG-c02events-2: Object::moveDropableItemsTo (take-all from a container) no longer calls raisePartyItemEvents (the merge took upstream's handOverItem), so Mod_OnAcquirItem is not raised at all; the getters also hit BUG-c02events-1
-#if 0
 TEST_F(C02EventsTest, acquire_item_taken_from_a_container_reports_the_container) {
     loadModuleInfo({Gff::Field::newResRef("Mod_OnAcquirItem", "c02_acquire")});
     auto module = _game->module();
@@ -501,10 +496,7 @@ TEST_F(C02EventsTest, acquire_item_taken_from_a_container_reports_the_container)
     EXPECT_EQ(second->id(), invokeObject("GetModuleItemAcquired"));
     EXPECT_EQ(locker->id(), invokeObject("GetModuleItemAcquiredFrom"));
 }
-#endif
 
-// MERGE-NOTE(t4): kept off, BUG-c02events-1: Module::dispatchModuleEvent (our raise path) records the item in _eventRecord, but upstream's GetModuleItemAcquired/AcquiredFrom/Lost/LostBy read Module::itemEvents(): the script runs and every getter gives OBJECT_INVALID
-#if 0
 TEST_F(C02EventsTest, acquire_item_created_on_a_party_member_has_no_source) {
     loadModuleInfo({Gff::Field::newResRef("Mod_OnAcquirItem", "c02_acquire")});
     auto player = addPartyMember("player", kNpcPlayer);
@@ -518,7 +510,6 @@ TEST_F(C02EventsTest, acquire_item_created_on_a_party_member_has_no_source) {
     EXPECT_EQ(item->id(), invokeObject("GetModuleItemAcquired"));
     EXPECT_EQ(script::kObjectInvalid, invokeObject("GetModuleItemAcquiredFrom"));
 }
-#endif
 
 TEST_F(C02EventsTest, acquire_item_moves_outside_or_within_the_party_raise_nothing) {
     loadModuleInfo({Gff::Field::newResRef("Mod_OnAcquirItem", "c02_acquire"),
@@ -540,8 +531,6 @@ TEST_F(C02EventsTest, acquire_item_moves_outside_or_within_the_party_raise_nothi
     EXPECT_EQ(0, requests("c02_lose"));
 }
 
-// MERGE-NOTE(t4): kept off, BUG-c02events-1: Module::dispatchModuleEvent (our raise path) records the item in _eventRecord, but upstream's GetModuleItemAcquired/AcquiredFrom/Lost/LostBy read Module::itemEvents(): the script runs and every getter gives OBJECT_INVALID
-#if 0
 TEST_F(C02EventsTest, lose_item_given_away_by_a_party_member_records_item_and_loser) {
     loadModuleInfo({Gff::Field::newResRef("Mod_OnUnAqreItem", "c02_lose")});
     auto module = _game->module();
@@ -558,7 +547,6 @@ TEST_F(C02EventsTest, lose_item_given_away_by_a_party_member_records_item_and_lo
     EXPECT_EQ(1, module->getLocalNumber(kLocalFirst));
     EXPECT_EQ(1, module->getLocalNumber(kLocalSecond));
 }
-#endif
 
 // --- ifo:Mod_OnClientEntr, ifo:Mod_OnClientLeav ---------------------------
 

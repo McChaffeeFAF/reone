@@ -1681,13 +1681,19 @@ void Object::moveAllItemsTo(Object &other) {
     }
 }
 
-// An item a party member is handed goes to the party's inventory.
+// An item a party member is handed goes to the party's inventory. An item
+// that comes into or leaves the party raises Mod_OnAcquirItem /
+// Mod_OnUnAqreItem (co-op fork: take-all from a container raised none since
+// the merge).
 void Object::handOverItem(const std::shared_ptr<Item> &item, Object &other) {
     if (Creature *creature = dyn_cast<Creature>(this)) {
         creature->itemAttributes().removeItem(item);
     }
     item->clearOwner();
-    _game.party().sharedInventoryReceiver(_game.getObjectById(other.id()))->addItem(item);
+    const std::string tag = item->tag();
+    auto receiver = _game.party().sharedInventoryReceiver(_game.getObjectById(other.id()));
+    receiver->addItem(item);
+    raisePartyItemEvents(_game, tag, item, this, receiver.get());
 }
 
 int Object::damageImmunity(int flags) const {
