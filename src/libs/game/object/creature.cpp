@@ -4627,6 +4627,12 @@ void Creature::clearAllActions(bool force, bool evenUncommandable) {
     Object::clearAllActions(force, true);
     _followingLeader = false;
     setMovementType(MovementType::None);
+    // Co-op fork: the cleared walk's path goes with it, and its pathfinder
+    // slot is released; navigateTo would otherwise carry the next walk on
+    // along it, the old way, before planning its own.
+    if (_path && _game.module() && _game.module()->area()) {
+        clearPath();
+    }
     _useApproach.reset();
     _attemptedMovementTarget.reset();
     resetBlockingCreature();

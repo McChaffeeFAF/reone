@@ -3314,8 +3314,6 @@ struct NavigationHarness {
 
 } // namespace
 
-// MERGE-NOTE(t4): kept off, BUG-runtimesession-2 (candidate): ClearAllActions leaves Creature::_path and its pathfinder slot held (no action's cancel calls clearPath; Object::removeActions), and navigateTo goes on along a held path before replanning, so a walk ordered after a cleared one may first head the old way; needs a live look
-#if 0
 TEST(CreatureNavigation, clearing_actions_releases_the_path_slot) {
     NavigationHarness harness;
     Pathfinder &pf = harness.area->pathfinder();
@@ -3328,7 +3326,6 @@ TEST(CreatureNavigation, clearing_actions_releases_the_path_slot) {
     EXPECT_FALSE(TestGameModule::hasAreaRuntimePath(*harness.pc));
     EXPECT_FALSE(pf.paths[slot].active);
 }
-#endif
 
 // Upstream's rule (Creature::navigateTo): a plan that fails is reported at
 // once (ours waited for 30 failures), and each new walk starts unfailed.
