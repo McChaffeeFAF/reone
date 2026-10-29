@@ -1254,8 +1254,8 @@ TEST(SavedPlayerRestoration,
     EXPECT_EQ(8, fixture.game.party().persistedState().controlledNpc);
 }
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2440 'initializing': cannot convert from 'bool' to 'testing::AssertionResult'
-#if 0
+// Upstream's Reputes judges enemies between creatures; between factions the
+// reading is getReputation, where a standing of at most 10 is hostile.
 TEST(Reputes, the_player_column_mirrors_the_player_row) {
     // K1's repute.2da shape: a Player row but no Player column. Values are the
     // retail relationships that matter on the Endar Spire.
@@ -1275,15 +1275,16 @@ TEST(Reputes, the_player_column_mirrors_the_player_row) {
     Reputes reputes(engine.services().resource.twoDas);
     reputes.init();
 
-    EXPECT_FALSE(reputes.getIsEnemy(Faction::Player, Faction::Friendly2));
-    EXPECT_FALSE(reputes.getIsEnemy(Faction::Friendly2, Faction::Player));
-    EXPECT_TRUE(reputes.getIsEnemy(Faction::Hostile1, Faction::Player));
-    EXPECT_TRUE(reputes.getIsEnemy(Faction::Player, Faction::Hostile1));
-    EXPECT_EQ(reputes.getReputation(Faction::Player, Faction::Player), 100);
+    EXPECT_EQ(100, reputes.getReputation(Faction::Player, Faction::Friendly2));
+    EXPECT_EQ(100, reputes.getReputation(Faction::Friendly2, Faction::Player));
+    EXPECT_EQ(0, reputes.getReputation(Faction::Hostile1, Faction::Player));
+    EXPECT_EQ(0, reputes.getReputation(Faction::Player, Faction::Hostile1));
+    // Upstream: between two factions that are not NPC factions the standing is
+    // the default, 50 (was the player's own 100).
+    EXPECT_EQ(50, reputes.getReputation(Faction::Player, Faction::Player));
     // Retail: the two friendly factions are mutually hostile.
-    EXPECT_TRUE(reputes.getIsEnemy(Faction::Friendly1, Faction::Friendly2));
+    EXPECT_EQ(0, reputes.getReputation(Faction::Friendly1, Faction::Friendly2));
 }
-#endif
 
 TEST(SavedCustomTokens, resolving_a_line_drops_its_braced_notes) {
     // Upstream #356: "{...}" is a developer note, "{{" a literal brace.
