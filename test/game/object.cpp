@@ -7932,8 +7932,6 @@ TEST_P(GlobalFadeAdmission, area_retirement_discards_admission_without_waiting_f
 // K2's bDontClearAllActions defaulting to FALSE): a walk the PC had queued
 // does not carry it on through the conversation. tar_m04aa: the PC walked on
 // into tar04_killsith, which destroyed the paused tar04_sithpatrol speaker.
-// MERGE-NOTE(t4): kept off, BUG-object-1: upstream's ActionStartConversation clears only the caller's actions (action.cpp, !dontClearAllActions), so the listener's queued walk survives (walk->isCancelled() false, leader keeps the action) and the tar_m04aa softlock can return.
-#if 0
 TEST_P(GlobalFadeAdmission, npc_conversation_start_clears_the_listeners_queued_walk) {
     auto &game = fixture->game;
     auto area = game.module()->area();
@@ -7949,7 +7947,6 @@ TEST_P(GlobalFadeAdmission, npc_conversation_start_clears_the_listeners_queued_w
     EXPECT_TRUE(walk->isCancelled());
     EXPECT_TRUE(leader->actions().empty());
 }
-#endif
 
 // K2 lets a script opt out with bDontClearAllActions: the listener keeps its walk.
 TEST_P(GlobalFadeAdmission, dont_clear_all_actions_keeps_the_listeners_queued_walk) {
