@@ -563,6 +563,13 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
 
     auto &creatureActor = cast<Creature>(actor);
     if (!creatureActor.navigateToUse(*_object, 0.0f, dt)) {
+        // Co-op fork: an object that cannot be reached (no path, or walks that
+        // keep ending short of its use point) is given up rather than walked
+        // at for good, as a lock is (workAtLock).
+        if (creatureActor.useApproachGaveOut(*_object)) {
+            complete();
+            return;
+        }
         _approached = true;
         return;
     }

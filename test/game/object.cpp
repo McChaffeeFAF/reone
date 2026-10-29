@@ -8138,8 +8138,9 @@ TEST(HarnessMoveTo, honours_explicit_z_walk_flag_and_party_member_selector) {
 
 TEST(HarnessMoveTo, waitidle_times_out_naming_the_front_action) {
     HarnessCommandFixture fixture;
-    // Off the pathfinder floor, so navigation never arrives.
-    fixture.console.execute("moveto", {"50", "50", "0"});
+    // The far corner of the floor, too far to reach in the wait. (A walk off
+    // the floor now ends at once: a move with no path gives up.)
+    fixture.console.execute("moveto", {"9", "9", "0"});
     fixture.console.execute("waitidle", {"5"});
 
     int frames = 0;

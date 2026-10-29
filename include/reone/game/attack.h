@@ -1032,6 +1032,11 @@ struct AttackApproach {
     bool holdsGround {false};
     /** The attack is taken up where the attacker stands, but without a swing. */
     bool withoutSwing {false};
+    /**
+     * Ours: the attack has sent the attacker walking to close in. A walk that
+     * then found no way there ends the attack instead of being sent again.
+     */
+    bool closing {false};
 };
 
 /** The outcome of one update of an attack closing on its target. */

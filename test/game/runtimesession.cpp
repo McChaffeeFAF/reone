@@ -3346,8 +3346,6 @@ TEST(CreatureNavigation, repeated_path_failures_are_reported_and_reset_for_a_new
     EXPECT_FALSE(harness.pc->navigationFailed());
 }
 
-// MERGE-NOTE(t4): kept off, BUG-c10movement-1 (see c10movement.cpp): OpenContainerAction::execute (action/doors.cpp 565) has no give-up, so an unreachable use is walked at for good (OLD gave up on navigationFailed). Passed after the merge only because the harness PC was a party member at 0 HP (down, refused every order).
-#if 0
 TEST(CreatureNavigation, open_container_gives_up_when_the_container_is_unreachable) {
     NavigationHarness harness;
     auto container = harness.game->newPlaceable();
@@ -3365,7 +3363,6 @@ TEST(CreatureNavigation, open_container_gives_up_when_the_container_is_unreachab
     harness.pc->update(1.0f / 60.0f);
     EXPECT_TRUE(harness.pc->actions().empty());
 }
-#endif
 
 // tar_m03ab StrongBox / tar_m03ad tar03_box: a locked container whose OnUsed
 // answers the click (k_ptar_boxused, k_ptar_puzzlebox). A click uses it: walk
@@ -3426,8 +3423,6 @@ TEST(CreatureNavigation, clicking_a_placeable_with_onused_and_a_conversation_use
     EXPECT_EQ(ActionType::StartConversation, harness.pc->actions().back()->type());
 }
 
-// MERGE-NOTE(t4): kept off, BUG-c10movement-1 (see c10movement.cpp): OpenContainerAction::execute (action/doors.cpp 565) has no give-up, so an unreachable use is walked at for good (OLD gave up on navigationFailed). Passed after the merge only because the harness PC was a party member at 0 HP (down, refused every order).
-#if 0
 TEST(CreatureNavigation, using_an_unreachable_placeable_gives_up) {
     NavigationHarness harness;
     countSpawnRuns(harness.engine, {"k_far_used"});
@@ -3445,11 +3440,10 @@ TEST(CreatureNavigation, using_an_unreachable_placeable_gives_up) {
     EXPECT_TRUE(action->isCompleted());
     EXPECT_EQ(0, spawnRuns("k_far_used"));
 }
-#endif
 
 // tar_m09aa wall1-5: the walk stops short of a wall-mounted placeable's
 // origin. Close enough, it is used from where the walk gave up.
-// MERGE-NOTE(t4): kept off, BUG-c10movement-1 (see c10movement.cpp): OpenContainerAction::execute (action/doors.cpp 565) has no give-up, so an unreachable use is walked at for good (OLD gave up on navigationFailed). The use from close by hung off that give-up.
+// MERGE-NOTE(t5): kept off, the give-up of BUG-c10movement-1 is restored (OpenContainerAction gives up by Creature::useApproachGaveOut), but our use-from-close-by on giving up is not: a use that gives out is dropped, as a lock's is (workAtLock). Bringing back "close enough counts as reached" is a separate rule to decide on, best judged live at tar_m09aa wall1-5
 #if 0
 TEST(CreatureNavigation, a_placeable_the_walk_cannot_quite_reach_is_used_from_close_by) {
     NavigationHarness harness;

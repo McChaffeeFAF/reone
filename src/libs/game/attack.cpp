@@ -3458,7 +3458,14 @@ AttackApproachStep approachAttackTarget(Creature &attacker, Object &target, floa
     }
     // The attacker first moves, in the attack's action group and by the usual
     // range and pathfinding rules, until the target is within its use range
-    // for it lengthened to its reach, in a clear line.
+    // for it lengthened to its reach, in a clear line. Co-op fork: once that
+    // walk has found no way there (the no-path rule of
+    // Creature::useApproachGaveOut) the attack ends rather than send it again.
+    if (approach.closing && attacker.navigationFailed()) {
+        attacker.cancelAllCombatModes();
+        return AttackApproachStep::Ended;
+    }
+    approach.closing = true;
     if (auto targetObject = game.getObjectById(target.id())) {
         auto move = game.newAction<MoveToObjectAction>(
             std::move(targetObject), true, closeTo, false, -1.0f,

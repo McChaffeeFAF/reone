@@ -53,6 +53,9 @@ static constexpr float kJumpSearchRadius = 20.0f;
 // A forced move that runs out of time puts the mover down on its destination
 // only when that spot itself is safe.
 static constexpr float kForcedPointJumpRadius = 1.0f;
+// A forced move has arrived within its range and this much more (a walk onto
+// its point stops within a tenth of a metre of it).
+static constexpr float kForcedArrivalAllowance = 0.1f;
 
 // Facing along a direction; a direction too short to have one faces along +x.
 static float facingAlong(const glm::vec3 &direction) {
@@ -182,6 +185,12 @@ void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
     }
     bool reached = creatureActor->navigateTo(dest, _run, closeTo, dt, pathTarget);
     if (!reached) {
+        // Co-op fork: an ordinary move with no way there ends (the no-path
+        // rule of Creature::useApproachGaveOut); a forced one keeps trying
+        // until its timeout jumps it there.
+        if (!_force && creatureActor->navigationFailed()) {
+            complete();
+        }
         return;
     }
     if (_checkRange && _moveTo) {
@@ -336,7 +345,19 @@ void MoveToLocationAction::execute(std::shared_ptr<Action> self, Object &actor, 
     }
 
     bool reached = creatureActor->navigateTo(destination, _run, _closeRange, dt, std::nullopt, _straight);
-    if (reached) {
+    if (_force) {
+        // Co-op fork: a forced move ends only on arriving. A walk that ended
+        // short (bumped into creatures, or a wall) or found no path sets out
+        // again, until the timeout above jumps the mover there.
+        const float arrival = _closeRange + kForcedArrivalAllowance;
+        if (reached && creatureActor->getSquareDistanceTo(glm::vec2(destination)) <= arrival * arrival) {
+            complete();
+        }
+        return;
+    }
+    // Co-op fork: an ordinary move with no way there ends (the no-path rule of
+    // Creature::useApproachGaveOut).
+    if (reached || creatureActor->navigationFailed()) {
         complete();
     }
 }
@@ -409,7 +430,9 @@ void MoveToPointAction::execute(std::shared_ptr<Action> self, Object &actor, flo
     }
 
     bool reached = creatureActor->navigateTo(_point, _run, _range, dt);
-    if (reached) {
+    // Co-op fork: a move with no way there ends (the no-path rule of
+    // Creature::useApproachGaveOut).
+    if (reached || creatureActor->navigationFailed()) {
         complete();
     }
 }
