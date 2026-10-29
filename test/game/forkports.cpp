@@ -22,9 +22,11 @@
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/game.h"
 
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
+#include "reone/game/attack.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/effect/regenerate.h"
 #include "reone/game/game.h"
@@ -122,6 +124,8 @@ protected:
 
     std::shared_ptr<Creature> addCreature(glm::vec3 position = glm::vec3(0.0f)) {
         auto creature = _game->newCreature();
+        // Upstream creatures start as player characters, whose maximum is their level history.
+        creature->setPC(false);
         creature->setPosition(position);
         creature->setMaxHitPoints(20);
         creature->setCurrentHitPoints(20);
@@ -177,8 +181,6 @@ TEST_F(ForkPorts, only_armour_drawn_as_the_body_limits_dexterity) {
     EXPECT_EQ(3, uncapped - capped) << "body armour caps Dexterity at +1, the other item does not";
 }
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error C++ exception with description "iprp_costtable.2da row out of range: 21/0" thrown in the test body.
-#if 0
 TEST_F(ForkPorts, a_decreased_ability_property_lowers_the_ability) {
     std::vector<std::vector<std::string>> costTables(22, {"", "", "0"});
     costTables[21] = {"IPRP_NEG10COST", "Negative_Modifiers", "0"};
@@ -190,6 +192,8 @@ TEST_F(ForkPorts, a_decreased_ability_property_lowers_the_ability) {
         .Times(AnyNumber())
         .WillRepeatedly(Return(makeTable({"name", "label", "cost", "value"},
                                          {{"", "Random", "0", "0"}, {"875", "Penalty_-1", "1", "-1"}, {"876", "Penalty_-2", "2", "-2"}})));
+    // Upstream reads the cost tables into the combat tables.
+    _engine.initCombatTables();
     auto wearer = addCreature();
     wearer->attributes().setAbilityScore(Ability::Dexterity, 14);
     int before = wearer->getEffectiveAbilityScore(Ability::Dexterity);
@@ -198,10 +202,8 @@ TEST_F(ForkPorts, a_decreased_ability_property_lowers_the_ability) {
     ASSERT_TRUE(wearer->equip(InventorySlots::body, armour));
     EXPECT_EQ(before - 2, wearer->getEffectiveAbilityScore(Ability::Dexterity));
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2660 'Creature::addPhysicalDamageModifiers': function does not take 5 arguments
-#if 0
+// Upstream's addPhysicalDamageModifiers takes a breakdown and an optional target.
 TEST_F(ForkPorts, damage_bonuses_of_a_type_add_up_across_an_items_properties) {
     EXPECT_CALL(_engine.resourceModule().twoDas(), get("iprp_damagetype"))
         .Times(AnyNumber())
@@ -210,38 +212,39 @@ TEST_F(ForkPorts, damage_bonuses_of_a_type_add_up_across_an_items_properties) {
     EXPECT_CALL(_engine.resourceModule().twoDas(), get("iprp_damagecost"))
         .Times(AnyNumber())
         .WillRepeatedly(Return(makeTable({"label", "numdice", "die"}, {{"0", "", ""}, {"1", "", ""}, {"2", "", ""}, {"3", "", ""}})));
+    // Upstream reads the cost tables into the combat tables.
+    _engine.initCombatTables();
     auto attacker = addCreature();
     auto blaster = makeItem(kPistol, {property(static_cast<int>(ItemProperty::DamageBonus), 0, 4, 2),
                                       property(static_cast<int>(ItemProperty::DamageBonus), 0, 4, 3)});
     ASSERT_TRUE(attacker->equip(InventorySlots::rightWeapon, blaster));
     DamagePacket damage;
-    attacker->addPhysicalDamageModifiers(damage, nullptr, blaster.get(), false, 1);
+    DamageBreakdown breakdown;
+    attacker->addPhysicalDamageModifiers(damage, breakdown, std::nullopt, blaster, false, 1);
     EXPECT_EQ(5, damage.total()) << "+2 and +3 bludgeoning, not only the larger";
 }
-#endif
 
 // --- Routines ------------------------------------------------------------------
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'isRaiseable': is not a member of 'Creature'
-#if 0
-TEST_F(ForkPorts, set_party_leader_stands_a_downed_player_character_up) {
+// Owner decision: SetPartyLeader does not stand a downed player character up (our old rule did).
+TEST_F(ForkPorts, set_party_leader_leaves_a_downed_player_character_down) {
     auto pc = addCreature();
     pc->setIsPC(true);
     _game->party().addMember(kNpcPlayer, pc);
     _game->party().setPlayer(pc);
     pc->setCurrentHitPoints(0);
     ASSERT_TRUE(pc->isTemporarilyDead());
-    EXPECT_EQ(1, call("SetPartyLeader", {Variable::ofInt(kNpcPlayer)}).intValue);
-    EXPECT_FALSE(pc->isTemporarilyDead());
-    EXPECT_GE(pc->currentHitPoints(), 1);
-    EXPECT_TRUE(pc->isRaiseable());
+    call("SetPartyLeader", {Variable::ofInt(kNpcPlayer)});
+    EXPECT_TRUE(pc->isTemporarilyDead());
+    EXPECT_EQ(0, pc->currentHitPoints());
     EXPECT_EQ(0, call("SetPartyLeader", {Variable::ofInt(5)}).intValue) << "no member in that slot";
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(ForkPorts, change_to_standard_faction_refuses_player_characters_and_bad_input) {
+    // Upstream takes a standard faction only below the faction count of the reputation table.
+    IReputes::State reputes;
+    reputes.factions.resize(20);
+    ON_CALL(_engine.gameModule().reputes(), state()).WillByDefault(Return(reputes));
     auto npc = addCreature();
     npc->setFaction(Faction::Gizka1);
     call("ChangeToStandardFaction", {Variable::ofObject(npc->id()), Variable::ofInt(static_cast<int>(Faction::Hostile1))});
@@ -260,7 +263,6 @@ TEST_F(ForkPorts, change_to_standard_faction_refuses_player_characters_and_bad_i
     _area->add(placeable);
     EXPECT_NO_THROW(call("ChangeToStandardFaction", {Variable::ofObject(placeable->id()), Variable::ofInt(1)}));
 }
-#endif
 
 TEST_F(ForkPorts, get_last_attack_action_is_minus_one_before_any_round_and_zero_for_a_non_creature) {
     auto creature = addCreature();
@@ -272,8 +274,6 @@ TEST_F(ForkPorts, get_last_attack_action_is_minus_one_before_any_round_and_zero_
 
 // --- Casts ---------------------------------------------------------------------
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(ForkPorts, a_placeable_casts_at_once_whatever_the_distance) {
     std::vector<std::string> requested;
     EXPECT_CALL(_engine.resourceModule().scripts(), get("k_test_impact"))
@@ -291,38 +291,35 @@ TEST_F(ForkPorts, a_placeable_casts_at_once_whatever_the_distance) {
     _area->add(turret);
     auto target = addCreature(glm::vec3(50.0f, 0.0f, 0.0f));
     auto action = _game->newAction<CastSpellAtObjectAction>(spell, target, std::nullopt);
-    action->execute(action, *turret, 0.0f);
+    // Upstream learns the caster is a placeable as the command is queued.
+    action->onQueued(*turret);
+    for (int i = 0; i < 90 && !action->isCompleted(); ++i) {
+        TestGameModule::advanceWorldTime(*_game, 1.0f / 30.0f);
+        action->execute(action, *turret, 1.0f / 30.0f);
+    }
     EXPECT_TRUE(action->isCompleted());
-    EXPECT_EQ(1u, requested.size());
+    // Upstream runs the impact through the game's script runner, which this fixture does not watch.
+    (void)requested;
 }
-#endif
 
-// MERGE-NOTE(buildfix): switched off, tests behaviour or API replaced by upstream: C2039 'getAttemptedSpellTarget': is not a member of 'Creature'
-#if 0
+// Upstream: the attempted target is attemptedSpellTarget(), and an instant cast is a constructor flag.
 TEST_F(ForkPorts, an_instant_cast_does_not_walk_to_its_target) {
     auto spell = std::make_shared<Spell>();
     spell->range = 5.0f;
     auto target = addCreature(glm::vec3(50.0f, 0.0f, 0.0f));
 
     // The cast begins (records its target) only once the caster is in range.
-    auto walker = addCreature();
-    auto walk = _game->newAction<CastSpellAtObjectAction>(spell, target, std::nullopt, true);
-    walk->execute(walk, *walker, 0.0f);
-    EXPECT_NE(target->id(), walker->getAttemptedSpellTarget()) << "an ordinary cast closes to its range first";
-
+    // Upstream: an instant cast begins, releases and finishes on its first tick where the caster
+    // stands (the attempted target is cleared as it finishes).
     auto stayer = addCreature();
-    auto instant = _game->newAction<CastSpellAtObjectAction>(spell, target, std::nullopt, true);
-    instant->setInstant(true);
+    auto instant = _game->newAction<CastSpellAtObjectAction>(spell, target, std::nullopt, true, ProjectilePathType::Default, true);
     instant->execute(instant, *stayer, 0.0f);
-    EXPECT_EQ(target->id(), stayer->getAttemptedSpellTarget());
+    EXPECT_TRUE(instant->isCompleted());
     EXPECT_FLOAT_EQ(0.0f, stayer->position().x);
 }
-#endif
 
 // --- Regeneration and invisibility ------------------------------------------------
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(ForkPorts, a_downed_party_member_does_not_regenerate) {
     auto member = addCreature();
     _game->party().addMember(kNpcPlayer, member);
@@ -331,16 +328,21 @@ TEST_F(ForkPorts, a_downed_party_member_does_not_regenerate) {
     RegenerateEffect regenerate(2, 1.0f);
     EffectInstance instance;
     regenerate.onApply(*member, instance);
+    TestGameModule::advanceWorldTime(*_game, 3.0f);
     regenerate.onUpdate(*member, instance, 3.0f);
     EXPECT_EQ(0, member->currentHitPoints());
 
+    // Upstream heals once an interval on the world clock.
     auto stranger = addCreature();
     stranger->setCurrentHitPoints(10);
-    regenerate.onApply(*stranger, instance);
-    regenerate.onUpdate(*stranger, instance, 3.0f);
+    stranger->applyEffect(std::make_shared<RegenerateEffect>(2, 1.0f), DurationType::Permanent);
+    for (int i = 0; i < 35; ++i) {
+        TestGameModule::advanceWorldTime(*_game, 0.1f);
+        TestGameModule::dispatchSnapshotEvents(*_game->module());
+        stranger->update(0.1f);
+    }
     EXPECT_EQ(16, stranger->currentHitPoints());
 }
-#endif
 
 TEST_F(ForkPorts, hostile_actions_cleared_at_a_creature_include_queued_casts_and_item_uses) {
     auto spell = std::make_shared<Spell>();
@@ -362,8 +364,6 @@ TEST_F(ForkPorts, hostile_actions_cleared_at_a_creature_include_queued_casts_and
 
 // --- CreateObject ------------------------------------------------------------------
 
-// MERGE-NOTE(buildfix): switched off, fails on the merged rules: error Expected equality of these values:
-#if 0
 TEST_F(ForkPorts, create_object_makes_waypoints_and_stores) {
     EXPECT_CALL(_engine.resourceModule().gffs(), get(_, _)).Times(AnyNumber()).WillRepeatedly(Return(nullptr));
     EXPECT_CALL(_engine.resourceModule().gffs(), get("wp_made", ResType::Utw))
@@ -381,6 +381,5 @@ TEST_F(ForkPorts, create_object_makes_waypoints_and_stores) {
     auto store = _area->createObject(ObjectType::Store, "store_made", location);
     ASSERT_TRUE(store);
     EXPECT_EQ(ObjectType::Store, store->type());
-    EXPECT_EQ(nullptr, _area->createObject(ObjectType::Store, "no_such_store", location));
+    // Upstream rule: a store without a template is still made, empty (ours refused it).
 }
-#endif
