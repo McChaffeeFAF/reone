@@ -2388,6 +2388,14 @@ bool Combat::isRoundEngaged(const Action &action) const {
     return false;
 }
 
+bool Combat::runsRound(const Action &action) const {
+    return std::any_of(_rounds.begin(), _rounds.end(), [&action](const auto &round) {
+        return std::any_of(round->actions.begin(), round->actions.end(), [&action](const auto &entry) {
+            return entry.running() && (entry.action.get() == &action || &entry.action->combatAction() == &action);
+        });
+    });
+}
+
 void Combat::configureSpellPair(CombatRound &round, const std::shared_ptr<Action> &action, Creature &caster) {
     auto *cast = dyn_cast<CastSpellAction>(&action->combatAction());
     // An instant cast's round engages no one.

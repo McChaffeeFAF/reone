@@ -4986,6 +4986,75 @@ TEST(CombatVisibility, retired_subject_does_not_remain_perceived) {
     EXPECT_FALSE(fixture.observer->perception().sees(strongStorage->id()));
 }
 
+namespace {
+
+// An attack on \p target that has swung and waits for its damage: the state a
+// running melee attack is in during its 1.5 s attack pause.
+std::shared_ptr<AttackObjectAction> swingingAttack(Game &game, const std::shared_ptr<Creature> &target) {
+    auto fresh = game.newAction<AttackObjectAction>(target);
+    auto record = fresh->saveFacingState();
+    EXPECT_TRUE(record && record->physical && record->physical->state);
+    for (auto &field : record->physical->state->fields()) {
+        if (field.label == "Phase") {
+            field.intValue = AttackSchedule::WaitDamage;
+        } else if (field.label == "Melee" || field.label == "Reached" || field.label == "ContinueTaken") {
+            field.uintValue = 1;
+        } else if (field.label == "MeleeEnd") {
+            field.intValue = 1500;
+        }
+    }
+    auto attack = game.newAction<AttackObjectAction>(target);
+    attack->restorePhysicalState(*record->physical);
+    return attack;
+}
+
+} // namespace
+
+// Endar Spire duel (end_cut04 entry 2 waits for the dark Jedi to be hurt): the
+// Jedi's reply swing was still in its attack pause when the dark Jedi's round
+// ran out and its next attack mastered the exchange. That ends the Jedi's round
+// and gives it a fresh, held side in the master's round. The swing whose round
+// was ended must end too; it used to take over the fresh side and wait there
+// for a round end that each new exchange replaced, so the Jedi never swung again.
+TEST(CombatVisibility, swing_whose_round_a_master_ends_does_not_take_over_the_new_side) {
+    VisibilityFixture fixture;
+    Game &game = fixture.game;
+    auto &jedi = fixture.observer;
+    auto &sith = fixture.target;
+    TestGameModule::updatePerception(*fixture.area);
+    ASSERT_TRUE(jedi->perception().sees(sith->id()));
+
+    // The dark Jedi's round, which the Jedi's swing answers in its second half.
+    auto lead = game.newAction<AttackObjectAction>(jedi);
+    const CombatRound &first = game.combat().addAction(lead, *sith);
+    auto reply = swingingAttack(game, sith);
+    ASSERT_EQ(&first, &game.combat().addAction(reply, *jedi));
+    ASSERT_TRUE(first.duel);
+
+    // The lead attack is over; the dark Jedi's round runs out while the Jedi's
+    // swing still holds its own side.
+    lead->complete();
+    for (int tick = 0; tick < 100 && first.actions[0].running(); ++tick) {
+        game.combat().update(1.0f / 30.0f);
+    }
+    ASSERT_FALSE(first.actions[0].running());
+    ASSERT_TRUE(first.actions[1].running());
+
+    // The dark Jedi's next attack masters the exchange.
+    auto next = game.newAction<AttackObjectAction>(jedi);
+    const CombatRound &second = game.combat().addAction(next, *sith);
+    ASSERT_NE(&first, &second);
+    ASSERT_TRUE(game.combat().engagePhysicalTarget(*sith, *jedi, 1500));
+    ASSERT_TRUE(game.combat().ownsRound(*jedi)) << "the Jedi has a held side in the master's round";
+
+    reply->execute(reply, *jedi, 1.0f / 30.0f);
+
+    EXPECT_TRUE(reply->isCompleted());
+    for (const auto &entry : second.actions) {
+        EXPECT_NE(reply, entry.action);
+    }
+}
+
 // Stealth Mode (eval/spec/stealth.md): the game side of the rules in
 // test/game/stealth.cpp.
 namespace {

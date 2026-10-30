@@ -311,6 +311,11 @@ public:
     /** The round the action runs in is engaged. */
     bool isRoundEngaged(const Action &action) const;
     /**
+     * The action's own side of a round has not ended. A side its creature was
+     * given in another round since does not count.
+     */
+    bool runsRound(const Action &action) const;
+    /**
      * The creature has taken its attack, cast or item use in a round that has
      * not ended; its next round action waits for that end. It also waits while
      * a round that an earlier, finished command of the creature began is

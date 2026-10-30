@@ -166,8 +166,9 @@ void AttackObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
 
     attacker.setDesiredFacingToward(target->position());
 
-    // Once its round has been ended, a started attack has nothing left to do.
-    if ((_schedule.isMelee() || _schedule.isRanged()) && !_game.combat().ownsRound(attacker)) {
+    // Once its round has been ended, a started attack has nothing left to do,
+    // though its creature has been given a side in another round since.
+    if ((_schedule.isMelee() || _schedule.isRanged()) && !_game.combat().runsRound(*self)) {
         finish(attacker);
         return;
     }
