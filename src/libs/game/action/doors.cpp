@@ -262,7 +262,7 @@ static constexpr float kDoorMovedWait = 0.5f;
 
 // Anything but a creature opens the door outright, with no key or lock to get
 // past: a door told to open itself, or a placeable or trigger running a
-// script.
+// script. A party member who reaches the door clicks it first.
 void OpenDoorAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
     if (_useTransition && actor.type() == ObjectType::Creature) {
         // MERGE-NOTE (ours, from opendoor.cpp): a click on an area exit walks
@@ -310,6 +310,17 @@ void OpenDoorAction::execute(std::shared_ptr<Action> self, Object &actor, float 
         if (springTrapOnUse(*_door, actor)) {
             complete();
             return;
+        }
+        // A party member's open reaching the door clicks it: the door's
+        // OnClick runs before the lock is tried, so a click script that
+        // unlocks the door lets this open go through.
+        if (_door->hasClickScript() && _game.party().isMember(actor)) {
+            auto door = _door;
+            door->runClickScript(actor.id());
+            if (!door->isRuntimeLive() || door->actionState() != DoorState::Closed) {
+                complete();
+                return;
+            }
         }
         tryUnlockDoorWithKey(_game, *_door, actor, _game.party());
         if (_door->isLocked()) {
