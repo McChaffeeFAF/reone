@@ -572,10 +572,13 @@ static Variable ActionStartConversation(const std::vector<Variable> &args, const
             member->applyEffect(std::move(revive), DurationType::Instant);
         }
     }
-    // The conversation is under way from now on. Unless told not to, the
-    // caller drops what it was doing first.
+    // The conversation is under way from now on. Unless told not to, a
+    // creature caller drops what it was doing first. A door or placeable keeps
+    // what its script queued before the call: end_m01aa's end_door01, failing
+    // to open for Trask, unlocks itself, queues its own opening, then starts
+    // Trask's line, and opens as he speaks.
     ctx.game.setDialogUnderWay(true);
-    if (!dontClearAllActions) {
+    if (!dontClearAllActions && caller->type() == ObjectType::Creature) {
         caller->clearAllActions(true);
     }
     auto action = ctx.game.newAction<StartConversationAction>(

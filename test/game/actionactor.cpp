@@ -21,6 +21,7 @@
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/game.h"
 #include "reone/game/location.h"
+#include "reone/game/object/door.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/placeable.h"
@@ -315,4 +316,42 @@ TEST(ActionActor, a_creature_actor_keeps_following_the_leader) {
     fixture.tick(walker);
 
     EXPECT_FALSE(walker->actions().front()->isCompleted());
+}
+
+// A door's fail-to-open script that unlocks the door, queues the door's own
+// opening and then starts a conversation keeps the opening queued: the
+// conversation start drops a creature caller's actions, not a door's
+// (end_m01aa end_door01 and Trask's line).
+TEST(ActionActor, a_door_starting_a_conversation_keeps_the_opening_it_queued) {
+    ActionActorFixture fixture;
+    auto door = fixture.game.newDoor();
+    fixture.placeInArea(door);
+    auto listener = fixture.game.newCreature();
+    fixture.placeInArea(listener);
+
+    fixture.queueAsCaller(door, fixture.routines.getIndexByName("ActionOpenDoor"),
+                          {script::Variable::ofObject(door->id())});
+    ASSERT_EQ(1u, door->actions().size());
+    fixture.queueAsCaller(door, fixture.routines.getIndexByName("ActionStartConversation"),
+                          {script::Variable::ofObject(listener->id())});
+
+    ASSERT_EQ(2u, door->actions().size());
+    EXPECT_EQ(ActionType::OpenDoor, door->actions().front()->type());
+    EXPECT_EQ(ActionType::StartConversation, door->actions().back()->type());
+}
+
+// A creature that starts a conversation drops what it was doing first.
+TEST(ActionActor, a_creature_starting_a_conversation_drops_its_queued_actions) {
+    ActionActorFixture fixture;
+    auto speaker = fixture.makeStuckCreature();
+    fixture.placeInArea(speaker);
+    auto listener = fixture.game.newCreature();
+    fixture.placeInArea(listener);
+    speaker->addAction(fixture.game.newAction<MoveToPointAction>(glm::vec3(kFarAway, 0.0f, 0.0f)));
+
+    fixture.queueAsCaller(speaker, fixture.routines.getIndexByName("ActionStartConversation"),
+                          {script::Variable::ofObject(listener->id())});
+
+    ASSERT_EQ(1u, speaker->actions().size());
+    EXPECT_EQ(ActionType::StartConversation, speaker->actions().front()->type());
 }

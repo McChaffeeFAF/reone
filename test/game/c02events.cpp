@@ -730,27 +730,64 @@ TEST_F(C02EventsTest, encounter_entered_player_only_ignores_other_creatures) {
 // --- utd:OnClick, utt:OnClick ---------------------------------------------
 
 // The door stands in the area (upstream's door actions need it there).
-// Upstream: utd:OnClick is the signal of a walk arriving at the door it was
-// heading for (Creature path to a target); the open action itself raises
-// only the failure of a locked door, at the event delivery.
-TEST_F(C02EventsTest, door_open_action_on_a_locked_door_runs_the_fail_script_not_the_click) {
+// A party member's open reaching the door clicks it: utd:OnClick runs at once,
+// before the lock is tried; a door still locked then fails to open, raised at
+// the event delivery.
+TEST_F(C02EventsTest, door_open_action_on_a_locked_door_runs_the_click_then_the_fail_script) {
     auto player = addPartyMember("player", kNpcPlayer);
     auto door = _game->newDoor();
     _area->add(door);
     door->setOnClick("c02_door_click"); // utd:OnClick
     door->setOnFailToOpen("c02_door_fail");
     door->setLocked(true);
-    countRequests("c02_door_click");
+    probe("c02_door_click", {{"GetClickingObject", player->id(), kLocalFirst}});
     countRequests("c02_door_fail");
     player->setPosition(door->position());
 
     auto action = _game->newAction<OpenDoorAction>(door);
     action->execute(action, *player, 0.0f);
+    EXPECT_EQ(1, requests("c02_door_click"));
+    EXPECT_EQ(1, door->getLocalNumber(kLocalFirst));
     EXPECT_EQ(0, requests("c02_door_fail"));
     _game->module()->dispatchDueSavedEvents();
 
     EXPECT_EQ(1, requests("c02_door_fail"));
-    EXPECT_EQ(0, requests("c02_door_click"));
+    EXPECT_EQ(1, requests("c02_door_click"));
+    EXPECT_TRUE(door->isLocked());
+    EXPECT_EQ(DoorState::Closed, door->actionState());
+}
+
+// A click script that unlocks the door lets the same open go through: one
+// click opens it.
+TEST_F(C02EventsTest, door_whose_click_script_unlocks_it_opens_in_one_click) {
+    auto player = addPartyMember("player", kNpcPlayer);
+    auto door = _game->newDoor();
+    _area->add(door);
+    door->setOnClick("c02_door_unlock"); // utd:OnClick
+    door->setOnFailToOpen("c02_door_fail");
+    door->setLocked(true);
+    auto unlock = std::make_shared<script::ScriptProgram>("c02_door_unlock");
+    unlock->add(script::Instruction::newCONSTI(0));
+    unlock->add(script::Instruction::newCONSTO(static_cast<int>(script::kObjectSelf)));
+    unlock->add(script::Instruction::newACTION(_routines->getIndexByName("SetLocked"), 2));
+    unlock->add(script::Instruction(script::InstructionType::RETN));
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("c02_door_unlock"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Invoke([unlock](const std::string &key) {
+            requestLog().push_back(key);
+            return unlock;
+        }));
+    countRequests("c02_door_fail");
+    player->setPosition(door->position());
+
+    auto action = _game->newAction<OpenDoorAction>(door);
+    action->execute(action, *player, 0.0f);
+    _game->module()->dispatchDueSavedEvents();
+
+    EXPECT_EQ(1, requests("c02_door_unlock"));
+    EXPECT_FALSE(door->isLocked());
+    EXPECT_NE(DoorState::Closed, door->actionState());
+    EXPECT_EQ(0, requests("c02_door_fail"));
 }
 
 // The door stands in the area (upstream's door actions need it there).
