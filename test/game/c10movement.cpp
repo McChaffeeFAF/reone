@@ -909,3 +909,25 @@ TEST(C10FriendlyCollision, the_leader_is_stopped_by_a_companion_as_upstream_unle
         harness.engine.options().game.friendlyCollisionOff = false;
     }
 }
+
+// Live (coop_guest_npc bridge, end_m01aa): the host's PC set out with a
+// guest's Trask standing idle a metre away, bumped him, and took the way round
+// whose corners lay off the walkmesh; the walk ended against a wall off the
+// pathfinder's ground and no path could be planned from there again. A way
+// round over ground the pathfinder does not walk counts as blocked, so the
+// other side is taken. Here the companion stands up the corridor, near its
+// edge, and the way past its far side would leave the corridor.
+TEST(C10Avoidance, the_way_round_a_companion_keeps_to_the_walkmesh) {
+    MovementHarness harness;
+    harness.pc->setPosition(glm::vec3(-10.0f, 0.3f, 0.0f));
+    const float bearing = glm::radians(57.0f);
+    addFollower(harness, glm::vec3(-10.0f + std::cos(bearing), 0.3f + std::sin(bearing), 0.0f));
+    auto action = harness.game->newAction<MoveToPointAction>(glm::vec3(10.0f, 0.3f, 0.0f));
+    harness.pc->addAction(action);
+    for (int tick = 0; tick < 30 * 30 && !action->isCompleted(); ++tick) {
+        harness.pc->update(kTick);
+    }
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_GT(harness.pc->position().x, 8.5f) << "walked past the companion";
+    EXPECT_LE(glm::abs(harness.pc->position().y), 2.0f);
+}
