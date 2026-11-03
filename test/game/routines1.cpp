@@ -26,6 +26,7 @@
 #include <limits>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/game.h"
 #include "../fixtures/resource.h"
 
 #include "reone/game/game.h"
@@ -200,6 +201,23 @@ TEST_P(Tranche1Routines, length_conversions_use_the_international_units) {
     EXPECT_NEAR(0.0f, number("YardsToMeters", {f(0.0f)}), 1e-9);
 }
 
+// nwscript.nss: "A round is always 6.0 seconds".
+TEST_P(Tranche1Routines, a_round_is_six_seconds) {
+    EXPECT_FLOAT_EQ(6.0f, number("RoundsToSeconds", {i(1)}));
+    EXPECT_FLOAT_EQ(30.0f, number("RoundsToSeconds", {i(5)}));
+    EXPECT_FLOAT_EQ(0.0f, number("RoundsToSeconds", {i(0)}));
+}
+
+// nwscript.nss: the result "will depend on how many minutes there are per
+// hour (game-time)"; the routine is declared to return a float.
+TEST_P(Tranche1Routines, an_hour_lasts_the_module_minutes_per_hour) {
+    TestGameModule::setSnapshotMinutesPerHour(game, 2);
+    EXPECT_EQ(VariableType::Float, call("HoursToSeconds", {i(2)}).type);
+    EXPECT_FLOAT_EQ(240.0f, number("HoursToSeconds", {i(2)}));
+    TestGameModule::setSnapshotMinutesPerHour(game, 60);
+    EXPECT_FLOAT_EQ(3600.0f, number("HoursToSeconds", {i(1)}));
+}
+
 TEST_P(Tranche1Routines, a_turn_is_sixty_seconds) {
     EXPECT_FLOAT_EQ(60.0f, number("TurnsToSeconds", {i(1)}));
     EXPECT_FLOAT_EQ(300.0f, number("TurnsToSeconds", {i(5)}));
@@ -237,7 +255,7 @@ TEST_P(Tranche1Routines, lock_queries_read_a_doors_lock) {
     auto id = Variable::ofObject(door->id());
 
     EXPECT_EQ(1, integer("GetLockKeyRequired", {id}));
-    EXPECT_EQ("test_key", text("GetLockKeyTag", {id}));
+    EXPECT_EQ(0, integer("GetLockKeyTag", {id}));
     EXPECT_EQ(1, integer("GetLockLockable", {id}));
     EXPECT_EQ(27, integer("GetLockUnlockDC", {id}));
     EXPECT_EQ(31, integer("GetLockLockDC", {id}));
@@ -261,7 +279,7 @@ TEST_P(Tranche1Routines, lock_queries_read_a_placeables_lock) {
     auto id = Variable::ofObject(placeable->id());
 
     EXPECT_EQ(0, integer("GetLockKeyRequired", {id}));
-    EXPECT_EQ("chest_key", text("GetLockKeyTag", {id}));
+    EXPECT_EQ(0, integer("GetLockKeyTag", {id}));
     EXPECT_EQ(1, integer("GetLockLockable", {id}));
     EXPECT_EQ(12, integer("GetLockUnlockDC", {id}));
     EXPECT_EQ(14, integer("GetLockLockDC", {id}));
@@ -272,16 +290,19 @@ TEST_P(Tranche1Routines, lock_queries_on_anything_without_a_lock_give_the_empty_
     auto id = Variable::ofObject(creature->id());
 
     EXPECT_EQ(0, integer("GetLockKeyRequired", {id}));
-    EXPECT_EQ("", text("GetLockKeyTag", {id}));
+    EXPECT_EQ(0, integer("GetLockKeyTag", {id}));
     EXPECT_EQ(0, integer("GetLockLockable", {id}));
     EXPECT_EQ(0, integer("GetLockUnlockDC", {id}));
     EXPECT_EQ(0, integer("GetLockLockDC", {id}));
 }
 
-TEST_P(Tranche1Routines, get_lock_key_tag_returns_a_string) {
-    // The scripts declare `string GetLockKeyTag(object)`; the VM sizes the value it
-    // pushes from the registered return type, so it must be a string.
-    EXPECT_EQ(VariableType::String, routines.get(routines.getIndexByName("GetLockKeyTag")).returnType());
+TEST_P(Tranche1Routines, get_lock_key_tag_returns_an_int_as_declared) {
+    // Both games' nwscript.nss declare `int GetLockKeyTag(object)`; a compiled
+    // script treats the result as an int, so the routine is registered as one
+    // and gives an int.
+    EXPECT_EQ(VariableType::Int, routines.get(routines.getIndexByName("GetLockKeyTag")).returnType());
+    auto creature = game.newCreature();
+    EXPECT_EQ(VariableType::Int, call("GetLockKeyTag", {Variable::ofObject(creature->id())}).type);
 }
 
 TEST_P(Tranche1Routines, identified_reads_and_writes_an_items_flag) {

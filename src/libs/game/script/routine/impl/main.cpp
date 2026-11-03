@@ -1619,7 +1619,8 @@ static Variable RoundsToSeconds(const std::vector<Variable> &args, const Routine
     // Transform
 
     // Execute
-    return Variable::ofFloat(nRounds / 6.0f);
+    // A round is always 6 seconds.
+    return Variable::ofFloat(nRounds * 6.0f);
 }
 
 static Variable HoursToSeconds(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -1629,7 +1630,10 @@ static Variable HoursToSeconds(const std::vector<Variable> &args, const RoutineC
     // Transform
 
     // Execute
-    return Variable::ofInt(nHours * 3600);
+    // An hour lasts the module's minutes per hour of world time
+    // (Mod_MinPerHour), as the world clock counts it.
+    const float secondsPerHour = ctx.game.millisecondsPerWorldDay() / 24 / 1000.0f;
+    return Variable::ofFloat(nHours * secondsPerHour);
 }
 
 static Variable TurnsToSeconds(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6006,13 +6010,10 @@ static Variable GetLockKeyTag(const std::vector<Variable> &args, const RoutineCo
     // Transform
 
     // Execute
-    if (auto door = std::dynamic_pointer_cast<Door>(oObject)) {
-        return Variable::ofString(door->keyName());
-    }
-    if (auto placeable = std::dynamic_pointer_cast<Placeable>(oObject)) {
-        return Variable::ofString(placeable->keyName());
-    }
-    return Variable::ofString("");
+    // Both games' nwscript.nss declare `int GetLockKeyTag(object)`, so a
+    // compiled script treats the result as an int. The tag cannot be given as
+    // one; 0 keeps the caller's stack typed as it was compiled.
+    return Variable::ofInt(0);
 }
 
 static Variable GetLockLockable(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -9068,7 +9069,7 @@ void Routines::registerMainKotorRoutines() {
     insert(535, "GetTrapDisarmDC", R_INT, {R_OBJECT}, &GetTrapDisarmDC);
     insert(536, "GetTrapDetectDC", R_INT, {R_OBJECT}, &GetTrapDetectDC);
     insert(537, "GetLockKeyRequired", R_INT, {R_OBJECT}, &GetLockKeyRequired);
-    insert(538, "GetLockKeyTag", R_STRING, {R_OBJECT}, &GetLockKeyTag);
+    insert(538, "GetLockKeyTag", R_INT, {R_OBJECT}, &GetLockKeyTag);
     insert(539, "GetLockLockable", R_INT, {R_OBJECT}, &GetLockLockable);
     insert(540, "GetLockUnlockDC", R_INT, {R_OBJECT}, &GetLockUnlockDC);
     insert(541, "GetLockLockDC", R_INT, {R_OBJECT}, &GetLockLockDC);
@@ -9624,7 +9625,7 @@ void Routines::registerMainTslRoutines() {
     insert(535, "GetTrapDisarmDC", R_INT, {R_OBJECT}, &GetTrapDisarmDC);
     insert(536, "GetTrapDetectDC", R_INT, {R_OBJECT}, &GetTrapDetectDC);
     insert(537, "GetLockKeyRequired", R_INT, {R_OBJECT}, &GetLockKeyRequired);
-    insert(538, "GetLockKeyTag", R_STRING, {R_OBJECT}, &GetLockKeyTag);
+    insert(538, "GetLockKeyTag", R_INT, {R_OBJECT}, &GetLockKeyTag);
     insert(539, "GetLockLockable", R_INT, {R_OBJECT}, &GetLockLockable);
     insert(540, "GetLockUnlockDC", R_INT, {R_OBJECT}, &GetLockUnlockDC);
     insert(541, "GetLockLockDC", R_INT, {R_OBJECT}, &GetLockLockDC);
