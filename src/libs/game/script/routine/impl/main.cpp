@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <set>
 
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/docommand.h"
@@ -2704,6 +2705,36 @@ static Variable GetTransitionTarget(const std::vector<Variable> &args, const Rou
     return Variable::ofObject(script::kObjectInvalid);
 }
 
+// The tag of the last GetObjectByTag that found nothing. A script that then
+// hands the invalid object to a sound routine names a sound that is not in
+// the area: the swoop race heartbeat sets the volume of a "Wind" sound that no
+// swoop module places, on every update. The sound routines log such a miss
+// once per routine and tag instead of once per call.
+static std::string g_lastMissingTag;
+
+static void warnMissingSoundOnce(const char *routine, uint32_t objectId) {
+    static std::set<std::string> warned;
+    std::string tag = g_lastMissingTag.empty() ? "?" : g_lastMissingTag;
+    if (!warned.insert(std::string(routine) + "|" + tag).second) {
+        return;
+    }
+    warn(str(boost::format("%s: no sound object (id %u, last missed tag '%s'); further calls for this tag are not logged") %
+             routine % objectId % tag),
+         LogChannel::Script);
+}
+
+// The sound a sound routine acts on, or null when the script passed an object
+// that does not exist (logged once per tag). Any other object type throws as
+// before.
+static std::shared_ptr<Sound> soundOrWarnOnce(const char *routine, const std::vector<Variable> &args, const RoutineContext &ctx) {
+    auto object = getObjectOrNull(args, 0, ctx);
+    if (!object) {
+        warnMissingSoundOnce(routine, args.empty() ? script::kObjectInvalid : args[0].objectId);
+        return nullptr;
+    }
+    return checkSound(object);
+}
+
 static Variable GetObjectByTag(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto sTag = getString(args, 0);
@@ -2716,6 +2747,9 @@ static Variable GetObjectByTag(const std::vector<Variable> &args, const RoutineC
     std::shared_ptr<Object> object;
     if (!tag.empty()) {
         object = ctx.game.module()->area()->getObjectByTag(tag, nNth);
+        if (!object) {
+            g_lastMissingTag = tag;
+        }
     } else {
         object = ctx.game.party().player();
     }
@@ -4856,35 +4890,37 @@ static Variable ChangeToStandardFaction(const std::vector<Variable> &args, const
 }
 
 static Variable SoundObjectPlay(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto oSound = getObject(args, 0, ctx);
-
-    // Transform
-    auto sound = checkSound(oSound);
+    // Load and transform
+    auto sound = soundOrWarnOnce("SoundObjectPlay", args, ctx);
 
     // Execute
-    sound->setActive(true);
+    if (sound) {
+        sound->setActive(true);
+    }
     return Variable::ofNull();
 }
 
 static Variable SoundObjectStop(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto oSound = getObject(args, 0, ctx);
-
-    // Transform
-    auto sound = checkSound(oSound);
+    // Load and transform
+    auto sound = soundOrWarnOnce("SoundObjectStop", args, ctx);
 
     // Execute
-    sound->setActive(false);
+    if (sound) {
+        sound->setActive(false);
+    }
     return Variable::ofNull();
 }
 
 static Variable SoundObjectSetVolume(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oSound = getObject(args, 0, ctx);
+    auto oSound = getObjectOrNull(args, 0, ctx);
     auto nVolume = getInt(args, 1);
 
     // Transform
+    if (!oSound) {
+        warnMissingSoundOnce("SoundObjectSetVolume", args.empty() ? script::kObjectInvalid : args[0].objectId);
+        return Variable::ofNull();
+    }
     auto sound = dyn_cast<Sound>(oSound);
 
     // Execute
