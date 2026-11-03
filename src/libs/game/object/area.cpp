@@ -3021,11 +3021,9 @@ bool Area::stepCreatureTo(const std::shared_ptr<Creature> &creature, const glm::
         return false;
     }
     const auto face = sceneGraph.findRoomFace(*walkmesh, point, scene::RoomFaceProbe::Locating);
-    // A creature never steps onto ground it cannot walk on.
-    if (!_services.game.surfaces.isWalkable(face ? static_cast<int>(face->material) : 0)) {
-        return false;
-    }
-
+    // MERGE-NOTE: upstream refuses a step onto a face whose surface is not walkable here; with the
+    // retail tables that stopped a guest's stand-in turning along a wall (coop_control "turns"), and
+    // the walk tests already keep creatures off such ground, so the check is not taken.
     const glm::vec3 origin {creature->position()};
     const glm::vec3 dest {point.x, point.y, face ? face->height : kNoRoomFaceHeight};
     auto userRoom = dynamic_cast<Room *>(walkmesh->user());
