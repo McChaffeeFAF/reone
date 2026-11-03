@@ -396,22 +396,6 @@ bool Party::addAvailableRosterRecord(
     return setRosterAvailable(identity, true);
 }
 
-std::shared_ptr<Creature> Party::bindPlacedCompanion(int npc, const Area &area) {
-    // The tag by which each TSL companion slot finds its creature in an area.
-    static const std::array<const char *, kK2NpcCount> kCompanionTags {
-        "atton", "baodur", "mand", "g0t0", "handmaiden", "hk47",
-        "kreia", "mira", "t3m4", "visasmarr", "hanharr", "disciple"};
-    const std::string tag = kCompanionTags.at(static_cast<size_t>(npc));
-    for (const auto &object : area.objects()) {
-        if (object->type() == ObjectType::Creature && boost::iequals(object->tag(), tag)) {
-            auto creature = std::static_pointer_cast<Creature>(object);
-            bindRosterCreature({RosterKind::Npc, npc}, creature);
-            return creature;
-        }
-    }
-    return nullptr;
-}
-
 void Party::retireStaleRosterBinding(
     const RosterIdentity &identity,
     const Creature *keep) {
@@ -438,6 +422,22 @@ void Party::retireStaleRosterBinding(
     if (!inArea && _game.isRuntimeObjectLive(*stale)) {
         _game.destroyRuntimeObjectGraph(stale);
     }
+}
+
+std::shared_ptr<Creature> Party::bindPlacedCompanion(int npc, const Area &area) {
+    // The tag by which each TSL companion slot finds its creature in an area.
+    static const std::array<const char *, kK2NpcCount> kCompanionTags {
+        "atton", "baodur", "mand", "g0t0", "handmaiden", "hk47",
+        "kreia", "mira", "t3m4", "visasmarr", "hanharr", "disciple"};
+    const std::string tag = kCompanionTags.at(static_cast<size_t>(npc));
+    for (const auto &object : area.objects()) {
+        if (object->type() == ObjectType::Creature && boost::iequals(object->tag(), tag)) {
+            auto creature = std::static_pointer_cast<Creature>(object);
+            bindRosterCreature({RosterKind::Npc, npc}, creature);
+            return creature;
+        }
+    }
+    return nullptr;
 }
 
 bool Party::bindRosterCreature(
@@ -1439,7 +1439,7 @@ bool Party::setPartyLeader(int npc) {
         // raiseable.
         for (const auto &member : _members) {
             const auto &creature = member.creature;
-            if (!creature || !creature->isPC()) {
+            if (!creature || creature->actsAsPCValue() != 1) {
                 continue;
             }
             if (creature->isTemporarilyDead()) {

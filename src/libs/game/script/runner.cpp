@@ -58,16 +58,6 @@ int ScriptRunner::run(const std::string &resRef, const std::vector<Argument> &ar
     return runProgram(program, std::move(ctx));
 }
 
-int ScriptRunner::runProgram(const std::shared_ptr<ScriptProgram> &program, std::unique_ptr<ExecutionContext> ctx) {
-    // The running scripts, innermost last, for diagnostics (currentScript).
-    _running.push_back(program ? program->name() : std::string());
-    struct Pop {
-        std::vector<std::string> &running;
-        ~Pop() { running.pop_back(); }
-    } pop {_running};
-    return VirtualMachine(program, std::move(ctx)).run();
-}
-
 const std::string &ScriptRunner::currentScript() const {
     // The whole chain, outermost first ("k_hen_combend01 > k_ai_master").
     thread_local std::string chain;
@@ -111,6 +101,23 @@ int ScriptRunner::run(
     ctx->args = args;
     ctx->savedState = std::make_shared<ExecutionState>(*continuation._state);
     return runProgram(continuation._state->program, std::move(ctx));
+}
+
+int ScriptRunner::runProgram(std::shared_ptr<ScriptProgram> program, std::unique_ptr<ExecutionContext> ctx) {
+    // The running scripts, innermost last, for diagnostics (currentScript).
+    _running.push_back(program ? program->name() : std::string());
+    struct Pop {
+        std::vector<std::string> &running;
+        ~Pop() { running.pop_back(); }
+    } pop {_running};
+    if (_runDepth == 0) {
+        _instructionsRun = std::make_shared<int>(0);
+    }
+    ctx->instructionsRun = _instructionsRun;
+    ++_runDepth;
+    const int result = VirtualMachine(std::move(program), std::move(ctx)).run();
+    --_runDepth;
+    return result;
 }
 
 int ScriptRunner::run(

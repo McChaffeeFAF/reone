@@ -45,6 +45,8 @@ public:
     virtual std::shared_ptr<IGUI> getPrivateCopy(const std::string &resRef, std::function<void(IGUI &)> preload = nullptr) {
         return get(resRef, std::move(preload));
     }
+    /** Advances the pulse every GUI shares, once a frame, by dt seconds. */
+    virtual void updatePulsingAlpha(float dt) = 0;
 };
 
 class GUIs : public IGUIs, boost::noncopyable {
@@ -76,12 +78,18 @@ public:
         return doGet(resRef, preload);
     }
 
+    void updatePulsingAlpha(float dt) override {
+        _pulsingAlpha.update(dt);
+    }
+
 private:
     graphics::GraphicsOptions &_graphicsOpt;
     scene::ISceneGraphs &_sceneGraphs;
     graphics::GraphicsServices &_graphicsSvc;
     resource::ResourceServices &_resourceSvc;
 
+    /** The pulse every GUI shares; declared before the GUIs that hold it, so it outlives them. */
+    PulsingAlpha _pulsingAlpha;
     std::unordered_map<std::string, std::shared_ptr<IGUI>> _guis;
 
     std::shared_ptr<IGUI> doGet(std::string resRef, std::function<void(IGUI &)> preload);

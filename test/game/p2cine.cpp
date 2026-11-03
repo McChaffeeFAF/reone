@@ -74,6 +74,8 @@ TEST(P2CineMovie, finishing_a_movie_releases_its_audio) {
     movie::Movie movie(engine.services().graphics, mixer);
     movie.setAudioClip(makeClip());
     movie.init();
+    // The sound starts with the picture, on the first update.
+    movie.update(0.0f);
     ASSERT_FALSE(played.expired());
 
     movie.finish();
@@ -98,6 +100,7 @@ TEST(P2CineMovie, destroying_a_movie_releases_its_audio) {
         movie::Movie movie(engine.services().graphics, mixer);
         movie.setAudioClip(makeClip());
         movie.init();
+        movie.update(0.0f);
         ASSERT_FALSE(played.expired());
     }
     EXPECT_TRUE(played.expired());

@@ -165,6 +165,8 @@ protected:
         _game = std::make_unique<Game>(GameID::KotOR, std::filesystem::path {}, _engine.options(), _engine.services(), _console);
         _game->initLocalServices();
         ON_CALL(_engine.sceneModule().graphs(), get(_)).WillByDefault(ReturnRef(_sceneGraph));
+        // A creature steps only onto ground the surface table calls walkable.
+        ON_CALL(dynamic_cast<MockSurfaces &>(_engine.services().game.surfaces), isWalkable(_)).WillByDefault(Return(true));
         ON_CALL(_sceneGraph, testElevation(_, _))
             .WillByDefault(Invoke([](const glm::vec3 &position, scene::Collision &collision) {
                 collision.intersection = glm::vec3(position.x, position.y, 0.0f);

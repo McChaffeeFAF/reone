@@ -632,6 +632,14 @@ void Object::captureSaveRecord(
         SaveGffShadow::capture(gff), std::move(origin), std::move(identity)};
 }
 
+void Object::captureAuthoredRecord(const resource::Gff &blueprint, const resource::Gff &placement) {
+    auto record = blueprint.deepCopy();
+    for (const auto &field : placement.fields()) {
+        replaceSaveField(*record, field.deepCopy());
+    }
+    _saveRecordProvenance = SaveRecordProvenance {SaveGffShadow::capture(*record), SaveRecordOrigin {}, std::nullopt};
+}
+
 void Object::assignSerializedObjectIdentity(
     const SerializedObjectIdentity &identity) {
     if (_saveRecordProvenance) {
@@ -1073,6 +1081,20 @@ int Object::chooseActionGroup(const Action &action, std::optional<int> group) {
     return _actions.newGroup();
 }
 
+// "All commands will remove a RandomWalk() from the action queue if there is
+// one in place" (nwscript.nss, ActionRandomWalk), a new random walk included.
+void Object::removeRandomWalks(const Action &incoming) {
+    const auto isRandomWalk = [&incoming](const Action &action) {
+        return action.type() == ActionType::RandomWalk && &action != &incoming;
+    };
+    const bool queued = std::any_of(_actions.nodes.begin(), _actions.nodes.end(), [&](const auto &node) {
+        return node->action && isRandomWalk(*node->action);
+    });
+    if (queued) {
+        cancelActionGroups(isRandomWalk);
+    }
+}
+
 void Object::addAction(std::shared_ptr<Action> action, std::optional<int> group) {
     if (!isRuntimeLive() || !action) {
         return;
@@ -1225,21 +1247,6 @@ void Object::moveActionNodeToBack(const OrdinaryActionQueue::Node &node) {
     nodes.push_back(moved);
 }
 
-void Object::removeRandomWalks(const Action &incoming) {
-    // "All commands will remove a RandomWalk() from the action queue"
-    // (nwscript.nss), a new random walk included (ours; upstream lacks it).
-    // The walk's group goes with it: the moves and pauses it queued before
-    // itself.
-    const bool queued = std::any_of(_actions.nodes.begin(), _actions.nodes.end(), [&](const auto &node) {
-        return node->action && node->action->type() == ActionType::RandomWalk && node->action.get() != &incoming;
-    });
-    if (!queued) {
-        return;
-    }
-    cancelActionGroups([&incoming](const Action &action) {
-        return action.type() == ActionType::RandomWalk && &action != &incoming;
-    });
-}
 
 void Object::markScriptAction(Action &action) const {
     // A story script driving this object (AssignCommand, an Action routine,
@@ -2215,10 +2222,15 @@ void Object::setPlacedAtOrigin(bool placed) {
         }
         return;
     }
+    _playingCutsceneAnimation = true;
     if (!_stunt) {
         startStuntMode();
         _placedAtOrigin = true;
     }
+}
+
+bool Object::holdsCutsceneAnimation() const {
+    return _playingCutsceneAnimation && _game.isAnimatedCutsceneShowing();
 }
 
 std::shared_ptr<Effect> Object::getFirstEffect() {

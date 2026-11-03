@@ -419,6 +419,11 @@ public:
      * that one is due.
      */
     bool consumeTimingDiscontinuity();
+    /**
+     * The world waits while the window is out of focus: none of that time
+     * passes in it, and its clock takes up again from the next update.
+     */
+    void holdWorldClock() { _worldClockSample.reset(); }
 
     /**
      * Play a movie, ending any module transition movies.
@@ -701,6 +706,8 @@ public:
     bool menuThemesAvailable() const;
     MenuThemeMode menuThemeMode() const;
     void openInGame();
+    /** Covers the screen with \p color at opacity \p alpha, over what is drawn so far. */
+    void renderScreenFill(const glm::vec3 &color, float alpha);
 
     /**
      * The whole party is down and no script raised anyone. The host decides
@@ -925,6 +932,20 @@ public:
     // END KotOR I Pazaak lifecycle
 
     void startCharacterGeneration();
+
+    /**
+     * Sets the music the next loading screens play to the one the
+     * loading-screen table gives the module named \p moduleName.
+     */
+    void setLoadMusicForModule(const std::string &moduleName);
+    /** Stops the loading-screen music; the track stays set for the next loading screen. */
+    void stopLoadMusic();
+    /**
+     * Fades the menu music out for a fixed wait and then stops it, holding
+     * everything else meanwhile, as starting a new game or loading a save
+     * from the main menu does.
+     */
+    void fadeOutMenuMusic();
     void startDialog(const std::shared_ptr<Object> &owner, const std::string &resRef,
                      GlobalFade::DialogTicket admission = {},
                      const std::shared_ptr<Object> &listener = nullptr);
@@ -1020,7 +1041,8 @@ public:
     StatusSummaryAccumulator &statusSummary() { return _statusSummary; }
     /**
      * A status summary was taken down or passed by unseen. TSL then looks for
-     * the story's reaction to the player character's alignment.
+     * the story's reaction to the player character's alignment, and, the first
+     * time the player's own character can level up, runs the level-up dialog.
      */
     void finishStatusSummaryCycle();
     int getPlotXP(const std::string &plotName);
@@ -1040,6 +1062,11 @@ public:
     /** True while a conversation owns the screen, i.e. a dialogue is running. */
     bool isConversationActive() const {
         return _screen == Screen::Conversation;
+    }
+
+    /** A conversation owns the screen, and its dialog is an animated cutscene. */
+    bool isAnimatedCutsceneShowing() const {
+        return isConversationActive() && _conversation && _conversation->isAnimatedCutscene();
     }
 
     /** The object is the running dialogue's current speaker or listener. */
@@ -1066,6 +1093,11 @@ public:
     }
     /** Where the pointer the game draws is, from the last mouse motion it saw. */
     glm::ivec2 cursorPosition() const { return _cursorPosition; }
+
+    /** Where the pointer last moved to, in screen coordinates. */
+    glm::ivec2 pointerPosition() const {
+        return _pointer->position();
+    }
 
     /**
      * Whether the mouse should be captured now: what the game asked for
@@ -1124,6 +1156,8 @@ public:
             std::string startWaypoint;
             uint32_t pauseDay {0};
             uint32_t pauseTime {0};
+            /** The loading-screen music the save asks for. */
+            std::string loadMusic;
         };
 
         std::unique_ptr<resource::SaveSessionState> session;
@@ -2439,11 +2473,9 @@ private:
     bool _showEndGameGui {true};
     uint32_t _lastPartyMemberTempKilled {script::kObjectInvalid};
     /**
-     * How fast the world, its presentation and the fade run during the death
-     * sequence. The first title slows play from full speed to a fifth over
-     * the first four seconds of real time; its time and rate carry over to
-     * later deaths for the program's lifetime. The second title runs at a quarter
-     * while its gameover panel is up.
+     * How fast the world, its presentation and the fade run: a quarter while
+     * the second title's gameover panel is up, else full speed. The first
+     * title's death sequence keeps full speed.
      */
     float _deathTimeScale {1.0f};
     uint32_t _deathSequenceSample {0};
@@ -2585,6 +2617,16 @@ private:
         float from {1.0f};
     };
     std::vector<FadingSource> _fadingAudio;
+    /**
+     * The music loading screens play. It is set by a new game, a save load
+     * and the module picker, and kept from one load, and one session, to the
+     * next.
+     */
+    std::string _loadMusicResRef;
+    /** The loading-screen music that is playing, or paused under a movie. */
+    std::shared_ptr<audio::AudioSource> _loadMusic;
+    /** The coming module load follows transition movies, and plays no loading-screen music. */
+    bool _loadComesWithMovies {false};
 
     // END Audio
 
@@ -2619,6 +2661,9 @@ private:
     std::string getTokenValue(const std::string &name, const std::map<int, std::string> &customTokens,
                               std::optional<std::reference_wrapper<const Creature>> subject, bool hideActions,
                               bool &hidden) const;
+
+    /** TSL: runs the level-up dialog script the first time only. */
+    void runLevelUpDialogOnce();
 
     void advanceWorldTime(double dt);
     void advanceTimeStopClock(double dt);
@@ -2720,6 +2765,10 @@ private:
     bool loadParty();
     void loadNextModule();
     void playMusic(const std::string &resRef, resource::IAudioClips *clips = nullptr);
+    /** Starts, or resumes, the loading-screen music, as a loading screen does when it is shown. */
+    void startLoadMusic();
+    /** Hands the playing loading-screen music over to the background music when it asks for the same track. */
+    std::shared_ptr<audio::AudioSource> takeLoadMusic(const std::string &resRef);
     std::unique_ptr<MainMenu> newThemedMainMenu(bool advanceTheme = true);
     int _menuIdleSwitches {0};
     void switchMainMenuTheme();

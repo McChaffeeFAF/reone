@@ -150,7 +150,6 @@ void Conversation::start(const std::shared_ptr<Dialog> &dialog, const std::share
         // K2 behaviour: plays beside the area music, not instead of it.
         _ambientTrack = _game.playSoundCue("dialogambient", dialog->ambientTrack, std::nullopt, AudioType::Music, /*loop=*/true);
     }
-    loadConversationBackground();
     loadCameraModel();
     onStart();
     if (isCurrent(generation)) {
@@ -215,23 +214,6 @@ void Conversation::runAreaEndDialogScripts(const Object &dialogOwner) {
     }
     for (const auto &reference : objects) {
         runObjectEndDialogScript(reference.resolve());
-    }
-}
-
-static BackgroundType getBackgroundType(ComputerType compType) {
-    switch (compType) {
-    case ComputerType::Rakatan:
-        return BackgroundType::Computer1;
-    default:
-        return BackgroundType::Computer0;
-    }
-}
-
-void Conversation::loadConversationBackground() {
-    if (_dialog->conversationType == ConversationType::Computer) {
-        loadBackground(getBackgroundType(_dialog->computerType));
-    } else {
-        loadBackground(BackgroundType::None);
     }
 }
 
@@ -952,20 +934,21 @@ void Conversation::pickReply(int index) {
     loadEntry(entryIdx);
 }
 
-bool Conversation::handle(const input::Event &event) {
+bool Conversation::handleConversationInput(const input::Event &event) {
     switch (event.type) {
     case input::EventType::MouseButtonDown:
-        if (handleMouseButtonDown(event.button))
-            return true;
-        break;
+        return handleMouseButtonDown(event.button);
     case input::EventType::KeyUp:
-        if (handleKeyUp(event.key))
-            return true;
-        break;
+        return handleKeyUp(event.key);
     default:
-        break;
+        return false;
     }
+}
 
+bool Conversation::handle(const input::Event &event) {
+    if (handleConversationInput(event)) {
+        return true;
+    }
     return GameGUI::handle(event);
 }
 
@@ -1113,7 +1096,6 @@ void Conversation::startReplica(const std::shared_ptr<Dialog> &dialog, const std
     if (!dialog->ambientTrack.empty()) {
         _ambientTrack = _game.playSoundCue("dialogambient", dialog->ambientTrack, std::nullopt, AudioType::Music, /*loop=*/true);
     }
-    loadConversationBackground();
     loadCameraModel();
     onStart();
 }

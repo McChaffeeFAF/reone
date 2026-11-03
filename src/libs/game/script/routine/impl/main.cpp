@@ -17,6 +17,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstdio>
 #include <functional>
 #include <set>
 
@@ -293,6 +295,7 @@ static Variable FloatToString(const std::vector<Variable> &args, const RoutineCo
     // Execute
     char text[64];
     std::snprintf(text, sizeof(text), "%#*.*f", width, decimals, std::isfinite(fFloat) ? fFloat : 0.0f);
+    text[sizeof(text) - 1] = '\0';
     return Variable::ofString(text);
 }
 
@@ -701,6 +704,16 @@ static Variable GetItemPossessedBy(const std::vector<Variable> &args, const Rout
                     item = equippedItem;
                 }
             }
+        }
+    }
+    if (!item) {
+        // A party member's non-equipped items live in the shared party
+        // inventory, so a member holding nothing of its own still reaches what
+        // the party carries. A non-party object receives itself here and keeps
+        // looking no further than its own inventory.
+        auto shared = ctx.game.party().sharedInventoryReceiver(oObject);
+        if (shared && shared != oObject) {
+            item = shared->getItemByTag(itemTag);
         }
     }
 
@@ -2981,9 +2994,9 @@ static Variable GetIsPC(const std::vector<Variable> &args, const RoutineContext 
     // Transform
     auto creature = checkCreature(oCreature);
 
-    // Execute: TSL reads the creature's own player-character flag; KotOR
-    // asks whether it is the creature the player controls.
-    bool pc = ctx.game.isTSL() ? creature->isPC() : creature == ctx.game.party().getLeader();
+    // Execute: TSL returns the record's IsPC as stored; KotOR asks whether
+    // it is the creature the player controls.
+    int pc = ctx.game.isTSL() ? creature->isPCValue() : static_cast<int>(creature == ctx.game.party().getLeader());
     // Co-op host: to a door, trigger or placeable script a companion a guest
     // controls is that player's character, as a companion the host switches
     // to is (T3-M4 at tar02's Sith base). Creature scripts (the AI, perception,
@@ -2992,10 +3005,10 @@ static Variable GetIsPC(const std::vector<Variable> &args, const RoutineContext 
     // MERGE-NOTE: the policy also counts the host's player character while a
     // companion leads (our old single-player rule); it is asked only in a
     // co-op session, so single player keeps upstream's rule.
-    if (!pc && creature && ctx.game.coop()) {
-        pc = coopcontrol::scriptSeesAsPC(coopcontrol::observe(ctx.game, *creature), coopcontrol::observeWorld(ctx.game), callerScriptKind(ctx));
+    if (pc == 0 && creature && ctx.game.coop()) {
+        pc = coopcontrol::scriptSeesAsPC(coopcontrol::observe(ctx.game, *creature), coopcontrol::observeWorld(ctx.game), callerScriptKind(ctx)) ? 1 : 0;
     }
-    return Variable::ofInt(static_cast<int>(pc));
+    return Variable::ofInt(pc);
 }
 
 static Variable FeetToMeters(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4736,9 +4749,9 @@ static Variable SetXP(const std::vector<Variable> &args, const RoutineContext &c
     // Transform
     auto creature = checkCreature(oCreature);
 
-    // Execute: only the named creature changes, and a script cannot lower
-    // its experience.
-    if (nXpAmount >= creature->xp()) {
+    // Execute: only the named creature changes, a negative amount is ignored,
+    // and a script cannot lower its experience; experience compares unsigned.
+    if (nXpAmount >= 0 && static_cast<uint32_t>(nXpAmount) >= static_cast<uint32_t>(creature->xp())) {
         creature->setXP(nXpAmount);
     }
     return Variable::ofNull();
@@ -6347,7 +6360,7 @@ static Variable GetFactionLeader(const std::vector<Variable> &args, const Routin
             continue;
         }
         if (!npcFaction) {
-            if (member->isPC()) {
+            if (member->actsAsPC()) {
                 return Variable::ofObject(member->id());
             }
             continue;

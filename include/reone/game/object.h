@@ -401,6 +401,15 @@ public:
      */
     void setPlacedAtOrigin(bool placed);
 
+    /**
+     * Whether the object takes no other animation: while an animated
+     * cutscene is showing, an object playing an animation authored in world
+     * space keeps it until the conversation's animation list releases it.
+     */
+    bool holdsCutsceneAnimation() const;
+    /** The conversation's animation list releases the object's world-space animation. */
+    void releaseCutsceneAnimation() { _playingCutsceneAnimation = false; }
+
     // END Stunt mode
 
     // Hit Points
@@ -502,8 +511,6 @@ public:
     static bool isScriptSequenceType(ActionType type);
     /** Keymap ClearOneAction: drop the newest queued user action. True if one went. */
     bool cancelLastQueuedAction();
-    /** Drop queued random walks: any new command replaces them. */
-    void removeRandomWalks(const Action &incoming);
     /** Posts action as a module timed event that runs as this object when due. */
     void delayAction(std::shared_ptr<Action> action, float seconds);
 
@@ -632,6 +639,12 @@ public:
         const resource::Gff &gff,
         const SerializedIdentityContext &identityContext,
         SaveRecordOrigin origin = {});
+    /**
+     * Keep the record an object placed from a blueprint was made from: the
+     * blueprint's fields, with those the placement gives in their place. A
+     * save writes the object over it.
+     */
+    void captureAuthoredRecord(const resource::Gff &blueprint, const resource::Gff &placement);
     const std::optional<SaveRecordProvenance> &saveRecordProvenance() const {
         return _saveRecordProvenance;
     }
@@ -834,6 +847,8 @@ protected:
     bool _stunt {false};
     /** Stunt mode was entered for a world-space animation and ends with it. */
     bool _placedAtOrigin {false};
+    /** The object last took an animation authored in world space, and no animation list has released it. */
+    bool _playingCutsceneAnimation {false};
     std::string _activeAnimName;
     std::string _feedbackText;
     float _feedbackTextRemaining {0.0f};
@@ -960,6 +975,12 @@ protected:
      * record it was restored from, else a new group.
      */
     int chooseActionGroup(const Action &action, std::optional<int> group);
+    /**
+     * Any action queued takes a queued random walk off the queue, with the
+     * moves and pauses the walk queued in its group. \p incoming is the action
+     * being queued.
+     */
+    void removeRandomWalks(const Action &incoming);
     /**
      * Cancels and removes queued actions, and drops the kept saved actions;
      * see clearAllActions for \p force and \p keepUnclearable.

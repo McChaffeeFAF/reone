@@ -33,6 +33,12 @@
 
 namespace reone {
 
+namespace gui {
+
+class ListBox;
+
+}
+
 namespace game {
 
 class Conversation : public GameGUI {
@@ -174,7 +180,38 @@ public:
         return {_owner.resolve(), _dialog, _currentEntry, _replies, _autoPickFirstReply, _entryEnded, _paused};
     }
 
+    /** The conversation's dialog is an animated cutscene. */
+    bool isAnimatedCutscene() const { return _dialog && _dialog->isAnimatedCutscene(); }
+
 protected:
+    /**
+     * The conversation's own input (skip, reply keys), for a presentation
+     * that handles other input first.
+     */
+    bool handleConversationInput(const input::Event &event);
+    /** The list the replies are listed in; none in a presentation without one. */
+    virtual std::shared_ptr<gui::ListBox> replyList() const { return nullptr; }
+    /** A reply was taken without a choice, as the entry ended. */
+    virtual void onReplyTaken(const resource::Dialog::EntryReply &reply) {}
+    /** Whether a participant of the list waited for still shows a dialog animation. */
+    virtual bool isDialogAnimationPlaying() const { return false; }
+
+    /**
+     * The dialogue letterbox's fade: a colour over the whole screen. MERGE-NOTE:
+     * this fork's entry timing does not set it yet (upstream's does), so the
+     * fade stays clear; the presentation reads it all the same.
+     */
+    struct EntryFade {
+        glm::vec3 color {0.0f};
+        float alpha {0.0f};
+        float delay {0.0f};
+        float length {0.0f};
+        float clock {0.0f};
+        bool fromColor {false};
+    };
+    const EntryFade &entryFade() const { return _entryFade; }
+    void advanceEntryFade(float dt) {}
+    void resetEntryFade() { _entryFade = EntryFade(); }
     std::shared_ptr<Object> owner() const { return _owner.resolve(); }
     std::shared_ptr<resource::Dialog> _dialog;
     RuntimeObjectRef<Object> _owner;
@@ -250,6 +287,7 @@ private:
     // A click asked to skip this entry (it ends whatever its voice).
     bool _skipRequested {false};
     uint64_t _entryLoadTick {0};
+    EntryFade _entryFade;
     std::vector<const resource::Dialog::EntryReply *> _replies;
     bool _autoPickFirstReply {false};
     /** Whether the conversation has shown the entry it ends on. */
@@ -302,7 +340,6 @@ private:
 
     bool isCurrent(uint64_t generation) const;
 
-    void loadConversationBackground();
     void loadCameraModel();
     void loadStartEntry();
     void loadVoiceOver();

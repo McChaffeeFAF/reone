@@ -34,29 +34,6 @@ namespace script {
 static constexpr int kStartInstructionOffset = 13;
 static constexpr float kFloatTolerance = 1e-5;
 
-namespace {
-
-// Instruction budget of one top-level script run. A script started while
-// another runs (ExecuteScript) spends from the same budget; a run that uses
-// it up is ended. Content depends on this: k_ai_master has a loop that never
-// advances for a distant Hostile_1 creature of neutral reputation (the Sith
-// raid in tar_m02aa), and only the budget ends it.
-thread_local int g_runDepth = 0;
-thread_local int g_runInstructions = 0;
-
-struct RunDepthScope {
-    RunDepthScope() {
-        if (g_runDepth++ == 0) {
-            g_runInstructions = 0;
-        }
-    }
-    ~RunDepthScope() {
-        --g_runDepth;
-    }
-};
-
-} // namespace
-
 VirtualMachine::VirtualMachine(std::shared_ptr<ScriptProgram> program, std::unique_ptr<ExecutionContext> context) :
     _context(std::move(context)),
     _program(std::move(program)) {
@@ -257,12 +234,13 @@ int VirtualMachine::run() {
         debug(ss.str());
     }
 
-    RunDepthScope depthScope;
+    if (!_context->instructionsRun) {
+        _context->instructionsRun = std::make_shared<int>(0);
+    }
     while (insOff < _program->length()) {
-        if (++g_runInstructions > kMaxInstructionsPerRun) {
-            warn(str(boost::format("Script '%s' aborted at %04x: more than %d instructions in one run") %
-                     _program->name() % insOff % kMaxInstructionsPerRun),
-                 LogChannel::Script);
+        if (++*_context->instructionsRun > kMaxInstructionsPerRun) {
+            error(str(boost::format("Script '%s' stopped at %04x: too many instructions") % _program->name() % insOff),
+                  LogChannel::Script);
             return -1;
         }
         const Instruction &ins = _program->getInstruction(insOff);

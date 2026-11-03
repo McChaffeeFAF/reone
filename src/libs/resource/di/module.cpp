@@ -88,7 +88,7 @@ void ResourceModule::init() {
     _scripts = std::make_unique<Scripts>(*_resources, *_replacements);
     _scripts->setK2Resources(_k2DataResources.get());
     _gffs->setK2Resources(_k2DataResources.get());
-    _dialogs = std::make_unique<Dialogs>(*_gffs, *_strings);
+    _dialogs = std::make_unique<Dialogs>(*_gffs, *_strings, *_twoDas, _gameId);
     _layouts = std::make_unique<Layouts>(*_resources);
     _paths = std::make_unique<Paths>(*_gffs);
     _soundSets = std::make_unique<SoundSets>(*_audioClips, *_resources, *_strings);

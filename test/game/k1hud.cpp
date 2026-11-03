@@ -105,12 +105,14 @@ public:
         _engine(engine), _tags(std::move(tags)) {}
 
     void clear() override {}
+    void updatePulsingAlpha(float dt) override { _pulsingAlpha.update(dt); }
 
     std::shared_ptr<IGUI> get(const std::string &name, std::function<void(IGUI &)> preload) override {
         auto gui = std::make_shared<GUI>(_engine.options().graphics,
                                          _engine.sceneModule().graphs(),
                                          _engine.graphicsModule().services(),
-                                         _engine.resourceModule().services());
+                                         _engine.resourceModule().services(),
+                                         _pulsingAlpha);
         if (preload) {
             preload(*gui);
         }
@@ -144,6 +146,7 @@ public:
 
 private:
     TestEngine &_engine;
+    PulsingAlpha _pulsingAlpha;
     std::vector<std::string> _tags;
 };
 

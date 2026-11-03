@@ -95,11 +95,14 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/p1k2menus.cpp
     ${TESTS_SOURCE_DIR}/game/p3menus.cpp
     ${TESTS_SOURCE_DIR}/game/interaction.cpp
+    ${TESTS_SOURCE_DIR}/game/itempossession.cpp
+    ${TESTS_SOURCE_DIR}/game/inventorydisturbed.cpp
     ${TESTS_SOURCE_DIR}/game/equipmentoperation.cpp
     ${TESTS_SOURCE_DIR}/game/hudtags.cpp
     ${TESTS_SOURCE_DIR}/game/k1hud.cpp
     ${TESTS_SOURCE_DIR}/game/stealth.cpp
     ${TESTS_SOURCE_DIR}/game/weaponsets.cpp
+    ${TESTS_SOURCE_DIR}/game/equipmentweaponsetlabels.cpp
     ${TESTS_SOURCE_DIR}/game/effect.cpp
     ${TESTS_SOURCE_DIR}/game/visualeffects.cpp
     ${TESTS_SOURCE_DIR}/game/entrylifecycle.cpp

@@ -184,11 +184,9 @@ void StartConversationAction::admit() {
 }
 
 bool StartConversationAction::cancel(std::shared_ptr<Action> self, Object &actor) {
-    // A request that no longer holds its admission has none to drop: it was
-    // refused, handed on, or the conversation it started owns it now. An
-    // entry script's AssignCommand(oPC, ClearAllActions()) runs while this
-    // action is still executing, and must not end that conversation.
-    if (!_fadeDialog) {
+    // A request that has started its conversation is done: clearing it, as a
+    // script of the opening entry may, leaves the conversation running.
+    if (isCompleted()) {
         return true;
     }
     // A dropped or failed request ends the conversation being under way.
@@ -324,6 +322,9 @@ void StartConversationAction::execute(std::shared_ptr<Action> self, Object &acto
         return;
     }
 
+    // The request is done before its conversation starts, and the
+    // conversation owns the admission from then on: the opening entry's
+    // scripts run inside the start, and may clear this request.
     const auto listener = dialogOwner == actorPtr ? _objectToConverse : actorPtr;
     // Co-op fork: unless told not to (K2's bDontClearAllActions; K1 always
     // clears), the listener of a conversation its caller owns (an NPC talking
@@ -337,12 +338,10 @@ void StartConversationAction::execute(std::shared_ptr<Action> self, Object &acto
         dialogOwner != _objectToConverse) {
         _objectToConverse->clearAllActions();
     }
-    // The conversation owns the admission from here on, while its first
-    // entry's scripts run too (see cancel).
     auto admission = std::move(_fadeDialog);
-    _game.startDialog(dialogOwner, _dialogResRef.empty() ? dialogOwner->conversation() : _dialogResRef,
-                      admission, listener);
     complete();
+    _game.startDialog(dialogOwner, _dialogResRef.empty() ? dialogOwner->conversation() : _dialogResRef,
+                      std::move(admission), listener);
 }
 
 // A conversation names its dialog by a resource name of at most sixteen

@@ -52,6 +52,7 @@ public:
         _engine(engine), _layouts(std::move(layouts)) {}
 
     void clear() override {}
+    void updatePulsingAlpha(float dt) override { _pulsingAlpha.update(dt); }
 
     std::shared_ptr<IGUI> get(const std::string &name, std::function<void(IGUI &)> preload) override {
         auto layout = _layouts.find(name);
@@ -61,7 +62,8 @@ public:
         auto gui = std::make_shared<GUI>(_engine.options().graphics,
                                          _engine.sceneModule().graphs(),
                                          _engine.graphicsModule().services(),
-                                         _engine.resourceModule().services());
+                                         _engine.resourceModule().services(),
+                                         _pulsingAlpha);
         if (preload) {
             preload(*gui);
         }
@@ -91,6 +93,7 @@ public:
 
 private:
     TestEngine &_engine;
+    PulsingAlpha _pulsingAlpha;
     std::map<std::string, std::vector<Entry>> _layouts;
 };
 
@@ -215,8 +218,9 @@ TEST_F(P3Menus, k2_session_keeps_its_own_seats) {
 // Item 27: the alignment bar is vertical; its marker was sized from the track
 // height as if horizontal and drew as a bar across the screen.
 TEST_F(P3Menus, vertical_slider_moves_along_its_height) {
+    PulsingAlpha pulsingAlpha;
     GUI gui(engine.options().graphics, engine.sceneModule().graphs(), engine.graphicsModule().services(),
-            engine.resourceModule().services());
+            engine.resourceModule().services(), pulsingAlpha);
     auto control = gui.newControl(ControlType::Slider, "SLD_ALIGN");
     auto &slider = static_cast<Slider &>(*control);
     slider.setExtent({0, 0, 20, 200});
@@ -235,8 +239,9 @@ TEST_F(P3Menus, vertical_slider_moves_along_its_height) {
 TEST_F(P3Menus, widescreen_stretches_frames_and_keeps_pictures) {
     auto &graphics = engine.options().graphics;
     auto saved = std::make_pair(graphics.width, graphics.height);
+    PulsingAlpha pulsingAlpha;
     GUI gui(graphics, engine.sceneModule().graphs(), engine.graphicsModule().services(),
-            engine.resourceModule().services());
+            engine.resourceModule().services(), pulsingAlpha);
     gui.setResolution(800, 600);
     gui.setScaling(IGUI::ScalingMode::Widescreen);
     auto extent = Gff::Builder().field(Gff::Field::newInt("WIDTH", 800)).field(Gff::Field::newInt("HEIGHT", 600)).build();

@@ -34,6 +34,7 @@
 #include "reone/resource/format/gffwriter.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/dialogs.h"
+#include "reone/resource/provider/2das.h"
 #include "reone/resource/provider/gffs.h"
 #include "reone/resource/resources.h"
 #include "reone/resource/strings.h"
@@ -91,7 +92,8 @@ std::shared_ptr<Dialog> loadDlg(const Gff &root) {
     container->add(ResourceId(name, ResType::Dlg), std::move(bytes));
     resources.add(std::move(container));
     static Gffs gffs(resources);
-    static Dialogs dialogs(gffs, strings);
+    static TwoDAs twoDas(resources);
+    static Dialogs dialogs(gffs, strings, twoDas, GameID::KotOR);
     return dialogs.get(name);
 }
 
