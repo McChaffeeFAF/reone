@@ -26,6 +26,7 @@
 #include "../fixtures/scene.h"
 
 #include "reone/audio/clip.h"
+#include "reone/audio/source.h"
 #include "reone/scene/node/sound.h"
 #include "reone/game/game.h"
 #include "reone/game/location.h"
@@ -271,6 +272,40 @@ TEST_F(C04Test, battle_music_play_and_stop_switch_the_player_and_end_on_a_stinge
     EXPECT_EQ("mus_area_two", _game->areaMusic().playingResRef());
     EXPECT_EQ(1, _game->areaMusic().stingersPlayed());
     EXPECT_EQ("mus_sting_three", _game->areaMusic().lastStinger());
+}
+
+// Battle music that ends fades out and the background music waits for the
+// area's music delay: in between nothing sounds, and the player does not
+// report the battle track as playing.
+TEST_F(C04Test, after_battle_music_fades_out_no_track_is_reported_until_the_background_returns) {
+    auto &mixer = _engine.audioModule().mixer();
+    std::vector<std::shared_ptr<AudioSource>> music;
+    ON_CALL(mixer, play(_, AudioType::Music, _, _, _))
+        .WillByDefault(Invoke([&music](std::shared_ptr<AudioClip> clip, AudioType, float, bool, std::optional<glm::vec3>) {
+            auto source = std::make_shared<AudioSource>(std::move(clip));
+            source->startPaused(); // counts as playing without a device
+            music.push_back(source);
+            return source;
+        }));
+    startAreaMusic();
+    auto &player = _game->areaMusic();
+    EXPECT_EQ("mus_area_two", player.playingResRef());
+
+    // With the background track over, battle music starts at once (the mock
+    // clock stands still, so no fade or countdown runs out by itself).
+    music.back()->stop();
+    call("MusicBattlePlay", {areaArg()});
+    ASSERT_TRUE(player.battleOn());
+    ASSERT_EQ("mus_bat_three", player.playingResRef());
+    auto battle = music.back();
+
+    call("MusicBattleStop", {areaArg()});
+    EXPECT_FALSE(player.battleOn());
+    EXPECT_EQ("mus_bat_three", player.playingResRef()) << "still fading out";
+
+    battle->stop(); // the fade has ended
+    player.update();
+    EXPECT_EQ("", player.playingResRef()) << "nothing sounds before the music delay has run";
 }
 
 TEST_F(C04Test, combat_excitement_near_an_enemy_starts_battle_music_and_its_end_stops_it) {

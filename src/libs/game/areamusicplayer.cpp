@@ -135,6 +135,7 @@ bool AreaMusicPlayer::isMusicPlaying() {
         if (now >= *_fadeEnd) {
             _music->stop();
             _fadeEnd.reset();
+            _playingResRef.clear();
         } else {
             _music->setGainScale(static_cast<float>(*_fadeEnd - now) / kMusicFadeMilliseconds);
         }
@@ -414,6 +415,9 @@ void AreaMusicPlayer::update() {
     if (isMusicPlaying()) {
         return;
     }
+    // Nothing sounds between tracks: after battle music has faded out, the
+    // background music only comes back after the area's music delay.
+    _playingResRef.clear();
     uint32_t now = _services.system.clock.millis();
     if (_countdown > 0) {
         uint32_t elapsed = now - _lastUpdateTime;

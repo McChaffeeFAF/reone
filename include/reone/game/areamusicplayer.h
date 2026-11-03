@@ -139,7 +139,11 @@ public:
 
     /** Battle music is on: playing, handing over or waiting to repeat. */
     bool battleOn() const { return _battleOn; }
-    /** The sound of the music track last started; empty before any. */
+    /**
+     * The sound of the music track that is sounding (a fading one included);
+     * empty before any and between tracks, e.g. after battle music has faded
+     * out and before the background music's delay has run.
+     */
     const std::string &playingResRef() const { return _playingResRef; }
     /** The stingers played since start-up, and the last one's sound. */
     int stingersPlayed() const { return _stingersPlayed; }

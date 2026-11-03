@@ -821,8 +821,8 @@ std::string Game::dumpStateJson(float radius) const {
     root["combat"] = std::move(combat);
 
     // Area music as upstream's player has it (no audio device needed): the
-    // area's battle music request, what the player has on, its last track
-    // and the stingers that ended battle music.
+    // area's battle music request, what the player has on, the track that is
+    // sounding (empty between tracks) and the stingers that ended battle music.
     json::object music;
     music["areaBattle"] = area ? area->ambientAudio().battleMusicPlaying : false;
     music["battle"] = _areaMusic.battleOn();
