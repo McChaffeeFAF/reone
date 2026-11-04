@@ -891,7 +891,7 @@ void Game::consolePartySelect(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
     parsed.requireKnown({});
     if (parsed.positional.empty() || parsed.actor) {
-        throw std::runtime_error("Usage: partyselect available|<npc>...");
+        throw std::runtime_error("Usage: partyselect available|none|<npc>...");
     }
     if (_screen != Screen::PartySelection) {
         throw std::runtime_error("partyselect: the party selection screen is not open");
@@ -903,7 +903,8 @@ void Game::consolePartySelect(const ConsoleArgs &args) {
                 npcs.push_back(npc);
             }
         }
-    } else {
+    } else if (!(parsed.positional.size() == 1 && parsed.positional[0] == "none")) {
+        // "none": the party is the solo character alone (every companion taken off).
         for (auto &token : parsed.positional) {
             npcs.push_back(std::stoi(token));
         }
@@ -922,7 +923,9 @@ void Game::consolePartySelect(const ConsoleArgs &args) {
         }
     }
     for (int npc : npcs) {
-        if (_partySelect->isNpcAdded(npc)) {
+        // A number with no seat is ignored: its click selects nothing, so an
+        // Accept after it would act on the companion selected before.
+        if (npc < 0 || npc >= _partySelect->selectableNpcCount() || _partySelect->isNpcAdded(npc)) {
             continue;
         }
         _partySelect->clickNpc(npc);

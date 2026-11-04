@@ -955,7 +955,7 @@ void Game::initConsole() {
     registerConsoleCommand("equipauto", "equip inventory items into empty slots: equipauto [@id|tag]", &Game::consoleEquipAuto);
     registerConsoleCommand("equipslot", "equip an inventory item into a named or numbered slot, as the equipment screen does: equipslot <item tag|template> <slot|rightweapon2|leftweapon2|...> [@id|tag]", &Game::consoleEquipSlot);
     registerConsoleCommand("swapweapons", "switch weapon sets as the HUD's swap button does: swapweapons [@id|tag]", &Game::consoleSwapWeapons);
-    registerConsoleCommand("partyselect", "add NPCs on the party selection screen and press Done: partyselect available|<npc>...", &Game::consolePartySelect);
+    registerConsoleCommand("partyselect", "add NPCs on the party selection screen and press Done: partyselect available|none|<npc>...", &Game::consolePartySelect);
     registerConsoleCommand("switchleader", "switch the party leader as Tab does, until <tag> leads: switchleader [tag]", &Game::consoleSwitchLeader);
     registerConsoleCommand("useskill", "use a skill on a target as the target menu does: useskill <security|demolitions|computeruse|repair|treatinjury|...> <id|tag> [@actor]", &Game::consoleUseSkill);
     registerConsoleCommand("vfx", "present a visual effect row fire-and-forget, as a hit does: vfx <visualeffects row> <id|tag>; with a source, a beam from it: vfx <row> <target> <source> [seconds]", &Game::consoleVfx);
