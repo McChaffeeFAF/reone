@@ -43,6 +43,7 @@
 #include "reone/scene/collision.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"
+#include "reone/system/logutil.h"
 
 using namespace reone::net;
 using reone::resource::Dialog;
@@ -134,6 +135,39 @@ bool resolveItemSpell(const Creature &actor, const std::string &which,
         return true;
     }
     return false;
+}
+
+/** A guest's walk to a point off the walkmesh is moved to the nearest walkable point within this far (metres). */
+constexpr float kMoveSnapRadius = 2.0f;
+constexpr float kMoveSnapStep = 0.25f;
+constexpr int kMoveSnapDirections = 16;
+
+/**
+ * The point a guest's walk to a point goes to: the point itself when the
+ * actor can walk there, else the nearest point within kMoveSnapRadius it can
+ * (no path exists to a point off the walkmesh, and the walk would fail without
+ * a word). nullopt: nothing walkable that near. An area with no walkmesh to
+ * ask, or an actor off it, leaves the point as it is.
+ */
+std::optional<glm::vec3> snapMoveTarget(Area &area, const Creature &actor, const glm::vec3 &point) {
+    const auto &pathfinder = area.pathfinder();
+    const glm::vec3 from = actor.position();
+    if (pathfinder.uni.regions.empty() || !pathExists(pathfinder, from, from)) {
+        return point;
+    }
+    if (pathExists(pathfinder, from, point)) {
+        return point;
+    }
+    for (float radius = kMoveSnapStep; radius <= kMoveSnapRadius + 1e-4f; radius += kMoveSnapStep) {
+        for (int i = 0; i < kMoveSnapDirections; ++i) {
+            float angle = i * glm::two_pi<float>() / kMoveSnapDirections;
+            glm::vec3 candidate(point.x + radius * std::sin(angle), point.y + radius * std::cos(angle), point.z);
+            if (pathExists(pathfinder, from, candidate)) {
+                return candidate;
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<glm::vec3> floorUnder(Game &game, ServicesView &services, const glm::vec3 &point, float actorZ) {
@@ -322,6 +356,11 @@ net::CommandReject validateCoopCommand(
     case CommandType::MoveTo: {
         glm::vec3 point(command.point.x, command.point.y, command.point.z);
         if (distance2d(actor->position(), point) > kCoopMaxCommandRange) {
+            return CommandReject::PointInvalid;
+        }
+        if (!snapMoveTarget(area, *actor, point)) {
+            info("Co-op: refused a walk to (" + std::to_string(point.x) + ", " + std::to_string(point.y) +
+                 "): no walkable ground within " + std::to_string(kMoveSnapRadius) + " m");
             return CommandReject::PointInvalid;
         }
         return CommandReject::None;
@@ -548,6 +587,11 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
 
     case CommandType::MoveTo: {
         glm::vec3 point(command.point.x, command.point.y, command.point.z);
+        if (auto module = game.module(); module && module->area()) {
+            if (auto snapped = snapMoveTarget(*module->area(), *actor, point)) {
+                point = *snapped;
+            }
+        }
         if (auto floor = floorUnder(game, game.services(), point, actor->position().z)) {
             point = *floor;
         }
