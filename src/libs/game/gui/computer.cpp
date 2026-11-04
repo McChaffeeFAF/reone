@@ -29,13 +29,6 @@
 #include "reone/resource/provider/2das.h"
 #include "reone/resource/provider/audioclips.h"
 
-#include <boost/algorithm/string.hpp>
-
-#include "reone/game/di/services.h"
-#include "reone/game/object/creature.h"
-#include "reone/game/object/item.h"
-#include "reone/game/party.h"
-
 using namespace reone::audio;
 
 using namespace reone::graphics;
@@ -69,8 +62,6 @@ bool ComputerGUI::handle(const input::Event &event) {
 
 void ComputerGUI::update(float dt) {
     Conversation::update(dt);
-    // Scripts on the running entry spend spikes and parts; show it at once.
-    refreshSkills();
     if (_presentation == Presentation::Camera) {
         _cameraGUI.update(dt);
     }
@@ -96,7 +87,6 @@ void ComputerGUI::onFinish() {
 }
 
 void ComputerGUI::onLoadEntry() {
-    refreshSkills();
     int cameraId = 0;
     setPresentation(getCamera(cameraId) == CameraType::Static ? Presentation::Camera : Presentation::Normal);
     if (_presentation == Presentation::Camera) {
@@ -117,12 +107,6 @@ void ComputerGUI::setPresentation(Presentation presentation) {
         stopHum();
     } else if (_presentation == Presentation::Normal) {
         playHum();
-    }
-}
-
-void ComputerGUI::returnFromCamera() {
-    if (_presentation == Presentation::Camera) {
-        endCurrentEntry();
     }
 }
 
@@ -208,19 +192,13 @@ void ComputerGUI::applyPanelFrame() {
 
 void ComputerGUI::refreshSkills() {
     const auto leader = _game.party().getLeader();
-    if (!leader) {
-        return;
-    }
-    // Consumables are counted over the shared party inventory by item tag.
     int spikes = 0;
     int parts = 0;
-    if (const auto owner = _game.party().sharedInventoryReceiver(leader)) {
-        for (const auto &item : owner->items()) {
-            if (item->tag() == kComputerSpikeTag) {
-                spikes += item->stackSize();
-            } else if (item->tag() == kRepairPartTag) {
-                parts += item->stackSize();
-            }
+    for (const auto &item : _game.party().sharedInventoryReceiver(leader)->items()) {
+        if (item->tag() == kComputerSpikeTag) {
+            spikes += item->stackSize();
+        } else if (item->tag() == kRepairPartTag) {
+            parts += item->stackSize();
         }
     }
     _controls.LBL_COMP_SKILL_VAL->setTextMessage(std::to_string(leader->getUnopposedSkillRank(SkillType::ComputerUse)));

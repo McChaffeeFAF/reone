@@ -383,7 +383,8 @@ TEST_F(GateG2Test, abort_runs_the_abort_script_and_nobody_hears_an_end) {
 
     G2Conversation conversation(*_game, _engine.services());
     conversation.start(makeEndDialog(), owner);
-    conversation.abort();
+    // Upstream: the owner breaking off before the end aborts the conversation.
+    conversation.stopParticipant(*owner);
 
     EXPECT_FALSE(conversation.isRunning());
     EXPECT_EQ(0, requests("g2_end"));
@@ -391,7 +392,7 @@ TEST_F(GateG2Test, abort_runs_the_abort_script_and_nobody_hears_an_end) {
     EXPECT_EQ(0u, bystander->pendingScriptEventCount());
 
     // A second abort of an ended conversation does nothing.
-    conversation.abort();
+    conversation.stopParticipant(*owner);
     EXPECT_EQ(1, requests("g2_abort"));
 }
 

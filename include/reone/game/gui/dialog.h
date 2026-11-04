@@ -50,6 +50,7 @@ public:
 
     /** The object is the current entry's speaker or listener. */
     bool isSpeakerOrListener(const Object &object) const;
+    /** Co-op fork: the speaker pair and shot, for dumpstate. */
     PresentationReport presentationReport() const override;
 
 private:
@@ -203,18 +204,6 @@ private:
     static AnimationType getDialogAnimationType(const DialogAnimation &row);
     /** The object a participant tag names in the area: the owner, the player, or one by tag. */
     std::shared_ptr<Object> resolveParticipantObject(const std::string &participant) const;
-    /**
-     * The object a node's Speaker or Listener tag names. A party member wins
-     * over an area object with the same tag.
-     */
-    std::shared_ptr<Object> findByTag(const std::string &tag) const;
-
-    // Scene unequip (K2 UnequipItems / UnequipHItem): the creatures this
-    // conversation made put their weapons or head items away.
-    std::vector<RuntimeObjectRef<Creature>> _sceneUnequipped;
-    void hideSceneEquipment(const std::shared_ptr<Creature> &creature);
-    void hideNodeParticipantsEquipment();
-    void restoreSceneEquipment();
     std::shared_ptr<Creature> resolveParticipantCreature(const std::string &participant) const;
     bool hasStuntPresentation() const;
     std::shared_ptr<graphics::Animation> getStuntParticipantAnimation(

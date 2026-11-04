@@ -221,68 +221,8 @@ TEST(C12Dialogs, node_and_dialog_fields_are_read_from_the_dlg) {
     EXPECT_EQ(0, r.fadeType);
 }
 
-// --- Dialog node fades --------------------------------------------------------
-
-TEST_F(C12Test, start_entry_fade_in_holds_the_colour_for_its_delay_then_clears) {
-    auto dialog = makeTwoEntryDialog();
-    // The most common K1 start fade: in from black, 0.5 s delay, 0.5 s length.
-    dialog->entries[0].fadeType = 3;
-    dialog->entries[0].fadeDelay = 0.5f;
-    dialog->entries[0].fadeLength = 0.5f;
-    _conversation->start(dialog, nullptr);
-
-    EXPECT_FLOAT_EQ(1.0f, _game->dialogFade().opacity());
-    ticks(9); // 0.3 s + the fade's 0.1 s head start: still inside the delay
-    EXPECT_FLOAT_EQ(1.0f, _game->dialogFade().opacity());
-    ticks(6); // 0.5 s + 0.1: 0.1 s into the fade
-    EXPECT_NEAR(0.8f, _game->dialogFade().opacity(), 1e-3f);
-    ticks(12); // past 1.0 s
-    EXPECT_FLOAT_EQ(0.0f, _game->dialogFade().opacity());
-    // The screen fade is not touched.
-    EXPECT_FLOAT_EQ(0.0f, _game->globalFade().opacity());
-}
-
-TEST_F(C12Test, types_one_and_four_fade_out_and_type_one_is_an_instant_cut) {
-    auto dialog = makeTwoEntryDialog();
-    dialog->entries[0].fadeType = 4;
-    dialog->entries[0].fadeLength = 1.0f;
-    dialog->entries[0].fadeColor = glm::vec3(1.0f, 1.0f, 1.0f);
-    _conversation->start(dialog, nullptr);
-    EXPECT_NEAR(0.1f, _game->dialogFade().opacity(), 1e-3f);
-    ticks(15);
-    EXPECT_NEAR(0.6f, _game->dialogFade().opacity(), 1e-3f);
-    EXPECT_EQ(glm::vec3(1.0f), _game->dialogFade().color());
-
-    // Reply 0 carries type 1 with no length: black at once.
-    dialog->replies[0].fadeType = 1;
-    _conversation->pickReplyForTest(0);
-    EXPECT_FLOAT_EQ(1.0f, _game->dialogFade().opacity());
-    EXPECT_EQ(glm::vec3(0.0f), _game->dialogFade().color());
-}
-
-TEST_F(C12Test, a_node_without_a_fade_keeps_the_layer_and_the_end_clears_it) {
-    auto dialog = makeTwoEntryDialog();
-    dialog->entries[0].fadeType = 1;
-    _conversation->start(dialog, nullptr);
-    ASSERT_FLOAT_EQ(1.0f, _game->dialogFade().opacity());
-    // Entry 1 has no fade of its own: the layer stays as it was.
-    _conversation->pickReplyForTest(0);
-    ticks(3);
-    EXPECT_FLOAT_EQ(1.0f, _game->dialogFade().opacity());
-
-    _conversation->pickReplyForTest(0); // terminal reply: the conversation ends
-    EXPECT_FALSE(_conversation->isRunning());
-    EXPECT_FLOAT_EQ(0.0f, _game->dialogFade().opacity());
-}
-
-TEST_F(C12Test, a_new_conversation_starts_with_a_clear_fade_layer) {
-    auto first = makeTwoEntryDialog();
-    first->entries[0].fadeType = 1;
-    _conversation->start(first, nullptr);
-    ASSERT_FLOAT_EQ(1.0f, _game->dialogFade().opacity());
-    _conversation->start(makeTwoEntryDialog(), nullptr);
-    EXPECT_FLOAT_EQ(0.0f, _game->dialogFade().opacity());
-}
+// Dialog node fades: upstream's letterbox entry fade (Conversation::EntryFade)
+// replaced the fork's dialog fade layer; upstream's tests cover it.
 
 // --- Video effects ------------------------------------------------------------
 
@@ -304,6 +244,7 @@ TEST_F(C12Test, a_node_video_effect_applies_its_row_and_the_next_plain_node_clea
     EXPECT_FLOAT_EQ(2.0f, effect.modulation.b);
     EXPECT_FLOAT_EQ(0.15f, effect.saturationAmount);
 
+    _conversation->updateSimulation(100.0f); // upstream: the replies are listed as the entry ends
     _conversation->pickReplyForTest(0); // entry 1: no placed camera
     ASSERT_FALSE(effects.empty());
     EXPECT_FALSE(effects.back());
@@ -378,13 +319,4 @@ TEST_F(C12Test, sound_cues_record_the_chosen_clip_and_tick) {
     EXPECT_EQ(2u, _game->soundCues().back().tick);
     _game->playSoundCue("hit", ""); // no cell: nothing recorded
     EXPECT_EQ(1u, _game->soundCues().size());
-}
-
-TEST_F(C12Test, a_conversation_ambient_track_plays_beside_the_area_music) {
-    auto dialog = makeTwoEntryDialog();
-    dialog->ambientTrack = "31b";
-    _conversation->start(dialog, nullptr);
-    ASSERT_FALSE(_game->soundCues().empty());
-    EXPECT_EQ("dialogambient", _game->soundCues().back().category);
-    EXPECT_EQ("31b", _game->soundCues().back().resRef);
 }

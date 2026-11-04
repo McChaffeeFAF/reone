@@ -17,7 +17,6 @@
 
 #include "reone/game/gui/dialog.h"
 
-#include <algorithm>
 #include <cmath>
 
 #include "reone/audio/mixer.h"
@@ -281,64 +280,13 @@ std::shared_ptr<Object> DialogGUI::resolveParticipantObject(const std::string &p
     if (boost::iequals(participant, kObjectTagPlayer)) {
         return _game.party().player();
     }
-    return findByTag(participant);
+    return _game.module()->area()->getObjectByTag(participant);
 }
 
-std::shared_ptr<Object> DialogGUI::findByTag(const std::string &tag) const {
-    // A party member wins over an area object with the same tag: joining the
-    // party replaces the NPC, and the replaced one lingers under the tag
-    // until it is removed.
-    for (const auto &member : _game.party().members()) {
-        if (member.creature && boost::iequals(member.creature->tag(), tag)) {
-            return member.creature;
-        }
-    }
-    return _game.module()->area()->getObjectByTag(tag);
-}
-
-void DialogGUI::hideSceneEquipment(const std::shared_ptr<Creature> &creature) {
-    if (!creature) {
-        return;
-    }
-    creature->setSceneHiddenEquipment(
-        creature->sceneHidesWeapons() || _dialog->unequipItems,
-        creature->sceneHidesHeadItem() || _dialog->unequipHItem);
-    bool listed = std::any_of(_sceneUnequipped.begin(), _sceneUnequipped.end(), [&creature](const auto &ref) {
-        return ref.resolve() == creature;
-    });
-    if (!listed) {
-        _sceneUnequipped.push_back(creature);
-    }
-}
-
-void DialogGUI::hideNodeParticipantsEquipment() {
-    // K2 behaviour: on every node, the owner, speaker and listener and the
-    // node's animated participants put weapons (and head items) away.
-    if (!_dialog->unequipItems && !_dialog->unequipHItem) {
-        return;
-    }
-    hideSceneEquipment(std::dynamic_pointer_cast<Creature>(owner()));
-    hideSceneEquipment(std::dynamic_pointer_cast<Creature>(_currentSpeaker.resolve()));
-    hideSceneEquipment(_game.party().player());
-    for (auto &anim : _currentEntry->animations) {
-        hideSceneEquipment(resolveParticipantCreature(anim.participant));
-    }
-}
-
-void DialogGUI::restoreSceneEquipment() {
-    // Shown again from whatever each creature has equipped now.
-    for (auto &ref : _sceneUnequipped) {
-        if (auto creature = ref.resolve()) {
-            creature->setSceneHiddenEquipment(false, false);
-        }
-    }
-    _sceneUnequipped.clear();
-}
-
+// Co-op fork: upstream's DialogCamera keeps its shot private, so the report
+// carries the pair and whether the dialog camera frames it, not the shot's
+// angle, side or eye.
 Conversation::PresentationReport DialogGUI::presentationReport() const {
-    // MERGE-NOTE: upstream's DialogCamera keeps its shot private, so the
-    // report carries the pair and whether the dialog camera frames it, not
-    // the shot's angle, side or eye.
     PresentationReport report;
     report.speaker = _pairSpeaker.resolve();
     report.listener = _pairListener.resolve();
@@ -369,7 +317,6 @@ std::shared_ptr<Animation> DialogGUI::getStuntParticipantAnimation(
 void DialogGUI::onLoadEntry() {
     restoreInactiveStuntParticipants(*_currentEntry);
     loadCurrentSpeaker();
-    hideNodeParticipantsEquipment();
     updateParticipantAnimations(*_currentEntry);
     // An animated camera shot leaves everyone as they are.
     if (!isAnimatedCameraShot()) {
@@ -456,7 +403,7 @@ void DialogGUI::loadCurrentSpeaker() {
     std::shared_ptr<Object> speaker;
 
     if (!_currentEntry->speaker.empty()) {
-        speaker = findByTag(_currentEntry->speaker);
+        speaker = area->getObjectByTag(_currentEntry->speaker);
     }
     if (!speaker) {
         speaker = owner();
@@ -491,7 +438,7 @@ std::shared_ptr<Object> DialogGUI::resolveEntryListener() const {
     if (boost::iequals(listener, kObjectTagPlayer)) {
         return _game.party().player();
     }
-    return findByTag(boost::to_lower_copy(listener));
+    return _game.module()->area()->getObjectByTag(boost::to_lower_copy(listener));
 }
 
 // The first entry's listener defaults to whoever started the conversation, or
@@ -1073,7 +1020,6 @@ void DialogGUI::onFinish() {
     if (hasStuntPresentation()) {
         releaseStuntParticipants();
     }
-    restoreSceneEquipment();
 
     // Make current speaker stop talking, if any
     auto speakerCreature =

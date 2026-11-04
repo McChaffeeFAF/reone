@@ -227,6 +227,7 @@ TEST_F(StateDumpTest, dumpstate_is_read_only) {
 TEST_F(StateDumpTest, dumpstate_reports_conversation_replies_by_list_row) {
     DumpConversation conversation(*_game, _engine.services());
     conversation.start(makeTwoReplyDialog(), _nearCreature);
+    conversation.updateSimulation(100.0f); // upstream: the replies are listed as the entry ends
     TestGameModule::setConversation(*_game, &conversation);
     TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::Conversation));
 

@@ -32,7 +32,7 @@ class ComputerGUI : public Conversation {
 public:
     ComputerGUI(Game &game, ServicesView &services) :
         Conversation(game, services),
-        _cameraGUI(game, services, [this]() { returnFromCamera(); }) {
+        _cameraGUI(game, services) {
         _resRef = guiResRef("computer");
     }
 
@@ -64,8 +64,6 @@ private:
     /** KotOR: the computer type the panel was last framed for, which numbers the backdrop. */
     int _computerType {0};
 
-    /** The camera overlay's Return control or key: ends the entry the shot shows. */
-    void returnFromCamera();
     /** Switches between the panel and a camera shot; the terminal hum starts when the panel shows. */
     void setPresentation(Presentation presentation);
     /** Starts the terminal hum from its beginning. */

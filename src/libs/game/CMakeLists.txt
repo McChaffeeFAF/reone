@@ -521,6 +521,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/guestbenchscreen.cpp
     ${GAME_SOURCE_DIR}/upgradebench.cpp
     ${GAME_SOURCE_DIR}/gui/conversation.cpp
+    ${GAME_SOURCE_DIR}/gui/conversationcoop.cpp
     ${GAME_SOURCE_DIR}/gui/dialog.cpp
     ${GAME_SOURCE_DIR}/gui/galaxymap.cpp
     ${GAME_SOURCE_DIR}/gui/hud.cpp

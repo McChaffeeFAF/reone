@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <array>
 #include <map>
 
 #include "reone/audio/source.h"
@@ -46,19 +47,11 @@ class Conversation : public GameGUI {
 
 public:
     Conversation(Game &game, ServicesView &services) :
-        GameGUI(game, services, PresentationFamily::Game) {
+        GameGUI(game, services) {
     }
 
     bool handle(const input::Event &event) override;
-    /** Per-frame presentation only: GUI animation. */
     void update(float dt) override;
-
-    /**
-     * Fixed-step half: entry timing and the owner check. Runs once per
-     * simulation tick while the conversation is the active screen, so when an
-     * entry ends (and its scripts run) does not depend on the frame rate.
-     */
-    void updateSimulation(float dt);
 
     /**
      * Start \p dialog owned by \p owner. \p listener is the object that
@@ -69,16 +62,61 @@ public:
                const std::shared_ptr<Object> &listener = nullptr);
     void cleanupForModuleTransition();
 
+    /** True from start() until the conversation has finished or been cleaned up. */
+    bool isRunning() const { return _dialog && _fadeDialog; }
+
     CameraType getCamera(int &cameraId) const;
 
+    void pause();
+
+    void resume();
+
+    /** The owner breaking off ends the conversation; any other participant leaves it. */
+    void stopParticipant(const Object &object);
+
+    struct AutoSkip {
+        std::queue<std::optional<int>> replies;
+        std::queue<bool> entries;
+        bool enabled {false};
+
+        std::optional<int> trySkipReply();
+        std::optional<bool> trySkipEntry();
+    };
+
+    void setAutoSkip(AutoSkip *skip) { _autoSkip = skip; }
+
+    /** The conversation's dialog is an animated cutscene. */
+    bool isAnimatedCutscene() const { return _dialog && _dialog->isAnimatedCutscene(); }
+
+    // ---- Co-op fork (gui/conversationcoop.cpp; eval/spec/hook_census.md) ----
+
     /**
-     * The node whose camera fields frame the screen: the current entry, or
-     * the first reply while the reply list is shown (eval/spec/p2_cine.md).
+     * Entry timing on the fixed simulation tick: the timing half of update(),
+     * run once per tick. With fixed-step timing on, update() only animates
+     * the GUI, so when an entry ends (and its scripts run) does not depend
+     * on the frame rate (co-op and the probes rely on it).
      */
-    const resource::Dialog::EntryReply *cameraNode() const;
+    void updateSimulation(float dt);
+    void setFixedStepTiming(bool fixedStep) { _fixedStepTiming = fixedStep; }
+
+    /** The replies are listed and wait for a choice. */
     bool isReplyListShown() const;
-    /** Whether `node` is shown by the conversation's camera animation. */
-    bool usesCameraAnimation(const resource::Dialog::EntryReply *node) const;
+    /** Picks the reply listed at row `row`, as clicking it does; false when no such row is listed. */
+    bool pickReplyAtRow(int row);
+
+    /** Read-only snapshot for diagnostics, the co-op host's state and the harness. */
+    struct InspectionState {
+        std::shared_ptr<Object> owner;
+        std::shared_ptr<resource::Dialog> dialog;
+        const resource::Dialog::EntryReply *entry {nullptr};
+        std::vector<const resource::Dialog::EntryReply *> replies;
+        bool autoPickFirstReply {false};
+        bool entryEnded {false};
+        bool paused {false};
+    };
+    InspectionState inspectionState() const {
+        return {_owner.resolve(), _dialog, _currentEntry, _replies, _autoPickFirstReply, _entryEnded, _paused};
+    }
 
     /** Who speaks to whom and how the dialog camera frames it, for dumpstate. */
     struct PresentationReport {
@@ -93,45 +131,29 @@ public:
     };
     virtual PresentationReport presentationReport() const { return {}; }
 
+    /** How one conversation ended, for dumpstate. */
+    struct EndRecord {
+        std::string dialog;
+        int entry {-1}; // the last entry shown, -1 when none was
+        bool normal {false};
+        uint64_t tick {0};
+    };
+    /** The most recent ends, oldest first; bounded. */
+    const std::vector<EndRecord> &endHistory() const { return _endHistory; }
+
     /**
      * SetDialogPlaceableCamera: show static camera `cameraId` until the next
-     * entry loads, whatever the current entry asks for.
+     * entry loads. The co-op host replicates it, so a cut that hides a
+     * scripted move hides it on every screen.
      */
     void setPlaceableCamera(int cameraId) { _placeableCamera = cameraId; }
     std::optional<int> placeableCamera() const { return _placeableCamera; }
 
-    void pause();
-
-    // Picks the reply shown at list row `row`, exactly as clicking it does.
-    // Returns false when no such row is shown.
-    bool pickReplyAtRow(int row);
-
-    void resume();
-
-    /** The owner breaking off ends the conversation; any other participant leaves it. */
-    void stopParticipant(const Object &object);
-    /**
-     * Cut the conversation off before it reaches an end node: the dialog's
-     * EndConverAbort script runs instead of EndConversation, and no creature
-     * receives the end-of-dialogue event. No-op without a running dialog.
-     */
-    void abort();
-
-    /** True from start() until the conversation has ended either way. */
-    bool isRunning() const { return _dialog && !_ended; }
-
     // Co-op client: a replica of the host's conversation (eval/spec/coop_net.md).
-    // It shows the host's entries, speaker camera, animations and replies, but
-    // runs no condition, action, journal or XP: the host leads, so replies are
-    // shown and never picked here.
-
+    // It shows the host's entries, camera, animations and replies, but runs no
+    // condition, action, journal or XP and no timing: the host leads.
     void startReplica(const std::shared_ptr<resource::Dialog> &dialog, const std::shared_ptr<Object> &owner);
-    /** Show entry `entry` with the host's reply list; entryEnded shows the replies. */
-    /**
-     * Co-op client: show the host's entry. The host's placeable camera cut
-     * (SetDialogPlaceableCamera) is mirrored too, so a cut that hides a
-     * scripted move hides it on every screen.
-     */
+    /** Show the host's entry `entry` with its reply list; `entryEnded` ends the entry's presentation. */
     void showReplicaEntry(int entry, const std::vector<int> &replies, bool entryEnded,
                           std::optional<int> placeableCamera = std::nullopt);
     void endReplica();
@@ -139,79 +161,9 @@ public:
     /** The dialog entry shown, -1 for none. */
     int currentEntryIndex() const;
 
-    /** How one conversation ended, for diagnostics (dumpstate). */
-    struct EndRecord {
-        std::string dialog;
-        int entry {-1}; // the last entry shown, -1 when none was
-        bool normal {false};
-        uint64_t tick {0};
-    };
-
-    // The most recent ends, oldest first; bounded.
-    const std::vector<EndRecord> &endHistory() const { return _endHistory; }
-
-    struct AutoSkip {
-        std::queue<std::optional<int>> replies;
-        std::queue<bool> entries;
-        bool enabled {false};
-
-        std::optional<int> trySkipReply();
-        std::optional<bool> trySkipEntry();
-    };
-
-    void setAutoSkip(AutoSkip *skip) { _autoSkip = skip; }
-
-    /**
-     * Read-only snapshot of the running conversation for diagnostics. Reply
-     * positions match the rows of the reply list, and therefore the indices
-     * that the selectdialogoption console command accepts.
-     */
-    struct InspectionState {
-        std::shared_ptr<Object> owner;
-        std::shared_ptr<resource::Dialog> dialog;
-        const resource::Dialog::EntryReply *entry {nullptr};
-        std::vector<const resource::Dialog::EntryReply *> replies;
-        bool autoPickFirstReply {false};
-        bool entryEnded {false};
-        bool paused {false};
-    };
-
-    InspectionState inspectionState() const {
-        return {_owner.resolve(), _dialog, _currentEntry, _replies, _autoPickFirstReply, _entryEnded, _paused};
-    }
-
-    /** The conversation's dialog is an animated cutscene. */
-    bool isAnimatedCutscene() const { return _dialog && _dialog->isAnimatedCutscene(); }
+    // ---- End co-op fork ----
 
 protected:
-    /**
-     * The conversation's own input (skip, reply keys), for a presentation
-     * that handles other input first.
-     */
-    bool handleConversationInput(const input::Event &event);
-    /** The list the replies are listed in; none in a presentation without one. */
-    virtual std::shared_ptr<gui::ListBox> replyList() const { return nullptr; }
-    /** A reply was taken without a choice, as the entry ended. */
-    virtual void onReplyTaken(const resource::Dialog::EntryReply &reply) {}
-    /** Whether a participant of the list waited for still shows a dialog animation. */
-    virtual bool isDialogAnimationPlaying() const { return false; }
-
-    /**
-     * The dialogue letterbox's fade: a colour over the whole screen. MERGE-NOTE:
-     * this fork's entry timing does not set it yet (upstream's does), so the
-     * fade stays clear; the presentation reads it all the same.
-     */
-    struct EntryFade {
-        glm::vec3 color {0.0f};
-        float alpha {0.0f};
-        float delay {0.0f};
-        float length {0.0f};
-        float clock {0.0f};
-        bool fromColor {false};
-    };
-    const EntryFade &entryFade() const { return _entryFade; }
-    void advanceEntryFade(float dt) {}
-    void resetEntryFade() { _entryFade = EntryFade(); }
     std::shared_ptr<Object> owner() const { return _owner.resolve(); }
     std::shared_ptr<resource::Dialog> _dialog;
     RuntimeObjectRef<Object> _owner;
@@ -220,10 +172,8 @@ protected:
     std::shared_ptr<graphics::Model> _cameraModel;
     std::shared_ptr<graphics::LipAnimation> _lipAnimation;
     const resource::Dialog::EntryReply *_currentEntry {nullptr};
-    std::optional<int> _placeableCamera;
     bool _entryEnded {false};
     bool _paused {false};
-    bool _replica {false};
 
     virtual void loadEntry(int index, bool start = false);
 
@@ -254,6 +204,30 @@ protected:
 
     // Complete the active entry's presentation using the same path as expiry.
     void endCurrentEntry();
+    /**
+     * Asks to skip the shown entry, paused or not. The next update that runs
+     * the conversation honours it, if the entry can be skipped then.
+     */
+    void requestSkip();
+    /**
+     * Whether a press asks for a skip: while the entry shows, and while a
+     * reply taken without a choice holds the next entry back.
+     */
+    bool acceptsSkip() const;
+    /** As the replies are listed, selects the row under the pointer, if any. */
+    void selectReplyUnderPointer();
+
+    /**
+     * The conversation's own input: a left button press or Return or keypad
+     * Enter asks to skip the shown entry. With the replies listed, Return or
+     * keypad Enter chooses the selected reply, a number key the reply of its
+     * number, and the up and down arrows move the selection.
+     *
+     * @return whether \p event was used up
+     */
+    bool handleConversationInput(const input::Event &event);
+    /** The list the replies are listed in; none in a presentation without one. */
+    virtual std::shared_ptr<gui::ListBox> replyList() const;
 
     /** One line per reply, in reply order; an empty line stands for a reply that is not listed. */
     virtual void setReplyLines(std::vector<std::string> lines) = 0;
@@ -267,30 +241,46 @@ protected:
     virtual void onEntryEnded();
     /** The player chose \p reply from the listed replies; called before the reply's scripts run. */
     virtual void onReplyPicked(const resource::Dialog::EntryReply &reply);
+    /** A reply was taken without a choice, as the entry ended; called before the reply's scripts run. */
+    virtual void onReplyTaken(const resource::Dialog::EntryReply &reply);
+    /** Whether a participant of the list waited for still shows a dialog animation. */
+    virtual bool isDialogAnimationPlaying() const;
+
+    /**
+     * The dialogue letterbox's fade: a colour over the whole screen, which an
+     * entry sets and the arrival of its replies clears. It runs only while
+     * the letterbox is drawn.
+     */
+    struct EntryFade {
+        glm::vec3 color {0.0f};
+        float alpha {0.0f};
+        float delay {0.0f};
+        float length {0.0f};
+        /** Seconds since the fade was set, counted from a tenth of a second; 0 without a fade. */
+        float clock {0.0f};
+        /** The fade goes from the colour to clear, rather than from clear to the colour. */
+        bool fromColor {false};
+    };
+
+    const EntryFade &entryFade() const { return _entryFade; }
+    /** Runs the letterbox fade on by \p dt seconds, as the letterbox is drawn. */
+    void advanceEntryFade(float dt);
+    /** Clears the letterbox fade. */
+    void resetEntryFade();
 
 private:
     std::shared_ptr<audio::AudioSource> _currentVoice;
-    std::shared_ptr<audio::AudioSource> _ambientTrack;
     Timer _endEntryTimer;
-    // Simulation time the current voice-over has been playing. Compared with
-    // the clip length instead of asking the mixer, which runs on wall time.
-    float _voiceElapsed {0.0f};
-    float _entryDuration {0.0f};
-    // The entry started inside a tick before that tick's conversation step:
-    // its first timer update and end check wait for the next tick, after its
-    // script's queued actions (ActionPauseConversation) have run once.
-    bool _entryEndDeferred {false};
-    // The entry's end follows its camera animation, not its voice.
-    bool _entryTimedByAnimation {false};
-    // An empty node held by a pause its script queued: no time of its own.
-    bool _heldEmptyEntry {false};
-    // A click asked to skip this entry (it ends whatever its voice).
-    bool _skipRequested {false};
-    uint64_t _entryLoadTick {0};
+    /** What the current entry, or the reply taken without a choice, waits for past its delay. */
+    int _waitFlags {0};
+    /** The entry that follows a reply taken without a choice, once the reply's delay and waits are over. */
+    std::optional<int> _pendingEntry;
+    /** A skip of the shown entry has been asked for and not yet honoured. */
+    bool _entrySkipped {false};
     EntryFade _entryFade;
     std::vector<const resource::Dialog::EntryReply *> _replies;
     bool _autoPickFirstReply {false};
-    /** Whether the conversation has shown the entry it ends on. */
+    /** Whether the conversation has listed the replies of the entry it ends on. */
     bool _endReached {false};
     AutoSkip *_autoSkip {nullptr};
     GlobalFade::DialogTicket _fadeDialog;
@@ -298,12 +288,28 @@ private:
     /** The objects this conversation has made its participants. */
     std::vector<RuntimeObjectRef<Object>> _dialogParticipants;
 
+    /**
+     * A walk through a cycle of values, which starts where the dialog's name
+     * puts it and moves by a step in one direction.
+     */
+    struct DrawCycle {
+        static constexpr int kLength = 19;
+        using Values = std::array<int, kLength>;
+
+        int place {0};
+        int step {1};
+        bool forward {false};
+
+        /** Starts the walk where \p seed puts it. */
+        void seed(uint32_t seed);
+        /** The value at the walk's place in \p values; the walk then moves on. */
+        int draw(const Values &values);
+    };
+
     // Camera shots
 
-    /** The place in the cycle of camera angles, and the step and direction it moves by. */
-    int _angleCyclePlace {0};
-    int _angleCycleStep {1};
-    bool _angleCycleForward {false};
+    /** The walk through the cycle of camera angles. */
+    DrawCycle _angleCycle;
     /** No entry, or no list of replies, has been given a camera angle yet. */
     bool _firstEntryShot {true};
     bool _firstReplyShot {true};
@@ -320,12 +326,17 @@ private:
     /** The view is an animated shot, until another shot is taken. */
     bool _animatedView {false};
 
-    /** Starts the cycle of camera angles where the dialog's name puts it. */
+    /** Starts the cycles of camera angles and sound variations where the dialog's name puts them. */
     void seedCameraAngles();
     /** The next angle of the cycle, for an entry or reply without one. */
     int drawCameraAngle();
 
     // END Camera shots
+
+    /** The walk through the cycle of sound variation numbers. */
+    DrawCycle _soundVariationCycle;
+    /** The sounds of the entries by index that took a variation number, once shown. */
+    std::map<int, std::string> _entrySounds;
 
     /** Make \p object a participant of this conversation, unless another conversation still holds it. */
     void attachDialogParticipant(const std::shared_ptr<Object> &object);
@@ -333,24 +344,34 @@ private:
     void releaseDialogParticipants(const std::shared_ptr<Object> &owner);
     /** Run the end-dialogue scripts of the creatures and placeables in \p owner's area. */
     void runAreaEndDialogScripts(const Object &owner);
-    bool _ended {true};
-    std::vector<EndRecord> _endHistory;
-    /** Give the current entry, \p index, its camera angle: as authored, or drawn from the cycle. */
-    void resolveEntryCameraAngle(int index);
 
     bool isCurrent(uint64_t generation) const;
 
     void loadCameraModel();
     void loadStartEntry();
-    void loadVoiceOver();
+    /** Plays the current entry's voice: \p sound, or else its voice-over. */
+    void loadVoiceOver(const std::string &sound);
     void scheduleEndOfEntry();
+    /** Holds the next entry back after \p reply, taken without a choice. */
+    void scheduleTakenReply(const resource::Dialog::EntryReply &reply);
+    /** Whether something the current entry or the taken reply waits for still goes on. */
+    bool isWaiting() const;
+    /** Stops the conversation's voice. */
+    void stopVoice();
+    /** Sets the letterbox fade of \p entry, if it has one. */
+    void startEntryFade(const resource::Dialog::EntryReply &entry);
+    /** Whether the letterbox fade is over, or none is set. */
+    bool isEntryFadeDone() const;
+    /** Whether the conversation's animated camera still plays its clip. */
+    bool isCameraAnimationPlaying() const;
     void loadReplies();
 
     bool isSkippableEntry() const;
-    bool isNonPresentationalEntry() const;
     /** Add the shown entry's \p text to the dialogue log under its speaker's name. */
     void logEntryLine(const std::string &text);
 
+    /** How many of the replies are listed, and so can be taken. */
+    size_t listedReplyCount() const;
     void refreshReplies();
 
     /**
@@ -378,16 +399,45 @@ private:
     void applyStatusSummaryEntries(const resource::Dialog::EntryReply &node);
     /** Set or clear the video effect for the current entry's camera shot. */
     void applyShotVideoEffect();
-    void applyNodeFade(const resource::Dialog::EntryReply &node);
 
     virtual void setMessage(std::string message) = 0;
 
     // Event handlers
 
     bool handleMouseButtonDown(const input::MouseButtonEvent &event);
-    bool handleKeyUp(const input::KeyEvent &event);
+    /** Return, keypad Enter, the arrows and the number keys, on their press. */
+    bool handleKeyDown(const input::KeyEvent &event);
+    /** Chooses the reply the reply list has selected, if it has one. */
+    void pickSelectedReply();
+    /** Moves the reply list's selection by \p step rows. */
+    void moveReplySelection(int step);
 
     // END Event handlers
+
+    // ---- Co-op fork hooks (gui/conversationcoop.cpp) ----
+    bool _fixedStepTiming {false};
+    bool _replica {false};
+    std::optional<int> _placeableCamera;
+    std::vector<EndRecord> _endHistory;
+
+    /** The timing half of update(): ends the shown entry, or loads the entry a taken reply holds back. */
+    void updateEntryTiming(float dt);
+    /** A replica's input: the host leads, so a left press is used up and nothing else is. */
+    bool handleReplicaInput(const input::Event &event);
+    /** A replica's reply pick goes to the host. */
+    void pickReplicaReply(int index);
+    /** Notes how the running conversation ends, for endHistory(). */
+    void recordEnd(bool aborted);
+    /** The voice whose time _voiceElapsed counts, and that time, in simulation seconds. */
+    std::shared_ptr<audio::AudioSource> _timedVoice;
+    float _voiceElapsed {0.0f};
+    /**
+     * Whether the entry's voice still plays. With fixed-step timing it is
+     * timed on the simulation clock against the clip's length: the mixer runs
+     * on wall time (and not at all headless), which made entry ends
+     * nondeterministic and a voiced line never end in a headless run.
+     */
+    bool isVoicePlaying() const;
 };
 
 } // namespace game

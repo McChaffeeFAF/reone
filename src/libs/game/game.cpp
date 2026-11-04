@@ -9631,6 +9631,12 @@ void Game::loadInGameMenus() {
     if (!_computer) {
         _computer = tryLoadGUI<ComputerGUI>();
     }
+    // Conversation timing runs on the fixed simulation tick (updateSimulation).
+    for (Conversation *conversation : {static_cast<Conversation *>(_dialog.get()), static_cast<Conversation *>(_computer.get())}) {
+        if (conversation) {
+            conversation->setFixedStepTiming(true);
+        }
+    }
     if (!_container) {
         _container = tryLoadGUI<ContainerGUI>();
     }
