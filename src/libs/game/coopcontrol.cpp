@@ -162,8 +162,16 @@ void CoopSession::hostApplySteering() {
                 actor->noteDirectControl();
                 actor->clearAllActions();
                 actor->clearPath();
-                area.moveCreature(actor, glm::normalize(steerDirection(client.steer.facing)), client.steer.run, dt, FLT_MAX);
-                actor->setMovementType(client.steer.run ? Creature::MovementType::Run : Creature::MovementType::Walk);
+                // Driven as the host's keys drive its leader (driveLeader):
+                // pushed past companions, slid along walls and the edges of
+                // ground it cannot walk on, never stepped onto it.
+                const bool run = client.steer.run && !actor->isRunLimited();
+                if ((actor->effectAIStateMask() & Creature::kAIStateMove) != 0) {
+                    const glm::vec2 dir {glm::normalize(steerDirection(client.steer.facing))};
+                    actor->setFacing(-portable::atan2f(dir.x, dir.y));
+                    driveLeader(_game, area, actor, dir, (run ? actor->runSpeed() : actor->walkSpeed()) * dt);
+                }
+                actor->setMovementType(run ? Creature::MovementType::Run : Creature::MovementType::Walk);
                 moved = true;
                 ++client.steerTicks;
             } else if (reason != CommandReject::None) {

@@ -17,6 +17,10 @@
 
 #pragma once
 
+#include <memory>
+
+#include <glm/vec2.hpp>
+
 #include "reone/input/event.h"
 
 namespace reone {
@@ -28,6 +32,14 @@ class Camera;
 class Creature;
 class Module;
 class Party;
+class Game;
+
+/**
+ * Co-op fork: drives `leader` a step of `step` metres along `dir` as the keys
+ * drive the party leader (Player::update). The co-op host steers a guest's
+ * creature with it too, so it never steps onto ground it cannot walk on.
+ */
+void driveLeader(Game &game, Area &area, const std::shared_ptr<Creature> &leader, const glm::vec2 &dir, float step);
 
 /**
  * Encapsulates third-person player controls.

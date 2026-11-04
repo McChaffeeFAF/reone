@@ -37,6 +37,10 @@ static constexpr float kDriveNudgeRadius = -1.01f;
 // Door and placeable walls count this far below and above the leader,
 // whatever their height.
 static constexpr float kStaticWallReach = 1000.0f;
+// Co-op fork: the turns (cosine, sine) a step refused at the edge of
+// non-walkable ground is tried at: 45 degrees either way, then 90.
+static const glm::vec2 kEdgeSlideTurns[] {
+    {0.70710678f, 0.70710678f}, {0.70710678f, -0.70710678f}, {0.0f, 1.0f}, {0.0f, -1.0f}};
 
 // The leader is driven along a straight line to a point a step ahead. A
 // companion or puppet in the way is pushed aside first; when someone is still
@@ -49,7 +53,7 @@ static constexpr float kStaticWallReach = 1000.0f;
 // leader's personal space is slid round that object, unless the leader stands
 // that close already. It stays where it is once six lines have failed, or when
 // two meetings in a row turn it opposite ways across its path, as in a corner.
-static void driveLeader(Game &game, Area &area, const std::shared_ptr<Creature> &leader, const glm::vec2 &dir, float step) {
+void driveLeader(Game &game, Area &area, const std::shared_ptr<Creature> &leader, const glm::vec2 &dir, float step) {
     static constexpr glm::vec3 kUp {0.0f, 0.0f, 1.0f};
     const glm::vec3 start {leader->position()};
     glm::vec3 target {start.x + dir.x * step, start.y + dir.y * step, start.z};
@@ -75,7 +79,24 @@ static void driveLeader(Game &game, Area &area, const std::shared_ptr<Creature> 
             const auto wall = area.findStaticWallNear(target, *leader, minZ, maxZ);
             if (!wall || area.findStaticWallNear(position, *leader, minZ, maxZ)) {
                 // The room under the step is looked for around height 0.
-                area.stepCreatureTo(leader, glm::vec3(glm::vec2(target), 0.0f), Area::MoveFacing::Keep);
+                if (area.stepCreatureTo(leader, glm::vec3(glm::vec2(target), 0.0f), Area::MoveFacing::Keep)) {
+                    return;
+                }
+                // Co-op fork (upstream candidate): the step lands on ground the
+                // leader cannot walk on, at the edge of a non-walkable face the
+                // line test does not stop at. The leader slides along that
+                // edge: the step turned by 45, then 90 degrees, to the left
+                // first, the first that it can take.
+                const glm::vec2 way {glm::vec2(target) - glm::vec2(position)};
+                for (const glm::vec2 &turn : kEdgeSlideTurns) {
+                    const glm::vec2 slide {way.x * turn.x - way.y * turn.y, way.x * turn.y + way.y * turn.x};
+                    const glm::vec3 slid {position.x + slide.x, position.y + slide.y, position.z};
+                    if (glm::length(slide) > 0.0f &&
+                        area.testDirectLine(*leader, position, slid).result == Area::DirectLine::Clear &&
+                        area.stepCreatureTo(leader, glm::vec3(glm::vec2(slid), 0.0f), Area::MoveFacing::Keep)) {
+                        return;
+                    }
+                }
                 return;
             }
             // The leader slides across the way out from the object's centre;
