@@ -641,7 +641,9 @@ TEST_F(SnapshotFixture, writes_and_reopens_complete_deterministic_module_state) 
     ASSERT_EQ(ifo->getList("Creature List").size(), 1);
 
     auto playerRecord = ifo->getList("Mod_PlayerList").front();
-    EXPECT_EQ(playerRecord->getInt("CurrentHitPoints"), 17);
+    // 17 set, plus one point of K1 out-of-combat regeneration over the 10 s update (k1regen.h: CON 10, no
+    // healing skill, 1 HP per 6 s).
+    EXPECT_EQ(playerRecord->getInt("CurrentHitPoints"), 18);
     ASSERT_EQ(playerRecord->getList("EffectList").size(), 1);
     ASSERT_EQ(playerRecord->getList("ActionList").size(), 1);
     EXPECT_FLOAT_EQ(
