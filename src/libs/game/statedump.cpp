@@ -490,6 +490,10 @@ static json::object objectJson(const Object &object,
         result["locked"] = door.isLocked();
         result["keyRequired"] = door.isKeyRequired();
         result["usable"] = !door.isStatic();
+        // A door that leads to another module: a driver clearing doors on its way must not click it.
+        if (!door.linkedToModule().empty()) {
+            result["toModule"] = door.linkedToModule();
+        }
         // A door mid-swing is neither open nor selectable: say so, so a route can wait on it.
         if (door.isOpening()) {
             result["swing"] = "opening";
