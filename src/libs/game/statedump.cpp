@@ -490,6 +490,12 @@ static json::object objectJson(const Object &object,
         result["locked"] = door.isLocked();
         result["keyRequired"] = door.isKeyRequired();
         result["usable"] = !door.isStatic();
+        // A door mid-swing is neither open nor selectable: say so, so a route can wait on it.
+        if (door.isOpening()) {
+            result["swing"] = "opening";
+        } else if (door.isClosing()) {
+            result["swing"] = "closing";
+        }
         if (!door.conversation().empty()) {
             result["dialog"] = door.conversation();
         }
