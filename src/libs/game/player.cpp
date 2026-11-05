@@ -53,12 +53,17 @@ static const glm::vec2 kEdgeSlideTurns[] {
 // leader's personal space is slid round that object, unless the leader stands
 // that close already. It stays where it is once six lines have failed, or when
 // two meetings in a row turn it opposite ways across its path, as in a corner.
-void driveLeader(Game &game, Area &area, const std::shared_ptr<Creature> &leader, const glm::vec2 &dir, float step) {
+DriveStep driveLeader(Game &game, Area &area, const std::shared_ptr<Creature> &leader, const glm::vec2 &dir, float step) {
     static constexpr glm::vec3 kUp {0.0f, 0.0f, 1.0f};
     const glm::vec3 start {leader->position()};
     glm::vec3 target {start.x + dir.x * step, start.y + dir.y * step, start.z};
     const glm::vec2 back {-dir};
     glm::vec2 previousNormal {0.0f};
+    // The leader went another way than asked: nudged to a spot it fits, or slid.
+    bool turned = false;
+    const auto stopped = [&]() {
+        return leader->position() == start ? DriveStep::Stayed : DriveStep::Turned;
+    };
     for (int attempt = 1;; ++attempt) {
         auto line = area.testDirectLine(*leader, leader->position(), target);
         if (line.result == Area::DirectLine::CreatureBlocked) {
@@ -68,6 +73,7 @@ void driveLeader(Game &game, Area &area, const std::shared_ptr<Creature> &leader
                 if (auto spot = area.computeSafeLocation(leader->position(), kDriveNudgeRadius, *leader, true)) {
                     leader->setPosition(*spot);
                     area.determineObjectRoom(*leader);
+                    turned = true;
                 }
                 line = area.testDirectLine(*leader, leader->position(), target);
             }
@@ -80,7 +86,7 @@ void driveLeader(Game &game, Area &area, const std::shared_ptr<Creature> &leader
             if (!wall || area.findStaticWallNear(position, *leader, minZ, maxZ)) {
                 // The room under the step is looked for around height 0.
                 if (area.stepCreatureTo(leader, glm::vec3(glm::vec2(target), 0.0f), Area::MoveFacing::Keep)) {
-                    return;
+                    return turned || attempt > 1 ? DriveStep::Turned : DriveStep::Straight;
                 }
                 // Co-op fork (upstream candidate): the step lands on ground the
                 // leader cannot walk on, at the edge of a non-walkable face the
@@ -94,23 +100,23 @@ void driveLeader(Game &game, Area &area, const std::shared_ptr<Creature> &leader
                     if (glm::length(slide) > 0.0f &&
                         area.testDirectLine(*leader, position, slid).result == Area::DirectLine::Clear &&
                         area.stepCreatureTo(leader, glm::vec3(glm::vec2(slid), 0.0f), Area::MoveFacing::Keep)) {
-                        return;
+                        return DriveStep::Turned;
                     }
                 }
-                return;
+                return stopped();
             }
             // The leader slides across the way out from the object's centre;
             // heading straight at it, the leader stays where it is.
             const glm::vec2 away {glm::vec2(position) - glm::vec2(wall->get().position())};
             const glm::vec2 way {glm::vec2(target) - glm::vec2(position)};
             if (glm::length(away) == 0.0f || glm::dot(way, glm::vec2(-away.y, away.x)) == 0.0f) {
-                return;
+                return stopped();
             }
             line.result = Area::DirectLine::Blocked;
             line.normal = glm::vec3(glm::normalize(away), 0.0f);
         }
         if (attempt == kDriveTries) {
-            return;
+            return stopped();
         }
 
         const glm::vec2 across {line.normal};
@@ -118,7 +124,7 @@ void driveLeader(Game &game, Area &area, const std::shared_ptr<Creature> &leader
             const float now = glm::dot(back, glm::vec2(-across.y, across.x));
             const float before = glm::dot(back, glm::vec2(-previousNormal.y, previousNormal.x));
             if ((now > 0.0f && before < 0.0f) || (now < 0.0f && before > 0.0f)) {
-                return;
+                return stopped();
             }
         }
         if (line.result == Area::DirectLine::CreatureBlocked) {

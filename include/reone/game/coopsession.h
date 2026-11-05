@@ -676,6 +676,8 @@ private:
         uint64_t steersForeign {0};
         std::map<std::string, uint64_t> steerRefused; // ticks a steer could not move the creature, by reason
         uint64_t steerTicks {0};     // ticks a creature moved under steering
+        uint64_t steerTurned {0};    // of those, ticks something in the way turned its step (driveLeader slid it)
+        uint64_t steerStayed {0};    // of those, ticks it did not move at all
         uint64_t slotResendTick {0}; // the last time a stale actor id made the host repeat the slot
         // Stand-ins this player had earlier in this module visit: a steer or
         // command still naming one (in flight across a respawn) is for the new one.

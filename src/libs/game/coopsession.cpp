@@ -3813,6 +3813,8 @@ json::object CoopSession::statusJson() const {
                 steer["received"] = client.steersReceived;
                 steer["dropped"] = client.steersDropped;
                 steer["ticks"] = client.steerTicks;
+                steer["turned"] = client.steerTurned;
+                steer["stayed"] = client.steerStayed;
                 steer["moving"] = client.steer.moving;
                 steer["stale"] = client.steersStale;
                 steer["rateLimited"] = client.steersRateLimited;

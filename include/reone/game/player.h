@@ -34,12 +34,24 @@ class Module;
 class Party;
 class Game;
 
+/** How a driven step went (driveLeader). */
+enum class DriveStep {
+    /** The step was taken as asked. */
+    Straight,
+    /** Something was in the way: the leader went another way (slid along a wall, the edge of ground it cannot walk
+     *  on, or past a creature, or was moved to a spot it fits). */
+    Turned,
+    /** The leader did not move. */
+    Stayed
+};
+
 /**
  * Co-op fork: drives `leader` a step of `step` metres along `dir` as the keys
  * drive the party leader (Player::update). The co-op host steers a guest's
  * creature with it too, so it never steps onto ground it cannot walk on.
+ * Returns how the step went.
  */
-void driveLeader(Game &game, Area &area, const std::shared_ptr<Creature> &leader, const glm::vec2 &dir, float step);
+DriveStep driveLeader(Game &game, Area &area, const std::shared_ptr<Creature> &leader, const glm::vec2 &dir, float step);
 
 /**
  * Encapsulates third-person player controls.

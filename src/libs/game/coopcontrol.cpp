@@ -169,7 +169,16 @@ void CoopSession::hostApplySteering() {
                 if ((actor->effectAIStateMask() & Creature::kAIStateMove) != 0) {
                     const glm::vec2 dir {glm::normalize(steerDirection(client.steer.facing))};
                     actor->setFacing(-portable::atan2f(dir.x, dir.y));
-                    driveLeader(_game, area, actor, dir, (run ? actor->runSpeed() : actor->walkSpeed()) * dt);
+                    switch (driveLeader(_game, area, actor, dir, (run ? actor->runSpeed() : actor->walkSpeed()) * dt)) {
+                    case DriveStep::Turned:
+                        ++client.steerTurned;
+                        break;
+                    case DriveStep::Stayed:
+                        ++client.steerStayed;
+                        break;
+                    default:
+                        break;
+                    }
                 }
                 actor->setMovementType(run ? Creature::MovementType::Run : Creature::MovementType::Walk);
                 moved = true;
