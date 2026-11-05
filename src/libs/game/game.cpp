@@ -840,6 +840,31 @@ void Game::initConsole() {
         const glm::vec3 to {*x, *y, actor->position().z};
         _console.printLine("pathprobe " + actor->tag() + " " + describePlan(area.pathfinder(), actor->position(), to));
     });
+    // Harness probe: where a creature would use an object from, and whether it is there now.
+    _console.registerCommand("useprobe", "useprobe id|tag [id|tag]: the use point and range of an object for the creature (leader by default)",
+                             [this](const ConsoleArgs &args) {
+        auto what = args[1];
+        auto who = args[2];
+        if (!what || !_module || !_module->area()) {
+            _console.printLine("Usage: useprobe id|tag [id|tag]");
+            return;
+        }
+        auto target = findConsoleObject(std::string(*what));
+        auto actor = findConsoleActor(who ? std::optional<std::string>(std::string(*who)) : std::nullopt);
+        if (!target) {
+            _console.printLine("useprobe: no object " + std::string(*what));
+            return;
+        }
+        auto &area = *_module->area();
+        const Creature::UseRange use = actor->useRange(*target);
+        const glm::vec3 lift {0.0f, 0.0f, 1.5f};
+        const bool eye = area.isEyeLineClear(actor->position() + lift, use.point + lift, *actor, *target);
+        const float dist = glm::distance(glm::vec2(actor->position()), glm::vec2(use.point));
+        _console.printLine(str(boost::format("useprobe %s -> %s point=[%.2f, %.2f, %.2f] range=%.2f dist=%.2f inRange=%d eyeLine=%d safePoint=%d plan=%s") %
+                               actor->tag() % target->tag() % use.point.x % use.point.y % use.point.z % use.range % dist %
+                               actor->isInUseRange(*target, 0.0f) % eye % area.isSafeLocationPoint(use.point, *actor) %
+                               describePlan(area.pathfinder(), actor->position(), use.point)));
+    });
     _console.registerCommand("soundcues", "print the recorded sound cues as JSON", [this](const ConsoleArgs &args) {
         std::string out("[");
         for (const auto &cue : _soundCues) {
