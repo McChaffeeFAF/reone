@@ -1536,6 +1536,8 @@ public:
         uint32_t target {script::kObjectInvalid};
         UseRange use;
         bool fixed {false};
+        /** Ours: the walkable point beside a placeable's use point that no path reaches. */
+        std::optional<glm::vec3> beside;
 
         void follow(const UseRange &current);
     };
@@ -1566,6 +1568,14 @@ public:
      * stands inside it.
      */
     bool isInUseRange(const Object &target, float extra) const;
+    /**
+     * Ours: the walkable point within two metres of \p point, a use point of
+     * \p target no path from this creature reaches, from which the line to it
+     * a metre and a half up is clear: of the nearest ring of such points, a
+     * quarter metre apart, the one nearest the creature. Nothing when a path
+     * reaches the point, there is no walkmesh to ask or the creature is off it.
+     */
+    std::optional<glm::vec3> walkablePointBeside(const Object &target, const glm::vec3 &point) const;
     /**
      * Run, or walk unless \p run, toward the use point of \p target until
      * within its use range lengthened by \p extra. True once \p target is

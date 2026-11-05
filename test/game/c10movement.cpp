@@ -795,8 +795,8 @@ TEST(C10DoorBetween, clicking_a_container_walks_to_it_before_opening) {
     EXPECT_LE(harness.pc->position().x, 10.0f);
 }
 
-// MERGE-NOTE(t5): kept off, the give-up of BUG-c10movement-1 is restored, so the action now ends; what is left is the fixture gap: the placeable's use point is its own origin, off the walkmesh, without the pwk use point the fixture cannot give it (no model mocks), so the walk to it finds no path and gives up where it stands
-#if 0
+// Back on: a placeable whose use point is its own origin, off the walkmesh, is used from the walkable
+// point beside it (Creature::walkablePointBeside; tar_m10ac's garage head's desk, 2026-11-05).
 TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_beside_it) {
     MovementHarness harness;
     auto box = harness.game->newPlaceable();
@@ -814,10 +814,9 @@ TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_b
     EXPECT_GT(openedAt.x, 7.0f);
     EXPECT_LT(glm::distance(glm::vec2(openedAt), glm::vec2(box->position())), 3.5f);
 }
-#endif
 
-// MERGE-NOTE(t5): kept off, the give-up of BUG-c10movement-1 is restored, so the action now ends; what is left is the fixture gap: the placeable's use point is its own origin, off the walkmesh, without the pwk use point the fixture cannot give it (no model mocks), so the walk to it finds no path and gives up where it stands
-#if 0
+// Back on: a placeable whose use point is its own origin, off the walkmesh, is used from the walkable
+// point beside it (Creature::walkablePointBeside; tar_m10ac's garage head's desk, 2026-11-05).
 TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_beside_it) {
     MovementHarness harness;
     auto panel = harness.game->newPlaceable();
@@ -831,7 +830,6 @@ TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_besi
     ticksUntilIdle(harness);
     EXPECT_GT(harness.pc->position().x, 7.0f);
 }
-#endif
 
 TEST(C10DoorBetween, using_an_unreachable_placeable_gives_up) {
     MovementHarness harness;

@@ -9696,8 +9696,27 @@ bool Creature::navigateToUse(const Object &target, float extra, float dt, bool r
     }
     if (!_useApproach || _useApproach->target != target.id()) {
         _useApproach = UseApproach {target.id(), use, !followsPoint};
+        if (target.type() == ObjectType::Placeable) {
+            _useApproach->beside = walkablePointBeside(target, use.point);
+        }
     } else {
         _useApproach->follow(use);
+    }
+    if (_useApproach->beside) {
+        // Ours: a placeable with no use point on the ground (the garage head's
+        // desk in tar_m10ac uses its own origin, inside its footprint) is used
+        // from the walkable point beside it; before, the walk to the origin
+        // found no path and the use gave up where the creature stood.
+        if (navigateTo(*_useApproach->beside, run, use.range + extra, dt, pathTarget)) {
+            setMovementType(MovementType::None);
+            clearPath();
+            _useApproach.reset();
+            _shortUseWalks = 0;
+            _useApproachNearest = -1.0f;
+            _useApproachStalled = 0.0f;
+            return true;
+        }
+        return false;
     }
     // Arriving ends the walk; the next one sets out afresh.
     if (navigateTo(_useApproach->use.point, run, _useApproach->use.range + extra, dt, pathTarget)) {
@@ -9706,6 +9725,48 @@ bool Creature::navigateToUse(const Object &target, float extra, float dt, bool r
         ++_shortUseWalks;
     }
     return false;
+}
+
+// Ours: how far from a use point no path reaches the ground beside it is looked
+// for, in rings of a quarter metre, sixteen directions each.
+static constexpr float kUseBesideRadius = 2.0f;
+static constexpr float kUseBesideStep = 0.25f;
+static constexpr int kUseBesideDirections = 16;
+
+std::optional<glm::vec3> Creature::walkablePointBeside(const Object &target, const glm::vec3 &point) const {
+    if (!_game.module() || !_game.module()->area()) {
+        return std::nullopt;
+    }
+    Area &area = *_game.module()->area();
+    const Pathfinder &pf = area.pathfinder();
+    // No walkmesh to ask, a creature off it, or a point a path reaches: nothing to do.
+    if (pf.uni.regions.empty() || !pathExists(pf, _position, _position) || pathExists(pf, _position, point)) {
+        return std::nullopt;
+    }
+    const glm::vec3 lift {0.0f, 0.0f, kUseLineHeight};
+    for (float radius = kUseBesideStep; radius <= kUseBesideRadius + 1e-4f; radius += kUseBesideStep) {
+        std::optional<glm::vec3> best;
+        float bestDistance2 = 0.0f;
+        for (int i = 0; i < kUseBesideDirections; ++i) {
+            const float angle = static_cast<float>(i) * glm::two_pi<float>() / kUseBesideDirections;
+            glm::vec3 candidate(point.x + radius * std::sin(angle), point.y + radius * std::cos(angle), _position.z);
+            if (!pathExists(pf, _position, candidate) ||
+                !area.isEyeLineClear(candidate + lift, point + lift, *this, target)) {
+                continue;
+            }
+            // Of a ring's points, the one nearest the creature: it walks round the object no farther than it must.
+            const glm::vec2 offset {glm::vec2(candidate) - glm::vec2(_position)};
+            const float distance2 = glm::dot(offset, offset);
+            if (!best || distance2 < bestDistance2) {
+                best = candidate;
+                bestDistance2 = distance2;
+            }
+        }
+        if (best) {
+            return best;
+        }
+    }
+    return std::nullopt;
 }
 
 // Walks in a row that may end short of a use point before the approach gives
