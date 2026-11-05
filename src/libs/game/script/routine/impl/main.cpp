@@ -7389,8 +7389,10 @@ static Variable GetIsLiveContentAvailable(const std::vector<Variable> &args, con
     // Transform
 
     // Execute
-    // The PC release has no downloadable content packages (c11_data.md).
-    return Variable::ofInt(0);
+    // The K1 galaxy-map scripts turn on planet 10 + nPkg when package nPkg is
+    // available. The PC release ships package 1, Yavin Station (liv_m99aa);
+    // packages 2-6 have no modules. TSL has no Live content (c11_data.md).
+    return Variable::ofInt(!ctx.game.isTSL() && nPkg == 1 ? 1 : 0);
 }
 
 static Variable ResetDialogState(const std::vector<Variable> &args, const RoutineContext &ctx) {

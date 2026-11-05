@@ -146,8 +146,10 @@ TEST_F(C11Routines, set_item_non_equippable_blocks_equipping_until_cleared) {
     call("SetItemNonEquippable", {script::Variable::ofObject(creature->id()), script::Variable::ofInt(1)});
 }
 
-TEST_F(C11Routines, live_content_is_never_available_and_module_name_needs_a_module) {
-    for (int pkg = 1; pkg <= 6; ++pkg) {
+TEST_F(C11Routines, live_content_is_only_yavin_and_module_name_needs_a_module) {
+    // Package 1 is Yavin Station, which the PC release ships; 2-6 do not exist.
+    EXPECT_EQ(1, call("GetIsLiveContentAvailable", {script::Variable::ofInt(1)}).intValue);
+    for (int pkg : {0, 2, 3, 4, 5, 6, 7}) {
         EXPECT_EQ(0, call("GetIsLiveContentAvailable", {script::Variable::ofInt(pkg)}).intValue);
     }
     EXPECT_EQ("", call("GetModuleFileName", {}).strValue);
