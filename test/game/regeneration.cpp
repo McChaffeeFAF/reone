@@ -56,3 +56,22 @@
 //   RegenerationTest.k2_table_values_are_read_by_row_label
 // The --regen-rate option (GameOptions::regenRate) scales upstream's out-of-combat HP and FP rates
 // (Creature::updateK1*/update*Regeneration); eval/probes/regen_probe.py measures it.
+
+// Fork override (k1regen.h): K1's zero healthregen table means K2's rule, scaled by --regen-rate out of combat.
+#include "reone/game/k1regen.h"
+
+TEST(K1RegenOverride, out_of_combat_matches_the_spec_figure) {
+    // CON 14 (+2), Treat Injury 4: (1.0 + 0.6 + 0.4) / 6 = 0.333 HP per second.
+    EXPECT_NEAR(1.0f / 3.0f, reone::game::k1FallbackHitPointsPerSecond(false, 2, 4, 1.0f), 1e-5f);
+    // A bare member: one point every six seconds.
+    EXPECT_NEAR(1.0f / 6.0f, reone::game::k1FallbackHitPointsPerSecond(false, 0, 0, 1.0f), 1e-6f);
+}
+
+TEST(K1RegenOverride, the_rate_option_scales_out_of_combat_only) {
+    EXPECT_NEAR(2.0f / 3.0f, reone::game::k1FallbackHitPointsPerSecond(false, 2, 4, 2.0f), 1e-5f);
+    EXPECT_EQ(0.0f, reone::game::k1FallbackHitPointsPerSecond(false, 0, 0, 0.0f));
+    // In combat the flat base is zero and the option does not apply; CON and skill still count (K2 rule).
+    EXPECT_NEAR(1.0f / 6.0f, reone::game::k1FallbackHitPointsPerSecond(true, 2, 4, 2.0f), 1e-5f);
+    EXPECT_EQ(0.0f, reone::game::k1FallbackHitPointsPerSecond(true, 0, 0, 1.0f));
+    EXPECT_EQ(0.0f, reone::game::k1FallbackHitPointsPerSecond(false, -5, 0, 1.0f));
+}

@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "reone/game/k1regen.h"
 #include "reone/game/object/creature.h"
 
 #include <algorithm>
@@ -3794,11 +3795,16 @@ void Creature::updateK1HitPointRegeneration(float dt) {
     const int maximum = maxHitPoints();
     const bool inCombat = _combatState.active && _combatState.activationType != CombatActivation::Indirect;
     // --regen-rate scales the out-of-combat rate only (eval/spec/regeneration.md).
-    const float rate = k1HitPointRegenPercent(_services.game.combatTables.regeneration(), inCombat) *
-                       (inCombat ? 1.0f : _game.options().game.regenRate);
-    const float pointsPerSecond = std::max(
-        0.0001f,
-        static_cast<float>(maximum) * rate / 100.0f);
+    const auto &table = _services.game.combatTables.regeneration();
+    const float rate = k1HitPointRegenPercent(table, inCombat) * (inCombat ? 1.0f : _game.options().game.regenRate);
+    float pointsPerSecond = std::max(0.0001f, static_cast<float>(maximum) * rate / 100.0f);
+    // Fork override, kept local (k1regen.h): K1's zero healthregen rows mean K2's rule, not no regeneration.
+    if (table.healthRegen[RegenerationRates::kInCombatRow] == 0.0f &&
+        table.healthRegen[RegenerationRates::kOutOfCombatRow] == 0.0f) {
+        const auto skill = racialType() == RacialType::Droid ? SkillType::Repair : SkillType::TreatInjury;
+        pointsPerSecond = k1FallbackHitPointsPerSecond(inCombat, getEffectiveAbilityModifier(Ability::Constitution),
+                                                       getUnopposedSkillRank(skill), _game.options().game.regenRate);
+    }
 
     _hitPointAccumulator += pointsPerSecond * dt;
     const float rounded = _hitPointAccumulator < 0.0f
