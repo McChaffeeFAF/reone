@@ -141,6 +141,8 @@ void uniwalkFinalize(struct Uniwalk &uni);
 std::optional<Path> createPath(Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to);
 /** Whether the walkmesh joins two points, without holding a path. */
 bool pathExists(const Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to);
+/** Harness: how a plan from \p from to \p to goes (faces, regions, barriers in force, with and without them). */
+std::string describePlan(Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to);
 bool updatePath(Pathfinder &pf, Path p, const glm::vec3 &current);
 void releasePath(Pathfinder &pf, Path path);
 

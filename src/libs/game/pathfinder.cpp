@@ -709,6 +709,32 @@ bool pathExists(const Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to
     return pf.uni.regions[fromFace] == pf.uni.regions[toFace];
 }
 
+std::string describePlan(Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to) {
+    const uint32_t fromFace = findFaceAt(pf.uni, from);
+    const uint32_t toFace = findFaceAt(pf.uni, to);
+    std::string out = "fromFace=" + std::to_string(fromFace) + " toFace=" + std::to_string(toFace) +
+                      " sameRegion=" + (pathExists(pf, from, to) ? "1" : "0");
+    if (fromFace == UINT32_MAX || toFace == UINT32_MAX) {
+        return out;
+    }
+    const auto barriers = activeBarriers(pf, from, to);
+    out += " barriers=" + std::to_string(pf.barriers.size()) + " active=" + std::to_string(barriers.size());
+    for (const PathBarrier *barrier : barriers) {
+        const float d = std::sqrt(distanceToSegment2(glm::vec2(from), barrier->a, barrier->b));
+        if (d < 6.0f) {
+            out += " [door " + std::to_string(barrier->objectId) + " fromDist=" + std::to_string(d) + "]";
+        }
+    }
+    AStarPath scratch;
+    AStarContext ctx;
+    const bool withBarriers = findPathAStar(scratch, ctx, pf.uni, fromFace, toFace, barriers);
+    const bool without = findPathAStar(scratch, ctx, pf.uni, fromFace, toFace, {});
+    out += std::string(" planWithBarriers=") + (withBarriers ? "1" : "0") + " planWithout=" + (without ? "1" : "0");
+    out += " fromCentroid=(" + std::to_string(pf.uni.faces[fromFace].centroid.x) + "," +
+           std::to_string(pf.uni.faces[fromFace].centroid.y) + ")";
+    return out;
+}
+
 std::optional<Path> createPath(Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to) {
     for (int32_t i = 0; i < pf.paths.size(); ++i) {
         AStarPath &path = pf.paths[i];
