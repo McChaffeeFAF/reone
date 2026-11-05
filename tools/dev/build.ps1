@@ -70,6 +70,39 @@ $cfg = @("-S", $repo, "-B", $BuildDir, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=$Confi
 if ($LASTEXITCODE -ne 0) { throw "configure failed" }
 if ($ConfigureOnly) { exit 0 }
 
+# One-time migration per build dir: objects built before tools/dev/sccache_wrap.py existed (or by an older build.ps1)
+# may carry another worktree's header paths in .ninja_deps. Delete them so ninja redoes them (a cache hit, now with
+# this tree's paths). New hits are fixed at compile time by the wrapper (see CMakeLists.txt).
+$marker = Join-Path $BuildDir ".depsfix-v1"
+if ($useCache -and -not (Test-Path $marker) -and (Test-Path (Join-Path $BuildDir ".ninja_deps"))) {
+    $sw0 = [Diagnostics.Stopwatch]::StartNew()
+    $allowed = @($repo, "$Root/tools", $vs, "C:\Program Files", "C:\Program Files (x86)", "C:\Windows") |
+        ForEach-Object { ([System.IO.Path]::GetFullPath($_)).TrimEnd([char]92) + [char]92 }
+    $bdFull = [System.IO.Path]::GetFullPath($BuildDir)
+    $stale = New-Object System.Collections.Generic.List[string]
+    $cur = $null; $curBad = $false; $seen = @{}
+    foreach ($line in (& ninja -C $BuildDir -t deps 2>$null)) {
+        if ($line.Length -eq 0) { continue }
+        if ($line[0] -ne ' ') {
+            if ($curBad -and $cur) { $stale.Add($cur) }
+            $i = $line.IndexOf(": #deps"); $cur = if ($i -gt 0) { $line.Substring(0, $i) } else { $null }; $curBad = $false
+        } elseif ($cur -and -not $curBad) {
+            $full = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($bdFull, $line.Trim()))
+            $dir = $full.Substring(0, $full.LastIndexOf([char]92) + 1)
+            if (-not $seen.ContainsKey($dir)) {
+                $ok = $false
+                foreach ($a in $allowed) { if ($dir.StartsWith($a, [StringComparison]::OrdinalIgnoreCase)) { $ok = $true; break } }
+                $seen[$dir] = $ok
+            }
+            if (-not $seen[$dir]) { $curBad = $true }
+        }
+    }
+    if ($curBad -and $cur) { $stale.Add($cur) }
+    foreach ($o in $stale) { Remove-Item -Force -ErrorAction SilentlyContinue ([System.IO.Path]::Combine($bdFull, $o)) }
+    Set-Content -Path $marker -Value "foreign-path deps purged"
+    "foreign-path deps: removed $($stale.Count) object(s) to redo from cache ({0:n1} s)" -f $sw0.Elapsed.TotalSeconds
+}
+
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $b = @("--build", $BuildDir)
 if ($Target.Count) { $b += @("--target") + $Target }
