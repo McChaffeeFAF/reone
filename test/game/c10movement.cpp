@@ -499,6 +499,44 @@ TEST(C10FriendlyCollision, option_off_lets_friendly_pairs_pass_and_keeps_others_
     harness.engine.options().game.friendlyCollisionOff = false;
 }
 
+TEST(C10Overlap, a_creature_overlapping_a_standing_one_slides_out_past_it) {
+    // As measured at the Hidden Bek door (tar_m03aa): the walker stands 0.78 m from a posted guard, inside both
+    // personal spaces, and its path leaves north-west, past the guard's side. That step must be walked.
+    MovementHarness harness;
+    harness.pc->setPosition(glm::vec3(-5.0f, -5.0f, 0.0f));
+    auto walker = addFollower(harness, glm::vec3(0.0f, 0.0f, 0.0f));
+    auto guard = harness.spawn(glm::vec3(0.33f, 0.70f, 0.0f));
+    ASSERT_LT(glm::distance(glm::vec2(walker->position()), glm::vec2(guard->position())),
+              walker->creaturePersonalSpace() + guard->creaturePersonalSpace());
+    const glm::vec2 northWest = glm::normalize(glm::vec2(-0.8f, 0.6f));
+    harness.area->moveCreature(walker, northWest, false, 0.5f);
+    EXPECT_LT(walker->position().x, -0.1f);
+}
+
+TEST(C10Overlap, a_creature_touching_a_standing_one_slides_past_it) {
+    // The measured case exactly: the walker has walked up to contact with the guard and its path goes on past it.
+    MovementHarness harness;
+    harness.pc->setPosition(glm::vec3(-5.0f, -5.0f, 0.0f));
+    auto walker = addFollower(harness, glm::vec3(0.0f, 0.0f, 0.0f));
+    const float contact = walker->creaturePersonalSpace() * 2.0f + 0.01f;
+    const glm::vec2 toGuard = glm::normalize(glm::vec2(0.33f, 0.70f)) * contact;
+    auto guard = harness.spawn(glm::vec3(toGuard, 0.0f));
+    const glm::vec2 northWest = glm::normalize(glm::vec2(-0.8f, 0.6f));
+    harness.area->moveCreature(walker, northWest, false, 0.5f);
+    EXPECT_LT(walker->position().x, -0.1f);
+}
+
+TEST(C10Overlap, a_creature_overlapping_a_standing_one_is_still_stopped_walking_into_it) {
+    MovementHarness harness;
+    harness.pc->setPosition(glm::vec3(-5.0f, -5.0f, 0.0f));
+    auto walker = addFollower(harness, glm::vec3(0.0f, 0.0f, 0.0f));
+    auto guard = harness.spawn(glm::vec3(0.33f, 0.70f, 0.0f));
+    const glm::vec2 atIt = glm::normalize(glm::vec2(0.33f, 0.70f));
+    const float before = glm::distance(glm::vec2(walker->position()), glm::vec2(guard->position()));
+    harness.area->moveCreature(walker, atIt, false, 0.5f);
+    EXPECT_GE(glm::distance(glm::vec2(walker->position()), glm::vec2(guard->position())), before - 0.01f);
+}
+
 TEST(C10FriendlyCollision, option_off_lets_the_leader_walk_through_a_companion) {
     for (bool off : {false, true}) {
         MovementHarness harness;

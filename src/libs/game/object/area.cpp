@@ -183,8 +183,20 @@ static bool sweepCircle(
     glm::vec2 offset(origin - center);
     float radius2 = radius * radius;
     float originDistance2 = glm::dot(offset, offset);
+    // A walker already touching or overlapping the other (placed there on arrival,
+    // or the other put down beside it) is stopped only by a step that heads into
+    // it, within 60 degrees of straight at it. A step that slides past gets the
+    // walker out; stopping it too, with no way round from inside the other's
+    // avoidance ring, pinned a companion beside a posted guard for good
+    // (tar_m03aa, the Hidden Bek door: every walk north-west ended at once).
+    static constexpr float kOverlapIntoCos = 0.5f;
+    static constexpr float kTouchSlack = 0.02f;
+    const auto headsInto = [&]() {
+        const float into = -glm::dot(movement, offset) / std::sqrt(movementLength2 * originDistance2);
+        return into >= kOverlapIntoCos;
+    };
     if (originDistance2 <= radius2) {
-        if (originDistance2 == 0.0f || glm::dot(movement, offset) >= 0.0f) {
+        if (originDistance2 == 0.0f || glm::dot(movement, offset) >= 0.0f || !headsInto()) {
             return false;
         }
 
@@ -201,6 +213,9 @@ static bool sweepCircle(
 
     float time = (-projection - std::sqrt(discriminant)) / movementLength2;
     if (time < 0.0f || time > 1.0f) {
+        return false;
+    }
+    if (originDistance2 <= (radius + kTouchSlack) * (radius + kTouchSlack) && !headsInto()) {
         return false;
     }
 
