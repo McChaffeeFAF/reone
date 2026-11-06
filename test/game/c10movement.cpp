@@ -845,6 +845,17 @@ TEST(C10DoorBetween, talking_to_a_partner_off_the_walkmesh_walks_to_the_ground_b
     EXPECT_LT(glm::distance(glm::vec2(harness.pc->position()), glm::vec2(partner->position())), 4.1f);
 }
 
+// A creature a few centimetres above a flat floor stands in its room: a walk from there finds the path. Before,
+// the room's box (no height over a flat floor) left it in none and every walk gave up at once (tar_m09aa, PC at
+// z 0 over a floor at -0.004, 2026-11-05).
+TEST(C10DoorBetween, a_creature_just_above_a_flat_floor_finds_its_path) {
+    MovementHarness harness;
+    const Pathfinder &pf = harness.area->pathfinder();
+    EXPECT_TRUE(pathExists(pf, glm::vec3(0.0f, 0.0f, 0.05f), glm::vec3(10.0f, 0.0f, 0.0f)));
+    EXPECT_TRUE(pathExists(pf, glm::vec3(0.0f, 0.0f, -0.05f), glm::vec3(10.0f, 0.0f, 0.0f)));
+    EXPECT_FALSE(pathExists(pf, glm::vec3(0.0f, 0.0f, 0.5f), glm::vec3(10.0f, 0.0f, 0.0f)));
+}
+
 TEST(C10DoorBetween, using_an_unreachable_placeable_gives_up) {
     MovementHarness harness;
     auto box = unreachableContainer(harness, false);

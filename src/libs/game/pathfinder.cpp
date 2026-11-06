@@ -270,9 +270,12 @@ struct CastResult {
     bool intersects;
 };
 
+// How far above a position the downward cast onto a face starts.
+static constexpr float kFaceCastLift = 0.1f;
+
 static CastResult castFace(const Uniwalk &uni, uint32_t face, glm::vec3 position) {
     // Offset position slightly to prevent rounding errors.
-    glm::vec3 castPosition = position + glm::vec3(0.0f, 0.0f, 0.1f);
+    glm::vec3 castPosition = position + glm::vec3(0.0f, 0.0f, kFaceCastLift);
     float maxDistance = 100.0f;
     float distance = 0.0f;
     glm::vec2 baryPosition(0.0f);
@@ -288,10 +291,15 @@ static CastResult castFace(const Uniwalk &uni, uint32_t face, glm::vec3 position
     return {intersection, intersects};
 }
 
-static uint32_t findFaceAt(const Uniwalk &uni, glm::vec3 position) {
+static uint32_t findFaceAtExactly(const Uniwalk &uni, glm::vec3 position) {
     for (const Uniroom &room : uni.rooms) {
-        // Skip the room if the if the position is not in its AABB.
-        if (glm::any(glm::greaterThan(position, room.max)) || glm::any(glm::lessThan(position, room.min))) {
+        // Skip the room if the if the position is not in its AABB. Ours: up and
+        // down, the box is lengthened by the cast's lift. A flat room's box has
+        // no height, so a creature a hair above its floor (at 0 over a floor at
+        // -0.004, tar_m09aa's elevator corridor) was in no room, and every walk
+        // from there found no path; the cast that follows reaches the floor.
+        const glm::vec3 lift {0.0f, 0.0f, kFaceCastLift};
+        if (glm::any(glm::greaterThan(position, room.max + lift)) || glm::any(glm::lessThan(position, room.min - lift))) {
             continue;
         }
 
@@ -304,6 +312,29 @@ static uint32_t findFaceAt(const Uniwalk &uni, glm::vec3 position) {
         }
     }
 
+    return UINT32_MAX;
+}
+
+// Ours: a point on a shared edge or corner of two faces, where a creature
+// stops on a path's corner (path corners are walkmesh vertices), can miss both
+// faces' ray tests; it is looked for again a centimetre off in each direction.
+// (tar_m09aa: the PC stopped at 36.66 8.071 on the elevator walk, and every
+// walk from there found no path.)
+static constexpr float kFaceNudge = 0.01f;
+
+static uint32_t findFaceAt(const Uniwalk &uni, glm::vec3 position) {
+    uint32_t face = findFaceAtExactly(uni, position);
+    if (face != UINT32_MAX) {
+        return face;
+    }
+    static constexpr glm::vec2 kNudges[] = {{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f},
+                                            {1.0f, 1.0f}, {-1.0f, -1.0f}, {1.0f, -1.0f}, {-1.0f, 1.0f}};
+    for (const glm::vec2 &nudge : kNudges) {
+        face = findFaceAtExactly(uni, position + glm::vec3(nudge * kFaceNudge, 0.0f));
+        if (face != UINT32_MAX) {
+            return face;
+        }
+    }
     return UINT32_MAX;
 }
 
