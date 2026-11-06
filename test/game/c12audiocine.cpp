@@ -192,12 +192,9 @@ TEST(C12Dialogs, node_and_dialog_fields_are_read_from_the_dlg) {
         std::vector<Gff::Field> {
             Gff::Field::newList("EntryList", {entry}),
             Gff::Field::newList("ReplyList", {reply}),
-            Gff::Field::newByte("UnequipItems", 1),
-            Gff::Field::newByte("UnequipHItem", 1),
             Gff::Field::newByte("OldHitCheck", 1),
             Gff::Field::newDword("DelayEntry", 0),
-            Gff::Field::newDword("DelayReply", 0),
-            Gff::Field::newResRef("AmbientTrack", "MUS_Theme")});
+            Gff::Field::newDword("DelayReply", 0)});
 
     auto dialog = loadDlg(root);
     ASSERT_TRUE(dialog);
@@ -210,10 +207,7 @@ TEST(C12Dialogs, node_and_dialog_fields_are_read_from_the_dlg) {
     EXPECT_EQ(0, e.camVidEffect);
     EXPECT_FLOAT_EQ(0.8f, e.camHeightOffset);
     EXPECT_FLOAT_EQ(-0.15f, e.tarHeightOffset);
-    EXPECT_TRUE(dialog->unequipItems);
-    EXPECT_TRUE(dialog->unequipHItem);
     EXPECT_TRUE(dialog->oldHitCheck);
-    EXPECT_EQ("mus_theme", dialog->ambientTrack);
 
     // A node without the field has no video effect (row 0 is a real effect).
     const auto &r = dialog->replies.at(0);

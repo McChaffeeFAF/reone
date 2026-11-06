@@ -60,12 +60,9 @@ std::unique_ptr<Dialog> Dialogs::loadDialog(const resource::generated::DLG &dlg)
     dialog->oldHitCheck = dlg.OldHitCheck != 0;
     dialog->conversationType = static_cast<ConversationType>(dlg.ConversationType);
     dialog->computerType = static_cast<ComputerType>(dlg.ComputerType);
-    dialog->unequipItems = dlg.UnequipItems != 0;
-    dialog->unequipHItem = dlg.UnequipHItem != 0;
     dialog->oldHitCheck = dlg.OldHitCheck != 0;
     dialog->delayEntry = dlg.DelayEntry;
     dialog->delayReply = dlg.DelayReply;
-    dialog->ambientTrack = boost::to_lower_copy(dlg.AmbientTrack);
 
     std::optional<AlienSpeech> alienSpeech;
     if (_game == GameID::TSL) {

@@ -325,13 +325,6 @@ public:
      * tickSeconds(), whatever the frame rate.
      */
     uint64_t tickCount() const { return _tickCount; }
-    /**
-     * A tick is running and has not reached its conversation step yet: the
-     * world (actions, delayed commands, combat) is being stepped. A dialog
-     * entry that starts now has not had its participants' queued actions run
-     * once, so its end waits for the next tick (eval/spec/cutscene_timing.md).
-     */
-    bool conversationStepPending() const { return _conversationStepPending; }
 
     /**
      * Cutscene audit (console `cutsceneaudit on`): presentation-only checks a
@@ -340,8 +333,6 @@ public:
      * the same shot and no fade (eval/spec/cutscene_timing.md, "Sweep").
      */
     bool cutsceneAuditEnabled() const { return _cutsceneAudit.enabled; }
-    /** Some object in the area has an ActionPauseConversation queued. */
-    bool conversationPauseQueued() const;
     void noteScriptedJump(const Object &actor, const glm::vec3 &from, const glm::vec3 &to);
     /** A frame the audit wants captured (a visible jump), once. */
     std::optional<std::string> takeAuditCapture() {
@@ -974,10 +965,6 @@ public:
     void recordSoundCue(const std::string &category, const std::string &resRef);
     const std::deque<SoundCue> &soundCues() const { return _soundCues; }
     void fadeOutSoundCue(std::shared_ptr<audio::AudioSource> source, float seconds) { fadeOutAudio(std::move(source), seconds); }
-
-    /** The conversation's own fade layer, driven by dialog node fades. */
-    GlobalFade &dialogFade() { return _dialogFade; }
-    const GlobalFade &dialogFade() const { return _dialogFade; }
 
     void pauseConversation();
     void resumeConversation();
@@ -2286,7 +2273,6 @@ private:
     bool _coopDefeatRaised {false};
     bool _timingDiscontinuity {false};
     GlobalFade _globalFade;
-    GlobalFade _dialogFade;
     std::deque<SoundCue> _soundCues;
     float _ambientRoomScale {1.0f};
     void updateAmbientRoomScale(float dt);
@@ -2367,7 +2353,6 @@ private:
     uint64_t _frameCount {0};
     FixedStepClock _simClock;
     uint64_t _tickCount {0};
-    bool _conversationStepPending {false};
 
     struct CutsceneAudit {
         struct Jump {

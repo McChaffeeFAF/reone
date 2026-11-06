@@ -1542,23 +1542,16 @@ void Game::tick(float dt) {
     // this tick keeps its previous transform for render interpolation.
     scene::interp::TickScope interpTick;
     ++_tickCount;
-    // Cleared at the conversation step, and on every way out of the tick.
-    struct ConversationStepScope {
-        bool &pending;
-        ~ConversationStepScope() { pending = false; }
-    } conversationStepScope {_conversationStepPending};
     if (_coop && _coop->isClient()) {
         // A co-op client does not simulate: it plays back the host's state.
         tickCoopClient(dt);
         return;
     }
-    _conversationStepPending = true;
     // The screen fade advances once per tick, before this tick's scripts can
     // replace its request, so every frame rate sees the same fade state.
     {
         GameplayRandomForbidden fade;
         _globalFade.update(dt);
-        _dialogFade.update(dt);
     }
     // The death sequence slows the world (upstream); 1 otherwise.
     dt *= _deathTimeScale;
@@ -1755,7 +1748,6 @@ void Game::tick(float dt) {
     syncClientCombatMode();
 
     // Conversation timing: when an entry ends decides when its scripts run.
-    _conversationStepPending = false;
     if (_screen == Screen::Conversation && _conversation && !_movie) {
         _conversation->updateSimulation(dt);
     }
@@ -2544,7 +2536,6 @@ bool Game::loadPreparedModule(
 
 void Game::retireActiveModuleRuntime() {
     _globalFade.invalidateModule();
-    _dialogFade.resetSession();
     _fadeArrival.reset();
     _fadeArrivalModule.reset();
     _lastTarget.reset();
@@ -2628,7 +2619,6 @@ void Game::retireRuntimeSession() {
     }
     ++_runtimeSessionGeneration;
     _globalFade.resetSession();
-    _dialogFade.resetSession();
     disableVideoEffect();
     _fadeArrival.reset();
     _fadeArrivalModule.reset();
@@ -5428,11 +5418,6 @@ void Game::renderGUI() {
         if (auto gui = getScreenGUI()) {
             gui->render();
         }
-    }
-    // A conversation's node fades cover the scene under the subtitles and
-    // under the screen fade.
-    if (_screen == Screen::Conversation) {
-        renderFade(_dialogFade);
     }
     renderFade(_globalFade);
     if ((_screen == Screen::SwoopRace || _screen == Screen::Turret) && _coop) {
@@ -9862,23 +9847,6 @@ void Game::registerCutsceneAuditCommand() {
     });
 }
 
-bool Game::conversationPauseQueued() const {
-    if (!_module || !_module->area()) {
-        return false;
-    }
-    for (const auto &object : _module->area()->objects()) {
-        if (!object) {
-            continue;
-        }
-        for (const auto &action : object->actions()) {
-            if (action && action->type() == ActionType::PauseConversation && !action->isCompleted()) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 void Game::noteScriptedJump(const Object &actor, const glm::vec3 &from, const glm::vec3 &to) {
     if (!_cutsceneAudit.enabled || _screen != Screen::Conversation) {
         return;
@@ -9919,7 +9887,7 @@ void Game::auditCutsceneFrame() {
     static const float kViewCos = std::cos(glm::radians(50.0f));
     bool cut = !audit.havePose || type != audit.cameraType || cameraId != audit.cameraId ||
                glm::distance(eye, audit.eye) > 1.0f || glm::dot(forward, audit.forward) < kCutCos;
-    float fade = std::max(_globalFade.renderOpacity(tickAlpha()), _dialogFade.renderOpacity(tickAlpha()));
+    float fade = _globalFade.renderOpacity(tickAlpha());
     auto seen = [](glm::vec3 point, const glm::vec3 &from, const glm::vec3 &dir) {
         point.z += 1.0f;
         glm::vec3 d(point - from);

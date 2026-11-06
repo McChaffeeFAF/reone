@@ -2367,13 +2367,6 @@ public:
     int replicaBodyVariation() const { return _replicaBodyVariation; }
     int replicaTextureVariation() const { return _replicaTextureVariation; }
 
-    /**
-     * Conversation UnequipItems/UnequipHItem: hide the weapon models and the
-     * head item for a scene. Presentation only; equipment is unchanged.
-     */
-    void setSceneHiddenEquipment(bool weapons, bool headItem);
-    bool sceneHidesWeapons() const { return _sceneHideWeapons; }
-    bool sceneHidesHeadItem() const { return _sceneHideHeadItem; }
     /** Blades meet: parry sparks at the saber hook. */
     void presentBladeContact();
 
@@ -2811,8 +2804,6 @@ private:
     int _replicaBodyVariation {-1};    /**< co-op stand-in look; runtime only */
     int _replicaTextureVariation {-1}; /**< co-op stand-in look; runtime only */
     std::optional<bool> _replicaLevelUp; /**< co-op client: the host's level-up state, when it sent one */
-    bool _sceneHideWeapons {false};
-    bool _sceneHideHeadItem {false};
     bool _combatHandoverPending {false};
     bool _cancelCombatPending {false};
     std::vector<std::weak_ptr<Action>> _cancelledActions;

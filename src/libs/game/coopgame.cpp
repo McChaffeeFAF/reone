@@ -203,12 +203,6 @@ void Game::tickCoopClient(float dt) {
     if (!_nextModule.empty()) {
         loadNextModule();
     }
-    {
-        // Presentation layers the client runs itself: the conversation's own
-        // fade layer (the host's global fade arrives in the snapshots).
-        GameplayRandomForbidden fade;
-        _dialogFade.update(dt);
-    }
     _coop->clientTick(dt);
     if (_miniGame && _miniGameReplica && !_movie) {
         tickMiniGameReplica(dt);
