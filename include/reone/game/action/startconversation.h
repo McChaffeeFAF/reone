@@ -101,6 +101,8 @@ private:
     std::shared_ptr<Creature> _transferredFrom;
     /** Whether the speaker has set off toward the partner. */
     bool _approaching {false};
+    // Ours: the walkable point beside a partner no path reaches (a merchant behind a counter).
+    std::optional<glm::vec3> _beside;
 
     /** Brings the speaker close enough to its partner; true once it is. */
     bool approach(Creature &speaker, float dt);

@@ -31,6 +31,7 @@
 #include "reone/game/action/movetoobject.h"
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/action/opencontainer.h"
+#include "reone/game/action/startconversation.h"
 #include "reone/game/action/useskill.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/game.h"
@@ -829,6 +830,19 @@ TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_besi
     EXPECT_FALSE(action->isCompleted());
     ticksUntilIdle(harness);
     EXPECT_GT(harness.pc->position().x, 7.0f);
+}
+
+// A partner standing where no path reaches, 3 m past the corridor's edge as a merchant stands behind a counter
+// (Janice Nall in tar_m02ab): the speaker walks to the ground beside it and talks from there. Upstream walked at
+// the partner's own spot for good and never moved.
+TEST(C10DoorBetween, talking_to_a_partner_off_the_walkmesh_walks_to_the_ground_beside_it) {
+    MovementHarness harness;
+    auto partner = harness.spawn(glm::vec3(10.0f, 5.0f, 0.0f));
+    harness.pc->addAction(harness.game->newAction<StartConversationAction>(partner, ""));
+    for (int tick = 0; tick < 30 * 30 && !harness.pc->actions().empty(); ++tick) {
+        harness.pc->update(kTick);
+    }
+    EXPECT_LT(glm::distance(glm::vec2(harness.pc->position()), glm::vec2(partner->position())), 4.1f);
 }
 
 TEST(C10DoorBetween, using_an_unreachable_placeable_gives_up) {

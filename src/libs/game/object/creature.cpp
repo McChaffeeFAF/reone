@@ -9727,13 +9727,12 @@ bool Creature::navigateToUse(const Object &target, float extra, float dt, bool r
     return false;
 }
 
-// Ours: how far from a use point no path reaches the ground beside it is looked
-// for, in rings of a quarter metre, sixteen directions each.
-static constexpr float kUseBesideRadius = 2.0f;
+// Ours: the ground beside a use point no path reaches is looked for in rings of
+// a quarter metre, sixteen directions each.
 static constexpr float kUseBesideStep = 0.25f;
 static constexpr int kUseBesideDirections = 16;
 
-std::optional<glm::vec3> Creature::walkablePointBeside(const Object &target, const glm::vec3 &point) const {
+std::optional<glm::vec3> Creature::walkablePointBeside(const Object &target, const glm::vec3 &point, float radius) const {
     if (!_game.module() || !_game.module()->area()) {
         return std::nullopt;
     }
@@ -9744,12 +9743,12 @@ std::optional<glm::vec3> Creature::walkablePointBeside(const Object &target, con
         return std::nullopt;
     }
     const glm::vec3 lift {0.0f, 0.0f, kUseLineHeight};
-    for (float radius = kUseBesideStep; radius <= kUseBesideRadius + 1e-4f; radius += kUseBesideStep) {
+    for (float ring = kUseBesideStep; ring <= radius + 1e-4f; ring += kUseBesideStep) {
         std::optional<glm::vec3> best;
         float bestDistance2 = 0.0f;
         for (int i = 0; i < kUseBesideDirections; ++i) {
             const float angle = static_cast<float>(i) * glm::two_pi<float>() / kUseBesideDirections;
-            glm::vec3 candidate(point.x + radius * std::sin(angle), point.y + radius * std::cos(angle), _position.z);
+            glm::vec3 candidate(point.x + ring * std::sin(angle), point.y + ring * std::cos(angle), _position.z);
             if (!pathExists(pf, _position, candidate) ||
                 !area.isEyeLineClear(candidate + lift, point + lift, *this, target)) {
                 continue;

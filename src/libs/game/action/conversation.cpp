@@ -43,6 +43,11 @@ namespace game {
 // ends.
 static constexpr float kConversationUseRangeExtra = 1.0f;
 static constexpr float kConversationStartDistance = 10.0f;
+// Ours: how far from a partner no path reaches (a merchant behind a counter)
+// the speaker looks for ground to talk from. The old fork rule talked from
+// within 4 m of the partner.
+static constexpr float kConversationBesideRadius = 4.0f;
+static constexpr float kConversationBesideArrival = 0.25f;
 static constexpr float kHandOffFadeLength = 0.75f;
 // Followers at least this far (squared metres) from the handing-off companion
 // are brought to their formation spots, placed within this radius.
@@ -75,7 +80,17 @@ bool StartConversationAction::approach(Creature &speaker, float dt) {
     const float range = partnerType == ObjectType::Door || partnerType == ObjectType::Placeable
                             ? use.range
                             : use.range + kConversationUseRangeExtra;
-    if (!speaker.navigateTo(use.point, true, range, dt, *_objectToConverse)) {
+    if (_beside) {
+        if (!speaker.navigateTo(*_beside, true, kConversationBesideArrival, dt)) {
+            return false;
+        }
+    } else if (!speaker.navigateTo(use.point, true, range, dt, *_objectToConverse)) {
+        // Ours: no path reaches the partner (Janice Nall behind her counter in
+        // tar_m02ab, 3.4 m from the nearest ground): talk from the walkable
+        // point beside it. Upstream walks at it for good.
+        if (speaker.navigationFailed()) {
+            _beside = speaker.walkablePointBeside(*_objectToConverse, use.point, kConversationBesideRadius);
+        }
         return false;
     }
     const glm::vec3 offset {_objectToConverse->position() - speaker.position()};
