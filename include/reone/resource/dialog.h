@@ -154,8 +154,6 @@ struct Dialog {
     bool unequipHeadItem {false};
     ConversationType conversationType {ConversationType::Cinematic};
     // Default delays for entries and replies whose own Delay is -1.
-    uint32_t delayEntry {0};
-    uint32_t delayReply {0};
     ComputerType computerType {ComputerType::Normal};
 
     bool isSkippable() const { return skippable; }
