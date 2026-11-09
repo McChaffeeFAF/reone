@@ -18,6 +18,8 @@
 #include "reone/game/gui/map.h"
 
 #include "reone/game/areamapstate.h"
+#include "reone/game/coopchat.h"
+#include "reone/game/coopsession.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/graphics/context.h"
@@ -276,6 +278,31 @@ void Map::renderParty(Mode mode, const glm::vec4 &rect, float scale, float pulsi
             *_companionTexture,
             glm::vec4(kCompanionColor, 1.0f),
             ShaderProgramId::mvpIcon);
+    }
+
+    // co-op fork: the other players' characters, in their chat colour, on
+    // both maps (p2_ui.md, "Party markers").
+    if (auto *coop = _game.coop()) {
+        for (const auto &marker : coop->mapMarkers()) {
+            if (!marker.player || !marker.object || marker.object->isDead() || marker.object == party.getLeader()) {
+                continue;
+            }
+            auto markerPos = state->toMapPosition(glm::vec2(marker.object->position()));
+            if (!markerPos) {
+                continue;
+            }
+            const auto colour = chatColour(marker.colour);
+            const float size = kCompanionSize * scale;
+            renderMarker(
+                glm::vec4(
+                    rect[0] + markerPos->x * rect[2] - 0.5f * size,
+                    rect[1] + markerPos->y * rect[3] - 0.5f * size,
+                    size,
+                    size),
+                *_companionTexture,
+                glm::vec4(colour.r, colour.g, colour.b, 1.0f),
+                ShaderProgramId::mvpIcon);
+        }
     }
 
     // A party with no leader has no arrow.

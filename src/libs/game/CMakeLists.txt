@@ -408,7 +408,6 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/swooprace.h
     ${GAME_INCLUDE_DIR}/talent.h
     ${GAME_INCLUDE_DIR}/dialoglocks.h
-    ${GAME_INCLUDE_DIR}/mapexploration.h
     ${GAME_INCLUDE_DIR}/shapequery.h
     ${GAME_INCLUDE_DIR}/talents.h
     ${GAME_INCLUDE_DIR}/companionbrain.h
@@ -615,7 +614,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/script/savedsituation.cpp
     ${GAME_SOURCE_DIR}/surfaces.cpp
     ${GAME_SOURCE_DIR}/swooprace.cpp
-    ${GAME_SOURCE_DIR}/mapexploration.cpp
     ${GAME_SOURCE_DIR}/shapequery.cpp
     ${GAME_SOURCE_DIR}/companionbrain.cpp
     ${GAME_SOURCE_DIR}/companionbrainrunner.cpp

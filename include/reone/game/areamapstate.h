@@ -130,6 +130,24 @@ public:
     /** The exploration struct an area's saved instances carry, packed as stored. */
     std::shared_ptr<resource::Gff> writeToGit() const;
 
+    // Co-op fork: the shared map (net::MapState). The cells as stored, a
+    // row of gridWidth + 1 cells per gridHeight + 1, one bit per cell in
+    // that order, least significant bit first.
+
+    int storedColumns() const { return isLoaded() ? _gridWidth + 1 : 0; }
+    int storedRows() const { return isLoaded() ? _gridHeight + 1 : 0; }
+    int exploredCount() const;
+    /** The stored cell \p world falls in (harness dumps), or none off the map. */
+    std::optional<MapPoint> cellOf(const glm::vec2 &world) const {
+        auto point = toMapPoint(world);
+        return point ? toGridCell(*point) : std::nullopt;
+    }
+    std::vector<uint8_t> bytes() const;
+    /** Replaces the cells with \p bytes; false, and nothing changes, for another grid or too few bytes. */
+    bool setBytes(int columns, int rows, const std::vector<uint8_t> &bytes);
+    /** Adds the cells set in \p bytes; false, and nothing changes, as for setBytes. */
+    bool mergeBytes(int columns, int rows, const std::vector<uint8_t> &bytes);
+
 private:
     int _canvasWidth {0};
     int _canvasHeight {0};

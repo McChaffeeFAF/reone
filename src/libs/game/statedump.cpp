@@ -600,19 +600,19 @@ std::string Game::dumpStateJson(float radius) const {
         root["pathSlotsActive"] = std::count_if(paths.begin(), paths.end(), [](const auto &path) { return path.active; });
         root["pathSlots"] = paths.size();
         // Map fog of war (p2_ui.md): the explored grid and the leader's cell.
-        const auto &exploration = area->mapExploration();
+        const auto &exploration = area->mapState();
         json::object map;
-        map["columns"] = exploration.columns();
-        map["rows"] = exploration.rows();
+        map["columns"] = exploration.storedColumns();
+        map["rows"] = exploration.storedRows();
         map["explored"] = exploration.exploredCount();
-        if (_coop && exploration.columns() > 0) { // co-op harness only: the golden hashes cover this dump
+        if (_coop && exploration.isLoaded()) { // co-op harness only: the golden hashes cover this dump
             // A hash of the cells, so two screens' grids compare exactly.
             uint64_t hash = 1469598103934665603ull;
             for (uint8_t b : exploration.bytes()) {
                 hash = (hash ^ b) * 1099511628211ull;
             }
             map["cellsHash"] = std::to_string(hash);
-            if (exploration.columns() * exploration.rows() <= 4096) {
+            if (exploration.storedColumns() * exploration.storedRows() <= 4096) {
                 std::string hex;
                 static const char *digits = "0123456789abcdef";
                 for (uint8_t b : exploration.bytes()) {
@@ -622,7 +622,7 @@ std::string Game::dumpStateJson(float radius) const {
                 map["cells"] = hex;
             }
         }
-        if (_coop && exploration.columns() > 0) {
+        if (_coop && exploration.isLoaded()) {
             // Where the other players' characters stand on the map, and whether that cell is explored.
             json::array players;
             if (auto coop = _coop.get()) {
@@ -630,23 +630,27 @@ std::string Game::dumpStateJson(float radius) const {
                     if (!marker.object) {
                         continue;
                     }
-                    glm::vec2 point = area->worldToMapPoint(glm::vec2(marker.object->position()));
-                    int column = std::clamp(static_cast<int>(std::floor(point.x * exploration.columns())), 0, exploration.columns() - 1);
-                    int row = std::clamp(static_cast<int>(std::floor(point.y * exploration.rows())), 0, exploration.rows() - 1);
+                    const glm::vec2 world(marker.object->position());
+                    glm::vec2 point = exploration.toCanvasPosition(world);
                     json::object entry;
                     entry["id"] = marker.object->id();
                     entry["player"] = marker.player;
-                    entry["column"] = column;
-                    entry["row"] = row;
-                    entry["explored"] = exploration.isExplored(column, row);
+                    entry["mapPoint"] = json::array {point.x, point.y};
+                    auto cell = exploration.cellOf(world);
+                    entry["column"] = cell ? cell->x : -1;
+                    entry["row"] = cell ? cell->y : -1;
+                    entry["explored"] = exploration.isExplored(world);
                     players.push_back(std::move(entry));
                 }
             }
             map["markers"] = std::move(players);
         }
         if (leader) {
-            glm::vec2 point = area->worldToMapPoint(glm::vec2(leader->position()));
+            glm::vec2 point = exploration.toCanvasPosition(glm::vec2(leader->position()));
             map["leaderMapPoint"] = json::array {point.x, point.y};
+            if (auto cell = exploration.cellOf(glm::vec2(leader->position()))) {
+                map["leaderCell"] = json::array {cell->x, cell->y};
+            }
         }
         root["map"] = std::move(map);
         if (area->maxStealthXP() > 0 || area->isStealthXPEnabled()) {

@@ -302,53 +302,6 @@ void Area::load(
     loadLYT();
     loadGIT(git, identityContext);
     loadVIS();
-    if (identityContext.isSerializedState()) {
-        loadExploredMap(git);
-    }
-}
-
-void Area::loadExploredMap(const Gff &git) {
-    auto areaMap = git.findStruct("AreaMap");
-    if (!areaMap) {
-        return;
-    }
-    int columns = areaMap->getInt("AreaMapResX") + 1;
-    int rows = areaMap->getInt("AreaMapResY") + 1;
-    ByteBuffer data = areaMap->getData("AreaMapData");
-    std::vector<uint32_t> words(data.size() / 4, 0u);
-    for (size_t i = 0; i < words.size(); ++i) {
-        words[i] = static_cast<uint8_t>(data[4 * i]) |
-                   (static_cast<uint8_t>(data[4 * i + 1]) << 8) |
-                   (static_cast<uint8_t>(data[4 * i + 2]) << 16) |
-                   (static_cast<uint32_t>(static_cast<uint8_t>(data[4 * i + 3])) << 24);
-    }
-    if (!_mapExploration.unpack(columns, rows, words)) {
-        warn("Area " + _name + ": saved map grid size differs; the map stays unexplored");
-    }
-}
-
-void Area::revealAroundParty() {
-    // Every party member uncovers the cells around it each tick.
-    // In co-op the map is shared: the host also reveals around every
-    // player's character, and a client reveals nothing (it draws the host's).
-    auto coop = _game.coop();
-    if (coop && coop->isClient()) {
-        return;
-    }
-    auto &party = _game.party();
-    for (int i = 0; i < party.getSize(); ++i) {
-        auto member = party.getMember(i);
-        if (member) {
-            _mapExploration.reveal(worldToMapPoint(glm::vec2(member->position())), MapExploration::kPartyRevealRadius);
-        }
-    }
-    if (coop) {
-        for (const auto &marker : coop->mapMarkers()) {
-            if (marker.player && marker.object && !marker.object->isDead()) {
-                _mapExploration.reveal(worldToMapPoint(glm::vec2(marker.object->position())), MapExploration::kPartyRevealRadius);
-            }
-        }
-    }
 }
 
 void Area::activate() {
@@ -462,11 +415,25 @@ void Area::loadMap(const resource::Gff &are) {
 }
 
 void Area::updateMapData() {
+    // co-op fork: a client reveals nothing; it draws the host's map.
+    auto *coop = _game.coop();
+    if (coop && coop->isClient()) {
+        return;
+    }
     // The whole party reveals the map it walks through, not just its leader.
     auto &party = _game.party();
     for (int index = 0; index < party.getSize(); ++index) {
         _mapState.setExplored(
             glm::vec2(party.getMember(index)->position()), AreaMapState::kPartyRevealRadius);
+    }
+    // co-op fork: the map is shared, so the host reveals around every
+    // player's character too.
+    if (coop) {
+        for (const auto &marker : coop->mapMarkers()) {
+            if (marker.player && marker.object && !marker.object->isDead()) {
+                _mapState.setExplored(glm::vec2(marker.object->position()), AreaMapState::kPartyRevealRadius);
+            }
+        }
     }
 }
 
@@ -2955,7 +2922,6 @@ void Area::update(float dt) {
         return;
     }
     updateLeaderTriggerOccupancy();
-    revealAroundParty();
     // MERGE-NOTE: trap detection is upstream's (Creature detects mines in
     // its own update); our periodic party roll is gone.
 }

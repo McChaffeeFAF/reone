@@ -25,7 +25,7 @@
 #include "../fixtures/resource.h"
 
 #include "reone/game/game.h"
-#include "reone/game/mapexploration.h"
+#include "reone/game/areamapstate.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"

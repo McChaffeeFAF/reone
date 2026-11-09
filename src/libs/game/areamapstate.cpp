@@ -17,6 +17,8 @@
 
 #include "reone/game/areamapstate.h"
 
+#include <algorithm>
+
 #include "reone/resource/gff.h"
 #include "reone/system/logutil.h"
 
@@ -284,6 +286,44 @@ std::shared_ptr<resource::Gff> AreaMapState::writeToGit() const {
             "AreaMapDataSize", static_cast<uint32_t>(data.size())))
         .field(Gff::Field::newVoid("AreaMapData", std::move(data)))
         .build();
+}
+
+// Co-op fork: the shared map's wire form.
+
+int AreaMapState::exploredCount() const {
+    return static_cast<int>(std::count(_explored.begin(), _explored.end(), true));
+}
+
+std::vector<uint8_t> AreaMapState::bytes() const {
+    std::vector<uint8_t> result((_explored.size() + 7) / 8, 0);
+    for (size_t cell = 0; cell < _explored.size(); ++cell) {
+        if (_explored[cell]) {
+            result[cell / 8] |= static_cast<uint8_t>(1u << (cell % 8));
+        }
+    }
+    return result;
+}
+
+bool AreaMapState::setBytes(int columns, int rows, const std::vector<uint8_t> &bytes) {
+    if (!isLoaded() || columns != storedColumns() || rows != storedRows() || bytes.size() < (_explored.size() + 7) / 8) {
+        return false;
+    }
+    for (size_t cell = 0; cell < _explored.size(); ++cell) {
+        _explored[cell] = (bytes[cell / 8] & (1u << (cell % 8))) != 0;
+    }
+    return true;
+}
+
+bool AreaMapState::mergeBytes(int columns, int rows, const std::vector<uint8_t> &bytes) {
+    if (!isLoaded() || columns != storedColumns() || rows != storedRows() || bytes.size() < (_explored.size() + 7) / 8) {
+        return false;
+    }
+    for (size_t cell = 0; cell < _explored.size(); ++cell) {
+        if ((bytes[cell / 8] & (1u << (cell % 8))) != 0) {
+            _explored[cell] = true;
+        }
+    }
+    return true;
 }
 
 } // namespace game

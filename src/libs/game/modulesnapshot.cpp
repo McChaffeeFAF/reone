@@ -1978,21 +1978,6 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildGit(
     for (auto &[label, list] : lists) {
         put(*result, Gff::Field::newList(label, std::move(list)));
     }
-    // The explored map grid, as retail saves it (eval/spec/p1_game.md).
-    const auto &exploration = area._mapExploration;
-    auto words = exploration.packed();
-    ByteBuffer data(words.size() * 4);
-    for (size_t i = 0; i < words.size(); ++i) {
-        for (int b = 0; b < 4; ++b) {
-            data[4 * i + b] = static_cast<char>((words[i] >> (8 * b)) & 0xffu);
-        }
-    }
-    auto areaMap = emptyRecord(0x65);
-    put(*areaMap, Gff::Field::newInt("AreaMapResX", exploration.columns() - 1));
-    put(*areaMap, Gff::Field::newInt("AreaMapResY", exploration.rows() - 1));
-    put(*areaMap, Gff::Field::newDword("AreaMapDataSize", static_cast<uint32_t>(data.size())));
-    put(*areaMap, Gff::Field::newVoid("AreaMapData", std::move(data)));
-    put(*result, Gff::Field::newStruct("AreaMap", std::move(areaMap)));
     return result;
 }
 

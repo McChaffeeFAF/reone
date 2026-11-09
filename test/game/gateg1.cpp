@@ -40,7 +40,7 @@
 #include "reone/game/effect/stunned.h"
 #include "reone/game/game.h"
 #include "reone/game/location.h"
-#include "reone/game/mapexploration.h"
+#include "reone/game/areamapstate.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
@@ -209,33 +209,25 @@ TEST(GateG1Presentation, return_strref_is_stored_on_the_module) {
 
 // Map exploration.
 
-TEST(GateG1Map, reveal_all_and_radius) {
-    MapExploration grid;
-    grid.reset(16, 8);
-    EXPECT_EQ(0, grid.exploredCount());
-
-    // Radius 1 around the centre cell is a diamond of five cells.
-    grid.reveal(glm::vec2(0.5f, 0.5f), 1);
-    EXPECT_EQ(5, grid.exploredCount());
-    EXPECT_TRUE(grid.isExplored(8, 4));
-    EXPECT_TRUE(grid.isExplored(7, 4));
-    EXPECT_TRUE(grid.isExplored(8, 3));
-    EXPECT_FALSE(grid.isExplored(7, 3));
-
-    // Points off the map clamp to its edge.
-    grid.reveal(glm::vec2(-3.0f, 9.0f), 0);
-    EXPECT_TRUE(grid.isExplored(0, 7));
-
-    grid.revealAll();
-    EXPECT_EQ(16 * 8, grid.exploredCount());
-}
-
 TEST(GateG1Map, reveal_map_routine_reveals_the_whole_area) {
     G1Harness harness;
     auto area = installArea(harness.game());
-    area->mapExploration().reset(4, 2);
+    auto map = resource::Gff::Builder()
+                   .field(resource::Gff::Field::newInt("MapResX", 4))
+                   .field(resource::Gff::Field::newFloat("MapPt1X", 0.0f))
+                   .field(resource::Gff::Field::newFloat("MapPt1Y", 0.0f))
+                   .field(resource::Gff::Field::newFloat("MapPt2X", 1.0f))
+                   .field(resource::Gff::Field::newFloat("MapPt2Y", 1.0f))
+                   .field(resource::Gff::Field::newFloat("WorldPt1X", 0.0f))
+                   .field(resource::Gff::Field::newFloat("WorldPt1Y", 0.0f))
+                   .field(resource::Gff::Field::newFloat("WorldPt2X", 44.0f))
+                   .field(resource::Gff::Field::newFloat("WorldPt2Y", 25.6f))
+                   .build();
+    auto are = resource::Gff::Builder().field(resource::Gff::Field::newStruct("Map", map)).build();
+    area->mapState().load(resource::GameID::KotOR, "test", *are);
+    ASSERT_TRUE(area->mapState().isLoaded());
     harness.call("RevealMap", {Variable::ofVector(glm::vec3(0.0f)), Variable::ofInt(-1)});
-    EXPECT_EQ(8, area->mapExploration().exploredCount());
+    EXPECT_EQ(area->mapState().storedColumns() * area->mapState().storedRows(), area->mapState().exploredCount());
 }
 
 // Music.
