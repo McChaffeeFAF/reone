@@ -190,6 +190,11 @@ static const char *screenName(Game::Screen screen) {
         return "store";
     case Game::Screen::Upgrade:
         return "upgrade";
+    // The workbench is upstream's screen now (#449); probes know it as the upgrade screen.
+    case Game::Screen::UpgradeSelection:
+        return "upgrade";
+    case Game::Screen::LabStation:
+        return "lab_station";
     case Game::Screen::Credits:
         return "credits";
     }

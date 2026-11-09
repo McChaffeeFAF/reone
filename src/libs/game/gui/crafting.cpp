@@ -1320,6 +1320,9 @@ void ItemUpgradePanel::onGUILoaded() {
         _controls.LB_DESC_LS = findControl<ListBox>("LB_DESC_LS");
         // KotOR writes either description in the lightsaber description's
         // row: its place, width and text.
+        // co-op fork (SP fix, upstream candidate): KotOR's upgrade.gui gives
+        // LB_DESC no proto item; it takes the lightsaber description's.
+        _controls.LB_DESC->adoptProtoItem(*_controls.LB_DESC_LS);
         const auto &lightsaberRow = _controls.LB_DESC_LS->protoItem();
         auto &row = _controls.LB_DESC->protoItem();
         const auto placed = [](Control::Extent extent, const Control::Extent &place) {
@@ -2317,6 +2320,7 @@ UpgradeSelectionGUI::UpgradeSelectionGUI(Game &game, ServicesView &services) :
 void UpgradeSelectionGUI::init() {
     GameGUI::init();
     _upgrade->init();
+
     _items->init();
     if (_game.isTSL()) {
         _creation->init();

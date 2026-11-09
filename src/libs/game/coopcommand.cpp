@@ -62,6 +62,8 @@ bool acceptsInput(Game::Screen screen) {
     case Game::Screen::Container:
     case Game::Screen::Store:
     case Game::Screen::Upgrade:
+    case Game::Screen::UpgradeSelection: // upstream's workbench and lab (#449)
+    case Game::Screen::LabStation:
         return true;
     default:
         return false;

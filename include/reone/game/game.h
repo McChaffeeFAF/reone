@@ -894,9 +894,7 @@ public:
 
     // Upgrade bench (gui_screens.md, "Upgrade bench")
 
-    /** ShowUpgradeScreen: opens on the next tick, on the item when one is given. */
-    void requestUpgradeScreen(const std::shared_ptr<Item> &item);
-    void openUpgradeScreen(const std::shared_ptr<Item> &item);
+    /** Co-op guest: the bench screen closes (and the host is told). */
     void closeUpgradeScreen();
     /**
      * Co-op guest: show the workbench or lab the host sent (CoopSession::benchScreen), or
@@ -904,7 +902,7 @@ public:
      */
     void showGuestBench();
     void closeGuestBench();
-    UpgradeGUI *upgradeGUI() { return _upgrade.get(); }
+    GuestBenchGUI *upgradeGUI() { return _upgrade.get(); }
     /** Apply the bench's staged slots, as the Assemble button does. */
     bool assembleUpgrades();
 
@@ -2667,7 +2665,7 @@ private:
     std::unique_ptr<PazaakWagerGUI> _pazaakWager;
     std::unique_ptr<PazaakSetupGUI> _pazaakSetup;
     std::unique_ptr<PazaakBoardGUI> _pazaakBoard;
-    std::unique_ptr<UpgradeGUI> _upgrade;
+    std::unique_ptr<GuestBenchGUI> _upgrade;
 
     StoreSession _storeSession {*this};
     UserSettings _userSettings;
@@ -2712,7 +2710,6 @@ private:
     bool handleEscape();
 
     // Screens a script asked for; the next tick opens them (gui_screens.md).
-    std::optional<RuntimeObjectRef<Item>> _pendingUpgrade;
     bool _pendingLevelUp {false};
     Screen _creditsOriginScreen {Screen::None};
 
@@ -3311,7 +3308,6 @@ private:
     void consoleK2Merge(const ConsoleArgs &tokens);
     void consoleForm(const ConsoleArgs &tokens);
     void consoleStore(const ConsoleArgs &tokens);
-    void consoleUpgrade(const ConsoleArgs &tokens);
     void consoleCredits(const ConsoleArgs &tokens);
     void consoleOptions(const ConsoleArgs &tokens);
     void consoleShowLoadScreen(const ConsoleArgs &tokens);

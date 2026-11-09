@@ -693,6 +693,13 @@ void Game::consoleCloseScreen(const ConsoleArgs &args) {
         _console.printLine("closescreen: back in game");
         return;
     }
+    // Upstream's workbench and lab (#449) go back to what they opened over,
+    // as their Back does.
+    if (_screen == Screen::UpgradeSelection || _screen == Screen::LabStation) {
+        closeStation(_screen);
+        _console.printLine("closescreen: station closed");
+        return;
+    }
     if (_screen == Screen::CharacterGeneration && _charGen &&
         _charGen->type() == CharacterGeneration::Type::LevelUp) {
         // The level-up screen's Back button.
@@ -1432,130 +1439,6 @@ void Game::consoleStore(const ConsoleArgs &args) {
         return;
     }
     throw std::runtime_error("Usage: store [status|open <tag>|list [buy|sell]|buy <item> [n]|sell <item> [n]|close]");
-}
-
-void Game::consoleUpgrade(const ConsoleArgs &args) {
-    HarnessArgs parsed(args);
-    parsed.requireKnown({});
-    auto report = [this](const std::string &line) {
-        _console.printLine(line);
-        info(line);
-    };
-    if (!_upgrade) {
-        _upgrade = tryLoadGUI<UpgradeGUI>();
-    }
-    if (!_upgrade) {
-        throw std::runtime_error("upgrade: the upgrade bench GUI did not load");
-    }
-    UpgradeBench &bench = _upgrade->bench();
-    std::string verb = parsed.positional.empty() ? "list" : boost::to_lower_copy(parsed.positional[0]);
-    auto describeItem = [&](const std::shared_ptr<Item> &item) {
-        std::string line = itemLine(*item) + str(boost::format(" upgrades=0x%x slots:") % item->upgrades());
-        UpgradeTable table;
-        if (auto upgrades = _services.resource.twoDas.get("upgrade")) {
-            table = UpgradeTable(*upgrades);
-        }
-        for (const auto &slot : upgradeSlotsFor(*item, item->upgrades(), table)) {
-            line += slot.color ? str(boost::format(" color(%d)") % item->modelVariation())
-                               : str(boost::format(" t%d=%d") % slot.type % slot.installedRow);
-        }
-        return line;
-    };
-    if (verb == "open") {
-        // What ShowUpgradeScreen asks for, opened now: the bench, or one item.
-        std::shared_ptr<Item> item;
-        if (parsed.positional.size() == 2) {
-            item = findListedItem(bench.partyItems(UpgradeCategory::None), parsed.positional[1]);
-            if (!item) {
-                throw std::runtime_error("upgrade: no upgradeable item " + parsed.positional[1]);
-            }
-        }
-        openUpgradeScreen(item);
-        report(std::string("upgrade open") + (item ? " " + item->tag() : std::string()));
-        return;
-    }
-    if (verb == "category") {
-        // A category button, then Upgrade Items.
-        static const std::map<std::string, UpgradeCategory> kCategories {
-            {"lightsaber", UpgradeCategory::Lightsaber}, {"ranged", UpgradeCategory::Ranged},
-            {"melee", UpgradeCategory::Melee}, {"armor", UpgradeCategory::Armor}};
-        auto it = parsed.positional.size() == 2 ? kCategories.find(boost::to_lower_copy(parsed.positional[1])) : kCategories.end();
-        if (it == kCategories.end()) {
-            throw std::runtime_error("Usage: upgrade category lightsaber|ranged|melee|armor");
-        }
-        if (_screen != Screen::Upgrade) {
-            openUpgradeScreen(nullptr);
-        }
-        _upgrade->openCategory(it->second);
-        report(str(boost::format("upgrade category %s items=%u") % it->first % bench.partyItems(it->second).size()));
-        return;
-    }
-    if (verb == "craft") {
-        // The K2 crafting page (K2 systems merge): create or break down.
-        if (!_upgrade->craftingAvailable()) {
-            throw std::runtime_error("upgrade craft: needs the K2 systems merge (--k2game)");
-        }
-        bool breakDown = parsed.positional.size() == 2 && boost::iequals(parsed.positional[1], "breakdown");
-        if (_screen != Screen::Upgrade) {
-            openUpgradeScreen(nullptr);
-        }
-        _upgrade->openCrafting(breakDown ? CraftingPanel::Mode::BreakDown : CraftingPanel::Mode::Create);
-        report(std::string("upgrade craft ") + (breakDown ? "breakdown" : "create"));
-        return;
-    }
-    if (verb == "list") {
-        auto items = bench.partyItems(UpgradeCategory::None);
-        report(str(boost::format("upgrade list count=%u") % items.size()));
-        for (const auto &item : items) {
-            report("  " + describeItem(item));
-        }
-        return;
-    }
-    bool remove = verb == "remove";
-    size_t first = remove ? 1 : 0;
-    if (parsed.positional.size() != first + 2) {
-        throw std::runtime_error("Usage: upgrade [list|open [item]|<item> <upgrade>|remove <item> <upgrade>]");
-    }
-    auto item = findListedItem(bench.partyItems(UpgradeCategory::None), parsed.positional[first]);
-    if (!item) {
-        throw std::runtime_error("upgrade: no upgradeable item " + parsed.positional[first]);
-    }
-    std::string upgradeKey = boost::to_lower_copy(parsed.positional[first + 1]);
-    // The screen's own path: open the item's slots, pick the slot, act on
-    // the list row, then Assemble.
-    bool opened = _screen == Screen::Upgrade;
-    if (!opened) {
-        openUpgradeScreen(nullptr);
-    }
-    _upgrade->openItem(item);
-    auto slots = bench.slots();
-    bool staged = false;
-    for (int i = 0; i < static_cast<int>(slots.size()) && !staged; ++i) {
-        if (remove) {
-            const UpgradeKind *kind = bench.table().kind(slots[i].installedRow);
-            if (kind && (kind->templateResRef == upgradeKey || std::to_string(kind->row) == upgradeKey)) {
-                _upgrade->slotsPanel().selectSlot(i);
-                staged = bench.remove(i);
-            }
-            continue;
-        }
-        auto candidate = findListedItem(bench.candidates(i), upgradeKey);
-        if (candidate) {
-            _upgrade->slotsPanel().selectSlot(i);
-            staged = bench.install(i, candidate);
-        }
-    }
-    bool applied = staged && assembleUpgrades();
-    if (!opened) {
-        closeUpgradeScreen();
-    } else {
-        _upgrade->back();
-    }
-    if (!applied) {
-        throw std::runtime_error("upgrade: " + parsed.positional[first + 1] +
-                                 (remove ? " is not installed on " : " does not fit ") + item->tag());
-    }
-    report(str(boost::format("upgrade %s %s -> %s") % (remove ? "remove" : "install") % upgradeKey % describeItem(item)));
 }
 
 void Game::consoleKey(const ConsoleArgs &args) {

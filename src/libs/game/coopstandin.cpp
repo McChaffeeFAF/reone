@@ -428,6 +428,8 @@ std::string CoopSession::hostStandInPause() const {
     case Game::Screen::Container:
     case Game::Screen::Store:
     case Game::Screen::Upgrade:
+    case Game::Screen::UpgradeSelection: // upstream's workbench and lab (#449)
+    case Game::Screen::LabStation:
     case Game::Screen::SaveLoad:
     // Party selection changes the party only when it closes (Done); while it
     // is open the guest keeps its stand-in. A companion the host then adds is

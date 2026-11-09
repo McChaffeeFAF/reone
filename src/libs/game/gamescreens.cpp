@@ -53,16 +53,6 @@ void Game::processPendingScreens() {
     if (!pendingScreenMayOpen()) {
         return;
     }
-    if (_pendingUpgrade) {
-        auto item = _pendingUpgrade->resolve();
-        bool named = !_pendingUpgrade->empty();
-        _pendingUpgrade.reset();
-        // A named item that is gone opens nothing; no item opens the bench.
-        if (item || !named) {
-            openUpgradeScreen(item);
-            return;
-        }
-    }
     if (_pendingLevelUp) {
         _pendingLevelUp = false;
         auto player = _party.player();
@@ -177,24 +167,6 @@ StoreSession::Result Game::storeSell(const std::shared_ptr<Item> &item) {
 
 // --- Upgrade bench ----------------------------------------------------------
 
-void Game::requestUpgradeScreen(const std::shared_ptr<Item> &item) {
-    _pendingUpgrade = RuntimeObjectRef<Item>(item);
-}
-
-void Game::openUpgradeScreen(const std::shared_ptr<Item> &item) {
-    if (!_upgrade) {
-        _upgrade = tryLoadGUI<UpgradeGUI>();
-    }
-    if (!_upgrade) {
-        return;
-    }
-    stopMovement();
-    setRelativeMouseMode(false);
-    setCursorType(resource::CursorType::Default);
-    _upgrade->open(item);
-    changeScreen(Screen::Upgrade);
-}
-
 void Game::closeUpgradeScreen() {
     if (_upgrade && _upgrade->guest()) {
         // The guest closed its bench: tell the host, then drop the stand-ins.
@@ -216,7 +188,7 @@ void Game::showGuestBench() {
         return;
     }
     if (!_upgrade) {
-        _upgrade = tryLoadGUI<UpgradeGUI>();
+        _upgrade = tryLoadGUI<GuestBenchGUI>();
     }
     if (!_upgrade) {
         return;

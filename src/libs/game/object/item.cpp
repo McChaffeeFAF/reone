@@ -114,6 +114,42 @@ void Item::removeUpgrade(int slot) {
                       _properties.end());
 }
 
+// Co-op fork: the guest bench's word of upgrade rows.
+
+uint32_t Item::recordedUpgrades() const {
+    uint32_t word = 0;
+    for (int row = 0; row < kRecordedUpgradeBits; ++row) {
+        if (_upgrades.test(static_cast<size_t>(row))) {
+            word |= uint32_t {1} << row;
+        }
+    }
+    return word;
+}
+
+void Item::setRecordedUpgrades(uint32_t upgrades) {
+    for (int row = 0; row < kRecordedUpgradeBits; ++row) {
+        _upgrades.set(static_cast<size_t>(row), (upgrades & (uint32_t {1} << row)) != 0);
+    }
+}
+
+std::vector<int> Item::upgradeRows() const {
+    std::vector<int> rows;
+    for (const auto &property : _properties) {
+        if (property.isUpgrade() && property.upgradeType < kMaxUpgradeRows &&
+            std::find(rows.begin(), rows.end(), property.upgradeType) == rows.end()) {
+            rows.push_back(property.upgradeType);
+        }
+    }
+    std::sort(rows.begin(), rows.end());
+    return rows;
+}
+
+bool Item::isUpgradeable() const {
+    return std::any_of(_properties.begin(), _properties.end(), [](const PropertyEntry &property) {
+        return property.isUpgrade();
+    });
+}
+
 void Item::setUpgradeInstalled(int row, bool installed) {
     if (row >= 0 && row < kUpgradeRowCount) {
         _upgrades.set(static_cast<size_t>(row), installed);

@@ -1053,7 +1053,6 @@ void Game::initConsole() {
     registerConsoleCommand("form", "K2 Force forms: form [list|set <spell id>|clear|grant <spell id>] [@member]", &Game::consoleForm);
     registerConsoleCommand("levelup", "take a pending level through the level-up screen, each step's Recommended pick then Accept: levelup [recommended=1] [@member]", &Game::consoleLevelUp);
     registerConsoleCommand("store", "trade through the store screen: store [status|open <tag>|list [buy|sell]|buy <item> [n]|sell <item> [n]|close]", &Game::consoleStore);
-    registerConsoleCommand("upgrade", "install or remove an item upgrade through the upgrade bench, then Assemble: upgrade [list|open [item]|<item> <upgrade>|remove <item> <upgrade>]", &Game::consoleUpgrade);
     registerConsoleCommand("credits", "the end credits: credits [status|start|skip]", &Game::consoleCredits);
     registerConsoleCommand("guiclick", "click a control of the current screen, or of the confirmation pop-up when one is up, as the mouse does: guiclick <tag> [clicks=1|2]", &Game::consoleGuiClick);
     registerConsoleCommand("guidump", "print named controls of the current screen: guidump <tag>...", &Game::consoleGuiDump);
@@ -1624,6 +1623,8 @@ bool Game::worldRunsOnScreen() const {
     case Screen::Container:
     case Screen::Store:
     case Screen::Upgrade:
+    case Screen::UpgradeSelection:
+    case Screen::LabStation:
         return !_options.game.pauseInMenus;
     case Screen::Credits:
         // The end-game check that waits for the credits is a heartbeat.
@@ -4450,7 +4451,11 @@ int Game::scaleDamageForDifficulty(
 }
 
 std::shared_ptr<Object> Game::conversationOwner() const {
-    if (_screen != Screen::Conversation || !_conversation) {
+    // A station a reply opened (upstream's workbench, #449) shows over the
+    // conversation, which stays under way beneath it.
+    const bool station = (_screen == Screen::UpgradeSelection || _screen == Screen::LabStation) &&
+                         _conversation && _conversation->isRunning();
+    if ((_screen != Screen::Conversation && !station) || !_conversation) {
         return nullptr;
     }
     return _conversation->inspectionState().owner;

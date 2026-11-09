@@ -447,6 +447,19 @@ public:
     /** TSL: whether any of the item's slots holds an upgrade. */
     bool hasInstalledUpgrade() const;
 
+    // Co-op fork: the guest bench (UpgradeBench) and the co-op wire keep
+    // the first kRecordedUpgradeBits rows as one word, as a record's
+    // Upgrades field does.
+
+    static constexpr int kMaxUpgradeRows = kRecordedUpgradeBits;
+    uint32_t recordedUpgrades() const;
+    /** Sets rows 0 to 31 from \p upgrades; the rows past them stay. */
+    void setRecordedUpgrades(uint32_t upgrades);
+    bool hasUpgrade(int row) const { return row >= 0 && row < kMaxUpgradeRows && isUpgradeInstalled(row); }
+    /** upgrade.2da rows named by this item's properties: what can be installed. */
+    std::vector<int> upgradeRows() const;
+    bool isUpgradeable() const;
+
     /** Latches set by applying an item property, which removing it does not clear. */
     void enableSniperBonus() { _sniperBonus = true; }
     void enableRapidShotBonus() { _rapidShotBonus = true; }
