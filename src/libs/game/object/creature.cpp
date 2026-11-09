@@ -9774,7 +9774,13 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         // plans again next frame. Co-op fork: with a slot free, a plan that
         // only door barriers refuse (pathExists ignores them) fails too, so
         // no action waits on it for good.
-        _navigationFailed = !pathExists(pf, position(), dest) || hasFreePathSlot(pf);
+        const bool joined = pathExists(pf, position(), dest);
+        _navigationFailed = !joined || hasFreePathSlot(pf);
+        if (joined && _navigationFailed) {
+            info(str(boost::format("navigateTo: %s (%u) to (%.2f, %.2f, %.2f) target %u fails at once: only door barriers refuse the plan (%u in force)") %
+                     _tag % _id % dest.x % dest.y % dest.z %
+                     (pathTarget ? pathTarget->get().id() : script::kObjectInvalid) % pf.barriers.size()));
+        }
         return false;
     }
     if (straight) {

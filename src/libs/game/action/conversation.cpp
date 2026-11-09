@@ -34,6 +34,8 @@
 #include "reone/game/savedruntime.h"
 #include "reone/system/logutil.h"
 
+#include <boost/format.hpp>
+
 namespace reone {
 
 namespace game {
@@ -102,6 +104,8 @@ bool StartConversationAction::approach(Creature &speaker, float dt) {
     if (speaker.navigationFailed() && !isWithinStartDistance(speaker, *_objectToConverse)) {
         if (_walkingToUsePoint) {
             _unreachable = true;
+            info(str(boost::format("StartConversation: %s (%u) gives up on %s (%u): no way to it, nor to the point halfway") %
+                     speaker.tag() % speaker.id() % _objectToConverse->tag() % _objectToConverse->id()));
             return false;
         }
         const Creature::UseRange use = speaker.useRange(*_objectToConverse);
