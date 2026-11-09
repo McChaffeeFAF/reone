@@ -205,9 +205,23 @@ static int scriptEventLeaderIndex(const RoutineContext &ctx) {
         kind != coopcontrol::ScriptKind::Placeable) {
         return -1;
     }
+    std::vector<uint32_t> candidates;
     for (auto arg : {script::ArgKind::ClickingObject, script::ArgKind::LastOpenedBy, script::ArgKind::LastUsedBy}) {
-        auto event = ctx.execution.findArg(arg);
-        auto creature = event ? ctx.game.getObjectById<Creature>(event->objectId) : nullptr;
+        if (auto event = ctx.execution.findArg(arg)) {
+            candidates.push_back(event->objectId);
+        }
+    }
+    // Upstream (#425) runs a door's click and fail-to-open scripts without a
+    // clicking-object argument: GetClickingObject reads the door's last
+    // entered object, where the co-op-mapped clicker is kept.
+    if (kind == coopcontrol::ScriptKind::Door) {
+        auto caller = ctx.execution.findArg(script::ArgKind::Caller);
+        if (auto door = caller ? ctx.game.getObjectById<Door>(caller->objectId) : nullptr) {
+            candidates.push_back(door->lastEnteredId()); // Door's own, not Object's
+        }
+    }
+    for (uint32_t id : candidates) {
+        auto creature = ctx.game.getObjectById<Creature>(id);
         if (!creature) {
             continue;
         }
