@@ -408,6 +408,17 @@ TEST(C10DoorBarriers, a_barrier_across_the_shared_edge_blocks_the_step) {
     EXPECT_FALSE(barrierCrossesFaceEdge(uni, 0, 0, across));
 }
 
+TEST(C10DoorBarriers, a_walk_that_only_a_barrier_refuses_fails_at_once) {
+    MovementHarness harness;
+    Pathfinder &pf = harness.area->pathfinder();
+    harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
+    setPathBarriers(pf, {PathBarrier {7, glm::vec2(0.0f, -30.0f), glm::vec2(0.0f, 30.0f)}});
+    ASSERT_TRUE(pathExists(pf, harness.pc->position(), glm::vec3(10.0f, 0.0f, 0.0f)));
+    EXPECT_FALSE(harness.pc->navigateTo(glm::vec3(10.0f, 0.0f, 0.0f), true, 0.5f, kTick));
+    EXPECT_TRUE(harness.pc->navigationFailed()) << "a free slot was there; waiting would never end";
+    setPathBarriers(pf, {});
+}
+
 TEST(C10DoorBarriers, the_revision_changes_only_when_the_barrier_set_does) {
     MovementHarness harness;
     Pathfinder &pf = harness.area->pathfinder();

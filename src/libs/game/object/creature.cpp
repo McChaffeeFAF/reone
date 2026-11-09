@@ -9771,8 +9771,10 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
     if (!_path) {
         // No path is found either when none reaches the destination or when
         // every path slot is taken. Only the first is a failure: the second
-        // plans again next frame.
-        _navigationFailed = !pathExists(pf, position(), dest);
+        // plans again next frame. Co-op fork: with a slot free, a plan that
+        // only door barriers refuse (pathExists ignores them) fails too, so
+        // no action waits on it for good.
+        _navigationFailed = !pathExists(pf, position(), dest) || hasFreePathSlot(pf);
         return false;
     }
     if (straight) {

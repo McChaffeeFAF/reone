@@ -383,6 +383,10 @@ bool barrierCrossesFaceEdge(const Uniwalk &uni, uint32_t face, int edge, const P
     return segmentsCross(glm::vec2(a), glm::vec2(b), barrier.a, barrier.b);
 }
 
+bool hasFreePathSlot(const Pathfinder &pf) {
+    return std::any_of(pf.paths.begin(), pf.paths.end(), [](const AStarPath &path) { return !path.active; });
+}
+
 static bool findPathAStar(AStarPath &path, AStarContext &ctx, const Uniwalk &uni,
                           uint32_t fromFace, uint32_t toFace,
                           const std::vector<const PathBarrier *> &barriers) {

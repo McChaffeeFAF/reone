@@ -141,6 +141,8 @@ void setPathBarriers(Pathfinder &pf, std::vector<PathBarrier> barriers);
  * through the doorway.
  */
 bool barrierCrossesFaceEdge(const Uniwalk &uni, uint32_t face, int edge, const PathBarrier &barrier);
+/** Whether a path slot is free, so that a plan that fails did not wait for one. */
+bool hasFreePathSlot(const Pathfinder &pf);
 
 void uniwalkLoadRoom(struct Uniwalk &wm, graphics::Walkmesh &data, std::set<uint32_t> &walkableMaterial);
 void uniwalkFinalize(struct Uniwalk &uni);
