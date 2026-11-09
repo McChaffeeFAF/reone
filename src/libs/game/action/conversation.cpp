@@ -82,6 +82,13 @@ bool StartConversationAction::approach(Creature &speaker, float dt) {
         }
         const Creature::UseRange use = speaker.useRange(*_objectToConverse);
         _walkPoint = 0.5f * (use.point + speaker.position());
+        // Halfway lies between two heights, which can put the point under
+        // the walkmesh (tar_m04aa: the player at 3.0, Hester at 2.65): no
+        // face is found there, no path is planned and the walk never sets
+        // out. It is walked to on the ground at that spot.
+        if (auto module = _game.module(); module && module->area()) {
+            _walkPoint->z = module->area()->groundHeight(*_walkPoint, Area::GroundFace::Locating);
+        }
         _walkRange = use.range + kConversationUseRangeExtra;
     }
     if (!speaker.walkToward(*_objectToConverse, *_walkPoint, true, _walkRange, dt, *_objectToConverse, false) &&
