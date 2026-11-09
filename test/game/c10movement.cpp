@@ -359,6 +359,55 @@ TEST(C10DoorBarriers, a_shut_doorway_blocks_planning_across_it) {
     EXPECT_TRUE(reopened);
 }
 
+namespace {
+
+// Two triangles sharing the edge (2,0)-(0,2): face 0 (0,0),(2,0),(0,2) and
+// face 1 (2,0),(2,2),(0,2). Their centres (0.67,0.67) and (1.33,1.33) are
+// joined by a line through (1,1), the middle of the shared edge.
+Uniwalk twoFaces() {
+    Uniwalk uni;
+    uni.vertices = {glm::vec3(0.0f), glm::vec3(2.0f, 0.0f, 0.0f), glm::vec3(0.0f, 2.0f, 0.0f), glm::vec3(2.0f, 2.0f, 0.0f)};
+    Uniface a;
+    a.vertices[0] = 0;
+    a.vertices[1] = 1;
+    a.vertices[2] = 2;
+    a.adjecent[0] = UINT32_MAX;
+    a.adjecent[1] = 1; // edge (2,0)-(0,2)
+    a.adjecent[2] = UINT32_MAX;
+    a.centroid = glm::vec3(2.0f / 3.0f, 2.0f / 3.0f, 0.0f);
+    Uniface b;
+    b.vertices[0] = 1;
+    b.vertices[1] = 3;
+    b.vertices[2] = 2;
+    b.adjecent[0] = UINT32_MAX;
+    b.adjecent[1] = UINT32_MAX;
+    b.adjecent[2] = 0; // edge (0,2)-(2,0)
+    b.centroid = glm::vec3(4.0f / 3.0f, 4.0f / 3.0f, 0.0f);
+    uni.faces = {a, b};
+    return uni;
+}
+
+} // namespace
+
+// sync-1108 (tar_m04aa, Hester beside the locked main gate): a doorway is
+// tested on the edge a step crosses, not on the line between face centres.
+TEST(C10DoorBarriers, a_barrier_across_the_centre_line_but_not_the_shared_edge_lets_the_step_through) {
+    const Uniwalk uni = twoFaces();
+    // x + y = 1.4 near (0.7, 0.7): on the centre line, short of the edge x + y = 2.
+    const PathBarrier near {9, glm::vec2(0.5f, 0.9f), glm::vec2(0.9f, 0.5f)};
+    EXPECT_FALSE(barrierCrossesFaceEdge(uni, 0, 1, near));
+    EXPECT_FALSE(barrierCrossesFaceEdge(uni, 1, 2, near));
+}
+
+TEST(C10DoorBarriers, a_barrier_across_the_shared_edge_blocks_the_step) {
+    const Uniwalk uni = twoFaces();
+    const PathBarrier across {9, glm::vec2(0.5f, 0.5f), glm::vec2(1.5f, 1.5f)};
+    EXPECT_TRUE(barrierCrossesFaceEdge(uni, 0, 1, across));
+    EXPECT_TRUE(barrierCrossesFaceEdge(uni, 1, 2, across));
+    // The faces' outer edges are not crossed.
+    EXPECT_FALSE(barrierCrossesFaceEdge(uni, 0, 0, across));
+}
+
 TEST(C10DoorBarriers, the_revision_changes_only_when_the_barrier_set_does) {
     MovementHarness harness;
     Pathfinder &pf = harness.area->pathfinder();

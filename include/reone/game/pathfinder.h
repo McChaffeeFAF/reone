@@ -135,6 +135,12 @@ struct Pathfinder : public boost::noncopyable {
 
 /// Replace the barrier set. Bumps the revision only when it changed.
 void setPathBarriers(Pathfinder &pf, std::vector<PathBarrier> barriers);
+/**
+ * Whether a door barrier crosses edge \p edge of \p face (from vertex
+ * edge to vertex edge + 1): a step to the face across that edge goes
+ * through the doorway.
+ */
+bool barrierCrossesFaceEdge(const Uniwalk &uni, uint32_t face, int edge, const PathBarrier &barrier);
 
 void uniwalkLoadRoom(struct Uniwalk &wm, graphics::Walkmesh &data, std::set<uint32_t> &walkableMaterial);
 void uniwalkFinalize(struct Uniwalk &uni);

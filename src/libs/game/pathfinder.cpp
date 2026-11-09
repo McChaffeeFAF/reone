@@ -376,13 +376,11 @@ static std::vector<const PathBarrier *> activeBarriers(const Pathfinder &pf, con
     return result;
 }
 
-static bool crossesBarrier(const std::vector<const PathBarrier *> &barriers, const glm::vec3 &a, const glm::vec3 &b) {
-    for (const PathBarrier *barrier : barriers) {
-        if (segmentsCross(glm::vec2(a), glm::vec2(b), barrier->a, barrier->b)) {
-            return true;
-        }
-    }
-    return false;
+bool barrierCrossesFaceEdge(const Uniwalk &uni, uint32_t face, int edge, const PathBarrier &barrier) {
+    const Uniface &f = uni.faces[face];
+    const glm::vec3 &a = uni.vertices[f.vertices[edge]];
+    const glm::vec3 &b = uni.vertices[f.vertices[(edge + 1) % 3]];
+    return segmentsCross(glm::vec2(a), glm::vec2(b), barrier.a, barrier.b);
 }
 
 static bool findPathAStar(AStarPath &path, AStarContext &ctx, const Uniwalk &uni,
@@ -416,7 +414,8 @@ static bool findPathAStar(AStarPath &path, AStarContext &ctx, const Uniwalk &uni
             return true;
         }
 
-        for (uint32_t adj : uni.faces[current.index].adjecent) {
+        for (int edge = 0; edge < 3; ++edge) {
+            const uint32_t adj = uni.faces[current.index].adjecent[edge];
             if (adj == UINT32_MAX) {
                 continue;
             }
@@ -425,9 +424,11 @@ static bool findPathAStar(AStarPath &path, AStarContext &ctx, const Uniwalk &uni
             if (ctx.state[adj].flag == AStarFace::Closed) {
                 continue;
             }
-            // Never step through an impassable doorway.
-            if (!barriers.empty() &&
-                crossesBarrier(barriers, uni.faces[current.index].centroid, uni.faces[adj].centroid)) {
+            // Never step through an impassable doorway: the step crosses the
+            // edge the two faces share, so that edge is what is tested.
+            if (std::any_of(barriers.begin(), barriers.end(), [&](const PathBarrier *barrier) {
+                    return barrierCrossesFaceEdge(uni, current.index, edge, *barrier);
+                })) {
                 continue;
             }
 
