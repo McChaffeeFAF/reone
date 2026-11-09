@@ -165,12 +165,16 @@ protected:
         return _player->getItemByTag(tag);
     }
 
+    // A store as its template gives it (upstream's Store has no setters).
     std::shared_ptr<Store> makeStore(int markUp, int markDown, uint8_t flag = 3) {
         auto store = _game->newStore();
-        store->setTag("merchant");
-        store->setMarkUp(markUp);
-        store->setMarkDown(markDown);
-        store->setBuySellFlag(flag);
+        auto gff = Gff::Builder()
+                       .field(Gff::Field::newCExoString("Tag", "merchant"))
+                       .field(Gff::Field::newInt("MarkUp", markUp))
+                       .field(Gff::Field::newInt("MarkDown", markDown))
+                       .field(Gff::Field::newByte("BuySellFlag", flag))
+                       .build();
+        store->deserialize(*gff, SerializedIdentityContext::templateResource("merchant"));
         _area->add(store);
         return store;
     }
@@ -206,39 +210,38 @@ protected:
 } // namespace
 
 // --- Prices -------------------------------------------------------------------
-
-TEST_F(GuiScreensTest, item_value_is_add_cost_zero_for_plot_and_at_least_one) {
-    EXPECT_EQ(250, StoreSession::itemValue(*makeItem("a", kPistol, 250)));
-    EXPECT_EQ(0, StoreSession::itemValue(*makeItem("b", kPistol, 250, /*plot=*/true)));
-    EXPECT_EQ(1, StoreSession::itemValue(*makeItem("c", kPistol, 0)));
-}
-
-TEST_F(GuiScreensTest, item_value_is_the_template_cost_not_only_add_cost) {
-    // The K1 short sword: Cost 20 (base cost + AddCost), AddCost 0.
-    auto gff = Gff::Builder()
-                   .field(Gff::Field::newCExoString("Tag", "sword"))
-                   .field(Gff::Field::newInt("BaseItem", kPistol))
-                   .field(Gff::Field::newDword("Cost", 20))
-                   .field(Gff::Field::newDword("AddCost", 0))
-                   .build();
-    auto item = _game->newItem();
-    item->deserialize(*gff, SerializedIdentityContext::templateResource("sword"));
-    EXPECT_EQ(20, StoreSession::itemValue(*item));
-}
-
-TEST(StorePrices, percent_is_integer_division_and_never_negative) {
-    EXPECT_EQ(140, StoreSession::applyPercent(100, 140));
-    EXPECT_EQ(33, StoreSession::applyPercent(99, 34));
-    EXPECT_EQ(0, StoreSession::applyPercent(100, -20));
-    EXPECT_EQ(0, StoreSession::applyPercent(0, 100));
-}
+// Prices are upstream's Store (#424); these pin what the co-op host's store
+// lists and the harness `store` command rely on.
 
 TEST_F(GuiScreensTest, bonus_mark_up_and_down_add_to_the_store_percentages) {
     auto store = makeStore(100, 40);
     auto item = makeItem("blaster", kPistol, 200);
-    _game->storeSession().open(store, _player, -20, 10);
+    store->setBonusMarks(-20, 10);
+    _game->storeSession().open(store, _player);
     EXPECT_EQ(160, _game->storeSession().buyPrice(*item)); // 200 x 80%
     EXPECT_EQ(100, _game->storeSession().sellPrice(*item)); // 200 x 50%
+}
+
+TEST_F(GuiScreensTest, a_script_bonus_is_held_to_a_hundred_either_way) {
+    auto store = makeStore(100, 40);
+    auto item = makeItem("blaster", kPistol, 200);
+    store->setBonusMarks(500, 30);
+    EXPECT_EQ(400, store->buyPrice(*item)); // 200 x (100 + 100)%
+    EXPECT_EQ(140, store->sellPrice(*item)); // 200 x (40 + 30)%
+    store->setBonusMarks(-500, 0);
+    EXPECT_EQ(0, store->buyPrice(*item)); // 200 x (100 - 100)%
+}
+
+TEST_F(GuiScreensTest, change_item_cost_scales_the_store_price_and_is_the_partys) {
+    // Ported from our StoreSession::partyItemValue: ChangeItemCost's
+    // multiplier is held by the party (saved as PT_COST_MULT_LIST) and the
+    // store prices by it.
+    auto store = makeStore(100, 100);
+    auto item = makeItem("blaster", kPistol, 200);
+    _game->setBaseItemCostMultiplier(kPistol, 1.5f);
+    EXPECT_FLOAT_EQ(1.5f, _game->party().itemCostMultiplier(kPistol));
+    EXPECT_EQ(300, store->buyPrice(*item));
+    EXPECT_EQ(300, store->sellPrice(*item));
 }
 
 // --- Trades -------------------------------------------------------------------
@@ -247,7 +250,7 @@ TEST_F(GuiScreensTest, buying_takes_gold_and_moves_one_unit_from_a_finite_stack)
     auto store = makeStore(100, 40);
     auto finite = stock(*store, "medpac", 50, 3, false);
     _game->party().giveGold(120);
-    _game->storeSession().open(store, _player, 0, 0);
+    _game->storeSession().open(store, _player);
 
     EXPECT_EQ(StoreSession::Result::Ok, _game->storeSession().buy(finite, _player.get()));
     EXPECT_EQ(70, _game->party().gold());
@@ -262,7 +265,7 @@ TEST_F(GuiScreensTest, an_infinite_entry_never_runs_out) {
     auto store = makeStore(100, 40);
     auto infinite = stock(*store, "grenade", 10, 1, true);
     _game->party().giveGold(100);
-    _game->storeSession().open(store, _player, 0, 0);
+    _game->storeSession().open(store, _player);
     for (int i = 0; i < 3; ++i) {
         ASSERT_EQ(StoreSession::Result::Ok, _game->storeSession().buy(infinite, _player.get()));
     }
@@ -275,14 +278,14 @@ TEST_F(GuiScreensTest, a_failed_buy_changes_nothing) {
     auto store = makeStore(100, 40);
     auto item = stock(*store, "rifle", 500, 1, false);
     _game->party().giveGold(100);
-    _game->storeSession().open(store, _player, 0, 0);
+    _game->storeSession().open(store, _player);
     EXPECT_EQ(StoreSession::Result::NotEnoughGold, _game->storeSession().buy(item, _player.get()));
     EXPECT_EQ(100, _game->party().gold());
     EXPECT_EQ(1u, store->items().size());
     EXPECT_FALSE(_player->getItemByTag("rifle"));
 
-    auto buyOnly = makeStore(100, 40, Store::kSellsToPlayer);
-    _game->storeSession().open(buyOnly, _player, 0, 0);
+    auto sellsOnly = makeStore(100, 40, 1); // neither kOnlyBuys nor kBuysAndSells
+    _game->storeSession().open(sellsOnly, _player);
     auto mine = give("sword", kPistol, 100);
     EXPECT_EQ(StoreSession::Result::StoreDoesNotBuy, _game->storeSession().sell(mine, _player.get()));
     EXPECT_EQ(100, _game->party().gold());
@@ -291,7 +294,7 @@ TEST_F(GuiScreensTest, a_failed_buy_changes_nothing) {
 TEST_F(GuiScreensTest, selling_pays_the_mark_down_and_the_store_keeps_the_unit) {
     auto store = makeStore(100, 40);
     auto mine = give("sword", kPistol, 100, false, {}, 2);
-    _game->storeSession().open(store, _player, 0, 0);
+    _game->storeSession().open(store, _player);
     ASSERT_EQ(StoreSession::Result::Ok, _game->storeSession().sell(mine, _player.get()));
     EXPECT_EQ(40, _game->party().gold());
     EXPECT_EQ(1, mine->stackSize());
@@ -300,11 +303,21 @@ TEST_F(GuiScreensTest, selling_pays_the_mark_down_and_the_store_keeps_the_unit) 
     EXPECT_FALSE(store->items().front()->isInfinite());
 }
 
+TEST_F(GuiScreensTest, a_store_that_only_buys_sells_nothing) {
+    auto store = makeStore(100, 40, 2);
+    auto item = stock(*store, "medpac", 10, 1, false);
+    _game->party().giveGold(100);
+    _game->storeSession().open(store, _player);
+    EXPECT_EQ(StoreSession::Result::StoreDoesNotSell, _game->storeSession().buy(item, _player.get()));
+    EXPECT_EQ(100, _game->party().gold());
+    EXPECT_EQ(StoreSession::Result::Ok, _game->storeSession().sell(give("sword", kPistol, 100), _player.get()));
+}
+
 TEST_F(GuiScreensTest, plot_items_are_not_offered_for_sale) {
     auto store = makeStore(100, 40);
     auto plot = give("datapad", kPistol, 100, /*plot=*/true);
     give("sword", kPistol, 100);
-    _game->storeSession().open(store, _player, 0, 0);
+    _game->storeSession().open(store, _player);
     auto sellable = _game->storeSession().sellable();
     ASSERT_EQ(1u, sellable.size());
     EXPECT_EQ("sword", sellable.front()->tag());
@@ -315,7 +328,7 @@ TEST_F(GuiScreensTest, only_the_host_party_may_trade) {
     auto store = makeStore(100, 40);
     auto item = stock(*store, "medpac", 10, 1, true);
     _game->party().giveGold(100);
-    _game->storeSession().open(store, _player, 0, 0);
+    _game->storeSession().open(store, _player);
     auto stranger = _game->newCreature();
     EXPECT_FALSE(_game->storeSession().mayTransact(stranger.get()));
     EXPECT_EQ(StoreSession::Result::NotAllowed, _game->storeSession().buy(item, stranger.get()));

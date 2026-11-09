@@ -810,7 +810,7 @@ public:
     int subScreenId() const;
     /** Script cost multipliers per base item; they last for the process and are not saved. */
     float baseItemCostMultiplier(int baseItem) const;
-    void setBaseItemCostMultiplier(int baseItem, float multiplier) { _baseItemCostMultipliers[baseItem] = multiplier; }
+    void setBaseItemCostMultiplier(int baseItem, float multiplier);
     /** Control returns to this party member when the conversation it handed on ends. */
     void setPostDialogCharacterSwitch(const std::shared_ptr<Creature> &creature) { _postDialogCharacterSwitch = creature; }
     void cancelPostDialogCharacterSwitch() { _postDialogCharacterSwitch.reset(); }
@@ -851,13 +851,12 @@ public:
 
     // Store (gui_screens.md, "Store")
 
-    /** OpenStore: the store screen opens on the next tick. */
-    void requestOpenStore(const std::shared_ptr<Store> &store, const std::shared_ptr<Creature> &customer,
-                          int bonusMarkUp, int bonusMarkDown);
-    /** Show the store screen now, running the store's OnOpenStore first. */
+    /**
+     * Co-op fork: the harness and co-op entry. Sets the store's bonus marks,
+     * shows it with openStore(store) and names the customer the session trades for.
+     */
     void openStore(const std::shared_ptr<Store> &store, const std::shared_ptr<Creature> &customer,
                    int bonusMarkUp, int bonusMarkDown);
-    void closeStore();
     /** The player's settings (options panels, bindings); see usersettings.h. */
     UserSettings &userSettings() { return _userSettings; }
     /** Co-op name tags and guest portraits on the HUD (Co-op menu toggle, default on). */
@@ -886,7 +885,7 @@ public:
 
     StoreSession &storeSession() { return _storeSession; }
     const StoreSession &storeSession() const { return _storeSession; }
-    StoreGUI *storeGUI() { return _store.get(); }
+    StoreGUI *storeGUI() { return _storeGUI.get(); }
     /** Buy / sell one unit, as the store screen's Accept does. */
     StoreSession::Result storeBuy(const std::shared_ptr<Item> &item);
     StoreSession::Result storeSell(const std::shared_ptr<Item> &item);
@@ -2287,7 +2286,6 @@ private:
     // END Tables
 
     Screen _screen {Screen::None};
-    std::map<int, float> _baseItemCostMultipliers;
     bool _soloModeQueryOpen {false};
     bool _freeLook {false};
     bool _playerInputBlocked {false};
@@ -2669,7 +2667,6 @@ private:
     std::unique_ptr<PazaakWagerGUI> _pazaakWager;
     std::unique_ptr<PazaakSetupGUI> _pazaakSetup;
     std::unique_ptr<PazaakBoardGUI> _pazaakBoard;
-    std::unique_ptr<StoreGUI> _store;
     std::unique_ptr<UpgradeGUI> _upgrade;
 
     StoreSession _storeSession {*this};
@@ -2715,13 +2712,6 @@ private:
     bool handleEscape();
 
     // Screens a script asked for; the next tick opens them (gui_screens.md).
-    struct PendingStore {
-        RuntimeObjectRef<Store> store;
-        RuntimeObjectRef<Creature> customer;
-        int bonusMarkUp {0};
-        int bonusMarkDown {0};
-    };
-    std::optional<PendingStore> _pendingStore;
     std::optional<RuntimeObjectRef<Item>> _pendingUpgrade;
     bool _pendingLevelUp {false};
     Screen _creditsOriginScreen {Screen::None};

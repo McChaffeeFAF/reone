@@ -1361,16 +1361,16 @@ void Game::consoleStore(const ConsoleArgs &args) {
             throw std::runtime_error("store: the store screen did not open");
         }
         report(str(boost::format("store open %s markup=%d markdown=%d gold=%d") % store->tag() %
-                   (store->markUp() + markUp) % (store->markDown() + markDown) % _party.gold()));
+                   markUp % markDown % _party.gold()));
         return;
     }
-    if (_screen != Screen::Store || !_store || !_storeSession.isOpen()) {
+    if (_screen != Screen::Store || !_storeGUI || !_storeSession.isOpen()) {
         throw std::runtime_error("store: no store is open");
     }
     auto store = _storeSession.store();
     if (verb == "status") {
         report(str(boost::format("store %s mode=%s gold=%d stock=%u sellable=%u") % store->tag() %
-                   (_store->mode() == StoreGUI::Mode::Buy ? "buy" : "sell") % _party.gold() %
+                   (_storeGUI->isSelling() ? "sell" : "buy") % _party.gold() %
                    _storeSession.stock().size() % _storeSession.sellable().size()));
         return;
     }
@@ -1395,8 +1395,8 @@ void Game::consoleStore(const ConsoleArgs &args) {
         if (parsed.positional.size() != 2) {
             throw std::runtime_error("Usage: store mode buy|sell");
         }
-        _store->setMode(boost::iequals(parsed.positional[1], "sell") ? StoreGUI::Mode::Sell : StoreGUI::Mode::Buy);
-        report(std::string("store mode ") + (_store->mode() == StoreGUI::Mode::Buy ? "buy" : "sell"));
+        _storeGUI->setSelling(boost::iequals(parsed.positional[1], "sell"));
+        report(std::string("store mode ") + (_storeGUI->isSelling() ? "sell" : "buy"));
         return;
     }
     if (verb == "buy" || verb == "sell") {
@@ -1405,26 +1405,28 @@ void Game::consoleStore(const ConsoleArgs &args) {
         }
         int count = parsed.positional.size() == 3 ? parsePositiveIntArg(parsed.positional[2], "count") : 1;
         bool buy = verb == "buy";
-        // The screen's own path: switch list, select the item, press Accept.
-        _store->setMode(buy ? StoreGUI::Mode::Buy : StoreGUI::Mode::Sell);
+        // The screen's own trade path (the store session); upstream's
+        // confirm popups are the screen's and are not asked here.
+        _storeGUI->setSelling(!buy);
         int done = 0;
         int spent = 0;
         StoreSession::Result result = StoreSession::Result::Ok;
         std::string key = parsed.positional[1];
         for (int i = 0; i < count; ++i) {
-            auto item = findListedItem(_store->shownItems(), key);
-            if (!item || !_store->selectItem(item)) {
+            auto item = findListedItem(buy ? _storeSession.stock() : _storeSession.sellable(), key);
+            if (!item) {
                 result = StoreSession::Result::NoSuchItem;
                 break;
             }
             int price = buy ? _storeSession.buyPrice(*item) : _storeSession.sellPrice(*item);
-            result = _store->accept();
+            result = buy ? storeBuy(item) : storeSell(item);
             if (result != StoreSession::Result::Ok) {
                 break;
             }
             ++done;
             spent += price;
         }
+        _storeGUI->relistAll();
         report(str(boost::format("store %s %s done=%d/%d %s=%d gold=%d result=%s") % verb % key % done % count %
                    (buy ? "paid" : "earned") % spent % _party.gold() % StoreSession::describe(result)));
         return;

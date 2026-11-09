@@ -9074,6 +9074,7 @@ void Game::openStore(const std::shared_ptr<Store> &store) {
     setRelativeMouseMode(false);
     setCursorType(CursorType::Default);
     _storeGUI->open(store);
+    _storeSession.open(store, _party.getLeader()); // co-op fork: the trades' session
     if (_screen != Screen::Store) {
         _storeUnderneath = _screen;
     }
@@ -9084,6 +9085,11 @@ void Game::openStore(const std::shared_ptr<Store> &store) {
 }
 
 void Game::closeStore() {
+    // co-op fork: a guest tells the host; the session ends with the screen.
+    if (_coop && _coop->isClient()) {
+        _coop->clientStoreClosed();
+    }
+    _storeSession.close();
     if (_storeUnderneath == Screen::InGame) {
         openInGame();
     } else {
@@ -10135,9 +10141,14 @@ void Game::finishPostDialogCharacterSwitch() {
     }
 }
 
+// Co-op fork: the multipliers ChangeItemCost sets are the party's, saved
+// with it (PT_COST_MULT_LIST, as K2 saves them).
 float Game::baseItemCostMultiplier(int baseItem) const {
-    auto found = _baseItemCostMultipliers.find(baseItem);
-    return found != _baseItemCostMultipliers.end() ? found->second : 1.0f;
+    return _party.itemCostMultiplier(baseItem);
+}
+
+void Game::setBaseItemCostMultiplier(int baseItem, float multiplier) {
+    _party.setItemCostMultiplier(baseItem, multiplier);
 }
 
 void Game::changeScreen(Screen screen) {
@@ -10198,8 +10209,6 @@ GameGUI *Game::getScreenGUI() const {
         return _pazaakBoard.get();
     case Screen::Turret:
         return nullptr; // the turret HUD is part of the player model set
-    case Screen::Store:
-        return _store.get();
     case Screen::Upgrade:
         return _upgrade.get();
     case Screen::Credits:

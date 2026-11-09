@@ -482,9 +482,9 @@ void StoreGUI::buy(const std::shared_ptr<Item> &item) {
         return;
     }
     playSound(_presentation.mixer, _presentation.sounds.getInventoryAdd());
-    const int price = store->buyPrice(*item);
-    _game.party().takeGold(price);
-    store->sellItem(item, leader);
+    // co-op fork: the trade goes through the store session (only the host
+    // trades; a guest's goes to the host).
+    _game.storeBuy(item);
     // TSL shows the first row selected again.
     relist(*_controls.LB_SHOPITEMS, !isTSL());
     showCredits();
@@ -498,7 +498,6 @@ void StoreGUI::sell(const std::shared_ptr<Item> &item) {
     if (!store || !leader) {
         return;
     }
-    auto inventory = _game.party().sharedInventoryReceiver(leader);
     const bool wasEquipped = item->isEquipped();
     // An unequip that is refused, or whose item joins a stack, sells nothing.
     if (wasEquipped &&
@@ -506,17 +505,8 @@ void StoreGUI::sell(const std::shared_ptr<Item> &item) {
         return;
     }
     playSound(_presentation.mixer, _presentation.sounds.getInventoryDrop());
-    const int price = store->sellPrice(*item);
-    _game.party().giveGold(price);
-    std::shared_ptr<Item> sold = item;
-    if (item->stackSize() > 1) {
-        sold = _game.newItemClone(*item);
-        sold->setStackSize(1);
-        item->setStackSize(item->stackSize() - 1);
-    } else {
-        inventory->removeItemStack(item);
-    }
-    store->acquireItem(sold);
+    // co-op fork: the trade goes through the store session, as for buy.
+    _game.storeSell(item);
     // TSL shows the first row selected again after an equipped item's sale.
     relist(*_controls.LB_INVITEMS, !wasEquipped);
     showCredits();
@@ -549,6 +539,12 @@ void StoreGUI::showCredits() {
     }
     _shownCredits = credits;
     _controls.LBL_CREDITS_VALUE->setTextMessage(std::to_string(credits));
+}
+
+// co-op fork: a guest's stock and credits changed on the host.
+void StoreGUI::relistAll() {
+    relist(_selling ? *_controls.LB_INVITEMS : *_controls.LB_SHOPITEMS, true);
+    showCredits();
 }
 
 void StoreGUI::update(float dt) {

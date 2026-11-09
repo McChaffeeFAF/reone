@@ -43,6 +43,17 @@ public:
 
     /** Shows the store's lists, its buy list first unless it only buys. */
     void open(const std::shared_ptr<Store> &store);
+    /** Co-op fork: lists the shown items again, keeping the selection. */
+    void relistAll();
+    /** Co-op fork (harness): whether the party's items are shown, and the list switch. */
+    bool isSelling() const { return _selling; }
+    void setSelling(bool selling) {
+        if (selling) {
+            showSellList();
+        } else {
+            showBuyList();
+        }
+    }
 
     bool handle(const input::Event &event) override;
     void update(float dt) override;

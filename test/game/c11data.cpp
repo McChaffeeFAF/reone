@@ -166,15 +166,18 @@ TEST_F(C11Routines, item_cost_multiplier_is_per_base_item_and_replaces) {
     auto gff = Gff::Builder()
                    .field(Gff::Field::newCExoString("Tag", "medpac"))
                    .field(Gff::Field::newInt("BaseItem", 55))
-                   .field(Gff::Field::newDword("Cost", 40))
+                   .field(Gff::Field::newDword("AddCost", 40))
                    .field(Gff::Field::newWord("StackSize", 1))
                    .build();
     auto medpac = game.newItem();
     medpac->deserialize(*gff, SerializedIdentityContext::templateResource());
-    EXPECT_EQ(40, StoreSession::itemValue(*medpac));
-    EXPECT_EQ(120, StoreSession::itemValue(*medpac, party.itemCostMultiplier(55)));
+    // Upstream's Item::cost (#424/#449) scales the added cost; the store and
+    // the crafting screens read the multiplier through Game, which keeps it
+    // on the party.
+    EXPECT_EQ(40, medpac->cost(1.0f));
+    EXPECT_EQ(120, medpac->cost(game.baseItemCostMultiplier(55)));
     // Never below 1 credit.
-    EXPECT_EQ(1, StoreSession::itemValue(*medpac, 0.0f));
+    EXPECT_EQ(1, medpac->cost(0.0f));
 }
 
 // T4: upstream holds a script's video effect through conversation shots in

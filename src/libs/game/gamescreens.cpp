@@ -53,14 +53,6 @@ void Game::processPendingScreens() {
     if (!pendingScreenMayOpen()) {
         return;
     }
-    if (_pendingStore) {
-        PendingStore request = std::move(*_pendingStore);
-        _pendingStore.reset();
-        if (auto store = request.store.resolve()) {
-            openStore(store, request.customer.resolve(), request.bonusMarkUp, request.bonusMarkDown);
-            return;
-        }
-    }
     if (_pendingUpgrade) {
         auto item = _pendingUpgrade->resolve();
         bool named = !_pendingUpgrade->empty();
@@ -161,68 +153,26 @@ std::string Game::levelUpThroughScreen(const std::shared_ptr<Creature> &member, 
 
 // --- Store ------------------------------------------------------------------
 
-void Game::requestOpenStore(const std::shared_ptr<Store> &store, const std::shared_ptr<Creature> &customer,
-                            int bonusMarkUp, int bonusMarkDown) {
-    if (!store) {
-        return;
-    }
-    PendingStore request;
-    request.store = store;
-    request.customer = customer;
-    request.bonusMarkUp = bonusMarkUp;
-    request.bonusMarkDown = bonusMarkDown;
-    _pendingStore = std::move(request);
-}
-
 void Game::openStore(const std::shared_ptr<Store> &store, const std::shared_ptr<Creature> &customer,
                      int bonusMarkUp, int bonusMarkDown) {
     if (!store) {
         return;
     }
-    if (!_store) {
-        _store = tryLoadGUI<StoreGUI>();
-    }
-    if (!_store) {
-        return;
-    }
-    auto buyer = customer ? customer : _party.getLeader();
-    if (!store->onOpenStore().empty() && _scriptRunner) {
-        _scriptRunner->run(store->onOpenStore(), store->id());
-    }
-    stopMovement();
-    setRelativeMouseMode(false);
-    setCursorType(resource::CursorType::Default);
-    _storeSession.open(store, buyer, bonusMarkUp, bonusMarkDown);
-    _store->open();
-    changeScreen(Screen::Store);
-}
-
-void Game::closeStore() {
-    if (_coop && _coop->isClient()) {
-        _coop->clientStoreClosed();
-    }
-    _storeSession.close();
-    if (_screen == Screen::Store) {
-        openInGame();
+    store->setBonusMarks(bonusMarkUp, bonusMarkDown);
+    openStore(store);
+    if (_screen == Screen::Store && customer) {
+        _storeSession.open(store, customer);
     }
 }
 
 StoreSession::Result Game::storeBuy(const std::shared_ptr<Item> &item) {
     // The local player is the host (co-op item 4); a networked client's
     // request would name its own creature here.
-    auto result = _storeSession.buy(item, _party.getLeader().get());
-    if (result == StoreSession::Result::Ok) {
-        _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), audio::AudioType::Sound);
-    }
-    return result;
+    return _storeSession.buy(item, _party.getLeader().get());
 }
 
 StoreSession::Result Game::storeSell(const std::shared_ptr<Item> &item) {
-    auto result = _storeSession.sell(item, _party.getLeader().get());
-    if (result == StoreSession::Result::Ok) {
-        _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), audio::AudioType::Sound);
-    }
-    return result;
+    return _storeSession.sell(item, _party.getLeader().get());
 }
 
 // --- Upgrade bench ----------------------------------------------------------
