@@ -192,9 +192,7 @@ TEST(C12Dialogs, node_and_dialog_fields_are_read_from_the_dlg) {
         std::vector<Gff::Field> {
             Gff::Field::newList("EntryList", {entry}),
             Gff::Field::newList("ReplyList", {reply}),
-            Gff::Field::newByte("OldHitCheck", 1),
-            Gff::Field::newDword("DelayEntry", 0),
-            Gff::Field::newDword("DelayReply", 0)});
+            Gff::Field::newByte("OldHitCheck", 1)});
 
     auto dialog = loadDlg(root);
     ASSERT_TRUE(dialog);
