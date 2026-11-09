@@ -61,7 +61,6 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/action/movetopoint.h
     ${GAME_INCLUDE_DIR}/action/opencontainer.h
     ${GAME_INCLUDE_DIR}/action/opendoor.h
-    ${GAME_INCLUDE_DIR}/action/rest.h
     ${GAME_INCLUDE_DIR}/action/orientcamera.h
     ${GAME_INCLUDE_DIR}/action/pickupitem.h
     ${GAME_INCLUDE_DIR}/action/playanimation.h
@@ -396,7 +395,6 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/saveprovenance.h
     ${GAME_INCLUDE_DIR}/savedruntime.h
     ${GAME_INCLUDE_DIR}/script/routine/argutil.h
-    ${GAME_INCLUDE_DIR}/script/routine/patternmatch.h
     ${GAME_INCLUDE_DIR}/script/routine/context.h
     ${GAME_INCLUDE_DIR}/script/routine/objectutil.h
     ${GAME_INCLUDE_DIR}/script/routines.h
@@ -408,12 +406,10 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/swooprace.h
     ${GAME_INCLUDE_DIR}/talent.h
     ${GAME_INCLUDE_DIR}/dialoglocks.h
-    ${GAME_INCLUDE_DIR}/shapequery.h
     ${GAME_INCLUDE_DIR}/talents.h
     ${GAME_INCLUDE_DIR}/companionbrain.h
     ${GAME_INCLUDE_DIR}/coopcontrol_policy.h
     ${GAME_INCLUDE_DIR}/combatqueue.h
-    ${GAME_INCLUDE_DIR}/weaponchoice.h
     ${GAME_INCLUDE_DIR}/transitioncandidate.h
     ${GAME_INCLUDE_DIR}/turret.h
     ${GAME_INCLUDE_DIR}/twodautil.h
@@ -433,7 +429,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/action/items.cpp
     ${GAME_SOURCE_DIR}/action/movement.cpp
     ${GAME_SOURCE_DIR}/menutheme.cpp
-    ${GAME_SOURCE_DIR}/action/rest.cpp
     ${GAME_SOURCE_DIR}/action/orientcamera.cpp
     ${GAME_SOURCE_DIR}/action/usefeat.cpp
     ${GAME_SOURCE_DIR}/action/useskill.cpp
@@ -604,7 +599,6 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/savedruntime.cpp
     ${GAME_SOURCE_DIR}/room.cpp
     ${GAME_SOURCE_DIR}/script/routine/argutil.cpp
-    ${GAME_SOURCE_DIR}/script/routine/patternmatch.cpp
     ${GAME_SOURCE_DIR}/script/routine/impl/action.cpp
     ${GAME_SOURCE_DIR}/script/routine/impl/effect.cpp
     ${GAME_SOURCE_DIR}/script/routine/impl/main.cpp
@@ -614,11 +608,9 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/script/savedsituation.cpp
     ${GAME_SOURCE_DIR}/surfaces.cpp
     ${GAME_SOURCE_DIR}/swooprace.cpp
-    ${GAME_SOURCE_DIR}/shapequery.cpp
     ${GAME_SOURCE_DIR}/companionbrain.cpp
     ${GAME_SOURCE_DIR}/companionbrainrunner.cpp
     ${GAME_SOURCE_DIR}/talents.cpp
-    ${GAME_SOURCE_DIR}/weaponchoice.cpp
     ${GAME_SOURCE_DIR}/transitioncandidate.cpp
     ${GAME_SOURCE_DIR}/turret.cpp
     ${GAME_SOURCE_DIR}/twodautil.cpp

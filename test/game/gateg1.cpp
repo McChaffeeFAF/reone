@@ -48,7 +48,6 @@
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
 #include "reone/game/script/routines.h"
-#include "reone/game/weaponchoice.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
 #include "reone/scene/collision.h"
@@ -542,45 +541,6 @@ protected:
 };
 
 } // namespace
-
-TEST_F(GateG1Weapons, equip_most_damaging_picks_by_kind) {
-    auto soldier = harness.game().newCreature();
-    auto baton = makeWeapon(harness.game(), "baton", 1);
-    auto saber = makeWeapon(harness.game(), "saber", 8);
-    auto pistol = makeWeapon(harness.game(), "pistol", 12);
-    auto rifle = makeWeapon(harness.game(), "rifle", 10);
-    soldier->addItem(baton);
-    soldier->addItem(saber);
-    soldier->addItem(pistol);
-    soldier->addItem(rifle);
-
-    auto melee = chooseMostDamagingWeapon(*soldier, WeaponKind::Melee, false);
-    ASSERT_TRUE(melee);
-    EXPECT_EQ(saber, melee->item);
-    EXPECT_EQ(InventorySlots::rightWeapon, melee->slot);
-
-    auto ranged = chooseMostDamagingWeapon(*soldier, WeaponKind::Ranged, false);
-    ASSERT_TRUE(ranged);
-    EXPECT_EQ(rifle, ranged->item);
-
-    // The off hand takes only melee weapons that fit it.
-    auto offHand = chooseMostDamagingWeapon(*soldier, WeaponKind::Melee, true);
-    ASSERT_TRUE(offHand);
-    EXPECT_EQ(saber, offHand->item);
-    EXPECT_EQ(InventorySlots::leftWeapon, offHand->slot);
-}
-
-TEST_F(GateG1Weapons, equip_most_damaging_falls_back_to_the_other_kind) {
-    auto soldier = harness.game().newCreature();
-    auto baton = makeWeapon(harness.game(), "baton", 1);
-    soldier->addItem(baton);
-    auto choice = chooseMostDamagingWeapon(*soldier, WeaponKind::Ranged, false);
-    ASSERT_TRUE(choice);
-    EXPECT_EQ(baton, choice->item);
-
-    auto unarmed = harness.game().newCreature();
-    EXPECT_FALSE(chooseMostDamagingWeapon(*unarmed, WeaponKind::Melee, false));
-}
 
 // MERGE-NOTE(t4): kept off, after equipMostDamagingMeleeWeapon / equipMostDamagingRangedWeapon and
 // 30 updates the soldier holds nothing (rightWeapon null) while the ranged call reports a change:

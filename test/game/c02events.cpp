@@ -25,7 +25,6 @@
 
 #include "reone/game/action/closedoor.h"
 #include "reone/game/action/opendoor.h"
-#include "reone/game/action/rest.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/conversation.h"
@@ -824,42 +823,6 @@ TEST_F(C02EventsTest, trigger_click_is_loaded_and_runs_with_the_clicking_leader)
 }
 
 // --- utc:ScriptRested -------------------------------------------------------
-
-TEST_F(C02EventsTest, rested_restores_the_creature_and_runs_its_script_and_the_module_rest) {
-    loadModuleInfo({Gff::Field::newResRef("Mod_OnPlrRest", "c02_plr_rest")});
-    auto player = addPartyMember("player", kNpcPlayer);
-    player->setOnRested("c02_rested"); // utc:ScriptRested
-    player->setCurrentHitPoints(1);
-    countRequests("c02_rested");
-    countRequests("c02_plr_rest");
-
-    auto action = _game->newAction<RestAction>();
-    action->execute(action, *player, 0.0f);
-    EXPECT_TRUE(action->isCompleted());
-    EXPECT_EQ(1, requests("c02_rested"));
-    EXPECT_FALSE(player->isDead());
-    EXPECT_EQ(std::max(1, player->maxHitPoints()), player->currentHitPoints());
-
-    _game->module()->updateEvents(0.0f);
-    EXPECT_EQ(1, requests("c02_plr_rest"));
-}
-
-TEST_F(C02EventsTest, rested_is_refused_with_a_hostile_creature_near) {
-    auto player = addPartyMember("player", kNpcPlayer);
-    auto enemy = addCreature("enemy");
-    auto &reputes = static_cast<MockReputes &>(_engine.services().game.reputes);
-    EXPECT_CALL(reputes, getIsEnemy(An<const Creature &>(), An<const Creature &>()))
-        .Times(AnyNumber())
-        .WillRepeatedly(Return(true));
-    player->setOnRested("c02_rested");
-    countRequests("c02_rested");
-
-    auto action = _game->newAction<RestAction>();
-    action->execute(action, *player, 0.0f);
-
-    EXPECT_TRUE(action->isCompleted());
-    EXPECT_EQ(0, requests("c02_rested"));
-}
 
 // tar_m03ad k_ptar_puzzlebox reads GetLocked(OBJECT_SELF) on the puzzle box,
 // and k_ptar_openbox / tar03_holo* lock and unlock placeables: SetLocked and
