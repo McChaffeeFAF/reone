@@ -39,6 +39,8 @@
 
 #include <algorithm>
 
+#include "reone/game/menupresentation.h"
+
 #include <boost/format.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -63,6 +65,15 @@ void Game::loadUserSettings() {
         warn(std::string("Keymap: keymap.2da did not load: ") + e.what());
     }
     _keymap.loadDefaults(rows);
+    // Upstream's reone.cfg keybinds (#372), read only: the adapter.
+    if (!_options.game.configurationPath.empty()) {
+        try {
+            const int index = std::clamp(_options.game.activeKeybindsIndex, 0, static_cast<int>(_options.game.keybinds.size()) - 1);
+            _keymap.seedDefaults(KeybindOptions::load(_options.game.configurationPath, index));
+        } catch (const std::exception &e) {
+            warn(std::string("Keymap: reone.cfg keybinds did not load: ") + e.what());
+        }
+    }
 
     _launchOptions.audio = _options.audio;
     _launchOptions.difficulty = _options.game.clientDifficulty;

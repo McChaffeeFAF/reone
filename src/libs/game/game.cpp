@@ -657,10 +657,11 @@ static int getDebugFaction(const std::shared_ptr<Object> &object) {
 }
 
 void Game::init() {
+    // Co-op fork: our Keymap owns the key bindings (owner decision
+    // 2026-11-08). reone.cfg's "Keybinds N" section only seeds it
+    // (Game::loadUserSettings). The options keep upstream's defaults: the
+    // keys its handlers react to once Keymap::translate has run.
     _options.game.activeKeybindsIndex = loadActiveKeybinds(_options.game.configurationPath, _options.game.activeKeybindsIndex);
-    for (int i = 0; i < _options.game.keybinds.size(); ++i) {
-        _options.game.keybinds.at(i) = KeybindOptions::load(_options.game.configurationPath, i);
-    }
     _options.game.autoPause = AutoPauseOptions::load(_options.game.configurationPath, isTSL());
     _options.game.feedback = FeedbackOptions::load(_options.game.configurationPath);
     _options.game.clientDifficulty = loadDifficultyLevel(_options.game.configurationPath, _options.game.clientDifficulty);
