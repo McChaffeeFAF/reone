@@ -2961,6 +2961,8 @@ private:
     // the previous frame.
     std::optional<Path> _path;
     bool _navigationFailed {false};
+    /** The last walk whose barrier-only refusal was logged (destination, path target), so each is logged once. */
+    std::optional<std::pair<glm::vec3, uint32_t>> _loggedBarrierRefusal;
     /** The path under way walks all the way onto its destination. */
     bool _walksOntoPoint {false};
     /**

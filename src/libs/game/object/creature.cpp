@@ -9776,10 +9776,13 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         // no action waits on it for good.
         const bool joined = pathExists(pf, position(), dest);
         _navigationFailed = !joined || hasFreePathSlot(pf);
-        if (joined && _navigationFailed) {
+        const uint32_t targetId = pathTarget ? pathTarget->get().id() : script::kObjectInvalid;
+        if (joined && _navigationFailed &&
+            (!_loggedBarrierRefusal || _loggedBarrierRefusal->first != dest || _loggedBarrierRefusal->second != targetId)) {
+            _loggedBarrierRefusal = std::make_pair(dest, targetId);
             info(str(boost::format("navigateTo: %s (%u) to (%.2f, %.2f, %.2f) target %u fails at once: only door barriers refuse the plan (%u in force)") %
                      _tag % _id % dest.x % dest.y % dest.z %
-                     (pathTarget ? pathTarget->get().id() : script::kObjectInvalid) % pf.barriers.size()));
+                     targetId % pf.barriers.size()));
         }
         return false;
     }
