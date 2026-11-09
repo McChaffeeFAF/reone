@@ -95,7 +95,23 @@ bool StartConversationAction::approach(Creature &speaker, float dt) {
         !speaker.navigationFailed()) {
         return false;
     }
+    // The point halfway can lie off the walkmesh (tar_m04aa: inside a hut
+    // between the player and Hester), when no way leads to it; the walk then
+    // heads for the partner's use point and the planner finds the way. With
+    // no way there either the partner cannot be reached.
+    if (speaker.navigationFailed() && !isWithinStartDistance(speaker, *_objectToConverse)) {
+        if (_walkingToUsePoint) {
+            _unreachable = true;
+            return false;
+        }
+        const Creature::UseRange use = speaker.useRange(*_objectToConverse);
+        _walkPoint = use.point;
+        _walkRange = use.range + kConversationUseRangeExtra;
+        _walkingToUsePoint = true;
+        return false;
+    }
     _walkPoint.reset();
+    _walkingToUsePoint = false;
     return isWithinStartDistance(speaker, *_objectToConverse);
 }
 
@@ -285,6 +301,11 @@ void StartConversationAction::execute(std::shared_ptr<Action> self, Object &acto
         }
         bool reached = _ignoreStartRange || approach(*creatureActor, dt);
 
+        if (_unreachable) {
+            cancel(self, actor);
+            complete();
+            return;
+        }
         if (!reached) {
             return;
         }
