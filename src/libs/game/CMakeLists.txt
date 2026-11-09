@@ -62,6 +62,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/action/opencontainer.h
     ${GAME_INCLUDE_DIR}/action/opendoor.h
     ${GAME_INCLUDE_DIR}/action/rest.h
+    ${GAME_INCLUDE_DIR}/action/orientcamera.h
     ${GAME_INCLUDE_DIR}/action/pickupitem.h
     ${GAME_INCLUDE_DIR}/action/playanimation.h
     ${GAME_INCLUDE_DIR}/action/putdownitem.h
@@ -206,6 +207,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/footstepsounds.h
     ${GAME_INCLUDE_DIR}/floatingtext.h
     ${GAME_INCLUDE_DIR}/forcerules.h
+    ${GAME_INCLUDE_DIR}/areamapstate.h
     ${GAME_INCLUDE_DIR}/galaxymapstate.h
     ${GAME_INCLUDE_DIR}/game.h
     ${GAME_INCLUDE_DIR}/globalfade.h
@@ -236,6 +238,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/gui/confirmpopup.h
     ${GAME_INCLUDE_DIR}/gui/coopmenu.h
     ${GAME_INCLUDE_DIR}/gui/container.h
+    ${GAME_INCLUDE_DIR}/gui/crafting.h
     ${GAME_INCLUDE_DIR}/gui/credits.h
     ${GAME_INCLUDE_DIR}/gui/optionspanels.h
     ${GAME_INCLUDE_DIR}/gui/store.h
@@ -339,6 +342,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/gui/selectoverlay.h
     ${GAME_INCLUDE_DIR}/gui/sounds.h
     ${GAME_INCLUDE_DIR}/gui/statussummary.h
+    ${GAME_INCLUDE_DIR}/gui/store.h
     ${GAME_INCLUDE_DIR}/journal.h
     ${GAME_INCLUDE_DIR}/statussummary.h
     ${GAME_INCLUDE_DIR}/stealth.h
@@ -431,6 +435,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/action/movement.cpp
     ${GAME_SOURCE_DIR}/menutheme.cpp
     ${GAME_SOURCE_DIR}/action/rest.cpp
+    ${GAME_SOURCE_DIR}/action/orientcamera.cpp
     ${GAME_SOURCE_DIR}/action/usefeat.cpp
     ${GAME_SOURCE_DIR}/action/useskill.cpp
     ${GAME_SOURCE_DIR}/action/usetalent.cpp
@@ -482,6 +487,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/experience.cpp
     ${GAME_SOURCE_DIR}/footstepsounds.cpp
     ${GAME_SOURCE_DIR}/floatingtext.cpp
+    ${GAME_SOURCE_DIR}/areamapstate.cpp
     ${GAME_SOURCE_DIR}/galaxymapstate.cpp
     ${GAME_SOURCE_DIR}/game.cpp
     ${GAME_SOURCE_DIR}/globalfade.cpp
@@ -510,6 +516,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/confirmpopup.cpp
     ${GAME_SOURCE_DIR}/gui/coopmenu.cpp
     ${GAME_SOURCE_DIR}/gui/container.cpp
+    ${GAME_SOURCE_DIR}/gui/crafting.cpp
     ${GAME_SOURCE_DIR}/gui/credits.cpp
     ${GAME_SOURCE_DIR}/gui/optionspanels.cpp
     ${GAME_SOURCE_DIR}/gui/store.cpp
@@ -552,6 +559,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/selectoverlay.cpp
     ${GAME_SOURCE_DIR}/gui/sounds.cpp
     ${GAME_SOURCE_DIR}/gui/statussummary.cpp
+    ${GAME_SOURCE_DIR}/gui/store.cpp
     ${GAME_SOURCE_DIR}/journal.cpp
     ${GAME_SOURCE_DIR}/statussummary.cpp
     ${GAME_SOURCE_DIR}/listenpattern.cpp

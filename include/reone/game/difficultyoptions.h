@@ -73,6 +73,14 @@ public:
      * table) means the setting is off, which leaves every rule unchanged.
      */
     virtual int setting(DifficultySetting setting) const { return 0; }
+
+    /**
+     * Whether damage leaves the player character at 1 hit point rather than
+     * taking it to 0 or below. The rules play at the normal level of the
+     * difficulty settings, whichever level the player picks. (Upstream's
+     * accessor; here it reads the MinHP1 row through setting().)
+     */
+    virtual bool keepsPlayerCharacterAtOneHitPoint() const { return setting(DifficultySetting::MinHP1) == 1; }
 };
 
 /**

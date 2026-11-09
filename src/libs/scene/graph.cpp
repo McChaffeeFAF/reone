@@ -209,6 +209,8 @@ void SceneGraph::updateModelRoots(float dt) {
 static constexpr float kToneMappedLightClamp = 2.0f;
 
 void SceneGraph::updatePresentation(float dt) {
+    // Texture frame cycling (upstream #420) runs on presentation time.
+    _textureTime += dt;
     // Lights of removed models fade out, then go.
     for (auto it = _fadingModels.begin(); it != _fadingModels.end();) {
         bool lit = false;
@@ -271,7 +273,7 @@ float SceneGraph::forceSightPulse() const {
 void SceneGraph::cullRoots() {
     const auto roomTest = _roomTest.lock();
     for (auto &root : _modelRoots) {
-        if (!root->isEnabled() || (roomTest && root->usage() != ModelUsage::Room && !(*roomTest)(*root))) {
+        if (!root->isEnabled() || !root->isRendered() || (roomTest && root->usage() != ModelUsage::Room && !(*roomTest)(*root))) {
             root->setCulled(true);
             continue;
         }
@@ -496,6 +498,7 @@ void SceneGraph::refresh() {
     _transparentMeshes.clear();
     _glowMeshes.clear();
     _overlayMeshes.clear();
+    _blendedDepthMeshes.clear();
     _shadowMeshes.clear();
     _lights.clear();
     _emitters.clear();
@@ -534,6 +537,9 @@ void SceneGraph::refreshFromNode(SceneNode &node) {
                 _transparentMeshes.push_back(&modelNode);
                 if (modelNode.isGlowMesh()) {
                     _glowMeshes.push_back(&modelNode);
+                }
+                if (modelNode.writesBlendedDepth()) {
+                    _blendedDepthMeshes.push_back(&modelNode);
                 }
             } else {
                 _opaqueMeshes.push_back(&modelNode);
@@ -826,6 +832,11 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
                 renderGlow(pass);
             });
         }
+        pipeline.inRenderPass(RenderPassName::BlendedGeometryDepth, [this](auto &pass) {
+            for (auto &mesh : _blendedDepthMeshes) {
+                mesh->renderBlendedDepth(pass);
+            }
+        });
         pipeline.inRenderPass(RenderPassName::TransparentGeometry, [this](auto &pass) {
             renderTransparent(pass);
         });
@@ -1158,6 +1169,8 @@ bool SceneGraph::testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest,
     float maxDistance = glm::length(originToDest);
     float minDistance = std::numeric_limits<float>::max();
 
+    // Every room and every object walkmesh is tested, however far the line
+    // runs from its ends.
     for (auto &root : _walkmeshRoots) {
         if (!root->isEnabled()) {
             continue;
@@ -1165,16 +1178,9 @@ bool SceneGraph::testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest,
         glm::vec3 originLocal;
         glm::vec3 dirLocal;
         if (root->walkmesh().isAreaWalkmesh()) {
-            if (!root->walkmesh().contains(origin) &&
-                !root->walkmesh().contains(dest)) {
-                continue;
-            }
             originLocal = origin;
             dirLocal = dir;
         } else {
-            if (root->getSquareDistanceTo(origin) > kMaxCollisionDistanceLineOfSight2) {
-                continue;
-            }
             originLocal = root->absoluteTransformInverse() * glm::vec4 {origin, 1.0f};
             dirLocal = root->absoluteTransformInverse() * glm::vec4 {dir, 0.0f};
         }
@@ -1191,6 +1197,47 @@ bool SceneGraph::testLineOfSight(const glm::vec3 &origin, const glm::vec3 &dest,
         minDistance = raycast.distance;
     }
 
+    return minDistance != std::numeric_limits<float>::max();
+}
+
+bool SceneGraph::testSceneHit(const glm::vec3 &origin, const glm::vec3 &dest, const std::vector<const IUser *> &excluded, Collision &outCollision) const {
+    const auto originToDest = dest - origin;
+    const float maxDistance = glm::length(originToDest);
+    if (maxDistance == 0.0f) {
+        return false;
+    }
+    const auto dir = originToDest / maxDistance;
+    float minDistance = std::numeric_limits<float>::max();
+    for (auto &root : _walkmeshRoots) {
+        if (!root->isEnabled() || !root->walkmesh().isAreaWalkmesh()) {
+            continue;
+        }
+        auto raycast = root->walkmesh().raycast(_lineOfSightSurfaces, origin, dir, maxDistance, /*ignoreBackface=*/false);
+        if (raycast.fail || raycast.distance > minDistance) {
+            continue;
+        }
+        outCollision.user = root->user();
+        outCollision.intersection = origin + raycast.distance * dir;
+        outCollision.normal = root->walkmesh().normals[raycast.face];
+        outCollision.material = root->walkmesh().materials[raycast.face];
+        minDistance = raycast.distance;
+    }
+    for (auto &root : _modelRoots) {
+        const auto usage = root->usage();
+        if (!root->isEnabled() || (usage != ModelUsage::Creature && usage != ModelUsage::Placeable && usage != ModelUsage::Door) ||
+            std::find(excluded.begin(), excluded.end(), root->user()) != excluded.end()) {
+            continue;
+        }
+        auto share = root->intersectSegment(origin, dest);
+        if (!share || *share * maxDistance > minDistance) {
+            continue;
+        }
+        outCollision.user = root->user();
+        outCollision.intersection = origin + *share * originToDest;
+        outCollision.normal = -dir;
+        outCollision.material = -1;
+        minDistance = *share * maxDistance;
+    }
     return minDistance != std::numeric_limits<float>::max();
 }
 

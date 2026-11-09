@@ -38,7 +38,6 @@ static void tintK2TopNavigationIcon(const std::shared_ptr<ImageButton> &button, 
         return;
     }
     button->setBorderColor(baseColor);
-    button->setTintBorderFill(true);
 }
 
 static void configureTopNavigationIcon(const std::shared_ptr<ImageButton> &button) {
@@ -74,7 +73,6 @@ static std::shared_ptr<Label> addThirdClassLabel(
     control->setText(line2->text());
     control->setTextMessage(std::string());
     control->setPadding(line2->padding());
-    control->setTintBorderFill(gui.tintBorderFills());
     control->setAuthoredExtent(extent);
     control->setExtent(extent);
     gui.addControlToBack(control, IGUI::ControlCoordinates::Authored);
@@ -124,7 +122,6 @@ void InGameMenuHost::onGUILoaded() {
         tintK2TopNavigationIcon(_controls.LBLH_OPT, _baseColor);
         _controls.LBL_SECTITLE->setBorderFill(std::string());
         updateK2SectionTitle();
-        _controls.LBL_BACK1->setTintBorderFill(true);
         _controls.LBL_TOP_CLASS3 = addThirdClassLabel(
             *_gui, _controls.LBL_TOP_CLASS1, _controls.LBL_TOP_CLASS2, "LBL_TOP_CLASS3");
         _controls.LBL_TOP_CLASS3LEVEL = addThirdClassLabel(
@@ -272,6 +269,9 @@ void InGameMenuHost::refreshK2Footer() {
     hide(_controls.LBL_DEBILATATED1);
     hide(_controls.LBL_DEBILATATED2);
     hide(_controls.LBL_DEBILATATED3);
+    hide(_controls.LBL_DISABLED1);
+    hide(_controls.LBL_DISABLED2);
+    hide(_controls.LBL_DISABLED3);
     hide(_controls.LBL_DISABLE1);
     hide(_controls.LBL_DISABLE2);
     hide(_controls.LBL_DISABLE3);

@@ -19,6 +19,7 @@
 
 #include <array>
 #include <functional>
+#include <optional>
 
 #include "reone/graphics/aabb.h"
 #include "reone/graphics/walkmesh.h"
@@ -223,8 +224,8 @@ glm::vec3 computeKeepoutForce(const Uniwalk &uni, const glm::vec3 &position);
 bool isOnWalkmesh(const Uniwalk &uni, const glm::vec3 &position);
 
 /// Height of the walkable face under (x, y) that lies nearest to \p nearZ,
-/// searched over every room of the unified walkmesh (the scene graph only
-/// holds the rooms near the camera). Empty when no face lies under (x, y).
+/// searched over every room of the unified walkmesh. Empty when no face lies
+/// under (x, y).
 std::optional<float> walkmeshElevationAt(const Uniwalk &uni, const glm::vec2 &xy, float nearZ);
 
 } // namespace game

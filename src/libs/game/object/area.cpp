@@ -30,6 +30,7 @@
 #include "reone/audio/di/services.h"
 #include "reone/audio/mixer.h"
 #include "reone/game/action/appear.h"
+#include "reone/game/animations.h"
 #include "reone/game/camerastyles.h"
 #include "reone/game/combattables.h"
 #include "reone/game/d20/class.h"
@@ -64,6 +65,7 @@
 #include "reone/resource/di/services.h"
 #include "reone/resource/exception/notfound.h"
 #include "reone/resource/provider/2das.h"
+#include "reone/resource/provider/audioclips.h"
 #include "reone/resource/provider/gffs.h"
 #include "reone/resource/provider/layouts.h"
 #include "reone/resource/provider/models.h"
@@ -106,15 +108,24 @@ static constexpr float kDefaultFieldOfView = 75.0f;
 // second, other creatures every four seconds.
 static constexpr float kLeaderPerceptionPass = 0.2f;
 static constexpr float kPerceptionPass = 4.0f;
-static constexpr float kPerceptionEyeHeight = 1.5f;
-// Squared thickness of a door or other object both sounds run into.
+// Squared thickness of a door or other object both sounds run into, or of
+// anything only one of them runs into.
 static constexpr float kSharedObstacleThickness2 = 0.16f;
-// Listen penalties: for a way around the walls, and for each whole metre of wall.
+// Listen penalties: for any obstacle where the area routes sound around obstacles,
+// and for each whole metre of obstacle elsewhere.
 static constexpr int kSoundDetourPenalty = 2;
 static constexpr int kSoundWallPenaltyPerMetre = 5;
 // Runs when a party member is down as somebody tries to leave the area.
 static constexpr char kTransitionFailScript[] = "k_trg_transfail";
 static constexpr float kLineOfSightHeight = 1.7f;        // TODO: make it appearance-based
+// Every surface material, for lines that any face stops.
+static const std::set<uint32_t> kEverySurface = [] {
+    std::set<uint32_t> materials;
+    for (uint32_t material = 0; material < Walkmesh::kSurfaceMaterialCount; ++material) {
+        materials.insert(material);
+    }
+    return materials;
+}();
 
 static constexpr float kMaxCollisionDistance = 8.0f;
 static constexpr float kMaxCollisionDistance2 = kMaxCollisionDistance * kMaxCollisionDistance;
@@ -273,11 +284,21 @@ void Area::load(
 
     _unescapable = areParsed.Unescapable != 0;
     _transitDisabled = areParsed.DisableTransit != 0;
-    _playerRestrictMode = are.getBool("RestrictMode");
+    // The area file's restrict mode goes through the setter, so a change ends
+    // the party's stealth.
+    setPlayerRestrictMode(are.getUint("RestrictMode"));
     _transitionPending = are.getBool("TransPending");
     _transitionPendingNextId = are.getUint("TransPendNextID");
     _transitionPendingCurrentId = are.getUint("TransPendCurrID");
+    // An area file gives the stealth experience pool; one that leaves its
+    // current amount out starts it full.
+    std::optional<uint32_t> currentStealthXP;
+    if (are.has("StealthXPCurrent")) {
+        currentStealthXP = are.getUint("StealthXPCurrent");
+    }
+    loadStealthXP(areParsed.StealthXPMax, currentStealthXP, areParsed.StealthXPLoss, areParsed.StealthXPEnabled);
     loadARE(areParsed);
+    loadMap(are);
     loadLYT();
     loadGIT(git, identityContext);
     loadVIS();
@@ -331,9 +352,10 @@ void Area::revealAroundParty() {
 }
 
 void Area::activate() {
-    // Map is presentation state owned by Game, while loaded areas are cached.
-    // Restore this area's map whenever a cached module becomes active again.
-    _game.map().load(_name, _map);
+    // The map screen draws whichever area is active, while loaded areas are
+    // cached. Point it back at this area whenever a cached module becomes
+    // active again; the exploration it shows stays with the area.
+    _game.map().load(_name);
     applySceneProperties();
 
     for (auto &pair : _rooms) {
@@ -353,8 +375,6 @@ void Area::loadARE(const resource::generated::ARE &are) {
     loadCameraStyle(are);
     loadAmbientColor(are);
     loadScripts(are);
-    loadMap(are);
-    loadStealthXP(are);
     loadHearing(are);
     loadGrass(are);
     loadFog(are);
@@ -429,54 +449,80 @@ void Area::loadScripts(const resource::generated::ARE &are) {
     _onUserDefined = are.OnUserDefined;
 }
 
-void Area::loadMap(const resource::generated::ARE &are) {
-    _map = are.Map;
-    _game.map().load(_name, _map);
-    // The map texture is 2:1; MapResX sizes the explored grid across it. It
-    // is at most 88 cells, and 0 means 88.
-    int resX = _map.MapResX;
-    if (resX <= 0 || resX > 88) {
-        resX = 88;
+void Area::loadMap(const resource::Gff &are) {
+    // An area carries a map only when its map image exists. Without one its
+    // map settings go unread.
+    const std::string image(AreaMapState::imageResRef(_name));
+    if (_services.resource.textures.get(image, TextureUsage::AreaMap)) {
+        _mapState.load(_game.gameId(), _name, are);
+    } else if (auto map = are.findStruct("Map"); map && map->getInt("MapResX") != 0) {
+        warn(str(boost::format("Area %s carries no map: its map image %s is missing") % _name % image));
     }
-    int columns = resX + 1;
-    _mapExploration.reset(columns, std::max(1, columns / 2));
+    _game.map().load(_name);
 }
 
-glm::vec2 Area::worldToMapPoint(const glm::vec2 &world) const {
-    glm::vec2 mapPoint1(_map.MapPt1X, _map.MapPt1Y);
-    glm::vec2 mapPoint2(_map.MapPt2X, _map.MapPt2Y);
-    glm::vec2 worldPoint1(_map.WorldPt1X, _map.WorldPt1Y);
-    glm::vec2 worldPoint2(_map.WorldPt2X, _map.WorldPt2Y);
-    auto scale = [](float a, float b, float c, float d) {
-        float span = c - d;
-        return span != 0.0f ? (a - b) / span : 0.0f;
-    };
-    glm::vec2 result(0.0f);
-    switch (_map.NorthAxis) {
-    case 2:
-    case 3: {
-        float scaleX = scale(mapPoint1.y, mapPoint2.y, worldPoint1.x, worldPoint2.x);
-        float scaleY = scale(mapPoint1.x, mapPoint2.x, worldPoint1.y, worldPoint2.y);
-        result.x = (world.y - worldPoint1.y) * scaleY + mapPoint1.x;
-        result.y = (world.x - worldPoint1.x) * scaleX + mapPoint1.y;
-        break;
+void Area::updateMapData() {
+    // The whole party reveals the map it walks through, not just its leader.
+    auto &party = _game.party();
+    for (int index = 0; index < party.getSize(); ++index) {
+        _mapState.setExplored(
+            glm::vec2(party.getMember(index)->position()), AreaMapState::kPartyRevealRadius);
     }
-    default: {
-        float scaleX = scale(mapPoint1.x, mapPoint2.x, worldPoint1.x, worldPoint2.x);
-        float scaleY = scale(mapPoint1.y, mapPoint2.y, worldPoint1.y, worldPoint2.y);
-        result.x = (world.x - worldPoint1.x) * scaleX + mapPoint1.x;
-        result.y = (world.y - worldPoint1.y) * scaleY + mapPoint1.y;
-        break;
-    }
-    }
-    return result;
 }
 
-void Area::setPlayerRestrictMode(bool value) {
-    if (value && !_playerRestrictMode) {
-        _game.party().endStealth();
+void Area::setPlayerRestrictMode(int value) {
+    if (value != 0 && value != _playerRestrictMode) {
+        _game.party().endStealth(true);
     }
     _playerRestrictMode = value;
+}
+
+void Area::setTransitionPending(bool pending, int id) {
+    _transitionPending = pending;
+    _transitionPendingCurrentId = static_cast<uint8_t>(id);
+    if (pending) {
+        _game.stopMovement();
+    }
+    _game.setPlayerInputBlocked(pending);
+}
+
+// A transition waits this long for its second signal, while the screen fades
+// out over this many seconds.
+static constexpr uint32_t kTransitionDelayMilliseconds = 500;
+static constexpr float kTransitionFadeLength = 0.5f;
+
+void Area::passTransition(const std::shared_ptr<Object> &traveller, std::optional<int> transition,
+                          const std::string &module, const std::string &waypoint,
+                          const std::function<void(const Creature &traveller, int transition, uint32_t delayMilliseconds)> &sendAgain) {
+    auto creature = traveller ? dyn_cast<Creature>(traveller) : nullptr;
+    if (!creature || _game.isDialogUnderWay()) {
+        setTransitionPending(false, 0);
+        return;
+    }
+    if (module.empty()) {
+        return;
+    }
+    if (_transitionPending) {
+        if (transition != transitionPendingId()) {
+            return;
+        }
+        if (creature->isDead() || creature->isTemporarilyDead()) {
+            _game.globalFade().stop();
+        } else {
+            _game.scheduleModuleTransition(module, waypoint);
+        }
+        setTransitionPending(false, 0);
+        return;
+    }
+    Party &party = _game.party();
+    if (!party.movesBetweenModules(*creature) || !party.admitTraveller(*creature)) {
+        return;
+    }
+    const int id = nextTransitionPendingId();
+    sendAgain(*creature, id, kTransitionDelayMilliseconds);
+    _game.globalFade().request(GlobalFade::Direction::Out, 0.0f, kTransitionFadeLength);
+    setTransitionPending(true, id);
+    _game.setPaused(false);
 }
 
 void Area::loadHearing(const resource::generated::ARE &are) {
@@ -485,12 +531,14 @@ void Area::loadHearing(const resource::generated::ARE &are) {
     _modListenCheck = are.ModListenCheck;
 }
 
-void Area::loadStealthXP(const resource::generated::ARE &are) {
-    _stealthXPEnabled = are.StealthXPEnabled;
-    _stealthXPDecrement = are.StealthXPLoss; // the decrement each detection costs (Get/SetStealthXPDecrement)
-    _maxStealthXP = are.StealthXPMax;
-    // An ARE carries no current pool, so the area starts with the full one.
-    _currentStealthXP = _maxStealthXP;
+void Area::loadStealthXP(std::optional<uint32_t> max, std::optional<uint32_t> current,
+                         std::optional<uint32_t> decrement, std::optional<uint32_t> enabled) {
+    setMaxStealthXP(max.value_or(_maxStealthXP));
+    setCurrentStealthXP(current.value_or(_maxStealthXP));
+    _stealthXPDecrement = decrement.value_or(_stealthXPDecrement);
+    if (enabled) {
+        _stealthXPEnabled = static_cast<int>(*enabled);
+    }
 }
 
 int Area::awardStealthXP() {
@@ -552,11 +600,26 @@ void Area::applySceneProperties() {
     sceneGraph.setFog(fogProperties);
 }
 
+void Area::setFogColor(const glm::vec3 &color) {
+    const auto channel = [](float value) {
+        return static_cast<uint32_t>(static_cast<uint8_t>(static_cast<int>(value * 255.0f)));
+    };
+    _sunFogColor = channel(color.r) | channel(color.g) << 8 | channel(color.b) << 16;
+    auto fogProperties = FogProperties();
+    fogProperties.enabled = _fogEnabled;
+    fogProperties.nearPlane = _fogNear;
+    fogProperties.farPlane = _fogFar;
+    fogProperties.color = color;
+    _services.scene.graphs.get(_sceneName).setFog(fogProperties);
+}
+
 void Area::loadGIT(
     const resource::Gff &gff,
     const SerializedIdentityContext &identityContext) {
     _game.reserveSavedObjectIds(gff, identityContext, SerializedGraphRoot::AreaGit);
     loadProperties(gff);
+    // The area file sized the exploration grid; put back what was explored.
+    _mapState.loadFromGit(gff);
     loadCreatures(gff, identityContext);
     loadDoors(gff, identityContext);
     loadPlaceables(gff, identityContext);
@@ -577,6 +640,13 @@ void Area::loadProperties(const resource::Gff &git) {
     if (!properties) {
         return;
     }
+    auto field = [&properties](const std::string &name) -> std::optional<uint32_t> {
+        if (!properties->has(name)) {
+            return std::nullopt;
+        }
+        return properties->getUint(name);
+    };
+    loadStealthXP(field("StealthXPMax"), field("StealthXPCurrent"), field("StealthXPLoss"), field("StealthXPEnabled"));
     properties->readBool(_unescapable, "Unescapable");
     properties->readBool(_transitionPending, "TransPending");
     properties->readByte(_transitionPendingNextId, "TransPendNextID");
@@ -918,9 +988,12 @@ Area::~Area() {
     }
     // Corpses, fading bodies and released effect models go with the area.
     if (_fadingBodies.empty() && _corpses.empty() && _corpseBagBodies.empty() && _releasedEffectModels.empty() &&
-        _presentedVisuals.empty() && _hitSparks.empty())
+        _presentedVisuals.empty() && _hitSparks.empty() && _removedMines.empty())
         return;
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    for (auto &mine : _removedMines) {
+        sceneGraph.removeRoot(*mine.model);
+    }
     for (auto &body : _fadingBodies) {
         sceneGraph.removeRoot(*body.model);
     }
@@ -1128,31 +1201,6 @@ void Area::add(const std::shared_ptr<Object> &object) {
         determineObjectRoom(*object);
         attachObjectToSceneGraph(object);
         updateBreathVisual(_game, object);
-
-        if (auto door = dyn_cast<Door>(object)) {
-            if ((door->linkedToFlags() == 1 || door->linkedToFlags() == 2) &&
-                !door->linkedToModule().empty() &&
-                !door->linkedTo().empty() &&
-                !door->linkedTransitionGeometry().empty()) {
-                std::vector<std::shared_ptr<Object>> noObsolete;
-                std::shared_ptr<Trigger> trigger;
-                _game.replaceRuntimeObjectGraph(
-                    noObsolete,
-                    [&]() {
-                        trigger = _game.newTrigger(_sceneName);
-                        trigger->configureLinkedDoorTransition(door);
-                    },
-                    []() noexcept {});
-                try {
-                    add(trigger);
-                } catch (...) {
-                    if (trigger->isRuntimeLive()) {
-                        _game.destroyRuntimeObjectGraph(trigger);
-                    }
-                    throw;
-                }
-            }
-        }
     } catch (...) {
         auto owned = std::find_if(
             _objects.begin(), _objects.end(),
@@ -1436,6 +1484,9 @@ void Area::detachObjectRuntime(const std::shared_ptr<Object> &object) {
     for (auto &areaEffectObject : _objectsByType[ObjectType::AreaOfEffect]) {
         static_cast<AreaOfEffect &>(*areaEffectObject).forgetOccupant(object->id());
     }
+    for (auto &doorObject : _objectsByType[ObjectType::Door]) {
+        static_cast<Door &>(*doorObject).forgetOutlineOccupant(object->id());
+    }
     _persistentQueryIndex.erase(object->id());
 
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
@@ -1552,19 +1603,6 @@ void Area::doDestroyObject(uint32_t objectId, bool destroyRuntimeObject) {
         return;
     }
 
-    if (auto door = dyn_cast<Door>(object)) {
-        std::vector<uint32_t> linkedTriggerIds;
-        for (auto &triggerObject : _objectsByType[ObjectType::Trigger]) {
-            auto trigger = std::static_pointer_cast<Trigger>(triggerObject);
-            if (trigger->detachLinkedDoorTransition(*door)) {
-                linkedTriggerIds.push_back(trigger->id());
-            }
-        }
-        for (auto triggerId : linkedTriggerIds) {
-            doDestroyObject(triggerId);
-        }
-    }
-
     // A destroyed encounter creature no longer counts against its wave.
     if (auto creature = dyn_cast<Creature>(object); creature && creature->isEncounterCreature() && !creature->hasLeftEncounter()) {
         creature->leaveEncounter();
@@ -1575,6 +1613,9 @@ void Area::doDestroyObject(uint32_t objectId, bool destroyRuntimeObject) {
     }
     // Only a body standing in the area stays behind it.
     const bool resident = isObjectResident(*object);
+    if (auto trigger = dyn_cast<Trigger>(object); trigger && destroyRuntimeObject && trigger->isTrap()) {
+        presentMineRemoval(*trigger);
+    }
     detachObjectRuntime(object);
     if (destroyRuntimeObject) {
         // A live creature destroyed where it stood leaves the area.
@@ -1744,9 +1785,44 @@ void Area::presentHitSpark(const Creature &target, int visualEffectId, const glm
     _hitSparks.push_back(std::move(spark));
 }
 
+// The clips a mine's model plays as it goes with its explosion or disarmed.
+static constexpr int kMineActivateAnimation = 348;
+static constexpr int kMineDeactivateAnimation = 349;
+// A removed mine's model stays this long after its clip.
+static constexpr float kRemovedMineHold = 0.5f;
+
+void Area::presentMineRemoval(Trigger &mine) {
+    const MineRemoval removal = mine.mineRemoval();
+    if (removal == MineRemoval::Plain) {
+        return;
+    }
+    // Only a mine whose model is present, one within the player's view, is
+    // shown going.
+    if (!mine.trapModel()) {
+        return;
+    }
+    const bool explosion = removal == MineRemoval::Explosion;
+    // A trap type with a blank explosion sound goes off silently.
+    if (explosion && !mine.trapExplosionSound().empty()) {
+        _services.audio.mixer.play(_services.resource.audioClips.get(mine.trapExplosionSound()),
+                                   audio::AudioType::Sound, 1.0f, false, mine.trapModelPosition());
+    }
+    auto model = mine.releaseTrapModel();
+    model->setPickable(false);
+    const std::string name =
+        _services.game.animations.getNameById(explosion ? kMineActivateAnimation : kMineDeactivateAnimation);
+    // A model without the clip holds still for the time it stays.
+    float clipLength = 0.0f;
+    if (auto animation = model->model().getAnimation(name)) {
+        model->playAnimation(name);
+        clipLength = animation->length();
+    }
+    _removedMines.push_back({std::move(model), clipLength + kRemovedMineHold});
+}
+
 void Area::updateReleasedPresentation(float dt) {
     if (_fadingBodies.empty() && _corpses.empty() && _corpseBagBodies.empty() && _releasedEffectModels.empty() &&
-        _presentedVisuals.empty() && _hitSparks.empty())
+        _presentedVisuals.empty() && _hitSparks.empty() && _removedMines.empty())
         return;
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
     for (auto it = _fadingBodies.begin(); it != _fadingBodies.end();) {
@@ -1770,6 +1846,15 @@ void Area::updateReleasedPresentation(float dt) {
         } else {
             sceneGraph.removeRoot(**it);
             it = _releasedEffectModels.erase(it);
+        }
+    }
+    for (auto it = _removedMines.begin(); it != _removedMines.end();) {
+        it->remaining -= dt;
+        if (it->remaining <= 0.0f) {
+            sceneGraph.removeRoot(*it->model);
+            it = _removedMines.erase(it);
+        } else {
+            ++it;
         }
     }
     for (auto it = _presentedVisuals.begin(); it != _presentedVisuals.end();) {
@@ -1811,7 +1896,7 @@ std::shared_ptr<Creature> Area::getNextFactionMember(Faction faction, int pc) {
     return findFactionMember(faction, pc, cursor != _factionMemberCursors.end() ? cursor->second : 0);
 }
 
-std::shared_ptr<Creature> Area::findFactionMember(Faction faction, int pc, size_t from) {
+std::vector<std::shared_ptr<Creature>> Area::getFactionMembers(Faction faction) {
     std::vector<std::shared_ptr<Creature>> members;
     for (const auto &object : getObjectsByType(ObjectType::Creature)) {
         auto creature = std::static_pointer_cast<Creature>(object);
@@ -1823,6 +1908,11 @@ std::shared_ptr<Creature> Area::findFactionMember(Faction faction, int pc, size_
     std::stable_sort(members.begin(), members.end(), [](const auto &left, const auto &right) {
         return left->factionJoinOrder() < right->factionJoinOrder();
     });
+    return members;
+}
+
+std::shared_ptr<Creature> Area::findFactionMember(Faction faction, int pc, size_t from) {
+    const auto members = getFactionMembers(faction);
     for (size_t index = from; index < members.size(); ++index) {
         if (members[index]->isPCValue() != pc) {
             continue;
@@ -1841,34 +1931,7 @@ std::shared_ptr<Object> Area::getObjectByTag(const std::string &tag, int nth) co
     if (nth >= objects->second.size())
         return nullptr;
 
-    // GetObjectByTag routine requires the array to be partitioned by isDead:
-    // all alive objects should be at the front, and all dead objects should be
-    // at the back of the array.
-    //
-    // We do not actually sort the array, but traverse it in two passes with an
-    // inverted condition.
-
-    // Search "not dead" objects first.
-    size_t i = 0;
-    for (const std::shared_ptr<Object> &object : objects->second) {
-        if (!object->isDead()) {
-            if ((i++) == nth) {
-                return object;
-            }
-        }
-    }
-
-    // Search across dead objects.
-    for (const std::shared_ptr<Object> &object : objects->second) {
-        if (object->isDead()) {
-            if ((i++) == nth) {
-                return object;
-            }
-        }
-    }
-
-    assert(0 && "inconsistent getObjectByTag");
-    return nullptr;
+    return objects->second[nth];
 }
 
 std::optional<glm::vec3> Area::walkablePointAt(const glm::vec3 &position) {
@@ -2032,17 +2095,17 @@ bool Area::hasDoorWallAlong(const glm::vec3 &from, const glm::vec3 &to, const Cr
     return false;
 }
 
-std::optional<std::reference_wrapper<const Object>> Area::findStaticWallNear(
-    const glm::vec3 &point, const Creature &creature, float minZ, float maxZ) const {
+std::optional<std::reference_wrapper<const Object>> Area::findStaticWallAlong(
+    const glm::vec3 &from, const glm::vec3 &to, const Creature &creature, float minZ, float maxZ) const {
     const auto blocking = blockingSurfaces(_services.game.surfaces);
     const float radius = creature.personalSpace();
     for (const auto &object : _objectsByType.at(ObjectType::Door)) {
-        if (hasDoorWallWithin(static_cast<const Door &>(*object), blocking, point, point, radius, minZ, maxZ)) {
+        if (hasDoorWallWithin(static_cast<const Door &>(*object), blocking, from, to, radius, minZ, maxZ)) {
             return std::cref(*object);
         }
     }
     for (const auto &object : _objectsByType.at(ObjectType::Placeable)) {
-        if (hasBlockingFaceWithin(static_cast<const Placeable &>(*object).walkmesh(), blocking, point, point, radius, minZ, maxZ)) {
+        if (hasBlockingFaceWithin(static_cast<const Placeable &>(*object).walkmesh(), blocking, from, to, radius, minZ, maxZ)) {
             return std::cref(*object);
         }
     }
@@ -2134,10 +2197,7 @@ std::optional<glm::vec3> Area::computeSafeLocation(
     if (isSafeLocationPoint(grounded, creature)) {
         return grounded;
     }
-    // Reachability only counts from a position on walkable ground, clear of
-    // the walls of any door.
-    const glm::vec3 probe {kSafeLocationDoorProbe, kSafeLocationDoorProbe, 0.0f};
-    if (!isPositionWalkable(grounded) || hasDoorWallAlong(grounded - probe, grounded + probe, creature, grounded.z, grounded.z + creature.collisionHeight())) {
+    if (!testsWaysFrom(grounded, creature)) {
         clearLine = false;
     }
 
@@ -2174,10 +2234,14 @@ std::optional<glm::vec3> Area::computeSafeLocation(
             return spot; });
 }
 
+bool Area::testsWaysFrom(const glm::vec3 &spot, const Creature &creature) const {
+    const glm::vec3 probe {kSafeLocationDoorProbe, kSafeLocationDoorProbe, 0.0f};
+    return isPositionWalkable(spot) && !hasDoorWallAlong(spot - probe, spot + probe, creature, spot.z, spot.z + creature.collisionHeight());
+}
+
 std::optional<glm::vec3> Area::computeSafeLocationInDirection(
     const glm::vec3 &base, const glm::vec3 &direction, float radius, const Creature &creature, bool clearLine) const {
-    static constexpr float kProbe = 0.01f;
-    static constexpr float kRowRounding = 0.01f;
+    static constexpr double kRowRounding = 0.01;
     // Spots stand at the top ground height, their rooms looked for around the
     // height of the first spot for it, and around base's height for the rows.
     const auto spotAt = [this](const glm::vec3 &point) {
@@ -2187,8 +2251,7 @@ std::optional<glm::vec3> Area::computeSafeLocationInDirection(
     if (isSafeLocationPoint(first, creature)) {
         return first;
     }
-    const glm::vec3 probe {kProbe, kProbe, 0.0f};
-    if (!isPositionWalkable(first) || testDirectLine(creature, first - probe, first + probe).result == DirectLine::Blocked) {
+    if (!testsWaysFrom(first, creature)) {
         clearLine = false;
     }
 
@@ -2196,13 +2259,14 @@ std::optional<glm::vec3> Area::computeSafeLocationInDirection(
     const glm::vec2 along {glm::normalize(glm::vec2(direction))};
     const glm::vec2 across {along.y, -along.x};
     for (float width = step; radius > width; width += step) {
-        const int row = static_cast<int>((width + kRowRounding) / step);
+        const int row = static_cast<int>((static_cast<double>(width) + kRowRounding) / static_cast<double>(step));
         for (int i = -row; i <= row; ++i) {
             const glm::vec3 spot {spotAt(glm::vec3(glm::vec2(base) + static_cast<float>(row) * along + static_cast<float>(i) * across, base.z))};
             if (!isSafeLocationPoint(spot, creature)) {
                 continue;
             }
-            if (clearLine && testDirectLine(creature, base, spot).result == DirectLine::Blocked) {
+            const float low = std::min(spot.z, base.z);
+            if (clearLine && hasDoorWallAlong(base, spot, creature, low - kSafeLocationDoorBand, low + creature.collisionHeight())) {
                 continue;
             }
             return spot;
@@ -2272,12 +2336,15 @@ void Area::budgeCreatures(const glm::vec3 &center, const graphics::AABB &bounds,
     }
 }
 
-void Area::updateSubAreaOccupancy(const std::shared_ptr<Creature> &creature, bool announce) {
+void Area::updateSubAreaOccupancy(const std::shared_ptr<Creature> &creature, bool announce, std::optional<glm::vec3> from) {
     for (const auto &object : _objectsByType[ObjectType::Encounter]) {
-        static_cast<Encounter &>(*object).updateOccupancy(creature, announce);
+        static_cast<Encounter &>(*object).updateOccupancy(creature, announce, from);
     }
     for (const auto &object : _objectsByType[ObjectType::AreaOfEffect]) {
-        static_cast<AreaOfEffect &>(*object).updateOccupancy(creature, announce);
+        static_cast<AreaOfEffect &>(*object).updateOccupancy(creature, announce, from);
+    }
+    for (const auto &object : _objectsByType[ObjectType::Door]) {
+        static_cast<Door &>(*object).updateOutlineOccupancy(*creature, announce);
     }
 }
 
@@ -2372,7 +2439,7 @@ Area::DirectLineTest Area::testDirectLine(
         const glm::vec3 entry {from + line * roomStart(exit)};
         const float minZ = std::min(entry.z, reach.z) - kExitWallReach;
         const float maxZ = std::max(entry.z, reach.z) + kExitWallReach;
-        if (auto object = findStaticWallNear(reach, mover, minZ, maxZ)) {
+        if (auto object = findStaticWallAlong(reach, reach, mover, minZ, maxZ)) {
             if (creatureInEarlierRoom(exit)) {
                 return test;
             }
@@ -2660,6 +2727,21 @@ void Area::retirePartyMemberAreaRuntime(const std::shared_ptr<Creature> &member)
     }
 }
 
+void Area::wearBackupHeadsApartFrom(const Creature &leader) {
+    auto appearances = _services.resource.twoDas.get("appearance");
+    if (!appearances) {
+        return;
+    }
+    const int head = appearances->getInt(leader.appearance(), "normalhead", 0);
+    const Party &party = _game.party();
+    for (const auto &object : getObjectsByType(ObjectType::Creature)) {
+        auto &creature = static_cast<Creature &>(*object);
+        if (!party.isMember(creature) && appearances->getInt(creature.appearance(), "normalhead", 0) == head) {
+            creature.wearBackupHead();
+        }
+    }
+}
+
 void Area::loadParty(const glm::vec3 &position, float facing, bool preserveSavedPlacement) {
     Party &party = _game.party();
     auto leader = party.getLeader();
@@ -2696,9 +2778,19 @@ void Area::loadParty(const glm::vec3 &position, float facing, bool preserveSaved
         leader->setFacing(facing);
     }
     loadPartyMember(leader, 0, preserveSavedPlacement);
-    // The player arrives in the encounter areas and areas of effect it stands
-    // in; a restored game records them without signalling.
+    // The player arrives in the encounter areas, areas of effect and door
+    // outlines it stands in; a restored game records them without signalling.
     updateSubAreaOccupancy(leader, !preserveSavedPlacement);
+    // A restored game also counts the leader inside the area transitions it
+    // stands in, so it has to step out and in again to set one off.
+    if (preserveSavedPlacement) {
+        for (const auto &object : _objectsByType[ObjectType::Trigger]) {
+            auto &trigger = static_cast<Trigger &>(*object);
+            if (trigger.isAreaTransition() && trigger.isIn(leader->position())) {
+                trigger.recordTenant(leader);
+            }
+        }
+    }
     // Entering the area starts the trail over at the leader.
     party.resetFollowPath(*this, leader->position(), leader->getFacing(), false);
 
@@ -2883,6 +2975,12 @@ void Area::runObjectActions() {
         return;
     }
     runSpawnScripts();
+    if (held()) {
+        return;
+    }
+    // Perception goes on under a pause: creatures outside the party
+    // still check the party, and new ones see what is around them.
+    updatePerception(0.0f);
     // Actions can create new objects, so iterate with indices. Objects held
     // by a time stop stand still.
     for (size_t i = 0; i < _objects.size() && !held(); ++i) {
@@ -3060,8 +3158,8 @@ bool Area::stepCreatureTo(const std::shared_ptr<Creature> &creature, const glm::
         onPartyLeaderMoved(userRoom != prevRoom);
     }
 
-    checkTriggersIntersection(creature);
-    updateSubAreaOccupancy(creature);
+    checkTriggersIntersection(creature, true, origin);
+    updateSubAreaOccupancy(creature, true, origin);
 
     return true;
 }
@@ -3181,10 +3279,11 @@ bool Area::isPointClearOfCreatures(const Creature &mover, const glm::vec3 &point
     return true;
 }
 
+// The line of sight runs from the subject's eye to the height the object is
+// looked at. The walls and floors of every room stop it, whatever their
+// material, and so does the posed model of every closed door but the one
+// looked at. Open doors, placeables and creatures do not.
 bool Area::isObjectSeen(const Creature &subject, const Object &object) const {
-    if (!object.visible()) {
-        return false;
-    }
     const auto *creature = dyn_cast<Creature>(&object);
     if (creature && creature->isInvisibleTo(subject)) {
         return false;
@@ -3202,15 +3301,29 @@ bool Area::hasLineOfSight(const Creature &subject, const Object &object) const {
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
 
     glm::vec3 origin(subject.position());
-    origin.z += kLineOfSightHeight;
+    origin.z += Object::kEyeHeight;
 
     glm::vec3 dest(object.position());
-    dest.z += kLineOfSightHeight;
+    dest.z += object.canSeeHeight();
 
-    Collision collision;
-    if (sceneGraph.testLineOfSight(origin, dest, collision)) {
-        return collision.user == &object ||
-               subject.getSquareDistanceTo(object) < glm::distance2(origin, collision.intersection);
+    const float length = glm::distance(origin, dest);
+    const glm::vec3 dir {(dest - origin) / length};
+
+    for (const auto &room : _rooms) {
+        const auto &walkmesh = room.second->walkmesh();
+        if (walkmesh && !walkmesh->walkmesh().raycast(kEverySurface, origin, dir, length, /*ignoreBackface=*/false).fail) {
+            return false;
+        }
+    }
+    for (const auto &candidate : _objectsByType.at(ObjectType::Door)) {
+        const auto &door = static_cast<const Door &>(*candidate);
+        auto model = std::dynamic_pointer_cast<ModelSceneNode>(door.sceneNode());
+        if (candidate.get() == &object || door.state() != DoorState::Closed || !model) {
+            continue;
+        }
+        if (model->intersectSegment(origin, dest)) {
+            return false;
+        }
     }
 
     return true;
@@ -3395,6 +3508,11 @@ bool Area::isModelInShownRoom(const ModelSceneNode &model) const {
     if (!_cullingRooms || (model.model().subclassification() & kInEveryRoom) != 0) {
         return true;
     }
+    // A model placed at the world origin for a clip authored there is drawn
+    // whatever the room.
+    if (auto object = dynamic_cast<const Object *>(model.user()); object && object->isStuntMode()) {
+        return true;
+    }
     const glm::mat4 &transform = model.absoluteTransform();
     const glm::vec3 centre {(model.model().classification() & MdlClassification::character) != 0
                                 ? glm::vec3(transform[3])
@@ -3438,64 +3556,68 @@ void Area::update3rdPersonCameraTarget() {
     }
 }
 
-void Area::checkTriggersIntersection(const std::shared_ptr<Object> &triggerrer, bool fireTransitions) {
+void Area::checkTriggersIntersection(const std::shared_ptr<Object> &triggerrer, bool fireTransitions, std::optional<glm::vec3> from) {
+    // An area transition is entered only by a creature moving into it. Every
+    // creature that does is announced to it; only one that moves the party
+    // between modules sets it off.
+    const auto enter = [&](Trigger &trigger) {
+        const bool transition = trigger.isAreaTransition();
+        if (transition && !fireTransitions) {
+            // Leave module-transition triggers to movement-based firing so a
+            // creature placed inside one is not immediately warped out.
+            return false;
+        }
+        debug(str(boost::format("trigger: onenter tag=%s script=%s entering=%s") %
+                  trigger.tag() %
+                  (trigger.getOnEnter().empty() ? std::string("<none>") : trigger.getOnEnter()) %
+                  triggerrer->tag()));
+        {
+            // co-op fork: the step that carried the creature in is its executing
+            // action, but OnEnter is the trigger's script, not that action's: a
+            // ClearAllActions on the creature clears the action too, as in
+            // retail (k_ptar_henstr_en stops the walk to Trewin for Hester's scene).
+            Object::ForeignScriptScope foreign(*triggerrer);
+            trigger.addTenant(triggerrer);
+        }
+        trigger.markDebugEntered();
+        if (transition) {
+            // co-op fork: a first entry by one who moves the party starts the
+            // party's ready check instead.
+            if (auto *coop = _game.coop(); coop && !_transitionPending && _game.party().movesBetweenModules(*triggerrer) &&
+                                            coop->interceptTransition(trigger.linkedToModule(), trigger.linkedTo(),
+                                                                      trigger.hasClickScript() ? trigger.id() : 0,
+                                                                      triggerrer->id())) {
+                return true;
+            }
+            trigger.receiveEntered(triggerrer);
+        }
+        return true;
+    };
     // Entering scripts may add triggers (a spawned mine), which are left out;
     // triggers are destroyed only between updates.
     const ObjectList &triggers = _objectsByType[ObjectType::Trigger];
     const size_t count = triggers.size();
     for (size_t i = 0; i < count; ++i) {
         auto trigger = std::static_pointer_cast<Trigger>(triggers[i]);
-        if (!trigger->isActive()) {
-            trigger->removeTenant(triggerrer.get());
-            continue;
-        }
-        bool inside = trigger->isIn(triggerrer->position());
+        const bool inside = trigger->isIn(triggerrer->position());
         trigger->markDebugTested(inside);
-        if (trigger->isTenant(triggerrer) || !inside) {
+        const bool tenant = trigger->isTenant(triggerrer);
+        if (inside && !tenant) {
+            enter(*trigger);
             continue;
         }
-        bool transition = !trigger->linkedToModule().empty();
-        if (transition && !fireTransitions) {
-            // Leave module-transition triggers to movement-based firing so a
-            // creature placed inside one is not immediately warped out.
+        // A tenant that has stepped out leaves as the trigger updates. A step
+        // that crosses the edge and ends on the side it began on passes
+        // through: one inside leaves and enters again, one outside enters and
+        // leaves.
+        if (inside != tenant || !from || !trigger->crosses(*from, triggerrer->position())) {
             continue;
         }
-        debug(str(boost::format("trigger: onenter tag=%s script=%s entering=%s") %
-                  trigger->tag() %
-                  (trigger->getOnEnter().empty() ? std::string("<none>") : trigger->getOnEnter()) %
-                  triggerrer->tag()));
-
-        if (transition && !trigger->acceptsTransitionActivator(triggerrer)) {
-            continue;
-        }
-        {
-            // The step that carried the creature in is its executing action,
-            // but OnEnter is the trigger's script, not that action's: a
-            // ClearAllActions on the creature clears the action too, as in
-            // retail, where OnEnter runs as an event after the move
-            // (k_ptar_henstr_en stops the walk to Trewin for Hester's scene).
-            Object::ForeignScriptScope foreign(*triggerrer);
-            trigger->addTenant(triggerrer);
-        }
-        trigger->markDebugEntered();
-
-        if (transition) {
-            if (refuseTransitionWhilePartyIsDown(*triggerrer)) {
-                return;
-            }
-            // Co-op: the exit starts the party's ready check.
-            if (auto *coop = _game.coop(); coop && coop->interceptTransition(trigger->linkedToModule(), trigger->linkedTo(),
-                                                                              trigger->hasClickScript() ? trigger->id() : 0,
-                                                                              triggerrer->id())) {
-                return;
-            }
-            if (trigger->hasClickScript()) {
-                // An authored OnClick takes the transition in its own way.
-                trigger->runClickScript(triggerrer->id());
-            } else {
-                _game.scheduleModuleTransition(trigger->linkedToModule(), trigger->linkedTo());
-            }
-            return;
+        if (inside) {
+            trigger->removeTenant(triggerrer.get(), true);
+            enter(*trigger);
+        } else if (enter(*trigger)) {
+            trigger->removeTenant(triggerrer.get(), true);
         }
     }
 }
@@ -3569,20 +3691,36 @@ void Area::setThirdPersonCombat(bool combat) {
     update3rdPersonCameraTarget();
 }
 
-void Area::setStealthXPEnabled(bool value) {
+void Area::setStealthXPEnabled(int value) {
     _stealthXPEnabled = value;
 }
 
-void Area::setMaxStealthXP(int value) {
+void Area::setMaxStealthXP(uint32_t value) {
+    _currentStealthXP = std::min(_currentStealthXP, value);
     _maxStealthXP = value;
 }
 
-void Area::setCurrentStealthXP(int value) {
-    _currentStealthXP = value;
+void Area::setCurrentStealthXP(uint32_t value) {
+    _currentStealthXP = std::min(value, _maxStealthXP);
 }
 
-void Area::setStealthXPDecrement(int value) {
+void Area::setStealthXPDecrement(uint32_t value) {
     _stealthXPDecrement = value;
+}
+
+void Area::loseStealthXP() {
+    setCurrentStealthXP(_currentStealthXP < _stealthXPDecrement ? 0 : _currentStealthXP - _stealthXPDecrement);
+}
+
+void Area::awardStealthXP() {
+    if (!isStealthXPEnabled() || _currentStealthXP == 0) {
+        return;
+    }
+    const auto pool = static_cast<int>(_currentStealthXP);
+    _game.party().awardXP(pool, XPSource::Stealth);
+    _game.submitStatusSummary(StatusSummaryCategory::StealthXP, pool);
+    setCurrentStealthXP(0);
+    setStealthXPEnabled(0);
 }
 
 void Area::setUnescapable(bool value) {
@@ -3807,10 +3945,7 @@ std::optional<std::reference_wrapper<const Object>> Area::findNearestObject(cons
             return;
         }
         const Object &object = *_objectsByX[index];
-        // A linked door's transition trigger stands in for the door and is
-        // never a result.
-        const auto *trigger = dyn_cast<Trigger>(&object);
-        if ((trigger && trigger->isLinkedDoorTransition()) || !matches(object)) {
+        if (!matches(object)) {
             return;
         }
         if (isCameoObject(object)) {
@@ -4028,7 +4163,8 @@ void Area::updatePerception(float dt) {
 // Each creature perceives on its own schedule. A creature outside the party
 // checks the party every update; the controlled creature (and on a co-op host
 // each guest's character) looks around every 0.2 s and everyone else every 4 s.
-// A creature's first update does both.
+// A creature's first update does both, unless the creature waits a full
+// interval for its first look around.
 //
 // No script runs during a pass, as notices wait for its end, and creatures are
 // destroyed only between updates, so the creature list holds still.
@@ -4060,7 +4196,7 @@ void Area::updatePerceptionPasses(float dt, bool all) {
         // still needs a clear line, as for any creature but the leader.
         const bool guestHand = !controlled && coop && coop->isPlayerControlled(observer->id());
         const float interval = (controlled || guestHand) ? kLeaderPerceptionPass : kPerceptionPass;
-        bool fullPass = all || !started || observer->perceptionPassTime() >= interval;
+        bool fullPass = all || (!started && !observer->firstLookWaits()) || observer->perceptionPassTime() >= interval;
         // A priority-0 creature waits out its throttle before a timed pass.
         if (fullPass && started && !all && !guestHand && observer->throttlesPerceptionPass()) {
             fullPass = false;
@@ -4073,7 +4209,7 @@ void Area::updatePerceptionPasses(float dt, bool all) {
     }
     _perceptionPassActive = false;
     dispatchPerceptionNotices();
-    updateClientPresence();
+    updatePresence();
 }
 
 void Area::updatePerceptionPass(const std::shared_ptr<Creature> &observer, bool partyTargets, bool fullPass) {
@@ -4081,9 +4217,17 @@ void Area::updatePerceptionPass(const std::shared_ptr<Creature> &observer, bool 
     observer->resolvePerceptionRanges();
     const bool inParty = party.isMember(*observer);
     const float range = std::max(observer->spotRange(), observer->listenRange());
-    auto inRange = [&](const Creature &target) {
+    // In TSL a creature that is always updated counts as in range: anywhere
+    // for the party check, and within the range across for the full pass.
+    auto inRange = [&](const Creature &target, bool anywhere) {
         const glm::vec3 offset {target.position() - observer->position()};
-        return glm::dot(offset, offset) <= range * range || (_game.isTSL() && target.forceAlwaysUpdate());
+        if (glm::dot(offset, offset) <= range * range) {
+            return true;
+        }
+        if (!_game.isTSL() || !target.forceAlwaysUpdate()) {
+            return false;
+        }
+        return anywhere || std::abs(offset.x) <= range;
     };
     if (partyTargets) {
         for (const auto &member : party.members()) {
@@ -4091,7 +4235,7 @@ void Area::updatePerceptionPass(const std::shared_ptr<Creature> &observer, bool 
             if (!target || target == observer) {
                 continue;
             }
-            if (observer->perception().has(target->id()) || inRange(*target)) {
+            if (observer->perception().has(target->id()) || inRange(*target, true)) {
                 updatePerceptionPair(observer, target);
             }
         }
@@ -4100,19 +4244,12 @@ void Area::updatePerceptionPass(const std::shared_ptr<Creature> &observer, bool 
         return;
     }
 
-    // Those already perceived, then any others in range. Outside the party,
-    // party members are left to the party check.
-    // Those already perceived are taken by descending ID.
-    const auto &perception = observer->perception();
+    // Those already perceived, the most recently perceived first, then any
+    // others in range, in X order. Outside the party, party members are left
+    // to the party check.
+    const auto &order = observer->perception().order;
     std::vector<uint32_t> known = std::move(_perceivedIds);
-    known.clear();
-    for (const auto *entries : {&perception.seen, &perception.heard, &perception.invisible}) {
-        for (const auto &entry : *entries) {
-            known.push_back(entry.first);
-        }
-    }
-    std::sort(known.begin(), known.end(), std::greater<uint32_t>());
-    known.erase(std::unique(known.begin(), known.end()), known.end());
+    known.assign(order.rbegin(), order.rend());
     for (uint32_t id : known) {
         auto target = _game.getObjectById<Creature>(id);
         if (!target || !target->isRuntimeLive()) {
@@ -4125,19 +4262,19 @@ void Area::updatePerceptionPass(const std::shared_ptr<Creature> &observer, bool 
         updatePerceptionPair(observer, target);
     }
     _perceivedIds = std::move(known);
-    const ObjectList &candidates = getObjectsByType(ObjectType::Creature);
-    for (size_t i = 0; i < candidates.size(); ++i) {
-        auto target = std::static_pointer_cast<Creature>(candidates[i]);
-        if (target == observer || observer->perception().has(target->id())) {
-            continue;
+    const float x = observer->position().x;
+    forEachObjectInXRange(x - range, x + range, [&](const Object &object) {
+        if (object.type() != ObjectType::Creature || &object == observer.get() || observer->perception().has(object.id())) {
+            return;
         }
+        auto target = _game.getObjectById<Creature>(object.id());
         if (!inParty && party.isMember(*target)) {
-            continue;
+            return;
         }
-        if (inRange(*target)) {
+        if (inRange(*target, false)) {
             updatePerceptionPair(observer, target);
         }
-    }
+    });
 }
 
 // The notices wait for the next perception update.
@@ -4149,7 +4286,7 @@ void Area::perceiveNow(const std::shared_ptr<Creature> &observer) {
     _perceptionPassActive = true;
     updatePerceptionPass(observer, false, true);
     _perceptionPassActive = active;
-    updateClientPresence();
+    updatePresence();
 }
 
 void Area::refreshPerceptionFor(Creature &changed) {
@@ -4182,7 +4319,7 @@ void Area::refreshPerceptionFor(Creature &changed) {
     if (!active) {
         dispatchPerceptionNotices();
     }
-    updateClientPresence();
+    updatePresence();
 }
 
 bool Area::isEyeLineClear(const glm::vec3 &from, const glm::vec3 &to,
@@ -4224,12 +4361,13 @@ bool Area::isEyeLineClear(const glm::vec3 &from, const glm::vec3 &to,
 }
 
 // Sound is cast both ways between the eyes. A door or other object hit both
-// ways is thin; otherwise the gap between the two hits is the thickness of
-// what lies between. Where the area routes sound around walls, a way around
-// costs 2 and no way around blocks the sound; elsewhere each whole metre of
-// wall costs 5.
-std::optional<int> Area::soundOcclusion(const Creature &listener, const Creature &source,
-                                        const glm::vec3 &listenerEye, const glm::vec3 &sourceEye) const {
+// ways is thin, and so is anything met only one way. Otherwise the thickness
+// of what lies between runs between where the two ways met something: the
+// object's position when a way met an object, else the point it met. Where
+// the area routes sound around obstacles, any obstacle costs 2; elsewhere
+// each whole metre costs 5.
+int Area::soundOcclusion(const Creature &listener, const Creature &source, const glm::vec3 &listenerEye,
+                         const glm::vec3 &sourceEye) const {
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
     Collision forward, backward;
     const bool forwardHit = sceneGraph.testLineOfSight(listenerEye, sourceEye, forward);
@@ -4241,27 +4379,20 @@ std::optional<int> Area::soundOcclusion(const Creature &listener, const Creature
     const Object *forwardObject = forwardHit ? hitObject(forward) : nullptr;
     const Object *backwardObject = backwardHit ? hitObject(backward) : nullptr;
     float thickness2 = 0.0f;
-    if (forwardObject && forwardObject == backwardObject) {
-        thickness2 = kSharedObstacleThickness2;
-    } else if (forwardHit || backwardHit) {
-        const glm::vec3 forwardPoint = forwardObject ? forwardObject->position()
-                                       : forwardHit  ? forward.intersection
-                                                     : sourceEye;
-        const glm::vec3 backwardPoint = backwardObject ? backwardObject->position()
-                                        : backwardHit  ? backward.intersection
-                                                       : listenerEye;
+    if (forwardHit && backwardHit && !(forwardObject && forwardObject == backwardObject)) {
+        const glm::vec3 forwardPoint = forwardObject ? forwardObject->position() : forward.intersection;
+        const glm::vec3 backwardPoint = backwardObject ? backwardObject->position() : backward.intersection;
         thickness2 = glm::distance2(forwardPoint, backwardPoint);
+    } else if (forwardHit || backwardHit) {
+        thickness2 = kSharedObstacleThickness2;
     }
     if (thickness2 <= 0.0f) {
         return 0;
     }
     if (_interior || _underground) {
-        if (!pathExists(_pathfinder, listener.position(), source.position())) {
-            return std::nullopt;
-        }
         return -kSoundDetourPenalty;
     }
-    return -kSoundWallPenaltyPerMetre * static_cast<int>(std::sqrt(thickness2));
+    return -kSoundWallPenaltyPerMetre * static_cast<int>(std::sqrt(static_cast<double>(thickness2)));
 }
 
 void Area::notifyPerception(const std::shared_ptr<Creature> &observer, const std::shared_ptr<Object> &target,
@@ -4285,14 +4416,14 @@ void Area::dispatchPerceptionNotices() {
 }
 
 // Other creatures exist for the player only while the controlled creature
-// sees or hears them.
-void Area::updateClientPresence() {
+// sees or hears them, or, in TSL, while they are always updated.
+void Area::updatePresence() {
     // Co-op client: its controlled creature is a replica that perceives
     // nothing (the host perceives). What exists for the guest is the host's
     // to say: every creature it replicates is present, drawn and pickable.
     if (auto *coop = _game.coop(); coop && coop->isClient()) {
         for (const auto &object : getObjectsByType(ObjectType::Creature)) {
-            object->setClientPresent(true);
+            object->setPresent(true);
         }
         return;
     }
@@ -4304,8 +4435,8 @@ void Area::updateClientPresence() {
     for (const auto &object : getObjectsByType(ObjectType::Creature)) {
         const bool present = object == leader || _game.party().isMember(*object) ||
                              perception.sees(object->id()) || perception.hears(object->id()) ||
-                             object->forceAlwaysUpdate();
-        object->setClientPresent(present);
+                             (_game.isTSL() && object->forceAlwaysUpdate());
+        object->setPresent(present);
     }
 }
 
@@ -4341,7 +4472,7 @@ void Area::updatePerceptionPair(
         if (controlled) {
             sight = true;
         } else {
-            const glm::vec3 lift {0.0f, 0.0f, kPerceptionEyeHeight};
+            const glm::vec3 lift {0.0f, 0.0f, Object::kEyeHeight};
             const glm::vec3 eye {observer->position() + lift};
             const glm::vec3 targetEye {target->position() + lift};
             const float range = std::max(observer->spotRange(), observer->listenRange());
@@ -4387,6 +4518,11 @@ void Area::updatePerceptionPair(
                 seen = false;
                 lost = true;
             }
+            // A silenced creature is heard no longer.
+            if (wasHeard && target->isSilenced()) {
+                heard = false;
+                lost = true;
+            }
             if (invisible && (wasSeen || wasHeard)) {
                 lost = true;
             }
@@ -4400,7 +4536,8 @@ void Area::updatePerceptionPair(
         newly = seen || heard;
     }
 
-    if (_game.party().isMember(*observer) && _game.party().isMember(*target)) {
+    const bool partyPair = _game.party().isMember(*observer) && _game.party().isMember(*target);
+    if (partyPair) {
         seen = true;
         heard = true;
         invisible = false;
@@ -4430,10 +4567,13 @@ void Area::updatePerceptionPair(
     if (!newly) {
         return;
     }
+    // A new sighting starts the observer's stealth experience timer, a party
+    // member's too.
     if (present) {
         if (seen && !observer->perception().sees(id)) {
             observer->setObjectSeen(target, true);
             notifyPerception(observer, target, PerceptionEvent::Seen);
+            observer->startStealthXPTimer(*target);
         }
         if (heard && !observer->perception().hears(id)) {
             observer->setObjectHeard(target, true);
@@ -4448,6 +4588,7 @@ void Area::updatePerceptionPair(
         }
         if (seen) {
             notifyPerception(observer, target, PerceptionEvent::Seen);
+            observer->startStealthXPTimer(*target);
         }
     }
 }
@@ -4575,27 +4716,34 @@ std::optional<std::reference_wrapper<Object>> Area::getObjectAt(int x, int y) co
 
 std::vector<TransitionPortal> Area::transitionPresentationPortals() const {
     std::vector<TransitionPortal> portals;
-    auto maybeTriggers = _objectsByType.find(ObjectType::Trigger);
-    if (maybeTriggers == _objectsByType.end()) {
-        return portals;
-    }
-    for (auto &object : maybeTriggers->second) {
-        auto trigger = std::static_pointer_cast<Trigger>(object);
-        if (trigger->linkedToModule().empty() || !trigger->isActive()) {
-            continue;
-        }
-        const auto &geometry = trigger->geometry();
-        if (geometry.size() < 3) {
-            continue;
+    auto addPortal = [&portals](const Object &object, const std::string &destination, const std::vector<glm::vec3> &outline) {
+        if (outline.size() < 3) {
+            return;
         }
         TransitionPortal portal;
-        portal.objectId = trigger->id();
-        portal.destination = trigger->transitionDestin();
-        portal.points.reserve(geometry.size());
-        for (const auto &vertex : geometry) {
-            portal.points.push_back(glm::vec3(trigger->transform() * glm::vec4(vertex, 1.0f)));
+        portal.objectId = object.id();
+        portal.destination = destination;
+        portal.points.reserve(outline.size());
+        for (const auto &vertex : outline) {
+            portal.points.push_back(glm::vec3(object.transform() * glm::vec4(vertex, 1.0f)));
         }
         portals.push_back(std::move(portal));
+    };
+    // A transition trigger, and a linked door leading to another module while
+    // it is open, by its outline.
+    if (auto triggers = _objectsByType.find(ObjectType::Trigger); triggers != _objectsByType.end()) {
+        for (auto &object : triggers->second) {
+            const auto &trigger = static_cast<const Trigger &>(*object);
+            if (!trigger.linkedToModule().empty()) {
+                addPortal(trigger, trigger.transitionDestin(), trigger.geometry());
+            }
+        }
+    }
+    for (auto &object : _objectsByType.at(ObjectType::Door)) {
+        const auto &door = static_cast<const Door &>(*object);
+        if (door.isLinked() && !door.linkedToModule().empty() && door.isOpen()) {
+            addPortal(door, door.transitionDestin(), door.outline());
+        }
     }
     return portals;
 }

@@ -85,11 +85,37 @@ static float interfaceScalar(bool tsl, int screenWidth) {
     return tsl && screenWidth > 1022 ? 1.0f + ((screenWidth - 1022) / 1024) * 0.5f : 1.0f;
 }
 
+/**
+ * The state a party portrait shows, in order of precedence: fallen, able to
+ * level up, held helpless. A fallen member shows no mark; a pending level-up
+ * shows ahead of being held helpless.
+ */
+enum class PortraitState {
+    Normal,
+    Down,
+    LevelUp,
+    Debilitated
+};
+
+static PortraitState portraitState(const Creature &member) {
+    if (member.isDead() || member.isTemporarilyDead()) {
+        return PortraitState::Down;
+    }
+    if (member.isLevelUpPending()) {
+        return PortraitState::LevelUp;
+    }
+    if (member.isDebilitated()) {
+        return PortraitState::Debilitated;
+    }
+    return PortraitState::Normal;
+}
+
 // Effect stacks
 //
 // Each portrait shows one icon for every beneficial effect on its member and
-// one for every harmful effect, stacked over the portrait. The rules below lay
-// the icons out to the pixel as the game does.
+// one for every harmful effect, stacked over the portrait. A member who is
+// fallen, able to level up or held helpless shows no stacks. The icons are
+// laid out to the pixel by the rules below.
 
 /** The leader's portrait stacks at most nine icons of a kind; another member's at most five. */
 static constexpr int kLeaderEffectStackMax = 9;
@@ -264,7 +290,7 @@ static constexpr char kNoticeBoxCorner[] = "uibit_brdr_16bct";
 static constexpr char kNoticeBoxEdge[] = "uibit_brdr_16bet";
 static constexpr char kNoticeBoxFill[] = "uibit_fill_2bt";
 static constexpr int kNoticeBoxBorderDimension = 16;
-static const glm::vec3 kNoticeBoxBorderColor {0.05f, 0.35f, 0.27f};
+static const glm::vec3 kNoticeBoxBorderColor = kTSLColorNewGreen;
 static const glm::vec3 kNoticeBoxTextColor {0.7f, 0.7f, 0.6f};
 static constexpr char kNoticeBoxFont[] = "dialogfont16x16";
 
@@ -279,7 +305,6 @@ static void tintHUDMenuButton(const std::shared_ptr<Button> &button, const glm::
         return;
     }
     button->setBorderColor(baseColor);
-    button->setTintBorderFill(true);
 }
 
 void HUD::preload(IGUI &gui) {
@@ -369,7 +394,6 @@ void HUD::addAutoCombatButton() {
     }
     auto button = std::shared_ptr<Control>(_gui->newControl(ControlType::Button, "BTN_AUTOCOMBAT"));
     button->setBorder(anchor->border());
-    button->setTintBorderFill(isTSL());
     button->setText(anchor->text());
     button->setTextMessage("AI");
     // Authored coordinates, so every layout pass places it as it places the
@@ -515,6 +539,9 @@ void HUD::onGUILoaded() {
     setVisible(_controls.TB_STEALTH, false);
 
     if (isTSL()) {
+        // KotOR shows its three mouldings; TSL only the second (upstream).
+        setVisible(_controls.LBL_MOULDING1, false);
+        setVisible(_controls.LBL_MOULDING3, false);
         tintHUDMenuButton(_controls.BTN_EQU, _baseColor);
         tintHUDMenuButton(_controls.BTN_INV, _baseColor);
         tintHUDMenuButton(_controls.BTN_CHAR, _baseColor);
@@ -525,11 +552,11 @@ void HUD::onGUILoaded() {
         tintHUDMenuButton(_controls.BTN_OPT, _baseColor);
         tintHUDMenuButton(_controls.BTN_SWAPWEAPONS, _baseColor);
         // The portrait frames and the quick-bar arrows are colour masks too;
-        // untinted they draw white and khaki.
+        // untinted they draw white and khaki. (Border fills follow the
+        // border colour since upstream #421.)
         for (auto &frame : {_controls.LBL_BACK1, _controls.LBL_BACK2, _controls.LBL_BACK3}) {
             if (frame) {
                 frame->setBorderColor(_baseColor);
-                frame->setTintBorderFill(true);
             }
         }
         for (int i = 0; i < 6; ++i) {
@@ -537,15 +564,7 @@ void HUD::onGUILoaded() {
                 if (auto arrow = findControl<gui::Button>(prefix + std::to_string(i))) {
                     arrow->setBorderColor(_baseColor);
                     arrow->setHilightColor(_hilightColor);
-                    arrow->setTintBorderFill(true);
                 }
-            }
-        }
-        // The bar backings are colour masks like the rest of the TSL HUD.
-        for (auto &bar : {_controls.PB_VIT1, _controls.PB_VIT2, _controls.PB_VIT3,
-                          _controls.PB_FORCE1, _controls.PB_FORCE2, _controls.PB_FORCE3}) {
-            if (bar) {
-                bar->setTintBorderFill(true);
             }
         }
     } else {
@@ -604,7 +623,7 @@ void HUD::onGUILoaded() {
         if (!leader) {
             return;
         }
-        leader->setClientCombatMode(false);
+        leader->setPartyCombatMode(false);
         _game.combat().clearAllOrders(*leader);
         _actionBar.clearRejection();
     });
@@ -692,7 +711,6 @@ void HUD::loadNoticeBox() {
     border.dimension = kNoticeBoxBorderDimension;
     notice->setBorder(border);
     notice->setHilight(border);
-    notice->setTintBorderFill(true);
     notice->setTextFont(_services.resource.fonts.get(kNoticeBoxFont));
     notice->setTextAlignment(Control::TextAlign::LeftTop);
     notice->setTextColor(kNoticeBoxTextColor);
@@ -891,6 +909,20 @@ void HUD::presentAlignmentShift(const StatusSummaryBatch &batch) {
     _game.bindEffectCreator(instance);
     instance.setDuration(DurationType::Instant, 0.0f);
     leader->applyEffect(std::move(instance));
+}
+
+void HUD::playSummarySounds(const StatusSummaryBatch &batch) {
+    auto &mixer = _services.audio.mixer;
+    const auto &sounds = _services.game.guiSounds;
+    if (batch.levelUpSound) {
+        mixer.play(sounds.getOnLevelUpNotify(), AudioType::Sound);
+    }
+    if (batch.questNewSound) {
+        mixer.play(sounds.getQuestNewNotify(), AudioType::Sound);
+    }
+    if (batch.questCompleteSound) {
+        mixer.play(sounds.getQuestCompleteNotify(), AudioType::Sound);
+    }
 }
 
 void HUD::flashStatus(StatusSummaryCategory category) {
@@ -1125,18 +1157,15 @@ void HUD::update(float dt) {
     auto &summary = _game.statusSummary();
     if (_statusSummary && !_game.feedbackOptions().statusSummary) {
         // With the summary option off, the pending rows only flash their
-        // indicators, a pending level-up chime plays, and the batch is
-        // dropped.
+        // indicators, the pending sounds play, and the batch is dropped.
         const auto &pending = summary.pending();
         for (auto category : pending.activeCategories()) {
             if (pending.flashes(category, _game.isTSL())) {
                 flashStatus(category);
             }
         }
+        playSummarySounds(pending);
         presentAlignmentShift(pending);
-        if (pending.levelUpSound) {
-            _services.audio.mixer.play(_services.game.guiSounds.getOnLevelUpNotify(), AudioType::Sound);
-        }
         const bool reported = !pending.empty();
         summary.discardPending();
         if (reported) {
@@ -1145,14 +1174,10 @@ void HUD::update(float dt) {
     } else if (_statusSummary && _statusSummary->presentPending()) {
         // The summary takes all input, releases included; steering stops.
         _game.stopMovement();
-        auto clip = _services.resource.audioClips.get("gui_quest");
-        _audioSource = _services.audio.mixer.play(std::move(clip), AudioType::Sound);
+        playSummarySounds(*summary.displayed());
         presentAlignmentShift(*summary.displayed());
-        if (summary.displayed()->levelUpSound) {
-            _services.audio.mixer.play(_services.game.guiSounds.getOnLevelUpNotify(), AudioType::Sound);
-        }
-    } else if (summary.takeLevelUpSound()) {
-        _services.audio.mixer.play(_services.game.guiSounds.getOnLevelUpNotify(), AudioType::Sound);
+    } else if (const auto sounds = summary.takeSoundBatch()) {
+        playSummarySounds(*sounds);
     }
 
     Party &party = _game.party();
@@ -1162,7 +1187,7 @@ void HUD::update(float dt) {
     // client's creature fights on the host: its combat state is the
     // replicated one, so the combat box (Cancel Combat, clear) shows for it.
     auto leader = party.getLeader();
-    bool inCombat = leader && leader->clientCombatMode();
+    bool inCombat = leader && leader->partyCombatMode();
     if (auto *coop = _game.coop(); coop && coop->isClient() && leader) {
         inCombat = inCombat || coop->clientInCombat(leader->id());
     }
@@ -1181,11 +1206,16 @@ void HUD::update(float dt) {
 
     updateCombatMessage(dt);
     for (size_t i = 0; i < _statusFlashes.size(); ++i) {
-        auto label = statusFlashLabel(static_cast<StatusSummaryCategory>(i));
+        const auto category = static_cast<StatusSummaryCategory>(i);
+        auto label = statusFlashLabel(category);
         if (!label) {
             continue;
         }
-        _statusFlashes[i].update(dt);
+        // An indicator other than the journal's sounds the new quest notice
+        // as its flash gets under way; it plays with the next summary.
+        if (_statusFlashes[i].update(dt) && category != StatusSummaryCategory::Journal) {
+            summary.submitQuestSound(false);
+        }
         label->get().setVisible(_statusFlashes[i].visible());
     }
 
@@ -1233,7 +1263,7 @@ void HUD::showTransitionCapturePresentation(const std::string &destination) {
         throw std::runtime_error("Area-transition GUI is unavailable");
     }
     _captureTransitionPresentation = true;
-    _areaTransition->show(destination);
+    _areaTransition->show(destination, _game.party().isReadyToTravel());
 }
 
 void HUD::clearCapturePresentation() {
@@ -1257,7 +1287,7 @@ void HUD::updateTransitionPresentation() {
     }
     auto candidate = currentTransitionCandidate();
     if (candidate) {
-        _areaTransition->show(candidate->destination);
+        _areaTransition->show(candidate->destination, _game.party().isReadyToTravel());
     } else {
         _areaTransition->hide();
     }
@@ -1304,7 +1334,7 @@ void HUD::render() {
     if (_areaTransition && _areaTransition->isVisible()) {
         _areaTransition->render();
     }
-    _select.render();
+    _select.render(_actionBar.isLeaderDown());
     _actionBar.render(_gui->scale());
     _game.floatingText().render();
     renderCoopNameTags();
@@ -1569,10 +1599,12 @@ void HUD::refreshActionQueueItems() const {
     // under way here, only the replicated queue.
     auto *coop = _game.coop();
     const bool replicated = coop && coop->isClient();
-    // The leader's round action under way, if any.
+    // The entry the leader's dispatcher last handed on, if any, and whether
+    // the leader's round action is under way.
     const auto current = replicated ? std::nullopt : _game.combat().currentRoundAction(*leader);
+    const bool running = !replicated && _game.combat().isRoundActionUnderWay(*leader);
     // An icon takes the next slot and no icon takes none. The first slot is
-    // dimmed while nothing is under way.
+    // dimmed while no round action is under way.
     size_t shown = 0;
     auto show = [&](const std::shared_ptr<graphics::Texture> &icon) {
         if (!icon || shown == queueLabels.size()) {
@@ -1580,7 +1612,7 @@ void HUD::refreshActionQueueItems() const {
         }
         if (Label *label = queueLabels[shown]) {
             label->setBorderFill(icon);
-            label->setBorderAlpha(shown == 0 && !current && !replicated ? kIdleActionQueueOpacity : 1.0f);
+            label->setBorderAlpha(shown == 0 && !running && !replicated ? kIdleActionQueueOpacity : 1.0f);
             label->setVisible(true);
         }
         ++shown;
@@ -1668,10 +1700,10 @@ void HUD::refreshActionQueueItems() const {
 
     // Only attacks, casts, item uses and the round dispatcher show. The first
     // attack, cast or item use, or the dispatcher while a round action is
-    // under way, shows the action under way: an attack as that action, a cast
+    // under way, shows the entry last handed on: an attack as that entry, a cast
     // or item use as itself. Without one an attack shows nothing. The
     // dispatcher then shows each entry still pending, or with none pending
-    // and nothing shown yet, the stance or attack its round serves.
+    // and nothing shown yet, the attack its round serves.
     SmallVector<Combat::PendingEntry, kActionQueueSize> pending;
     _game.combat().pendingScheduled(*leader, pending);
     bool currentShown = false;
@@ -1685,7 +1717,7 @@ void HUD::refreshActionQueueItems() const {
         const SavedActionType type = node->type();
         const bool dispatcher = type == SavedActionType::CombatDispatch;
         const bool cast = type == SavedActionType::CastSpell || type == SavedActionType::ItemCastSpell;
-        if (((dispatcher && current) || cast || type == SavedActionType::AttackObject) && !currentShown) {
+        if (((dispatcher && running && current) || cast || type == SavedActionType::AttackObject) && !currentShown) {
             currentShown = true;
             if (cast) {
                 show(commandIcon(node->action->combatAction()));
@@ -1698,7 +1730,7 @@ void HUD::refreshActionQueueItems() const {
         }
         if (pending.empty()) {
             if (!currentShown) {
-                show(namedIcon(leader->isInTotalDefense() ? kDefensiveStanceIcon : g_attackIcon));
+                show(namedIcon(g_attackIcon));
             }
             continue;
         }
@@ -1744,8 +1776,10 @@ void HUD::renderEffectStacks() {
                 continue;
             }
             auto member = party.getMember(*memberIndex);
-            // Any label the presented layout lacks is skipped.
-            if (!member || !portraits[portraitIndex] || !beneficialIcons[portraitIndex] || !harmfulIcons[portraitIndex]) {
+            // Any label the presented layout lacks is skipped. A member
+            // fallen, able to level up or held helpless shows no stacks.
+            if (!member || !portraits[portraitIndex] || !beneficialIcons[portraitIndex] || !harmfulIcons[portraitIndex] ||
+                portraitState(*member) != PortraitState::Normal) {
                 continue;
             }
             const bool leader = *memberIndex == 0;

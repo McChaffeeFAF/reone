@@ -40,7 +40,6 @@ void OptionsMenu::onGUILoaded() {
 
     if (isTSL()) {
         fillK2SectionStrip(_controls.LBL_BAR1, _controls.LBL_BAR2);
-        _controls.LB_DESC->setTintBorderFill(true);
         useK2ShellTitle(_controls.LBL_TITLE);
         for (auto &button : {
                  _controls.BTN_SAVEGAME,
@@ -176,7 +175,6 @@ void OptionsMenu::addCoopButton() {
             // Close's dark slot is painted into the panel art; the slot at
             // Co-op's place has none, so give the button its own fill in
             // near-black.
-            _coopButton->setTintBorderFill(false);
             auto border = _controls.BTN_EXIT->borderOrNull() ? _controls.BTN_EXIT->border() : Control::Border();
             _coopButton->setBorder(std::move(border));
             _coopButton->setBorderFill("blackfill");

@@ -177,7 +177,7 @@ std::optional<Talent> spellTalent(const Creature &creature, ISpells &spells, con
     talent.rare = traits.rare;
     talent.droidItem = traits.droidItem;
     talent.family = familyOf(spells, spell, traits);
-    talent.value = item ? static_cast<int>(item->cost()) : 0;
+    talent.value = item ? static_cast<int>(item->templateCost()) : 0;
     bool area = ((spell.category >> 12) & 0xf) == 2;
     switch (talent.role) {
     case TalentRole::Heal:

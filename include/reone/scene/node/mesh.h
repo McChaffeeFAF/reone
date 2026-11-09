@@ -71,6 +71,8 @@ public:
     const std::deque<glm::mat4> &trail() const { return _trail; }
     void renderAt(IRenderPass &pass, const glm::mat4 &transform, float colorScale, float alpha);
     void renderShadow(IRenderPass &pass);
+    /** Writes the mesh's depth where it shows. */
+    void renderBlendedDepth(IRenderPass &pass);
 
     /**
      * The bumped-out shell of the model this mesh belongs to, or of the model
@@ -85,6 +87,12 @@ public:
     bool isTransparent() const;
     /** A lightsaber blade plane: additive, and part of the frame-buffer glow. */
     bool isGlowMesh() const;
+    /**
+     * A blended mesh writes its depth where it shows, as an opaque one does,
+     * so what it covers stays hidden; an additive one does not, and neither
+     * does a model drawn see-through or glowing under Force Sight.
+     */
+    bool writesBlendedDepth() const;
 
     ModelSceneNode &model() { return _model; }
     const ModelSceneNode &model() const { return _model; }
@@ -167,16 +175,15 @@ private:
     };
 
     struct SaberMesh {
-        glm::vec3 displacement {0.0f};
-        glm::vec3 prevWorldPos {0.0f};
+        glm::mat4 drawnTransform {1.0f};
+        glm::mat4 prevTransform {1.0f};
+        float trailSpan {0.0f};
     } _saber;
 
     ModelSceneNode &_model;
 
     glm::vec2 _uvOffset {0.0f};
     float _uvJitterTime {0.0f};
-    float _bumpmapCycleTime {0.0f};
-    int _bumpmapCycleFrame {0};
     float _alpha {1.0f};
     glm::vec3 _selfIllumColor {0.0f};
 
@@ -193,11 +200,14 @@ private:
     void refreshAdditionalTextures();
 
     bool isLightingEnabled() const;
+    /** Where the saber blade's trail ends, in world space. */
+    glm::mat4 saberTrailEnd() const;
+    /** renderAt is drawing a glow-pass copy: a saber copy is not swept and does not move the sweep. */
+    bool _renderingAt {false};
 
     // Animation
 
     void updateUVAnimation(float dt, const graphics::ModelNode::TriangleMesh &mesh);
-    void updateBumpmapAnimation(float dt, const graphics::ModelNode::TriangleMesh &mesh);
     void updateDanglyAnimation(float dt, const graphics::ModelNode::Danglymesh &mesh);
     void updateSaberAnimation(float dt);
 

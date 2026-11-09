@@ -413,7 +413,6 @@ Argument Argument::fromString(std::string str) {
 void Argument::verify() {
     switch (kind) {
     case ArgKind::Caller:
-    case ArgKind::ClickingObject:
     case ArgKind::LastClosedBy:
     case ArgKind::LastOpenedBy:
     case ArgKind::LastDisturbed:
@@ -427,6 +426,7 @@ void Argument::verify() {
     case ArgKind::LastDisarmed:
     case ArgKind::ItemActivated:
     case ArgKind::SpellCastItem:
+    case ArgKind::ClickingObject:
     case ArgKind::ItemActivator: {
         if (var.type != VariableType::Object || var.objectId == kObjectSelf) {
             throw std::invalid_argument(toString() + ": expected an object != self");
