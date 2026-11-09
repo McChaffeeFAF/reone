@@ -321,7 +321,7 @@ public:
     }
     bool hasPrerequisites(FeatType, const CreatureAttributes &, const std::set<FeatType> &, const std::set<FeatType> &) const override { return true; }
     std::vector<FeatDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &, const CreatureClass &) const override { return {}; }
-    std::vector<FeatType> addGrantedFeats(CreatureAttributes &, RacialType, const std::string &, bool, bool) const override { return {}; }
+    std::vector<FeatType> addGrantedFeats(CreatureAttributes &, RacialType, int, const std::string &, bool, bool) const override { return {}; }
 };
 
 class FakeSpells : public ISpells {

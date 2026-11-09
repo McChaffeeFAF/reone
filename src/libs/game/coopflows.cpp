@@ -312,7 +312,7 @@ void CoopSession::hostCarryOutUse(HostClient &client, const Command &command, co
             }
             bool shut = !door->isOpen() || door->isOpening();
             if (shut && door->isLocked()) {
-                tryUnlockDoorWithKey(_game, *door, creature, _game.party());
+                useCarriedKey(creature, *door, door->lock(), false);
             }
             if (shut && door->isLocked()) {
                 door->onFailToOpen(creature);
@@ -743,7 +743,7 @@ void CoopSession::hostCheckClientExits() {
         std::shared_ptr<Trigger> exitTrigger;
         for (auto &object : area.getObjectsByType(ObjectType::Trigger)) {
             auto trigger = std::static_pointer_cast<Trigger>(object);
-            if (trigger->linkedToModule().empty() || !trigger->isActive() || !trigger->isIn(position)) {
+            if (trigger->linkedToModule().empty() || !trigger->isIn(position)) {
                 continue;
             }
             inside = trigger->id();

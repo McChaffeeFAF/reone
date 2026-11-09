@@ -285,7 +285,6 @@ PresentationGUI *InGameMenu::activeTabPage() const {
 std::shared_ptr<Button> InGameMenu::getBtnChange2() { return _host->getBtnChange2(); }
 std::shared_ptr<Button> InGameMenu::getBtnChange3() { return _host->getBtnChange3(); }
 
-InGameMenuTab InGameMenu::activeTab() const { return _host ? _host->activeTab() : InGameMenuTab::None; }
 
 void InGameMenu::navigate(InGameMenuTab tab) {
     switch (tab) {

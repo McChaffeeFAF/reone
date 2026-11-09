@@ -376,6 +376,7 @@ static Variable DelayCommand(const std::vector<Variable> &args, const RoutineCon
 static Variable ExecuteScript(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto sScript = getString(args, 0);
+    auto oTarget = getObjectOrNull(args, 1, ctx); // co-op fork: the guard below
     auto nScriptVar = getIntOrElse(args, 2, -1);
 
     // Transform
@@ -1688,8 +1689,6 @@ static Variable SoundObjectSetFixedVariance(const std::vector<Variable> &args, c
     auto sound = getSoundOrNull(args, 0, ctx);
     auto fFixedVariance = getFloat(args, 1);
 
-    // Transform
-    auto sound = dyn_cast<Sound>(oSound);
 
     // Execute
     if (sound) {
@@ -2602,8 +2601,6 @@ static Variable SoundObjectGetFixedVariance(const std::vector<Variable> &args, c
     // Load
     auto sound = getSoundOrNull(args, 0, ctx);
 
-    // Transform
-    auto sound = dyn_cast<Sound>(oSound);
 
     // Execute
     return Variable::ofFloat(sound ? sound->fixedVariance() : 0.0f);
@@ -3879,8 +3876,6 @@ static Variable GetIsPlayableRacialType(const std::vector<Variable> &args, const
     // Load
     auto creature = getCreatureOrNull(args, 0, ctx);
 
-    // Transform
-    auto creature = std::dynamic_pointer_cast<Creature>(oCreature);
 
     // Execute
     return Variable::ofInt(creature && creature->hasPlayerRace() ? 1 : 0);
@@ -6770,8 +6765,6 @@ static Variable SoundObjectSetPitchVariance(const std::vector<Variable> &args, c
     auto sound = getSoundOrNull(args, 0, ctx);
     auto fVariance = getFloat(args, 1);
 
-    // Transform
-    auto sound = dyn_cast<Sound>(oSound);
 
     // Execute
     if (sound) {
@@ -6784,8 +6777,6 @@ static Variable SoundObjectGetVolume(const std::vector<Variable> &args, const Ro
     // Load
     auto sound = getSoundOrNull(args, 0, ctx);
 
-    // Transform
-    auto sound = dyn_cast<Sound>(oSound);
 
     // Execute
     return Variable::ofInt(sound ? sound->volume() : 0);

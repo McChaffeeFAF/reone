@@ -987,7 +987,7 @@ void Door::runLockScript(bool locked, uint32_t actor) {
 }
 
 void Door::onFailToOpen(uint32_t openerId, bool quiet) {
-    if (_locked) {
+    if (isLocked()) {
         _game.playSoundCue("door", combatsounds::objectSound(_services.resource.twoDas, *this, "locked"), _position);
     }
     // The script sees a player's creature as the PC; the locked notice below

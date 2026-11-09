@@ -171,8 +171,16 @@ void CharGenPowers::applyRecommended() {
     refreshControls();
 }
 
+// Accepting is refused with a message only while powers remain to be chosen
+// and one can still be chosen; otherwise the chosen powers are learned.
+// (co-op fork: answers whether it went on, for the harness level-up.)
 bool CharGenPowers::accept() {
-    if (_selectedPowers.size() != static_cast<size_t>(_powerGain)) {
+    const bool powersLeft = _selectedPowers.size() < static_cast<size_t>(_powerGain);
+    const bool choosable = std::any_of(_displayEntries.begin(), _displayEntries.end(), [](const SpellDisplayEntry &entry) {
+        return entry.selectable;
+    });
+    if (powersLeft && choosable) {
+        _game.showMessagePopup(_services.resource.strings.getText(_game.isTSL() ? kTSLPowersLeftStrRef : kK1PowersLeftStrRef));
         return false;
     }
     updateCharacter();
@@ -218,22 +226,6 @@ void CharGenPowers::refreshControls() {
 void CharGenPowers::refreshSelectionControls() {
     int remaining = _powerGain - static_cast<int>(_selectedPowers.size());
     _controls.REMAINING_SELECTIONS_LBL->setTextMessage(std::to_string(remaining));
-}
-
-// Accepting is refused with a message only while powers remain to be chosen
-// and one can still be chosen; otherwise the chosen powers are learned.
-void CharGenPowers::accept() {
-    const bool powersLeft = _selectedPowers.size() < static_cast<size_t>(_powerGain);
-    const bool choosable = std::any_of(_displayEntries.begin(), _displayEntries.end(), [](const SpellDisplayEntry &entry) {
-        return entry.selectable;
-    });
-    if (powersLeft && choosable) {
-        _game.showMessagePopup(_services.resource.strings.getText(_game.isTSL() ? kTSLPowersLeftStrRef : kK1PowersLeftStrRef));
-        return;
-    }
-    updateCharacter();
-    _charGen.goToNextStep();
-    _charGen.openSteps();
 }
 
 void CharGenPowers::refreshIconChain() {

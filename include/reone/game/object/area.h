@@ -907,11 +907,6 @@ public:
      */
     void awardStealthXP();
 
-    /**
-     * AwardStealthXP: hand the current pool to the party once, then empty the
-     * pool and switch stealth XP off. Returns the amount awarded.
-     */
-    int awardStealthXP();
 
     // END Stealth
 

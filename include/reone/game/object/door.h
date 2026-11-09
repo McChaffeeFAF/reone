@@ -184,9 +184,6 @@ public:
     void runMeleeAttackedScript(uint32_t attackerId) { receiveAttackEvent(attackerId, std::nullopt); }
     /** Records who locked or unlocked the object and runs its OnLock / OnUnlock script. */
     void runLockScript(bool locked, uint32_t actor);
-    bool isLockable() const { return _lockable; }
-    /** The Security check DC to pick this lock. */
-    int openLockDC() const { return _openLockDC; }
     void setOnClosed(std::string script) { _onClosed = std::move(script); }
     void setOnClick(std::string script) { _onClick = std::move(script); }
     void setOnFailToOpen(std::string script) { _onFailToOpen = std::move(script); }

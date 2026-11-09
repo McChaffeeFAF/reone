@@ -120,6 +120,8 @@ TEST_F(NssScriptsTest, a_trigger_on_enter_has_the_npc_start_a_conversation_with_
     _area->add(trigger);
 
     trigger->addTenant(player);
+    // sync-1108: upstream's AssignCommand posts a timed event due at once.
+    _game->module()->dispatchDueSavedEvents();
 
     ASSERT_EQ(1u, npc->actions().size()) << "the guide queued one action";
     auto action = std::dynamic_pointer_cast<StartConversationAction>(npc->actions().front());
@@ -129,6 +131,7 @@ TEST_F(NssScriptsTest, a_trigger_on_enter_has_the_npc_start_a_conversation_with_
 
     // Entering again does nothing: the script guards itself with a local.
     trigger->addTenant(player);
+    _game->module()->dispatchDueSavedEvents();
     EXPECT_EQ(1u, npc->actions().size());
 }
 

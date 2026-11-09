@@ -508,16 +508,6 @@ void Area::loadStealthXP(std::optional<uint32_t> max, std::optional<uint32_t> cu
     }
 }
 
-int Area::awardStealthXP() {
-    if (!_stealthXPEnabled || _currentStealthXP <= 0) {
-        return 0;
-    }
-    int amount = _currentStealthXP;
-    _currentStealthXP = 0;
-    _stealthXPEnabled = false;
-    return amount;
-}
-
 void Area::loadGrass(const resource::generated::ARE &are) {
     std::string texName(boost::to_lower_copy(are.Grass_TexName));
     if (!texName.empty()) {
@@ -544,15 +534,6 @@ void Area::loadFog(const resource::generated::ARE &are) {
 
 void Area::loadMiniGame(const resource::generated::ARE &are) {
     _miniGameSpec = parseMinigameSpec(are);
-}
-
-void Area::setFogColor(const glm::vec3 &color) {
-    // Stored as the area file keeps it (red in the low byte), so saves carry it.
-    auto channel = [](float value) {
-        return static_cast<uint32_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
-    };
-    _sunFogColor = channel(color.r) | (channel(color.g) << 8) | (channel(color.b) << 16);
-    applySceneProperties();
 }
 
 void Area::applySceneProperties() {

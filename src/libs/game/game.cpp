@@ -365,8 +365,6 @@ static const char *screenName(Game::Screen screen) {
         return "PazaakSetup";
     case Game::Screen::PazaakBoard:
         return "PazaakBoard";
-    case Game::Screen::Store:
-        return "Store";
     case Game::Screen::Upgrade:
         return "Upgrade";
     case Game::Screen::Credits:
@@ -9007,6 +9005,8 @@ void Game::setPartyVisible(bool visible) {
     }
 }
 
+static constexpr char kInGameMenuOpenScript[] = "k_sup_guiopen";
+
 void Game::openInGameMenu(InGameMenuTab tab) {
     // The menu runs its opening script with no caller when it opens over the
     // game, not when it moves between pages, and before any page reads what
@@ -9879,7 +9879,7 @@ bool Game::startDialog(const std::shared_ptr<Object> &owner, const std::string &
     if (_coop && _coop->holdConversation(owner, resRef, admission)) {
         // Co-op host: a module's opening conversation waits for guests still
         // loading the module; the session starts it when they are in.
-        return;
+        return true;
     }
     std::shared_ptr<resource::Dialog> dialog;
     try {
@@ -10544,33 +10544,6 @@ bool Game::showTutorialWindow(int window) {
         _confirmPopup->show(text);
     }
     return true;
-}
-
-int Game::subScreenId() const {
-    if (_screen != Screen::InGameMenu || !_inGame) {
-        return 0;
-    }
-    // SUBSCREEN_ID_* in nwscript.nss.
-    switch (_inGame->activeTab()) {
-    case InGameMenuTab::Equipment:
-        return 1;
-    case InGameMenuTab::Inventory:
-        return 2;
-    case InGameMenuTab::Character:
-        return 3;
-    case InGameMenuTab::Abilities:
-        return 4;
-    case InGameMenuTab::Map:
-        return 5;
-    case InGameMenuTab::Journal:
-        return 6;
-    case InGameMenuTab::Options:
-        return 7;
-    case InGameMenuTab::Messages:
-        return 8;
-    default:
-        return 0;
-    }
 }
 
 void Game::onModuleSelected(const std::string &module) {

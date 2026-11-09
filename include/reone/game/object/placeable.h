@@ -282,9 +282,6 @@ public:
 
     void setUsable(bool usable) { _usable = usable; }
     void setHasInventory(bool hasInventory) { _hasInventory = hasInventory; }
-    bool isLockable() const { return _lockable; }
-    /** The Security check DC to pick this lock. */
-    int openLockDC() const { return _openLockDC; }
     /** LightState: whether the placeable's light is switched on (GetPlaceableIllumination). */
     bool isIlluminated() const { return _lightState != 0; }
     void setIlluminated(bool illuminated) { _lightState = illuminated ? 1 : 0; }

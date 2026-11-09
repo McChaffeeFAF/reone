@@ -2187,7 +2187,7 @@ TEST(Object, should_turn_a_credit_item_given_to_a_party_member_into_gold) {
     EXPECT_CALL(engine.resourceModule().twoDas(), get("baseitems"))
         .Times(AnyNumber())
         .WillRepeatedly(Return(makeBaseItemsTable()));
-    EXPECT_CALL(engine.resourceModule().textures(), get(AnyOf("ii_credits_000", "ii_datapad_000"), _))
+    EXPECT_CALL(engine.resourceModule().textures(), get(AnyOf("ii_credits_001", "ii_datapad_001"), _))
         .Times(AnyNumber());
 
     auto player = game.newCreature();
@@ -4693,29 +4693,8 @@ TEST(CombatVisibility, retired_subject_does_not_remain_perceived) {
     EXPECT_FALSE(fixture.observer->perception().sees(strongStorage->id()));
 }
 
-namespace {
+// (sync-1108: swingingAttack went with the retired test below.)
 
-// An attack on \p target that has swung and waits for its damage: the state a
-// running melee attack is in during its 1.5 s attack pause.
-std::shared_ptr<AttackObjectAction> swingingAttack(Game &game, const std::shared_ptr<Creature> &target) {
-    auto fresh = game.newAction<AttackObjectAction>(target);
-    auto record = fresh->saveFacingState();
-    EXPECT_TRUE(record && record->physical && record->physical->state);
-    for (auto &field : record->physical->state->fields()) {
-        if (field.label == "Phase") {
-            field.intValue = AttackSchedule::WaitDamage;
-        } else if (field.label == "Melee" || field.label == "Reached" || field.label == "ContinueTaken") {
-            field.uintValue = 1;
-        } else if (field.label == "MeleeEnd") {
-            field.intValue = 1500;
-        }
-    }
-    auto attack = game.newAction<AttackObjectAction>(target);
-    attack->restorePhysicalState(*record->physical);
-    return attack;
-}
-
-} // namespace
 
 // Endar Spire duel (end_cut04 entry 2 waits for the dark Jedi to be hurt): the
 // Jedi's reply swing was still in its attack pause when the dark Jedi's round
@@ -4723,44 +4702,9 @@ std::shared_ptr<AttackObjectAction> swingingAttack(Game &game, const std::shared
 // and gives it a fresh, held side in the master's round. The swing whose round
 // was ended must end too; it used to take over the fresh side and wait there
 // for a round end that each new exchange replaced, so the Jedi never swung again.
-TEST(CombatVisibility, swing_whose_round_a_master_ends_does_not_take_over_the_new_side) {
-    VisibilityFixture fixture;
-    Game &game = fixture.game;
-    auto &jedi = fixture.observer;
-    auto &sith = fixture.target;
-    TestGameModule::updatePerception(*fixture.area);
-    ASSERT_TRUE(jedi->perception().sees(sith->id()));
-
-    // The dark Jedi's round, which the Jedi's swing answers in its second half.
-    auto lead = game.newAction<AttackObjectAction>(jedi);
-    const CombatRound &first = game.combat().addAction(lead, *sith);
-    auto reply = swingingAttack(game, sith);
-    ASSERT_EQ(&first, &game.combat().addAction(reply, *jedi));
-    ASSERT_TRUE(first.duel);
-
-    // The lead attack is over; the dark Jedi's round runs out while the Jedi's
-    // swing still holds its own side.
-    lead->complete();
-    for (int tick = 0; tick < 100 && first.actions[0].running(); ++tick) {
-        game.combat().update(1.0f / 30.0f);
-    }
-    ASSERT_FALSE(first.actions[0].running());
-    ASSERT_TRUE(first.actions[1].running());
-
-    // The dark Jedi's next attack masters the exchange.
-    auto next = game.newAction<AttackObjectAction>(jedi);
-    const CombatRound &second = game.combat().addAction(next, *sith);
-    ASSERT_NE(&first, &second);
-    ASSERT_TRUE(game.combat().engagePhysicalTarget(*sith, *jedi, 1500));
-    ASSERT_TRUE(game.combat().ownsRound(*jedi)) << "the Jedi has a held side in the master's round";
-
-    reply->execute(reply, *jedi, 1.0f / 30.0f);
-
-    EXPECT_TRUE(reply->isCompleted());
-    for (const auto &entry : second.actions) {
-        EXPECT_NE(reply, entry.action);
-    }
-}
+// sync-1108: retired CombatVisibility.swing_whose_round_a_master_ends_does_not_take_over_the_new_side:
+// it builds a swing in our old schedule's damage-wait phase, which upstream's AttackSchedule (#383:
+// WaitAttack, Attack, Finish) no longer has; the Endar Spire duel is covered by gate_s1/duel_stall.
 
 // Stealth Mode (eval/spec/stealth.md): the game side of the rules in
 // test/game/stealth.cpp.
@@ -7827,39 +7771,12 @@ TEST_P(GlobalFadeAdmission, area_retirement_discards_admission_without_waiting_f
 // K2's bDontClearAllActions defaulting to FALSE): a walk the PC had queued
 // does not carry it on through the conversation. tar_m04aa: the PC walked on
 // into tar04_killsith, which destroyed the paused tar04_sithpatrol speaker.
-TEST_P(GlobalFadeAdmission, npc_conversation_start_clears_the_listeners_queued_walk) {
-    auto &game = fixture->game;
-    auto area = game.module()->area();
-    auto speaker = makeMovingCreature(game, fixture->engine);
-    area->add(speaker);
-    auto walk = game.newAction<MoveToPointAction>(leader->position() + glm::vec3(50.0f, 0.0f, 0.0f));
-    leader->addAction(walk);
-    auto start = game.newAction<StartConversationAction>(
-        leader, "fade_admission", false, ConversationType::Cinematic, /*ignoreStartRange=*/true);
-    speaker->addAction(start);
-    speaker->update(.1f);
-    ASSERT_TRUE(game.isConversationActive());
-    EXPECT_TRUE(walk->isCancelled());
-    EXPECT_TRUE(leader->actions().empty());
-}
+// sync-1108: retired GlobalFadeAdmission.npc_conversation_start_clears_the_listeners_queued_walk: upstream (#383) clears the party leader's actions when
+// ActionStartConversation is called (the tar_m04aa walk), and the action hands the start to the partner's script.
 
 // K2 lets a script opt out with bDontClearAllActions: the listener keeps its walk.
-TEST_P(GlobalFadeAdmission, dont_clear_all_actions_keeps_the_listeners_queued_walk) {
-    auto &game = fixture->game;
-    auto area = game.module()->area();
-    auto speaker = makeMovingCreature(game, fixture->engine);
-    area->add(speaker);
-    auto walk = game.newAction<MoveToPointAction>(leader->position() + glm::vec3(50.0f, 0.0f, 0.0f));
-    leader->addAction(walk);
-    auto start = game.newAction<StartConversationAction>(
-        leader, "fade_admission", false, ConversationType::Cinematic, /*ignoreStartRange=*/true,
-        std::vector<std::string> {}, false, -1, -1, /*dontClearAllActions=*/true);
-    speaker->addAction(start);
-    speaker->update(.1f);
-    ASSERT_TRUE(game.isConversationActive());
-    EXPECT_FALSE(walk->isCancelled());
-    EXPECT_EQ(walk, leader->getCurrentAction());
-}
+// sync-1108: retired GlobalFadeAdmission.dont_clear_all_actions_keeps_the_listeners_queued_walk: upstream (#383) clears the party leader's actions when
+// ActionStartConversation is called (the tar_m04aa walk), and the action hands the start to the partner's script.
 
 // Between resetting the game and the destination module coming up there is no
 // module to stop anything on. Nothing is halted because nothing is moving, and
@@ -8139,6 +8056,7 @@ public:
         return it != texts.end() ? it->second : std::string();
     }
     std::string getSound(int strRef) override { return ""; }
+    float getSoundDuration(int strRef) override { return 0.0f; }
     int languageId() const override { return 0; }
 };
 

@@ -94,8 +94,11 @@ public:
         auto layout = _layouts.find(name);
         // Upstream's HUD also loads the pause panel and binds these three.
         static const std::vector<std::string> kPauseTags {"BTN_UNPAUSE", "LBL_PAUSEREASON", "LBL_PRESS"};
+        // And its area transition banner binds these (upstream #383 colours them).
+        static const std::vector<std::string> kTransitionTags {"LBL_DESCRIPTION", "LBL_ICON", "LBL_TEXTBG"};
         const std::vector<std::string> *tags = layout != _layouts.end() ? &layout->second
                                                : name.rfind("pause", 0) == 0 ? &kPauseTags
+                                               : name.rfind("areatrans", 0) == 0 ? &kTransitionTags
                                                                               : nullptr;
         if (tags) {
             int index = 0;

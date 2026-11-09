@@ -25,6 +25,7 @@
 #include "../fixtures/scene.h"
 
 #include "reone/game/action/attackobject.h"
+#include "reone/game/action/wait.h"
 #include "reone/game/attack.h"
 #include "reone/game/combat.h"
 #include "reone/game/game.h"
@@ -184,6 +185,11 @@ TEST(P1Combat, AutoCombatIsPerCharacterAndGatesTheLeaderHandover) {
     auto area = game.newArea();
     TestGameModule::setActiveModuleArea(game, area);
     auto pc = game.newCreature();
+    // Standing: upstream refuses the actions of a member at 0 vitality (temporarily dead).
+    // An NPC record, so the base hit points count (a PC's maximum is its level history).
+    pc->setPC(false);
+    pc->setMaxHitPoints(20);
+    pc->setCurrentHitPoints(20);
     area->add(pc);
     auto other = game.newCreature();
     area->add(other);
@@ -199,7 +205,8 @@ TEST(P1Combat, AutoCombatIsPerCharacterAndGatesTheLeaderHandover) {
     EXPECT_TRUE(pc->autoCombat());
     EXPECT_FALSE(other->autoCombat());
     // A queued player action runs first: the hand-over waits for it.
-    pc->addAction(game.newAction<AttackObjectAction>(other));
+    // (sync-1108: a wait; upstream refuses an attack on a friend at once.)
+    pc->addAction(game.newAction<WaitAction>(5.0f));
     pc->update(0.1f);
     EXPECT_TRUE(pc->isCombatHandoverPending());
     pc->clearAllActions();

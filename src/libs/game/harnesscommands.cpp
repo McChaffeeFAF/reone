@@ -56,6 +56,7 @@
 #include "reone/game/action/switchweapons.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetoobject.h"
+#include "reone/game/action/unlockobject.h"
 #include "reone/game/action/useskill.h"
 #include "reone/game/combat.h"
 #include "reone/game/location.h"
@@ -983,8 +984,17 @@ void Game::consoleUseSkill(const ConsoleArgs &args) {
     }
     auto target = findConsoleObject(parsed.positional[1]);
     auto actor = findConsoleActor(parsed.actor);
-    // Same as picking the skill in the target menu (SelectionOverlay).
-    auto action = newAction<UseSkillAction>(skill->second, target);
+    // Same as picking the skill in the target menu (SelectionOverlay):
+    // Security works at the lock with upstream's UnlockObjectAction (#425).
+    std::shared_ptr<Action> action;
+    if (skill->second == SkillType::Security) {
+        if (auto *creature = dyn_cast<Creature>(actor.get())) {
+            creature->clearOrdersUnlessBusy();
+        }
+        action = newAction<UnlockObjectAction>(target);
+    } else {
+        action = newAction<UseSkillAction>(skill->second, target);
+    }
     action->setUserAction(true);
     actor->addAction(std::move(action));
     _console.printLine("useskill " + parsed.positional[0] + " -> " + target->tag() + " by " + actor->tag());
@@ -1814,7 +1824,10 @@ void Game::consoleSpawnFollowers(const ConsoleArgs &args) {
         area->add(creature);
         area->regroupWithLeader(creature);
         creature->runSpawnScript();
-        creature->addAction(newAction<FollowAction>(leader, kDefaultFollowDistance));
+        // Upstream's follow (#383): a run to the leader's point, a check queued behind it.
+        const glm::vec2 point(leader->position());
+        creature->addAction(newAction<FollowAction>(leader, true, point, false, glm::vec2(creature->position())));
+        creature->addAction(newAction<FollowCheckAction>(leader, true, point));
         ids.push_back(std::to_string(creature->id()));
     }
     std::string line = "spawnfollowers count=" + std::to_string(count) + " ids=" + boost::join(ids, ",");

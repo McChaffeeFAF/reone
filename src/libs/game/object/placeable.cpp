@@ -959,7 +959,7 @@ void Placeable::signalClosed(uint32_t closer) {
         return;
     }
     _usable = false;
-    _game.postObjectDestruction(*this, *this, 0.0f, false);
+    _game.postObjectDestruction(*this, _id, 0.0f, false);
 }
 
 // END Inventory
@@ -967,11 +967,9 @@ void Placeable::signalClosed(uint32_t closer) {
 void Placeable::runLockScript(bool locked, uint32_t actor) {
     noteLockChange(locked, actor);
     if (locked) {
-        onLocked();
-        return;
-    }
-    if (!_onUnlock.empty()) {
-        _game.scriptRunner().run(_onUnlock, {{script::ArgKind::Caller, script::Variable::ofObject(_id)}});
+        _lock.onLocked(*this, actor);
+    } else {
+        _lock.onUnlocked(*this, actor);
     }
 }
 

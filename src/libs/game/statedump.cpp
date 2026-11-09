@@ -493,7 +493,7 @@ static json::object objectJson(const Object &object,
         auto &door = static_cast<const Door &>(object);
         result["open"] = door.isOpen();
         result["locked"] = door.isLocked();
-        result["keyRequired"] = door.isKeyRequired();
+        result["keyRequired"] = door.lock().isKeyRequired();
         result["usable"] = !door.isStatic();
         // A door that leads to another module: a driver clearing doors on its way must not click it.
         if (!door.linkedToModule().empty()) {

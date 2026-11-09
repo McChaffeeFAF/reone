@@ -222,7 +222,10 @@ bool CoopSession::holdConversation(const std::shared_ptr<Object> &owner, const s
     if (sinceLoad.count() > kConversationHoldSeconds) {
         return false; // not a module's opening conversation: a slow guest catches up as it can
     }
-    if (!hostGuestsLoading()) {
+    // A join request still in line holds it too: the conversation would hold
+    // the prompt back until it ends (upstream's speaker now walks up first,
+    // #383, so the scene can start after every guest has loaded).
+    if (!hostGuestsLoading() && _joinQueue.empty()) {
         // An opening conversation with every player in already: nothing to
         // wait for (statusJson "openingsAllLoaded"; a fast guest's load beats
         // a slow host frame).
@@ -249,6 +252,17 @@ bool CoopSession::holdConversation(const std::shared_ptr<Object> &owner, const s
     return true;
 }
 
+bool CoopSession::openingConversationPending() const {
+    // Upstream's speaker walks up before it talks (#383): the dialog is under
+    // way, not yet active. holdConversation will hold it while a join request
+    // waits, so a prompt may show meanwhile.
+    if (!isHost() || !_game.isDialogUnderWay() || _game.isConversationActive()) {
+        return false;
+    }
+    std::chrono::duration<float> sinceLoad = std::chrono::steady_clock::now() - _moduleChangedAt;
+    return sinceLoad.count() <= kConversationHoldSeconds;
+}
+
 void CoopSession::hostUpdateHeldConversation() {
     if (!_heldConversation.active) {
         return;
@@ -256,7 +270,8 @@ void CoopSession::hostUpdateHeldConversation() {
     std::chrono::duration<float> waited = std::chrono::steady_clock::now() - _heldConversation.since;
     // Not while a join prompt is up: the conversation would take it down
     // unanswered, and a joiner it waits for loads only once accepted.
-    bool answering = _joinQueue.keepsConversationHeld(waited.count(), kConversationHoldForPromptSeconds);
+    bool answering = _joinQueue.keepsConversationHeld(waited.count(), kConversationHoldForPromptSeconds) ||
+                     (!_joinQueue.empty() && waited.count() < kConversationHoldForPromptSeconds);
     bool timedOut = waited.count() >= kConversationHoldSeconds && !answering;
     if ((hostGuestsLoading() || answering) && !timedOut) {
         if (answering && !_heldConversation.waitedForPrompt) {

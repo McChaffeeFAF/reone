@@ -72,7 +72,10 @@ TEST(PlatformRoutines, get_is_live_content_available_returns_false) {
     for (auto gameId : {GameID::KotOR, GameID::TSL}) {
         PlatformRoutineHarness harness(gameId);
 
-        EXPECT_EQ(0, harness.call("GetIsLiveContentAvailable", {Variable::ofInt(1)}).intValue);
+        // co-op fork: the K1 PC release ships package 1, Yavin Station (our
+        // SP fix, c11_data.md, the yavin_galaxy check); TSL has none.
+        EXPECT_EQ(gameId == GameID::KotOR ? 1 : 0, harness.call("GetIsLiveContentAvailable", {Variable::ofInt(1)}).intValue);
+        EXPECT_EQ(0, harness.call("GetIsLiveContentAvailable", {Variable::ofInt(2)}).intValue);
     }
 }
 

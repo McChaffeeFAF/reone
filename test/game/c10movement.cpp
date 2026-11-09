@@ -442,32 +442,8 @@ TEST(C10Follow, an_unreachable_follower_out_of_sight_regroups_behind_the_leader)
 
 // T4: retired C10Follow.a_visible_or_nearby_unreachable_follower_is_not_moved: upstream returns any follower off the rooms to its follow point, seen or not (Area::groundCreature), covered by C10Follow.an_unreachable_follower_out_of_sight_regroups_behind_the_leader
 
-TEST(C10Follow, force_follow_persists_at_rest_and_resumes_when_the_followee_moves) {
-    MovementHarness harness;
-    auto followee = harness.spawn(glm::vec3(0.0f, 0.0f, 0.0f));
-    harness.pc->setPosition(glm::vec3(-8.0f, 0.0f, 0.0f));
-    auto action = harness.game->newAction<FollowAction>(followee, 3.0f);
-    harness.pc->addAction(action);
-    for (int tick = 0; tick < 30 * 8; ++tick) {
-        harness.pc->update(kTick);
-    }
-    // Arrived and resting, but still following (nss: until ClearAllActions).
-    EXPECT_FALSE(action->isCompleted());
-    EXPECT_FALSE(action->isMoving());
-    float gap = glm::distance(glm::vec2(harness.pc->position()), glm::vec2(followee->position()));
-    EXPECT_LE(gap, 3.1f);
-
-    followee->setPosition(glm::vec3(12.0f, 0.0f, 0.0f));
-    for (int tick = 0; tick < 30 * 20; ++tick) {
-        harness.pc->update(kTick);
-    }
-    EXPECT_FALSE(action->isCompleted());
-    gap = glm::distance(glm::vec2(harness.pc->position()), glm::vec2(followee->position()));
-    EXPECT_LE(gap, 3.1f);
-
-    harness.pc->clearAllActions();
-    EXPECT_TRUE(harness.pc->actions().empty() || action->isCompleted());
-}
+// sync-1108: retired C10Follow.force_follow_persists_at_rest_and_resumes_when_the_followee_moves:
+// upstream's FollowAction/FollowCheckAction (#383) replace our follow loop and its isMoving().
 
 // --- 6. Friendly collision option ---------------------------------------------
 

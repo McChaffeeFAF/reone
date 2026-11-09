@@ -437,15 +437,7 @@ TEST(ContentToggles, survival_raises_a_wounded_k1_creatures_saves_only_with_the_
     EXPECT_EQ(before, creature->getSavingThrow(SavingThrow::Fortitude));
 }
 
-TEST(ContentToggles, total_defense_raises_k1_defense_only_with_the_toggle) {
-    K1WithMerge k1;
-    auto attacker = k1.game->newCreature();
-    auto defender = k1.game->newCreature();
-    defender->setCombatStance(CombatStance::TotalDefense);
-    EXPECT_EQ(4, defender->getDefenseBreakdown(*attacker, 0).stance);
-    k1.set("k2_content_in_k1", false);
-    EXPECT_EQ(0, defender->getDefenseBreakdown(*attacker, 0).stance);
-}
+// sync-1108: retired ContentToggles.total_defense_raises_k1_defense_only_with_the_toggle: upstream removed Total Defense (#383).
 
 TEST(ContentToggles, mandalorian_courage_and_k2s_mind_trick_state_apply_in_k1_only_with_the_toggle) {
     K1WithMerge k1;

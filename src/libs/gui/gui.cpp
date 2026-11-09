@@ -492,6 +492,8 @@ bool GUI::handleNavigate(input::NavigateAction action) {
     }
     setSelection(*chosen);
     return true;
+}
+
 void GUI::followPointer(const std::optional<std::reference_wrapper<Control>> &control) {
     if (control && hilightFollowsKeyboard(control->get()) && !holdsKeyboard(control->get())) {
         auto &target = control->get();

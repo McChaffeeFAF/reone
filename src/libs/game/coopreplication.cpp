@@ -288,7 +288,7 @@ void CoopReplication::apply(Game &game, Object &object, const EntityState &state
     if (fields & kFieldOpenLock) {
         object._open = state.open;
         if (auto *door = dynamic_cast<Door *>(&object)) {
-            door->_locked = state.locked;
+            door->setLocked(state.locked);
         } else if (auto *placeable = dynamic_cast<Placeable *>(&object)) {
             placeable->setLocked(state.locked);
         }

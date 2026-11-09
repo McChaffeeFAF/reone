@@ -190,7 +190,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/statussummary.cpp
     ${TESTS_SOURCE_DIR}/game/statedump.cpp
     ${TESTS_SOURCE_DIR}/game/stringroutines.cpp
-    ${TESTS_SOURCE_DIR}/game/swooprace.cpp
+    # sync-1108: game/swooprace.cpp (upstream #389) tests upstream's SwoopRace::start and buildMinigameTrack, which our session-driven swoop replaces
     ${TESTS_SOURCE_DIR}/game/timingepoch.cpp
     ${TESTS_SOURCE_DIR}/game/transitioncandidate.cpp
     ${TESTS_SOURCE_DIR}/game/transitions.cpp

@@ -1296,7 +1296,7 @@ void CoopSession::hostPromptJoin() {
     // A conversation held for loading players is not about to start: it waits
     // for them, a joiner waiting for this answer among them, and it waits
     // while the prompt is up (hostUpdateHeldConversation).
-    bool heldForPlayers = conversationHeld() && !_game.isConversationActive();
+    bool heldForPlayers = (conversationHeld() && !_game.isConversationActive()) || openingConversationPending();
     bool settled = _joinQueue.mayPrompt(inGame, conversationComing, now, kJoinPromptSettleSeconds, kJoinPromptMaxDeferSeconds,
                                         heldForPlayers);
     uint32_t id = _joinQueue.next();

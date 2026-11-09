@@ -68,6 +68,8 @@ void Journal::setEntryPicture(const std::string &plotId, int pictureIndex) {
 int Journal::entryPicture(const std::string &plotId) const {
     auto found = _entryPictures.find(plotId);
     return found != _entryPictures.end() ? found->second : -1;
+}
+
 void Journal::init() {
     auto plots = getRequiredTwoDA(_twoDas, "plot");
     _plots.clear();

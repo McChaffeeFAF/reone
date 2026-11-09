@@ -89,7 +89,6 @@ public:
     std::shared_ptr<gui::Button> getBtnChange3();
 
     /** The tab the menu shows; None before the menu is initialized. */
-    InGameMenuTab activeTab() const;
 
 private:
     /** End the equipment screen's session and forget the character it browsed. */

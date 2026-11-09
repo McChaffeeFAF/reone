@@ -277,7 +277,6 @@ public:
         PazaakBoard,
         Turret,
         Death,
-        Store,
         Upgrade,
         // MERGE-NOTE: the credits are upstream's overlay (_credits) now;
         // gamescreens.cpp / harnesscommands.cpp / statedump.cpp still name this screen.
@@ -1111,13 +1110,9 @@ public:
     // (tutorialWindowsEnabled below).
     /** A text popup the player confirms (DisplayMessageBox). */
     void showMessageBox(const std::string &text);
-    /** The dialog started most recently, "" before any (GetLastConversation). */
-    const std::string &lastConversation() const { return _lastConversation; }
 
     bool wasTutorialWindowShown(int window) const { return _tutorialWindowsShown.count(window) != 0; }
 
-    /** GetSubScreenID: SUBSCREEN_ID_* of the open in-game menu page, 0 if none. */
-    int subScreenId() const;
 
     void setBarkBubbleText(std::string text, float durartion);
     /**
@@ -2529,7 +2524,6 @@ private:
     uint64_t _runtimeSessionGeneration {1};
     uint64_t _savedGraphGeneration {1};
     bool _loadingFromSaveGame {false};
-    std::string _lastConversation;
     int _buttonMashCheck {0};
     uint64_t _worldTimeMilliseconds {0};
     uint64_t _frameCount {0};

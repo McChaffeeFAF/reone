@@ -1318,6 +1318,8 @@ std::string joinItemDescriptionLines(const std::vector<std::string> &lines) {
         result += lines[i];
     }
     return result;
+}
+
 std::string buildItemPropertyLines(
     const Item &item,
     const Game &game,

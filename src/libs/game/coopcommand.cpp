@@ -16,6 +16,7 @@
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/opendoor.h"
 #include "reone/game/action/switchweapons.h"
+#include "reone/game/action/unlockobject.h"
 #include "reone/game/action/useskill.h"
 #include "reone/game/action/usefeat.h"
 #include "reone/game/combat.h"
@@ -691,7 +692,14 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
 
     case CommandType::UseSkill: {
         // As the target menu does (SelectionOverlay): queue after what is running.
-        auto action = game.newAction<UseSkillAction>(static_cast<SkillType>(command.param), targets.target);
+        // Security works at the lock with upstream's UnlockObjectAction (#425).
+        const auto skill = static_cast<SkillType>(command.param);
+        std::shared_ptr<Action> action;
+        if (skill == SkillType::Security) {
+            action = game.newAction<UnlockObjectAction>(targets.target);
+        } else {
+            action = game.newAction<UseSkillAction>(skill, targets.target);
+        }
         action->setUserAction(true);
         actor->addAction(std::move(action));
         break;

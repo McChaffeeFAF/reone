@@ -170,9 +170,10 @@ void removeEffect(Object &object, const std::shared_ptr<Effect> &effect) {
 
 // Presentation-only and debug routines.
 
-TEST(GateG1Presentation, rumble_pattern_returns_zero) {
+// sync-1108: upstream (#386) reports that the pattern was taken: 1.
+TEST(GateG1Presentation, rumble_pattern_is_taken) {
     G1Harness harness;
-    EXPECT_EQ(0, harness.call("PlayRumblePattern", {Variable::ofInt(16)}).intValue);
+    EXPECT_EQ(1, harness.call("PlayRumblePattern", {Variable::ofInt(16)}).intValue);
 }
 
 TEST(GateG1Presentation, subscreen_id_is_none_outside_the_menu) {
@@ -190,21 +191,20 @@ TEST(GateG1Presentation, tutorial_key_tokens_name_this_engines_keys) {
     EXPECT_EQ("<Unknown> stays", tutorialKeyText("<Unknown> stays"));
 }
 
-TEST(GateG1Presentation, return_strref_is_stored_on_the_module) {
+// sync-1108: upstream keeps the return option on the party (Party::setReturn).
+TEST(GateG1Presentation, return_strref_is_stored_on_the_party) {
     G1Harness harness;
     installArea(harness.game());
-    auto module = harness.game().module();
-    ASSERT_TRUE(module);
-    EXPECT_TRUE(module->returnOption().show);
+    auto &party = harness.game().party();
 
     harness.call("SetReturnStrref", {Variable::ofInt(0), Variable::ofInt(32228), Variable::ofInt(0)});
-    EXPECT_FALSE(module->returnOption().show);
-    EXPECT_EQ(32228, module->returnOption().strref);
-    EXPECT_EQ(0, module->returnOption().queryStrref);
+    EXPECT_FALSE(party.isReturnOffered());
+    EXPECT_EQ(32228, party.returnStrRef());
+    EXPECT_EQ(0, party.returnQueryStrRef());
 
     harness.call("SetReturnStrref", {Variable::ofInt(1), Variable::ofInt(100), Variable::ofInt(200)});
-    EXPECT_TRUE(module->returnOption().show);
-    EXPECT_EQ(200, module->returnOption().queryStrref);
+    EXPECT_TRUE(party.isReturnOffered());
+    EXPECT_EQ(200, party.returnQueryStrRef());
 }
 
 // Map exploration.
@@ -309,6 +309,11 @@ TEST(GateG1Creature, stealth_xp_awarded_once) {
     G1Harness harness;
     auto area = installArea(harness.game());
     auto pc = harness.game().newCreature();
+    // sync-1108: upstream's routines read the controlled creature's area and
+    // pay out the target creature's own area.
+    area->add(pc);
+    harness.game().party().addMember(kNpcPlayer, pc);
+    harness.game().party().setPlayer(pc);
     area->setStealthXPEnabled(true);
     area->setMaxStealthXP(80);
     area->setCurrentStealthXP(60);
@@ -330,6 +335,7 @@ TEST(GateG1Creature, stealth_xp_needs_a_creature_target) {
     auto area = installArea(harness.game());
     auto item = harness.game().newItem();
     area->setStealthXPEnabled(true);
+    area->setMaxStealthXP(40); // upstream holds the pool to the maximum
     area->setCurrentStealthXP(40);
     harness.call("AwardStealthXP", {Variable::ofObject(item->id())});
     EXPECT_EQ(40, area->currentStealthXP());

@@ -13789,8 +13789,9 @@ int Creature::headRow() const {
     if (_headOverride) {
         return *_headOverride;
     }
+    // Upstream's head choice: a duplicated head, else the backup or normal head.
     std::shared_ptr<TwoDA> appearance(_services.resource.twoDas.get("appearance"));
-    return appearance ? appearance->getInt(_appearance, "normalhead", -1) : -1;
+    return appearance ? headRow(*appearance) : -1;
 }
 
 void Creature::setHeadOverride(int headRow) {
