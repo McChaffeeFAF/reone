@@ -197,6 +197,32 @@ void CharGenFeats::applyRecommended() {
     refreshControls();
 }
 
+std::vector<FeatType> CharGenFeats::applyPlan(const std::vector<FeatType> &plan) {
+    std::vector<FeatType> chosen;
+    const CreatureAttributes &attributes = _charGen.character().attributes;
+    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
+    _selectedFeats.clear();
+    _remaining = _points;
+    _availableFeats.clear();
+    buildAvailableFeats();
+    for (auto feat : plan) {
+        if (_remaining > 0 && _availableFeats.count(feat) > 0) {
+            addChosenFeat(feat);
+            chosen.push_back(feat);
+        }
+    }
+    if (clazz && _remaining > 0) {
+        for (auto feat : pickRecommendedFeats(_services.game.feats, attributes, *clazz, _points)) {
+            if (_remaining > 0 && _availableFeats.count(feat) > 0) {
+                addChosenFeat(feat);
+                chosen.push_back(feat);
+            }
+        }
+    }
+    refreshControls();
+    return chosen;
+}
+
 void CharGenFeats::reset(bool levelUp, bool bonus, std::set<FeatType> originalFeats, const std::vector<FeatType> &grantedFeats) {
     _levelUp = levelUp;
     _bonus = bonus;

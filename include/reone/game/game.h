@@ -224,6 +224,17 @@ class ModuleSnapshotBuilder;
 class CoopSession;
 struct CoopLaunch;
 
+/**
+ * A deliberate build for the level-up screen (harness): each step spends its
+ * points on the listed choices in order instead of the Recommended picks. An
+ * empty list leaves that step to Recommended.
+ */
+struct LevelUpPlan {
+    std::vector<Ability> attributes; // all points to the first that takes one, then the next
+    std::vector<FeatType> feats;     // the first available ones, in order; Recommended fills the rest
+    std::vector<SkillType> skills;   // each raised as far as it goes before the next
+};
+
 /** modulesave.2da autosaveonenter. */
 enum class AutosaveOnEnter {
     Force,
@@ -846,7 +857,8 @@ public:
     /** The party member the level-up screen is open for, or null. */
     std::shared_ptr<Creature> levelUpInProgress() const;
 
-    std::string levelUpThroughScreen(const std::shared_ptr<Creature> &member, bool recommended, int prestigeClass = -1);
+    std::string levelUpThroughScreen(const std::shared_ptr<Creature> &member, bool recommended, int prestigeClass = -1,
+                                     const LevelUpPlan *plan = nullptr);
 
     // Store (gui_screens.md, "Store")
 

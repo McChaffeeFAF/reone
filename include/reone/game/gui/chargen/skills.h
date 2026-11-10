@@ -58,6 +58,8 @@ public:
     /** The Accept button. */
     bool accept();
     int points() const { return _points; }
+    /** A click on the skill's plus button (harness build plans): false when the button is not shown. */
+    bool addPoint(SkillType skill);
 
     void selectFirstEntryForCapture();
 

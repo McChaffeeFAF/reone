@@ -290,6 +290,35 @@ void CharGenAbilities::onMinusButtonClick(Ability ability) {
     refreshControls();
 }
 
+bool CharGenAbilities::addPoint(Ability ability) {
+    std::shared_ptr<gui::Button> plus;
+    switch (ability) {
+    case Ability::Strength:
+        plus = _controls.STR_PLUS_BTN;
+        break;
+    case Ability::Dexterity:
+        plus = _controls.DEX_PLUS_BTN;
+        break;
+    case Ability::Constitution:
+        plus = _controls.CON_PLUS_BTN;
+        break;
+    case Ability::Intelligence:
+        plus = _controls.INT_PLUS_BTN;
+        break;
+    case Ability::Wisdom:
+        plus = _controls.WIS_PLUS_BTN;
+        break;
+    case Ability::Charisma:
+        plus = _controls.CHA_PLUS_BTN;
+        break;
+    }
+    if (!plus || !plus->isVisible()) {
+        return false;
+    }
+    onPlusButtonClick(ability);
+    return true;
+}
+
 void CharGenAbilities::onPlusButtonClick(Ability ability) {
     _points -= getPointCost(ability);
     _attributes.setAbilityScore(ability, _attributes.getAbilityScore(ability) + 1);

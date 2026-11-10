@@ -53,6 +53,8 @@ public:
     /** The Accept button; false while points are left. */
     bool accept();
     int points() const { return _points; }
+    /** A click on the ability's plus button (harness build plans): false when the button is not shown. */
+    bool addPoint(Ability ability);
 
 private:
     struct Controls {
