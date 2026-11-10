@@ -779,6 +779,14 @@ void Module::onCreatureClick(const std::shared_ptr<Creature> &creature, bool sou
             }
         }
         if (_game.prepareMenuAttack(*partyLeader, creature)) {
+            // Ours: a click on another foe in combat retargets, as the
+            // player's click does: the leader's orders toward the foe it was
+            // after go first. A round entry alone waited behind a walk to
+            // the old foe, which went on for good when that foe was boxed in.
+            const uint32_t attempted = partyLeader->getAttemptedAttackTarget();
+            if (partyLeader->isInCombat() && attempted != script::kObjectInvalid && attempted != creature->id()) {
+                _game.combat().clearAllOrders(*partyLeader);
+            }
             _game.sendAttack(*partyLeader, creature);
         }
     } else if (!creature->conversation().empty() && !creature->isInCombat()) {
