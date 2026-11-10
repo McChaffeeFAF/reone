@@ -102,6 +102,19 @@ void MapMenu::onGUILoaded() {
     }
 }
 
+int MapMenu::pressPartySelection() {
+    refreshTravel();
+    if (_travelRefusal != 0) {
+        return _travelRefusal;
+    }
+    _game.openPartySelection(PartySelectionContext());
+    return 0;
+}
+
+bool MapMenu::returnPressable() const {
+    return _controls.BTN_RETURN && _controls.BTN_RETURN->isVisible() && !_controls.BTN_RETURN->isDisabled();
+}
+
 void MapMenu::offerReturn() {
     if (!_returnOpen) {
         const int refusal = _travelRefusal != 0 ? _travelRefusal : kStrRefTravelUnavailable;

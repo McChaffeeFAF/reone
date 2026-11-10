@@ -45,6 +45,16 @@ public:
 
     void refreshControls();
 
+    /**
+     * Harness: the map's Party Selection button pressed as a click does
+     * (KotOR). @return 0 when the party selection opened, else the refusal's
+     * string reference (travel is refused: enemies near, party apart, an
+     * unescapable area)
+     */
+    int pressPartySelection();
+    /** Harness: whether the return button would take a click; the trip is not implemented. */
+    bool returnPressable() const;
+
 private:
     struct Controls {
         std::shared_ptr<gui::Button> BTN_DOWN;

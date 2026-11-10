@@ -924,6 +924,33 @@ void Game::initConsole() {
                                actor->isInUseRange(*target, 0.0f) % eye % area.isSafeLocationPoint(use.point, *actor) %
                                describePlan(area.pathfinder(), actor->position(), use.point)));
     });
+    // Harness: a map button pressed as a player clicks it (KotOR): the Party
+    // Selection button opens the party screen while travel is open.
+    _console.registerCommand("mappress", "mappress partyselect|return: press a button of the in-game map as a click does",
+                             [this](const ConsoleArgs &args) {
+        auto which = args[1];
+        if (!which || !_inGame || !_module) {
+            _console.printLine("Usage: mappress partyselect|return");
+            return;
+        }
+        openInGameMenu(InGameMenuTab::Map);
+        auto *map = _inGame->mapMenu();
+        if (!map) {
+            _console.printLine("mappress: no map menu");
+            return;
+        }
+        if (*which == "partyselect") {
+            const int refusal = map->pressPartySelection();
+            _console.printLine(refusal == 0 ? std::string("mappress partyselect: opened")
+                                            : "mappress partyselect: refused (" + _services.resource.strings.getText(refusal) + ")");
+        } else if (*which == "return") {
+            _console.printLine(map->returnPressable() ? "mappress return: pressable (not pressed)"
+                                                      : "mappress return: disabled (the return trip is not implemented)");
+            openInGame();
+        } else {
+            _console.printLine("Usage: mappress partyselect|return");
+        }
+    });
     _console.registerCommand("soundcues", "print the recorded sound cues as JSON", [this](const ConsoleArgs &args) {
         std::string out("[");
         for (const auto &cue : _soundCues) {

@@ -73,6 +73,8 @@ public:
     void openCharacter();
     void openAbilities();
     void openPartySelection();
+    /** The map tab's menu (harness: its buttons pressed as clicks). */
+    MapMenu *mapMenu() { return _map.get(); }
     void openMessages();
     void openJournal();
     void openMap();
