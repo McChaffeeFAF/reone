@@ -497,6 +497,8 @@ TEST_F(C11bTraps, disarming_out_of_combat_takes_twenty) {
     int xp = _game->party().xp();
 
     runSkill(*player, trap);
+    // sync-1108: upstream (#425) signals the disarm as a script event.
+    _game->module()->dispatchDueSavedEvents();
 
     EXPECT_EQ(1, requests("c11_disarmed"));
     EXPECT_EQ(0, requests("k_trp_generic"));

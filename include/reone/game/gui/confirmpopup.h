@@ -17,10 +17,11 @@
 
 #pragma once
 
-#include "../gui.h"
-
+#include <optional>
 #include "reone/gui/control/button.h"
 #include "reone/gui/control/listbox.h"
+
+#include "../gui.h"
 
 namespace reone {
 
@@ -31,6 +32,14 @@ class Texture;
 }
 
 namespace game {
+
+/** The colours a message box is drawn in: its frame and button borders, and its message and button text. */
+struct PopupColors {
+    /** The frame's and the buttons' borders. */
+    glm::vec3 border {1.0f};
+    /** The message's and the buttons' text. */
+    glm::vec3 text {1.0f};
+};
 
 /**
  * Centered in-game message popup based on the game's confirmation dialog,
@@ -56,12 +65,17 @@ public:
     // MERGE-NOTE: our popup (stacked choices for the co-op flows, message
     // growth) is kept; upstream's API is added on it. Upstream's sizing of
     // OK to its label is not ported.
+    /** Shows an OK box, in the given colours or in those it has. */
     void show(const std::string &message, std::shared_ptr<graphics::Texture> icon = nullptr,
-              std::function<void()> onConfirm = {});
+              std::function<void()> onConfirm = {},
+              const std::optional<PopupColors> &colors = std::nullopt);
+    /** Shows an OK/Cancel box, in the given colours or in those it has. */
     void showConfirm(
         const std::string &message,
         std::function<void()> onConfirm,
-        std::function<void()> onCancel = {});
+        std::function<void()> onCancel = {},
+        const std::optional<PopupColors> &colors = std::nullopt);
+    /** Closes the box; in TSL a box shown closes in the interface green and the highlight colour. */
     void hide();
     /** Close as its key would: cancelled when it offers Cancel, otherwise confirmed. */
     void close();
@@ -127,6 +141,8 @@ private:
     void preload(gui::IGUI &gui) override;
     void onGUILoaded() override;
     void createThirdButton(int bottomInset);
+    /** Draws the frame and the buttons' borders, and the message's and the buttons' text, in the given colours. */
+    void applyColors(const PopupColors &colors);
 
     void bindControls() {
         _controls.BTN_CANCEL = findControl<gui::Button>("BTN_CANCEL");

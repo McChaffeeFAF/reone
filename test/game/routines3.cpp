@@ -242,12 +242,15 @@ TEST_P(Tranche3Routines, transition_target_is_the_waypoint_a_door_or_trigger_lin
     waypoint->setTag("wp_exit");
     area->add(waypoint);
 
-    auto doorGff = [](const char *linkedTo, const char *module) {
+    // sync-1108: upstream's GetTransitionTarget follows a door's link when
+    // LinkedToFlags names a door or waypoint (1 or 2), whatever the module.
+    auto doorGff = [](const char *linkedTo, const char *module, int flags = 2) {
         return Gff::Builder()
             .field(Gff::Field::newByte("GenericType", 0))
             .field(Gff::Field::newByte("Static", 0))
             .field(Gff::Field::newCExoString("LinkedTo", linkedTo))
             .field(Gff::Field::newResRef("LinkedToModule", module))
+            .field(Gff::Field::newByte("LinkedToFlags", static_cast<uint32_t>(flags)))
             .field(Gff::Field::newFloat("X", 0.0f))
             .field(Gff::Field::newFloat("Y", 0.0f))
             .field(Gff::Field::newFloat("Z", 0.0f))
@@ -257,9 +260,9 @@ TEST_P(Tranche3Routines, transition_target_is_the_waypoint_a_door_or_trigger_lin
     door->deserialize(*doorGff("WP_Exit", ""), SerializedIdentityContext::templateResource());
     EXPECT_EQ(waypoint->id(), call("GetTransitionTarget", {object(door)}).objectId);
 
-    auto otherModule = game->newDoor();
-    otherModule->deserialize(*doorGff("wp_exit", "elsewhere"), SerializedIdentityContext::templateResource());
-    EXPECT_EQ(kObjectInvalid, call("GetTransitionTarget", {object(otherModule)}).objectId);
+    auto unlinked = game->newDoor();
+    unlinked->deserialize(*doorGff("wp_exit", "", 0), SerializedIdentityContext::templateResource());
+    EXPECT_EQ(kObjectInvalid, call("GetTransitionTarget", {object(unlinked)}).objectId);
 
     auto dangling = game->newDoor();
     dangling->deserialize(*doorGff("no_such_tag", ""), SerializedIdentityContext::templateResource());
@@ -273,12 +276,14 @@ TEST_P(Tranche3Routines, transition_target_is_the_waypoint_a_door_or_trigger_lin
 TEST_P(Tranche3Routines, area_fog_colour_is_stored_clamped_and_pushed_to_the_scene) {
     scene::FogProperties pushed;
     EXPECT_CALL(sceneGraph, setFog(_)).WillOnce(SaveArg<0>(&pushed));
-    call("SetAreaFogColor", {object(area), Variable::ofFloat(0.25f), Variable::ofFloat(2.0f), Variable::ofFloat(-1.0f)});
-    // Upstream keeps the colour as the area file does (a byte per channel), so 0.25 reads back as 64/255.
-    const glm::vec3 expected(0.25f, 1.0f, 0.0f);
+    call("SetAreaFogColor", {object(area), Variable::ofFloat(0.25f), Variable::ofFloat(0.5f), Variable::ofFloat(1.0f)});
+    // sync-1108: upstream (#383) keeps each channel times 255, cut to a whole
+    // number (no clamp), and pushes the colour as given.
+    const glm::vec3 kept(63.0f / 255.0f, 127.0f / 255.0f, 1.0f);
+    const glm::vec3 given(0.25f, 0.5f, 1.0f);
     for (int i = 0; i < 3; ++i) {
-        EXPECT_NEAR(expected[i], area->fogColor()[i], 0.5f / 255.0f) << i;
-        EXPECT_NEAR(expected[i], pushed.color[i], 0.5f / 255.0f) << i;
+        EXPECT_NEAR(kept[i], area->fogColor()[i], 1e-5f) << i;
+        EXPECT_NEAR(given[i], pushed.color[i], 1e-5f) << i;
     }
 }
 

@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "reone/resource/types.h"
 
 #include "../action.h"
@@ -101,8 +103,18 @@ private:
     std::shared_ptr<Creature> _transferredFrom;
     /** Whether the speaker has set off toward the partner. */
     bool _approaching {false};
-    // Ours: the walkable point beside a partner no path reaches (a merchant behind a counter).
-    std::optional<glm::vec3> _beside;
+    /**
+     * The point of the walk under way, halfway from where the speaker set out
+     * to the partner's use point. Not saved: a restored approach sets out
+     * afresh unless the partner is within ten metres.
+     */
+    std::optional<glm::vec3> _walkPoint;
+    /** The range the walk under way closes to: the partner's use range and a metre. */
+    float _walkRange {0.0f};
+    /** The walk heads for the partner's use point: no way was found to the point halfway. */
+    bool _walkingToUsePoint {false};
+    /** No way to the partner at all: the request ends. */
+    bool _unreachable {false};
 
     /** Brings the speaker close enough to its partner; true once it is. */
     bool approach(Creature &speaker, float dt);

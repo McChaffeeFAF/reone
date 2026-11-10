@@ -15,34 +15,33 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#pragma once
-
-#include "../action.h"
+#include "graphics.h"
 
 namespace reone {
 
-namespace game {
+namespace graphics {
 
-/**
- * ACTION_REST: the creature rests. It is refused with a hostile creature
- * near; otherwise the creature recovers its hit points and force points and
- * its OnRested script runs (and, for a party member, the module's
- * OnPlayerRest). Retail K1 has no way for the player to rest, so nothing in
- * K1 content queues it.
- */
-class RestAction : public Action {
-public:
-    RestAction(Game &game, ServicesView &services) :
-        Action(game, services, ActionType::Rest) {
-    }
+MockContext::MockContext() = default;
+MockContext::~MockContext() = default;
 
-    static bool classof(Action *from) {
-        return from->type() == ActionType::Rest;
-    }
+MockMeshRegistry::MockMeshRegistry() = default;
+MockMeshRegistry::~MockMeshRegistry() = default;
 
-    void execute(std::shared_ptr<Action> self, Object &actor, float dt) override;
-};
+MockPBRTextures::MockPBRTextures() = default;
+MockPBRTextures::~MockPBRTextures() = default;
 
-} // namespace game
+MockShaderRegistry::MockShaderRegistry() = default;
+MockShaderRegistry::~MockShaderRegistry() = default;
+
+MockStatistic::MockStatistic() = default;
+MockStatistic::~MockStatistic() = default;
+
+MockTextureRegistry::MockTextureRegistry() = default;
+MockTextureRegistry::~MockTextureRegistry() = default;
+
+MockUniforms::MockUniforms() = default;
+MockUniforms::~MockUniforms() = default;
+
+} // namespace graphics
 
 } // namespace reone

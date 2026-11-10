@@ -155,7 +155,6 @@ constexpr float kToggleTextFit = 0.52f;
 void styleToggleLabel(ToggleButton &toggle, bool tsl, const glm::vec3 &baseColor) {
     toggle.setTextFitWidth(kToggleTextFit);
     if (!tsl) {
-        toggle.setTintBorderFill(true); // the ring and blob take the on tint
         toggle.setOnColor(glm::vec3(0.25f, 0.6f, 1.0f));
         toggle.setOnTextColor(glm::vec3(1.0f));
     } else {
@@ -264,7 +263,6 @@ OptionsScroll addGameplayToggle(IGUI &gui, const char *newTag, const char *text,
     toggle->setText(last.text());
     toggle->setTextMessage(text);
     toggle->setPadding(last.padding());
-    toggle->setTintBorderFill(gui.tintBorderFills()); // as loaded controls are
     toggle->setAuthoredExtent(extent);
     toggle->setExtent(extent);
     toggle->setDisabled(disabled);
@@ -408,7 +406,6 @@ void addColumnToggles(IGUI &gui, const std::vector<AddedToggle> &additions) {
         toggle->setText(lastToggle->text());
         toggle->setTextMessage(addition.text);
         toggle->setPadding(lastToggle->padding());
-        toggle->setTintBorderFill(gui.tintBorderFills());
         toggle->setAuthoredExtent(extent);
         toggle->setExtent(extent);
         auto added = std::static_pointer_cast<ToggleButton>(toggle);
@@ -455,7 +452,6 @@ OptionsScroll addSideColumnToggles(IGUI &gui, const std::vector<AddedToggle> &ad
         toggle->setText(lower->text());
         toggle->setTextMessage(addition.text);
         toggle->setPadding(lower->padding());
-        toggle->setTintBorderFill(gui.tintBorderFills());
         toggle->setAuthoredExtent(extent);
         toggle->setExtent(extent);
         if (style) {
@@ -517,7 +513,6 @@ void addColumnButton(IGUI &gui, const std::vector<const char *> &columnTags, con
     button->setText(last.text());
     button->setTextMessage(text);
     button->setPadding(last.padding());
-    button->setTintBorderFill(gui.tintBorderFills());
     button->setAuthoredExtent(extent);
     button->setExtent(extent);
     gui.addControlToBack(button, IGUI::ControlCoordinates::Authored);
@@ -556,7 +551,6 @@ std::vector<std::shared_ptr<ToggleButton>> addContentToggles(IGUI &gui, bool dis
         control->setText(style.text());
         control->setTextMessage(infos[i].label);
         control->setPadding(style.padding());
-        control->setTintBorderFill(gui.tintBorderFills());
         control->setAuthoredExtent(extent);
         control->setExtent(extent);
         control->setDisabled(disabled);
@@ -1037,7 +1031,6 @@ void OptionsPanel::installScroll(OptionsScroll scroll) {
             control->setBorder(style->border());
             control->setHilight(style->hilight());
             control->setPadding(0);
-            control->setTintBorderFill(true);
             control->setAuthoredExtent(extent);
             control->setExtent(extent);
             _gui->addControlToBack(control, IGUI::ControlCoordinates::Authored);

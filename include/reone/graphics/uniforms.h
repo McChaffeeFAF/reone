@@ -139,7 +139,8 @@ struct LocalUniforms {
     float uvJitterTime;
     GlobalUniformsLight objectLights[kMaxObjectLights]; /**< lights chosen for this object (FEATURE_OBJECTLIGHTS) */
     int numObjectLights;
-    int padding1[3];
+    int mainTexFrame; /**< the frame of a main texture that cycles through frames (upstream) */
+    int padding1[2];
     glm::vec4 forceSightColor; /**< under Force Sight: a glowing surface's glow colour, or the alpha of a grey one */
     glm::vec4 surfaceParams; /**< x: surface-detail strength (0-1), or a cut-out particle's alpha test; yzw: body overlay (FEATURE_SHELL, Material::shell) */
 
@@ -167,7 +168,8 @@ struct LocalUniforms {
             light = GlobalUniformsLight();
         }
         numObjectLights = 0;
-        padding1[0] = padding1[1] = padding1[2] = 0;
+        mainTexFrame = 0;
+        padding1[0] = padding1[1] = 0;
         forceSightColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
         surfaceParams = glm::vec4(0.0f);
     }

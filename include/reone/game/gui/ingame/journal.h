@@ -42,6 +42,8 @@ public:
 
     /** Reload the quest list from the journal. */
     void refresh();
+    /** The quests the player read while the journal was shown are no longer new. */
+    void markReadQuestsSeen();
 
     /** The sort orders: K1's BTN_SORT cycle and K2's four filter buttons. */
     enum class Filter {
@@ -59,6 +61,7 @@ public:
         int planetId {-1};
         int received {0};      // position in the order received
         bool completed {false};
+        bool unread {false};   // a new quest not yet read (upstream #421)
     };
 
     /**
@@ -97,6 +100,10 @@ private:
     Filter _filter {Filter::Priority};
     bool _showCompleted {false};
     void refreshToggleTexts();
+    /** The plot ID of the quest whose entry is shown; empty for none. */
+    std::string _shownQuest;
+    /** The plot IDs of the quests read while the journal is shown. */
+    std::vector<std::string> _readQuests;
 
     void onGUILoaded() override;
     void setFilter(Filter filter);

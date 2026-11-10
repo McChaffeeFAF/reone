@@ -53,8 +53,6 @@ static constexpr int kStrRefTotalRank = 41904;
 void AbilitiesMenu::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
     bindControls();
-    tintK2InGameFooter();
-    tintK2InGameHeader();
     turnK1PartyArrowRight();
 
     // The Skills / Powers / Feats tabs (k1hud_parity_2.md, follow-up): live
@@ -84,18 +82,13 @@ void AbilitiesMenu::onGUILoaded() {
     _controls.LB_DESC->setProtoMatchContent(true);
     if (isTSL()) {
         fillK2SectionStrip(_controls.LBL_BAR1, _controls.LBL_BAR2);
-        _controls.LB_ABILITY->setTintBorderFill(true);
-        _controls.LB_DESC->setTintBorderFill(true);
-        _controls.LB_DESC_FEATS->setTintBorderFill(true);
-        _controls.LBL_INFOBG->setTintBorderFill(true);
-        _controls.LBL_NAME->setTintBorderFill(true);
         useK2ShellTitle(_controls.LBL_ABILITIES);
         enableK2ButtonBodyFill(_controls.BTN_EXIT);
         enableK2ButtonBodyFill(protoItem);
         protoItem.setBorderFill("uibit_fill_2wt");
         protoItem.setHilightFill("uibit_fill_2wt");
-        protoItem.setTintBorderFill(true);
     }
+    useK1ListEntryColors(protoItem);
     // The active row's frames pulse; TSL's icon frame is white.
     protoItem.setHilightPulsing(true, false);
     if (_game.isTSL()) {

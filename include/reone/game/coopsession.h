@@ -235,6 +235,8 @@ public:
     bool holdConversation(const std::shared_ptr<Object> &owner, const std::string &resRef, const GlobalFade::DialogTicket &admission);
     /** Host: a conversation waits for guests to load (statusJson "heldConversation"). */
     bool conversationHeld() const { return _heldConversation.active; }
+    /** Host: a module's opening conversation is under way but not started (its speaker walks up); it will be held. */
+    bool openingConversationPending() const;
     /** Host: a movie started; clients play the same one from their install. */
     void onMovieStarted(const std::string &name);
     /**

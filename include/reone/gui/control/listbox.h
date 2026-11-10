@@ -31,6 +31,8 @@ class ListBox : public Control {
 public:
     enum class SelectionMode {
         OnHover,
+        /** The row under the pointer is selected and stays so when the pointer leaves the rows. */
+        OnHoverKept,
         OnClick
     };
 
@@ -41,9 +43,21 @@ public:
         std::shared_ptr<graphics::Texture> iconTexture;
         std::shared_ptr<graphics::Texture> iconFrame;
         std::optional<glm::vec3> textColor;
+        /** The row's frames take this colour, selected or not. */
+        std::optional<glm::vec3> frameColor;
+        /** The opacity of the row's frames while the row is not selected. */
+        std::optional<float> frameAlpha;
+        /** The row's border colour in place of the prototype's. */
+        std::optional<glm::vec3> borderColor;
+        /** The row's hilight colour in place of the prototype's, which has a hilight. */
+        std::optional<glm::vec3> hilightColor;
+        /** The colour of the text beside the row's icon, whether or not the row is selected. */
+        std::optional<glm::vec3> iconTextColor;
         /** A row drawn through a toggle-button prototype shows this state. */
         std::optional<bool> on;
         bool invalid {false};
+        /** A line of a block of text, which the pointer does not enter. */
+        bool textLine {false};
 
         std::vector<std::string> _textLines;
     };
@@ -61,17 +75,25 @@ public:
             resourceSvc) {
 
         _selectable = true;
+        _navigable = true;
     }
 
     void clearItems();
     /** Change a row's on state without rebuilding the list. */
     void setItemOn(int index, bool on) { _items.at(static_cast<size_t>(index)).on = on; }
     void addItem(Item &&item);
+    /** The row at \p index shows the prototype's frames again. */
+    void clearItemFrameStyle(int index) {
+        auto &item = _items.at(static_cast<size_t>(index));
+        item.frameColor.reset();
+        item.frameAlpha.reset();
+    }
     void addTextLinesAsItems(const std::string &text);
 
     void clearSelection();
 
     void load(const resource::generated::GUI_BASECONTROL &gui, bool protoItem) override;
+    bool handleKeyDown(input::KeyCode key) override;
     bool handleMouseMotion(int x, int y) override;
     bool handleMouseWheel(int x, int y) override;
     bool handleClick(int x, int y, int clicks = 1) override;
@@ -106,6 +128,22 @@ public:
      */
     void setKeepsSelection(bool keeps) { _keepsSelection = keeps; }
     void setSelectedItemIndex(int index);
+    /**
+     * Moves the selection a row down or up, as the arrow keys do: with no row
+     * selected either way selects the first row; past either end the
+     * selection wraps round when the list loops, and stays otherwise. The
+     * selected row is scrolled into view.
+     *
+     * @return whether a row was selected
+     */
+    bool selectAdjacentItem(bool next);
+    /**
+     * Whether the pointer has moved the selection to another row since the
+     * last call, a line of text excepted; the call clears it.
+     */
+    bool takeSelectionEntered();
+    /** Whether a row the pointer can select, a line of text excepted, is drawn at the point. Control-space. */
+    bool hasSelectableItemAt(int x, int y) const;
     void setItemsInteractive(bool interactive);
     void setScrollBarEnabled(bool enabled);
     void setProtoMatchContent(bool match);
@@ -123,12 +161,17 @@ public:
      */
     void setTextLineRows(bool lines);
     void setRenderItemIconsForButtonProto(bool render);
+    /** Sets the font the text beside the rows' icons is drawn in, in place of the prototype's. */
+    void setIconTextFont(std::shared_ptr<graphics::Font> font);
     void scrollToBottom();
     /**
      * Scroll the least that brings row \p index into view: up to it when it
      * is above the visible rows, or down until it is the last visible row.
      */
     void scrollToItem(int index);
+    void scrollToSelectedItem();
+    /** A button prototype's icon frame takes the GUI's pulsing alpha while its row is hilighted. */
+    void setIconFrameHilightPulsing(bool pulsing) { _iconFrameHilightPulsing = pulsing; }
 
     /**
      * Draws underneath the list's own frame and rows. Lets a GUI repaint
@@ -178,6 +221,8 @@ public:
     const Item &getItemAt(int index) const;
     int getItemOffset() const { return _itemOffset; }
     void setItemOffset(int offset);
+    void selectNextItem();
+    void selectPreviousItem();
 
     Control &protoItem() const { return *_protoItem; }
     Control *protoItemOrNull() const { return _protoItem.get(); }
@@ -196,6 +241,7 @@ private:
     SelectionMode _selectionMode {SelectionMode::OnHover};
     bool _keepsSelection {false};
     std::shared_ptr<Control> _protoItem;
+    bool _iconFrameHilightPulsing {false};
     std::shared_ptr<Control> _scrollBar;
     std::vector<Item> _items;
     int _slotCount {0};
@@ -204,10 +250,14 @@ private:
     bool _itemsInteractive {true};
     bool _scrollBarEnabled {true};
     bool _leftScrollBar {false}; /**< authored side for the scroll bar */
+    bool _looping {false};       /**< the selection wraps round past either end */
+    bool _selectionEntered {false};  /**< the pointer moved the selection to another row */
     bool _protoMatchContent {false}; /**< proto item height must match its content */
     bool _textLineRows {false};      /**< rows are the lines of one block of text */
     bool _overflowing {false};       /**< the rows need more room than the list has */
     bool _renderItemIconsForButtonProto {false};
+    /** The font of the text beside the rows' icons drawn through a button prototype; none for the prototype's. */
+    std::shared_ptr<graphics::Font> _iconTextFont;
     float _layoutScale {1.0f};
     BackgroundRenderer _backgroundRenderer;
 
@@ -235,6 +285,9 @@ private:
     int getItemHeight(const Item &item) const;
     int getItemTextWidth() const;
     int getItemIndex(int y) const;
+    int getDrawnItemIndex(int x, int y) const;
+    /** The pointer selects the row at \p index. */
+    void selectByPointer(int index);
     bool shouldRenderItemIconsForButtonProto() const;
     void renderItemWithButtonProtoIcon(
         const glm::ivec2 &screenSize,

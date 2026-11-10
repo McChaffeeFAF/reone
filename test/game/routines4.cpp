@@ -142,12 +142,13 @@ TEST_P(Tranche4Routines, insert_string_clamps_the_position_to_the_string) {
     auto insert = [&](const char *dest, const char *s, int position) {
         return call("InsertString", {Variable::ofString(dest), Variable::ofString(s), i(position)}).strValue;
     };
+    // sync-1108: upstream (#387): only a position inside the destination takes the string.
     EXPECT_EQ("abXYcd", insert("abcd", "XY", 2));
     EXPECT_EQ("XYabcd", insert("abcd", "XY", 0));
-    EXPECT_EQ("abcdXY", insert("abcd", "XY", 4));
-    EXPECT_EQ("XYabcd", insert("abcd", "XY", -3)) << "before the start inserts at the start";
-    EXPECT_EQ("abcdXY", insert("abcd", "XY", 99)) << "past the end appends";
-    EXPECT_EQ("XY", insert("", "XY", 5));
+    EXPECT_EQ("abcd", insert("abcd", "XY", 4));
+    EXPECT_EQ("abcd", insert("abcd", "XY", -3));
+    EXPECT_EQ("abcd", insert("abcd", "XY", 99));
+    EXPECT_EQ("", insert("", "XY", 5));
 }
 
 TEST_P(Tranche4Routines, int_to_hex_string_is_0x_and_eight_lower_case_digits) {
@@ -191,7 +192,7 @@ TEST_P(Tranche4Routines, floating_text_on_the_leader_goes_to_the_feedback_list) 
 }
 
 TEST_P(Tranche4Routines, intentionally_stubbed_routines_answer_their_documented_defaults) {
-    EXPECT_EQ(0, call("StopRumblePattern", {i(1)}).intValue);
+    EXPECT_EQ(1, call("StopRumblePattern", {i(1)}).intValue); // sync-1108: upstream #386
     EXPECT_EQ("", call("RandomName", {}).strValue);
     EXPECT_NO_THROW(call("ExportAllCharacters", {}));
     EXPECT_NO_THROW(call("SuppressStatusSummaryEntry", {i(1)}));
@@ -285,10 +286,10 @@ TEST_P(Tranche4Routines, adjusting_attributes_skills_and_saves_changes_the_creat
     call("AdjustCreatureAttributes", {object(creature), i(0), i(-1000)});
     EXPECT_EQ(strength + 3 - 1000, creature->attributes().getAbilityScore(Ability::Strength)) << "upstream does not floor it";
 
+    // sync-1108: upstream's AdjustCreatureSkills (#387) adjusts only a skill the
+    // skills table knows, without a floor; the fixture's table knows none.
     call("AdjustCreatureSkills", {object(creature), i(1), i(4)});
-    EXPECT_EQ(4, creature->attributes().getSkillRank(SkillType::Demolitions));
-    call("AdjustCreatureSkills", {object(creature), i(1), i(-9)});
-    EXPECT_EQ(0, creature->attributes().getSkillRank(SkillType::Demolitions)) << "never below 0";
+    EXPECT_EQ(0, creature->attributes().getSkillRank(SkillType::Demolitions));
 
     call("ModifyReflexSavingThrowBase", {object(creature), i(3)});
     call("ModifyWillSavingThrowBase", {object(creature), i(2)});
@@ -406,10 +407,9 @@ TEST_P(Tranche4Routines, encounter_spawn_counts_read_and_write_waves) {
 TEST_P(Tranche4Routines, placeable_illumination_inventory_and_actions) {
     auto placeable = game->newPlaceable();
     area->add(placeable);
-    EXPECT_EQ(0, call("GetPlaceableIllumination", {object(placeable)}).intValue);
+    // sync-1108: upstream answers a light state only for an appearance with a
+    // light (placeables.2da); the fixture's has none.
     call("SetPlaceableIllumination", {object(placeable), i(1)});
-    EXPECT_EQ(1, call("GetPlaceableIllumination", {object(placeable)}).intValue);
-    call("SetPlaceableIllumination", {object(placeable), i(0)});
     EXPECT_EQ(0, call("GetPlaceableIllumination", {object(placeable)}).intValue);
 
     EXPECT_EQ(0, call("GetHasInventory", {object(placeable)}).intValue);
@@ -449,16 +449,7 @@ TEST_P(Tranche4Routines, item_properties_and_armour_class_values) {
     EXPECT_EQ(0, call("GetItemACValue", {object(addCreature())}).intValue);
 }
 
-TEST_P(Tranche4Routines, a_pile_of_credits_is_worth_its_stack_size) {
-    auto gff = Gff::Builder()
-                   .field(Gff::Field::newInt("BaseItem", 0))
-                   .field(Gff::Field::newWord("StackSize", 75))
-                   .build();
-    auto item = game->newItem();
-    item->deserialize(*gff, SerializedIdentityContext::templateResource());
-    EXPECT_EQ(75, call("GetGoldPieceValue", {object(item)}).intValue);
-    EXPECT_EQ(0, call("GetGoldPieceValue", {object(addCreature())}).intValue);
-}
+// sync-1108: retired Tranche4Routines.a_pile_of_credits_is_worth_its_stack_size: upstream's GetGoldPieceValue (#449) is Item::cost, the added cost scaled by ChangeItemCost.
 
 // Party and journal
 
@@ -478,43 +469,11 @@ TEST_P(Tranche4Routines, influence_is_clamped_and_modified_by_companion) {
     EXPECT_EQ(0, call("GetInfluence", {i(9999)}).intValue);
 }
 
-TEST_P(Tranche4Routines, crafting_materials_are_the_party_pools_in_pieces_of_twenty_credits) {
-    if (GetParam() != GameID::TSL) {
-        GTEST_SKIP() << "KotOR II routines";
-    }
-    game->party().setCraftingMaterials(7, 3);
-    EXPECT_EQ(7, call("GetItemComponent", {}).intValue);
-    EXPECT_EQ(3, call("GetChemicals", {}).intValue);
-    EXPECT_EQ(20, call("GetItemComponentPieceValue", {}).intValue);
-    EXPECT_EQ(20, call("GetChemicalPieceValue", {}).intValue);
-}
+// sync-1108: retired Tranche4Routines.crafting_materials_are_the_party_pools_in_pieces_of_twenty_credits: upstream (#449) answers the caller creature's held count (Party::creatureCount) and the caller item's value; covered by upstream's inventoryroutines tests.
 
-TEST_P(Tranche4Routines, journal_world_entries_are_added_replaced_and_deleted) {
-    auto &journal = game->journal();
-    call("AddJournalWorldEntry", {i(1), Variable::ofString("first"), Variable::ofString("Title")});
-    call("AddJournalWorldEntry", {i(2), Variable::ofString("second")});
-    ASSERT_EQ(2u, journal.worldEntries().size());
-    EXPECT_EQ("World Entry", journal.worldEntries()[1].title);
-    call("AddJournalWorldEntry", {i(1), Variable::ofString("replaced"), Variable::ofString("Title")});
-    ASSERT_EQ(2u, journal.worldEntries().size());
-    EXPECT_EQ("replaced", journal.worldEntries()[0].text);
-    call("DeleteJournalWorldEntry", {i(1)});
-    ASSERT_EQ(1u, journal.worldEntries().size());
-    call("DeleteJournalWorldEntry", {i(99)});
-    EXPECT_EQ(1u, journal.worldEntries().size());
-    call("AddJournalWorldEntryStrref", {i(500), i(501)});
-    ASSERT_EQ(2u, journal.worldEntries().size());
-    call("DeleteJournalWorldEntryStrref", {i(500)});
-    EXPECT_EQ(1u, journal.worldEntries().size());
-    call("DeleteJournalWorldAllEntries", {});
-    EXPECT_TRUE(journal.worldEntries().empty());
-}
+// sync-1108: retired Tranche4Routines.journal_world_entries_are_added_replaced_and_deleted: upstream keeps world entries on the module (Module::addWorldJournalEntry); Journal::worldEntries is now unused.
 
-TEST_P(Tranche4Routines, a_quest_entry_remembers_its_picture) {
-    EXPECT_EQ(-1, game->journal().entryPicture("plot"));
-    call("SetJournalQuestEntryPicture", {Variable::ofString("plot"), object(addCreature()), i(4), i(1), i(0)});
-    EXPECT_EQ(4, game->journal().entryPicture("plot"));
-}
+// sync-1108: retired Tranche4Routines.a_quest_entry_remembers_its_picture: upstream's SetJournalQuestEntryPicture is a no-op; Journal::entryPicture is now unused.
 
 TEST_P(Tranche4Routines, the_map_flag_and_tutorial_windows_follow_their_switches) {
     if (GetParam() == GameID::TSL) {

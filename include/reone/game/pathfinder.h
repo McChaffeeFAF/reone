@@ -19,6 +19,7 @@
 
 #include <array>
 #include <functional>
+#include <optional>
 
 #include "reone/graphics/aabb.h"
 #include "reone/graphics/walkmesh.h"
@@ -134,6 +135,14 @@ struct Pathfinder : public boost::noncopyable {
 
 /// Replace the barrier set. Bumps the revision only when it changed.
 void setPathBarriers(Pathfinder &pf, std::vector<PathBarrier> barriers);
+/**
+ * Whether a door barrier crosses edge \p edge of \p face (from vertex
+ * edge to vertex edge + 1): a step to the face across that edge goes
+ * through the doorway.
+ */
+bool barrierCrossesFaceEdge(const Uniwalk &uni, uint32_t face, int edge, const PathBarrier &barrier);
+/** Whether a path slot is free, so that a plan that fails did not wait for one. */
+bool hasFreePathSlot(const Pathfinder &pf);
 
 void uniwalkLoadRoom(struct Uniwalk &wm, graphics::Walkmesh &data, std::set<uint32_t> &walkableMaterial);
 void uniwalkFinalize(struct Uniwalk &uni);
@@ -223,8 +232,8 @@ glm::vec3 computeKeepoutForce(const Uniwalk &uni, const glm::vec3 &position);
 bool isOnWalkmesh(const Uniwalk &uni, const glm::vec3 &position);
 
 /// Height of the walkable face under (x, y) that lies nearest to \p nearZ,
-/// searched over every room of the unified walkmesh (the scene graph only
-/// holds the rooms near the camera). Empty when no face lies under (x, y).
+/// searched over every room of the unified walkmesh. Empty when no face lies
+/// under (x, y).
 std::optional<float> walkmeshElevationAt(const Uniwalk &uni, const glm::vec2 &xy, float nearZ);
 
 } // namespace game

@@ -265,7 +265,7 @@ void configureEquipmentEffectTables(TestEngine &engine) {
 TEST(PassiveRegeneration, k1_uses_the_numeric_combat_rows_for_hit_points) {
     TestEngine engine;
     engine.init();
-    // The game reads its rule tables when it starts; the others are missing.
+    // The tables are read at start-up; the others are missing.
     EXPECT_CALL(engine.resourceModule().twoDas(),
                 get(AnyOf(StartsWith("iprp_"), "gameeffects", "forceshields", "forceadjust",
                           "excitedduration", "poison", "statescripts", "removefxondeath", "exptable",
@@ -3417,7 +3417,9 @@ TEST(CreatureNavigation, clicking_a_placeable_with_onused_and_a_conversation_use
     module->clickObject(talker);
     ASSERT_TRUE(module->clickObject(talker));
     ASSERT_FALSE(harness.pc->actions().empty());
-    EXPECT_EQ(ActionType::StartConversation, harness.pc->actions().back()->type());
+    // sync-1108: upstream (#406) uses every clicked placeable; the Used event
+    // starts the conversation of one with no OnUsed.
+    EXPECT_EQ(ActionType::OpenContainer, harness.pc->actions().back()->type());
 }
 
 TEST(CreatureNavigation, using_an_unreachable_placeable_gives_up) {

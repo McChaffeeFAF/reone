@@ -53,7 +53,9 @@ enum class TextureUsage {
     Movie,
     GUI,
     Font,
-    Noise
+    Noise,
+    /** The image an area's map is drawn from, at whatever size the map takes. */
+    AreaMap
 };
 
 enum class TextureQuality {
@@ -171,15 +173,16 @@ struct TextureUnits {
     static constexpr int shadowMapArray = 15;
     static constexpr int irradianceMapArray = 16;
     static constexpr int prefilteredEnvMapArray = 17;
+    static constexpr int mainTexArray = 18;
 
     // Cubemaps
 
-    static constexpr int envMapCube = 18;
-    static constexpr int shadowMapCube = 19;
+    static constexpr int envMapCube = 19;
+    static constexpr int shadowMapCube = 20;
 
     // 2D (surface detail, Tier 4)
 
-    static constexpr int materialMap = 20;
+    static constexpr int materialMap = 21;
 };
 
 // MDL

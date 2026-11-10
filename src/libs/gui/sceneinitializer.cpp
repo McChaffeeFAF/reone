@@ -40,6 +40,9 @@ void SceneInitializer::invoke() {
     // character screen's alignment poses move the camera until charrec_light's
     // small box at the feet leaves the frame, which culled the character too.
     model->setCullingEnabled(false);
+    if (_room) {
+        _sceneGraph.addRoot(_room);
+    }
     _sceneGraph.addRoot(model);
     _sceneGraph.setAmbientLightColor(_ambientLightColor);
     if (_prewarmEmitters) {
@@ -93,6 +96,11 @@ SceneInitializer &SceneInitializer::prewarmEmitters() {
 
 SceneInitializer &SceneInitializer::modelSupplier(const std::function<std::shared_ptr<ModelSceneNode>(ISceneGraph &)> &supplier) {
     _modelSupplier = supplier;
+    return *this;
+}
+
+SceneInitializer &SceneInitializer::room(std::shared_ptr<ModelSceneNode> room) {
+    _room = std::move(room);
     return *this;
 }
 

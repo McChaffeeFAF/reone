@@ -49,6 +49,8 @@ public:
             graphicsSvc,
             resourceSvc) {
         _selectable = true;
+
+        _navigable = true;
     }
 
     void load(const resource::generated::GUI_BASECONTROL &gui, bool protoItem) override;

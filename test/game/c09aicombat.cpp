@@ -36,7 +36,6 @@
 #include "reone/game/object/placeable.h"
 #include "reone/game/party.h"
 #include "reone/game/script/routines.h"
-#include "reone/game/shapequery.h"
 #include "reone/game/talent.h"
 #include "reone/resource/gff.h"
 #include "reone/scene/collision.h"
@@ -62,82 +61,8 @@ constexpr int kObjectTypeCreature = 1;
 constexpr int kObjectTypePlaceable = 64;
 constexpr int kObjectTypeAll = 32767;
 
-ShapeQuery query(int shape, float size, glm::vec3 target, glm::vec3 origin = glm::vec3(0.0f)) {
-    ShapeQuery q;
-    q.shape = shape;
-    q.size = size;
-    q.target = target;
-    q.origin = origin;
-    prepareShapeQuery(q);
-    return q;
-}
-
-// --- Shape rules ---------------------------------------------------------------
-
-TEST(C09ShapeQuery, sphere_is_a_closed_3d_ball_around_the_target) {
-    auto q = query(kShapeSphere, 5.0f, glm::vec3(10.0f, 0.0f, 0.0f));
-    EXPECT_TRUE(shapeContains(q, glm::vec3(15.0f, 0.0f, 0.0f)));
-    EXPECT_TRUE(shapeContains(q, glm::vec3(10.0f, 3.0f, 3.0f)));
-    EXPECT_FALSE(shapeContains(q, glm::vec3(10.0f, 4.0f, 4.0f)));
-    EXPECT_FALSE(shapeContains(q, glm::vec3(10.0f, 0.0f, 5.1f)));
-}
-
-TEST(C09ShapeQuery, unknown_shape_behaves_as_a_sphere) {
-    auto q = query(9, 2.0f, glm::vec3(0.0f));
-    EXPECT_TRUE(shapeContains(q, glm::vec3(1.9f, 0.0f, 0.0f)));
-    EXPECT_FALSE(shapeContains(q, glm::vec3(2.1f, 0.0f, 0.0f)));
-}
-
-TEST(C09ShapeQuery, cube_size_is_half_the_side_and_the_far_faces_are_open) {
-    auto q = query(kShapeCube, 2.0f, glm::vec3(0.0f));
-    EXPECT_TRUE(shapeContains(q, glm::vec3(-2.0f, -2.0f, -2.0f)));
-    EXPECT_TRUE(shapeContains(q, glm::vec3(1.9f, 1.9f, 1.9f)));
-    EXPECT_FALSE(shapeContains(q, glm::vec3(2.0f, 0.0f, 0.0f)));
-    EXPECT_FALSE(shapeContains(q, glm::vec3(0.0f, 0.0f, 2.5f)));
-}
-
-TEST(C09ShapeQuery, spell_cylinder_runs_size_metres_from_origin_with_fixed_width) {
-    // Aimed along +x at a target 3 m away; the cylinder is still 10 m long.
-    auto q = query(kShapeSpellCylinder, 10.0f, glm::vec3(3.0f, 0.0f, 0.0f), glm::vec3(0.0f));
-    EXPECT_NEAR(10.0f, q.end.x, 1e-4f);
-    EXPECT_TRUE(shapeContains(q, glm::vec3(8.0f, 1.4f, 0.0f)));
-    EXPECT_FALSE(shapeContains(q, glm::vec3(8.0f, 1.6f, 0.0f)));
-    EXPECT_FALSE(shapeContains(q, glm::vec3(10.5f, 0.0f, 0.0f)));
-    EXPECT_FALSE(shapeContains(q, glm::vec3(-1.0f, 0.0f, 0.0f)));
-}
-
-TEST(C09ShapeQuery, spell_cone_is_sixty_degrees_wide_and_size_long) {
-    auto q = query(kShapeSpellCone, 10.0f, glm::vec3(5.0f, 0.0f, 0.0f), glm::vec3(0.0f));
-    EXPECT_TRUE(shapeContains(q, glm::vec3(8.0f, 4.0f, 0.0f)));   // ~26.6 degrees
-    EXPECT_FALSE(shapeContains(q, glm::vec3(5.0f, 4.0f, 0.0f)));  // ~38.7 degrees
-    EXPECT_FALSE(shapeContains(q, glm::vec3(10.5f, 0.0f, 0.0f)));
-    EXPECT_FALSE(shapeContains(q, glm::vec3(-3.0f, 0.0f, 0.0f)));
-}
-
-TEST(C09ShapeQuery, cone_widens_to_size_at_the_target) {
-    auto q = query(kShapeCone, 4.0f, glm::vec3(10.0f, 0.0f, 0.0f), glm::vec3(0.0f));
-    EXPECT_TRUE(shapeContains(q, glm::vec3(10.0f, 3.9f, 0.0f)));
-    EXPECT_TRUE(shapeContains(q, glm::vec3(5.0f, 1.9f, 0.0f)));
-    EXPECT_FALSE(shapeContains(q, glm::vec3(5.0f, 2.1f, 0.0f)));
-    EXPECT_FALSE(shapeContains(q, glm::vec3(-5.0f, 0.0f, 0.0f)));
-}
-
-TEST(C09ShapeQuery, x_search_range_covers_origin_and_target_for_cones) {
-    auto sphere = query(kShapeSphere, 2.0f, glm::vec3(10.0f, 0.0f, 0.0f), glm::vec3(0.0f));
-    EXPECT_FLOAT_EQ(8.0f, sphere.minX);
-    EXPECT_FLOAT_EQ(12.0f, sphere.maxX);
-    auto cone = query(kShapeSpellCone, 2.0f, glm::vec3(10.0f, 0.0f, 0.0f), glm::vec3(0.0f));
-    EXPECT_FLOAT_EQ(-2.0f, cone.minX);
-    EXPECT_FLOAT_EQ(12.0f, cone.maxX);
-}
-
-TEST(C09ShapeQuery, object_filter_is_a_type_mask_and_all_accepts_anything) {
-    EXPECT_TRUE(shapeFilterAccepts(kObjectTypeCreature, 1));
-    EXPECT_FALSE(shapeFilterAccepts(kObjectTypeCreature, 64));
-    EXPECT_TRUE(shapeFilterAccepts(kObjectTypeCreature | kObjectTypePlaceable, 64));
-    EXPECT_FALSE(shapeFilterAccepts(kObjectTypeCreature | kObjectTypePlaceable, 8));
-    EXPECT_TRUE(shapeFilterAccepts(kObjectTypeAll, 0x1001));
-}
+// sync-1108: the ShapeQuery rule tests went with shapequery.h, which nothing
+// but them used (added_files_census.md section 5); the routines are tested below.
 
 // --- Routine fixture -----------------------------------------------------------
 

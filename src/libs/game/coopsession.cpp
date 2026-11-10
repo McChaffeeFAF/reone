@@ -1296,7 +1296,7 @@ void CoopSession::hostPromptJoin() {
     // A conversation held for loading players is not about to start: it waits
     // for them, a joiner waiting for this answer among them, and it waits
     // while the prompt is up (hostUpdateHeldConversation).
-    bool heldForPlayers = conversationHeld() && !_game.isConversationActive();
+    bool heldForPlayers = (conversationHeld() && !_game.isConversationActive()) || openingConversationPending();
     bool settled = _joinQueue.mayPrompt(inGame, conversationComing, now, kJoinPromptSettleSeconds, kJoinPromptMaxDeferSeconds,
                                         heldForPlayers);
     uint32_t id = _joinQueue.next();
@@ -3854,8 +3854,8 @@ json::object CoopSession::statusJson() const {
                     // Items carrying upgrades (template@bits), from the bag and the equipment.
                     json::array upgraded;
                     auto addUpgraded = [&upgraded](const std::shared_ptr<Item> &item) {
-                        if (item && item->upgrades()) {
-                            upgraded.push_back(json::value(item->blueprintResRef() + "@" + std::to_string(item->upgrades())));
+                        if (item && item->recordedUpgrades()) {
+                            upgraded.push_back(json::value(item->blueprintResRef() + "@" + std::to_string(item->recordedUpgrades())));
                         }
                     };
                     for (const auto &item : creature->items()) {

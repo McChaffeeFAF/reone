@@ -99,6 +99,7 @@ public:
 
 private:
     friend class ModuleSnapshotBuilder;
+    friend class TestGameModule;
     // Serializable
     resource::LocString _locName;
     bool _active {false};

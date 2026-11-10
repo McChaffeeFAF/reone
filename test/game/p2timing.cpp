@@ -53,9 +53,6 @@ RoundTicks measureRound(Game &game, const CombatRound &round) {
     for (int tick = 1; tick <= 200 && result.finished < 0; ++tick) {
         game.combat().update(kTick);
         const auto &owner = round.actions.front();
-        if (result.secondAction < 0 && owner.state == CombatRound::SecondAction) {
-            result.secondAction = tick;
-        }
         if (owner.state == CombatRound::Finished) {
             result.finished = tick;
         }
@@ -87,7 +84,7 @@ TEST(P2Timing, combat_round_is_ninety_ticks_with_the_reply_at_forty_five) {
     RoundTicks ticks = measureRound(game, round);
 
     // 45 ticks of 1/30 s summed in float fall a hair short of 1.5 s.
-    EXPECT_NEAR(45, ticks.secondAction, 1);
+    // sync-1108: upstream's round (#383) has no second-action state to time the reply by.
     ASSERT_EQ(2u, round.actions.size());
     EXPECT_FLOAT_EQ(3.0f, round.actions[0].duration); // 90 ticks
     // The reply's side started in step with the attack and keeps step.
@@ -108,7 +105,7 @@ TEST(P2Timing, lone_combat_round_is_ninety_ticks) {
 
     // As above: the round's 90 ticks are its duration; its second half opens at 45.
     EXPECT_FLOAT_EQ(3.0f, round.actions[0].duration);
-    EXPECT_NEAR(45, ticks.secondAction, 1);
+    // sync-1108: upstream's round (#383) has no second-action state to time the reply by.
 }
 
 // One loop of a walk/run clip covers walkdist/rundist metres (appearance.2da).

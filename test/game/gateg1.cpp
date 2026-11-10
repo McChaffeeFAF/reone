@@ -40,7 +40,7 @@
 #include "reone/game/effect/stunned.h"
 #include "reone/game/game.h"
 #include "reone/game/location.h"
-#include "reone/game/mapexploration.h"
+#include "reone/game/areamapstate.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
@@ -48,7 +48,6 @@
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
 #include "reone/game/script/routines.h"
-#include "reone/game/weaponchoice.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
 #include "reone/scene/collision.h"
@@ -170,9 +169,10 @@ void removeEffect(Object &object, const std::shared_ptr<Effect> &effect) {
 
 // Presentation-only and debug routines.
 
-TEST(GateG1Presentation, rumble_pattern_returns_zero) {
+// sync-1108: upstream (#386) reports that the pattern was taken: 1.
+TEST(GateG1Presentation, rumble_pattern_is_taken) {
     G1Harness harness;
-    EXPECT_EQ(0, harness.call("PlayRumblePattern", {Variable::ofInt(16)}).intValue);
+    EXPECT_EQ(1, harness.call("PlayRumblePattern", {Variable::ofInt(16)}).intValue);
 }
 
 TEST(GateG1Presentation, subscreen_id_is_none_outside_the_menu) {
@@ -190,52 +190,43 @@ TEST(GateG1Presentation, tutorial_key_tokens_name_this_engines_keys) {
     EXPECT_EQ("<Unknown> stays", tutorialKeyText("<Unknown> stays"));
 }
 
-TEST(GateG1Presentation, return_strref_is_stored_on_the_module) {
+// sync-1108: upstream keeps the return option on the party (Party::setReturn).
+TEST(GateG1Presentation, return_strref_is_stored_on_the_party) {
     G1Harness harness;
     installArea(harness.game());
-    auto module = harness.game().module();
-    ASSERT_TRUE(module);
-    EXPECT_TRUE(module->returnOption().show);
+    auto &party = harness.game().party();
 
     harness.call("SetReturnStrref", {Variable::ofInt(0), Variable::ofInt(32228), Variable::ofInt(0)});
-    EXPECT_FALSE(module->returnOption().show);
-    EXPECT_EQ(32228, module->returnOption().strref);
-    EXPECT_EQ(0, module->returnOption().queryStrref);
+    EXPECT_FALSE(party.isReturnOffered());
+    EXPECT_EQ(32228, party.returnStrRef());
+    EXPECT_EQ(0, party.returnQueryStrRef());
 
     harness.call("SetReturnStrref", {Variable::ofInt(1), Variable::ofInt(100), Variable::ofInt(200)});
-    EXPECT_TRUE(module->returnOption().show);
-    EXPECT_EQ(200, module->returnOption().queryStrref);
+    EXPECT_TRUE(party.isReturnOffered());
+    EXPECT_EQ(200, party.returnQueryStrRef());
 }
 
 // Map exploration.
 
-TEST(GateG1Map, reveal_all_and_radius) {
-    MapExploration grid;
-    grid.reset(16, 8);
-    EXPECT_EQ(0, grid.exploredCount());
-
-    // Radius 1 around the centre cell is a diamond of five cells.
-    grid.reveal(glm::vec2(0.5f, 0.5f), 1);
-    EXPECT_EQ(5, grid.exploredCount());
-    EXPECT_TRUE(grid.isExplored(8, 4));
-    EXPECT_TRUE(grid.isExplored(7, 4));
-    EXPECT_TRUE(grid.isExplored(8, 3));
-    EXPECT_FALSE(grid.isExplored(7, 3));
-
-    // Points off the map clamp to its edge.
-    grid.reveal(glm::vec2(-3.0f, 9.0f), 0);
-    EXPECT_TRUE(grid.isExplored(0, 7));
-
-    grid.revealAll();
-    EXPECT_EQ(16 * 8, grid.exploredCount());
-}
-
 TEST(GateG1Map, reveal_map_routine_reveals_the_whole_area) {
     G1Harness harness;
     auto area = installArea(harness.game());
-    area->mapExploration().reset(4, 2);
+    auto map = resource::Gff::Builder()
+                   .field(resource::Gff::Field::newInt("MapResX", 4))
+                   .field(resource::Gff::Field::newFloat("MapPt1X", 0.0f))
+                   .field(resource::Gff::Field::newFloat("MapPt1Y", 0.0f))
+                   .field(resource::Gff::Field::newFloat("MapPt2X", 1.0f))
+                   .field(resource::Gff::Field::newFloat("MapPt2Y", 1.0f))
+                   .field(resource::Gff::Field::newFloat("WorldPt1X", 0.0f))
+                   .field(resource::Gff::Field::newFloat("WorldPt1Y", 0.0f))
+                   .field(resource::Gff::Field::newFloat("WorldPt2X", 44.0f))
+                   .field(resource::Gff::Field::newFloat("WorldPt2Y", 25.6f))
+                   .build();
+    auto are = resource::Gff::Builder().field(resource::Gff::Field::newStruct("Map", map)).build();
+    area->mapState().load(resource::GameID::KotOR, "test", *are);
+    ASSERT_TRUE(area->mapState().isLoaded());
     harness.call("RevealMap", {Variable::ofVector(glm::vec3(0.0f)), Variable::ofInt(-1)});
-    EXPECT_EQ(8, area->mapExploration().exploredCount());
+    EXPECT_EQ(area->mapState().storedColumns() * area->mapState().storedRows(), area->mapState().exploredCount());
 }
 
 // Music.
@@ -317,6 +308,11 @@ TEST(GateG1Creature, stealth_xp_awarded_once) {
     G1Harness harness;
     auto area = installArea(harness.game());
     auto pc = harness.game().newCreature();
+    // sync-1108: upstream's routines read the controlled creature's area and
+    // pay out the target creature's own area.
+    area->add(pc);
+    harness.game().party().addMember(kNpcPlayer, pc);
+    harness.game().party().setPlayer(pc);
     area->setStealthXPEnabled(true);
     area->setMaxStealthXP(80);
     area->setCurrentStealthXP(60);
@@ -338,6 +334,7 @@ TEST(GateG1Creature, stealth_xp_needs_a_creature_target) {
     auto area = installArea(harness.game());
     auto item = harness.game().newItem();
     area->setStealthXPEnabled(true);
+    area->setMaxStealthXP(40); // upstream holds the pool to the maximum
     area->setCurrentStealthXP(40);
     harness.call("AwardStealthXP", {Variable::ofObject(item->id())});
     EXPECT_EQ(40, area->currentStealthXP());
@@ -544,45 +541,6 @@ protected:
 };
 
 } // namespace
-
-TEST_F(GateG1Weapons, equip_most_damaging_picks_by_kind) {
-    auto soldier = harness.game().newCreature();
-    auto baton = makeWeapon(harness.game(), "baton", 1);
-    auto saber = makeWeapon(harness.game(), "saber", 8);
-    auto pistol = makeWeapon(harness.game(), "pistol", 12);
-    auto rifle = makeWeapon(harness.game(), "rifle", 10);
-    soldier->addItem(baton);
-    soldier->addItem(saber);
-    soldier->addItem(pistol);
-    soldier->addItem(rifle);
-
-    auto melee = chooseMostDamagingWeapon(*soldier, WeaponKind::Melee, false);
-    ASSERT_TRUE(melee);
-    EXPECT_EQ(saber, melee->item);
-    EXPECT_EQ(InventorySlots::rightWeapon, melee->slot);
-
-    auto ranged = chooseMostDamagingWeapon(*soldier, WeaponKind::Ranged, false);
-    ASSERT_TRUE(ranged);
-    EXPECT_EQ(rifle, ranged->item);
-
-    // The off hand takes only melee weapons that fit it.
-    auto offHand = chooseMostDamagingWeapon(*soldier, WeaponKind::Melee, true);
-    ASSERT_TRUE(offHand);
-    EXPECT_EQ(saber, offHand->item);
-    EXPECT_EQ(InventorySlots::leftWeapon, offHand->slot);
-}
-
-TEST_F(GateG1Weapons, equip_most_damaging_falls_back_to_the_other_kind) {
-    auto soldier = harness.game().newCreature();
-    auto baton = makeWeapon(harness.game(), "baton", 1);
-    soldier->addItem(baton);
-    auto choice = chooseMostDamagingWeapon(*soldier, WeaponKind::Ranged, false);
-    ASSERT_TRUE(choice);
-    EXPECT_EQ(baton, choice->item);
-
-    auto unarmed = harness.game().newCreature();
-    EXPECT_FALSE(chooseMostDamagingWeapon(*unarmed, WeaponKind::Melee, false));
-}
 
 // MERGE-NOTE(t4): kept off, after equipMostDamagingMeleeWeapon / equipMostDamagingRangedWeapon and
 // 30 updates the soldier holds nothing (rightWeapon null) while the ranged call reports a change:

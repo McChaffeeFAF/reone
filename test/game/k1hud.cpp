@@ -127,7 +127,9 @@ public:
         int index = 0;
         // Upstream's HUD also loads the pause panel and binds these three.
         static const std::vector<std::string> kPauseTags {"BTN_UNPAUSE", "LBL_PAUSEREASON", "LBL_PRESS"};
-        for (const auto &tag : name.rfind("pause", 0) == 0 ? kPauseTags : _tags) {
+        // And its area transition banner binds these (upstream #383 colours them).
+        static const std::vector<std::string> kTransitionTags {"LBL_DESCRIPTION", "LBL_ICON", "LBL_TEXTBG"};
+        for (const auto &tag : name.rfind("pause", 0) == 0 ? kPauseTags : name.rfind("areatrans", 0) == 0 ? kTransitionTags : _tags) {
             auto type = controlTypeFor(tag);
             generated::GUI_CONTROLS definition;
             definition.CONTROLTYPE = static_cast<int>(type);

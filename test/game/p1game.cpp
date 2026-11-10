@@ -20,7 +20,8 @@
 #include <gtest/gtest.h>
 
 #include "reone/game/game.h"
-#include "reone/game/mapexploration.h"
+#include "reone/game/areamapstate.h"
+#include "reone/resource/gff.h"
 
 using namespace reone;
 using namespace reone::game;
@@ -43,65 +44,95 @@ TEST(P1GameAutosave, ModuleSaveRules) {
     EXPECT_FALSE(shouldAutosaveOnEnter(AutosaveOnEnter::Missing, true, false));
 }
 
-TEST(P1GameMapFog, PartyRevealIsADiamondOfOne) {
-    MapExploration grid;
-    grid.reset(89, 44);
-    grid.reveal(glm::vec2(0.5f, 0.5f), MapExploration::kPartyRevealRadius);
-    EXPECT_EQ(5, grid.exploredCount());
-    EXPECT_TRUE(grid.isExplored(44, 22));
-    EXPECT_TRUE(grid.isExplored(45, 22));
-    EXPECT_TRUE(grid.isExplored(44, 21));
-    EXPECT_FALSE(grid.isExplored(45, 23));
+// A KotOR map whose canvas pixels are world units: MapResX 16 gives a
+// 16 x 9 grid, stored as 17 x 10 cells.
+static std::shared_ptr<resource::Gff> pixelMapAre(int resX = 16) {
+    using resource::Gff;
+    auto map = Gff::Builder()
+                   .field(Gff::Field::newInt("MapResX", resX))
+                   .field(Gff::Field::newInt("NorthAxis", 0))
+                   .field(Gff::Field::newFloat("MapPt1X", 0.0f))
+                   .field(Gff::Field::newFloat("MapPt1Y", 0.0f))
+                   .field(Gff::Field::newFloat("MapPt2X", 1.0f))
+                   .field(Gff::Field::newFloat("MapPt2Y", 1.0f))
+                   .field(Gff::Field::newFloat("WorldPt1X", 0.0f))
+                   .field(Gff::Field::newFloat("WorldPt1Y", 0.0f))
+                   .field(Gff::Field::newFloat("WorldPt2X", 440.0f))
+                   .field(Gff::Field::newFloat("WorldPt2Y", 256.0f))
+                   .build();
+    return Gff::Builder().field(Gff::Field::newStruct("Map", map)).build();
 }
 
-TEST(P1GameMapFog, PackedGridRoundTrips) {
-    MapExploration grid;
-    grid.reset(89, 44);
-    grid.reveal(glm::vec2(0.1f, 0.9f), 3);
-    grid.reveal(glm::vec2(0.8f, 0.2f), 1);
-    auto words = grid.packed();
-    EXPECT_EQ(89u * 44u / 32u + 1u, words.size());
+static AreaMapState pixelMap(int resX = 16) {
+    AreaMapState state;
+    state.load(resource::GameID::KotOR, "test", *pixelMapAre(resX));
+    return state;
+}
 
-    MapExploration restored;
-    restored.reset(89, 44);
-    ASSERT_TRUE(restored.unpack(89, 44, words));
+// Ported from our MapExploration to upstream's AreaMapState (#448).
+
+TEST(P1GameMapFog, PartyRevealUncoversTheCellsAroundAMember) {
+    auto grid = pixelMap();
+    ASSERT_TRUE(grid.isLoaded());
+    EXPECT_EQ(17, grid.storedColumns());
+    EXPECT_EQ(10, grid.storedRows());
+    EXPECT_EQ(0, grid.exploredCount());
+    grid.setExplored(glm::vec2(220.0f, 128.0f), AreaMapState::kPartyRevealRadius);
+    EXPECT_TRUE(grid.isExplored(glm::vec2(220.0f, 128.0f)));
+    EXPECT_GE(grid.exploredCount(), 3);
+    EXPECT_LE(grid.exploredCount(), 5);
+    EXPECT_FALSE(grid.isExplored(glm::vec2(10.0f, 10.0f)));
+    // Off the map: nothing.
+    grid.setExplored(glm::vec2(-500.0f, 900.0f), 0);
+    EXPECT_LE(grid.exploredCount(), 5);
+    grid.setFullyExplored();
+    EXPECT_EQ(17 * 10, grid.exploredCount());
+}
+
+TEST(P1GameMapFog, SavedGridRoundTrips) {
+    auto grid = pixelMap();
+    grid.setExplored(glm::vec2(40.0f, 230.0f), 3);
+    grid.setExplored(glm::vec2(350.0f, 50.0f), 1);
+    auto git = resource::Gff::Builder().field(resource::Gff::Field::newStruct("AreaMap", grid.writeToGit())).build();
+
+    auto restored = pixelMap();
+    restored.loadFromGit(*git);
     EXPECT_EQ(grid.exploredCount(), restored.exploredCount());
-    for (int row = 0; row < 44; ++row) {
-        for (int column = 0; column < 89; ++column) {
-            EXPECT_EQ(grid.isExplored(column, row), restored.isExplored(column, row));
-        }
-    }
-    // A grid of another size is refused.
-    EXPECT_FALSE(restored.unpack(40, 20, words));
+    EXPECT_EQ(grid.bytes(), restored.bytes());
+    // A grid of another size is not applied.
+    auto other = pixelMap(40);
+    other.loadFromGit(*git);
+    EXPECT_EQ(0, other.exploredCount());
 }
 
 TEST(P1GameMapFog, SharedGridBytesAggregateAndApply) {
     // The host's grid is the union of what each player's character revealed;
     // a client applies it exactly (replace), never adds cells of its own.
-    MapExploration host;
-    host.reset(89, 44);
-    host.reveal(glm::vec2(0.2f, 0.2f), MapExploration::kPartyRevealRadius); // the host's character
-    host.reveal(glm::vec2(0.8f, 0.7f), MapExploration::kPartyRevealRadius); // a guest's character
+    auto host = pixelMap();
+    host.setExplored(glm::vec2(80.0f, 50.0f), AreaMapState::kPartyRevealRadius);  // the host's character
+    host.setExplored(glm::vec2(350.0f, 180.0f), AreaMapState::kPartyRevealRadius); // a guest's character
     auto bytes = host.bytes();
-    EXPECT_EQ((89u * 44u + 7u) / 8u, bytes.size());
+    EXPECT_EQ((17u * 10u + 7u) / 8u, bytes.size());
 
-    MapExploration client;
-    client.reset(89, 44);
-    client.reveal(glm::vec2(0.5f, 0.5f), 2); // local-only cells vanish when the host's grid arrives
-    ASSERT_TRUE(client.setBytes(89, 44, bytes));
+    auto client = pixelMap();
+    client.setExplored(glm::vec2(220.0f, 128.0f), 2); // local-only cells vanish when the host's grid arrives
+    ASSERT_TRUE(client.setBytes(17, 10, bytes));
     EXPECT_EQ(host.exploredCount(), client.exploredCount());
     EXPECT_EQ(bytes, client.bytes());
-    EXPECT_FALSE(client.isExplored(44, 22));
+    EXPECT_FALSE(client.isExplored(glm::vec2(220.0f, 128.0f)));
 
     // merge is a union; a wrong size or short buffer changes nothing.
-    MapExploration other;
-    other.reset(89, 44);
-    other.reveal(glm::vec2(0.5f, 0.5f), 1);
-    ASSERT_TRUE(client.mergeBytes(89, 44, other.bytes()));
+    auto other = pixelMap();
+    other.setExplored(glm::vec2(220.0f, 128.0f), 1);
+    ASSERT_TRUE(client.mergeBytes(17, 10, other.bytes()));
     EXPECT_EQ(host.exploredCount() + other.exploredCount(), client.exploredCount());
     int before = client.exploredCount();
     EXPECT_FALSE(client.setBytes(40, 20, bytes));
-    EXPECT_FALSE(client.setBytes(89, 44, std::vector<uint8_t>(10, 0xff)));
-    EXPECT_FALSE(client.mergeBytes(89, 44, std::vector<uint8_t>(10, 0xff)));
+    EXPECT_FALSE(client.setBytes(17, 10, std::vector<uint8_t>(10, 0xff)));
+    EXPECT_FALSE(client.mergeBytes(17, 10, std::vector<uint8_t>(10, 0xff)));
     EXPECT_EQ(before, client.exploredCount());
+    // An area without a map takes nothing.
+    AreaMapState none;
+    EXPECT_FALSE(none.setBytes(17, 10, bytes));
+    EXPECT_TRUE(none.bytes().empty());
 }

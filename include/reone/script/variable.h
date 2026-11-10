@@ -104,7 +104,6 @@ enum class ArgKind {
     Caller,
     ScriptVar,
     UserDefinedEventNumber,
-    ClickingObject,
     LastClosedBy,
     LastOpenedBy,
     LastDisturbed,
@@ -138,8 +137,9 @@ enum class ArgKind {
     SpellCasterLevel,    /**< upstream #356 */
     SpellMetaMagic,      /**< upstream #356 */
     SpellForcePointCost, /**< upstream #356 */
-    LastDisarmed,        /**< upstream #356 */
+    LastDisarmed,        /**< upstream #356; upstream dropped it, our trap OnDisarm passes it */
     SpellCastItem,       /**< GetSpellCastItem: the item whose spell is cast */
+    ClickingObject,      /**< upstream dropped it; our door/placeable/trigger OnClick pass it */
 };
 
 struct Argument {

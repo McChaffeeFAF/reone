@@ -158,6 +158,10 @@ TEST_P(Tranche2Routines, saved_effect_values_report_their_recorded_duration_and_
 // Stealth XP
 
 TEST_P(Tranche2Routines, stealth_xp_maximum_and_decrement_read_back_what_was_set) {
+    // sync-1108: upstream's stealth XP routines act on the controlled creature's area.
+    auto leader = addCreature();
+    game->party().addMember(kNpcPlayer, leader);
+    game->party().setPlayer(leader);
     EXPECT_EQ(0, call("GetMaxStealthXP", {}).intValue);
     area->setMaxStealthXP(150);
     EXPECT_EQ(150, call("GetMaxStealthXP", {}).intValue);

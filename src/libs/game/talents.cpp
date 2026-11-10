@@ -235,7 +235,7 @@ bool creatureHasTalent(const Creature &creature, TalentType type, int id) {
     case TalentType::Feat:
         return creature.attributes().hasFeat(static_cast<FeatType>(id));
     case TalentType::Skill:
-        return creature.attributes().hasSkill(static_cast<SkillType>(id));
+        return creature.attributes().getSkillRank(static_cast<SkillType>(id)) > 0;
     default:
         return false;
     }

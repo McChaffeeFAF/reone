@@ -56,6 +56,7 @@
 #include "reone/game/action/switchweapons.h"
 #include "reone/game/action/movetolocation.h"
 #include "reone/game/action/movetoobject.h"
+#include "reone/game/action/unlockobject.h"
 #include "reone/game/action/useskill.h"
 #include "reone/game/combat.h"
 #include "reone/game/location.h"
@@ -693,6 +694,13 @@ void Game::consoleCloseScreen(const ConsoleArgs &args) {
         _console.printLine("closescreen: back in game");
         return;
     }
+    // Upstream's workbench and lab (#449) go back to what they opened over,
+    // as their Back does.
+    if (_screen == Screen::UpgradeSelection || _screen == Screen::LabStation) {
+        closeStation(_screen);
+        _console.printLine("closescreen: station closed");
+        return;
+    }
     if (_screen == Screen::CharacterGeneration && _charGen &&
         _charGen->type() == CharacterGeneration::Type::LevelUp) {
         // The level-up screen's Back button.
@@ -976,8 +984,17 @@ void Game::consoleUseSkill(const ConsoleArgs &args) {
     }
     auto target = findConsoleObject(parsed.positional[1]);
     auto actor = findConsoleActor(parsed.actor);
-    // Same as picking the skill in the target menu (SelectionOverlay).
-    auto action = newAction<UseSkillAction>(skill->second, target);
+    // Same as picking the skill in the target menu (SelectionOverlay):
+    // Security works at the lock with upstream's UnlockObjectAction (#425).
+    std::shared_ptr<Action> action;
+    if (skill->second == SkillType::Security) {
+        if (auto *creature = dyn_cast<Creature>(actor.get())) {
+            creature->clearOrdersUnlessBusy();
+        }
+        action = newAction<UnlockObjectAction>(target);
+    } else {
+        action = newAction<UseSkillAction>(skill->second, target);
+    }
     action->setUserAction(true);
     actor->addAction(std::move(action));
     _console.printLine("useskill " + parsed.positional[0] + " -> " + target->tag() + " by " + actor->tag());
@@ -1361,16 +1378,16 @@ void Game::consoleStore(const ConsoleArgs &args) {
             throw std::runtime_error("store: the store screen did not open");
         }
         report(str(boost::format("store open %s markup=%d markdown=%d gold=%d") % store->tag() %
-                   (store->markUp() + markUp) % (store->markDown() + markDown) % _party.gold()));
+                   markUp % markDown % _party.gold()));
         return;
     }
-    if (_screen != Screen::Store || !_store || !_storeSession.isOpen()) {
+    if (_screen != Screen::Store || !_storeGUI || !_storeSession.isOpen()) {
         throw std::runtime_error("store: no store is open");
     }
     auto store = _storeSession.store();
     if (verb == "status") {
         report(str(boost::format("store %s mode=%s gold=%d stock=%u sellable=%u") % store->tag() %
-                   (_store->mode() == StoreGUI::Mode::Buy ? "buy" : "sell") % _party.gold() %
+                   (_storeGUI->isSelling() ? "sell" : "buy") % _party.gold() %
                    _storeSession.stock().size() % _storeSession.sellable().size()));
         return;
     }
@@ -1395,8 +1412,8 @@ void Game::consoleStore(const ConsoleArgs &args) {
         if (parsed.positional.size() != 2) {
             throw std::runtime_error("Usage: store mode buy|sell");
         }
-        _store->setMode(boost::iequals(parsed.positional[1], "sell") ? StoreGUI::Mode::Sell : StoreGUI::Mode::Buy);
-        report(std::string("store mode ") + (_store->mode() == StoreGUI::Mode::Buy ? "buy" : "sell"));
+        _storeGUI->setSelling(boost::iequals(parsed.positional[1], "sell"));
+        report(std::string("store mode ") + (_storeGUI->isSelling() ? "sell" : "buy"));
         return;
     }
     if (verb == "buy" || verb == "sell") {
@@ -1405,155 +1422,33 @@ void Game::consoleStore(const ConsoleArgs &args) {
         }
         int count = parsed.positional.size() == 3 ? parsePositiveIntArg(parsed.positional[2], "count") : 1;
         bool buy = verb == "buy";
-        // The screen's own path: switch list, select the item, press Accept.
-        _store->setMode(buy ? StoreGUI::Mode::Buy : StoreGUI::Mode::Sell);
+        // The screen's own trade path (the store session); upstream's
+        // confirm popups are the screen's and are not asked here.
+        _storeGUI->setSelling(!buy);
         int done = 0;
         int spent = 0;
         StoreSession::Result result = StoreSession::Result::Ok;
         std::string key = parsed.positional[1];
         for (int i = 0; i < count; ++i) {
-            auto item = findListedItem(_store->shownItems(), key);
-            if (!item || !_store->selectItem(item)) {
+            auto item = findListedItem(buy ? _storeSession.stock() : _storeSession.sellable(), key);
+            if (!item) {
                 result = StoreSession::Result::NoSuchItem;
                 break;
             }
             int price = buy ? _storeSession.buyPrice(*item) : _storeSession.sellPrice(*item);
-            result = _store->accept();
+            result = buy ? storeBuy(item) : storeSell(item);
             if (result != StoreSession::Result::Ok) {
                 break;
             }
             ++done;
             spent += price;
         }
+        _storeGUI->relistAll();
         report(str(boost::format("store %s %s done=%d/%d %s=%d gold=%d result=%s") % verb % key % done % count %
                    (buy ? "paid" : "earned") % spent % _party.gold() % StoreSession::describe(result)));
         return;
     }
     throw std::runtime_error("Usage: store [status|open <tag>|list [buy|sell]|buy <item> [n]|sell <item> [n]|close]");
-}
-
-void Game::consoleUpgrade(const ConsoleArgs &args) {
-    HarnessArgs parsed(args);
-    parsed.requireKnown({});
-    auto report = [this](const std::string &line) {
-        _console.printLine(line);
-        info(line);
-    };
-    if (!_upgrade) {
-        _upgrade = tryLoadGUI<UpgradeGUI>();
-    }
-    if (!_upgrade) {
-        throw std::runtime_error("upgrade: the upgrade bench GUI did not load");
-    }
-    UpgradeBench &bench = _upgrade->bench();
-    std::string verb = parsed.positional.empty() ? "list" : boost::to_lower_copy(parsed.positional[0]);
-    auto describeItem = [&](const std::shared_ptr<Item> &item) {
-        std::string line = itemLine(*item) + str(boost::format(" upgrades=0x%x slots:") % item->upgrades());
-        UpgradeTable table;
-        if (auto upgrades = _services.resource.twoDas.get("upgrade")) {
-            table = UpgradeTable(*upgrades);
-        }
-        for (const auto &slot : upgradeSlotsFor(*item, item->upgrades(), table)) {
-            line += slot.color ? str(boost::format(" color(%d)") % item->modelVariation())
-                               : str(boost::format(" t%d=%d") % slot.type % slot.installedRow);
-        }
-        return line;
-    };
-    if (verb == "open") {
-        // What ShowUpgradeScreen asks for, opened now: the bench, or one item.
-        std::shared_ptr<Item> item;
-        if (parsed.positional.size() == 2) {
-            item = findListedItem(bench.partyItems(UpgradeCategory::None), parsed.positional[1]);
-            if (!item) {
-                throw std::runtime_error("upgrade: no upgradeable item " + parsed.positional[1]);
-            }
-        }
-        openUpgradeScreen(item);
-        report(std::string("upgrade open") + (item ? " " + item->tag() : std::string()));
-        return;
-    }
-    if (verb == "category") {
-        // A category button, then Upgrade Items.
-        static const std::map<std::string, UpgradeCategory> kCategories {
-            {"lightsaber", UpgradeCategory::Lightsaber}, {"ranged", UpgradeCategory::Ranged},
-            {"melee", UpgradeCategory::Melee}, {"armor", UpgradeCategory::Armor}};
-        auto it = parsed.positional.size() == 2 ? kCategories.find(boost::to_lower_copy(parsed.positional[1])) : kCategories.end();
-        if (it == kCategories.end()) {
-            throw std::runtime_error("Usage: upgrade category lightsaber|ranged|melee|armor");
-        }
-        if (_screen != Screen::Upgrade) {
-            openUpgradeScreen(nullptr);
-        }
-        _upgrade->openCategory(it->second);
-        report(str(boost::format("upgrade category %s items=%u") % it->first % bench.partyItems(it->second).size()));
-        return;
-    }
-    if (verb == "craft") {
-        // The K2 crafting page (K2 systems merge): create or break down.
-        if (!_upgrade->craftingAvailable()) {
-            throw std::runtime_error("upgrade craft: needs the K2 systems merge (--k2game)");
-        }
-        bool breakDown = parsed.positional.size() == 2 && boost::iequals(parsed.positional[1], "breakdown");
-        if (_screen != Screen::Upgrade) {
-            openUpgradeScreen(nullptr);
-        }
-        _upgrade->openCrafting(breakDown ? CraftingPanel::Mode::BreakDown : CraftingPanel::Mode::Create);
-        report(std::string("upgrade craft ") + (breakDown ? "breakdown" : "create"));
-        return;
-    }
-    if (verb == "list") {
-        auto items = bench.partyItems(UpgradeCategory::None);
-        report(str(boost::format("upgrade list count=%u") % items.size()));
-        for (const auto &item : items) {
-            report("  " + describeItem(item));
-        }
-        return;
-    }
-    bool remove = verb == "remove";
-    size_t first = remove ? 1 : 0;
-    if (parsed.positional.size() != first + 2) {
-        throw std::runtime_error("Usage: upgrade [list|open [item]|<item> <upgrade>|remove <item> <upgrade>]");
-    }
-    auto item = findListedItem(bench.partyItems(UpgradeCategory::None), parsed.positional[first]);
-    if (!item) {
-        throw std::runtime_error("upgrade: no upgradeable item " + parsed.positional[first]);
-    }
-    std::string upgradeKey = boost::to_lower_copy(parsed.positional[first + 1]);
-    // The screen's own path: open the item's slots, pick the slot, act on
-    // the list row, then Assemble.
-    bool opened = _screen == Screen::Upgrade;
-    if (!opened) {
-        openUpgradeScreen(nullptr);
-    }
-    _upgrade->openItem(item);
-    auto slots = bench.slots();
-    bool staged = false;
-    for (int i = 0; i < static_cast<int>(slots.size()) && !staged; ++i) {
-        if (remove) {
-            const UpgradeKind *kind = bench.table().kind(slots[i].installedRow);
-            if (kind && (kind->templateResRef == upgradeKey || std::to_string(kind->row) == upgradeKey)) {
-                _upgrade->slotsPanel().selectSlot(i);
-                staged = bench.remove(i);
-            }
-            continue;
-        }
-        auto candidate = findListedItem(bench.candidates(i), upgradeKey);
-        if (candidate) {
-            _upgrade->slotsPanel().selectSlot(i);
-            staged = bench.install(i, candidate);
-        }
-    }
-    bool applied = staged && assembleUpgrades();
-    if (!opened) {
-        closeUpgradeScreen();
-    } else {
-        _upgrade->back();
-    }
-    if (!applied) {
-        throw std::runtime_error("upgrade: " + parsed.positional[first + 1] +
-                                 (remove ? " is not installed on " : " does not fit ") + item->tag());
-    }
-    report(str(boost::format("upgrade %s %s -> %s") % (remove ? "remove" : "install") % upgradeKey % describeItem(item)));
 }
 
 void Game::consoleKey(const ConsoleArgs &args) {
@@ -1929,7 +1824,10 @@ void Game::consoleSpawnFollowers(const ConsoleArgs &args) {
         area->add(creature);
         area->regroupWithLeader(creature);
         creature->runSpawnScript();
-        creature->addAction(newAction<FollowAction>(leader, kDefaultFollowDistance));
+        // Upstream's follow (#383): a run to the leader's point, a check queued behind it.
+        const glm::vec2 point(leader->position());
+        creature->addAction(newAction<FollowAction>(leader, true, point, false, glm::vec2(creature->position())));
+        creature->addAction(newAction<FollowCheckAction>(leader, true, point));
         ids.push_back(std::to_string(creature->id()));
     }
     std::string line = "spawnfollowers count=" + std::to_string(count) + " ids=" + boost::join(ids, ",");

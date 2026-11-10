@@ -137,7 +137,7 @@ public:
     }
     bool hasPrerequisites(FeatType, const CreatureAttributes &, const std::set<FeatType> &, const std::set<FeatType> &) const override { return true; }
     std::vector<FeatDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &, const CreatureClass &) const override { return {}; }
-    std::vector<FeatType> addGrantedFeats(CreatureAttributes &, RacialType, const std::string &, bool, bool) const override { return {}; }
+    std::vector<FeatType> addGrantedFeats(CreatureAttributes &, RacialType, int, const std::string &, bool, bool) const override { return {}; }
 };
 
 } // namespace
@@ -505,37 +505,8 @@ TEST(SpellRules, spell_range_letters_resolve_through_ranges) {
     EXPECT_EQ(7, spells.get(static_cast<SpellType>(1))->darkRecommendation);
 }
 
-TEST(RaceRules, playable_racial_type_follows_racialtypes_playerrace) {
-    StubConsole console;
-    auto &engine = testEngine();
-    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
-    Routines routines(GameID::KotOR, &game, &engine.services());
-    routines.init();
-    std::vector<std::vector<std::string>> rows(7, {"", ""});
-    rows[5] = {"Droid", "1"};
-    rows[6] = {"Human", "0"};
-    EXPECT_CALL(engine.resourceModule().twoDas(), get("racialtypes"))
-        .Times(AnyNumber())
-        .WillRepeatedly(Return(makeTable({"label", "playerrace"}, rows)));
-
-    auto call = [&routines](uint32_t object) {
-        script::Routine &routine = routines.get(routines.getIndexByName("GetIsPlayableRacialType"));
-        script::ExecutionContext execution;
-        execution.routines = &routines;
-        return routine.invoke({script::Variable::ofObject(object)}, execution).intValue;
-    };
-    auto droid = game.newCreature();
-    droid->setRacialType(RacialType::Droid);
-    auto human = game.newCreature();
-    human->setRacialType(RacialType::Human);
-    auto elf = game.newCreature();
-    elf->setRacialType(RacialType::Elf);
-    EXPECT_EQ(1, call(droid->id()));
-    EXPECT_EQ(0, call(human->id()));
-    EXPECT_EQ(0, call(elf->id()));
-    testing::Mock::VerifyAndClearExpectations(&engine.resourceModule().twoDas());
-    engine.resourceModule().twoDas().allowAnyLookup();
-}
+// sync-1108: retired RaceRules.playable_racial_type_follows_racialtypes_playerrace: upstream answers from the
+// race table the game services load at init (IRaces, Creature::hasPlayerRace), not from a 2DA read per call.
 
 // Upstream's SetEffectIcon links an icon marker to the effect instead of storing the icon on it.
 TEST(EffectIconRules, set_effect_icon_links_the_icon_to_the_effect) {

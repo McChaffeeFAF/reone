@@ -52,6 +52,11 @@ namespace game {
 /** The script a new leader runs when the lead changes hands. */
 static constexpr char kLeaderChangedScript[] = "k_hen_leadchng";
 
+/** The script a traveller runs when the party is not ready to travel. */
+static constexpr char kTravelRefusedScript[] = "k_trg_transfail";
+/** KotOR: how far a member may stand from the leader for the party to travel, squared. */
+static constexpr float kTravelGatherRange2 = 30.0f * 30.0f;
+
 static constexpr int kPlayerPerceptionRangeRow = 12;
 static constexpr int kPartyPerceptionRangeRow = 11;
 
@@ -658,10 +663,10 @@ void Party::setSoloMode(bool value) {
     _solo = value;
 }
 
-void Party::endStealth() {
+void Party::endStealth(bool quiet) {
     for (const auto &member : _members) {
         if (member.creature) {
-            member.creature->setStealthMode(false);
+            member.creature->setStealthMode(false, quiet);
         }
     }
 }
@@ -691,6 +696,7 @@ void Party::reset() {
     _xp = 0;
     _itemCostMultipliers.clear();
     _galaxyMap.clear();
+    setReturn(true, kDefaultReturnStrRef, kDefaultReturnQueryStrRef);
     _pazaakDataValid = false;
     _pazaakCardCounts.fill(0);
     _pazaakSideDeck.fill(-1);
@@ -713,16 +719,15 @@ void Party::clear() {
     _members.clear();
 }
 
-static constexpr int kMaxGold = 999999999;
 static constexpr int kGoldGainedStrRef = 1493;
 static constexpr int kGoldLostStrRef = 1494;
 static constexpr int kComponentsGainedStrRef = 128117;
 static constexpr int kChemicalsGainedStrRef = 128118;
 static constexpr char kPazaakSideboardResRef[] = "g_i_pazsidebd001";
 
-// A count raised by amount, up to 999999999.
+// A count raised by amount, up to kMaxHeldCount.
 static int raisedCount(int count, int amount) {
-    return static_cast<int>(std::min<int64_t>(static_cast<int64_t>(count) + amount, kMaxGold));
+    return static_cast<int>(std::min<int64_t>(static_cast<int64_t>(count) + amount, kMaxHeldCount));
 }
 
 float Party::itemCostMultiplier(int baseItem) const {
@@ -750,34 +755,75 @@ void Party::takeGold(int amount) {
     _gold = std::max(_gold - amount, 0);
 }
 
-int Party::creatureGold(const Creature &creature) const {
-    return isMember(creature) ? _gold : creature.gold();
+int Party::partyCount(HeldCount count) const {
+    switch (count) {
+    case HeldCount::Credits:
+        return _gold;
+    case HeldCount::Components:
+        return static_cast<int>(_persistedState.itemComponent);
+    default:
+        return static_cast<int>(_persistedState.itemChemical);
+    }
 }
 
-int Party::addCreatureGold(Creature &creature, int amount) {
-    const int before = creatureGold(creature);
-    const int after = raisedCount(before, amount);
-    const int change = after - before;
-    if (isMember(creature)) {
-        giveGold(change);
-    } else {
-        creature.giveGold(change);
+void Party::setPartyCount(HeldCount count, int value) {
+    switch (count) {
+    case HeldCount::Credits:
+        _gold = value;
+        break;
+    case HeldCount::Components:
+        _persistedState.itemComponent = static_cast<uint32_t>(value);
+        break;
+    default:
+        _persistedState.itemChemical = static_cast<uint32_t>(value);
+        break;
     }
-    if (change != 0 && getLeader().get() == &creature) {
-        _game.addFeedbackMessage(kGoldGainedStrRef, {{0, std::to_string(change)}});
+}
+
+int Party::holderCount(const Creature &holder, HeldCount count, bool partyHeld) const {
+    return partyHeld ? partyCount(count) : holder.heldCount(count);
+}
+
+void Party::setHolderCount(Creature &holder, HeldCount count, int value, bool partyHeld) {
+    const int held = std::min(value, kMaxHeldCount);
+    if (partyHeld) {
+        setPartyCount(count, held);
+    } else {
+        holder.setHeldCount(count, held);
+    }
+}
+
+int Party::addHolderCount(Creature &holder, HeldCount count, int amount, bool partyHeld, bool told) {
+    const int before = holderCount(holder, count, partyHeld);
+    const int after = raisedCount(before, amount);
+    setHolderCount(holder, count, after, partyHeld);
+    const int change = after - before;
+    if (told && change != 0) {
+        const int strRef = count == HeldCount::Credits      ? kGoldGainedStrRef
+                           : count == HeldCount::Components ? kComponentsGainedStrRef
+                                                            : kChemicalsGainedStrRef;
+        _game.addFeedbackMessage(strRef, {{0, std::to_string(change)}});
     }
     return change;
 }
 
+int Party::creatureCount(const Creature &creature, HeldCount count) const {
+    return holderCount(creature, count, isMember(creature));
+}
+
+int Party::addCreatureCount(Creature &creature, HeldCount count, int amount) {
+    return addHolderCount(creature, count, amount, isMember(creature), getLeader().get() == &creature);
+}
+
+void Party::setCreatureCount(Creature &creature, HeldCount count, int value) {
+    setHolderCount(creature, count, value, isMember(creature));
+}
+
 int Party::removeCreatureGold(Creature &creature, int amount) {
-    const int before = creatureGold(creature);
+    const int before = creatureCount(creature, HeldCount::Credits);
     const int after = std::max(before - amount, 0);
+    setCreatureCount(creature, HeldCount::Credits, after);
     const int change = before - after;
-    if (isMember(creature)) {
-        takeGold(change);
-    } else {
-        creature.takeGold(change);
-    }
     if (change != 0 && getLeader().get() == &creature) {
         _game.addFeedbackMessage(kGoldLostStrRef, {{0, std::to_string(change)}});
     }
@@ -813,43 +859,47 @@ bool Party::isCountedItem(const Item &item) const {
     }
 }
 
-// A party member's chemicals and components are the party's counts; the
-// creature the player controls is told the change. The acquirer of a pazaak
-// card is given a sideboard to hold the collection when it has none.
-void Party::acquireCountedItem(Creature &acquirer, const Item &item) {
-    const int amount = item.stackSize();
-    auto raisePartyCount = [&](uint32_t &count, int strRef) {
-        if (!isMember(acquirer)) {
-            return;
-        }
-        const int before = static_cast<int>(count);
-        const int after = raisedCount(before, amount);
-        count = static_cast<uint32_t>(after);
-        if (after != before && getLeader().get() == &acquirer) {
-            _game.addFeedbackMessage(strRef, {{0, std::to_string(after - before)}});
-        }
-    };
+// The count a counted item raises: its credits, chemicals or components.
+static std::optional<HeldCount> heldCountOf(const Item &item) {
     switch (item.itemType()) {
     case Item::kCreditsItemType:
-        addCreatureGold(acquirer, amount);
-        break;
+        return HeldCount::Credits;
     case Item::kChemicalsItemType:
-        raisePartyCount(_persistedState.itemChemical, kChemicalsGainedStrRef);
-        break;
+        return HeldCount::Chemicals;
     case Item::kComponentsItemType:
-        raisePartyCount(_persistedState.itemComponent, kComponentsGainedStrRef);
-        break;
-    case Item::kPazaakCardItemType: {
+        return HeldCount::Components;
+    default:
+        return std::nullopt;
+    }
+}
+
+// A party member's credits, chemicals and components are the party's counts,
+// gained through the leader, and any other creature's its own. The acquirer of
+// a pazaak card is given a sideboard to hold the collection when it has none.
+void Party::acquireCountedItem(Creature &acquirer, const Item &item) {
+    const int amount = item.stackSize();
+    if (const auto count = heldCountOf(item)) {
+        const auto leader = getLeader();
+        addCreatureCount(leader && isMember(acquirer) ? *leader : acquirer, *count, amount);
+        return;
+    }
+    if (item.itemType() == Item::kPazaakCardItemType) {
         addPazaakCards(acquiredPazaakCardSlot(item.modelVariation(), _game.isTSL()), amount);
         const bool hasSideboard = std::any_of(acquirer.items().begin(), acquirer.items().end(),
                                               [](const std::shared_ptr<Item> &held) { return held->itemType() == Item::kPazaakSideboardItemType; });
         if (!hasSideboard) {
             acquirer.addItem(kPazaakSideboardResRef, 1, std::nullopt);
         }
-        break;
     }
-    default:
-        break;
+}
+
+// The player read as a party member's raises the party's counts, and is told
+// each gain.
+void Party::acquireCountedItemAsPlayer(Creature &player, const Item &item) {
+    if (const auto count = heldCountOf(item)) {
+        addHolderCount(player, *count, item.stackSize(), true, true);
+    } else {
+        acquireCountedItem(player, item);
     }
 }
 
@@ -919,8 +969,6 @@ int Party::awardXP(int amount, XPSource source) {
         _game.submitStatusSummary(StatusSummaryCategory::PlotXP, amount);
         break;
     case XPSource::Stealth:
-        _game.submitStatusSummary(StatusSummaryCategory::StealthXP, amount);
-        break;
     case XPSource::Combat:
     case XPSource::Skill:
     case XPSource::Script:
@@ -1028,15 +1076,36 @@ void Party::applyJoiningExperience(int npc, Creature &creature) {
     }
 }
 
-// A creature joining the party, or made available to it, hands its credits
-// and carried items to the party; what it wears stays on it, and its own
-// credit count is left as it was.
+// A creature joining the party, or made available to it, hands its credits,
+// components, chemicals and carried items to the party; what it wears stays on
+// it. The party's counts rise up to kMaxHeldCount, as with every other gain,
+// and the creature keeps none of its own, so handing them over again, as each
+// module load does, adds nothing.
 void Party::transferInventory(Creature &creature) {
     auto receiver = actualPlayer();
-    _gold += creature.gold();
+    for (const auto count : {HeldCount::Credits, HeldCount::Components, HeldCount::Chemicals}) {
+        setPartyCount(count, raisedCount(partyCount(count), creature.heldCount(count)));
+    }
+    creature.clearHeldCounts();
     const auto carried = creature.items();
     for (const auto &item : carried) {
         transferItemTo(_game, item, *receiver);
+    }
+}
+
+void Party::readPlayerAsMember() {
+    _player->clearHeldCounts();
+}
+
+void Party::formAgainOnModuleLoad() {
+    // With no one under control, there is no player to read.
+    if (_player) {
+        readPlayerAsMember();
+    }
+    for (const auto &member : _members) {
+        if (member.npc != kNpcPlayer && member.creature != _player) {
+            transferInventory(*member.creature);
+        }
     }
 }
 
@@ -1191,28 +1260,34 @@ void Party::onLeaderChanged(const std::shared_ptr<Creature> &previous, bool soun
         leader->takePerception(*previous);
         area.perceiveNow(previous);
     }
-    // A new leader starts the trail over where it stands.
-    if (leader && leader != previous) {
-        resetFollowPath(area, leader->position(), leader->getFacing(), true);
-        _game.scriptRunner().run(kLeaderChangedScript, leader->id());
+    // A new leader starts the trail over where it stands. Its script may
+    // change the party: when it hands the lead on, or leaves no one, this
+    // change goes no further.
+    const auto newLeader = leader;
+    if (newLeader && newLeader != previous) {
+        resetFollowPath(area, newLeader->position(), newLeader->getFacing(), true);
+        _game.scriptRunner().run(kLeaderChangedScript, newLeader->id());
+        if (_members.empty() || _members[0].creature != newLeader) {
+            return;
+        }
     }
 
     // A dead or downed leader makes no select sound, and nor does a place
     // that names no one.
-    if (sound && leader && !leader->isDead() && !leader->isTemporarilyDead()) {
+    if (sound && newLeader && !newLeader->isDead() && !newLeader->isTemporarilyDead()) {
         playLeaderSelectSound();
     }
     auto lastTarget = _members[0].lastTarget.resolve();
     _game.setLastTarget(lastTarget ? lastTarget->id() : script::kObjectInvalid);
     // A new leader in combat mode shows its own last combat-mode line again.
     const auto &combatMessage = _members[0].combatMessage;
-    if (leader && leader->clientCombatMode() && combatMessage && *combatMessage != idleCombatMessage()) {
+    if (newLeader && newLeader->partyCombatMode() && combatMessage && *combatMessage != idleCombatMessage()) {
         _game.presentCombatMessage(*combatMessage);
     }
 
     // The new leader stops following; everyone else carries on.
-    if (leader) {
-        leader->removeActionsOfType(ActionType::FollowLeader);
+    if (newLeader) {
+        newLeader->removeActionsOfType(ActionType::FollowLeader);
     }
     // A member that stops leading mid-fight hands its combat to the party AI
     // rather than standing idle until its next heartbeat (ours, 96ffcbb5b).
@@ -1387,6 +1462,40 @@ bool Party::movesBetweenModules(const Object &object) const {
     return &object == actualPlayer().get() || &object == getLeader().get();
 }
 
+// Member slots with no creature are skipped.
+bool Party::isReadyToTravel() const {
+    if (_game.isTSL()) {
+        if (!_player || _player->currentHitPoints() < 1) {
+            return false;
+        }
+        return std::none_of(_members.begin(), _members.end(), [](const Member &member) {
+            return member.creature && member.creature->currentHitPoints() < 1;
+        });
+    }
+    auto leader = getLeader();
+    if (!leader) {
+        return false;
+    }
+    return std::none_of(_members.begin(), _members.end(), [&leader](const Member &member) {
+        return member.creature && leader->getSquareDistanceTo(*member.creature) > kTravelGatherRange2;
+    });
+}
+
+bool Party::isInCombat() const {
+    return std::any_of(_members.begin(), _members.end(), [](const Member &member) {
+        return member.creature && member.creature->isInCombat() &&
+               member.creature->combatActivationType() == CombatActivation::Direct;
+    });
+}
+
+bool Party::admitTraveller(const Object &traveller) {
+    if (isReadyToTravel()) {
+        return true;
+    }
+    _game.scriptRunner().run(kTravelRefusedScript, traveller.id());
+    return false;
+}
+
 bool Party::isRetainedRuntimeRepresentation(const Creature &creature) const {
     if (_player.get() == &creature || _actualPlayer.get() == &creature) {
         return true;
@@ -1404,11 +1513,10 @@ bool Party::isRetainedRuntimeRepresentation(const Creature &creature) const {
 }
 
 std::shared_ptr<Object> Party::sharedInventoryReceiver(const std::shared_ptr<Object> &receiver) const {
-    auto inventoryOwner = actualPlayer();
-    // A party member's non-equipped items belong to the shared party inventory
-    // (the actual player creature). Non-party receivers keep their own inventory.
-    if (receiver && inventoryOwner && isMember(*receiver)) {
-        return inventoryOwner;
+    // A creature that draws on the party's items receives into them.
+    const auto creature = Creature::asCreature(receiver);
+    if (creature && &creature->get().itemRepositoryOwner() != &creature->get()) {
+        return actualPlayer();
     }
     return receiver;
 }
@@ -1426,6 +1534,17 @@ ItemAttributes::ItemSpells Party::usableItemSpells(const Creature &member, ItemA
     return ItemAttributes::merge(
         member.itemAttributes().spells(kind),
         holder ? &holder->itemAttributes().spells(kind) : nullptr);
+}
+
+void Party::noteItemReceived(Item &item, const Object &receiver, const Object *source) const {
+    const auto holder = actualPlayer();
+    if (!holder || holder->id() != receiver.id()) {
+        return;
+    }
+    if (source && (source->id() == holder->id() || isMember(*source))) {
+        return;
+    }
+    item.setNewlyAcquired(true);
 }
 
 std::shared_ptr<Creature> Party::getLeader() const {
@@ -1462,7 +1581,7 @@ bool Party::setPartyLeader(int npc) {
         return false;
     }
     if (memberIdx > 0) {
-        setPartyLeaderByIndex(memberIdx);
+        setPartyLeaderByIndex(memberIdx, false);
     }
     return true;
 }
@@ -1472,14 +1591,14 @@ void Party::leadWithPlayerCharacter() {
         const auto &creature = _members[i].creature;
         if (creature && creature->isPC()) {
             if (i > 0) {
-                setPartyLeaderByIndex(i);
+                setPartyLeaderByIndex(i, false);
             }
             return;
         }
     }
 }
 
-void Party::setPartyLeaderByIndex(int index) {
+void Party::setPartyLeaderByIndex(int index, bool sound) {
     if (index < 1 || index >= _members.size())
         return;
 
@@ -1489,7 +1608,7 @@ void Party::setPartyLeaderByIndex(int index) {
     const auto previous = _members[0].creature;
     std::rotate(_members.begin(), _members.begin() + index, _members.end());
 
-    onLeaderChanged(previous);
+    onLeaderChanged(previous, sound);
 }
 
 void Party::setPlayer(const std::shared_ptr<Creature> &player) {
@@ -1547,7 +1666,7 @@ void Party::setControlledMember(int npc, const std::shared_ptr<Creature> &creatu
     _persistedState.controlledNpc = npc;
 }
 
-bool Party::removeMember(int npc) {
+bool Party::removeMember(int npc, bool handOverLead) {
     const RosterIdentity identity {RosterKind::Npc, npc};
     // Removal needs a follower in the party and an available roster slot;
     // KotOR refuses it while another actor stands in for the player character.
@@ -1572,14 +1691,25 @@ bool Party::removeMember(int npc) {
     if (npc == _persistedState.controlledNpc) {
         return false;
     }
-    auto maybeMember = std::find_if(_members.begin(), _members.end(), [&npc](auto &member) { return member.npc == npc; });
+    auto isRemoved = [&npc](const Member &member) { return member.npc == npc; };
+    auto maybeMember = std::find_if(_members.begin(), _members.end(), isRemoved);
     if (maybeMember == _members.end()) {
         return false;
     }
-    const auto removed = maybeMember->creature;
-    _members.erase(maybeMember);
-    if (removed) {
-        removed->refreshDeath();
+    // A member that leads may hand the lead to the player character before it
+    // leaves. The change of leader runs its script at once, and that script
+    // may already have taken the member out of the party; the companion has
+    // left all the same.
+    if (handOverLead && maybeMember == _members.begin()) {
+        leadWithPlayerCharacter();
+        maybeMember = std::find_if(_members.begin(), _members.end(), isRemoved);
+    }
+    if (maybeMember != _members.end()) {
+        const auto removed = maybeMember->creature;
+        _members.erase(maybeMember);
+        if (removed) {
+            removed->refreshDeath();
+        }
     }
     // Solo mode ends with the last companion.
     if (companionCount() == 0) {
@@ -1629,6 +1759,13 @@ static constexpr float kResetPlacementRadius = 5.0f;
 
 static const glm::vec3 kFirstFollowerFormation {1.5f, -0.7f, 0.0f};
 static const glm::vec3 kSecondFollowerFormation {-1.5f, 0.8f, 0.0f};
+// The spacing of the formation, by which an ordered follow sends a member
+// further back than its formation offset.
+static constexpr float kFormationSpacing = 1.5f;
+// The follow anchor stands half this spacing behind the leader.
+static constexpr float kFollowAnchorSpacing = 1.0f;
+// The follow anchor moves only to a point at least this far away (squared metres).
+static constexpr float kFollowAnchorMove2 = 100.0f;
 
 static glm::vec3 forwardOf(float facing) {
     return glm::angleAxis(facing, glm::vec3(0.0f, 0.0f, 1.0f)) * glm::vec3(0.0f, 1.0f, 0.0f);
@@ -1740,7 +1877,34 @@ void Party::resetFollowPath(Area &area, const glm::vec3 &position, float facing,
     }
 }
 
+void Party::updateFollowAnchor() {
+    const auto leader = getLeader();
+    if (!leader) {
+        return;
+    }
+    const glm::vec3 point {leader->position() - 0.5f * kFollowAnchorSpacing * forwardOf(leader->getFacing())};
+    const glm::vec3 offset {point - _followAnchor};
+    if (glm::dot(offset, offset) >= kFollowAnchorMove2) {
+        _followAnchor = point;
+        _followAnchorFacing = leader->getFacing();
+    }
+}
+
+std::optional<glm::vec2> Party::forceFollowOffset(const Creature &member) const {
+    for (int slot = 0; slot < kPartyFollowSlots; ++slot) {
+        if (getMember(slot).get() == &member) {
+            return glm::vec2(_followSlots[slot].formationOffset) + glm::vec2(0.0f, -kFormationSpacing);
+        }
+    }
+    return std::nullopt;
+}
+
+glm::vec3 Party::followAnchorPoint(const glm::vec2 &offset) const {
+    return _followAnchor + glm::angleAxis(_followAnchorFacing, glm::vec3(0.0f, 0.0f, 1.0f)) * glm::vec3(offset, 0.0f);
+}
+
 void Party::updateFollowPath() {
+    updateFollowAnchor();
     // Nobody follows while no one leads.
     if (!getLeader()) {
         return;

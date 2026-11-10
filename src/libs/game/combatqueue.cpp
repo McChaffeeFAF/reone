@@ -123,13 +123,17 @@ std::vector<net::QueueEntry> entriesOf(const Game &game, const Creature &creatur
                 add(entryFor(node->action->combatAction()));
             } else if (current) {
                 add(pendingEntry(*current, dispatcher));
+            } else if (type == SavedActionType::AttackObject) {
+                // Under upstream's rounds (#383) an attack can wait for its
+                // round to start; it is still the attack the player queued.
+                add(net::QueueEntry {net::kQueueAttack, 0});
             }
         }
         if (!dispatcher) {
             continue;
         }
         if (pending.empty()) {
-            if (!currentShown && !creature.isInTotalDefense()) {
+            if (!currentShown) {
                 add(net::QueueEntry {net::kQueueAttack, 0});
             }
             continue;

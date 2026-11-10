@@ -29,10 +29,12 @@
 #include <tuple>
 #include <vector>
 
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include "reone/game/galaxymapstate.h"
 #include "reone/game/runtimeref.h"
+#include "reone/game/types.h"
 #include "reone/input/event.h"
 
 namespace reone {
@@ -55,7 +57,7 @@ constexpr int kPartyFollowSlots = 3;
 enum class XPSource {
     Plot,
     Combat,
-    Stealth,
+    Stealth, /**< an area's pool; its payer shows the status summary */
     Console,
     Skill, /**< disarming and recovering mines */
     Script /**< a script award naming a creature outside the party, or a class gained */
@@ -332,21 +334,24 @@ public:
      */
     bool setPartyLeader(int npc);
     /**
-     * Hand the lead to the first member that is a player character; nothing
-     * changes when it already leads or no member is one.
+     * Hand the lead to the first member that is a player character, with no
+     * select sound; nothing changes when it already leads or no member is
+     * one.
      */
     void leadWithPlayerCharacter();
     /**
      * Hand the lead to the member at an index: the members ahead of it move
      * to the back in their order.
+     *
+     * @param sound whether the new leader makes its select sound
      */
-    void setPartyLeaderByIndex(int index);
+    void setPartyLeaderByIndex(int index, bool sound = true);
     void setPlayer(const std::shared_ptr<Creature> &player);
     void setActualPlayer(const std::shared_ptr<Creature> &player) { _actualPlayer = player; }
     /** Leaving solo mode ends the party's stealth. */
     void setSoloMode(bool value);
-    /** End stealth for the controlled creature and the other members. */
-    void endStealth();
+    /** End stealth for the controlled creature and the other members; quiet as Creature::setStealthMode. */
+    void endStealth(bool quiet = false);
     /** Members other than the player's own creature. */
     int companionCount() const;
     /** Companions travelling with the party: neither the player character nor a companion standing in for it. */
@@ -359,7 +364,16 @@ public:
      */
     bool addMember(int npc, std::shared_ptr<Creature> creature);
 
-    bool removeMember(int npc);
+    /**
+     * Take a companion out of the party.
+     *
+     * @param npc NPC number of the companion
+     * @param handOverLead whether a companion that leads first hands the lead
+     *        to the player character, as it does when a script or the party
+     *        selection removes it, but not when control changes hands
+     * @return whether the companion was a follower and has left
+     */
+    bool removeMember(int npc, bool handOverLead = false);
 
     bool isMember(int npc) const;
     bool isMember(const Object &object) const;
@@ -368,6 +382,21 @@ public:
      * character or the current leader does.
      */
     bool movesBetweenModules(const Object &object) const;
+    /**
+     * Whether the party may travel between areas and, in TSL, change its
+     * members: in KotOR while it keeps together, in TSL while nobody in it
+     * is down.
+     */
+    bool isReadyToTravel() const;
+    /** Whether a member of the party takes part in combat directly. */
+    bool isInCombat() const;
+    /**
+     * Let a traveller set off while the party is ready to travel; otherwise
+     * the transition-refused script runs on the traveller.
+     *
+     * @return whether the traveller may set off
+     */
+    bool admitTraveller(const Object &traveller);
     /**
      * Whether a companion travels with the party as a follower. A follower
      * whose creature was destroyed still does: its place stays, naming
@@ -492,6 +521,24 @@ public:
     void respawnVacantFollowers();
     /** Rebuilding the party drops the entries that name nothing. */
     void removeVacantMembers();
+    /**
+     * The creature under control is read as a party member's as the party
+     * enters a module from another module: it holds no counts of its own.
+     */
+    void readPlayerAsMember();
+    /**
+     * Forms the party again in a module it is carried into from another: the
+     * player, when someone is under control, is read as a party member's, and
+     * every other member but the player character hands the party its own
+     * credits, components, chemicals and carried items again.
+     */
+    void formAgainOnModuleLoad();
+    /**
+     * A companion already in the world, and not travelling with the party,
+     * takes control: it hands the party its own credits, components,
+     * chemicals and carried items again.
+     */
+    void takeControlFromWorld(Creature &creature) { transferInventory(creature); }
     std::shared_ptr<Creature> rosterCreature(
         const RosterIdentity &identity) const;
     std::shared_ptr<Creature> rosterCreature(
@@ -521,28 +568,33 @@ public:
 
     // END Default party
 
-    // Credits
+    // Held counts
     //
-    // KOTOR stores credits as a single party-shared pool, not per creature.
-    // Gold script routines (GetGold/GiveGoldToCreature/TakeGoldFromCreature)
-    // that target a party member operate on this pool.
+    // Credits, components and chemicals are held by the party for its
+    // members, and by any other creature itself.
 
     int gold() const { return _gold; }
-    /** The party's credits rise by amount, up to 999999999. */
+    /** The party's credits rise by amount, up to kMaxHeldCount. */
     void giveGold(int amount);
     /** The party's credits fall by amount, down to none. */
     void takeGold(int amount);
 
-    /** A creature's credits: the shared pool for a party member, its own otherwise. */
-    int creatureGold(const Creature &creature) const;
+    /** A creature's count: the party's for a party member, its own otherwise. */
+    int creatureCount(const Creature &creature, HeldCount count) const;
     /**
-     * Credits a creature gains, up to 999999999, or loses, down to none. The
-     * creature the player controls is told the change. Returns the change.
+     * A creature's count rises by amount, up to kMaxHeldCount. The creature
+     * the player controls is told the change. Returns the change.
      */
-    int addCreatureGold(Creature &creature, int amount);
+    int addCreatureCount(Creature &creature, HeldCount count, int amount);
+    /** Sets a creature's count, up to kMaxHeldCount. */
+    void setCreatureCount(Creature &creature, HeldCount count, int value);
+    /**
+     * A creature's credits fall by amount, down to none. The creature the
+     * player controls is told the change. Returns the change.
+     */
     int removeCreatureGold(Creature &creature, int amount);
 
-    // END Credits
+    // END Held counts
 
     /**
      * Credits, chemicals (TSL), components (TSL) and pazaak cards a creature
@@ -550,11 +602,19 @@ public:
      */
     bool isCountedItem(const Item &item) const;
     /**
-     * A creature acquires a counted item: credits become its credits,
-     * chemicals and components the party's counts, and pazaak cards join the
-     * party's collection. The caller discards the item.
+     * A creature acquires a counted item: credits, chemicals and components
+     * become its counts, a party member's gained through the leader, who is
+     * told the change; pazaak cards join the party's collection. The caller
+     * discards the item.
      */
     void acquireCountedItem(Creature &acquirer, const Item &item);
+    /**
+     * The player, read as a party member's, carries a counted item: credits,
+     * chemicals and components become the party's, up to kMaxHeldCount, and
+     * the player is told each change; pazaak cards are acquired as any
+     * creature's are. The caller discards the item.
+     */
+    void acquireCountedItemAsPlayer(Creature &player, const Item &item);
 
     // Pazaak state stored in PARTYTABLE.res. The final ownership slot is retained
     // verbatim even though side decks only use the card-type IDs before it.
@@ -632,16 +692,39 @@ public:
 
     // END Galaxy map
 
+    static constexpr int kDefaultReturnStrRef = 32179;
+    static constexpr int kDefaultReturnQueryStrRef = 42120;
+
+    // The map's return button, as a script last set it. Not saved.
+
+    /** Whether the map offers the return. */
+    bool isReturnOffered() const { return _returnOffered; }
+    /** The button's caption. */
+    int returnStrRef() const { return _returnStrRef; }
+    /** The question the return asks first. */
+    int returnQueryStrRef() const { return _returnQueryStrRef; }
+    void setReturn(bool offered, int strRef, int queryStrRef) {
+        _returnOffered = offered;
+        _returnStrRef = strRef;
+        _returnQueryStrRef = queryStrRef;
+    }
+
     // Inventory
     //
-    // KOTOR keeps a single shared party inventory, modelled here as the player
-    // creature's item list. Non-equipped items acquired by any party member
-    // belong to that shared inventory.
+    // The party's carried items are held by the player character's creature
+    // (actualPlayer).
 
-    // Returns the object that should receive a newly acquired, non-equipped
-    // item: the player creature when the intended receiver is a party member,
-    // otherwise the receiver unchanged (so non-party inventories stay separate).
+    // The object that receives an item given to \p receiver: the party's items
+    // when the receiver is a creature that draws on them
+    // (Creature::itemRepositoryOwner), otherwise the receiver itself.
     std::shared_ptr<Object> sharedInventoryReceiver(const std::shared_ptr<Object> &receiver) const;
+    /**
+     * An item the party's items receive from anything outside the party, or
+     * from nothing, is new to the party until the player looks at it in the
+     * inventory. \p receiver is where the item goes, \p source where it came
+     * from.
+     */
+    void noteItemReceived(Item &item, const Object &receiver, const Object *source) const;
 
     // END Inventory
 
@@ -686,6 +769,16 @@ public:
      * to the facing of the trail step the point lies on.
      */
     glm::vec3 formationSpot(int slot) const;
+    /** How far behind the leader the followers keep, by the party's follow state. */
+    float followRange() const;
+    /**
+     * Where an ordered follow sends \p member: its formation offset, a
+     * formation spacing further back, to be taken from the follow anchor. None
+     * for a creature outside the party.
+     */
+    std::optional<glm::vec2> forceFollowOffset(const Creature &member) const;
+    /** The point \p offset gives from the follow anchor, turned to the anchor's facing. */
+    glm::vec3 followAnchorPoint(const glm::vec2 &offset) const;
 
     // END Follow path
 
@@ -740,6 +833,9 @@ private:
     int _xp {0};
     std::vector<float> _itemCostMultipliers;
     GalaxyMapState _galaxyMap;
+    bool _returnOffered {true};
+    int _returnStrRef {kDefaultReturnStrRef};
+    int _returnQueryStrRef {kDefaultReturnQueryStrRef};
     bool _pazaakDataValid {false};
     size_t _pazaakCardCount {kK1PazaakCardCount};
     PazaakCardCounts _pazaakCardCounts {};
@@ -756,6 +852,9 @@ private:
     /** The last point the leader reached in a clear line from the trail. */
     glm::vec3 _lastClearStep {0.0f};
     std::array<FollowSlot, kPartyFollowSlots> _followSlots {};
+    /** The point ordered follows of party members are taken from, and its facing. */
+    glm::vec3 _followAnchor {0.0f};
+    float _followAnchorFacing {0.0f};
 
     // END Follow path
 
@@ -783,6 +882,20 @@ private:
      */
     void joinRosterFaction(const RosterIdentity &identity, Creature &creature) const;
     void transferInventory(Creature &creature);
+    /** The count the party holds for its members. */
+    int partyCount(HeldCount count) const;
+    /** Sets the count the party holds for its members. */
+    void setPartyCount(HeldCount count, int value);
+    /** A count of \p holder's: the party's when \p partyHeld, its own otherwise. */
+    int holderCount(const Creature &holder, HeldCount count, bool partyHeld) const;
+    /** Sets a count of \p holder's, up to kMaxHeldCount: the party's when \p partyHeld, its own otherwise. */
+    void setHolderCount(Creature &holder, HeldCount count, int value, bool partyHeld);
+    /**
+     * A count of \p holder's rises by amount, up to kMaxHeldCount: the party's
+     * when \p partyHeld, its own otherwise. The player is told the change when
+     * \p told. Returns the change.
+     */
+    int addHolderCount(Creature &holder, HeldCount count, int amount, bool partyHeld, bool told);
 
     void saveLeaderAttackTarget();
     void onLeaderChanged(const std::shared_ptr<Creature> &previous, bool sound = true);
@@ -792,8 +905,11 @@ private:
     int newestStep() const { return _followHead > 0 ? _followHead - 1 : kFollowSteps - 1; }
     static int stepAfter(int step) { return step > kFollowSteps - 2 ? 0 : step + 1; }
     static int stepBefore(int step) { return step > 0 ? step - 1 : kFollowSteps - 1; }
-    /** How far behind the leader the followers keep, by the party's follow state. */
-    float followRange() const;
+    /**
+     * The follow anchor moves to the point half a metre behind the leader,
+     * taking the leader's facing, once that point lies ten metres from it.
+     */
+    void updateFollowAnchor();
     /**
      * The point a distance back along the trail from the leader, not behind
      * the slot's own step, and the step it lies on. False for a trail too short.

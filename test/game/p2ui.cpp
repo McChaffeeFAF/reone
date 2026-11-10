@@ -25,7 +25,7 @@
 #include "../fixtures/resource.h"
 
 #include "reone/game/game.h"
-#include "reone/game/mapexploration.h"
+#include "reone/game/areamapstate.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/module.h"
@@ -143,14 +143,7 @@ TEST_F(P2UITest, other_creatures_shifts_and_no_ops_show_nothing) {
 
 // --- XP rows and floating XP (items 7, 8) ------------------------------------------
 
-TEST_F(P2UITest, stealth_xp_reaches_the_summary_with_its_amount) {
-    addPlayer();
-    int given = _game->party().awardXP(37, XPSource::Stealth);
-    EXPECT_EQ(37, given);
-    const auto &entry = _game->statusSummary().pending().entry(StatusSummaryCategory::StealthXP);
-    EXPECT_TRUE(entry.active);
-    EXPECT_EQ(37, entry.amount);
-}
+// sync-1108: retired P2UITest.stealth_xp_reaches_the_summary_with_its_amount: upstream (#383) submits the stealth XP summary from Area::awardStealthXP, not from Party::awardXP.
 
 TEST_F(P2UITest, award_xp_returns_what_the_pool_got) {
     addPlayer();

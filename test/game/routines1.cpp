@@ -201,10 +201,11 @@ TEST_P(Tranche1Routines, length_conversions_use_the_international_units) {
     EXPECT_NEAR(0.0f, number("YardsToMeters", {f(0.0f)}), 1e-9);
 }
 
-// nwscript.nss: "A round is always 6.0 seconds".
+// sync-1108: upstream (#387) times a round at 3 seconds, as the games do,
+// whatever nwscript.nss says.
 TEST_P(Tranche1Routines, a_round_is_six_seconds) {
-    EXPECT_FLOAT_EQ(6.0f, number("RoundsToSeconds", {i(1)}));
-    EXPECT_FLOAT_EQ(30.0f, number("RoundsToSeconds", {i(5)}));
+    EXPECT_FLOAT_EQ(3.0f, number("RoundsToSeconds", {i(1)}));
+    EXPECT_FLOAT_EQ(15.0f, number("RoundsToSeconds", {i(5)}));
     EXPECT_FLOAT_EQ(0.0f, number("RoundsToSeconds", {i(0)}));
 }
 
@@ -219,8 +220,9 @@ TEST_P(Tranche1Routines, an_hour_lasts_the_module_minutes_per_hour) {
 }
 
 TEST_P(Tranche1Routines, a_turn_is_sixty_seconds) {
-    EXPECT_FLOAT_EQ(60.0f, number("TurnsToSeconds", {i(1)}));
-    EXPECT_FLOAT_EQ(300.0f, number("TurnsToSeconds", {i(5)}));
+    // sync-1108: upstream (#387): a turn is ten 3-second rounds.
+    EXPECT_FLOAT_EQ(30.0f, number("TurnsToSeconds", {i(1)}));
+    EXPECT_FLOAT_EQ(150.0f, number("TurnsToSeconds", {i(5)}));
     EXPECT_FLOAT_EQ(0.0f, number("TurnsToSeconds", {i(0)}));
 }
 
@@ -236,6 +238,11 @@ TEST_P(Tranche1Routines, location_distances_are_euclidean_in_three_and_two_dimen
 
 // Locks and items
 
+static std::string lowered(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return text;
+}
+
 TEST_P(Tranche1Routines, lock_queries_read_a_doors_lock) {
     auto gff = Gff::Builder()
                    .field(Gff::Field::newByte("GenericType", 0))
@@ -245,6 +252,7 @@ TEST_P(Tranche1Routines, lock_queries_read_a_doors_lock) {
                    .field(Gff::Field::newByte("KeyRequired", 1))
                    .field(Gff::Field::newCExoString("KeyName", "Test_Key"))
                    .field(Gff::Field::newByte("OpenLockDC", 27))
+                   .field(Gff::Field::newByte("OpenLockDiff", 4)) // TSL: a set DC (upstream #425)
                    .field(Gff::Field::newByte("CloseLockDC", 31))
                    .field(Gff::Field::newFloat("X", 0.0f))
                    .field(Gff::Field::newFloat("Y", 0.0f))
@@ -255,7 +263,7 @@ TEST_P(Tranche1Routines, lock_queries_read_a_doors_lock) {
     auto id = Variable::ofObject(door->id());
 
     EXPECT_EQ(1, integer("GetLockKeyRequired", {id}));
-    EXPECT_EQ(0, integer("GetLockKeyTag", {id}));
+    EXPECT_EQ("test_key", lowered(call("GetLockKeyTag", {id}).strValue));
     EXPECT_EQ(1, integer("GetLockLockable", {id}));
     EXPECT_EQ(27, integer("GetLockUnlockDC", {id}));
     EXPECT_EQ(31, integer("GetLockLockDC", {id}));
@@ -269,6 +277,7 @@ TEST_P(Tranche1Routines, lock_queries_read_a_placeables_lock) {
                    .field(Gff::Field::newByte("KeyRequired", 0))
                    .field(Gff::Field::newCExoString("KeyName", "chest_key"))
                    .field(Gff::Field::newByte("OpenLockDC", 12))
+                   .field(Gff::Field::newByte("OpenLockDiff", 4)) // TSL: a set DC (upstream #425)
                    .field(Gff::Field::newByte("CloseLockDC", 14))
                    .field(Gff::Field::newFloat("X", 0.0f))
                    .field(Gff::Field::newFloat("Y", 0.0f))
@@ -279,7 +288,7 @@ TEST_P(Tranche1Routines, lock_queries_read_a_placeables_lock) {
     auto id = Variable::ofObject(placeable->id());
 
     EXPECT_EQ(0, integer("GetLockKeyRequired", {id}));
-    EXPECT_EQ(0, integer("GetLockKeyTag", {id}));
+    EXPECT_EQ("chest_key", lowered(call("GetLockKeyTag", {id}).strValue));
     EXPECT_EQ(1, integer("GetLockLockable", {id}));
     EXPECT_EQ(12, integer("GetLockUnlockDC", {id}));
     EXPECT_EQ(14, integer("GetLockLockDC", {id}));
@@ -290,27 +299,28 @@ TEST_P(Tranche1Routines, lock_queries_on_anything_without_a_lock_give_the_empty_
     auto id = Variable::ofObject(creature->id());
 
     EXPECT_EQ(0, integer("GetLockKeyRequired", {id}));
-    EXPECT_EQ(0, integer("GetLockKeyTag", {id}));
+    EXPECT_EQ("", lowered(call("GetLockKeyTag", {id}).strValue));
     EXPECT_EQ(0, integer("GetLockLockable", {id}));
     EXPECT_EQ(0, integer("GetLockUnlockDC", {id}));
     EXPECT_EQ(0, integer("GetLockLockDC", {id}));
 }
 
-TEST_P(Tranche1Routines, get_lock_key_tag_returns_an_int_as_declared) {
-    // Both games' nwscript.nss declare `int GetLockKeyTag(object)`; a compiled
-    // script treats the result as an int, so the routine is registered as one
-    // and gives an int.
-    EXPECT_EQ(VariableType::Int, routines.get(routines.getIndexByName("GetLockKeyTag")).returnType());
+// sync-1108: retired get_lock_key_tag_returns_an_int_as_declared: upstream (#425) registers
+// GetLockKeyTag as a string routine that answers the lock's key name.
+TEST_P(Tranche1Routines, get_lock_key_tag_answers_the_key_name) {
+    EXPECT_EQ(VariableType::String, routines.get(routines.getIndexByName("GetLockKeyTag")).returnType());
     auto creature = game.newCreature();
-    EXPECT_EQ(VariableType::Int, call("GetLockKeyTag", {Variable::ofObject(creature->id())}).type);
+    EXPECT_EQ("", call("GetLockKeyTag", {Variable::ofObject(creature->id())}).strValue);
 }
 
 TEST_P(Tranche1Routines, identified_reads_and_writes_an_items_flag) {
     auto item = game.newItem();
     auto id = Variable::ofObject(item->id());
 
+    // sync-1108: upstream's GetIdentified answers 1 for every item (#387).
     call("SetIdentified", {id, i(0)});
-    EXPECT_EQ(0, integer("GetIdentified", {id}));
+    EXPECT_EQ(1, integer("GetIdentified", {id}));
+    EXPECT_FALSE(item->isIdentified());
     call("SetIdentified", {id, i(1)});
     EXPECT_EQ(1, integer("GetIdentified", {id}));
     EXPECT_TRUE(item->isIdentified());

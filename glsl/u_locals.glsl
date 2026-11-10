@@ -49,6 +49,7 @@ layout(std140) uniform Locals {
     float uUVJitterTime;
     ObjectLight uObjectLights[MAX_OBJECT_LIGHTS];
     int uNumObjectLights;
+    int uMainTexFrame;
     vec4 uForceSightColor;
     vec4 uSurfaceParams;
 };

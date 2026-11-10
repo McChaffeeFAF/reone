@@ -850,7 +850,7 @@ void Game::initCoopConsole() {
         auto &screen = session.benchScreen();
         std::string verb = args.size() > 1 ? boost::to_lower_copy(std::string(*args[1])) : std::string("state");
         std::string what = args.size() > 2 ? std::string(*args[2]) : std::string();
-        UpgradeGUI *gui = _screen == Screen::Upgrade ? _upgrade.get() : nullptr;
+        GuestBenchGUI *gui = _screen == Screen::Upgrade ? _upgrade.get() : nullptr;
         if (verb == "state") {
             boost::json::object root;
             root["screen"] = gui && gui->guest();
@@ -914,7 +914,7 @@ void Game::initCoopConsole() {
             gui->openItem(item);
             _console.printLine("coop bench item " + what);
         } else if (verb == "install" || verb == "remove") {
-            if (gui->page() != UpgradeGUI::Page::Slots) {
+            if (gui->page() != GuestBenchGUI::Page::Slots) {
                 throw std::runtime_error("no item is open on the bench");
             }
             bool done = false;
@@ -935,20 +935,20 @@ void Game::initCoopConsole() {
             _console.printLine(std::string("coop bench ") + verb + (done ? " staged" : " refused"));
         } else if (verb == "slot") {
             // A slot button on the slots page.
-            if (gui->page() != UpgradeGUI::Page::Slots) {
+            if (gui->page() != GuestBenchGUI::Page::Slots) {
                 throw std::runtime_error("no item is open on the bench");
             }
             gui->slotsPanel().selectSlot(std::max(0, args.get<int>(2).value_or(0)));
             _console.printLine("coop bench slot " + std::to_string(gui->slotsPanel().selectedSlot()));
         } else if (verb == "assemble") {
-            if (gui->page() != UpgradeGUI::Page::Slots) {
+            if (gui->page() != GuestBenchGUI::Page::Slots) {
                 throw std::runtime_error("no item is open on the bench");
             }
             bool sent = gui->assemble();
             _console.printLine(std::string("coop bench assemble ") + (sent ? "sent" : "nothing"));
         } else if (verb == "craft" || verb == "break") {
-            auto mode = verb == "craft" ? CraftingPanel::Mode::Create : CraftingPanel::Mode::BreakDown;
-            if (gui->page() != UpgradeGUI::Page::Crafting || gui->craftingPanel().mode() != mode) {
+            auto mode = verb == "craft" ? GuestCraftingPanel::Mode::Create : GuestCraftingPanel::Mode::BreakDown;
+            if (gui->page() != GuestBenchGUI::Page::Crafting || gui->craftingPanel().mode() != mode) {
                 gui->openCrafting(mode);
             }
             int row = gui->craftingPanel().rowOf(what);

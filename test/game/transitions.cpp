@@ -27,7 +27,9 @@
 
 #include "../../src/libs/game/action/commonactions.h"
 #include "reone/game/action/opendoor.h"
+#include "reone/game/action/unlockobject.h"
 #include "reone/game/action/useskill.h"
+#include "reone/game/d20/skill.h"
 #include "reone/game/game.h"
 #include "reone/game/messagelog.h"
 #include "reone/graphics/walkmesh.h"
@@ -396,25 +398,27 @@ TEST_F(TransitionsTest, leader_walking_into_a_transition_line_moves_the_party_wi
     ASSERT_TRUE(walkNorth(_leader));
 
     EXPECT_TRUE(trigger->isTenant(_leader));
-    EXPECT_EQ(scheduled(), matale());
+    // sync-1108: upstream (#383) fades out first: the transition is pending,
+    // and the trigger's own delayed signal moves the party.
+    EXPECT_TRUE(_area->transitionPending());
+    EXPECT_EQ(scheduled(), none());
 }
 
-TEST_F(TransitionsTest, a_party_member_down_refuses_the_transition_line) {
+// sync-1108: retired TransitionsTest.a_party_member_down_refuses_the_transition_line: upstream's
+// K1 readiness (#383, Party::isReadyToTravel) asks that the party stand together, not that no member is down.
+TEST_F(TransitionsTest, a_party_member_far_away_refuses_the_transition_line) {
     auto trigger = addTransitionTrigger();
     auto companion = newCreature();
-    companion->setPosition(glm::vec3(5.0f, 5.0f, 0.0f));
+    companion->setPosition(glm::vec3(500.0f, 500.0f, 0.0f));
     _area->add(companion);
     _game->party().addAvailableMember(0, companion);
     _game->party().addMember(0, companion);
-    companion->setCurrentHitPoints(0); // down
-    // Upstream never marks a party member dead: one at 0 is temporarily dead.
-    ASSERT_TRUE(companion->isTemporarilyDead());
 
     ASSERT_TRUE(walkNorth(_leader));
 
     EXPECT_EQ(scheduled(), none());
+    EXPECT_FALSE(_area->transitionPending());
     EXPECT_EQ(requests("k_trg_transfail"), 1);
-    // The leader stays inside: standing there does not retry.
     EXPECT_TRUE(trigger->isTenant(_leader));
 }
 
@@ -482,9 +486,13 @@ TEST_F(TransitionsTest, a_door_is_approached_at_the_use_point_on_the_actors_side
 namespace {
 
 void useSecurity(Game &game, Creature &actor, const std::shared_ptr<Door> &door) {
+    // sync-1108: upstream (#425) gives a skill the skills table lacks no rank.
+    ON_CALL(static_cast<MockSkills &>(actor.services().game.skills), get(_))
+        .WillByDefault(Return(std::make_shared<Skill>()));
     // At the lock: the fixture has no walkmesh to plan a walk on.
     actor.setPosition(door->position() - glm::vec3(0.0f, 0.3f, 0.0f));
-    actor.addAction(game.newAction<UseSkillAction>(SkillType::Security, door));
+    // sync-1108: upstream (#425) works a lock with UnlockObjectAction, not UseSkillAction.
+    actor.addAction(game.newAction<UnlockObjectAction>(door, nullptr));
     for (int i = 0; i < 30 * 10 && !actor.actions().empty(); ++i) {
         actor.update(1.0f / 30.0f);
     }
@@ -493,15 +501,27 @@ void useSecurity(Game &game, Creature &actor, const std::shared_ptr<Door> &door)
 } // namespace
 
 // T4: retired TransitionsTest.security_roll_fails_below_the_lock_dc_and_leaves_it_locked: upstream has no lock roll (doors.cpp unlockDoor); its rule is TransitionsTest.security_roll_succeeds_at_or_above_the_lock_dc
+// sync-1108: upstream's #425 rolls again: out of combat 20 plus the Security
+// rank (and spike) against the open-lock DC (UnlockObjectAction::resolve).
 TEST_F(TransitionsTest, security_roll_succeeds_at_or_above_the_lock_dc) {
-    auto door = addSecurityDoor(/*openLockDC=*/25); // well above rank 0 + 20
-    _leader->attributes().setSkillRank(SkillType::Security, 0);
+    auto door = addSecurityDoor(/*openLockDC=*/20); // rank 5 + 20
+    _leader->attributes().setSkillRank(SkillType::Security, 5);
 
     useSecurity(*_game, *_leader, door);
 
     EXPECT_TRUE(_leader->actions().empty());
     EXPECT_FALSE(door->isLocked());
     EXPECT_TRUE(door->isOpen() || door->isOpening());
+}
+
+TEST_F(TransitionsTest, security_roll_below_the_lock_dc_leaves_it_locked) {
+    auto door = addSecurityDoor(/*openLockDC=*/25); // above rank 0 + 20
+    _leader->attributes().setSkillRank(SkillType::Security, 0);
+
+    useSecurity(*_game, *_leader, door);
+
+    EXPECT_TRUE(door->isLocked());
+    EXPECT_FALSE(door->isOpen() || door->isOpening());
 }
 // T4: retired TransitionsTest.security_roll_can_be_retried_after_a_failure: upstream has no lock roll, so nothing fails to retry; covered by TransitionsTest.security_roll_succeeds_at_or_above_the_lock_dc
 
