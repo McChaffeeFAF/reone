@@ -311,6 +311,11 @@ struct MiniGameInput {
     // Fire held. On the swoop this is the gear-shift key.
     bool fire {false};
 
+    // Accelerate and brake held. The K2 swoop races shift gear on accelerate
+    // and jump on brake; each press runs the player's slot once.
+    bool accelerate {false};
+    bool brake {false};
+
     // Turret aim rates, degrees per second, positive = up / left.
     float pitchRate {0.0f};
     float yawRate {0.0f};
@@ -647,6 +652,8 @@ private:
     glm::vec3 _lateralVelocity {0.0f};
     glm::vec3 _previousInput {0.0f};
     bool _speedHeld {false};
+    bool _accelerateHeld {false};
+    bool _brakeHeld {false};
 
     uint64_t _ticks {0};
     float _elapsed {0.0f};

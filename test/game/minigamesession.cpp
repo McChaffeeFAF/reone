@@ -376,6 +376,36 @@ TEST(MiniGameSession, the_heartbeat_runs_every_update) {
     EXPECT_EQ(host.count("heartbeat"), 7u);
 }
 
+// The TSL races shift gear on accelerate and jump on brake: each press runs
+// the player's slot once, and holding the key does not run it again.
+TEST(MiniGameSession, accelerate_and_brake_run_the_players_slots_once_per_press) {
+    ScriptedHost host;
+    auto session = std::make_unique<MiniGameSession>(host);
+    auto spec = swoopSpec(0);
+    spec.player.slots = slots({{MiniGameSlot::OnAccelerate, "onaccelerate"},
+                               {MiniGameSlot::OnBrake, "onjump"}});
+    session->load(spec, tarisTrack(), {}, {});
+    session->setObjectId(0, 100);
+
+    MiniGameInput input;
+    input.accelerate = true;
+    for (int i = 0; i < 3; ++i) {
+        session->update(kTick, input);
+    }
+    EXPECT_EQ(host.count("onaccelerate"), 1u);
+    input.accelerate = false;
+    session->update(kTick, input);
+    input.accelerate = true;
+    session->update(kTick, input);
+    EXPECT_EQ(host.count("onaccelerate"), 2u);
+
+    input.brake = true;
+    session->update(kTick, input);
+    session->update(kTick, input);
+    EXPECT_EQ(host.count("onjump"), 1u);
+    EXPECT_EQ(host.count("onaccelerate"), 2u);
+}
+
 TEST(MiniGameSession, fire_runs_the_owners_on_fire_while_the_gun_is_ready) {
     ScriptedHost host;
     auto session = makeSwoop(host, 0, {});
