@@ -226,8 +226,11 @@ void MapMenu::refreshTravel() {
     _controls.BTN_RETURN->setTextMessage(_services.resource.strings.getText(party.returnStrRef()));
     _controls.BTN_RETURN->setTextColor(_returnOpen ? kTravelOpenTextColor : kTravelRefusedTextColor);
     _controls.BTN_RETURN->setBorderColor(_returnOpen ? kTravelOpenBorderColor : kTravelRefusedBorderColor);
-    _controls.BTN_PRTYSLCT->setTextColor(open ? kTravelOpenTextColor : kTravelRefusedTextColor);
-    _controls.BTN_PRTYSLCT->setBorderColor(open ? kTravelOpenBorderColor : kTravelRefusedBorderColor);
+    // K2's layout (the K2 HUD in a K1 game) has no party selection button.
+    if (_controls.BTN_PRTYSLCT) {
+        _controls.BTN_PRTYSLCT->setTextColor(open ? kTravelOpenTextColor : kTravelRefusedTextColor);
+        _controls.BTN_PRTYSLCT->setBorderColor(open ? kTravelOpenBorderColor : kTravelRefusedBorderColor);
+    }
 }
 
 // A creature spots as far as it sees, except a companion in combat, which

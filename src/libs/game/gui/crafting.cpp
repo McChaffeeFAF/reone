@@ -107,7 +107,7 @@ static const PopupColors kCraftingPopupColors {kTSLColorUpgradeBorder, kTSLColor
 // CraftingPanel
 
 CraftingPanel::CraftingPanel(Game &game, ServicesView &services, HeldCount count, SkillType breakdownSkill) :
-    GameGUI(game, services),
+    GameGUI(game, services, PresentationFamily::Game),
     _count(count),
     _breakdownSkill(breakdownSkill) {
 }
@@ -1009,7 +1009,7 @@ static ListBox::Item upgradableEntry(Game &game, ServicesView &services, const U
 // UpgradeItemsPanel
 
 UpgradeItemsPanel::UpgradeItemsPanel(Game &game, ServicesView &services) :
-    GameGUI(game, services) {
+    GameGUI(game, services, PresentationFamily::Game) {
     _resRef = guiResRef("upgradeitems");
 }
 
@@ -1229,7 +1229,7 @@ static std::shared_ptr<graphics::Model> requiredModel(IModels &models, const std
 }
 
 ItemUpgradePanel::ItemUpgradePanel(Game &game, ServicesView &services) :
-    GameGUI(game, services) {
+    GameGUI(game, services, PresentationFamily::Game) {
     _resRef = guiResRef("upgrade");
 }
 
@@ -2305,7 +2305,7 @@ void ItemUpgradePanel::finish() {
 // UpgradeSelectionGUI
 
 UpgradeSelectionGUI::UpgradeSelectionGUI(Game &game, ServicesView &services) :
-    GameGUI(game, services),
+    GameGUI(game, services, PresentationFamily::Game),
     _items(std::make_unique<UpgradeItemsPanel>(game, services)),
     _upgrade(std::make_unique<ItemUpgradePanel>(game, services)) {
     _resRef = guiResRef("upgradesel");
