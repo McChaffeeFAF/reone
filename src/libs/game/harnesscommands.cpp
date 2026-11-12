@@ -1000,6 +1000,29 @@ void Game::consoleUseSkill(const ConsoleArgs &args) {
     _console.printLine("useskill " + parsed.positional[0] + " -> " + target->tag() + " by " + actor->tag());
 }
 
+void Game::consoleUpgrade(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.empty() || parsed.positional.size() > 2 || parsed.actor ||
+        boost::to_lower_copy(parsed.positional[0]) != "open") {
+        throw std::runtime_error("Usage: upgrade open [item tag]");
+    }
+    // What ShowUpgradeScreen asks for, opened now: the workbench, or one of
+    // the party's items at once.
+    UpgradeScreenRequest request;
+    if (parsed.positional.size() == 2) {
+        auto holder = _party.sharedInventoryReceiver(_party.player());
+        request.item = holder ? holder->getItemByTag(parsed.positional[1]) : nullptr;
+        if (!request.item) {
+            throw std::runtime_error("upgrade: the party carries no " + parsed.positional[1]);
+        }
+    }
+    const std::string line = std::string("upgrade open") + (request.item ? " " + request.item->tag() : std::string());
+    openUpgradeScreen(std::move(request));
+    _console.printLine(line);
+    info(line);
+}
+
 void Game::consoleGiveLoot(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
     parsed.requireKnown({});

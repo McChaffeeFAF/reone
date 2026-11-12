@@ -3294,6 +3294,7 @@ private:
     void consoleSwitchLeader(const ConsoleArgs &tokens);
     void consoleUseSkill(const ConsoleArgs &tokens);
     void consoleGiveLoot(const ConsoleArgs &tokens);
+    void consoleUpgrade(const ConsoleArgs &tokens);
     void consoleVfx(const ConsoleArgs &tokens);
     void consoleUseHealItem(const ConsoleArgs &tokens);
     void consoleUseDefensiveItem(const ConsoleArgs &tokens);
