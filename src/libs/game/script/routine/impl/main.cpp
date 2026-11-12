@@ -7331,10 +7331,15 @@ static Variable GetSelectedPlanet(const std::vector<Variable> &args, const Routi
 
 static Variable SoundObjectFadeAndStop(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oSound = getObject(args, 0, ctx);
+    auto oSound = getObjectOrNull(args, 0, ctx);
     auto fSeconds = getFloat(args, 1);
 
-    // Transform
+    // Transform: a missing sound (the TSL swoop races fade sounds their
+    // modules don't place) is a no-op, warned once per tag.
+    if (!oSound) {
+        warnMissingSoundOnce("SoundObjectFadeAndStop", args.empty() ? script::kObjectInvalid : args[0].objectId);
+        return Variable::ofNull();
+    }
     auto sound = dyn_cast<Sound>(oSound);
 
     // Execute
