@@ -68,6 +68,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/fixtures/script.cpp
     ${TESTS_SOURCE_DIR}/game/action.cpp
     ${TESTS_SOURCE_DIR}/game/charactermenu.cpp
+    ${TESTS_SOURCE_DIR}/game/chargenabilities.cpp
     ${TESTS_SOURCE_DIR}/game/coopnet.cpp
     ${TESTS_SOURCE_DIR}/game/cameo.cpp
     ${TESTS_SOURCE_DIR}/game/coopcast.cpp

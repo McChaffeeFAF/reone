@@ -1183,10 +1183,37 @@ void Game::consoleUseAttackItem(const ConsoleArgs &args) {
 
 void Game::consoleLevelUp(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
-    parsed.requireKnown({"recommended", "prestige"});
+    parsed.requireKnown({"recommended", "prestige", "attrs", "feats", "skills"});
     if (!parsed.positional.empty()) {
-        throw std::runtime_error("Usage: levelup [recommended=1] [prestige=<class id>|skip] [@member]");
+        throw std::runtime_error("Usage: levelup [recommended=1] [prestige=<class id>|skip] [attrs=<ability,...>] "
+                                 "[feats=<feat,...>] [skills=<skill,...>] [@member]");
     }
+    // A deliberate build (ids, in order of preference) in place of the
+    // screen's Recommended picks, step by step.
+    auto ids = [&parsed](const char *key) {
+        std::vector<int> out;
+        if (auto it = parsed.named.find(key); it != parsed.named.end()) {
+            std::vector<std::string> parts;
+            boost::split(parts, it->second, boost::is_any_of(","));
+            for (const auto &part : parts) {
+                if (!part.empty()) {
+                    out.push_back(std::stoi(part));
+                }
+            }
+        }
+        return out;
+    };
+    LevelUpPlan plan;
+    for (int id : ids("attrs")) {
+        plan.attributes.push_back(static_cast<Ability>(id));
+    }
+    for (int id : ids("feats")) {
+        plan.feats.push_back(static_cast<FeatType>(id));
+    }
+    for (int id : ids("skills")) {
+        plan.skills.push_back(static_cast<SkillType>(id));
+    }
+    const bool planned = !plan.attributes.empty() || !plan.feats.empty() || !plan.skills.empty();
     auto recommendedArg = parsed.value(0, "recommended");
     bool recommended = recommendedArg ? parseBoolArg(*recommendedArg, "recommended") : true;
     int prestigeClass = -1;
@@ -1203,7 +1230,7 @@ void Game::consoleLevelUp(const ConsoleArgs &args) {
     }
     // The level-up screen's own steps: each step's Recommended pick (or, with
     // recommended=0, no skill picks), then Accept.
-    auto line = levelUpThroughScreen(member, recommended, prestigeClass);
+    auto line = levelUpThroughScreen(member, recommended, prestigeClass, planned ? &plan : nullptr);
     if (line.empty()) {
         throw std::runtime_error("levelup: no level-up screen");
     }

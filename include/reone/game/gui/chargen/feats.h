@@ -84,6 +84,13 @@ public:
     /** The Recommended button (ours): picks the class's recommended feats. */
     void applyRecommended();
 
+    /**
+     * Harness build plans: start the picks over and choose the planned feats
+     * that are available, in order, while picks remain; the rest go to the
+     * Recommended choice. @return the feats chosen, planned ones first
+     */
+    std::vector<FeatType> applyPlan(const std::vector<FeatType> &plan);
+
     /** Selects the first selectable grid entry, for scripted captures. */
     void selectFirstEntryForCapture();
 

@@ -73,7 +73,8 @@ bool Game::requestLevelUpScreen() {
     return true;
 }
 
-std::string Game::levelUpThroughScreen(const std::shared_ptr<Creature> &member, bool recommended, int prestigeClass) {
+std::string Game::levelUpThroughScreen(const std::shared_ptr<Creature> &member, bool recommended, int prestigeClass,
+                                       const LevelUpPlan *plan) {
     if (!member || !member->isLevelUpPending()) {
         return "";
     }
@@ -100,21 +101,49 @@ std::string Game::levelUpThroughScreen(const std::shared_ptr<Creature> &member, 
     // Each step as a player takes it: open it, Recommended, Accept.
     if (menu.hasAttributes()) {
         charGen.openAbilities();
-        charGen.abilities().applyRecommended();
+        if (plan && !plan->attributes.empty()) {
+            std::string raised;
+            for (auto ability : plan->attributes) {
+                while (charGen.abilities().addPoint(ability)) {
+                    raised += (raised.empty() ? "" : ",") + std::to_string(static_cast<int>(ability));
+                }
+            }
+            steps += " attributes[" + raised + "]";
+        } else {
+            charGen.abilities().applyRecommended();
+            steps += " attributes";
+        }
         if (!charGen.abilities().accept()) {
             charGen.openSteps();
         }
-        steps += " attributes";
     }
     charGen.openSkills();
-    if (recommended) {
-        charGen.skills().applyRecommended();
+    if (plan && !plan->skills.empty()) {
+        std::string raised;
+        for (auto skill : plan->skills) {
+            while (charGen.skills().addPoint(skill)) {
+                raised += (raised.empty() ? "" : ",") + std::to_string(static_cast<int>(skill));
+            }
+        }
+        steps += " skills[" + raised + "]";
+    } else {
+        if (recommended) {
+            charGen.skills().applyRecommended();
+        }
+        steps += " skills";
     }
     charGen.skills().accept();
-    steps += " skills";
     if (menu.hasFeats()) {
         charGen.openFeats();
-        charGen.feats().applyRecommended();
+        if (plan && !plan->feats.empty()) {
+            std::string chosen;
+            for (auto feat : charGen.feats().applyPlan(plan->feats)) {
+                chosen += (chosen.empty() ? "" : ",") + std::to_string(static_cast<int>(feat));
+            }
+            steps += " feats[" + chosen + "]";
+        } else {
+            charGen.feats().applyRecommended();
+        }
         // Upstream's accept() says when picks are left; ask first.
         if (charGen.feats().remainingPicks() == 0) {
             charGen.feats().accept();

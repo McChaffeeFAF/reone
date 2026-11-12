@@ -6607,6 +6607,28 @@ TEST_F(CoopNetTest, a_guest_s_attack_comes_before_a_scene_s_attack_order_given_a
     EXPECT_EQ(other, pending[1]);
 }
 
+// A guest client that sends its attack on the same foe again, its orders on it
+// still queued, keeps them: the walk toward the foe is not restarted.
+TEST_F(CoopNetTest, a_guest_s_attack_sent_again_on_the_same_foe_keeps_its_orders) {
+    traskJoins();
+    net::Command attack;
+    attack.type = net::CommandType::Attack;
+    attack.actor = _trask->id();
+    attack.target = _sith->id();
+    CoopCommandTargets targets;
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, attack, _trask->id(), targets));
+    executeCoopCommand(*_game, attack, targets);
+    ASSERT_FALSE(_trask->actions().empty());
+    auto first = _trask->actions().front();
+
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, attack, _trask->id(), targets));
+    executeCoopCommand(*_game, attack, targets);
+
+    ASSERT_FALSE(_trask->actions().empty());
+    EXPECT_EQ(first.get(), _trask->actions().front().get()) << "the orders were cleared and queued again";
+    EXPECT_EQ(_sith, pendingAttackTargets(*_game, *_trask).at(0));
+}
+
 TEST_F(CoopNetTest, a_script_action_left_running_for_long_no_longer_holds_the_player) {
     traskJoins();
     queueAsScript(*_game, *_trask, _game->newAction<WaitAction>(1000.0f));

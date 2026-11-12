@@ -35,6 +35,14 @@ namespace game {
 
 class CharacterGeneration;
 
+/** What one plus click costs: the point-buy scale (the ability's modifier, 1 to 3) when a character is created; at a
+ *  level-up the step's single point always buys +1, whatever the score. */
+int abilityPlusCost(int abilityModifier, bool levelUp);
+/** Whether the plus button shows: enough points, and below 18 at creation (a level-up has no ceiling). */
+bool abilityPlusShown(int score, int points, int cost, bool levelUp);
+/** Whether the minus button shows: above 8 at creation; at a level-up only above the score the step started from. */
+bool abilityMinusShown(int score, int startScore, bool levelUp);
+
 class CharGenAbilities : public GameGUI {
 public:
     CharGenAbilities(
@@ -53,6 +61,8 @@ public:
     /** The Accept button; false while points are left. */
     bool accept();
     int points() const { return _points; }
+    /** A click on the ability's plus button (harness build plans): false when the button is not shown. */
+    bool addPoint(Ability ability);
 
 private:
     struct Controls {
@@ -107,6 +117,8 @@ private:
 
     CharacterGeneration &_charGen;
     CreatureAttributes _attributes;
+    CreatureAttributes _startAttributes; /**< the scores a level-up step started from (its minus floor) */
+    bool _levelUp {false};
     int _points {0};
 
     void onGUILoaded() override;

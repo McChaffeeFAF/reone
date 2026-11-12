@@ -615,6 +615,13 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
         // AttackObjectAction sat behind the round, and a scene's ActionAttack
         // given a moment later (end_room3's end on the Endar Spire) was
         // dispatched in front of it: the guest's pick was never fought.
+        // A re-send of the foe the creature is already after, with its orders
+        // still queued, changes nothing: clearing and queueing again restarted
+        // the walk to it every time (a guest client re-sent "attack 4733"
+        // about every 90 ticks in g35_vulkar while its Carth stood at a door).
+        if (targets.target && actor->getAttemptedAttackTarget() == targets.target->id() && !actor->actions().empty()) {
+            break;
+        }
         actor->clearAllActions();
         queuePlayerAttack(game, *actor, targets.target);
         break;

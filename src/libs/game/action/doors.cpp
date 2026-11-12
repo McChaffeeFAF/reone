@@ -19,6 +19,7 @@
 #include <cassert>
 
 #include <boost/algorithm/string.hpp>
+#include <boost/format.hpp>
 
 #include "reone/game/action.h"
 #include "reone/game/action/closedoor.h"
@@ -608,6 +609,10 @@ void UnlockObjectAction::resolve(Object &actor) {
     const int bonus = creature->getUnopposedSkillRank(SkillType::Security) + spikeBonus();
     const int dc = objectLock ? std::max(1, objectLock->get().unlockDC(_game)) : noLockReportDC();
     const bool success = objectLock && roll + bonus >= dc;
+    // Harness evidence: who rolled, with what, against what.
+    info(str(boost::format("unlock: %s (%u) Security %d + spike %d, d20 %d%s vs DC %d on %s (%u) -> %s") %
+             creature->tag() % creature->id() % creature->getUnopposedSkillRank(SkillType::Security) % spikeBonus() %
+             roll % (take20 ? " (take 20)" : "") % dc % _target->tag() % _target->id() % (success ? "unlocked" : "failed")));
     SkillResult result;
     if (success) {
         objectLock->get().setLocked(false);

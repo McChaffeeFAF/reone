@@ -314,6 +314,14 @@ void CharGenSkills::onMinusButtonClick(SkillType skill) {
     refreshControls();
 }
 
+bool CharGenSkills::addPoint(SkillType skill) {
+    if (!canIncreaseSkill(skill)) {
+        return false;
+    }
+    onPlusButtonClick(skill);
+    return true;
+}
+
 void CharGenSkills::onPlusButtonClick(SkillType skill) {
     _points -= getPointCost(skill);
     _attributes.setSkillRank(skill, _attributes.getSkillRank(skill) + 1);
