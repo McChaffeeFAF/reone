@@ -290,15 +290,33 @@ std::shared_ptr<Object> Game::findConsoleObject(std::string_view idOrTag) {
         }
         throw std::runtime_error("Object not found: id " + std::string(idOrTag));
     }
+    // A tag names the live party member that carries it first, then a live
+    // creature, then any other object: an area can hold more than one object
+    // with a companion's tag (g38: `@mission` reached an object other than the
+    // party's Mission, whose queue never changed).
     auto area = getConsoleArea();
-    for (auto &object : area->objects()) {
-        if (object->tag() == idOrTag) {
-            return object;
+    auto matches = [&idOrTag](const Object &object, bool exact) {
+        return exact ? object.tag() == idOrTag : boost::iequals(object.tag(), idOrTag);
+    };
+    for (bool exact : {true, false}) {
+        for (const auto &member : _party.members()) {
+            if (member.creature && member.creature->isRuntimeLive() && matches(*member.creature, exact)) {
+                return member.creature;
+            }
         }
     }
-    for (auto &object : area->objects()) {
-        if (boost::iequals(object->tag(), idOrTag)) {
-            return object;
+    for (bool exact : {true, false}) {
+        for (auto &object : area->objects()) {
+            if (object->type() == ObjectType::Creature && object->isRuntimeLive() && matches(*object, exact)) {
+                return object;
+            }
+        }
+    }
+    for (bool exact : {true, false}) {
+        for (auto &object : area->objects()) {
+            if (matches(*object, exact)) {
+                return object;
+            }
         }
     }
     throw std::runtime_error("Object not found: tag " + std::string(idOrTag));
