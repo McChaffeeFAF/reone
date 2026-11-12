@@ -108,6 +108,10 @@ public:
     void updatePulsingAlpha(float dt) override { _pulsingAlpha.update(dt); }
 
     std::shared_ptr<IGUI> get(const std::string &name, std::function<void(IGUI &)> preload) override {
+        // A K1 install has no K2 ("_p") layouts.
+        if (refuseK2Layouts && name.size() > 2 && name.compare(name.size() - 2, 2, "_p") == 0) {
+            return nullptr;
+        }
         auto gui = std::make_shared<GUI>(_engine.options().graphics,
                                          _engine.sceneModule().graphs(),
                                          _engine.graphicsModule().services(),
@@ -145,6 +149,8 @@ public:
         }
         return gui;
     }
+
+    bool refuseK2Layouts {false};
 
 private:
     TestEngine &_engine;
@@ -289,6 +295,18 @@ TEST_F(K1HUD, k2_layout_is_unchanged) {
     auto autoCombat = gui->findControl("BTN_AUTOCOMBAT");
     ASSERT_TRUE(autoCombat);
     EXPECT_EQ("AI", autoCombat->text().text);
+}
+
+// The K2 HUD in a K1 game takes every layout from the K2 GUIs, its pause
+// panel (pause_p) included. Loaded from the game's own (K1) GUIs, which have
+// no pause_p, the HUD failed to load and the first frame of a new game
+// dereferenced it (p1k2menus_probe --hud k2).
+TEST_F(K1HUD, k2_layout_in_a_k1_game_loads_its_pause_panel_from_the_k2_guis) {
+    Session session(engine, true);
+    session.mainGuis.refuseK2Layouts = true;
+    HUD hud(session.game, session.services);
+    EXPECT_NO_THROW(hud.init());
+    EXPECT_TRUE(K1HUDTestAccess::gui(hud));
 }
 
 TEST_F(K1HUD, swap_and_toggle_clicks_reach_the_character) {

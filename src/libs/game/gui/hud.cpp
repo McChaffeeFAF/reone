@@ -734,7 +734,7 @@ std::optional<int> HUD::portraitMemberIndex(int portrait) const {
 }
 
 void HUD::loadPausePanel() {
-    _pauseGUI = _services.gui.guis.get(guiResRef("pause"), [this](IGUI &gui) {
+    _pauseGUI = _presentation.guis.get(guiResRef("pause"), [this](IGUI &gui) {
         GameGUI::preload(gui);
         gui.setScaling(GUI::ScalingMode::PositionRelativeToCenter);
     });

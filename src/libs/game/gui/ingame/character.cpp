@@ -265,7 +265,7 @@ void CharacterMenu::clearSelection() {
 }
 
 void CharacterMenu::loadScriptSelectPanel() {
-    _scriptSelectGUI = _services.gui.guis.get(guiResRef("scriptselect"), [this](IGUI &gui) { preload(gui); });
+    _scriptSelectGUI = _presentation.guis.get(guiResRef("scriptselect"), [this](IGUI &gui) { preload(gui); });
     if (!_scriptSelectGUI) {
         throw ResourceNotFoundException("GUI not found: " + guiResRef("scriptselect"));
     }
