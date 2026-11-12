@@ -691,8 +691,12 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
     }
 
     case CommandType::UseSkill: {
-        // As the target menu does (SelectionOverlay): queue after what is running.
+        // As the target menu does for the host's leader (SelectionOverlay,
+        // Creature::useSkill): the guest's order clears what its creature was
+        // doing unless it is busy (attacking, casting), so a skill never waits
+        // behind a walk or a FollowLeader that does not end.
         // Security works at the lock with upstream's UnlockObjectAction (#425).
+        actor->clearOrdersUnlessBusy();
         const auto skill = static_cast<SkillType>(command.param);
         std::shared_ptr<Action> action;
         if (skill == SkillType::Security) {
@@ -707,7 +711,9 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
 
     case CommandType::DisarmTrap: {
         // As the target menu's direct disarm item does (SelectionOverlay).
-        // Upstream's disarm: Demolitions on the mine, sub-skill 0.
+        // Upstream's disarm: Demolitions on the mine, sub-skill 0. It clears
+        // what the creature was doing unless it is busy, as above.
+        actor->clearOrdersUnlessBusy();
         auto action = game.newAction<UseSkillAction>(SkillType::Demolitions, targets.target);
         action->setUserAction(true);
         actor->addAction(std::move(action));

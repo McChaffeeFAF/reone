@@ -25,6 +25,7 @@
 #include "reone/game/coopflow.h"
 #include "reone/game/coopidmap.h"
 #include "reone/game/cooploot.h"
+#include "reone/game/action/followleader.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/d20/spell.h"
@@ -456,6 +457,24 @@ TEST_F(CoopNetTest, skills_go_on_objects_and_only_the_object_skills) {
     EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, skill, _trask->id(), targets));
     skill.target = 0;
     EXPECT_EQ(net::CommandReject::TargetInvalid, validateCoopCommand(*_game, skill, _trask->id(), targets));
+}
+
+// A guest's skill order runs now, as the target menu's does for the host's
+// leader: what its creature was doing goes first unless it is busy. Before,
+// the unlock was queued behind a FollowLeader, which never ends, and never ran.
+TEST_F(CoopNetTest, a_guests_skill_order_does_not_wait_behind_a_follow) {
+    traskJoins();
+    _trask->addAction(_game->newAction<FollowLeaderAction>());
+    net::Command skill;
+    skill.type = net::CommandType::UseSkill;
+    skill.actor = _trask->id();
+    skill.target = _door->id();
+    skill.param = static_cast<int>(SkillType::Security);
+    CoopCommandTargets targets;
+    ASSERT_EQ(net::CommandReject::None, validateCoopCommand(*_game, skill, _trask->id(), targets));
+    executeCoopCommand(*_game, skill, targets);
+    ASSERT_EQ(1u, _trask->actions().size());
+    EXPECT_EQ(ActionType::OpenLock, _trask->actions().front()->type());
 }
 
 // Upstream's mines (Trigger::initMine, TrapDetection); a guest's disarm is upstream's Demolitions use.
