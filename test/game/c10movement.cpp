@@ -25,6 +25,7 @@
 #include "../fixtures/engine.h"
 
 #include "reone/game/action/attackobject.h"
+#include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/follow.h"
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/movetolocation.h"
@@ -949,6 +950,42 @@ TEST(C10DoorBetween, a_ranged_attack_with_no_line_of_fire_and_no_path_gives_up) 
         harness.game->combat().update(kTick);
     }
     EXPECT_TRUE(harness.pc->actions().empty()) << "attack still queued after " << tick << " ticks";
+    EXPECT_EQ(40, target->currentHitPoints());
+}
+
+// A cast at a target within its range but with no clear line to it, and no
+// path to walk for one, gives up as the attack above does. Before, its walk
+// for a clear line was set out again every frame and never given up: the
+// PC's sonic grenade at the cook (vulkarcook) behind a shut ptar_secdoor
+// (tar_m10aa, co-op g8_vulk12..19) held the PC on one spot for about 9000
+// ticks while the party fought on without it.
+TEST(C10DoorBetween, a_cast_with_no_clear_line_and_no_path_gives_up) {
+    MovementHarness harness;
+    auto target = harness.spawn(glm::vec3(8.0f, 8.0f, 0.0f));
+    target->setFaction(Faction::Hostile1);
+    target->setMaxHitPoints(40);
+    target->setCurrentHitPoints(40);
+    auto spell = std::make_shared<Spell>();
+    spell->range = 20.0f;
+    spell->castTime = 1.0f;
+    ASSERT_LT(harness.pc->getDistanceTo(*target), spell->range) << "within the spell's range";
+    // A wall (no door) between the two.
+    ON_CALL(harness.sceneGraph, testLineOfSight(_, _, _))
+        .WillByDefault(Invoke([](const glm::vec3 &origin, const glm::vec3 &dest, scene::Collision &collision) {
+            collision.user = nullptr;
+            collision.intersection = 0.5f * (origin + dest);
+            return true;
+        }));
+
+    auto action = harness.game->newAction<CastSpellAtObjectAction>(spell, target, std::nullopt, /*cheat=*/true);
+    harness.pc->addAction(action);
+    int tick = 0;
+    for (; tick < 30 * 30 && !harness.pc->actions().empty(); ++tick) {
+        harness.pc->update(kTick);
+        harness.game->combat().update(kTick);
+    }
+    EXPECT_TRUE(harness.pc->actions().empty()) << "cast still queued after " << tick << " ticks";
+    EXPECT_TRUE(action->isCompleted());
     EXPECT_EQ(40, target->currentHitPoints());
 }
 
