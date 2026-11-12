@@ -73,6 +73,8 @@ public:
     void openCharacter();
     void openAbilities();
     void openPartySelection();
+    /** Whether this layout has a Party tab (K2's menu bar; K1's menu has none). */
+    bool hasPartySelection() const { return static_cast<bool>(_partySelect); }
     void openMessages();
     void openJournal();
     void openMap();

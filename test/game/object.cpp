@@ -2475,6 +2475,18 @@ TEST(GameGUIScalingDefault, should_apply_default_scaling_to_in_game_menu) {
     menu.preload(gui);
 }
 
+// K1's in-game menu has no Party tab (only K2's menu bar has one): asked to
+// open it, the menu does nothing. It dereferenced the missing screen before
+// (p1k2menus_probe `openmenu party` on the K1 HUD).
+TEST(InGameMenuParty, a_k1_menu_without_a_party_tab_ignores_opening_it) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    TestInGameMenu menu(game, engine.services());
+    EXPECT_FALSE(menu.hasPartySelection());
+    menu.openPartySelection();
+}
+
 TEST(GameGUIScalingDefault, should_apply_default_scaling_to_loading_screen) {
     TestEngine &engine = testEngine();
     StubConsole console;

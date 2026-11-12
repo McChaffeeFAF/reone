@@ -10839,6 +10839,12 @@ void Game::consoleOpenMenu(const ConsoleArgs &args) {
         {"map", InGameMenuTab::Map},
         {"options", InGameMenuTab::Options},
     }};
+    if (boost::iequals(name, "party") && _inGame && !_inGame->hasPartySelection()) {
+        // K1's in-game menu has no Party tab; its party screen is the
+        // stand-alone one, as the map's Party Selection button opens it.
+        openPartySelection(PartySelectionContext());
+        return;
+    }
     for (const auto &[tabName, tab] : kTabs) {
         if (boost::iequals(name, tabName)) {
             openInGameMenu(tab);

@@ -224,6 +224,10 @@ void InGameMenu::openAbilities() {
 }
 
 void InGameMenu::openPartySelection() {
+    // K1's menu has no Party tab (loadPartySelection): nothing to open.
+    if (!_partySelect) {
+        return;
+    }
     leaveTab(InGameMenuTab::Party);
     // The tab being left lets go of what it showed before the party screen
     // brings its companions into being.
