@@ -3041,6 +3041,8 @@ std::shared_ptr<Object> CoopSession::clientBind(Replica &replica) {
     }
     if (!object) {
         ++_spawnFailures;
+        warn("Co-op: no local object for host " + std::to_string(s.id) + " (type " + std::to_string(s.type) +
+             ", tag '" + s.tag + "', resref '" + s.resref + "')" + (standIn ? ": stand-in not spawned" : ""));
         return nullptr;
     }
     if (auto previous = _ids.host(object->id()); previous && *previous != s.id) {
