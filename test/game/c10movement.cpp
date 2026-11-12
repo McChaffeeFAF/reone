@@ -911,6 +911,56 @@ TEST(C10DoorBetween, picking_the_lock_of_a_door_creatures_stand_in_front_of_give
     EXPECT_FALSE(door->isOpen());
 }
 
+// A container with creatures standing between the opener and its use point:
+// every walk there ends at them. Close by, it is opened from where the
+// opener stands; before, the use waited for good for them to step away (the
+// pass card's body bag in tar_m10aa with Carth on its use point).
+namespace {
+
+std::vector<std::shared_ptr<Creature>> wallOfCreaturesAt(MovementHarness &harness, float x) {
+    std::vector<std::shared_ptr<Creature>> wall;
+    for (float y = -2.0f; y <= 2.01f; y += 1.0f) {
+        wall.push_back(harness.spawn(glm::vec3(x, y, 0.0f)));
+    }
+    return wall;
+}
+
+std::shared_ptr<Placeable> containerAt(MovementHarness &harness, float x) {
+    auto box = harness.game->newPlaceable();
+    box->setPosition(glm::vec3(x, 0.0f, 0.0f)); // on the walkmesh
+    box->setHasInventory(true);
+    box->setUsable(true);
+    harness.area->add(box);
+    return box;
+}
+
+} // namespace
+
+TEST(C10DoorBetween, opening_a_container_held_up_close_by_opens_it_from_there) {
+    MovementHarness harness;
+    wallOfCreaturesAt(harness, 9.2f);
+    auto box = containerAt(harness, 10.0f);
+    auto action = harness.game->newAction<OpenContainerAction>(box);
+    harness.pc->addAction(action);
+    int ticks = ticksUntilIdle(harness);
+    EXPECT_TRUE(action->isCompleted()) << "still queued after " << ticks << " ticks";
+    EXPECT_LT(harness.pc->position().x, 9.2f) << "it did not pass the creatures";
+    EXPECT_LT(glm::distance(glm::vec2(harness.pc->position()), glm::vec2(box->position())), 2.6f);
+    EXPECT_TRUE(box->isOpen()) << "the leader opened it";
+}
+
+TEST(C10DoorBetween, opening_a_container_held_up_far_off_gives_up) {
+    MovementHarness harness;
+    wallOfCreaturesAt(harness, 5.0f);
+    auto box = containerAt(harness, 10.0f);
+    auto action = harness.game->newAction<OpenContainerAction>(box);
+    harness.pc->addAction(action);
+    int ticks = ticksUntilIdle(harness);
+    EXPECT_TRUE(harness.pc->actions().empty()) << "still queued after " << ticks << " ticks";
+    EXPECT_FALSE(box->isOpen());
+    EXPECT_LT(harness.pc->position().x, 5.0f);
+}
+
 // The same for a ranged attacker in range with a wall in the way and no path
 // to close in: the close-in walk is one walk, so its failures add up. Before,
 // the walk into range ended "reached" every frame and reset them, and the PC
