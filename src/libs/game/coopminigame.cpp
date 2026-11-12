@@ -136,9 +136,10 @@ void CoopMiniGame::apply(MiniGameInput &input, uint64_t tick) {
     bool fresh = _hasControl && tick >= _lastTick && tick - _lastTick <= kMiniGameInputHoldTicks;
     input.steer = fresh ? _control.steer : 0.0f;
     input.fire = fresh && _control.fire;
-    // A guest's shift key also presses accelerate (the TSL gear shift). The
-    // protocol carries no brake, so a guest cannot jump yet.
+    // A guest's shift key also presses accelerate (the TSL gear shift), and
+    // its brake key jumps.
     input.accelerate = input.fire;
+    input.brake = fresh && _control.brake;
     input.pitchRate = fresh ? _control.pitchRate : 0.0f;
     input.yawRate = fresh ? _control.yawRate : 0.0f;
     input.pitchDelta = _pendingPitch;
@@ -407,6 +408,7 @@ net::MiniGameControl miniGameControlFrom(const MiniGameInput &input) {
     net::MiniGameControl control;
     control.steer = clamp(input.steer, 1.0f);
     control.fire = input.fire;
+    control.brake = input.brake;
     control.pitchRate = clamp(input.pitchRate, 1.0f);
     control.yawRate = clamp(input.yawRate, 1.0f);
     control.pitchDelta = clamp(input.pitchDelta, net::kMaxMiniGameDelta);

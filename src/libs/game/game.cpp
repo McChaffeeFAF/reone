@@ -1061,7 +1061,7 @@ void Game::initConsole() {
 
     registerConsoleCommand("setglobal", "set a global as a script does: setglobal number|boolean <name> <value>", &Game::consoleSetGlobal);
     registerConsoleCommand("mgstate", "print the running minigame as one line of JSON", &Game::consoleMiniGameState);
-    registerConsoleCommand("mginput", "set the minigame input seam: mginput [steer=-1..1] [fire=0|1] [pitch=-1..1] [yaw=-1..1] [dpitch=deg] [dyaw=deg]", &Game::consoleMiniGameInputCommand);
+    registerConsoleCommand("mginput", "set the minigame input seam: mginput [steer=-1..1] [fire=0|1] [brake=0|1] [pitch=-1..1] [yaw=-1..1] [dpitch=deg] [dyaw=deg]", &Game::consoleMiniGameInputCommand);
     registerConsoleCommand("swoopauto", "swoop autopilot: hold fire and steer for the pads: swoopauto [1|0]", &Game::consoleSwoopAuto);
     registerConsoleCommand("turretauto", "turret autopilot: aim at the nearest fighter and fire: turretauto [1|0]", &Game::consoleTurretAuto);
     registerConsoleCommand("pazaakstate", "print the Pazaak session as one line of JSON", &Game::consolePazaakState);

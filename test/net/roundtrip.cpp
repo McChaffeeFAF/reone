@@ -687,7 +687,14 @@ TEST(NetRoundTrip, minigame_control_at_its_limits) {
     c.yawRate = -1.0f;
     c.pitchDelta = kMaxMiniGameDelta;
     c.yawDelta = -kMaxMiniGameDelta;
+    c.brake = true;
     expectRoundTrip(c, "extreme control");
+    MiniGameControl back;
+    ASSERT_TRUE(decode(encode(c), back));
+    EXPECT_TRUE(back.brake) << "the brake key (the TSL jump) since protocol 19";
+    auto bytes = encode(c);
+    bytes.pop_back();
+    EXPECT_FALSE(decode(bytes, back)) << "an 18 control, without brake, is refused";
     expectRoundTrip(MiniGameControl {}, "neutral control");
     EXPECT_TRUE(isClientMessage(MessageType::MiniGameControl));
     EXPECT_FALSE(isHostMessage(MessageType::MiniGameControl));

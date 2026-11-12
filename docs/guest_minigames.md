@@ -20,7 +20,7 @@ The ids follow the workbench additions (`BenchView` 27, `BenchUpgrade`..`BenchCl
 
 | addition | |
 |---|---|
-| `MiniGameControl` (message 28, client to host) | `seq`, `steer` (-1..1), `fire`, `pitchRate`/`yawRate` (-1..1), `pitchDelta`/`yawDelta` (one-shot degrees, at most 45) |
+| `MiniGameControl` (message 28, client to host) | `seq`, `steer` (-1..1), `fire`, `pitchRate`/`yawRate` (-1..1), `pitchDelta`/`yawDelta` (one-shot degrees, at most 45), `brake` (the TSL swoop jump, protocol 19; the host takes `fire` as accelerate too) |
 | `MiniGameState` (message 29, host to client) | about ten times a second: kind, module, owner, ticks, elapsed, speed, offset (turret aim), hit points, `firing`, every actor's role, hit points, dead flag, position and rotation; on the last message `active` false, `finished`, `quit` and `prize` |
 | `MiniGameQuit` command (32) | |
 | `NotYourMiniGame` (38), `MiniGameBusy` (39) rejects | not the player driving it; a minigame is running or already requested |

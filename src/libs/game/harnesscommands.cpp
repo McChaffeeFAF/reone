@@ -2112,7 +2112,7 @@ void Game::consoleMiniGameState(const ConsoleArgs &args) {
 
 void Game::consoleMiniGameInputCommand(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
-    parsed.requireKnown({"steer", "fire", "pitch", "yaw", "dpitch", "dyaw"});
+    parsed.requireKnown({"steer", "fire", "brake", "pitch", "yaw", "dpitch", "dyaw"});
     if (!_miniGame) {
         throw std::runtime_error("No minigame is running");
     }
@@ -2122,6 +2122,9 @@ void Game::consoleMiniGameInputCommand(const ConsoleArgs &args) {
     }
     if (auto v = parsed.value(99, "fire")) {
         in.fire = parseBoolArg(*v, "fire");
+    }
+    if (auto v = parsed.value(99, "brake")) {
+        in.brake = parseBoolArg(*v, "brake");
     }
     if (auto v = parsed.value(99, "pitch")) {
         in.pitchRate = parseUnitArg(*v, "pitch");

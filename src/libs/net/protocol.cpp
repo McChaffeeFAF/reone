@@ -2271,6 +2271,7 @@ std::vector<uint8_t> encode(const MiniGameControl &m) {
     w.f32(m.yawRate);
     w.f32(m.pitchDelta);
     w.f32(m.yawDelta);
+    w.boolean(m.brake);
     return w.take();
 }
 
@@ -2290,6 +2291,7 @@ bool decode(const std::vector<uint8_t> &bytes, MiniGameControl &out) {
     out.yawRate = r.f32();
     out.pitchDelta = r.f32();
     out.yawDelta = r.f32();
+    out.brake = r.boolean();
     auto within = [](float v, float limit) { return std::fabs(v) <= limit; };
     // f32() has already failed the reader on a non-finite value.
     if (!finish(r) || !within(out.steer, 1.0f) || !within(out.pitchRate, 1.0f) || !within(out.yawRate, 1.0f) ||

@@ -133,6 +133,30 @@ TEST(CoopMiniGame, the_owner_steers_and_nobody_else_does) {
     EXPECT_TRUE(input.fire);
 }
 
+// A guest drives a TSL race too: the shift key is also accelerate (the gear
+// shift), and the brake key, which the control carries since protocol 19, is
+// the jump.
+TEST(CoopMiniGame, the_owners_brake_reaches_the_host_as_the_jump_key) {
+    CoopMiniGame game;
+    game.begin(net::MiniGameKind::SwoopRace, "510ond", 7, "Alice", true);
+    MiniGameInput keys;
+    keys.fire = true;
+    keys.brake = true;
+    auto sent = miniGameControlFrom(keys);
+    EXPECT_TRUE(sent.brake);
+    net::MiniGameControl wire;
+    ASSERT_TRUE(net::decode(net::encode(sent), wire));
+    EXPECT_TRUE(wire.brake);
+    wire.seq = 1;
+    EXPECT_EQ(CoopMiniGame::Verdict::Accepted, game.submit(7, wire, 10));
+    MiniGameInput input;
+    game.apply(input, 10);
+    EXPECT_TRUE(input.brake);
+    EXPECT_TRUE(input.accelerate);
+    game.apply(input, 10 + kMiniGameInputHoldTicks + 1);
+    EXPECT_FALSE(input.brake) << "a player who stopped sending lets go of brake too";
+}
+
 TEST(CoopMiniGame, an_old_or_repeated_input_is_dropped) {
     CoopMiniGame game;
     game.begin(net::MiniGameKind::SwoopRace, "m", 7, "Alice", true);
@@ -483,6 +507,35 @@ TEST(CoopMiniGameReplay, a_session_placed_from_the_state_draws_the_bike_where_th
     ASSERT_EQ(1u, died.size());
     EXPECT_TRUE(client.player()->dead);
     EXPECT_TRUE(applyMiniGameState(client, wire).empty()) << "a death is reported once";
+}
+
+// The host's bike in mid-jump (TSL): the state carries its height, and the
+// guest's copy draws the bike at the same height.
+TEST(CoopMiniGameReplay, a_jump_on_the_host_is_drawn_at_its_height_on_the_guest) {
+    SwoopRig host;
+    host.session->setTunnelPos(glm::vec3(20.0f, 0.0f, 6.0f));
+    host.session->setTunnelNeg(glm::vec3(-20.0f, 0.0f, 0.0f));
+    float ground = host.session->offset().z;
+    host.session->setJumpSpeed(30.0f);
+    for (int i = 0; i < 5; ++i) {
+        host.session->update(kTick, MiniGameInput());
+    }
+    ASSERT_GT(host.session->offset().z, ground + 3.0f);
+    auto state = captureMiniGameState(*host.session, "510ond", "Alice", nullptr);
+    net::MiniGameState wire;
+    ASSERT_TRUE(net::decode(net::encode(state), wire));
+
+    QuietHost quiet;
+    MiniGameSession client(quiet);
+    client.load(raceSpec(), course(), {}, {});
+    applyMiniGameState(client, wire);
+    EXPECT_NEAR(host.session->offset().z, client.offset().z, 1e-3f);
+    const auto &h = *host.session->player();
+    const auto &c = *client.player();
+    glm::vec3 hostDrawn(h.hook * glm::vec4(host.session->offset(), 1.0f));
+    glm::vec3 clientDrawn(c.hook * glm::vec4(client.offset(), 1.0f));
+    EXPECT_NEAR(hostDrawn.z, clientDrawn.z, 1e-2f);
+    EXPECT_GT(clientDrawn.z, h.hook[3].z + 3.0f) << "drawn in the air, not on the track";
 }
 
 TEST(CoopMiniGameReplay, the_owners_input_becomes_a_control_message_and_the_end_a_line_of_text) {
