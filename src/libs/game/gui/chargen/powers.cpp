@@ -171,6 +171,44 @@ void CharGenPowers::applyRecommended() {
     refreshControls();
 }
 
+std::vector<SpellType> CharGenPowers::applyPlan(const std::vector<SpellType> &plan) {
+    std::vector<SpellType> chosen;
+    _selectedPowers.clear();
+    loadDisplayEntries();
+    auto selectable = [this](SpellType power) {
+        return std::any_of(_displayEntries.begin(), _displayEntries.end(), [power](const SpellDisplayEntry &entry) {
+            return entry.type == power && entry.selectable && !entry.chosen;
+        });
+    };
+    auto take = [&](SpellType power) {
+        if (_selectedPowers.size() >= static_cast<size_t>(_powerGain) || !selectable(power)) {
+            return;
+        }
+        _selectedPowers.insert(power);
+        chosen.push_back(power);
+        loadDisplayEntries(); // a pick can open the next power of its chain
+    };
+    for (auto power : plan) {
+        take(power);
+    }
+    // Recommended fills what the plan left, in its own order.
+    if (_selectedPowers.size() < static_cast<size_t>(_powerGain)) {
+        const CreatureAttributes &attributes = _charGen.character().attributes;
+        std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
+        auto leader = _charGen.levelUpMember();
+        bool darkSide = _charGen.type() == CharacterGeneration::Type::LevelUp && leader && leader->goodEvil() < 50;
+        if (clazz) {
+            for (auto power : pickRecommendedPowers(_services.game.spells, attributes, *clazz, _powerGain, darkSide,
+                                                    [this](SpellType type) { return _game.hidesK2Row("spells", static_cast<int>(type)); })) {
+                take(power);
+            }
+        }
+    }
+    loadDisplayEntries();
+    refreshControls();
+    return chosen;
+}
+
 // Accepting is refused with a message only while powers remain to be chosen
 // and one can still be chosen; otherwise the chosen powers are learned.
 // (co-op fork: answers whether it went on, for the harness level-up.)

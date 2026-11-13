@@ -154,7 +154,15 @@ std::string Game::levelUpThroughScreen(const std::shared_ptr<Creature> &member, 
     }
     if (menu.hasPowers()) {
         charGen.openPowers();
-        charGen.powers().applyRecommended();
+        if (plan && !plan->powers.empty()) {
+            std::string chosen;
+            for (auto power : charGen.powers().applyPlan(plan->powers)) {
+                chosen += (chosen.empty() ? "" : ",") + std::to_string(static_cast<int>(power));
+            }
+            steps += " powers[" + chosen + "]";
+        } else {
+            charGen.powers().applyRecommended();
+        }
         if (charGen.powers().accept()) {
             steps += " powers";
         } else {
