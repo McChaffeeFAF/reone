@@ -30,6 +30,7 @@
 #include "reone/resource/k2merge.h"
 #include "reone/game/d20/prestige.h"
 #include "reone/game/crafting.h"
+#include "reone/game/gui/crafting.h"
 #include "reone/game/d20/class.h"
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/forms.h"
@@ -714,6 +715,21 @@ void Game::consoleCloseScreen(const ConsoleArgs &args) {
     }
     // Upstream's workbench and lab (#449) go back to what they opened over,
     // as their Back does.
+    if (_screen == Screen::UpgradeSelection && _upgradeSelection) {
+        // As the player leaves it: Escape until the workbench is gone, so a
+        // panel open over it (a script's item on the upgrade panel) is backed
+        // out first and gives its item back. Closing the station under the
+        // panel lost the item: Zhar's lightsaber (dan13_zhar R133,
+        // ShowUpgradeScreen) vanished with the bench.
+        for (int press = 0; press < 4 && _screen == Screen::UpgradeSelection; ++press) {
+            _upgradeSelection->handle(input::Event::newKeyDown(input::KeyEvent(true, input::KeyCode::Escape, 0, false)));
+        }
+        if (_screen == Screen::UpgradeSelection) {
+            closeStation(_screen);
+        }
+        _console.printLine("closescreen: station closed");
+        return;
+    }
     if (_screen == Screen::UpgradeSelection || _screen == Screen::LabStation) {
         closeStation(_screen);
         _console.printLine("closescreen: station closed");
@@ -1183,10 +1199,10 @@ void Game::consoleUseAttackItem(const ConsoleArgs &args) {
 
 void Game::consoleLevelUp(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
-    parsed.requireKnown({"recommended", "prestige", "attrs", "feats", "skills"});
+    parsed.requireKnown({"recommended", "prestige", "attrs", "feats", "skills", "powers"});
     if (!parsed.positional.empty()) {
         throw std::runtime_error("Usage: levelup [recommended=1] [prestige=<class id>|skip] [attrs=<ability,...>] "
-                                 "[feats=<feat,...>] [skills=<skill,...>] [@member]");
+                                 "[feats=<feat,...>] [skills=<skill,...>] [powers=<spell,...>] [@member]");
     }
     // A deliberate build (ids, in order of preference) in place of the
     // screen's Recommended picks, step by step.
@@ -1213,7 +1229,10 @@ void Game::consoleLevelUp(const ConsoleArgs &args) {
     for (int id : ids("skills")) {
         plan.skills.push_back(static_cast<SkillType>(id));
     }
-    const bool planned = !plan.attributes.empty() || !plan.feats.empty() || !plan.skills.empty();
+    for (int id : ids("powers")) {
+        plan.powers.push_back(static_cast<SpellType>(id));
+    }
+    const bool planned = !plan.attributes.empty() || !plan.feats.empty() || !plan.skills.empty() || !plan.powers.empty();
     auto recommendedArg = parsed.value(0, "recommended");
     bool recommended = recommendedArg ? parseBoolArg(*recommendedArg, "recommended") : true;
     int prestigeClass = -1;
