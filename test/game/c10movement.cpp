@@ -1092,3 +1092,24 @@ TEST(C10Avoidance, the_way_round_a_companion_keeps_to_the_walkmesh) {
     EXPECT_GT(harness.pc->position().x, 8.5f) << "walked past the companion";
     EXPECT_LE(glm::abs(harness.pc->position().y), 2.0f);
 }
+
+// Live (tar_m05aa, g10_chain_dan1 and g11 probes): the leader stood 0.81 m from an idle companion, inside the way
+// round's hexagon, on the sewer floor at height 29. The way in from inside is the corner nearest the leader, but the
+// corners were compared in three dimensions against the leader's flat (zero-height) point, so the lowest corner won:
+// one across the companion's flank, whose leg ran straight into it. The second bump ended every walk at once and the
+// leader never moved again. The corner is the nearest one seen from above, whatever the ground's height.
+TEST(C10Avoidance, the_way_in_from_inside_the_hexagon_is_the_nearest_corner_seen_from_above) {
+    const glm::vec3 companion(219.476f, 140.429f, 29.04f);
+    const glm::vec3 stepDir(-0.93f, 0.37f, 0.0f);
+    // Sloping sewer floor: lower to the east and the north, as measured.
+    const auto ground = [](const glm::vec2 &p) { return 29.0f - 0.2f * (p.x - 219.476f) - 0.15f * (p.y - 140.429f); };
+    const AvoidanceHex hex = computeAvoidanceHex(companion, stepDir, 0.955f, ground);
+    const glm::vec3 leader(220.049f, 139.861f, 0.0f);   // taken flat, as findAvoidanceEntryAndExit does
+    int nearest = 0;
+    for (int i = 1; i < 6; ++i) {
+        if (glm::distance2(glm::vec2(hex.v[i]), glm::vec2(leader)) < glm::distance2(glm::vec2(hex.v[nearest]), glm::vec2(leader))) {
+            nearest = i;
+        }
+    }
+    EXPECT_EQ(nearest, closestAvoidanceHexCorner(hex, leader));
+}

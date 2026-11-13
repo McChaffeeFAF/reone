@@ -52,6 +52,12 @@ public:
 
     /** The Recommended button. */
     void applyRecommended();
+    /**
+     * Harness build plans: start the picks over and choose the planned powers
+     * that are selectable, in order, while picks remain; the rest go to the
+     * Recommended choice. @return the powers chosen, planned ones first
+     */
+    std::vector<SpellType> applyPlan(const std::vector<SpellType> &plan);
     /** The Accept button; false until every pick is made. */
     bool accept();
     int powerGain() const { return _powerGain; }

@@ -234,6 +234,7 @@ struct LevelUpPlan {
     std::vector<Ability> attributes; // all points to the first that takes one, then the next
     std::vector<FeatType> feats;     // the first available ones, in order; Recommended fills the rest
     std::vector<SkillType> skills;   // each raised as far as it goes before the next
+    std::vector<SpellType> powers;   // the first selectable ones, in order; Recommended fills the rest
 };
 
 /** modulesave.2da autosaveonenter. */

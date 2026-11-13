@@ -43,6 +43,7 @@
 #include "reone/game/action/startconversation.h"
 #include "reone/game/action/usefeat.h"
 #include "reone/game/action/usetalentonobject.h"
+#include "reone/game/d20/class.h"
 #include "reone/game/d20/spell.h"
 #include "reone/game/object/item.h"
 #include "reone/game/combat.h"
@@ -71,6 +72,8 @@ namespace json = boost::json;
 namespace reone {
 
 namespace game {
+
+extern uint32_t g_recoveryHeldBy;
 
 static constexpr float kDefaultDumpRadius = 15.0f;
 
@@ -557,6 +560,29 @@ std::string Game::dumpObjectJson(const Object &object, bool withLocals) const {
     json::object result = objectJson(object, leader.get(), _services.game.reputes, leader ? &origin : nullptr);
     result["actions"] = actionsJson(object);
     result["commandable"] = object.isCommandable();
+    if (object.type() == ObjectType::Creature) {
+        // The character sheet (harness): classes with their levels, feats and
+        // Force powers by 2DA row, e.g. to follow a class change.
+        auto &attributes = static_cast<const Creature &>(object).attributes();
+        json::array classes;
+        for (const auto &[clazz, level] : attributes.classLevels()) {
+            json::array entry;
+            entry.push_back(clazz ? static_cast<int>(clazz->type()) : -1);
+            entry.push_back(level);
+            classes.push_back(std::move(entry));
+        }
+        result["classes"] = std::move(classes);
+        json::array feats;
+        for (auto feat : attributes.feats()) {
+            feats.push_back(static_cast<int>(feat));
+        }
+        result["feats"] = std::move(feats);
+        json::array powers;
+        for (auto spell : attributes.spells()) {
+            powers.push_back(static_cast<int>(spell));
+        }
+        result["powers"] = std::move(powers);
+    }
     if (withLocals) {
         json::object booleans;
         for (auto &[index, value] : object.localBooleans()) {
@@ -858,6 +884,8 @@ std::string Game::dumpStateJson(float radius) const {
     }
     music["roomAmbientScale"] = _areaMusic.roomAmbientScale();
     root["music"] = std::move(music);
+    // The hostile that held a downed member's recovery back at the last scan (it sees a party member), or null.
+    root["recoveryHeldBy"] = g_recoveryHeldBy == script::kObjectInvalid ? json::value(nullptr) : json::value(g_recoveryHeldBy);
     if (_coop) {
         // The traps and mines the host's party sees, which every guest draws.
         json::array traps;

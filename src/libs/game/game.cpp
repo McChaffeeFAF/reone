@@ -161,6 +161,11 @@ namespace reone {
 
 namespace game {
 
+// Harness diagnostic (dumpstate recoveryHeldBy): the hostile whose sight of a party member held the last
+// downed-member recovery scan back, or kObjectInvalid.
+uint32_t g_recoveryHeldBy = script::kObjectInvalid;
+
+
 ModuleLoadContext resolveModuleLoadContext(
     bool initialSaveRestore,
     bool savedModuleSnapshot) {
@@ -4358,9 +4363,11 @@ void Game::updateTemporaryDeath() {
                         return member.creature && creature->perception().seen.count(member.creature->id()) != 0;
                     });
                 if (seesMember) {
+                    g_recoveryHeldBy = creature->id();
                     return true;
                 }
             }
+            g_recoveryHeldBy = script::kObjectInvalid;
             return false;
         });
     if (!recover) {
