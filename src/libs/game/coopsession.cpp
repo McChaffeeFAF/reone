@@ -26,6 +26,7 @@
 #include "reone/game/gui/conversation.h"
 #include "reone/game/gui/dialog.h"
 #include "reone/game/location.h"
+#include "reone/game/cameo.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/door.h"
@@ -865,6 +866,11 @@ void CoopSession::hostSendModuleInfo(HostClient &client) {
          std::to_string(_generation) + ")");
 }
 
+static bool isInArea(const Area &area, const Object &object) {
+    const auto &objects = area.objects();
+    return std::any_of(objects.begin(), objects.end(), [&object](const auto &o) { return o.get() == &object; });
+}
+
 void CoopSession::hostDetectModuleChange() {
     auto module = _game.module();
     std::shared_ptr<Module> current = module && module->area() ? module : nullptr;
@@ -907,8 +913,24 @@ void CoopSession::hostDetectModuleChange() {
         client.inventorySent.clear();
         client.sheetSent.clear();
     }
-    _standInSource.clear();
-    _standInTemplate.clear();
+    // The stand-ins stayed with the old module's objects, except a cameo the
+    // cameo director already spawned in the new one: the director can run
+    // in the frame the module changes before this does, and a cameo whose
+    // registration went here reached guests with no template to build him
+    // from ("no local object ... coop_cameo", one unmatched after a load).
+    std::map<uint32_t, uint32_t> keptSource;
+    std::map<uint32_t, std::string> keptTemplate;
+    for (const auto &[id, source] : _standInSource) {
+        auto templ = _standInTemplate.find(id);
+        auto creature = _game.getObjectById<Creature>(id);
+        if (source == id && templ != _standInTemplate.end() && templ->second == kCoopCameoTemplate && creature &&
+            creature->isCameo() && isInArea(*current->area(), *creature)) {
+            keptSource[id] = source;
+            keptTemplate[id] = templ->second;
+        }
+    }
+    _standInSource = std::move(keptSource);
+    _standInTemplate = std::move(keptTemplate);
     _lootBaseline.clear();
     if (_ready.active()) {
         _ready.reset();

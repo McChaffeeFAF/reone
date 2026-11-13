@@ -748,6 +748,32 @@ TEST_F(CoopSessionTest, a_new_module_is_announced_even_where_the_old_one_was_fre
     RecordProperty("reused_addresses", reused);
 }
 
+// After a load the cameo director can spawn John Shepard in the new module,
+// and register him with the session, in the frame before the session sees
+// the module change. The change forgets the old module's stand-ins, but not
+// a cameo standing in the new module: one forgotten went out with no
+// template, and a guest had no way to build him (danm14aa, after a reload).
+TEST_F(CoopSessionTest, a_cameo_spawned_in_the_new_module_before_the_change_is_seen_stays_registered) {
+    _client.send(hello());
+    exchange();
+    tick();
+    auto oldCameo = _game->newCreature();
+    oldCameo->setCameo(true);
+    _area->add(oldCameo);
+    _session->hostRegisterCameo(oldCameo->id());
+
+    auto area = _game->newArea();
+    TestGameModule::replaceActiveModule(*_game, area);
+    auto cameo = _game->newCreature();
+    cameo->setCameo(true);
+    area->add(cameo);
+    _session->hostRegisterCameo(cameo->id());
+    tick();
+
+    EXPECT_TRUE(_session->isStandIn(cameo->id()));
+    EXPECT_FALSE(_session->isStandIn(oldCameo->id())) << "the old module's cameo is forgotten";
+}
+
 TEST_F(CoopSessionTest, handshake_rejects_other_builds_files_and_modes) {
     auto message = hello();
     message.k1.key = 99;
