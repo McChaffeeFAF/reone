@@ -10390,6 +10390,17 @@ bool Game::openLevelUpScreen(bool forced, const std::shared_ptr<Creature> &membe
         return false;
     }
 
+    // Asked again for the member a script's forced level-up is open for (the
+    // harness `levelup`, the character screen's Auto), the level-up starts
+    // over but stays forced: finishing it must still lift the pause it put on
+    // and go back to the screen it was opened over. Started over as an
+    // ordinary level-up it closed to play and left the game paused.
+    auto target = member ? member : _party.getLeader();
+    const bool forcedOpen = isForcedLevelUpOpen();
+    if (levelUpTakesOverForced(forced, forcedOpen, forcedOpen ? _charGen->levelUpMember().get() : nullptr, target.get())) {
+        _charGen->startLevelUp(member, true);
+        return true;
+    }
     if (forced) {
         _levelUpReturnScreen = _screen;
         _levelUpPaused = !_paused;
@@ -10402,6 +10413,10 @@ bool Game::openLevelUpScreen(bool forced, const std::shared_ptr<Creature> &membe
     _charGen->startLevelUp(member, forced);
     changeScreen(Screen::CharacterGeneration);
     return true;
+}
+
+bool Game::isForcedLevelUpOpen() const {
+    return _screen == Screen::CharacterGeneration && _charGen && _charGen->isLevelUpForced();
 }
 
 // Finishing a forced level-up resumes play if the level-up paused it; a pause

@@ -98,6 +98,8 @@ public:
     void startLevelUp(const std::shared_ptr<Creature> &member = nullptr, bool forced = false);
     /** The member the level-up screen is levelling. */
     std::shared_ptr<Creature> levelUpMember() const;
+    /** Whether the level-up under way was forced by a script (ShowLevelUpGUI). */
+    bool isLevelUpForced() const { return _type == Type::LevelUp && _levelUpForced; }
 
     void finish();
     void cancel();

@@ -534,6 +534,22 @@ TEST_F(GuiScreensTest, show_level_up_gui_answers_whether_a_level_is_pending) {
     EXPECT_EQ(0, call("ShowLevelUpGUI", {}).intValue);
 }
 
+TEST(ForcedLevelUp, the_harness_levelup_over_a_scripts_level_up_keeps_it_forced) {
+    // ShowLevelUpGUI's level-up is open for the player; the harness `levelup`
+    // (or the Auto button) asks for the same member: it takes that level-up
+    // over and stays forced, so finishing lifts the pause the script put on.
+    // Started over as an ordinary level-up it closed to play, still paused
+    // (danm13: Dorak's class change, the Dantooine council gate).
+    Creature *player = reinterpret_cast<Creature *>(0x10);
+    Creature *bastila = reinterpret_cast<Creature *>(0x20);
+    EXPECT_TRUE(Game::levelUpTakesOverForced(false, true, player, player));
+    // Another member, no forced level-up open, or a forced request: unchanged.
+    EXPECT_FALSE(Game::levelUpTakesOverForced(false, true, player, bastila));
+    EXPECT_FALSE(Game::levelUpTakesOverForced(false, false, nullptr, player));
+    EXPECT_FALSE(Game::levelUpTakesOverForced(true, true, player, player));
+    EXPECT_FALSE(Game::levelUpTakesOverForced(false, true, player, nullptr));
+}
+
 TEST_F(GuiScreensTest, set_map_pin_enabled_shows_a_waypoint_note) {
     auto pin = _game->newWaypoint();
     _area->add(pin);

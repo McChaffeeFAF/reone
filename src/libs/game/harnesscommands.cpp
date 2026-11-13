@@ -735,6 +735,12 @@ void Game::consoleCloseScreen(const ConsoleArgs &args) {
         _console.printLine("closescreen: station closed");
         return;
     }
+    // A script's forced level-up has no Back: only finishing it (`levelup`)
+    // closes it.
+    if (isForcedLevelUpOpen()) {
+        _console.printLine("closescreen: a forced level-up only closes when finished (levelup)");
+        return;
+    }
     if (_screen == Screen::CharacterGeneration && _charGen &&
         _charGen->type() == CharacterGeneration::Type::LevelUp) {
         // The level-up screen's Back button.

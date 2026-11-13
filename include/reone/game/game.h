@@ -928,6 +928,15 @@ public:
     void notifyLevelUpAvailable(const Creature &creature, bool newlyAvailable);
     /** Level up a given party member through the level-up screen. */
     void openLevelUp(const std::shared_ptr<Creature> &member);
+    /** Whether the screen showing is a level-up forced by a script, which only finishing closes. */
+    bool isForcedLevelUpOpen() const;
+    /**
+     * Whether a level-up asked for `target` takes over the forced level-up
+     * open for `openFor` (staying forced) instead of starting an ordinary one.
+     */
+    static bool levelUpTakesOverForced(bool forced, bool forcedOpen, const Creature *openFor, const Creature *target) {
+        return !forced && forcedOpen && target && openFor == target;
+    }
     /**
      * ShowLevelUpGUI: true when the player character has a level-up
      * pending; the screen then opens on the next tick, once the world view
