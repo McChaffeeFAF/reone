@@ -338,8 +338,14 @@ public:
     bool removeItemStack(const std::shared_ptr<Item> &item);
     /** One dropable item, handed over as moveAllItemsTo hands each (co-op per-item loot). False when it is not here or not dropable. */
     bool moveDropableItemTo(uint32_t itemId, Object &other);
-    /** Every dropable item, each as moveDropableItemTo moves it (ours). */
+    /** Every dropable item, the last first, each as moveDropableItemTo moves it (ours). */
     void moveDropableItemsTo(Object &other);
+    /**
+     * Whether an item can be taken from this object as loot: any item of a
+     * container, only a dropable one of a creature's (ours; upstream no
+     * longer marks a placeable's items dropable).
+     */
+    bool isTakeable(const Item &item) const;
     /**
      * Every item moves to other, the last first.
      *

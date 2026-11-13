@@ -1800,10 +1800,14 @@ void Object::faceAwayFrom(const Object &other) {
     setFacing(-portable::atan2f(dir.x, dir.y));
 }
 
+bool Object::isTakeable(const Item &item) const {
+    return _type != ObjectType::Creature || item.isDropable();
+}
+
 void Object::moveDropableItemsTo(Object &other) {
     std::vector<uint32_t> ids;
     for (const auto &item : _items) {
-        if (item && item->isDropable()) {
+        if (item && isTakeable(*item)) {
             ids.push_back(item->id());
         }
     }
@@ -1818,7 +1822,7 @@ bool Object::moveDropableItemTo(uint32_t itemId, Object &other) {
     auto it = std::find_if(_items.begin(), _items.end(), [itemId](const auto &item) {
         return item && item->id() == itemId;
     });
-    if (it == _items.end() || !(*it)->isDropable()) {
+    if (it == _items.end() || !isTakeable(**it)) {
         return false;
     }
     std::shared_ptr<Item> item(*it);

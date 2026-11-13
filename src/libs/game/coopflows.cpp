@@ -49,7 +49,7 @@ constexpr float kContainerReach = 6.0f;
 std::vector<ContainerItem> containerItems(const Object &container) {
     std::vector<ContainerItem> result;
     for (const auto &item : container.items()) {
-        if (!item || !item->isDropable() || result.size() >= kMaxContainerItems) {
+        if (!item || !container.isTakeable(*item) || result.size() >= kMaxContainerItems) {
             continue;
         }
         ContainerItem entry;
@@ -466,7 +466,7 @@ void CoopSession::hostCaptureLoot(const Object &container) {
         return;
     }
     for (const auto &item : container.items()) {
-        if (!item || !item->isDropable()) {
+        if (!item || !container.isTakeable(*item)) {
             continue;
         }
         LootEntry entry;
