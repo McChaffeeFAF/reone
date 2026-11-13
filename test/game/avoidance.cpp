@@ -101,6 +101,9 @@ struct CorridorFixture {
         ON_CALL(engine.resourceModule().twoDas(), get("creaturespeed"))
             .WillByDefault(Return(creatureSpeeds()));
         game = std::make_unique<Game>(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+        // The script runner: a walker that finds no way round a creature
+        // runs its path-failure script.
+        game->initLocalServices();
         area = game->newArea();
         TestGameModule::setActiveModuleArea(*game, area);
         loadCorridor(area->pathfinder());
