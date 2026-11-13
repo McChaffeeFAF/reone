@@ -27,6 +27,7 @@
 #include "reone/game/console.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/conversation.h"
+#include "reone/game/object/creature.h"
 #include "reone/resource/dialog.h"
 
 using namespace reone;
@@ -752,6 +753,53 @@ TEST_F(ConversationTest, bark_consumes_hold_even_when_script_lock_rejects_reveal
     EXPECT_FALSE(fade.heldForDialog());
     EXPECT_TRUE(fade.locked());
     EXPECT_FLOAT_EQ(1, fade.opacity());
+}
+
+// The Sand People guard's conversation (K1 tat20_09first_01): the reply leads
+// first to an interjection spoken by HK-47, with no condition script, then to
+// the line for a party without its translator. With no HK-47 about, the
+// interjection is passed over and the second line plays.
+std::shared_ptr<Dialog> makeInterjectionDialog() {
+    auto dialog = std::make_shared<Dialog>();
+    dialog->resRef = "interjection_test";
+    dialog->entries.resize(2);
+    dialog->replies.resize(1);
+    for (int index : {0, 1}) {
+        Dialog::EntryReplyLink startLink;
+        startLink.index = index;
+        dialog->startEntries.push_back(startLink);
+    }
+    dialog->entries[0].text = "interjection";
+    dialog->entries[0].speaker = "HK47";
+    dialog->entries[0].delay = 100;
+    dialog->entries[1].text = "no translator";
+    dialog->entries[1].delay = 100;
+    for (auto &entry : dialog->entries) {
+        Dialog::EntryReplyLink replyLink;
+        replyLink.index = 0;
+        entry.replies.push_back(replyLink);
+    }
+    dialog->replies[0].text = "Continue";
+    return dialog;
+}
+
+TEST_F(ConversationTest, an_entry_whose_speaker_is_absent_is_passed_over) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).WillRepeatedly(Return(nullptr));
+
+    _conversation->start(makeInterjectionDialog(), nullptr);
+
+    EXPECT_EQ("no translator", _conversation->currentText());
+}
+
+TEST_F(ConversationTest, an_entry_whose_speaker_is_present_plays) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).WillRepeatedly(Return(nullptr));
+    // The owner itself carries the speaker's tag: the speaker is found.
+    auto translator = _game->newCreature();
+    translator->setTag("HK47");
+
+    _conversation->start(makeInterjectionDialog(), translator);
+
+    EXPECT_EQ("interjection", _conversation->currentText());
 }
 
 } // namespace
