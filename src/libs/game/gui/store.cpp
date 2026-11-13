@@ -64,15 +64,12 @@ static constexpr int kSellLimitCap = 250;
 /** The party members whose equipped items count as on hand. */
 static constexpr int kOnHandPartySize = 3;
 
-static void playSound(IAudioMixer &mixer, std::shared_ptr<AudioClip> clip) {
-    if (clip) {
-        mixer.play(std::move(clip), AudioType::Sound);
-    }
-}
+/** TSL's store message boxes: a dark gold frame, the message in the highlight colour. */
+static const PopupColors kTSLStorePopupColors {kTSLColorDarkGold, kTSLColorNewHighlight};
 
 void StoreGUI::onGUILoaded() {
     bindControls();
-    loadBackground(BackgroundType::Menu);
+    loadBackground(BackgroundType::Store);
 
     configureItemList(*_controls.LB_SHOPITEMS);
     configureItemList(*_controls.LB_INVITEMS);
@@ -400,6 +397,10 @@ std::shared_ptr<Item> StoreGUI::selectedItem(const ListBox &list) const {
     return itemOfRow(list.getItemAt(index).tag);
 }
 
+std::optional<PopupColors> StoreGUI::popupColors() const {
+    return isTSL() ? std::optional<PopupColors>(kTSLStorePopupColors) : std::nullopt;
+}
+
 static int leaderLevel(const Party &party) {
     auto leader = party.getLeader();
     return leader ? leader->attributes().getAggregateLevel() : 0;
@@ -416,7 +417,7 @@ void StoreGUI::offerToBuy(const std::shared_ptr<Item> &item) {
     // KotOR says so in its examine box.
     if (static_cast<uint32_t>(_game.party().gold()) < price) {
         if (isTSL()) {
-            _game.showMessagePopup(_game.getInterfaceText(kNotEnoughCreditsStrRef));
+            _game.showMessagePopup(_game.getInterfaceText(kNotEnoughCreditsStrRef), nullptr, {}, popupColors());
         } else {
             _game.showExamineBox(_game.getInterfaceText(kNotEnoughCreditsStrRef));
         }
@@ -432,7 +433,9 @@ void StoreGUI::offerToBuy(const std::shared_ptr<Item> &item) {
                 if (auto item = offered.resolve()) {
                     buy(item);
                 }
-            });
+            },
+            {},
+            popupColors());
         return;
     }
     buy(item);
@@ -458,18 +461,20 @@ void StoreGUI::offerToSell(const std::shared_ptr<Item> &item) {
         if (auto leader = _game.party().getLeader()) {
             for (const auto &[slot, equipped] : leader->equipment()) {
                 if (equipped == item && (leader->equipSlotsLocked() & equipmentSlotMask(slot)) != 0) {
-                    _game.showMessagePopup(_game.getInterfaceText(kCannotBeSoldStrRef));
+                    _game.showMessagePopup(_game.getInterfaceText(kCannotBeSoldStrRef), nullptr, {}, popupColors());
                     return;
                 }
             }
         }
-        _game.showConfirmPopup(_game.getInterfaceText(kConfirmSellEquippedStrRef), sellOffered);
+        _game.showConfirmPopup(_game.getInterfaceText(kConfirmSellEquippedStrRef), sellOffered, {}, popupColors());
         return;
     }
     if (static_cast<uint32_t>(store->sellPrice(*item)) > static_cast<uint32_t>(limit)) {
         _game.showConfirmPopup(
             _game.getInterfaceText(kConfirmSellAbovePriceStrRef, {{0, std::to_string(limit)}}),
-            sellOffered);
+            sellOffered,
+            {},
+            popupColors());
         return;
     }
     sell(item);
@@ -481,7 +486,7 @@ void StoreGUI::buy(const std::shared_ptr<Item> &item) {
     if (!store || !leader) {
         return;
     }
-    playSound(_presentation.mixer, _presentation.sounds.getInventoryAdd());
+    _presentation.sounds.play(_presentation.sounds.getInventoryAdd());
     // co-op fork: the trade goes through the store session (only the host
     // trades; a guest's goes to the host).
     _game.storeBuy(item);
@@ -491,7 +496,7 @@ void StoreGUI::buy(const std::shared_ptr<Item> &item) {
 }
 
 // An equipped item is taken off first. One of a stack is sold, or else the
-// whole item.
+// whole item, which is announced lost, told.
 void StoreGUI::sell(const std::shared_ptr<Item> &item) {
     auto store = _store.resolve();
     auto leader = _game.party().getLeader();
@@ -499,12 +504,12 @@ void StoreGUI::sell(const std::shared_ptr<Item> &item) {
         return;
     }
     const bool wasEquipped = item->isEquipped();
-    // An unequip that is refused, or whose item joins a stack, sells nothing.
-    if (wasEquipped &&
-        (runUnequip(_game, *leader, item, nullptr, true) != EquipmentOperationOutcome::Applied || !item->isRuntimeLive())) {
+    // The item comes off into a stack of its own; an unequip that is refused
+    // sells nothing.
+    if (wasEquipped && !runUnequip(_game, *leader, item, nullptr, ItemStacking::Own, true)) {
         return;
     }
-    playSound(_presentation.mixer, _presentation.sounds.getInventoryDrop());
+    _presentation.sounds.play(_presentation.sounds.getInventoryDrop());
     // co-op fork: the trade goes through the store session, as for buy.
     _game.storeSell(item);
     // TSL shows the first row selected again after an equipped item's sale.
@@ -553,7 +558,7 @@ void StoreGUI::update(float dt) {
 }
 
 void StoreGUI::close() {
-    playSound(_presentation.mixer, _presentation.sounds.getPanelRemoved());
+    _presentation.sounds.play(_presentation.sounds.getPanelRemoved());
     _game.closeStore();
 }
 

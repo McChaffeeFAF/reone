@@ -1303,7 +1303,7 @@ void Turret::playSound(const std::string &resRef) {
     if (!clip) {
         return;
     }
-    _services.audio.mixer.play(std::move(clip), AudioType::Sound);
+    _services.audio.mixer.play(std::move(clip), AudioType::Sound, kSingleShotGlobalSoundGroup);
 }
 
 void Turret::publishInput() {

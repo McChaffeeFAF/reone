@@ -368,7 +368,13 @@ int Engine::run() {
         }
         bool focused = _window->isInFocus();
         bool serving = _options.dedicated.enabled || (_game->coop() && _game->coop()->isHost());
-        if (input::FocusTracker::sleepsUnfocused(focused, _options.graphics.headless, _harnessFocusLost, _options.runUnfocused, serving)) {
+        const bool sleeps = input::FocusTracker::sleepsUnfocused(focused, _options.graphics.headless, _harnessFocusLost, _options.runUnfocused, serving);
+        // Sounds wait while the world waits for focus (upstream: while the
+        // window has lost focus; a co-op host keeps running, and sounding).
+        if (!_options.graphics.headless) {
+            _services->audio.mixer.setFocusLost(sleeps);
+        }
+        if (sleeps) {
             std::this_thread::sleep_for(std::chrono::milliseconds {100});
             if (_channel && !_pendingReply && !_captureRequest && _scriptPauseFrames <= 0 && !_game->hasCommandBlocker()) {
                 // The harness can still ask and give focus back ("focus
@@ -380,6 +386,8 @@ int Engine::run() {
                     }
                 }
             }
+            // Time spent without focus is not charged to the next frame.
+            _ticks = clock.micros();
             continue;
         }
         if (input::FocusTracker::throttlesUnfocused(focused, serving) && !_options.graphics.headless) {

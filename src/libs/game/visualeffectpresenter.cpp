@@ -207,10 +207,10 @@ void VisualEffectPresenter::start(const std::shared_ptr<Request> &request, const
     glm::vec3 position(presented.lastRoot[3]);
     if (ctx.mixer) {
         if (desc.soundImpact) {
-            ctx.mixer->play(desc.soundImpact, audio::AudioType::Sound, 1.0f, false, position);
+            ctx.mixer->play(desc.soundImpact, audio::AudioType::Sound, kSpellEffectSoundGroup, 1.0f, false, position);
         }
         if (desc.soundDuration && !(duration && request->ended)) {
-            presented.loopSound = ctx.mixer->play(desc.soundDuration, audio::AudioType::Sound, 1.0f, true, position);
+            presented.loopSound = ctx.mixer->play(desc.soundDuration, audio::AudioType::Sound, kSpellEffectSoundGroup, 1.0f, true, position);
         }
     }
     if (desc.shakeType > 0) {
@@ -225,7 +225,7 @@ void VisualEffectPresenter::start(const std::shared_ptr<Request> &request, const
     if (duration && request->ended) {
         presented.endHandled = true;
         if (ctx.mixer && desc.soundCessation) {
-            ctx.mixer->play(desc.soundCessation, audio::AudioType::Sound, 1.0f, false, position);
+            ctx.mixer->play(desc.soundCessation, audio::AudioType::Sound, kSpellEffectSoundGroup, 1.0f, false, position);
         }
     }
     debug(str(boost::format("vfx: present %u %s target=%u models=%u") % desc.id % desc.label % request->targetId % presented.parts.size()));
@@ -297,7 +297,7 @@ void VisualEffectPresenter::finish(Presented &presented, const Context &ctx) {
         presented.loopSound.reset();
     }
     if (ctx.mixer && desc.soundCessation) {
-        ctx.mixer->play(desc.soundCessation, audio::AudioType::Sound, 1.0f, false, glm::vec3(presented.lastRoot[3]));
+        ctx.mixer->play(desc.soundCessation, audio::AudioType::Sound, kSpellEffectSoundGroup, 1.0f, false, glm::vec3(presented.lastRoot[3]));
     }
     for (auto &part : presented.parts) {
         if (!part.node) {

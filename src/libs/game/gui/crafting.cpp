@@ -36,6 +36,8 @@
 #include "reone/game/object/item.h"
 #include "reone/game/party.h"
 #include "reone/game/twodautil.h"
+#include "reone/graphics/di/services.h"
+#include "reone/graphics/textureregistry.h"
 #include "reone/gui/sceneinitializer.h"
 #include "reone/input/event.h"
 #include "reone/resource/2da.h"
@@ -75,7 +77,6 @@ static constexpr int kCloseStrRef = 1582;
 // The breakdown factor is the skill's share of this many ranks, at most all.
 static constexpr float kFullBreakdownRanks = 20.0f;
 static constexpr int kExcludedChemicalGroup = 5;
-static constexpr int kDatapadItemType = 24;
 
 // The views' strings: their titles, cost captions and buttons.
 static constexpr int kCreateTitleStrRef = 111574;
@@ -112,7 +113,9 @@ CraftingPanel::CraftingPanel(Game &game, ServicesView &services, HeldCount count
     _breakdownSkill(breakdownSkill) {
 }
 
+// The workbench's and lab's creation panels stand on the store backdrop.
 void CraftingPanel::onGUILoaded() {
+    loadBackground(BackgroundType::Store);
     _controls.BTN_Accept = findControl<Button>("BTN_Accept");
     _controls.BTN_Cancel = findControl<Button>("BTN_Cancel");
     _controls.BTN_Examine = findControl<Button>("BTN_Examine");
@@ -192,8 +195,8 @@ static bool isChooseKey(input::KeyCode code) {
 
 // The keys of a panel whose list holds the keyboard: Return or keypad Enter
 // chooses the selected row, and Up and Down move the selection, also while
-// held, sounding as it moves; Up with no row selected selects the first
-// silently. Whether the key was one of them.
+// held until it wraps round, sounding as it moves; Up with no row selected
+// selects the first silently. Whether the key was one of them.
 static bool handleListKey(ServicesView &services, const input::KeyEvent &key, ListBox &list, const std::function<void(int)> &choose) {
     if (!key.repeat && isChooseKey(key.code)) {
         const int row = list.selectedItemIndex();
@@ -205,8 +208,8 @@ static bool handleListKey(ServicesView &services, const input::KeyEvent &key, Li
     if (key.code == input::KeyCode::Up || key.code == input::KeyCode::Down) {
         const bool down = key.code == input::KeyCode::Down;
         const bool sounds = down || list.selectedItemIndex() >= 0;
-        if (list.selectAdjacentItem(down) && sounds) {
-            services.audio.mixer.play(services.game.guiSounds.getOnEnter(), AudioType::Sound);
+        if (list.selectAdjacentItem(down, key.repeat) && sounds) {
+            services.game.guiSounds.play(services.game.guiSounds.getOnEnter());
         }
         return true;
     }
@@ -255,7 +258,7 @@ void CraftingPanel::choose(const ListBox &list, int row) {
     _acceptRow = row;
     _acceptAction = AcceptAction::ChooseAgain;
     if (&list == _controls.LB_SHOPITEMS.get()) {
-        _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), AudioType::Sound);
+        _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
     }
     act(row);
 }
@@ -680,13 +683,18 @@ void CraftingPanel::create(int row) {
 void CraftingPanel::finishCreate(int row) {
     const auto &creatable = _creatable[row];
     const auto character = _character.resolve();
-    _services.audio.mixer.play(_services.game.guiSounds.getInventoryAdd(), AudioType::Sound);
+    _services.game.guiSounds.play(_services.game.guiSounds.getInventoryAdd());
     setShownCount(_shownCount - itemValue(*creatable.item));
     _game.party().setCreatureCount(*character, _count, _shownCount);
-    // One entry makes one item, however many identical rows the entry stands for.
+    // One entry makes one item, however many identical rows the entry stands
+    // for. The item is acquired by the one possessing it as it is stored, then
+    // passes to the character as it is taken, unless the character possesses
+    // it already. An item joining a stack is that stack kept by its
+    // possessor; a counted item is not acquired.
     auto made = _game.newItemClone(*creatable.item);
     made->setStackSize(creatable.madeStack);
-    _game.party().sharedInventoryReceiver(character)->addItem(std::move(made));
+    const auto held = _game.party().sharedInventoryReceiver(character)->addItem(made);
+    announceStoredFor(made, held, script::kObjectInvalid, *character);
     showList(row);
 }
 
@@ -730,7 +738,7 @@ void CraftingPanel::finishBreakdown(int row) {
             _game.destroyRuntimeObjectGraph(item);
         }
     }
-    _services.audio.mixer.play(_services.game.guiSounds.getInventoryDrop(), AudioType::Sound);
+    _services.game.guiSounds.play(_services.game.guiSounds.getInventoryDrop());
     setShownCount(_shownCount + gain);
     _game.party().setCreatureCount(*character, _count, _shownCount);
     fillBreakdownList(row);
@@ -844,7 +852,7 @@ bool ItemCreationPanel::passesBreakdownFilter(const Creature &character, const I
     case BreakdownFilter::Usable:
         return usable();
     case BreakdownFilter::Misc:
-        return !item.isEquippable() && item.itemType() != kDatapadItemType && !usable();
+        return !item.isEquippable() && item.itemType() != Item::kDatapadItemType && !usable();
     }
     // Everything passes ALL.
     return true;
@@ -1014,6 +1022,7 @@ UpgradeItemsPanel::UpgradeItemsPanel(Game &game, ServicesView &services) :
 }
 
 void UpgradeItemsPanel::onGUILoaded() {
+    loadBackground(BackgroundType::Upgrade);
     _controls.BTN_BACK = findControl<Button>("BTN_BACK");
     _controls.BTN_UPGRADEITEM = findControl<Button>("BTN_UPGRADEITEM");
     _controls.LB_DESCRIPTION = findControl<ListBox>("LB_DESCRIPTION");
@@ -1027,7 +1036,7 @@ void UpgradeItemsPanel::onGUILoaded() {
     protoItem.setBorderColor(kK1ColorBlue);
     protoItem.setHilightColor(kK1ColorYellow);
     _controls.LB_ITEMS->setOnItemDoubleClick([this](const std::string &tag) {
-        _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), AudioType::Sound);
+        _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
         pick(std::stoi(tag));
     });
     // The buttons never take the keyboard from the list.
@@ -1127,14 +1136,14 @@ bool UpgradeItemsPanel::handle(const input::Event &event) {
     if (event.type == input::EventType::KeyDown &&
         !event.key.repeat &&
         event.key.code == input::KeyCode::Escape) {
-        _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), AudioType::Sound);
+        _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
         _onBack();
         return true;
     }
     // The list holds the keyboard; its entry clicks as it is chosen.
     if (event.type == input::EventType::KeyDown &&
         handleListKey(_services, event.key, *_controls.LB_ITEMS, [this](int row) {
-            _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), AudioType::Sound);
+            _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
             pick(row);
         })) {
         return true;
@@ -1284,6 +1293,7 @@ std::string ItemUpgradePanel::slotPropertyText(int slot) {
 }
 
 void ItemUpgradePanel::onGUILoaded() {
+    loadBackground(BackgroundType::Upgrade);
     _upgradeTable = getRequiredTwoDA(_services.resource.twoDas, "upgrade");
     _crystalTable = getRequiredTwoDA(_services.resource.twoDas, "upcrystals");
     const bool tsl = _game.isTSL();
@@ -1376,13 +1386,13 @@ void ItemUpgradePanel::onGUILoaded() {
     if (tsl) {
         _controls.LB_ITEMS->setSelectionMode(ListBox::SelectionMode::OnClick);
         _controls.LB_ITEMS->setOnItemDoubleClick([this](const std::string &tag) {
-            _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), AudioType::Sound);
+            _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
             pick(std::stoi(tag));
         });
     } else {
-        _controls.LB_ITEMS->setSelectionMode(ListBox::SelectionMode::OnHoverKept);
+        _controls.LB_ITEMS->setSelectionMode(ListBox::SelectionMode::OnHover);
         _controls.LB_ITEMS->setOnItemClick([this](const std::string &tag) {
-            _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), AudioType::Sound);
+            _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
             pick(std::stoi(tag));
         });
     }
@@ -1455,7 +1465,10 @@ void ItemUpgradePanel::open(std::shared_ptr<Item> item,
     _type = type;
     _wearer = wearer;
     _onClose = std::move(onClose);
+    // Back restores the item as it was, its plot flag and its stolen,
+    // dropable and pickpocketable marks included, which a copy doesn't take.
     _backup = _game.newItemClone(*_item);
+    _backup->keepMarksOf(*_item);
     _taken.clear();
     _returned.clear();
     _slots.clear();
@@ -1494,9 +1507,13 @@ void ItemUpgradePanel::open(std::shared_ptr<Item> item,
 // The links between slot buttons the arrow keys follow, by the item's kind,
 // over the layout's in those directions. TSL's lightsaber slots stand in two
 // columns of three; its other weapons' third slot stands between the first
-// two.
+// two. The layout's links come back first: the GUI outlives the panel, and an
+// earlier kind's links would stay on buttons this kind doesn't link.
 void ItemUpgradePanel::linkSlotButtons() {
     using Direction = Control::MoveDirection;
+    for (const auto &[tag, controls] : _controls.slots) {
+        controls.first->restoreLayoutMoves();
+    }
     const auto link = [this](const std::string &from, Direction direction, const std::string &to) {
         _controls.slots.at(from).first->setMoveTo(direction, _controls.slots.at(to).first->id());
     };
@@ -1617,8 +1634,8 @@ void ItemUpgradePanel::refresh3D() {
     if (_type == UpgradableType::Armor) {
         // Armour is drawn with its look's texture of the item's texture
         // variation, a variation below 1 being 1; without that texture, with
-        // its look model's first; without either, with the model's own. A
-        // look naming no texture keeps the model's.
+        // its look model's first; without either, with a texture holding no
+        // image. A look naming no texture keeps the model's.
         const auto &look = _armourLooks[armourLook(*_item, tsl)];
         if (!look.texture.empty()) {
             const auto variation = str(boost::format("%02d") % std::max(1, _item->textureVariation()));
@@ -1626,9 +1643,8 @@ void ItemUpgradePanel::refresh3D() {
             if (!_itemTexture) {
                 _itemTexture = _services.resource.textures.get(look.model + "01", TextureUsage::MainTex);
             }
-            if (_itemTexture) {
-                _itemModel->setMainTexture(_itemTexture.get());
-            }
+            _itemModel->setMainTexture(_itemTexture ? _itemTexture.get()
+                                                    : &_services.graphics.textureRegistry.get(TextureName::default2dRgb));
         }
     }
     const std::string rotateHook = "rotatehook" + suffix;
@@ -1638,11 +1654,16 @@ void ItemUpgradePanel::refresh3D() {
     } else {
         graph.addRoot(_itemModel);
     }
-    if (_item->isPoweredItem()) {
-        _itemModel->playAnimation("powered", nullptr, AnimationProperties::fromFlags(AnimationFlags::loop));
+    // Armour stands in its neutral pose; a powered item plays its powered
+    // animation, over that pose for a powered armour.
+    // Both of an armour's overlay, so the powered one keeps the pose.
+    const bool armour = _type == UpgradableType::Armor;
+    const int flags = armour ? AnimationFlags::loopOverlay : AnimationFlags::loop;
+    if (armour) {
+        _itemModel->playAnimation("neutral", nullptr, AnimationProperties::fromFlags(flags));
     }
-    if (_type == UpgradableType::Armor) {
-        _itemModel->playAnimation("neutral", nullptr, AnimationProperties::fromFlags(AnimationFlags::loop));
+    if (_item->isPoweredItem()) {
+        _itemModel->playAnimation("powered", nullptr, AnimationProperties::fromFlags(flags));
     }
 }
 
@@ -2192,7 +2213,7 @@ std::shared_ptr<Item> ItemUpgradePanel::giveBack(const std::shared_ptr<Item> &up
 // selection moves, and an entry clicks as it is picked.
 void ItemUpgradePanel::onClick(const std::string &control) {
     if (control == "BTN_ASSEMBLE") {
-        _services.audio.mixer.play(_services.game.guiSounds.getUpgrade(), AudioType::Sound);
+        _services.game.guiSounds.play(_services.game.guiSounds.getUpgrade());
         return;
     }
     if (control == _controls.LB_ITEMS->tag() ||
@@ -2207,7 +2228,7 @@ bool ItemUpgradePanel::handle(const input::Event &event) {
     if (event.type == input::EventType::KeyDown &&
         !event.key.repeat &&
         event.key.code == input::KeyCode::Escape) {
-        _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), AudioType::Sound);
+        _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
         if (_listSlot) {
             closeList();
         } else {
@@ -2233,7 +2254,7 @@ bool ItemUpgradePanel::handleActiveControlKey(const input::KeyEvent &key) {
     auto &control = active->get();
     if (&control == _controls.LB_ITEMS.get()) {
         return handleListKey(_services, key, *_controls.LB_ITEMS, [this](int entry) {
-            _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), AudioType::Sound);
+            _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
             pick(entry);
         });
     }
@@ -2245,8 +2266,8 @@ bool ItemUpgradePanel::handleActiveControlKey(const input::KeyEvent &key) {
     if (!direction) {
         return false;
     }
-    if (const auto target = _gui->moveTarget(control, *direction)) {
-        _services.audio.mixer.play(_services.game.guiSounds.getOnEnter(), AudioType::Sound);
+    if (const auto target = _gui->moveTarget(control, *direction, !_game.isTSL())) {
+        _services.game.guiSounds.play(_services.game.guiSounds.getOnEnter());
         _gui->selectActiveControl(target->get());
     }
     return true;
@@ -2329,6 +2350,7 @@ void UpgradeSelectionGUI::init() {
 
 void UpgradeSelectionGUI::onGUILoaded() {
     const bool tsl = _game.isTSL();
+    loadBackground(BackgroundType::Upgrade);
     _controls.BTN_BACK = findControl<Button>("BTN_BACK");
     _controls.BTN_UPGRADEITEMS = findControl<Button>("BTN_UPGRADEITEMS");
     _controls.BTN_BACK->setOnClick([this]() {
@@ -2364,7 +2386,7 @@ void UpgradeSelectionGUI::onGUILoaded() {
         protoItem.setBorderColor(kTSLColorUpgradeBorder);
         protoItem.setHilightColor(kTSLColorUpgradeText);
         list.setOnItemDoubleClick([this](const std::string &tag) {
-            _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), AudioType::Sound);
+            _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
             beginUpgrade(_rows[std::stoi(tag)], false);
         });
         // The list holds the keyboard; the filters and buttons never take it.
@@ -2394,8 +2416,7 @@ void UpgradeSelectionGUI::onGUILoaded() {
         // pressing it takes up its kind before its list opens.
         kindButton.button->setSelectedOnHover(false);
         kindButton.button->setOnClick([this, kind = kindButton.kind]() {
-            describeKind(kind);
-            openItems(kind, nullptr);
+            chooseKind(kind);
         });
         // The kind buttons are framed blue, their hilight yellow and pulsing,
         // their fill taking the same colours.
@@ -2576,6 +2597,15 @@ void UpgradeSelectionGUI::onSelectionChanged(const std::string &control, bool se
     }
 }
 
+// A kind button's click and its Return are one action: the kind is taken
+// up, and its list opens when the party holds an item of it.
+void UpgradeSelectionGUI::chooseKind(UpgradableType kind) {
+    describeKind(kind);
+    if (_kindsHeld.count(kind) > 0) {
+        openItems(kind, nullptr);
+    }
+}
+
 void UpgradeSelectionGUI::openItems(UpgradableType kind, const std::shared_ptr<Item> &selected) {
     _openPanel = OpenPanel::Items;
     _items->open(
@@ -2668,10 +2698,14 @@ void UpgradeSelectionGUI::beginUpgrade(const UpgradableItem &entry, bool direct)
             if (const auto holder = _game.getObjectById(item->owner())) {
                 _origin.holder = holder;
             }
+            // The one split off keeps the stack's plot flag and its stolen,
+            // dropable and pickpocketable marks, which a copy doesn't take.
             if (item->stackSize() > 1) {
                 item->setStackSize(item->stackSize() - 1);
-                item = _game.newItemClone(*item);
-                item->setStackSize(1);
+                auto split = _game.newItemClone(*item);
+                split->setStackSize(1);
+                split->keepMarksOf(*item);
+                item = std::move(split);
             }
         }
     }
@@ -2715,16 +2749,14 @@ std::shared_ptr<Item> UpgradeSelectionGUI::putBack(const std::shared_ptr<Item> &
     if (_game.isTSL()) {
         wearer->setCombatState(true, CombatActivation::Indirect);
     }
-    // Worn again, an item is announced to the module, and a weapon in a hand
-    // readies its wearer for combat outside a conversation.
+    // Worn again, an item goes through what follows every equip: a weapon in
+    // a hand readies its wearer for combat outside a conversation, and the
+    // module is told.
     auto putOn = [&](int slot, const std::shared_ptr<Item> &worn) -> std::shared_ptr<Item> {
         if (!wearer->equip(slot, worn)) {
             return inventory->addItem(worn);
         }
-        if ((slot == InventorySlots::rightWeapon || slot == InventorySlots::leftWeapon) && !_game.isDialogUnderWay()) {
-            wearer->setCombatState(true, CombatActivation::Indirect);
-        }
-        _game.finishEquip(*wearer, slot, worn);
+        _game.finishEquip(*wearer, slot, worn, false);
         return worn;
     };
     // The upgraded item is worn again only if its wearer can wear it; the
@@ -2772,7 +2804,7 @@ void UpgradeSelectionGUI::onCreationClosed(bool escape) {
         return;
     }
     if (escape) {
-        _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), AudioType::Sound);
+        _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
     }
     _openPanel = OpenPanel::None;
     // What was made or broken down may be upgradable.
@@ -2793,14 +2825,14 @@ bool UpgradeSelectionGUI::handle(const input::Event &event) {
     if (event.type == input::EventType::KeyDown &&
         !event.key.repeat &&
         event.key.code == input::KeyCode::Escape) {
-        _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), AudioType::Sound);
+        _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
         close();
         return true;
     }
     // TSL's list holds the keyboard; its entry clicks as it is chosen.
     if (_game.isTSL() && event.type == input::EventType::KeyDown &&
         handleListKey(_services, event.key, *_controls.LB_UPGRADELIST, [this](int row) {
-            _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), AudioType::Sound);
+            _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
             beginUpgrade(_rows[row], false);
         })) {
         return true;
@@ -2832,18 +2864,16 @@ bool UpgradeSelectionGUI::handleKindKey(const input::KeyEvent &key) {
             clickControl(control.tag());
             return true;
         }
-        _services.audio.mixer.play(_services.game.guiSounds.getOnClick(), AudioType::Sound);
-        if (_kindsHeld.count(kindButton->kind) > 0) {
-            openItems(kindButton->kind, nullptr);
-        }
+        _services.game.guiSounds.play(_services.game.guiSounds.getOnClick());
+        chooseKind(kindButton->kind);
         return true;
     }
     const auto direction = moveDirectionOf(key.code);
     if (!direction) {
         return false;
     }
-    if (const auto target = _gui->moveTarget(control, *direction)) {
-        _services.audio.mixer.play(_services.game.guiSounds.getOnEnter(), AudioType::Sound);
+    if (const auto target = _gui->moveTarget(control, *direction, !_game.isTSL())) {
+        _services.game.guiSounds.play(_services.game.guiSounds.getOnEnter());
         const auto kindButton = kindButtonOf(target->get());
         if (kindButton != _kindButtons.end()) {
             describeKind(kindButton->kind);
@@ -2891,8 +2921,9 @@ void UpgradeSelectionGUI::update(float dt) {
     }
 }
 
+// Each panel covers the screen with its backdrop, so only the one on top is
+// drawn.
 void UpgradeSelectionGUI::render() {
-    GameGUI::render();
     switch (_openPanel) {
     case OpenPanel::Creation:
         _creation->render();
@@ -2901,16 +2932,10 @@ void UpgradeSelectionGUI::render() {
         _items->render();
         break;
     case OpenPanel::Upgrade:
-        // The list of items stays under the upgrade panel: empty for a
-        // script's item, and never filled in TSL. With creation all the
-        // workbench offers, the creation panel stays under both.
-        if (_disableUpgrade) {
-            _creation->render();
-        }
-        _items->render();
         _upgrade->render();
         break;
     case OpenPanel::None:
+        GameGUI::render();
         break;
     }
 }

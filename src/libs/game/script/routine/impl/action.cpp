@@ -239,12 +239,19 @@ static Variable ActionPutDownItem(const std::vector<Variable> &args, const Routi
     // Transform
     auto item = checkItem(oItem);
 
-    // Execute
+    // Execute: the item goes down where the caller stands. Body armour worn
+    // in combat is refused, before a caller that takes no commands is.
+    auto caller = getCaller(ctx);
+    if (auto *creature = dyn_cast<Creature>(caller.get());
+        creature && creature->isInCombat() && creature->getEquippedItem(InventorySlots::body) == item) {
+        reportArmorChangeRefused(ctx.game, *creature, true);
+        return Variable::ofNull();
+    }
     if (refusesCommand(ctx)) {
         return Variable::ofNull();
     }
-    auto action = ctx.game.newAction<PutDownItemAction>(std::move(item));
-    getCaller(ctx)->addAction(std::move(action));
+    auto action = ctx.game.newAction<PutDownItemAction>(std::move(item), caller->position());
+    caller->addAction(std::move(action));
     return Variable::ofNull();
 }
 
@@ -457,17 +464,18 @@ static Variable ActionForceFollowObject(const std::vector<Variable> &args, const
     // Execute
     // Only a creature follows. A party member heads for its place by the
     // party's follow anchor; anyone else for the point the distance in front
-    // of the one followed. The follow sets out running from where the
-    // follower stands, a check queued behind it.
+    // of the one followed, wherever that one goes. Which it is stays as the
+    // order finds it. The follow sets out running from where the follower
+    // stands, a check queued behind it.
     auto *creature = dyn_cast<Creature>(caller.get());
     if (!creature) {
         return Variable::ofNull();
     }
-    const float facing = oFollow->getFacing();
-    const glm::vec2 point = ctx.game.party().forceFollowOffset(*creature).value_or(
-        glm::vec2(oFollow->position()) + fFollowDistance * glm::vec2(-std::sin(facing), std::cos(facing)));
-    caller->addAction(ctx.game.newAction<FollowAction>(oFollow, true, point, false, glm::vec2(caller->position())));
-    caller->addAction(ctx.game.newAction<FollowCheckAction>(std::move(oFollow), true, point));
+    const auto offset = ctx.game.party().forceFollowOffset(*creature);
+    const glm::vec2 point = offset.value_or(glm::vec2(fFollowDistance, 0.0f));
+    const bool anchored = offset.has_value();
+    caller->addAction(ctx.game.newAction<FollowAction>(oFollow, true, point, anchored, false, glm::vec2(caller->position())));
+    caller->addAction(ctx.game.newAction<FollowCheckAction>(std::move(oFollow), true, point, anchored));
     return Variable::ofNull();
 }
 
@@ -541,6 +549,9 @@ static Variable ActionStartConversation(const std::vector<Variable> &args, const
     auto dontClearAllActions = static_cast<bool>(bDontClearAllActions);
 
     // Execute
+    // TSL's bark bubble takes the place asked for, -1 leaving an edge to the
+    // layout, for every bark until a script places it again.
+    ctx.game.setBarkBubblePlace(nBarkX, nBarkY);
     // Whether the leader answers in conversations holds from now on, and the
     // party leader drops its actions and its orders, as the player's controls
     // clear them, even when the conversation is then refused.

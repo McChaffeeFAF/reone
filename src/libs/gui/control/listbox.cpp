@@ -83,8 +83,10 @@ void ListBox::addTextLinesAsItems(const std::string &text) {
         std::vector<std::string> lines;
         if (logicalLine.empty()) {
             lines.push_back("");
+        } else if (const auto &font = _protoItem->text().font) {
+            lines = breakText(logicalLine, *font, getItemTextWidth(), _protoItem->scale());
         } else {
-            lines = breakItemText(logicalLine, _protoItem->text().font, getItemTextWidth(), _protoItem->scale());
+            lines.push_back(logicalLine);
         }
 
         for (auto &line : lines) {
@@ -153,13 +155,8 @@ bool ListBox::handleMouseMotion(int x, int y) {
         return false;
     }
     if (_selectionMode == SelectionMode::OnHover) {
-        const int index = getItemIndex(y);
-        if (index != -1 || !_keepsSelection) {
-            selectByPointer(index);
-        }
-    } else if (_selectionMode == SelectionMode::OnHoverKept) {
         int itemIdx = getDrawnItemIndex(x, y);
-        if (itemIdx != -1) {
+        if (itemIdx != -1 && !_items[itemIdx].textLine) {
             selectByPointer(itemIdx);
         }
     }
@@ -167,7 +164,7 @@ bool ListBox::handleMouseMotion(int x, int y) {
 }
 
 void ListBox::selectByPointer(int index) {
-    if (index != _selectedItemIndex && index != -1 && !_items[index].textLine) {
+    if (index != _selectedItemIndex) {
         _selectionEntered = true;
     }
     _selectedItemIndex = index;
@@ -288,13 +285,11 @@ bool ListBox::handleClick(int x, int y, int clicks) {
     if (!_itemsInteractive)
         return false;
 
-    int itemIdx = _selectionMode == SelectionMode::OnHoverKept ? getDrawnItemIndex(x, y) : getItemIndex(y);
-    if (itemIdx == -1)
+    int itemIdx = _selectionMode == SelectionMode::OnHover ? getDrawnItemIndex(x, y) : getItemIndex(y);
+    if (itemIdx == -1 || _items[itemIdx].textLine)
         return false;
 
-    if (_selectionMode == SelectionMode::OnClick || _selectionMode == SelectionMode::OnHoverKept) {
-        selectByPointer(itemIdx);
-    }
+    selectByPointer(itemIdx);
     if (_onItemClick) {
         _onItemClick(_items[itemIdx].tag);
     }
@@ -514,13 +509,6 @@ void ListBox::insetScrollBar(Control &scrollBar,
     scrollBar.setExtent(std::move(extent));
 }
 
-void ListBox::setSelected(bool selected) {
-    Control::setSelected(selected);
-    if (!selected && _selectionMode == SelectionMode::OnHover && !_keepsSelection) {
-        _selectedItemIndex = -1;
-    }
-}
-
 void ListBox::setExtent(Extent extent) {
     Control::setExtent(extent);
     updateItemsLayout();
@@ -614,9 +602,17 @@ void ListBox::setSelectionMode(SelectionMode mode) {
 
 void ListBox::setSelectedItemIndex(int index) {
     _selectedItemIndex = index >= 0 && index < getItemCount() ? index : -1;
+    if (_selectedItemIndex >= 0) {
+        scrollToItem(_selectedItemIndex);
+    }
 }
 
-bool ListBox::selectAdjacentItem(bool next) {
+bool ListBox::selectAdjacentItem(bool next, bool repeat) {
+    if (!repeat) {
+        _gui.setKeyRepeatStopped(false);
+    } else if (_gui.keyRepeatStopped()) {
+        return false;
+    }
     const int count = getItemCount();
     if (count == 0) {
         return false;
@@ -629,11 +625,23 @@ bool ListBox::selectAdjacentItem(bool next) {
                 return false;
             }
             index = index < 0 ? count - 1 : 0;
+            _gui.setKeyRepeatStopped(true);
         }
     }
     _selectedItemIndex = index;
     scrollToItem(index);
     return true;
+}
+
+void ListBox::takeKeyboard() {
+    if (!_itemsInteractive || _selectedItemIndex >= 0 || _items.empty()) {
+        return;
+    }
+    _selectedItemIndex = 0;
+    scrollToItem(0);
+    if (_selectionMode == SelectionMode::OnClick && _onItemClick) {
+        _onItemClick(_items.front().tag);
+    }
 }
 
 void ListBox::setItemsInteractive(bool interactive) {
@@ -682,10 +690,17 @@ int ListBox::getTextBlockAlignmentOffset(int content, int room, int padding) con
 }
 
 int ListBox::getTextLineHeight() const {
-    return static_cast<int>(std::lround(_protoItem->text().font->height() * _protoItem->scale()));
+    const auto &font = _protoItem->text().font;
+    return font ? static_cast<int>(std::lround(font->height() * _protoItem->scale())) : 0;
 }
 
 void ListBox::renderTextLineRows(const glm::ivec2 &screenSize, const glm::ivec2 &offset, IRenderPass &pass) {
+    // Lines of no height, as without a font, have nothing to draw, and the
+    // block's placement divides by their height.
+    const int lineHeight = getTextLineHeight();
+    if (lineHeight == 0) {
+        return;
+    }
     // The room is inside the border, less an enabled scroll bar on its side.
     const int border = _border ? _border->dimension : 0;
     const int scrollBarWidth = _scrollBar && _scrollBarEnabled ? _scrollBar->extent().width : 0;
@@ -694,7 +709,6 @@ void ListBox::renderTextLineRows(const glm::ivec2 &screenSize, const glm::ivec2 
         _extent.top + border,
         std::max(0, _extent.width - 2 * border - scrollBarWidth),
         getInnerHeight()};
-    const int lineHeight = getTextLineHeight();
     const int lines = static_cast<int>(_items.size());
     const int padding = static_cast<int>(_padding * _layoutScale);
     // The block's top below the room's top: the padding at the first
@@ -842,6 +856,7 @@ void ListBox::updateItemsLayout() {
     }
 
     int textWidth = getItemTextWidth();
+    const auto &font = _protoItem->text().font;
     for (auto &item : _items) {
         item._textLines = breakItemText(item.text, _protoItem->text().font, textWidth, _protoItem->scale());
     }
@@ -918,11 +933,13 @@ int ListBox::getItemHeight(const Item &item) const {
     if (!_protoItem) {
         return 0;
     }
-    if (!_protoMatchContent) {
+    // Without a font the text has no height, so the row keeps the prototype's.
+    const auto &font = _protoItem->text().font;
+    if (!_protoMatchContent || !font) {
         return _protoItem->extent().height;
     }
 
-    float fontHeight = _protoItem->text().font->height() * _protoItem->scale();
+    float fontHeight = font->height() * _protoItem->scale();
     int textHeight = static_cast<int>(item._textLines.size() * fontHeight + 0.5f);
     if (static_cast<int>(fontHeight + 0.5f) <= 15) {
         ++textHeight;

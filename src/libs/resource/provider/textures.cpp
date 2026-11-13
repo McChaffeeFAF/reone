@@ -65,14 +65,14 @@ std::shared_ptr<Texture> Textures::get(const std::string &resRef, TextureUsage u
     // The cache is keyed lower case, so look up lower case too: a mixed-case
     // name (environment maps named in material data, for one) used to miss
     // every time and reload and re-decode the texture on the main thread.
-    std::string lcResRef(boost::to_lower_copy(resRef));
-    auto maybeTexture = _cache.find(lcResRef);
+    std::pair<std::string, graphics::TextureUsage> key {boost::to_lower_copy(resRef), usage};
+    auto maybeTexture = _cache.find(key);
     if (maybeTexture != _cache.end()) {
         return maybeTexture->second;
     }
-    auto inserted = _cache.insert(std::make_pair(lcResRef, doGet(lcResRef, usage)));
-
-    return inserted.first->second;
+    auto texture = doGet(key.first, usage);
+    _cache.emplace(std::move(key), texture);
+    return texture;
 }
 
 // K2's UI palette is green and K1's blue; icons from K2 carry the green.
@@ -427,7 +427,7 @@ std::string Textures::surfaceDetailJson() {
 
 void Textures::applyAnisotropy() {
     float anisotropy = std::max(1.0f, exp2f(static_cast<float>(_options.anisotropicFiltering)));
-    for (auto &[resRef, texture] : _cache) {
+    for (auto &[key, texture] : _cache) {
         if (texture) {
             texture->applyAnisotropy(anisotropy);
         }

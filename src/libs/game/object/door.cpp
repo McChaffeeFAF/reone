@@ -20,6 +20,9 @@
 #include <algorithm>
 #include <limits>
 
+#include "reone/audio/clip.h"
+#include "reone/audio/di/services.h"
+#include "reone/audio/mixer.h"
 #include "reone/game/action/opendoor.h"
 #include "reone/game/animations.h"
 #include "reone/game/animationutil.h"
@@ -41,6 +44,7 @@
 #include "reone/resource/2da.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/provider/2das.h"
+#include "reone/resource/provider/audioclips.h"
 #include "reone/resource/provider/gffs.h"
 #include "reone/resource/provider/models.h"
 #include "reone/resource/provider/scripts.h"
@@ -64,6 +68,11 @@ namespace game {
 static constexpr int kDamagedEvent = static_cast<int>(SavedSignalEventType::Damaged);
 // The animations.2da row of a destroyed door's pose.
 static constexpr int kDestroyedAnimation = 330;
+// The animations.2da rows of the death swing and the second opening swing,
+// which ends the opening ones.
+static constexpr int kDieSwingRow = 329;
+static constexpr int kOpening2SwingRow = 335;
+static constexpr float kSwingSoundHeight = 1.5f;
 // LinkedToFlags of a door linked to another door and to a waypoint.
 static constexpr int kLinkedToDoor = 1;
 static constexpr int kLinkedToWaypoint = 2;
@@ -151,13 +160,7 @@ void Door::deserializeAll(
         _maxHitPoints = _hitPoints;
     }
     gff.readShort(_currentHitPoints, "CurrentHP");
-    // An Invulnerable flag takes precedence over Plot, an explicit zero
-    // included.
-    bool plot = plotFlag();
-    if (!gff.readBool(plot, "Invulnerable")) {
-        gff.readBool(plot, "Plot");
-    }
-    _plot = plot;
+    deserializePlot(gff, true);
     gff.readBool(_minOneHP, "Min1HP");
     _lock.deserialize(gff, _game.isTSL(), false);
     gff.readByte(_secretDoorDC, "SecretDoorDC");
@@ -206,6 +209,13 @@ void Door::loadAppearance() {
         _preciseUse = false;
         _blocksSight = types->getInt(_appearance, "blocksight", 1) != 0;
         soundType = types->getInt(_appearance, "soundapptype");
+        // A door type without a visible model rests destroyed and is plot,
+        // whatever state the door was loaded in.
+        _visibleModel = types->getInt(_appearance, "visiblemodel", 1) != 0;
+        if (!_visibleModel) {
+            _state = DoorState::Destroyed;
+            _plot = true;
+        }
     } else {
         std::shared_ptr<TwoDA> doors(_services.resource.twoDas.get("genericdoors"));
         modelName = boost::to_lower_copy(doors->getString(_genericType, "modelname"));
@@ -216,6 +226,9 @@ void Door::loadAppearance() {
     auto sounds = getRequiredTwoDA(_services.resource.twoDas, "placeableobjsnds");
     _soundArmorType = boost::to_lower_copy(sounds->getString(soundType, "armortype"));
     _lock.setLockedSound(sounds->getString(soundType, "locked"));
+    _openedSound = boost::to_lower_copy(sounds->getString(soundType, "opened"));
+    _closedSound = boost::to_lower_copy(sounds->getString(soundType, "closed"));
+    _destroyedSound = boost::to_lower_copy(sounds->getString(soundType, "destroyed"));
 
     _outline.clear();
     auto walkmeshClosed = _services.resource.walkmeshes.get(modelName + "0", ResType::Dwk);
@@ -271,7 +284,18 @@ void Door::applyRestingState() {
     _lastAnimation = stateAnimation(_state);
     _open = _state != DoorState::Closed;
     enableStateWalkmeshes();
+    updateCameraPassage();
     applyRestingPose();
+}
+
+// Unlike the walkmeshes, which change at the swing's door event, a camera
+// takes the state a swing leads to from its start: it passes through a door
+// swinging open at once, and is stopped by one swinging shut at once. It
+// passes through a door whose type shows no model in any state.
+void Door::updateCameraPassage() {
+    if (auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode)) {
+        model->setCameraPassesThrough(actionState() != DoorState::Closed || !typeShowsModel());
+    }
 }
 
 void Door::enableStateWalkmeshes() {
@@ -337,7 +361,11 @@ bool Door::isInOutline(const glm::vec3 &point) const {
     const glm::vec3 local {glm::inverse(transform()) * glm::vec4(point, 1.0f)};
     const glm::vec3 &low = _outline[0];
     const glm::vec3 &high = _outline[2];
-    return local.x >= low.x && local.x <= high.x && local.y >= low.y && local.y <= high.y;
+    if (local.x < low.x || local.x > high.x || local.y < low.y || local.y > high.y) {
+        return false;
+    }
+    const auto area = spatialArea();
+    return !area || area->get().isAtLevelOf(point, _position.z);
 }
 
 // Whether the door is open makes no difference. A creature outside the party
@@ -401,6 +429,9 @@ void Door::damage(
         return;
     }
 
+    // A door broken by damage becomes plot, which ends its being dead, and
+    // opens unlocked.
+    _plot = true;
     _lock.setLocked(false);
     if (damager) {
         open(*damager);
@@ -491,7 +522,7 @@ void Door::snapClosed() {
 
 void Door::shutAtOnce() {
     // A door whose type shows no model takes the destroyed state instead.
-    if (_appearance != 0 && _services.resource.twoDas.get("doortypes")->getInt(_appearance, "visiblemodel", 1) == 0) {
+    if (!typeShowsModel()) {
         enterDestroyedState();
         return;
     }
@@ -534,6 +565,10 @@ std::shared_ptr<Door> Door::linkedDoor() {
 }
 
 void Door::swingOpen(DoorTransition opening) {
+    if (!typeShowsModel()) {
+        enterDestroyedState();
+        return;
+    }
     if (actionState() == transitionTarget(opening)) {
         // Already open, or swinging open, to that side. Restarting would
         // rewind the leaf and re-run whatever the caller does around the
@@ -549,6 +584,10 @@ void Door::swingOpen(DoorTransition opening) {
 }
 
 void Door::swingShut() {
+    if (!typeShowsModel()) {
+        enterDestroyedState();
+        return;
+    }
     // Already shut, or swinging or waiting to: closing again replays nothing.
     if (actionState() == DoorState::Closed) {
         return;
@@ -580,9 +619,11 @@ void Door::beginTransition(DoorTransition transition) {
         _queuedSwingRow = swingRow;
         _stateLoop.clear();
         _stateLoopAnimation.reset();
+        updateCameraPassage();
         return;
     }
     playSwing(transition, swingRow);
+    updateCameraPassage();
 }
 
 void Door::playSwing(DoorTransition transition, std::optional<int> swingRow) {
@@ -594,6 +635,9 @@ void Door::playSwing(DoorTransition transition, std::optional<int> swingRow) {
     _lastAnimation = swingRow ? *swingRow : stateAnimation(transitionTarget(transition));
     _transitionSwing = swingRow ? _services.game.animations.getNameById(static_cast<uint32_t>(*swingRow)) : std::string();
 
+    if (swingRow) {
+        playSwingSound(*swingRow);
+    }
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
     if (model && !_transitionSwing.empty()) {
         model->playAnimation(_transitionSwing);
@@ -731,6 +775,7 @@ void Door::setStateAnimation(int id) {
     _stateLoopAnimation = id;
     _stateOneShot.clear();
     if (auto swingRow = stateLoopSwingRow(shown, current, id, true)) {
+        playSwingSound(*swingRow);
         const std::string swing = animations.getNameById(static_cast<uint32_t>(*swingRow));
         if (!swing.empty() && model->model().getAnimation(swing)) {
             _stateOneShot = swing;
@@ -1042,6 +1087,23 @@ void Door::runDamagedScript() {
 void Door::enterDestroyedState() {
     _state = DoorState::Destroyed;
     applyRestingState();
+}
+
+void Door::playDestroyedSound() {
+    playSwingSound(kDieSwingRow);
+}
+
+// Opening swings play the opened sound, closing swings the closed sound and
+// the death swing the destroyed sound.
+void Door::playSwingSound(int swingRow) {
+    const std::string &resRef = swingRow == kDieSwingRow ? _destroyedSound : swingRow <= kOpening2SwingRow ? _openedSound : _closedSound;
+    if (resRef.empty()) {
+        return;
+    }
+    if (auto clip = _services.resource.audioClips.get(resRef)) {
+        _services.audio.mixer.play(std::move(clip), audio::AudioType::Sound, kSingleShotPositionalSoundGroup, 1.0f, false,
+                                   _position + glm::vec3 {0.0f, 0.0f, kSwingSoundHeight});
+    }
 }
 
 void Door::receiveDamagedSignal(const std::shared_ptr<Object> &damager) {

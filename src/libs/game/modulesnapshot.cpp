@@ -12,6 +12,7 @@
 
 #include "reone/system/portablemath.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -57,6 +58,16 @@ namespace reone {
 namespace game {
 
 namespace {
+
+// A current hit point or Force value is a Short in the save, but damage can
+// take it far below what a Short holds: the console's kill deals 100000.
+// Saved as it is, -99975 would come back as 31097 and the dead would rise.
+// Clamping keeps the sign, and with it whether the object is dead.
+int32_t currentPointsField(int value) {
+    return std::clamp(value,
+                      static_cast<int>(std::numeric_limits<int16_t>::min()),
+                      static_cast<int>(std::numeric_limits<int16_t>::max()));
+}
 
 using resource::Gff;
 using resource::ResType;
@@ -782,7 +793,21 @@ void ModuleSnapshotBuilder::writeObjectState(
     }
     put(record, Gff::Field::newByte("Commandable", object._commandable));
     put(record, Gff::Field::newByte("Min1HP", object._minOneHP));
-    put(record, Gff::Field::newByte("Plot", object._plot));
+    // Only creatures, items, doors and placeables record their plot flag; no
+    // other record carries one. An input-only Invulnerable value is removed
+    // from the resource shadow so it cannot override Plot on the next load.
+    switch (object._type) {
+    case ObjectType::Creature:
+    case ObjectType::Item:
+    case ObjectType::Door:
+    case ObjectType::Placeable:
+        put(record, Gff::Field::newByte("Plot", object._plot));
+        break;
+    default:
+        removeSaveField(record, "Plot");
+        break;
+    }
+    removeSaveField(record, "Invulnerable");
     put(record, Gff::Field::newStruct("SWVarTable", writeLocals(object)));
 
     std::vector<std::shared_ptr<Gff>> effects;
@@ -1135,6 +1160,7 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeItem(
         removeSaveField(*result, "TextureVar");
     }
     put(*result, Gff::Field::newByte("Dropable", item._dropable));
+    put(*result, Gff::Field::newByte("Pickpocketable", item._pickpocketable));
     put(*result, Gff::Field::newByte("NonEquippable", item._nonEquippable));
     put(*result, Gff::Field::newByte("NewItem", item._newlyAcquired));
     std::vector<std::shared_ptr<Gff>> properties;
@@ -1208,6 +1234,15 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeCreature(
     return result;
 }
 
+// The single player's community name is the talk table's first string, and
+// the single player is the primary one, whichever creature it controls.
+void ModuleSnapshotBuilder::writePlayerEntry(Gff &record, const Creature &player) const {
+    put(record, Gff::Field::newCExoString("Mod_CommntyName", _game._services.resource.strings.getText(0)));
+    put(record, Gff::Field::newByte("Mod_IsPrimaryPlr", 1));
+    put(record, Gff::Field::newCExoLocString("Mod_FirstName", player._firstName.id(), player._firstName.str()));
+    put(record, Gff::Field::newCExoLocString("Mod_LastName", player._lastName.id(), player._lastName.str()));
+}
+
 void ModuleSnapshotBuilder::writeCreatureState(Gff &record, const Creature &creature) const {
     putTransform(record, creature);
     const auto direction = glm::vec3(
@@ -1223,6 +1258,11 @@ void ModuleSnapshotBuilder::writeCreatureState(Gff &record, const Creature &crea
         put(record, Gff::Field::newCExoLocString("LastName", creature._lastName.id(), creature._lastName.str()));
     }
     put(record, Gff::Field::newByte("IsPC", creature._isPC));
+    // A party member's follow state: whether it was within 5 m of the leader.
+    if (_game.party().isMember(creature)) {
+        auto followInfo = Gff::Builder().field(Gff::Field::newByte("InSafetyRange", creature._withinSafetyRange)).build();
+        put(record, Gff::Field::newStruct("FollowInfo", std::move(followInfo)));
+    }
     put(record, Gff::Field::newInt("PlayerCreated", creature._playerCreated));
     put(record, Gff::Field::newByte("StealthMode", creature._stealthMode));
     if (_game.isTSL()) {
@@ -1240,10 +1280,10 @@ void ModuleSnapshotBuilder::writeCreatureState(Gff &record, const Creature &crea
     put(record, Gff::Field::newShort("HitPoints", creature._hitPoints));
     put(record, Gff::Field::newShort("MaxHitPoints", creature.maxHitPoints()));
     put(record, Gff::Field::newShort(
-                    "CurrentHitPoints", creature.serializedCurrentHitPoints()));
+                    "CurrentHitPoints", currentPointsField(creature.serializedCurrentHitPoints())));
     put(record, Gff::Field::newByte("Dead", creature._dead));
     put(record, Gff::Field::newShort("ForcePoints", creature._forcePoints));
-    put(record, Gff::Field::newShort("CurrentForce", creature.serializedCurrentForce()));
+    put(record, Gff::Field::newShort("CurrentForce", currentPointsField(creature.serializedCurrentForce())));
     put(record, Gff::Field::newShort("MaxForcePoints", creature.maxForcePoints()));
     if (_game.isTSL()) {
         put(record, Gff::Field::newChar("FuryDamageBonus", creature._furyDamageBonus));
@@ -1506,9 +1546,6 @@ static void putLockDifficulty(Gff &record, const Lock &lock) {
 std::shared_ptr<Gff> ModuleSnapshotBuilder::writeDoor(
     const Door &door, const ModuleObjectIdContext &ids) const {
     auto result = objectBase(door, ResType::Utd, 8);
-    // Write current Plot state. Remove an input-only Invulnerable value from the
-    // resource shadow so it cannot override Plot on the next load.
-    removeSaveField(*result, "Invulnerable");
     writeObjectState(*result, door, ids);
     put(*result, Gff::Field::newByte("Static", door._static));
     putTransform(*result, door, true);
@@ -1519,7 +1556,7 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writeDoor(
     put(*result, Gff::Field::newByte("Locked", door.lock().isLocked()));
     put(*result, Gff::Field::newByte("Lockable", door.lock().isLockable()));
     put(*result, Gff::Field::newShort("HP", door._hitPoints));
-    put(*result, Gff::Field::newShort("CurrentHP", door._currentHitPoints));
+    put(*result, Gff::Field::newShort("CurrentHP", currentPointsField(door._currentHitPoints)));
     put(*result, Gff::Field::newByte("Dead", door.isDead()));
     put(*result, Gff::Field::newByte("TrapFlag", door.trapFlag()));
     put(*result, Gff::Field::newByte("TrapType", door.trapBaseType()));
@@ -1558,7 +1595,7 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::writePlaceable(
     put(*result, Gff::Field::newByte("Locked", placeable.lock().isLocked()));
     put(*result, Gff::Field::newByte("Lockable", placeable.lock().isLockable()));
     put(*result, Gff::Field::newShort("HP", placeable._hitPoints));
-    put(*result, Gff::Field::newShort("CurrentHP", placeable._currentHitPoints));
+    put(*result, Gff::Field::newShort("CurrentHP", currentPointsField(placeable._currentHitPoints)));
     put(*result, Gff::Field::newByte("Dead", placeable.isDead()));
     put(*result, Gff::Field::newByte("Useable", placeable._usable));
     put(*result, Gff::Field::newByte("Static", placeable._static));
@@ -2074,9 +2111,8 @@ std::shared_ptr<Gff> ModuleSnapshotBuilder::buildIfo(
     auto modulePlayer = _game._party.player();
     if (!modulePlayer) throw ValidationException("module has no controlled player creature");
     auto player = writeCreature(
-        *modulePlayer, 4, ids.objectId(*modulePlayer), ids, false);
-    put(*player, Gff::Field::newByte(
-        "Mod_IsPrimaryPlr", modulePlayer == _game._party.actualPlayer()));
+        *modulePlayer, kPlayerEntryStructType, ids.objectId(*modulePlayer), ids, false);
+    writePlayerEntry(*player, *modulePlayer);
     put(*result, Gff::Field::newList("Mod_PlayerList", {player}));
 
     std::vector<std::shared_ptr<Gff>> limbo;

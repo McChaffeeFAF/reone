@@ -27,6 +27,7 @@ namespace reone {
 
 namespace graphics {
 
+class Font;
 class Texture;
 
 }
@@ -58,9 +59,7 @@ inline int confirmPanelHeight(int lastButtonTop, int lastButtonHeight, int inset
 class ConfirmPopup : public GameGUI {
 public:
     ConfirmPopup(Game &game, ServicesView &services) :
-        GameGUI(game, services) {
-        _resRef = guiResRef("confirm");
-    }
+        ConfirmPopup(game, services, false) {}
 
     // MERGE-NOTE: our popup (stacked choices for the co-op flows, message
     // growth) is kept; upstream's API is added on it. Upstream's sizing of
@@ -82,6 +81,28 @@ public:
     /** Relabel OK until the next show. */
     void setConfirmText(const std::string &text);
 
+    // Upstream's API, on our popup.
+    /**
+     * Shows an OK box with pages. OK, and closing the box as its key would,
+     * first turn to the next page, which replaces the message while the box
+     * stays open; the box closes and confirms only when no page follows.
+     */
+    void showPages(const std::string &message, std::shared_ptr<graphics::Texture> icon,
+                   std::function<bool()> nextPage, std::function<void()> onConfirm = {});
+    /** Shows an OK box with a datapad's text, aligned left in the datapad font, until it closes. */
+    void showDatapad(const std::string &message, std::function<void()> onConfirm);
+    /** Replaces the message of the box shown, which stays open; its tokens are resolved. */
+    void setMessage(const std::string &message);
+    /** Shows \p icon beside the message, in place of any icon shown. */
+    void setIcon(std::shared_ptr<graphics::Texture> icon);
+    /** Sets the font the message is drawn in until the box closes. */
+    void setMessageFont(std::shared_ptr<graphics::Font> font);
+    /**
+     * The box shown gives way to another: one offering Cancel is cancelled,
+     * as its question goes unanswered; an OK box closes without confirming.
+     */
+    void withdraw();
+
     /**
      * Up to four stacked buttons, top to bottom, each running its action
      * after the popup closes. The death screen uses it. No choices: the
@@ -97,8 +118,25 @@ public:
     /** Changes with every show and hide: tells a caller whether what it put up is still what shows. */
     uint64_t serial() const { return _serial; }
 
+protected:
+    /** @param datapad whether the box is TSL's datapad box, on the datapad's layout */
+    ConfirmPopup(Game &game, ServicesView &services, bool datapad) :
+        GameGUI(game, services),
+        _datapad(datapad) {
+        _resRef = guiResRef(datapad ? "datapad" : "confirm");
+    }
+
 private:
     uint64_t _serial {0};
+    bool _datapad {false};
+    /** Turns a box with pages to its next page; false when none follows. */
+    std::function<bool()> _nextPage;
+    /** The message and icon shown, as given. */
+    std::string _message;
+    std::shared_ptr<graphics::Texture> _iconTexture;
+    /** The message's font and alignment as the box was loaded. */
+    std::shared_ptr<graphics::Font> _messageFont;
+    gui::Control::TextAlign _messageAlign {gui::Control::TextAlign::CenterTop};
     struct Controls {
         std::shared_ptr<gui::Button> BTN_CANCEL;
         std::shared_ptr<gui::Button> BTN_OK;
@@ -149,6 +187,16 @@ private:
         _controls.BTN_OK = findControl<gui::Button>("BTN_OK");
         _controls.LB_MESSAGE = findControl<gui::ListBox>("LB_MESSAGE");
     }
+};
+
+/**
+ * TSL's datapad box: a message box on the datapad's layout, its frame drawn
+ * over the datapad's background, which TSL shows a datapad's text in.
+ */
+class DatapadBox : public ConfirmPopup {
+public:
+    DatapadBox(Game &game, ServicesView &services) :
+        ConfirmPopup(game, services, true) {}
 };
 
 } // namespace game

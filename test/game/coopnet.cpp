@@ -1201,6 +1201,7 @@ static void expectUpstreamPausesFollowTheSession(Game &game, const std::shared_p
     // Single player is unchanged: the same request pauses.
     game.setCoopSession(nullptr);
     game.requestAutoPause(AutoPauseReason::EnemySighted);
+    TestGameModule::applyPauseRequest(game);
     EXPECT_TRUE(game.isPaused());
     EXPECT_TRUE(game.isAutoPaused());
     game.setPaused(false);
@@ -5697,7 +5698,7 @@ TEST_F(CoopFreeSessionTest, outside_a_scene_and_for_other_creatures_or_short_mov
 void reone::game::TestGameModule::equipForTest(Creature &creature, int slot, const std::shared_ptr<Item> &item) {
     creature._equipment[slot] = item;
     item->setEquipped(true);
-    item->setOwner(creature.id());
+    item->setOwner(creature);
 }
 
 namespace {

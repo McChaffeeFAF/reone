@@ -252,34 +252,6 @@ bool Game::assembleUpgrades() {
 
 // --- Movie queue ------------------------------------------------------------
 
-void Game::queueMovie(const std::string &name, bool skippable) {
-    _scriptMovieQueue.push_back({name, skippable});
-}
-
-void Game::playMovieQueue(bool allowSeparateSkips) {
-    for (auto &movie : _scriptMovieQueue) {
-        _playingMovieQueue.push_back(std::move(movie));
-    }
-    _scriptMovieQueue.clear();
-    _movieQueueSeparateSkips = allowSeparateSkips;
-    if (!_movie) {
-        playNextQueuedMovie();
-    }
-}
-
-bool Game::playNextQueuedMovie() {
-    while (!_playingMovieQueue.empty()) {
-        QueuedMovie next = std::move(_playingMovieQueue.front());
-        _playingMovieQueue.pop_front();
-        if (startVideo(next.name)) {
-            _movieSkippable = next.skippable;
-            return true;
-        }
-    }
-    _movieSkippable = true;
-    return false;
-}
-
 void Game::skipMovie() {
     if (!_movie) {
         return;
@@ -288,12 +260,9 @@ void Game::skipMovie() {
         // Design item 7: only the host can skip.
         return;
     }
+    // A queued movie flagged not skippable ignores the skip.
     if (!_movieSkippable) {
         return;
-    }
-    if (!_movieQueueSeparateSkips) {
-        // Without separate skips, a skip drops the rest of the queue too.
-        _playingMovieQueue.clear();
     }
     _movie->finish();
 }

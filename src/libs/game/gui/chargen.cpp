@@ -296,8 +296,10 @@ void CharacterGeneration::startQuick() {
     openSteps();
 }
 
-void CharacterGeneration::startLevelUp(const std::shared_ptr<Creature> &member) {
+void CharacterGeneration::startLevelUp(const std::shared_ptr<Creature> &member, bool forced) {
     _type = Type::LevelUp;
+    _levelUpForced = forced;
+    _levelUp->setCanCancel(!forced);
 
     std::shared_ptr<Creature> partyLeader(member ? member : _game.party().getLeader());
     _levelUpMember = partyLeader;
@@ -575,7 +577,10 @@ void CharacterGeneration::acceptAbilities() {
 
 void CharacterGeneration::cancel() {
     if (_type == Type::LevelUp) {
-        _game.openInGame();
+        if (_levelUpForced) {
+            return;
+        }
+        _game.closeLevelUp(false);
     } else {
         _game.openMainMenu();
     }
@@ -614,7 +619,10 @@ void CharacterGeneration::finish() {
                 }
             }
         }
-        _game.openInGame();
+        _game.notifyLevelUpStillAvailable(*partyLeader);
+        _game.closeLevelUp(_levelUpForced);
+        // The module hears of a player character's level-up.
+        _game.signalPlayerLevelUp(*partyLeader);
     } else {
         if (auto *coop = _game.coop(); coop && coop->clientNeedsGuest()) {
             // Co-op Free Mode: this is the guest's own character. It is saved

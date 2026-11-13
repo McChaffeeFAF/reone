@@ -94,6 +94,8 @@ struct GameOptions {
     /// P1 item 10: the player character starts with auto-combat on (default off).
     bool autoCombat {false};
     bool neo {false};
+    /** The mouse wheel moves the follow camera in and out. */
+    bool wheelZoom {false};
     FeedbackOptions feedback;
     int clientDifficulty {1}; /**< Easy=0, Normal=1, Difficult=2, Default=3 */
     int activeKeybindsIndex {0};

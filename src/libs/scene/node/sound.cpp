@@ -42,7 +42,7 @@ void SoundSceneNode::update(float dt) {
     _fading->setGainFactor(_fadeFrom * (_fadeLeft / _fadeTotal));
 }
 
-void SoundSceneNode::playSound(const std::string &resRef, float gain, bool positional, bool loop, float pitch) {
+void SoundSceneNode::playSound(const std::string &resRef, float gain, bool positional, bool loop, std::optional<float> pitch) {
     auto clip = _resourceSvc.audioClips.get(resRef);
     std::optional<glm::vec3> position;
     if (positional) {
@@ -50,14 +50,22 @@ void SoundSceneNode::playSound(const std::string &resRef, float gain, bool posit
     }
     _playGain = gain;
     _gain = gain;
+    // The node's own distances take the place of its group's.
     _source = _audioSvc.mixer.play(
         std::move(clip),
         AudioType::Sound,
+        _priorityGroup,
         gain,
         loop,
-        std::move(position));
-    if (_source && pitch != 1.0f) {
-        _source->setPitch(pitch);
+        std::move(position),
+        SoundDistances {_minDistance, _maxDistance},
+        pitch ? std::optional<float>(0.0f) : std::nullopt);
+    // The node keeps its sounds, so a full group that interrupts stops one.
+    if (_source) {
+        _source->setOwned(true);
+    }
+    if (_source && pitch) {
+        _source->setPitch(*pitch);
     }
 }
 

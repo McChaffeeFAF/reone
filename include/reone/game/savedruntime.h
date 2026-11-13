@@ -121,12 +121,16 @@ enum class SavedSignalEventType : uint16_t {
     /** A trap was disarmed; the caller is the one who disarmed it. */
     Disarmed = 24,
     Used = 25,
+    /** An item was added to or removed from a placeable's inventory. */
+    InventoryDisturbed = 27,
     Locked = 28,
     /** A door or placeable was unlocked; the caller is the one who unlocked it. */
     Unlocked = 29,
     /** A creature walked up to the trigger or door it was heading for. */
     Clicked = 30,
     FailToOpen = 34,
+    /** A player character levelled up; the caller is the one who did. */
+    PlayerLevelUp = 37,
     ItemEquipped = 38,
 };
 
@@ -249,6 +253,7 @@ enum class SavedActionType : uint32_t {
     CloseDoor = 21,
     /** A turn of the third-person camera. */
     OrientCamera = 22,
+    PlaySound = 23,
     StartConversation = 24,
     DisarmMine = 25,
     RecoverMine = 26,
@@ -274,6 +279,8 @@ enum class SavedActionType : uint32_t {
     /** A turn to face a point. */
     FacePoint = 49,
     Counterspell = 50,
+    /** The player steering a creature. */
+    Drive = 51,
     Appear = 52,
     PickPocket = 54,
     Follow = 55,

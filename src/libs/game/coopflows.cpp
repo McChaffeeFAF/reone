@@ -161,7 +161,9 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
             _pauseCooldown.recordPause(client.clientId, hostNow());
             _pausedBy = client.name;
         }
-        _game.setPaused(pause);
+        // A player's pause over the network takes at once, so this tick's
+        // snapshot carries it (upstream defers the local pause to frame end).
+        _game.setPausedNow(pause);
         _lastPaused = pause;
         info("Co-op: " + client.name + (pause ? " paused" : " resumed") + " the game");
         return CommandReject::None;
@@ -808,7 +810,7 @@ bool CoopSession::handlePauseKey() {
     if (pause) {
         _pausedBy = _config.playerName;
     }
-    _game.setPaused(pause);
+    _game.setPausedNow(pause);
     _lastPaused = pause;
     return true;
 }

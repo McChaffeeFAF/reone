@@ -159,6 +159,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("headless", value<bool>()->default_value(false), "never show the window; for scripted batch runs")                     //
         ("run-unfocused", value<bool>()->default_value(false), "keep running while the window is not focused")                  //
         ("vsync", value<bool>()->default_value(options->graphics.vsync), "enable v-sync")                                       //
+        ("wheelzoom", value<bool>()->default_value(options->game.wheelZoom), "zoom the follow camera with the mouse wheel")     //
         ("grass", value<bool>()->default_value(options->graphics.grass), "enable grass")                                        //
         ("shadows", value<bool>()->default_value(options->graphics.shadows), "enable shadows")                                  //
         ("particles", value<bool>()->default_value(options->graphics.particles), "enable emitter particles")                    //
@@ -193,6 +194,10 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("voicevol", value<int>()->default_value(options->audio.voiceVolume), "voice volume in percents")                       //
         ("soundvol", value<int>()->default_value(options->audio.soundVolume), "sound volume in percents")                       //
         ("movievol", value<int>()->default_value(options->audio.movieVolume), "movie volume in percents")                       //
+        ("voices2d", value<int>()->default_value(options->audio.voices2D), "number of 2D voices, half for streams")             //
+        ("voices3d", value<int>()->default_value(options->audio.voices3D), "number of 3D voices")                               //
+        ("envstreaming", value<bool>()->default_value(options->audio.streamedReverb), "reverb streamed 3D sounds")              //
+        ("envnonstreaming", value<bool>()->default_value(options->audio.unstreamedReverb), "reverb unstreamed 3D sounds")       //
         ("logsev", value<int>()->default_value(static_cast<int>(options->logging.severity)), "minimum log severity")            //
         ("logch", value<int>()->default_value(defaultLogChannels), "log channel mask")                                            //
         ("renderdiag", value<bool>()->default_value(true), "log render diagnostics (once per problem) whatever the channel mask");
@@ -241,6 +246,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     }
     options->game.k2Merge = vars["k2merge"].as<bool>();
     options->game.hud = game::parseHudProfile(vars["hud"].as<std::string>());
+    options->game.wheelZoom = vars["wheelzoom"].as<bool>();
     options->game.configurationPath = std::filesystem::absolute(kConfigFilename);
     options->game.menuPresentation = game::MenuPresentation::load(options->game.configurationPath);
     options->game.feedback = game::FeedbackOptions::load(options->game.configurationPath);
@@ -325,6 +331,10 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->audio.voiceVolume = vars["voicevol"].as<int>();
     options->audio.soundVolume = vars["soundvol"].as<int>();
     options->audio.movieVolume = vars["movievol"].as<int>();
+    options->audio.voices2D = vars["voices2d"].as<int>();
+    options->audio.voices3D = vars["voices3d"].as<int>();
+    options->audio.streamedReverb = vars["envstreaming"].as<bool>();
+    options->audio.unstreamedReverb = vars["envnonstreaming"].as<bool>();
     options->logging.severity = static_cast<LogSeverity>(vars["logsev"].as<int>());
 
     std::set<LogChannel> logChannels;

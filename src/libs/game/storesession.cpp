@@ -208,9 +208,12 @@ StoreSession::Result StoreSession::sell(const std::shared_ptr<Item> &partyItem, 
     if (partyItem->stackSize() > 1) {
         sold = _game.newItemClone(*partyItem);
         sold->setStackSize(1);
+        sold->keepMarksOf(*partyItem);
         partyItem->setStackSize(partyItem->stackSize() - 1);
+        sold->announceSplitLoss(*partyItem, true);
     } else {
         inventory->removeItemStack(partyItem);
+        partyItem->announceLoss(true);
     }
     store->acquireItem(sold);
     return Result::Ok;

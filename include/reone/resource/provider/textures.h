@@ -17,6 +17,9 @@
 
 #pragma once
 
+#include <map>
+#include <utility>
+
 #include "reone/graphics/surfacedetail.h"
 #include "reone/graphics/types.h"
 
@@ -116,7 +119,9 @@ private:
     graphics::GraphicsOptions &_options;
     IResources &_resources;
 
-    std::unordered_map<std::string, std::shared_ptr<graphics::Texture>> _cache;
+    // Filtering and wrapping depend on the usage, so the usage is part of the
+    // key (upstream's Cache, kept as a map here so anisotropy can walk it).
+    std::map<std::pair<std::string, graphics::TextureUsage>, std::shared_ptr<graphics::Texture>> _cache;
     std::unordered_map<std::string, std::shared_ptr<graphics::Texture>> _iconCache;
     bool _k1IconPalette {false};
     bool _k1IconPaletteAllowed {true};

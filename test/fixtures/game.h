@@ -59,6 +59,7 @@ class SaveWorkingState;
 
 namespace scene {
 class SceneNode;
+class WalkmeshSceneNode;
 }
 
 namespace game {
@@ -166,20 +167,23 @@ public:
     MockGUISounds();
     ~MockGUISounds() override;
 
-    MOCK_METHOD(std::shared_ptr<audio::AudioClip>, getOnClick, (), (const override));
-    MOCK_METHOD(std::shared_ptr<audio::AudioClip>, getOnEnter, (), (const override));
-    MOCK_METHOD(std::shared_ptr<audio::AudioClip>, getActionAccepted, (), (const override));
-    MOCK_METHOD(std::shared_ptr<audio::AudioClip>, getActionUnavailable, (), (const override));
-    MOCK_METHOD(std::shared_ptr<audio::AudioClip>, getActionMenuScroll, (), (const override));
-    MOCK_METHOD(std::shared_ptr<audio::AudioClip>, getOnLevelUpNotify, (), (const override));
-    MOCK_METHOD(std::shared_ptr<audio::AudioClip>, getQuestNewNotify, (), (const override));
-    MOCK_METHOD(std::shared_ptr<audio::AudioClip>, getQuestCompleteNotify, (), (const override));
-    MOCK_METHOD(std::shared_ptr<audio::AudioClip>, getCheckboxCheck, (), (const override));
-    MOCK_METHOD(std::shared_ptr<audio::AudioClip>, getInventoryAdd, (), (const override));
-    MOCK_METHOD(std::shared_ptr<audio::AudioClip>, getInventorySelect, (), (const override));
-    MOCK_METHOD(std::shared_ptr<audio::AudioClip>, getUpgrade, (), (const override));
-    MOCK_METHOD(std::shared_ptr<audio::AudioClip>, getInventoryDrop, (), (const override));
-    MOCK_METHOD(std::shared_ptr<audio::AudioClip>, getAlignmentShift, (bool light), (const override));
+    MOCK_METHOD(GUISound, getOnClick, (), (const override));
+    MOCK_METHOD(GUISound, getOnEnter, (), (const override));
+    MOCK_METHOD(GUISound, getActionAccepted, (), (const override));
+    MOCK_METHOD(GUISound, getActionUnavailable, (), (const override));
+    MOCK_METHOD(GUISound, getActionMenuScroll, (), (const override));
+    MOCK_METHOD(GUISound, getOnLevelUpNotify, (), (const override));
+    MOCK_METHOD(GUISound, getQuestNewNotify, (), (const override));
+    MOCK_METHOD(GUISound, getQuestCompleteNotify, (), (const override));
+    MOCK_METHOD(GUISound, getCheckboxCheck, (), (const override));
+    MOCK_METHOD(GUISound, getInventoryAdd, (), (const override));
+    MOCK_METHOD(GUISound, getInventorySelect, (), (const override));
+    MOCK_METHOD(GUISound, getUpgrade, (), (const override));
+    MOCK_METHOD(GUISound, getInventoryDrop, (), (const override));
+    MOCK_METHOD(GUISound, getAlignmentShift, (bool light), (const override));
+    MOCK_METHOD(GUISound, getPanelAdded, (), (const override));
+    MOCK_METHOD(GUISound, getPanelRemoved, (), (const override));
+    MOCK_METHOD(std::shared_ptr<audio::AudioSource>, play, (GUISound sound), (override));
 };
 
 class MockPortraits : public IPortraits, boost::noncopyable {
@@ -190,6 +194,9 @@ public:
     MOCK_METHOD(std::shared_ptr<graphics::Texture>, getTextureByIndex, (int index), (const override));
     MOCK_METHOD(std::shared_ptr<graphics::Texture>, getTextureByAppearance, (int appearance), (const override));
     MOCK_METHOD(const std::vector<Portrait> &, portraits, (), (const override));
+
+private:
+    std::vector<Portrait> _portraits;
 };
 
 class MockReputes : public IReputes, boost::noncopyable {
@@ -246,6 +253,7 @@ public:
     MOCK_METHOD(std::set<uint32_t>, getWalkableSurfaces, (), (const override));
     MOCK_METHOD(std::set<uint32_t>, getWalkcheckSurfaces, (), (const override));
     MOCK_METHOD(std::set<uint32_t>, getLineOfSightSurfaces, (), (const override));
+    MOCK_METHOD(std::set<uint32_t>, getCameraSurfaces, (), (const override));
 };
 
 class MockProjectiles : public IProjectiles, boost::noncopyable {
@@ -364,12 +372,15 @@ public:
     static void loadModuleInfo(Module &module, std::string name, const resource::Gff &ifo);
     static void clickCreature(Module &module, const std::shared_ptr<Creature> &creature);
     static void clickPlaceable(Module &module, const std::shared_ptr<Placeable> &placeable);
+    static void addLevelStats(Creature &creature, int hitDie, int forcePoints);
     static void setPerceptionRanges(
         Creature &creature,
         float sight,
         float hearing);
     static void setOnNotice(Creature &creature, std::string script);
     static void setDead(Object &object, bool dead);
+    /** Takes the frame's pause request now, as the end of Game::update does. */
+    static void applyPauseRequest(Game &game);
     /** Put an item in a slot with no item rules (no baseitems table in a test). */
     static void equipForTest(Creature &creature, int slot, const std::shared_ptr<Item> &item);
     static void updatePerception(Area &area);
@@ -450,6 +461,7 @@ public:
     // Stand in for a save record that reports the creature as already spawned.
     static void markSpawnScriptFired(Creature &creature);
     static void setSnapshotDoorState(Door &door, DoorState state);
+    static void setDoorClosedWalkmesh(Door &door, std::shared_ptr<scene::WalkmeshSceneNode> walkmesh);
     static void configureSnapshotLinkedDoor(
         Door &door, std::string module, std::string entry);
     static void configureSnapshotCamera(

@@ -257,7 +257,11 @@ public:
     const resource::LocString &transitionDestination() const { return _transitionDestin; }
     /** The bounds of the door's closed walkmesh across the ground, as four points in its own frame; none without one. */
     const std::vector<glm::vec3> &outline() const { return _outline; }
-    /** Whether \p point stands within the door's outline, the bounds of its closed walkmesh, across the ground. */
+    /**
+     * Whether \p point stands within the door's outline, the bounds of its
+     * closed walkmesh, across the ground, and where floors lie over others,
+     * at the level of the door's position (see Area::isAtLevelOf).
+     */
     bool isInOutline(const glm::vec3 &point) const;
     /**
      * Notes whether \p creature stands within the door's outline. When
@@ -271,6 +275,8 @@ public:
 
     /** The door takes its destroyed pose. */
     void enterDestroyedState();
+    /** The sound of the door's destruction, as its death swing plays it. */
+    void playDestroyedSound();
     /**
      * Shows animation \p id on the door until its open state next changes: a
      * looping row as a loop, after the swing from the loop shown (a closed
@@ -378,9 +384,15 @@ private:
 
     bool _preciseUse {false};
     bool _blocksSight {true};
+    /** Whether the door type shows a model; a door without one stays destroyed whatever state it is asked to take. */
+    bool _visibleModel {true};
     /** Seconds until a door whose lock a mine blew swings open, while it is due. */
     std::optional<float> _mineOpenDelay;
     std::string _soundArmorType;
+    /** The sounds of the door's opening, closing and death swings. */
+    std::string _openedSound;
+    std::string _closedSound;
+    std::string _destroyedSound;
 
     // Walkmeshes
 
@@ -455,9 +467,16 @@ private:
     /** A one-shot a script set gives way, once it ends, to the loop the door showed before. */
     void updateStateAnimation();
     void enableStateWalkmeshes();
-    /** Swings this door alone open to the side the opening names. */
+    /**
+     * Lets a camera through the door unless the state it is in or swinging to
+     * is closed and its type shows a model.
+     */
+    void updateCameraPassage();
+    /** Whether the door's type shows a model: doortypes.2da's visiblemodel, for a door with an appearance. */
+    bool typeShowsModel() const { return _visibleModel; }
+    /** Swings this door alone open to the side the opening names; a door without a visible model stays destroyed. */
     void swingOpen(DoorTransition opening);
-    /** Swings this door alone shut. */
+    /** Swings this door alone shut; a door without a visible model stays destroyed. */
     void swingShut();
     /**
      * The door this one is linked to: for a door linked to a door or a
@@ -471,6 +490,8 @@ private:
     void playQueuedSwing();
     /** The waiting swing, if any, or else the one playing. */
     DoorTransition latestTransition() const { return _queuedTransition.value_or(_transition); }
+    /** The sound a swing of animations.2da row \p swingRow plays, 1.5 m above the door. */
+    void playSwingSound(int swingRow);
     /**
      * The door stands where its latest swing leads, though a swing may still
      * play, and moves the creatures it no longer leaves room for.
@@ -487,9 +508,12 @@ private:
 };
 
 /**
- * Whether door can be bashed open. This is the single definition of door bash
- * eligibility, shared by the player context action and by the DOOR_ACTION_BASH
- * script routines. Standing toward the door plays no part.
+ * Whether the player may bash the door open: a locked, selectable door that
+ * is neither dead, blast-proof nor plot. Standing toward the door plays no
+ * part.
+ *
+ * @param door the door to bash
+ * @return whether the door can be bashed
  */
 bool canBashDoor(const Door &door);
 /**

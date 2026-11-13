@@ -346,6 +346,7 @@ void Module::loadInfo(const resource::generated::IFO &ifo) {
     _info.onEquipItem = boost::to_lower_copy(ifo.Mod_OnEquipItem);
     _info.onPlayerDeath = boost::to_lower_copy(ifo.Mod_OnPlrDeath);
     _info.onClientEnter = boost::to_lower_copy(ifo.Mod_OnClientEntr);
+    _info.onPlayerLevelUp = boost::to_lower_copy(ifo.Mod_OnPlrLvlUp);
     _onHeartbeat = boost::to_lower_copy(ifo.Mod_OnHeartbeat);
 
     _info.dawnHour = ifo.Mod_DawnHour;
@@ -420,7 +421,7 @@ void Module::dispatchModuleEvent(const ModuleEvent &event) {
     // answer the same whichever path delivered the event.
     case ModuleEvent::Kind::ItemAcquired:
         _itemEvents.acquired = event.object;
-        _itemEvents.acquiredFrom = event.other;
+        _itemEvents.acquiredBy = event.other;
         runAcquireItemScript(event.object, event.other);
         break;
     case ModuleEvent::Kind::ItemLost:
@@ -510,7 +511,7 @@ void Module::loadLimboCreatures(const resource::Gff &ifo) {
 }
 
 void Module::loadPlayer() {
-    _player = std::make_unique<Player>(*this, *_area, *_area->getCamera(CameraType::ThirdPerson), _game.party());
+    _player = std::make_unique<Player>(*this, *_area->getCamera(CameraType::ThirdPerson), _game.party());
 }
 
 void Module::loadParty(const std::string &entry, bool preserveSavedPlacement) {
@@ -774,9 +775,7 @@ void Module::onCreatureClick(const std::shared_ptr<Creature> &creature, bool sou
             return;
         }
         if (sound) {
-            if (auto clip = _services.game.guiSounds.getActionAccepted()) {
-                _services.audio.mixer.play(std::move(clip), audio::AudioType::Sound);
-            }
+            _services.game.guiSounds.play(_services.game.guiSounds.getActionAccepted());
         }
         if (_game.prepareMenuAttack(*partyLeader, creature)) {
             // Ours: a click on another foe in combat retargets, as the
@@ -1185,10 +1184,14 @@ void Module::deliverSavedEvent(PublishedSavedEvent &published) {
         }
         break;
     case SavedEventType::AcquireItem:
-        // A placeable takes the caller, an item, into its inventory.
+        // A placeable takes the caller, an item no one possesses, into its
+        // inventory and announces it acquired from no one, as the event
+        // names no giver. An item something possesses stays there.
         if (auto item = std::dynamic_pointer_cast<Item>(savedEvent.caller.boundObject());
-            item && isa<Placeable>(target)) {
-            transferItemTo(_game, item, *target);
+            item && item->possessorId() == script::kObjectInvalid) {
+            if (auto placeable = dyn_cast<Placeable>(target)) {
+                placeable->receiveItem(item);
+            }
         }
         break;
     case SavedEventType::Timed:
@@ -1274,12 +1277,13 @@ void Module::deliverSpellImpact(const SavedEventRecord &savedEvent, Object &targ
 }
 
 // A conversation event carries in its integers the number of pieces of the
-// match, the whole string included, the pattern number and whether the
-// conversation is private, and in its strings the dialog, then the pieces after
-// the whole string. A shout names no dialog and is not private. The hearer
-// takes the pattern number, the pieces, the dialog and the privacy. A request
-// to talk carries -1 for the count and the pattern number: it matched no
-// pattern.
+// match, the whole string included, the pattern number, whether the
+// conversation is private and whether it ignores its start range, and in its
+// strings the dialog, then the pieces after the whole string. A shout names no
+// dialog, is not private and doesn't ignore its range. The hearer takes the
+// pattern number, the pieces, the dialog, the privacy and the start range. A
+// request to talk carries -1 for the count and the pattern number: it matched
+// no pattern.
 static Object::ConversationEvent conversationEventOf(const SavedScriptEvent &event, uint32_t speaker) {
     Object::ConversationEvent result;
     result.speaker = speaker;
@@ -1294,6 +1298,7 @@ static Object::ConversationEvent conversationEventOf(const SavedScriptEvent &eve
         result.conversation = event.strings[0];
     }
     result.privateConversation = event.integers.size() > 2 && event.integers[2] != 0;
+    result.ignoreStartRange = event.integers.size() > 3 && event.integers[3] != 0;
     return result;
 }
 
@@ -1336,6 +1341,12 @@ void Module::deliverSignalEvent(const SavedEventRecord &savedEvent, const std::s
         } else if (placeable->isUsable()) {
             placeable->runOnUsed(savedEvent.caller.boundObject());
         }
+    } else if (placeable && type == Signal::InventoryDisturbed) {
+        // A disturbed inventory runs its script with the one who disturbed
+        // it, the item and whether it was added or removed.
+        const auto item = subject();
+        placeable->runOnInvDisturbed(callerId(), static_cast<InventoryDisturbType>(event.integers.empty() ? 0 : event.integers[0]),
+                                     item ? item->id() : script::kObjectInvalid);
     } else if (auto lock = target->findLock(); lock && (type == Signal::Locked || type == Signal::Unlocked)) {
         // A door or placeable that was locked or unlocked remembers who did
         // it and runs its script for that.
@@ -1359,6 +1370,8 @@ void Module::deliverSignalEvent(const SavedEventRecord &savedEvent, const std::s
     } else if (target.get() == this && (type == Signal::ItemActivated || type == Signal::ItemAcquired ||
                                         type == Signal::ItemLost || type == Signal::ItemEquipped)) {
         receiveItemEvent(event, savedEvent.caller);
+    } else if (target.get() == this && type == Signal::PlayerLevelUp) {
+        receivePlayerLevelUpEvent(savedEvent.caller);
     } else if (target.get() == this && type == Signal::ModuleLoaded) {
         receiveLoadedSignal(!event.integers.empty() && event.integers[0] != 0);
     } else if (auto store = dyn_cast<Store>(target); store && type == Signal::InventoryOpened) {
@@ -1520,6 +1533,7 @@ void Module::deliverDestruction(const std::shared_ptr<Object> &target, bool keep
         _game.closeContainer(*placeable);
         spawnBodyBag(*placeable);
     }
+    // A held item leaves its holder, announced lost, told.
     if (auto item = dyn_cast<Item>(target)) {
         if (auto owner = _game.getObjectById(item->owner())) {
             if (item->isEquipped()) {
@@ -1529,6 +1543,7 @@ void Module::deliverDestruction(const std::shared_ptr<Object> &target, bool keep
             } else {
                 owner->removeItemStack(item);
             }
+            item->announceLoss(true);
         }
     }
     _area->destroyObject(*target);
@@ -1627,9 +1642,9 @@ void Module::update(float dt) {
         return;
     }
 
-    if (_game.cameraType() == CameraType::ThirdPerson) {
-        _player->update(dt);
-    }
+    // The drive runs whatever camera shows the scene; outside play it runs
+    // unsteered.
+    _player->update(dt);
     _area->update(dt);
     if (held()) {
         return;
@@ -1717,7 +1732,7 @@ void Module::receiveItemEvent(const SavedScriptEvent &event, const SavedObjectRe
         break;
     case SavedSignalEventType::ItemAcquired:
         _itemEvents.acquired = objectId(0);
-        _itemEvents.acquiredFrom = objectId(1);
+        _itemEvents.acquiredBy = objectId(1);
         script = _info.onAcquireItem;
         break;
     case SavedSignalEventType::ItemEquipped:
@@ -1741,6 +1756,12 @@ void Module::receivePlayerDeathEvent(const SavedObjectReference &caller) {
     auto fallen = caller.boundObject();
     _lastPlayerDied = fallen ? fallen->id() : script::kObjectInvalid;
     _game.scriptRunner().run(_info.onPlayerDeath, {{script::ArgKind::Caller, script::Variable::ofObject(_id)}});
+}
+
+void Module::receivePlayerLevelUpEvent(const SavedObjectReference &caller) {
+    auto levelling = caller.boundObject();
+    _pcLevellingUp = levelling ? levelling->id() : script::kObjectInvalid;
+    _game.scriptRunner().run(_info.onPlayerLevelUp, {{script::ArgKind::Caller, script::Variable::ofObject(_id)}});
 }
 
 // The usable items of the party's shared inventory, which the player carries

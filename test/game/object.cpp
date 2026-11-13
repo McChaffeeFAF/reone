@@ -72,6 +72,7 @@
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
+#include "reone/game/object/sound.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/object/waypoint.h"
 #include "reone/game/pathfinder.h"
@@ -95,6 +96,7 @@
 #include "reone/scene/node/camera.h"
 #include "reone/scene/node/dummy.h"
 #include "reone/scene/node/model.h"
+#include "reone/scene/node/sound.h"
 #include "reone/scene/node/trigger.h"
 #include "reone/scene/node/walkmesh.h"
 #include "reone/script/executioncontext.h"
@@ -1070,6 +1072,45 @@ TEST(Creature, restores_the_creation_script_flag_only_from_a_saved_record) {
     auto restoredUnspawned = game.newCreature();
     restoredUnspawned->deserialize(*record(0), testModuleIdentity());
     EXPECT_FALSE(restoredUnspawned->spawnScriptFired());
+}
+
+// A script that activates a sound object starts its first sound at once. The
+// node was found inaudible while the object was inactive, so it has to wait
+// for the scene to tell again rather than skip that sound.
+TEST(SoundObject, activating_forgets_the_audibility_found_while_inactive) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    // The mock keeps the graph past the test, and the graph keeps its options.
+    static graphics::GraphicsOptions graphicsOptions;
+    auto graph = std::make_shared<scene::SceneGraph>(
+        "test",
+        engine.sceneModule().renderPipelineFactory(),
+        graphicsOptions,
+        engine.services().graphics,
+        engine.services().audio,
+        engine.services().resource);
+    // A scene of its own, so other tests' expectations on the graphs still hold.
+    const std::string sceneName {"sound_activation"};
+    EXPECT_CALL(engine.sceneModule().graphs(), get(sceneName))
+        .Times(AnyNumber())
+        .WillRepeatedly([graph](const std::string &) -> scene::ISceneGraph & {
+            return *graph;
+        });
+    auto record = Gff::Builder()
+                      .field(Gff::Field::newByte("Active", 0))
+                      .field(Gff::Field::newByte("Positional", 0))
+                      .build();
+    auto sound = game.newSound(sceneName);
+    sound->deserialize(*record, SerializedIdentityContext::templateResource());
+    auto node = std::static_pointer_cast<scene::SoundSceneNode>(sound->sceneNode());
+    ASSERT_TRUE(node);
+    node->setAudible(false);
+
+    sound->setActive(true);
+
+    EXPECT_TRUE(node->isEnabled());
+    EXPECT_FALSE(node->isAudibilityKnown());
 }
 
 TEST(Conversation, should_finish_active_presentation_before_starting_replacement) {
@@ -2171,7 +2212,7 @@ TEST(Object, should_convert_credits_to_party_gold_when_looted_by_party_member) {
     footlocker->addItem(makeItem(game, "g_i_credits002", 0, 10));
     footlocker->addItem(makeItem(game, "g_i_datapad001", 1, 1));
 
-    footlocker->moveDropableItemsTo(*player);
+    footlocker->moveAllItemsTo(*player);
 
     EXPECT_EQ(game.party().gold(), 15);
     ASSERT_EQ(player->items().size(), 1);
@@ -2219,7 +2260,7 @@ TEST(Object, should_convert_credits_to_gold_for_any_creature) {
     auto footlocker = game.newPlaceable();
     footlocker->addItem(makeItem(game, "g_i_credits001", 0, 5));
 
-    footlocker->moveDropableItemsTo(*thug);
+    footlocker->moveAllItemsTo(*thug);
 
     EXPECT_EQ(game.party().gold(), 0);
     ASSERT_EQ(thug->items().size(), 0);
@@ -2680,7 +2721,7 @@ TEST(GUIListScale, should_change_row_density_without_changing_the_list_viewport)
     // regular GUI layout scale and its own text setting.
     EXPECT_FLOAT_EQ(listBox.protoItem().scale(), 1.5f);
     EXPECT_EQ(listBox.protoItem().border().dimension, 2);
-    listBox.handleMouseMotion(0, 119);
+    listBox.handleMouseMotion(listBox.protoItem().extent().left, 119);
     EXPECT_EQ(listBox.selectedItemIndex(), 4);
 }
 
@@ -5281,6 +5322,175 @@ TEST(CreatureNavigationFailure, a_move_to_an_object_in_another_room_no_path_reac
 
     EXPECT_TRUE(npc->navigationFailed());
     EXPECT_TRUE(action->isCompleted());
+}
+
+// Give the area a walkmesh of two rooms that a ramp joins: an upper floor at
+// height 0 from x = -12 to 2, and a lower one at height -1 from x = 4 to 12.
+void loadTwoLevelWalkmesh(Area &area) {
+    std::set<uint32_t> walkable {0};
+    graphics::Walkmesh upper;
+    upper.vertices = {
+        {-12.0f, -5.0f, 0.0f},
+        {-12.0f, 5.0f, 0.0f},
+        {2.0f, 5.0f, 0.0f},
+        {2.0f, -5.0f, 0.0f}};
+    upper.faces = {{{0, 1, 2}}, {{0, 2, 3}}};
+    upper.materials = {0, 0};
+    uniwalkLoadRoom(area.pathfinder().uni, upper, walkable);
+    graphics::Walkmesh lower;
+    lower.vertices = {
+        {2.0f, -5.0f, 0.0f},
+        {2.0f, 5.0f, 0.0f},
+        {4.0f, 5.0f, -1.0f},
+        {4.0f, -5.0f, -1.0f},
+        {12.0f, 5.0f, -1.0f},
+        {12.0f, -5.0f, -1.0f}};
+    lower.faces = {{{0, 1, 2}}, {{0, 2, 3}}, {{3, 2, 4}}, {{3, 4, 5}}};
+    lower.materials = {0, 0, 0, 0};
+    uniwalkLoadRoom(area.pathfinder().uni, lower, walkable);
+    uniwalkFinalize(area.pathfinder().uni);
+    area.pathfinder().paths.resize(64);
+}
+
+// A speaker on the upper floor and its partner on the lower one, more than ten
+// metres apart. The point halfway between them, at the height halfway between
+// theirs, lies half a metre under the upper floor, where the pathfinder finds
+// no face. The speaker walks to the ground there and sets out.
+TEST(CreatureNavigationFailure, a_conversation_approach_between_two_heights_sets_out_on_the_ground) {
+    BlockedDoorFixture fixture;
+    loadTwoLevelWalkmesh(*fixture.area);
+    auto speaker = fixture.addCreature("k_def_blocked01");
+    speaker->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
+    auto partner = fixture.addCreature("k_def_blocked01");
+    partner->setPosition(glm::vec3(10.0f, 0.0f, -1.0f));
+
+    auto action = fixture.game.newAction<StartConversationAction>(partner, "two_heights");
+    speaker->addAction(action);
+    for (int i = 0; i < 30; ++i) {
+        action->execute(action, *speaker, 0.1f);
+    }
+
+    EXPECT_FALSE(action->isCompleted());
+    EXPECT_FALSE(speaker->navigationFailed());
+    EXPECT_GT(speaker->position().x, -9.0f);
+}
+
+// Give the area a walkmesh of one room at height 0 in the shape of an arch:
+// two legs, x from -12 to -8 and from 8 to 12, that a bar from y = 8 to 12
+// joins over a hole between them.
+void loadArchWalkmesh(Area &area) {
+    std::set<uint32_t> walkable {0};
+    const float xs[] {-12.0f, -8.0f, 8.0f, 12.0f};
+    const float ys[] {-2.0f, 8.0f, 12.0f};
+    graphics::Walkmesh walkmesh;
+    for (float x : xs) {
+        for (float y : ys) {
+            walkmesh.vertices.push_back({x, y, 0.0f});
+        }
+    }
+    // Each cell, by its lower-left corner, joins its four corners in two faces.
+    auto vertex = [](uint32_t xi, uint32_t yi) { return xi * 3 + yi; };
+    const std::pair<uint32_t, uint32_t> cells[] {{0, 0}, {0, 1}, {1, 1}, {2, 1}, {2, 0}};
+    for (auto [xi, yi] : cells) {
+        walkmesh.faces.push_back({{vertex(xi, yi), vertex(xi, yi + 1), vertex(xi + 1, yi + 1)}});
+        walkmesh.faces.push_back({{vertex(xi, yi), vertex(xi + 1, yi + 1), vertex(xi + 1, yi)}});
+        walkmesh.materials.push_back(0);
+        walkmesh.materials.push_back(0);
+    }
+    uniwalkLoadRoom(area.pathfinder().uni, walkmesh, walkable);
+    uniwalkFinalize(area.pathfinder().uni);
+    area.pathfinder().paths.resize(64);
+}
+
+// A speaker and its partner at the feet of an arch, more than ten metres
+// apart: the point halfway between them lies in the hole under the arch, off
+// the walkmesh. The speaker heads for the partner instead, up the arch.
+TEST(CreatureNavigationFailure, a_conversation_approach_with_no_way_halfway_heads_for_the_partner) {
+    BlockedDoorFixture fixture;
+    loadArchWalkmesh(*fixture.area);
+    auto speaker = fixture.addCreature("k_def_blocked01");
+    speaker->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
+    auto partner = fixture.addCreature("k_def_blocked01");
+    partner->setPosition(glm::vec3(10.0f, 0.0f, 0.0f));
+
+    auto action = fixture.game.newAction<StartConversationAction>(partner, "arch");
+    speaker->addAction(action);
+    for (int i = 0; i < 30; ++i) {
+        action->execute(action, *speaker, 0.1f);
+    }
+
+    EXPECT_FALSE(action->isCompleted());
+    EXPECT_FALSE(speaker->navigationFailed());
+    EXPECT_GT(speaker->position().y, 0.5f);
+}
+
+// A partner in a room no path reaches, more than ten metres away: no way leads
+// halfway, nor to the partner, and the request ends.
+TEST(CreatureNavigationFailure, a_conversation_approach_to_a_partner_no_path_reaches_gives_up) {
+    BlockedDoorFixture fixture;
+    loadTwoRoomWalkmesh(*fixture.area);
+    auto speaker = fixture.addCreature("k_def_blocked01");
+    auto partner = fixture.addCreature("k_def_blocked01");
+    partner->setPosition(glm::vec3(20.0f, 0.0f, 0.0f));
+
+    auto action = fixture.game.newAction<StartConversationAction>(partner, "unreachable");
+    speaker->addAction(action);
+    for (int i = 0; i < 5 && !action->isCompleted(); ++i) {
+        action->execute(action, *speaker, 0.1f);
+    }
+
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_EQ(glm::vec3(0.0f), speaker->position());
+}
+
+// Steers a creature toward a point far along +x for the given time, moving it
+// at the given speed each frame. Counts the frames its steering turned away
+// from that point, which is what a creature judged stuck does.
+int framesSteeredAway(Area &area, Creature &creature, float speed, float dt, float duration) {
+    const glm::vec3 start {-4.0f, 0.0f, 0.0f};
+    const glm::vec3 next {4.5f, 0.0f, 0.0f};
+    const glm::vec3 towardNext {1.0f, 0.0f, 0.0f};
+    creature.setPosition(start);
+    int steeredAway = 0;
+    const int frames = static_cast<int>(duration / dt);
+    for (int frame = 0; frame < frames; ++frame) {
+        const glm::vec3 force = creature.computeSteeringForce(area.pathfinder().uni, next, dt);
+        // Arbitrary, but wider than the nudge away from the walkmesh's edges
+        // and narrower than losing the direction altogether.
+        if (glm::distance(force, towardNext) > 0.5f) {
+            ++steeredAway;
+        }
+        creature.setPosition(start + towardNext * (speed * dt * static_cast<float>(frame + 1)));
+    }
+    return steeredAway;
+}
+
+// One-millisecond and two-millisecond frames are what a fast machine with
+// v-sync off reaches; the rest bracket ordinary play.
+const std::vector<float> kFrameLengths {0.001f, 0.002f, 0.008f, 1.0f / 60.0f, 1.0f / 30.0f};
+
+TEST(CreatureSteering, a_creature_making_way_is_not_stuck_at_any_frame_rate) {
+    for (float dt : kFrameLengths) {
+        SCOPED_TRACE(dt);
+        BlockedDoorFixture fixture;
+        loadTwoRoomWalkmesh(*fixture.area);
+        auto npc = fixture.addCreature("k_def_blocked01");
+
+        // Two metres a second is a walking creature, and two seconds of it
+        // stays within the room.
+        EXPECT_EQ(0, framesSteeredAway(*fixture.area, *npc, 2.0f, dt, 2.0f));
+    }
+}
+
+TEST(CreatureSteering, a_creature_that_cannot_move_is_stuck_at_any_frame_rate) {
+    for (float dt : kFrameLengths) {
+        SCOPED_TRACE(dt);
+        BlockedDoorFixture fixture;
+        loadTwoRoomWalkmesh(*fixture.area);
+        auto npc = fixture.addCreature("k_def_blocked01");
+
+        EXPECT_GT(framesSteeredAway(*fixture.area, *npc, 0.0f, dt, 3.0f), 0);
+    }
 }
 
 // A placeable with no use point on the ground is used from its own origin,

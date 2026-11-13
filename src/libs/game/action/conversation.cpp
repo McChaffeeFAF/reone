@@ -71,7 +71,9 @@ static bool isWithinStartDistance(const Object &speaker, const Object &partner) 
 // partner's use point, closing on that point to the use range and a metre;
 // the walk also ends within use range of the partner. Once the walk ends, or
 // finds no way on, the speaker starts the conversation if the partner is
-// within ten metres, or sets off again from where it stands.
+// within ten metres, or sets off again from where it stands. A walk that
+// finds no way halfway heads for the partner's use point instead, and one
+// that finds no way there gives the conversation up.
 bool StartConversationAction::approach(Creature &speaker, float dt) {
     if (!_walkPoint) {
         if (!_approaching) {
@@ -85,9 +87,8 @@ bool StartConversationAction::approach(Creature &speaker, float dt) {
         const Creature::UseRange use = speaker.useRange(*_objectToConverse);
         _walkPoint = 0.5f * (use.point + speaker.position());
         // Halfway lies between two heights, which can put the point under
-        // the walkmesh (tar_m04aa: the player at 3.0, Hester at 2.65): no
-        // face is found there, no path is planned and the walk never sets
-        // out. It is walked to on the ground at that spot.
+        // the walkmesh, where no face is found and no path is planned. It is
+        // walked to on the ground at that spot.
         if (auto module = _game.module(); module && module->area()) {
             _walkPoint->z = module->area()->groundHeight(*_walkPoint, Area::GroundFace::Locating);
         }
@@ -97,15 +98,12 @@ bool StartConversationAction::approach(Creature &speaker, float dt) {
         !speaker.navigationFailed()) {
         return false;
     }
-    // The point halfway can lie off the walkmesh (tar_m04aa: inside a hut
-    // between the player and Hester), when no way leads to it; the walk then
-    // heads for the partner's use point and the planner finds the way. With
-    // no way there either the partner cannot be reached.
+    // The point halfway can lie off the walkmesh, where no way leads to it;
+    // the walk then heads for the partner's use point. With no way there
+    // either, the partner cannot be reached.
     if (speaker.navigationFailed() && !isWithinStartDistance(speaker, *_objectToConverse)) {
         if (_walkingToUsePoint) {
             _unreachable = true;
-            info(str(boost::format("StartConversation: %s (%u) gives up on %s (%u): no way to it, nor to the point halfway") %
-                     speaker.tag() % speaker.id() % _objectToConverse->tag() % _objectToConverse->id()));
             return false;
         }
         const Creature::UseRange use = speaker.useRange(*_objectToConverse);

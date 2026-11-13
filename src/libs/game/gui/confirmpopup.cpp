@@ -19,6 +19,8 @@
 
 #include "reone/game/game.h"
 #include "reone/resource/parser/gff/gui.h"
+#include "reone/resource/di/services.h"
+#include "reone/resource/provider/fonts.h"
 #include "reone/resource/provider/gffs.h"
 
 #include <algorithm>
@@ -36,6 +38,7 @@ static constexpr int kAuthoredCanvasWidth = 640;
 static constexpr int kAuthoredCanvasHeight = 480;
 static constexpr int kIconSize = 32;
 static constexpr int kIconPadding = 6;
+static const char kDatapadBackground[] = "pnl_datapad";
 
 void ConfirmPopup::preload(IGUI &gui) {
     GameGUI::preload(gui);
@@ -55,10 +58,20 @@ void ConfirmPopup::onGUILoaded() {
         if (callback) callback();
     });
     _controls.BTN_OK->setOnClick([this]() {
+        // A box with pages stays open while a page follows.
+        if (_nextPage && _nextPage()) {
+            return;
+        }
         auto callback = std::move(_onConfirm);
         hide();
         if (callback) callback();
     });
+    // The datapad box's frame is drawn over the datapad's background.
+    if (_datapad) {
+        _gui->rootControl().setBorderFill(kDatapadBackground);
+    }
+    _messageFont = _controls.LB_MESSAGE->protoItem().text().font;
+    _messageAlign = _controls.LB_MESSAGE->protoItem().text().align;
     _controls.LB_MESSAGE->setItemsInteractive(false);
     _controls.LB_MESSAGE->setScrollBarEnabled(false);
 
@@ -212,6 +225,9 @@ void ConfirmPopup::show(const std::string &message, std::shared_ptr<graphics::Te
     _onCancel = {};
     _onThird = {};
     _onFourth = {};
+    _nextPage = {};
+    _message = message;
+    _iconTexture = icon;
     _controls.BTN_CANCEL->setVisible(false);
     _controls.BTN_OK->setVisible(true);
     _controls.BTN_OK->setTextMessage(_okLabel);
@@ -320,9 +336,20 @@ void ConfirmPopup::hide() {
     _onCancel = {};
     _onThird = {};
     _onFourth = {};
+    _nextPage = {};
+    // The message takes the box's own font and alignment again.
+    auto &proto = _controls.LB_MESSAGE->protoItem();
+    if (_messageFont) {
+        proto.setTextFont(_messageFont);
+    }
+    proto.setTextAlignment(_messageAlign);
 }
 
 void ConfirmPopup::close() {
+    // A box with pages turns to its next page first.
+    if (_nextPage && _nextPage()) {
+        return;
+    }
     auto callback = _controls.BTN_CANCEL->isVisible() ? std::move(_onCancel) : std::move(_onConfirm);
     hide();
     if (callback) {
@@ -332,6 +359,54 @@ void ConfirmPopup::close() {
 
 void ConfirmPopup::setConfirmText(const std::string &text) {
     _controls.BTN_OK->setTextMessage(text);
+}
+
+void ConfirmPopup::showPages(const std::string &message, std::shared_ptr<graphics::Texture> icon,
+                             std::function<bool()> nextPage, std::function<void()> onConfirm) {
+    show(message, std::move(icon), std::move(onConfirm));
+    _nextPage = std::move(nextPage);
+}
+
+void ConfirmPopup::showDatapad(const std::string &message, std::function<void()> onConfirm) {
+    auto &proto = _controls.LB_MESSAGE->protoItem();
+    proto.setTextFont(_services.resource.fonts.get(_game.guiFontName("fnt_d16x16")));
+    proto.setTextAlignment(Control::TextAlign::LeftTop);
+    show(message, nullptr, std::move(onConfirm));
+}
+
+// The box is shown again with the new message, keeping what it confirms,
+// cancels and pages to.
+void ConfirmPopup::setMessage(const std::string &message) {
+    auto onConfirm = std::move(_onConfirm);
+    auto onCancel = std::move(_onCancel);
+    auto nextPage = std::move(_nextPage);
+    const bool cancel = _controls.BTN_CANCEL->isVisible();
+    const std::string okText = _controls.BTN_OK->text().text;
+    show(message, _iconTexture, std::move(onConfirm));
+    _onCancel = std::move(onCancel);
+    _nextPage = std::move(nextPage);
+    _controls.BTN_OK->setTextMessage(okText);
+    if (cancel) {
+        _controls.BTN_CANCEL->setVisible(true);
+        fitPanelForTwoButtons();
+    }
+}
+
+void ConfirmPopup::setIcon(std::shared_ptr<graphics::Texture> icon) {
+    _iconTexture = std::move(icon);
+    setMessage(_message);
+}
+
+void ConfirmPopup::setMessageFont(std::shared_ptr<graphics::Font> font) {
+    _controls.LB_MESSAGE->protoItem().setTextFont(std::move(font));
+}
+
+void ConfirmPopup::withdraw() {
+    auto callback = _controls.BTN_CANCEL->isVisible() ? std::move(_onCancel) : std::function<void()>();
+    hide();
+    if (callback) {
+        callback();
+    }
 }
 
 } // namespace game

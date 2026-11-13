@@ -115,10 +115,12 @@ public:
     /** PT_TUT_WND_SHOWN holds one bit per tutorial window: six bytes in KotOR, 33 in TSL. */
     static constexpr size_t kK1TutorialShownBytes = 6;
     static constexpr size_t kTutorialShownBytes = 33;
-    // Forfeit conditions: no Force powers, no items, no item but a shield.
+    /** The combat-mode line shown while the player drives the leader. */
+    static constexpr int kMovingCombatMessage = 42476;
     /** The combat-mode line shown while the leader moves to attack its target. */
     static constexpr int kMovingToAttackCombatMessage = 42477;
 
+    // Forfeit conditions: no Force powers, no items, no item but a shield.
     static constexpr int kForfeitNoForcePowers = 1;
     static constexpr int kForfeitNoItems = 2;
     static constexpr int kForfeitNoItemButShield = 128;
@@ -194,7 +196,7 @@ public:
     void retireRuntimeSession();
 
     void clear();
-    /** The next member takes the lead; the one leading goes to the back. */
+    /** The next member takes the lead; the one leading goes to the back. A new leader's drive starts at rest. */
     void switchLeader(bool sound = true);
     /**
      * Rotate the lead, up to three times, to the next member neither dead nor
@@ -261,6 +263,10 @@ public:
     /** The party-wide AI style scripts set and read. */
     int aiStyle() const { return _persistedState.aiState; }
     void setAIStyle(int style) { _persistedState.aiState = style; }
+    /** Whether the party's map is disabled (TSL). */
+    bool isMapDisabled() const { return _persistedState.mapDisabled; }
+    /** Disables or enables the party's map (TSL). */
+    void setMapDisabled(bool disabled) { _persistedState.mapDisabled = disabled; }
     bool isHealthRegenerationDisabled() const { return _persistedState.regenerationDisabled; }
     void setHealthRegenerationDisabled(bool disabled) { _persistedState.regenerationDisabled = disabled; }
     bool isTutorialShown(int id) const { return _persistedState.tutorialsShown.count(id) != 0; }
@@ -298,7 +304,6 @@ public:
 
     // MERGE-NOTE: our int influence()/clamping setInfluence() dropped for upstream's
     // optional influence() above; callers using the int form need .value_or().
-    void setMapDisabled(bool disabled) { _persistedState.mapDisabled = disabled; }
 
     /** PT_ITEM_COMPONEN / PT_ITEM_CHEMICAL: the K2 crafting materials (the K2
         systems merge's workbench, eval/spec/k2_merge.md). */
@@ -326,8 +331,9 @@ public:
     void loadPersistedState(PersistedState state);
 
     /**
-     * Hand the lead to a member. For kNpcPlayer a downed player character is
-     * stood up first and made raiseable, even when it already leads.
+     * Hand the lead to a member, with no select sound. For kNpcPlayer a
+     * downed player character is stood up first and made raiseable, even when
+     * it already leads.
      *
      * @param npc roster NPC number, or kNpcPlayer for the player character
      * @return false when an NPC number names no member, true otherwise
@@ -335,8 +341,8 @@ public:
     bool setPartyLeader(int npc);
     /**
      * Hand the lead to the first member that is a player character, with no
-     * select sound; nothing changes when it already leads or no member is
-     * one.
+     * select sound; nothing changes when no member is one. One that already
+     * leads a party of more than one takes the party's items again.
      */
     void leadWithPlayerCharacter();
     /**
@@ -528,17 +534,49 @@ public:
     void readPlayerAsMember();
     /**
      * Forms the party again in a module it is carried into from another: the
-     * player, when someone is under control, is read as a party member's, and
+     * player, when someone is under control, is read as a party member's,
      * every other member but the player character hands the party its own
      * credits, components, chemicals and carried items again.
      */
     void formAgainOnModuleLoad();
+    /**
+     * At every module load the creature under control takes the party's
+     * items: first what it wears, then everything in the shared inventory,
+     * which it comes to possess. Each item becomes dropable and pickpocketable
+     * when that creature is a player character, and is announced acquired by
+     * it to the module, with nothing told; each worn item then tells the
+     * module it was put on.
+     */
+    void takeItemsOnModuleLoad();
+    /**
+     * The leader takes every item in the shared inventory, as whenever the
+     * lead or control passes to a creature: an item it does not possess yet
+     * passes to it with nothing announced or told.
+     */
+    void passItemsToLeader();
     /**
      * A companion already in the world, and not travelling with the party,
      * takes control: it hands the party its own credits, components,
      * chemicals and carried items again.
      */
     void takeControlFromWorld(Creature &creature) { transferInventory(creature); }
+    /**
+     * A character switch hands control to a creature (setControlledMember);
+     * a companion already in the world that isn't travelling with the party
+     * then hands the party what it carries (takeControlFromWorld). The party's items
+     * pass to the creature now in control, with nothing told, unless it
+     * possessed them already, and each is announced kept by it once; the
+     * leader then takes them (passItemsToLeader).
+     *
+     * @param previous the creature in control before, none when there was none
+     * @param fromWorld whether the creature is a companion already in the
+     *                  world that isn't travelling with the party
+     */
+    void switchControlTo(
+        int npc,
+        const std::shared_ptr<Creature> &creature,
+        const std::shared_ptr<Creature> &previous,
+        bool fromWorld);
     std::shared_ptr<Creature> rosterCreature(
         const RosterIdentity &identity) const;
     std::shared_ptr<Creature> rosterCreature(
@@ -615,6 +653,19 @@ public:
      * creature's are. The caller discards the item.
      */
     void acquireCountedItemAsPlayer(Creature &player, const Item &item);
+    /**
+     * Whether an item \p receiver receives is counted rather than kept: a
+     * creature counts what isCountedItem names, and the creature possessing a
+     * container item counts the credits and pazaak cards put into it.
+     */
+    bool countsReceivedItem(const Object &receiver, const Item &item) const;
+    /**
+     * The creature that counts an item \p receiver receives acquires it, as
+     * acquireCountedItem does, except that credits put into a carried
+     * container become the carrier's own credits, told as its own gain is.
+     * The caller discards the item.
+     */
+    void acquireReceivedItem(Object &receiver, const Item &item);
 
     // Pazaak state stored in PARTYTABLE.res. The final ownership slot is retained
     // verbatim even though side decks only use the card-type IDs before it.
@@ -755,6 +806,14 @@ public:
      */
     void updateFollowPath();
     /**
+     * The party's follower scripts over \p dt seconds of world time. A
+     * follower at least the PartyEscape range from the leader runs
+     * k_hen_retreat once that range's seconds have passed since a follower
+     * last did; one that leaves 5 m of the leader runs k_hen_exit5m, and one
+     * that comes within it k_hen_enter5m.
+     */
+    void runFollowerScripts(float dt);
+    /**
      * The way a following member faces: where it last moved, or the leader
      * it turned to. Its model turns to it, and the party turning back is
      * noticed from it.
@@ -779,6 +838,8 @@ public:
     std::optional<glm::vec2> forceFollowOffset(const Creature &member) const;
     /** The point \p offset gives from the follow anchor, turned to the anchor's facing. */
     glm::vec3 followAnchorPoint(const glm::vec2 &offset) const;
+    /** The offset from the follow anchor that gives \p point (see followAnchorPoint). */
+    glm::vec2 followAnchorOffset(const glm::vec3 &point) const;
 
     // END Follow path
 
@@ -855,6 +916,8 @@ private:
     /** The point ordered follows of party members are taken from, and its facing. */
     glm::vec3 _followAnchor {0.0f};
     float _followAnchorFacing {0.0f};
+    /** Seconds of world time since a follower last ran k_hen_retreat, up to the retreat interval. */
+    float _retreatScriptTimer {0.0f};
 
     // END Follow path
 
@@ -881,6 +944,11 @@ private:
      * a puppet joins the party puppet faction.
      */
     void joinRosterFaction(const RosterIdentity &identity, Creature &creature) const;
+    /**
+     * A creature hands the party its credits, components and chemicals, and
+     * its carried items to the shared inventory; with no one holding that, it
+     * keeps the items.
+     */
     void transferInventory(Creature &creature);
     /** The count the party holds for its members. */
     int partyCount(HeldCount count) const;
@@ -899,6 +967,8 @@ private:
 
     void saveLeaderAttackTarget();
     void onLeaderChanged(const std::shared_ptr<Creature> &previous, bool sound = true);
+    /** The player's change of leader: a leader other than \p previous starts with its drive at rest. */
+    void restNewLeaderDrive(const std::shared_ptr<Creature> &previous);
     void playLeaderSelectSound();
 
     void resetFollowSlots();

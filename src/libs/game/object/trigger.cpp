@@ -295,8 +295,26 @@ glm::vec3 Trigger::nearestPoint(const glm::vec3 &from) const {
     return nearest;
 }
 
+// A trigger is marked at its trap model's look-at hook, or else at the centre
+// of its outline's bounds, or at its position when it has no outline. A trap
+// model's own bounds are no guide: it keeps the effects it shows once
+// detected far below the ground until then.
 glm::vec3 Trigger::getSelectablePosition() const {
-    return _trapModel ? _trapModel->getWorldCenterOfAABB() : _position;
+    if (_trapModel) {
+        if (auto *hook = _trapModel->getNodeByName("lookathook")) {
+            return hook->origin();
+        }
+    }
+    if (_geometry.empty()) {
+        return _position;
+    }
+    glm::vec3 low {_geometry.front()};
+    glm::vec3 high {low};
+    for (const glm::vec3 &point : _geometry) {
+        low = glm::min(low, point);
+        high = glm::max(high, point);
+    }
+    return _position + 0.5f * (low + high);
 }
 
 std::shared_ptr<Creature> Trigger::trapCreator() const {
@@ -341,13 +359,13 @@ void Trigger::initMine(
         _locName = LocString(*nameStrRef, "", _services.resource.strings);
         _name = _locName.str();
     }
-    // A square four metres across, each corner on the ground beneath it, or
-    // level with the mine where there is no room or the ground is at height
-    // zero.
+    // A square four metres across, each corner on the ground beneath it (found
+    // from Area::roomLookupHeight of the mine's height), or level with the mine
+    // where there is no room or the ground is at height zero.
     _position = position;
     auto corner = [&](float x, float y) {
         glm::vec3 point {x, y, 0.0f};
-        const float ground = area.groundHeight(glm::vec3(position.x + x, position.y + y, 0.0f), Area::GroundFace::Locating);
+        const float ground = area.groundHeight(glm::vec3(position.x + x, position.y + y, area.roomLookupHeight(position.z)), Area::GroundFace::Locating);
         if (ground != 0.0f) {
             point.z = ground - position.z;
         }
@@ -422,16 +440,19 @@ void Trigger::stepOnMine(bool force) {
         }
     }
     if (key) {
+        // An auto-remove key is destroyed at once, and announced lost to no
+        // one.
         if (_autoRemoveKey) {
             if (equippedKey) {
                 creature->takeEquippedItem(key);
                 _game.destroyRuntimeObjectGraph(key);
             } else {
-                bool last = false;
-                repository->removeItem(key, last);
-                if (last) {
-                    _game.destroyRuntimeObjectGraph(key);
+                // A carried key goes whole, from wherever it is, which may
+                // be inside an item.
+                if (const auto holder = _game.getObjectById(key->owner())) {
+                    holder->removeItemStack(key);
                 }
+                _game.destroyRuntimeObjectGraph(key);
             }
         }
         _trap.receiveDisarmSignal(*this, creature->id());
@@ -703,14 +724,20 @@ bool Trigger::isIn(const glm::vec3 &point) const {
         return glm::dot(offset, offset) <= radius * radius;
     }
     auto sceneNode = std::static_pointer_cast<TriggerSceneNode>(_sceneNode);
-    return sceneNode && sceneNode->isIn(glm::vec2(point));
+    return sceneNode && sceneNode->isIn(glm::vec2(point)) && isAtLevel(point);
 }
 
 bool Trigger::crosses(const glm::vec3 &from, const glm::vec3 &to) const {
     if (_isTrap) {
         return shape::crossesSphere(from, to, _position, trapRadius());
     }
-    return shape::crossesOutline(glm::vec2(from - _position), glm::vec2(to - _position), _geometry);
+    return shape::crossesOutline(glm::vec2(from - _position), glm::vec2(to - _position), _geometry) &&
+           (isAtLevel(from) || isAtLevel(to));
+}
+
+bool Trigger::isAtLevel(const glm::vec3 &point) const {
+    const auto area = spatialArea();
+    return !area || area->get().isAtLevelOf(point, _position.z);
 }
 
 float Trigger::trapRadius() const {

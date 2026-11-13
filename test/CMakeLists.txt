@@ -39,8 +39,9 @@ set(TESTS_HEADERS
     ${TESTS_SOURCE_DIR}/support/nsscomp.h)
 
 set(TESTS_SOURCES
-    ${TESTS_SOURCE_DIR}/audio/mixer.cpp
+    ${TESTS_SOURCE_DIR}/audio/arbiter.cpp
     ${TESTS_SOURCE_DIR}/audio/context.cpp
+    ${TESTS_SOURCE_DIR}/audio/mixer.cpp
     ${TESTS_SOURCE_DIR}/audio/format/wavreader.cpp
     ${TESTS_SOURCE_DIR}/engine/controlprotocol.cpp
     ${TESTS_SOURCE_DIR}/engine/dedicatedoptions.cpp
@@ -90,6 +91,8 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/k2reconcile.cpp
     ${TESTS_SOURCE_DIR}/game/assigncommand.cpp
     ${TESTS_SOURCE_DIR}/game/avoidance.cpp
+    ${TESTS_SOURCE_DIR}/game/cheats.cpp
+    ${TESTS_SOURCE_DIR}/game/console.cpp
     ${TESTS_SOURCE_DIR}/game/d20/class.cpp
     ${TESTS_SOURCE_DIR}/game/determinism.cpp
     ${TESTS_SOURCE_DIR}/game/d20/spells.cpp
@@ -184,6 +187,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/rulesaudit.cpp
     ${TESTS_SOURCE_DIR}/game/routines4.cpp
     ${TESTS_SOURCE_DIR}/game/reputes.cpp
+    ${TESTS_SOURCE_DIR}/game/room.cpp
     ${TESTS_SOURCE_DIR}/game/rostermaterialization.cpp
     ${TESTS_SOURCE_DIR}/game/itemmenubacking.cpp
     ${TESTS_SOURCE_DIR}/game/sharedpresentation.cpp
@@ -198,6 +202,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/turret.cpp
     ${TESTS_SOURCE_DIR}/graphics/aabb.cpp
     ${TESTS_SOURCE_DIR}/graphics/context.cpp
+    ${TESTS_SOURCE_DIR}/graphics/dxtutil.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/bwmreader.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/ddsreader.cpp
     ${TESTS_SOURCE_DIR}/graphics/format/malformed.cpp
@@ -213,6 +218,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/surfacedetail.cpp
     ${TESTS_SOURCE_DIR}/graphics/grading.cpp
     ${TESTS_SOURCE_DIR}/graphics/walkmesh.cpp
+    ${TESTS_SOURCE_DIR}/gui/control/listbox.cpp
     ${TESTS_SOURCE_DIR}/gui/control/progressbar.cpp
     ${TESTS_SOURCE_DIR}/gui/control/togglebutton.cpp
     ${TESTS_SOURCE_DIR}/gui/scrollview.cpp
@@ -252,6 +258,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/resource/provider/dialogs.cpp
     ${TESTS_SOURCE_DIR}/resource/provider/gffs.cpp
     ${TESTS_SOURCE_DIR}/resource/provider/scripts.cpp
+    ${TESTS_SOURCE_DIR}/resource/provider/textures.cpp
     ${TESTS_SOURCE_DIR}/resource/2da.cpp
     ${TESTS_SOURCE_DIR}/resource/resources.cpp
     ${TESTS_SOURCE_DIR}/resource/resref.cpp
@@ -326,7 +333,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 else()
     target_precompile_headers(tests PRIVATE ${CMAKE_SOURCE_DIR}/src/pch.h)
 endif()
-target_link_libraries(tests PRIVATE tools texgen json ${Boost_JSON_LIBRARY} ${Boost_PROGRAM_OPTIONS_LIBRARY} GTest::gmock_main)
+target_link_libraries(tests PRIVATE tools texgen json ${Boost_JSON_LIBRARY} ${Boost_PROGRAM_OPTIONS_LIBRARY} GTest::gmock_main OpenAL::OpenAL)
 
 if(MSVC)
     target_compile_options(tests PRIVATE /bigobj)

@@ -51,6 +51,7 @@
 #include "reone/resource/di/services.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/audioclips.h"
+#include "reone/resource/provider/gffs.h"
 #include "reone/resource/provider/scripts.h"
 #include "reone/resource/strings.h"
 #include "reone/system/exception/validation.h"
@@ -181,10 +182,8 @@ void Object::deserialize(
     gff.readResRef(_onHeartbeat, "ScriptHeartbeat");
     gff.readResRef(_onUserDefined, "ScriptUserDefine");
     gff.readBool(_minOneHP, "Min1HP");
-    auto plot = static_cast<uint8_t>(_plot);
-    if (gff.readByte(plot, "Plot")) {
-        _plot = plot;
-    }
+    // A creature reads Invulnerable before Plot; an item reads Plot alone.
+    deserializePlot(gff, _type == ObjectType::Creature);
     gff.readBool(_commandable, "Commandable");
     gff.readBool(_interruptable, "Interruptable");
     const bool hasBaseHitPoints = gff.readShort(_hitPoints, "HitPoints");
@@ -203,6 +202,14 @@ void Object::deserialize(
             gff, identityContext, SaveRecordOriginKind::ContainedItem);
     }
     deserializeRuntimeState(gff, identityContext);
+}
+
+// Any value but 0 makes the object plot.
+void Object::deserializePlot(const resource::Gff &gff, bool readInvulnerable) {
+    bool plot = false;
+    if ((readInvulnerable && gff.readBool(plot, "Invulnerable")) || gff.readBool(plot, "Plot")) {
+        _plot = plot;
+    }
 }
 
 void Object::deserializePlacement(const resource::Gff &gff) {
@@ -229,23 +236,35 @@ std::vector<std::shared_ptr<Object>> Object::ownedRuntimeObjects() const {
     return {_items.begin(), _items.end()};
 }
 
+size_t Object::itemInsertPosition(const std::vector<std::shared_ptr<Item>> &items, const Item &item) const {
+    if (!keepsItemsInOrder()) {
+        return _loadingItems ? items.size() : 0;
+    }
+    for (size_t i = 0; i < items.size(); ++i) {
+        const auto &existing = *items[i];
+        if (item.baseItemType() < existing.baseItemType()) {
+            return i;
+        }
+        if (item.baseItemType() == existing.baseItemType() && item.localizedName() < existing.localizedName()) {
+            return i;
+        }
+    }
+    return items.size();
+}
+
+void Object::placeItem(std::vector<std::shared_ptr<Item>> &items, std::shared_ptr<Item> item) const {
+    const auto position = static_cast<std::ptrdiff_t>(itemInsertPosition(items, *item));
+    items.insert(items.begin() + position, std::move(item));
+}
+
 std::shared_ptr<Item> Object::appendOwnedItemCandidate(
     std::vector<std::shared_ptr<Item>> &items,
-    const std::shared_ptr<Item> &item,
-    bool preserveSerializedIdentities) {
+    const std::shared_ptr<Item> &item) {
     if (!item) {
         throw ValidationException("Cannot stage a null owned Item");
     }
     for (const auto &existing : items) {
-        if (!existing || existing.get() == item.get()) {
-            continue;
-        }
-        if (preserveSerializedIdentities &&
-            (existing->serializedObjectIdentity() ||
-             item->serializedObjectIdentity())) {
-            continue;
-        }
-        if (!existing->isStackCompatibleWith(*item)) {
+        if (!existing || existing.get() == item.get() || !existing->isStackCompatibleWith(*item)) {
             continue;
         }
         if (existing->mergeStackFrom(*item)) {
@@ -254,7 +273,7 @@ std::shared_ptr<Item> Object::appendOwnedItemCandidate(
             return existing;
         }
     }
-    items.push_back(item);
+    placeItem(items, item);
     return item;
 }
 
@@ -262,8 +281,9 @@ void Object::deserializeOwnedItems(
     const resource::Gff &gff,
     const SerializedIdentityContext &identityContext,
     SaveRecordOriginKind originKind,
-    bool forceDropable,
-    std::string originOwner) {
+    std::string originOwner,
+    bool placedTemplate) {
+    const ItemLoadScope loading(*this);
     if (!identityContext.isSerializedState()) {
         if (!gff.has("ItemList")) return;
         std::vector<std::shared_ptr<Object>> obsolete(
@@ -275,15 +295,27 @@ void Object::deserializeOwnedItems(
             obsolete,
             [&]() {
                 for (const auto &itemGff : gff.getList("ItemList")) {
-                    // An entry naming a missing template makes no item.
-                    if (Item::namesMissingTemplate(*itemGff, _services.resource.gffs)) {
-                        continue;
+                    std::shared_ptr<Item> item;
+                    if (placedTemplate) {
+                        // The template of an object an area places makes each
+                        // entry its InventoryRes template and nothing more of
+                        // the entry; an entry without one makes no item.
+                        std::string resRef;
+                        if (!itemGff->readResRef(resRef, "InventoryRes") ||
+                            !_services.resource.gffs.get(resRef, resource::ResType::Uti)) {
+                            continue;
+                        }
+                        item = _game.newItemFromBlueprint(resRef);
+                    } else {
+                        // An entry naming a missing template makes no item.
+                        if (Item::namesMissingTemplate(*itemGff, _services.resource.gffs)) {
+                            continue;
+                        }
+                        item = _game.newOwnedItem(*itemGff, identityContext);
                     }
-                    auto item = _game.newOwnedItem(*itemGff, identityContext);
-                    if (forceDropable) item->setDropable(true);
-                    item->setOwner(_id);
+                    item->setOwner(*this);
                     appendOwnedItemCandidate(
-                        replacement, item, true);
+                        replacement, item);
                 }
                 if (creature) {
                     for (const auto &item : replacement) {
@@ -315,12 +347,9 @@ void Object::deserializeOwnedItems(
                     identityContext,
                     {originKind,
                      originOwner.empty() ? std::to_string(_id) : originOwner});
-                if (forceDropable) {
-                    item->setDropable(true);
-                }
-                item->setOwner(_id);
+                item->restoreOwner(*this);
                 appendOwnedItemCandidate(
-                    replacement, item, true);
+                    replacement, item);
             }
             if (creature) {
                 for (const auto &item : replacement) {
@@ -365,8 +394,8 @@ void Object::runActions() {
 }
 
 // Actions run in turn for as long as each ends at once. An action still under
-// way ends the run, as does a walk to a point or a jump, a move made by the
-// action, or a run of 64 actions.
+// way ends the run, as does a walk to a point, a jump or a drive, a move made
+// by the action, or a run of 64 actions.
 void Object::executeActionsIfAble(float dt) {
     static constexpr int kMaxActionsPerUpdate = 64;
     for (int run = 1;; ++run) {
@@ -446,6 +475,9 @@ void Object::receiveConversationEvent(ConversationEvent event) {
     _matchedSubstrings = std::move(event.matchedPieces);
     _lastConversation = event.conversation;
     _privateConversation = event.privateConversation;
+    // Every conversation event sets whether the conversation ignores its
+    // start range; one that matched a pattern carries no such flag.
+    _game.setConversationIgnoresStartRange(event.ignoreStartRange);
     _game.setLastConversation(std::move(event.conversation));
     _game.admitConversationRequest();
     runConversationScript();
@@ -958,6 +990,7 @@ void Object::setLastHostileActor(uint32_t actor, bool force) {
         }
         return;
     }
+    // A plot object keeps no record.
     if (_plot) {
         _lastHostileActor.reset();
         return;
@@ -1469,6 +1502,11 @@ bool Object::executeActions(float dt) {
     if (creature && _game.combat().blocksOwnerActions(*creature)) {
         return false;
     }
+    // What a creature does with its body waits while a stun, paralysis or
+    // sleep holds it; the rest of the queue waits behind it.
+    if (creature && creature->waitsForBody(*action)) {
+        return false;
+    }
     // A held (paralysed, sleeping, stunned) conversation participant's wait,
     // pause or resume keeps the conversation's time and is not refused
     // (co-op fork; see currentActionKeepsConversationTime).
@@ -1516,6 +1554,7 @@ bool Object::executeActions(float dt) {
     case SavedActionType::MoveToPoint:
     case SavedActionType::JumpToLocation:
     case SavedActionType::JumpToObject:
+    case SavedActionType::Drive:
         return false;
     default:
         return _position == position;
@@ -1561,6 +1600,8 @@ std::shared_ptr<Action> Object::getCurrentAction() const {
 std::shared_ptr<Item> Object::addItem(const std::string &resRef, int stackSize, std::optional<bool> dropable) {
     std::shared_ptr<Item> result;
     std::shared_ptr<Item> counted;
+    bool joined = false;
+    bool newlyAcquired = false;
     std::vector<std::shared_ptr<Object>> noObsolete;
     std::vector<std::shared_ptr<Item>> replacement(_items);
     ItemAttributes replacementAttributes;
@@ -1574,15 +1615,18 @@ std::shared_ptr<Item> Object::addItem(const std::string &resRef, int stackSize, 
             if (dropable) {
                 candidate->setDropable(*dropable);
             }
-            if (creature && _game.party().isCountedItem(*candidate)) {
+            if (_game.party().countsReceivedItem(*this, *candidate)) {
                 counted = candidate;
                 _game.discardStagedRuntimeObjects({candidate});
                 return;
             }
-            candidate->setOwner(_id);
+            _game.party().noteItemReceived(*candidate, *this, nullptr);
+            newlyAcquired = candidate->isNewlyAcquired();
+            candidate->setOwner(*this);
             result = appendOwnedItemCandidate(
-                replacement, candidate, false);
-            if (creature && result.get() == candidate.get()) {
+                replacement, candidate);
+            joined = result.get() != candidate.get();
+            if (creature && !joined) {
                 replacementAttributes.addItem(candidate, _services.game);
             }
         },
@@ -1594,12 +1638,16 @@ std::shared_ptr<Item> Object::addItem(const std::string &resRef, int stackSize, 
             }
         });
     if (counted) {
-        _game.party().acquireCountedItem(*creature, *counted);
+        _game.party().acquireReceivedItem(*this, *counted);
+    }
+    // In KotOR a stack a new item joins is marked new too.
+    if (joined && newlyAcquired && !_game.isTSL()) {
+        result->setNewlyAcquired(true);
     }
     return result;
 }
 
-std::shared_ptr<Item> Object::addItem(const std::shared_ptr<Item> &item) {
+std::shared_ptr<Item> Object::addItem(const std::shared_ptr<Item> &item, ItemStacking stacking) {
     if (!item || (!item->isRuntimeLive() && !item->isPresentationOnly())) {
         throw ValidationException("Cannot own a non-live runtime item");
     }
@@ -1623,31 +1671,37 @@ std::shared_ptr<Item> Object::addItem(const std::shared_ptr<Item> &item) {
         return *alreadyOwned;
     }
     auto creature = dyn_cast<Creature>(this);
-    if (creature && _game.party().isCountedItem(*item)) {
+    if (_game.party().countsReceivedItem(*this, *item)) {
         item->clearOwner();
-        _game.party().acquireCountedItem(*creature, *item);
+        _game.party().acquireReceivedItem(*this, *item);
         _game.destroyRuntimeObjectGraph(item);
         return nullptr;
     }
-    for (const auto &existing : _items) {
-        if (!existing->isStackCompatibleWith(*item)) {
-            continue;
-        }
-        if (existing->mergeStackFrom(*item)) {
-            item->clearOwner();
-            _game.destroyRuntimeObjectGraph(item);
-            return existing;
+    if (stacking == ItemStacking::Join) {
+        for (const auto &existing : _items) {
+            if (!existing->isStackCompatibleWith(*item)) {
+                continue;
+            }
+            if (existing->mergeStackFrom(*item)) {
+                // In KotOR a stack a new item joins is marked new too.
+                if (item->isNewlyAcquired() && !_game.isTSL()) {
+                    existing->setNewlyAcquired(true);
+                }
+                item->clearOwner();
+                _game.destroyRuntimeObjectGraph(item);
+                return existing;
+            }
         }
     }
     std::vector<std::shared_ptr<Item>> replacement(_items);
-    replacement.push_back(item);
+    placeItem(replacement, item);
     ItemAttributes replacementAttributes;
     if (creature) {
         replacementAttributes = creature->itemAttributes();
         replacementAttributes.addItem(item, _services.game);
     }
     _items = std::move(replacement);
-    item->setOwner(_id);
+    item->setOwner(*this);
     if (creature) {
         creature->itemAttributes() = std::move(replacementAttributes);
     }
@@ -1746,6 +1800,19 @@ void Object::faceAwayFrom(const Object &other) {
     setFacing(-portable::atan2f(dir.x, dir.y));
 }
 
+void Object::moveDropableItemsTo(Object &other) {
+    std::vector<uint32_t> ids;
+    for (const auto &item : _items) {
+        if (item && item->isDropable()) {
+            ids.push_back(item->id());
+        }
+    }
+    // The last first, as moveAllItemsTo moves them.
+    for (auto it = ids.rbegin(); it != ids.rend(); ++it) {
+        moveDropableItemTo(*it, other);
+    }
+}
+
 bool Object::moveDropableItemTo(uint32_t itemId, Object &other) {
     // One item as moveDropableItemsTo moves each (co-op per-item loot).
     auto it = std::find_if(_items.begin(), _items.end(), [itemId](const auto &item) {
@@ -1756,44 +1823,35 @@ bool Object::moveDropableItemTo(uint32_t itemId, Object &other) {
     }
     std::shared_ptr<Item> item(*it);
     _items.erase(it);
+    const std::string tag = item->tag();
+    auto receiver = _game.party().sharedInventoryReceiver(_game.getObjectById(other.id()));
     handOverItem(item, other);
+    // An item that comes into or leaves the party raises Mod_OnAcquirItem /
+    // Mod_OnUnAqreItem; upstream's handOverItem leaves that to its callers.
+    raisePartyItemEvents(_game, tag, item, this, receiver.get());
     return true;
 }
 
-void Object::moveDropableItemsTo(Object &other) {
-    for (auto it = _items.begin(); it != _items.end();) {
-        if ((*it)->isDropable()) {
-            std::shared_ptr<Item> item(*it);
-            it = _items.erase(it);
-            handOverItem(item, other);
-        } else {
-            ++it;
-        }
-    }
-}
-
-void Object::moveAllItemsTo(Object &other) {
+std::vector<Object::HandedOverItem> Object::moveAllItemsTo(Object &other) {
+    std::vector<HandedOverItem> result;
     while (!_items.empty()) {
         auto item = _items.back();
         _items.pop_back();
-        handOverItem(item, other);
+        auto held = handOverItem(item, other);
+        result.push_back({std::move(item), std::move(held)});
     }
+    return result;
 }
 
-// An item a party member is handed goes to the party's inventory. An item
-// that comes into or leaves the party raises Mod_OnAcquirItem /
-// Mod_OnUnAqreItem (co-op fork: take-all from a container raised none since
-// the merge).
-void Object::handOverItem(const std::shared_ptr<Item> &item, Object &other) {
+// An item a party member is handed goes to the party's inventory.
+std::shared_ptr<Item> Object::handOverItem(const std::shared_ptr<Item> &item, Object &other) {
     if (Creature *creature = dyn_cast<Creature>(this)) {
         creature->itemAttributes().removeItem(item);
     }
     item->clearOwner();
-    const std::string tag = item->tag();
     auto receiver = _game.party().sharedInventoryReceiver(_game.getObjectById(other.id()));
     _game.party().noteItemReceived(*item, *receiver, this);
-    receiver->addItem(item);
-    raisePartyItemEvents(_game, tag, item, this, receiver.get());
+    return receiver->addItem(item);
 }
 
 int Object::damageImmunity(int flags) const {
@@ -2190,6 +2248,18 @@ std::shared_ptr<Item> Object::getItemByTag(const std::string &tag) {
     return nullptr;
 }
 
+std::shared_ptr<Item> Object::getItemByItemType(int itemType) const {
+    for (const auto &item : _items) {
+        if (auto held = item->getItemByItemType(itemType)) {
+            return held;
+        }
+        if (item->itemType() == itemType) {
+            return item;
+        }
+    }
+    return nullptr;
+}
+
 void Object::clearAllEffects(bool retainOwn) {
     const bool hadEffects = !_effects.empty();
     // Innate and equipped effects and the internal state record (type 9) stay;
@@ -2401,7 +2471,7 @@ static constexpr float kLockedTextSeconds = 5.0f;
 void Object::presentLocked(const Lock &lock, float soundHeight) {
     if (!lock.lockedSound().empty()) {
         if (auto clip = _services.resource.audioClips.get(lock.lockedSound())) {
-            _services.audio.mixer.play(std::move(clip), audio::AudioType::Sound, 1.0f, false,
+            _services.audio.mixer.play(std::move(clip), audio::AudioType::Sound, kSingleShotPositionalSoundGroup, 1.0f, false,
                                        _position + glm::vec3 {0.0f, 0.0f, soundHeight});
         }
     }

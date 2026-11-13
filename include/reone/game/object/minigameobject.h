@@ -38,14 +38,14 @@ public:
         ServicesView &services) :
         Object(
             id,
-            ObjectType::MiniGame,
+            ObjectType::MinigameObject,
             std::move(sceneName),
             game,
             services) {
     }
 
     static bool classof(const Object *from) {
-        return from->type() == ObjectType::MiniGame;
+        return from->type() == ObjectType::MinigameObject;
     }
 
     size_t actorIndex() const { return _actorIndex; }

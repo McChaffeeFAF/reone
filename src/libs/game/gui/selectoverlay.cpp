@@ -103,6 +103,12 @@ static constexpr int kTitleBarWidth = 250;
 static constexpr int kTitleBarPadding = 6;
 static constexpr int kHealthBarHeight = 6;
 static constexpr float kObjectTitleScale = 2.0f / 3.0f;
+static constexpr float kMenuHeight = 1.75f;
+static constexpr float kTallMenuHeight = 2.0f;
+static constexpr float kMenuHoverHoldSeconds = 0.5f;
+static constexpr int kEmptyStrRef = 125550;
+static constexpr int kNothingStrRef = 125551;
+static constexpr int kEnglishLanguageId = 0;
 static constexpr int kActionBarMargin = 3;
 static constexpr int kActionBarPadding = 3;
 static constexpr int kActionWidth = 35;
@@ -585,6 +591,7 @@ void SelectionOverlay::update(float dt) {
 
         if (_selectedScreenCoords.z < 1.0f) {
             _selectedObject = selectedObject;
+            updateMenuScreenCoords(*selectedObject, projection, view, dt);
 
             for (int i = 0; i < kNumActionSlots; ++i) {
                 _actionSlots[i].actions.clear();
@@ -703,15 +710,51 @@ void SelectionOverlay::renderReticle(Texture &texture, const glm::vec3 &screenCo
     _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
 }
 
+// A creature's action menu stands on a point above its feet, which its
+// animations do not move: 1.75 m up, or 2 m for the tall Zaalbar and HK-47.
+// Any other object's menu stands where its reticle does. While the pointer is
+// on the menu, and for half a second after it leaves, the menu stays put.
+void SelectionOverlay::updateMenuScreenCoords(const Object &object, const glm::mat4 &projection, const glm::mat4 &view,
+                                              float dt) {
+    _menuHoldSeconds = _selectedActionSlot != -1 ? kMenuHoverHoldSeconds : std::max(0.0f, _menuHoldSeconds - dt);
+    if (object.id() == _menuObjectId && _menuHoldSeconds > 0.0f) {
+        return;
+    }
+    _menuObjectId = object.id();
+    if (object.type() != ObjectType::Creature) {
+        _menuScreenCoords = _selectedScreenCoords;
+        return;
+    }
+    const bool tall = boost::iequals(object.tag(), "zaalbar") || boost::iequals(object.tag(), "hk47");
+    const glm::vec3 anchor {object.position() + glm::vec3(0.0f, 0.0f, tall ? kTallMenuHeight : kMenuHeight)};
+    static const glm::vec4 viewport(0.0f, 0.0f, 1.0f, 1.0f);
+    _menuScreenCoords = glm::project(anchor, view, projection, viewport);
+}
+
+// A placeable with an inventory that holds nothing says so after its name:
+// "(Empty)", or in TSL "(Nothing)" for one searched rather than opened. KotOR
+// has no words of its own for it, so its English names read "(Empty)" and
+// other languages mark the name with an asterisk.
+std::string SelectionOverlay::nameLabel(const Object &object) const {
+    std::string name = object.name();
+    const auto *placeable = dyn_cast<Placeable>(&object);
+    if (!placeable || !placeable->hasInventory() || !placeable->items().empty()) {
+        return name;
+    }
+    auto &strings = _services.resource.strings;
+    if (_game.isTSL()) {
+        return name + " (" + strings.getText(placeable->useSearch() ? kNothingStrRef : kEmptyStrRef) + ")";
+    }
+    return name + (strings.languageId() == kEnglishLanguageId ? " (Empty)" : " *");
+}
+
 void SelectionOverlay::renderTitleBar() {
     // Object-local feedback has priority over the menu error. The error is
     // UI-owned: changing it must not alter the object's script feedback text.
     auto title = !_selectedObject->feedbackText().empty()
                      ? _selectedObject->feedbackText()
                  : _feedback.active() ? _feedback.text(_game)
-                                      // A container's name carries its empty mark,
-                                      // re-read each frame as the last item goes.
-                                      : containerlabel::title(*_selectedObject, containerlabel::emptyWord(_services.resource.strings, _game.isTSL()));
+                                      : nameLabel(*_selectedObject);
     // TSL shows the title with its actions hidden.
     if (_game.isTSL()) {
         title = _game.substituteLogTokens(std::move(title));
@@ -732,8 +775,8 @@ void SelectionOverlay::renderTitleBar() {
     float actionHeight = kActionHeight * scale;
     float actionMargin = kActionBarMargin * scale;
     {
-        float x = opts.width * _selectedScreenCoords.x - barWidth / 2;
-        float y = opts.height * (1.0f - _selectedScreenCoords.y) - reticleHeight / 2.0f - barHeight - offsetToReticle - healthBarHeight - scale;
+        float x = opts.width * _menuScreenCoords.x - barWidth / 2;
+        float y = opts.height * (1.0f - _menuScreenCoords.y) - reticleHeight / 2.0f - barHeight - offsetToReticle - healthBarHeight - scale;
 
         if (_hasActions) {
             y -= actionHeight + 2 * actionMargin;
@@ -752,8 +795,8 @@ void SelectionOverlay::renderTitleBar() {
         _services.graphics.meshRegistry.get(MeshName::quad).draw(_services.graphics.statistic);
     }
     {
-        float x = opts.width * _selectedScreenCoords.x;
-        float y = opts.height * (1.0f - _selectedScreenCoords.y) - (reticleHeight + barHeight) / 2 - offsetToReticle - healthBarHeight - scale;
+        float x = opts.width * _menuScreenCoords.x;
+        float y = opts.height * (1.0f - _menuScreenCoords.y) - (reticleHeight + barHeight) / 2 - offsetToReticle - healthBarHeight - scale;
         if (_hasActions) {
             y -= actionHeight + 2 * actionMargin;
         }
@@ -768,8 +811,8 @@ void SelectionOverlay::renderHealthBar() {
     float titleScale = scale * kObjectTitleScale;
     float barWidth = kTitleBarWidth * titleScale;
     float healthBarHeight = kHealthBarHeight * titleScale;
-    float x = opts.width * _selectedScreenCoords.x - barWidth / 2;
-    float y = opts.height * (1.0f - _selectedScreenCoords.y) - _reticleHeight * scale / 2.0f - healthBarHeight - kOffsetToReticle * scale;
+    float x = opts.width * _menuScreenCoords.x - barWidth / 2;
+    float y = opts.height * (1.0f - _menuScreenCoords.y) - _reticleHeight * scale / 2.0f - healthBarHeight - kOffsetToReticle * scale;
     float w = glm::clamp(_selectedObject->currentHitPoints() / static_cast<float>(_selectedObject->maxHitPoints()), 0.0f, 1.0f) * barWidth;
 
     if (_hasActions) {

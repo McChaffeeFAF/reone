@@ -116,7 +116,7 @@ struct PresenterScene {
         creature->setLocalTransform(glm::translate(glm::vec3(10.0f, 20.0f, 0.0f)) *
                                     glm::rotate(glm::mat4(1.0f), glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f)));
         graph->addRoot(creature);
-        ON_CALL(mixer, play(_, _, _, _, _)).WillByDefault(Return(nullptr));
+        ON_CALL(mixer, play(_, _, _, _, _, _, _, _)).WillByDefault(Return(nullptr));
         ctx.graph = graph.get();
         ctx.mixer = &mixer;
         ctx.modelOf = [this](uint32_t id) -> ModelSceneNode * { return id == 7 ? creature.get() : nullptr; };
@@ -307,14 +307,14 @@ TEST(VisualEffectPresenter, impact_duration_and_cessation_sounds_play_through_th
     desc.soundCessation = std::make_shared<AudioClip>();
     desc.impRootMNode = effectModel("v_dur", {"duration"});
 
-    EXPECT_CALL(scene.mixer, play(desc.soundImpact, AudioType::Sound, _, false, _)).Times(1);
-    EXPECT_CALL(scene.mixer, play(desc.soundDuration, AudioType::Sound, _, true, _)).Times(1);
+    EXPECT_CALL(scene.mixer, play(desc.soundImpact, AudioType::Sound, _, _, false, _, _, _)).Times(1);
+    EXPECT_CALL(scene.mixer, play(desc.soundDuration, AudioType::Sound, _, _, true, _, _, _)).Times(1);
     auto request = scene.begin(desc);
     scene.frame();
     testing::Mock::VerifyAndClearExpectations(&scene.mixer);
-    ON_CALL(scene.mixer, play(_, _, _, _, _)).WillByDefault(Return(nullptr));
+    ON_CALL(scene.mixer, play(_, _, _, _, _, _, _, _)).WillByDefault(Return(nullptr));
 
-    EXPECT_CALL(scene.mixer, play(desc.soundCessation, AudioType::Sound, _, false, _)).Times(1);
+    EXPECT_CALL(scene.mixer, play(desc.soundCessation, AudioType::Sound, _, _, false, _, _, _)).Times(1);
     request->ended = true;
     scene.frame();
 }

@@ -35,6 +35,7 @@
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/followleader.h"
 #include "reone/game/action/changefacing.h"
+#include "reone/game/action/drive.h"
 #include "reone/game/action/movetoobject.h"
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/action/switchweapons.h"
@@ -420,6 +421,12 @@ int rollDamageShieldDice(const DamageCost &cost, Roll roll) {
     }
     return result;
 }
+// The loop a footstep type plays in place of steps; empty for a type that steps.
+static std::string rollingFootstepSound(const FootstepTypeSounds &sounds) {
+    auto rolling = sounds.cells.find("rolling");
+    return rolling != sounds.cells.end() ? rolling->second : std::string();
+}
+
 // The sound set entry a creature falling onto a surface material sounds
 // from; none for a surface with no fall sound.
 inline std::string Creature::AppearanceSoundSet::*fallSound(int material) {
@@ -518,6 +525,13 @@ static constexpr float kRunClipMinimumWalkPace = 0.5f;
 // A walk given no more range than this goes onto its point: it ends on the
 // step that reaches the end of its path.
 static constexpr float kNoMoveRange = 0.001f;
+// How long a path walk is watched before judging whether it is getting
+// anywhere. Arbitrary, but it must span several frames at the highest frame
+// rate played and stay short enough for a blocked creature to react quickly.
+static constexpr float kProgressCheckInterval = 0.1f;
+// A path walk slower than this, in metres a second, is getting nowhere. One
+// centimetre per frame at 60 frames a second.
+static constexpr float kMinimumProgressSpeed = 0.6f;
 // A walk that sets out within a tenth of a metre of its point steps onto it at
 // once, whatever its range.
 static constexpr float kArrivalSnapDistance2 = 0.01f;
@@ -550,6 +564,12 @@ static constexpr int kStealthWalkAnimationId = 10133;
 static constexpr int kInjuredWalkAnimationId = 10093;
 static constexpr int kInjuredRunAnimationId = 10094;
 static constexpr int kWalkBackAnimationId = 10003;
+// Steps on wood may creak; footstep types with wings never do.
+static constexpr int kWoodSurfaceMaterial = 5;
+static constexpr int kWingsFootstepType = 6;
+static constexpr int kHugeWingsFootstepType = 7;
+static constexpr int kFloorCreakPercent = 5;
+static const std::string kFloorCreakResRef {"as_cv_florcreak"};
 // Clips of a creature the player steers that turns as it goes: in place,
 // walking or running, to the left or to the right.
 static constexpr int kTurnInPlaceLeftAnimationId = 10078;
@@ -661,7 +681,7 @@ static Ability getPropertyAbility(uint16_t subtype) {
 
 static std::string g_talkDummyNode("talkdummy");
 
-static const std::string g_headHookNode("headhook");
+static const std::string g_headHookNode(Creature::kHeadHookNode);
 // The talking head plays once as a layer over the body's pose, on the head too.
 static constexpr int kHeadTalkFlags = AnimationFlags::layer | AnimationFlags::propagate;
 static const std::string g_maskHookNode("gogglehook");
@@ -1351,6 +1371,7 @@ void Creature::retireAreaRuntime(
     }
     _pathVelocity = glm::vec3(0.0f);
     _previousPosition = _position;
+    _progressTime = 0.0f;
     _stuckTimer.reset(0.0f);
     _stuckForce = glm::vec3(0.0f);
     setMovementType(MovementType::None);
@@ -1483,10 +1504,19 @@ bool Creature::loadFromBlueprint(const std::string &blueprintResRef) {
     return true;
 }
 
-// The sneaking pace and the top driving speed of an appearance whose cell is
-// blank or zero.
+// The sneaking pace, the top driving speed and the driving acceleration of an
+// appearance whose cell is blank or zero.
 static constexpr float kDefaultStealthWalkSpeed = 2.0f;
 static constexpr float kDefaultDriveMaxSpeed = 6.0f;
+static constexpr float kDefaultDriveAcceleration = 25.0f;
+static constexpr float kDefaultDriveRunClipSpeed = 4.0f;
+
+// The appearance.2da columns of the body's evil textures: the unarmoured
+// body's, then those of armour of body variation B, I, L and N.
+static constexpr std::array<const char *, 5> kEvilBodyTextureColumns {"texaevil", "texbevil", "texievil", "texlevil", "texnevil"};
+// The heads.2da columns of the head's textures for good/evil of 10, 20, 30
+// and 40 and below, then of 70 and 90 and above.
+static constexpr std::array<const char *, 6> kHeadAlignmentTextureColumns {"headtexvvve", "headtexvve", "headtexve", "headtexe", "headtexg", "headtexvg"};
 
 void Creature::loadAppearanceProperties() {
     auto appearances = getRequiredTwoDA(_services.resource.twoDas, "appearance");
@@ -1504,9 +1534,17 @@ void Creature::loadAppearanceProperties() {
     if (_stealthWalkSpeed == 0.0f) {
         _stealthWalkSpeed = kDefaultStealthWalkSpeed;
     }
+    _driveRunClipSpeed = appearances->getFloat(_appearance, _game.isTSL() ? "driveanimrun_pc" : "driveanimrun", 0.0f);
+    if (_driveRunClipSpeed == 0.0f) {
+        _driveRunClipSpeed = kDefaultDriveRunClipSpeed;
+    }
     _driveMaxSpeed = appearances->getFloat(_appearance, "drivemaxspeed", 0.0f);
     if (_driveMaxSpeed == 0.0f) {
         _driveMaxSpeed = kDefaultDriveMaxSpeed;
+    }
+    _driveAcceleration = appearances->getFloat(_appearance, "driveaccl", 0.0f);
+    if (_driveAcceleration == 0.0f) {
+        _driveAcceleration = kDefaultDriveAcceleration;
     }
     _personalSpace = appearances->getFloat(_appearance, "perspace", 0.6f);
     // A blank space kept from other creatures is no space at all.
@@ -1552,12 +1590,37 @@ void Creature::loadAppearanceProperties() {
         _armourAppearances[variation] = !model.empty() && model.front() == '&' ? std::stoi(model.substr(1)) : 0;
     }
     _appearancePerceptionRange = appearances->getInt(_appearance, "perceptiondist");
-
-    if (_portraitId > 0) {
-        _portrait = _services.game.portraits.getTextureByIndex(_portraitId);
-    } else {
-        _portrait = _services.game.portraits.getTextureByAppearance(_appearance);
+    // The body's evil textures, by column, the head's model and its good/evil
+    // textures, from the most evil band up.
+    _evilBodyTextures.clear();
+    for (const char *column : kEvilBodyTextureColumns) {
+        _evilBodyTextures[column] = boost::to_lower_copy(appearances->getString(_appearance, column));
     }
+    loadHeadProperties(*appearances);
+
+    const Portrait *portraitRow = findPortrait(_services.game.portraits.portraits(), _portraitId, _appearance);
+    _portraitRow = portraitRow ? std::optional<Portrait>(*portraitRow) : std::nullopt;
+    refreshPortrait();
+}
+
+void Creature::loadHeadProperties(const TwoDA &appearances) {
+    // Ours: a co-op stand-in's DuplicateHeadAppearance head comes first.
+    const int head = _headOverride ? *_headOverride : headRow(appearances);
+    // Without heads.2da a head row names no head.
+    auto heads = head == -1 ? nullptr : _services.resource.twoDas.get("heads");
+    _headModelName = heads ? boost::to_lower_copy(heads->getString(head, "head")) : std::string();
+    for (size_t band = 0; band < kHeadAlignmentTextureColumns.size(); ++band) {
+        _headAlignmentTextures[band] = heads ? boost::to_lower_copy(heads->getString(head, kHeadAlignmentTextureColumns[band])) : std::string();
+    }
+}
+
+std::string Creature::portraitResRef() const {
+    return _portraitRow ? _portraitRow->resRefForGoodEvil(_goodEvil) : std::string();
+}
+
+void Creature::refreshPortrait() {
+    const auto resRef = portraitResRef();
+    _portrait = resRef.empty() ? nullptr : _services.resource.textures.get(resRef, TextureUsage::GUI);
 }
 
 void Creature::loadAppearanceMoveRate(const TwoDA &appearances) {
@@ -1572,6 +1635,15 @@ void Creature::loadAppearanceSoundSet(int row) {
     _appearanceSoundSet.fallHard = boost::to_lower_copy(soundSets->getString(row, "fallhard"));
     _appearanceSoundSet.fallMetal = boost::to_lower_copy(soundSets->getString(row, "fallmetal"));
     _appearanceSoundSet.fallWater = boost::to_lower_copy(soundSets->getString(row, "fallwater"));
+    // A new appearance drops the old appearance's loop.
+    _appearanceSoundSet.looping = boost::to_lower_copy(soundSets->getString(row, "looping"));
+    if (_loopingSoundResRef != _appearanceSoundSet.looping) {
+        if (_loopingSound) {
+            _loopingSound->stop();
+            _loopingSound.reset();
+        }
+        _loopingSoundResRef.clear();
+    }
 }
 
 void Creature::loadAppearance() {
@@ -1827,21 +1899,37 @@ void Creature::playSwingSound(const std::string &name, int variants) {
     playWeaponSound(row, name + std::to_string(randomInt(0, variants - 1)));
 }
 
-// A weapon sound plays once, 1.5 m above the creature's feet; a weapon with
-// no sound in the column plays nothing.
+// A weapon sound plays once, 1.5 m above the creature's feet, among the
+// combat sounds, straying in pitch by the weapon's offset, or by the group's
+// variance when it has none; a weapon with no sound in the column, or a
+// creature the player does not perceive, plays nothing.
 void Creature::playWeaponSound(int weaponSoundRow, const std::string &column) {
+    if (!isPresent()) {
+        return;
+    }
     const auto &resRef = _services.game.combatTables.weaponSound(weaponSoundRow, column);
     if (resRef.empty()) {
         return;
     }
     if (auto clip = _services.resource.audioClips.get(resRef)) {
-        _services.audio.mixer.play(std::move(clip), AudioType::Sound, 1.0f, false, _position + glm::vec3(0.0f, 0.0f, 1.5f));
+        std::optional<float> pitchVariance;
+        if (const float offset = _services.game.combatTables.weaponSoundPitchOffset(weaponSoundRow); offset != 0.0f) {
+            pitchVariance = offset;
+        }
+        _services.audio.mixer.play(std::move(clip),
+                                   AudioType::Sound,
+                                   kCombatSoundGroup,
+                                   1.0f,
+                                   false,
+                                   _position + glm::vec3(0.0f, 0.0f, 1.5f),
+                                   std::nullopt,
+                                   pitchVariance);
     }
 }
 
 // A creature hitting the ground plays its sound set's fall sound for the
-// surface under its feet once, at its feet; another surface, or a sound set
-// with no sound for the surface, plays nothing.
+// surface under its feet once, at its feet, unmasked by other sounds; another
+// surface, or a sound set with no sound for the surface, plays nothing.
 void Creature::playFallSound() {
     const auto sound = fallSound(_game.module()->area()->getSurfaceMaterial(_position));
     if (!sound) {
@@ -1852,7 +1940,7 @@ void Creature::playFallSound() {
         return;
     }
     if (auto clip = _services.resource.audioClips.get(resRef)) {
-        _services.audio.mixer.play(std::move(clip), AudioType::Sound, 1.0f, false, _position);
+        _services.audio.mixer.play(std::move(clip), AudioType::Sound, kUnmaskableSoundGroup, 1.0f, false, _position);
     }
 }
 
@@ -2024,10 +2112,66 @@ void Creature::clearHostileActionsAgainst(const Object &object) {
             return false; }, [this](const OrdinaryActionQueue::Node &node) { discardGroupNode(node); });
 }
 
+bool Creature::keepsItemsInOrder() const {
+    return _game.party().actualPlayer().get() == this;
+}
+
 // A Force push holds only the creature's moves, through its AI state.
+// So does every other state: a creature acts while it is neither dead nor
+// down, and what a state keeps it from doing, its AI state keeps it from. A
+// stun, paralysis or sleep also holds the body, and what the creature does
+// with it waits (waitsForBody).
 bool Creature::canExecuteActions() const {
-    return !_dead && !isTemporarilyDead() && !hasEffect(EffectType::Stunned) &&
-           !isImmobilizingState(static_cast<CreatureState>(_effectState));
+    return !_dead && !isTemporarilyDead();
+}
+
+bool Creature::isBodyHeld() const {
+    return hasEffect(EffectType::Stunned) || isImmobilizingState(static_cast<CreatureState>(_effectState));
+}
+
+bool Creature::waitsForBody(const Action &action) const {
+    if (!isBodyHeld()) {
+        return false;
+    }
+    switch (action.combatAction().type()) {
+    case ActionType::PickUpItem:
+    case ActionType::DropItem:
+    case ActionType::PutDownItem:
+    case ActionType::AttackObject:
+    case ActionType::CastSpell:
+    case ActionType::CastSpellAtObject:
+    case ActionType::CastSpellAtLocation:
+    case ActionType::ItemCastSpell:
+    case ActionType::CounterSpell:
+    case ActionType::OpenDoor:
+    case ActionType::CloseDoor:
+    case ActionType::DoorSaber:
+    case ActionType::DisableTrap:
+    case ActionType::RecoverTrap:
+    case ActionType::FlagTrap:
+    case ActionType::ExamineTrap:
+    case ActionType::SetTrap:
+    case ActionType::OpenLock:
+    case ActionType::Lock:
+    case ActionType::UseObject:
+    case ActionType::OpenContainer:
+    case ActionType::AnimalEmpathy:
+    case ActionType::Taunt:
+    case ActionType::Heal:
+    case ActionType::PickPocket:
+    case ActionType::EquipItem:
+    case ActionType::UnequipItem:
+    case ActionType::SwitchWeapons:
+    case ActionType::GiveItem:
+    case ActionType::TakeItem:
+    case ActionType::UseFeat:
+    case ActionType::UseSkill:
+    case ActionType::UseTalentOnObject:
+    case ActionType::UseTalentAtLocation:
+        return true;
+    default:
+        return false;
+    }
 }
 
 // The commands a party member at zero vitality still carries out; it fails
@@ -2067,20 +2211,24 @@ bool Creature::permitsAction(const Action &action) const {
     if (isTemporarilyDead()) {
         return runsWhileDown(static_cast<SavedActionType>(command.serializedActionId()));
     }
+    // What is done with a held body is refused where it cannot wait.
+    if (waitsForBody(action)) {
+        return false;
+    }
     // A walk to a point, or one heading for an object, fails a creature that
     // cannot move unless its goal is a trigger or a linked door already in
-    // reach, which it clicks or is blocked by; a walk to a location and a
-    // follow of the leader or of the owner fail it too. A walk to an object
-    // that checks its reach, a move away and a follow of another creature
-    // keep their order: only death or going down ends them. A random walk
-    // asks nothing.
+    // reach, which it clicks or is blocked by; a walk to a location, a
+    // follow of the leader or of the owner and a drive fail it too. A walk to
+    // an object that checks its reach, a move away and a follow of another
+    // creature keep their order: only death or going down ends them. A random
+    // walk asks nothing.
     switch (command.type()) {
     case ActionType::MoveToObject: {
         const auto &move = static_cast<const MoveToObjectAction &>(command);
         if (!move.usesPointPath()) {
             return canExecuteActions();
         }
-        return canMove() || isWalkGoalInReach(*move.target());
+        return canMove() || isWalkGoalInReach(*move.target(), move.pathOffset());
     }
     case ActionType::MoveToPoint: {
         const auto &goal = static_cast<const MoveToPointAction &>(command).goal();
@@ -2089,6 +2237,7 @@ bool Creature::permitsAction(const Action &action) const {
     case ActionType::MoveToLocation:
     case ActionType::FollowLeader:
     case ActionType::FollowOwner:
+    case ActionType::Drive:
         return canMove();
     case ActionType::RandomWalk:
         return true;
@@ -2111,8 +2260,8 @@ bool Creature::isLinkedDoorInReach(const Object &goal, std::optional<float> path
     return door && door->isLinked() && isInUseRange(*door, 0.0f, pathOffset);
 }
 
-bool Creature::isWalkGoalInReach(const Object &goal) const {
-    return clicksTriggerInReach(goal) || isLinkedDoorInReach(goal);
+bool Creature::isWalkGoalInReach(const Object &goal, std::optional<float> pathOffset) const {
+    return clicksTriggerInReach(goal) || isLinkedDoorInReach(goal, pathOffset);
 }
 
 bool Creature::isSelectable() const {
@@ -2127,6 +2276,26 @@ bool Creature::isRunLimited() const {
 
 bool Creature::movesStealthily() const {
     return _stealthMode && (!_game.k2Rules() || !hasEffectiveFeat(FeatType::StealthRun)); // K2 feat: k2Rules()
+}
+
+// A sneaking creature gathers speed slowly, whatever its appearance.
+float Creature::driveAcceleration() const {
+    static constexpr float kStealthDriveAcceleration = 15.0f;
+    return movesStealthily() ? kStealthDriveAcceleration : _driveAcceleration;
+}
+
+float Creature::drivenClipSpeed() const {
+    return movesStealthily() ? std::min(driveSpeed(), _stealthWalkSpeed) : driveSpeed();
+}
+
+bool Creature::drivesAtRun() const {
+    static constexpr float kDriveWalkThreshold = 0.6f;
+    return drivenClipSpeed() > kDriveWalkThreshold * driveTopSpeed();
+}
+
+// The top speed follows the movement rate as speed effects come and go.
+float Creature::driveTopSpeed() const {
+    return _driveMaxSpeed * movementRate(true);
 }
 
 void Creature::setCombatStance(CombatStance stance) {
@@ -2282,7 +2451,8 @@ void Creature::presentStealthChange(bool enabled, bool quiet) {
 
 // Entering stealth plays the BeginStealth sound and wraps the creature in the
 // stealth field; leaving it removes the field with the cloak-removal effect.
-// The controlled creature also hears the stealth cue both ways.
+// The controlled creature also hears the stealth cue both ways, among the
+// GUI's sounds.
 void Creature::presentStealth(bool enabled, bool announce) {
     // A creature loaded in stealth has no model yet; its model takes up the
     // field once built.
@@ -2295,7 +2465,7 @@ void Creature::presentStealth(bool enabled, bool announce) {
     presentStealthField(enabled, announce);
     if (announce && _game.party().getLeader().get() == this) {
         if (auto cue = _services.resource.audioClips.get(kStealthCue)) {
-            _services.audio.mixer.play(std::move(cue), AudioType::Sound, 1.0f, false, _position);
+            _services.audio.mixer.play(std::move(cue), AudioType::Sound, kGuiSoundGroup, 1.0f, false, _position);
         }
     }
     // TSL shows the field on an owner's puppet too, and the owner's stealth
@@ -2327,14 +2497,15 @@ void Creature::presentStealthField(bool enabled, bool announce) {
         _stealthShell.reset();
         if (announce) {
             // The cloak removal is shown as an impact: its impact program's
-            // shell for one second, with the row's impact sound.
+            // shell for one second, with the row's impact sound above it.
             const VisualEffectDesc &removal = effects.get(kCloakRemovalVisual).value();
             const auto texture = shieldTextureForProgram(removal.progFXImpact);
             _cloakRemovalShell = texture.empty() ? nullptr : _services.resource.textures.get(texture, TextureUsage::MainTex);
             _cloakRemovalShellOrder = _nextEffectApplicationOrder;
             _cloakRemovalTime = _cloakRemovalShell ? 1.0f : 0.0f;
             if (removal.soundImpact) {
-                _services.audio.mixer.play(removal.soundImpact, AudioType::Sound, 1.0f, false, _position);
+                const glm::vec3 soundPosition {_position + glm::vec3 {0.0f, 0.0f, kEffectSoundHeight}};
+                _services.audio.mixer.play(removal.soundImpact, AudioType::Sound, kSpellEffectSoundGroup, 1.0f, false, soundPosition);
             }
         }
     }
@@ -2558,7 +2729,10 @@ void Creature::update(float dt) {
     updateIdleFollow(dt);
     updateRegeneration(dt);
     updateLightsaberSoundPositions();
+    updateRollingFootstep();
+    updateLoopingSounds();
     updateStealthXPTimer();
+    updateAlignmentTextures();
 }
 
 // A creature that newly sees the player's creature costs the area stealth
@@ -3286,15 +3460,17 @@ void Creature::updateModelAnimation() {
 
 // Walk and run clips play so that the feet keep pace with the ground. On a
 // path they also go at their own pace, which picks up and falls off with the
-// walk; before it has any, they play at their natural speed.
+// walk; before it has any, they play at their natural speed. The leader the
+// player drives shows the clip its drive speed calls for, at that speed.
 Creature::MovementClip Creature::movementClip(const ModelSceneNode &model) const {
     MovementClip clip;
-    const bool running = _movementType == MovementType::Run && !movesStealthily();
-    const float speed = running ? runSpeed() : walkSpeed();
+    const bool driven = _game.party().getLeader().get() == this && _game.module() && _game.module()->isPlayerMoving();
+    const bool running = driven ? drivesAtRun() : _movementType == MovementType::Run && !movesStealthily();
+    const float speed = driven ? drivenClipSpeed() : (running ? runSpeed() : walkSpeed());
     // A run slowed well below its clip's pace shows the walk instead, as does
     // a run on a path while it goes at under half its speed.
-    const bool runClip = running && speed >= _runDistance * kRunClipMinimumPace &&
-                         !(_path && _walkPace < kRunClipMinimumWalkPace);
+    const bool runClip = running && (driven || (speed >= _runDistance * kRunClipMinimumPace &&
+                                                !(_path && _walkPace < kRunClipMinimumWalkPace)));
     // Limping comes before sneaking. Creature models have no injured run,
     // and a run too slow for its clip shows the walk: the plain walk on
     // creature models. A clip the model lacks leaves the last one playing.
@@ -3317,8 +3493,9 @@ Creature::MovementClip Creature::movementClip(const ModelSceneNode &model) const
         clip.anim = model.model().getAnimation(getWalkAnimation());
         clip.id = kWalkAnimationId;
     }
-    const float loopDistance = runClip ? _runDistance : _walkDistance;
-    const float pace = _path ? _clipPace : 1.0f;
+    const float loopDistance = driven ? (runClip ? _driveRunClipSpeed : _stealthWalkSpeed)
+                                      : (runClip ? _runDistance : _walkDistance);
+    const float pace = _path && !driven ? _clipPace : 1.0f;
     if (clip.anim && speed > 0.0f && loopDistance > 0.0f && clip.anim->length() > 0.0f && pace > 0.0f) {
         clip.speed = pace * speed * clip.anim->length() / loopDistance;
     }
@@ -4422,9 +4599,10 @@ void Creature::setDesiredFacingToward(const glm::vec3 &point) {
 Creature::AnimationUpdater Creature::animationUpdater() const {
     auto &party = _game.party();
     const bool leader = party.getLeader().get() == this;
-    // In a conversation the leader is driven only when it neither speaks nor
-    // listens; in TSL not at all. Nor is it driven after an engaged swing.
-    if (leader && !_engagedExchange && !hasOrdinaryActionsPending() && !isPlayingDialogAnimation() &&
+    // The leader acts freely with nothing queued or under the player's drive.
+    // In a conversation it is driven only when it neither speaks nor listens;
+    // in TSL not at all. Nor is it driven after an engaged swing.
+    if (leader && !isDriveBlocked() &&
         !(_game.isTSL() ? _game.isConversationActive() : _game.isConversationSpeakerOrListener(*this))) {
         return AnimationUpdater::Drive;
     }
@@ -4660,9 +4838,11 @@ bool Creature::applyDeathEffect(const std::shared_ptr<Object> &damager, bool spe
                      : randomInt(0, 1) == 1 ? DeathPose::Dead1
                                             : DeathPose::Dead;
     }
-    // The dead stop listening and lose every AI capability.
+    // The dead stop listening, lose every AI capability and put out the
+    // lightsabers in their hands.
     _listening = false;
     _effectAIStateMask = kAIStateNone;
+    setLightsabersPowered(false, true);
     _currentHitPoints = std::min(-11, static_cast<int>(_currentHitPoints));
     if (!partyDeath) {
         if (!_livingName) {
@@ -4934,6 +5114,9 @@ void Creature::playAnimation(const std::string &name, AnimationProperties proper
     if (holdsCutsceneAnimation()) {
         return;
     }
+    // A creature's clip plays on its head along with its body: a looping
+    // pose, a scripted loop and a conversation's cut clip alike.
+    properties.flags |= AnimationFlags::propagate;
     bool fireForget = !(properties.flags & AnimationFlags::loop);
     // A clip the model lacks shows nothing and leaves the current one running.
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
@@ -5016,7 +5199,8 @@ bool Creature::playExternalAnimation(const std::shared_ptr<Animation> &anim, Ani
         abortFireForgetAnimation();
         flushFireForgetQueue();
     }
-    properties.flags |= AnimationFlags::retargetRoot;
+    // The clip plays on the creature's head too, as any of its clips does.
+    properties.flags |= AnimationFlags::external | AnimationFlags::propagate;
     bool started = doPlayAnimation(fireForget, [&]() {
         if (!fireForget && !storeLoop(anim->name(), properties, false, source, anim)) {
             return;
@@ -5570,6 +5754,21 @@ static int wornBodyVariation(const Item &item) {
     return std::max(item.bodyVariation(), 1) - 1;
 }
 
+void Creature::noteBodyLook(int slot, const Item &item) {
+    if (slot == InventorySlots::body && item.isBodyModel()) {
+        _shownTextureVariation = item.textureVariation();
+    }
+}
+
+// A body item of the body model type is drawn with its own look; any other
+// with the first body model and the texture variation shown.
+std::pair<int, int> Creature::bodyLookOf(const Item &body) const {
+    if (body.isBodyModel()) {
+        return {wornBodyVariation(body), body.textureVariation()};
+    }
+    return {0, _shownTextureVariation};
+}
+
 void Creature::updateArmourAppearance(const std::shared_ptr<Item> &armour) {
     if (!_game.isTSL()) {
         return;
@@ -5685,12 +5884,18 @@ bool Creature::equip(int slot, const std::shared_ptr<Item> &item) {
     if (getEquippedItem(slot) == item) {
         return true;
     }
+    putInSlot(slot, item);
+    return true;
+}
+
+void Creature::putInSlot(int slot, const std::shared_ptr<Item> &item) {
     auto replacementEffects = effectsWithoutEquippedSource(std::nullopt);
     appendEquippedItemEffects(replacementEffects, slot, item);
 
     _equipment[slot] = item;
     item->setEquipped(true);
-    item->setOwner(_id);
+    item->setOwner(*this);
+    noteBodyLook(slot, *item);
     replaceEffectState(std::move(replacementEffects));
     bringOutHandForConversation(slot);
 
@@ -5700,8 +5905,6 @@ bool Creature::equip(int slot, const std::shared_ptr<Item> &item) {
          slot == InventorySlots::leftWeapon)) {
         setLightsabersPowered(true, true);
     }
-
-    return true;
 }
 
 bool Creature::canReplaceEquipment(
@@ -5754,13 +5957,16 @@ bool Creature::replaceEquipment(
         if (slot == InventorySlots::rightWeapon || slot == InventorySlots::leftWeapon) {
             updatePoweredHands(*previous, false);
         }
-        previous->powerDown(_position, true);
+        previous->powerDown(_position, true, isPresent());
     }
     previous->setEquipped(false);
     previous->clearOwner();
     _equipment[slot] = item;
     item->setEquipped(true);
-    item->setOwner(_id);
+    item->setOwner(*this);
+    // Worn straight over the last, an item keeps or takes the look as an
+    // equip does; nothing was unequipped.
+    noteBodyLook(slot, *item);
     displacedReceiver.addItem(previous);
     replaceEffectState(std::move(replacementEffects));
     bringOutHandForConversation(slot);
@@ -5787,7 +5993,7 @@ std::shared_ptr<Item> Creature::takeEquippedItem(
         if (equipped->first == InventorySlots::rightWeapon || equipped->first == InventorySlots::leftWeapon) {
             updatePoweredHands(*result, false);
         }
-        result->powerDown(_position, true);
+        result->powerDown(_position, true, isPresent());
     }
     result->setEquipped(false);
     result->clearOwner();
@@ -5803,20 +6009,20 @@ std::shared_ptr<Item> Creature::takeEquippedItem(
     return result;
 }
 
-bool Creature::moveEquippedItemTo(
+std::shared_ptr<Item> Creature::moveEquippedItemTo(
     const std::shared_ptr<Item> &item,
-    Object &receiver) {
+    Object &receiver,
+    ItemStacking stacking) {
     if (!item ||
         (!receiver.isRuntimeLive() && !receiver.isPresentationOnly()) ||
         (isPresentationOnly() != receiver.isPresentationOnly())) {
-        return false;
+        return nullptr;
     }
     auto taken = takeEquippedItem(item);
     if (!taken) {
-        return false;
+        return nullptr;
     }
-    receiver.addItem(taken);
-    return true;
+    return receiver.addItem(taken, stacking);
 }
 
 void Creature::updateEquipmentPresentation() {
@@ -5833,13 +6039,16 @@ void Creature::updateEquipmentPresentation() {
     }
 }
 
-// Only the first sixteen equipment slots leave items in a body bag.
-static constexpr int kBodyBagEquipmentSlots = 16;
+// Only the first fourteen equipment slots leave items in a body bag, sixteen
+// in TSL.
+static constexpr int kBodyBagEquipmentSlots = 14;
+static constexpr int kTslBodyBagEquipmentSlots = 16;
 
 std::vector<std::shared_ptr<Item>> Creature::dropableItems() const {
     std::vector<std::shared_ptr<Item>> result;
+    const int bodyBagSlots = _game.isTSL() ? kTslBodyBagEquipmentSlots : kBodyBagEquipmentSlots;
     for (const auto &[slot, item] : _equipment) {
-        if (slot < kBodyBagEquipmentSlots && item->isDropable()) {
+        if (slot < bodyBagSlots && item->isDropable()) {
             result.push_back(item);
         }
     }
@@ -6160,12 +6369,22 @@ void Creature::playSound(SoundSetEntry entry, bool positional) {
     if (_audioSourceVoice) {
         _audioSourceVoice->stop();
     }
+    // The controlled creature speaks as the player; any other as a large
+    // creature from the large size up, and as a medium or small one below it.
+    int group = kPlayerChatSoundGroup;
+    if (_game.party().getLeader().get() != this) {
+        group = _size < CreatureSize::Large ? kCreatureVocalizationSoundGroup : kLargeCreatureVocalizationSoundGroup;
+    }
+    // A vocalization keeps its pitch, and follows the voice volume.
     _audioSourceVoice = _services.audio.mixer.play(
         maybeSound->second,
-        AudioType::Sound,
+        AudioType::Voice,
+        group,
         1.0f,
         false,
-        std::move(position));
+        std::move(position),
+        std::nullopt,
+        0.0f);
 }
 
 void Creature::setPresent(bool present) {
@@ -6175,6 +6394,9 @@ void Creature::setPresent(bool present) {
     Object::setPresent(present);
     if (!present) {
         stopVoiceAndFootsteps();
+    }
+    for (const auto &[slot, item] : _equipment) {
+        present ? item->startPoweredSound(_position) : item->stopPoweredSound();
     }
 }
 
@@ -6187,6 +6409,8 @@ void Creature::stopVoiceAndFootsteps() {
     }
     _audioSourceVoice.reset();
     _audioSourceFootstep.reset();
+    stopRollingFootstep();
+    stopLoopingSounds();
 }
 
 void Creature::runAttackedScript(uint32_t attackerId) {
@@ -6899,7 +7123,7 @@ void Creature::powerSlotItem(int slot, bool powered, bool animate) {
     }
     weapon->playAnimation(animate ? (powered ? "powerup" : "powerdown") : (powered ? "powered" : "off"));
     if (item) {
-        powered ? item->powerUp(_position, animate) : item->powerDown(_position, animate);
+        powered ? item->powerUp(_position, animate, isPresent()) : item->powerDown(_position, animate, isPresent());
     }
 }
 
@@ -7051,9 +7275,9 @@ void Creature::recordQueuedAttack(Object &target) {
     if (!_combatState.attemptedAttackTarget.resolve()) {
         setAttemptedAttackTarget(target.id());
     }
-    // A plot door or placeable told it is attacked fails to open for the
-    // attacker.
-    if ((isa<Door>(&target) || isa<Placeable>(&target)) && target.plotFlag()) {
+    // A plot door, or in TSL a plot placeable, fails to open for the attacker
+    // when told it is attacked.
+    if ((isa<Door>(&target) || (_game.isTSL() && isa<Placeable>(&target))) && target.plotFlag()) {
         signalFailToOpen(target, *this);
     }
 }
@@ -7453,7 +7677,6 @@ Alignment Creature::alignment() const {
 
 namespace {
 
-constexpr int kMaxGoodEvil = 100;
 constexpr char kPlayerAlignmentGlobal[] = "G_PC_Align_Val";
 
 // Mastery of a side of the Force strengthens influence by the level held in
@@ -7487,12 +7710,12 @@ int influenceAlignment(int base, int influence, int charismaBonus, float factor,
     const float push = static_cast<float>(playerAlignment - 50) / 50.0f * pull;
     const float value = push <= 0.0f
                             ? static_cast<float>(base) * (1.0f + push)
-                            : static_cast<float>(base) + static_cast<float>(100 - base) * push;
-    if (value > 100.0f) {
-        return 100;
+                            : static_cast<float>(base) + static_cast<float>(kMaxGoodEvil - base) * push;
+    if (value > static_cast<float>(kMaxGoodEvil)) {
+        return kMaxGoodEvil;
     }
-    if (value < 0.0f) {
-        return 0;
+    if (value < static_cast<float>(kMinGoodEvil)) {
+        return kMinGoodEvil;
     }
     return static_cast<int>(value);
 }
@@ -7501,7 +7724,7 @@ int influenceAlignment(int base, int influence, int charismaBonus, float factor,
 
 void Creature::modifyAlignment(int shift, bool dontModifyNPCs) {
     const auto clampGoodEvil = [](int value) {
-        return std::clamp(value, 0, kMaxGoodEvil);
+        return std::clamp(value, kMinGoodEvil, kMaxGoodEvil);
     };
     const auto shifted = [&]() {
         return clampGoodEvil(_goodEvil + shift);
@@ -7532,7 +7755,7 @@ void Creature::updatePureGoodEvilPowers() {
     if (_goodEvil == kMaxGoodEvil) {
         removePureAlignmentPowers(false);
         addPureAlignmentPowers(true);
-    } else if (_goodEvil == 0) {
+    } else if (_goodEvil == kMinGoodEvil) {
         removePureAlignmentPowers(true);
         addPureAlignmentPowers(false);
     } else {
@@ -7568,7 +7791,7 @@ void Creature::recomputeInfluenceAlignment() {
     }
     // Kreia's alignment is her own, whatever her influence.
     if (boost::iequals(_tag, "kreia")) {
-        _goodEvil = std::clamp(_baseCNPCAlignment, 0, kMaxGoodEvil);
+        _goodEvil = std::clamp(_baseCNPCAlignment, kMinGoodEvil, kMaxGoodEvil);
         return;
     }
     // Influence belongs to a companion's roster slot, and its base to the
@@ -8113,7 +8336,7 @@ AttackBonusBreakdown Creature::getAttackBonusBreakdown(
     AttackBonusBreakdown result;
 
     int strengthModifier = getEffectiveAbilityModifier(Ability::Strength);
-    int dexterityModifier = getEffectiveAbilityModifier(Ability::Dexterity);
+    int dexterityModifier = getDexterityModifier(false);
 
     if (weapon && weapon->isRanged()) {
         result.dexterityModifier = dexterityModifier;
@@ -8557,7 +8780,7 @@ AttackBonusBreakdown Creature::getHandAttackBonusBreakdown(
         AttackBonusBreakdown result = getAttackBonusBreakdown(std::nullopt, weapon, offHand, handType);
         // A ranged attack always uses Dexterity, and targeting needs no weapon.
         result.strengthModifier = 0;
-        result.dexterityModifier = getEffectiveAbilityModifier(Ability::Dexterity);
+        result.dexterityModifier = getDexterityModifier(false);
         result.targetingBonus = getTargetingAttackBonus(
             _game.isTSL(),
             true,
@@ -9417,9 +9640,13 @@ void Creature::onEventSignalled(const std::string &name) {
         playSwingSound("parry", 2);
         return;
     }
+    // A draw lights the lightsabers it brings out. Outside combat they go out
+    // again eight seconds later, unless a conversation is running: a weapon
+    // brought out during one stays lit until combat comes and goes, a script
+    // puts it out, or its holder dies.
     if (name == "draw_weapon") {
         setLightsabersPowered(true, true);
-        if (!_combatState.active) {
+        if (!_combatState.active && !_game.isConversationActive()) {
             _lightsaberIdlePowerDownPending = true;
             _lightsaberIdlePowerDownTimer.reset(8.0f);
         }
@@ -9437,38 +9664,177 @@ void Creature::onEventSignalled(const std::string &name) {
     if (!area) {
         return;
     }
+    // A rolling footstep type plays its loop in place of steps.
+    auto ownSounds = _services.game.footstepSounds.get(_footstepType);
+    if (ownSounds && !rollingFootstepSound(*ownSounds).empty()) {
+        return;
+    }
     // A stealthed creature steps softly.
-    std::shared_ptr<FootstepTypeSounds> sounds(_services.game.footstepSounds.get(_stealthMode ? 0 : _footstepType));
+    const int footstepType = _stealthMode ? 0 : _footstepType;
+    std::shared_ptr<FootstepTypeSounds> sounds(_services.game.footstepSounds.get(footstepType));
     if (!sounds) {
         return;
     }
     // A step sounds one of three variants of the sound of the surface under
     // the creature, named by the surface; a surface without a name is silent.
-    const Surface &surface = _services.game.surfaces.getSurface(area->get().getSurfaceMaterial(_position));
+    const int material = area->get().getSurfaceMaterial(_position);
+    const Surface &surface = _services.game.surfaces.getSurface(material);
     if (surface.name.empty()) {
         return;
     }
     const auto cell = sounds->cells.find(boost::to_lower_copy(surface.name) + std::to_string(randomInt(0, 2)));
     auto clip = cell != sounds->cells.end() ? _services.resource.audioClips.get(cell->second) : nullptr;
     // TSL's Dampen Sound silences a stealthed creature's steps.
-    if (clip && _stealthMode && hasSilentMove()) {
-        return;
-    }
-    if (clip) {
+    if (clip && !(_stealthMode && hasSilentMove())) {
+        // The step's pitch strays at random by the footstep type's offset, or
+        // by its group's variance when the type has none.
+        std::optional<float> pitchVariance;
+        if (sounds->pitchOffset != 0.0f) {
+            pitchVariance = sounds->pitchOffset;
+        }
         _audioSourceFootstep = _services.audio.mixer.play(
             std::move(clip),
             AudioType::Sound,
+            footstepSoundGroup(),
             1.0f,
             false,
-            _position);
-        // The step's pitch strays at random by the footstep type's offset: on
-        // one step in two up by as much, on the other down by half as much.
-        const float variance = std::clamp(sounds->pitchOffset, 0.0f, 1.0f);
-        if (_audioSourceFootstep && variance > 0.0f) {
-            const bool up = randomInt(0, 1) == 1;
-            const float stray = randomFloat(0.0f, variance);
-            _audioSourceFootstep->setPitch(up ? 1.0f + stray : 1.0f - 0.5f * stray);
+            _position,
+            std::nullopt,
+            pitchVariance);
+    }
+    // The controlled creature's steps on wood, but for wings, creak one time
+    // in twenty.
+    const bool wings = footstepType == kWingsFootstepType || footstepType == kHugeWingsFootstepType;
+    if (material == kWoodSurfaceMaterial && !wings && _game.party().getLeader().get() == this &&
+        randomInt(0, 99) < kFloorCreakPercent) {
+        if (auto creak = _services.resource.audioClips.get(kFloorCreakResRef + std::to_string(randomInt(1, 3)))) {
+            _services.audio.mixer.play(std::move(creak), AudioType::Sound, kPlayerFootstepSoundGroup, 1.0f, false, _position);
         }
+    }
+}
+
+// The controlled creature steps as the player; any other as a medium or small
+// creature when tiny, small or medium, and as a large one otherwise.
+int Creature::footstepSoundGroup() const {
+    if (_game.party().getLeader().get() == this) {
+        return kPlayerFootstepSoundGroup;
+    }
+    return _size >= CreatureSize::Tiny && _size <= CreatureSize::Medium ? kCreatureFootstepSoundGroup
+                                                                        : kLargeCreatureFootstepSoundGroup;
+}
+
+// A rolling footstep type's loop plays where the creature is while it walks,
+// and raised by the type's pitch offset while it runs; any other animation
+// stops it.
+void Creature::updateRollingFootstep() {
+    // An absent creature, or one moving silently in stealth, makes no sound.
+    if (!isPresent() || (_stealthMode && hasSilentMove())) {
+        stopRollingFootstep();
+        return;
+    }
+    auto sounds = _footstepType != -1 ? _services.game.footstepSounds.get(_footstepType) : nullptr;
+    const std::string resRef = sounds ? rollingFootstepSound(*sounds) : std::string();
+    if (resRef.empty()) {
+        return;
+    }
+    std::optional<float> pitch;
+    switch (currentAnimationId()) {
+    case kWalkAnimationId:
+    case kWalkBackAnimationId:
+    case kStealthWalkAnimationId:
+    case kInjuredWalkAnimationId:
+        pitch = 1.0f;
+        break;
+    case kRunAnimationId:
+    case kInjuredRunAnimationId:
+        pitch = 1.0f + sounds->pitchOffset;
+        break;
+    default:
+        break;
+    }
+    if (!pitch) {
+        stopRollingFootstep();
+        return;
+    }
+    if (!_rollingFootstep || !_rollingFootstep->isPlaying()) {
+        _rollingFootstep = _services.audio.mixer.play(
+            _services.resource.audioClips.get(resRef), AudioType::Sound, footstepSoundGroup(), 1.0f, true, _position, std::nullopt, 0.0f);
+        if (!_rollingFootstep) {
+            return;
+        }
+    }
+    _rollingFootstep->setPosition(_position);
+    _rollingFootstep->setPitch(*pitch);
+}
+
+// The appearance's loop is the controlled creature's own group's when it
+// starts, and every other creature's otherwise. The light source loops at a
+// tenth of full volume, in the controlled creature's group.
+void Creature::updateLoopingSounds() {
+    static constexpr float kLoopingSoundHeight = 1.5f;
+    static constexpr char kLightSourceSound[] = "al_cv_firetorch1";
+    static constexpr float kLightSourceGain = 10.0f / 127.0f;
+    static constexpr int kLightSourceItemType = 29;
+    if (!isPresent()) {
+        return;
+    }
+    const bool controlled = _game.party().getLeader().get() == this;
+    const glm::vec3 position = _position + glm::vec3(0.0f, 0.0f, kLoopingSoundHeight);
+    if (!_appearanceSoundSet.looping.empty() && !_loopingSound && _loopingSoundResRef.empty()) {
+        _loopingSoundResRef = _appearanceSoundSet.looping;
+        _loopingSound = _services.audio.mixer.play(
+            _services.resource.audioClips.get(_loopingSoundResRef), AudioType::Sound,
+            controlled ? kLoopingPlayerSoundGroup : kLoopingNonPlayerSoundGroup, 1.0f, true, position);
+    }
+    if (_loopingSound) {
+        _loopingSound->setPosition(position);
+    }
+    auto held = getEquippedItem(InventorySlots::leftWeapon);
+    const bool lit = controlled && held && held->itemType() == kLightSourceItemType;
+    if (!lit) {
+        if (_lightSourceSound) {
+            _lightSourceSound->stop();
+            _lightSourceSound.reset();
+        }
+        return;
+    }
+    // It sounds where the light source is in the hand.
+    glm::vec3 lightPosition = _position;
+    if (auto *body = dynamic_cast<ModelSceneNode *>(_sceneNode.get())) {
+        if (auto *light = body->getAttachment(g_leftHandNode)) {
+            lightPosition = light->origin();
+        }
+    }
+    if (!_lightSourceSound) {
+        _lightSourceSound = _services.audio.mixer.play(
+            _services.resource.audioClips.get(kLightSourceSound), AudioType::Sound, kLoopingPlayerSoundGroup,
+            kLightSourceGain, true, lightPosition);
+    }
+    if (_lightSourceSound) {
+        _lightSourceSound->setPosition(lightPosition);
+    }
+}
+
+// A creature that comes back starts its loop again.
+void Creature::stopLoopingSounds() {
+    _loopingSoundResRef.clear();
+    for (auto *source : {&_loopingSound, &_lightSourceSound}) {
+        if (*source) {
+            (*source)->stop();
+            source->reset();
+        }
+    }
+}
+
+Creature::~Creature() {
+    stopRollingFootstep();
+    stopLoopingSounds();
+}
+
+void Creature::stopRollingFootstep() {
+    if (_rollingFootstep) {
+        _rollingFootstep->stop();
+        _rollingFootstep.reset();
     }
 }
 
@@ -9511,7 +9877,18 @@ glm::vec3 Creature::computeSteeringForce(const Uniwalk &uni, const glm::vec3 &ne
 
     // If we're not making progress - move in a random direction and
     // hope. If we wander off too far, the path will be recalculated.
-    const bool noProgress = _previousPosition && glm::length2(_position - *_previousPosition) < 0.0001;
+    bool noProgress = false;
+    if (_previousPosition) {
+        _progressTime += dt;
+        if (_progressTime >= kProgressCheckInterval) {
+            noProgress = glm::length(_position - *_previousPosition) < kMinimumProgressSpeed * _progressTime;
+            _previousPosition = _position;
+            _progressTime = 0.0f;
+        }
+    } else {
+        _previousPosition = _position;
+        _progressTime = 0.0f;
+    }
     if (!_stuckTimer.elapsed() || noProgress) {
         // Try to unstuck for some time even if we're moving
         // again. Otherwise desiredForce kicks in again next frame.
@@ -9530,7 +9907,6 @@ glm::vec3 Creature::computeSteeringForce(const Uniwalk &uni, const glm::vec3 &ne
     } else {
         _stuckForce = glm::vec3 {0.0f, 0.0f, 0.0f};
     }
-    _previousPosition = _position;
 
     glm::vec3 combinedForce = desiredForce + 0.1f * keepoutForce + _stuckForce;
 
@@ -9720,7 +10096,7 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         const float step = std::min(pacedStep, endsOnPoint ? glm::length(toLast) : getDistanceTo(stepLimit));
         const glm::vec3 stepEnd {_position.x + dir.x * step, _position.y + dir.y * step, _position.z};
         const glm::vec2 stepDir {glm::normalize(glm::vec2(dir))};
-        const auto test = area.testDirectLine(*this, _position, stepEnd);
+        const auto test = area.testWalkStep(*this, _position, stepEnd);
         const Area::DirectLine line = test.result;
         const auto &door = test.door;
 
@@ -10140,20 +10516,18 @@ bool Creature::endsWalkToward(const Object &goal, float range, bool inClearLine,
 void Creature::clickInReach(const Object &target) {
     setMovementType(MovementType::None);
     clearPath();
-    static constexpr int kClickedEvent = static_cast<int>(SavedSignalEventType::Clicked);
-    auto clicked = _game.getObjectById(target.id());
-    _game.queueScriptEvent(*clicked, *this, Event(kClickedEvent, {}, {}, {}, {_game.getObjectById(_id)}));
+    _game.queueClick(target, *this, *this);
 }
 
-bool Creature::reachesWalkGoal(const Object &goal) {
+bool Creature::reachesWalkGoal(const Object &goal, std::optional<float> pathOffset) {
     if (clicksTriggerInReach(goal)) {
         clickInReach(goal);
         return true;
     }
-    const auto *door = dyn_cast<const Door>(&goal);
-    if (!door || !door->isLinked() || !isInUseRange(*door, 0.0f)) {
+    if (!isLinkedDoorInReach(goal, pathOffset)) {
         return false;
     }
+    const auto *door = static_cast<const Door *>(&goal);
     if (door->isOpen()) {
         clickInReach(*door);
         return true;
@@ -10170,7 +10544,7 @@ bool Creature::walkToward(std::optional<std::reference_wrapper<const Object>> go
     // A walk heading for a trigger that is not a mine, or for a linked door,
     // ends once it comes within use range of it, as it sets out, on the way or
     // with its last step.
-    if (goal && reachesWalkGoal(goal->get())) {
+    if (goal && reachesWalkGoal(goal->get(), pathOffset)) {
         return true;
     }
     if (goal && endsWalkToward(goal->get(), range, inClearLine, pathOffset)) {
@@ -10182,7 +10556,7 @@ bool Creature::walkToward(std::optional<std::reference_wrapper<const Object>> go
         return false;
     }
     if (goal) {
-        reachesWalkGoal(goal->get());
+        reachesWalkGoal(goal->get(), pathOffset);
     }
     return true;
 }
@@ -10944,6 +11318,8 @@ void Creature::finalizeModel(ModelSceneNode &body) {
             body.setMainTexture(texture.get());
         }
     }
+    _bodyAlignmentTexture.clear();
+    applyBodyAlignment(body);
 
     // Mask
 
@@ -10961,6 +11337,8 @@ void Creature::finalizeModel(ModelSceneNode &body) {
         if (headModel) {
             std::shared_ptr<ModelSceneNode> headSceneNode(sceneGraph.newModel(*headModel, ModelUsage::Creature));
             body.attach(g_headHookNode, *headSceneNode);
+            _headAlignmentTexture.clear();
+            applyHeadAlignment(*headSceneNode);
             if (maskModel) {
                 auto maskSceneNode = sceneGraph.newModel(*maskModel, ModelUsage::Equipment);
                 headSceneNode->attach(g_maskHookNode, *maskSceneNode);
@@ -11010,8 +11388,7 @@ CreaturePresentation Creature::presentation() const {
     result.appearance = _appearance;
     auto body = getEquippedItem(InventorySlots::body);
     if (body) {
-        result.bodyVariation = wornBodyVariation(*body);
-        result.textureVariation = body->textureVariation();
+        std::tie(result.bodyVariation, result.textureVariation) = bodyLookOf(*body);
     }
     return result;
 }
@@ -11055,7 +11432,7 @@ std::string Creature::getBodyModelName() const {
         } else if (_presentation) {
             column += bodyColumnLetter(_presentation->bodyVariation, _game.isTSL());
         } else if (bodyItem) {
-            column += bodyColumnLetter(wornBodyVariation(*bodyItem), _game.isTSL());
+            column += bodyColumnLetter(bodyLookOf(*bodyItem).first, _game.isTSL());
         } else {
             column += "a";
         }
@@ -11088,7 +11465,7 @@ std::string Creature::getBodyTextureName() const {
         } else if (_presentation) {
             column += bodyColumnLetter(_presentation->bodyVariation, _game.isTSL());
         } else if (bodyItem) {
-            column += bodyColumnLetter(wornBodyVariation(*bodyItem), _game.isTSL());
+            column += bodyColumnLetter(bodyLookOf(*bodyItem).first, _game.isTSL());
         } else {
             column += "a";
         }
@@ -11111,7 +11488,7 @@ std::string Creature::getBodyTextureName() const {
         if (_replicaTextureVariation >= 0 || _presentation || bodyItem) {
             auto variation = _replicaTextureVariation >= 0 ? _replicaTextureVariation
                              : _presentation               ? _presentation->textureVariation
-                                                           : bodyItem->textureVariation();
+                                                           : bodyLookOf(*bodyItem).second;
             std::string tmp(str(boost::format("%s%02d") % texName % variation));
             std::shared_ptr<Texture> texture(_services.resource.textures.get(tmp, TextureUsage::MainTex));
             if (texture) {
@@ -11128,26 +11505,7 @@ std::string Creature::getBodyTextureName() const {
 }
 
 std::string Creature::getHeadModelName() const {
-    if (_modelType != Creature::ModelType::Character) {
-        return "";
-    }
-    std::shared_ptr<TwoDA> appearance(_services.resource.twoDas.get("appearance"));
-    if (!appearance) {
-        throw ResourceNotFoundException("appearance 2DA not found");
-    }
-    int headIdx = _headOverride ? *_headOverride : headRow(*appearance);
-    if (headIdx == -1) {
-        return "";
-    }
-    std::shared_ptr<TwoDA> heads(_services.resource.twoDas.get("heads"));
-    if (!heads) {
-        throw ResourceNotFoundException("heads 2DA not found");
-    }
-
-    std::string modelName(heads->getString(headIdx, "head"));
-    boost::to_lower(modelName);
-
-    return modelName;
+    return _modelType == Creature::ModelType::Character ? _headModelName : std::string();
 }
 
 int Creature::headRow(const TwoDA &appearances) const {
@@ -11162,6 +11520,7 @@ int Creature::headRow(const TwoDA &appearances) const {
 }
 
 void Creature::refreshHead() {
+    loadHeadProperties(*getRequiredTwoDA(_services.resource.twoDas, "appearance"));
     if (_sceneNode) {
         updateModel();
     }
@@ -11178,6 +11537,134 @@ void Creature::wearBackupHead() {
     if (!shown) {
         refreshHead();
     }
+}
+
+// A head has a texture for each dark side band and, in TSL, for good/evil of
+// 70 and above and of 90 and above; between them it shows its own.
+std::string Creature::getHeadAlignmentTextureName() const {
+    if (_modelType != Creature::ModelType::Character) {
+        return "";
+    }
+    if (_goodEvil <= kEvilMaxGoodEvil) {
+        const size_t band = _goodEvil <= kVeryVeryVeryEvilMaxGoodEvil ? 0
+                            : _goodEvil <= kVeryVeryEvilMaxGoodEvil   ? 1
+                            : _goodEvil <= kVeryEvilMaxGoodEvil       ? 2
+                                                                      : 3;
+        return _headAlignmentTextures[band];
+    }
+    if (_game.isTSL() && _goodEvil >= kGoodMinGoodEvil) {
+        return _headAlignmentTextures[_goodEvil >= kVeryGoodMinGoodEvil ? 5 : 4];
+    }
+    return "";
+}
+
+// TSL's evil body texture column for armour of a body variation, 0 for A:
+// those of B, I, L and N; none for the others.
+static const char *tslEvilBodyColumn(int variation) {
+    switch (variation) {
+    case 'b' - 'a':
+        return "texbevil";
+    case 'i' - 'a':
+        return "texievil";
+    case 'l' - 'a':
+        return "texlevil";
+    case 'n' - 'a':
+        return "texnevil";
+    default:
+        return nullptr;
+    }
+}
+
+std::string Creature::getEvilBodyTextureName() const {
+    // In KotOR only the unarmoured body is darkened, at 30 and below; in TSL
+    // also armour of body variation B, I, L and N, at 40 and below. A
+    // creature without a head shows no good/evil at all.
+    const bool tsl = _game.isTSL();
+    if (_goodEvil > (tsl ? kEvilMaxGoodEvil : kVeryEvilMaxGoodEvil) || getHeadModelName().empty()) {
+        return "";
+    }
+    // A presented body counts as worn armour of its variation.
+    std::optional<int> variation;
+    if (_presentation) {
+        variation = _presentation->bodyVariation;
+    } else if (auto armour = getEquippedItem(InventorySlots::body)) {
+        variation = wornBodyVariation(*armour);
+    }
+    const char *column = nullptr;
+    if (!variation) {
+        column = "texaevil";
+    } else if (tsl) {
+        column = tslEvilBodyColumn(*variation);
+    }
+    if (!column) {
+        return "";
+    }
+    // A column the appearance has not been read for names no texture.
+    const auto texture = _evilBodyTextures.find(column);
+    if (texture == _evilBodyTextures.end() || texture->second.empty()) {
+        return "";
+    }
+    return texture->second + "01";
+}
+
+void Creature::applyHeadAlignment(ModelSceneNode &head) {
+    auto name = getHeadAlignmentTextureName();
+    if (name.empty() || name == _headAlignmentTexture) {
+        return;
+    }
+    // A texture that doesn't exist leaves the head as it is.
+    if (auto texture = _services.resource.textures.get(name, TextureUsage::MainTex)) {
+        head.setMainTexture(texture.get());
+        _headAlignmentTexture = std::move(name);
+    }
+}
+
+void Creature::applyBodyAlignment(ModelSceneNode &body) {
+    _alignmentGoodEvil = _goodEvil;
+    auto name = getEvilBodyTextureName();
+    if (name.empty()) {
+        // Without an evil texture for its good/evil the body shows its own.
+        if (!_bodyAlignmentTexture.empty()) {
+            _bodyAlignmentTexture.clear();
+            const auto own = getBodyTextureName();
+            if (auto texture = own.empty() ? nullptr : _services.resource.textures.get(own, TextureUsage::MainTex)) {
+                body.setMainTexture(texture.get());
+            }
+        }
+        return;
+    }
+    if (name == _bodyAlignmentTexture) {
+        return;
+    }
+    // A texture that doesn't exist leaves the body as it is.
+    if (auto texture = _services.resource.textures.get(name, TextureUsage::MainTex)) {
+        body.setMainTexture(texture.get());
+        _bodyAlignmentTexture = std::move(name);
+    }
+}
+
+// The portrait follows good/evil whether or not the creature is drawn; the
+// body and head follow it while they are.
+void Creature::updateAlignmentTextures() {
+    if (_goodEvil == _alignmentGoodEvil) {
+        return;
+    }
+    refreshPortrait();
+    if (!_sceneNode) {
+        _alignmentGoodEvil = _goodEvil;
+        return;
+    }
+    auto body = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    applyBodyAlignment(*body);
+    auto *head = static_cast<ModelSceneNode *>(body->getAttachment(g_headHookNode));
+    if (!head) {
+        return;
+    }
+    if (!_headAlignmentTexture.empty() && getHeadAlignmentTextureName().empty()) {
+        updateModel();
+        return;
+    }
+    applyHeadAlignment(*head);
 }
 
 std::string Creature::getMaskModelName() const {
@@ -11295,6 +11782,11 @@ void Creature::deserializeAll(
     // IsPC is read before hit points are rebuilt. A player character stays
     // incapacitated and resumable through 0..-9 HP and is dead only at -10 HP.
     gff.readByte(_isPC, "IsPC");
+    if (auto followInfo = gff.findStruct("FollowInfo")) {
+        uint8_t withinSafetyRange = _withinSafetyRange;
+        followInfo->readByte(withinSafetyRange, "InSafetyRange");
+        _withinSafetyRange = withinSafetyRange != 0;
+    }
     _actsAsPC = _isPC;
     gff.readBool(_playerCreated, "PlayerCreated");
     // Only the value 1 is stealth. It shows once the model is built.
@@ -11656,20 +12148,16 @@ void Creature::forceEquipClothing() {
     }
     _bodyRefusedOnLoad = false;
     static constexpr char kClothing[] = "g_a_clothes01";
-    // The party's own clothing is taken first; otherwise a new, droppable set.
+    // The party's own clothing is worn first, its whole stack, found wherever
+    // it is and taken from what holds it. Otherwise a new, droppable set.
     auto self = _game.getObjectById(_id);
     auto repository = self ? _game.party().sharedInventoryReceiver(self) : nullptr;
     std::shared_ptr<Item> clothing;
     if (repository) {
-        std::shared_ptr<Item> found;
-        for (const auto &item : repository->items()) {
-            if (item && boost::iequals(item->tag(), kClothing)) {
-                found = item;
-                break;
-            }
-        }
-        if (found) {
-            clothing = takeEquipmentCandidate(_game, *repository, found);
+        if (const auto found = repository->getItemByTag(kClothing)) {
+            const auto holder = _game.getObjectById(found->owner());
+            (holder ? *holder : *repository).removeItemStack(found);
+            clothing = found;
         }
     }
     if (!clothing) {
@@ -11679,14 +12167,9 @@ void Creature::forceEquipClothing() {
         }
         clothing->setDropable(true);
     }
-    if (!equip(InventorySlots::body, clothing)) {
-        if (repository) {
-            repository->addItem(clothing);
-        }
-        return;
-    }
+    putInSlot(InventorySlots::body, clothing);
     // The member has already joined, so the clothing breaks a no-armour forfeit.
-    _game.finishEquip(*this, InventorySlots::body, clothing);
+    _game.finishEquip(*this, InventorySlots::body, clothing, false);
 }
 
 // The credits, components and chemicals the creature holds itself; a record
@@ -11754,6 +12237,7 @@ void Creature::deserializeOwnedItemsAndEquipment(
     if (!replaceItems && !replaceEquipment) {
         return;
     }
+    const ItemLoadScope loading(*this);
     bool bodyRefused = false;
 
     if (!identityContext.isSerializedState()) {
@@ -11784,9 +12268,9 @@ void Creature::deserializeOwnedItemsAndEquipment(
                     return nullptr;
                 }
                 auto item = _game.newItemFromBlueprint(resRef);
-                uint8_t dropable = 0;
-                entry.readByte(dropable, "Dropable");
-                item->setDropable((dropable & 1) != 0);
+                bool dropable = false;
+                entry.readBool(dropable, "Dropable");
+                item->setDropable(dropable);
                 return item;
             }
             if (Item::namesMissingTemplate(entry, _services.resource.gffs)) {
@@ -11797,7 +12281,8 @@ void Creature::deserializeOwnedItemsAndEquipment(
         _game.replaceRuntimeObjectGraph(
             obsolete,
             [&]() {
-                // Refused equipment enters the inventory before the carried items.
+                // Refused equipment enters the inventory before the carried items
+                // and joins a stack it matches.
                 if (replaceEquipment) {
                     for (const auto &itemGff : gff.getList("Equip_ItemList")) {
                         auto item = loadEntry(*itemGff, "EquippedRes");
@@ -11806,26 +12291,32 @@ void Creature::deserializeOwnedItemsAndEquipment(
                         }
                         const auto slot = admitLoadedEquipment(*item, itemGff->type(), replacementEquipment, bodyRefused, false);
                         if (!slot || replacementEquipment.count(*slot) != 0) {
-                            item->setOwner(_id);
-                            appendOwnedItemCandidate(
-                                replacementItems, item, true);
+                            item->setOwner(*this);
+                            _game.recordCarriedOnLoad(appendOwnedItemCandidate(
+                                replacementItems, item));
                             continue;
                         }
-                        item->setOwner(_id);
+                        // Worn first, the item stays possessed by its wearer.
                         item->setEquipped(true);
-                        _game.recordEquippedOnLoad(*slot, item);
+                        item->setOwner(*this);
+                        _game.recordEquippedOnLoad(*slot, item, true);
                         replacementEquipment.emplace(*slot, std::move(item));
                     }
                 }
-                // Carried items keep their own stacks.
                 if (replaceItems) {
                     for (const auto &itemGff : gff.getList("ItemList")) {
                         auto item = loadEntry(*itemGff, "InventoryRes");
                         if (!item) {
                             continue;
                         }
-                        item->setOwner(_id);
-                        replacementItems.push_back(std::move(item));
+                        item->setOwner(*this);
+                        // The creature acquires what it carries, but not what
+                        // it counts, which goes as it is counted.
+                        if (!_game.party().isCountedItem(*item)) {
+                            _game.recordCarriedOnLoad(item);
+                        }
+                        // Carried items keep their own stacks.
+                        placeItem(replacementItems, std::move(item));
                     }
                 }
                 for (const auto &item : replacementItems) {
@@ -11845,8 +12336,13 @@ void Creature::deserializeOwnedItemsAndEquipment(
                     replaceEffectState(std::move(replacementEffects));
                 }
             });
-        // Body armour read with the creature is put on like any other.
+        // Body armour read with the creature is put on like any other, and the
+        // body look starts from what the creature wears.
+        if (replaceEquipment) {
+            _shownTextureVariation = kFirstTextureVariation;
+        }
         if (auto armour = replaceEquipment ? getEquippedItem(InventorySlots::body) : nullptr) {
+            noteBodyLook(InventorySlots::body, *armour);
             updateArmourAppearance(armour);
         }
         return;
@@ -11885,9 +12381,9 @@ void Creature::deserializeOwnedItemsAndEquipment(
                     // A saved player character is told why it may no longer wear an item.
                     const auto slot = admitLoadedEquipment(*item, itemGff->type(), replacementEquipment, bodyRefused, _isPC);
                     if (!slot) {
-                        item->setOwner(_id);
+                        item->restoreOwner(*this);
                         appendOwnedItemCandidate(
-                            replacementItems, item, false);
+                            replacementItems, item);
                         continue;
                     }
                     if (replacementEquipment.count(*slot) != 0) {
@@ -11895,8 +12391,9 @@ void Creature::deserializeOwnedItemsAndEquipment(
                             "Multiple saved items occupy equipment slot " +
                             std::to_string(*slot));
                     }
-                    item->setOwner(_id);
+                    // Worn first, the item stays possessed by its wearer.
                     item->setEquipped(true);
+                    item->restoreOwner(*this);
                     _game.recordEquippedOnLoad(*slot, item);
                     replacementEquipment.emplace(*slot, std::move(item));
                 }
@@ -11910,8 +12407,9 @@ void Creature::deserializeOwnedItemsAndEquipment(
                         *itemGff,
                         identityContext,
                         {SaveRecordOriginKind::ContainedItem, std::to_string(_id)});
-                    item->setOwner(_id);
-                    replacementItems.push_back(std::move(item));
+                    item->restoreOwner(*this);
+                    // Carried items keep their own stacks.
+                    placeItem(replacementItems, std::move(item));
                 }
             }
             for (const auto &item : replacementItems) {
@@ -11951,8 +12449,13 @@ void Creature::deserializeOwnedItemsAndEquipment(
     if (_appearance != previousAppearance) {
         loadAppearanceProperties();
     }
-    // Body armour read with the creature is put on like any other.
+    // Body armour read with the creature is put on like any other, and the
+    // body look starts from what the creature wears.
+    if (replaceEquipment) {
+        _shownTextureVariation = kFirstTextureVariation;
+    }
     if (auto armour = replaceEquipment ? getEquippedItem(InventorySlots::body) : nullptr) {
+        noteBodyLook(InventorySlots::body, *armour);
         updateArmourAppearance(armour);
     }
 }
@@ -12074,6 +12577,15 @@ float Creature::walkSpeed() const {
 // However slowed, a run covers at least a metre a second.
 float Creature::runSpeed() const {
     return std::max(kMinimumRunSpeed, _runSpeed * movementRate(true));
+}
+
+bool Creature::isDriven() const {
+    const auto action = getCurrentAction();
+    return action && isa<DriveAction>(action);
+}
+
+float Creature::driveSpeed() const {
+    return isDriven() ? cast<DriveAction>(getCurrentAction())->speed(*this) : 0.0f;
 }
 
 int Creature::maxForcePoints() const {
@@ -13866,6 +14378,9 @@ void Creature::setHeadOverride(int headRow) {
         return;
     }
     _headOverride = headRow;
+    if (auto appearances = _services.resource.twoDas.get("appearance")) {
+        loadHeadProperties(*appearances);
+    }
     if (_sceneNode) {
         updateModel();
     }

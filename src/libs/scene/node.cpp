@@ -136,6 +136,13 @@ void SceneNode::setLocalTransform(glm::mat4 transform) {
     computeAbsoluteTransforms();
 }
 
+void SceneNode::setLocalTransformDeferred(glm::mat4 transform) {
+    // Ours: a deferred write is a simulation write too; render interpolation
+    // keeps the transform it replaces.
+    interp::onWrite(*this, _localTransform);
+    _localTransform = std::move(transform);
+}
+
 } // namespace scene
 
 } // namespace reone

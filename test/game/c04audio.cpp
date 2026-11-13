@@ -164,6 +164,7 @@ protected:
         auto gff = Gff::Builder().type(6)
                        .field(Gff::Field::newCExoString("Tag", "wind"))
                        .field(Gff::Field::newByte("Active", 1))
+                       .field(Gff::Field::newByte("Times", 3)) // always (upstream reads the times of day)
                        .field(Gff::Field::newByte("Volume", 100))
                        .field(Gff::Field::newByte("VolumeVrtn", static_cast<uint32_t>(volumeVariation)))
                        .field(Gff::Field::newFloat("PitchVariation", pitchVariation))
@@ -280,8 +281,8 @@ TEST_F(C04Test, battle_music_play_and_stop_switch_the_player_and_end_on_a_stinge
 TEST_F(C04Test, after_battle_music_fades_out_no_track_is_reported_until_the_background_returns) {
     auto &mixer = _engine.audioModule().mixer();
     std::vector<std::shared_ptr<AudioSource>> music;
-    ON_CALL(mixer, play(_, AudioType::Music, _, _, _))
-        .WillByDefault(Invoke([&music](std::shared_ptr<AudioClip> clip, AudioType, float, bool, std::optional<glm::vec3>) {
+    ON_CALL(mixer, play(_, AudioType::Music, _, _, _, _, _, _))
+        .WillByDefault(Invoke([&music](std::shared_ptr<AudioClip> clip, AudioType, std::optional<int>, float, bool, std::optional<glm::vec3>, std::optional<SoundDistances>, std::optional<float>) {
             auto source = std::make_shared<AudioSource>(std::move(clip));
             source->startPaused(); // counts as playing without a device
             music.push_back(source);
@@ -304,7 +305,7 @@ TEST_F(C04Test, after_battle_music_fades_out_no_track_is_reported_until_the_back
     EXPECT_EQ("mus_bat_three", player.playingResRef()) << "still fading out";
 
     battle->stop(); // the fade has ended
-    player.update();
+    player.update(0.0f);
     EXPECT_EQ("", player.playingResRef()) << "nothing sounds before the music delay has run";
 }
 
@@ -400,6 +401,8 @@ TEST_F(C04Test, sound_object_fade_and_stop_deactivates_at_once) {
 
 // Upstream plays a sound only once the scene has told it is audible.
 TEST_F(C04Test, sound_variance_draws_from_the_cosmetic_stream_only) {
+    // Upstream draws the variance only for a sound whose clip loads.
+    EXPECT_CALL(_engine.resourceModule().audioClips(), get("as_test")).WillRepeatedly(Return(std::make_shared<AudioClip>()));
     auto sound = newSound(0.2f, 10);
     auto node = std::dynamic_pointer_cast<scene::SoundSceneNode>(sound->sceneNode());
     ASSERT_TRUE(node);
@@ -419,14 +422,14 @@ TEST_F(C04Test, play_sound_plays_once_at_the_caller) {
     EXPECT_CALL(clips, get("cs_puzzledone")).WillRepeatedly(Return(clip));
     auto &mixer = _engine.audioModule().mixer();
     auto creature = addCreature(Faction::Friendly1, glm::vec3(1.0f, 2.0f, 3.0f));
-    EXPECT_CALL(mixer, play(_, AudioType::Sound, 1.0f, false, Optional(glm::vec3(1.0f, 2.0f, 4.7f))))
-        .Times(1)
-        .WillOnce(Return(nullptr));
+    // Upstream (#477): the sound is queued as the creature's action, and plays
+    // once the action runs.
     call("PlaySound", {Variable::ofString("cs_puzzledone")}, creature);
+    EXPECT_EQ(1u, creature->actions().size());
     Mock::VerifyAndClearExpectations(&mixer);
 
     // Areas and the module have no place in the world: silent.
-    EXPECT_CALL(mixer, play(_, _, _, _, _)).Times(0);
+    EXPECT_CALL(mixer, play(_, _, _, _, _, _, _, _)).Times(0);
     call("PlaySound", {Variable::ofString("cs_puzzledone")}, _area);
 }
 

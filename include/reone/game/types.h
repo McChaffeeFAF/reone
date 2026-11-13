@@ -28,6 +28,27 @@ constexpr int kEngineTypeInvalid = -1;
 constexpr float kDefaultFollowDistance = 5.0f;
 constexpr char kObjectTagPlayer[] = "player";
 constexpr int kNumClasses = 6;
+/** The good/evil value of pure evil, the dark side's end. */
+constexpr int kMinGoodEvil = 0;
+/** The good/evil value of pure good, the light side's end. */
+constexpr int kMaxGoodEvil = 100;
+/** The good/evil value halfway between the two, neither side's. */
+constexpr int kNeutralGoodEvil = 50;
+/**
+ * The tops of the dark side's good/evil bands, from the most evil up: a
+ * portrait or head has a variant for each, and the TSL body's evil texture
+ * shows through all of them, KotOR's below the top one.
+ */
+constexpr int kVeryVeryVeryEvilMaxGoodEvil = 10;
+constexpr int kVeryVeryEvilMaxGoodEvil = 20;
+constexpr int kVeryEvilMaxGoodEvil = 30;
+constexpr int kEvilMaxGoodEvil = 40;
+/**
+ * The bottoms of the light side's good/evil bands, from the least good up: a
+ * TSL head has a variant for each.
+ */
+constexpr int kGoodMinGoodEvil = 70;
+constexpr int kVeryGoodMinGoodEvil = 90;
 
 // Upstream reone's pick and keep-selected range, metres from the camera.
 constexpr float kSelectionDistance = 16.0f;
@@ -93,12 +114,23 @@ constexpr glm::vec3 kTSLColorUpgradeBorder = glm::vec3(0.0f, 0.33f, 0.5f);
 constexpr glm::vec3 kTSLColorDisabledText = glm::vec3(0.4f, 0.4f, 0.3f);
 /** TSL's interface green: frames, and the colour a message box takes when it closes. */
 constexpr glm::vec3 kTSLColorNewGreen = glm::vec3(0.05f, 0.35f, 0.27f);
+/** The frame of TSL's store message boxes. */
+constexpr glm::vec3 kTSLColorDarkGold = glm::vec3(0.31f, 0.25f, 0.09f);
+
+/** Whether an item joins a matching stack where it lands, or keeps a stack of its own. */
+enum class ItemStacking {
+    Join,
+    Own
+};
 
 enum class BackgroundType {
     None,
     Menu,
     Load,
-    Computer
+    Computer,
+    Store,
+    /** The upgrade bench's panels: the menu backdrop, which TSL looks for too. */
+    Upgrade
 };
 
 enum class WeaponType {
@@ -345,7 +377,8 @@ enum class ObjectType {
     Area = 0x1001,
     Room = 0x1002,
     Camera = 0x1003,
-    MiniGame = 0x1004,
+    /** A minigame's player, enemy or obstacle, as its scripts see it. */
+    MinigameObject = 0x1004,
 
     All = 0x7fff,
     Invalid = 0x7fff
@@ -551,6 +584,74 @@ enum class HeldCount {
     Components,
     Chemicals
 };
+
+// Sound priority groups
+
+/** The sound priority group of sounds no other sound masks, such as a creature hitting the ground. */
+constexpr int kUnmaskableSoundGroup = 0;
+/** The sound priority group of music stingers, which every pause but a full one keeps playing. */
+constexpr int kStingerSoundGroup = 1;
+/** The sound priority group of music, which every pause but a full one keeps playing. */
+constexpr int kMusicSoundGroup = 2;
+/** The sound priority group of area-wide ambients, which the player's pause keeps playing. */
+constexpr int kAreaWideAmbientSoundGroup = 4;
+/** The sound priority group of looping positional ambients. */
+constexpr int kLoopingPositionalAmbientSoundGroup = 5;
+/** The sound priority group of the controlled creature's own loops: its creature loop and a lit light source. */
+constexpr int kLoopingPlayerSoundGroup = 6;
+/** The sound priority group of other creatures' loops. */
+constexpr int kLoopingNonPlayerSoundGroup = 7;
+/** The sound priority group of the controlled creature's sound set. */
+constexpr int kPlayerChatSoundGroup = 8;
+/** The sound priority group of conversation voices and other players' creatures' chat. */
+constexpr int kNonPlayerChatSoundGroup = 9;
+/** The sound priority group of the sounds scripts play. */
+constexpr int kScriptedPlaySoundGroup = 10;
+/** The sound priority group of the GUI's sounds, which every pause but a full one keeps playing. */
+constexpr int kGuiSoundGroup = 11;
+/** The sound priority group of an area of effect's sounds. */
+constexpr int kAreaOfEffectSoundGroup = 12;
+/** The sound priority group of visual effects', spell casts' and conjuring sounds. */
+constexpr int kSpellEffectSoundGroup = 13;
+/** The sound priority group of a projectile's flight and impact. */
+constexpr int kProjectileSoundGroup = 14;
+/** The sound priority group of combat: swings, hits, shots and bouncing grenades. */
+constexpr int kCombatSoundGroup = 15;
+/** The sound priority group of a large creature's sound set. */
+constexpr int kLargeCreatureVocalizationSoundGroup = 16;
+/** The sound priority group of a medium or small creature's sound set. */
+constexpr int kCreatureVocalizationSoundGroup = 17;
+/** The sound priority group of a large creature's footsteps. */
+constexpr int kLargeCreatureFootstepSoundGroup = 18;
+/** The sound priority group of the controlled creature's footsteps. */
+constexpr int kPlayerFootstepSoundGroup = 19;
+/** The sound priority group of a medium or small creature's footsteps. */
+constexpr int kCreatureFootstepSoundGroup = 20;
+/** The sound priority group of one-shot sounds heard everywhere. */
+constexpr int kSingleShotGlobalSoundGroup = 21;
+/** The sound priority group of one-shot positional sounds. */
+constexpr int kSingleShotPositionalSoundGroup = 22;
+/**
+ * The default sound priority group: the group a sound has until one is set.
+ * The player's minigame sounds stay in it.
+ */
+constexpr int kDefaultSoundGroup = 23;
+/** The sound priority group of the minigame enemies' sounds. */
+constexpr int kMinigameEnemySoundGroup = 24;
+/** The sound priority group of the sounds rooms loop where parts of their models are. */
+constexpr int kRoomSoundGroup = 25;
+/** The sound priority group of barked lines, which every sound mode pauses. */
+constexpr int kBarkSoundGroup = 26;
+
+// END Sound priority groups
+
+/**
+ * How far above its place a spell cast's sound, a conjure's sounds, an area
+ * of effect's sounds, and a visual effect's impact and cessation sounds,
+ * play; a visual at a point also loops its duration sound this high, and a
+ * projectile its flight sound.
+ */
+constexpr float kEffectSoundHeight = 1.5f;
 
 enum class SkillType {
     Invalid = -1,
@@ -1101,6 +1202,8 @@ enum class ActionType {
     DoorSaber = 0x1029,
     ChangeFacing = 0x102a,
     OrientCamera = 0x102b,
+    PlaySound = 0x102c,
+    Drive = 0x102d,
 
     Invalid = 0xffff,
     QueueEmpty = 0xfffe

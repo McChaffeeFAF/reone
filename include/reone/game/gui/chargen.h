@@ -91,8 +91,11 @@ public:
     void startCreation();
     void startQuick();
     void startCustom();
-    /** Level up a party member (the leader when none is given). */
-    void startLevelUp(const std::shared_ptr<Creature> &member = nullptr);
+    /**
+     * Level up a party member (the leader when none is given); a forced
+     * level-up cannot be cancelled.
+     */
+    void startLevelUp(const std::shared_ptr<Creature> &member = nullptr, bool forced = false);
     /** The member the level-up screen is levelling. */
     std::shared_ptr<Creature> levelUpMember() const;
 
@@ -260,6 +263,8 @@ private:
 
     CharGenScreen _screen {CharGenScreen::ClassSelection};
     Type _type {Type::Quick};
+    /** Whether the level-up under way was forced by a script, and cannot be cancelled. */
+    bool _levelUpForced {false};
     Character _character;
     LevelUpBase _levelUpBase;
     /** The panel's title as the layout gives it, which creation shows. */

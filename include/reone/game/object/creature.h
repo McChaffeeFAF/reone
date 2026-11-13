@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020-2023 The reone project contributors
+ * Copyright (c) 2020-2026 The reone project contributors
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -47,6 +47,7 @@
 #include "../menupresentation.h"
 #include "../object.h"
 #include "../pathfinder.h"
+#include "../portrait.h"
 #include "../runtimeref.h"
 
 #include "item.h"
@@ -338,6 +339,8 @@ public:
     static constexpr int kNoFuryDamageBonus = -1;
     /** The most experience a creature holds; an addition past it is refused. */
     static constexpr int kMaxExperience = std::numeric_limits<int>::max();
+    /** The node of a character's body model its head is attached at. */
+    static constexpr char kHeadHookNode[] = "headhook";
 
     // AI state
 
@@ -462,6 +465,8 @@ public:
         std::string fallHard;
         std::string fallMetal;
         std::string fallWater;
+        /** The sound the creature loops wherever it is; empty for none. */
+        std::string looping;
     };
 
     /** The creature's part in combat: whether it fights, how it was drawn in, and its targets. */
@@ -504,6 +509,12 @@ public:
         std::string sceneName,
         Game &game,
         ServicesView &services);
+    /**
+     * The creature's loops end with it: its appearance's and its light
+     * source's loops and its rolling footstep, which the mixer would
+     * otherwise keep playing.
+     */
+    ~Creature();
 
     static bool classof(const Object *from) {
         return from->type() == ObjectType::Creature;
@@ -554,6 +565,12 @@ public:
      * may change the creature's appearance for good.
      */
     void updateArmourAppearance(const std::shared_ptr<Item> &armour);
+    /** Takes the texture variation of a body item of the body model type put on \p slot. */
+    void noteBodyLook(int slot, const Item &item);
+    /** The body variation and texture variation \p body is drawn with. */
+    std::pair<int, int> bodyLookOf(const Item &body) const;
+    /** Shows the texture variation \p other shows, as a preview of it does. */
+    void takeShownTextureVariation(const Creature &other) { _shownTextureVariation = other._shownTextureVariation; }
 
     void deserialize(
         const resource::Gff &gff,
@@ -635,6 +652,10 @@ public:
      * again when the player perceives it again.
      */
     void setPresent(bool present) override;
+    /** Ends the creature's rolling footstep loop. */
+    void stopRollingFootstep();
+    /** Ends the creature's own loop and its light source's. */
+    void stopLoopingSounds();
     /** The leader is in the creature's area within 30 m, where it hears the creature's voice. */
     bool isHeardByLeader() const;
 
@@ -722,6 +743,7 @@ public:
     void healForcePoints(int amount);
     /** Adds to the ordinary Force pool without capping it at the maximum. */
     void addCurrentForcePoints(int amount);
+    /** Sets the ordinary Force pool, leaving temporary Force points alone. */
     /** The Force point maximum; none for a droid or a creature without a Force-using class. */
     int maxForcePoints() const;
     void setBodyFuel(bool active) { _bodyFuel = active; }
@@ -829,8 +851,18 @@ public:
     bool canMove() const { return canExecuteActions() && (_effectAIStateMask & kAIStateMove) != 0; }
     bool canAttack() const {
         constexpr int kAttackBits = kAIStateAttack | kAIStateAct;
-        return canExecuteActions() && (_effectAIStateMask & kAttackBits) == kAttackBits;
+        return canExecuteActions() && !isBodyHeld() && (_effectAIStateMask & kAttackBits) == kAttackBits;
     }
+    /** Whether a stun, paralysis or sleep holds the creature's body. */
+    bool isBodyHeld() const;
+    /**
+     * Whether the action is one done with the body while the body is held:
+     * an attack, a power, a use of an item, an object, a door, a trap, a
+     * lock, a skill, a feat or a talent, or a handling of items. Such an
+     * action waits until the body is free; what is said, played, walked or
+     * scripted is not held.
+     */
+    bool waitsForBody(const Action &action) const;
     bool isMovementRestricted() const { return _movementRestricted || !canMove(); }
     bool movementLockedByAction() const { return _movementRestricted; }
     /** Whether the AI state lets the creature take \p action. */
@@ -855,8 +887,10 @@ public:
      * A walk heading for \p goal ends where this creature stands: \p goal is
      * a trigger that is not a mine, or a linked door, already within use
      * range.
+     *
+     * @param pathOffset the walk's, passed to isLinkedDoorInReach()
      */
-    bool isWalkGoalInReach(const Object &goal) const;
+    bool isWalkGoalInReach(const Object &goal, std::optional<float> pathOffset = std::nullopt) const;
     /**
      * Enough experience for the next level by the experience table, below the
      * title's maximum, neither dead nor downed.
@@ -918,12 +952,30 @@ public:
     CreaturePresentation presentation() const;
     void setPresentation(const CreaturePresentation &presentation);
     uint16_t portraitId() const { return _portraitId; }
+    /** The portrait shown in play, its row's variant for the creature's good/evil. */
     std::shared_ptr<graphics::Texture> portrait() const { return _portrait; }
+    /** The resref of the portrait shown in play; empty for a creature without a portrait row. */
+    std::string portraitResRef() const;
     float walkSpeed() const;
-    /** The speed the player drives this creature at, and its appearance's limit. */
-    float driveSpeed() const { return _driveSpeed; }
-    float driveMaxSpeed() const { return _driveMaxSpeed; }
-    void setDriveSpeed(float speed) { _driveSpeed = speed; }
+    /** Whether the player drives this creature: a drive heads its queue. */
+    bool isDriven() const;
+    /** The speed the player drives this creature at, 0 while it is not driven. */
+    float driveSpeed() const;
+    /**
+     * The top speed the player drives this creature at when not sneaking: its
+     * appearance's top driving speed times its movement rate factor.
+     */
+    float driveTopSpeed() const;
+    /** The drive speed at which the walk clip keeps pace with the ground; also the top speed of a sneaking drive. */
+    float driveWalkClipSpeed() const { return _stealthWalkSpeed; }
+    /**
+     * Whether the player's drive shows the run clip: its speed, held to the
+     * walk clip's pace while sneaking, is beyond six tenths of the drive's top
+     * speed.
+     */
+    bool drivesAtRun() const;
+    /** How fast the player's driving gathers speed, metres a second each second at a standstill. */
+    float driveAcceleration() const;
     /**
      * Whether the creature last moved at a run under the player's direct
      * control. Running under an action or its AI does not count, and the
@@ -992,6 +1044,14 @@ public:
      * controlled leader at rest is not driven to its rest pose.
      */
     void setEngagedExchange(bool engaged) { _engagedExchange = engaged; }
+    /**
+     * The creature is busy and not driven: it is in an engaged exchange, has
+     * actions pending other than the player's drive, or plays a dialog
+     * animation.
+     */
+    bool isDriveBlocked() const {
+        return _engagedExchange || (hasOrdinaryActionsPending() && !isDriven()) || isPlayingDialogAnimation();
+    }
 
     // Facing
 
@@ -1266,6 +1326,13 @@ public:
     void setReplicaLevelUp(bool due);
     void setCurrentForm(CombatForm form) { _currentForm = form; }
     bool isStealthed() const { return _stealthMode; }
+    /**
+     * Whether the creature, following the party's leader, was within 5 m of
+     * it at the party's last tick (see Party::runFollowerScripts). It starts
+     * clear as the creature joins, and saves keep it.
+     */
+    bool isWithinSafetyRange() const { return _withinSafetyRange; }
+    void setWithinSafetyRange(bool within) { _withinSafetyRange = within; }
     /**
      * Enters or leaves stealth, with its presentation. In KotOR the creature
      * also plays its activate clip, unless \p quiet: stealth ended by
@@ -1575,6 +1642,11 @@ public:
     /** Validate an equipment commit without changing ownership. */
     bool canEquip(int slot, const std::shared_ptr<Item> &item) const;
     bool equip(int slot, const std::shared_ptr<Item> &item);
+    /**
+     * Puts \p item in the empty \p slot without testing whether it fits
+     * there: its effects apply, and the creature owns and wears it.
+     */
+    void putInSlot(int slot, const std::shared_ptr<Item> &item);
     /** Validate an equipment replacement without changing ownership. */
     bool canReplaceEquipment(
         int slot,
@@ -1589,10 +1661,17 @@ public:
      * Without the presentation update the model keeps showing the item.
      */
     std::shared_ptr<Item> takeEquippedItem(const std::shared_ptr<Item> &item, bool updatePresentation = true);
-    /** Unequip an Item directly into an explicit owning inventory. */
-    bool moveEquippedItemTo(
+    /**
+     * Unequip an Item directly into an explicit owning inventory, joining its
+     * stacks or not as Object::addItem does.
+     *
+     * @return the Item as it lies in \p receiver, itself or the stack it
+     *         joined; none when it could not be moved
+     */
+    std::shared_ptr<Item> moveEquippedItemTo(
         const std::shared_ptr<Item> &item,
-        Object &receiver);
+        Object &receiver,
+        ItemStacking stacking = ItemStacking::Join);
 
     std::shared_ptr<Item> getEquippedItem(int slot) const;
     /** The first item worn with tag \p tag, in slot order; KotOR has no second weapon set to search. */
@@ -1628,7 +1707,7 @@ public:
     std::optional<int> appearanceBodyBagRow() const { return _appearanceBodyBag; }
     /** The appearance's delay in milliseconds before a destroyed body fades; blank keeps the corpse. */
     std::optional<int> fadeDelayOnDeath() const { return _fadeDelayOnDeath; }
-    /** The items a body leaves in its bag: droppable equipment of the first sixteen slots, then droppable inventory. */
+    /** The items a body leaves in its bag: droppable equipment of the first fourteen slots (sixteen in TSL), then droppable inventory. */
     std::vector<std::shared_ptr<Item>> dropableItems() const;
     /** The body shows no weapons in its hands; its equipment is unchanged. */
     void stripHandWeapons();
@@ -2584,6 +2663,8 @@ public:
     void clearFuryState();
     /** In TSL a running Fury adds a point of damage, up to six. */
     void incrementFuryDamageBonus();
+    /** The party follow slot, 1 or 2, or -1 outside them. */
+    int followSlot() const;
 
     // Co-op presence and kept features of ours
 
@@ -2656,6 +2737,8 @@ protected:
     /** A party member at zero vitality takes up its actions too, which mostly fail. */
     bool takesUpActions() const override;
     glm::quat presentedOrientation() const override;
+    /** The party's inventory, which the actual player creature holds, keeps itself in order. */
+    bool keepsItemsInOrder() const override;
     /** Runs the conversation script, the fallback one for a creature with none or "default". */
     void runConversationScript() override;
 
@@ -2854,6 +2937,16 @@ private:
     EffectId _activePoisonEffectId {kUnassignedEffectId};
     bool _notReorienting {false};
     uint8_t _bodyVariation {0};
+    /** The texture variation a creature's look starts from. */
+    static constexpr int kFirstTextureVariation = 1;
+    /**
+     * The texture variation shown, which a body item of the body model type
+     * sets. A body item of another model type (a disguise, droid plating) is
+     * drawn with the first body model and this texture variation. It starts
+     * at kFirstTextureVariation, and again whenever the creature is read; it
+     * is not saved.
+     */
+    int _shownTextureVariation {kFirstTextureVariation};
     std::optional<CreaturePresentation> _presentation;
     uint8_t _textureVar {0};
     bool _partyInteract {false};
@@ -2947,6 +3040,23 @@ private:
     bool _wearsBackupHead {false};
     ModelType _modelType {ModelType::Creature};
     std::shared_ptr<graphics::Texture> _portrait;
+    /** The portraits.2da row of the portrait, when it has one. */
+    std::optional<Portrait> _portraitRow;
+    /** The good/evil the portrait, body and head were last shown for. */
+    int _alignmentGoodEvil {0};
+    /** The good/evil texture the head shows; empty while it shows its own. */
+    std::string _headAlignmentTexture;
+    /** The evil texture the body shows; empty while it shows its own. */
+    std::string _bodyAlignmentTexture;
+    /** The appearance's evil body textures by appearance.2da column, empty for a blank cell. */
+    std::map<std::string, std::string> _evilBodyTextures;
+    /** The heads.2da model of the appearance's head; empty for none. */
+    std::string _headModelName;
+    /**
+     * The head's textures for good/evil of 10, 20, 30 and 40 and below, then
+     * of 70 and 90 and above; empty for a blank cell.
+     */
+    std::array<std::string, 6> _headAlignmentTextures;
 
     /**
      * The facing the model shows turns toward the facing wanted standing
@@ -3002,8 +3112,10 @@ private:
      */
     float _walkPace {1.0f};
     float _clipPace {0.0f};
-    /** Unset for a frame that has no step to compare with. */
+    /** Where the walk's current progress check began; unset when there is no step to compare with. */
     std::optional<glm::vec3> _previousPosition;
+    /** Seconds of walking since _previousPosition was taken. */
+    float _progressTime {0.0f};
     PathAvoidance _avoidance;
     // When there is no progress on the path, apply _stuckForce to steer the
     // creature in a random direction until the timer runs out.
@@ -3017,10 +3129,14 @@ private:
     /** How far one loop of the walk and run animations carries the appearance. */
     float _walkDistance {1.0f};
     float _runDistance {1.0f};
-    /** The appearance's own sneaking pace. */
+    /** The appearance's own sneaking pace, at which its walk clip keeps pace with the driven creature. */
     float _stealthWalkSpeed {0.0f};
-    float _driveSpeed {0.0f};
+    /** The drive speed at which the appearance's run clip keeps pace with the ground. */
+    float _driveRunClipSpeed {0.0f};
+    /** The appearance's top driving speed. */
     float _driveMaxSpeed {0.0f};
+    /** The appearance's driving acceleration. */
+    float _driveAcceleration {0.0f};
     bool _running {false};
     float _personalSpace {0.6f};
     float _creaturePersonalSpace {0.6f};
@@ -3113,6 +3229,7 @@ private:
     void runPendingScriptEvents();
     void runDisturbedScript(InventoryDisturbType type, uint32_t disturberId, uint32_t itemId);
     void runRestedScript();
+    bool _withinSafetyRange {false};
     bool _treatInjuryWorkDone {false};
     bool _conversationPaused {false};
     /** Milliseconds of excitement left, counted down by the frame time; 0 when not excited. */
@@ -3221,6 +3338,20 @@ private:
 
     std::shared_ptr<audio::AudioSource> _audioSourceVoice;
     std::shared_ptr<audio::AudioSource> _audioSourceFootstep;
+    /** The loop a rolling footstep type plays while the creature walks or runs. */
+    std::shared_ptr<audio::AudioSource> _rollingFootstep;
+    /** The appearance's loop, playing since the creature's first update. */
+    std::shared_ptr<audio::AudioSource> _loopingSound;
+    /** The resource _loopingSound plays. */
+    std::string _loopingSoundResRef;
+    /** The loop of a lit light source the controlled creature holds in its left hand. */
+    std::shared_ptr<audio::AudioSource> _lightSourceSound;
+    /**
+     * Starts the appearance's loop once, where the creature is, 1.5 m up, and
+     * follows it there; a light source in the controlled creature's left hand
+     * loops while it holds it.
+     */
+    void updateLoopingSounds();
     bool _lightsaberIdlePowerDownPending {false};
     Timer _lightsaberIdlePowerDownTimer;
     PoweredHands _poweredHands;
@@ -3309,6 +3440,9 @@ private:
     /** Forgets an incoming attacker that is gone or dead, and the round's attackers. */
     void releaseRoundAttackers();
     void updateLightsaberSoundPositions();
+    void updateRollingFootstep();
+    /** The footstep group of the controlled creature, or of a creature of the creature's size. */
+    int footstepSoundGroup() const;
 
     void runDeathScript();
     void runDamagedScript();
@@ -3340,10 +3474,14 @@ private:
      * door, ends within use range of it: the trigger or an open door hears a
      * click by the creature, and at a closed door the creature runs its
      * blocked script.
+     *
+     * @param pathOffset passed to useRange()
      */
-    bool reachesWalkGoal(const Object &goal);
+    bool reachesWalkGoal(const Object &goal, std::optional<float> pathOffset);
     /** The walk or run clip \p model shows for the creature's movement. */
     MovementClip movementClip(const scene::ModelSceneNode &model) const;
+    /** The drive speed the clip of the driven creature follows: no faster than the walk clip's pace while sneaking. */
+    float drivenClipSpeed() const;
 
     /** The area whose music this creature drives: its own, when the player controls it. */
     std::shared_ptr<Area> battleMusicArea() const;
@@ -3361,8 +3499,6 @@ private:
     void updateExcitement();
     void updateForcedMove(float dt);
     AnimationUpdater animationUpdater() const;
-    /** The party follow slot, 1 or 2, or -1 outside them. */
-    int followSlot() const;
     void updateTurning();
     void rotateStep(float target);
     bool isHostileCombatTurn() const;
@@ -3466,6 +3602,18 @@ private:
     int headRow(const resource::TwoDA &appearances) const;
     /** Shows the head headRow() now gives. */
     void refreshHead();
+    /** The head model and its good/evil textures, from the head's heads.2da row. */
+    void loadHeadProperties(const resource::TwoDA &appearances);
+    /** Shows the portrait for the creature's good/evil. */
+    void refreshPortrait();
+    /** The head's texture for the creature's good/evil; empty for its own. */
+    std::string getHeadAlignmentTextureName() const;
+    /** The body's evil texture for the creature's good/evil and armour; empty for its own. */
+    std::string getEvilBodyTextureName() const;
+    void applyHeadAlignment(scene::ModelSceneNode &head);
+    void applyBodyAlignment(scene::ModelSceneNode &body);
+    /** Shows the portrait, body and head for a good/evil that has changed. */
+    void updateAlignmentTextures();
 
     // END Appearance
 
@@ -3642,7 +3790,10 @@ private:
         const std::map<int, std::shared_ptr<Item>> &loaded, bool &bodyRefused, bool reportRefusal);
     /**
      * Replaces the carried items and the equipment with those of the record's
-     * lists.
+     * lists. A creature read from a template, or placed by an area outside a
+     * saved game, acquires what it wears and carries: the module is told of
+     * each worn item before it is told it was put on, then of each carried
+     * item but those it counts, with nothing told to the party.
      *
      * @param placedTemplate whether the record is the template of a creature
      *        an area places: each entry then names its list's template and

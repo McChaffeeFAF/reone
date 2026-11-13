@@ -146,6 +146,12 @@ public:
     void prewarmEmitters();
 
     bool isPickable() const { return _pickable; }
+    /**
+     * Whether a camera passes through the model whatever it is classified
+     * as: an open door's, or a placeable's whose appearance is not hit
+     * checked.
+     */
+    bool cameraPassesThrough() const { return _cameraPassesThrough; }
 
     ModelNodeSceneNode *getNodeByNumber(uint16_t number);
     ModelNodeSceneNode *getNodeByName(const std::string &name);
@@ -157,6 +163,19 @@ public:
      * models are not tested.
      */
     std::optional<float> intersectSegment(const glm::vec3 &from, const glm::vec3 &to) const;
+    /**
+     * Where the segment first meets one of the shown models attached to this
+     * one that take scene hits, and theirs in turn, as intersectSegment gives
+     * it; the model attached at \p skipped, when given, left out.
+     */
+    std::optional<float> intersectAttachments(const glm::vec3 &from, const glm::vec3 &to, const std::string &skipped = "") const;
+    /**
+     * Whether a scene hit test, a camera's or a conversation shot's, can meet
+     * the model: not one classified as an effect or a tile or excluded from
+     * scene hits, nor one that stands in every room, nor one faded to a
+     * quarter or less.
+     */
+    bool takesSceneHits() const;
 
     const graphics::Model &model() const { return *_model; }
     ModelUsage usage() const { return _usage; }
@@ -167,6 +186,7 @@ public:
     void setMainTexture(graphics::Texture *texture);
     void setEnvironmentMap(graphics::Texture *texture);
     void setPickable(bool pickable) { _pickable = pickable; }
+    void setCameraPassesThrough(bool passes) { _cameraPassesThrough = passes; }
     void setAnimationEventListener(IAnimationEventListener &listener) { _animEventListener = &listener; }
     /** Stops sending animation events to the listener. */
     void clearAnimationEventListener() { _animEventListener = nullptr; }
@@ -287,7 +307,8 @@ public:
      * included (they read it from their lighting root).
      */
     float fadeAlpha() const { return _fadeAlpha; }
-    void setFadeAlpha(float alpha) { _fadeAlpha = alpha; }
+    /** Sets the fade on the model and its attached models (upstream). */
+    void setFadeAlpha(float alpha);
 
     // END Attachments
 
@@ -401,6 +422,7 @@ private:
     // Flags
 
     bool _pickable {false};
+    bool _cameraPassesThrough {false};
 
     // END Flags
 
@@ -428,7 +450,7 @@ private:
     void updateAnimations(float dt);
     void updateAnimationChannel(AnimationChannel &channel, float dt);
     void rearmSingleEmitters(const std::string &animationRoot);
-    void computeAnimationStates(AnimationChannel &channel, float time, const graphics::ModelNode &modelNode);
+    void computeAnimationStates(AnimationChannel &channel, float time, const graphics::ModelNode &modelNode, const graphics::ModelNode &animNode);
     void applyAnimationStates(const graphics::ModelNode &modelNode, size_t layers);
 
     /** Turns the look-at bone, if any, by one frame. */

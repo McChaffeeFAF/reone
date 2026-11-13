@@ -69,6 +69,8 @@ struct ModuleInfo {
     int startMonth {1};
     int startDay {1};
     int startHour {0};
+    /** The script run when a player character levels up. */
+    std::string onPlayerLevelUp;
     /** The hours the day starts and ends at; the hours outside them are night. */
     int dawnHour {0};
     int duskHour {0};
@@ -84,7 +86,8 @@ struct ModuleItemEvents {
     uint32_t activatedTarget {script::kObjectInvalid};
     glm::vec3 activatedPosition {0.0f};
     uint32_t acquired {script::kObjectInvalid};
-    uint32_t acquiredFrom {script::kObjectInvalid};
+    /** The item's holder the acquisition event named, which GetModuleItemAcquiredFrom returns. */
+    uint32_t acquiredBy {script::kObjectInvalid};
     uint32_t lost {script::kObjectInvalid};
     uint32_t lostBy {script::kObjectInvalid};
     uint32_t equipped {script::kObjectInvalid};
@@ -251,6 +254,8 @@ public:
     uint32_t lastEnteredId() const { return _lastEnteredId; }
     /** Ours (co-op OnClientLeave): the player's character that last left the module. */
     uint32_t lastLeftId() const { return _lastLeftId; }
+    /** The player character whose level-up last reached the module's level-up script. */
+    uint32_t pcLevellingUp() const { return _pcLevellingUp; }
 
     /**
      * The module's localized name, as authored in the module IFO's Mod_Name.
@@ -274,6 +279,12 @@ public:
     Player &player() { return *_player; }
     bool isPlayerMoving() const { return _player && _player->isMoving(); }
     bool hasPlayer() const { return _player != nullptr; }
+    /** The player's drive starts again from rest; a module without player controls has none. */
+    void resetPlayerDrive() {
+        if (_player) {
+            _player->resetDriveAcceleration();
+        }
+    }
     bool isSaveGame() const { return _isSaveGame; }
     const std::vector<std::shared_ptr<Creature>> &limboCreatures() const { return _limboCreatures; }
     /**
@@ -325,6 +336,7 @@ private:
     uint32_t _lastLeftId {script::kObjectInvalid};
     ReturnOption _returnOption;
     uint32_t _lastItemEquipped {script::kObjectInvalid};
+    uint32_t _pcLevellingUp {script::kObjectInvalid};
     std::shared_ptr<Area> _area;
     std::unique_ptr<Player> _player;
     bool _isSaveGame {false};
@@ -447,6 +459,11 @@ private:
     uint32_t spawnBodyBag(Object &source);
     void receiveItemEvent(const SavedScriptEvent &event, const SavedObjectReference &caller);
     void receivePlayerDeathEvent(const SavedObjectReference &caller);
+    /**
+     * Records the player character that levelled up for GetPCLevellingUp,
+     * then runs the module's player level-up script.
+     */
+    void receivePlayerLevelUpEvent(const SavedObjectReference &caller);
     /**
      * Runs the module's load script, which is never told the module came from
      * a save, then announces the arrival of the controlled creature with the

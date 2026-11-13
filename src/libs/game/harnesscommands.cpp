@@ -1892,10 +1892,12 @@ void Game::consoleSpawnFollowers(const ConsoleArgs &args) {
         area->add(creature);
         area->regroupWithLeader(creature);
         creature->runSpawnScript();
-        // Upstream's follow (#383): a run to the leader's point, a check queued behind it.
-        const glm::vec2 point(leader->position());
-        creature->addAction(newAction<FollowAction>(leader, true, point, false, glm::vec2(creature->position())));
-        creature->addAction(newAction<FollowCheckAction>(leader, true, point));
+        // Upstream's follow (#468): as ActionForceFollowObject orders it, the
+        // party's anchor offset or else the leader's own point, a check queued behind it.
+        const auto offset = _party.forceFollowOffset(*creature);
+        const glm::vec2 point = offset.value_or(glm::vec2(0.0f));
+        creature->addAction(newAction<FollowAction>(leader, true, point, offset.has_value(), false, glm::vec2(creature->position())));
+        creature->addAction(newAction<FollowCheckAction>(leader, true, point, offset.has_value()));
         ids.push_back(std::to_string(creature->id()));
     }
     std::string line = "spawnfollowers count=" + std::to_string(count) + " ids=" + boost::join(ids, ",");

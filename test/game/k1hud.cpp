@@ -482,10 +482,12 @@ TEST_F(K1HUD, pause_and_solo_toggles_show_and_follow_the_game_on_both_layouts) {
 
         EXPECT_FALSE(pause->isOn());
         pause->handleClick(0, 0);
+        TestGameModule::applyPauseRequest(session.game);
         EXPECT_TRUE(session.game.isPaused());
         K1HUDTestAccess::updateToggles(hud);
         EXPECT_TRUE(pause->isOn());
         pause->handleClick(0, 0);
+        TestGameModule::applyPauseRequest(session.game);
         EXPECT_FALSE(session.game.isPaused());
 
         // The solo toggle follows the party's mode.

@@ -124,7 +124,7 @@ bool SwoopRace::start(MiniGameSession &session,
     _active = true;
     if (const auto *player = session.player(); player && !player->sounds.engine.empty()) {
         if (auto clip = _services.resource.audioClips.get(player->sounds.engine)) {
-            _engineSound = _services.audio.mixer.play(std::move(clip), AudioType::Sound, 1.0f, true);
+            _engineSound = _services.audio.mixer.play(std::move(clip), AudioType::Sound, kLoopingPlayerSoundGroup, 1.0f, true);
             _engineSoundResRef = player->sounds.engine;
         }
     }
@@ -368,7 +368,7 @@ void SwoopRace::playMiniGameSound(const std::string &resRef, const glm::vec3 &po
     if (!clip) {
         return;
     }
-    _services.audio.mixer.play(std::move(clip), AudioType::Sound);
+    _services.audio.mixer.play(std::move(clip), AudioType::Sound, kSingleShotGlobalSoundGroup);
 }
 
 void SwoopRace::onMiniGameActorDied(const MiniGameActor &actor) {

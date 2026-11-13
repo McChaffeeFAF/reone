@@ -19,6 +19,7 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <optional>
@@ -441,8 +442,19 @@ public:
      *
      * @param streamingMusic whether area music set to play through movies
      *        plays on while it runs
+     * @return whether the movie plays
      */
-    void playVideo(const std::string &name, bool streamingMusic = false);
+    bool playVideo(const std::string &name, bool streamingMusic = false);
+    /**
+     * Adds a movie to the queue that playMovieQueue plays, once. A movie that
+     * is not skippable plays to its end.
+     */
+    void queueMovie(const std::string &name, bool skippable);
+    /**
+     * Plays the queued movies in order, ahead of a transition's, and empties
+     * the queue; whether a movie plays.
+     */
+    bool playMovieQueue();
 
     bool isPaused() const { return _paused; }
     /**
@@ -458,8 +470,26 @@ public:
      * stays held.
      */
     void setPlayerInputBlocked(bool blocked) { _playerInputBlocked = blocked; }
-    /** Stops the leader's steering and the camera's turning and mouse-look. */
+    /**
+     * Whether the left button is held: every left press sets it and every
+     * left release clears it, whatever screen takes them; entering a module
+     * clears it too.
+     */
+    bool isLeftButtonHeld() const { return _leftButtonHeld; }
+    /**
+     * Whether the right button or a Ctrl key holds mouse look. The hold
+     * outlasts areas and modules. In KotOR only the right button and the Ctrl
+     * keys change it, and the right button's press and release reach it on
+     * every screen. In TSL stopping play's camera and starting a module end
+     * it too.
+     */
+    bool isMouseLookHeld() const { return _mouseLookHeld; }
+    /** Starts or ends the mouse-look hold of the right button or a Ctrl key. */
+    void setMouseLookHeld(bool held) { _mouseLookHeld = held; }
+    /** Stops the leader's steering and the camera's turning; in TSL it ends the mouse-look hold too. */
     void stopMovement();
+    /** The leader's drive comes to rest at once, as at a script's movie or a change of leader. */
+    void resetDriveAcceleration();
     /**
      * For the given world milliseconds from now, a click neither starts a
      * conversation nor uses a placeable.
@@ -552,6 +582,30 @@ public:
 
     std::shared_ptr<Module> module() const { return _module; }
     CameraType cameraType() const { return _cameraType; }
+    /** A script's camera mode in which the follow camera, pushed in by a wall, eases back out. */
+    static constexpr int kStiffChaseCameraMode = 2;
+    /**
+     * The camera modes the engine sets as the camera changes: the follow
+     * camera on a stick, a conversation's or a cutscene's, free look and
+     * combat. A script's modes are below these.
+     */
+    static constexpr int kOnAStickCameraMode = 3;
+    static constexpr int kDialogCameraMode = 4;
+    static constexpr int kFreeLookCameraMode = 5;
+    static constexpr int kCombatCameraMode = 6;
+
+    /**
+     * A script's camera mode for the player. It holds until the engine sets
+     * another as the camera next changes, a module loads or the session
+     * ends. Under a script's mode, 0 to 2, the follow camera turns as a
+     * script's camera command tells it. TSL's dialog mode, 4, also turns off
+     * the Force Sight look.
+     */
+    void setCameraMode(int mode);
+    /** The live camera mode: the engine's for the camera that shows the scene, or a script's since. */
+    int cameraMode() const { return _cameraMode; }
+    /** Whether a script's camera mode, 0 to 2, holds the follow camera. */
+    bool isScriptCameraMode() const { return _cameraMode >= 0 && _cameraMode < kOnAStickCameraMode; }
     const std::set<std::string> &moduleNames() const { return _moduleNames; }
     const std::set<std::string> &saveNames() const { return _saveNames; }
 
@@ -560,21 +614,25 @@ public:
     void setSceneSurfaces();
 
     void setCursorType(resource::CursorType type);
-    void setPaused(bool paused, PauseReason reason = PauseReason::Other) {
-        _paused = paused;
-        if (paused) {
-            _pauseReason = reason;
-        } else {
-            _autoPaused = false;
-        }
-    }
+    /**
+     * Asks for play to be paused or unpaused at the end of the frame. The
+     * frame takes the first request that would change the pause, and a
+     * request back to how play stands withdraws it; a request is refused
+     * while the area waits on a transition. \p autoPause marks a pause that
+     * counts as an autopause; an unpause ends any autopause.
+     */
+    void setPaused(bool paused, PauseReason reason = PauseReason::Other, bool autoPause = false);
+    /** Pauses or unpauses play at once, dropping any request. */
+    void setPausedNow(bool paused);
+    /** Whether play is paused, or will be once the frame takes its request at its end. */
+    bool isPausedAtFrameEnd() const { return _pauseRequest ? _pauseRequest->paused : _paused; }
     /**
      * The player's pause control: toggles play and ends any autopause.
-     * Returns whether play is now paused.
+     * Returns whether play will be paused.
      */
     bool togglePlayerPause() {
-        setPaused(!_paused, PauseReason::Player);
-        return _paused;
+        setPaused(!isPausedAtFrameEnd(), PauseReason::Player);
+        return isPausedAtFrameEnd();
     }
     PauseReason pauseReason() const { return _pauseReason; }
 
@@ -655,7 +713,12 @@ public:
      * starts.
      */
     bool isDialogUnderWay() const { return _dialogUnderWay; }
-    void setDialogUnderWay(bool underWay) { _dialogUnderWay = underWay; }
+    void setDialogUnderWay(bool underWay) {
+        _dialogUnderWay = underWay;
+        if (!underWay) {
+            _conversationIgnoresStartRange = false;
+        }
+    }
 
     /**
      * Show a message box dismissed with OK, in the given colours or in those
@@ -681,6 +744,13 @@ public:
         std::function<void()> onConfirm,
         std::function<void()> onCancel = {},
         const std::optional<PopupColors> &colors = std::nullopt);
+    /**
+     * TSL: show a datapad's identified description in the datapad box, with
+     * OK only, and mark the datapad shown. Play pauses while it shows, as for
+     * a script's message box. A datapad shown while the box is open waits for
+     * it to close, then shows in turn.
+     */
+    void showDatapad(Item &datapad);
     /** Close an open in-game popup as its key would. */
     void closeMessagePopup();
     /**
@@ -711,6 +781,8 @@ public:
     bool isDeadTargetHoldRunning() const { return _deadTargetHold > 0.0f; }
     /** Combat mode follows the leader's, in the area it stands in. */
     void syncPartyCombatMode();
+    /** The engine sets the camera mode once the camera that shows the scene changes. */
+    void syncEngineCameraMode();
     /**
      * Step the target through the nearby objects in bearing order: direction 0
      * turns counter-clockwise from the leader's facing, direction 1 clockwise.
@@ -750,6 +822,12 @@ public:
      */
     bool menuThemesAvailable() const;
     MenuThemeMode menuThemeMode() const;
+    /**
+     * The screen that presents play: the minigame while one runs, otherwise
+     * the world.
+     */
+    Screen gameplayScreen() const;
+    /** Returns to play, which is the minigame while one runs. */
     void openInGame();
     /** Covers the screen with \p color at opacity \p alpha, over what is drawn so far. */
     void renderScreenFill(const glm::vec3 &color, float alpha);
@@ -829,7 +907,19 @@ public:
      * once round the party, until that member leads.
      */
     void finishPostDialogCharacterSwitch();
-    void openLevelUp();
+    /**
+     * Open the controlled creature's level-up. A forced level-up, opened by a
+     * script, pauses play and cannot be cancelled. False, opening nothing,
+     * when there is no controlled creature with a level to gain, a level-up
+     * is already open or the screen cannot be loaded.
+     */
+    bool openLevelUp(bool forced = false);
+    /**
+     * Leave a finished or cancelled level-up: back to play, or after a forced
+     * level-up, which lifts the pause it put on, to the screen it was opened
+     * over, or to play when that was a conversation that has ended meanwhile.
+     */
+    void closeLevelUp(bool forced);
     /**
      * A party member has enough experience to level up; newly when this
      * award brought it there. The level-up chime is the main interface's.
@@ -925,13 +1015,17 @@ public:
     void startCreditSequence(bool transparentBackground) { startCreditSequence(transparentBackground, std::string()); }
     /** Take the credits down (harness, or a CreditsGUI that ends itself). */
     void endCreditSequence();
-    /** QueueMovie / PlayMovieQueue / IsMoviePlaying. */
-    void queueMovie(const std::string &name, bool skippable);
-    void playMovieQueue(bool allowSeparateSkips);
     bool isMoviePlaying() const { return static_cast<bool>(_movie); }
 
     // END Credits and movie queue
 
+    /** After a level-up, the controlled creature is told when it can level up again. */
+    void notifyLevelUpStillAvailable(const Creature &creature);
+    /**
+     * A player character has levelled up: the module hears of it through its
+     * event queue, as with any other module event.
+     */
+    void signalPlayerLevelUp(const Creature &creature);
     void openContainer(const std::shared_ptr<Object> &container);
     void closeContainer(const Object &container);
     /**
@@ -1016,6 +1110,11 @@ public:
      * loading-screen table gives the module named \p moduleName.
      */
     void setLoadMusicForModule(const std::string &moduleName);
+    /**
+     * A script's music volume, from 0 to 1, in place of the music volume the
+     * options keep, until that is next set.
+     */
+    void setMusicVolume(float volume);
     /** Stops the loading-screen music; the track stays set for the next loading screen. */
     void stopLoadMusic();
     /**
@@ -1024,10 +1123,15 @@ public:
      * from the main menu does.
      */
     void fadeOutMenuMusic();
-    /** Whether the conversation started: false when it can't be loaded or shown. */
+    /**
+     * Whether the conversation started: false when it can't be loaded or shown.
+     * Play turns to the conversation only when it opens, after
+     * \p prepareParticipants; a one-liner is barked over play instead.
+     */
     bool startDialog(const std::shared_ptr<Object> &owner, const std::string &resRef,
                      GlobalFade::DialogTicket admission = {},
-                     const std::shared_ptr<Object> &listener = nullptr);
+                     const std::shared_ptr<Object> &listener = nullptr,
+                     const std::function<void()> &prepareParticipants = {});
     /**
      * A request to talk from \p speaker reaches \p target as a conversation
      * event naming \p resRef, whose conversation script decides whether a
@@ -1107,8 +1211,7 @@ public:
      */
     void resetDialogState();
 
-    /** SetMusicVolume: 0.0-1.0 scale on the music from now on. */
-    void setMusicVolume(float volume);
+    /** SetMusicVolume's last scale, for diagnostics (setMusicVolume above). */
     float musicVolume() const { return _musicVolumeScale; }
     const std::string &musicResRef() const { return _musicResRef; }
 
@@ -1126,7 +1229,25 @@ public:
     bool wasTutorialWindowShown(int window) const { return _tutorialWindowsShown.count(window) != 0; }
 
 
-    void setBarkBubbleText(std::string text, float durartion);
+    /**
+     * Shows \p text in the bark bubble for \p duration seconds, barked by
+     * \p speaker, or with no speaker. A bark with a speaker shows only while
+     * the party leader is within range of it, unless \p ignoresDistance.
+     */
+    void setBarkBubbleText(std::string text, float duration, uint32_t speaker = script::kObjectInvalid,
+                           bool ignoresDistance = false);
+    /**
+     * TSL: the bark bubble's left and top edges, in the interface's authored
+     * canvas units, each unless -1, for every bark until they are set again.
+     */
+    void setBarkBubblePlace(int x, int y);
+    /**
+     * Whether the conversation last asked for ignores its start range, as a
+     * script's conversation does. Its one-liner then barks whatever the
+     * leader's distance. It no longer does once no conversation is under way.
+     */
+    bool conversationIgnoresStartRange() const { return _conversationIgnoresStartRange; }
+    void setConversationIgnoresStartRange(bool ignores) { _conversationIgnoresStartRange = ignores; }
     /**
      * \p speaker barks the talk-table line \p strRef: the bark bubble shows
      * its text for the time it takes to speak, and its sound plays as a bark.
@@ -1359,6 +1480,13 @@ public:
     void setMouseLook(bool on) { _options.game.mouse.mouseLook = on; }
     /** Write the mouse options to the configuration. */
     void saveMouseOptions() const;
+    /**
+     * How far the mouse wheel has moved the follow camera in or out: its
+     * distance is scaled by this. It holds from area to area, and goes back
+     * to 1 when the session ends.
+     */
+    float followCameraZoom() const { return _followCameraZoom; }
+    void setFollowCameraZoom(float zoom) { _followCameraZoom = zoom; }
     void saveKeybindOptions() const;
     /** Whether the alternate actions key, either Shift, was last pressed rather than released. */
     bool alternateActionsHeld() const { return _alternateActionsHeld; }
@@ -1441,11 +1569,13 @@ public:
      */
     void breakEquipForfeit(const Creature &member, int slot, const Item &item);
     /**
-     * What follows every item going on, in this order: the module is told
-     * (event 38), a forfeit condition may break, and in TSL body armour may
-     * change the wearer's appearance.
+     * What follows every item going on, in this order: a weapon in a hand
+     * readies the wearer for combat, unless the equip is \p instant or a
+     * conversation is under way; the module is told (event 38); a forfeit
+     * condition may break; and in TSL body armour may change the wearer's
+     * appearance.
      */
-    void finishEquip(Creature &wearer, int slot, const std::shared_ptr<Item> &item);
+    void finishEquip(Creature &wearer, int slot, const std::shared_ptr<Item> &item, bool instant);
     /**
      * Signals the module that the wearer put the item on, unless into the
      * second weapon set. The module's equip script runs on it.
@@ -1453,12 +1583,18 @@ public:
     void signalItemEquipped(Creature &wearer, int slot, const std::shared_ptr<Item> &item);
     /**
      * An item put on while its wearer is read. The module is told once the
-     * wearer and the item are live.
+     * wearer and the item are live: first that the wearer acquired it, when
+     * \p acquired, then that it put it on.
      */
-    void recordEquippedOnLoad(int slot, const std::shared_ptr<Item> &item);
+    void recordEquippedOnLoad(int slot, const std::shared_ptr<Item> &item, bool acquired = false);
+    /**
+     * An item a creature read from a template carries. The module is told
+     * the creature acquired it once both are live, in the order read.
+     */
+    void recordCarriedOnLoad(const std::shared_ptr<Item> &item);
     /**
      * During a module load, tells the module of the items the wearer was read
-     * wearing: each creature's come just before it is announced to its area.
+     * with: each creature's come just before it is announced to its area.
      */
     void signalEquippedOnLoad(const Creature &wearer);
     /**
@@ -1656,10 +1792,17 @@ public:
     inline std::shared_ptr<Creature> newCreature(std::string sceneName = kSceneMain) {
         return newObject<Creature>(std::move(sceneName), *this, _services);
     }
+    /**
+     * A creature only shown, as in a menu's 3D view. It is neither good nor
+     * evil, so it shows its own portrait, head and body until given a
+     * good/evil.
+     */
     inline std::shared_ptr<Creature> newPresentationCreature(
         std::string sceneName) {
-        return newPresentationObject<Creature>(
+        auto creature = newPresentationObject<Creature>(
             std::move(sceneName), *this, _services);
+        creature->setGoodEvil(kNeutralGoodEvil);
+        return creature;
     }
     std::shared_ptr<Creature> newCreature(const resource::Gff &gff, const SerializedIdentityContext &identityContext, std::string sceneName = kSceneMain);
     std::shared_ptr<Creature> newCreatureFromBlueprint(
@@ -1970,6 +2113,12 @@ public:
         return worldTimeOfDay() / (millisecondsPerWorldDay() / 24u);
     }
     /**
+     * Whether it is dusk or night in the module, from the hour of the world
+     * clock against the module's dawn and dusk hours. Equal hours are day all
+     * day; the dawn hour is dawn and the dusk hour dusk.
+     */
+    bool isNightTime() const;
+    /**
      * SetTime: the world clock moves on to the time of day, into the next day
      * when that time is already past. Any negative field leaves it alone.
      */
@@ -2263,6 +2412,18 @@ private:
         std::string icon;
     };
 
+    /**
+     * How the world's sounds play: as usual, under a menu over the module or
+     * a loading screen with music, under the player's pause, or all paused
+     * while a save is written or a loading screen without music is up.
+     */
+    enum class SoundMode {
+        Playing,
+        Menu,
+        PlayerPause,
+        AllPaused
+    };
+
     resource::GameID _gameId;
     std::filesystem::path _path;
     OptionsView &_options;
@@ -2291,12 +2452,22 @@ private:
     // END Tables
 
     Screen _screen {Screen::None};
+    /** The screen a forced level-up was opened over, which it returns to. */
+    Screen _levelUpReturnScreen {Screen::InGame};
+    /** Whether a forced level-up paused play, which it unpauses when done. */
+    bool _levelUpPaused {false};
+    std::map<int, float> _baseItemCostMultipliers;
     bool _soloModeQueryOpen {false};
     bool _freeLook {false};
     bool _playerInputBlocked {false};
     /** When the left button and Return last started cooling down. */
     std::optional<uint32_t> _clickCooldownStart;
-    /** Whether the alternate actions key, either Shift, was last pressed rather than released. */
+    /** See isLeftButtonHeld. */
+    bool _leftButtonHeld {false};
+    /** See isMouseLookHeld. */
+    bool _mouseLookHeld {false};
+    float _followCameraZoom {1.0f};
+    /** See alternateActionsHeld. */
     bool _alternateActionsHeld {false};
     /** Whether a menu that holds the input takes each Shift, left then right, by keymap.2da. */
     std::array<bool, 2> _menusTakeAlternateActions {};
@@ -2333,16 +2504,48 @@ private:
     bool _instantDoorTransitions {false};
     std::string _miniGameModule;
 
+    struct QueuedMovie {
+        std::string name;
+        bool skippable {true};
+    };
+
     std::shared_ptr<movie::IMovie> _movie;
+    /** Whether a click ends the movie playing. */
+    bool _movieSkippable {true};
+    /** The movies queued for playMovieQueue. */
+    std::vector<QueuedMovie> _movieQueue;
+    /** The queued movies still to play, after the one playing. */
+    std::queue<QueuedMovie> _queuedMoviesPlaying;
     std::queue<std::string> _moduleTransitionMovies;
     std::shared_ptr<PresentationPointer> _pointer;
     float _gameSpeed {1.0f};
     CameraType _cameraType {CameraType::ThirdPerson};
+    /** The live camera mode (see cameraMode). */
+    int _cameraMode {kOnAStickCameraMode};
+    /** The mode the engine last set for the camera that shows the scene. */
+    int _engineCameraMode {kOnAStickCameraMode};
+    /** The type of the camera last updated; none since the module started. */
+    std::optional<CameraType> _updatedCameraType;
     CameraType _savedCameraType {CameraType::ThirdPerson};
     bool _paused {false};
+    /** The sound mode the world's sounds were last paused or resumed for. */
+    SoundMode _soundMode {SoundMode::Playing};
     int _motionBlurPrograms {0};
     bool _autoPaused {false};
     PauseReason _pauseReason {PauseReason::Other};
+
+    /** A request to pause or unpause play, taken at the end of the frame (see setPaused). */
+    struct PauseRequest {
+        bool paused {false};
+        PauseReason reason {PauseReason::Other};
+        bool autoPause {false};
+    };
+    std::optional<PauseRequest> _pauseRequest;
+
+    /** Takes the pause request made during the frame. */
+    void applyPauseRequest();
+    /** Everything a frame updates before it takes the pause request. */
+    void updateFrame(float frameTime);
 
     // Target presentation
 
@@ -2356,6 +2559,12 @@ private:
     bool _leaderAnswersInDialog {false};
     /** See isDialogUnderWay. */
     bool _dialogUnderWay {false};
+    /** The EnvAudio last rendered: an environment is loaded only when it changes. */
+    std::optional<int> _envAudio;
+    /** The room last rendered, so a room's sound is looked up only when the room changes. */
+    const Room *_soundRoom {nullptr};
+    /** See conversationIgnoresStartRange. */
+    bool _conversationIgnoresStartRange {false};
     /** The admission of the request to talk a conversation script has still to answer. */
     GlobalFade::DialogTicket _conversationRequest;
     /** See admitConversationRequest. */
@@ -2385,13 +2594,68 @@ private:
     int _tutorialPage {0};
     /** The open window paused play, and resumes it when dismissed. */
     bool _tutorialPausedGame {false};
-    /** A script's message box paused play, and resumes it when it closes. */
+    /**
+     * A script's message box or the datapad box paused play, which resumes
+     * once no box holds the pause.
+     */
     bool _messageBoxPausedGame {false};
+    /** A script's message box holds the pause a box took. */
+    bool _scriptBoxHoldsPause {false};
+    /** The datapad box holds the pause a box took. */
+    bool _datapadHoldsPause {false};
+    /**
+     * A box opens: play pauses unless it is paused already or a conversation
+     * is under way, and \p holder, the box, holds the pause a box took.
+     */
+    void holdBoxPause(bool &holder);
+    /** \p holder, a box, lets go of the pause; play resumes when no box holds it. */
+    void releaseBoxPause(bool &holder);
+    /** Every box lets go of the pause, and play resumes when a box took it. */
     void releaseMessageBoxPause();
+    /** The texts of datapads waiting for the datapad box to close, first first. */
+    std::deque<std::string> _pendingDatapads;
+    /** Shows a datapad's text in the datapad box, pausing play. */
+    void openDatapadBox(const std::string &text);
+    /** The datapad box closed: the next waiting datapad shows, or play resumes. */
+    void onDatapadBoxClosed();
+    /**
+     * Whether the tutorial window opened after the other message box, which
+     * it is then drawn over and takes the input before.
+     */
+    bool _tutorialPopupOnTop {true};
+
+    /** Whether the tutorial window is open and over the other message box, or that box is closed. */
+    bool isTutorialPopupOver() const;
+    /**
+     * The other message box, about to be shown, goes over the tutorial window
+     * unless it is shown already. A box it is showing gives way to it (see
+     * ConfirmPopup::withdraw), and a pause a script's box held is let go.
+     * Shown over a station, it takes over the box held under the station.
+     */
+    void putMessagePopupOnTop();
+
+    /**
+     * The message boxes open as a station opens stay under it, neither drawn
+     * nor taking input, until the station closes; one shown again meanwhile
+     * is the station's.
+     */
+    bool _messageBoxUnderStation {false};
+    bool _tutorialUnderStation {false};
+    bool _datapadUnderStation {false};
+
+    /** Holds the open message boxes under a station opening. */
+    void holdPopupsUnderStation();
+    /** Gives back the message boxes held under the stations. */
+    void releasePopupsUnderStation();
+    /** The message box drawn on top and taking the input, if any is shown. */
+    ConfirmPopup *topShownPopup() const;
 
     bool isTutorialWindowValid(int id) const;
     void commitTutorialWindow();
+    /** Opens the tutorial window on its first page; false when it cannot be shown. */
     bool showTutorialPage();
+    /** Turns the open tutorial window to its next page; false when none follows. */
+    bool showNextTutorialPage();
     void finishTutorialWindow(bool takeAction);
 
     // END Tutorial windows
@@ -2501,13 +2765,17 @@ private:
     // One authoritative graph object has one canonical saved identity. Roster
     // doubles live in detached graphs and never create cross-graph aliases.
     std::map<const Object *, uint32_t> _savedIdByObject;
+    /** The slot of an item read on load that its creature carries rather than wears. */
+    static constexpr int kCarriedOnLoad = -1;
     /**
-     * An item a creature was read wearing, and its slot. The wearer is the
-     * item's owner; the module is told once both are live.
+     * An item a creature was read with: worn in a slot, or carried. The
+     * creature is the item's owner; the module is told once both are live.
      */
     struct EquippedOnLoad {
         int slot {0};
         std::shared_ptr<Item> item;
+        /** The module is told the creature acquired the item first. */
+        bool acquired {false};
     };
     struct StagedRuntimeObjectGraph {
         uint32_t initialNextObjectId {kFirstRuntimeObjectId};
@@ -2630,6 +2898,10 @@ private:
     std::unique_ptr<DialogGUI> _dialog;
     std::unique_ptr<ComputerGUI> _computer;
     std::unique_ptr<ConfirmPopup> _confirmPopup;
+    /** TSL's datapad box, drawn over the message boxes. */
+    std::unique_ptr<ConfirmPopup> _datapadBox;
+    /** The tutorial window's own message box, drawn over the other message box when it opened after it. */
+    std::unique_ptr<ConfirmPopup> _tutorialPopup;
     std::unique_ptr<ConfirmPopup> _deathMessage;
     std::unique_ptr<DeathDisplay> _deathDisplay;
     /** The closing credits, while they are up. */
@@ -2719,16 +2991,6 @@ private:
     bool _pendingLevelUp {false};
     Screen _creditsOriginScreen {Screen::None};
 
-    struct QueuedMovie {
-        std::string name;
-        bool skippable {true};
-    };
-    std::vector<QueuedMovie> _scriptMovieQueue;
-    std::deque<QueuedMovie> _playingMovieQueue;
-    // Skip behaviour of the movie playing now and the queue behind it.
-    bool _movieSkippable {true};
-    bool _movieQueueSeparateSkips {true};
-    bool playNextQueuedMovie();
 
     void processPendingScreens();
     bool pendingScreenMayOpen() const;
@@ -2841,6 +3103,10 @@ private:
 
     /** TSL: runs the level-up dialog script the first time only. */
     void runLevelUpDialogOnce();
+    /** Opens the controlled creature's level-up screen, whether or not a level is waiting (see openLevelUp). */
+    bool openLevelUpScreen(bool forced, const std::shared_ptr<Creature> &member = nullptr);
+    /** Return to \p underneath; a conversation that ended under the closing screen, or went with the session, is gone. */
+    void returnToScreen(Screen underneath);
 
     void advanceWorldTime(double dt);
     /** Sets \p event due at the world time \p milliseconds, as a day and a time of day. */
@@ -2879,7 +3145,16 @@ private:
     void releaseEquippedOnLoad(const std::vector<EquippedOnLoad> &equipped);
     /** The live creature wearing equipment read on load, if any. */
     std::shared_ptr<Creature> equippedOnLoadWearer(const EquippedOnLoad &equipped) const;
-    /** The arriving party tells the module of everything it wears. */
+    /**
+     * Tells the module of an item read on load: that its creature acquired
+     * it, when it did, and that it put it on, when it wears it.
+     */
+    void signalReadOnLoad(Creature &wearer, const EquippedOnLoad &read);
+    /**
+     * The arriving party's members other than the creature under control, and
+     * its puppets, tell the module of everything they wear, after what they
+     * were read acquiring.
+     */
     void signalPartyEquipment();
     /** The equipment read during a load that no announcement has told yet tells the module. */
     void signalKeptEquippedOnLoad();
@@ -2957,11 +3232,25 @@ private:
 
     void loadDefaultParty();
     bool loadParty();
+    /** Entering a module lets go of the left button and the alternate actions key. */
+    void releaseInputOnModuleEntry();
     void loadNextModule();
     void playMusic(const std::string &resRef, resource::IAudioClips *clips = nullptr);
+    /**
+     * Pauses the world's sounds for the sound mode the game is in now, and
+     * resumes them when it leaves it.
+     */
+    void applySoundMode();
+    /** Resumes the sounds a sound mode paused. */
+    void liftSoundMode();
     /** Starts, or resumes, the loading-screen music, as a loading screen does when it is shown. */
     void startLoadMusic();
-    /** Hands the playing loading-screen music over to the background music when it asks for the same track. */
+    /**
+     * Gives up the loading-screen music to the background music when both
+     * are the track \p resRef.
+     *
+     * @return the loading-screen music, no longer looping, or none
+     */
     std::shared_ptr<audio::AudioSource> takeLoadMusic(const std::string &resRef);
     std::unique_ptr<MainMenu> newThemedMainMenu(bool advanceTheme = true);
     int _menuIdleSwitches {0};
@@ -3001,6 +3290,8 @@ private:
     void renderHUD();
 
     GameGUI *getScreenGUI() const;
+    /** The GUI \p screen shows; none for a screen without one. */
+    GameGUI *guiForScreen(Screen screen) const;
     CameraType getConversationCamera(int &cameraId) const;
 
     // Updates
@@ -3008,6 +3299,8 @@ private:
     /** Start a movie; \p streamingMusic lets area music set to play through movies play on. */
     bool startVideo(const std::string &name, bool streamingMusic = false);
     bool playNextModuleTransitionMovie();
+    /** Starts the next queued movie, else the next transition movie. */
+    bool playNextMovie();
     void updateMovie(float dt);
     void updatePassiveSelection(float frameTime);
     void releaseTargetOnMove(float frameTime);
@@ -3031,6 +3324,12 @@ private:
     void updateCameraType();
     void updateCamera(float dt);
     void registerCutsceneAuditCommand();
+    /**
+     * Renders the environment of the room the leader stands in, or of the
+     * room under the camera while a conversation shot is up. Outside every
+     * room the environment stays as it was.
+     */
+    void updateEnvironment(const glm::vec3 &cameraPosition);
     /**
      * When the mouse begins turning the camera, remember where the pointer
      * stands; when it stops, put the pointer and the system cursor back there
@@ -3128,12 +3427,14 @@ private:
      */
     template <class T, class Prepare>
     void openStationScreen(std::unique_ptr<T> &panel, Screen screen, Prepare prepare) {
-        if (_stationReturnScreens.count(screen) > 0) {
+        // The loader would replace a station opened under it with play.
+        if (_stationReturnScreens.count(screen) > 0 || _screen == Screen::Loading) {
             return;
         }
         const Screen underneath = _screen;
         if (openPanelScreen(panel, screen, prepare)) {
             _stationReturnScreens[screen] = underneath;
+            holdPopupsUnderStation();
         }
     }
 
@@ -3165,6 +3466,7 @@ private:
      * Returns the leader creature.
      */
     std::shared_ptr<Creature> getConsoleLeader();
+    void addConsoleItem(const std::shared_ptr<Object> &receiver, const std::string &resRef, int stackSize);
 
     /**
      * Returns the current Area.
@@ -3180,6 +3482,10 @@ private:
     void consoleAddItem(const ConsoleArgs &tokens);
     void consoleGiveXP(const ConsoleArgs &tokens);
     void consoleGiveGold(const ConsoleArgs &tokens);
+    void consoleGiveItem(const ConsoleArgs &tokens);
+    void consoleHeal(const ConsoleArgs &tokens);
+    void consoleInvulnerability(const ConsoleArgs &tokens);
+    void consoleWhereAmI(const ConsoleArgs &tokens);
     void consoleWarp(const ConsoleArgs &tokens);
     void consoleCamera(const ConsoleArgs &tokens);
     void consoleCamPos(const ConsoleArgs &tokens);

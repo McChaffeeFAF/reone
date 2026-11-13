@@ -48,6 +48,20 @@
 
 namespace reone {
 
+namespace audio {
+
+class AudioSource;
+
+}
+
+namespace scene {
+
+class IAnimationEventListener;
+class ModelNodeSceneNode;
+class ModelSceneNode;
+
+} // namespace scene
+
 namespace game {
 
 const float kHeartbeatInterval = 6.0f;
@@ -66,6 +80,9 @@ using ObjectList = std::vector<std::shared_ptr<Object>>;
 
 class Area : public Object {
 public:
+    /** How far talk carries: the farthest any talk volume reaches. */
+    static constexpr float kTalkRange = 1000.0f;
+
     struct Grass {
         std::shared_ptr<graphics::Texture> texture;
         float density {0.0f};
@@ -115,6 +132,8 @@ public:
         std::optional<std::reference_wrapper<const Door>> door;
         /** The normal where the walk is stopped: the wall's, or for a creature the way out from its centre. */
         glm::vec3 normal {0.0f};
+        /** How the walker meets the wall that stops it, when a swept wall test found it. */
+        std::optional<graphics::Walkmesh::ContactKind> contact;
     };
 
     using SearchCriteriaList = std::vector<std::pair<CreatureType, int>>;
@@ -278,8 +297,8 @@ public:
      * for a hundredth of a metre back along x and y and a tenth of a metre
      * below the point), no blocking walkmesh face within its personal space
      * across its height, and no other creature within their combined creature
-     * personal space, other than the dead and party members down at no
-     * vitality.
+     * personal space (where floors lie over others, one across its height),
+     * other than the dead and party members down at no vitality.
      */
     bool isSafeLocationPoint(const glm::vec3 &point, const Creature &creature) const;
     /**
@@ -298,7 +317,7 @@ public:
     /** Which face of the room under a point gives the ground height there. */
     enum class GroundFace {
         Locating, /**< the walk-check face by which the room is found, within a thousand units of the point's height */
-        Top       /**< the topmost face of any material in the room */
+        Top       /**< the topmost face of any material in the room, unless the room lays floors over floors and that is one over the point's own */
     };
     /**
      * The ground height at a point: the height of a face of the room found
@@ -315,6 +334,37 @@ public:
     glm::vec3 groundNormal(const glm::vec3 &position) const;
     /** Whether a room lies under a point (see ISceneGraph::findRoomWalkmesh). */
     bool hasRoomAt(const glm::vec3 &position) const;
+    /**
+     * Whether the area lays floors over floors (see
+     * scene::ISceneGraph::hasStackedFloors). Where it does, creatures,
+     * triggers, encounters and door outlines, and door and placeable walls,
+     * count only at the level of what meets them.
+     */
+    bool hasStackedFloors() const;
+    /**
+     * Whether a point stands at the level of something placed at a height,
+     * as the outline of a trigger, encounter or door is: always, unless
+     * floors lie over others; then whether the floor found under the point
+     * from that height (see scene::ISceneGraph::findRoomWalkmesh and
+     * scene::RoomFaceProbe::Locating), or the height itself over no room,
+     * lies within graphics::Walkmesh::kFloorHeadroom of the point.
+     */
+    bool isAtLevelOf(const glm::vec3 &point, float height) const;
+    /**
+     * The height the room under a point at \p height is looked for from when
+     * the point's own height is not settled, as for a random destination, a
+     * driven step or a mine's corner: \p height where floors lie over
+     * others, so the point keeps to its floor; otherwise 0.
+     */
+    float roomLookupHeight(float height) const;
+    /**
+     * The heights between which door and placeable walls stop a walker whose
+     * walk spans the heights from \p low to \p high: whatever their height,
+     * a thousand units further out; where floors lie over others, from
+     * graphics::Walkmesh::kFloorHeadroom below \p low to the walker's height
+     * and a tenth over \p high.
+     */
+    graphics::Walkmesh::HeightBand staticWallBand(const Creature &walker, float low, float high) const;
     /**
      * Whether a point stands on walkable ground for placing a creature or
      * choosing a use point. Only the room found under the point counts (see
@@ -357,20 +407,42 @@ public:
      */
     std::optional<std::reference_wrapper<const Creature>> findBlockingCreature(const Creature &mover, const glm::vec3 &from, const glm::vec3 &to) const;
     /**
-     * Whether the creature can walk straight from one point to another. A
-     * walk from no room leaves the rooms at once; otherwise only what stands
-     * before the point where the walk runs out of the rooms counts, a door or
-     * placeable wall at that point included, and with nothing there it leaves
-     * them at that point. The walk is settled room by room: a creature in an
-     * earlier room stops it before a wall in a later one. When only another creature
-     * stands in the way, that creature is reported. The point where the walk
-     * is stopped, by a wall, by that creature or by leaving the rooms, is
-     * reported too, and the door, when a door's wall stops it. The normal
-     * there is the wall's or the room edge's, or for a creature the way out
-     * from its centre through that point. The ignored creature never stands
-     * in the way.
+     * Whether the creature can walk straight from one point to another. The
+     * walk is followed over the rooms it passes (see ISceneGraph::walkRooms),
+     * and settled in each room before the next, with the creature's personal
+     * space swept along it. In a room it is stopped first by the nearer of
+     * the room's walls, between the heights the walk spans there less a
+     * tenth and those plus the creature's height and a tenth, and the nearest
+     * wall of a door or placeable, between the heights staticWallBand gives,
+     * the door or placeable on a tie; then by another creature, where floors
+     * lie over others one across the heights the walk spans. A walk from no room leaves the rooms at once, and one
+     * entering a room where no walkable face lies, or whose faces it cannot
+     * be followed across (see graphics::Walkmesh::walkFaces), is stopped
+     * there. A walk that runs out of the rooms with nothing in its way leaves
+     * them where it does. When only another creature stands in the way, that
+     * creature is reported. The point where the walk is stopped, short of a
+     * wall, by that creature or by leaving the rooms, is reported too, and the
+     * door, when a door's wall stops it. The normal there is the wall's or the
+     * room edge's, or for a creature the way out from its centre through that
+     * point. The ignored creature never stands in the way.
      */
     DirectLineTest testDirectLine(
+        const Creature &mover,
+        const glm::vec3 &from,
+        const glm::vec3 &to,
+        std::optional<std::reference_wrapper<const Creature>> ignored = std::nullopt) const;
+    /**
+     * Whether a walking creature can take a step from one point to another,
+     * or a driven leader that starts with a wall within its personal space.
+     * Walls are found by a thin level line just above the ground. A walk from
+     * no room leaves the rooms at once; otherwise only what stands before the
+     * point where the walk runs out of the rooms counts, a door or placeable
+     * wall within the creature's personal space of that point included, and
+     * with nothing there it leaves them at that point. The walk is settled
+     * room by room: a creature in an earlier room stops it before a wall in a
+     * later one. What is reported is as for testDirectLine.
+     */
+    DirectLineTest testWalkStep(
         const Creature &mover,
         const glm::vec3 &from,
         const glm::vec3 &to,
@@ -401,8 +473,9 @@ public:
      */
     glm::vec3 computeAwayPoint(const Creature &mover, const glm::vec3 &threat, float distance) const;
     /**
-     * A random point within range of a creature that it can walk straight to.
-     * A blocked point is brought in by a quarter, or once that would leave it
+     * A random point within range of a creature that it can walk straight to,
+     * on the ground found from roomLookupHeight of the creature's height. A
+     * blocked point is brought in by a quarter, or once that would leave it
      * nearer than two and a half metres, tried again at full distance in a
      * new direction. After 22 tries, or once the distance falls under a metre,
      * the creature's own position is the answer.
@@ -410,8 +483,9 @@ public:
     glm::vec3 randomDestination(const Creature &mover, int range) const;
     /**
      * A random point for a random walk: up to seven whole metres either way
-     * on each axis from its home, on the ground, which the walker can walk
-     * straight to from where it stands. A blocked point is brought in by a
+     * on each axis from its home, on the ground found from roomLookupHeight
+     * of the home's height, which the walker can walk straight to from where
+     * it stands. A blocked point is brought in by a
      * quarter while it stays at least three tenths of the full distance away;
      * then the same bearing is tried level with the walker at full distance.
      * After 22 tries, or once the distance falls under a metre, there is none.
@@ -437,11 +511,16 @@ public:
     /**
      * Whether a model is in a shown room. A model is in each room whose box
      * holds its centre seen from above: the origin of a character model, the
-     * centre of its bounding box for any other. A model no box holds, one
-     * whose subclassification marks it so, or an object's model placed at the
-     * world origin, is in every room.
+     * centre of the box of its meshes except saber blades for any other. A
+     * model no box holds, one whose subclassification marks it so, or an
+     * object's model placed at the world origin, is in every room.
      */
     bool isModelInShownRoom(const scene::ModelSceneNode &model) const;
+    /**
+     * Whether a point is in a shown room: in each room whose box holds it
+     * seen from above, or in every room when none does.
+     */
+    bool isPointInShownRoom(const glm::vec3 &point) const;
     /**
      * Where the room shown around is looked for: the leader's position, or
      * the camera of a conversation under way that uses one of its own; none
@@ -553,6 +632,10 @@ public:
      * ARE entry.
      */
     int getRoomForceRating(const glm::vec3 &position) const;
+    /** The first room whose WalkCheck walkmesh lies under a position, or none. */
+    const Room *roomUnder(const glm::vec3 &position) const;
+    /** The room's ARE EnvAudio; 0 for a room without an ARE entry. */
+    int roomEnvAudio(const Room &room) const;
     /**
      * The surface material under a point: that of the room's face of any
      * material on the point's vertical (see ISceneGraph::findRoomFace),
@@ -982,6 +1065,42 @@ private:
     std::string _localizedName;
     AreaMapState _mapState;
     RoomMap _rooms;
+
+    /**
+     * A sound a room loops where a part of its model is: at once, or from the
+     * first time the room's model signals its omen event.
+     */
+    struct PartSound {
+        std::string roomName;
+        std::string part;
+        std::string omenEvent;
+        std::string resRef;
+        std::shared_ptr<scene::ModelSceneNode> roomModel;
+        /** The part of the room model the sound plays at, owned by the model. */
+        scene::ModelNodeSceneNode *partNode {nullptr};
+        std::shared_ptr<audio::AudioSource> source;
+    };
+    /** The rooms' part sounds, from the area file's room list. */
+    std::vector<PartSound> _partSounds;
+    /** The room models' listeners for the omen events of their part sounds. */
+    std::vector<std::unique_ptr<scene::IAnimationEventListener>> _partSoundListeners;
+
+    // TSL weather, as far as its thunder goes
+
+    /** The chances, out of 100, of rain, snow and lightning; none in an interior. */
+    int _chanceRain {0};
+    int _chanceSnow {0};
+    int _chanceLightning {0};
+    /** The rooms where weather is off, by name. */
+    std::set<std::string> _weatherlessRooms;
+    /** Rain or snow falls. */
+    bool _weatherOn {false};
+    /** Seconds of play until the weather is rolled again. */
+    float _weatherTimer {0.0f};
+    /** Seconds until lightning may strike again. */
+    float _lightningDelay {0.0f};
+
+    // END TSL weather
     /**
      * Room lookup is first walkable hit in LYT order, not nearest
      * visible room. Keep that order separately from the name index.
@@ -990,6 +1109,8 @@ private:
     /** The rooms' walkmeshes by their place in the layout; empty for a room loaded without one. */
     std::vector<std::shared_ptr<scene::WalkmeshSceneNode>> _layoutWalkmeshes;
     std::unordered_map<std::string, int> _roomForceRatings;
+    /** Each ARE room's EnvAudio by lower-case room name. */
+    std::unordered_map<std::string, int> _roomEnvAudio;
     resource::Visibility _visibility;
     /** Whether the area's visibility was loaded, so rooms and objects are culled by it. */
     bool _visibilityGraph {false};
@@ -998,8 +1119,9 @@ private:
     /** Whether only some rooms are shown this frame. */
     bool _cullingRooms {false};
     /** The test the scene graph culls models by while this area lasts (see ISceneGraph::setRoomTest). */
-    std::shared_ptr<const scene::RoomTest> _roomTest {std::make_shared<const scene::RoomTest>(
-        [this](const scene::ModelSceneNode &model) { return isModelInShownRoom(model); })};
+    std::shared_ptr<const scene::RoomTest> _roomTest {std::make_shared<const scene::RoomTest>(scene::RoomTest {
+        [this](const scene::ModelSceneNode &model) { return isModelInShownRoom(model); },
+        [this](const glm::vec3 &point) { return isPointInShownRoom(point); }})};
     CameraStyle _camStyleDefault;
     CameraStyle _camStyleCombat;
     AmbientAudio _ambientAudio;
@@ -1162,6 +1284,21 @@ private:
     void init();
 
     void loadLYT();
+    /** Reads the rooms' part sounds from the area file's room list. */
+    void loadPartSounds(const resource::Gff &are);
+    /** Gives each part sound its room's model, and starts those without an omen event. */
+    void attachPartSounds();
+    /** Starts the part sounds of \p roomModel waiting for \p event that are not playing. */
+    void playPartSounds(const scene::ModelSceneNode &roomModel, const std::string &event);
+    /** Keeps each part sound where its part is. */
+    void updatePartSounds();
+    /**
+     * TSL: every five minutes of play the weather is rolled again; while rain
+     * or snow falls with a chance of lightning, lightning may strike every
+     * five to ten seconds, and the thunder of a strike is heard, close or
+     * distant, unless the controlled creature's room has weather off.
+     */
+    void updateWeather(float dt);
     void loadVIS();
     void applySceneProperties();
     void attachRoomToSceneGraph(Room &room);
@@ -1193,6 +1330,21 @@ private:
      * @return whether a wall stands along the walk
      */
     bool findWalkLineWall(const Creature &mover, const glm::vec3 &from, const glm::vec3 &to, scene::Collision &outCollision) const;
+
+    /** A door or placeable wall a swept walker meets (see findStaticWallContact). */
+    struct StaticWallContact {
+        std::reference_wrapper<const Object> object;
+        graphics::Walkmesh::Contact contact;
+    };
+
+    /**
+     * The nearest wall, as it stands, of a door or placeable that the
+     * creature's personal space, swept along the level line between two
+     * points, meets between two heights. The contact's normal is in world
+     * coordinates.
+     */
+    std::optional<StaticWallContact> findStaticWallContact(
+        const glm::vec3 &from, const glm::vec3 &to, const Creature &creature, float minZ, float maxZ) const;
 
     bool findCreatureCollision(
         const Creature &creature,

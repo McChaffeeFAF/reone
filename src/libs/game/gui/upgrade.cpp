@@ -1152,7 +1152,7 @@ void GuestBenchGUI::playUpgradeSound() {
         return;
     }
     if (auto clip = _services.resource.audioClips.get(table->getString(row, "soundresref"))) {
-        _audioSource = _services.audio.mixer.play(std::move(clip), audio::AudioType::Sound);
+        _audioSource = _services.audio.mixer.play(std::move(clip), audio::AudioType::Sound, kGuiSoundGroup);
     }
 }
 

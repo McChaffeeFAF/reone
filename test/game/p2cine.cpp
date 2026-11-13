@@ -65,8 +65,8 @@ TEST(P2CineMovie, finishing_a_movie_releases_its_audio) {
     engine.init();
     auto &mixer = static_cast<MockAudioMixer &>(engine.services().audio.mixer);
     std::weak_ptr<AudioSource> played;
-    EXPECT_CALL(mixer, play(_, AudioType::Movie, _, _, _))
-        .WillOnce(Invoke([&played](std::shared_ptr<AudioClip> clip, AudioType, float, bool, std::optional<glm::vec3>) {
+    EXPECT_CALL(mixer, play(_, AudioType::Movie, _, _, _, _, _, _))
+        .WillOnce(Invoke([&played](std::shared_ptr<AudioClip> clip, AudioType, std::optional<int>, float, bool, std::optional<glm::vec3>, std::optional<SoundDistances>, std::optional<float>) {
             auto source = std::make_shared<AudioSource>(std::move(clip));
             played = source;
             return source;
@@ -90,8 +90,8 @@ TEST(P2CineMovie, destroying_a_movie_releases_its_audio) {
     engine.init();
     auto &mixer = static_cast<MockAudioMixer &>(engine.services().audio.mixer);
     std::weak_ptr<AudioSource> played;
-    EXPECT_CALL(mixer, play(_, AudioType::Movie, _, _, _))
-        .WillOnce(Invoke([&played](std::shared_ptr<AudioClip> clip, AudioType, float, bool, std::optional<glm::vec3>) {
+    EXPECT_CALL(mixer, play(_, AudioType::Movie, _, _, _, _, _, _))
+        .WillOnce(Invoke([&played](std::shared_ptr<AudioClip> clip, AudioType, std::optional<int>, float, bool, std::optional<glm::vec3>, std::optional<SoundDistances>, std::optional<float>) {
             auto source = std::make_shared<AudioSource>(std::move(clip));
             played = source;
             return source;

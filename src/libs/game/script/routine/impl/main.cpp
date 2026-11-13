@@ -31,6 +31,7 @@
 #include "reone/game/action/opencontainer.h"
 #include "reone/game/action/opendoor.h"
 #include "reone/game/action/playanimation.h"
+#include "reone/game/action/playsound.h"
 #include "reone/game/action/unlockobject.h"
 #include "reone/game/combatfeedback.h"
 #include "reone/game/d20/classes.h"
@@ -46,7 +47,6 @@
 #include "reone/game/event.h"
 #include "reone/game/forcerules.h"
 #include "reone/game/game.h"
-#include "reone/game/menupresentation.h"
 #include "reone/game/object/areaofeffect.h"
 #include "reone/game/object/door.h"
 #include "reone/game/object/encounter.h"
@@ -540,10 +540,7 @@ static Variable SwitchPlayerCharacter(const std::vector<Variable> &args, const R
             ctx.game.killRosterCreature({RosterKind::Npc, *npc});
         }
     }
-    party.setControlledMember(nNPC, creature);
-    if (nNPC != kNpcPlayer && resident && !wasListed) {
-        party.takeControlFromWorld(*creature);
-    }
+    party.switchControlTo(nNPC, creature, previous, nNPC != kNpcPlayer && resident && !wasListed);
 
     if (area) {
         if (!resident) {
@@ -784,8 +781,11 @@ static Variable CreateItemOnObject(const std::vector<Variable> &args, const Rout
         ctx.game.party().noteItemReceived(*item, *receiver, nullptr);
         held = receiver->addItem(item);
     }
-    // An item created on a party member is reported in the status summary,
-    // unless the script hides it.
+    // A creature acquires it, told. An item created on a party member is
+    // reported in the status summary, unless the script hides it.
+    if (oTarget->type() == ObjectType::Creature) {
+        announceAcquiredBy(item, held, *oTarget, true);
+    }
     if (ctx.game.party().isMember(*oTarget) && !nHideMessage) {
         ctx.game.submitStatusSummary(StatusSummaryCategory::ItemsReceived, 0, {name});
     }
@@ -850,27 +850,27 @@ static Variable SetCameraFacing(const std::vector<Variable> &args, const Routine
 static Variable PlaySound(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto sSoundName = getString(args, 0);
+    auto caller = getCallerOrNull(ctx);
 
-    // Transform
-    auto caller = getCaller(ctx);
-
-    // Execute
-    // A one-shot sound at the calling object. The module and areas have no
-    // place in the world, so a sound played from their scripts is silent.
-    if (sSoundName.empty() || caller->type() == ObjectType::Module || caller->type() == ObjectType::Area) {
+    // Execute: the sound is queued on a commandable object placed in the
+    // world; an area or the module plays nothing.
+    if (!caller || isa<Area>(caller) || isa<Module>(caller)) {
         return Variable::ofNull();
     }
-    auto clip = ctx.services.resource.audioClips.get(boost::to_lower_copy(sSoundName));
-    if (!clip) {
+    // Co-op fork: a minigame object's sound plays at once, and the host
+    // records it for its guests (a minigame's scripts run on the host only).
+    if (caller->type() == ObjectType::MinigameObject) {
+        auto clip = sSoundName.empty() ? nullptr : ctx.services.resource.audioClips.get(boost::to_lower_copy(sSoundName));
+        if (clip) {
+            ctx.services.audio.mixer.play(std::move(clip), audio::AudioType::Sound, kSingleShotPositionalSoundGroup, 1.0f, false, caller->position());
+            ctx.game.recordMiniGameSound(boost::to_lower_copy(sSoundName));
+        }
         return Variable::ofNull();
     }
-    glm::vec3 position(caller->position());
-    if (caller->type() == ObjectType::Creature) {
-        position.z += 1.7f; // head height, as creature sound sets
+    if (!caller->isCommandable()) {
+        return Variable::ofNull();
     }
-    ctx.services.audio.mixer.play(std::move(clip), audio::AudioType::Sound, 1.0f, false, position);
-    // A minigame's scripts run on the co-op host only: its guests hear this through the state.
-    ctx.game.recordMiniGameSound(boost::to_lower_copy(sSoundName));
+    caller->addAction(ctx.game.newAction<PlaySoundAction>(std::move(sSoundName)));
     return Variable::ofNull();
 }
 
@@ -939,8 +939,8 @@ static Variable PauseGame(const std::vector<Variable> &args, const RoutineContex
 
     // Execute: play pauses with no pause indicator. A pause is refused while
     // a conversation is under way; an unpause is always taken. Neither does
-    // anything when play already is so.
-    if (bPause != ctx.game.isPaused() && (!bPause || !ctx.game.isDialogUnderWay())) {
+    // anything when play already is so, or is about to be.
+    if (bPause != ctx.game.isPausedAtFrameEnd() && (!bPause || !ctx.game.isDialogUnderWay())) {
         ctx.game.setPaused(bPause);
     }
     return Variable::ofNull();
@@ -1936,15 +1936,14 @@ static Variable GetItemStackSize(const std::vector<Variable> &args, const Routin
 
 static Variable GetAbilityScore(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
+    auto creature = getCreatureOrNull(args, 0, ctx);
     auto nAbilityType = getInt(args, 1);
 
-    // Transform
-    auto creature = checkCreature(oCreature);
-    auto ability = static_cast<Ability>(nAbilityType);
-
     // Execute
-    return Variable::ofInt(creature->getEffectiveAbilityScore(ability));
+    if (!creature || !isScriptAbility(nAbilityType)) {
+        return Variable::ofInt(0);
+    }
+    return Variable::ofInt(creature->getEffectiveAbilityScore(static_cast<Ability>(nAbilityType)));
 }
 
 // A creature counts as dead when it has died or, in the party, is down; any
@@ -3015,13 +3014,14 @@ static Variable ApplyEffectAtLocation(const std::vector<Variable> &args, const R
 
 static Variable GetIsPC(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
-    auto oCreature = getObject(args, 0, ctx);
+    auto creature = getCreatureOrNull(args, 0, ctx);
 
-    // Transform
-    auto creature = checkCreature(oCreature);
-
-    // Execute: TSL returns the record's IsPC as stored; KotOR asks whether
-    // it is the creature the player controls.
+    // Execute: TSL asks whether the record marks a player character; KotOR
+    // asks whether it is the creature the player controls. Anything but a
+    // creature is no player character.
+    if (!creature) {
+        return Variable::ofInt(0);
+    }
     int pc = ctx.game.isTSL() ? creature->isPCValue() : static_cast<int>(creature == ctx.game.party().getLeader());
     // Co-op host: to a door, trigger or placeable script a companion a guest
     // controls is that player's character, as a companion the host switches
@@ -3031,7 +3031,7 @@ static Variable GetIsPC(const std::vector<Variable> &args, const RoutineContext 
     // MERGE-NOTE: the policy also counts the host's player character while a
     // companion leads (our old single-player rule); it is asked only in a
     // co-op session, so single player keeps upstream's rule.
-    if (pc == 0 && creature && ctx.game.coop()) {
+    if (pc == 0 && ctx.game.coop()) {
         pc = coopcontrol::scriptSeesAsPC(coopcontrol::observe(ctx.game, *creature), coopcontrol::observeWorld(ctx.game), callerScriptKind(ctx)) ? 1 : 0;
     }
     return Variable::ofInt(pc);
@@ -3520,9 +3520,11 @@ static Variable GetAreaOfEffectCreator(const std::vector<Variable> &args, const 
 }
 
 static Variable ShowLevelUpGUI(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute: the screen opens on the next tick when the player character
-    // has a level pending (gui_screens.md, "Level-up").
-    return Variable::ofInt(ctx.game.requestLevelUpScreen() ? 1 : 0);
+    // Execute
+    // The controlled creature's level-up opens, and cannot be cancelled.
+    // Ours: when the screen cannot open now (no world view yet), it opens on
+    // a later tick, as the fork's request did.
+    return Variable::ofInt(ctx.game.openLevelUp(true) || ctx.game.requestLevelUpScreen() ? 1 : 0);
 }
 
 static Variable SetItemNonEquippable(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3564,10 +3566,15 @@ static Variable GiveItem(const std::vector<Variable> &args, const RoutineContext
     // Transform
     auto item = checkItem(oItem);
 
-    // Execute
-    // The script's caller is the giver; a caller-less run disturbs as no one.
-    const Variable *caller = ctx.execution.findArg(ArgKind::Caller);
-    transferItemAndSignalDisturbed(ctx.game, item, *oGiveTo, caller ? caller->objectId : kObjectInvalid);
+    // Execute: the item is announced lost by the one it leaves, told when a
+    // creature takes it, and acquired, untold, by a creature that does.
+    if (auto placeable = dyn_cast<Placeable>(oGiveTo)) {
+        placeable->receiveItem(item, nullptr, false);
+    } else if (oGiveTo->type() == ObjectType::Creature) {
+        giveItemToCreature(ctx.game, item, *oGiveTo, *oGiveTo, false);
+    } else {
+        transferItemTo(ctx.game, item, *oGiveTo, ItemLossNotice::Event);
+    }
     return Variable::ofNull();
 }
 
@@ -3660,7 +3667,7 @@ static Variable GetModuleItemAcquired(const std::vector<Variable> &args, const R
 
 static Variable GetModuleItemAcquiredFrom(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    return Variable::ofObject(ctx.game.module()->itemEvents().acquiredFrom);
+    return Variable::ofObject(ctx.game.module()->itemEvents().acquiredBy);
 }
 
 static Variable SetCustomToken(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -4054,12 +4061,14 @@ static Variable GetAbilityModifier(const std::vector<Variable> &args, const Rout
                       ? getObjectOrNull(args, 1, ctx)
                       : getCaller(ctx);
     auto creature = object ? dyn_cast<Creature>(object.get()) : nullptr;
-    if (!creature || abilityValue < static_cast<int>(Ability::Strength) || abilityValue > static_cast<int>(Ability::Charisma)) {
+    if (!creature || !isScriptAbility(abilityValue)) {
         return Variable::ofInt(0);
     }
 
-    return Variable::ofInt(creature->getEffectiveAbilityModifier(
-        static_cast<Ability>(abilityValue)));
+    const auto ability = static_cast<Ability>(abilityValue);
+    return Variable::ofInt(ability == Ability::Dexterity
+                               ? creature->getDexterityModifier(false)
+                               : creature->getEffectiveAbilityModifier(ability));
 }
 
 static Variable GetIdentified(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -5065,10 +5074,8 @@ static Variable GetGold(const std::vector<Variable> &args, const RoutineContext 
     }
     // A placeable's are the stack of the first credits item it holds.
     if (std::dynamic_pointer_cast<Placeable>(target)) {
-        for (const auto &item : target->items()) {
-            if (item->itemType() == Item::kCreditsItemType) {
-                return Variable::ofInt(item->stackSize());
-            }
+        if (const auto credits = target->getItemByItemType(Item::kCreditsItemType)) {
+            return Variable::ofInt(credits->stackSize());
         }
     }
     return Variable::ofInt(0);
@@ -5388,7 +5395,7 @@ static Variable SetPlotFlag(const std::vector<Variable> &args, const RoutineCont
     // Transform
 
     // Execute
-    oTarget->setPlotFlag(nPlotFlag);
+    oTarget->setPlotFlag(nPlotFlag != 0);
     return Variable::ofNull();
 }
 
@@ -5730,13 +5737,15 @@ static Variable CutsceneAttack(const std::vector<Variable> &args, const RoutineC
 }
 
 static Variable SetCameraMode(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    auto oPlayer = getObject(args, 0, ctx);
+    // Load
+    auto oPlayer = getObjectOrNull(args, 0, ctx);
     auto nCameraMode = getInt(args, 1);
-    (void)oPlayer;
-    (void)nCameraMode;
 
     // Execute
-    // intentionally stubbed: camera modes are chosen by the engine's own camera logic; a script cannot force one
+    // The mode reaches the player only when the object is the controlled one.
+    if (oPlayer && oPlayer == ctx.game.party().getLeader()) {
+        ctx.game.setCameraMode(nCameraMode);
+    }
     return Variable::ofNull();
 }
 
@@ -6099,9 +6108,15 @@ static Variable GetLockLockDC(const std::vector<Variable> &args, const RoutineCo
 }
 
 static Variable GetPCLevellingUp(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Execute: the member the level-up screen is open for, invalid otherwise.
-    auto member = ctx.game.levelUpInProgress();
-    return Variable::ofObject(member ? member->id() : script::kObjectInvalid);
+    // Execute: the player character whose level-up reached the module's
+    // level-up script; else (ours) the member the level-up screen is open for.
+    uint32_t id = ctx.game.module()->pcLevellingUp();
+    if (id == script::kObjectInvalid) {
+        if (auto member = ctx.game.levelUpInProgress()) {
+            id = member->id();
+        }
+    }
+    return Variable::ofObject(id);
 }
 
 static Variable GetHasFeatEffect(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -6649,8 +6664,11 @@ static Variable BarkString(const std::vector<Variable> &args, const RoutineConte
 
     // Transform
 
-    // Execute: nobody barks while a conversation is under way. A speaker
-    // that can't be found barks with no speaker.
+    // Execute: TSL's bark bubble takes the place asked for, -1 leaving an edge
+    // to the layout, even when the bark is dropped. Nobody barks while a
+    // conversation is under way. A speaker that can't be found barks with no
+    // speaker.
+    ctx.game.setBarkBubblePlace(nBarkX, nBarkY);
     if (ctx.game.isDialogUnderWay()) {
         return Variable::ofNull();
     }
@@ -7171,8 +7189,12 @@ static Variable PlayMovie(const std::vector<Variable> &args, const RoutineContex
     // Transform
     auto movie = boost::to_lower_copy(sMovie);
 
-    // Execute
-    ctx.game.playVideo(movie, nStreamingMusic != 0);
+    // Execute: the script waits for the movie, going on once it has played.
+    // A run that can't wait goes on at once.
+    ctx.game.resetDriveAcceleration();
+    if (ctx.game.playVideo(movie, nStreamingMusic != 0) && ctx.execution.yield) {
+        *ctx.execution.yield = true;
+    }
     return Variable::ofNull();
 }
 
@@ -7402,9 +7424,6 @@ static Variable ResetDialogState(const std::vector<Variable> &args, const Routin
     ctx.game.resetDialogState();
     return Variable::ofNull();
 }
-// The good/evil value runs from 0, the dark side, to 100, the light side.
-static constexpr int kMinGoodEvil = 0;
-static constexpr int kMaxGoodEvil = 100;
 
 static Variable SetGoodEvilValue(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
@@ -7522,8 +7541,7 @@ static Variable SetMusicVolume(const std::vector<Variable> &args, const RoutineC
     auto fVolume = getFloatOrElse(args, 0, 1.0f);
 
     // Execute
-    // Clamped to 0.0-1.0; scales the music from now on.
-    ctx.game.setMusicVolume(fVolume);
+    ctx.game.setMusicVolume(std::clamp(fVolume, 0.0f, 1.0f));
     return Variable::ofNull();
 }
 
@@ -7939,17 +7957,21 @@ static Variable QueueMovie(const std::vector<Variable> &args, const RoutineConte
     auto sMovie = getString(args, 0);
     auto nSkippable = getIntOrElse(args, 1, 1);
 
+    // Transform
+    auto movie = boost::to_lower_copy(sMovie);
+
     // Execute
-    ctx.game.queueMovie(boost::to_lower_copy(sMovie), nSkippable != 0);
+    ctx.game.queueMovie(movie, nSkippable != 0);
     return Variable::ofNull();
 }
 
 static Variable PlayMovieQueue(const std::vector<Variable> &args, const RoutineContext &ctx) {
-    // Load
-    auto nAllowSkips = getIntOrElse(args, 0, 1);
-
-    // Execute
-    ctx.game.playMovieQueue(nAllowSkips != 0);
+    // Execute: the script waits for the movies, as at PlayMovie. Each queued
+    // movie keeps the skip setting it was queued with, whatever nAllowSkips
+    // says.
+    if (ctx.game.playMovieQueue() && ctx.execution.yield) {
+        *ctx.execution.yield = true;
+    }
     return Variable::ofNull();
 }
 
@@ -8197,7 +8219,7 @@ static Variable AdjustCreatureAttributes(const std::vector<Variable> &args, cons
 
     // Execute
     // Only creatures and the six abilities are adjusted; anything else is ignored.
-    if (!creature || nAttribute < static_cast<int>(Ability::Strength) || nAttribute > static_cast<int>(Ability::Charisma)) {
+    if (!creature || !isScriptAbility(nAttribute)) {
         return Variable::ofNull();
     }
     creature->adjustBaseAbilityScore(static_cast<Ability>(nAttribute), nAmount);
@@ -8401,7 +8423,8 @@ static Variable DisableMap(const std::vector<Variable> &args, const RoutineConte
     // Load
     auto nFlag = getIntOrElse(args, 0, 0);
 
-    // Execute: the party's PT_DISABLEMAP flag.
+    // Execute
+    // Any flag but 0 disables the party's map.
     ctx.game.party().setMapDisabled(nFlag != 0);
     return Variable::ofNull();
 }
@@ -8501,21 +8524,17 @@ static Variable DisplayMessageBox(const std::vector<Variable> &args, const Routi
     return Variable::ofNull();
 }
 
-/** The local boolean a datapad sets once a script has shown it. */
-static constexpr int kDatapadShownBoolean = 94;
-
 static Variable DisplayDatapad(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Load
     auto oDatapad = getObjectOrNull(args, 0, ctx);
 
     // Execute: the datapad is marked as shown, and its identified
-    // description shows in a message box.
+    // description shows in the datapad box.
     auto item = oDatapad ? dyn_cast<Item>(oDatapad) : nullptr;
     if (!item) {
         return Variable::ofNull();
     }
-    item->setLocalBoolean(kDatapadShownBoolean, true);
-    ctx.game.showScriptMessageBox(item->descIdentified());
+    ctx.game.showDatapad(*item);
     return Variable::ofNull();
 }
 
