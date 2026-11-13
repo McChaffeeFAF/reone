@@ -531,7 +531,7 @@ void AreaMusicPlayer::thunder(bool close) {
     static const std::array<std::string, 2> kClose {"as_wt_thundercl1", "as_wt_thundercl2"};
     static const std::array<std::string, 2> kDistant {"as_wt_thunderds1", "as_wt_thunderds2"};
     const auto &sounds = close ? kClose : kDistant;
-    _services.audio.mixer.play(_services.resource.audioClips.get(sounds[randomInt(0, 1)]), AudioType::Sound,
+    _services.audio.mixer.play(_services.resource.audioClips.get(sounds[cosmeticRandomInt(0, 1)]), AudioType::Sound,
                                kSingleShotGlobalSoundGroup);
 }
 

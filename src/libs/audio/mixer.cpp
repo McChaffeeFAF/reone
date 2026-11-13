@@ -36,8 +36,9 @@ float randomPitch(float variance) {
     if (clamped <= 0.0f) {
         return 1.0f;
     }
-    const bool up = randomInt(0, 1) == 1;
-    const float stray = randomFloat(0.0f, clamped);
+    // Audio-only: the cosmetic stream, never the gameplay one.
+    const bool up = cosmeticRandomInt(0, 1) == 1;
+    const float stray = cosmeticRandomFloat(0.0f, clamped);
     return up ? 1.0f + stray : 1.0f - 0.5f * stray;
 }
 

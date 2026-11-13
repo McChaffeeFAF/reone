@@ -912,7 +912,8 @@ void Area::updateWeather(float dt) {
     }
     _weatherTimer -= dt;
     if (_weatherTimer <= 0.0f) {
-        const int roll = randomInt(0, 99);
+        // Weather is presentation: the cosmetic stream (co-op fork).
+        const int roll = cosmeticRandomInt(0, 99);
         const int chance = _chanceRain != 0 ? _chanceRain : (_chanceSnow != 0 ? _chanceSnow : _chanceLightning);
         if (chance != 0) {
             _weatherOn = roll < chance;
@@ -931,10 +932,10 @@ void Area::updateWeather(float dt) {
     if (_lightningDelay > 0.0f) {
         return;
     }
-    const float nextDelay = randomInt(0, 4999) / 1000.0f + 5.0f;
+    const float nextDelay = cosmeticRandomInt(0, 4999) / 1000.0f + 5.0f;
     _lightningDelay = _lightningDelay + nextDelay > 0.0f ? _lightningDelay + nextDelay : nextDelay;
-    if (randomInt(0, 99) < _chanceLightning) {
-        _game.areaMusic().thunder(randomInt(0, 1) == 0);
+    if (cosmeticRandomInt(0, 99) < _chanceLightning) {
+        _game.areaMusic().thunder(cosmeticRandomInt(0, 1) == 0);
     }
 }
 

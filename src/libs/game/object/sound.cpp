@@ -155,7 +155,7 @@ float Sound::nextInterval() const {
     }
     int interval = static_cast<int>(_interval);
     if (_intervalVrtn != 0) {
-        interval += randomInt(-static_cast<int>(_intervalVrtn), static_cast<int>(_intervalVrtn) - 1);
+        interval += cosmeticRandomInt(-static_cast<int>(_intervalVrtn), static_cast<int>(_intervalVrtn) - 1);
     }
     return std::max(0, interval) / 1000.0f;
 }
@@ -164,7 +164,7 @@ float Sound::nextInterval() const {
 float Sound::nextGain() const {
     int volume = _volume;
     if (_volumeVrtn != 0) {
-        volume += randomInt(-static_cast<int>(_volumeVrtn), static_cast<int>(_volumeVrtn) - 1);
+        volume += cosmeticRandomInt(-static_cast<int>(_volumeVrtn), static_cast<int>(_volumeVrtn) - 1);
     }
     return std::clamp(volume, 0, kMaxVolume) / static_cast<float>(kMaxVolume);
 }
@@ -235,7 +235,7 @@ void Sound::update(float dt) {
         if (_random) {
             std::vector<std::string> shuffled;
             while (!_sounds.empty()) {
-                const int index = randomInt(0, static_cast<int>(_sounds.size()) - 1);
+                const int index = cosmeticRandomInt(0, static_cast<int>(_sounds.size()) - 1);
                 shuffled.push_back(std::move(_sounds[index]));
                 _sounds.erase(_sounds.begin() + index);
             }

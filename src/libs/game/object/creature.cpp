@@ -9706,8 +9706,8 @@ void Creature::onEventSignalled(const std::string &name) {
     // in twenty.
     const bool wings = footstepType == kWingsFootstepType || footstepType == kHugeWingsFootstepType;
     if (material == kWoodSurfaceMaterial && !wings && _game.party().getLeader().get() == this &&
-        randomInt(0, 99) < kFloorCreakPercent) {
-        if (auto creak = _services.resource.audioClips.get(kFloorCreakResRef + std::to_string(randomInt(1, 3)))) {
+        cosmeticRandomInt(0, 99) < kFloorCreakPercent) {
+        if (auto creak = _services.resource.audioClips.get(kFloorCreakResRef + std::to_string(cosmeticRandomInt(1, 3)))) {
             _services.audio.mixer.play(std::move(creak), AudioType::Sound, kPlayerFootstepSoundGroup, 1.0f, false, _position);
         }
     }
