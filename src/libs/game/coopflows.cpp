@@ -29,6 +29,7 @@
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"
+#include "reone/game/returntrip.h"
 #include "reone/game/stealth.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/strings.h"
@@ -129,7 +130,8 @@ void CoopSession::hostNotice(HostClient &client, NoticeKind kind, const std::str
 
 CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command &command, bool &handled) {
     handled = true;
-    if ((command.type == CommandType::Ready || command.type == CommandType::Pause) && !hostApproved(client)) {
+    if ((command.type == CommandType::Ready || command.type == CommandType::Pause || command.type == CommandType::ReturnTrip) &&
+        !hostApproved(client)) {
         // A join still waiting for the host (or declined) has no say in the
         // session yet: no pausing everyone, no vote on the exit.
         return CommandReject::NoSlot;
@@ -259,6 +261,34 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
             return CommandReject::None;
         }
         return CommandReject::TargetInvalid;
+    }
+
+    case CommandType::ReturnTrip: {
+        // The map's return (KotOR): the host decides by its own state, with
+        // the button as its scripts set it now.
+        const auto screen = _game.currentScreen();
+        bool busy = _game.movie() || _game.isModuleTransitionScheduled() || !_game.module() || !_game.module()->area() ||
+                    (screen != Game::Screen::InGame && screen != Game::Screen::InGameMenu) ||
+                    (_ready.active() && !_pendingExit.returnTrip);
+        auto refusal = returntrip::Refusal::None;
+        if (!busy && !_config.hostOnlyTransitions) {
+            _game.refreshReturnOption();
+            refusal = _game.returnRefusal();
+        }
+        switch (returntrip::hostAnswer(_config.hostOnlyTransitions, busy, refusal)) {
+        case returntrip::HostAnswer::HostOnly:
+            return CommandReject::HostOnlyTransitions;
+        case returntrip::HostAnswer::Busy:
+            return CommandReject::Busy;
+        case returntrip::HostAnswer::Refused:
+            hostNotice(client, NoticeKind::Refusal, _game.services().resource.strings.getText(returntrip::refusalStrRef(refusal)));
+            return CommandReject::TravelRefused;
+        case returntrip::HostAnswer::Start:
+            break;
+        }
+        info("Co-op: " + client.name + " asks for the return trip");
+        hostStartReturnTrip(client.clientId);
+        return CommandReject::None;
     }
 
     default:
@@ -713,6 +743,25 @@ void CoopSession::hostUpdateReadyCheck() {
     info("Co-op: ready check " + std::to_string(_ready.id()) + " passed; the party moves to " + _pendingExit.module);
     auto exit = _pendingExit;
     _pendingExit = PendingExit();
+    if (exit.returnTrip) {
+        // The map's return: the host's script picks the destination now. Travel
+        // may have closed while the check ran (an enemy came into view).
+        _game.refreshReturnOption();
+        if (auto refusal = _game.returnRefusal(); refusal != returntrip::Refusal::None) {
+            const auto text = _game.services().resource.strings.getText(returntrip::refusalStrRef(refusal));
+            info("Co-op: the return trip is refused now: " + text);
+            bark(text, 4.0f);
+            for (auto &[connection, client] : _clients) {
+                if (client.welcomed) {
+                    hostNotice(client, NoticeKind::Refusal, text);
+                }
+            }
+            return;
+        }
+        ++_returnTripsStarted;
+        _game.runReturnTrip();
+        return;
+    }
     if (exit.clickTrigger) {
         if (auto trigger = _game.getObjectById<Trigger>(exit.clickTrigger)) {
             trigger->runClickScript(exit.triggerer);

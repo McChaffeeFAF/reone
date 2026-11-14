@@ -347,6 +347,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/gui/store.h
     ${GAME_INCLUDE_DIR}/journal.h
     ${GAME_INCLUDE_DIR}/statussummary.h
+    ${GAME_INCLUDE_DIR}/returntrip.h
     ${GAME_INCLUDE_DIR}/stealth.h
     ${GAME_INCLUDE_DIR}/location.h
     ${GAME_INCLUDE_DIR}/listenpattern.h
@@ -533,6 +534,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/gui/hudchat.cpp
     ${GAME_SOURCE_DIR}/gui/hudcoop.cpp
     ${GAME_SOURCE_DIR}/gui/k1hudcontrols.cpp
+    ${GAME_SOURCE_DIR}/returntrip.cpp
     ${GAME_SOURCE_DIR}/stealth.cpp
     ${GAME_SOURCE_DIR}/stealthgame.cpp
     ${GAME_SOURCE_DIR}/gui/ingame/abilities.cpp
@@ -635,6 +637,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/dedicatedgame.cpp
     ${GAME_SOURCE_DIR}/coopidmap.cpp
     ${GAME_SOURCE_DIR}/coopreplication.cpp
+    ${GAME_SOURCE_DIR}/coopreturntrip.cpp
     ${GAME_SOURCE_DIR}/coopsession.cpp
     ${GAME_SOURCE_DIR}/coopfree.cpp
     ${GAME_SOURCE_DIR}/coopscene.cpp

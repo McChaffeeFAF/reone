@@ -18,6 +18,7 @@
 #pragma once
 
 #include "../../gui.h"
+#include "../../returntrip.h"
 
 namespace reone {
 
@@ -52,8 +53,17 @@ public:
      * unescapable area)
      */
     int pressPartySelection();
-    /** Harness: whether the return button would take a click; the trip is not implemented. */
+    /** Harness: whether the return button would take a click. */
     bool returnPressable() const;
+    /**
+     * Harness: the map's return button pressed and its question answered yes
+     * (KotOR), as a player does after the menu's opening script ran.
+     * @return 0 when the trip started (or, in co-op, was asked for), else the
+     * refusal's string reference
+     */
+    int pressReturn();
+    /** KotOR: the area, the party and the enemies as travel sees them now (the offer is the caller's). */
+    returntrip::Situation travelSituation() const;
 
 private:
     struct Controls {

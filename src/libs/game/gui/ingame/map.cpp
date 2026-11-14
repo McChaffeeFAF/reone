@@ -43,9 +43,7 @@ namespace reone {
 namespace game {
 
 static constexpr int kStrRefMapNote = 349;
-static constexpr int kStrRefTravelUnavailable = 38451;
-static constexpr int kStrRefRejoinPartyFirst = 38452;
-static constexpr int kStrRefEnemiesNearby = 38462;
+static constexpr int kStrRefTravelUnavailable = returntrip::kStrRefUnavailable;
 
 static constexpr int kReturnToBaseTutorial = 39;
 
@@ -122,6 +120,18 @@ bool MapMenu::returnPressable() const {
     return _controls.BTN_RETURN && _controls.BTN_RETURN->isVisible() && !_controls.BTN_RETURN->isDisabled();
 }
 
+int MapMenu::pressReturn() {
+    refreshTravel();
+    if (!returnPressable()) {
+        return kStrRefTravelUnavailable;
+    }
+    if (!_returnOpen) {
+        return _travelRefusal != 0 ? _travelRefusal : kStrRefTravelUnavailable;
+    }
+    _game.returnToBase();
+    return 0;
+}
+
 void MapMenu::offerReturn() {
     if (!_returnOpen) {
         const int refusal = _travelRefusal != 0 ? _travelRefusal : kStrRefTravelUnavailable;
@@ -173,18 +183,6 @@ bool MapMenu::handle(const input::Event &event) {
 void MapMenu::refreshControls() {
     _controls.LBL_Area->setTextMessage(_game.module()->area()->localizedName());
 
-    // SetReturnStrref decides whether the "return to base" button is offered
-    // and what it says. The trip itself is not implemented yet, and an
-    // unescapable area forbids leaving through the travel UI, so the button
-    // stays disabled until both allow it.
-    const auto &returnOption = _game.module()->returnOption();
-    _controls.BTN_RETURN->setVisible(returnOption.show);
-    if (returnOption.show && returnOption.strref > 0) {
-        _controls.BTN_RETURN->setTextMessage(_services.resource.strings.getText(returnOption.strref));
-    }
-    static constexpr bool kReturnTripImplemented = false;
-    bool canLeave = !_game.module()->area()->isUnescapable();
-    _controls.BTN_RETURN->setDisabled(!(kReturnTripImplemented && canLeave));
     // While the party's map is disabled (TSL), the map image is the static,
     // stretched over it and cycled by the control.
     auto &mapImage = _controls.LBL_Map->border();
@@ -274,17 +272,24 @@ float MapMenu::spotDistance(const Creature &creature) const {
     return range ? range->get().primary.value_or(sight) : sight;
 }
 
+int MapMenu::travelRefusal() const {
+    return returntrip::refusalStrRef(returntrip::travelRefusal(travelSituation()));
+}
+
 // Travel is refused in an area the party can't leave, while the party is
 // apart, and while a creature hostile to a member sees that member. The
 // creatures looked at are those east of the westmost point a member spots to.
-int MapMenu::travelRefusal() const {
+returntrip::Situation MapMenu::travelSituation() const {
+    returntrip::Situation situation;
     auto &area = *_game.module()->area();
     if (area.isUnescapable()) {
-        return kStrRefTravelUnavailable;
+        situation.unescapable = true;
+        return situation;
     }
     const Party &party = _game.party();
     if (!party.isReadyToTravel()) {
-        return kStrRefRejoinPartyFirst;
+        situation.partyTogether = false;
+        return situation;
     }
     float westmost = std::numeric_limits<float>::max();
     for (auto &member : party.members()) {
@@ -300,11 +305,12 @@ int MapMenu::travelRefusal() const {
         for (auto &member : party.members()) {
             if (member.creature && member.creature->getReputationToward(watcher) <= 10 &&
                 watcher.perception().sees(member.creature->id())) {
-                return kStrRefEnemiesNearby;
+                situation.enemySeesMember = true;
+                return situation;
             }
         }
     }
-    return 0;
+    return situation;
 }
 
 void MapMenu::refreshSelectedNote() {

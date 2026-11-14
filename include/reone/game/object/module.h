@@ -264,16 +264,6 @@ public:
      */
     const std::string &localizedName() const { return _localizedName; }
 
-    /** The map screen's "return to base" option (SetReturnStrref). */
-    struct ReturnOption {
-        // Offered unless a script turns it off (the Endar Spire does).
-        bool show {true};
-        int strref {0};
-        int queryStrref {0};
-    };
-    const ReturnOption &returnOption() const { return _returnOption; }
-    void setReturnOption(ReturnOption option) { _returnOption = option; }
-
     const ModuleInfo &info() const { return _info; }
     std::shared_ptr<Area> area() const { return _area; }
     Player &player() { return *_player; }
@@ -334,7 +324,6 @@ private:
     uint32_t _lastPlayerDied {script::kObjectInvalid};
     uint32_t _lastEnteredId {script::kObjectInvalid};
     uint32_t _lastLeftId {script::kObjectInvalid};
-    ReturnOption _returnOption;
     uint32_t _lastItemEquipped {script::kObjectInvalid};
     uint32_t _pcLevellingUp {script::kObjectInvalid};
     std::shared_ptr<Area> _area;

@@ -100,11 +100,11 @@ bool validSlotStatus(uint8_t value) {
 
 bool validCommandType(uint8_t value) {
     return value >= static_cast<uint8_t>(CommandType::MoveTo) &&
-           value <= static_cast<uint8_t>(CommandType::SelectMode);
+           value <= static_cast<uint8_t>(CommandType::ReturnTrip);
 }
 
 bool validCommandReject(uint8_t value) {
-    return value <= static_cast<uint8_t>(CommandReject::ItemEquippedByPlayer);
+    return value <= static_cast<uint8_t>(CommandReject::TravelRefused);
 }
 
 bool validEventKind(uint8_t value) {
@@ -410,6 +410,11 @@ void writeWorld(ByteWriter &w, uint16_t fields, const WorldState &s) {
             writeVec3(w, s.traps[i].position);
         }
     }
+    if (fields & kWorldReturn) {
+        w.boolean(s.returnOption.offered);
+        w.i32(s.returnOption.strRef);
+        w.i32(s.returnOption.queryStrRef);
+    }
 }
 
 bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
@@ -536,6 +541,16 @@ bool readWorld(ByteReader &r, uint16_t &fields, WorldState &s) {
         }
     }
     note(r, "world traps");
+
+    if (fields & kWorldReturn) {
+        s.returnOption.offered = r.boolean();
+        s.returnOption.strRef = r.i32();
+        s.returnOption.queryStrRef = r.i32();
+        if (s.returnOption.strRef < 0 || s.returnOption.queryStrRef < 0) {
+            r.fail("bad return string reference");
+        }
+    }
+    note(r, "world return");
 
     return r.ok();
 }
@@ -813,6 +828,8 @@ const char *commandTypeName(CommandType type) {
         return "stealth";
     case CommandType::SelectMode:
         return "select_mode";
+    case CommandType::ReturnTrip:
+        return "return_trip";
     }
     return "unknown";
 }
@@ -905,6 +922,8 @@ const char *commandRejectName(CommandReject reason) {
         return "stealth_in_combat";
     case CommandReject::ItemEquippedByPlayer:
         return "item_equipped_by_player";
+    case CommandReject::TravelRefused:
+        return "travel_refused";
     }
     return "unknown";
 }
@@ -1704,6 +1723,9 @@ uint16_t exactDiffWorld(const WorldState &prev, const WorldState &cur) {
     if (prev.traps != cur.traps) {
         fields |= kWorldTraps;
     }
+    if (prev.returnOption != cur.returnOption) {
+        fields |= kWorldReturn;
+    }
     return fields;
 }
 
@@ -1742,6 +1764,9 @@ void mergeWorld(WorldState &dst, const WorldState &src, uint16_t mask) {
     }
     if (mask & kWorldTraps) {
         dst.traps = src.traps;
+    }
+    if (mask & kWorldReturn) {
+        dst.returnOption = src.returnOption;
     }
 }
 

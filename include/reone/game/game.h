@@ -1105,8 +1105,28 @@ public:
     void openGalaxyMap(int initialPlanet);
     /** Whether a map's travel script is running: the galaxy map's, or the return to base. */
     bool isTravelScriptRunning() const;
-    /** KotOR: the map's return to base closes the menu and runs its script. */
+    /**
+     * KotOR: the map's return to base (pressed and confirmed) closes the menu.
+     * In co-op a guest asks the host for the trip and a host with guests
+     * starts its ready check; otherwise the trip runs at once.
+     */
     void returnToBase();
+    /**
+     * KotOR: the return trip itself, on the host or in single player: runs
+     * k_sup_gohawk with no caller (it heals the party, marks the spot and
+     * starts the base module, or from the base the module it came from) and,
+     * when the script started a module, heals every player's character the
+     * script's party loop does not reach.
+     */
+    void runReturnTrip();
+    /** KotOR: runs the in-game menu's opening script (k_sup_guiopen), which sets the map's return button. */
+    void refreshReturnOption();
+    /**
+     * KotOR: why the map's return would be refused now (the area, the party,
+     * enemies, the scripts' offer). Run refreshReturnOption first for the
+     * scripts' current offer. TSL: never offered.
+     */
+    returntrip::Refusal returnRefusal();
     /** Whether the galaxy map may take the screen over from the given one. */
     static bool canPanelTakeScreenFrom(Screen screen);
     /** Opens a workbench's upgrade-selection screen for a script's request over whatever is shown, unless a workbench is open. */

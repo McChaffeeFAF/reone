@@ -1587,6 +1587,96 @@ TEST_F(CoopCompanionCombatTest, the_leader_does_not_idle_engage) {
     EXPECT_TRUE(leader->actions().empty());
 }
 
+// The map's return trip (eval/spec/return_trip.md)
+
+TEST_F(CoopSessionTest, the_world_carries_the_return_button_the_hosts_scripts_set) {
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    tick();
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    EXPECT_TRUE(snapshots[0].world.returnOption.offered);
+    EXPECT_EQ(Party::kDefaultReturnStrRef, snapshots[0].world.returnOption.strRef);
+
+    // k_sup_guiopen on Taris after the base: "Transit Disabled", no question.
+    _game->party().setReturn(false, 38550, 0);
+    _client.inbox.clear();
+    tick();
+    snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    EXPECT_EQ(net::kWorldReturn, snapshots[0].worldFields);
+    EXPECT_FALSE(snapshots[0].world.returnOption.offered);
+    EXPECT_EQ(38550, snapshots[0].world.returnOption.strRef);
+    EXPECT_EQ(0, snapshots[0].world.returnOption.queryStrRef);
+}
+
+TEST_F(CoopSessionTest, a_guests_return_press_starts_the_trips_ready_check_or_is_refused) {
+    _client.send(hello());
+    exchange();
+    tick();
+
+    // The scripts turned the return off: the host refuses, no check starts.
+    _game->party().setReturn(false, 38550, 0);
+    net::Command press;
+    press.seq = 1;
+    press.type = net::CommandType::ReturnTrip;
+    _client.send(press);
+    exchange();
+    _client.inbox.clear();
+    tick();
+    auto results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    EXPECT_EQ(net::CommandReject::TravelRefused, results[0].reason);
+    EXPECT_TRUE(_client.take<net::ReadyCheck>(net::MessageType::ReadyCheck).empty());
+
+    // Offered ("Return to Hideout"): the whole party is asked, the guest first.
+    _game->party().setReturn(true, 32228, 42465);
+    press.seq = 2;
+    _client.send(press);
+    exchange();
+    _client.inbox.clear();
+    tick();
+    results = _client.take<net::CommandResult>(net::MessageType::CommandResult);
+    ASSERT_EQ(1u, results.size());
+    EXPECT_TRUE(results[0].accepted);
+    auto checks = _client.take<net::ReadyCheck>(net::MessageType::ReadyCheck);
+    ASSERT_FALSE(checks.empty());
+    EXPECT_EQ(net::ReadyState::Active, checks.back().state);
+    EXPECT_EQ("Guest", checks.back().initiator);
+    EXPECT_EQ(2u, checks.back().players.size());
+
+    // Nobody else has answered yet: no trip.
+    EXPECT_EQ(0u, _session->returnTripsStarted());
+}
+
+TEST_F(CoopSessionTest, a_hosts_return_press_with_a_guest_waits_for_the_ready_check) {
+    _client.send(hello());
+    exchange();
+    tick();
+    _client.inbox.clear();
+    EXPECT_TRUE(_session->requestReturnTrip()) << "a guest is connected: the party goes together";
+    tick();
+    auto checks = _client.take<net::ReadyCheck>(net::MessageType::ReadyCheck);
+    ASSERT_FALSE(checks.empty());
+    EXPECT_EQ(net::ReadyState::Active, checks.back().state);
+    EXPECT_EQ(0u, _session->returnTripsStarted());
+
+    net::Command ready;
+    ready.seq = 1;
+    ready.type = net::CommandType::Ready;
+    ready.param = 1;
+    _client.send(ready);
+    exchange();
+    tick();
+    tick();
+    EXPECT_EQ(1u, _session->returnTripsStarted()) << "everyone ready: the host runs the trip";
+}
+
+TEST_F(CoopSessionTest, a_host_alone_runs_the_return_trip_at_once) {
+    EXPECT_FALSE(_session->requestReturnTrip()) << "no guest: as single player";
+}
+
 TEST_F(CoopSessionTest, a_client_pauses_for_everyone_and_the_host_sees_who) {
     _client.send(hello());
     exchange();
@@ -1854,6 +1944,24 @@ TEST_F(CoopClientSessionTest, the_guests_area_takes_the_hosts_tracks_through_ups
     TestCoopSession::applyWorld(*_session, net::kWorldAreaMusic, world);
     EXPECT_TRUE(audio.musicPlaying);
     EXPECT_EQ(11, audio.musicDay);
+}
+
+TEST_F(CoopClientSessionTest, the_guests_map_takes_the_hosts_return_button) {
+    // A guest's client runs no scripts: its map shows the button as the host's set it.
+    net::WorldState world;
+    world.returnOption = {true, 32228, 42465};
+    TestCoopSession::applyWorld(*_session, net::kWorldReturn, world);
+    EXPECT_TRUE(_game->party().isReturnOffered());
+    EXPECT_EQ(32228, _game->party().returnStrRef());
+    EXPECT_EQ(42465, _game->party().returnQueryStrRef());
+    world.returnOption = {false, 38550, 0};
+    TestCoopSession::applyWorld(*_session, net::kWorldReturn, world);
+    EXPECT_FALSE(_game->party().isReturnOffered());
+    EXPECT_EQ(38550, _game->party().returnStrRef());
+}
+
+TEST_F(CoopClientSessionTest, a_guests_return_press_goes_to_the_host) {
+    EXPECT_TRUE(_session->requestReturnTrip()) << "a guest never runs the trip itself";
 }
 
 TEST_F(CoopClientSessionTest, the_guest_keeps_the_hosts_trap_list_and_drops_a_trap_the_host_drops) {

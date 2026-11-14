@@ -1846,6 +1846,12 @@ WorldState CoopSession::hostCaptureWorld() const {
         music.ambientPlaying = audio.ambientSoundPlaying;
     }
     world.traps = hostCaptureTraps();
+    // The map's return button as k_sup_guiopen last set it on the host
+    // (hostRefreshReturn): a guest's client runs no scripts of its own.
+    const auto &party = _game.party();
+    world.returnOption.offered = party.isReturnOffered();
+    world.returnOption.strRef = std::max(0, party.returnStrRef());
+    world.returnOption.queryStrRef = std::max(0, party.returnQueryStrRef());
     return world;
 }
 
@@ -2116,6 +2122,7 @@ void CoopSession::afterTick() {
     hostSendSheets();
     hostSendReputation();
     hostSendMap();
+    hostRefreshReturn();
     bool anyReady = hasHostModule() && std::any_of(_clients.begin(), _clients.end(), [this](const auto &entry) {
         return entry.second.welcomed && entry.second.moduleGeneration == _generation;
     });
@@ -2205,6 +2212,9 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
         }
         if (base.traps != world.traps) {
             fields |= kWorldTraps;
+        }
+        if (base.returnOption != world.returnOption) {
+            fields |= kWorldReturn;
         }
         mergeWorld(next.world, world, fields);
     } else {
@@ -3240,6 +3250,10 @@ void CoopSession::clientApplyWorld(uint16_t fields, const WorldState &world) {
     if (fields & kWorldTraps) {
         _world.traps = world.traps;
         clientShowTraps();
+    }
+    if (fields & kWorldReturn) {
+        _world.returnOption = world.returnOption;
+        _game.party().setReturn(world.returnOption.offered, world.returnOption.strRef, world.returnOption.queryStrRef);
     }
     if (fields & kWorldParty) {
         _world.party = world.party;

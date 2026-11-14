@@ -21,7 +21,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 19; // 19: MiniGameControl ends in brake (the TSL swoop jump), which an 18 peer would refuse as trailing bytes; 18: MapState's cells are upstream's AreaMapState grid (#448: (MapResX + 1) x (rows + 1) as stored, its own cell order), which a 17 peer would draw at the wrong place; 17: the world state carries the host area's battle music on/off (kWorldBattleMusic, world field bit 7), its music and ambient tracks (kWorldAreaMusic, bit 8) and the traps and mines the host's party sees (kWorldTraps, bit 9), which a 16 peer would refuse as unknown world fields; 16: the move onto upstream (modawan/master): ModuleInfo may end in the content-toggle pair (kContentTogglesMarker 0x43, the bits), and a door's transition on the wire may be kDoorOpening2 (3, upstream's second door side), so a 15 peer would refuse both as malformed; 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
+constexpr uint16_t kProtocolVersion = 20; // 20: the map's return trip: a player asks for it (Command ReturnTrip 35, reject TravelRefused 43) and the world state carries the return button as the host's scripts set it (kWorldReturn, world field bit 10), which a 19 peer would refuse as an unknown command or world field; 19: MiniGameControl ends in brake (the TSL swoop jump), which an 18 peer would refuse as trailing bytes; 18: MapState's cells are upstream's AreaMapState grid (#448: (MapResX + 1) x (rows + 1) as stored, its own cell order), which a 17 peer would draw at the wrong place; 17: the world state carries the host area's battle music on/off (kWorldBattleMusic, world field bit 7), its music and ambient tracks (kWorldAreaMusic, bit 8) and the traps and mines the host's party sees (kWorldTraps, bit 9), which a 16 peer would refuse as unknown world fields; 16: the move onto upstream (modawan/master): ModuleInfo may end in the content-toggle pair (kContentTogglesMarker 0x43, the bits), and a door's transition on the wire may be kDoorOpening2 (3, upstream's second door side), so a 15 peer would refuse both as malformed; 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -386,7 +386,8 @@ enum WorldField : uint16_t {
     kWorldBattleMusic = 1 << 7, // the host area's battle music on or off
     kWorldAreaMusic = 1 << 8,   // the host area's music and ambient tracks (17)
     kWorldTraps = 1 << 9,       // the traps and mines the host's party sees (17)
-    kWorldAllMask = (1 << 10) - 1
+    kWorldReturn = 1 << 10,     // the map's return button as the host's scripts set it (20)
+    kWorldAllMask = (1 << 11) - 1
 };
 
 /**
@@ -442,6 +443,18 @@ struct ConversationState {
     bool operator!=(const ConversationState &o) const { return !(*this == o); }
 };
 
+/** The map's return button (SetReturnStrref), as the host's scripts last set it (kWorldReturn). */
+struct ReturnOption {
+    bool offered {true};
+    int32_t strRef {0};
+    int32_t queryStrRef {0};
+
+    bool operator==(const ReturnOption &o) const {
+        return offered == o.offered && strRef == o.strRef && queryStrRef == o.queryStrRef;
+    }
+    bool operator!=(const ReturnOption &o) const { return !(*this == o); }
+};
+
 struct PartyEntry {
     int8_t npc {-1};
     uint32_t id {0};
@@ -465,6 +478,7 @@ struct WorldState {
     bool battleMusic {false}; // the host's current area has its battle music on
     AreaMusicState areaMusic; // the host's current area's music and ambient tracks
     std::vector<TrapMarker> traps; // at most kMaxTrapMarkers, by host id
+    ReturnOption returnOption; // the map's return button
 };
 
 enum class EventKind : uint8_t {
@@ -570,7 +584,8 @@ enum class CommandType : uint8_t {
     BenchClose = 31,
     MiniGameQuit = 32,   // the owner of the running minigame leaves it
     Stealth = 33,        // param: 1 enter Stealth Mode, 0 leave it (eval/spec/stealth.md)
-    SelectMode = 34      // item: "implant" (param: implant mode 1-4) or "behavior" (param: party AI style); a form is UsePower with a form row
+    SelectMode = 34,     // item: "implant" (param: implant mode 1-4) or "behavior" (param: party AI style); a form is UsePower with a form row
+    ReturnTrip = 35      // the map's return button pressed and confirmed: the host starts the trip's ready check (protocol 20)
 };
 
 const char *commandTypeName(CommandType type);
@@ -630,7 +645,8 @@ enum class CommandReject : uint8_t {
     MiniGameBusy = 39,          // a minigame is running already, or the host does not allow guest minigames now
     StealthUnavailable = 40,    // no stealth unit equipped, or no points in Stealth (TLK 38062)
     StealthInCombat = 41,       // "You cannot enter stealth mode while in combat." (TLK 1452)
-    ItemEquippedByPlayer = 42   // Story Mode bench: another player has that item equipped (protocol 11)
+    ItemEquippedByPlayer = 42,  // Story Mode bench: another player has that item equipped (protocol 11)
+    TravelRefused = 43          // the map's return: travel is refused on the host or the return is not offered (protocol 20)
 };
 
 const char *commandRejectName(CommandReject reason);

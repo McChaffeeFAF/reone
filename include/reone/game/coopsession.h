@@ -334,6 +334,19 @@ public:
     /** Host: a player's stand-in (design item 12): outside the party, driven by its player. */
     bool isStandIn(uint32_t creatureId) const;
 
+    /** Host: every connected player's character (a slot's companion, a stand-in, a Free Mode guest), host ids. */
+    std::vector<uint32_t> playerCreatureIds() const;
+
+    /**
+     * The map's return button pressed and confirmed (KotOR). A client asks the
+     * host (Command ReturnTrip); a host with guests starts the trip's ready
+     * check, as an exit does. False when the trip should simply run here (single
+     * player in effect, or the host option "Host-only transitions").
+     */
+    bool requestReturnTrip();
+    /** Return trips the host has started after a ready check, this session. */
+    uint32_t returnTripsStarted() const { return _returnTripsStarted; }
+
     /**
      * Host: a Shepard cameo (cameo.h) goes out to guests as a stand-in-like
      * entity (the same look, no owner). Forget it when it is removed.
@@ -760,6 +773,7 @@ private:
         std::string entry;
         uint32_t clickTrigger {0};
         uint32_t triggerer {0};
+        bool returnTrip {false}; // the map's return: module is the button's caption, the script picks the destination
     };
     PendingExit _pendingExit;
     bool _hostReadyPrompted {false};
@@ -1161,6 +1175,15 @@ private:
     // Shared map (coopmap.cpp)
     void hostSendMap();
     void clientApplyMap();
+    // The map's return button (returntrip.h): the host runs k_sup_guiopen when
+    // the module or the globals it reads change, so the world state carries the
+    // button guests see.
+    void hostRefreshReturn();
+    uint64_t _returnCheckTick {0};
+    std::string _returnKey;
+    uint32_t _returnTripsStarted {0};
+    /** Host: start the trip's ready check for initiator (0: the host). */
+    void hostStartReturnTrip(uint32_t initiator);
     void clientApplyReputation();
     bool hostOfferGuest(HostClient &client, const std::shared_ptr<Object> &npc);
     // Would npc's conversation, as things stand, reach its store (or Pazaak)

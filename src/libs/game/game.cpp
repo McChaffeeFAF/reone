@@ -64,6 +64,7 @@
 #include "reone/game/difficultyoptions.h"
 #include "reone/game/effect/creaturestate.h"
 #include "reone/game/effect/heal.h"
+#include "reone/game/effect/healforcepoints.h"
 #include "reone/game/effect/resurrection.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/gui/hud.h"
@@ -76,6 +77,7 @@
 #include "reone/game/object/placeable.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
+#include "reone/game/returntrip.h"
 #include "reone/game/player.h"
 #include "reone/game/projectiles.h"
 #include "reone/game/reputes.h"
@@ -1122,9 +1124,20 @@ void Game::initConsole() {
             _console.printLine(refusal == 0 ? std::string("mappress partyselect: opened")
                                             : "mappress partyselect: refused (" + _services.resource.strings.getText(refusal) + ")");
         } else if (*which == "return") {
-            _console.printLine(map->returnPressable() ? "mappress return: pressable (not pressed)"
-                                                      : "mappress return: disabled (the return trip is not implemented)");
-            openInGame();
+            // Pressed and its question answered yes. The trip runs here, or in
+            // co-op becomes a ready check (a host with guests) or a request to
+            // the host (a guest).
+            const std::string caption = _services.resource.strings.getText(_party.returnStrRef());
+            const int refusal = map->pressReturn();
+            if (refusal != 0) {
+                _console.printLine("mappress return: refused (" + _services.resource.strings.getText(refusal) + ") [" + caption + "]");
+                openInGame();
+            } else {
+                _console.printLine(std::string("mappress return: ") +
+                                   (isModuleTransitionScheduled() ? "started to " + _nextModule + " " + _nextEntry
+                                                                  : std::string("requested")) +
+                                   " [" + caption + "]");
+            }
         } else {
             _console.printLine("Usage: mappress partyselect|return");
         }
@@ -10208,12 +10221,71 @@ bool Game::isTravelScriptRunning() const {
 
 static constexpr char kReturnToBaseScript[] = "k_sup_gohawk";
 
+/** What the trip's heal restores at least: k_sup_gohawk's EffectHeal(500) and EffectHealForcePoints(500). */
+static constexpr int kReturnTripHeal = 500;
+
 void Game::returnToBase() {
     openInGame();
+    if (_coop && _coop->requestReturnTrip()) {
+        return;
+    }
+    runReturnTrip();
+}
+
+void Game::runReturnTrip() {
     // KotOR runs the script with no caller.
     _runningReturnScript = true;
     _scriptRunner->run(kReturnToBaseScript, 0);
     _runningReturnScript = false;
+    if (!isModuleTransitionScheduled()) {
+        return;
+    }
+    // The script heals party indices 0-2 before it starts the module. In
+    // co-op every player's character goes along and comes back healed too.
+    std::vector<uint32_t> party;
+    for (const auto &member : _party.members()) {
+        if (member.creature) {
+            party.push_back(member.creature->id());
+        }
+    }
+    std::vector<uint32_t> players;
+    if (_coop && _coop->isHost()) {
+        players = _coop->playerCreatureIds();
+    }
+    int healed = 0;
+    for (uint32_t id : returntrip::healTargets(party, players)) {
+        auto creature = getObjectById<Creature>(id);
+        if (!creature || creature->isDead()) {
+            continue;
+        }
+        creature->applyEffect(newEffect<HealEffect>(std::max(kReturnTripHeal, creature->maxHitPoints())), DurationType::Instant);
+        creature->applyEffect(newEffect<HealForcePointsEffect>(std::max(kReturnTripHeal, creature->maxForcePoints())), DurationType::Instant);
+        ++healed;
+    }
+    info("Return trip: to " + _nextModule + " at " + _nextEntry + ", " + std::to_string(healed) + " healed");
+}
+
+void Game::refreshReturnOption() {
+    if (!isTSL() && _module) {
+        _scriptRunner->run(kInGameMenuOpenScript);
+    }
+}
+
+returntrip::Refusal Game::returnRefusal() {
+    if (isTSL()) {
+        return returntrip::Refusal::NotOffered;
+    }
+    returntrip::Situation situation;
+    auto *map = _inGame ? _inGame->mapMenu() : nullptr;
+    if (!_module || !_module->area()) {
+        situation.unescapable = true;
+    } else if (map) {
+        situation = map->travelSituation();
+    } else {
+        situation.unescapable = _module->area()->isUnescapable();
+    }
+    situation.offered = _party.isReturnOffered();
+    return returntrip::returnRefusal(situation);
 }
 
 void Game::openGalaxyMap(int initialPlanet) {
