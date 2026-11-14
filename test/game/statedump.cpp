@@ -21,6 +21,7 @@
 #include <boost/json.hpp>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/game.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/action/wait.h"
@@ -83,6 +84,7 @@ protected:
         ON_CALL(_engine.sceneModule().graphs(), get(_))
             .WillByDefault(ReturnRef(_sceneGraph));
         _game = std::make_unique<Game>(GameID::KotOR, "", _engine.options(), _engine.services(), _console);
+        TestGameModule::letConversationsSpeak(*_game);
         _game->initLocalServices();
         TestGameModule::initConsole(*_game);
 

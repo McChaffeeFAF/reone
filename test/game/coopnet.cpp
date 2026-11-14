@@ -234,7 +234,7 @@ protected:
     TestEngine _engine;
     StubConsole _console;
     NiceMock<scene::MockSceneGraph> _sceneGraph;
-    Room _room {"coop_room", glm::vec3(0.0f), nullptr, nullptr, nullptr};
+    Room _room {"coop_room", glm::vec3(0.0f), nullptr, nullptr};
     graphics::Walkmesh _roomWalkmesh;
     std::shared_ptr<scene::WalkmeshSceneNode> _roomNode;
     std::unique_ptr<Game> _game;
@@ -4964,11 +4964,11 @@ TEST_F(CoopStandInSessionTest, a_story_mode_guest_uses_a_workbench_with_the_part
 
 namespace {
 
-class QuietMiniGameHost : public IMiniGameHost {
+class QuietMiniGameHost : public IMinigameHost {
 public:
     void runScript(const std::string &, uint32_t) override {}
-    void playMiniGameAnimation(const MiniGameActor &, const std::string &, bool, bool, bool) override {}
-    void onMiniGameActorDied(const MiniGameActor &) override {}
+    void playMinigameAnimation(const MinigameActor &, const std::string &, bool, bool, bool) override {}
+    void onMinigameActorDied(const MinigameActor &) override {}
 };
 
 MinigameSpec guestRaceSpec(MinigameType type) {
@@ -5045,14 +5045,14 @@ TEST_F(CoopFreeSessionTest, a_guest_starts_a_race_drives_it_and_the_story_is_lef
     (void)states;
 
     QuietMiniGameHost host;
-    MiniGameSession simulation(host);
-    simulation.load(guestRaceSpec(MinigameType::SwoopRace), MiniGameTrack(), {}, {});
+    MinigameSession simulation(host);
+    simulation.load(guestRaceSpec(MinigameType::SwoopRace), MinigameTrack(), {}, {});
     simulation.setObjectId(0, 77);
 
     // Its input arrives as messages and lands in the seam on the host's tick.
     sendControl(_client, 1, 0.5f, true);
     _session->pollNetwork();
-    MiniGameInput input;
+    MinigameInput input;
     _session->applyMiniGameInput(input);
     EXPECT_FLOAT_EQ(0.5f, input.steer);
     EXPECT_TRUE(input.fire);
@@ -5108,8 +5108,8 @@ TEST_F(CoopFreeSessionTest, minigames_run_one_at_a_time_and_the_owner_can_let_go
         });
     };
     QuietMiniGameHost host;
-    MiniGameSession simulation(host);
-    simulation.load(guestRaceSpec(MinigameType::SwoopRace), MiniGameTrack(), {}, {});
+    MinigameSession simulation(host);
+    simulation.load(guestRaceSpec(MinigameType::SwoopRace), MinigameTrack(), {}, {});
     simulation.setObjectId(0, 79);
 
     // The host is in a minigame of its own: a guest's request has to wait.
@@ -5162,15 +5162,15 @@ TEST_F(CoopFreeSessionTest, a_turret_the_host_hands_over_is_steered_by_the_guest
     aim.fire = true;
     _client.send(aim);
     _session->pollNetwork();
-    MiniGameInput input;
+    MinigameInput input;
     _session->applyMiniGameInput(input);
     EXPECT_FLOAT_EQ(1.0f, input.pitchRate);
     EXPECT_FLOAT_EQ(12.0f, input.yawDelta);
     EXPECT_TRUE(input.fire);
 
     QuietMiniGameHost host;
-    MiniGameSession simulation(host);
-    simulation.load(guestRaceSpec(MinigameType::Turret), MiniGameTrack(), {}, {});
+    MinigameSession simulation(host);
+    simulation.load(guestRaceSpec(MinigameType::Turret), MinigameTrack(), {}, {});
     simulation.setObjectId(0, 78);
     _session->onMiniGameEnded(simulation);
     exchange();

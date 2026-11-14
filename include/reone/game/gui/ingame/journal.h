@@ -22,6 +22,7 @@
 #include "reone/gui/control/listbox.h"
 
 #include "../../gui.h"
+#include "../../journal.h"
 
 namespace reone {
 
@@ -45,36 +46,20 @@ public:
     /** The quests the player read while the journal was shown are no longer new. */
     void markReadQuestsSeen();
 
-    /** The sort orders: K1's BTN_SORT cycle and K2's four filter buttons. */
-    enum class Filter {
-        Priority,
-        Planet,
-        Name,
-        Time,
-    };
-
-    /** One quest as the list sorts it. */
-    struct Row {
-        std::string plotId;
-        std::string name;
-        uint32_t priority {0}; // JRL: 0 highest
-        int planetId {-1};
-        int received {0};      // position in the order received
-        bool completed {false};
-        bool unread {false};   // a new quest not yet read (upstream #421)
-    };
-
-    /**
-     * The rows shown: the active quests (or, with completed, the finished
-     * ones), in the filter's order. Time: order received; Name: by name;
-     * Priority: highest first; Planet: by planet id. Ties keep the order
-     * received (k1hud_parity_2.md, follow-up).
-     */
-    static std::vector<Row> arrange(std::vector<Row> rows, Filter filter, bool completed);
-    /** K1's BTN_SORT cycle: received, name, priority, planet. */
-    static Filter nextK1Sort(Filter filter);
-
 private:
+    friend class JournalMenuTestAccess;
+
+    /** How the quest list is sorted, in the order KotOR's sort button steps through. */
+    enum class Sort {
+        /** The quest that arrived or moved on last comes first. */
+        OrderReceived,
+        Name,
+        /** The most urgent first. */
+        Priority,
+        /** By planet number, the highest first. */
+        Planet,
+    };
+
 
     struct Controls {
         std::shared_ptr<gui::Button> BTN_EXIT;
@@ -96,18 +81,28 @@ private:
         std::shared_ptr<gui::ListBox> LB_ITEMS;
     };
 
+    struct Row {
+        const Journal::Quest *quest;
+        const resource::JRL::Category *category;
+        std::string name;
+    };
+
     Controls _controls;
-    Filter _filter {Filter::Priority};
+    Sort _sort {Sort::OrderReceived};
+    /** The list shows the completed quests rather than the active ones. */
     bool _showCompleted {false};
-    void refreshToggleTexts();
     /** The plot ID of the quest whose entry is shown; empty for none. */
     std::string _shownQuest;
     /** The plot IDs of the quests read while the journal is shown. */
     std::vector<std::string> _readQuests;
 
     void onGUILoaded() override;
-    void setFilter(Filter filter);
-    void updateFilterControls();
+    void setSort(Sort sort);
+    static void sortRows(std::vector<Row> &rows, Sort sort);
+    /** Show the completed quests in place of the active ones, or the other way round. */
+    void swapQuests();
+    /** Name the list shown and its sort on the title, the swap and the sort buttons. */
+    void updateListControls();
 
     void refreshEntryText(const std::string &plotId);
 

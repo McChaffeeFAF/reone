@@ -54,17 +54,36 @@ void OptionsMenu::onGUILoaded() {
             enableK2ButtonBodyFill(button);
         }
     }
-    _controls.BTN_LOADGAME->setOnClick([this]() {
-        _game.openSaveLoad(SaveLoadMode::LoadFromInGame);
-    });
-    _controls.BTN_SAVEGAME->setOnClick([this]() {
-        _game.openSaveLoad(SaveLoadMode::Save);
-    });
-    _controls.BTN_EXIT->setOnClick([this]() {
-        _game.openInGame();
-    });
-    addCoopButton();
-    addContentButton();
+    if (_controls.BTN_LOADGAME) {
+        _controls.BTN_LOADGAME->setOnClick([this]() {
+            _game.openSaveLoad(SaveLoadMode::LoadFromInGame);
+        });
+    }
+    if (_controls.BTN_SAVEGAME) {
+        _controls.BTN_SAVEGAME->setOnClick([this]() {
+            _game.openSaveLoad(SaveLoadMode::Save);
+        });
+    }
+    if (_inGame) {
+        if (_controls.BTN_EXIT) {
+            _controls.BTN_EXIT->setOnClick([this]() {
+                _game.openInGame();
+            });
+        }
+        addCoopButton();
+        addContentButton();
+    } else {
+        // The main menu's options screen (upstream's Game::openMainMenuOptions):
+        // its back button returns to the title screen.
+        for (const char *tag : {"BTN_BACK", "BTN_EXIT"}) {
+            if (auto back = findControl<Button>(tag)) {
+                back->setOnClick([this]() {
+                    _game.closeMainMenuOptions();
+                });
+            }
+        }
+        addContentButton();
+    }
 
     // The option pages open over this one; their Close comes back here.
     struct Page {
@@ -215,6 +234,10 @@ bool OptionsMenu::handle(const input::Event &event) {
     }
     if (_panels.isOpen()) {
         _panels.handle(event);
+        return true;
+    }
+    if (!_inGame && event.type == input::EventType::KeyDown && event.key.code == input::KeyCode::Escape) {
+        _game.closeMainMenuOptions();
         return true;
     }
     return GameGUI::handle(event);

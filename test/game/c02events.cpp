@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/game.h"
 
 #include "reone/game/action/closedoor.h"
 #include "reone/game/action/opendoor.h"
@@ -124,6 +125,7 @@ protected:
         _services = std::make_unique<ServicesView>(services.game, services.movie, services.audio, services.graphics,
                                                    services.scene, services.gui, services.script, services.resource, *_system);
         _game = std::make_unique<Game>(GameID::KotOR, std::filesystem::path {}, _engine.options(), *_services, _console);
+        TestGameModule::letConversationsSpeak(*_game);
         _game->initLocalServices();
         _routines = std::make_unique<Routines>(GameID::KotOR, _game.get(), &_engine.services());
         _routines->init();

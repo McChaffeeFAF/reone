@@ -517,7 +517,7 @@ Trace brainFight(uint32_t seed, size_t shuffle) {
 
 // A minigame tick loop: a swoop course with accelerator pads and obstacles, a
 // steering autopilot, fire held down, and scripts that roll the gameplay stream.
-class SwoopHost : public IMiniGameHost {
+class SwoopHost : public IMinigameHost {
 public:
     std::map<std::string, std::function<void(uint32_t)>> scripts;
 
@@ -527,17 +527,25 @@ public:
             it->second(callerId);
         }
     }
-    void playMiniGameAnimation(const MiniGameActor &, const std::string &, bool, bool, bool) override {}
-    void onMiniGameActorDied(const MiniGameActor &) override {}
+    void playMinigameAnimation(const MinigameActor &, const std::string &, bool, bool, bool) override {}
+    void onMinigameActorDied(const MinigameActor &) override {}
 };
 
-MiniGameTrack swoopTrack() {
+MinigameTrack swoopTrack() {
     glm::quat turned = glm::angleAxis(0.9f, glm::normalize(glm::vec3(0.2f, 0.3f, 0.9f)));
-    return MiniGameTrack(glm::translate(glm::vec3(95.0f, 0.0f, 0.0f)),
+    graphics::KeyframeTrack<glm::vec3> positions;
+    positions.add(0.0f, glm::vec3(0.0f));
+    positions.add(20.0f, glm::vec3(3.0f, 2000.0f, 1.0f));
+    positions.add(48.0f, glm::vec3(0.0f, 4980.0f, 0.0f));
+    graphics::KeyframeTrack<glm::quat> orientations;
+    orientations.add(0.0f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    orientations.add(16.0f, turned);
+    orientations.add(48.0f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    return MinigameTrack(glm::translate(glm::vec3(95.0f, 0.0f, 0.0f)),
                          glm::vec3(5.0f, 0.0f, 2.0f),
                          glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
-                         {{0.0f, glm::vec3(0.0f)}, {20.0f, glm::vec3(3.0f, 2000.0f, 1.0f)}, {48.0f, glm::vec3(0.0f, 4980.0f, 0.0f)}},
-                         {{0.0f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f)}, {16.0f, turned}, {48.0f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f)}},
+                         std::move(positions),
+                         std::move(orientations),
                          48.0f);
 }
 
@@ -558,15 +566,15 @@ Trace minigameTicks(uint32_t seed, size_t shuffle) {
     spec.player.invincePeriod = 0.3f;
     spec.player.accelSecs = 25.0f;
     spec.player.numLoops = 1;
-    spec.player.slots[static_cast<size_t>(MiniGameSlot::OnHeartbeat)] = "heartbeat";
-    spec.player.slots[static_cast<size_t>(MiniGameSlot::OnHitFollower)] = "pad";
-    spec.player.slots[static_cast<size_t>(MiniGameSlot::OnHitObstacle)] = "rock";
+    spec.player.scripts.onHeartbeat = "heartbeat";
+    spec.player.scripts.onHitFollower = "pad";
+    spec.player.scripts.onHitObstacle = "rock";
     MinigameGunBankSpec bank;
     bank.bullet.rateOfFire = 0.2f;
     bank.bullet.lifespan = 0.5f;
     bank.bullet.targetType = 3;
     spec.player.gunBanks.push_back(bank);
-    std::vector<MiniGameTrack> padTracks;
+    std::vector<MinigameTrack> padTracks;
     for (int i = 0; i < 8; ++i) {
         MinigameEnemySpec pad;
         pad.models = {{"mgf_accelpad01", true}};
@@ -576,14 +584,14 @@ Trace minigameTicks(uint32_t seed, size_t shuffle) {
         pad.numLoops = -1;
         pad.trigger = true;
         spec.enemies.push_back(pad);
-        padTracks.push_back(MiniGameTrack::fixed(glm::vec3(90.0f + 9.0f * static_cast<float>((i * 5) % 4), 150.0f + 160.0f * static_cast<float>(i), 0.0f)));
+        padTracks.push_back(MinigameTrack::fixed(glm::vec3(90.0f + 9.0f * static_cast<float>((i * 5) % 4), 150.0f + 160.0f * static_cast<float>(i), 0.0f)));
     }
     MinigameObstacleSpec rock;
     rock.name = "rock";
     spec.obstacles.push_back(rock);
-    std::vector<MiniGameSession::ObstaclePlacement> rocks;
+    std::vector<MinigameSession::ObstaclePlacement> rocks;
     for (int i = 0; i < 4; ++i) {
-        MiniGameSession::ObstaclePlacement placement;
+        MinigameSession::ObstaclePlacement placement;
         placement.name = "rock";
         placement.position = glm::vec3(100.0f, 300.0f + 300.0f * static_cast<float>(i), 0.0f);
         placement.hasHitbump = true;
@@ -593,7 +601,7 @@ Trace minigameTicks(uint32_t seed, size_t shuffle) {
     }
 
     SwoopHost host;
-    MiniGameSession session(host);
+    MinigameSession session(host);
     session.load(spec, swoopTrack(), std::move(padTracks), std::move(rocks));
     for (size_t i = 0; i < session.actors().size(); ++i) {
         session.setObjectId(i, static_cast<uint32_t>(100 + i));
@@ -626,7 +634,7 @@ Trace minigameTicks(uint32_t seed, size_t shuffle) {
     session.start();
 
     Trace trace;
-    MiniGameInput input;
+    MinigameInput input;
     input.fire = true;
     for (int tick = 0; tick < 900; ++tick) {
         input.steer = static_cast<float>(((tick / 37) % 5) - 2) * 0.5f;
@@ -848,7 +856,10 @@ TEST(Determinism, the_turret_aim_orientation_is_built_from_portable_trigonometry
 TEST(Determinism, a_track_hook_blends_orientations_to_the_expected_angle) {
     glm::quat from(1.0f, 0.0f, 0.0f, 0.0f);
     glm::quat to = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f));
-    MiniGameTrack track(glm::mat4(1.0f), glm::vec3(0.0f), from, {}, {{0.0f, from}, {10.0f, to}}, 10.0f);
+    graphics::KeyframeTrack<glm::quat> orientations;
+    orientations.add(0.0f, from);
+    orientations.add(10.0f, to);
+    MinigameTrack track(glm::mat4(1.0f), glm::vec3(0.0f), from, {}, std::move(orientations), 10.0f);
     for (float t : {0.0f, 2.5f, 5.0f, 7.5f, 10.0f}) {
         glm::mat4 hook = track.hookAt(t);
         glm::vec3 forward(hook * glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));

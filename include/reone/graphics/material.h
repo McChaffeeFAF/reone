@@ -53,6 +53,8 @@ public:
     glm::mat3x4 uv {1.0f};
     glm::vec4 color {1.0f};
     int bumpMapFrame {0};
+    /** The frame of a main texture that cycles through frames, bound to TextureUnits::mainTexArray. */
+    int mainTexFrame {0};
 
     glm::vec3 ambientColor {1.0f};
     glm::vec3 diffuseColor {1.0f};
@@ -99,6 +101,18 @@ public:
     std::optional<BlendMode> blending;
     std::optional<FaceCullMode> faceCulling;
     std::optional<PolygonMode> polygonMode;
+
+    /** The main texture, whether bound as one image or as a texture of frames. */
+    std::optional<std::reference_wrapper<Texture>> mainTexture() const {
+        auto it = textures.find(TextureUnits::mainTex);
+        if (it == textures.end()) {
+            it = textures.find(TextureUnits::mainTexArray);
+        }
+        if (it == textures.end()) {
+            return std::nullopt;
+        }
+        return it->second;
+    }
 };
 
 } // namespace graphics

@@ -21,6 +21,7 @@
 #include <cmath>
 #include "reone/system/exception/validation.h"
 #include <array>
+#include <cmath>
 #include <limits>
 #include <stack>
 

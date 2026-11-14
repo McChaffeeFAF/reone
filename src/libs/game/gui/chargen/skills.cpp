@@ -24,6 +24,7 @@
 #include "reone/game/gui/chargen/iconselection.h"
 
 #include "reone/game/d20/classes.h"
+#include "reone/game/d20/recommended.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
@@ -99,9 +100,8 @@ void CharGenSkills::onGUILoaded() {
 
     _controls.COST_POINTS_LBL->setTextMessage("");
     _controls.BTN_RECOMMENDED->setOnClick([this]() {
-        applyRecommended();
+        recommend();
     });
-
     _controls.BTN_ACCEPT->setOnClick([this]() {
         accept();
     });
@@ -213,8 +213,8 @@ void CharGenSkills::reset(bool newGame) {
     } else {
         _attributes = attributes;
     }
-    _baseRanks = _attributes.skillRanks();
-    _initialPoints = _points;
+    _startAttributes = _attributes;
+    _startPoints = _points;
 
     refreshControls();
 }
@@ -231,14 +231,17 @@ void CharGenSkills::refreshControls() {
     _controls.SECURITY_POINTS_BTN->setTextMessage(std::to_string(_attributes.getSkillRank(SkillType::Security)));
     _controls.TREAT_INJURY_POINTS_BTN->setTextMessage(std::to_string(_attributes.getSkillRank(SkillType::TreatInjury)));
 
-    _controls.COM_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::ComputerUse) > 0);
-    _controls.DEM_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::Demolitions) > 0);
-    _controls.STE_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::Stealth) > 0);
-    _controls.AWA_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::Awareness) > 0);
-    _controls.PER_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::Persuade) > 0);
-    _controls.REP_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::Repair) > 0);
-    _controls.SEC_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::Security) > 0);
-    _controls.TRE_MINUS_BTN->setVisible(_attributes.getSkillRank(SkillType::TreatInjury) > 0);
+    // Minus takes back only the ranks this screen placed: a new character's
+    // start at zero, a level-up's at the character's own, so a level-up
+    // cannot trade one skill's ranks for another's.
+    _controls.COM_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::ComputerUse));
+    _controls.DEM_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::Demolitions));
+    _controls.STE_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::Stealth));
+    _controls.AWA_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::Awareness));
+    _controls.PER_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::Persuade));
+    _controls.REP_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::Repair));
+    _controls.SEC_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::Security));
+    _controls.TRE_MINUS_BTN->setVisible(canDecreaseSkill(SkillType::TreatInjury));
 
     _controls.COM_PLUS_BTN->setVisible(canIncreaseSkill(SkillType::ComputerUse));
     _controls.DEM_PLUS_BTN->setVisible(canIncreaseSkill(SkillType::Demolitions));
@@ -248,6 +251,10 @@ void CharGenSkills::refreshControls() {
     _controls.REP_PLUS_BTN->setVisible(canIncreaseSkill(SkillType::Repair));
     _controls.SEC_PLUS_BTN->setVisible(canIncreaseSkill(SkillType::Security));
     _controls.TRE_PLUS_BTN->setVisible(canIncreaseSkill(SkillType::TreatInjury));
+}
+
+bool CharGenSkills::canDecreaseSkill(SkillType skill) const {
+    return _attributes.getSkillRank(skill) > _startAttributes.getSkillRank(skill);
 }
 
 bool CharGenSkills::canIncreaseSkill(SkillType skill) const {
@@ -261,18 +268,21 @@ bool CharGenSkills::canIncreaseSkill(SkillType skill) const {
     return _points >= pointCost && _attributes.getSkillRank(skill) < maxSkillRank;
 }
 
-void CharGenSkills::applyRecommended() {
-    // Start over from the ranks and points the screen opened with.
+// Upstream's Recommended button, on the fork's allocation: the class's
+// order, at costs and caps that count the K2 Class Skill feats. It starts
+// over from the ranks and points the screen opened with.
+void CharGenSkills::recommend() {
     const CreatureAttributes &attributes = _charGen.character().attributes;
     std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
     if (!clazz) {
         return;
     }
-    std::map<SkillType, int> ranks(_baseRanks);
+    _attributes = _startAttributes;
+    std::map<SkillType, int> ranks(_startAttributes.skillRanks());
     _points = allocateRecommendedSkills(
         clazz->recommendedSkills(),
         ranks,
-        _initialPoints,
+        _startPoints,
         [this](SkillType skill) { return getPointCost(skill); },
         [this, &clazz](SkillType skill) {
             int maxClassSkillRank = _allocationLevel + 3;

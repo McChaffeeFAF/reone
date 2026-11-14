@@ -675,8 +675,23 @@ void Area::loadCreatures(const resource::Gff &gff, const SerializedIdentityConte
     }
 }
 
+// An entry of a module's area places its template: one that names no
+// template, or whose template is missing, places nothing. A saved entry
+// places its own record.
+static bool placesObject(IGffs &gffs, const Gff &entry, const SerializedIdentityContext &identityContext,
+                         const std::string &templateField, ResType templateType) {
+    if (identityContext.isSerializedState()) {
+        return true;
+    }
+    std::string templateResRef;
+    return entry.readResRef(templateResRef, templateField) && gffs.get(templateResRef, templateType);
+}
+
 void Area::loadDoors(const resource::Gff &gff, const SerializedIdentityContext &identityContext) {
     for (auto &doorGff : gff.getList("Door List")) {
+        if (!placesObject(_services.resource.gffs, *doorGff, identityContext, "TemplateResRef", ResType::Utd)) {
+            continue;
+        }
         auto door = _game.newDoor(*doorGff, identityContext, _sceneName);
         if (identityContext.isSerializedState()) {
             door->captureSaveRecord(*doorGff, identityContext, {SaveRecordOriginKind::ActiveGitObject, _name});
@@ -687,6 +702,9 @@ void Area::loadDoors(const resource::Gff &gff, const SerializedIdentityContext &
 
 void Area::loadPlaceables(const resource::Gff &gff, const SerializedIdentityContext &identityContext) {
     for (auto &placeableGff : gff.getList("Placeable List")) {
+        if (!placesObject(_services.resource.gffs, *placeableGff, identityContext, "TemplateResRef", ResType::Utp)) {
+            continue;
+        }
         auto placeable = _game.newPlaceable(*placeableGff, identityContext, _sceneName);
         if (identityContext.isSerializedState()) {
             placeable->captureSaveRecord(*placeableGff, identityContext, {SaveRecordOriginKind::ActiveGitObject, _name});
@@ -709,6 +727,9 @@ void Area::loadWaypoints(const resource::Gff &gff, const SerializedIdentityConte
 
 void Area::loadTriggers(const resource::Gff &gff, const SerializedIdentityContext &identityContext) {
     for (auto &triggerGff : gff.getList("TriggerList")) {
+        if (!placesObject(_services.resource.gffs, *triggerGff, identityContext, "TemplateResRef", ResType::Utt)) {
+            continue;
+        }
         auto trigger = _game.newTrigger(*triggerGff, identityContext, _sceneName);
         if (identityContext.isSerializedState()) {
             trigger->captureSaveRecord(*triggerGff, identityContext, {SaveRecordOriginKind::ActiveGitObject, _name});
@@ -719,6 +740,9 @@ void Area::loadTriggers(const resource::Gff &gff, const SerializedIdentityContex
 
 void Area::loadSounds(const resource::Gff &gff, const SerializedIdentityContext &identityContext) {
     for (auto &soundGff : gff.getList("SoundList")) {
+        if (!placesObject(_services.resource.gffs, *soundGff, identityContext, "TemplateResRef", ResType::Uts)) {
+            continue;
+        }
         auto sound = _game.newSound(*soundGff, identityContext, _sceneName);
         if (identityContext.isSerializedState()) {
             sound->captureSaveRecord(*soundGff, identityContext, {SaveRecordOriginKind::ActiveGitObject, _name});
@@ -745,8 +769,18 @@ void Area::loadCameras(const resource::Gff &gff, const SerializedIdentityContext
     }
 }
 
+// Whether a record lists geometry without points.
+static bool hasEmptyGeometryList(const Gff &record) {
+    return record.has("Geometry") && record.getList("Geometry").empty();
+}
+
+// An encounter whose entry has a geometry list without points is not placed.
 void Area::loadEncounters(const resource::Gff &gff, const SerializedIdentityContext &identityContext) {
     for (auto &encounterGff : gff.getList("Encounter List")) {
+        if (!placesObject(_services.resource.gffs, *encounterGff, identityContext, "TemplateResRef", ResType::Ute) ||
+            hasEmptyGeometryList(*encounterGff)) {
+            continue;
+        }
         auto encounter = _game.newEncounter(*encounterGff, identityContext, _sceneName);
         if (identityContext.isSerializedState()) {
             encounter->captureSaveRecord(*encounterGff, identityContext, {SaveRecordOriginKind::ActiveGitObject, _name});
@@ -757,6 +791,9 @@ void Area::loadEncounters(const resource::Gff &gff, const SerializedIdentityCont
 
 void Area::loadStores(const resource::Gff &gff, const SerializedIdentityContext &identityContext) {
     for (auto &storeGff : gff.getList("StoreList")) {
+        if (!placesObject(_services.resource.gffs, *storeGff, identityContext, "ResRef", ResType::Utm)) {
+            continue;
+        }
         auto store = _game.newStore(*storeGff, identityContext, _sceneName);
         if (identityContext.isSerializedState()) {
             store->captureSaveRecord(*storeGff, identityContext, {SaveRecordOriginKind::ActiveGitObject, _name});
@@ -996,22 +1033,7 @@ void Area::loadLYT() {
             sceneGraph.addRoot(modelSceneNode);
         }
 
-        // Grass
-        std::shared_ptr<GrassSceneNode> grassSceneNode;
-        auto aabbNode = modelSceneNode ? modelSceneNode->model().getAABBNode() : nullptr;
-        if (_grass.texture && aabbNode && _game.options().graphics.grass) {
-            auto grassProperties = GrassProperties();
-            grassProperties.density = _grass.density;
-            grassProperties.quadSize = _grass.quadSize;
-            grassProperties.probabilities = _grass.probabilities;
-            grassProperties.materials = _services.game.surfaces.getGrassSurfaces();
-            grassProperties.texture = _grass.texture.get();
-            grassSceneNode = sceneGraph.newGrass(grassProperties, *aabbNode);
-            grassSceneNode->setLocalTransform(glm::translate(position) * aabbNode->absoluteTransform());
-            sceneGraph.addRoot(grassSceneNode);
-        }
-
-        auto room = std::make_unique<Room>(lytRoom.name, position, std::move(modelSceneNode), walkmeshSceneNode, std::move(grassSceneNode));
+        auto room = std::make_unique<Room>(lytRoom.name, position, std::move(modelSceneNode), walkmeshSceneNode);
         if (walkmeshSceneNode) {
             walkmeshSceneNode->setUser(*room);
         }
@@ -1029,6 +1051,33 @@ void Area::loadLYT() {
     // lasts.
     sceneGraph.setRoomWalkmeshes(_layoutWalkmeshes);
     sceneGraph.setRoomTest(_roomTest);
+    if (_game.options().graphics.grass) {
+        buildGrass();
+    }
+}
+
+void Area::buildGrass() {
+    _grassBuilt = true;
+    if (!_grass.texture) {
+        return;
+    }
+    GrassProperties properties;
+    properties.density = _grass.density;
+    properties.quadSize = _grass.quadSize;
+    properties.probabilities = _grass.probabilities;
+    properties.materials = _services.game.surfaces.getGrassSurfaces();
+    properties.texture = _grass.texture.get();
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    for (auto *room : _roomOrder) {
+        auto aabbNode = room->model() ? room->model()->model().getAABBNode() : nullptr;
+        if (!aabbNode) {
+            continue;
+        }
+        auto grass = sceneGraph.newGrass(properties, *aabbNode);
+        grass->setLocalTransform(glm::translate(room->position()) * aabbNode->absoluteTransform());
+        sceneGraph.addRoot(grass);
+        room->setGrass(std::move(grass));
+    }
 }
 
 void Area::loadVIS() {
@@ -3255,6 +3304,10 @@ bool Area::handleKeyDown(const input::KeyEvent &event) {
 }
 
 void Area::update(float dt) {
+    // Grass turned on for the first time in the area grows from here on.
+    if (!_grassBuilt && _game.options().graphics.grass) {
+        buildGrass();
+    }
     doDestroyObjects();
     updatePartSounds();
     updateReleasedPresentation(dt);
@@ -4767,7 +4820,15 @@ void Area::dispatchPerceptionNotices() {
 }
 
 // Other creatures exist for the player only while the controlled creature
-// sees or hears them, or, in TSL, while they are always updated.
+// sees or hears them, or, in TSL, while they are always updated. A door, a
+// placeable that is not static, an item, an area of effect or a trigger exists
+// for the player only while it lies within the farther of the controlled
+// creature's sight and hearing ranges across the ground, or, in TSL, while it
+// is always updated. Within that range a generic trigger never exists for the
+// player (a trigger's cursor, which would show one, is not read), and a trap
+// only once the controlled creature has found it or it is flagged, or while it
+// is no enemy of the controlled creature. A static placeable always exists for
+// the player, and any other object never needs to.
 void Area::updatePresence() {
     // Co-op client: its controlled creature is a replica that perceives
     // nothing (the host perceives). What exists for the guest is the host's
@@ -4788,6 +4849,25 @@ void Area::updatePresence() {
                              perception.sees(object->id()) || perception.hears(object->id()) ||
                              (_game.isTSL() && object->forceAlwaysUpdate());
         object->setPresent(present);
+    }
+    const float range = std::max(leader->spotRange(), leader->listenRange());
+    const glm::vec2 viewer {leader->position()};
+    for (ObjectType type : {ObjectType::Door, ObjectType::Placeable, ObjectType::Item, ObjectType::AreaOfEffect, ObjectType::Trigger}) {
+        for (const auto &object : getObjectsByType(type)) {
+            if (type == ObjectType::Placeable && static_cast<const Placeable &>(*object).isStatic()) {
+                continue;
+            }
+            const glm::vec2 offset {glm::vec2(object->position()) - viewer};
+            bool present = glm::dot(offset, offset) <= range * range;
+            if (present && type == ObjectType::Trigger) {
+                const auto &trigger = static_cast<const Trigger &>(*object);
+                present = trigger.isTrap()
+                              ? trigger.trapDetection().flagged || trigger.trapDetection().isDetectedBy(leader->id()) ||
+                                    !trigger.isTrapHostileTo(*leader)
+                              : !trigger.isGeneric();
+            }
+            object->setPresent(present || (_game.isTSL() && object->forceAlwaysUpdate()));
+        }
     }
 }
 
@@ -5046,6 +5126,10 @@ std::optional<std::reference_wrapper<Object>> Area::getObjectAt(int x, int y) co
     auto &scene = _services.scene.graphs.get(kSceneMain);
     auto model = scene.pickModelAt(x, y, partyLeader.get(), _game.selectionRadius());
     if (!model) {
+        // A pointer on no object's model picks the object it is nearest.
+        if (auto nearest = _game.nearestObjectToPointer(*partyLeader, x, y)) {
+            return std::ref(*nearest);
+        }
         return std::nullopt;
     }
     // A kept corpse is picked as its body bag.

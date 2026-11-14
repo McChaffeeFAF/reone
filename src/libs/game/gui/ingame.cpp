@@ -48,11 +48,11 @@ static constexpr int kEquipSlotTutorial = 11;
 static constexpr int kMessagesTutorial = 12;
 static constexpr int kMapTutorial = 13;
 static constexpr int kInventoryTutorial = 20;
-static constexpr int kSkillsViewTutorial = 36;
 
 void InGameMenu::init() {
-    _host = std::make_unique<InGameMenuHost>(_gameId, _game.options().graphics,
-        _presentation, [this](InGameMenuTab tab) { navigate(tab); }, [this]() { return footer(); });
+    _host = std::make_unique<InGameMenuHost>(_game.gameId(), _game.options().graphics,
+        _presentation, [this](InGameMenuTab tab) { navigate(tab); }, [this]() { return footer(); },
+        [this](int member) { changeCharacter(member); });
     _host->init();
     loadEquipment();
     loadInventory();
@@ -141,7 +141,7 @@ void InGameMenu::loadMap() {
 }
 
 void InGameMenu::loadOptions() {
-    _options = std::make_shared<OptionsMenu>(_game, _services);
+    _options = std::make_shared<OptionsMenu>(_game, _services, true);
     _options->init();
     _host->registerScreen(InGameMenuTab::Options, _options);
 }
@@ -217,10 +217,6 @@ void InGameMenu::openAbilities() {
     leaveTab(InGameMenuTab::Abilities);
     _abilities->refreshControls();
     _host->changeTab(InGameMenuTab::Abilities);
-    // TSL opens abilities on the skills view.
-    if (_game.isTSL()) {
-        _game.requestTutorialWindow(kSkillsViewTutorial);
-    }
 }
 
 void InGameMenu::openPartySelection() {
@@ -302,6 +298,22 @@ void InGameMenu::navigate(InGameMenuTab tab) {
     case InGameMenuTab::Map: openMap(); break;
     case InGameMenuTab::Options: openOptions(); break;
     default: break;
+    }
+}
+
+void InGameMenu::changeCharacter(int member) {
+    if (!_game.party().selectStandingMember(member)) {
+        return;
+    }
+    switch (activeTab()) {
+    case InGameMenuTab::Equipment:
+    case InGameMenuTab::Inventory:
+    case InGameMenuTab::Character:
+    case InGameMenuTab::Abilities:
+        navigate(activeTab());
+        break;
+    default:
+        break;
     }
 }
 

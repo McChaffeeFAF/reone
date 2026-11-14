@@ -95,12 +95,14 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/console.cpp
     ${TESTS_SOURCE_DIR}/game/d20/class.cpp
     ${TESTS_SOURCE_DIR}/game/determinism.cpp
+    ${TESTS_SOURCE_DIR}/game/d20/recommended.cpp
     ${TESTS_SOURCE_DIR}/game/d20/spells.cpp
     ${TESTS_SOURCE_DIR}/game/c01rules.cpp
     ${TESTS_SOURCE_DIR}/game/conversation.cpp
     ${TESTS_SOURCE_DIR}/game/conversationcoop.cpp
     ${TESTS_SOURCE_DIR}/game/computer.cpp
     ${TESTS_SOURCE_DIR}/game/globalnumber.cpp
+    ${TESTS_SOURCE_DIR}/game/iconselection.cpp
     ${TESTS_SOURCE_DIR}/game/mainmenu.cpp
     ${TESTS_SOURCE_DIR}/game/globalfade.cpp
     ${TESTS_SOURCE_DIR}/game/p1ui.cpp
@@ -166,6 +168,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/saveslotpublisher.cpp
     ${TESTS_SOURCE_DIR}/game/savewidesnapshot.cpp
     ${TESTS_SOURCE_DIR}/game/object.cpp
+    ${TESTS_SOURCE_DIR}/game/options.cpp
     ${TESTS_SOURCE_DIR}/game/runtimesession.cpp
     ${TESTS_SOURCE_DIR}/game/pazaak.cpp
     ${TESTS_SOURCE_DIR}/game/pazaakintegration.cpp
@@ -177,6 +180,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/talents.cpp
     ${TESTS_SOURCE_DIR}/game/companionbrain.cpp
     ${TESTS_SOURCE_DIR}/game/coopcontrol_policy.cpp
+    ${TESTS_SOURCE_DIR}/game/partyselection.cpp
     ${TESTS_SOURCE_DIR}/game/platformroutines.cpp
     ${TESTS_SOURCE_DIR}/game/pathfinder.cpp
     ${TESTS_SOURCE_DIR}/game/regeneration.cpp
@@ -221,12 +225,16 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/gui/control/listbox.cpp
     ${TESTS_SOURCE_DIR}/gui/control/progressbar.cpp
     ${TESTS_SOURCE_DIR}/gui/control/togglebutton.cpp
+    ${TESTS_SOURCE_DIR}/gui/control/border.cpp
+    ${TESTS_SOURCE_DIR}/gui/control/slider.cpp
     ${TESTS_SOURCE_DIR}/gui/scrollview.cpp
     ${TESTS_SOURCE_DIR}/gui/controlrender.cpp
+    ${TESTS_SOURCE_DIR}/gui/gui.cpp
     ${TESTS_SOURCE_DIR}/gui/navigation.cpp
     ${TESTS_SOURCE_DIR}/json/gff.cpp
     ${TESTS_SOURCE_DIR}/resource/archivevalidation.cpp
     ${TESTS_SOURCE_DIR}/resource/extractresources.cpp
+    ${TESTS_SOURCE_DIR}/resource/gameprobe.cpp
     ${TESTS_SOURCE_DIR}/resource/modulediscovery.cpp
     ${TESTS_SOURCE_DIR}/resource/moduleloading.cpp
     ${TESTS_SOURCE_DIR}/resource/modulemount.cpp
@@ -276,6 +284,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/scene/objectlights.cpp
     ${TESTS_SOURCE_DIR}/scene/p1render.cpp
     ${TESTS_SOURCE_DIR}/scene/particleutil.cpp
+    ${TESTS_SOURCE_DIR}/scene/walk.cpp
     ${TESTS_SOURCE_DIR}/script/format/ncsreader.cpp
     ${TESTS_SOURCE_DIR}/script/format/ncswriter.cpp
     ${TESTS_SOURCE_DIR}/script/virtualmachine.cpp

@@ -290,7 +290,7 @@ void MeshSceneNode::render(IRenderPass &pass) {
     material.type = isTransparent()
                         ? MaterialType::TransparentModel
                         : MaterialType::OpaqueModel;
-    material.textures.insert({TextureUnits::mainTex, *_nodeTextures.diffuse});
+    addMainTexture(material, *_nodeTextures.diffuse);
     if (_nodeTextures.lightmap) {
         material.textures.insert({TextureUnits::lightmap, *_nodeTextures.lightmap});
     }
@@ -552,6 +552,17 @@ void MeshSceneNode::renderProjectedBeam(IRenderPass &pass) {
     pass.drawProjectedBeam(*beam.mesh, _absTransform, _absTransformInv, kProjectedBeamColor);
 }
 
+// A main texture of frames is drawn one frame at a time, on the scene's
+// texture clock (upstream).
+void MeshSceneNode::addMainTexture(Material &material, Texture &texture) const {
+    if (texture.is2DArray()) {
+        material.textures.insert({TextureUnits::mainTexArray, texture});
+        material.mainTexFrame = getCycleFrame(texture, _sceneGraph.textureTime());
+    } else {
+        material.textures.insert({TextureUnits::mainTex, texture});
+    }
+}
+
 std::vector<glm::mat4> MeshSceneNode::buildSkinBoneTransforms() const {
     const auto &skin = *_modelNode.mesh()->skin;
     auto bones = std::vector<glm::mat4>(kMaxBones, glm::mat4(1.0f));
@@ -688,7 +699,7 @@ void MeshSceneNode::renderAt(IRenderPass &pass, const glm::mat4 &transform, floa
 void MeshSceneNode::renderBlendedDepth(IRenderPass &pass) {
     Material material;
     material.type = MaterialType::BlendedModelDepth;
-    material.textures.insert({TextureUnits::mainTex, *_nodeTextures.diffuse});
+    addMainTexture(material, *_nodeTextures.diffuse);
     material.uv = glm::mat3x4(
         glm::vec4(1.0f, 0.0f, 0.0f, 0.0f),
         glm::vec4(0.0f, 1.0f, 0.0f, 0.0f),

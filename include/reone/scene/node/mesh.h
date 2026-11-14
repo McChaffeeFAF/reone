@@ -200,6 +200,8 @@ private:
     void refreshAdditionalTextures();
 
     bool isLightingEnabled() const;
+    /** Adds \p texture to \p material as its main texture, at its current frame if it has frames. */
+    void addMainTexture(graphics::Material &material, graphics::Texture &texture) const;
     /** Where the saber blade's trail ends, in world space. */
     glm::mat4 saberTrailEnd() const;
     /** renderAt is drawing a glow-pass copy: a saber copy is not swept and does not move the sweep. */

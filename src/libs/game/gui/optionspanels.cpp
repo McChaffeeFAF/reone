@@ -834,8 +834,9 @@ void OptionsPanel::onGUILoaded() {
         }
         std::string key = setting.key;
         _sliders.push_back({slider, key});
-        slider->setOnValueChanged([this, key](float value) {
-            _game.userSettings().setInt(key, static_cast<int>(value * 100.0f + 0.5f));
+        Slider *raw = slider.get();
+        slider->setOnValueChanged([this, key, raw](int) {
+            _game.userSettings().setInt(key, static_cast<int>(raw->fraction() * 100.0f + 0.5f));
             _game.applyUserSettings(false);
         });
     }
@@ -947,7 +948,7 @@ void OptionsPanel::refresh() {
         }
     }
     for (auto &slider : _sliders) {
-        slider.control->setValue(currentVolume(slider.key) / 100.0f);
+        slider.control->setFraction(currentVolume(slider.key) / 100.0f);
     }
     if (panelStem(_base) == "optgameplay") {
         if (auto label = findControl<Button>("BTN_DIFFICULTY")) {

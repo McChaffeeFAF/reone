@@ -50,15 +50,28 @@ public:
 
     void reset();
 
-    /** The Recommended button. */
-    void applyRecommended();
+    /**
+     * Chooses the powers recommended for the character's side, taking back
+     * those chosen on the screen.
+     *
+     * @param fillWithUnranked true to fill the picks no recommended power can
+     *        take with the other candidates, lowest row first
+     */
+    void recommend(bool fillWithUnranked = false);
+    /** The Recommended button (ours; harness build plans): recommend(). */
+    void applyRecommended() { recommend(); }
     /**
      * Harness build plans: start the picks over and choose the planned powers
      * that are selectable, in order, while picks remain; the rest go to the
      * Recommended choice. @return the powers chosen, planned ones first
      */
     std::vector<SpellType> applyPlan(const std::vector<SpellType> &plan);
-    /** The Accept button; false until every pick is made. */
+    /** @return the powers still to choose */
+    int remainingPicks() const;
+    /**
+     * Learns the chosen powers and goes on to the next step, unless powers
+     * are still to choose and one can be chosen. False when it did not go on.
+     */
     bool accept();
     int powerGain() const { return _powerGain; }
 

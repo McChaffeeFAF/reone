@@ -178,7 +178,7 @@ std::vector<SpellType> pickRecommendedPowers(
                 continue;
             }
             auto spell = spells.get(type);
-            int rank = spell ? (darkSide ? spell->darkRecommendation : spell->lightRecommendation) : 0;
+            int rank = spell ? (darkSide ? spell->darkRecommendation : spell->lightRecommendation).value_or(0) : 0;
             if (rank > 0 && (!best || rank < bestRank)) {
                 best = type;
                 bestRank = rank;
@@ -376,11 +376,11 @@ void Spells::init(resource::GameID gameId) {
                 spell->classLevelRequirements.emplace(clazz, *maybeRequirement);
             }
         }
+        spell->lightRecommendation = spells->getIntOpt(row, "light_recom");
+        spell->darkRecommendation = spells->getIntOpt(row, "dark_recom");
         spell->category = category;
         spell->maxCR = spells->getInt(row, "maxcr");
         spell->label = spells->getString(row, "label");
-        spell->darkRecommendation = spells->getInt(row, "dark_recom", 0);
-        spell->lightRecommendation = spells->getInt(row, "light_recom", 0);
         spell->impactScript = impactScript;
         spell->castAnimation = parseCastAnimation(castAnim, gameId);
         spell->castSound = castSound.empty() ? nullptr : _audioClips.get(castSound);

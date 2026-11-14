@@ -50,7 +50,7 @@ namespace game {
  * restarted. A queued request waits for the model's current one-shot
  * animation to end.
  */
-class MiniGameAnimator {
+class MinigameAnimator {
 public:
     /** Returns false when the model has no such animation. */
     bool play(scene::ModelSceneNode &model, const std::string &name, bool looping, bool queue, bool overlay);

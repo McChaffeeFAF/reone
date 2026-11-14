@@ -1356,6 +1356,24 @@ bool Party::selectNextStandingMember() {
     return false;
 }
 
+bool Party::selectStandingMember(int index) {
+    auto creature = getMember(index);
+    if (!creature || creature->isDead() || creature->isTemporarilyDead()) {
+        return false;
+    }
+    setPartyLeaderByIndex(index);
+    return true;
+}
+
+bool Party::selectPreviousStandingMember() {
+    for (int index = static_cast<int>(_members.size()) - 1; index >= 1; --index) {
+        if (selectStandingMember(index)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Party::saveLeaderAttackTarget() {
     auto &member = _members.front();
     member.lastTarget = member.creature ? member.creature->getAttackTarget() : nullptr;

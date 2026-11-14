@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/game.h"
 
 #include "reone/game/action/giveitem.h"
 #include "reone/game/action/takeitem.h"
@@ -118,6 +119,7 @@ protected:
     void SetUp() override {
         _engine.init();
         _game = std::make_unique<Game>(GameID::KotOR, std::filesystem::path {}, _engine.options(), _engine.services(), _console);
+        TestGameModule::letConversationsSpeak(*_game);
         _game->initLocalServices();
         _routines = std::make_unique<Routines>(GameID::KotOR, _game.get(), &_engine.services());
         _routines->init();

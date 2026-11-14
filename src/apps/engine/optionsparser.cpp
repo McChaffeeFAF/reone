@@ -19,6 +19,9 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <optional>
 
 #include "reone/graphics/preset.h"
 #include "reone/net/joincode.h"
@@ -156,6 +159,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("winscale", value<int>()->default_value(options->graphics.winScale), "window scale")                                   //
         ("fullscreen", value<bool>()->default_value(options->graphics.fullscreen), "enable fullscreen")                         //
         ("borderless", value<bool>()->default_value(true), "fullscreen windowed: a borderless window over the desktop (overrides fullscreen; set width and height to the desktop resolution)") //
+        ("refresh", value<int>()->default_value(options->graphics.refreshRate), "fullscreen refresh rate")                     //
         ("headless", value<bool>()->default_value(false), "never show the window; for scripted batch runs")                     //
         ("run-unfocused", value<bool>()->default_value(false), "keep running while the window is not focused")                  //
         ("vsync", value<bool>()->default_value(options->graphics.vsync), "enable v-sync")                                       //
@@ -194,6 +198,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("voicevol", value<int>()->default_value(options->audio.voiceVolume), "voice volume in percents")                       //
         ("soundvol", value<int>()->default_value(options->audio.soundVolume), "sound volume in percents")                       //
         ("movievol", value<int>()->default_value(options->audio.movieVolume), "movie volume in percents")                       //
+        ("forcesoftware", value<bool>()->default_value(options->audio.forceSoftware), "force software sound")                  //
         ("voices2d", value<int>()->default_value(options->audio.voices2D), "number of 2D voices, half for streams")             //
         ("voices3d", value<int>()->default_value(options->audio.voices3D), "number of 3D voices")                               //
         ("envstreaming", value<bool>()->default_value(options->audio.streamedReverb), "reverb streamed 3D sounds")              //
@@ -220,8 +225,21 @@ std::unique_ptr<Options> OptionsParser::parse() {
         std::cout << descCmdLine << std::endl;
         throw HelpRequested();
     }
-    if (std::filesystem::exists(kConfigFilename)) {
-        store(parse_config_file<char>(kConfigFilename, descCommon, true), vars);
+    // A configuration that is there but cannot be read, whether it fails to
+    // open or part way through, leaves the options at their defaults; the log
+    // is not open yet, so this is said on the error stream.
+    std::error_code configError;
+    if (std::filesystem::exists(kConfigFilename, configError) || configError) {
+        std::ifstream config(kConfigFilename);
+        std::optional<parsed_options> parsed;
+        if (config) {
+            parsed = parse_config_file<char>(config, descCommon, true);
+        }
+        if (parsed && !config.bad()) {
+            store(*parsed, vars);
+        } else {
+            std::cerr << "Unable to read the configuration at " << kConfigFilename << "; the options are left at their defaults" << std::endl;
+        }
     }
     notify(vars);
 
@@ -256,6 +274,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->graphics.winScale = vars["winscale"].as<int>();
     options->graphics.fullscreen = vars["fullscreen"].as<bool>();
     options->graphics.borderless = vars["borderless"].as<bool>();
+    options->graphics.refreshRate = vars["refresh"].as<int>();
     options->graphics.headless = vars["headless"].as<bool>();
     options->graphics.vsync = vars["vsync"].as<bool>();
     options->graphics.grass = vars["grass"].as<bool>();
@@ -331,6 +350,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->audio.voiceVolume = vars["voicevol"].as<int>();
     options->audio.soundVolume = vars["soundvol"].as<int>();
     options->audio.movieVolume = vars["movievol"].as<int>();
+    options->audio.forceSoftware = vars["forcesoftware"].as<bool>();
     options->audio.voices2D = vars["voices2d"].as<int>();
     options->audio.voices3D = vars["voices3d"].as<int>();
     options->audio.streamedReverb = vars["envstreaming"].as<bool>();

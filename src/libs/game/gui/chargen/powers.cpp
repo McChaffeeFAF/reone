@@ -22,9 +22,11 @@
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/spells.h"
 #include "reone/game/object/creature.h"
-#include "reone/game/party.h"
+#include "reone/game/d20/recommended.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/party.h"
 #include "reone/gui/control/button.h"
 #include "reone/gui/control/iconchain.h"
 #include "reone/gui/control/listbox.h"
@@ -59,44 +61,6 @@ static IconChain::State getPowerIconState(SpellAvailability availability) {
         return IconChain::State::Locked;
     }
     return IconChain::State::Locked;
-}
-
-static std::map<SpellType, glm::ivec2> getPowerIconPositions(
-    const std::vector<SpellDisplayEntry> &entries) {
-
-    std::map<SpellType, int> nextIndexByRoot;
-    std::vector<SpellType> chainRoots;
-    std::map<SpellType, glm::ivec2> result;
-    for (const auto &entry : entries) {
-        if (!entry.visible) {
-            continue;
-        }
-
-        SpellType root = entry.chainRoot != SpellType::All ? entry.chainRoot : entry.type;
-        auto maybeIndex = nextIndexByRoot.insert({root, 0});
-        if (maybeIndex.second) {
-            chainRoots.push_back(root);
-        }
-        int index = maybeIndex.first->second++;
-        result.emplace(entry.type, glm::ivec2(index % kIconSelectionColumnCount, index / kIconSelectionColumnCount));
-    }
-
-    std::map<SpellType, int> rowBases;
-    int nextRow = 0;
-    for (auto root : chainRoots) {
-        int count = nextIndexByRoot.at(root);
-        rowBases.emplace(root, nextRow);
-        nextRow += (count + kIconSelectionColumnCount - 1) / kIconSelectionColumnCount;
-    }
-
-    for (const auto &entry : entries) {
-        if (!entry.visible) {
-            continue;
-        }
-        SpellType root = entry.chainRoot != SpellType::All ? entry.chainRoot : entry.type;
-        result.at(entry.type).y += rowBases.at(root);
-    }
-    return result;
 }
 
 /** The controls the panel shows in both titles. */
@@ -141,7 +105,7 @@ void CharGenPowers::onGUILoaded() {
     });
     _controls.SELECT_BTN->setVisible(true);
     _controls.RECOMMENDED_BTN->setOnClick([this]() {
-        applyRecommended();
+        recommend();
     });
     _controls.ACCEPT_BTN->setOnClick([this]() {
         accept();
@@ -149,26 +113,6 @@ void CharGenPowers::onGUILoaded() {
     _controls.BACK_BTN->setOnClick([this]() {
         _charGen.openSteps();
     });
-}
-
-void CharGenPowers::applyRecommended() {
-    const CreatureAttributes &attributes = _charGen.character().attributes;
-    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
-    if (!clazz || _powerGain <= 0) {
-        return;
-    }
-    // spells.2da keeps separate orders for dark- and light-side characters.
-    // A new character is neutral and gets the light-side order.
-    auto leader = _charGen.levelUpMember();
-    bool darkSide = _charGen.type() == CharacterGeneration::Type::LevelUp && leader && leader->goodEvil() < 50;
-    _selectedPowers.clear();
-    for (auto power : pickRecommendedPowers(_services.game.spells, attributes, *clazz, _powerGain, darkSide)) {
-        if (!_game.hidesK2Row("spells", static_cast<int>(power))) {
-            _selectedPowers.insert(power);
-        }
-    }
-    loadDisplayEntries();
-    refreshControls();
 }
 
 std::vector<SpellType> CharGenPowers::applyPlan(const std::vector<SpellType> &plan) {
@@ -264,6 +208,39 @@ void CharGenPowers::refreshControls() {
 void CharGenPowers::refreshSelectionControls() {
     int remaining = _powerGain - static_cast<int>(_selectedPowers.size());
     _controls.REMAINING_SELECTIONS_LBL->setTextMessage(std::to_string(remaining));
+}
+
+void CharGenPowers::recommend(bool fillWithUnranked) {
+    _selectedPowers.clear();
+    const CreatureAttributes &attributes = _charGen.character().attributes;
+    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
+    if (clazz) {
+        // A new character starts balanced. Ours: a level-up takes the side of
+        // the member levelling up (in co-op, not always the leader).
+        Alignment alignment = Alignment::Neutral;
+        if (_charGen.isLevelUp()) {
+            auto member = _charGen.levelUpMember();
+            if (!member) {
+                member = _game.party().getLeader();
+            }
+            if (member) {
+                alignment = member->alignment();
+            }
+        }
+        for (auto power : recommendPowers(_services.game.spells, attributes, *clazz, _powerGain, alignment, fillWithUnranked)) {
+            // Ours: K2 rows the K1 build hides are never recommended.
+            if (!_game.hidesK2Row("spells", static_cast<int>(power))) {
+                _selectedPowers.insert(power);
+            }
+        }
+    }
+    loadDisplayEntries();
+    refreshSelectionControls();
+    refreshIconChainSelection();
+}
+
+int CharGenPowers::remainingPicks() const {
+    return _powerGain - static_cast<int>(_selectedPowers.size());
 }
 
 void CharGenPowers::refreshIconChain() {

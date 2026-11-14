@@ -23,6 +23,7 @@
 #include <gtest/gtest.h>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/game.h"
 
 #include "reone/game/console.h"
 #include "reone/game/game.h"
@@ -87,6 +88,7 @@ protected:
     void SetUp() override {
         _engine.init();
         _game = std::make_unique<Game>(GameID::KotOR, std::filesystem::path {}, _engine.options(), _engine.services(), _console);
+        TestGameModule::letConversationsSpeak(*_game);
         _game->initLocalServices();
         _conversation = std::make_unique<CoopTestConversation>(*_game, _engine.services());
     }

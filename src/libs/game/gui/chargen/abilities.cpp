@@ -25,6 +25,7 @@
 #include "reone/resource/strings.h"
 
 #include "reone/game/d20/classes.h"
+#include "reone/game/d20/recommended.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
@@ -119,7 +120,7 @@ void CharGenAbilities::onGUILoaded() {
         _charGen.openSteps();
     });
     _controls.BTN_RECOMMENDED->setOnClick([this]() {
-        applyRecommended();
+        recommend();
     });
 
     _controls.STR_LBL->setOnSelectionChanged([this](bool selected) {
@@ -191,37 +192,9 @@ bool CharGenAbilities::accept() {
     return true;
 }
 
-void CharGenAbilities::applyRecommended() {
-    ClassType classType = _charGen.character().attributes.getEffectiveClass();
-    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(classType));
-    if (!clazz) {
-        return;
-    }
-    if (_charGen.type() != CharacterGeneration::Type::LevelUp) {
-        _attributes = clazz->defaultAttributes();
-        _points = 0;
-        refreshControls();
-        return;
-    }
-    // A level-up has one point: it goes to the ability the class's
-    // recommended spread favours most.
-    _attributes = _charGen.character().attributes;
-    const CreatureAttributes &recommended = clazz->defaultAttributes();
-    Ability best = Ability::Strength;
-    for (Ability ability : {Ability::Strength, Ability::Dexterity, Ability::Constitution,
-                            Ability::Intelligence, Ability::Wisdom, Ability::Charisma}) {
-        if (recommended.getAbilityScore(ability) > recommended.getAbilityScore(best)) {
-            best = ability;
-        }
-    }
-    _attributes.setAbilityScore(best, _attributes.getAbilityScore(best) + 1);
-    _points = 0;
-    refreshControls();
-}
-
 void CharGenAbilities::reset(bool newGame) {
+    _newGame = newGame;
     _attributes = _charGen.character().attributes;
-    _startAttributes = _attributes;
     _levelUp = !newGame;
     _points = newGame ? kStartingPoints : 1;
 
@@ -233,7 +206,34 @@ void CharGenAbilities::reset(bool newGame) {
         _attributes.setAbilityScore(Ability::Wisdom, kMinAbilityScore);
         _attributes.setAbilityScore(Ability::Charisma, kMinAbilityScore);
     }
+    _startAttributes = _attributes;
+    _startPoints = _points;
 
+    refreshControls();
+}
+
+void CharGenAbilities::recommend() {
+    ClassType classType = _charGen.character().attributes.getEffectiveClass();
+    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(classType));
+    if (!clazz) {
+        return;
+    }
+    if (_newGame) {
+        _attributes = clazz->defaultAttributes();
+        _points = 0;
+    } else {
+        // A level-up's point goes to the class's primary ability, from the
+        // scores the screen opened with, at the plus button's cost.
+        _attributes = _startAttributes;
+        _points = _startPoints;
+        while (auto ability = recommendLevelUpAbility(*clazz, _attributes, kMaxAbilityScore)) {
+            if (_points < getPointCost(*ability)) {
+                break;
+            }
+            _points -= getPointCost(*ability);
+            _attributes.setAbilityScore(*ability, _attributes.getAbilityScore(*ability) + 1);
+        }
+    }
     refreshControls();
 }
 

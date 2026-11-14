@@ -51,7 +51,7 @@ void collectAnimatedNodes(const ModelNode &node, std::set<std::string> &out) {
 
 } // namespace
 
-const std::set<std::string> &MiniGameAnimator::nodeSet(const Animation &anim) {
+const std::set<std::string> &MinigameAnimator::nodeSet(const Animation &anim) {
     auto it = _nodeSets.find(&anim);
     if (it != _nodeSets.end()) {
         return it->second;
@@ -63,7 +63,7 @@ const std::set<std::string> &MiniGameAnimator::nodeSet(const Animation &anim) {
     return _nodeSets.emplace(&anim, std::move(nodes)).first->second;
 }
 
-void MiniGameAnimator::start(ModelSceneNode &model, Animation &anim, bool looping) {
+void MinigameAnimator::start(ModelSceneNode &model, Animation &anim, bool looping) {
     const auto &nodes = nodeSet(anim);
     std::vector<std::string> replaced;
     for (const auto &channel : model.animationChannels()) {
@@ -101,7 +101,7 @@ std::shared_ptr<graphics::Animation> findAnimation(const ModelSceneNode &model, 
 
 } // namespace
 
-bool MiniGameAnimator::play(ModelSceneNode &model, const std::string &requested, bool looping, bool queue, bool overlay) {
+bool MinigameAnimator::play(ModelSceneNode &model, const std::string &requested, bool looping, bool queue, bool overlay) {
     if (requested.empty()) {
         return false;
     }
@@ -124,7 +124,7 @@ bool MiniGameAnimator::play(ModelSceneNode &model, const std::string &requested,
     return true;
 }
 
-void MiniGameAnimator::remove(ModelSceneNode &model, const std::string &requested) {
+void MinigameAnimator::remove(ModelSceneNode &model, const std::string &requested) {
     auto anim = findAnimation(model, requested);
     const std::string name = anim ? anim->name() : requested;
     model.removeAnimation(name);
@@ -134,7 +134,7 @@ void MiniGameAnimator::remove(ModelSceneNode &model, const std::string &requeste
                    _pending.end());
 }
 
-void MiniGameAnimator::update(float dt) {
+void MinigameAnimator::update(float dt) {
     for (auto &entry : _oneShotRemaining) {
         entry.second = std::max(0.0f, entry.second - dt);
     }
@@ -155,7 +155,7 @@ void MiniGameAnimator::update(float dt) {
     }
 }
 
-void MiniGameAnimator::forget(const ModelSceneNode &model) {
+void MinigameAnimator::forget(const ModelSceneNode &model) {
     _oneShotRemaining.erase(&model);
     _pending.erase(std::remove_if(_pending.begin(), _pending.end(), [&](const Pending &p) {
                        return p.model == &model;
@@ -163,7 +163,7 @@ void MiniGameAnimator::forget(const ModelSceneNode &model) {
                    _pending.end());
 }
 
-void MiniGameAnimator::clear() {
+void MinigameAnimator::clear() {
     _pending.clear();
     _oneShotRemaining.clear();
     _nodeSets.clear();

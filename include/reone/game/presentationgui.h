@@ -77,12 +77,6 @@ public:
      */
     virtual bool activateCancel();
 
-    /**
-     * True while this in-game menu page shows a full-screen panel of its
-     * own (K2's options pages), which the menu host must not draw over.
-     */
-    virtual bool coversMenuHost() const { return false; }
-
     virtual void clearSelection() {
         if (_gui)
             _gui->clearSelection();
@@ -109,6 +103,8 @@ public:
 
     /** Screen pixels of this GUI's control-space origin. Harness use. */
     glm::ivec2 guiControlOffset() const;
+    /** Whether the screen now covers the whole in-game menu, whose navigation is then not drawn. */
+    virtual bool coversInGameMenu() const { return false; }
 
 protected:
     friend class HUDTestAccess;

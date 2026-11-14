@@ -23,8 +23,10 @@
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/object/camera/firstperson.h"
+#include "reone/game/types.h"
 #include "reone/graphics/animation.h"
 #include "reone/graphics/model.h"
+#include "reone/graphics/modelnode.h"
 #include "reone/graphics/types.h"
 #include "reone/resource/di/services.h"
 #include "reone/resource/provider/audioclips.h"
@@ -71,7 +73,7 @@ std::shared_ptr<ModelSceneNode> SwoopRace::loadModel(const std::string &resRef) 
     return node;
 }
 
-bool SwoopRace::start(MiniGameSession &session,
+bool SwoopRace::start(MinigameSession &session,
                       const MinigameSpec &spec,
                       const std::vector<glm::vec3> &obstaclePositions,
                       FirstPersonCamera *camera) {
@@ -86,7 +88,7 @@ bool SwoopRace::start(MiniGameSession &session,
         const auto &actor = session.actors()[i];
         auto &slot = _actors[i];
         std::vector<std::string> models;
-        if (actor.kind == MiniGameActorKind::Obstacle) {
+        if (actor.kind == MinigameActorKind::Obstacle) {
             models.push_back(actor.name);
         } else {
             for (const auto &model : actor.models) {
@@ -103,19 +105,19 @@ bool SwoopRace::start(MiniGameSession &session,
             } else {
                 slot.nodes.front()->addChild(*node);
             }
-            if (actor.kind == MiniGameActorKind::Player && !_cameraHook) {
+            if (actor.kind == MinigameActorKind::Player && !_cameraHook) {
                 if (auto hook = node->getNodeByName("camerahook")) {
                     _cameraHook = hook;
                 }
             }
             slot.nodes.push_back(std::move(node));
         }
-        if (actor.kind == MiniGameActorKind::Obstacle && !slot.nodes.empty()) {
+        if (actor.kind == MinigameActorKind::Obstacle && !slot.nodes.empty()) {
             glm::vec3 position = obstacleIndex < obstaclePositions.size() ? obstaclePositions[obstacleIndex] : actor.position;
             slot.nodes.front()->setLocalTransform(glm::translate(position));
             slot.nodes.front()->playAnimation("ready", nullptr, AnimationProperties::fromFlags(AnimationFlags::loop));
         }
-        if (actor.kind == MiniGameActorKind::Obstacle) {
+        if (actor.kind == MinigameActorKind::Obstacle) {
             ++obstacleIndex;
         }
     }
@@ -124,7 +126,7 @@ bool SwoopRace::start(MiniGameSession &session,
     _active = true;
     if (const auto *player = session.player(); player && !player->sounds.engine.empty()) {
         if (auto clip = _services.resource.audioClips.get(player->sounds.engine)) {
-            _engineSound = _services.audio.mixer.play(std::move(clip), AudioType::Sound, kLoopingPlayerSoundGroup, 1.0f, true);
+            _engineSound = _services.audio.mixer.play(std::move(clip), AudioType::Sound, kDefaultSoundGroup, 1.0f, true);
             _engineSoundResRef = player->sounds.engine;
         }
     }
@@ -188,11 +190,11 @@ void SwoopRace::placeActors() {
     for (size_t i = 0; i < actors.size() && i < _actors.size(); ++i) {
         const auto &actor = actors[i];
         auto &slot = _actors[i];
-        if (slot.nodes.empty() || actor.kind == MiniGameActorKind::Obstacle) {
+        if (slot.nodes.empty() || actor.kind == MinigameActorKind::Obstacle) {
             continue;
         }
         glm::mat4 transform = actor.hook;
-        if (actor.kind == MiniGameActorKind::Player) {
+        if (actor.kind == MinigameActorKind::Player) {
             transform *= glm::translate(_session->offset());
         }
         slot.nodes.front()->setLocalTransform(transform);
@@ -220,7 +222,8 @@ void SwoopRace::update(float dt) {
         // Idle to full throttle: a low hum rising with the bike's speed, at the volume the
         // scripts set for the engine (SWMG_SetSoundVolume, sound 1).
         const auto *player = _session->player();
-        // A co-op guest's session never hears the scripts' gear limits: the top gear's 420.
+        // Before the scripts set a top speed (and on a co-op guest's session, which
+        // never hears the scripts' gear limits), the K1 top gear's 420.
         float top = _session->maxSpeed() > 0.0f ? _session->maxSpeed() : 420.0f;
         float ratio = glm::clamp(_session->playerSpeed() / top, 0.0f, 1.0f);
         _engineSound->setPitch(0.7f + 0.8f * ratio);
@@ -256,7 +259,7 @@ void SwoopRace::setCameraProjection(float fovDegrees, float nearClip, float farC
     _camera->cameraSceneNode()->setPerspectiveProjection(glm::radians(fovDegrees), aspect, nearClip, farClip);
 }
 
-void SwoopRace::playMiniGameAnimation(const MiniGameActor &actor,
+void SwoopRace::playMinigameAnimation(const MinigameActor &actor,
                                       const std::string &name,
                                       bool looping,
                                       bool queue,
@@ -350,7 +353,7 @@ std::string SwoopRace::describeAnimation(const std::string &name) const {
     return out + "]";
 }
 
-void SwoopRace::removeMiniGameAnimation(const MiniGameActor &actor, const std::string &name) {
+void SwoopRace::removeMinigameAnimation(const MinigameActor &actor, const std::string &name) {
     if (!_session) {
         return;
     }
@@ -363,16 +366,16 @@ void SwoopRace::removeMiniGameAnimation(const MiniGameActor &actor, const std::s
     }
 }
 
-void SwoopRace::playMiniGameSound(const std::string &resRef, const glm::vec3 &position) {
+void SwoopRace::playMinigameSound(const std::string &resRef, const glm::vec3 &position) {
     auto clip = _services.resource.audioClips.get(resRef);
     if (!clip) {
         return;
     }
-    _services.audio.mixer.play(std::move(clip), AudioType::Sound, kSingleShotGlobalSoundGroup);
+    _services.audio.mixer.play(std::move(clip), AudioType::Sound, kDefaultSoundGroup);
 }
 
-void SwoopRace::onMiniGameActorDied(const MiniGameActor &actor) {
-    if (!_session || actor.kind == MiniGameActorKind::Player) {
+void SwoopRace::onMinigameActorDied(const MinigameActor &actor) {
+    if (!_session || actor.kind == MinigameActorKind::Player) {
         return;
     }
     size_t index = static_cast<size_t>(&actor - _session->actors().data());
@@ -396,8 +399,7 @@ void SwoopRace::onMiniGameActorDied(const MiniGameActor &actor) {
 
 void SwoopRace::publishInput() {
     auto &input = _game.miniGameInput();
-    // Keyboard and mouse state only; the harness autopilot writes the seam
-    // directly and leaves these false.
+    // Steering keys held over the update keep steering.
     if (_steerLeft || _steerRight) {
         input.steer = (_steerRight ? 1.0f : 0.0f) - (_steerLeft ? 1.0f : 0.0f);
     }
@@ -423,8 +425,7 @@ bool SwoopRace::handle(const input::Event &event) {
         case input::KeyCode::W:
             // The shift key: fire on KotOR, accelerate on TSL.
             _fireKey = down;
-            in.fire = _fireKey || _fireButton;
-            in.accelerate = in.fire;
+            setMinigameShiftKey(in, _fireKey || _fireButton, _game.isTSL());
             return true;
         case input::KeyCode::Down:
         case input::KeyCode::S:
@@ -456,8 +457,7 @@ bool SwoopRace::handle(const input::Event &event) {
             return false;
         }
         _fireButton = event.button.pressed;
-        in.fire = _fireKey || _fireButton;
-        in.accelerate = in.fire;
+        setMinigameShiftKey(in, _fireKey || _fireButton, _game.isTSL());
         return true;
     default:
         return false;

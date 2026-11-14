@@ -1697,6 +1697,10 @@ void Creature::updateModel() {
     if (!replacement) {
         return;
     }
+    // A loop a script has the creature hold carries over to the new model, at
+    // the speed it was playing.
+    const auto heldLoop = heldScriptLoop();
+    const float heldSpeed = _animationSource.speed;
     auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
     // Visual effects and special-attack weapon visuals carry over to the new
     // model without starting over, and the latest shell covers its new head
@@ -1720,6 +1724,9 @@ void Creature::updateModel() {
     VisualEffect::showLatestShell(*this);
     _oneShot.reset();
     _animDirty = true;
+    if (heldLoop) {
+        playScriptAnimation(getScriptAnimation(*heldLoop), heldSpeed);
+    }
 }
 
 void Creature::loadTransformFromGIT(const resource::generated::GIT_Creature_List &git) {
@@ -1934,7 +1941,12 @@ void Creature::playWeaponSound(int weaponSoundRow, const std::string &column) {
 // surface under its feet once, at its feet, unmasked by other sounds; another
 // surface, or a sound set with no sound for the surface, plays nothing.
 void Creature::playFallSound() {
-    const auto sound = fallSound(_game.module()->area()->getSurfaceMaterial(_position));
+    // A creature outside an area falls without a sound, as it steps without one.
+    const auto area = spatialArea();
+    if (!area) {
+        return;
+    }
+    const auto sound = fallSound(area->get().getSurfaceMaterial(_position));
     if (!sound) {
         return;
     }
@@ -5132,7 +5144,7 @@ void Creature::playAnimation(const std::string &name, AnimationProperties proper
         return;
     }
 
-    doPlayAnimation(fireForget, [&]() {
+    const bool started = doPlayAnimation(fireForget, [&]() {
         if (!fireForget && !storeLoop(name, properties, false, source)) {
             return;
         }
@@ -5142,6 +5154,11 @@ void Creature::playAnimation(const std::string &name, AnimationProperties proper
         }
         setAnimationSource(source);
     });
+    // A loop chosen while a state-driven refresh is pending is the pose: the
+    // refresh must not put the idle back over it.
+    if (started && !fireForget) {
+        _animDirty = false;
+    }
 }
 
 bool Creature::doPlayAnimation(bool fireForget, const std::function<void()> &callback) {
@@ -5609,6 +5626,31 @@ Creature::ScriptAnimation Creature::getScriptAnimation(int id) const {
 }
 
 // A loop plays at once; a one-shot waits in the fire-and-forget queue.
+std::optional<int> Creature::heldScriptLoop() const {
+    const int id = _animationSource.id;
+    if (id < 0 || id == kPauseAnimationId || _animationSource.dialog ||
+        _movementType != MovementType::None) {
+        return std::nullopt;
+    }
+    const auto animation = getScriptAnimation(id);
+    if (animation.clip.empty() || !animation.loop) {
+        return std::nullopt;
+    }
+    return id;
+}
+
+void Creature::resumeSavedScriptLoop() {
+    if (!_savedScriptLoop) {
+        return;
+    }
+    const auto animation = getScriptAnimation(*_savedScriptLoop);
+    _savedScriptLoop.reset();
+    // Only a loop is held; a one-shot has played out.
+    if (animation.loop) {
+        playScriptAnimation(animation, 1.0f);
+    }
+}
+
 void Creature::playScriptAnimation(const ScriptAnimation &animation, float speed) {
     if (animation.clip.empty()) {
         return;
@@ -5621,7 +5663,9 @@ void Creature::playScriptAnimation(const ScriptAnimation &animation, float speed
     AnimationProperties properties;
     properties.speed = speed;
     properties.flags |= AnimationFlags::loop;
-    playAnimation(animation.clip, std::move(properties), animation.source);
+    auto source = animation.source;
+    source.speed = speed;
+    playAnimation(animation.clip, std::move(properties), source);
 }
 
 // A creature idling in its plain pause glances or fidgets now and then: first
@@ -6209,10 +6253,12 @@ int Creature::experienceToNextLevel() const {
 
 void Creature::runSpawnScript() {
     // The creation script fires at most once per creature rather than once
-    // per area attachment. A party member carried through an ordinary module
-    // transition is the same creature: the destination area takes it in
-    // without recreating it, and its OnSpawn does not run a second time. The
-    // flag is set whether or not a script was authored.
+    // per area attachment. The player character, and a companion under
+    // control, carried through an ordinary module transition is the same
+    // creature: the destination area takes it in without recreating it, and
+    // its OnSpawn does not run a second time. A companion or puppet made from
+    // its roster record is a new creature and runs it again. The flag is set
+    // whether or not a script was authored.
     if (_spawnScriptFired) {
         return;
     }
@@ -11772,6 +11818,14 @@ void Creature::deserializeRecord(
         _deathPose = animation == kDeadAnimationId    ? DeathPose::Dead
                      : animation == kDead3AnimationId ? DeathPose::Dead3
                                                       : DeathPose::Dead1;
+    } else if (int32_t animation = kPauseAnimationId;
+               gff.readInt(animation, "Animation") && animation != kPauseAnimationId &&
+               animation != kReadyAnimationId && animation != kDamageFlinchAnimationId) {
+        // A living creature saved holding another animation takes it up again
+        // once the world it belongs to is published. The pause and the ready
+        // stance follow the creature's state, and a flinch has passed, so a
+        // creature saved in one of them is not held in it.
+        _savedScriptLoop = animation;
     }
 
     updateTransform();

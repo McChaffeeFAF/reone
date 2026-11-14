@@ -130,6 +130,7 @@ protected:
         _engine.init();
         _engine.gameOptions().variableStep = false;
         _game = std::make_unique<Game>(GameID::KotOR, std::filesystem::path {}, _engine.options(), _engine.services(), _console);
+        TestGameModule::letConversationsSpeak(*_game);
         // K1's videoeffects.2da, first two rows. T4: upstream reads the table
         // once, when the game's tables load.
         ON_CALL(_engine.resourceModule().twoDas(), get("videoeffects")).WillByDefault(Return(makeTable(

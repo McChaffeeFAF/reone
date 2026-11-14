@@ -381,11 +381,11 @@ public:
     bool handMiniGame(uint32_t clientId, bool on);
     /** Host: the game started / ended a minigame; the session decides who drives it and what its end means. */
     void onMiniGameStarted(MinigameType type, const std::string &module);
-    void onMiniGameEnded(const MiniGameSession &session);
+    void onMiniGameEnded(const MinigameSession &session);
     /** Host: a guest drives the running minigame, so the host's own keys are ignored. */
     bool miniGameRemoteOwned() const { return isHost() && _miniGame.remoteOwned(); }
     /** Host: once per minigame tick, before the simulation reads its input. */
-    void applyMiniGameInput(MiniGameInput &input);
+    void applyMiniGameInput(MinigameInput &input);
     const CoopMiniGame &miniGame() const { return _miniGame; }
     /** Client: the newest state of the running minigame the host sent (active false once it ended). */
     const net::MiniGameState &miniGameState() const { return _miniGameState; }
@@ -405,7 +405,7 @@ public:
      * Client, once a tick: the owner's local input goes to the host as MiniGameControl (one-shot
      * aim deltas are then spent); nothing is sent for a minigame this player only watches.
      */
-    void clientMiniGameInput(MiniGameInput &input, glm::vec2 rateStep = glm::vec2(0.0f));
+    void clientMiniGameInput(MinigameInput &input, glm::vec2 rateStep = glm::vec2(0.0f));
     /** Host: a sound the running minigame played; it goes out with the next state. */
     void onMiniGameSound(const std::string &resRef);
     /** Client: the host's minigame sounds received since the last call. */

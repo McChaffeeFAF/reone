@@ -2152,7 +2152,7 @@ void Game::consoleMiniGameState(const ConsoleArgs &args) {
     auto player = session.player();
     int alive = 0;
     for (const auto &actor : session.actors()) {
-        if (actor.kind == MiniGameActorKind::Enemy && !actor.dead) {
+        if (actor.kind == MinigameActorKind::Enemy && !actor.dead) {
             ++alive;
         }
     }

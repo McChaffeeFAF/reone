@@ -316,11 +316,11 @@ bool rayIntersectsSphere(const glm::vec3 &origin,
  * and spawn bullets from the gun model's "bullethook0".
  *
  * Hit points, damage, deaths, the cockpit HUD and the outcome belong to the
- * MiniGameSession and the module's scripts (k_pebo_hawkhit, k_heartbeat,
+ * MinigameSession and the module's scripts (k_pebo_hawkhit, k_heartbeat,
  * k_pebo_sthcreate, k_pebo_sthdeathN); this class reports aim, positions,
  * shots and bullet hits to the session and draws what the scripts ask for.
  */
-class Turret : public IMiniGameView {
+class Turret : public IMinigameView {
 public:
     struct GunBank {
         const MinigameGunBankSpec *spec {nullptr};
@@ -378,7 +378,7 @@ public:
      * @param areaName the area resref, used to look up the LYT track placements
      * @return true when the turret became active
      */
-    bool start(MiniGameSession &session, const MinigameSpec &spec, FirstPersonCamera *camera, const std::string &areaName);
+    bool start(MinigameSession &session, const MinigameSpec &spec, FirstPersonCamera *camera, const std::string &areaName);
 
     /**
      * Deactivate the turret and remove everything it added to the scene.
@@ -409,25 +409,25 @@ public:
      * On a co-op client: the aim (degrees, X pitch, Y yaw) the keyboard rates in \p input give
      * over \p dt, as the host's turret integrates them, for drawing the owner's aim ahead.
      */
-    glm::vec2 replicaRateStep(const MiniGameInput &input, float dt);
+    glm::vec2 replicaRateStep(const MinigameInput &input, float dt);
 
     bool handle(const input::Event &event);
 
     bool isActive() const { return _active; }
 
-    // IMiniGameView
+    // IMinigameView
 
-    void playMiniGameAnimation(const MiniGameActor &actor,
+    void playMinigameAnimation(const MinigameActor &actor,
                                const std::string &name,
                                bool looping,
                                bool queue,
                                bool overlay) override;
-    void removeMiniGameAnimation(const MiniGameActor &actor, const std::string &name) override;
-    void playMiniGameSound(const std::string &resRef, const glm::vec3 &position) override;
-    void onMiniGameActorDied(const MiniGameActor &actor) override;
-    void onMiniGameGunFired(const MiniGameActor &actor, size_t bankIndex) override;
+    void removeMinigameAnimation(const MinigameActor &actor, const std::string &name) override;
+    void playMinigameSound(const std::string &resRef, const glm::vec3 &position) override;
+    void onMinigameActorDied(const MinigameActor &actor) override;
+    void onMinigameGunFired(const MinigameActor &actor, size_t bankIndex) override;
 
-    // END IMiniGameView
+    // END IMinigameView
 
     // Diagnostics
 
@@ -465,7 +465,7 @@ private:
     ServicesView &_services;
 
     bool _active {false};
-    MiniGameSession *_session {nullptr};
+    MinigameSession *_session {nullptr};
 
     // Owned copy of the area metadata: the runtime holds pointers into its
     // enemy and gun bank lists, which must outlive the area on a module change.
@@ -503,7 +503,7 @@ private:
     // for the whole minigame.
     std::map<std::string, std::vector<std::shared_ptr<scene::ModelSceneNode>>> _bulletNodePool;
 
-    MiniGameAnimator _animator;
+    MinigameAnimator _animator;
 
     // Runtime state
 
@@ -568,7 +568,7 @@ private:
                      size_t shooterActor);
     void playSound(const std::string &resRef);
     std::vector<scene::ModelSceneNode *> playerModels();
-    Enemy *enemyForActor(const MiniGameActor &actor);
+    Enemy *enemyForActor(const MinigameActor &actor);
 
     // Hide the authored canopy glass shells for this session's cockpit only.
     void suppressCanopyGlass();

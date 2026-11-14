@@ -646,36 +646,6 @@ TEST(K1HUDScreens, message_log_keeps_dialog_and_splits_feedback) {
     EXPECT_EQ("You have failed to unlock it.", split.general[0]->text);
 }
 
-TEST(K1HUDScreens, journal_sorts_and_splits_active_from_completed) {
-    using Row = JournalMenu::Row;
-    using Filter = JournalMenu::Filter;
-    std::vector<Row> rows {
-        {"q_b", "Bravo", 2, 3, 0, false},
-        {"q_a", "alpha", 1, 5, 1, false},
-        {"q_c", "Charlie", 0, 3, 2, false},
-        {"q_done", "Done", 0, 1, 3, true}};
-    auto tags = [](const std::vector<Row> &sorted) {
-        std::vector<std::string> result;
-        for (const auto &row : sorted) {
-            result.push_back(row.plotId);
-        }
-        return result;
-    };
-    EXPECT_EQ((std::vector<std::string> {"q_b", "q_a", "q_c"}), tags(JournalMenu::arrange(rows, Filter::Time, false)));
-    EXPECT_EQ((std::vector<std::string> {"q_a", "q_b", "q_c"}), tags(JournalMenu::arrange(rows, Filter::Name, false)));
-    EXPECT_EQ((std::vector<std::string> {"q_c", "q_a", "q_b"}), tags(JournalMenu::arrange(rows, Filter::Priority, false)));
-    // Planet ties keep the order received.
-    EXPECT_EQ((std::vector<std::string> {"q_b", "q_c", "q_a"}), tags(JournalMenu::arrange(rows, Filter::Planet, false)));
-    EXPECT_EQ((std::vector<std::string> {"q_done"}), tags(JournalMenu::arrange(rows, Filter::Time, true)));
-
-    // K1's BTN_SORT cycles back to the start.
-    Filter filter = Filter::Time;
-    for (Filter expected : {Filter::Name, Filter::Priority, Filter::Planet, Filter::Time}) {
-        filter = JournalMenu::nextK1Sort(filter);
-        EXPECT_EQ(expected, filter);
-    }
-}
-
 TEST(K1HUDScreens, character_scripts_button_cycles_the_party_ai_style) {
     EXPECT_EQ(1, CharacterMenu::nextPartyAIStyle(0));
     EXPECT_EQ(2, CharacterMenu::nextPartyAIStyle(1));

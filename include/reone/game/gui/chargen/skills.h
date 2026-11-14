@@ -53,9 +53,11 @@ public:
 
     void reset(bool newGame);
 
-    /** The Recommended button. */
-    void applyRecommended();
-    /** The Accept button. */
+    /** Spends the screen's points as the class recommends, taking back the changes made on it. */
+    void recommend();
+    /** The Recommended button (ours; harness build plans): recommend(). */
+    void applyRecommended() { recommend(); }
+    /** Accepts the ranks and goes on to the next step. */
     bool accept();
     int points() const { return _points; }
     /** A click on the skill's plus button (harness build plans): false when the button is not shown. */
@@ -117,9 +119,10 @@ private:
 
     CharacterGeneration &_charGen;
     CreatureAttributes _attributes;
-    std::map<SkillType, int> _baseRanks;
     int _points {0};
-    int _initialPoints {0};
+    /** The ranks and points the screen opened with. */
+    CreatureAttributes _startAttributes;
+    int _startPoints {0};
     int _allocationLevel {1};
 
     void onGUILoaded() override;
@@ -176,6 +179,8 @@ private:
     void refreshControls();
     void updateCharacter();
 
+    /** @return whether the skill has a rank this screen placed, which minus can take back */
+    bool canDecreaseSkill(SkillType skill) const;
     bool canIncreaseSkill(SkillType skill) const;
 
     int getPointCost(SkillType skill) const;

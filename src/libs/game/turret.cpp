@@ -567,7 +567,7 @@ void Turret::loadEnemies(const MinigameSpec &spec) {
     }
 }
 
-bool Turret::start(MiniGameSession &session, const MinigameSpec &spec, FirstPersonCamera *camera, const std::string &areaName) {
+bool Turret::start(MinigameSession &session, const MinigameSpec &spec, FirstPersonCamera *camera, const std::string &areaName) {
     if (_active) {
         return false;
     }
@@ -836,7 +836,7 @@ std::vector<ModelSceneNode *> Turret::playerModels() {
     return models;
 }
 
-Turret::Enemy *Turret::enemyForActor(const MiniGameActor &actor) {
+Turret::Enemy *Turret::enemyForActor(const MinigameActor &actor) {
     if (!_session) {
         return nullptr;
     }
@@ -925,12 +925,12 @@ void Turret::prepareReplica(float dt, bool firing) {
         auto &timer = _gunBanks[b].timer;
         timer.update(dt);
         if (firing && player && !player->dead && timer.tryFire()) {
-            onMiniGameGunFired(*player, b);
+            onMinigameGunFired(*player, b);
         }
     }
 }
 
-glm::vec2 Turret::replicaRateStep(const MiniGameInput &input, float dt) {
+glm::vec2 Turret::replicaRateStep(const MinigameInput &input, float dt) {
     _pitchRate.setDirection(directionOf(input.pitchRate));
     _yawRate.setDirection(directionOf(input.yawRate));
     if (dt <= 0.0f) {
@@ -1014,8 +1014,8 @@ float Turret::cameraAspect() const {
     return graphicsOpts.width / static_cast<float>(graphicsOpts.height);
 }
 
-void Turret::onMiniGameGunFired(const MiniGameActor &actor, size_t bankIndex) {
-    if (actor.kind != MiniGameActorKind::Player || !_turretRoot || bankIndex >= _gunBanks.size()) {
+void Turret::onMinigameGunFired(const MinigameActor &actor, size_t bankIndex) {
+    if (actor.kind != MinigameActorKind::Player || !_turretRoot || bankIndex >= _gunBanks.size()) {
         return;
     }
     auto &bank = _gunBanks[bankIndex];
@@ -1183,7 +1183,7 @@ void Turret::updateBullets(float dt) {
 
         // Target type: 1 = the player, 2 = the enemies, 3 = both. A co-op client's bolts
         // are only drawn: the host decides what they hit.
-        MiniGameActor *target = nullptr;
+        MinigameActor *target = nullptr;
         if (_session && !_replica) {
             if ((bullet.targetType & 2) != 0 || (bullet.targetType == 0 && bullet.sim.fromPlayer)) {
                 for (auto &enemy : _enemies) {
@@ -1211,7 +1211,7 @@ void Turret::updateBullets(float dt) {
             uint32_t shooter = bullet.shooterActor < _session->actors().size()
                                    ? _session->actors()[bullet.shooterActor].objectId
                                    : 0;
-            if (target->kind == MiniGameActorKind::Player) {
+            if (target->kind == MinigameActorKind::Player) {
                 ++_hitsTaken;
             } else {
                 ++_hitsLanded;
@@ -1253,12 +1253,12 @@ void Turret::suppressCanopyGlass() {
     }
 }
 
-void Turret::playMiniGameAnimation(const MiniGameActor &actor,
+void Turret::playMinigameAnimation(const MinigameActor &actor,
                                    const std::string &name,
                                    bool looping,
                                    bool queue,
                                    bool overlay) {
-    if (actor.kind == MiniGameActorKind::Player) {
+    if (actor.kind == MinigameActorKind::Player) {
         for (auto *model : playerModels()) {
             _animator.play(*model, name, looping, queue, overlay);
         }
@@ -1274,8 +1274,8 @@ void Turret::playMiniGameAnimation(const MiniGameActor &actor,
     }
 }
 
-void Turret::removeMiniGameAnimation(const MiniGameActor &actor, const std::string &name) {
-    if (actor.kind == MiniGameActorKind::Player) {
+void Turret::removeMinigameAnimation(const MinigameActor &actor, const std::string &name) {
+    if (actor.kind == MinigameActorKind::Player) {
         for (auto *model : playerModels()) {
             _animator.remove(*model, name);
         }
@@ -1288,11 +1288,11 @@ void Turret::removeMiniGameAnimation(const MiniGameActor &actor, const std::stri
     _animator.remove(*enemy->modelNode, name);
 }
 
-void Turret::playMiniGameSound(const std::string &resRef, const glm::vec3 &position) {
+void Turret::playMinigameSound(const std::string &resRef, const glm::vec3 &position) {
     playSound(resRef);
 }
 
-void Turret::onMiniGameActorDied(const MiniGameActor &actor) {
+void Turret::onMinigameActorDied(const MinigameActor &actor) {
     if (auto enemy = enemyForActor(actor)) {
         enemy->alive = false;
     }

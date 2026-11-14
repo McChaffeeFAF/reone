@@ -19,7 +19,6 @@
 
 #include <array>
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -44,40 +43,7 @@ struct ARE;
 
 } // namespace resource
 
-namespace graphics {
-
-class Model;
-
-}
-
 namespace game {
-
-/**
- * Script slots of a minigame object, in the order the engine numbers them.
- * Obstacles only use the first five.
- */
-enum class MiniGameSlot {
-    OnCreate = 0,
-    OnHitBullet,
-    OnHitFollower,
-    OnAnimEvent,
-    OnHeartbeat,
-    OnDamage,
-    OnDeath,
-    OnFire,
-    OnHitObstacle,
-    OnTrackLoop,
-    OnAccelerate,
-    OnBrake,
-    OnHitWorld,
-    Count
-};
-
-constexpr size_t kMiniGameSlotCount = static_cast<size_t>(MiniGameSlot::Count);
-
-using MiniGameScripts = std::array<std::string, kMiniGameSlotCount>;
-
-const char *miniGameSlotName(MiniGameSlot slot);
 
 enum class MinigameType {
     None = 0,
@@ -180,6 +146,37 @@ struct MinigameObstacleScriptSpec {
 };
 
 /**
+ * Script slots of a minigame object, in the order of the follower script
+ * struct. Obstacles only use the first five.
+ */
+enum class MinigameSlot {
+    OnCreate = 0,
+    OnHitBullet,
+    OnHitFollower,
+    OnAnimEvent,
+    OnHeartbeat,
+    OnDamage,
+    OnDeath,
+    OnFire,
+    OnHitObstacle,
+    OnTrackLoop,
+    OnAccelerate,
+    OnBrake,
+    OnHitWorld,
+    Count
+};
+
+constexpr size_t kMinigameSlotCount = static_cast<size_t>(MinigameSlot::Count);
+
+/** One script resref per slot, indexed by MinigameSlot; empty for an unused slot. */
+using MinigameScripts = std::array<std::string, kMinigameSlotCount>;
+
+const char *minigameSlotName(MinigameSlot slot);
+
+MinigameScripts minigameScripts(const MinigameFollowerScriptSpec &spec);
+MinigameScripts minigameScripts(const MinigameObstacleScriptSpec &spec);
+
+/**
  * Player acceleration in speed units per second, from the authored speed
  * range and Accel_Secs (the seconds to go from minimum to maximum speed).
  * Accel_Secs 0 gives the whole range in one second; a negative value gives 1.
@@ -208,7 +205,6 @@ struct MinigamePlayerSpec {
     bool cameraRotate {false};
     MinigameSoundSpec sounds;
     MinigameFollowerScriptSpec scripts;
-    MiniGameScripts slots;
 
     // Placement of the player actor relative to its track hook, and of the
     // aim/target point relative to the actor.
@@ -244,7 +240,6 @@ struct MinigameEnemySpec {
     bool trigger {false};
     MinigameSoundSpec sounds;
     MinigameFollowerScriptSpec scripts;
-    MiniGameScripts slots;
 
     // Kept for call sites that only need the creation hook.
     std::string onCreate;
@@ -252,9 +247,7 @@ struct MinigameEnemySpec {
 
 struct MinigameObstacleSpec {
     std::string name;
-    std::string onCreate;
     MinigameObstacleScriptSpec scripts;
-    MiniGameScripts slots;
 };
 
 /**
@@ -281,7 +274,7 @@ struct MinigameSpec {
     uint32_t bumpPlane {0};
     uint32_t depthOfField {0};
     bool doBumping {false};
-    std::string music;
+    std::string music; // resref of the music played during the minigame
     MinigameMouseSpec mouse;
     MinigamePlayerSpec player;
     std::vector<MinigameEnemySpec> enemies;
@@ -300,16 +293,110 @@ struct MinigameSpec {
 std::optional<MinigameSpec> parseMinigameSpec(const resource::generated::ARE &are);
 
 /**
- * The only way player intent reaches a minigame. Local keyboard and mouse
- * handlers, the harness autopilot and (later) a remote co-op player all write
- * this; the session reads it once per tick. Whoever started the minigame owns
- * it, everyone else watches.
+ * The path of a minigame track: where the track model's "modelhook" node is
+ * at each time of the model's "track" animation. Actors ride the hook.
+ *
+ * Position keys are offsets from the hook's rest position and orientation
+ * keys replace its rest orientation, as when the animation plays on the
+ * model. Times before the first key give the first key, and times past the
+ * last key give the last key.
  */
-struct MiniGameInput {
+class MinigameTrack {
+public:
+    MinigameTrack() = default;
+
+    /**
+     * @param base world transform of the hook's parent: the track placement
+     *             times the rest pose of the hook's ancestors
+     * @param restPosition rest position of the hook in its parent
+     * @param restOrientation rest orientation of the hook in its parent
+     * @param positions position keys of the hook in the "track" animation
+     * @param orientations orientation keys of the hook in the "track" animation
+     * @param length length of the "track" animation in seconds
+     */
+    MinigameTrack(glm::mat4 base,
+                  glm::vec3 restPosition,
+                  glm::quat restOrientation,
+                  graphics::KeyframeTrack<glm::vec3> positions,
+                  graphics::KeyframeTrack<glm::quat> orientations,
+                  float length);
+
+    /** A track of length 0 whose hook stays at a world position. */
+    static MinigameTrack fixed(const glm::vec3 &position);
+
+    /** World transform of the hook at a time of the track animation. */
+    glm::mat4 hookAt(float time) const;
+
+    float length() const { return _length; }
+
+private:
+    glm::mat4 _base {1.0f};
+    glm::vec3 _restPosition {0.0f};
+    glm::quat _restOrientation {1.0f, 0.0f, 0.0f, 0.0f};
+    graphics::KeyframeTrack<glm::vec3> _positions;
+    graphics::KeyframeTrack<glm::quat> _orientations;
+    float _length {0.0f};
+};
+
+/**
+ * Build the path of the "modelhook" node of a track model placed at
+ * \p placement (the LYT track position). A model without a "track" animation
+ * gives a track of length 0, whose hook stays at its rest pose.
+ *
+ * Returns nullopt when the model has no "modelhook" node.
+ */
+std::optional<MinigameTrack> buildMinigameTrack(const graphics::Model &model, const glm::vec3 &placement);
+
+/**
+ * A minigame track plays at speed / 100: at speed 100 an actor rides the
+ * hook at the rate the animation was authored.
+ */
+constexpr float kMinigameTrackRateDivisor = 100.0f;
+
+// The pull on a jumping swoop bike, units per second squared. Only the TSL
+// races jump. A jump at the speed the TSL jump script gives (30) is about
+// 1.3 s in the air.
+constexpr float kMinigameGravity = 45.8f;
+
+/**
+ * The share of a curve's centripetal acceleration (forward speed times turn
+ * rate) that pushes a swoop bike to the outside of the curve when the area
+ * sets UseInertia: 1 is all of it, as if the bike kept its momentum.
+ */
+constexpr float kMinigameCurveDrift = 1.0f;
+
+/**
+ * TSL steering. With no steering input the bike is not pulled back to the
+ * centre of the tunnel: it only damps its lateral speed toward zero, at
+ * kMinigameIdleDamping per second (exponentially), and stays where it ends up.
+ */
+constexpr float kMinigameIdleDamping = 2.0f;
+
+/**
+ * TSL steering. Steering against a lateral slide faster than this share of
+ * MovementPerSec brakes the slide hard: the lateral speed falls at
+ * kMinigameSlideBrakeRate per second (exponentially), on top of the steering.
+ */
+constexpr float kMinigameSlideBrakeShare = 0.5f;
+constexpr float kMinigameSlideBrakeRate = 10.0f;
+
+/**
+ * The outward acceleration on a swoop bike, along the hook's X axis, as its
+ * track hook moves from \p previousHook to \p hook in \p dt seconds (see
+ * kMinigameCurveDrift). The hook's X axis is the steering axis and Z is up;
+ * a left turn pushes toward +X.
+ */
+float minigameCurveDrift(const glm::mat4 &previousHook, const glm::mat4 &hook, float dt);
+
+/**
+ * Player intent for a minigame. The keyboard and mouse handlers of the view
+ * write it; the session reads it once per update.
+ */
+struct MinigameInput {
     // Lateral steering (swoop), -1 = full left .. +1 = full right.
     float steer {0.0f};
 
-    // Fire held. On the swoop this is the gear-shift key.
+    // Fire held. On the K1 swoop this is the gear-shift key.
     bool fire {false};
 
     // Accelerate and brake held. The K2 swoop races shift gear on accelerate
@@ -321,91 +408,41 @@ struct MiniGameInput {
     float pitchRate {0.0f};
     float yawRate {0.0f};
 
-    // One-shot aim deltas in degrees (mouse), consumed by the next tick.
+    // One-shot aim deltas in degrees (mouse), consumed by the next update.
     float pitchDelta {0.0f};
     float yawDelta {0.0f};
 };
 
 /**
- * A track's hook path, sampled from the track model's "track" animation. The
- * simulation reads positions from here, never from scene nodes, so it steps
- * identically at any frame rate.
+ * The swoop race's shift key, held or released. KotOR shifts gear in the
+ * player's OnFire, so the key is fire there. TSL shifts gear in OnAccelerate,
+ * so the key is accelerate there, and does not fire.
  */
-class MiniGameTrack {
-public:
-    struct PositionKey {
-        float time {0.0f};
-        glm::vec3 value {0.0f};
-    };
-    struct OrientationKey {
-        float time {0.0f};
-        glm::quat value {1.0f, 0.0f, 0.0f, 0.0f};
-    };
+void setMinigameShiftKey(MinigameInput &input, bool held, bool tsl);
 
-    MiniGameTrack() = default;
-
-    /**
-     * @param base world transform of the hook's parent (track placement times
-     *             the rest pose of the hook's ancestors)
-     * @param restPosition the hook's rest position in its parent
-     * @param restOrientation the hook's rest orientation
-     * @param positions animation position deltas (added to the rest position)
-     * @param orientations animation orientations (replace the rest one)
-     * @param length animation length in seconds; 0 for a static track
-     */
-    MiniGameTrack(glm::mat4 base,
-                  glm::vec3 restPosition,
-                  glm::quat restOrientation,
-                  std::vector<PositionKey> positions,
-                  std::vector<OrientationKey> orientations,
-                  float length);
-
-    /** A static hook at a world position. */
-    static MiniGameTrack fixed(const glm::vec3 &position);
-
-    /** World transform of the hook at a track time. */
-    glm::mat4 hookAt(float time) const;
-
-    float length() const { return _length; }
-
-private:
-    glm::mat4 _base {1.0f};
-    glm::vec3 _restPosition {0.0f};
-    glm::quat _restOrientation {1.0f, 0.0f, 0.0f, 0.0f};
-    std::vector<PositionKey> _positions;
-    std::vector<OrientationKey> _orientations;
-    float _length {0.0f};
-};
-
-/**
- * Build the hook path of a track model placed at \p placement. A model without
- * a "modelhook" node, or a missing model, gives a static hook at the placement.
- */
-MiniGameTrack buildMiniGameTrack(const graphics::Model *model, const glm::vec3 &placement);
-
-enum class MiniGameActorKind {
+enum class MinigameActorKind {
     Player,
     Enemy,
     Obstacle
 };
 
-struct MiniGameGunBank {
+struct MinigameGunBank {
     MinigameGunBankSpec spec;
     float cooldown {0.0f};
 };
 
 /**
  * One minigame object: the player, an enemy (follower) or an obstacle. The
- * script-visible state lives here; objectId is the registered game object
- * scripts see as OBJECT_SELF.
+ * state the scripts read and write lives here; objectId is the registered
+ * game object the scripts see as OBJECT_SELF.
  */
-struct MiniGameActor {
-    MiniGameActorKind kind {MiniGameActorKind::Enemy};
+struct MinigameActor {
+    MinigameActorKind kind {MinigameActorKind::Enemy};
     size_t specIndex {0};
     uint32_t objectId {0};
     std::string name;
     std::vector<MinigameModelSpec> models;
-    MiniGameScripts scripts;
+    MinigameScripts scripts;
     MinigameSoundSpec sounds;
 
     int hitPoints {100};
@@ -421,11 +458,11 @@ struct MiniGameActor {
     bool dead {false};
     bool listed {true}; // still in the enemy / obstacle list
 
-    // Positioned by the presentation (the turret's scene rails) rather than
-    // by sampling the track here.
+    // Positioned by the presentation (the turret's scene rails, or a co-op
+    // client's replicated state) rather than by sampling the track here.
     bool drivenExternally {false};
 
-    MiniGameTrack track;
+    MinigameTrack track;
     float trackTime {0.0f};
     bool trackRunning {true};
     glm::mat4 hook {1.0f};
@@ -444,7 +481,7 @@ struct MiniGameActor {
     std::string lastEvent;
     std::string lastEventModelName;
 
-    std::vector<MiniGameGunBank> gunBanks;
+    std::vector<MinigameGunBank> gunBanks;
 
     // Per-sound playback settings (0 = death, 1 = engine).
     std::array<int, 2> soundFrequency {0, 0};
@@ -456,44 +493,44 @@ struct MiniGameActor {
     glm::vec3 hitbumpMin {0.0f};
     glm::vec3 hitbumpMax {0.0f};
 
-    bool follower() const { return kind != MiniGameActorKind::Obstacle; }
+    bool follower() const { return kind != MinigameActorKind::Obstacle; }
     bool invulnerable() const { return invulnerableTime > 0.0f; }
 };
 
 /**
- * Presentation of a minigame: the swoop and turret views implement this. The
- * session calls it for script-requested animations, sounds, the default death
- * and gun fire; none of it feeds back into the simulation.
+ * Presentation of a minigame. The session calls it for the animations and
+ * sounds the scripts ask for, the default death and gun fire; none of it
+ * feeds back into the simulation.
  */
-class IMiniGameView {
+class IMinigameView {
 public:
-    virtual ~IMiniGameView() = default;
+    virtual ~IMinigameView() = default;
 
-    virtual void playMiniGameAnimation(const MiniGameActor &actor,
+    virtual void playMinigameAnimation(const MinigameActor &actor,
                                        const std::string &name,
                                        bool looping,
                                        bool queue,
                                        bool overlay) {}
-    virtual void removeMiniGameAnimation(const MiniGameActor &actor, const std::string &name) {}
-    virtual void playMiniGameSound(const std::string &resRef, const glm::vec3 &position) {}
-    virtual void onMiniGameActorDied(const MiniGameActor &actor) {}
-    virtual void onMiniGameGunFired(const MiniGameActor &actor, size_t bankIndex) {}
+    virtual void removeMinigameAnimation(const MinigameActor &actor, const std::string &name) {}
+    virtual void playMinigameSound(const std::string &resRef, const glm::vec3 &position) {}
+    virtual void onMinigameActorDied(const MinigameActor &actor) {}
+    virtual void onMinigameGunFired(const MinigameActor &actor, size_t bankIndex) {}
 };
 
 /**
  * What the session needs from the engine: script execution, plus the view.
  * The simulation itself has no engine or scene dependency.
  */
-class IMiniGameHost : public IMiniGameView {
+class IMinigameHost : public IMinigameView {
 public:
     virtual void runScript(const std::string &resRef, uint32_t callerId) = 0;
 };
 
 /**
  * The minigame simulation: actors, player speed and steering, tracks,
- * collisions, hit points and the script slots. Runs once per fixed tick.
+ * collisions, hit points and the script slots. update() is one step.
  */
-class MiniGameSession {
+class MinigameSession {
 public:
     struct ObstaclePlacement {
         std::string name;
@@ -503,7 +540,7 @@ public:
         glm::vec3 hitbumpMax {0.0f};
     };
 
-    explicit MiniGameSession(IMiniGameHost &host) :
+    explicit MinigameSession(IMinigameHost &host) :
         _host(host) {
     }
 
@@ -513,46 +550,56 @@ public:
      * then start() runs the creation scripts.
      */
     void load(const MinigameSpec &spec,
-              MiniGameTrack playerTrack,
-              std::vector<MiniGameTrack> enemyTracks,
+              MinigameTrack playerTrack,
+              std::vector<MinigameTrack> enemyTracks,
               std::vector<ObstaclePlacement> obstacles);
 
     void setObjectId(size_t actorIndex, uint32_t id) { _actors[actorIndex].objectId = id; }
 
-    /** Run every follower's OnCreate: the player first, then the enemies. */
+    /**
+     * The game's rules where KotOR and TSL differ: the TSL steering pulls back
+     * to centre and brakes a slide. Kept across load().
+     */
+    void setTSL(bool tsl) { _tsl = tsl; }
+    bool isTSL() const { return _tsl; }
+
+    /** Run every OnCreate: the player first, then the enemies, then the obstacles. */
     void start();
 
-    /** One fixed simulation step. */
-    void update(float dt, const MiniGameInput &input);
+    /** One simulation step. */
+    void update(float dt, const MinigameInput &input);
 
     // Events (also used by the SWMG_ routines)
 
     /** A hit point change: stored as the last change, then OnDamage or the default. */
-    void changeHitPoints(MiniGameActor &actor, int delta);
+    void changeHitPoints(MinigameActor &actor, int delta);
 
     /** SWMG_OnDamage: apply the stored change. */
-    void defaultDamage(MiniGameActor &actor);
+    void defaultDamage(MinigameActor &actor);
 
     /** Kill once: OnDeath or the default. */
-    void kill(MiniGameActor &actor);
+    void kill(MinigameActor &actor);
 
     /** SWMG_OnDeath. */
-    void defaultDeath(MiniGameActor &actor);
+    void defaultDeath(MinigameActor &actor);
 
     /** A bullet reached \p target: OnHitBullet or the default. */
-    void bulletHit(MiniGameActor &target, int damage, int targetType, uint32_t shooter, const std::string &part);
+    void bulletHit(MinigameActor &target, int damage, int targetType, uint32_t shooter, const std::string &part);
 
     /** SWMG_OnBulletHit. */
-    void defaultBulletHit(MiniGameActor &target);
+    void defaultBulletHit(MinigameActor &target);
 
-    /** SWMG_OnObstacleHit: the default for the follower that hit an obstacle. */
-    void defaultObstacleHit(MiniGameActor &follower);
+    /** SWMG_OnObstacleHit: the default for the follower that hit an obstacle, which wrecks it. */
+    void defaultObstacleHit(MinigameActor &follower);
 
-    /** A gun bank of \p actor fired (used by the turret's enemy guns). */
-    void gunFired(MiniGameActor &actor, size_t bankIndex);
+    /** SWMG_DestroyMiniGameObject: out of play and out of the lists, without OnDeath. */
+    void destroy(MinigameActor &actor);
 
-    void playAnimation(MiniGameActor &actor, const std::string &name, bool looping, bool queue, bool overlay);
-    void removeAnimation(MiniGameActor &actor, const std::string &name);
+    /** A gun bank of \p actor fired. */
+    void gunFired(MinigameActor &actor, size_t bankIndex);
+
+    void playAnimation(MinigameActor &actor, const std::string &name, bool looping, bool queue, bool overlay);
+    void removeAnimation(MinigameActor &actor, const std::string &name);
 
     // Player motion
 
@@ -568,21 +615,21 @@ public:
      * The turret moves enemies on scene rails and reports their positions (and headings,
      * which co-op clients draw them with).
      */
-    void setActorPosition(MiniGameActor &actor, const glm::vec3 &position,
+    void setActorPosition(MinigameActor &actor, const glm::vec3 &position,
                           const glm::quat &orientation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
 
     // Lookups
 
-    MiniGameActor *actorByObjectId(uint32_t id);
-    MiniGameActor *player();
-    const MiniGameActor *player() const;
-    MiniGameActor *enemy(int index);
-    MiniGameActor *obstacle(int index);
-    MiniGameActor *findByName(const std::string &name);
+    MinigameActor *actorByObjectId(uint32_t id);
+    MinigameActor *player();
+    const MinigameActor *player() const;
+    MinigameActor *enemy(int index);
+    MinigameActor *obstacle(int index);
+    MinigameActor *findByName(const std::string &name);
     int enemyCount() const { return static_cast<int>(_enemyList.size()); }
     int obstacleCount() const { return static_cast<int>(_obstacleList.size()); }
-    std::vector<MiniGameActor> &actors() { return _actors; }
-    const std::vector<MiniGameActor> &actors() const { return _actors; }
+    std::vector<MinigameActor> &actors() { return _actors; }
+    const std::vector<MinigameActor> &actors() const { return _actors; }
 
     MinigameType type() const { return _type; }
     uint64_t tickCount() const { return _ticks; }
@@ -625,14 +672,15 @@ public:
         _farClip = farClip;
     }
 
-    // Counters for diagnostics and tests
+    /** Slot scripts run so far (diagnostics and tests). */
     size_t scriptsRun() const { return _scriptsRun; }
 
 private:
-    IMiniGameHost &_host;
+    IMinigameHost &_host;
 
     MinigameType _type {MinigameType::None};
-    std::vector<MiniGameActor> _actors;
+    bool _tsl {false};
+    std::vector<MinigameActor> _actors;
     std::vector<size_t> _enemyList;
     std::vector<size_t> _obstacleList;
 
@@ -666,26 +714,28 @@ private:
     size_t _scriptsRun {0};
     bool _started {false};
 
-    bool runScriptSlot(MiniGameActor &actor, MiniGameSlot slot);
+    bool runScriptSlot(MinigameActor &actor, MinigameSlot slot);
     void clampOffset(glm::vec3 &offset) const;
-    void updatePlayerMotion(float dt, const MiniGameInput &input);
-    void advanceTrack(MiniGameActor &actor, float dt);
-    void placeActor(MiniGameActor &actor);
-    void updateFollower(MiniGameActor &actor, float dt);
+    void updatePlayerMotion(float dt, const MinigameInput &input);
+    void steerPlayer(float dt, const MinigameInput &input, float drift);
+    void updateJump(float dt);
+    void advanceTrack(MinigameActor &actor, float dt);
+    void placeActor(MinigameActor &actor);
+    void updateFollower(MinigameActor &actor, float dt);
     void updatePlayerGuns(float dt, bool fire);
     void collideObstacles();
     void collideFollowers();
-    void unlist(MiniGameActor &actor);
+    void unlist(MinigameActor &actor);
 };
 
 /** Distance between two line segments. */
-float miniGameSegmentDistance(const glm::vec3 &p0, const glm::vec3 &p1, const glm::vec3 &q0, const glm::vec3 &q1);
+float minigameSegmentDistance(const glm::vec3 &p0, const glm::vec3 &p1, const glm::vec3 &q0, const glm::vec3 &q1);
 
 /**
  * Whether a segment crosses a box, tested in the ground plane (the swoop
  * obstacle geometry is authored flat, level with the course).
  */
-bool miniGameSegmentHitsBox2D(const glm::vec3 &p0, const glm::vec3 &p1, const glm::vec3 &boxMin, const glm::vec3 &boxMax);
+bool minigameSegmentHitsBox2D(const glm::vec3 &p0, const glm::vec3 &p1, const glm::vec3 &boxMin, const glm::vec3 &boxMax);
 
 /**
  * Pazaak card index (0-based, into the collection counts) for a card item's

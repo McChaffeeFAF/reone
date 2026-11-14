@@ -451,8 +451,12 @@ TEST_F(ClassRules, recommended_powers_follow_the_alignment_order) {
     FakeSpells spells;
     auto add = [&spells](int id, int dark, int light) {
         auto spell = std::make_shared<Spell>();
-        spell->darkRecommendation = dark;
-        spell->lightRecommendation = light;
+        if (dark > 0) {
+            spell->darkRecommendation = dark;
+        }
+        if (light > 0) {
+            spell->lightRecommendation = light;
+        }
         spells.spells[static_cast<SpellType>(id)] = spell;
     };
     add(10, 0, 1);  // light side's first choice

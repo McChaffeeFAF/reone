@@ -127,6 +127,11 @@ void InGameMenuHost::onGUILoaded() {
         _controls.LBL_TOP_CLASS3LEVEL = addThirdClassLabel(
             *_gui, _controls.LBL_TOP_CLASS1LEVEL, _controls.LBL_TOP_CLASS2LEVEL, "LBL_TOP_CLASS3LEVEL");
         refreshK2Footer();
+        // A small footer portrait hands control to its party member.
+        if (_changeCharacter) {
+            _controls.BTN_CHANGE2->setOnClick([this]() { _changeCharacter(1); });
+            _controls.BTN_CHANGE3->setOnClick([this]() { _changeCharacter(2); });
+        }
     }
 
     // _controls.BTN_EQU->setVisible(false);
@@ -196,7 +201,7 @@ void InGameMenuHost::render() {
     auto tabGui = getActiveTabGUI();
     if (tabGui) {
         tabGui->render();
-        if (tabGui->coversMenuHost()) {
+        if (tabGui->coversInGameMenu()) {
             return;
         }
     }
@@ -256,8 +261,6 @@ void InGameMenuHost::refreshK2Footer() {
         }
     };
 
-    hide(_controls.BTN_CHANGE2);
-    hide(_controls.BTN_CHANGE3);
     hide(_controls.LBL_LEFT_ARROW);
     hide(_controls.LBL_RIGHT_ARROW);
     hide(_controls.LBL_CMBTEFCTINC1);
@@ -291,8 +294,17 @@ void InGameMenuHost::refreshK2Footer() {
         _controls.LBL_LEVELUP2,
         _controls.LBL_LEVELUP3};
 
+    // A small portrait's button takes clicks only while it shows a member.
+    std::array<std::shared_ptr<Button>, 3> changeButtons {
+        nullptr,
+        _controls.BTN_CHANGE2,
+        _controls.BTN_CHANGE3};
+
     for (int i = 0; i < 3; ++i) {
         const auto &member = footer.members[i];
+        if (changeButtons[i]) {
+            changeButtons[i]->setVisible(member.present);
+        }
         if (!member.present) {
             hide(backLabels[i]);
             hide(portraitLabels[i]);

@@ -34,6 +34,11 @@ struct GraphicsOptions {
      * resolution. Takes precedence over fullscreen.
      */
     bool borderless {false};
+    /**
+     * The refresh rate of the display mode fullscreen takes, at width by
+     * height; none keeps the desktop's mode.
+     */
+    int refreshRate {0};
     /** Hide the presentation window while retaining a renderable surface. */
     bool headless {false};
     /** Draw 3D scene content: the world and scene-backed GUI panels. */

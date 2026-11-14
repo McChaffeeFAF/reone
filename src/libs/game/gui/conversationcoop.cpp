@@ -51,6 +51,16 @@ void Conversation::updateSimulation(float dt) {
         finish();
         return;
     }
+    // The first line waits for the dialog gate (upstream #494), checked once
+    // per step as Conversation::update checks it per frame.
+    if (_unspokenStartEntry) {
+        if (_game.passDialogGate()) {
+            const int entry = *_unspokenStartEntry;
+            _unspokenStartEntry.reset();
+            loadEntry(entry, true);
+        }
+        return;
+    }
     if (_currentVoice != _timedVoice) {
         _timedVoice = _currentVoice;
         _voiceElapsed = 0.0f;

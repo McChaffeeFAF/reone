@@ -38,13 +38,24 @@ public:
     virtual std::shared_ptr<IGUI> get(const std::string &resRef, std::function<void(IGUI &)> preload = nullptr) = 0;
 
     /**
-     * A GUI of its own, not the cached one get() shares: for a screen that
+     * Load a GUI of its own, which the cache does not keep: for a screen that
+     * binds its controls to itself while another screen may load the same GUI.
+     */
+    virtual std::shared_ptr<IGUI> load(const std::string &resRef, std::function<void(IGUI &)> preload = nullptr) {
+        // Ours: the fork's test GUI stand-ins only cache; they hand out the shared one.
+        return get(resRef, std::move(preload));
+    }
+
+    /**
+     * Ours: a GUI of its own, not the cached one get() shares: for a screen that
      * relabels and rewires an authored layout another screen also uses (the
-     * Co-op screen on optionsmain).
+     * Co-op screen on optionsmain). GUIs makes it as load() does; the default
+     * (mocks) is the shared one.
      */
     virtual std::shared_ptr<IGUI> getPrivateCopy(const std::string &resRef, std::function<void(IGUI &)> preload = nullptr) {
         return get(resRef, std::move(preload));
     }
+
     /** Advances the pulse every GUI shares, once a frame, by dt seconds. */
     virtual void updatePulsingAlpha(float dt) = 0;
 };
@@ -72,6 +83,10 @@ public:
         }
         auto gui = doGet(resRef, preload);
         return _guis.insert(make_pair(resRef, std::move(gui))).first->second;
+    }
+
+    std::shared_ptr<IGUI> load(const std::string &resRef, std::function<void(IGUI &)> preload) override {
+        return doGet(resRef, preload);
     }
 
     std::shared_ptr<IGUI> getPrivateCopy(const std::string &resRef, std::function<void(IGUI &)> preload) override {

@@ -256,7 +256,7 @@ protected:
 
     TestEngine _engine;
     NiceMock<scene::MockSceneGraph> _sceneGraph;
-    Room _room {"transition_room", glm::vec3(0.0f), nullptr, nullptr, nullptr};
+    Room _room {"transition_room", glm::vec3(0.0f), nullptr, nullptr};
     graphics::Walkmesh _roomWalkmesh;
     std::shared_ptr<scene::WalkmeshSceneNode> _roomNode;
     StubConsole _console;

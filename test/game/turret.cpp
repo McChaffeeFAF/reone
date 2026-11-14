@@ -1052,31 +1052,31 @@ TEST(TurretDestruction, death_effects_of_separate_fighters_are_independent) {
 }
 
 // T4: the turret HUD, hit point and session-lifecycle helpers of upstream's turret are
-// not merged: MiniGameSession runs the module scripts, which own HP, gauge, alarm, radar
+// not merged: MinigameSession runs the module scripts, which own HP, gauge, alarm, radar
 // and the return (eval/spec/minigames.md 'Our design'). Retired here:
-// T4: retired TurretDestruction.the_hawk_is_lost_below_the_gauge_floor_not_at_zero: HP/loss floor are k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
-// T4: retired TurretDestruction.the_authored_survivable_band_is_one_thousand_points: HP/loss floor are k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
-// T4: retired TurretDestruction.the_destruction_band_selects_the_empty_gauge: HP/loss floor are k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
-// T4: retired TurretHealthGauge.an_undamaged_hawk_reads_full: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
-// T4: retired TurretHealthGauge.the_destruction_floor_reads_the_lowest_live_state: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
-// T4: retired TurretHealthGauge.below_the_floor_reads_empty: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
-// T4: retired TurretHealthGauge.every_authored_state_band_is_reachable: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
-// T4: retired TurretHealthGauge.state_boundaries_match_the_shipped_arithmetic: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
-// T4: retired TurretHealthGauge.the_gauge_never_rises_as_hit_points_fall: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
-// T4: retired TurretHealthGauge.values_beyond_the_authored_range_clamp: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
-// T4: retired TurretHealthGauge.unchanged_hit_points_select_the_same_state: HealthNN gauge is k_pebo_hawkhit's; MiniGameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretDestruction.the_hawk_is_lost_below_the_gauge_floor_not_at_zero: HP/loss floor are k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretDestruction.the_authored_survivable_band_is_one_thousand_points: HP/loss floor are k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretDestruction.the_destruction_band_selects_the_empty_gauge: HP/loss floor are k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.an_undamaged_hawk_reads_full: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.the_destruction_floor_reads_the_lowest_live_state: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.below_the_floor_reads_empty: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.every_authored_state_band_is_reachable: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.state_boundaries_match_the_shipped_arithmetic: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.the_gauge_never_rises_as_hit_points_fall: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.values_beyond_the_authored_range_clamp: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
+// T4: retired TurretHealthGauge.unchanged_hit_points_select_the_same_state: HealthNN gauge is k_pebo_hawkhit's; MinigameSession.damage_defaults_and_scripted_overrides
 // T4: retired TurretAlarm.it_triggers_only_on_the_authored_state: Alarm01 is started by k_pebo_hawkhit; no engine code left
 // T4: retired TurretAlarm.the_trigger_band_matches_the_shipped_hit_points: Alarm01 is started by k_pebo_hawkhit; no engine code left
 // T4: retired TurretAlarm.it_uses_the_authored_module_sound_object_tag: Alarm01 is started by k_pebo_hawkhit; no engine code left
-// T4: retired TurretRadar.every_enemy_maps_to_its_authored_contact_loop: contact loops are k_heartbeat/k_pebo_sthdeathN's; MiniGameSession.the_heartbeat_runs_every_update
-// T4: retired TurretRadar.each_contact_has_a_matching_removal_pose: contact loops are k_heartbeat/k_pebo_sthdeathN's; MiniGameSession.the_heartbeat_runs_every_update
-// T4: retired TurretRadar.an_index_beyond_the_authored_contacts_has_no_channel: contact loops are k_heartbeat/k_pebo_sthdeathN's; MiniGameSession.the_heartbeat_runs_every_update
-// T4: retired TurretHeading.zero_yaw_selects_the_authored_forward_pose: heading is k_heartbeat's; MiniGameSession.the_turret_offset_wraps_on_an_infinite_axis
-// T4: retired TurretHeading.positive_yaw_counts_up_in_whole_degrees: heading is k_heartbeat's; MiniGameSession.the_turret_offset_wraps_on_an_infinite_axis
-// T4: retired TurretHeading.negative_yaw_wraps_into_the_authored_range: heading is k_heartbeat's; MiniGameSession.the_turret_offset_wraps_on_an_infinite_axis
-// T4: retired TurretHeading.it_wraps_cleanly_across_the_seam: heading is k_heartbeat's; MiniGameSession.the_turret_offset_wraps_on_an_infinite_axis
-// T4: retired TurretHeading.several_full_rotations_stay_in_range: heading is k_heartbeat's; MiniGameSession.the_turret_offset_wraps_on_an_infinite_axis
-// T4: retired TurretHeading.a_yaw_within_the_same_degree_does_not_change_state: heading is k_heartbeat's; MiniGameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretRadar.every_enemy_maps_to_its_authored_contact_loop: contact loops are k_heartbeat/k_pebo_sthdeathN's; MinigameSession.the_heartbeat_runs_every_update
+// T4: retired TurretRadar.each_contact_has_a_matching_removal_pose: contact loops are k_heartbeat/k_pebo_sthdeathN's; MinigameSession.the_heartbeat_runs_every_update
+// T4: retired TurretRadar.an_index_beyond_the_authored_contacts_has_no_channel: contact loops are k_heartbeat/k_pebo_sthdeathN's; MinigameSession.the_heartbeat_runs_every_update
+// T4: retired TurretHeading.zero_yaw_selects_the_authored_forward_pose: heading is k_heartbeat's; MinigameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretHeading.positive_yaw_counts_up_in_whole_degrees: heading is k_heartbeat's; MinigameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretHeading.negative_yaw_wraps_into_the_authored_range: heading is k_heartbeat's; MinigameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretHeading.it_wraps_cleanly_across_the_seam: heading is k_heartbeat's; MinigameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretHeading.several_full_rotations_stay_in_range: heading is k_heartbeat's; MinigameSession.the_turret_offset_wraps_on_an_infinite_axis
+// T4: retired TurretHeading.a_yaw_within_the_same_degree_does_not_change_state: heading is k_heartbeat's; MinigameSession.the_turret_offset_wraps_on_an_infinite_axis
 // T4: retired TurretRequest.a_valid_request_from_a_gameplay_module_is_accepted: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
 // T4: retired TurretRequest.the_module_argument_is_required: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load
 // T4: retired TurretRequest.an_unknown_module_is_rejected: startturretgame lifecycle not merged (game.cpp MERGE-NOTE); start on module load

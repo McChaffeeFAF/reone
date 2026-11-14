@@ -272,6 +272,8 @@ public:
     enum class Screen {
         None,
         MainMenu,
+        /** The options opened from the main menu. */
+        Options,
         Loading,
         CharacterGeneration,
         InGame,
@@ -464,6 +466,14 @@ public:
      * starts wait.
      */
     bool holdsWorld() const;
+    /**
+     * Whether a conversation may speak its first line now. Conversations may
+     * speak once a second has passed since the player arrived in a module, by
+     * a clock that runs at the game's speed and stands still while the world
+     * is held, time is stopped or a movie plays, and never while play is
+     * paused. Once passed, the wait stays passed until the next module starts.
+     */
+    bool passDialogGate();
     bool isFreeLook() const { return _freeLook; }
     /**
      * While blocked, the player's presses, pointer motion and wheel are
@@ -790,6 +800,14 @@ public:
      * In combat mode only visible hostile creatures qualify while any remain.
      */
     std::shared_ptr<Object> selectNearestObject(int direction);
+    /**
+     * The object nearest a screen point, for a pointer that is on none: of
+     * the nearby objects the leader sees, the one whose reticle point lies
+     * closest on screen, within a tenth of the screen's width and of its
+     * height taken together. Objects outside the camera's projected depth are
+     * passed over.
+     */
+    std::shared_ptr<Object> nearestObjectToPointer(const Creature &leader, int x, int y);
     void setKeepStealthInDialog(bool value) { _keepStealthInDialog = value; }
     void initK2Routines();
 
@@ -823,6 +841,10 @@ public:
      */
     bool menuThemesAvailable() const;
     MenuThemeMode menuThemeMode() const;
+    /** Open the options from the main menu. */
+    void openMainMenuOptions();
+    /** Leave the options opened from the main menu, back to the main menu as it was. */
+    void closeMainMenuOptions();
     /**
      * The screen that presents play: the minigame while one runs, otherwise
      * the world.
@@ -875,17 +897,17 @@ public:
     /** Tear the running minigame down (module change, game end). */
     void endMiniGame();
 
-    MiniGameSession *miniGame() { return _miniGame.get(); }
+    MinigameSession *miniGame() { return _miniGame.get(); }
 
     /** A co-op client's minigame: drawn from the host's MiniGameState, never simulated here. */
     bool miniGameReplica() const { return _miniGame && _miniGameReplica; }
-    const MiniGameSession *miniGame() const { return _miniGame.get(); }
+    const MinigameSession *miniGame() const { return _miniGame.get(); }
 
     /**
      * The single input seam of the running minigame: local input handlers and
      * the harness autopilot write it, the tick reads it.
      */
-    MiniGameInput &miniGameInput() { return _miniGameInput; }
+    MinigameInput &miniGameInput() { return _miniGameInput; }
 
     SwoopRace &swoopRace() { return _swoopRace; }
     Turret &turret() { return _turret; }
@@ -921,6 +943,14 @@ public:
      * over, or to play when that was a conversation that has ended meanwhile.
      */
     void closeLevelUp(bool forced);
+    /**
+     * Levels the party leader up by one level with every step's
+     * recommendation, opening no screen.
+     *
+     * @return whether the level was applied; nothing happens unless the
+     *         leader has a level pending
+     */
+    bool autoLevelUp();
     /**
      * A party member has enough experience to level up; newly when this
      * award brought it there. The level-up chime is the main interface's.
@@ -1120,6 +1150,11 @@ public:
      * loading-screen table gives the module named \p moduleName.
      */
     void setLoadMusicForModule(const std::string &moduleName);
+    /**
+     * The music the loading-screen table gives the module named
+     * \p moduleName, leaving the music of the next loading screens as it is.
+     */
+    std::string loadMusicForModule(const std::string &moduleName);
     /**
      * A script's music volume, from 0 to 1, in place of the music volume the
      * options keep, until that is next set.
@@ -1383,6 +1418,12 @@ public:
         std::shared_ptr<resource::Gff> are;
         std::shared_ptr<resource::Gff> git;
         ModuleLoadContext context {ModuleLoadContext::FreshModule};
+        /**
+         * The party starts at the entry waypoint even though the world is
+         * restored: an autosave taken on the way into a module the game had
+         * already saved.
+         */
+        bool placesPartyAtEntry {false};
     };
 
     /**
@@ -1490,6 +1531,11 @@ public:
     void setMouseLook(bool on) { _options.game.mouse.mouseLook = on; }
     /** Write the mouse options to the configuration. */
     void saveMouseOptions() const;
+    /** Whether a busy leader in combat mode may be steered. */
+    bool combatMovement() const { return _options.game.gameplay.combatMovement; }
+    void setCombatMovement(bool on) { _options.game.gameplay.combatMovement = on; }
+    /** Write the gameplay options to the configuration. */
+    void saveGameplayOptions() const;
     /**
      * How far the mouse wheel has moved the follow camera in or out: its
      * distance is scaled by this. It holds from area to area, and goes back
@@ -1498,6 +1544,17 @@ public:
     float followCameraZoom() const { return _followCameraZoom; }
     void setFollowCameraZoom(float zoom) { _followCameraZoom = zoom; }
     void saveKeybindOptions() const;
+    /** Write the sound options to the configuration. */
+    void saveSoundOptions() const;
+    /** Write the graphics options to the configuration. */
+    void saveGraphicsOptions() const;
+    /** Open these planet groups of the main menu's music list, and record them in the configuration. */
+    void unlockPlanetSongs(int songs);
+    /**
+     * Play \p resRef as the menu music, looping, in place of any; empty stops
+     * it. Menu music keeps the area's music suspended.
+     */
+    void playMusic(const std::string &resRef, resource::IAudioClips *clips = nullptr);
     /** Whether the alternate actions key, either Shift, was last pressed rather than released. */
     bool alternateActionsHeld() const { return _alternateActionsHeld; }
     /**
@@ -2208,10 +2265,16 @@ public:
         uint32_t id,
         const SerializedIdentityContext &identityContext) const;
     std::shared_ptr<Object> getObjectBySavedId(uint32_t id) const;
+    /**
+     * Registers the saved identity id for object. assignIdentity false claims
+     * the mapping without renaming the object, for a representation that is
+     * owned by a record in another identity domain.
+     */
     void registerSavedObjectIdentity(
         uint32_t id,
         const std::shared_ptr<Object> &object,
-        const SerializedIdentityContext &identityContext);
+        const SerializedIdentityContext &identityContext,
+        bool assignIdentity = true);
 
     const SaveResourceShadows &saveResourceShadows() const {
         return _saveResourceShadows;
@@ -2337,6 +2400,13 @@ public:
     void deserializeParty(
         resource::Gff &ifoGff,
         const std::shared_ptr<resource::Gff> &ptGff,
+        const SerializedIdentityContext &moduleIdentityContext);
+    /**
+     * Lets the party's current representations claim the saved identities a
+     * restored module graph gave the party identities they stand for.
+     */
+    void registerSavedPartyIdentities(
+        const resource::Gff &ifoGff,
         const SerializedIdentityContext &moduleIdentityContext);
     void publishPartyRuntimeState(
         resource::Gff &ifoGff,
@@ -2504,10 +2574,10 @@ private:
 
     // Minigame runtime. The session is the simulation; _miniGameHost runs its
     // scripts and forwards presentation calls to the swoop or turret view.
-    std::unique_ptr<IMiniGameHost> _miniGameHost;
-    std::unique_ptr<MiniGameSession> _miniGame;
+    std::unique_ptr<IMinigameHost> _miniGameHost;
+    std::unique_ptr<MinigameSession> _miniGame;
     std::vector<std::shared_ptr<Object>> _miniGameObjects;
-    MiniGameInput _miniGameInput;
+    MinigameInput _miniGameInput;
     bool _swoopAutopilot {false};
     bool _turretAutopilot {false};
     bool _miniGameReplica {false};
@@ -2867,6 +2937,24 @@ private:
     // its IFO start fields.
     bool _clockStartPending {true};
     double _playedTimeFraction {0.0};
+    /** Played time since the last save, load or new game, which decides when an autosave is due. */
+    double _secondsSinceSave {0.0};
+
+    // Conversations' first lines
+
+    /** See passDialogGate: open from the player's arrival to the next module start. */
+    bool _dialogGateOpen {false};
+    /** See passDialogGate: the wait has passed since the gate opened. */
+    bool _dialogGatePassed {false};
+    /** The time the wait has counted since the gate opened, in seconds at the game's speed. */
+    float _dialogGateWait {0.0f};
+
+    /** No conversation speaks until the gate opens again on arrival. */
+    void closeDialogGate();
+    /** Conversations may speak once the wait has passed from now. */
+    void openDialogGate();
+    /** Counts \p dt toward the wait unless the world is held, time is stopped or a movie plays. */
+    void advanceDialogGate(float dt);
 
     std::optional<SaveRequest> _pendingSave;
     std::optional<SaveResult> _lastSaveResult;
@@ -2884,6 +2972,13 @@ private:
     Combat _combat;
     SwoopRace _swoopRace;
     Turret _turret;
+
+    // The running swoop race. The session is the simulation; _minigameHost
+    // runs its scripts and passes the presentation calls on to _swoopRace.
+    std::unique_ptr<IMinigameHost> _minigameHost;
+    std::unique_ptr<MinigameSession> _minigameSession;
+    std::vector<std::shared_ptr<Object>> _minigameObjects;
+    MinigameInput _minigameInput;
     Journal _journal;
     MessageLog _messageLog;
     FloatingText _floatingText;
@@ -2901,6 +2996,7 @@ private:
     // GUI
 
     std::unique_ptr<MainMenu> _mainMenu;
+    std::unique_ptr<OptionsMenu> _mainMenuOptions;
     std::unique_ptr<CharacterGeneration> _charGen;
     std::unique_ptr<HUD> _hud;
     bool _captureHUDPresentation {false};
@@ -3123,11 +3219,37 @@ private:
     void setEventDue(SavedEventRecord &event, uint64_t milliseconds) const;
     void advanceTimeStopClock(double dt);
     void advancePlayedTime(float dt);
+    /** The modules whose saved state entering \p destination discards. */
+    std::set<std::string> modulesDiscardedOnEntering(const std::string &destination);
+    /**
+     * The working state as the current module is left for \p destination: the
+     * module stored when saves include it, the bound roster records
+     * refreshed, and the destination's delete group discarded.
+     */
     std::shared_ptr<const resource::SaveWorkingState>
-    prepareCurrentModuleWorkingState();
+    prepareCurrentModuleWorkingState(const std::string &destination);
+    /** Whether entering \p module writes the autosave first. */
+    bool autosavesOnEntering(const std::string &module);
+    /**
+     * Writes the autosave taken on the way into a module, from the working
+     * state the game is leaving and before the destination exists.
+     */
+    void writeEntryAutosave(
+        const PreparedDestinationModule &destination,
+        const std::string &entry,
+        std::shared_ptr<const resource::SaveWorkingState> workingState);
     void processPendingSave();
     void finalizeSaveRequest(const SaveRequest &request, SaveResult result);
     SaveResult executeSave(SaveRequest request);
+    /**
+     * Serializes and publishes a save over \p workingState. A template-world
+     * save stores no state for the module it names.
+     */
+    SaveResult publishSave(
+        const SaveRequest &request,
+        std::shared_ptr<const resource::SaveWorkingState> workingState,
+        std::optional<TemplateWorldSave> templateWorld,
+        bool adoptPublished);
     SaveMetadataInput buildSaveMetadata(const SaveRequest &request) const;
     resource::SaveSlotDescriptor saveTarget(const SaveRequest &request) const;
     std::map<std::string, ByteBuffer> currentLooseSavePassthrough() const;
@@ -3231,6 +3353,15 @@ private:
         SavedActionQueue actions;
         std::vector<bool> actionReferencesBound;
     };
+    /**
+     * A companion, or in TSL a puppet, following the party out of the source
+     * module, with its roster record as it left.
+     */
+    struct TravellingCompanion {
+        RosterIdentity identity;
+        RuntimeObjectRef<Creature> creature;
+        ByteBuffer record;
+    };
 
     void clearDepartingActions();
     std::vector<PartyTransitionState> captureResidentPartyActions();
@@ -3239,13 +3370,22 @@ private:
     /** Create the destination module and make it the current one. */
     void publishDestinationModule(const std::string &name, const resource::Gff &ifo, bool restoringSavedWorld);
     void restorePartyTransitionState(std::vector<PartyTransitionState> &states);
+    std::vector<TravellingCompanion> captureTravellingCompanions();
+    /**
+     * Each travelling companion's record replaces its roster record and its
+     * creature is destroyed, so that it is made again from the record.
+     */
+    void retireTravellingCompanions(std::vector<TravellingCompanion> &companions);
+    /** Persist an encoded roster record as AVAILNPC/AVAILPUP. */
+    void saveRosterRecord(
+        const RosterIdentity &identity,
+        ByteBuffer record);
 
     void loadDefaultParty();
     bool loadParty();
     /** Entering a module lets go of the left button and the alternate actions key. */
     void releaseInputOnModuleEntry();
     void loadNextModule();
-    void playMusic(const std::string &resRef, resource::IAudioClips *clips = nullptr);
     /**
      * Pauses the world's sounds for the sound mode the game is in now, and
      * resumes them when it leaves it.
@@ -3309,6 +3449,8 @@ private:
     /** Start a movie; \p streamingMusic lets area music set to play through movies play on. */
     bool startVideo(const std::string &name, bool streamingMusic = false);
     bool playNextModuleTransitionMovie();
+    /** Record a movie as seen, which opens it in the main menu's movie list when the movie table names it. */
+    void markMovieShown(const std::string &name);
     /** Starts the next queued movie, else the next transition movie. */
     bool playNextMovie();
     void updateMovie(float dt);
@@ -3544,6 +3686,7 @@ private:
     void consoleStartPazaak(const ConsoleArgs &tokens);
     void consoleMiniGameInfo(const ConsoleArgs &tokens);
     void consoleMiniGameState(const ConsoleArgs &tokens);
+    void consoleStartSwoopRace(const ConsoleArgs &tokens);
     void consoleSetGlobal(const ConsoleArgs &tokens);
     void consoleMiniGameInputCommand(const ConsoleArgs &tokens);
     void consoleSwoopAuto(const ConsoleArgs &tokens);

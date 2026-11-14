@@ -42,6 +42,7 @@
 #include "reone/resource/strings.h"
 #include "reone/scene/di/services.h"
 #include "reone/scene/graphs.h"
+#include "reone/system/logutil.h"
 
 using namespace reone::audio;
 
@@ -586,6 +587,87 @@ void CharacterGeneration::cancel() {
     }
 }
 
+bool CharacterGeneration::autoLevelUp() {
+    std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
+    if (!partyLeader || !partyLeader->isLevelUpPending()) {
+        return false;
+    }
+
+    // Every step of the level-up takes its recommendation and is accepted,
+    // without opening its screen. A choice the recommendations cannot complete
+    // refuses the whole level, which stays pending for a manual level-up.
+    startLevelUp();
+    const int nextLevel = _character.attributes.getAggregateLevel() + 1;
+    if (nextLevel % 4 == 0) {
+        _abilities->reset(false);
+        _abilities->recommend();
+        if (_abilities->remainingPoints() > 0) {
+            warn("Auto level-up refused: no ability can take the attribute point");
+            return false;
+        }
+        _abilities->accept();
+    }
+
+    _levelUp->setStep(1);
+    _charGenSkills->reset(false);
+    _charGenSkills->recommend();
+    _charGenSkills->accept();
+
+    if (_levelUp->hasFeatChoices()) {
+        openFeats();
+        // Accepting the normal feats can open the choice of bonus feats.
+        while (_screen == CharGenScreen::Feats) {
+            _charGenFeats->recommend(true);
+            if (_charGenFeats->remainingPicks() > 0) {
+                warn("Auto level-up refused: " + std::to_string(_charGenFeats->remainingPicks()) + " feat pick(s) cannot be filled");
+                return false;
+            }
+            _charGenFeats->accept();
+        }
+    }
+
+    if (_levelUp->hasPowerChoices()) {
+        addLevelPowers();
+        _charGenPowers->reset();
+        _charGenPowers->recommend(true);
+        if (_charGenPowers->remainingPicks() > 0) {
+            warn("Auto level-up refused: " + std::to_string(_charGenPowers->remainingPicks()) + " power pick(s) cannot be filled");
+            return false;
+        }
+        _charGenPowers->accept();
+    }
+
+    applyLevelUpToLeader();
+    return true;
+}
+
+// Ours: the level goes to the member the level-up was opened for (a co-op
+// host's guest character included), which is the leader unless one was
+// named; K2 Force forms due at the new Force-class level come with it.
+void CharacterGeneration::applyLevelUpToLeader() {
+    ClassType classType = _character.attributes.getEffectiveClass();
+    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(classType));
+    std::shared_ptr<Creature> partyLeader(levelUpMember());
+    if (!partyLeader || !clazz) {
+        return;
+    }
+    partyLeader->applyLevelUp(std::move(_character.attributes), *clazz);
+    // K2 Force forms due at the new Force-class level (K2 merge only).
+    grantDueForms(partyLeader->attributes(), partyLeader->goodEvil());
+    // The player character's new level moves every companion with a
+    // creature through its influence.
+    if (partyLeader->isPlayerCreated()) {
+        for (int npc = 0; npc < static_cast<int>(Party::kK2NpcCount); ++npc) {
+            if (auto companion = _game.party().getAvailableMember(npc)) {
+                companion->recomputeInfluenceAlignment();
+            }
+        }
+    }
+    _game.notifyLevelUpStillAvailable(*partyLeader);
+    // The module hears of a player character's level-up.
+    _game.signalPlayerLevelUp(*partyLeader);
+}
+
 void CharacterGeneration::finish() {
     if (_type == Type::LevelUp) {
         if (auto *coop = _game.coop(); coop && coop->isClient()) {
@@ -598,31 +680,14 @@ void CharacterGeneration::finish() {
             _game.openInGame();
             return;
         }
-        ClassType classType = _character.attributes.getEffectiveClass();
-        std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(classType));
         // A co-op host levels the member it was opened for, a guest's
         // character included.
-        std::shared_ptr<Creature> partyLeader(levelUpMember());
-        if (!partyLeader) {
+        if (!levelUpMember()) {
             _game.openInGame();
             return;
         }
-        partyLeader->applyLevelUp(std::move(_character.attributes), *clazz);
-        // K2 Force forms due at the new Force-class level (K2 merge only).
-        grantDueForms(partyLeader->attributes(), partyLeader->goodEvil());
-        // The player character's new level moves every companion with a
-        // creature through its influence.
-        if (partyLeader->isPlayerCreated()) {
-            for (int npc = 0; npc < static_cast<int>(Party::kK2NpcCount); ++npc) {
-                if (auto companion = _game.party().getAvailableMember(npc)) {
-                    companion->recomputeInfluenceAlignment();
-                }
-            }
-        }
-        _game.notifyLevelUpStillAvailable(*partyLeader);
+        applyLevelUpToLeader();
         _game.closeLevelUp(_levelUpForced);
-        // The module hears of a player character's level-up.
-        _game.signalPlayerLevelUp(*partyLeader);
     } else {
         if (auto *coop = _game.coop(); coop && coop->clientNeedsGuest()) {
             // Co-op Free Mode: this is the guest's own character. It is saved

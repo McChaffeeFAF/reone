@@ -30,10 +30,16 @@ class Texture;
 namespace gui {
 
 /**
- * A slider (options volume, gamma, ...). Its value is 0..1; a click or a
- * drag along the track sets it, and the thumb is drawn at it. A track taller
- * than it is wide is vertical (the character screens' alignment bar), with
- * its maximum at the top.
+ * A horizontal track with a thumb that sits at the value's share of the
+ * track. The player drags the thumb, clicks the track either side of it to
+ * step the value by one, or steps it with Left and Right while the slider has
+ * the focus.
+ *
+ * A track taller than it is wide stands upright, its thumb higher as the
+ * value grows. The games' one such track, the alignment meter, only shows
+ * its value.
+ *
+ * On a gamepad, Left and Right step the value by a tenth of its range.
  */
 class Slider : public Control {
 public:
@@ -51,35 +57,51 @@ public:
         _selectable = true;
 
         _navigable = true;
+        _selectable = true;
     }
 
     void load(const resource::generated::GUI_BASECONTROL &gui, bool protoItem) override;
     void render(const glm::ivec2 &screenSize, const glm::ivec2 &offset, scene::IRenderPass &pass) override;
+
+    bool handleKeyDown(input::KeyCode key) override;
     bool handleClick(int x, int y, int clicks = 1) override;
-    bool handleMouseDrag(int x, int y) override;
-    /** Left and right move the value a tenth of the track. */
+    bool handleMouseDown(int x, int y) override;
+    void handleMouseDrag(int x, int y) override;
+    /** Left and right step the value a tenth of its range. */
     bool handlePadDirection(input::NavigateAction direction) override;
     bool handlePadAccept() override { return false; }
 
-    float value() const { return _value; }
-    /** Set the value (clamped to 0..1) without notifying. */
-    void setValue(float value);
-    /** Called when a click or drag changes the value. */
-    void setOnValueChanged(std::function<void(float)> fn) { _onValueChanged = std::move(fn); }
+    int value() const { return _value; }
+    int maxValue() const { return _maxValue; }
 
-    /** The value a control-local x position selects. */
+    /** Show a value, held within the slider's range, without reporting it as a change. */
+    void setValue(int value);
+
+    /** Called with the new value each time the player moves the slider. */
+    void setOnValueChanged(std::function<void(int)> fn) { _onValueChanged = std::move(fn); }
+
+    /** The value as a share of the range, 0..1 (0 when the range is empty). */
+    float fraction() const { return _maxValue > 0 ? static_cast<float>(_value) / _maxValue : 0.0f; }
+    /** Show a share of the range, 0..1, without reporting it as a change. */
+    void setFraction(float fraction);
+
+    /** The share of the range a control-local x position selects, 0..1. */
     float valueAt(int x) const;
-    /** The value a point selects: x on a horizontal track, y on a vertical one. */
+    /** The share a point selects: x on a horizontal track, y on a vertical one (top is 1). */
     float valueAt(int x, int y) const;
     bool isVertical() const { return _extent.height > _extent.width; }
 
 private:
     std::shared_ptr<graphics::Texture> _thumb;
-    float _value {0.0f};
-    std::function<void(float)> _onValueChanged;
+    int _value {0};
+    int _maxValue {0};
+    std::function<void(int)> _onValueChanged;
 
+    Extent thumbExtent() const;
+    /** The thumb's size along a horizontal track, or across a vertical one, without its image. */
     int thumbWidth() const;
     int thumbHeight() const;
+    void changeValue(int value);
 };
 
 } // namespace gui

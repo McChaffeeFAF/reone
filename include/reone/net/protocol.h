@@ -881,7 +881,7 @@ constexpr size_t kMaxMiniGameSounds = 16;
 /**
  * Client -> host: the input of the player who owns the running minigame (a guest racing
  * a swoop or aiming a turret the host handed over). The host uses the newest one it has;
- * input that stops arriving decays to neutral. Mirrors MiniGameInput (steer, fire, turret
+ * input that stops arriving decays to neutral. Mirrors MinigameInput (steer, fire, turret
  * aim directions and one-shot aim deltas).
  */
 struct MiniGameControl {

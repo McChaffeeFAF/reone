@@ -134,10 +134,10 @@ void CharacterMenu::onGUILoaded() {
     }
 
     turnK1PartyArrowRight();
-    // Auto: the level-up screen's steps with every Recommended pick.
-    _controls.BTN_AUTO->setOnClick([this]() {
-        _game.levelUpThroughScreen(_game.party().getLeader(), true);
-    });
+    // The alignment meter shows the character's alignment; it is not moved.
+    if (_controls.SLD_ALIGN) {
+        _controls.SLD_ALIGN->setDisabled(true);
+    }
     // The level-up buttons' texts pulse until the pointer first leaves them.
     _controls.BTN_AUTO->setTextPulsing(true);
     _controls.BTN_LEVELUP->setTextPulsing(true);
@@ -146,6 +146,18 @@ void CharacterMenu::onGUILoaded() {
     });
     _controls.BTN_LEVELUP->setOnClick([this]() {
         _game.openLevelUp();
+    });
+    _controls.BTN_AUTO->setOnClick([this]() {
+        // Ours: the level-up screen's steps with every Recommended pick, which
+        // also take the K2 prestige step and send a co-op client's level to
+        // the host (upstream calls Game::autoLevelUp here).
+        _game.levelUpThroughScreen(_game.party().getLeader(), true);
+        // Hidden at once, so a second click before the next update cannot
+        // level a character with no level pending.
+        const bool pending = _game.party().getLeader()->isLevelUpPending();
+        _controls.BTN_AUTO->setVisible(pending);
+        _controls.BTN_LEVELUP->setVisible(pending);
+        refreshControls();
     });
 
     if (!isTSL()) {
@@ -157,6 +169,21 @@ void CharacterMenu::onGUILoaded() {
         }
 
         _controls.LBL_MORE->setVisible(false);
+        // A portrait hands control to its party member.
+        _controls.BTN_CHANGE1->setOnClick([this]() { changeCharacter(1); });
+        _controls.BTN_CHANGE2->setOnClick([this]() { changeCharacter(2); });
+        // The arrows step through the party: left to the member before the
+        // leader, right to the next.
+        findControl<Button>("BTN_CHARLEFT")->setOnClick([this]() {
+            if (_game.party().selectPreviousStandingMember()) {
+                refreshControls();
+            }
+        });
+        findControl<Button>("BTN_CHARRIGHT")->setOnClick([this]() {
+            if (_game.party().selectNextStandingMember()) {
+                refreshControls();
+            }
+        });
         // KotOR's Scripts button opens the party AI script selection;
         // co-op: the party AI runs on the host, so a client's does nothing.
         _controls.BTN_SCRIPTS->setOnClick([this]() {
@@ -362,6 +389,10 @@ void CharacterMenu::refreshControls() {
     refreshPartyAIStyle();
     std::shared_ptr<Creature> partyLeader(_game.party().getLeader());
     CreatureAttributes &attributes = partyLeader->attributes();
+    if (_controls.SLD_ALIGN) {
+        // Light at the top, as the LBL_LIGHT / LBL_DARK labels read.
+        _controls.SLD_ALIGN->setValue(partyLeader->goodEvil());
+    }
 
     if (!isTSL()) {
         _controls.LBL_CLASS1->setTextMessage(describeClass(attributes.getClassByPosition(1)));
@@ -402,11 +433,6 @@ void CharacterMenu::refreshControls() {
     _controls.LBL_REFLEX_STAT->setTextMessage(std::to_string(savingThrows.reflex));
     _controls.LBL_WILL_STAT->setTextMessage(std::to_string(savingThrows.will));
 
-    if (_controls.SLD_ALIGN) {
-        // Light at the top, as the LBL_LIGHT / LBL_DARK labels read.
-        _controls.SLD_ALIGN->setValue(partyLeader->goodEvil() / 100.0f);
-    }
-
     _controls.LBL_EXPERIENCE_STAT->setTextMessage(std::to_string(partyLeader->xp()));
     // The experience table's amount at the leader's level prints signed; it
     // is hidden when the table holds the unreachable amount there.
@@ -446,6 +472,12 @@ std::string CharacterMenu::describeClass(ClassType clazz) const {
         return "";
 
     return _services.game.classes.get(clazz)->name();
+}
+
+void CharacterMenu::changeCharacter(int member) {
+    if (_game.party().selectStandingMember(member)) {
+        refreshControls();
+    }
 }
 
 void CharacterMenu::refreshPortraits() {

@@ -49,6 +49,24 @@ static bool hasColumn(const TwoDA &twoDa, const std::string &column) {
     return twoDa.getColumnIndex(column) != -1;
 }
 
+static std::optional<Ability> parseAbility(const std::string &name) {
+    static const std::unordered_map<std::string, Ability> kAbilities {
+        {"str", Ability::Strength},
+        {"dex", Ability::Dexterity},
+        {"con", Ability::Constitution},
+        {"int", Ability::Intelligence},
+        {"wis", Ability::Wisdom},
+        {"cha", Ability::Charisma}};
+    auto maybeAbility = kAbilities.find(boost::to_lower_copy(name));
+    return maybeAbility != kAbilities.end() ? std::optional<Ability>(maybeAbility->second) : std::nullopt;
+}
+
+template <class T>
+static std::optional<int> findRecommendation(const std::unordered_map<T, int> &recommendations, T key) {
+    auto maybeRecommendation = recommendations.find(key);
+    return maybeRecommendation != recommendations.end() ? std::optional<int>(maybeRecommendation->second) : std::nullopt;
+}
+
 void CreatureClass::load(const TwoDA &twoDa, int row) {
     _name = _strings.getText(twoDa.getInt(row, "name"));
     _description = _strings.getText(twoDa.getInt(row, "description"));
@@ -57,15 +75,6 @@ void CreatureClass::load(const TwoDA &twoDa, int row) {
     _forcedie = twoDa.getInt(row, "forcedie");
     _skillPointBase = twoDa.getInt(row, "skillpointbase");
     _spellCaster = twoDa.getInt(row, "spellcaster", 0) != 0;
-    std::string primary(boost::to_upper_copy(twoDa.getString(row, "primaryabil")));
-    static const std::pair<const char *, Ability> kAbilities[] {
-        {"STR", Ability::Strength}, {"DEX", Ability::Dexterity}, {"CON", Ability::Constitution},
-        {"INT", Ability::Intelligence}, {"WIS", Ability::Wisdom}, {"CHA", Ability::Charisma}};
-    for (const auto &[label, ability] : kAbilities) {
-        if (primary == label) {
-            _primaryAbility = ability;
-        }
-    }
 
     _defaultAttributes.addClassLevels(this, 1);
     _defaultAttributes.setAbilityScore(Ability::Strength, twoDa.getInt(row, "str"));
@@ -74,6 +83,7 @@ void CreatureClass::load(const TwoDA &twoDa, int row) {
     _defaultAttributes.setAbilityScore(Ability::Intelligence, twoDa.getInt(row, "int"));
     _defaultAttributes.setAbilityScore(Ability::Wisdom, twoDa.getInt(row, "wis"));
     _defaultAttributes.setAbilityScore(Ability::Charisma, twoDa.getInt(row, "cha"));
+    _primaryAbility = parseAbility(twoDa.getString(row, "primaryabil"));
 
     std::string skillsTable(boost::to_lower_copy(twoDa.getString(row, "skillstable")));
     _hasSkills = !skillsTable.empty();
@@ -114,6 +124,10 @@ void CreatureClass::loadClassSkills(const std::string &skillsTable) {
         int priority = skills->getInt(row, skillsTable + "_reco", -1);
         if (priority > 0) {
             recommended.emplace_back(priority, static_cast<SkillType>(row));
+        }
+        auto recommendation = skills->getIntOpt(row, skillsTable + "_reco");
+        if (recommendation) {
+            _skillRecommendations.insert(std::make_pair(static_cast<SkillType>(row), *recommendation));
         }
     }
     std::stable_sort(recommended.begin(), recommended.end(), [](const auto &left, const auto &right) {
@@ -167,6 +181,7 @@ void CreatureClass::loadFeatListValues(const std::string &featsPrefix) {
     auto grantedColumn = featsPrefix + "_granted";
     auto pcGrantedColumn = featsPrefix + "_pc_granted";
     std::vector<std::pair<int, FeatType>> recommended;
+    auto recommendationColumn = featsPrefix + "_recom";
     for (int row = 0; row < feats->getRowCount(); ++row) {
         auto feat = static_cast<FeatType>(row);
         // Ours: <prefix>_recom, the order the Recommended button picks feats in.
@@ -178,6 +193,10 @@ void CreatureClass::loadFeatListValues(const std::string &featsPrefix) {
         // cell, or a column the table lacks, reads as 0.
         int listValue = feats->getInt(row, listColumn) & 0xff;
         _featListValues.insert(std::make_pair(feat, listValue));
+        auto recommendation = feats->getIntOpt(row, recommendationColumn);
+        if (recommendation) {
+            _featRecommendations.insert(std::make_pair(feat, *recommendation));
+        }
 
         // List value 3, or one above 4, marks a feat the class grants at the
         // level in its granted column. A new TSL player character also starts
@@ -248,6 +267,11 @@ bool CreatureClass::isClassSkill(SkillType skill) const {
     return _classSkills.count(skill) > 0;
 }
 
+int CreatureClass::maxSkillRank(SkillType skill, int level) const {
+    const int classSkillRank = level + 3;
+    return isClassSkill(skill) ? classSkillRank : classSkillRank / 2;
+}
+
 // The per-level tables give level n's value in row n - 1, and nothing for a
 // level without a row.
 template <class T>
@@ -294,6 +318,14 @@ int CreatureClass::getPowerGain(int level) const {
 int CreatureClass::getFeatListValue(FeatType feat) const {
     auto maybeFeatListValue = _featListValues.find(feat);
     return maybeFeatListValue != _featListValues.end() ? maybeFeatListValue->second : 4;
+}
+
+std::optional<int> CreatureClass::getSkillRecommendation(SkillType skill) const {
+    return findRecommendation(_skillRecommendations, skill);
+}
+
+std::optional<int> CreatureClass::getFeatRecommendation(FeatType feat) const {
+    return findRecommendation(_featRecommendations, feat);
 }
 
 std::optional<int> CreatureClass::getFeatGrantedLevel(FeatType feat) const {

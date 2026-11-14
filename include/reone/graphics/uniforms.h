@@ -59,6 +59,7 @@ struct UniformsFeatureFlags {
     static constexpr int shell = 1 << 18;         /**< a programmed body overlay pass (surfaceParams.yzw) */
     static constexpr int cutout = 1 << 19;        /**< a Punch-Through particle: alpha test at surfaceParams.x */
     static constexpr int forceglow = 1 << 20;     /**< under Force Sight the surface glows (forceSightColor) */
+    static constexpr int maintexarray = 1 << 21;  /**< the main texture cycles through frames (upstream) */
 };
 
 struct alignas(16) GlobalUniformsLight {
@@ -92,6 +93,8 @@ struct GlobalUniforms {
     float shadowSoftness {0.0f};   /**< 0: retail PCF; above 0: soft shadows (PCSS) at this scale */
     float shadowNoiseFrame {0.0f}; /**< soft-shadow noise offset, per frame under TAA */
     float lightClamp {1.0f};       /**< retro lighting saturates here: 1 is retail, above with tone mapping */
+    /** Shadow edges are filtered over neighbouring shadow map samples (upstream); 0 takes one sample. */
+    int shadowSoft {0};
     alignas(16) glm::vec4 volumeParams {0.0f}; /**< density (1/m), intensity, phase g, max distance */
     glm::vec4 volumeTint {0.0f};               /**< medium colour, steps */
     glm::vec4 volumeShadow {0.0f};             /**< shadow type (0 none, 1 sun, 2 point), noise frame, ambient weight */
@@ -118,6 +121,7 @@ struct GlobalUniforms {
         shadowSoftness = 0.0f;
         shadowNoiseFrame = 0.0f;
         lightClamp = 1.0f;
+        shadowSoft = 0;
     }
 };
 
