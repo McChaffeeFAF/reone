@@ -2250,9 +2250,10 @@ void Game::consoleSwoopAuto(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
     parsed.requireKnown({});
     _swoopAutopilot = parseOnOff(parsed, _swoopAutopilot);
+    _swoopPilot.reset();
     if (!_swoopAutopilot) {
         _miniGameInput.steer = 0.0f;
-        _miniGameInput.fire = false;
+        setMinigameShiftKey(_miniGameInput, false, isTSL());
     }
     _console.printLine(str(boost::format("swoopauto %d") % static_cast<int>(_swoopAutopilot)));
 }

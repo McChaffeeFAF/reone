@@ -1307,7 +1307,7 @@ void Game::initConsole() {
     registerConsoleCommand("mgstate", "print the running minigame as one line of JSON", &Game::consoleMiniGameState);
     registerConsoleCommand("mginput", "set the minigame input seam: mginput [steer=-1..1] [fire=0|1] [brake=0|1] [pitch=-1..1] [yaw=-1..1] [dpitch=deg] [dyaw=deg]", &Game::consoleMiniGameInputCommand);
     registerConsoleCommand("startswooprace", "start the swoop race of the current module, or start it again", &Game::consoleStartSwoopRace);
-    registerConsoleCommand("swoopauto", "swoop autopilot: hold fire and steer for the pads: swoopauto [1|0]", &Game::consoleSwoopAuto);
+    registerConsoleCommand("swoopauto", "swoop autopilot: shift once per gear at its top speed and steer for the pads: swoopauto [1|0]", &Game::consoleSwoopAuto);
     registerConsoleCommand("turretauto", "turret autopilot: aim at the nearest fighter and fire: turretauto [1|0]", &Game::consoleTurretAuto);
     registerConsoleCommand("pazaakstate", "print the Pazaak session as one line of JSON", &Game::consolePazaakState);
     registerConsoleCommand("pazaakwager", "set and confirm the Pazaak wager: pazaakwager <credits>|confirm", &Game::consolePazaakWager);
@@ -9685,6 +9685,7 @@ void Game::endMiniGame() {
     _miniGameHost.reset();
     _miniGameInput = MinigameInput();
     _swoopAutopilot = false;
+    _swoopPilot.reset();
     _turretAutopilot = false;
     _miniGameReplica = false;
     _turret.setReplica(false);
@@ -9809,54 +9810,16 @@ void Game::tickMiniGameReplica(float dt) {
 
 void Game::applySwoopAutopilot() {
     auto session = _miniGame.get();
-    auto player = session ? session->player() : nullptr;
-    if (!player) {
+    if (!session || !session->player()) {
         return;
     }
-    // Hold fire: onfire shifts up as soon as the speed allows and does
-    // nothing otherwise.
-    setMinigameShiftKey(_miniGameInput, true, isTSL());
-
-    // Steer for the nearest live pad ahead, unless an obstacle sits on that
-    // line; then aim for the side of the obstacle away from it.
-    const glm::vec3 bike = player->position;
-    float speed = glm::max(session->playerSpeed(), 1.0f);
-    float lookAhead = glm::clamp(speed * 1.2f, 40.0f, 400.0f);
-    float targetX = bike.x;
-    float bestY = std::numeric_limits<float>::max();
-    for (int i = 0; i < session->enemyCount(); ++i) {
-        auto pad = session->enemy(i);
-        if (!pad || pad->dead || !pad->trigger) {
-            continue;
-        }
-        float ahead = pad->position.y - bike.y;
-        if (ahead > 2.0f && ahead < lookAhead && pad->position.y < bestY) {
-            bestY = pad->position.y;
-            targetX = pad->position.x;
-        }
-    }
-    for (int i = 0; i < session->obstacleCount(); ++i) {
-        auto obstacle = session->obstacle(i);
-        if (!obstacle || !obstacle->hasHitbump) {
-            continue;
-        }
-        float ahead = obstacle->hitbumpMin.y - bike.y;
-        if (ahead < -1.0f || ahead > glm::min(lookAhead, bestY - bike.y)) {
-            continue;
-        }
-        float margin = player->sphereRadius + 1.5f;
-        float lo = obstacle->hitbumpMin.x - margin;
-        float hi = obstacle->hitbumpMax.x + margin;
-        if (targetX > lo && targetX < hi) {
-            float centre = (obstacle->hitbumpMin.x + obstacle->hitbumpMax.x) * 0.5f;
-            targetX = (bike.x < centre) ? lo : hi;
-        }
-    }
-    // Local lateral error in the hook frame (the courses run along +Y).
-    float error = targetX - bike.x;
-    float lateral = session->lateralVelocity().x;
-    float command = error / 4.0f - lateral / glm::max(session->movementPerSec(), 1.0f);
-    _miniGameInput.steer = glm::clamp(command, -1.0f, 1.0f);
+    SwoopAutopilot::Reading reading;
+    reading.replica = _miniGameReplica;
+    reading.tsl = isTSL();
+    reading.dt = 1.0f / kMiniGameTicksPerSecond;
+    // The K1 races count down below gear 0 (the dashboard's S3, S2, S1, Go).
+    reading.countingDown = !_miniGameReplica && getGlobalNumber("MIN_RACE_GEAR") < 0;
+    _swoopPilot.update(*session, reading, _miniGameInput);
 }
 
 void Game::applyTurretAutopilot() {

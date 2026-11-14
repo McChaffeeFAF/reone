@@ -17,6 +17,7 @@
 #include <map>
 
 #include "reone/game/minigame.h"
+#include "reone/game/swoopautopilot.h"
 #include "reone/system/fixedstep.h"
 
 using namespace reone;
@@ -1084,6 +1085,60 @@ TEST(MinigameSession, a_scripted_race_runs_from_the_countdown_to_the_finish) {
 }
 
 // Fork-only: the fixed-step clock, the turret on the session, Pazaak cards.
+
+// The harness autopilot on the scripted K1 race: it presses the shift key
+// once per gear, at that gear's top speed, and so finishes faster than a
+// player who shifts as soon as each gear allows. An obstacle on the line of
+// a pad is steered round.
+TEST(SwoopAutopilot, shifts_once_per_gear_at_its_top_and_steers_round_obstacles) {
+    std::vector<glm::vec3> pads {{111.573f, 190.006f, 0.0f}, {81.483f, 338.016f, 0.0f}, {113.217f, 528.379f, 0.0f},
+                                 {102.557f, 582.581f, 0.0f}, {90.152f, 724.358f, 0.0f}, {107.983f, 852.101f, 0.0f}};
+    ScriptedHost host;
+    auto session = std::make_unique<MinigameSession>(host);
+    std::vector<MinigameTrack> padTracks;
+    for (const auto &position : pads) {
+        padTracks.push_back(MinigameTrack::fixed(position));
+    }
+    // An obstacle across the way to the third pad, and its hitbump.
+    MinigameObstacleSpec rock;
+    rock.name = "mgo_rock";
+    std::vector<MinigameSession::ObstaclePlacement> obstacles(1);
+    obstacles[0].name = "mgo_rock";
+    obstacles[0].position = glm::vec3(113.0f, 472.0f, 0.0f);
+    obstacles[0].hasHitbump = true;
+    obstacles[0].hitbumpMin = glm::vec3(106.0f, 470.0f, -5.0f);
+    obstacles[0].hitbumpMax = glm::vec3(120.0f, 474.0f, 5.0f);
+    auto spec = swoopSpec(pads.size());
+    spec.obstacles.push_back(rock);
+    session->load(spec, tarisTrack(), std::move(padTracks), obstacles);
+    for (size_t i = 0; i < session->actors().size(); ++i) {
+        session->setObjectId(i, static_cast<uint32_t>(100 + i));
+    }
+    SwoopScripts scripts;
+    scripts.session = session.get();
+    scripts.install(host);
+    int obstacleHits = 0;
+    host.scripts["obstacle"] = [&](uint32_t) { ++obstacleHits; };
+    session->start();
+
+    SwoopAutopilot pilot;
+    MinigameInput input;
+    for (int step = 0; step < 200000 && scripts.raceTime < 0.0f; ++step) {
+        SwoopAutopilot::Reading reading;
+        reading.countingDown = scripts.gear < 0;
+        pilot.update(*session, reading, input);
+        scripts.clock += kTick;
+        session->update(kTick, input);
+    }
+    ASSERT_GT(scripts.raceTime, 0.0f);
+    EXPECT_EQ(obstacleHits, 0);
+    EXPECT_GT(scripts.boosts, 0);
+    // Gear 0 to 5 is five presses, each one shift; none in the countdown.
+    EXPECT_EQ(scripts.gear, 6);
+    EXPECT_LE(host.count("onfire"), 7u);
+    RaceResult eager = runRace();
+    EXPECT_LT(scripts.raceTime, eager.raceTime);
+}
 
 TEST(MinigameSession, a_scripted_race_finishes_with_the_same_time_at_two_frame_rates) {
     RaceResult at60 = runRaceAtFrameRate(1.0 / 60.0);

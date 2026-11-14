@@ -251,6 +251,7 @@ set(GAME_HEADERS
     ${GAME_INCLUDE_DIR}/guestbench.h
     ${GAME_INCLUDE_DIR}/guestbenchscreen.h
     ${GAME_INCLUDE_DIR}/coopminigame.h
+    ${GAME_INCLUDE_DIR}/swoopautopilot.h
     ${GAME_INCLUDE_DIR}/upgradebench.h
     ${GAME_INCLUDE_DIR}/gui/conversation.h
     ${GAME_INCLUDE_DIR}/gui/deathdisplay.h
@@ -645,6 +646,7 @@ set(GAME_SOURCES
     ${GAME_SOURCE_DIR}/coopjoinqueue.cpp
     ${GAME_SOURCE_DIR}/coopbench.cpp
     ${GAME_SOURCE_DIR}/coopminigame.cpp
+    ${GAME_SOURCE_DIR}/swoopautopilot.cpp
     ${GAME_SOURCE_DIR}/coopmg.cpp
     ${GAME_SOURCE_DIR}/coopinventory.cpp
     ${GAME_SOURCE_DIR}/autolevel.cpp

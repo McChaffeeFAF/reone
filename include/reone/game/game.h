@@ -112,6 +112,7 @@
 #include "statussummary.h"
 #include "stealth.h"
 #include "storesession.h"
+#include "swoopautopilot.h"
 #include "swooprace.h"
 #include "talent.h"
 #include "turret.h"
@@ -2599,6 +2600,7 @@ private:
     std::vector<std::shared_ptr<Object>> _miniGameObjects;
     MinigameInput _miniGameInput;
     bool _swoopAutopilot {false};
+    SwoopAutopilot _swoopPilot;
     bool _turretAutopilot {false};
     bool _miniGameReplica {false};
     bool _instantDoorTransitions {false};
