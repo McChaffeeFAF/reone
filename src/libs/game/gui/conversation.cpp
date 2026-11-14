@@ -178,6 +178,10 @@ void Conversation::start(const std::shared_ptr<Dialog> &dialog, const std::share
     }
     _pendingEntry.reset();
     _unspokenStartEntry.reset();
+    // Nothing of the previous dialog stays shown: its entry points into that
+    // dialog, which a first line held by the dialog gate would expose.
+    _currentEntry = nullptr;
+    _replies.clear();
     debug("Start " + dialog->resRef, LogChannel::Conversation);
 
     _paused = false;

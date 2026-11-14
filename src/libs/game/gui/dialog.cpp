@@ -301,6 +301,9 @@ void DialogGUI::loadCurrentSpeaker() {
 
 // The entry's listener: none, or the participant its tag names.
 std::shared_ptr<Object> DialogGUI::resolveEntryListener() const {
+    if (!_currentEntry) {
+        return nullptr; // the first line has not been spoken yet
+    }
     const std::string &listener = _currentEntry->listener;
     if (listener.empty()) {
         return nullptr;
@@ -446,6 +449,9 @@ void DialogGUI::endSpeakerPair() {
 // Ordinals 1000-1727 play on the dialog's camera model; any other entry
 // frames its shot.
 void DialogGUI::updateCamera() {
+    if (!_currentEntry) {
+        return; // the first line has not been spoken yet
+    }
     if (!isAnimatedCameraShot()) {
         frameShot(*_currentEntry, entryCameraAngle());
         return;
