@@ -334,6 +334,8 @@ RaceResult runRaceAtFrameRate(double frameSeconds) {
             input.steer = glm::clamp(error / 4.0f - session->lateralVelocity().x / 100.0f, -1.0f, 1.0f);
             scripts.clock += clock.stepSeconds();
             session->update(clock.stepSeconds(), input);
+            // A press per shift: every second step is a new press.
+            input.fire = !input.fire;
         }
     }
     result.raceTime = scripts.raceTime;
@@ -641,6 +643,31 @@ TEST(MinigameSession, fire_runs_the_owners_on_fire_once_per_press) {
         session->update(kTick, input);
     }
     EXPECT_EQ(host.count("onfire"), 2u);
+}
+
+// The fork's turret runs on the session too: its guns keep firing while fire
+// is held, at the gun's rate.
+TEST(MinigameSession, the_turret_fires_at_the_gun_rate_while_fire_is_held) {
+    ScriptedHost host;
+    MinigameSpec spec;
+    spec.type = MinigameType::Turret;
+    spec.player.hitPoints = 100;
+    spec.player.maxHitPoints = 100;
+    spec.player.scripts = slots({{MinigameSlot::OnFire, "onfire"}});
+    MinigameGunBankSpec bank;
+    bank.bullet.rateOfFire = 0.1f;
+    bank.bullet.lifespan = 1.0f;
+    spec.player.gunBanks.push_back(bank);
+    MinigameSession session(host);
+    session.load(spec, MinigameTrack::fixed(glm::vec3(0.0f)), {}, {});
+    MinigameInput input;
+    input.fire = true;
+    for (int i = 0; i < 30; ++i) {
+        session.update(kTick, input);
+    }
+    // One second held at 0.1 s per shot (a shot every fourth 1/30 s update).
+    EXPECT_GE(host.count("onfire"), 7u);
+    EXPECT_LE(host.count("onfire"), 10u);
 }
 
 // The TSL races shift gear on accelerate and jump on brake: each press runs

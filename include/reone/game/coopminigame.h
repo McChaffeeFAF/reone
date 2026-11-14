@@ -143,6 +143,11 @@ private:
     uint32_t _lastSeq {0};
     uint64_t _lastTick {0};
     net::MiniGameControl _control;
+    // A shift or brake press the owner made since the last tick used its input. The swoop runs
+    // OnFire/OnAccelerate/OnBrake once per press: a press let go again before the host's next
+    // tick still reaches the simulation, as one tick held.
+    bool _firePressed {false};
+    bool _brakePressed {false};
     float _pendingPitch {0.0f};
     float _pendingYaw {0.0f};
 };

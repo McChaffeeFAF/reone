@@ -162,6 +162,33 @@ TEST(CoopMiniGame, the_owners_brake_reaches_the_host_as_the_jump_key) {
     EXPECT_FALSE(input.brake) << "a player who stopped sending lets go of brake too";
 }
 
+// The swoop shifts once per press of the shift key. A guest's press that is let go again before the
+// host's next tick (two inputs arriving together) still reaches the simulation, held for one tick.
+TEST(CoopMiniGame, a_press_let_go_between_two_ticks_is_held_for_one) {
+    CoopMiniGame game;
+    game.begin(net::MiniGameKind::SwoopRace, "tat_m17mg", 7, "Alice", true);
+    MinigameInput input;
+    game.submit(7, control(1, 0.0f, false), 10);
+    game.apply(input, 10);
+    EXPECT_FALSE(input.fire);
+    game.submit(7, control(2, 0.0f, true), 11);
+    game.submit(7, control(3, 0.0f, false), 11);
+    game.apply(input, 11);
+    EXPECT_TRUE(input.fire) << "the press made between the ticks";
+    game.apply(input, 12);
+    EXPECT_FALSE(input.fire) << "and let go on the next";
+    // A key held down is one press, however many inputs repeat it.
+    game.submit(7, control(4, 0.0f, true), 13);
+    game.apply(input, 13);
+    EXPECT_TRUE(input.fire);
+    game.submit(7, control(5, 0.0f, true), 14);
+    game.apply(input, 14);
+    EXPECT_TRUE(input.fire);
+    game.submit(7, control(6, 0.0f, false), 15);
+    game.apply(input, 15);
+    EXPECT_FALSE(input.fire);
+}
+
 TEST(CoopMiniGame, an_old_or_repeated_input_is_dropped) {
     CoopMiniGame game;
     game.begin(net::MiniGameKind::SwoopRace, "m", 7, "Alice", true);

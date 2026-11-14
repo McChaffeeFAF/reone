@@ -706,9 +706,11 @@ void MinigameSession::update(float dt, const MinigameInput &input) {
         runScriptSlot(_actors[index], MinigameSlot::OnHeartbeat);
     }
 
-    // The shoot key is not repeatable: a press fires once, and holding the
-    // key does not fire again on every gun cooldown.
-    bool fire = input.fire && !_fireHeld;
+    // The swoop's shoot key is not repeatable: a press fires once, and holding
+    // the key does not fire again on every gun cooldown. The turret (which
+    // runs on this session in the fork) keeps firing while fire is held, at
+    // each gun's rate.
+    bool fire = _type == MinigameType::Turret ? input.fire : input.fire && !_fireHeld;
     _fireHeld = input.fire;
     updatePlayerGuns(dt, fire);
 

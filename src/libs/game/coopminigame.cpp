@@ -91,6 +91,7 @@ void CoopMiniGame::handOver(uint32_t client, std::string owner) {
     _owner = client ? std::move(owner) : std::string();
     _hasControl = false;
     _lastSeq = 0;
+    _firePressed = _brakePressed = false;
     _pendingPitch = _pendingYaw = 0.0f;
 }
 
@@ -104,6 +105,9 @@ CoopMiniGame::Verdict CoopMiniGame::submit(uint32_t client, const net::MiniGameC
     if (_hasControl && control.seq <= _lastSeq) {
         return Verdict::Stale;
     }
+    // A press is the key going down between two inputs; it is kept until a tick uses it.
+    _firePressed = _firePressed || (control.fire && !(_hasControl && _control.fire));
+    _brakePressed = _brakePressed || (control.brake && !(_hasControl && _control.brake));
     _hasControl = true;
     _lastSeq = control.seq;
     _lastTick = tick;
@@ -125,6 +129,7 @@ CoopMiniGame::Verdict CoopMiniGame::quit(uint32_t client) {
     _client = 0;
     _owner.clear();
     _hasControl = false;
+    _firePressed = _brakePressed = false;
     _pendingPitch = _pendingYaw = 0.0f;
     return Verdict::Accepted;
 }
@@ -135,7 +140,10 @@ void CoopMiniGame::apply(MinigameInput &input, uint64_t tick, bool tsl) {
     }
     bool fresh = _hasControl && tick >= _lastTick && tick - _lastTick <= kMiniGameInputHoldTicks;
     input.steer = fresh ? _control.steer : 0.0f;
-    bool shift = fresh && _control.fire;
+    // Held keys follow the newest input; a press made and let go since the last tick is held for this one.
+    bool shift = (fresh && _control.fire) || _firePressed;
+    bool brake = (fresh && _control.brake) || _brakePressed;
+    _firePressed = _brakePressed = false;
     if (_kind == net::MiniGameKind::SwoopRace) {
         // A guest's shift key is the host's: fire on KotOR (OnFire shifts
         // gear), accelerate on TSL (OnAccelerate does). Its brake key jumps.
@@ -144,7 +152,7 @@ void CoopMiniGame::apply(MinigameInput &input, uint64_t tick, bool tsl) {
         input.fire = shift;
         input.accelerate = false;
     }
-    input.brake = fresh && _control.brake;
+    input.brake = brake;
     input.pitchRate = fresh ? _control.pitchRate : 0.0f;
     input.yawRate = fresh ? _control.yawRate : 0.0f;
     input.pitchDelta = _pendingPitch;
