@@ -677,10 +677,13 @@ protected:
         config.role = CoopRole::Host;
         config.build = "build-A";
         config.k1 = {true, 1, 2, 3};
+        configure(config);
         _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
         _session->pollNetwork();
         _client.poll();
     }
+
+    virtual void configure(CoopConfig &config) {}
 
     net::Hello hello() {
         net::Hello message;
@@ -988,6 +991,131 @@ TEST_F(CoopSessionTest, snapshots_start_full_then_carry_only_changes) {
         removed |= record.state.id == _sith->id() && record.fields == net::kFieldRemoved;
     }
     EXPECT_TRUE(removed);
+}
+
+// Send queue (guest backlog): the host sends a snapshot every tick, over a
+// link capped at 256 KB/s. A guest that is loading drops each one, and a full
+// snapshot every tick filled the queue (about 500 KB after each Dune Sea
+// crossing and swoop race); everything sent after it waited seconds.
+
+class CoopSendQueueTest : public CoopSessionTest {
+protected:
+    void configure(CoopConfig &config) override {
+        config.loadingSnapshotSeconds = _loadingSeconds;
+        config.snapshotBacklogBytes = _backlogBytes;
+    }
+
+    // A tick the client does not read: what the host sends stays queued.
+    void tickUnread() {
+        _session->pollNetwork();
+        TestGameModule::advanceTick(*_game);
+        _session->beforeTick();
+        _session->afterTick();
+    }
+
+    size_t snapshotCount() { return _client.take<net::Snapshot>(net::MessageType::Snapshot).size(); }
+
+    uint32_t loadedGeneration() {
+        auto status = _session->statusJson();
+        return static_cast<uint32_t>(status.at("clients").as_array().at(0).at("loadedGeneration").to_number<int64_t>());
+    }
+
+    float _loadingSeconds {0.25f};
+    size_t _backlogBytes {1024 * 1024};
+};
+
+class CoopSendQueueLoadingTest : public CoopSendQueueTest {
+protected:
+    void SetUp() override {
+        _loadingSeconds = 60.0f; // no second full snapshot inside the test
+        CoopSendQueueTest::SetUp();
+    }
+};
+
+TEST_F(CoopSendQueueLoadingTest, a_loading_guest_gets_a_full_snapshot_at_the_loading_pace_not_every_tick) {
+    _client.autoAck = false; // loading: nothing decoded, nothing acknowledged
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    for (int i = 0; i < 30; ++i) {
+        tick();
+    }
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, snapshots.size());
+    EXPECT_TRUE(snapshots[0].full());
+
+    // Loaded: it acknowledges, and from then on every tick carries a snapshot.
+    _client.send(net::SnapshotAck {snapshots[0].generation, snapshots[0].tick});
+    _client.autoAck = true;
+    tick();
+    _client.inbox.clear();
+    for (int i = 0; i < 5; ++i) {
+        tick();
+    }
+    EXPECT_EQ(5u, snapshotCount());
+}
+
+class CoopSendQueueBacklogTest : public CoopSendQueueTest {
+protected:
+    void SetUp() override {
+        _loadingSeconds = 0.0f;
+        _backlogBytes = 1; // anything still queued is a backlog
+        CoopSendQueueTest::SetUp();
+    }
+};
+
+TEST_F(CoopSendQueueBacklogTest, a_backed_up_link_holds_snapshots_until_it_drains_then_sends_fresh_ones) {
+    _client.send(hello());
+    exchange();
+    tick();
+    tick();
+    _client.inbox.clear();
+
+    // The link stalls: the host queues at most the one snapshot it sent
+    // before it saw the backlog, not one per tick.
+    for (int i = 0; i < 10; ++i) {
+        tickUnread();
+    }
+    _client.poll();
+    auto queued = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    EXPECT_LE(queued.size(), 1u);
+
+    // Drained: a snapshot each tick again, of the tick it was sent on.
+    _client.inbox.clear();
+    tick();
+    auto fresh = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, fresh.size());
+    EXPECT_EQ(static_cast<uint32_t>(_game->tickCount()), fresh[0].tick);
+    auto status = _session->statusJson();
+    EXPECT_GE(status.at("clients").as_array().at(0).at("sendQueue").at("snapshotsHeld").to_number<int64_t>(), 9);
+}
+
+class CoopSendQueueLateAckTest : public CoopSendQueueTest {
+protected:
+    void SetUp() override {
+        _loadingSeconds = 0.0f; // a full snapshot every tick, as before the loading pace
+        CoopSendQueueTest::SetUp();
+    }
+};
+
+TEST_F(CoopSendQueueLateAckTest, an_ack_for_a_snapshot_the_host_no_longer_keeps_still_means_loaded) {
+    _client.autoAck = false;
+    _client.send(hello());
+    exchange();
+    _client.inbox.clear();
+    for (int i = 0; i < 120; ++i) { // past the host's 90-snapshot history
+        tick();
+    }
+    auto snapshots = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_GT(snapshots.size(), 100u);
+    ASSERT_NE(snapshots.front().generation, loadedGeneration());
+
+    // The guest loaded late and decoded the oldest one first (it waited in
+    // the queue): its ack names a snapshot the history has dropped.
+    _client.send(net::SnapshotAck {snapshots.front().generation, snapshots.front().tick});
+    exchange();
+    EXPECT_EQ(snapshots.front().generation, loadedGeneration());
+    EXPECT_EQ(0, _session->statusJson().at("clients").as_array().at(0).at("violations").to_number<int64_t>());
 }
 
 TEST_F(CoopSessionTest, placeables_built_in_code_travel_by_appearance) {
@@ -1704,7 +1832,10 @@ TEST_F(CoopSessionTest, a_client_pauses_for_everyone_and_the_host_sees_who) {
 
 // N3: unreliable snapshots, deltas against the last acknowledged one
 
-TEST_F(CoopSessionTest, snapshots_are_deltas_against_the_last_acknowledged_one) {
+// Delta bases, not the loading pace: a full snapshot every tick until the first ack.
+using CoopSessionEveryTickTest = CoopSendQueueLateAckTest;
+
+TEST_F(CoopSessionEveryTickTest, snapshots_are_deltas_against_the_last_acknowledged_one) {
     _client.autoAck = false;
     _client.send(hello());
     exchange();
@@ -3731,6 +3862,7 @@ protected:
         config.build = "build-A";
         config.k1 = {true, 1, 2, 3};
         config.maxClients = 8;
+        config.loadingSnapshotSeconds = 0.0f; // a snapshot every tick before the first ack, as the ack tests count them
         _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
         _session->pollNetwork();
     }

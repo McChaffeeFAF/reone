@@ -329,7 +329,7 @@ void CoopSession::hostLogSendQueues() {
             info("Co-op: netq client " + std::to_string(client.clientId) + " tick " + std::to_string(_game.tickCount()) +
                  " generation " + std::to_string(client.moduleGeneration) + (client.loadedGeneration == client.moduleGeneration ? " loaded" : " loading") +
                  " acked " + std::to_string(client.ackedTick) + " pending " + std::to_string(client.pendingBytes) + " bytes, refused " +
-                 std::to_string(client.sendsRefused) + "; sent since last (bytes/messages): " + (sent.empty() ? "nothing" : sent));
+                 std::to_string(client.sendsRefused) + ", snapshots held " + std::to_string(client.snapshotsHeld) + "; sent since last (bytes/messages): " + (sent.empty() ? "nothing" : sent));
         }
         client.queueLogged = backlog;
         client.sentSinceLog.clear();
@@ -754,8 +754,15 @@ void CoopSession::hostHandleAck(HostClient &client, const SnapshotAck &ack) {
     if (it == client.history.end()) {
         if (client.history.empty() || ack.tick > client.history.back().tick) {
             hostViolation(client, "an ack for a snapshot never sent");
+            return;
         }
-        return; // already dropped from the history: a newer ack has superseded it
+        // Too old to be a delta base (it left the history while it waited in
+        // the send queue), but the client decoded a state of this visit: it
+        // has loaded. Without this a guest whose acks all came late was
+        // "still loading" for good, and the module's opening conversation
+        // waited out its whole hold (tat_m20aa, 10 s every run).
+        client.loadedGeneration = ack.generation;
+        return;
     }
     client.ackedTick = ack.tick;
     client.loadedGeneration = ack.generation; // it holds a state of this module visit: loaded
@@ -2231,11 +2238,32 @@ constexpr auto kResendInterval = std::chrono::milliseconds(120);
 
 } // namespace
 
+bool CoopSession::hostHoldsSnapshot(const HostClient &client) const {
+    // The send rate is capped: a snapshot queued behind a backlog reaches the
+    // client late and stale, and keeps the backlog (and every reliable message
+    // after it) from draining. 500 KB built up after Dune Sea crossings and
+    // swoop races, and the module's opening conversation waited on it.
+    if (_transport && _transport->pendingBytes(client.connection) > _config.snapshotBacklogBytes) {
+        return true;
+    }
+    // Still loading: whatever is sent is dropped until the module is in, so a
+    // full snapshot every tick only fills the queue.
+    if (client.ackedTick == 0 && !client.history.empty()) {
+        std::chrono::duration<float> since = std::chrono::steady_clock::now() - client.lastSnapshotSent;
+        return since.count() < _config.loadingSnapshotSeconds;
+    }
+    return false;
+}
+
 void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, EntityState> &entities,
                                    const WorldState &world) {
     uint32_t tick = static_cast<uint32_t>(_game.tickCount());
     if (tick == 0 || (!client.history.empty() && client.history.back().tick >= tick)) {
         return; // this tick went out already
+    }
+    if (hostHoldsSnapshot(client)) {
+        ++client.snapshotsHeld;
+        return;
     }
     const HostClient::Sent *latest = client.history.empty() ? nullptr : &client.history.back();
 
@@ -2393,8 +2421,14 @@ void CoopSession::hostResendSnapshots() {
     // it goes again until the client acknowledges it.
     auto now = std::chrono::steady_clock::now();
     for (auto &[connection, client] : _clients) {
+        // A loading client is sent one at the loading pace; none goes into a backlog.
+        auto interval = std::chrono::duration<float>(kResendInterval);
+        if (!client.ackedTick) {
+            interval = std::max(interval, std::chrono::duration<float>(_config.loadingSnapshotSeconds));
+        }
         if (!client.welcomed || client.moduleGeneration != _generation || client.history.empty() ||
-            client.history.back().tick <= client.ackedTick || now - client.lastSnapshotSent < kResendInterval) {
+            client.history.back().tick <= client.ackedTick || now - client.lastSnapshotSent < interval ||
+            (_transport && _transport->pendingBytes(connection) > _config.snapshotBacklogBytes)) {
             continue;
         }
         auto bytes = hostEncodeSnapshot(client, client.history.back());
@@ -3875,6 +3909,7 @@ json::object CoopSession::statusJson() const {
             slot["tag"] = effective.tag;
             entry["slot"] = std::move(slot);
             entry["generation"] = client.moduleGeneration;
+            entry["loadedGeneration"] = client.loadedGeneration;
             entry["commandsAccepted"] = client.commandsAccepted;
             entry["commandsRejected"] = client.commandsRejected;
             json::object rejects;
@@ -3897,6 +3932,7 @@ json::object CoopSession::statusJson() const {
                 queue["pendingBytes"] = client.pendingBytes;
                 queue["maxPendingBytes"] = client.maxPendingBytes;
                 queue["refused"] = client.sendsRefused;
+                queue["snapshotsHeld"] = client.snapshotsHeld;
                 json::object byType;
                 for (const auto &[type, tally] : client.sentByType) {
                     auto known = net::peekType(std::vector<uint8_t> {type});

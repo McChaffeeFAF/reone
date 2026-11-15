@@ -103,6 +103,14 @@ struct CoopConfig {
     // keeps the token in memory only.
     std::filesystem::path rejoinStore;
     std::string sessionKey;
+    // Host: snapshots are superseded state, so none is queued to a guest whose
+    // send queue already holds more than this many bytes (the link is capped,
+    // 256 KB/s): the next goes once it drains, and is fresh.
+    size_t snapshotBacklogBytes {32 * 1024};
+    // Host: a guest still loading the module (no state of this visit
+    // acknowledged) drops every snapshot it gets; it is sent a full one at
+    // most this often instead of every tick.
+    float loadingSnapshotSeconds {0.25f};
 };
 
 /** How long a saved rejoin token stays good. */
@@ -633,6 +641,7 @@ private:
         size_t maxPendingBytes {0}; // the most ever queued
         bool queueLogged {false};   // the last netq line showed a backlog: the next shows its drain
         uint64_t sendsRefused {0};  // messages the transport would not queue (its buffer was full)
+        uint64_t snapshotsHeld {0}; // ticks whose snapshot was not sent: the queue was backed up, or the client was loading
         uint64_t rejoinToken {0};
         bool trusted {false};  // came back with the token of a join the host approved: no prompt
         bool replaced {false}; // dropped because the same player reconnected: its token stays
@@ -1248,6 +1257,7 @@ private:
     std::vector<uint8_t> hostEncodeSnapshot(const HostClient &client, const HostClient::Sent &target) const;
     void hostHandleAck(HostClient &client, const net::SnapshotAck &ack);
     void hostResendSnapshots();
+    bool hostHoldsSnapshot(const HostClient &client) const;
     bool hostSend(HostClient &client, const std::vector<uint8_t> &data, net::SendMode mode);
     void hostLogSendQueues();
     void hostDropClient(net::ConnectionId connection, const std::string &reason);
