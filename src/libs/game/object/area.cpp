@@ -2240,6 +2240,33 @@ bool Area::hasRoomAt(const glm::vec3 &position) const {
     return _services.scene.graphs.get(_sceneName).findRoomWalkmesh(position) != nullptr;
 }
 
+bool Area::isStepGround(const glm::vec3 &point) const {
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    const auto walkmesh = sceneGraph.findRoomWalkmesh(point);
+    if (!walkmesh) {
+        return false;
+    }
+    const auto face = sceneGraph.findRoomFace(*walkmesh, point, scene::RoomFaceProbe::Locating);
+    return _services.game.surfaces.isWalkable(face ? static_cast<int>(face->material) : 0);
+}
+
+std::string Area::describeStepGround(const glm::vec3 &point) const {
+    auto &sceneGraph = _services.scene.graphs.get(_sceneName);
+    const auto walkmesh = sceneGraph.findRoomWalkmesh(point);
+    if (!walkmesh) {
+        return "no room";
+    }
+    const auto room = dynamic_cast<Room *>(walkmesh->user());
+    const auto face = sceneGraph.findRoomFace(*walkmesh, point, scene::RoomFaceProbe::Locating);
+    const auto uni = walkmeshElevationAt(_pathfinder.uni, glm::vec2(point), point.z);
+    return str(boost::format("room %s face %s height %.2f walkable %d pathfinder %s") %
+               (room ? room->name() : std::string("?")) %
+               (face ? std::to_string(face->material) : std::string("none")) %
+               (face ? face->height : 0.0f) %
+               static_cast<int>(_services.game.surfaces.isWalkable(face ? static_cast<int>(face->material) : 0)) %
+               (uni ? str(boost::format("%.2f") % *uni) : std::string("none")));
+}
+
 bool Area::hasStackedFloors() const {
     return _services.scene.graphs.get(_sceneName).hasStackedFloors();
 }

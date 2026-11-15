@@ -239,6 +239,47 @@ TEST(C10Avoidance, walking_down_a_corridor_goes_around_a_standing_creature) {
     EXPECT_GE(minClearance, 1.1f);
 }
 
+// The pathfinder's walkmesh joins the walkable faces of every room, while a
+// step stands on the face found from above in the room found under it: the two
+// can disagree. A walk along explicit points (a way round a creature, a push
+// aside) heads straight for its next point; one the pathfinder holds ground
+// at but a step cannot stand on held the walker running in place short of it
+// until a new walk came (co-op gates: Bastila in tat_m17aa, "refused
+// unwalkable"; a range-0 walk never comes near enough its last point to plan
+// again). The walk drops such points and plans again over the pathfinder's
+// faces, whose step, refused on the same ground, slides round it.
+TEST(C10Unstuck, a_walk_to_a_point_a_step_cannot_stand_on_plans_again) {
+    MovementHarness harness;
+    const glm::vec3 corner(-5.0f, 1.2f, 0.0f);
+    const auto offGround = [corner](const glm::vec3 &p) {
+        return glm::distance(glm::vec2(p), glm::vec2(corner)) < 0.4f;
+    };
+    ON_CALL(harness.sceneGraph, findRoomFace(_, _, _))
+        .WillByDefault(Invoke([offGround](const scene::WalkmeshSceneNode &, const glm::vec3 &position, scene::RoomFaceProbe) {
+            return std::optional<scene::RoomFace>(scene::RoomFace {offGround(position) ? 1u : 0u, 0.0f, glm::vec3(0.0f, 0.0f, 1.0f)});
+        }));
+    ON_CALL(dynamic_cast<MockSurfaces &>(harness.engine.services().game.surfaces), isWalkable(_))
+        .WillByDefault(Invoke([](int material) { return material == 0; }));
+    harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
+    TestGameModule::setAreaRuntimeStraightPath(*harness.pc, harness.area->pathfinder(), corner);
+    EXPECT_FALSE(harness.area->isStepGround(corner));
+
+    const glm::vec3 dest(0.0f, 0.0f, 0.0f);
+    bool reached = false;
+    int still = 0;
+    int longestStill = 0;
+    for (int tick = 0; tick < 30 * 15 && !reached; ++tick) {
+        const glm::vec3 before = harness.pc->position();
+        reached = harness.pc->navigateTo(dest, false, 0.0f, kTick);
+        still = harness.pc->position() == before ? still + 1 : 0;
+        longestStill = std::max(longestStill, still);
+    }
+    EXPECT_TRUE(reached);
+    EXPECT_LE(glm::distance(glm::vec2(harness.pc->position()), glm::vec2(dest)), 0.1f);
+    // The refused step is held for half a second at most, never for good.
+    EXPECT_LT(longestStill, 30);
+}
+
 // --- 3. Give-up rule for blocked routes --------------------------------------
 
 // A line of creatures across the corridor at x = 0 that nothing can pass.

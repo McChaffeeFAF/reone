@@ -335,6 +335,15 @@ public:
     /** Whether a room lies under a point (see ISceneGraph::findRoomWalkmesh). */
     bool hasRoomAt(const glm::vec3 &position) const;
     /**
+     * Whether a step onto a point finds ground it may stand on: a room under
+     * the point, and the face of it found from above walkable, as
+     * stepCreatureTo asks. The pathfinder's walkmesh joins the walkable faces
+     * of every room and can hold ground at a point where this does not.
+     */
+    bool isStepGround(const glm::vec3 &point) const;
+    /** For logs: the room, material and height a step onto a point meets. */
+    std::string describeStepGround(const glm::vec3 &point) const;
+    /**
      * Whether the area lays floors over floors (see
      * scene::ISceneGraph::hasStackedFloors). Where it does, creatures,
      * triggers, encounters and door outlines, and door and placeable walls,
@@ -583,6 +592,8 @@ public:
     // Why the last moveCreatureByDistance refused its step ("" when it took it):
     // aistate, wall, creature, noroom, unwalkable or noface.
     const char *lastStepRefusal() const { return _lastStepRefusal; }
+    // Sets what lastStepRefusal reports; \p refusal must be a string literal.
+    void noteStepRefusal(const char *refusal) { _lastStepRefusal = refusal; }
 
     /**
      * Move a creature a distance along a direction over walkable ground,

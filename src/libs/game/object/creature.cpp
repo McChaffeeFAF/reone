@@ -537,6 +537,9 @@ static constexpr float kProgressCheckInterval = 0.1f;
 static constexpr float kMinimumProgressSpeed = 0.6f;
 // Frames a walk may take no step before navigateTo reports it (3 s at 30 Hz).
 static constexpr int kRefusedStepsReported = 90;
+// Frames a walk along explicit points may take no step on ground or wall
+// refusals before it drops them and plans again (half a second at 30 Hz).
+static constexpr int kRefusedStepsReplanned = 15;
 // A walk that sets out within a tenth of a metre of its point steps onto it at
 // once, whatever its range.
 static constexpr float kArrivalSnapDistance2 = 0.01f;
@@ -10205,16 +10208,62 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         // a pace of their own, which follows each step it actually takes.
         const glm::vec3 before {_position};
         advanceOnPath(_position + dir * step, dir, run, distance, dt);
+        // Co-op fork: a step onto ground it cannot stand on slides instead,
+        // an eighth of a turn either way and then a quarter, whichever first
+        // finds ground. The pathfinder's walkmesh, which plans and steers the
+        // walk, can hold ground where a step finds none (Area::isStepGround),
+        // and a walk held there ran in place. Explicit points are not slid
+        // round: their point itself may be where no step stands, and they are
+        // dropped instead (below).
+        if (_position == before && step > 0.0f && !followsPathPoints(pf, *_path)) {
+            const std::string firstRefusal {area.lastStepRefusal()};
+            if (firstRefusal == "unwalkable" || firstRefusal == "noface") {
+                static constexpr float kSlideTurns[] {0.7853982f, -0.7853982f, 1.5707963f, -1.5707963f};
+                for (const float turn : kSlideTurns) {
+                    const float c = std::cos(turn);
+                    const float s = std::sin(turn);
+                    const glm::vec3 slideDir {dir.x * c - dir.y * s, dir.x * s + dir.y * c, 0.0f};
+                    advanceOnPath(_position + slideDir * step, slideDir, run, distance, dt);
+                    if (_position != before) {
+                        break;
+                    }
+                }
+                if (_position == before) {
+                    // The refusal reported is that of the step itself.
+                    area.noteStepRefusal(firstRefusal == "unwalkable" ? "unwalkable" : "noface");
+                }
+            }
+        }
         // A walk whose steps the area keeps refusing stands where it is with
         // its run or walk playing. Say so once, after three seconds, with why
         // (co-op gates: Bastila ran in place in tat_m17aa for 10,000 ticks).
         if (_position == before) {
+            const std::string refusal {area.lastStepRefusal()};
             if (++_refusedSteps == kRefusedStepsReported) {
                 warn(str(boost::format("navigateTo: %s (%u) takes no step at (%.3f, %.3f, %.3f): dir (%.3f, %.3f, %.3f) step %.4f "
-                                       "next (%.2f, %.2f, %.2f) dest (%.2f, %.2f) range %.2f points %d refused %s") %
+                                       "next (%.2f, %.2f, %.2f) dest (%.2f, %.2f) range %.2f points %d refused %s; step ground: %s") %
                          _tag % _id % _position.x % _position.y % _position.z % dir.x % dir.y % dir.z % step %
                          nextPoint.x % nextPoint.y % nextPoint.z % dest.x % dest.y % distance %
-                         static_cast<int>(followsPathPoints(pf, *_path)) % area.lastStepRefusal()));
+                         static_cast<int>(followsPathPoints(pf, *_path)) % refusal %
+                         area.describeStepGround(glm::vec3(glm::vec2(stepEnd), _position.z))));
+            }
+            // Co-op fork: explicit points are walked straight, with no
+            // steering to wander off them, so a point a step cannot stand on
+            // held the walker running in place until a new walk came. The
+            // pathfinder's walkmesh, which planned the points, can hold ground
+            // where a step finds none (Area::isStepGround). After a short
+            // while the points are dropped and the walk plans again over the
+            // pathfinder's faces, whose steering gets round a refused step.
+            if (_refusedSteps >= kRefusedStepsReplanned && followsPathPoints(pf, *_path) &&
+                (refusal == "unwalkable" || refusal == "noface" || refusal == "noroom" || refusal == "wall")) {
+                info(str(boost::format("navigateTo: %s (%u) drops its points at (%.3f, %.3f, %.3f): next (%.2f, %.2f, %.2f) "
+                                       "refused %s; step ground: %s") %
+                         _tag % _id % _position.x % _position.y % _position.z % nextPoint.x % nextPoint.y % nextPoint.z % refusal %
+                         area.describeStepGround(glm::vec3(glm::vec2(stepEnd), _position.z))));
+                clearPath();
+                _previousPosition.reset();
+                _refusedSteps = 0;
+                return false;
             }
         } else {
             _refusedSteps = 0;
@@ -10357,8 +10406,19 @@ Creature::Avoidance Creature::plotPathAroundCreature(const std::shared_ptr<Creat
         }
         // A way over ground the pathfinder does not walk is blocked: walked,
         // it would leave the walker where no path can be planned from.
+        // Co-op fork: nor is a corner a step could not stand on. The
+        // pathfinder's walkmesh joins the walkable faces of every room, while
+        // a step stands on the face found from above in the room found under
+        // it (Area::isStepGround), and explicit points are walked straight:
+        // a corner the two disagree on held the walker running in place
+        // short of it (co-op gates, tat_m17aa).
         for (const auto &point : way.points) {
             if (!walkmeshElevationAt(pf.uni, glm::vec2(point), point.z)) {
+                return way;
+            }
+            if (!area.isStepGround(point)) {
+                info(str(boost::format("plotPathAroundCreature: %s (%u) way corner (%.2f, %.2f, %.2f) has no step ground: %s") %
+                         _tag % _id % point.x % point.y % point.z % area.describeStepGround(point)));
                 return way;
             }
         }
