@@ -2420,7 +2420,21 @@ void CoopSession::hostResendSnapshots() {
     // snapshot, so a lost last one would leave the client behind for good:
     // it goes again until the client acknowledges it.
     auto now = std::chrono::steady_clock::now();
+    uint32_t tick = static_cast<uint32_t>(_game.tickCount());
+    std::optional<std::pair<std::map<uint32_t, EntityState>, WorldState>> captured;
     for (auto &[connection, client] : _clients) {
+        // A tick whose snapshot was held (a backlog, the loading pace) goes
+        // as soon as it may: an idle host has no next tick to carry it, and
+        // the client would stay behind (coop_n2: the second guest's ack came
+        // just after its loading-pace hold, and the host stood still).
+        if (client.welcomed && client.moduleGeneration == _generation && hasHostModule() && !client.history.empty() &&
+            client.history.back().tick < tick && !hostHoldsSnapshot(client)) {
+            if (!captured) {
+                captured.emplace(hostCaptureEntities(), hostCaptureWorld());
+            }
+            hostSendSnapshot(client, captured->first, captured->second);
+            continue;
+        }
         // A loading client is sent one at the loading pace; none goes into a backlog.
         auto interval = std::chrono::duration<float>(kResendInterval);
         if (!client.ackedTick) {

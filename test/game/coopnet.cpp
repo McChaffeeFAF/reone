@@ -1080,7 +1080,14 @@ TEST_F(CoopSendQueueBacklogTest, a_backed_up_link_holds_snapshots_until_it_drain
     auto queued = _client.take<net::Snapshot>(net::MessageType::Snapshot);
     EXPECT_LE(queued.size(), 1u);
 
-    // Drained: a snapshot each tick again, of the tick it was sent on.
+    // Drained: the held tick goes at once (the host may be idle), then one
+    // each tick again, of the tick it was sent on.
+    _client.inbox.clear();
+    _session->pollNetwork();
+    _client.poll();
+    auto held = _client.take<net::Snapshot>(net::MessageType::Snapshot);
+    ASSERT_EQ(1u, held.size());
+    EXPECT_EQ(static_cast<uint32_t>(_game->tickCount()), held[0].tick);
     _client.inbox.clear();
     tick();
     auto fresh = _client.take<net::Snapshot>(net::MessageType::Snapshot);
