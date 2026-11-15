@@ -623,3 +623,25 @@ TEST(VirtualMachine, should_end_endless_loop_and_give_next_run_fresh_budget) {
     EXPECT_EQ(-1, looped);
     EXPECT_EQ(7, next);
 }
+
+// Object tags are kept in lower case, while the game's scripts compare them
+// with the template's case: GetTag(oMember) == "HK47" in the Sand People
+// territory's disguise check, for HK-47 tagged "HK47". The comparison has to
+// hold, and != has to agree with it.
+TEST(VirtualMachine, should_compare_strings_regardless_of_case) {
+    auto compare = [](const std::string &left, const std::string &right, InstructionType type) {
+        auto program = std::make_shared<ScriptProgram>("string_compare");
+        program->add(Instruction::newCONSTS(left));
+        program->add(Instruction::newCONSTS(right));
+        program->add(Instruction(type));
+        program->add(Instruction(InstructionType::RETN));
+        return VirtualMachine(program, std::make_unique<ExecutionContext>()).run();
+    };
+
+    EXPECT_EQ(1, compare("hk47", "HK47", InstructionType::EQUALSS));
+    EXPECT_EQ(0, compare("hk47", "HK47", InstructionType::NEQUALSS));
+    EXPECT_EQ(1, compare("T3M4", "t3m4", InstructionType::EQUALSS));
+    EXPECT_EQ(0, compare("carth", "Bastila", InstructionType::EQUALSS));
+    EXPECT_EQ(1, compare("carth", "Bastila", InstructionType::NEQUALSS));
+    EXPECT_EQ(0, compare("hk47", "hk4", InstructionType::EQUALSS));
+}

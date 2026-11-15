@@ -17,6 +17,8 @@
 
 #include "reone/script/virtualmachine.h"
 
+#include <boost/algorithm/string/predicate.hpp>
+
 #include "reone/script/executioncontext.h"
 #include "reone/script/instrutil.h"
 #include "reone/script/program.h"
@@ -539,10 +541,18 @@ void VirtualMachine::executeEQUALFF(const Instruction &ins) {
     logResults(1);
 }
 
+// Strings compare without regard to case. The game data needs it: K1's own
+// scripts spell one tag both ways, T3-M4 (template tag "T3M4") as
+// GetTag(oEntering) == "t3m4" where the Taris Sith base opens and as
+// GetTag(OBJECT_SELF) != "T3M4" in the same module's spawn scripts, so no
+// single spelling of GetTag satisfies a case-sensitive comparison. Tags are
+// kept in lower case here; the Sand People territory's disguise check
+// (GetTag(oMember) == "HK47") and about 490 spawn scripts that tell party
+// members apart by tag ("Carth", "Bastila", ...) hold only this way.
 void VirtualMachine::executeEQUALSS(const Instruction &ins) {
     logOperands(2);
     withStringsFromStack([this](auto &left, auto &right) {
-        _stack.push_back(Variable::ofInt(static_cast<int>(left == right)));
+        _stack.push_back(Variable::ofInt(static_cast<int>(boost::iequals(left, right))));
     });
     logResults(1);
 }
@@ -624,7 +634,7 @@ void VirtualMachine::executeNEQUALFF(const Instruction &ins) {
 void VirtualMachine::executeNEQUALSS(const Instruction &ins) {
     logOperands(2);
     withStringsFromStack([this](auto &left, auto &right) {
-        _stack.push_back(Variable::ofInt(static_cast<int>(left != right)));
+        _stack.push_back(Variable::ofInt(static_cast<int>(!boost::iequals(left, right))));
     });
     logResults(1);
 }
