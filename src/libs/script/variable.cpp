@@ -36,7 +36,7 @@ static const CopyableEngineType &effectValue(const EngineType &value) {
 
 Variable::Variable(const Variable &other) :
     type(other.type), strValue(other.strValue), vecValue(other.vecValue),
-    engineType(other.engineType), context(other.context), id(other.id) {
+    engineType(other.engineType), context(other.context), id(other.id), caseless(other.caseless) {
     // Copy the scalar union's representation without reading an inactive member.
     std::memcpy(&intValue, &other.intValue, sizeof(intValue));
     if (type == VariableType::Effect && engineType) {
@@ -88,6 +88,12 @@ Variable Variable::ofString(std::string value) {
     result.type = VariableType::String;
     result.strValue = std::move(value);
     result.id = ++g_id;
+    return result;
+}
+
+Variable Variable::ofTagString(std::string value) {
+    Variable result = ofString(std::move(value));
+    result.caseless = true;
     return result;
 }
 

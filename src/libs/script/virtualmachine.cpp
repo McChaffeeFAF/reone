@@ -17,6 +17,8 @@
 
 #include "reone/script/virtualmachine.h"
 
+#include <boost/algorithm/string/predicate.hpp>
+
 #include "reone/script/executioncontext.h"
 #include "reone/script/instrutil.h"
 #include "reone/script/program.h"
@@ -539,10 +541,23 @@ void VirtualMachine::executeEQUALFF(const Instruction &ins) {
     logResults(1);
 }
 
+// A tag (GetTag) compares without regard to case; any other strings compare exactly. Across K1's scripts 3,826
+// GetTag comparisons use the data's spelling ("HK47": the Sand People disguise check) and 63 use another case for
+// the same tags, in plot scripts that must hold (Taris' Sith base k_ptar_openbase "t3m4", the Leviathan, Manaan's
+// airlock, Malak's fight).
+static bool equalStrings(const Variable &left, const Variable &right) {
+    if (left.caseless || right.caseless) {
+        return boost::iequals(left.strValue, right.strValue);
+    }
+    return left.strValue == right.strValue;
+}
+
 void VirtualMachine::executeEQUALSS(const Instruction &ins) {
     logOperands(2);
-    withStringsFromStack([this](auto &left, auto &right) {
-        _stack.push_back(Variable::ofInt(static_cast<int>(left == right)));
+    withStackVariables([this](auto &left, auto &right) {
+        throwIfInvalidType(VariableType::String, left.type);
+        throwIfInvalidType(VariableType::String, right.type);
+        _stack.push_back(Variable::ofInt(static_cast<int>(equalStrings(left, right))));
     });
     logResults(1);
 }
@@ -623,8 +638,10 @@ void VirtualMachine::executeNEQUALFF(const Instruction &ins) {
 
 void VirtualMachine::executeNEQUALSS(const Instruction &ins) {
     logOperands(2);
-    withStringsFromStack([this](auto &left, auto &right) {
-        _stack.push_back(Variable::ofInt(static_cast<int>(left != right)));
+    withStackVariables([this](auto &left, auto &right) {
+        throwIfInvalidType(VariableType::String, left.type);
+        throwIfInvalidType(VariableType::String, right.type);
+        _stack.push_back(Variable::ofInt(static_cast<int>(!equalStrings(left, right))));
     });
     logResults(1);
 }

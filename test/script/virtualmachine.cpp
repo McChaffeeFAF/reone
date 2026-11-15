@@ -623,3 +623,39 @@ TEST(VirtualMachine, should_end_endless_loop_and_give_next_run_fresh_budget) {
     EXPECT_EQ(-1, looped);
     EXPECT_EQ(7, next);
 }
+
+// A tag (GetTag, Variable::ofTagString) compares with a literal without regard to case: K1 compares T3-M4's tag
+// (template "T3M4") as "T3M4" in Taris' spawn scripts and as "t3m4" where the Sith base opens. Other strings compare
+// exactly.
+TEST(VirtualMachine, should_compare_a_tag_regardless_of_case_and_other_strings_exactly) {
+    auto compare = [](Variable left, const std::string &right, InstructionType type) {
+        auto program = std::make_shared<ScriptProgram>("tag_compare");
+        program->add(Instruction::newACTION(0, 0));
+        program->add(Instruction::newCONSTS(right));
+        program->add(Instruction(type));
+        program->add(Instruction(InstructionType::RETN));
+        auto routine = std::make_shared<MockRoutine>("GetTag", VariableType::String, left, std::vector<VariableType> {});
+        auto routines = MockRoutines();
+        EXPECT_CALL(routines, get(0)).WillRepeatedly(ReturnRef(*routine));
+        auto context = std::make_unique<ExecutionContext>();
+        context->routines = &routines;
+        return VirtualMachine(program, std::move(context)).run();
+    };
+
+    EXPECT_EQ(1, compare(Variable::ofTagString("T3M4"), "t3m4", InstructionType::EQUALSS));
+    EXPECT_EQ(1, compare(Variable::ofTagString("HK47"), "HK47", InstructionType::EQUALSS));
+    EXPECT_EQ(0, compare(Variable::ofTagString("T3M4"), "t3m4", InstructionType::NEQUALSS));
+    EXPECT_EQ(1, compare(Variable::ofTagString("Carth"), "Bastila", InstructionType::NEQUALSS));
+    EXPECT_EQ(0, compare(Variable::ofString("Name"), "name", InstructionType::EQUALSS));
+    EXPECT_EQ(1, compare(Variable::ofString("Name"), "name", InstructionType::NEQUALSS));
+}
+
+TEST(Variable, a_copied_tag_string_stays_a_tag) {
+    Variable tag = Variable::ofTagString("HK47");
+    Variable copy(tag);
+    Variable assigned;
+    assigned = tag;
+    EXPECT_TRUE(copy.caseless);
+    EXPECT_TRUE(assigned.caseless);
+    EXPECT_FALSE(Variable::ofString("HK47").caseless);
+}

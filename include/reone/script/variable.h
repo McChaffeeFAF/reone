@@ -51,6 +51,9 @@ struct Variable {
     std::shared_ptr<EngineType> engineType;
     std::shared_ptr<ExecutionContext> context;
     uint64_t id {0};
+    // A string that names an object's tag (GetTag): == and != between it and another string ignore case. The game
+    // data compares tags in both spellings ("T3M4" and "t3m4" for one template), while other strings compare exactly.
+    bool caseless {false};
 
     union {
         int32_t intValue {0};
@@ -90,6 +93,7 @@ struct Variable {
     static Variable ofInt(int value);
     static Variable ofFloat(float value);
     static Variable ofString(std::string value);
+    static Variable ofTagString(std::string value);
     static Variable ofVector(glm::vec3 value);
     static Variable ofObject(uint32_t objectId);
     static Variable ofEffect(std::shared_ptr<EngineType> engineType);
