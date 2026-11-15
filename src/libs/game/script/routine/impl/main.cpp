@@ -402,7 +402,8 @@ static Variable ExecuteScript(const std::vector<Variable> &args, const RoutineCo
     // companion right after its player pressed Cancel Combat. On the host's
     // own leader the scripts skip party member 0 themselves. Auto-combat's
     // round, which the player asked for, still runs.
-    if (auto *creature = dyn_cast<Creature>(oTarget.get());
+    // The target may be gone or never was (OBJECT_INVALID): dyn_cast reads the object's type, so only a live one.
+    if (auto *creature = oTarget ? dyn_cast<Creature>(oTarget.get()) : nullptr;
         creature && ctx.game.autoCombatScriptCaller() != creature->id() &&
         companion::isGenericCombatScript(sScript) &&
         !coopcontrol::mayRunRoundScript(coopcontrol::observe(ctx.game, *creature)) &&
