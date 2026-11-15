@@ -535,6 +535,8 @@ static constexpr float kProgressCheckInterval = 0.1f;
 // A path walk slower than this, in metres a second, is getting nowhere. One
 // centimetre per frame at 60 frames a second.
 static constexpr float kMinimumProgressSpeed = 0.6f;
+// Frames a walk may take no step before navigateTo reports it (3 s at 30 Hz).
+static constexpr int kRefusedStepsReported = 90;
 // A walk that sets out within a tenth of a metre of its point steps onto it at
 // once, whatever its range.
 static constexpr float kArrivalSnapDistance2 = 0.01f;
@@ -9921,7 +9923,11 @@ void Creature::clearHeldCounts() {
 }
 
 glm::vec3 Creature::computeSteeringForce(const Uniwalk &uni, const glm::vec3 &next, float dt) {
-    glm::vec3 desiredForce = glm::normalize(next - _position);
+    // Standing on the point it heads for, a walker has no way to want: a
+    // normalised zero vector is not a number, and once in the walk's velocity
+    // it stays there, every later step refused where the walker stands.
+    const glm::vec3 toNext {next - _position};
+    glm::vec3 desiredForce = glm::length2(toNext) > 0.0f ? glm::normalize(toNext) : glm::vec3(0.0f);
     glm::vec3 keepoutForce = computeKeepoutForce(uni, _position);
 
     // If we're not making progress - move in a random direction and
@@ -10108,7 +10114,20 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
             _pathVelocity += steeringForce * dt;
 
             float maxSpeed = 0.3f;
+            if (!std::isfinite(_pathVelocity.x) || !std::isfinite(_pathVelocity.y) || !std::isfinite(_pathVelocity.z)) {
+                _pathVelocity = glm::vec3(0.0f);
+            }
             float speed = glm::min(glm::length(_pathVelocity), maxSpeed);
+            // Forces that cancel out leave no velocity and no direction: the
+            // walker heads straight for its next point this frame instead.
+            if (speed <= 0.0f) {
+                const glm::vec3 toNext {nextPoint - _position};
+                _pathVelocity = glm::length2(toNext) > 0.0f ? glm::normalize(toNext) * maxSpeed : glm::vec3(0.0f);
+                speed = glm::length(_pathVelocity);
+            }
+            if (speed <= 0.0f) {
+                return false;
+            }
             _pathVelocity = glm::normalize(_pathVelocity) * speed;
 
             dir = glm::normalize(_pathVelocity);
@@ -10186,6 +10205,20 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         // a pace of their own, which follows each step it actually takes.
         const glm::vec3 before {_position};
         advanceOnPath(_position + dir * step, dir, run, distance, dt);
+        // A walk whose steps the area keeps refusing stands where it is with
+        // its run or walk playing. Say so once, after three seconds, with why
+        // (co-op gates: Bastila ran in place in tat_m17aa for 10,000 ticks).
+        if (_position == before) {
+            if (++_refusedSteps == kRefusedStepsReported) {
+                warn(str(boost::format("navigateTo: %s (%u) takes no step at (%.3f, %.3f, %.3f): dir (%.3f, %.3f, %.3f) step %.4f "
+                                       "next (%.2f, %.2f, %.2f) dest (%.2f, %.2f) range %.2f points %d refused %s") %
+                         _tag % _id % _position.x % _position.y % _position.z % dir.x % dir.y % dir.z % step %
+                         nextPoint.x % nextPoint.y % nextPoint.z % dest.x % dest.y % distance %
+                         static_cast<int>(followsPathPoints(pf, *_path)) % area.lastStepRefusal()));
+            }
+        } else {
+            _refusedSteps = 0;
+        }
         if (_position != before) {
             _clipPace = nextWalkPace(_clipPace, remaining(_position, false), moveSpeed, dt, kClipPaceGain);
         }
@@ -10222,6 +10255,7 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         setPathPoints(pf, *_path, {_position, dest}, 1);
     }
     _pathVelocity = {0.0f, 0.0f, 0.0f};
+    _refusedSteps = 0;
     _attemptedMovementTarget = pathTarget ? _game.getObjectById(pathTarget->get().id()) : nullptr;
     resetBlockingCreature();
 

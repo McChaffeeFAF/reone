@@ -3455,7 +3455,9 @@ bool Area::moveCreatureByDistance(const std::shared_ptr<Creature> &creature,
     // creature states take away the move action; only that mask is asked,
     // not whether the creature may run actions, so direct co-op steering of
     // a stand-in or replica still moves it).
+    _lastStepRefusal = "";
     if ((creature->effectAIStateMask() & Creature::kAIStateMove) == 0) {
+        _lastStepRefusal = "aistate";
         return false;
     }
 
@@ -3483,6 +3485,7 @@ bool Area::moveCreatureByDistance(const std::shared_ptr<Creature> &creature,
         dest.y += newDir.y * speedDt;
 
         if (sceneGraph.testWalk(origin, dest, creature.get(), collision)) {
+            _lastStepRefusal = "wall";
             return false;
         }
     }
@@ -3511,6 +3514,7 @@ bool Area::moveCreatureByDistance(const std::shared_ptr<Creature> &creature,
         }
 
         if (glm::distance2(glm::vec2(origin), glm::vec2(dest)) == 0.0f) {
+            _lastStepRefusal = "creature";
             return false;
         }
     }
@@ -3522,11 +3526,13 @@ bool Area::stepCreatureTo(const std::shared_ptr<Creature> &creature, const glm::
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
     const auto walkmesh = sceneGraph.findRoomWalkmesh(point);
     if (!walkmesh) {
+        _lastStepRefusal = "noroom";
         return false;
     }
     const auto face = sceneGraph.findRoomFace(*walkmesh, point, scene::RoomFaceProbe::Locating);
     // A creature never steps onto ground it cannot walk on.
     if (!_services.game.surfaces.isWalkable(face ? static_cast<int>(face->material) : 0)) {
+        _lastStepRefusal = face ? "unwalkable" : "noface";
         return false;
     }
 

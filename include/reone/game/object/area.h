@@ -580,6 +580,10 @@ public:
         Keep  /**< not at all */
     };
 
+    // Why the last moveCreatureByDistance refused its step ("" when it took it):
+    // aistate, wall, creature, noroom, unwalkable or noface.
+    const char *lastStepRefusal() const { return _lastStepRefusal; }
+
     /**
      * Move a creature a distance along a direction over walkable ground,
      * sliding along other creatures, and turn it as facing asks. Returns
@@ -1498,6 +1502,7 @@ private:
     bool handleKeyDown(const input::KeyEvent &event);
 
     // END User input
+    const char *_lastStepRefusal {""};
 };
 
 } // namespace game

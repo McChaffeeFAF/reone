@@ -202,6 +202,19 @@ TEST(C10Unstuck, progress_means_no_side_step) {
     EXPECT_GT(force.y, -0.5f);
 }
 
+// A walker standing on the point it steers for wants nothing, and the force is
+// still a number: a normalised zero vector put NaN into the walk's velocity,
+// and every later step of that walk was refused where the walker stood.
+TEST(C10Unstuck, standing_on_the_next_point_gives_a_finite_force) {
+    MovementHarness harness;
+    const Uniwalk &uni = harness.area->pathfinder().uni;
+    const glm::vec3 point {1.0f, 0.5f, 0.0f};
+    harness.pc->setPosition(point);
+    glm::vec3 force = harness.pc->computeSteeringForce(uni, point, kTick);
+    force = harness.pc->computeSteeringForce(uni, point, kTick);
+    EXPECT_TRUE(std::isfinite(force.x) && std::isfinite(force.y) && std::isfinite(force.z));
+}
+
 // --- 2. Creature-aware local avoidance ----------------------------------------
 
 // T4: retired C10Avoidance.creature_ahead_is_passed_on_the_side_away_from_it: computeCreatureAvoidance (a steering force) is gone; upstream walks into the creature and plans a hexagon way round it at the bump (plotPathAroundCreature), covered by C10Avoidance.walking_down_a_corridor_goes_around_a_standing_creature
