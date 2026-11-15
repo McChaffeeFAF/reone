@@ -144,10 +144,14 @@ TEST(GetModuleName, satisfies_a_case_sensitive_comparison_in_a_compiled_script) 
 
     EXPECT_EQ(1, fixture.run(program));
 
-    // Script string comparison ignores case (K1 data compares one droid's tag
-    // as both "T3M4" and "t3m4": test/script/virtualmachine.cpp), so the
-    // resource name is told apart by the routine's result itself (test 1),
-    // not by EQUALSS.
+    // The lower-case resource name must not satisfy the same comparison.
+    auto rejecting = std::make_shared<script::ScriptProgram>("compare_module_name_lower");
+    rejecting->add(script::Instruction::newACTION(kGetModuleName, 0));
+    rejecting->add(script::Instruction::newCONSTS("851nih"));
+    rejecting->add(script::Instruction(script::InstructionType::EQUALSS));
+    rejecting->add(script::Instruction(script::InstructionType::RETN));
+
+    EXPECT_EQ(0, fixture.run(rejecting));
 }
 
 // 3. Shipped scripts also slice the result to recover the three-letter planet
