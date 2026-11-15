@@ -266,8 +266,73 @@ CoopSession::~CoopSession() {
 }
 
 void CoopSession::send(ConnectionId connection, const std::vector<uint8_t> &data) {
-    if (_transport) {
-        _transport->send(connection, data, SendMode::Reliable);
+    if (!_transport) {
+        return;
+    }
+    if (isHost()) {
+        if (auto it = _clients.find(connection); it != _clients.end()) {
+            hostSend(it->second, data, SendMode::Reliable);
+            return;
+        }
+    }
+    _transport->send(connection, data, SendMode::Reliable);
+}
+
+bool CoopSession::hostSend(HostClient &client, const std::vector<uint8_t> &data, SendMode mode) {
+    if (!_transport) {
+        return false;
+    }
+    uint8_t type = data.empty() ? 0 : data[0];
+    for (auto *tally : {&client.sentByType[type], &client.sentSinceLog[type]}) {
+        tally->bytes += data.size();
+        ++tally->messages;
+    }
+    if (!_transport->send(client.connection, data, mode)) {
+        ++client.sendsRefused;
+        return false;
+    }
+    return true;
+}
+
+namespace {
+
+/** Ticks between two netq lines while a client's send queue holds a backlog. */
+constexpr uint64_t kSendQueueLogTicks = 15;
+/** A send queue this full (bytes) is a backlog worth a netq line. */
+constexpr size_t kSendQueueLogBytes = 8 * 1024;
+
+} // namespace
+
+void CoopSession::hostLogSendQueues() {
+    if (!_transport) {
+        return;
+    }
+    bool due = _game.tickCount() % kSendQueueLogTicks == 0;
+    for (auto &[connection, client] : _clients) {
+        client.pendingBytes = _transport->pendingBytes(connection);
+        client.maxPendingBytes = std::max(client.maxPendingBytes, client.pendingBytes);
+        if (!due) {
+            continue;
+        }
+        bool backlog = client.pendingBytes >= kSendQueueLogBytes;
+        if (backlog || client.queueLogged) {
+            // One line per window while backed up, and one more that shows it drained.
+            std::string sent;
+            for (const auto &[type, tally] : client.sentSinceLog) {
+                if (!sent.empty()) {
+                    sent += ", ";
+                }
+                auto known = net::peekType(std::vector<uint8_t> {type});
+                sent += std::string(known ? net::messageTypeName(*known) : "?") + " " + std::to_string(tally.bytes) + "/" +
+                        std::to_string(tally.messages);
+            }
+            info("Co-op: netq client " + std::to_string(client.clientId) + " tick " + std::to_string(_game.tickCount()) +
+                 " generation " + std::to_string(client.moduleGeneration) + (client.loadedGeneration == client.moduleGeneration ? " loaded" : " loading") +
+                 " acked " + std::to_string(client.ackedTick) + " pending " + std::to_string(client.pendingBytes) + " bytes, refused " +
+                 std::to_string(client.sendsRefused) + "; sent since last (bytes/messages): " + (sent.empty() ? "nothing" : sent));
+        }
+        client.queueLogged = backlog;
+        client.sentSinceLog.clear();
     }
 }
 
@@ -2123,6 +2188,7 @@ void CoopSession::afterTick() {
     hostSendReputation();
     hostSendMap();
     hostRefreshReturn();
+    hostLogSendQueues();
     bool anyReady = hasHostModule() && std::any_of(_clients.begin(), _clients.end(), [this](const auto &entry) {
         return entry.second.welcomed && entry.second.moduleGeneration == _generation;
     });
@@ -2265,9 +2331,7 @@ void CoopSession::hostSendSnapshot(HostClient &client, const std::map<uint32_t, 
     }
 
     auto bytes = hostEncodeSnapshot(client, client.history.back());
-    if (_transport) {
-        _transport->send(client.connection, bytes, SendMode::Unreliable);
-    }
+    hostSend(client, bytes, SendMode::Unreliable);
     client.lastSnapshotSent = std::chrono::steady_clock::now();
     ++client.snapshotsSent;
     client.snapshotBytes += bytes.size();
@@ -2334,9 +2398,7 @@ void CoopSession::hostResendSnapshots() {
             continue;
         }
         auto bytes = hostEncodeSnapshot(client, client.history.back());
-        if (_transport) {
-            _transport->send(connection, bytes, SendMode::Unreliable);
-        }
+        hostSend(client, bytes, SendMode::Unreliable);
         client.lastSnapshotSent = now;
         ++client.resends;
     }
@@ -3830,6 +3892,22 @@ json::object CoopSession::statusJson() const {
             entry["ackedTick"] = client.ackedTick;
             entry["acks"] = client.acks;
             entry["resends"] = client.resends;
+            {
+                json::object queue;
+                queue["pendingBytes"] = client.pendingBytes;
+                queue["maxPendingBytes"] = client.maxPendingBytes;
+                queue["refused"] = client.sendsRefused;
+                json::object byType;
+                for (const auto &[type, tally] : client.sentByType) {
+                    auto known = net::peekType(std::vector<uint8_t> {type});
+                    json::object row;
+                    row["bytes"] = tally.bytes;
+                    row["messages"] = tally.messages;
+                    byType[known ? net::messageTypeName(*known) : std::to_string(type).c_str()] = std::move(row);
+                }
+                queue["sentByType"] = std::move(byType);
+                entry["sendQueue"] = std::move(queue);
+            }
             entry["pingMs"] = _transport ? _transport->pingMs(connection) : -1;
             static const char *kApproval[] {"none", "pending", "accepted", "declined"};
             entry["approval"] = kApproval[static_cast<int>(client.approval)];

@@ -621,6 +621,18 @@ private:
         std::chrono::steady_clock::time_point lastSnapshotSent;
         uint64_t acks {0};
         uint64_t resends {0};
+        // Send queue (statusJson "sendQueue", the "netq" log line): what was
+        // sent by message type, in all and since the last netq line.
+        struct TypeTally {
+            uint64_t bytes {0};
+            uint64_t messages {0};
+        };
+        std::map<uint8_t, TypeTally> sentByType;
+        std::map<uint8_t, TypeTally> sentSinceLog;
+        size_t pendingBytes {0};    // queued to this client, not yet on the wire (the last afterTick)
+        size_t maxPendingBytes {0}; // the most ever queued
+        bool queueLogged {false};   // the last netq line showed a backlog: the next shows its drain
+        uint64_t sendsRefused {0};  // messages the transport would not queue (its buffer was full)
         uint64_t rejoinToken {0};
         bool trusted {false};  // came back with the token of a join the host approved: no prompt
         bool replaced {false}; // dropped because the same player reconnected: its token stays
@@ -1236,6 +1248,8 @@ private:
     std::vector<uint8_t> hostEncodeSnapshot(const HostClient &client, const HostClient::Sent &target) const;
     void hostHandleAck(HostClient &client, const net::SnapshotAck &ack);
     void hostResendSnapshots();
+    bool hostSend(HostClient &client, const std::vector<uint8_t> &data, net::SendMode mode);
+    void hostLogSendQueues();
     void hostDropClient(net::ConnectionId connection, const std::string &reason);
     void hostPromptJoin();
     /** How often a player whose join request waits hears that it still does. */

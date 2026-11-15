@@ -136,6 +136,7 @@ struct TransportStats {
     uint64_t bytesReceived {0};
     uint64_t messagesSent {0};
     uint64_t messagesReceived {0};
+    uint64_t sendsRefused {0}; // sends the transport would not queue (its send buffer was full)
     int pingMs {-1};
 };
 
@@ -156,6 +157,13 @@ public:
     virtual void close(ConnectionId connection, const std::string &reason) = 0;
     virtual TransportStats stats() const = 0;
     virtual int pingMs(ConnectionId connection) const { return -1; }
+    /**
+     * Bytes queued to this connection and not yet put on the wire (reliable
+     * and unreliable). The send rate is capped, so this is how far the
+     * sender is ahead of the link: a sender of superseded state (snapshots)
+     * holds back while it is high.
+     */
+    virtual size_t pendingBytes(ConnectionId connection) const { return 0; }
     virtual std::string describe() const = 0;
 
     // Join codes (online transports only)
