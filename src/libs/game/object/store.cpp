@@ -78,6 +78,7 @@ void Store::deserializeAll(
     bool placedTemplate) {
     deserializeRuntimeState(gff, identityContext);
     if (gff.readString(_tag, "Tag")) {
+        _scriptTag = _tag;
         boost::to_lower(_tag);
     }
 

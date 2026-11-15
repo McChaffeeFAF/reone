@@ -516,6 +516,7 @@ int Item::maxDexterityBonusAdjustment() const {
 void Item::clone(const Item &from) {
     // Object
     _tag = from._tag;
+    _scriptTag = from._scriptTag;
     _name = from._name;
     // END Object
 

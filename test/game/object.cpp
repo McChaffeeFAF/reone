@@ -8631,3 +8631,23 @@ TEST(PortedEnteringObject, a_trigger_keeps_who_entered_and_left_for_later_script
     event.args.emplace_back(script::ArgKind::Caller, script::Variable::ofObject(placeable->id()));
     EXPECT_EQ(walker->id(), routines.get(routines.getIndexByName("GetEnteringObject")).invoke({}, event).objectId);
 }
+
+// Tags are looked up without regard to case (tag() is kept in lower case), but a script that asks GetTag gets the
+// data's spelling: K1's Sand People territory counts HK-47 as disguised on GetTag(oMember) == "HK47". A copy keeps
+// it, and the spelling survives the save record.
+TEST(Object, keeps_the_data_spelling_of_its_tag_for_scripts) {
+    TestEngine &engine = testEngine();
+    StubConsole console;
+    Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto gff = Gff::Builder()
+                   .field(Gff::Field::newCExoString("Tag", "HK47"))
+                   .build();
+    auto waypoint = game.newWaypoint(*gff, SerializedIdentityContext::templateResource());
+
+    EXPECT_EQ("hk47", waypoint->tag());
+    EXPECT_EQ("HK47", waypoint->scriptTag());
+
+    waypoint->setTag("player");
+    EXPECT_EQ("player", waypoint->tag());
+    EXPECT_EQ("player", waypoint->scriptTag());
+}

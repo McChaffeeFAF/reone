@@ -845,7 +845,8 @@ void ModuleSnapshotBuilder::writeObjectState(
     } else {
         removeSaveField(record, "ObjectId");
     }
-    put(record, Gff::Field::newCExoString("Tag", object._tag));
+    // The data's spelling, so that GetTag keeps it after a load (Object::deserialize lowers tag() again).
+    put(record, Gff::Field::newCExoString("Tag", object.scriptTag()));
     if (!object._blueprintResRef.empty()) {
         put(record, Gff::Field::newResRef("TemplateResRef", object._blueprintResRef));
     }

@@ -80,6 +80,7 @@ void Encounter::deserializeAll(
     deserializeRuntimeState(gff, identityContext);
     deserializeSavedRuntimeState(gff);
     if (gff.readString(_tag, "Tag")) {
+        _scriptTag = _tag;
         boost::to_lower(_tag);
     }
 

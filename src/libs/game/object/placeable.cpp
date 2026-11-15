@@ -181,6 +181,7 @@ void Placeable::deserializeAll(
     bool placedTemplate) {
     deserializeRuntimeState(gff, identityContext);
     if (gff.readString(_tag, "Tag")) {
+        _scriptTag = _tag;
         boost::to_lower(_tag);
     }
     if (gff.readLocString(_locName, "LocName", _services.resource.strings)) {

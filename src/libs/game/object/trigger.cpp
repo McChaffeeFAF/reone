@@ -150,6 +150,7 @@ void Trigger::deserializeAll(
     gff.readResRef(_linkedToModule, "LinkedToModule");
     gff.readBool(_autoRemoveKey, "AutoRemoveKey");
     if (gff.readString(_tag, "Tag")) {
+        _scriptTag = _tag;
         boost::to_lower(_tag);
     }
     if (gff.readLocString(_locName, "LocalizedName", _services.resource.strings)) {

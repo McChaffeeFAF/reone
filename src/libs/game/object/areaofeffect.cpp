@@ -63,6 +63,7 @@ void AreaOfEffect::deserialize(
     _restored = identityContext.isSerializedState();
     deserializeRuntimeState(gff, identityContext);
     if (gff.readString(_tag, "Tag")) {
+        _scriptTag = _tag;
         boost::to_lower(_tag);
     }
     gff.readInt(_areaEffectId, "AreaEffectId");

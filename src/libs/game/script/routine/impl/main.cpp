@@ -2278,7 +2278,9 @@ static Variable GetTag(const std::vector<Variable> &args, const RoutineContext &
     // Transform
 
     // Execute
-    return Variable::ofString(oObject->tag());
+    // The tag as the data spells it: scripts compare it with the template's case (k_ptat18ab_heart:
+    // GetTag(oMember) == "HK47"), and string == is case-sensitive.
+    return Variable::ofString(oObject->scriptTag());
 }
 static constexpr int kStrRefForceResisted = 38598;
 static constexpr int kStrRefForceResistanceRoll = 42019;

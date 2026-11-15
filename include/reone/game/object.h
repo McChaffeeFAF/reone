@@ -237,6 +237,9 @@ public:
     }
     uint64_t runtimeIncarnation() const { return _runtimeIncarnation; }
     const std::string &tag() const { return _tag; }
+    // The tag as the game data spells it ("HK47"). tag() is kept in lower case for lookups (GetObjectByTag
+    // matches without regard to case); scripts that compare GetTag with a literal see this spelling.
+    const std::string &scriptTag() const { return _scriptTag.empty() ? _tag : _scriptTag; }
     ObjectType type() const { return _type; }
     const std::string &blueprintResRef() const { return _blueprintResRef; }
     const std::string &name() const { return _name; }
@@ -292,7 +295,10 @@ public:
     bool isPresent() const { return _present; }
     std::shared_ptr<scene::SceneNode> sceneNode() const { return _sceneNode; }
 
-    void setTag(std::string tag) { _tag = std::move(tag); }
+    void setTag(std::string tag) {
+        _scriptTag = tag;
+        _tag = std::move(tag);
+    }
     void setConversation(std::string conversation) { _conversation = std::move(conversation); }
     void setName(std::string name) { _name = std::move(name); }
     void setPlotFlag(bool plot) { _plot = plot; }
@@ -894,6 +900,7 @@ protected:
 
     // Serializable
     std::string _tag;
+    std::string _scriptTag; // the data's spelling of _tag (scriptTag())
     std::string _blueprintResRef;
     std::string _conversation;
     std::string _onHeartbeat;
