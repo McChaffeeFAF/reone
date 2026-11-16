@@ -95,6 +95,21 @@ static bool jumpToObject(Creature &jumper, Object &target, bool clearLine, Game 
     return jumpToPositionFacing(jumper, destination, facing, jumper.getFacing(), kJumpSearchRadius, clearLine, game);
 }
 
+// Co-op fork: how far a mover may stand from where its walk last ended short
+// of a range check and still count as standing there, and for how many
+// seconds it may stand there before the check gives up.
+static constexpr float kShortStandTolerance = 0.1f;
+static constexpr float kShortStandPatience = 1.0f;
+
+bool MoveToObjectAction::stoodShort(const glm::vec3 &position) {
+    if (!_shortAt) {
+        _shortAt = position;
+        _shortFor = 0.0f;
+        return false;
+    }
+    return _shortFor >= kShortStandPatience;
+}
+
 MoveToObjectAction::MoveToObjectAction(
     Game &game, ServicesView &services, std::shared_ptr<Object> moveTo,
     bool run, float range, bool force, float timeout, bool pointPath, std::optional<float> checkRange,
@@ -196,6 +211,13 @@ void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
     // any check is taken.
     const bool reached = creatureActor->walkToward(pathTarget, dest, _run, _range, dt, pathTarget,
                                                    _approachFlags && _approachFlags->clearLineWalk != 0, _pathOffset);
+    if (_shortAt) {
+        if (glm::distance2(glm::vec2(*_shortAt), glm::vec2(creatureActor->position())) > kShortStandTolerance * kShortStandTolerance) {
+            _shortAt.reset();
+        } else {
+            _shortFor += std::max(0.0f, dt);
+        }
+    }
     if (!reached) {
         // No path reaches the object (a locked room, off the walkmesh): give
         // up, as a walk to a point does, rather than planning again every
@@ -210,6 +232,19 @@ void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
         const float useRange = creatureActor->useRange(*_moveTo, false, _pathOffset).range;
         if (!creatureActor->isInUseRange(*_moveTo, std::max(0.0f, *_checkRange - useRange), _pathOffset)) {
             if (!_moveTo->spatialArea() && !isa<Creature>(*_moveTo)) {
+                complete();
+                return;
+            }
+            // Co-op fork: a walk that ends short of the check where it last
+            // ended, again and again, gets no nearer: a shut door on the line
+            // (the step into it ends the walk where it stands, and the line
+            // stays blocked), or a target in reach across it. After a second
+            // the walk has found no way there and the check gives up, so the
+            // action behind it ends rather than wait for good (tar_m04aa:
+            // Carth 2,400 ticks at tar04_maingate with an attack queued on
+            // Hendar's Fate beyond it).
+            if (stoodShort(creatureActor->position())) {
+                creatureActor->giveUpNavigation();
                 complete();
                 return;
             }

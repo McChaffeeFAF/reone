@@ -780,6 +780,45 @@ TEST(C10DoorBetween, an_attack_on_an_unreachable_target_gives_up) {
     EXPECT_EQ(40, target->currentHitPoints());
 }
 
+// An attack whose walk ends short of its range check where it stands, again
+// and again, gives up. A shut door on the line keeps the check from passing
+// and the walk from getting nearer. Before, the attacker stood with the walk
+// and the attack queued for good (tar_m04aa: Carth 2,400 ticks at
+// tar04_maingate, blaster drawn, with Hendar's Fate beyond it).
+TEST(C10DoorBetween, an_attack_walk_held_at_a_shut_door_gives_up) {
+    MovementHarness harness;
+    ON_CALL(harness.engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(pistolBaseItems()));
+    auto gff = resource::Gff::Builder()
+                   .field(resource::Gff::Field::newCExoString("Tag", "pistol"))
+                   .field(resource::Gff::Field::newInt("BaseItem", kDoorTestPistol))
+                   .field(resource::Gff::Field::newWord("StackSize", 1))
+                   .build();
+    auto pistol = harness.game->newItem();
+    pistol->deserialize(*gff, SerializedIdentityContext::templateResource());
+    ASSERT_TRUE(harness.pc->equip(InventorySlots::rightWeapon, pistol));
+
+    auto target = harness.spawn(glm::vec3(2.5f, 0.0f, 0.0f));
+    target->setFaction(Faction::Hostile1);
+    target->setMaxHitPoints(40);
+    target->setCurrentHitPoints(40);
+    auto door = harness.game->newDoor();
+    door->setPosition(glm::vec3(1.25f, 0.0f, 0.0f));
+    harness.area->add(door);
+    blockSightWith(harness, door);
+
+    auto action = harness.game->newAction<AttackObjectAction>(target);
+    harness.pc->addAction(action);
+    int tick = 0;
+    for (; tick < 30 * 20 && !harness.pc->actions().empty(); ++tick) {
+        harness.pc->update(kTick);
+        harness.game->combat().update(kTick);
+    }
+    EXPECT_TRUE(harness.pc->actions().empty()) << "attack still queued after " << tick << " ticks";
+    EXPECT_EQ(40, target->currentHitPoints());
+    EXPECT_FALSE(door->isOpening() || door->isOpen());
+}
+
 // A party member with a blaster that is not the player character, in range of its target but
 // without a clear line to it, closes in until it sees it. Before, it turned
 // to the target and waited where it stood for good (end_m01aa: Trask 20 m

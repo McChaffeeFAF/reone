@@ -1740,6 +1740,12 @@ public:
                     bool straight = false);
     /** The last navigateTo found no way to its destination. */
     bool navigationFailed() const { return _navigationFailed; }
+    /**
+     * Co-op fork: a walk that gets no nearer its goal however often it sets
+     * out (a range check held at a shut door) has found no way there, as a
+     * failed plan has, until the next navigateTo.
+     */
+    void giveUpNavigation() { _navigationFailed = true; }
 
     /** Where the creature goes to use an object, and how near that point it must come. */
     struct UseRange {

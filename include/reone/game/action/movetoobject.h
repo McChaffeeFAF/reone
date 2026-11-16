@@ -153,6 +153,19 @@ private:
     std::optional<float> _pathOffset;
     /** What a walk along a point path keeps of the command it was restored from. */
     SavedMoveCommand::Carried _carried;
+    /**
+     * Co-op fork: where the walk of a range check last ended short of the
+     * check, and the seconds the mover has stood there since. Not saved: a
+     * restored walk starts its patience afresh.
+     */
+    std::optional<glm::vec3> _shortAt;
+    float _shortFor {0.0f};
+
+    /**
+     * Notes that the walk ended short of its check at position; true once the
+     * mover has stood there for the patience without coming nearer.
+     */
+    bool stoodShort(const glm::vec3 &position);
 };
 
 } // namespace game
