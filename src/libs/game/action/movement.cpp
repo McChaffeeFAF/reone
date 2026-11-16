@@ -42,6 +42,7 @@
 #include "reone/game/object/module.h"
 #include "reone/game/party.h"
 #include "reone/game/savedruntime.h"
+#include "reone/system/logutil.h"
 
 #include "commonactions.h"
 
@@ -99,7 +100,7 @@ static bool jumpToObject(Creature &jumper, Object &target, bool clearLine, Game 
 // of a range check and still count as standing there, and for how many
 // seconds it may stand there before the check gives up.
 static constexpr float kShortStandTolerance = 0.1f;
-static constexpr float kShortStandPatience = 1.0f;
+static constexpr float kShortStandPatience = 0.3f;
 
 bool MoveToObjectAction::stoodShort(const glm::vec3 &position) {
     if (!_shortAt) {
@@ -238,12 +239,15 @@ void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
             // Co-op fork: a walk that ends short of the check where it last
             // ended, again and again, gets no nearer: a shut door on the line
             // (the step into it ends the walk where it stands, and the line
-            // stays blocked), or a target in reach across it. After a second
+            // stays blocked), or a target in reach across it. After a moment
             // the walk has found no way there and the check gives up, so the
             // action behind it ends rather than wait for good (tar_m04aa:
             // Carth 2,400 ticks at tar04_maingate with an attack queued on
             // Hendar's Fate beyond it).
             if (stoodShort(creatureActor->position())) {
+                info(str(boost::format("movetoobject: %s (%u) gives up its walk to %u: short of its range check at (%.2f, %.2f)") %
+                         creatureActor->tag() % creatureActor->id() % _moveTo->id() %
+                         creatureActor->position().x % creatureActor->position().y));
                 creatureActor->giveUpNavigation();
                 complete();
                 return;
