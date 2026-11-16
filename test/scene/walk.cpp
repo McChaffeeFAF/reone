@@ -87,3 +87,65 @@ TEST(SceneWalk, should_test_a_distant_object_walkmesh_whose_geometry_reaches_the
     EXPECT_TRUE(graph.testWalk({10.0f, 0.0f, 0.0f}, {14.0f, 0.0f, 0.0f}, nullptr, collision));
     EXPECT_NEAR(12.0f, collision.intersection.x, 1e-5f);
 }
+
+TEST(SceneWalk, a_point_where_two_rooms_meet_lies_in_the_room_whose_face_there_is_walkable) {
+    // given: a room of unwalkable ground (material 7) from x = 0 to 1, listed
+    // first, and a walkable room (material 1) from x = 1 to 2, both level at
+    // height 3 and meeting along x = 1
+    GraphicsOptions options;
+    NiceMock<MockRenderPipelineFactory> pipelineFactory;
+    TestGraphicsModule graphicsModule;
+    graphicsModule.init();
+    TestAudioModule audioModule;
+    audioModule.init();
+    TestResourceModule resourceModule;
+    resourceModule.init();
+
+    const auto makeRoom = [](Walkmesh &walkmesh, float x0, float x1, uint32_t material) {
+        walkmesh.vertices = {{x0, 0.0f, 3.0f}, {x1, 0.0f, 3.0f}, {x1, 2.0f, 3.0f}, {x0, 2.0f, 3.0f}};
+        walkmesh.faces = {{0, 1, 2}, {0, 2, 3}};
+        walkmesh.normals = {{0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 1.0f}};
+        walkmesh.materials = {material, material};
+    };
+    Walkmesh blocked;
+    makeRoom(blocked, 0.0f, 1.0f, 7);
+    Walkmesh open;
+    makeRoom(open, 1.0f, 2.0f, 1);
+    SceneGraph graph(
+        "test",
+        pipelineFactory,
+        options,
+        graphicsModule.services(),
+        audioModule.services(),
+        resourceModule.services());
+    std::vector<std::shared_ptr<WalkmeshSceneNode>> rooms;
+    for (auto *walkmesh : {&blocked, &open}) {
+        auto node = std::make_shared<WalkmeshSceneNode>(
+            *walkmesh,
+            graph,
+            graphicsModule.services(),
+            audioModule.services(),
+            resourceModule.services());
+        graph.addRoot(node);
+        rooms.push_back(node);
+    }
+    graph.setWalkcheckSurfaces({1, 7});
+    graph.setWalkableSurfaces({1});
+    graph.setRoomWalkmeshes(rooms);
+
+    // when
+    const auto onEdge = graph.findRoomWalkmesh({1.0f, 0.5f, 0.0f});
+    const auto inBlocked = graph.findRoomWalkmesh({0.5f, 1.5f, 0.0f});
+    const auto inOpen = graph.findRoomWalkmesh({1.5f, 0.5f, 0.0f});
+
+    // then: the shared edge is in the walkable room, as is the walkable face
+    // there; each room keeps its own inside
+    EXPECT_EQ(rooms[1], onEdge);
+    ASSERT_TRUE(onEdge);
+    const auto face = graph.findRoomFace(*onEdge, {1.0f, 0.5f, 0.0f}, RoomFaceProbe::Locating);
+    ASSERT_TRUE(face.has_value());
+    EXPECT_EQ(1u, face->material);
+    EXPECT_NEAR(3.0f, face->height, 1e-5f);
+    EXPECT_EQ(rooms[0], inBlocked);
+    EXPECT_EQ(rooms[1], inOpen);
+}

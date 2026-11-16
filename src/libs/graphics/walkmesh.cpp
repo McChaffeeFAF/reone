@@ -585,9 +585,22 @@ std::optional<Walkmesh::Standing> Walkmesh::standingFace(const std::set<uint32_t
         if (from <= bottom) {
             return std::nullopt;
         }
-        const auto found = raycast(surfaces, glm::vec3(glm::vec2(point), from), glm::vec3(0.0f, 0.0f, -1.0f), from - bottom, /*ignoreBackface=*/true);
+        const glm::vec3 origin {glm::vec2(point), from};
+        const glm::vec3 down {0.0f, 0.0f, -1.0f};
+        const auto found = raycast(surfaces, origin, down, from - bottom, /*ignoreBackface=*/true);
         if (found.fail != RAYCAST_OK) {
             return std::nullopt;
+        }
+        // On an edge or corner shared with walkable ground, the vertical
+        // meets both faces at one height, and the first the box tree gives
+        // up is met. The walkable one is stood on.
+        if (!hasSurfaceMaterial(walkable, materials[found.face])) {
+            const auto floor = raycast(walkable, origin, down, std::min(from - bottom, found.distance + kSharedEdgeTolerance),
+                                       /*ignoreBackface=*/true);
+            if (floor.fail == RAYCAST_OK && hasSurfaceMaterial(surfaces, materials[floor.face]) &&
+                floor.distance <= found.distance + kSharedEdgeTolerance) {
+                return Standing {floor.face, from - floor.distance};
+            }
         }
         return Standing {found.face, from - found.distance};
     };

@@ -55,6 +55,14 @@ public:
      * (see hasFloorOverFloor).
      */
     static constexpr float kFloorHeadroom = 1.0f;
+    /**
+     * How near in height a face of the walkable materials lies to another
+     * face on the same vertical for the two to meet there: on the edge or
+     * corner they share, where the vertical meets both. Where a walkable face
+     * meets one of the other materials, the point stands on the walkable one
+     * (see standingFace).
+     */
+    static constexpr float kSharedEdgeTolerance = 0.001f;
 
     struct Face {
         uint32_t index {0};
@@ -204,7 +212,12 @@ public:
      * that is a floor of one of the \p walkable materials, or lies within 45
      * degrees of level, is a floor over the point's own: while a face lies on
      * the vertical within kFloorHeadroom of the point's height, the highest
-     * such is stood on instead. Empty when the vertical meets no face.
+     * such is stood on instead. A face met that is not of the \p walkable
+     * materials gives way to one that is, met within kSharedEdgeTolerance of
+     * its height: a point on the edge or corner where walkable ground meets
+     * ground of the other materials stands on the walkable side, as the
+     * pathfinder, which holds the walkable faces only, has it. Empty when the
+     * vertical meets no face.
      * Coordinates are the walkmesh's own.
      *
      * @param stacked whether the walkmesh lays floors over floors

@@ -567,3 +567,45 @@ TEST(Walkmesh, a_ray_from_no_origin_reaches_no_face) {
 
     EXPECT_EQ(RAYCAST_NO_INTERSECTION, raycast.fail);
 }
+
+TEST(Walkmesh, a_point_where_walkable_ground_meets_other_ground_stands_on_the_walkable_face) {
+    // given: ground of another material from x = 0 to 1, met first, and a
+    // walkable face beyond it from x = 1 to 2, both level at height 0
+    Walkmesh walkmesh;
+    addTriangle(walkmesh, glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(1.0f, 2.0f, 0.0f), kWall);
+    addTriangle(walkmesh, glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(2.0f, 0.0f, 0.0f), glm::vec3(1.0f, 2.0f, 0.0f), kFloor);
+    const glm::vec3 onEdge {1.0f, 0.5f, 0.0f};
+    const auto met = walkmesh.raycast(kFloorsAndWalls, onEdge + glm::vec3(0.0f, 0.0f, 1000.0f), glm::vec3(0.0f, 0.0f, -1.0f), 2000.0f, true);
+    ASSERT_EQ(0, met.fail);
+    ASSERT_EQ(0u, met.face);
+
+    // when
+    const auto shared = walkmesh.standingFace(kFloorsAndWalls, kFloors, onEdge, 1000.0f, 2000.0f, /*stacked=*/false);
+    const auto stackedShared = walkmesh.standingFace(kFloorsAndWalls, kFloors, onEdge, 1000.0f, 2000.0f, /*stacked=*/true);
+    const auto inside = walkmesh.standingFace(kFloorsAndWalls, kFloors, glm::vec3(0.5f, 0.25f, 0.0f), 1000.0f, 2000.0f, /*stacked=*/false);
+
+    // then: the shared edge is walkable ground; inside the other face, it is
+    // that face
+    ASSERT_TRUE(shared.has_value());
+    EXPECT_EQ(1u, shared->face);
+    EXPECT_NEAR(0.0f, shared->height, 1e-5f);
+    ASSERT_TRUE(stackedShared.has_value());
+    EXPECT_EQ(1u, stackedShared->face);
+    ASSERT_TRUE(inside.has_value());
+    EXPECT_EQ(0u, inside->face);
+}
+
+TEST(Walkmesh, a_point_under_unwalkable_ground_over_a_floor_stands_on_the_unwalkable_face) {
+    // given: ground of another material 0.5 over a walkable floor
+    Walkmesh walkmesh;
+    addTriangle(walkmesh, glm::vec3(0.0f, 0.0f, 0.5f), glm::vec3(2.0f, 0.0f, 0.5f), glm::vec3(0.0f, 2.0f, 0.5f), kWall);
+    addFloor(walkmesh, 0.0f, 0.0f, 2.0f, 2.0f, 0.0f);
+
+    // when
+    const auto found = walkmesh.standingFace(kFloorsAndWalls, kFloors, glm::vec3(0.5f, 0.5f, 0.0f), 1000.0f, 2000.0f, /*stacked=*/false);
+
+    // then: only a walkable face at the same height takes its place
+    ASSERT_TRUE(found.has_value());
+    EXPECT_EQ(0u, found->face);
+    EXPECT_NEAR(0.5f, found->height, 1e-5f);
+}

@@ -1546,9 +1546,19 @@ static std::optional<Walkmesh::Standing> standingRoomFace(const WalkmeshSceneNod
 
 std::shared_ptr<WalkmeshSceneNode> SceneGraph::findRoomWalkmesh(const glm::vec3 &position) const {
     // The first room met; where floors lie over others, the first whose floor
-    // under the point is at its level comes before it.
+    // under the point is at its level comes before it. Where rooms meet, a
+    // point on their shared edge lies over the faces of both: a room whose
+    // face there is not walkable gives way to one whose face, at the same
+    // height, is (see graphics::Walkmesh::standingFace).
     const bool stacked = hasStackedFloors();
-    std::shared_ptr<WalkmeshSceneNode> first;
+    struct Found {
+        std::shared_ptr<WalkmeshSceneNode> room;
+        float height {0.0f};
+        bool walkable {false};
+        bool atLevel {false};
+    };
+    std::optional<Found> picked;
+    std::vector<Found> floors;
     for (const auto &room : _roomWalkmeshes) {
         if (!room) {
             continue;
@@ -1560,17 +1570,32 @@ std::shared_ptr<WalkmeshSceneNode> SceneGraph::findRoomWalkmesh(const glm::vec3 
         if (!face) {
             continue;
         }
-        if (!stacked) {
-            return room;
+        const Found found {
+            room,
+            face->height - (local.z - position.z),
+            Walkmesh::hasSurfaceMaterial(_walkableSurfaces, room->walkmesh().materials[face->face]),
+            !stacked || std::abs(face->height - local.z) <= Walkmesh::kFloorHeadroom};
+        if (found.walkable) {
+            floors.push_back(found);
         }
-        if (std::abs(face->height - local.z) <= Walkmesh::kFloorHeadroom) {
-            return room;
+        if (!picked || (found.atLevel && !picked->atLevel)) {
+            picked = found;
         }
-        if (!first) {
-            first = room;
+        if (picked->atLevel && picked->walkable) {
+            return picked->room;
         }
     }
-    return first;
+    if (!picked) {
+        return nullptr;
+    }
+    if (!picked->walkable) {
+        for (const Found &floor : floors) {
+            if (std::abs(floor.height - picked->height) <= Walkmesh::kSharedEdgeTolerance) {
+                return floor.room;
+            }
+        }
+    }
+    return picked->room;
 }
 
 std::optional<RoomFace> SceneGraph::findRoomFace(const WalkmeshSceneNode &room, const glm::vec3 &position, RoomFaceProbe probe) const {
