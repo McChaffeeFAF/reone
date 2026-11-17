@@ -10,6 +10,7 @@
 #include <set>
 
 #include <boost/algorithm/string.hpp>
+#include <glm/gtx/intersect.hpp>
 
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
@@ -33,6 +34,7 @@
 #include "reone/game/object/placeable.h"
 #include "reone/game/object/trigger.h"
 #include "reone/game/party.h"
+#include "reone/game/pathfinder.h"
 #include "reone/game/reputes.h"
 #include "reone/game/stealth.h"
 #include "reone/resource/dialog.h"
@@ -140,37 +142,12 @@ bool resolveItemSpell(const Creature &actor, const std::string &which,
     return false;
 }
 
-/** A guest's walk to a point off the walkmesh is moved to the nearest walkable point within this far (metres). */
-constexpr float kMoveSnapRadius = 2.0f;
 constexpr float kMoveSnapStep = 0.25f;
 constexpr int kMoveSnapDirections = 16;
 
-/**
- * The point a guest's walk to a point goes to: the point itself when the
- * actor can walk there, else the nearest point within kMoveSnapRadius it can
- * (no path exists to a point off the walkmesh, and the walk would fail without
- * a word). nullopt: nothing walkable that near. An area with no walkmesh to
- * ask, or an actor off it, leaves the point as it is.
- */
+/** The point a guest's walk goes to in \p area (coopWalkTarget from the actor). */
 std::optional<glm::vec3> snapMoveTarget(Area &area, const Creature &actor, const glm::vec3 &point) {
-    const auto &pathfinder = area.pathfinder();
-    const glm::vec3 from = actor.position();
-    if (pathfinder.uni.regions.empty() || !pathExists(pathfinder, from, from)) {
-        return point;
-    }
-    if (pathExists(pathfinder, from, point)) {
-        return point;
-    }
-    for (float radius = kMoveSnapStep; radius <= kMoveSnapRadius + 1e-4f; radius += kMoveSnapStep) {
-        for (int i = 0; i < kMoveSnapDirections; ++i) {
-            float angle = i * glm::two_pi<float>() / kMoveSnapDirections;
-            glm::vec3 candidate(point.x + radius * std::sin(angle), point.y + radius * std::cos(angle), point.z);
-            if (pathExists(pathfinder, from, candidate)) {
-                return candidate;
-            }
-        }
-    }
-    return std::nullopt;
+    return coopWalkTarget(area.pathfinder(), actor.position(), point);
 }
 
 std::optional<glm::vec3> floorUnder(Game &game, ServicesView &services, const glm::vec3 &point, float actorZ) {
@@ -363,7 +340,7 @@ net::CommandReject validateCoopCommand(
         }
         if (!snapMoveTarget(area, *actor, point)) {
             info("Co-op: refused a walk to (" + std::to_string(point.x) + ", " + std::to_string(point.y) +
-                 "): no walkable ground within " + std::to_string(kMoveSnapRadius) + " m");
+                 "): no walkable ground within " + std::to_string(kCoopMoveSnapRadius) + " m");
             return CommandReject::PointInvalid;
         }
         return CommandReject::None;
@@ -595,7 +572,9 @@ void executeCoopCommand(Game &game, const net::Command &command, const CoopComma
                 point = *snapped;
             }
         }
-        if (auto floor = floorUnder(game, game.services(), point, actor->position().z)) {
+        // The floor at the walk's own height (a raised or lowered floor the
+        // target resolved to), not at the walker's.
+        if (auto floor = floorUnder(game, game.services(), point, point.z)) {
             point = *floor;
         }
         // As a player click: drop what the creature was doing, then walk.
@@ -1115,6 +1094,67 @@ bool coopScriptChangesStory(Game &game, const std::string &script) {
     }
     cache[key] = story;
     return story;
+}
+
+std::vector<float> coopWalkableHeightsAt(const Pathfinder &pathfinder, float x, float y) {
+    std::vector<float> heights;
+    const Uniwalk &uni = pathfinder.uni;
+    const glm::vec3 down(0.0f, 0.0f, -1.0f);
+    for (const Uniroom &room : uni.rooms) {
+        if (x > room.max.x || y > room.max.y || x < room.min.x || y < room.min.y) {
+            continue;
+        }
+        const glm::vec3 top(x, y, room.max.z + 1.0f);
+        for (uint32_t i = room.begin; i < room.end && i < uni.faces.size(); ++i) {
+            const uint32_t *v = uni.faces[i].vertices;
+            glm::vec2 bary(0.0f);
+            float distance = 0.0f;
+            if (glm::intersectRayTriangle(top, down, uni.vertices[v[0]], uni.vertices[v[1]], uni.vertices[v[2]], bary, distance)) {
+                heights.push_back(top.z - distance);
+            }
+        }
+    }
+    std::sort(heights.begin(), heights.end());
+    // Faces that share an edge both answer for a point on it: one height each.
+    heights.erase(std::unique(heights.begin(), heights.end(), [](float a, float b) { return std::fabs(a - b) < 0.01f; }),
+                  heights.end());
+    return heights;
+}
+
+std::optional<glm::vec3> coopWalkTarget(const Pathfinder &pathfinder, const glm::vec3 &from, const glm::vec3 &point) {
+    if (pathfinder.uni.regions.empty() || !pathExists(pathfinder, from, from)) {
+        return point;
+    }
+    // (x, y) at the sent height, then on each floor under it, nearest first.
+    auto reachableAt = [&](float x, float y) -> std::optional<glm::vec3> {
+        glm::vec3 sent(x, y, point.z);
+        if (pathExists(pathfinder, from, sent)) {
+            return sent;
+        }
+        auto heights = coopWalkableHeightsAt(pathfinder, x, y);
+        std::stable_sort(heights.begin(), heights.end(), [&](float a, float b) {
+            return std::fabs(a - point.z) < std::fabs(b - point.z);
+        });
+        for (float z : heights) {
+            glm::vec3 floor(x, y, z);
+            if (pathExists(pathfinder, from, floor)) {
+                return floor;
+            }
+        }
+        return std::nullopt;
+    };
+    if (auto hit = reachableAt(point.x, point.y)) {
+        return hit;
+    }
+    for (float radius = kMoveSnapStep; radius <= kCoopMoveSnapRadius + 1e-4f; radius += kMoveSnapStep) {
+        for (int i = 0; i < kMoveSnapDirections; ++i) {
+            float angle = i * glm::two_pi<float>() / kMoveSnapDirections;
+            if (auto hit = reachableAt(point.x + radius * std::sin(angle), point.y + radius * std::cos(angle))) {
+                return hit;
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 bool CoopRateLimiter::allow(uint64_t tick, int tickRate, int perSecond) {

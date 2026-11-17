@@ -399,6 +399,15 @@ void Game::initCoopConsole() {
         command.run = args.size() < 4 || args[3].value() != "0";
         if (auto actor = clientSession().localObjectForHost(clientSession().controlledHostId())) {
             command.point.z = actor->position().z;
+            // The picked ground's own height, as the host's moveto finds it:
+            // the walkable floor under (x, y) nearest the creature's level,
+            // so a point on a raised or lowered floor names that floor.
+            if (_module && _module->area()) {
+                if (auto z = walkmeshElevationAt(_module->area()->pathfinder().uni,
+                                                 glm::vec2(command.point.x, command.point.y), command.point.z)) {
+                    command.point.z = *z;
+                }
+            }
         }
         submit(command, "move_to");
     });
