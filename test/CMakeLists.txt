@@ -111,6 +111,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/p2combat.cpp
     ${TESTS_SOURCE_DIR}/game/p1k2menus.cpp
     ${TESTS_SOURCE_DIR}/game/p3menus.cpp
+    ${TESTS_SOURCE_DIR}/game/k2workbench.cpp
     ${TESTS_SOURCE_DIR}/game/interaction.cpp
     ${TESTS_SOURCE_DIR}/game/itempossession.cpp
     ${TESTS_SOURCE_DIR}/game/inventorydisturbed.cpp
