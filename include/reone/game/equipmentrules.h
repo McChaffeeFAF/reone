@@ -128,6 +128,12 @@ struct LeaderUsableFlags {
  */
 bool isLeaderUsableItem(const Creature &leader, const Item &item, int flags = LeaderUsableFlags::all);
 
+/** The slots whose worn items the action bar offers for use in place: the arms and the belt. */
+bool isWornActivationSlot(int slot);
+
+/** Whether \p creature wears \p item in a slot whose items can be used in place (the item stays worn). */
+bool wearsActivatableItem(const Creature &creature, const Item &item);
+
 /** Where and how a candidate enters a requested slot. */
 struct EquipmentCandidateDecision {
     /** Whether the screens list the candidate for the requested slot. */

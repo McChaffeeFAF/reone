@@ -290,6 +290,60 @@ TEST_F(CoopNetTest, targets_must_exist_in_the_area_within_reach) {
     EXPECT_EQ(net::CommandReject::TargetInvalid, check(net::CommandType::Attack, elsewhere->id()));
 }
 
+TEST_F(CoopNetTest, a_guest_s_shield_worn_on_an_arm_is_accepted_by_id_or_tag_and_one_in_a_hand_is_not) {
+    traskJoins();
+    {
+        resource::TwoDA::Builder builder;
+        builder.columns({"equipableslots"});
+        builder.row({"0"});
+        ON_CALL(_engine.resourceModule().twoDas(), get("baseitems"))
+            .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(builder.build())));
+    }
+    auto spell = std::make_shared<Spell>();
+    spell->type = SpellType::LightSaberThrow;
+    spell->itemTargeting = 1;
+    EXPECT_CALL(_engine.gameModule().spells(), get(_)).Times(testing::AnyNumber()).WillRepeatedly(Return(spell));
+    auto makeShield = [&](const std::string &tag) {
+        auto property = resource::Gff::Builder()
+                            .field(resource::Gff::Field::newWord("PropertyName", static_cast<int>(ItemProperty::ActivateItem)))
+                            .field(resource::Gff::Field::newWord("Subtype", static_cast<int>(SpellType::LightSaberThrow)))
+                            .field(resource::Gff::Field::newByte("CostTable", 3))
+                            .field(resource::Gff::Field::newWord("CostValue", 1))
+                            .build();
+        auto gff = resource::Gff::Builder()
+                       .field(resource::Gff::Field::newCExoString("Tag", tag))
+                       .field(resource::Gff::Field::newInt("BaseItem", 0))
+                       .field(resource::Gff::Field::newWord("StackSize", 1))
+                       .field(resource::Gff::Field::newList("PropertiesList", {std::move(property)}))
+                       .build();
+        auto item = _game->newItem();
+        item->deserialize(*gff, SerializedIdentityContext::templateResource());
+        return item;
+    };
+    auto worn = makeShield("arm_shield");
+    TestGameModule::equipForTest(*_trask, InventorySlots::leftArm, worn);
+    auto inHand = makeShield("hand_shield");
+    TestGameModule::equipForTest(*_trask, InventorySlots::rightWeapon, inHand);
+    auto packed = makeShield("pack_shield");
+    _trask->addItem(packed);
+
+    auto use = [&](int32_t id, const std::string &tag) {
+        net::Command command;
+        command.type = net::CommandType::UseItem;
+        command.actor = _trask->id();
+        command.param = id;
+        command.item = tag;
+        CoopCommandTargets targets;
+        return validateCoopCommand(*_game, command, _trask->id(), targets);
+    };
+    EXPECT_EQ(net::CommandReject::None, use(static_cast<int32_t>(worn->id()), "")) << "the worn shield by its id";
+    EXPECT_EQ(net::CommandReject::None, use(0, "arm_shield")) << "and by its tag";
+    EXPECT_EQ(net::CommandReject::None, use(static_cast<int32_t>(packed->id()), "")) << "the pack's still works";
+    EXPECT_EQ(net::CommandReject::ItemUnavailable, use(static_cast<int32_t>(inHand->id()), "")) << "a hand item is not used in place";
+    EXPECT_EQ(net::CommandReject::ItemUnavailable, use(0, "hand_shield"));
+    EXPECT_EQ(worn, _trask->getEquippedItem(InventorySlots::leftArm)) << "validating changes nothing";
+}
+
 TEST_F(CoopNetTest, doors_points_items_feats_and_powers_are_checked) {
     traskJoins();
     EXPECT_EQ(net::CommandReject::None, check(net::CommandType::OpenDoor, _door->id()));
@@ -1999,6 +2053,13 @@ public:
         return session.clientVisualPassedOver(handle);
     }
 
+    /** The host's sheet for the controlled creature, as clientHandleSheet keeps it (worn items by slot). */
+    static void setWornSheet(CoopSession &session, uint32_t hostCreature, const std::map<int, uint32_t> &wornByslot) {
+        session._sheet.creature = hostCreature;
+        session._sheetValid = true;
+        session._equipHostIds = wornByslot;
+    }
+
     static void applyWorld(CoopSession &session, uint16_t fields, const net::WorldState &world) {
         session.clientApplyWorld(fields, world);
     }
@@ -2096,6 +2157,19 @@ TEST_F(CoopClientSessionTest, the_guests_map_takes_the_hosts_return_button) {
     TestCoopSession::applyWorld(*_session, net::kWorldReturn, world);
     EXPECT_FALSE(_game->party().isReturnOffered());
     EXPECT_EQ(38550, _game->party().returnStrRef());
+}
+
+TEST_F(CoopClientSessionTest, a_guest_names_a_shield_worn_on_its_arm_by_the_host_s_item_id) {
+    auto shield = _game->newItem();
+    shield->setTag("arm_shield");
+    TestGameModule::equipForTest(*_player, InventorySlots::leftArm, shield);
+    auto blaster = _game->newItem();
+    TestGameModule::equipForTest(*_player, InventorySlots::rightWeapon, blaster);
+    EXPECT_EQ(0u, _session->clientWornHostItemId(*shield)) << "no sheet yet";
+    TestCoopSession::setWornSheet(*_session, kHostPlayer, {{InventorySlots::leftArm, 7001}, {InventorySlots::rightWeapon, 7002}});
+    EXPECT_EQ(7001u, _session->clientWornHostItemId(*shield));
+    EXPECT_EQ(0u, _session->clientWornHostItemId(*blaster)) << "only the arms and the belt are used in place";
+    EXPECT_EQ(0u, _session->clientWornHostItemId(*_game->newItem())) << "not worn";
 }
 
 TEST_F(CoopClientSessionTest, a_guests_return_press_goes_to_the_host) {

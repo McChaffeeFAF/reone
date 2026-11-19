@@ -23,6 +23,7 @@
 #include <set>
 
 #include "../fixtures/engine.h"
+#include "../fixtures/game.h"
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
 #include "reone/game/action/followleader.h"
@@ -36,6 +37,7 @@
 #include "reone/game/attack.h"
 #include "reone/game/castspell.h"
 #include "reone/game/d20/spell.h"
+#include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -1222,6 +1224,66 @@ TEST(Action, a_companion_uses_a_medpac_from_the_shared_party_inventory) {
     EXPECT_TRUE(player->itemAttributes().healingSpells().empty());
 }
 #endif
+
+// Owner decision 2026-11-18: an energy shield worn on an arm is offered by the
+// defensive slot and used in place; a shield in the pack still is.
+TEST(Action, a_shield_worn_on_an_arm_is_offered_for_use_and_stays_worn) {
+    TestEngine &engine = testEngine();
+    ON_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(deflectionBaseItemsTable()));
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto spell = stubHealingSpell(engine, SpellType::LightSaberThrow);
+    spell->itemTargeting = 1;
+
+    auto player = game.newCreature();
+    game.party().addMember(kNpcPlayer, player);
+    game.party().setPlayer(player);
+    auto worn = makeMedpac(game, SpellType::LightSaberThrow);
+    worn->setTag("worn_shield");
+    TestGameModule::equipForTest(*player, InventorySlots::leftArm, worn);
+    auto carried = makeMedpac(game, SpellType::LightSaberThrow);
+    carried->setTag("pack_shield");
+    player->addItem(carried);
+
+    // Both are in the defensive list; before, only the pack's was.
+    auto offered = game.party().usableItemSpells(*player, ItemAttributes::Kind::Defensive);
+    ASSERT_EQ(2u, offered.size());
+    EXPECT_TRUE(offered.count(worn));
+    EXPECT_TRUE(offered.count(carried));
+    EXPECT_EQ(1u, game.party().wornItemSpells(*player, ItemAttributes::Kind::Defensive).size());
+    EXPECT_TRUE(game.party().wornItemSpells(*player, ItemAttributes::Kind::Healing).empty());
+
+    // Using the worn one starts its cast; it stays on the arm. (The charge
+    // is spent when the module's event queue runs the release, which this
+    // test game has no module for; see the disabled medpac test above.)
+    auto action = game.newAction<CastSpellAtObjectAction>(spell, player, std::optional<std::shared_ptr<Item>>(worn));
+    for (int i = 0; i < 10 && !action->isCompleted(); ++i) {
+        action->execute(action, *player, 1.0f);
+        game.combat().update(2.0f);
+    }
+    EXPECT_EQ(worn, player->getEquippedItem(InventorySlots::leftArm));
+    EXPECT_TRUE(worn->isEquipped());
+}
+
+// An item in the head or weapon slot is not usable in place; only the arms and the belt are.
+TEST(Action, only_arm_and_belt_items_are_used_in_place) {
+    TestEngine &engine = testEngine();
+    ON_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(deflectionBaseItemsTable()));
+    StubConsole console;
+    Game game(resource::GameID::KotOR, "", engine.options(), engine.services(), console);
+    auto spell = stubHealingSpell(engine, SpellType::LightSaberThrow);
+    spell->itemTargeting = 1;
+    auto player = game.newCreature();
+    game.party().addMember(kNpcPlayer, player);
+    game.party().setPlayer(player);
+    TestGameModule::equipForTest(*player, InventorySlots::rightWeapon, makeMedpac(game, SpellType::LightSaberThrow));
+    EXPECT_TRUE(game.party().usableItemSpells(*player, ItemAttributes::Kind::Defensive).empty());
+    EXPECT_TRUE(isWornActivationSlot(InventorySlots::rightArm));
+    EXPECT_TRUE(isWornActivationSlot(InventorySlots::belt));
+    EXPECT_FALSE(isWornActivationSlot(InventorySlots::body));
+}
 
 // A creature outside the party has no claim on the party's items.
 TEST(Action, a_creature_outside_the_party_is_not_offered_the_party_inventory) {

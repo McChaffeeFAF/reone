@@ -253,7 +253,13 @@ public:
      */
     std::shared_ptr<Creature> sharedItemHolder(const Creature &member) const;
 
-    /** The item spells of a kind a creature can use: its own, and the shared inventory's for a party member. */
+    /**
+     * What a creature wears on its arms and belt that has an Activate Item power of a kind: usable in place,
+     * the item stays worn. None where the area restricts the player.
+     */
+    ItemAttributes::ItemSpells wornItemSpells(const Creature &member, ItemAttributes::Kind kind) const;
+
+    /** The item spells of a kind a creature can use: its worn arm and belt items, its own, and the shared inventory's for a party member. */
     ItemAttributes::ItemSpells usableItemSpells(const Creature &member, ItemAttributes::Kind kind) const;
     const std::vector<Member> &members() const { return _members; }
     /** The leader's slot remembers the current target; the pass writes it every frame. */

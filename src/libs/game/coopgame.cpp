@@ -4,6 +4,7 @@
 // commands, and starting a session from the command line.
 
 #include <algorithm>
+#include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
 
 #include <cctype>
@@ -641,6 +642,15 @@ void Game::initCoopConsole() {
         for (const auto &item : player->items()) {
             if (item && (boost::iequals(item->blueprintResRef(), which) || boost::iequals(item->tag(), which))) {
                 return item;
+            }
+        }
+        // What the controlled creature wears on an arm or the belt, as the bar offers it.
+        if (auto leader = _party.getLeader()) {
+            for (const auto &[slot, item] : leader->equipment()) {
+                if (item && isWornActivationSlot(slot) &&
+                    (boost::iequals(item->blueprintResRef(), which) || boost::iequals(item->tag(), which))) {
+                    return item;
+                }
             }
         }
         return nullptr;

@@ -23,6 +23,7 @@
 #include "reone/game/combat.h"
 #include "reone/game/contextaction.h"
 #include "reone/game/d20/spells.h"
+#include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
 #include "reone/game/script/runner.h"
 #include "reone/game/location.h"
@@ -112,7 +113,15 @@ bool resolveItemById(Game &game, const Creature &actor, uint32_t itemId, bool sh
         return std::find(items.begin(), items.end(), item) != items.end();
     };
     auto owner = game.party().actualPlayer();
-    if (!holds(actor) && !(shared && owner && holds(*owner))) {
+    // What the actor wears on an arm or the belt is used in place, as the
+    // action bar offers it (a shield stays on the arm); the bar's own test
+    // decides whether it can be used now.
+    const bool worn = wearsActivatableItem(actor, *item);
+    if (worn) {
+        if (!isLeaderUsableItem(actor, *item, LeaderUsableFlags::healing | LeaderUsableFlags::self)) {
+            return false;
+        }
+    } else if (!holds(actor) && !(shared && owner && holds(*owner))) {
         return false;
     }
     auto type = item->activateSpell();
@@ -125,19 +134,35 @@ bool resolveItemSpell(const Creature &actor, const std::string &which,
     if (which.empty()) {
         return false;
     }
-    const auto &healing = actor.itemAttributes().healingSpells();
-    auto it = findItemSpell(healing, which);
-    if (it != healing.end()) {
-        item = it->first;
-        spell = it->second;
-        return true;
+    // The pack's healing and attacking items, then the defensive ones (stims,
+    // shields) and what is worn on the arms and belt.
+    auto &party = actor.game().party();
+    for (auto kind : {ItemAttributes::Kind::Healing, ItemAttributes::Kind::Attacking}) {
+        const auto &list = actor.itemAttributes().spells(kind);
+        auto it = findItemSpell(list, which);
+        if (it != list.end()) {
+            item = it->first;
+            spell = it->second;
+            return true;
+        }
     }
-    const auto &attacking = actor.itemAttributes().attackingSpells();
-    auto at = findItemSpell(attacking, which);
-    if (at != attacking.end()) {
-        item = at->first;
-        spell = at->second;
-        return true;
+    {
+        const auto &list = actor.itemAttributes().defensiveSpells();
+        auto it = findItemSpell(list, which);
+        if (it != list.end()) {
+            item = it->first;
+            spell = it->second;
+            return true;
+        }
+    }
+    for (auto kind : {ItemAttributes::Kind::Defensive, ItemAttributes::Kind::Healing, ItemAttributes::Kind::Attacking}) {
+        auto worn = party.wornItemSpells(actor, kind);
+        auto it = findItemSpell(worn, which);
+        if (it != worn.end() && isLeaderUsableItem(actor, *it->first, LeaderUsableFlags::healing | LeaderUsableFlags::self)) {
+            item = it->first;
+            spell = it->second;
+            return true;
+        }
     }
     return false;
 }

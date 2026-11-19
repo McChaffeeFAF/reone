@@ -450,6 +450,8 @@ public:
     bool clientLevelUp(const CreatureAttributes &before, const CreatureAttributes &after, int clazz);
     /** Client: the host id of a local copy of a shared inventory item, 0 for none. */
     uint32_t clientHostItemId(uint32_t localItemId) const;
+    /** The host id of an item the controlled creature wears on an arm or the belt (0 when it is not worn there). */
+    uint32_t clientWornHostItemId(const Item &localItem) const;
 
     // Free Mode (coopfree.cpp)
 

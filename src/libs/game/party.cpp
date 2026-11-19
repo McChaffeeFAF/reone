@@ -1661,11 +1661,33 @@ std::shared_ptr<Creature> Party::sharedItemHolder(const Creature &member) const 
     return holder;
 }
 
+ItemAttributes::ItemSpells Party::wornItemSpells(const Creature &member, ItemAttributes::Kind kind) const {
+    ItemAttributes::ItemSpells result;
+    auto module = _game.module();
+    auto area = module ? module->area() : nullptr;
+    if (area && area->playerRestrictMode()) {
+        return result;
+    }
+    for (const auto &[slot, item] : member.equipment()) {
+        if (!item || !isWornActivationSlot(slot)) {
+            continue;
+        }
+        auto use = ItemAttributes::classify(*item, _game.services().game);
+        if (use && use->first == kind) {
+            result.emplace(item, std::move(use->second));
+        }
+    }
+    return result;
+}
+
 ItemAttributes::ItemSpells Party::usableItemSpells(const Creature &member, ItemAttributes::Kind kind) const {
     auto holder = sharedItemHolder(member);
-    return ItemAttributes::merge(
+    auto result = ItemAttributes::merge(
         member.itemAttributes().spells(kind),
         holder ? &holder->itemAttributes().spells(kind) : nullptr);
+    auto worn = wornItemSpells(member, kind);
+    result.insert(worn.begin(), worn.end());
+    return result;
 }
 
 void Party::noteItemReceived(Item &item, const Object &receiver, const Object *source) const {

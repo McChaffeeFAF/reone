@@ -369,6 +369,16 @@ static bool isEquippedBy(const Creature &creature, const Item &item) {
     });
 }
 
+bool isWornActivationSlot(int slot) {
+    return slot == InventorySlots::leftArm || slot == InventorySlots::rightArm || slot == InventorySlots::belt;
+}
+
+bool wearsActivatableItem(const Creature &creature, const Item &item) {
+    return std::any_of(creature.equipment().begin(), creature.equipment().end(), [&item](const auto &entry) {
+        return entry.second.get() == &item && isWornActivationSlot(entry.first);
+    });
+}
+
 bool isLeaderUsableItem(const Creature &leader, const Item &item, int flags) {
     Game &game = leader.game();
     const bool tsl = game.isTSL();
