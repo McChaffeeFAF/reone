@@ -502,6 +502,77 @@ TEST(Walkmesh, a_point_under_a_second_floor_stands_on_the_first) {
     EXPECT_EQ(2u, unstacked->face);
 }
 
+namespace {
+
+// A floor from (0, 0) to (4, 2) at height 0, and a wall of the wall material
+// leaning out over it: from the floor's edge at x = 0 up to height 4 at x = 2.
+void addLeaningWallOverFloor(Walkmesh &walkmesh) {
+    addFloor(walkmesh, 0.0f, 0.0f, 4.0f, 2.0f, 0.0f);
+    addTriangle(walkmesh, glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(2.0f, 2.0f, 4.0f), glm::vec3(0.0f, 2.0f, 0.0f), kWall);
+    addTriangle(walkmesh, glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(2.0f, 0.0f, 4.0f), glm::vec3(2.0f, 2.0f, 4.0f), kWall);
+}
+
+} // namespace
+
+TEST(Walkmesh, a_point_at_floor_level_under_a_leaning_wall_stands_on_the_floor) {
+    // given
+    Walkmesh walkmesh;
+    addLeaningWallOverFloor(walkmesh);
+
+    // when: the wall is met at height 3 over x = 1.5
+    const auto found = walkmesh.standingFace(kFloorsAndWalls, kFloors, glm::vec3(1.5f, 1.0f, 0.0f), 1000.0f, 2000.0f, /*stacked=*/false);
+
+    // then
+    ASSERT_TRUE(found.has_value());
+    EXPECT_LT(found->face, 2u);
+    EXPECT_NEAR(0.0f, found->height, 1e-5f);
+}
+
+TEST(Walkmesh, a_point_at_the_wall_of_a_leaning_wall_stands_on_it_as_before) {
+    // given
+    Walkmesh walkmesh;
+    addLeaningWallOverFloor(walkmesh);
+
+    // when: at the wall's own level, and at 1.5, where the floor is out of reach
+    const auto atWall = walkmesh.standingFace(kFloorsAndWalls, kFloors, glm::vec3(1.5f, 1.0f, 3.0f), 1000.0f, 2000.0f, /*stacked=*/false);
+    const auto between = walkmesh.standingFace(kFloorsAndWalls, kFloors, glm::vec3(1.5f, 1.0f, 1.5f), 1000.0f, 2000.0f, /*stacked=*/false);
+
+    // then
+    ASSERT_TRUE(atWall.has_value());
+    EXPECT_GE(atWall->face, 2u);
+    EXPECT_NEAR(3.0f, atWall->height, 1e-5f);
+    ASSERT_TRUE(between.has_value());
+    EXPECT_NEAR(3.0f, between->height, 1e-5f);
+}
+
+TEST(Walkmesh, a_level_face_of_another_material_over_a_point_is_still_met_first) {
+    // given: level non-walkable ground 3 over a floor
+    Walkmesh walkmesh;
+    addFloor(walkmesh, 0.0f, 0.0f, 2.0f, 2.0f, 0.0f);
+    addTriangle(walkmesh, glm::vec3(0.0f, 0.0f, 3.0f), glm::vec3(2.0f, 0.0f, 3.0f), glm::vec3(2.0f, 2.0f, 3.0f), kWall);
+
+    // when
+    const auto found = walkmesh.standingFace(kFloorsAndWalls, kFloors, glm::vec3(1.5f, 0.5f, 0.0f), 1000.0f, 2000.0f, /*stacked=*/false);
+
+    // then
+    ASSERT_TRUE(found.has_value());
+    EXPECT_EQ(2u, found->face);
+    EXPECT_NEAR(3.0f, found->height, 1e-5f);
+}
+
+TEST(Walkmesh, a_leaning_wall_over_a_stacked_walkmesh_is_met_first_as_before) {
+    // given
+    Walkmesh walkmesh;
+    addLeaningWallOverFloor(walkmesh);
+
+    // when
+    const auto found = walkmesh.standingFace(kFloorsAndWalls, kFloors, glm::vec3(1.5f, 1.0f, 0.0f), 1000.0f, 2000.0f, /*stacked=*/true);
+
+    // then
+    ASSERT_TRUE(found.has_value());
+    EXPECT_NEAR(3.0f, found->height, 1e-5f);
+}
+
 TEST(Walkmesh, a_walk_across_faces_leaves_them_at_their_edge) {
     // given: a floor of two faces linked across their diagonal
     Walkmesh walkmesh;

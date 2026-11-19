@@ -605,6 +605,18 @@ std::optional<Walkmesh::Standing> Walkmesh::standingFace(const std::set<uint32_t
         return Standing {found.face, from - found.distance};
     };
     const auto first = meet(top);
+    if (!stacked && first && first->height > point.z + kFloorHeadroom && !hasSurfaceMaterial(walkable, materials[first->face]) &&
+        std::abs(normals[first->face].z) < kLevelCosine) {
+        // A steep wall that leans out over the point's floor: the walkable
+        // ground under it, at the point's level, is stood on. A wall met at
+        // the point's own level, a level face over it and a face of
+        // another kind than a wall are left as met.
+        const auto under = meet(std::min(top, point.z + kFloorHeadroom));
+        if (under && under->height >= point.z - kFloorHeadroom && hasSurfaceMaterial(walkable, materials[under->face])) {
+            return under;
+        }
+        return first;
+    }
     if (!stacked || !first || first->height <= point.z + kFloorHeadroom ||
         (!hasSurfaceMaterial(walkable, materials[first->face]) && normals[first->face].z < kLevelCosine)) {
         return first;
