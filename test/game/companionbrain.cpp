@@ -296,6 +296,15 @@ TEST(CompanionBrain, does_not_chase_across_the_map) {
     EXPECT_EQ(DecisionKind::None, decide(view, first()).kind);
 }
 
+TEST(CompanionBrain, known_enemy_range_follows_combat_and_solo) {
+    EXPECT_FLOAT_EQ(30.0f, knownEnemyRange(true, false));  // in combat, solo off
+    EXPECT_FLOAT_EQ(15.0f, knownEnemyRange(false, false)); // out of combat: no 27 m charge
+    EXPECT_LT(27.0f, knownEnemyRange(true, false));
+    EXPECT_GT(27.0f, knownEnemyRange(false, false));
+    EXPECT_FLOAT_EQ(30.0f, knownEnemyRange(true, true));   // solo on: unchanged
+    EXPECT_FLOAT_EQ(30.0f, knownEnemyRange(false, true));
+}
+
 TEST(CompanionBrain, hold_only_fights_within_reach) {
     CompanionView view = baseView();
     view.hold = true;

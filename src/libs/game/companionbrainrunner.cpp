@@ -54,7 +54,6 @@ namespace companion {
 namespace {
 
 constexpr float kShortRange = 10.0f;    // an area power with a range this short is centred on the caster
-constexpr float kKnownEnemyRange = 30.0f;
 // A mine trigger's half size (upstream trigger.cpp) plus a margin.
 constexpr float kMineRadius = 2.0f + 0.5f;
 constexpr int kPartyStyleDefensive = 1;
@@ -423,12 +422,13 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
             known.insert(id);
         }
     }
+    const float knownRange = knownEnemyRange(game.party().isInCombat(), game.party().isSoloMode());
     for (uint32_t id : known) {
         auto other = game.getObjectById<Creature>(id);
         if (!other || other->isDead() || !services.game.reputes.getIsEnemy(creature, *other)) {
             continue;
         }
-        if (glm::distance(other->position(), creature.position()) > kKnownEnemyRange) {
+        if (glm::distance(other->position(), creature.position()) > knownRange) {
             continue;
         }
         Actor actor;
