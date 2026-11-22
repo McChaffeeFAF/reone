@@ -940,9 +940,6 @@ private:
 
     // END Follow path
 
-    bool handleGamepadButtonDown(const input::GamepadButtonEvent &event);
-    bool handleGamepadButtonUp(const input::GamepadButtonEvent &event);
-    bool handleGamepadAxisMotion(const input::GamepadAxisMotionEvent &event);
     bool handleKeyDown(const input::KeyEvent &event);
 
     /**

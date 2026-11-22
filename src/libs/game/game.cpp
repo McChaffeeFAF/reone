@@ -1667,21 +1667,6 @@ void Game::releaseHeldInput(const std::vector<input::Event> &releases) {
 
 bool Game::handleTranslated(const input::Event &event) {
     switch (event.type) {
-    case input::EventType::GamepadButtonDown:
-        if (handleGamepadButtonDown(event.gamepadButton)) {
-            return true;
-        }
-        break;
-    case input::EventType::GamepadButtonUp:
-        if (handleGamepadButtonUp(event.gamepadButton)) {
-            return true;
-        }
-        break;
-    case input::EventType::GamepadAxisMotion:
-        if (handleGamepadAxisMotion(event.gamepadAxisMotion)) {
-            return true;
-        }
-        break;
     case input::EventType::KeyDown:
         if (handleKeyDown(event.key)) {
             return true;
@@ -2349,18 +2334,6 @@ void Game::presentInterpolation() {
     // The third-person camera follows the leader as drawn this frame (also
     // when nothing blends, so it settles on the last tick's position).
     _module->area()->update3rdPersonCameraTarget();
-}
-
-bool Game::handleGamepadButtonDown(const input::GamepadButtonEvent &event) {
-    return false;
-}
-
-bool Game::handleGamepadButtonUp(const input::GamepadButtonEvent &event) {
-    return false;
-}
-
-bool Game::handleGamepadAxisMotion(const input::GamepadAxisMotionEvent &event) {
-    return false;
 }
 
 bool Game::handleKeyDown(const input::KeyEvent &event) {
