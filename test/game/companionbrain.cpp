@@ -301,8 +301,8 @@ TEST(CompanionBrain, known_enemy_range_follows_combat_and_solo) {
     EXPECT_FLOAT_EQ(15.0f, knownEnemyRange(false, false)); // out of combat: no 27 m charge
     EXPECT_LT(27.0f, knownEnemyRange(true, false));
     EXPECT_GT(27.0f, knownEnemyRange(false, false));
-    EXPECT_FLOAT_EQ(30.0f, knownEnemyRange(true, true));   // solo on: unchanged
-    EXPECT_FLOAT_EQ(30.0f, knownEnemyRange(false, true));
+    EXPECT_FLOAT_EQ(15.0f, knownEnemyRange(true, true));   // solo on: no 30 m range, even in combat
+    EXPECT_FLOAT_EQ(15.0f, knownEnemyRange(false, true));
 }
 
 TEST(CompanionBrain, hold_only_fights_within_reach) {

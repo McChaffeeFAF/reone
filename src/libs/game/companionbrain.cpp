@@ -898,7 +898,7 @@ bool catchesAllies(const CompanionView &view, const glm::vec3 &point, float radi
 }
 
 float knownEnemyRange(bool partyInCombat, bool soloMode) {
-    return (partyInCombat || soloMode) ? kKnownEnemyRangeInCombat : kKnownEnemyRangeIdle;
+    return (partyInCombat && !soloMode) ? kKnownEnemyRangeInCombat : kKnownEnemyRangeIdle;
 }
 
 uint32_t chooseTarget(const CompanionView &view) {

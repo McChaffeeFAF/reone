@@ -102,7 +102,7 @@ constexpr float kHealThreshold = 0.5f;     // heal a party member below half hea
 constexpr float kItemHealThreshold = 0.4f; // use a medpac or kit on a party member below this
 constexpr float kCriticalHealth = 0.25f;   // below this the strongest kit is used
 constexpr float kWeakEnemyThreshold = 0.25f;
-constexpr float kKnownEnemyRangeInCombat = 30.0f; // in combat (or solo mode) an enemy within this is known
+constexpr float kKnownEnemyRangeInCombat = 30.0f; // in combat with solo mode off, an enemy within this is known
 constexpr float kKnownEnemyRangeIdle = 15.0f;     // out of combat: the idle-engage range
 constexpr float kChaseLimit = 20.0f;       // enemies farther than this from the leader are not chased
 constexpr float kMeleeReach = 2.5f;
@@ -260,7 +260,7 @@ uint32_t chooseTarget(const CompanionView &view);
 /**
  * How far from the companion an enemy is still known to the brain (C13 step 6). 30 m while the party is in
  * combat; out of combat only 15 m (the idle-engage range), so a companion does not start a fight far beyond the
- * leader. Solo mode keeps 30 m: it holds position (hold), which already limits the brain to weapon reach.
+ * leader. Solo mode gets only 15 m even in combat (it also holds position, which limits the brain to weapon reach).
  */
 float knownEnemyRange(bool partyInCombat, bool soloMode);
 
