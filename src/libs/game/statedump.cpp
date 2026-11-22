@@ -431,6 +431,28 @@ static json::object objectJson(const Object &object,
             }
         }
         result["equipped"] = std::move(equipped);
+        // Charged items (energy shields and the like), carried and worn: slot is null in the pack.
+        json::array charges;
+        auto addCharged = [&charges](const Item &item, json::value slot) {
+            if (item.maxCharges() <= 0) {
+                return;
+            }
+            json::object entry;
+            entry["item"] = json::string(item.blueprintResRef().empty() ? item.tag() : item.blueprintResRef());
+            entry["slot"] = std::move(slot);
+            entry["charges"] = item.charges();
+            entry["max"] = item.maxCharges();
+            charges.push_back(std::move(entry));
+        };
+        for (auto &item : creature.items()) {
+            addCharged(*item, nullptr);
+        }
+        for (const auto &[slot, item] : creature.equipment()) {
+            if (item) {
+                addCharged(*item, slot);
+            }
+        }
+        result["charges"] = std::move(charges);
         if (auto portrait = creature.portrait()) {
             result["portrait"] = portrait->name();
         }
