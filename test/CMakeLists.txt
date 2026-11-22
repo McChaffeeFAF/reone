@@ -47,12 +47,6 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/engine/dedicatedoptions.cpp
     ${TESTS_SOURCE_DIR}/engine/graphicsoptions.cpp
     ${TESTS_SOURCE_DIR}/engine/steamdeck.cpp
-    ${TESTS_SOURCE_DIR}/extract/capsule.cpp
-    ${TESTS_SOURCE_DIR}/extract/chitin.cpp
-    ${TESTS_SOURCE_DIR}/extract/fileresource.cpp
-    ${TESTS_SOURCE_DIR}/extract/finder.cpp
-    ${TESTS_SOURCE_DIR}/extract/installation.cpp
-    ${TESTS_SOURCE_DIR}/extract/modulealignment.cpp
     ${TESTS_SOURCE_DIR}/fixtures/audio.cpp
     ${TESTS_SOURCE_DIR}/fixtures/engine.cpp
     ${TESTS_SOURCE_DIR}/support/nsscomp.cpp
@@ -93,6 +87,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/assigncommand.cpp
     ${TESTS_SOURCE_DIR}/game/avoidance.cpp
     ${TESTS_SOURCE_DIR}/game/cheats.cpp
+    ${TESTS_SOURCE_DIR}/game/classselect.cpp
     ${TESTS_SOURCE_DIR}/game/console.cpp
     ${TESTS_SOURCE_DIR}/game/d20/class.cpp
     ${TESTS_SOURCE_DIR}/game/determinism.cpp
@@ -112,6 +107,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/p1k2menus.cpp
     ${TESTS_SOURCE_DIR}/game/p3menus.cpp
     ${TESTS_SOURCE_DIR}/game/k2workbench.cpp
+    ${TESTS_SOURCE_DIR}/game/hudinput.cpp
     ${TESTS_SOURCE_DIR}/game/interaction.cpp
     ${TESTS_SOURCE_DIR}/game/itempossession.cpp
     ${TESTS_SOURCE_DIR}/game/inventorydisturbed.cpp
@@ -145,6 +141,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/p1combat.cpp
     ${TESTS_SOURCE_DIR}/game/c08beffects.cpp
     ${TESTS_SOURCE_DIR}/game/galaxymaproutines.cpp
+    ${TESTS_SOURCE_DIR}/game/soundobject.cpp
     ${TESTS_SOURCE_DIR}/game/partycontrol.cpp
     ${TESTS_SOURCE_DIR}/game/galaxymapstate.cpp
     ${TESTS_SOURCE_DIR}/game/inventoryroutines.cpp
@@ -159,6 +156,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/coopchat.cpp
     ${TESTS_SOURCE_DIR}/game/coopchatui.cpp
     ${TESTS_SOURCE_DIR}/game/coopjoinqueue.cpp
+    ${TESTS_SOURCE_DIR}/game/minigameview.cpp
     ${TESTS_SOURCE_DIR}/game/minigamesession.cpp
     ${TESTS_SOURCE_DIR}/game/padinput.cpp
     ${TESTS_SOURCE_DIR}/game/modulename.cpp
@@ -196,6 +194,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/game/reputes.cpp
     ${TESTS_SOURCE_DIR}/game/room.cpp
     ${TESTS_SOURCE_DIR}/game/rostermaterialization.cpp
+    ${TESTS_SOURCE_DIR}/game/runscriptvar.cpp
     ${TESTS_SOURCE_DIR}/game/itemmenubacking.cpp
     ${TESTS_SOURCE_DIR}/game/sharedpresentation.cpp
     ${TESTS_SOURCE_DIR}/game/spitempresentation.cpp
@@ -234,9 +233,10 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/gui/controlrender.cpp
     ${TESTS_SOURCE_DIR}/gui/gui.cpp
     ${TESTS_SOURCE_DIR}/gui/navigation.cpp
+    ${TESTS_SOURCE_DIR}/gui/guiinput.cpp
+    ${TESTS_SOURCE_DIR}/gui/textinput.cpp
     ${TESTS_SOURCE_DIR}/json/gff.cpp
     ${TESTS_SOURCE_DIR}/resource/archivevalidation.cpp
-    ${TESTS_SOURCE_DIR}/resource/extractresources.cpp
     ${TESTS_SOURCE_DIR}/resource/gameprobe.cpp
     ${TESTS_SOURCE_DIR}/resource/modulediscovery.cpp
     ${TESTS_SOURCE_DIR}/resource/moduleloading.cpp
@@ -281,6 +281,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/scene/emitter.cpp
     ${TESTS_SOURCE_DIR}/scene/emitterbehaviour.cpp
     ${TESTS_SOURCE_DIR}/scene/interp.cpp
+    ${TESTS_SOURCE_DIR}/scene/graph.cpp
     ${TESTS_SOURCE_DIR}/scene/mesh.cpp
     ${TESTS_SOURCE_DIR}/scene/meshdetails.cpp
     ${TESTS_SOURCE_DIR}/scene/model.cpp
@@ -295,7 +296,6 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/system/arrayref.cpp
     ${TESTS_SOURCE_DIR}/system/binaryreader.cpp
     ${TESTS_SOURCE_DIR}/system/binarywriter.cpp
-    ${TESTS_SOURCE_DIR}/system/cache.cpp
     ${TESTS_SOURCE_DIR}/system/cast.cpp
     ${TESTS_SOURCE_DIR}/system/fileutil.cpp
     ${TESTS_SOURCE_DIR}/system/gamedetect.cpp
@@ -303,6 +303,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/system/hexutil.cpp
     ${TESTS_SOURCE_DIR}/system/portablemath.cpp
     ${TESTS_SOURCE_DIR}/system/randomutil.cpp
+    ${TESTS_SOURCE_DIR}/system/logger.cpp
     ${TESTS_SOURCE_DIR}/system/smallset.cpp
     ${TESTS_SOURCE_DIR}/system/smallvector.cpp
     ${TESTS_SOURCE_DIR}/system/stream/fileinput.cpp

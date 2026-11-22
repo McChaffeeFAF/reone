@@ -149,9 +149,7 @@ void PartySelection::bindEventHandlers() {
     _controls.BTN_BACK->setOnClick([this]() {
         releaseMaterialized();
         _game.openInGame();
-        if (!_context.exitScript.empty()) {
-            _game.scriptRunner().run(_context.exitScript);
-        }
+        runExitScript(false);
     });
     for (int slot = 0; slot < slotCount(); ++slot) {
         if (auto button = slotButton(slot)) {
@@ -226,10 +224,10 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
         auto member = party.getAvailableMember(i, true);
         _materialized[i] = !existed && member;
         if (member) {
-            auto portrait = member->portrait();
             BTN_NPC.setDisabled(false);
             BTN_NPC.setVisible(true);
-            LBL_CHAR.setBorderFill(std::move(portrait));
+            // TSL shows the portrait for the companion's good/evil.
+            LBL_CHAR.setBorderFill(_game.isTSL() ? member->portraitResRefForGoodEvil() : member->basePortraitResRef());
             LBL_CHAR.setBorderAlpha(party.isRosterSelectable({RosterKind::Npc, i}) ? 1.0f : kUnselectablePortraitAlpha);
             LBL_NA.setVisible(false);
         } else {
@@ -443,9 +441,7 @@ void PartySelection::onDoneButtonClick() {
     }
     releaseMaterialized();
     _game.openInGame();
-    if (!_context.exitScript.empty()) {
-        _game.scriptRunner().run(_context.exitScript);
-    }
+    runExitScript(true);
 }
 
 std::optional<int> PartySelection::partyLockStrRef() const {
@@ -536,6 +532,18 @@ void PartySelection::removeNpc(int npc) {
     _added[npc] = false;
     refreshNpcButtons();
     refreshAvailableCount();
+}
+
+// TSL's selection sets the script variable as it runs its exit script: 1
+// when it was accepted and 0 when it was left. KotOR's leaves it.
+void PartySelection::runExitScript(bool accepted) {
+    if (_context.exitScript.empty()) {
+        return;
+    }
+    if (_game.isTSL()) {
+        _game.scriptRunner().setRunScriptVar(accepted ? 1 : 0);
+    }
+    _game.scriptRunner().run(_context.exitScript);
 }
 
 void PartySelection::onNpcButtonClick(int npc) {

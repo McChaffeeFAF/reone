@@ -82,6 +82,14 @@ bool canCreatureUseSkill(
     const std::function<bool(FeatType)> &hasFeat,
     bool tsl);
 
+/** canCreatureUseSkill for a skill rather than a Demolitions sub-skill. */
+bool canCreatureUseSkill(
+    const ISkills &skills,
+    SkillType skill,
+    const CreatureAttributes &attributes,
+    const std::function<bool(FeatType)> &hasFeat,
+    bool tsl);
+
 class Skills : public ISkills, boost::noncopyable {
 public:
     Skills(
@@ -108,6 +116,12 @@ private:
 
     // END Services
 };
+
+/**
+ * @return whether one of the creature's classes can use the skill: every
+ *         class can, or one of them has a skills table
+ */
+bool canClassesUseSkill(const Skill &rules, const CreatureAttributes &attributes);
 
 } // namespace game
 

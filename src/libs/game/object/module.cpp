@@ -623,6 +623,18 @@ bool Module::handle(const input::Event &event) {
         return true;
 
     switch (event.type) {
+    case input::EventType::GamepadAxisMotion:
+        if (handleGamepadAxisMotion(event.gamepadAxisMotion))
+            return true;
+        break;
+    case input::EventType::GamepadButtonDown:
+        if (handleGamepadButtonDown(event.gamepadButton))
+            return true;
+        break;
+    case input::EventType::GamepadButtonUp:
+        if (handleGamepadButtonUp(event.gamepadButton))
+            return true;
+        break;
     case input::EventType::MouseMotion:
         if (handleMouseMotion(event.motion))
             return true;
@@ -642,12 +654,51 @@ bool Module::handle(const input::Event &event) {
     return false;
 }
 
+bool Module::handleGamepadAxisMotion(const input::GamepadAxisMotionEvent &event) {
+    return false;
+}
+
+bool Module::handleGamepadButtonDown(const input::GamepadButtonEvent &event) {
+    return false;
+}
+
+bool Module::handleGamepadButtonUp(const input::GamepadButtonEvent &event) {
+    return false;
+}
+
 bool Module::handleMouseMotion(const input::MouseMotionEvent &event) {
+    _hoverPoint = glm::ivec2(event.x, event.y);
+    return true;
+}
+
+void Module::markHoverStale() {
+    _hoverStale = true;
+}
+
+void Module::updateHover() {
+    if (_hoverStale || _game.isDialogUnderWay() != _hoverDialogUnderWay) {
+        _hoverStale = false;
+        _hoverDialogUnderWay = _game.isDialogUnderWay();
+        if (!_hoverPoint) {
+            _hoverPoint = _game.pointerPosition();
+        }
+    }
+    if (!_hoverPoint) {
+        return;
+    }
+    const glm::ivec2 point = *_hoverPoint;
+    _hoverPoint.reset();
+    if (!_area) {
+        return;
+    }
     CursorType cursor = CursorType::Default;
 
-    // While the mouse turns the camera nothing is under the pointer.
+    // While the mouse turns the camera, the pointer is on a HUD control or a
+    // conversation is under way, nothing in the world is under the pointer.
     const Camera *camera = _game.getActiveCamera();
-    auto object = camera && camera->isMouseLookMode() ? std::nullopt : _area->getObjectAt(event.x, event.y);
+    const bool worldHidden = (camera && camera->isMouseLookMode()) || _game.isPointerOnHUD(point.x, point.y) ||
+                             _game.isDialogUnderWay();
+    auto object = worldHidden ? std::nullopt : _area->getObjectAt(point.x, point.y);
     if (object && object->get().isSelectable()) {
         Object &picked = object->get();
         auto objectPtr = _game.getObjectById(picked.id());
@@ -665,12 +716,12 @@ bool Module::handleMouseMotion(const input::MouseMotionEvent &event) {
     }
 
     _game.setCursorType(cursor);
-
-    return true;
 }
 
 bool Module::handleMouseButtonDown(const input::MouseButtonEvent &event) {
-    if (event.button != input::MouseButton::Left) {
+    // While a conversation is under way a click in the world neither selects
+    // nor gives an order.
+    if (event.button != input::MouseButton::Left || _game.isDialogUnderWay()) {
         return false;
     }
     auto object = _area->getObjectAt(event.x, event.y);
@@ -708,8 +759,10 @@ bool Module::clickObject(const std::shared_ptr<Object> &object) {
     return true;
 }
 
+// No click gives an order while a conversation is under way, the default
+// action key's included.
 void Module::onObjectClick(const std::shared_ptr<Object> &object, bool sound) {
-    if (!_game.party().getLeader()) {
+    if (!_game.party().getLeader() || _game.isDialogUnderWay()) {
         return;
     }
     // A Shepard cameo (cameo.h) is a stage prop: one line from his sound set,
@@ -778,10 +831,10 @@ void Module::onCreatureClick(const std::shared_ptr<Creature> &creature, bool sou
             _services.game.guiSounds.play(_services.game.guiSounds.getActionAccepted());
         }
         if (_game.prepareMenuAttack(*partyLeader, creature)) {
-            // Ours: a click on another foe in combat retargets, as the
-            // player's click does: the leader's orders toward the foe it was
-            // after go first. A round entry alone waited behind a walk to
-            // the old foe, which went on for good when that foe was boxed in.
+            // A click on another foe in combat retargets: the leader's
+            // orders toward the foe it was after go first. A round entry
+            // alone waited behind a walk to the old foe, which went on for
+            // good when that foe was boxed in.
             const uint32_t attempted = partyLeader->getAttemptedAttackTarget();
             if (partyLeader->isInCombat() && attempted != script::kObjectInvalid && attempted != creature->id()) {
                 _game.combat().clearAllOrders(*partyLeader);
@@ -941,9 +994,7 @@ uint32_t Module::spawnBodyBag(Object &source) {
     bag->fillBodyBag(source, corpse, nameStrRef);
 
     SavedEventRecord event;
-    const uint64_t when = _game.worldTimeMilliseconds() + kBodyBagDelayMilliseconds;
-    event.day = static_cast<uint32_t>(when / _game.millisecondsPerWorldDay());
-    event.time = static_cast<uint32_t>(when % _game.millisecondsPerWorldDay());
+    _game.setEventDueAfter(event, kBodyBagDelayMilliseconds);
     event.object = SavedObjectReference::fromRuntimeId(area->get().id());
     event.caller = SavedObjectReference::fromRuntimeId(source.id());
     event.eventId = static_cast<uint32_t>(SavedEventType::SpawnBodyBag);
@@ -1076,7 +1127,7 @@ void Module::publishSavedEvent(size_t index) {
     }
     PublishedSavedEvent event;
     event.savedIndex = index;
-    event.dueMilliseconds = static_cast<uint64_t>(savedEvent.day) * _game.millisecondsPerWorldDay() + savedEvent.time;
+    event.dueMilliseconds = _game.toWorldMilliseconds(savedEvent.day, savedEvent.time);
     event.command = pending.command;
     event.keepsCallerFade = pending.keepsCallerFade;
     if (!pending.command && savedEvent.eventId == static_cast<uint32_t>(SavedEventType::Timed)) {
@@ -1776,12 +1827,16 @@ static constexpr int kFirstLightsaberItemType = 39;
 static constexpr int kLastLightsaberItemType = 41;
 
 std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Object> &object) const {
-    std::vector<ContextAction> actions;
     // With no one under control there is no one to act.
     const auto leader = _game.party().getLeader();
     if (!leader) {
-        return actions;
+        return {};
     }
+    return getContextActions(leader, object);
+}
+
+std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Creature> &leader, const std::shared_ptr<Object> &object) const {
+    std::vector<ContextAction> actions;
     // A locked door or container offers no bash while the area restricts the
     // player.
     const bool playerRestricted = _area && _area->playerRestrictMode();
@@ -1791,7 +1846,7 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
         auto creature = std::static_pointer_cast<Creature>(object);
         // While the dead-target hold runs, every creature is offered the
         // hostile entries.
-        if (isHostileToPartyLeader(*creature) || _game.isDeadTargetHoldRunning()) {
+        if ((!creature->isDead() && _services.game.reputes.getIsEnemy(*creature, *leader)) || _game.isDeadTargetHoldRunning()) {
             // In a restricted area neither the attack nor the combat feats are
             // offered.
             const bool restricted = _area->playerRestrictMode();
@@ -1903,7 +1958,7 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Objec
         // an enemy takes the hostile power menu and, in TSL, the hostile item
         // list in place of its own mine kits (which only TSL has).
         const bool hostileTarget = placeable->isHostileAppearance() && !placeable->hasInventory() &&
-                                   leader->getReputationFrom(placeable->faction()) <= kHighestEnemyReputation;
+                                   isEnemyReputation(leader->getReputationFrom(placeable->faction()));
         if (hostileTarget) {
             for (auto &power : leader->powerMenuActions(*object, true)) {
                 actions.push_back(std::move(power));

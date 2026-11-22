@@ -144,8 +144,8 @@ TEST_F(CreatureInteractionTest, creature_that_is_hostile_to_the_leader_is_presen
 // its way to the first, retargets: the walk to the first goes, and the new
 // target is the one attempted. Before, the click only added a round entry
 // behind the stale walk, which went on for good when the first foe was boxed
-// in (g36_vulkar: the PC walked at a vulkarpool 5 m off while another hit it
-// from 1 m; every click on that one said "no action queued (4 pending)").
+// in (the leader walked at a Vulkar 5 m off while another hit it from 1 m; every
+// click on that one said "no action queued (4 pending)").
 TEST_F(CreatureInteractionTest, clicking_another_hostile_in_combat_drops_the_walk_to_the_first) {
     hostileOnly(kOtherFaction, kLeaderFaction);
     auto second = _game->newCreature();

@@ -232,7 +232,8 @@ void CharGenFeats::loadDisplayEntries() {
 
 FeatChoice CharGenFeats::makeChoice(const CreatureAttributes &attributes) const {
     // A feat can be chosen while there is a pick of its kind, counting one
-    // more than the level gains.
+    // more than the level gains, so feats still show as available once the
+    // picks are spent.
     return FeatChoice {
         attributes,
         *attributes.classLevels().back().first,
@@ -240,8 +241,7 @@ FeatChoice CharGenFeats::makeChoice(const CreatureAttributes &attributes) const 
         _bonusFeats > 0 ? _bonusFeats + 1 : 0,
         _effectFeats,
         _selectedFeats,
-        _levelUp ? _game.party().getLeader()->tag() : kObjectTagPlayer,
-        _game.isTSL()};
+        _levelUp ? _game.party().getLeader()->tag() : kObjectTagPlayer};
 }
 
 void CharGenFeats::buildAvailableFeats() {

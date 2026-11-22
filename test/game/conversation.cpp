@@ -427,7 +427,7 @@ TEST_F(ConversationTest, repeated_pause_and_resume_calls_are_safe_and_determinis
 }
 
 TEST_F(ConversationTest, automatic_skip_does_not_bypass_a_paused_entry) {
-    Conversation::AutoSkip autoSkip;
+    ConversationAutoSkip autoSkip;
     autoSkip.enabled = true;
     autoSkip.entries.push(true);
     _conversation->setAutoSkip(&autoSkip);
@@ -449,7 +449,7 @@ TEST_F(ConversationTest, automatic_skip_does_not_bypass_a_paused_entry) {
 }
 
 TEST_F(ConversationTest, unpaused_automatic_skip_retains_immediate_progression) {
-    Conversation::AutoSkip autoSkip;
+    ConversationAutoSkip autoSkip;
     autoSkip.enabled = true;
     autoSkip.entries.push(true);
     _conversation->setAutoSkip(&autoSkip);
@@ -788,6 +788,51 @@ TEST_F(ConversationTest, an_entry_whose_speaker_is_absent_is_passed_over) {
     EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).WillRepeatedly(Return(nullptr));
 
     _conversation->start(makeInterjectionDialog(), nullptr);
+
+    EXPECT_EQ("no translator", _conversation->currentText());
+}
+
+// The same after a reply, which is where the Sand People guard's dialogue
+// itself leads to the interjection: the reply links to the interjection first
+// and the translator-less line second, neither with a condition.
+TEST_F(ConversationTest, an_entry_after_a_reply_whose_speaker_is_absent_is_passed_over) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).WillRepeatedly(Return(nullptr));
+    auto dialog = std::make_shared<Dialog>();
+    dialog->resRef = "interjection_after_reply_test";
+    dialog->entries.resize(3);
+    dialog->replies.resize(2);
+    Dialog::EntryReplyLink startLink;
+    startLink.index = 0;
+    dialog->startEntries.push_back(startLink);
+    dialog->entries[0].text = "opening";
+    dialog->entries[0].delay = 100;
+    dialog->entries[1].text = "interjection";
+    dialog->entries[1].speaker = "HK47";
+    dialog->entries[1].delay = 100;
+    dialog->entries[2].text = "no translator";
+    dialog->entries[2].delay = 100;
+    Dialog::EntryReplyLink toReply;
+    toReply.index = 0;
+    dialog->entries[0].replies.push_back(toReply);
+    dialog->replies[0].text = "Continue";
+    for (int index : {1, 2}) {
+        Dialog::EntryReplyLink link;
+        link.index = index;
+        dialog->replies[0].entries.push_back(link);
+    }
+    for (int index : {1, 2}) {
+        Dialog::EntryReplyLink link;
+        link.index = 1;
+        dialog->entries[index].replies.push_back(link);
+    }
+    dialog->replies[1].text = "Done";
+
+    _conversation->start(dialog, nullptr);
+    _conversation->update(1.0f);
+    _conversation->update(100.0f);
+    _conversation->pickReplyForTest(0);
+    _conversation->update(0.0f);
+    _conversation->update(0.0f);
 
     EXPECT_EQ("no translator", _conversation->currentText());
 }

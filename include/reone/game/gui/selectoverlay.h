@@ -78,6 +78,8 @@ public:
     void init(std::shared_ptr<gui::Control> arrowMargin);
 
     bool handle(const input::Event &event);
+    /** Drop the pointer's hover of a target menu column, as when it moves off the menu. */
+    void clearHover();
     void update(float dt);
     /** Act with a target action slot's current choice, as clicking it does. */
     bool activateActionSlot(int index);

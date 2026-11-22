@@ -30,6 +30,7 @@
 #include "reone/game/combatfeedback.h"
 #include "reone/game/coopsession.h"
 #include "reone/game/d20/feats.h"
+#include "reone/game/d20/spells.h"
 #include "reone/game/di/services.h"
 #include "reone/game/effect/abilitydecrease.h"
 #include "reone/game/effect/acdecrease.h"
@@ -422,7 +423,7 @@ static void computeWeaponDamage(
  * and makes no call-out.
  */
 static bool isPartyHitInConversation(const Creature &attacker) {
-    return attacker.game().isConversationActive() && attacker.isPartyMember();
+    return attacker.game().isDialogUnderWay() && attacker.isPartyMember();
 }
 
 static void computeUnarmedDamage(
@@ -1996,15 +1997,10 @@ std::optional<AttackReaction> AttackBuffer::resolveReaction(const Creature &targ
     return reaction;
 }
 
-static void setEventTime(SavedEventRecord &event, const Game &game, uint64_t when) {
-    event.day = static_cast<uint32_t>(when / game.millisecondsPerWorldDay());
-    event.time = static_cast<uint32_t>(when % game.millisecondsPerWorldDay());
-}
-
 static void enqueueAppliedEffect(Module &module, const Game &game, const Object &caller, const Object &target,
                                  EffectInstance effect, uint64_t when) {
     SavedEventRecord event;
-    setEventTime(event, game, when);
+    game.setEventDue(event, when);
     event.object = SavedObjectReference::fromRuntimeId(target.id());
     event.caller = SavedObjectReference::fromRuntimeId(caller.id());
     event.eventId = static_cast<uint32_t>(SavedEventType::ApplyEffect);
@@ -2110,7 +2106,7 @@ void AttackBuffer::publishAttacked(
     const auto weapon = attack.sourceItem.resolve();
     payload.ammoItem = SavedObjectReference::fromRuntimeId(weapon ? weapon->id() : script::kObjectInvalid);
     SavedEventRecord event;
-    setEventTime(event, game, when);
+    game.setEventDue(event, when);
     event.object = SavedObjectReference::fromRuntimeId(target.id());
     event.caller = SavedObjectReference::fromRuntimeId(attacker.id());
     event.eventId = static_cast<uint32_t>(SavedEventType::OnMeleeAttacked);
@@ -2231,7 +2227,7 @@ void AttackBuffer::releaseTargetWork(
             onHit.source = SavedObjectReference::fromRuntimeId(attacker.id());
             game.bindSavedObjectReference(onHit.source);
             SavedEventRecord event;
-            setEventTime(event, game, impactTime);
+            game.setEventDue(event, impactTime);
             event.eventId = static_cast<uint32_t>(SavedEventType::ItemOnHitSpellImpact);
             event.object = SavedObjectReference::fromRuntimeId(target.id());
             event.caller = onHit.source;
@@ -2267,7 +2263,7 @@ void AttackBuffer::releaseDeferredFeedback(
     auto module = game.module();
     for (const auto &record : feedback) {
         SavedEventRecord event;
-        setEventTime(event, game, impactTime);
+        game.setEventDue(event, impactTime);
         event.eventId = static_cast<uint32_t>(SavedEventType::FeedbackMessage);
         event.object = SavedObjectReference::fromRuntimeId(target.id());
         event.caller = SavedObjectReference::fromRuntimeId(attacker.id());
@@ -3978,7 +3974,7 @@ void SpecialAttackVisuals::show(Creature &attacker, FeatType attackType, bool ra
         attached.weapon = item;
         attached.ranged = ranged;
         attached.hook = &hook->get();
-        attached.model = body->graph().newModel(*impactModel, scene::ModelUsage::Projectile);
+        attached.model = body->graph().newModel(impactModel, scene::ModelUsage::Projectile);
         attached.hook->addChild(*attached.model);
         attached.model->playAnimation("impact");
     }

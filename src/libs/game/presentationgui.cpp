@@ -65,7 +65,8 @@ void PresentationGUI::init() {
     if (_resRef.empty()) {
         throw std::logic_error("GUI resRef must not be empty");
     }
-    _gui = _presentation.guis.get(_resRef, std::bind(&PresentationGUI::preload, this, std::placeholders::_1));
+    auto preload = std::bind(&PresentationGUI::preload, this, std::placeholders::_1);
+    _gui = _ownGUI ? _presentation.guis.load(_resRef, preload) : _presentation.guis.get(_resRef, preload);
     if (!_gui) {
         throw ResourceNotFoundException(str(boost::format("GUI not found: %s") % _resRef));
     }
@@ -285,8 +286,7 @@ void PresentationGUI::useBakedItemSlotArt(ListBox &listBox) {
 
             int iconInset = static_cast<int>(std::lround(kIconOutlineInset * list.layoutScale()));
             int plateInset = static_cast<int>(std::lround(kNameplateOutlineInset * list.layoutScale()));
-            for (int i = 0; i < list.visibleItemCount(); ++i) {
-                auto row = list.visibleItemExtent(i);
+            for (const auto &row : list.visibleItemExtents()) {
                 int iconSize = std::max(row.height - 2 * iconInset, 0);
                 blit(iconInk, {row.left + iconInset, row.top + iconInset, iconSize, iconSize});
                 blit(nameplateInk,

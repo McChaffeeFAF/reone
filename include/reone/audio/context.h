@@ -35,6 +35,15 @@ std::vector<int> contextAttributes(bool hrtf);
 bool hrtfRequested();
 class AudioSource;
 
+/** The direct-path low-pass an obstruction sets: the level of the whole sound, and the share of that its highs keep. */
+struct ObstructionLowpass {
+    float gain {1.0f};
+    float gainHF {1.0f};
+};
+
+/** The low-pass for \p obstruction, from 0 for nothing in the way to 1 for fully blocked. */
+ObstructionLowpass obstructionLowpass(float obstruction);
+
 class IContext {
 public:
     virtual ~IContext() = default;
@@ -43,6 +52,8 @@ public:
     virtual glm::vec3 listenerPosition() const = 0;
 
     virtual void setListenerPosition(glm::vec3 position) = 0;
+    /** Where the listener faces; zero until it is turned. */
+    virtual glm::vec3 listenerForward() const = 0;
     /** Turns the listener to face \p forward with \p up above it, both unit vectors. */
     virtual void setListenerOrientation(glm::vec3 forward, glm::vec3 up) = 0;
     /** Scales the gain of every sound. */
@@ -59,6 +70,30 @@ public:
      * Does nothing without a reverb, or before the source is inited.
      */
     virtual void setReverbSend(AudioSource &source, float gain) = 0;
+
+    /**
+     * Stops OpenAL quietening \p source with distance, for a source whose
+     * gain carries its own falloff. Its air absorption still follows the
+     * distance wherever sources can each have a distance model; elsewhere
+     * the source is given no rolloff. Does nothing before it is inited.
+     */
+    virtual void stopDistanceAttenuation(AudioSource &source) = 0;
+
+    /** Whether setObstruction is heard: the device has the effects extension. */
+    virtual bool rendersObstruction() const = 0;
+    /**
+     * Dulls \p source by \p obstruction, from 0 for nothing in the way to 1
+     * for fully blocked, through obstructionLowpass. Its reverb is left alone.
+     * Does nothing unless rendersObstruction, or before the source is inited.
+     */
+    virtual void setObstruction(AudioSource &source, float obstruction) = 0;
+
+    /**
+     * Has \p source lose its highs with distance by \p factor of the air
+     * absorption EFX models, 0 for none. Does nothing without the effects
+     * extension, or before the source is inited.
+     */
+    virtual void setAirAbsorption(AudioSource &source, float factor) = 0;
 };
 
 /** The fullest reverb the device renders, which decides how much of an environment is heard. */
@@ -77,7 +112,8 @@ public:
 
     /**
      * Opens the default device and makes its context current, then sets up
-     * the reverb slot at the fullest tier the device takes.
+     * the obstruction filter and the reverb slot at the fullest tier the
+     * device takes.
      *
      * Throws std::runtime_error when the device or context cannot be opened.
      * A device without effects is not an error: its tier is ReverbTier::None.
@@ -88,6 +124,7 @@ public:
     glm::vec3 listenerPosition() const override { return _listenerPosition; }
 
     void setListenerPosition(glm::vec3 position) override;
+    glm::vec3 listenerForward() const override { return _listenerForward; }
     void setListenerOrientation(glm::vec3 forward, glm::vec3 up) override;
     void setListenerGain(float gain) override;
 
@@ -95,6 +132,10 @@ public:
 
     void setEnvironment(Environment environment) override;
     void setReverbSend(AudioSource &source, float gain) override;
+    void stopDistanceAttenuation(AudioSource &source) override;
+    bool rendersObstruction() const override { return _obstructionFilter != 0; }
+    void setObstruction(AudioSource &source, float obstruction) override;
+    void setAirAbsorption(AudioSource &source, float factor) override;
 
 private:
     /**
@@ -110,13 +151,17 @@ private:
     uint32_t _reverbSlot {0};
     /** The filter a reverb send carries its gain in. */
     uint32_t _reverbSendFilter {0};
+    /** The filter an obstructed source's direct path goes through. */
+    uint32_t _obstructionFilter {0};
+    /** Each source can be given its own distance model. */
+    bool _sourceDistanceModels {false};
 
     glm::vec3 _listenerPosition {0.0f};
     glm::vec3 _listenerForward {0.0f};
     glm::vec3 _listenerUp {0.0f};
 
-    void initReverb();
-    void deinitReverb();
+    void initEffects();
+    void deinitEffects();
 };
 
 } // namespace audio

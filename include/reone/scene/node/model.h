@@ -110,7 +110,7 @@ public:
     };
 
     ModelSceneNode(
-        graphics::Model &model,
+        std::shared_ptr<graphics::Model> model,
         ModelUsage usage,
         ISceneGraph &sceneGraph,
         graphics::GraphicsServices &graphicsSvc,
@@ -122,7 +122,7 @@ public:
             graphicsSvc,
             audioSvc,
             resourceSvc),
-        _model(&model),
+        _model(std::move(model)),
         _usage(usage) {
     }
 
@@ -160,9 +160,13 @@ public:
      * Where the segment from \p from to \p to first meets a triangle of the
      * model's own meshes as they are posed, as a share of its length; none
      * when it meets none. Skinned meshes, lightsaber blades and attached
-     * models are not tested.
+     * models are not tested; with \p opaqueOnly, neither are meshes that are
+     * not drawn or are drawn see-through. Alpha-tested (punch-through)
+     * meshes count as opaque here: the triangle test has no per-pixel alpha,
+     * so skipping such a mesh would let a segment through its solid parts
+     * as well as its holes.
      */
-    std::optional<float> intersectSegment(const glm::vec3 &from, const glm::vec3 &to) const;
+    std::optional<float> intersectSegment(const glm::vec3 &from, const glm::vec3 &to, bool opaqueOnly = false) const;
     /**
      * Where the segment first meets one of the shown models attached to this
      * one that take scene hits, and theirs in turn, as intersectSegment gives
@@ -181,10 +185,10 @@ public:
     ModelUsage usage() const { return _usage; }
     float drawDistance() const { return _drawDistance; }
 
-    void setModel(graphics::Model &model);
+    void setModel(std::shared_ptr<graphics::Model> model);
     void setDrawDistance(float distance) { _drawDistance = distance; }
-    void setMainTexture(graphics::Texture *texture);
-    void setEnvironmentMap(graphics::Texture *texture);
+    void setMainTexture(std::shared_ptr<graphics::Texture> texture);
+    void setEnvironmentMap(std::shared_ptr<graphics::Texture> texture);
     void setPickable(bool pickable) { _pickable = pickable; }
     void setCameraPassesThrough(bool passes) { _cameraPassesThrough = passes; }
     void setAnimationEventListener(IAnimationEventListener &listener) { _animEventListener = &listener; }
@@ -317,7 +321,8 @@ public:
     /**
      * Turn the named bone toward a world point, within the horizontal and
      * vertical arcs (degrees), closing a quarter-second of the gap each frame.
-     * False when this model has no such bone.
+     * False when this model has no such bone. The look ends if setModel swaps
+     * in a model without the bone.
      */
     bool beginLookAt(const std::string &bone, float arcH, float arcV);
     /** Moves the world point a running look-at turns toward. */
@@ -389,7 +394,7 @@ private:
     float _bumpedOutShellOffset {0.0f};
     std::optional<LookAt> _lookAt;
 
-    graphics::Model *_model;
+    std::shared_ptr<graphics::Model> _model;
     ModelUsage _usage;
 
     IAnimationEventListener *_animEventListener {nullptr};

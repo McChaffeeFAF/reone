@@ -80,6 +80,8 @@ void TxiReader::processLine(const std::vector<std::string> &tokens) {
             _features.fontHeight = parseFloat(tokenAt(tokens, 1));
         } else if (key == "spacingr") {
             _features.spacingR = parseFloat(tokenAt(tokens, 1));
+        } else if (key == "spacingb") {
+            _features.spacingB = parseFloat(tokenAt(tokens, 1));
         } else if (key == "upperleftcoords") {
             _upperLeftCoordCount = parseInt(tokenAt(tokens, 1));
             reserveBounded(_features.upperLeftCoords, _upperLeftCoordCount);

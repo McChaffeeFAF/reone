@@ -140,6 +140,18 @@ bool Party::handle(const input::Event &event) {
     return false;
 }
 
+bool Party::handleGamepadButtonDown(const input::GamepadButtonEvent &event) {
+    return false;
+}
+
+bool Party::handleGamepadButtonUp(const input::GamepadButtonEvent &event) {
+    return false;
+}
+
+bool Party::handleGamepadAxisMotion(const input::GamepadAxisMotionEvent &event) {
+    return false;
+}
+
 bool Party::handleKeyDown(const input::KeyEvent &event) {
     if (event.repeat)
         return false;
@@ -1498,6 +1510,16 @@ bool Party::isMemberAvailable(int npc) const {
     return isRosterAvailable({RosterKind::Npc, npc});
 }
 
+// The party's items are the actual player character's.
+bool Party::hasNewItems() const {
+    auto holder = actualPlayer();
+    if (!holder) {
+        return false;
+    }
+    const auto &items = holder->items();
+    return std::any_of(items.begin(), items.end(), [](const auto &item) { return item && item->isNewlyAcquired(); });
+}
+
 bool Party::addPuppet(
     int puppet,
     const std::shared_ptr<Creature> &creature) {
@@ -1712,7 +1734,7 @@ bool Party::setPartyLeader(int npc) {
         // raiseable.
         for (const auto &member : _members) {
             const auto &creature = member.creature;
-            if (!creature || creature->actsAsPCValue() != 1) {
+            if (!creature || !creature->actsAsPC()) {
                 continue;
             }
             if (creature->isTemporarilyDead()) {
@@ -1765,6 +1787,12 @@ void Party::setPartyLeaderByIndex(int index, bool sound) {
     std::rotate(_members.begin(), _members.begin() + index, _members.end());
 
     onLeaderChanged(previous, sound);
+}
+
+void Party::changeLeader(int index, bool sound) {
+    const auto previous {getLeader()};
+    setPartyLeaderByIndex(index, sound);
+    restNewLeaderDrive(previous);
 }
 
 void Party::setPlayer(const std::shared_ptr<Creature> &player) {
@@ -2125,7 +2153,7 @@ void Party::updateFollowPath() {
         return;
     }
     const int furthest = furthestFollower();
-    if (!getMember(furthest) || _game.isConversationActive()) {
+    if (!getMember(furthest) || _game.isDialogUnderWay()) {
         return;
     }
     if (followerLag2(furthest) >= kFollowerLagLimit2 && !turnBack()) {

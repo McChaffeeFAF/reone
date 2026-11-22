@@ -138,7 +138,7 @@ void Equipment::onGUILoaded() {
         // KotOR's arrows step through the party: left to the member before
         // the shown character, the last portrait, and right to the next.
         findControl<Button>("BTN_CHARLEFT")->setOnClick([this]() {
-            changeCharacter(_view.subject.portraits[2] ? 2 : 1);
+            changeCharacter(_view.subject.portraits[2].empty() ? 1 : 2);
         });
         findControl<Button>("BTN_CHARRIGHT")->setOnClick([this]() { changeCharacter(1); });
     }
@@ -204,6 +204,8 @@ void Equipment::onGUILoaded() {
 
     for (auto &slotButton : _btnInv) {
         auto slot = slotButton.first;
+        // KotOR's slot buttons pulse their hilight's fill; TSL's never pulse.
+        slotButton.second->setHilightPulsing(false, !isTSL());
         slotButton.second->setOnClick([this, slot]() {
             _view = _backing ? _backing->readEquipment(inventorySlotFor(slot)) : EquipmentView {};
             if (!_view.slotAvailable) {

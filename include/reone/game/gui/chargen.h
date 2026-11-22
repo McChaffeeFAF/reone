@@ -69,6 +69,9 @@ enum class CharGenScreen {
 
 class CharacterGeneration : public GameGUI {
 public:
+    /** The name entry takes typing. */
+    bool wantsTextInput() const override { return _screen == CharGenScreen::Name; }
+
     enum class Type {
         Quick,
         Custom,
@@ -115,6 +118,12 @@ public:
 
     void finish();
     void cancel();
+    /**
+     * Leaves the quick or custom panel for the quick or custom choice: at
+     * once from its first step, otherwise once the player confirms.
+     * \p restart puts the panel back on its first step.
+     */
+    void cancelSteps(int step, std::function<void()> restart);
 
     /**
      * Complete a quick new game as if the player had picked the class slot

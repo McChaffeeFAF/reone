@@ -17,6 +17,10 @@
 
 #pragma once
 
+#include <optional>
+
+#include "reone/gui/control/button.h"
+#include "reone/gui/control/label.h"
 #include "reone/resource/types.h"
 #include "reone/scene/graph.h"
 
@@ -26,6 +30,12 @@
 #include "../../types.h"
 
 namespace reone {
+
+namespace resource {
+
+class ITwoDAs;
+
+} // namespace resource
 
 namespace scene {
 
@@ -44,6 +54,12 @@ class Label;
 namespace game {
 
 class CharacterGeneration;
+
+/**
+ * The voice of a new character: the player soundset.2da row of its gender, or
+ * none when the table has no such row.
+ */
+std::optional<int> playerSoundSet(Gender gender, resource::ITwoDAs &twoDas);
 
 class ClassSelection : public GameGUI {
 public:
@@ -130,11 +146,18 @@ private:
         _controls.LBL_INSTRUCTION = findControl<gui::Label>("LBL_INSTRUCTION");
     }
 
-    void setupClassButton(int index, Gender gender, ClassType clazz);
+    /** \p undrawnPortraits holds, for each gender, the player portraits no button has drawn yet. */
+    void setupClassButton(int index, Gender gender, ClassType clazz, std::map<Gender, std::vector<int>> &undrawnPortraits);
 
     std::shared_ptr<scene::ModelSceneNode> getCharacterModel(int appearance, scene::ISceneGraph &sceneGraph);
-    int getRandomCharacterAppearance(Gender gender, ClassType clazz);
-    std::vector<Portrait> getPCPortraitsByGender(Gender gender);
+    /**
+     * Gives \p character a random player portrait of its gender, keeping the
+     * portraits.2da row, and that portrait's appearance for \p clazz. The
+     * portrait is drawn out of \p undrawn, the gender's portraits not drawn
+     * yet, which refills with all of them once it is empty.
+     */
+    void pickRandomPortrait(Character &character, ClassType clazz, std::vector<int> &undrawn);
+    std::vector<int> getPCPortraitRowsByGender(Gender gender);
 
     void setButtonColors(gui::Control &control);
     void setClassButtonEnlarged(int index, bool enlarged);

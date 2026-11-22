@@ -116,6 +116,10 @@ void ConfirmPopup::onGUILoaded() {
     iconExtent.width = _iconSize;
     iconExtent.height = _iconSize;
     icon->setExtent(std::move(iconExtent));
+    // KotOR tiles the icon's art over the icon, measured at the layout's
+    // scale; TSL stretches it.
+    icon->setPresentationScale(_gui->scale());
+    icon->setBorderFillStyle(_game.isTSL() ? Control::Border::FillStyle::Stretch : Control::Border::FillStyle::Tile);
     icon->setSharpenBorderFillAlpha(true);
     icon->setVisible(false);
     _icon = std::shared_ptr<Control>(std::move(icon));
@@ -214,7 +218,7 @@ void ConfirmPopup::applyColors(const PopupColors &colors) {
     _controls.LB_MESSAGE->protoItem().setTextColor(colors.text);
 }
 
-void ConfirmPopup::show(const std::string &message, std::shared_ptr<graphics::Texture> icon,
+void ConfirmPopup::show(const std::string &message, const std::string &iconResRef,
                         std::function<void()> onConfirm, const std::optional<PopupColors> &colors) {
     ++_serial;
     // A box without colours of its own keeps those it has.
@@ -227,7 +231,7 @@ void ConfirmPopup::show(const std::string &message, std::shared_ptr<graphics::Te
     _onFourth = {};
     _nextPage = {};
     _message = message;
-    _iconTexture = icon;
+    _iconResRef = iconResRef;
     _controls.BTN_CANCEL->setVisible(false);
     _controls.BTN_OK->setVisible(true);
     _controls.BTN_OK->setTextMessage(_okLabel);
@@ -245,13 +249,13 @@ void ConfirmPopup::show(const std::string &message, std::shared_ptr<graphics::Te
     }
     // Reserve a gutter for the icon, if any, before the message is broken
     // into lines.
-    bool hasIcon = static_cast<bool>(icon);
+    bool hasIcon = !iconResRef.empty();
     Control::Extent textExtent(_messageExtent);
     if (hasIcon) {
         int gutter = _iconSize + _iconPadding;
         textExtent.left += gutter;
         textExtent.width = std::max(0, textExtent.width - gutter);
-        _icon->setBorderFill(std::move(icon));
+        _icon->setBorderFill(iconResRef);
     }
     _icon->setVisible(hasIcon);
     _controls.LB_MESSAGE->protoItem().setExtent(std::move(textExtent));
@@ -361,9 +365,9 @@ void ConfirmPopup::setConfirmText(const std::string &text) {
     _controls.BTN_OK->setTextMessage(text);
 }
 
-void ConfirmPopup::showPages(const std::string &message, std::shared_ptr<graphics::Texture> icon,
+void ConfirmPopup::showPages(const std::string &message, const std::string &iconResRef,
                              std::function<bool()> nextPage, std::function<void()> onConfirm) {
-    show(message, std::move(icon), std::move(onConfirm));
+    show(message, iconResRef, std::move(onConfirm));
     _nextPage = std::move(nextPage);
 }
 
@@ -371,7 +375,7 @@ void ConfirmPopup::showDatapad(const std::string &message, std::function<void()>
     auto &proto = _controls.LB_MESSAGE->protoItem();
     proto.setTextFont(_services.resource.fonts.get(_game.guiFontName("fnt_d16x16")));
     proto.setTextAlignment(Control::TextAlign::LeftTop);
-    show(message, nullptr, std::move(onConfirm));
+    show(message, "", std::move(onConfirm));
 }
 
 // The box is shown again with the new message, keeping what it confirms,
@@ -382,7 +386,7 @@ void ConfirmPopup::setMessage(const std::string &message) {
     auto nextPage = std::move(_nextPage);
     const bool cancel = _controls.BTN_CANCEL->isVisible();
     const std::string okText = _controls.BTN_OK->text().text;
-    show(message, _iconTexture, std::move(onConfirm));
+    show(message, _iconResRef, std::move(onConfirm));
     _onCancel = std::move(onCancel);
     _nextPage = std::move(nextPage);
     _controls.BTN_OK->setTextMessage(okText);
@@ -392,8 +396,8 @@ void ConfirmPopup::setMessage(const std::string &message) {
     }
 }
 
-void ConfirmPopup::setIcon(std::shared_ptr<graphics::Texture> icon) {
-    _iconTexture = std::move(icon);
+void ConfirmPopup::setIcon(const std::string &iconResRef) {
+    _iconResRef = iconResRef;
     setMessage(_message);
 }
 

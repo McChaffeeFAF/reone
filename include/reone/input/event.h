@@ -21,6 +21,76 @@ namespace reone {
 
 namespace input {
 
+enum class GamepadButton {
+    Invalid = -1,
+    South,
+    East,
+    West,
+    North,
+    Back,
+    Guide,
+    Start,
+    LeftStick,
+    RightStick,
+    LeftShoulder,
+    RightShoulder,
+    DPadUp,
+    DPadDown,
+    DPadLeft,
+    DPadRight,
+    Misc1,
+    RightPaddle1,
+    LeftPaddle1,
+    RightPaddle2,
+    LeftPaddle2,
+    Touchpad,
+    Misc2,
+    Misc3,
+    Misc4,
+    Misc5,
+    Misc6,
+};
+
+enum class GamepadAxis {
+    Invalid = -1,
+    LeftX,
+    LeftY,
+    RightX,
+    RightY,
+    LeftTrigger,
+    RightTrigger,
+};
+
+struct GamepadButtonEvent {
+    uint32_t which;
+    bool pressed;
+    GamepadButton button;
+
+    GamepadButtonEvent(uint32_t which,
+                       bool pressed,
+                       GamepadButton button) :
+        which(which),
+        pressed(pressed),
+        button(button) {
+    }
+};
+
+struct GamepadAxisMotionEvent {
+    uint32_t which;
+    float value;
+    GamepadAxis axis;
+
+    GamepadAxisMotionEvent(uint32_t which,
+                           int16_t rawValue,
+                           GamepadAxis axis) :
+        which(which),
+        value(rawValue < 0
+                  ? static_cast<float>(rawValue) / 32768.0f
+                  : static_cast<float>(rawValue) / 32767.0f),
+        axis(axis) {
+    }
+};
+
 enum class KeyCode {
     Unknown = 0,
 
@@ -157,15 +227,23 @@ struct KeyEvent {
     KeyCode code;
     uint16_t mod;
     bool repeat;
+    /**
+     * The character a key pressed types with the modifiers held, as a
+     * Unicode code point, or 0 when it types none or the modifiers make a
+     * shortcut.
+     */
+    uint32_t character;
 
     KeyEvent(bool pressed,
              KeyCode code,
              uint16_t mod,
-             bool repeat) :
+             bool repeat,
+             uint32_t character = 0) :
         pressed(pressed),
         code(code),
         mod(mod),
-        repeat(repeat) {
+        repeat(repeat),
+        character(character) {
     }
 };
 
@@ -212,6 +290,16 @@ struct MouseButtonEvent {
         clicks(clicks),
         x(x),
         y(y) {
+    }
+};
+
+/** One character of text the system translated from the keyboard. */
+struct TextInputEvent {
+    /** The character's Unicode code point. */
+    uint32_t codePoint;
+
+    TextInputEvent(uint32_t codePoint) :
+        codePoint(codePoint) {
     }
 };
 
@@ -321,6 +409,9 @@ struct NavigateEvent {
 };
 
 enum class EventType {
+    GamepadButtonDown,
+    GamepadButtonUp,
+    GamepadAxisMotion,
     KeyDown,
     KeyUp,
     MouseMotion,
@@ -331,12 +422,16 @@ enum class EventType {
     GamepadButtonUp,
     GamepadAxisMotion,
     GamepadDevice,
-    Navigate
+    Navigate,
+    /** A character of text the system translated from the keyboard (TextInputEvent). */
+    TextInput
 };
 
 struct Event {
     EventType type;
     union {
+        GamepadButtonEvent gamepadButton;
+        GamepadAxisMotionEvent gamepadAxisMotion;
         KeyEvent key;
         MouseMotionEvent motion;
         MouseButtonEvent button;
@@ -345,10 +440,29 @@ struct Event {
         GamepadAxisEvent padAxis;
         GamepadDeviceEvent padDevice;
         NavigateEvent navigate;
+        TextInputEvent text;
     };
 
     Event(EventType type) :
         type(type) {
+    }
+
+    inline static Event newGamepadButtonDown(GamepadButtonEvent gamepadButton) {
+        Event event {EventType::GamepadButtonDown};
+        event.gamepadButton = std::move(gamepadButton);
+        return event;
+    }
+
+    inline static Event newGamepadButtonUp(GamepadButtonEvent gamepadButton) {
+        Event event {EventType::GamepadButtonUp};
+        event.gamepadButton = std::move(gamepadButton);
+        return event;
+    }
+
+    inline static Event newGamepadAxisMotion(GamepadAxisMotionEvent gamepadAxisMotion) {
+        Event event {EventType::GamepadAxisMotion};
+        event.gamepadAxisMotion = std::move(gamepadAxisMotion);
+        return event;
     }
 
     inline static Event newKeyDown(KeyEvent key) {
@@ -414,6 +528,16 @@ struct Event {
     bool isGamepad() const {
         return type == EventType::GamepadButtonDown || type == EventType::GamepadButtonUp ||
                type == EventType::GamepadAxisMotion || type == EventType::GamepadDevice;
+    }
+
+    /**
+     * @param text the character the system translated from the keyboard
+     * @return an event of type TextInput carrying it
+     */
+    inline static Event newTextInput(TextInputEvent text) {
+        Event event {EventType::TextInput};
+        event.text = std::move(text);
+        return event;
     }
 };
 

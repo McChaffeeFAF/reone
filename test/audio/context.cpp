@@ -4,13 +4,13 @@
 
 #include "../fixtures/audio.h"
 
-#include "reone/audio/clip.h"
 #include "reone/audio/context.h"
 #include "reone/audio/source.h"
 
 #include "al.h"
 #ifdef R_ENABLE_EFX
 #define AL_ALEXT_PROTOTYPES
+#include "alext.h"
 #include "efx-presets.h"
 #include "efx.h"
 #endif
@@ -81,24 +81,94 @@ TEST(AudioContext, loads_an_environment_s_preset_into_the_reverb) {
 #endif
 }
 
-TEST(AudioContext, attaches_and_detaches_a_source_s_reverb_send) {
+// The highs end up at the filter's overall gain times its high-frequency one.
+TEST(AudioContext, obstruction_takes_the_highs_down_twenty_decibels_and_the_lows_five) {
+    auto decibels = [](float gain) { return 20.0f * std::log10(gain); };
+    const ObstructionLowpass clear = obstructionLowpass(0.0f);
+    EXPECT_FLOAT_EQ(clear.gain, 1.0f);
+    EXPECT_FLOAT_EQ(clear.gainHF, 1.0f);
+
+    const ObstructionLowpass wall = obstructionLowpass(0.4f);
+    EXPECT_NEAR(decibels(wall.gain), -2.0f, 1e-4f);
+    EXPECT_NEAR(decibels(wall.gain * wall.gainHF), -8.0f, 1e-4f);
+
+    const ObstructionLowpass blocked = obstructionLowpass(1.0f);
+    EXPECT_NEAR(decibels(blocked.gain), -5.0f, 1e-4f);
+    EXPECT_NEAR(decibels(blocked.gain * blocked.gainHF), -20.0f, 1e-4f);
+
+    const ObstructionLowpass beyond = obstructionLowpass(2.0f);
+    EXPECT_FLOAT_EQ(beyond.gain, blocked.gain);
+    EXPECT_FLOAT_EQ(beyond.gainHF, blocked.gainHF);
+}
+
+TEST(AudioContext, attaches_and_detaches_a_source_s_reverb_send_and_obstruction) {
     Context context;
     if (!openTestContext(context)) {
         GTEST_SKIP() << "no OpenAL device opens";
     }
-    auto clip = std::make_shared<AudioClip>();
-    AudioClip::Frame frame;
-    frame.format = AudioFormat::Mono8;
-    frame.sampleRate = 22050;
-    frame.samples.assign(64, 0);
-    clip->add(std::move(frame));
-    AudioSource source(clip, 1.0f, false, glm::vec3(0.0f));
+    AudioSource source(silentClip(), 1.0f, false, glm::vec3(0.0f));
     source.init();
     ASSERT_NE(source.alSource(), 0u);
 
     context.setReverbSend(source, 0.5f);
     EXPECT_EQ(alGetError(), AL_NO_ERROR);
     context.setReverbSend(source, 0.0f);
+    EXPECT_EQ(alGetError(), AL_NO_ERROR);
+#ifdef R_ENABLE_EFX
+    EXPECT_TRUE(context.rendersObstruction());
+#else
+    EXPECT_FALSE(context.rendersObstruction());
+#endif
+    context.setObstruction(source, 0.4f);
+    EXPECT_EQ(alGetError(), AL_NO_ERROR);
+    context.setObstruction(source, 0.0f);
+    EXPECT_EQ(alGetError(), AL_NO_ERROR);
+}
+
+TEST(AudioContext, gives_a_source_air_absorption) {
+#ifndef R_ENABLE_EFX
+    GTEST_SKIP() << "the OpenAL found has no effects extension";
+#else
+    Context context;
+    if (!openTestContext(context)) {
+        GTEST_SKIP() << "no OpenAL device opens";
+    }
+    AudioSource source(silentClip(), 1.0f, false, glm::vec3(0.0f));
+    source.init();
+    ASSERT_NE(source.alSource(), 0u);
+
+    context.setAirAbsorption(source, 1.0f);
+
+    float factor = 0.0f;
+    alGetSourcef(source.alSource(), AL_AIR_ABSORPTION_FACTOR, &factor);
+    EXPECT_FLOAT_EQ(factor, 1.0f);
+    EXPECT_EQ(alGetError(), AL_NO_ERROR);
+#endif
+}
+
+// OpenAL Soft lets each source have a distance model, which keeps its rolloff
+// for air absorption; elsewhere the rolloff goes instead.
+TEST(AudioContext, stops_a_source_attenuating_with_distance) {
+    Context context;
+    if (!openTestContext(context)) {
+        GTEST_SKIP() << "no OpenAL device opens";
+    }
+    AudioSource source(silentClip(), 1.0f, false, glm::vec3(5.0f, 0.0f, 0.0f));
+    source.init();
+    ASSERT_NE(source.alSource(), 0u);
+
+    context.stopDistanceAttenuation(source);
+
+    float rolloff = -1.0f;
+    alGetSourcef(source.alSource(), AL_ROLLOFF_FACTOR, &rolloff);
+#ifdef R_ENABLE_EFX
+    ALint model = 0;
+    alGetSourcei(source.alSource(), AL_DISTANCE_MODEL, &model);
+    EXPECT_EQ(model, AL_NONE);
+    EXPECT_FLOAT_EQ(rolloff, 1.0f);
+#else
+    EXPECT_FLOAT_EQ(rolloff, 0.0f);
+#endif
     EXPECT_EQ(alGetError(), AL_NO_ERROR);
 }
 

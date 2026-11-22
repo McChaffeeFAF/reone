@@ -308,11 +308,10 @@ void CastSpellAction::execute(std::shared_ptr<Action> self, Object &actor, float
             const float useRange = creature->useRange(*_target).range;
             if (!creature->navigateToUse(*_target, std::max(0.0f, range - useRange), dt, true, false, true, true,
                                          range - useRange, true)) {
-                // Ours: a cast whose walk cannot get it a clear line (no path,
-                // or walks that end short, as the leader's ends at a shut
-                // door it has not clicked) gives up, as an attack and a door
-                // open do, rather than holding its caster for good. An item
-                // use not yet released keeps its item.
+                // A cast whose walk cannot get it a clear line (no path, or
+                // walks that end short, as the leader's ends at a shut door
+                // it has not opened) gives up rather than holding its caster
+                // for good. An item use not yet released keeps its item.
                 if (creature->useApproachGaveOut(*_target)) {
                     finish(actor);
                     if (_item) {
@@ -603,8 +602,8 @@ bool CastSpellAction::cancel(std::shared_ptr<Action>, Object &actor) {
 }
 
 // A power's level is the one it has for its casting class, and its innate level
-// when it is cast from no class or as a special ability.
-static int castPowerLevel(const Creature &caster, const Spell &spell, int castingClass) {
+// when it is cast from no class or as a special ability; none when it has none.
+static std::optional<int> castPowerLevel(const Creature &caster, const Spell &spell, int castingClass) {
     const auto &classes = caster.attributes().classLevels();
     const auto index = static_cast<size_t>(castingClass);
     if (index < classes.size()) {
@@ -617,8 +616,9 @@ bool CastSpellAction::breaksConcentration(const Creature &caster, int damage) co
     if (_game.isTSL() || !conjuring() || _spell->castAnimation == SpellCastAnimation::Throw) {
         return false;
     }
-    const int level = castPowerLevel(caster, *_spell, caster.spellCastContext().castingClass);
-    return randomInt(1, 20) < damage + level + 10;
+    // A power without a level for its caster always loses its concentration.
+    const auto level = castPowerLevel(caster, *_spell, caster.spellCastContext().castingClass);
+    return !level || randomInt(1, 20) < damage + *level + 10;
 }
 
 void CastSpellAction::drop(Object &caster) {

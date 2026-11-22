@@ -362,6 +362,13 @@ public:
      * @param sound whether the new leader makes its select sound
      */
     void setPartyLeaderByIndex(int index, bool sound = true);
+    /**
+     * The member at \p index takes the lead, as setPartyLeaderByIndex hands
+     * it, and a new leader's drive starts at rest.
+     *
+     * @param sound whether the new leader makes its select sound
+     */
+    void changeLeader(int index, bool sound = true);
     void setPlayer(const std::shared_ptr<Creature> &player);
     void setActualPlayer(const std::shared_ptr<Creature> &player) { _actualPlayer = player; }
     /** Leaving solo mode ends the party's stealth. */
@@ -484,6 +491,8 @@ public:
     bool removeAvailableMember(int npc);
 
     bool isMemberAvailable(int npc) const;
+    /** Whether the party's items hold one the player has not yet seen. */
+    bool hasNewItems() const;
     std::shared_ptr<Creature> getAvailableMember(int npc) const;
     std::shared_ptr<Creature> getAvailableMember(
         int npc, bool loadIfMissing);
@@ -810,9 +819,9 @@ public:
      */
     void resetFollowPath(Area &area, const glm::vec3 &position, float facing, bool seed);
     /**
-     * Outside conversations, once the furthest follower falls seven metres
-     * behind, the follow points are recomputed; when the nearest follower
-     * faces against the leader's way, the formation also swaps sides.
+     * While no conversation is under way, once the furthest follower falls
+     * seven metres behind, the follow points are recomputed; when the nearest
+     * follower faces against the leader's way, the formation also swaps sides.
      */
     void updateFollowPath();
     /**
@@ -931,7 +940,11 @@ private:
 
     // END Follow path
 
+    bool handleGamepadButtonDown(const input::GamepadButtonEvent &event);
+    bool handleGamepadButtonUp(const input::GamepadButtonEvent &event);
+    bool handleGamepadAxisMotion(const input::GamepadAxisMotionEvent &event);
     bool handleKeyDown(const input::KeyEvent &event);
+
     /**
      * The roster slot forgets its creature, when it binds the expected one or
      * no creature is expected. Returns the creature released.

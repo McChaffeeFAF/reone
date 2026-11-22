@@ -65,14 +65,10 @@ std::shared_ptr<Texture> Textures::get(const std::string &resRef, TextureUsage u
     // The cache is keyed lower case, so look up lower case too: a mixed-case
     // name (environment maps named in material data, for one) used to miss
     // every time and reload and re-decode the texture on the main thread.
-    std::pair<std::string, graphics::TextureUsage> key {boost::to_lower_copy(resRef), usage};
-    auto maybeTexture = _cache.find(key);
-    if (maybeTexture != _cache.end()) {
-        return maybeTexture->second;
-    }
-    auto texture = doGet(key.first, usage);
-    _cache.emplace(std::move(key), texture);
-    return texture;
+    const auto lcResRef = boost::to_lower_copy(resRef);
+    return _cache.get({lcResRef, usage}, [this, &lcResRef, usage](ResourceReads &reads) {
+        return doGet(lcResRef, usage, reads);
+    }).value;
 }
 
 // K2's UI palette is green and K1's blue; icons from K2 carry the green.
@@ -258,12 +254,12 @@ std::shared_ptr<Texture> Textures::getIcon(const std::string &resRef, TextureUsa
     return result;
 }
 
-std::shared_ptr<Texture> Textures::doGet(const std::string &resRef, TextureUsage usage) {
+std::shared_ptr<Texture> Textures::doGet(const std::string &resRef, TextureUsage usage, ResourceReads &reads) {
     frameperf::Scope perfScope(frameperf::Phase::Resource, resRef);
     std::shared_ptr<Texture> texture;
     std::optional<Texture::Features> features;
 
-    auto txiRes = _resources.find(ResourceId(resRef, ResType::Txi));
+    auto txiRes = reads.find(_resources, ResourceId(resRef, ResType::Txi));
     if (txiRes) {
         auto txi = MemoryInputStream(txiRes->data);
         auto txiReader = TxiReader();
@@ -271,7 +267,7 @@ std::shared_ptr<Texture> Textures::doGet(const std::string &resRef, TextureUsage
         features = txiReader.features();
     }
 
-    auto tgaRes = _resources.find(ResourceId(resRef, ResType::Tga));
+    auto tgaRes = reads.find(_resources, ResourceId(resRef, ResType::Tga));
     if (tgaRes) {
         auto tga = MemoryInputStream(tgaRes->data);
         auto tgaReader = TgaReader(tga, resRef, usage);
@@ -289,7 +285,7 @@ std::shared_ptr<Texture> Textures::doGet(const std::string &resRef, TextureUsage
     }
 
     if (!texture) {
-        auto tpcRes = _resources.find(ResourceId(resRef, ResType::Tpc));
+        auto tpcRes = reads.find(_resources, ResourceId(resRef, ResType::Tpc));
         if (tpcRes) {
             auto tpc = MemoryInputStream(tpcRes->data);
             auto tpcReader = TpcReader(tpc, resRef, usage);
@@ -427,11 +423,9 @@ std::string Textures::surfaceDetailJson() {
 
 void Textures::applyAnisotropy() {
     float anisotropy = std::max(1.0f, exp2f(static_cast<float>(_options.anisotropicFiltering)));
-    for (auto &[key, texture] : _cache) {
-        if (texture) {
-            texture->applyAnisotropy(anisotropy);
-        }
-    }
+    _cache.forEachValue([anisotropy](graphics::Texture &texture) {
+        texture.applyAnisotropy(anisotropy);
+    });
 }
 
 } // namespace resource

@@ -22,6 +22,7 @@
 #include "reone/gui/control/listbox.h"
 
 #include "../gui.h"
+#include "popupcolors.h"
 
 namespace reone {
 
@@ -33,14 +34,6 @@ class Texture;
 }
 
 namespace game {
-
-/** The colours a message box is drawn in: its frame and button borders, and its message and button text. */
-struct PopupColors {
-    /** The frame's and the buttons' borders. */
-    glm::vec3 border {1.0f};
-    /** The message's and the buttons' text. */
-    glm::vec3 text {1.0f};
-};
 
 /**
  * Centered in-game message popup based on the game's confirmation dialog,
@@ -64,8 +57,12 @@ public:
     // MERGE-NOTE: our popup (stacked choices for the co-op flows, message
     // growth) is kept; upstream's API is added on it. Upstream's sizing of
     // OK to its label is not ported.
-    /** Shows an OK box, in the given colours or in those it has. */
-    void show(const std::string &message, std::shared_ptr<graphics::Texture> icon = nullptr,
+    /**
+     * Shows an OK box, in the given colours or in those it has. A box given
+     * an icon resref shows the icon beside the message, blank when the
+     * resref names no texture (upstream's resref API, #557).
+     */
+    void show(const std::string &message, const std::string &iconResRef = "",
               std::function<void()> onConfirm = {},
               const std::optional<PopupColors> &colors = std::nullopt);
     /** Shows an OK/Cancel box, in the given colours or in those it has. */
@@ -87,14 +84,14 @@ public:
      * first turn to the next page, which replaces the message while the box
      * stays open; the box closes and confirms only when no page follows.
      */
-    void showPages(const std::string &message, std::shared_ptr<graphics::Texture> icon,
+    void showPages(const std::string &message, const std::string &iconResRef,
                    std::function<bool()> nextPage, std::function<void()> onConfirm = {});
     /** Shows an OK box with a datapad's text, aligned left in the datapad font, until it closes. */
     void showDatapad(const std::string &message, std::function<void()> onConfirm);
     /** Replaces the message of the box shown, which stays open; its tokens are resolved. */
     void setMessage(const std::string &message);
-    /** Shows \p icon beside the message, in place of any icon shown. */
-    void setIcon(std::shared_ptr<graphics::Texture> icon);
+    /** Shows the icon \p iconResRef names beside the message, in place of any icon shown. */
+    void setIcon(const std::string &iconResRef);
     /** Sets the font the message is drawn in until the box closes. */
     void setMessageFont(std::shared_ptr<graphics::Font> font);
     /**
@@ -124,6 +121,9 @@ protected:
         GameGUI(game, services),
         _datapad(datapad) {
         _resRef = guiResRef(datapad ? "datapad" : "confirm");
+        // Each box, the tutorial window and the message box among them,
+        // takes its OK and Cancel for itself.
+        _ownGUI = true;
     }
 
 private:
@@ -133,7 +133,7 @@ private:
     std::function<bool()> _nextPage;
     /** The message and icon shown, as given. */
     std::string _message;
-    std::shared_ptr<graphics::Texture> _iconTexture;
+    std::string _iconResRef;
     /** The message's font and alignment as the box was loaded. */
     std::shared_ptr<graphics::Font> _messageFont;
     gui::Control::TextAlign _messageAlign {gui::Control::TextAlign::CenterTop};

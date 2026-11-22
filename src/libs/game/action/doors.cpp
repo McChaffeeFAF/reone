@@ -798,9 +798,10 @@ static constexpr float kHeldUpUseReach = 1.0f;
 // use of a container waits for it to swing open, then opens it for the
 // controlled creature, which also counts as using it. An unusable or open
 // container refuses the use, and a creature the player does not control only
-// hears it open.
+// hears it open. No party member uses anything while a conversation is under
+// way.
 void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, float dt) {
-    if (!_object || !isa<Creature>(actor)) {
+    if (!_object || !isa<Creature>(actor) || (_game.isDialogUnderWay() && _game.party().isMember(actor))) {
         complete();
         return;
     }
@@ -808,9 +809,8 @@ void OpenContainerAction::execute(std::shared_ptr<Action> self, Object &actor, f
 
     auto &creatureActor = cast<Creature>(actor);
     if (!_usedFromHere && !creatureActor.navigateToUse(*_object, 0.0f, dt)) {
-        // An object there is no way to is given up rather than walked at for
-        // good.
         if (creatureActor.navigationFailed()) {
+            // No path reaches the object: give up.
             complete();
             return;
         }

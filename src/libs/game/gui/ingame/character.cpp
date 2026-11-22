@@ -488,11 +488,11 @@ void CharacterMenu::refreshPortraits() {
     std::shared_ptr<Creature> partyMember1(party.getMember(1));
     std::shared_ptr<Creature> partyMember2(party.getMember(2));
 
-    _controls.BTN_CHANGE1->setBorderFill(partyMember1 ? partyMember1->portrait() : nullptr);
-    _controls.BTN_CHANGE1->setHilightFill(partyMember1 ? partyMember1->portrait() : nullptr);
+    _controls.BTN_CHANGE1->setBorderFill(partyMember1 ? partyMember1->portraitResRefForGoodEvil() : std::string());
+    _controls.BTN_CHANGE1->setHilightFill(partyMember1 ? partyMember1->portraitResRefForGoodEvil() : std::string());
 
-    _controls.BTN_CHANGE2->setBorderFill(partyMember2 ? partyMember2->portrait() : nullptr);
-    _controls.BTN_CHANGE2->setHilightFill(partyMember2 ? partyMember2->portrait() : nullptr);
+    _controls.BTN_CHANGE2->setBorderFill(partyMember2 ? partyMember2->portraitResRefForGoodEvil() : std::string());
+    _controls.BTN_CHANGE2->setHilightFill(partyMember2 ? partyMember2->portraitResRefForGoodEvil() : std::string());
 }
 
 void CharacterMenu::refresh3D() {
@@ -543,7 +543,7 @@ std::shared_ptr<ModelSceneNode> CharacterMenu::getSceneModel(ISceneGraph &sceneG
     // Both games stand the character in charrec_light: mist, streams and
     // sparkles posed for the alignment by the model's own zero-length
     // animations. (charmain_light is a plain blue mist neither game shows here.)
-    auto sceneModel = sceneGraph.newModel(*_services.resource.models.get("charrec_light"), ModelUsage::GUI);
+    auto sceneModel = sceneGraph.newModel(_services.resource.models.get("charrec_light"), ModelUsage::GUI);
     sceneModel->attach("charrec_light", *character->sceneNode());
     sceneModel->playAnimation(alignmentAnimation(partyLeader->goodEvil()), nullptr,
                               AnimationProperties::fromFlags(AnimationFlags::loop));

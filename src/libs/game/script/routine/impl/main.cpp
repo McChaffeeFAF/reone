@@ -47,6 +47,8 @@
 #include "reone/game/event.h"
 #include "reone/game/forcerules.h"
 #include "reone/game/game.h"
+#include "reone/game/gui/conversation.h"
+#include "reone/game/gui/crafting.h"
 #include "reone/game/object/areaofeffect.h"
 #include "reone/game/object/door.h"
 #include "reone/game/object/encounter.h"
@@ -391,7 +393,6 @@ static Variable ExecuteScript(const std::vector<Variable> &args, const RoutineCo
     // Load
     auto sScript = getString(args, 0);
     auto oTarget = getObjectOrNull(args, 1, ctx); // co-op fork: the guard below
-    auto nScriptVar = getIntOrElse(args, 2, -1);
 
     // Transform
 
@@ -410,16 +411,19 @@ static Variable ExecuteScript(const std::vector<Variable> &args, const RoutineCo
         !coopcontrol::observe(ctx.game, *creature).hostLeader) {
         return Variable::ofNull();
     }
-    // Execute: the script runs as the target, even one that is gone. A script
-    // that has no owner, one the game's screens start, runs it with no owner
-    // either, whatever the target.
+    // The script variable, when given, is the one every script reads from now on.
+    if (args.size() > 2) {
+        ctx.game.scriptRunner().setRunScriptVar(getInt(args, 2));
+    }
+    // The script runs as the target, even one that is gone. A script that has
+    // no owner, one the game's screens start, runs it with no owner either,
+    // whatever the target.
     const Variable *callerArg = ctx.execution.findArg(ArgKind::Caller);
     std::vector<script::Argument> scriptArgs;
     if (callerArg && callerArg->objectId != kObjectInvalid) {
         const uint32_t targetId = args[1].objectId == kObjectSelf ? callerArg->objectId : args[1].objectId;
         scriptArgs.emplace_back(script::ArgKind::Caller, Variable::ofObject(targetId));
     }
-    scriptArgs.emplace_back(script::ArgKind::ScriptVar, Variable::ofInt(nScriptVar));
 
     // Copy all arguments from the parent execution context. This essentially
     // extends lifetime of arguments to the callee script. For example, onNotice
@@ -1686,7 +1690,8 @@ static Variable HoursToSeconds(const std::vector<Variable> &args, const RoutineC
     // Transform
 
     // Execute
-    return Variable::ofFloat(nHours * 60.0f * ctx.game.minutesPerHour());
+    return Variable::ofFloat(static_cast<float>(nHours) * static_cast<float>(ctx.game.millisecondsPerWorldHour()) /
+                             static_cast<float>(kMillisecondsInSecond));
 }
 
 static Variable TurnsToSeconds(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -2357,7 +2362,7 @@ static Variable ResistForce(const std::vector<Variable> &args, const RoutineCont
     const auto caller = getCallerOrNull(ctx);
     auto *source = dyn_cast<Creature>(sourceObject.get());
     const auto *areaOfEffect = caller ? dyn_cast<AreaOfEffect>(caller.get()) : nullptr;
-    int level = 2 * spell->innateLevel - 1;
+    int level = spell->innateSpellLevel();
     if (areaOfEffect) {
         level = areaOfEffect->spellLevel();
     } else if (source) {
@@ -2570,8 +2575,8 @@ static Variable GetFactionGold(const std::vector<Variable> &args, const RoutineC
 }
 
 // How the target regards the members of the source's faction, averaged with
-// truncation and kept within 0 to 100. A target that is not a creature regards
-// every member at 0.
+// truncation and kept within the reputation range. A target that is not a
+// creature regards every member at 0.
 static Variable GetFactionAverageReputation(const std::vector<Variable> &args, const RoutineContext &ctx) {
     auto source = getResidentCreature(args, 0, ctx);
     if (!source) {
@@ -2586,7 +2591,7 @@ static Variable GetFactionAverageReputation(const std::vector<Variable> &args, c
             total += getObjectReputation(*target, *member, ctx.game);
         }
     }
-    return Variable::ofInt(std::clamp(total / static_cast<int>(members.size()), 0, 100));
+    return Variable::ofInt(std::clamp(total / static_cast<int>(members.size()), kMinReputation, kMaxReputation));
 }
 
 // Each member counts as dark side (3) up to 40, neutral (1) from 41 to 59 and
@@ -2910,12 +2915,6 @@ static Variable AdjustAlignment(const std::vector<Variable> &args, const Routine
 static Variable SetAreaTransitionBMP(const std::vector<Variable> &args, const RoutineContext &ctx) {
     return Variable::ofNull();
 }
-// An object regards an invalid object at the neutral reputation; it regards
-// an enemy at most at the enemy reputation and a friend at least at the friend
-// reputation.
-static constexpr int kNeutralReputation = 50;
-static constexpr int kEnemyReputation = 10;
-static constexpr int kFriendReputation = 90;
 
 // Faction ids are the rows of the reputation table.
 static bool isKnownFaction(Faction faction, const RoutineContext &ctx) {
@@ -2923,6 +2922,7 @@ static bool isKnownFaction(Faction faction, const RoutineContext &ctx) {
     return id >= 0 && static_cast<size_t>(id) < ctx.services.game.reputes.state().factions.size();
 }
 
+// A receiver regards an invalid object at the neutral reputation.
 static Variable GetReputation(const std::vector<Variable> &args, const RoutineContext &ctx) {
     auto other = getObjectOrNull(args, 0, ctx);
     auto receiver = getObjectOrNull(args, 1, ctx);
@@ -3230,7 +3230,7 @@ static Variable StringToFloat(const std::vector<Variable> &args, const RoutineCo
 }
 
 // How oTarget regards oSource, by default the caller. An invalid source is
-// regarded at 50; an invalid target answers nothing.
+// regarded as neutral (kNeutralReputation); an invalid target answers nothing.
 static std::optional<int> getTargetRegardForSource(const std::vector<Variable> &args, const RoutineContext &ctx) {
     auto target = getObjectOrNull(args, 0, ctx);
     if (!target) {
@@ -3240,8 +3240,9 @@ static std::optional<int> getTargetRegardForSource(const std::vector<Variable> &
     return source ? getObjectReputation(*target, *source, ctx.game) : kNeutralReputation;
 }
 
-// oTarget is an enemy of oSource when it regards oSource at 10 or less. A
-// placeable whose appearance is not hostile is no one's enemy.
+// oTarget is an enemy of oSource when its regard for oSource is an enemy's
+// (isEnemyReputation). A placeable whose appearance is not hostile is no
+// one's enemy.
 static Variable GetIsEnemy(const std::vector<Variable> &args, const RoutineContext &ctx) {
     auto target = getObjectOrNull(args, 0, ctx);
     if (auto *placeable = target ? dyn_cast<Placeable>(target.get()) : nullptr;
@@ -3249,19 +3250,21 @@ static Variable GetIsEnemy(const std::vector<Variable> &args, const RoutineConte
         return Variable::ofInt(0);
     }
     const auto regard = getTargetRegardForSource(args, ctx);
-    return Variable::ofInt(regard && *regard <= kEnemyReputation ? 1 : 0);
+    return Variable::ofInt(regard && isEnemyReputation(*regard) ? 1 : 0);
 }
 
-// A friend regards oSource at 90 or more.
+// oTarget is a friend of oSource when its regard is a friend's
+// (isFriendReputation).
 static Variable GetIsFriend(const std::vector<Variable> &args, const RoutineContext &ctx) {
     const auto regard = getTargetRegardForSource(args, ctx);
-    return Variable::ofInt(regard && *regard >= kFriendReputation ? 1 : 0);
+    return Variable::ofInt(regard && isFriendReputation(*regard) ? 1 : 0);
 }
 
-// A neutral regards oSource at 11 to 89.
+// oTarget is neutral to oSource when its regard is neither
+// (isNeutralReputation).
 static Variable GetIsNeutral(const std::vector<Variable> &args, const RoutineContext &ctx) {
     const auto regard = getTargetRegardForSource(args, ctx);
-    return Variable::ofInt(regard && *regard > kEnemyReputation && *regard < kFriendReputation ? 1 : 0);
+    return Variable::ofInt(regard && isNeutralReputation(*regard) ? 1 : 0);
 }
 
 static Variable GetPCSpeaker(const std::vector<Variable> &args, const RoutineContext &ctx) {
@@ -3309,16 +3312,15 @@ static Variable DestroyObject(const std::vector<Variable> &args, const RoutineCo
         mine->setMineRemovalFromFade(oDestroy->fadeOutTime());
     }
     if (auto creature = dyn_cast<Creature>(oDestroy)) {
-        // The creature leading hands the lead along the party to the first
-        // place naming a creature, dead or alive, and then leaves the party,
-        // at once, whatever the delay. A follower keeps its place, naming
-        // nothing, and stays listed with the party, as a puppet stays listed
-        // with it.
+        // A destroyed leader hands the lead to the first member after it, dead
+        // or alive, in one change. It then leaves the party at once, whatever
+        // the delay. A destroyed follower leaves its place empty and stays
+        // listed with the party, as a puppet does.
         auto &party = ctx.game.party();
         if (party.getLeader() == creature) {
-            for (int tries = party.getSize(); tries > 0; --tries) {
-                party.switchLeader();
-                if (party.getLeader()) {
+            for (int index = 1; index < party.getSize(); ++index) {
+                if (party.getMember(index)) {
+                    party.changeLeader(index);
                     break;
                 }
             }
@@ -5032,6 +5034,7 @@ static Variable SoundObjectSetVolume(const std::vector<Variable> &args, const Ro
     auto sound = dyn_cast<Sound>(oSound);
 
     // Execute
+    // 415: "nVolume: 0-127"; a value outside that is clamped to it.
     if (sound) {
         sound->setVolume(nVolume);
     }
@@ -6402,10 +6405,7 @@ static Variable EndGame(const std::vector<Variable> &args, const RoutineContext 
 
 static Variable GetRunScriptVar(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
-    if (const Variable *var = ctx.execution.findArg(ArgKind::ScriptVar)) {
-        return *var;
-    }
-    return Variable::ofInt(-1);
+    return Variable::ofInt(ctx.game.scriptRunner().runScriptVar());
 }
 // The creaturespeed.2da row of a creature that cannot move.
 static constexpr int kImmobileMovementRateRow = 1;
@@ -7368,6 +7368,7 @@ static Variable SoundObjectFadeAndStop(const std::vector<Variable> &args, const 
     auto sound = dyn_cast<Sound>(oSound);
 
     // Execute
+    // 745: "Fades a sound object for 'fSeconds' and then stops it."
     if (sound) {
         sound->fadeAndStop(fSeconds);
     }

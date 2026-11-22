@@ -54,14 +54,16 @@ public:
 
     bool isClassSkill(SkillType skill) const;
 
-    /** @return the skill points one more rank of the skill costs: 1 for a class skill, 2 for a cross-class one */
-    int skillPointCost(SkillType skill) const { return isClassSkill(skill) ? 1 : 2; }
-
     /**
-     * @return the highest rank the skill can have at the given level: the
-     *         level + 3 for a class skill, half that for a cross-class one
+     * The first level gives four times a level's points. On K1 a level gives
+     * half the class's skill point base plus the Intelligence modifier at the
+     * first level, and half of their sum at later levels; on TSL it gives
+     * their sum. A level always gives at least one point.
+     *
+     * @param intModifier the modifier of the creature's base Intelligence
+     * @return the skill points a level of this class gives
      */
-    int maxSkillRank(SkillType skill, int level) const;
+    int skillPointsForLevel(int intModifier, bool firstLevel, bool tsl) const;
 
     /**
      * @return class saving throws at the class level, from the saving throw
@@ -113,6 +115,7 @@ public:
      *         that row a power level); 0 without a row and for any other class
      */
     int getPowerGain(int level) const;
+    /** @return the feat's list value; the off-list value, 4, for a feat without a row */
     int getFeatListValue(FeatType feat) const;
 
     /** @return whether a character of the class can take the feat as one of its normal feats */
@@ -139,9 +142,9 @@ public:
     bool hasSkills() const { return _hasSkills; }
 
     /**
-     * @return the class level at which the class grants the feat, from 0 to
-     *         255, or none when the feat is not on the class's granted list;
-     *         level 0 is never reached
+     * @return the class level at which the class grants the feat, or none
+     *         when the feat is not on the class's granted list; a level below
+     *         1 is never reached
      */
     std::optional<int> getFeatGrantedLevel(FeatType feat) const;
 

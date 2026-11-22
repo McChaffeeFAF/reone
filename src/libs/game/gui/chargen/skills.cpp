@@ -25,9 +25,12 @@
 
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/recommended.h"
+#include "reone/game/d20/skills.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
+#include "reone/game/object/creature.h"
+#include "reone/game/party.h"
 #include "reone/gui/control/button.h"
 #include "reone/gui/control/label.h"
 #include "reone/gui/control/listbox.h"
@@ -42,6 +45,11 @@ using namespace reone::resource;
 namespace reone {
 
 namespace game {
+
+// Ours: the K2 Class Skill feats count in a K1 game too (the K2 systems merge
+// gives K1 characters K2's feats, at K2's feat numbers), where upstream counts
+// them in TSL only.
+static constexpr bool kClassSkillFeatsCount = true;
 
 static const std::unordered_map<SkillType, int> g_descStrRefBySkill {
     {SkillType::ComputerUse, 244},
@@ -195,13 +203,22 @@ bool CharGenSkills::accept() {
 void CharGenSkills::reset(bool newGame) {
     const CreatureAttributes &attributes = _charGen.character().attributes;
     std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
+    // A level-up starts from the leader's ranks and unspent points, so opening
+    // the screen again during the level-up starts the level's skills over.
+    const CreatureAttributes &start = newGame ? attributes : _game.party().getLeader()->attributes();
 
-    _points = glm::max(1, (clazz->skillPointBase() + attributes.getAbilityModifier(Ability::Intelligence)) / 2);
     _allocationLevel = attributes.getAggregateLevel() + (newGame ? 0 : 1);
+    // A level that makes the total level 1 gives the first level's points in
+    // place of any left unspent; a later level adds its points to those left
+    // unspent before.
+    const bool firstLevel = _allocationLevel == 1;
+    const int levelPoints = clazz->skillPointsForLevel(
+        attributes.getAbilityModifier(Ability::Intelligence), firstLevel, _game.isTSL());
+    _points = firstLevel ? levelPoints : start.unspentSkillPoints() + levelPoints;
 
+    _attributes = start;
     if (newGame) {
-        _points *= 4;
-
+        _effectFeats.clear();
         _attributes.setSkillRank(SkillType::ComputerUse, 0);
         _attributes.setSkillRank(SkillType::Demolitions, 0);
         _attributes.setSkillRank(SkillType::Stealth, 0);
@@ -211,11 +228,22 @@ void CharGenSkills::reset(bool newGame) {
         _attributes.setSkillRank(SkillType::Security, 0);
         _attributes.setSkillRank(SkillType::TreatInjury, 0);
     } else {
-        _attributes = attributes;
+        _effectFeats = _game.party().getLeader()->effectFeats();
     }
     _startAttributes = _attributes;
     _startPoints = _points;
 
+    refreshControls();
+}
+
+void CharGenSkills::recommend() {
+    // The recommendation starts over from the screen's opening ranks.
+    _attributes = _startAttributes;
+    _points = _startPoints;
+    const ClassType clazz = _charGen.character().attributes.getEffectiveClass();
+    recommendSkills(*_services.game.classes.get(clazz), _points, [this](SkillType skill, int &points) {
+        return _attributes.increaseSkillRank(*_services.game.skills.get(skill), skill, points, _allocationLevel, _effectFeats, kClassSkillFeatsCount);
+    });
     refreshControls();
 }
 
@@ -258,40 +286,11 @@ bool CharGenSkills::canDecreaseSkill(SkillType skill) const {
 }
 
 bool CharGenSkills::canIncreaseSkill(SkillType skill) const {
-    ClassType clazz = _charGen.character().attributes.getEffectiveClass();
-
-    std::shared_ptr<CreatureClass> creatureClass(_services.game.classes.get(clazz));
-    int maxClassSkillRank = _allocationLevel + 3;
-    int maxSkillRank = isClassSkill(*creatureClass, skill) ? maxClassSkillRank : maxClassSkillRank / 2;
-    int pointCost = isClassSkill(*creatureClass, skill) ? 1 : 2;
-
-    return _points >= pointCost && _attributes.getSkillRank(skill) < maxSkillRank;
-}
-
-// Upstream's Recommended button, on the fork's allocation: the class's
-// order, at costs and caps that count the K2 Class Skill feats. It starts
-// over from the ranks and points the screen opened with.
-void CharGenSkills::recommend() {
-    const CreatureAttributes &attributes = _charGen.character().attributes;
-    std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
-    if (!clazz) {
-        return;
-    }
-    _attributes = _startAttributes;
-    std::map<SkillType, int> ranks(_startAttributes.skillRanks());
-    _points = allocateRecommendedSkills(
-        clazz->recommendedSkills(),
-        ranks,
-        _startPoints,
-        [this](SkillType skill) { return getPointCost(skill); },
-        [this, &clazz](SkillType skill) {
-            int maxClassSkillRank = _allocationLevel + 3;
-            return isClassSkill(*clazz, skill) ? maxClassSkillRank : maxClassSkillRank / 2;
-        });
-    for (auto &[skill, rank] : ranks) {
-        _attributes.setSkillRank(skill, rank);
-    }
-    refreshControls();
+    // A skill the creature's classes cannot use takes no rank.
+    const Skill &rules = *_services.game.skills.get(skill);
+    const bool classSkill = _attributes.isClassSkill(skill, _effectFeats, kClassSkillFeatsCount);
+    return canClassesUseSkill(rules, _attributes) &&
+           _attributes.canRaiseSkillRank(skill, classSkill, _allocationLevel, _points);
 }
 
 void CharGenSkills::updateCharacter() {
@@ -299,23 +298,12 @@ void CharGenSkills::updateCharacter() {
     for (auto &skillRank : _attributes.skillRanks()) {
         character.attributes.setSkillRank(skillRank.first, skillRank.second);
     }
+    character.attributes.setUnspentSkillPoints(_points);
     _charGen.setCharacter(std::move(character));
 }
 
 int CharGenSkills::getPointCost(SkillType skill) const {
-    ClassType clazz = _charGen.character().attributes.getEffectiveClass();
-    std::shared_ptr<CreatureClass> creatureClass(_services.game.classes.get(clazz));
-    return isClassSkill(*creatureClass, skill) ? 1 : 2;
-}
-
-// The class's own skill list, or a Class Skill: <skill> feat (a K2 feat the
-// K2 systems merge adds) the character owns.
-bool CharGenSkills::isClassSkill(const CreatureClass &clazz, SkillType skill) const {
-    if (clazz.isClassSkill(skill)) {
-        return true;
-    }
-    auto feat = k2feats::classSkillFeat(skill);
-    return feat != FeatType::Invalid && _charGen.character().attributes.hasFeat(feat);
+    return _attributes.getSkillPointCost(*_services.game.skills.get(skill), skill, _effectFeats, kClassSkillFeatsCount);
 }
 
 void CharGenSkills::onMinusButtonClick(SkillType skill) {
@@ -333,8 +321,7 @@ bool CharGenSkills::addPoint(SkillType skill) {
 }
 
 void CharGenSkills::onPlusButtonClick(SkillType skill) {
-    _points -= getPointCost(skill);
-    _attributes.setSkillRank(skill, _attributes.getSkillRank(skill) + 1);
+    _attributes.increaseSkillRank(*_services.game.skills.get(skill), skill, _points, _allocationLevel, _effectFeats, kClassSkillFeatsCount);
     refreshControls();
 }
 

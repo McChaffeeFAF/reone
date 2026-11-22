@@ -48,17 +48,15 @@ void QuickCharacterGeneration::onGUILoaded() {
     doSetStep(0);
 
     _controls.BTN_CANCEL->setOnClick([this]() {
-        setStep(0);
-        _charGen.resetCreationFeats();
-        _charGen.openQuickOrCustom();
+        _charGen.cancelSteps(_step, [this]() { setStep(0); });
     });
+    // Back is disabled at the first step, but Escape still clicks it there.
     _controls.BTN_BACK->setOnClick([this]() {
         if (_step == 0) {
-            _charGen.resetCreationFeats();
-            _charGen.openQuickOrCustom();
-        } else {
-            setStep(_step - 1);
+            _charGen.cancelSteps(0, [this]() { setStep(0); });
+            return;
         }
+        setStep(_step - 1);
     });
     _controls.BTN_STEPNAME1->setOnClick([this]() {
         _charGen.openPortraitSelection();
@@ -79,6 +77,7 @@ void QuickCharacterGeneration::setStep(int step) {
 
 void QuickCharacterGeneration::doSetStep(int step) {
     _step = step;
+    _controls.BTN_BACK->setDisabled(_step == 0);
 
     _controls.LBL_1->setDisabled(_step != 0);
     _controls.LBL_2->setDisabled(_step != 1);

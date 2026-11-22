@@ -29,6 +29,8 @@
 #include "reone/gui/control/button.h"
 #include "reone/gui/control/label.h"
 #include "reone/gui/sceneinitializer.h"
+#include "reone/resource/2da.h"
+#include "reone/resource/provider/2das.h"
 #include "reone/resource/provider/models.h"
 #include "reone/resource/strings.h"
 #include "reone/scene/di/services.h"
@@ -47,6 +49,10 @@ namespace game {
 
 static constexpr float kModelScale = 1.1f;
 
+/** The soundset.2da rows of the player character's voices. */
+static constexpr int kFemalePlayerSoundSet = 83;
+static constexpr int kMalePlayerSoundSet = 85;
+
 static std::map<Gender, int> g_genderStrRefs {
     {Gender::Male, 646},
     {Gender::Female, 647}};
@@ -58,6 +64,16 @@ static std::map<ClassType, int> g_classDescStrRefs {
     {ClassType::JediConsular, 48031},
     {ClassType::JediSentinel, 48032},
     {ClassType::JediGuardian, 48033}};
+
+std::optional<int> playerSoundSet(Gender gender, ITwoDAs &twoDas) {
+    const int row = gender == Gender::Female ? kFemalePlayerSoundSet : kMalePlayerSoundSet;
+    // A table without the row, as TSL's is, leaves the character silent.
+    std::shared_ptr<TwoDA> soundSets(twoDas.get("soundset"));
+    if (!soundSets || row >= soundSets->getRowCount()) {
+        return std::nullopt;
+    }
+    return row;
+}
 
 /** The controls the panel shows in both titles. */
 static const std::unordered_set<std::string> kPanelControls {
@@ -91,22 +107,23 @@ void ClassSelection::onGUILoaded() {
 
 void ClassSelection::setupClassButtons() {
     _classButtons.clear();
-    setupClassButton(0, Gender::Male, !_game.isTSL() ? ClassType::Scoundrel : ClassType::JediConsular);
-    setupClassButton(1, Gender::Male, !_game.isTSL() ? ClassType::Scout : ClassType::JediSentinel);
-    setupClassButton(2, Gender::Male, !_game.isTSL() ? ClassType::Soldier : ClassType::JediGuardian);
-    setupClassButton(3, Gender::Female, !_game.isTSL() ? ClassType::Soldier : ClassType::JediGuardian);
-    setupClassButton(4, Gender::Female, !_game.isTSL() ? ClassType::Scout : ClassType::JediSentinel);
-    setupClassButton(5, Gender::Female, !_game.isTSL() ? ClassType::Scoundrel : ClassType::JediConsular);
+    // The buttons of a gender never share a portrait while there are enough.
+    std::map<Gender, std::vector<int>> undrawn;
+    setupClassButton(0, Gender::Male, !_game.isTSL() ? ClassType::Scoundrel : ClassType::JediConsular, undrawn);
+    setupClassButton(1, Gender::Male, !_game.isTSL() ? ClassType::Scout : ClassType::JediSentinel, undrawn);
+    setupClassButton(2, Gender::Male, !_game.isTSL() ? ClassType::Soldier : ClassType::JediGuardian, undrawn);
+    setupClassButton(3, Gender::Female, !_game.isTSL() ? ClassType::Soldier : ClassType::JediGuardian, undrawn);
+    setupClassButton(4, Gender::Female, !_game.isTSL() ? ClassType::Scout : ClassType::JediSentinel, undrawn);
+    setupClassButton(5, Gender::Female, !_game.isTSL() ? ClassType::Scoundrel : ClassType::JediConsular, undrawn);
 
     setClassButtonEnlarged(0, false);
 }
 
-void ClassSelection::setupClassButton(int index, Gender gender, ClassType clazz) {
-    int appearance = getRandomCharacterAppearance(gender, clazz);
-
+void ClassSelection::setupClassButton(int index, Gender gender, ClassType clazz, std::map<Gender, std::vector<int>> &undrawnPortraits) {
     Character character;
     character.gender = gender;
-    character.appearance = appearance;
+    pickRandomPortrait(character, clazz, undrawnPortraits[gender]);
+    character.soundSet = playerSoundSet(gender, _services.resource.twoDas);
     character.attributes = _services.game.classes.get(clazz)->defaultAttributes();
 
     // Button control
@@ -165,7 +182,7 @@ void ClassSelection::setupClassButton(int index, Gender gender, ClassType clazz)
     SceneInitializer(sceneGraph)
         .aspect(aspect)
         .depth(kDefaultClipPlaneNear, 10.0f)
-        .modelSupplier([&](ISceneGraph &sceneGraph) { return getCharacterModel(appearance, sceneGraph); })
+        .modelSupplier([&](ISceneGraph &sceneGraph) { return getCharacterModel(character.appearance, sceneGraph); })
         .modelScale(kModelScale)
         .cameraFromModelNode("camerahook")
         .invoke();
@@ -189,38 +206,44 @@ void ClassSelection::setupClassButton(int index, Gender gender, ClassType clazz)
     _classButtons.push_back(std::move(classButton));
 }
 
-std::vector<Portrait> ClassSelection::getPCPortraitsByGender(Gender gender) {
-    std::vector<Portrait> result;
+std::vector<int> ClassSelection::getPCPortraitRowsByGender(Gender gender) {
+    std::vector<int> result;
     int sex = gender == Gender::Female ? 1 : 0;
-    for (auto &portrait : _services.game.portraits.portraits()) {
-        if (portrait.forPC != 0 && portrait.sex == sex) {
-            result.push_back(portrait);
+    const std::vector<Portrait> &portraits = _services.game.portraits.portraits();
+    for (int row = 0; row < static_cast<int>(portraits.size()); ++row) {
+        if (portraits[row].forPC != 0 && portraits[row].sex == sex) {
+            result.push_back(row);
         }
     }
     return result;
 }
 
-int ClassSelection::getRandomCharacterAppearance(Gender gender, ClassType clazz) {
-    int result = 0;
-    std::vector<Portrait> portraits(getPCPortraitsByGender(gender));
-    int portraitIdx = randomInt(0, static_cast<int>(portraits.size()) - 1);
-    const Portrait &portrait = portraits[portraitIdx];
+void ClassSelection::pickRandomPortrait(Character &character, ClassType clazz, std::vector<int> &undrawn) {
+    if (undrawn.empty()) {
+        undrawn = getPCPortraitRowsByGender(character.gender);
+    }
+    if (undrawn.empty()) {
+        return;
+    }
+    const auto pick = undrawn.begin() + randomInt(0, static_cast<int>(undrawn.size()) - 1);
+    const int row = *pick;
+    undrawn.erase(pick);
+    const Portrait &portrait = _services.game.portraits.portraits()[row];
+    character.portraitId = row;
 
     switch (clazz) {
     case ClassType::Scoundrel:
     case ClassType::JediConsular:
-        result = portrait.appearanceS;
+        character.appearance = portrait.appearanceS;
         break;
     case ClassType::Soldier:
     case ClassType::JediGuardian:
-        result = portrait.appearanceL;
+        character.appearance = portrait.appearanceL;
         break;
     default:
-        result = portrait.appearanceNumber;
+        character.appearance = portrait.appearanceNumber;
         break;
     }
-
-    return result;
 }
 
 std::shared_ptr<ModelSceneNode> ClassSelection::getCharacterModel(int appearance, ISceneGraph &sceneGraph) {
@@ -232,7 +255,7 @@ std::shared_ptr<ModelSceneNode> ClassSelection::getCharacterModel(int appearance
     character->loadAppearance();
     character->updateModelAnimation();
 
-    auto model = sceneGraph.newModel(*_services.resource.models.get("cgbody_light"), ModelUsage::GUI);
+    auto model = sceneGraph.newModel(_services.resource.models.get("cgbody_light"), ModelUsage::GUI);
     model->attach("cgbody_light", *character->sceneNode());
 
     return model;

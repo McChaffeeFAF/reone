@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <set>
+
 #include "reone/gui/control/button.h"
 #include "reone/gui/control/label.h"
 #include "reone/gui/control/listbox.h"
@@ -124,6 +126,8 @@ private:
     CreatureAttributes _startAttributes;
     int _startPoints {0};
     int _allocationLevel {1};
+    /** The feats the levelled creature's effects give it; none for a new character. */
+    std::set<FeatType> _effectFeats;
 
     void onGUILoaded() override;
 
@@ -184,7 +188,6 @@ private:
     bool canIncreaseSkill(SkillType skill) const;
 
     int getPointCost(SkillType skill) const;
-    bool isClassSkill(const CreatureClass &clazz, SkillType skill) const;
 
     void onMinusButtonClick(SkillType skill);
     void onPlusButtonClick(SkillType skill);

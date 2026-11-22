@@ -70,6 +70,9 @@ static constexpr int kLevelUpTitleStrRef = 1071;
 static constexpr int kLevelValueStrRef = 74696;
 /** The movement rate of the player's pace. */
 static constexpr int kPlayerMovementRate = 0;
+/** The question before cancelling a character past its first step. */
+static constexpr int kTSLCancelConfirmStrRef = 109863;
+static constexpr int kK1CancelConfirmStrRef = 48541;
 
 /** The controls the panel shows in both titles, at creation or on a level-up. */
 static const std::unordered_set<std::string> kPanelControls {
@@ -291,7 +294,7 @@ void CharacterGeneration::startQuick() {
     _type = Type::Quick;
     showLevelUpTitle(false);
     // A quick character is given its class's feats as it is made.
-    _services.game.feats.addGrantedFeats(_character.attributes, RacialType::Human, 0, kObjectTagPlayer, _game.isTSL(), true);
+    _services.game.feats.addGrantedFeats(_character.attributes, RacialType::Human, 0, kObjectTagPlayer, true);
     updateAttributes();
     _quick->setStep(0);
     openSteps();
@@ -308,6 +311,7 @@ void CharacterGeneration::startLevelUp(const std::shared_ptr<Creature> &member, 
     Character character;
     character.name = partyLeader->name();
     character.appearance = partyLeader->appearance();
+    character.portraitId = partyLeader->portraitId();
     character.gender = partyLeader->gender();
     character.attributes = partyLeader->attributes();
     // The attributes panel adds the coming level to the character as it is.
@@ -342,7 +346,7 @@ void CharacterGeneration::startLevelUp(const std::shared_ptr<Creature> &member, 
     }
 
     int nextLevel = partyLeader->attributes().getAggregateLevel() + 1;
-    bool hasAttributes = nextLevel % 4 == 0;
+    bool hasAttributes = gainsAbilityPoint(nextLevel);
     _levelUp->setStep(hasAttributes ? 0 : 1);
 
     // K2 prestige classes (eval/spec/k2_merge.md): once unlocked, a level-up
@@ -534,6 +538,7 @@ void CharacterGeneration::openPowers() {
 }
 
 void CharacterGeneration::openNameEntry() {
+    _nameEntry->reset();
     _controls.MODEL_LBL->setVisible(false);
     changeScreen(CharGenScreen::Name);
 }
@@ -569,11 +574,25 @@ std::vector<FeatType> CharacterGeneration::regrantCreationFeats(bool newCharacte
     for (auto feat : held) {
         _character.attributes.removeFeat(feat);
     }
-    return _services.game.feats.addGrantedFeats(_character.attributes, RacialType::Human, 0, kObjectTagPlayer, _game.isTSL(), newCharacter);
+    return _services.game.feats.addGrantedFeats(_character.attributes, RacialType::Human, 0, kObjectTagPlayer, newCharacter);
 }
 
 void CharacterGeneration::acceptAbilities() {
     _levelUpBase.abilitiesAccepted = true;
+}
+
+void CharacterGeneration::cancelSteps(int step, std::function<void()> restart) {
+    auto cancel = [this, restart = std::move(restart)]() {
+        restart();
+        resetCreationFeats();
+        openQuickOrCustom();
+    };
+    if (step == 0) {
+        cancel();
+        return;
+    }
+    const int strRef = _game.isTSL() ? kTSLCancelConfirmStrRef : kK1CancelConfirmStrRef;
+    _game.showConfirmPopup(_services.resource.strings.getText(strRef), std::move(cancel));
 }
 
 void CharacterGeneration::cancel() {
@@ -598,11 +617,11 @@ bool CharacterGeneration::autoLevelUp() {
     // refuses the whole level, which stays pending for a manual level-up.
     startLevelUp();
     const int nextLevel = _character.attributes.getAggregateLevel() + 1;
-    if (nextLevel % 4 == 0) {
+    if (gainsAbilityPoint(nextLevel)) {
         _abilities->reset(false);
         _abilities->recommend();
         if (_abilities->remainingPoints() > 0) {
-            warn("Auto level-up refused: no ability can take the attribute point");
+            warn("Auto level-up refused: the class has no primary ability to take the attribute point");
             return false;
         }
         _abilities->accept();
@@ -715,6 +734,8 @@ void CharacterGeneration::finish() {
                     resource::LocString(-1, _character.name, _services.resource.strings), resource::LocString());
                 player->setGender(_character.gender);
                 player->setAppearance(_character.appearance);
+                player->setPortraitId(_character.portraitId);
+                player->setSoundSet(_character.soundSet);
                 player->loadAppearance();
                 // A new character moves at the player's pace.
                 player->setMovementRate(kPlayerMovementRate);
@@ -759,6 +780,9 @@ void CharacterGeneration::finish() {
         if (_game.isTSL()) {
             _game.setGlobalNumber(kPlayerAlignmentGlobal, kNewCharacterGoodEvil);
             _game.setGlobalNumber(kPlayerLevelGlobal, player->attributes().getAggregateLevel());
+            // A finished game is remembered by the configuration and told to
+            // every new game.
+            _game.tellGameCompleted();
         }
 
         // Starting the game first fades the menu music out.
@@ -803,7 +827,6 @@ void CharacterGeneration::setCharacter(Character character) {
     if (appearanceChanged) {
         reloadCharacterModel();
         _portraitSelection->updatePortraits();
-        _nameEntry->loadRandomName();
     }
 
     updateAttributes();
@@ -840,7 +863,7 @@ std::shared_ptr<ModelSceneNode> CharacterGeneration::getCharacterModel(ISceneGra
     creature->loadAppearance();
     creature->updateModelAnimation();
 
-    auto model = sceneGraph.newModel(*_services.resource.models.get("cgbody_light"), ModelUsage::GUI);
+    auto model = sceneGraph.newModel(_services.resource.models.get("cgbody_light"), ModelUsage::GUI);
     model->attach("cgbody_light", *creature->sceneNode());
 
     return model;
@@ -920,31 +943,19 @@ int CharacterGeneration::panelAbilityModifier(Ability ability) const {
 }
 
 CreatureAttributes CharacterGeneration::levelledAttributes() const {
-    auto levelled = _character.attributes;
-    levelled.addClassLevels(levelled.classLevels().back().first, 1);
-    return levelled;
+    return _character.attributes.withComingLevel();
 }
 
 std::vector<FeatType> CharacterGeneration::addLevelFeats() {
-    auto levelled = levelledAttributes();
     auto partyLeader = levelUpMember();
-    auto granted = _services.game.feats.addGrantedFeats(levelled, partyLeader->racialType(), partyLeader->xp(), partyLeader->tag(), _game.isTSL(), false);
-    for (auto feat : levelled.featOrder()) {
-        _character.attributes.addFeat(feat);
-    }
-    return granted;
+    return addLevelGrantedFeats(_character.attributes, _services.game.feats, partyLeader->racialType(), partyLeader->xp(), partyLeader->tag());
 }
 
 void CharacterGeneration::addLevelPowers() {
     auto partyLeader = levelUpMember();
-    auto levelled = levelledAttributes();
-    _services.game.spells.addGrantedPowers(levelled, _game.isTSL());
-    const ClassType newest = levelled.getEffectiveClass();
-    for (auto power : levelled.spellsForClass(newest)) {
-        if (partyLeader->canLearnPower(power, newest)) {
-            _character.attributes.addSpell(power);
-        }
-    }
+    addLevelGrantedPowers(_character.attributes, _services.game.spells, [&partyLeader](SpellType power, ClassType clazz) {
+        return partyLeader->canLearnPower(power, clazz);
+    });
 }
 
 void CharacterGeneration::goToNextStep() {

@@ -67,6 +67,8 @@ public:
     /** Stops and releases the sound, and any fading one, if playing. */
     void stopSound();
     bool isFading() const { return static_cast<bool>(_fading); }
+    /** Scales the playing sound's gain from the gain it started with. */
+    void setGainScale(float scale);
 
     float maxDistance() const { return _maxDistance; }
     /** A positional sound is heard only within its maximum distance; any other is heard everywhere. */

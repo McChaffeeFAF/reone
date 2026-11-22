@@ -23,6 +23,8 @@
 #include "reone/graphics/surfacedetail.h"
 #include "reone/graphics/types.h"
 
+#include "../decodedcache.h"
+
 namespace reone {
 
 namespace graphics {
@@ -33,8 +35,6 @@ class Texture;
 } // namespace graphics
 
 namespace resource {
-
-class IResources;
 
 class ITextures {
 public:
@@ -119,14 +119,15 @@ private:
     graphics::GraphicsOptions &_options;
     IResources &_resources;
 
-    // Filtering and wrapping depend on the usage, so the usage is part of the
-    // key (upstream's Cache, kept as a map here so anisotropy can walk it).
-    std::map<std::pair<std::string, graphics::TextureUsage>, std::shared_ptr<graphics::Texture>> _cache;
+    // Filtering and wrapping depend on the usage, so the usage is part of the key.
+    using Key = std::pair<std::string, graphics::TextureUsage>;
     std::unordered_map<std::string, std::shared_ptr<graphics::Texture>> _iconCache;
     bool _k1IconPalette {false};
     bool _k1IconPaletteAllowed {true};
 
-    std::shared_ptr<graphics::Texture> doGet(const std::string &resRef, graphics::TextureUsage usage);
+    DecodedCache<Key, graphics::Texture, boost::hash<Key>> _cache;
+
+    std::shared_ptr<graphics::Texture> doGet(const std::string &resRef, graphics::TextureUsage usage, ResourceReads &reads);
 
     // Surface detail
     std::unordered_map<std::string, std::shared_ptr<graphics::Texture>> _surfaceCache;

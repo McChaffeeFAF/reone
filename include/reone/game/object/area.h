@@ -509,9 +509,8 @@ public:
      * ISceneGraph::findRoomWalkmesh), or, while a conversation under way uses
      * a camera of its own, under that camera; where none is found the last
      * one stays, the first room of the layout at first. That room and those
-     * its visibility lists are shown (in TSL only those in view or with
-     * background geometry), and an object is drawn when it is in a shown room
-     * (see isModelInShownRoom). Without the area's visibility, or
+     * its visibility lists are shown, and an object is drawn when it is in a
+     * shown room (see isModelInShownRoom). Without the area's visibility, or
      * before any room, everything is drawn.
      */
     void updateRoomVisibility();
@@ -649,8 +648,20 @@ public:
     int getRoomForceRating(const glm::vec3 &position) const;
     /** The first room whose WalkCheck walkmesh lies under a position, or none. */
     const Room *roomUnder(const glm::vec3 &position) const;
-    /** The room's ARE EnvAudio; 0 for a room without an ARE entry. */
-    int roomEnvAudio(const Room &room) const;
+    /** What an ARE room says of its sound. */
+    struct RoomAudio {
+        int envAudio {0};
+        float ambientScale {1.0f};
+    };
+    /** The room's ARE sound, or the defaults for a room without an ARE entry. */
+    RoomAudio roomAudio(const Room &room) const;
+    /**
+     * How much of a sound at \p source the walls, placeables and doors
+     * between it and \p listener block, from 0 to 1.
+     */
+    float soundObstruction(const glm::vec3 &source, const glm::vec3 &listener) const;
+    /** soundObstruction, through \p sceneGraph's line of sight. */
+    static float soundObstruction(const scene::ISceneGraph &sceneGraph, const glm::vec3 &source, const glm::vec3 &listener);
     /**
      * The surface material under a point: that of the room's face of any
      * material on the point's vertical (see ISceneGraph::findRoomFace),
@@ -1126,8 +1137,8 @@ private:
     /** The rooms' walkmeshes by their place in the layout; empty for a room loaded without one. */
     std::vector<std::shared_ptr<scene::WalkmeshSceneNode>> _layoutWalkmeshes;
     std::unordered_map<std::string, int> _roomForceRatings;
-    /** Each ARE room's EnvAudio by lower-case room name. */
-    std::unordered_map<std::string, int> _roomEnvAudio;
+    /** Each ARE room's RoomAudio by lower-case room name. */
+    std::unordered_map<std::string, RoomAudio> _roomAudio;
     resource::Visibility _visibility;
     /** Whether the area's visibility was loaded, so rooms and objects are culled by it. */
     bool _visibilityGraph {false};
@@ -1401,6 +1412,26 @@ private:
      * height above the spot.
      */
     bool testsWaysFrom(const glm::vec3 &spot, const Creature &creature) const;
+    /**
+     * Whether another creature stands within reach of the creature at a
+     * point: their two creature personal spaces added. The dead and party
+     * members down at no vitality do not count. Where floors stack, only
+     * creatures within the creature's height of the point count.
+     */
+    bool hasCreatureWithin(const glm::vec3 &point, const Creature &creature) const;
+    /**
+     * Whether a face of one of the \p blocking surfaces in an enabled door or
+     * placeable walkmesh lies within radius of a point, between two heights.
+     */
+    bool hasObjectWallWithin(
+        const std::set<uint32_t> &blocking, const glm::vec3 &point, float radius, float minZ, float maxZ) const;
+    /**
+     * Where a creature placed by the area file or a script stands. It keeps
+     * its position, set on the ground, when that is walkable, outside every
+     * door and placeable, and clear of other creatures. Otherwise it takes
+     * the first safe spot round it, or keeps the position when none fits.
+     */
+    glm::vec3 placedCreaturePosition(const glm::vec3 &position, const Creature &creature) const;
 
     /** Each creature's perception pass that is due, or every creature's with all. */
     void updatePerceptionPasses(float dt, bool all);
@@ -1510,6 +1541,9 @@ private:
 
     // User input
 
+    bool handleGamepadButtonDown(const input::GamepadButtonEvent &event);
+    bool handleGamepadButtonUp(const input::GamepadButtonEvent &event);
+    bool handleGamepadAxisMotion(const input::GamepadAxisMotionEvent &event);
     bool handleKeyDown(const input::KeyEvent &event);
 
     // END User input

@@ -67,8 +67,26 @@
 #include "reone/game/effect/healforcepoints.h"
 #include "reone/game/effect/resurrection.h"
 #include "reone/game/equipmentrules.h"
+#include "reone/game/gui/chargen.h"
+#include "reone/game/gui/computer.h"
+#include "reone/game/gui/confirmpopup.h"
+#include "reone/game/gui/container.h"
+#include "reone/game/gui/conversation.h"
+#include "reone/game/gui/crafting.h"
+#include "reone/game/gui/credits.h"
+#include "reone/game/gui/deathdisplay.h"
+#include "reone/game/gui/dialog.h"
+#include "reone/game/gui/galaxymap.h"
 #include "reone/game/gui/hud.h"
+#include "reone/game/gui/ingame.h"
+#include "reone/game/gui/loadscreen.h"
+#include "reone/game/gui/mainmenu.h"
+#include "reone/game/gui/map.h"
+#include "reone/game/gui/partyselect.h"
+#include "reone/game/gui/pazaak.h"
+#include "reone/game/gui/saveload.h"
 #include "reone/game/gui/sounds.h"
+#include "reone/game/gui/store.h"
 #include "reone/game/location.h"
 #include "reone/game/minigame.h"
 #include "reone/game/object/door.h"
@@ -91,6 +109,7 @@
 #include "reone/resource/k2merge.h"
 #include "reone/game/surfaces.h"
 #include "reone/game/twodautil.h"
+#include "reone/game/worldtime.h"
 #include "reone/graphics/context.h"
 #include "reone/graphics/grading.h"
 #include "reone/graphics/di/services.h"
@@ -170,6 +189,38 @@ namespace game {
 // downed-member recovery scan back, or kObjectInvalid.
 uint32_t g_recoveryHeldBy = script::kObjectInvalid;
 
+Game::Game(
+    resource::GameID gameId,
+    std::filesystem::path path,
+    OptionsView &options,
+    ServicesView &services,
+    IConsole &console,
+    std::shared_ptr<PresentationPointer> pointer) :
+    _gameId(gameId),
+    _path(std::move(path)),
+    _options(options),
+    _services(services),
+    _console(console),
+    _party(*this),
+    _combat(*this, services),
+    _swoopRace(*this, services),
+    _turret(*this, services),
+    _journal(services.resource.gffs, services.resource.strings, services.resource.twoDas),
+    _floatingText(*this, services),
+    _areaMusic(services),
+    _pointer(pointer ? std::move(pointer) : std::make_shared<PresentationPointer>(services.resource.cursors)) {
+    initJournalNotifications();
+    // TSL keeps combat lines in a list of their own.
+    _messageLog.setCombatBufferEnabled(gameId == resource::GameID::TSL);
+}
+
+bool Game::isAnimatedCutsceneShowing() const {
+    return isConversationActive() && _conversation && _conversation->isAnimatedCutscene();
+}
+
+bool Game::isConversationSpeakerOrListener(const Object &object) const {
+    return isConversationActive() && _conversation == _dialog.get() && _dialog->isSpeakerOrListener(object);
+}
 
 ModuleLoadContext resolveModuleLoadContext(
     bool initialSaveRestore,
@@ -766,6 +817,10 @@ static int getDebugFaction(const std::shared_ptr<Object> &object) {
     return -1;
 }
 
+Game::~Game() {
+    _services.audio.mixer.setObstructionTest({});
+}
+
 void Game::init() {
     // Co-op fork: our Keymap owns the key bindings (owner decision
     // 2026-11-08). reone.cfg's "Keybinds N" section only seeds it
@@ -794,6 +849,7 @@ void Game::init() {
         _options.game.feedback.tutorialPopups = false;
         _options.game.autoPause = AutoPauseOptions {false, false, false, false, false, false};
     }
+    _options.game.gameCompleted = loadGameCompleted(_options.game.configurationPath, _options.game.gameCompleted);
     initConsole();
     initTables();
     resetGalaxyMap();
@@ -948,6 +1004,12 @@ void Game::initTables() {
                                              kCreatureVocalizationSoundGroup,
                                              kBarkSoundGroup});
     _services.audio.mixer.setDryGroups({kBarkSoundGroup});
+    _services.audio.mixer.setAmbientGroups({kAreaWideAmbientSoundGroup, kSingleShotGlobalSoundGroup});
+    _services.audio.mixer.setObstructionTest([this](const glm::vec3 &source, const glm::vec3 &listener) {
+        auto module = _module;
+        auto area = module ? module->area() : nullptr;
+        return area ? area->soundObstruction(source, listener) : 0.0f;
+    });
     _areaMusic.init(isTSL());
     if (isTSL()) {
         _areaMusic.setLoadMusicHandover([this](const std::string &resRef) {
@@ -983,12 +1045,7 @@ void Game::initJournalNotifications() {
         _statusSummary.submitQuestSound(change.end);
         awardPlotXPByIndex(change.plotIndex, change.xpPercentage);
     });
-    _journal.setClock([this]() {
-        const uint32_t dayLength = millisecondsPerWorldDay();
-        return std::pair<uint32_t, uint32_t>(
-            static_cast<uint32_t>(_worldTimeMilliseconds / dayLength),
-            static_cast<uint32_t>(_worldTimeMilliseconds % dayLength));
-    });
+    _journal.setClock([this]() { return std::pair<uint32_t, uint32_t>(worldTimeDay(), worldTimeOfDay()); });
 }
 
 void Game::registerConsoleCommand(std::string name, std::string description, ConsoleCommandHandler handler) {
@@ -1044,6 +1101,7 @@ void Game::initConsole() {
     registerConsoleCommand("heal", "fully heal and revive the party leader", &Game::consoleHeal);
     registerConsoleCommand("invulnerability", "toggle god mode for the party", &Game::consoleInvulnerability);
     registerConsoleCommand("whereami", "print the module and the party leader's position", &Game::consoleWhereAmI);
+    registerConsoleCommand("explain", "list the sources holding a resource, the one in use first: explain <resref.ext>", &Game::consoleExplain);
     registerConsoleCommand("showaabb", "toggle rendering AABB", &Game::consoleShowAABB);
     registerConsoleCommand("showwalkmesh", "toggle rendering walkmesh", &Game::consoleShowWalkmesh);
     registerConsoleCommand("showtriggers", "toggle rendering triggers", &Game::consoleShowTriggers);
@@ -1609,6 +1667,21 @@ void Game::releaseHeldInput(const std::vector<input::Event> &releases) {
 
 bool Game::handleTranslated(const input::Event &event) {
     switch (event.type) {
+    case input::EventType::GamepadButtonDown:
+        if (handleGamepadButtonDown(event.gamepadButton)) {
+            return true;
+        }
+        break;
+    case input::EventType::GamepadButtonUp:
+        if (handleGamepadButtonUp(event.gamepadButton)) {
+            return true;
+        }
+        break;
+    case input::EventType::GamepadAxisMotion:
+        if (handleGamepadAxisMotion(event.gamepadAxisMotion)) {
+            return true;
+        }
+        break;
     case input::EventType::KeyDown:
         if (handleKeyDown(event.key)) {
             return true;
@@ -1718,13 +1791,22 @@ void Game::updateFrame(float frameTime) {
     // Last frame's blend is presentation only: gone before anything else runs.
     scene::interp::restore();
     updateMouseLookPointer();
+    // What the pointer is over is picked once a frame, after the frame's
+    // mouse moves, and also while paused; a frame without play on the screen,
+    // or with a message box over it, leaves the next pick to be made afresh.
+    if (_module && _screen == Screen::InGame && !_movie && !topShownPopup()) {
+        _module->updateHover();
+    } else if (_module) {
+        _module->markHoverStale();
+    }
     // The death sequence sets how fast the world, its presentation and the
     // fade run this frame. A pending end keeps the death GUI up while its
     // delay lasts, then returns to the main menu once the game is not over.
     updateDeathSequence();
-    // Every GUI's pulse runs through pauses, whatever the screen, and slows
-    // with the world under the sequel's gameover panel.
-    _services.gui.guis.updatePulsingAlpha(frameTime * _deathTimeScale);
+    // The GUIs' clock, their pulses and cycling art, runs through pauses,
+    // whatever the screen, and slows with the world under the sequel's
+    // gameover panel.
+    _services.gui.guis.updateClock(frameTime * _deathTimeScale);
     if (_endGamePending) {
         if (_endGameDelay <= 0.0f) {
             if (!_gameOver) {
@@ -1886,6 +1968,9 @@ void Game::updateFrame(float frameTime) {
         if (_credits->isFinished()) {
             _credits.reset();
         }
+    }
+    if (_exitQueryPending && !_movie && !_credits) {
+        queryExit();
     }
     updateSoloModeQuery();
     updateVisualEffects(_paused ? 0.0f : frameDt);
@@ -2264,6 +2349,18 @@ void Game::presentInterpolation() {
     // The third-person camera follows the leader as drawn this frame (also
     // when nothing blends, so it settles on the last tick's position).
     _module->area()->update3rdPersonCameraTarget();
+}
+
+bool Game::handleGamepadButtonDown(const input::GamepadButtonEvent &event) {
+    return false;
+}
+
+bool Game::handleGamepadButtonUp(const input::GamepadButtonEvent &event) {
+    return false;
+}
+
+bool Game::handleGamepadAxisMotion(const input::GamepadAxisMotionEvent &event) {
+    return false;
 }
 
 bool Game::handleKeyDown(const input::KeyEvent &event) {
@@ -3116,7 +3213,8 @@ void Game::retireActiveModuleRuntime() {
 void Game::retireActiveAreaRuntime() {
     _services.game.projectiles.retireAreaRuntime();
     _areaMusic.unload();
-    // The area's rooms go with it.
+    // The area's rooms go with it. The ambient scale carries on into the next
+    // area, which eases it from there.
     _soundRoom = nullptr;
     auto module = _module;
     auto area = module ? module->area() : nullptr;
@@ -3151,6 +3249,9 @@ void Game::retireRuntimeSession() {
         finalizeSaveRequest(request, std::move(cancelled));
     }
     ++_runtimeSessionGeneration;
+    // Sounds played outside a session, the credits' music among them, play
+    // at full.
+    _services.audio.mixer.jumpAmbientScale(1.0f);
     _globalFade.resetSession();
     disableVideoEffect();
     _fadeArrival.reset();
@@ -3259,7 +3360,7 @@ void Game::retireRuntimeSession() {
     _nextObjectId = kFirstRuntimeObjectId;
     _effectIds.reset();
     _worldTimeMilliseconds = 0;
-    _minutesPerHour = 5;
+    _minutesPerHour = kDefaultMinutesPerHour;
     _worldTimeFraction = 0.0;
     _worldClockSample.reset();
     _clockStartPending = true;
@@ -4030,10 +4131,9 @@ std::shared_ptr<Creature> Game::materializeRosterCreature(
         return nullptr;
     }
 
-    // A creature made from its roster record is a new creature: it runs its
-    // creation script again, whatever the record says of the one it was made
-    // from.
-    removeSaveField(*record, "CreatnScrptFird");
+    // A creature made from its roster record takes the record's word on
+    // whether its creation script has run: a companion that has been in the
+    // game does not run it, or the heartbeat that follows it, a second time.
     const auto context =
         SerializedIdentityContext::detachedRecord(name + ".utc");
     auto creature = newCreature(*record, context);
@@ -4233,6 +4333,15 @@ bool Game::playVideo(const std::string &name, bool streamingMusic) {
     // A script's movie empties the transition list when it ends.
     _loadComesWithMovies = false;
     return startVideo(name, streamingMusic);
+}
+
+// TSL's end scripts keep the games finished, by side, in this global.
+static constexpr char kGameCompleteGlobal[] = "GBL_GAME_COMPLETE";
+
+// A global number holds a signed byte, so the record stops at the byte's top.
+void Game::tellGameCompleted() {
+    const int top = std::numeric_limits<int8_t>::max();
+    setGlobalNumber(kGameCompleteGlobal, std::clamp(_options.game.gameCompleted, 0, top));
 }
 
 void Game::queueMovie(const std::string &name, bool skippable) {
@@ -4570,7 +4679,7 @@ void Game::updateTemporaryDeath() {
                 if (!creature || _party.isMember(*creature)) {
                     continue;
                 }
-                if (creature->getReputationToward(*reference) > kHighestEnemyReputation) {
+                if (!isEnemyReputation(creature->getReputationToward(*reference))) {
                     continue;
                 }
                 const bool seesMember = std::any_of(
@@ -4691,7 +4800,7 @@ void Game::displayDeathMessage() {
             _deathMessage->init();
         }
         // Queue end-game so the GUI isn't destroyed in its own callback.
-        _deathMessage->show(_services.resource.strings.getText(kStrRefDeathMessage), nullptr, [this]() { requestEndGame(); });
+        _deathMessage->show(_services.resource.strings.getText(kStrRefDeathMessage), "", [this]() { requestEndGame(); });
     }
 }
 
@@ -5636,30 +5745,26 @@ void Game::prepareSavedRuntimeNamespace(
         }
     }
 
-    const uint64_t pauseDay = ifo.getUint("Mod_PauseDay");
-    const uint64_t pauseTime = ifo.getUint("Mod_PauseTime");
+    const uint32_t pauseDay = ifo.getUint("Mod_PauseDay");
+    const uint32_t pauseTime = ifo.getUint("Mod_PauseTime");
     restoreWorldTime(ifo, pauseDay, pauseTime);
 }
 
 void Game::restoreWorldTime(
     const resource::Gff &moduleIfo,
-    uint64_t pauseDay,
-    uint64_t pauseTime) {
+    uint32_t pauseDay,
+    uint32_t pauseTime) {
     // Mod_MinPerHour first: it defines the day length that Mod_PauseTime is
     // measured against.
     uint32_t minutesPerHour = moduleIfo.getUint("Mod_MinPerHour");
     if (minutesPerHour > std::numeric_limits<uint8_t>::max()) {
         throw ValidationException("Invalid Mod_MinPerHour");
     }
-    _minutesPerHour = minutesPerHour == 0
-                          ? 5
-                          : static_cast<uint8_t>(minutesPerHour);
+    _minutesPerHour = minutesPerHour == 0 ? kDefaultMinutesPerHour : static_cast<uint8_t>(minutesPerHour);
 
-    // Compose the absolute clock from the saved day/time pair. Oversized time
-    // carries into later days. Both inputs are DWORDs, so the 64-bit composition cannot
-    // overflow.
-    _worldTimeMilliseconds =
-        pauseDay * millisecondsPerWorldDay() + pauseTime;
+    // The clock is the saved day and time; an oversized time carries into
+    // later days.
+    _worldTimeMilliseconds = toWorldMilliseconds(pauseDay, pauseTime);
     _worldTimeFraction = 0.0;
     _worldClockSample.reset();
 }
@@ -5766,12 +5871,12 @@ void Game::setTimeOfDayForward(uint32_t timeOfDay) {
     _worldTimeFraction = 0.0;
 }
 
-// One simulation second advances a clock by 1000 milliseconds.
+// One simulation second advances a clock by a second's milliseconds.
 static void advanceClock(uint64_t &milliseconds, double &fraction, double dt) {
-    if (dt <= 0.0f) {
+    if (dt <= 0.0) {
         return;
     }
-    double gameMilliseconds = fraction + static_cast<double>(dt) * 1000.0;
+    double gameMilliseconds = fraction + dt * kMillisecondsInSecond;
     uint64_t wholeMilliseconds =
         static_cast<uint64_t>(std::floor(gameMilliseconds));
     fraction = gameMilliseconds - static_cast<double>(wholeMilliseconds);
@@ -5830,7 +5935,7 @@ void Game::updateTimeStop() {
 void Game::queueScriptEvent(Object &target, std::optional<std::reference_wrapper<const Object>> caller, const Event &event,
                             uint32_t delayMilliseconds) {
     SavedEventRecord queued;
-    setEventDue(queued, worldTimeMilliseconds() + delayMilliseconds);
+    setEventDueAfter(queued, delayMilliseconds);
     queued.object = SavedObjectReference::fromRuntimeId(target.id());
     // An absent object is carried as no reference, so it never holds the event back.
     auto reference = [](uint32_t id) {
@@ -5870,13 +5975,13 @@ void Game::queuePassage(Object &subArea, const std::shared_ptr<Creature> &creatu
 }
 
 void Game::setEventDue(SavedEventRecord &event, uint64_t milliseconds) const {
-    event.day = static_cast<uint32_t>(milliseconds / millisecondsPerWorldDay());
-    event.time = static_cast<uint32_t>(milliseconds % millisecondsPerWorldDay());
+    event.day = calendarDay(milliseconds);
+    event.time = calendarTimeOfDay(milliseconds);
 }
 
 void Game::queueEffectApplication(Object &target, EffectInstance effect, uint32_t delayMilliseconds) {
     SavedEventRecord event;
-    setEventDue(event, worldTimeMilliseconds() + delayMilliseconds);
+    setEventDueAfter(event, delayMilliseconds);
     event.object = SavedObjectReference::fromRuntimeId(target.id());
     event.eventId = static_cast<uint32_t>(SavedEventType::ApplyEffect);
     event.payload = std::move(effect);
@@ -5885,16 +5990,15 @@ void Game::queueEffectApplication(Object &target, EffectInstance effect, uint32_
 }
 
 std::optional<uint64_t> Game::delayedWorldTime(float seconds) const {
-    // The delay is truncated to whole milliseconds and added to the time of
-    // day as a day-0 delta. A negative delta, or one of a whole game day or
-    // more, cannot be added, so nothing is posted. NaN and products outside
-    // the int range truncate to a negative value.
-    const float milliseconds = seconds * 1000.0f;
-    if (!(milliseconds > -1.0f) ||
-        !(static_cast<double>(milliseconds) < static_cast<double>(millisecondsPerWorldDay()))) {
+    // The delay, in whole milliseconds, is added in full, however many days
+    // it spans, at most to the last time a saved event's day holds. A delay a
+    // millisecond or more below zero, or one that is not a number, posts
+    // nothing; one less below zero is due at once.
+    if (!(seconds * static_cast<float>(kMillisecondsInSecond) > -1.0f)) {
         return std::nullopt;
     }
-    return _worldTimeMilliseconds + static_cast<uint64_t>(static_cast<int64_t>(milliseconds));
+    return getCalendarTimeAfter(_worldTimeMilliseconds, getWholeMilliseconds(seconds),
+                                millisecondsPerWorldDay(), SavedEventRecord::kLastDay);
 }
 
 void Game::postDelayedCommand(Object &owner, std::optional<std::reference_wrapper<const Object>> caller, std::shared_ptr<Action> command, float seconds) {
@@ -6038,7 +6142,7 @@ void Game::updateLeaderVideoEffect() {
     const auto isLeaderEffectRow = [](int row) {
         return row == kForceSightVideoEffect || (row >= kFirstFuryVideoEffect && row <= kLastFuryVideoEffect);
     };
-    if (isConversationActive()) {
+    if (_dialogUnderWay) {
         if (isLeaderEffectRow(_videoEffectType)) {
             disableVideoEffect();
         }
@@ -6091,8 +6195,7 @@ void Game::postObjectDestruction(Object &target, uint32_t callerId, float second
         return;
     }
     SavedEventRecord event;
-    event.day = static_cast<uint32_t>(*when / millisecondsPerWorldDay());
-    event.time = static_cast<uint32_t>(*when % millisecondsPerWorldDay());
+    setEventDue(event, *when);
     event.eventId = static_cast<uint32_t>(SavedEventType::DestroyObject);
     event.object = SavedObjectReference::fromRuntimeId(target.id());
     event.caller = SavedObjectReference::fromRuntimeId(callerId);
@@ -6101,8 +6204,7 @@ void Game::postObjectDestruction(Object &target, uint32_t callerId, float second
 
 void Game::queueEffectRemoval(Object &target, EffectId id) {
     SavedEventRecord event;
-    event.day = worldTimeDay();
-    event.time = worldTimeOfDay();
+    setEventDueAfter(event, 0);
     event.object = SavedObjectReference::fromRuntimeId(target.id());
     event.eventId = static_cast<uint32_t>(SavedEventType::RemoveEffect);
     EffectInstance value;
@@ -6113,17 +6215,17 @@ void Game::queueEffectRemoval(Object &target, EffectId id) {
     _module->enqueueBoundSaveEvent(std::move(event));
 }
 
-std::optional<float> Game::remainingEffectDuration(const EffectInstance &effect) const {
+std::optional<float> Game::remainingEffectDuration(const EffectInstance &effect, uint64_t now) const {
     if (effect.durationType() != DurationType::Temporary) {
         return std::nullopt;
     }
     if (effect.expiryOrigin == EffectExpiryOrigin::RuntimeCountdown ||
         effect.expiryOrigin == EffectExpiryOrigin::None)
         return effect.duration;
-    const uint64_t expiry = static_cast<uint64_t>(effect.expiryDay) * millisecondsPerWorldDay() + effect.expiryTime;
-    return expiry >= _worldTimeMilliseconds
-               ? static_cast<float>(expiry - _worldTimeMilliseconds) / 1000.0f
-               : -static_cast<float>(_worldTimeMilliseconds - expiry) / 1000.0f;
+    const uint64_t expiry = toWorldMilliseconds(effect.expiryDay, effect.expiryTime);
+    const auto millisecondsInSecond = static_cast<float>(kMillisecondsInSecond);
+    return expiry >= now ? static_cast<float>(expiry - now) / millisecondsInSecond
+                         : -static_cast<float>(now - expiry) / millisecondsInSecond;
 }
 
 void Game::renderGUI() {
@@ -6926,6 +7028,16 @@ void Game::updateCamera(float dt) {
         _services.audio.context.setListenerOrientation(-glm::normalize(glm::vec3(cameraTransform[2])),
                                                        glm::normalize(glm::vec3(cameraTransform[1])));
         updateEnvironment(camera->sceneNode()->origin());
+        // A walkmesh that came, went or moved may now stand between a sound
+        // and the listener, or no longer stand there.
+        if (auto area = _module ? _module->area() : nullptr) {
+            auto &graph = area->graph();
+            const std::pair<const scene::ISceneGraph *, uint32_t> revision {&graph, graph.walkmeshRevision()};
+            if (revision != _obstructionRevision) {
+                _obstructionRevision = revision;
+                _services.audio.mixer.invalidateObstruction();
+            }
+        }
     }
 }
 
@@ -6985,8 +7097,11 @@ void Game::updateEnvironment(const glm::vec3 &cameraPosition) {
     if (!room || room == _soundRoom) {
         return;
     }
+    // Every change of room eases the ambient scale, an area's first room
+    // included.
     _soundRoom = room;
-    const int envAudio = area->roomEnvAudio(*room);
+    const auto [envAudio, ambientScale] = area->roomAudio(*room);
+    _services.audio.mixer.setAmbientScale(ambientScale);
     if (envAudio == _envAudio) {
         return;
     }
@@ -7063,53 +7178,41 @@ static constexpr uint32_t kCalendarMonthsInYear = 12;
 static constexpr uint32_t kCalendarHoursInDay = 24;
 static constexpr uint32_t kCalendarLastYear = 32767;
 static constexpr uint32_t kCalendarYearPastLast = 1340;
+// SetTime moves the calendar no further than this year.
+static constexpr uint32_t kCalendarLastAdvanceYear = 32000;
 
 void Game::advanceToTime(int hours, int minutes, int seconds, int milliseconds) {
     if ((hours | minutes | seconds | milliseconds) < 0) {
         return;
     }
-    // The fields carry up from the milliseconds; the hours carry whole days.
-    const uint32_t totalSeconds = static_cast<uint32_t>(milliseconds) / 1000 + seconds;
-    const uint32_t totalMinutes = totalSeconds / 60 + minutes;
-    const int totalHours = static_cast<int>(totalMinutes / 60 + hours);
-    const uint32_t second = static_cast<int>(totalSeconds) % 60;
-    const uint32_t minute = static_cast<int>(totalMinutes) % 60;
-    const uint32_t hour = totalHours % 24;
-    const int millisecond = milliseconds % 1000;
-    uint32_t daysCarried = static_cast<uint32_t>(totalHours) / 24;
+    // The fields carry up from the milliseconds, in 64 bits so that no sum of
+    // them wraps; the minutes carry by sixty, as the seconds do, whatever an
+    // hour's length, and the hours carry whole days.
+    static constexpr uint64_t kClockMinutesInHour = 60;
+    const uint64_t totalSeconds =
+        static_cast<uint64_t>(milliseconds) / kMillisecondsInSecond + static_cast<uint64_t>(seconds);
+    const uint64_t totalMinutes = totalSeconds / kSecondsInMinute + static_cast<uint64_t>(minutes);
+    const uint64_t totalHours = totalMinutes / kClockMinutesInHour + static_cast<uint64_t>(hours);
+    const auto millisecond = static_cast<uint32_t>(milliseconds) % kMillisecondsInSecond;
+    const auto second = static_cast<uint32_t>(totalSeconds % kSecondsInMinute);
+    const auto minute = static_cast<uint32_t>(totalMinutes % kClockMinutesInHour);
+    const auto hour = static_cast<uint32_t>(totalHours % kHoursInDay);
+    uint64_t daysCarried = totalHours / kHoursInDay;
 
-    const uint32_t mph = _minutesPerHour == 0 ? 5 : _minutesPerHour;
-    const uint32_t timeOfDay = (hour > 23 ? 23 * 60000 : hour * 60000) * mph +
-                               (minute > 59 ? 59 * 60000 : minute * 60000) +
-                               (second > 59 ? 56000 : second * 1000) + millisecond;
-
-    const uint32_t day = worldTimeDay();
-    uint32_t dayOfMonth = day % kCalendarDaysInMonth + 1;
-    uint32_t month = day / kCalendarDaysInMonth % kCalendarMonthsInYear + 1;
-    uint32_t year = day / (kCalendarDaysInMonth * kCalendarMonthsInYear);
-    if (year > kCalendarLastYear) {
-        year = kCalendarYearPastLast;
-    }
+    const uint32_t timeOfDay =
+        hour * millisecondsPerWorldHour() + minute * kMillisecondsInMinute + second * kMillisecondsInSecond + millisecond;
 
     // A time of day already past today is tomorrow's.
     if (daysCarried == 0 && timeOfDay < millisecondsPerWorldDay() && worldTimeOfDay() > timeOfDay) {
         daysCarried = 1;
     }
-    if (daysCarried != 0) {
-        const uint32_t days = daysCarried + dayOfMonth;
-        month += days / (kCalendarDaysInMonth + 1);
-        year += month / (kCalendarMonthsInYear + 1);
-        if (year > 32000) {
-            return;
-        }
-        dayOfMonth = days % (kCalendarDaysInMonth + 1);
-        month %= kCalendarMonthsInYear + 1;
+    // The days carried are counted on from today, within the years the
+    // calendar moves to.
+    const uint64_t day = static_cast<uint64_t>(worldTimeDay()) + daysCarried;
+    if (day / (kCalendarDaysInMonth * kCalendarMonthsInYear) > kCalendarLastAdvanceYear) {
+        return;
     }
-
-    uint32_t calendarDay = year > 32000 ? 450240 : year * kCalendarDaysInMonth * kCalendarMonthsInYear;
-    calendarDay += month - 1 >= kCalendarMonthsInYear ? 140 : (month - 1) * kCalendarDaysInMonth;
-    calendarDay += dayOfMonth - 1 >= kCalendarDaysInMonth ? 0 : dayOfMonth - 1;
-    _worldTimeMilliseconds = static_cast<uint64_t>(calendarDay) * millisecondsPerWorldDay() + timeOfDay;
+    _worldTimeMilliseconds = toWorldMilliseconds(static_cast<uint32_t>(day), timeOfDay);
 }
 
 // The good-evil forms of a token: evil below 41, neutral below 60, good from 60.
@@ -7271,7 +7374,7 @@ void Game::initInputEvents() {
     // Keys are read from the column of the talk table's language when an
     // enabled single-key row gives a key there, else from the first
     // language's.
-    std::string column = "language" + std::to_string(_services.resource.strings.languageId());
+    std::string column = "language" + std::to_string(static_cast<int>(_services.resource.strings.language()));
     bool languageHasKeys = false;
     for (int event = kFirstMappedInputEvent; event <= lastMappedEvent && !languageHasKeys; ++event) {
         const int row = rowOf(event, "");
@@ -7756,6 +7859,10 @@ bool Game::isMouseLooking() const {
     return camera && camera->isMouseLookMode();
 }
 
+bool Game::isPointerOnHUD(int x, int y) const {
+    return _hud && getScreenGUI() == _hud.get() && _hud->holdsPointer(x, y);
+}
+
 void Game::updateMouseLookPointer() {
     const bool looking = isMouseLooking();
     if (looking && !_mouseLookPointer) {
@@ -7823,6 +7930,13 @@ void Game::openMainMenu() {
     // Only a committed playable session may replace the durable menu snapshot.
     // Cold startup and recovery from a partial load must not erase it.
     if (isTSL() && _runtimeSessionPlayable) {
+        // Leaving a game keeps the completion record its scripts left, for
+        // the games after it; an older game's lower record does not replace it.
+        const int completed = getGlobalNumber(kGameCompleteGlobal);
+        if (completed > _options.game.gameCompleted) {
+            _options.game.gameCompleted = completed;
+            saveGameCompleted(_options.game.configurationPath, completed);
+        }
         MenuPresentation state;
         state.selector = MenuPresentation::validateSelector(getGlobalNumber("GBL_MAIN_SITH_LORD"));
         if (state.selector == kLeaderMenuSelector) {
@@ -7914,7 +8028,7 @@ void Game::updateSoloModeQuery() {
     }
     // The query is up only in play.
     auto leader = _party.getLeader();
-    if (isConversationActive() || _module->area()->transitionPending() ||
+    if (_dialogUnderWay || _module->area()->transitionPending() ||
         (leader && (leader->isDead() || (_party.isMember(*leader) && leader->currentHitPoints() <= 0)))) {
         _soloModeQueryOpen = false;
         _confirmPopup->hide();
@@ -7924,7 +8038,7 @@ void Game::updateSoloModeQuery() {
 // The query pauses play while it is up, unless play was already paused.
 void Game::showSoloModeQuery(bool forStealth) {
     auto leader = _party.getLeader();
-    if (isConversationActive() || _module->area()->transitionPending() || !leader || leader->isDead() ||
+    if (_dialogUnderWay || _module->area()->transitionPending() || !leader || leader->isDead() ||
         leader->currentHitPoints() <= 0 || _party.getSize() <= 1) {
         _services.game.guiSounds.play(_services.game.guiSounds.getActionUnavailable());
         return;
@@ -8018,6 +8132,12 @@ void Game::requestAutoPause(AutoPauseReason reason) {
     autoPause(reason);
 }
 
+void Game::deferAutoPause(AutoPauseReason reason) {
+    _deferredAutoPauseDelay = kDeferredAutoPauseDelay;
+    _autoPauseDelayWindow = 0.0f;
+    _deferredAutoPauseReason = reason;
+}
+
 void Game::autoPause(AutoPauseReason reason) {
     // Autopause never stacks on an existing pause.
     if (_autoPaused || isPausedAtFrameEnd() || coopHoldsUpstreamPauses(*this)) {
@@ -8026,13 +8146,12 @@ void Game::autoPause(AutoPauseReason reason) {
     // Within the delay window the request is deferred, even one made during
     // a conversation.
     if (_autoPauseDelayWindow > 0.0f) {
-        _deferredAutoPauseDelay = kDeferredAutoPauseDelay;
-        _autoPauseDelayWindow = 0.0f;
-        _deferredAutoPauseReason = reason;
+        deferAutoPause(reason);
         return;
     }
-    // Autopause applies only over live play.
-    if (_screen != Screen::InGame) {
+    // Autopause applies only over live play, and never while a conversation
+    // is under way.
+    if (_screen != Screen::InGame || _dialogUnderWay) {
         return;
     }
     if (reason == AutoPauseReason::PartyKilled) {
@@ -8205,7 +8324,7 @@ bool Game::requestTutorialWindow(int id, uint32_t actor, uint32_t subject, uint3
     if (!isTSL() && id > kK1LastTutorial) {
         return false;
     }
-    if (_party.isTutorialShown(id) || isConversationActive() || !isTutorialWindowValid(id)) {
+    if (_party.isTutorialShown(id) || _dialogUnderWay || !isTutorialWindowValid(id)) {
         return false;
     }
     // One slot: a later request before the next frame replaces this one.
@@ -8254,7 +8373,7 @@ bool Game::showTutorialPage() {
     }
     const bool hasNext = tutorialMessage(tutorial.messages, _tutorialPage + 1).has_value();
 
-    std::shared_ptr<Texture> icon;
+    std::string icon;
     const auto &iconResRef = tutorial.icon;
     if (!iconResRef.empty()) {
         // TSL leaves out controller button glyphs.
@@ -8265,7 +8384,7 @@ bool Game::showTutorialPage() {
                                return boost::iequals(iconResRef, name);
                            });
         if (!glyph) {
-            icon = _services.resource.textures.get(boost::to_lower_copy(iconResRef), TextureUsage::GUI);
+            icon = boost::to_lower_copy(iconResRef);
         }
     }
 
@@ -8278,8 +8397,8 @@ bool Game::showTutorialPage() {
     if (_tutorialPopup->isVisible()) {
         // A window open takes the new tutorial in place: its first page, and
         // its icon only when it has one, the old icon staying otherwise.
-        if (icon) {
-            _tutorialPopup->setIcon(std::move(icon));
+        if (!icon.empty()) {
+            _tutorialPopup->setIcon(icon);
         }
         _tutorialPopup->setMessage(getInterfaceText(*message));
     } else {
@@ -8290,7 +8409,7 @@ bool Game::showTutorialPage() {
         // The window's pages turn in place; it closes after the last.
         _tutorialPopup->setMessageFont(_services.resource.fonts.get(guiFontName("fnt_d16x16")));
         _tutorialPopup->showPages(
-            getInterfaceText(*message), std::move(icon),
+            getInterfaceText(*message), icon,
             [this]() { return showNextTutorialPage(); },
             [this]() { finishTutorialWindow(true); });
     }
@@ -8669,7 +8788,7 @@ std::optional<int> Game::forcePowerTutorial(const Spell &spell) const {
     if (isImmediateMenuCast(isTSL(), spell.type)) {
         return std::nullopt;
     }
-    return spell.hostileSlot != -1 ? kHostilePowerTutorial : kFriendlyPowerTutorial;
+    return spell.hostileSlot ? kHostilePowerTutorial : kFriendlyPowerTutorial;
 }
 
 void Game::clearOneAction() {
@@ -8710,15 +8829,12 @@ void Game::markNoClickEvent(uint32_t milliseconds) {
 // A whole day on, or the marked time past, a click works again; so does one
 // made from a world time earlier than the mark.
 bool Game::canClick() const {
-    const uint32_t day = worldTimeDay();
-    const uint32_t time = worldTimeOfDay();
-    if (day < _noClickDay || (day == _noClickDay && time < _noClickTime)) {
+    const uint64_t mark = toWorldMilliseconds(_noClickDay, _noClickTime);
+    if (_worldTimeMilliseconds < mark) {
         return true;
     }
-    uint32_t days = 0;
-    uint32_t elapsed = 0;
-    subtractWorldTimes(day, time, _noClickDay, _noClickTime, days, elapsed);
-    return days != 0 || elapsed >= _noClickMilliseconds;
+    const uint64_t since = worldTimeSince(mark);
+    return since >= millisecondsPerWorldDay() || since >= _noClickMilliseconds;
 }
 
 void Game::clearPlayerHostileActions() {
@@ -8729,7 +8845,7 @@ void Game::clearPlayerHostileActions() {
     const ObjectList creatures = _module->area()->getObjectsByType(ObjectType::Creature);
     for (const auto &object : creatures) {
         auto &creature = static_cast<Creature &>(*object);
-        if (_party.isMember(creature) || creature.getReputationToward(*player) > kHighestEnemyReputation) {
+        if (_party.isMember(creature) || !isEnemyReputation(creature.getReputationToward(*player))) {
             continue;
         }
         creature.clearAllActions(true);
@@ -10848,8 +10964,8 @@ void Game::notifyLevelUpAvailable(const Creature &creature, bool newlyAvailable)
         addFeedbackMessage(kLevelUpAvailableStrRef);
     }
     // TSL introduces levelling up the first time the player character can,
-    // outside a conversation.
-    if (isTSL() && creature.isPlayerCreated() && !isConversationActive()) {
+    // while no conversation is under way.
+    if (isTSL() && creature.isPlayerCreated() && !_dialogUnderWay) {
         runLevelUpDialogOnce();
     }
 }
@@ -11229,6 +11345,11 @@ void Game::changeScreen(Screen screen) {
 
 GameGUI *Game::getScreenGUI() const {
     return guiForScreen(_screen);
+}
+
+bool Game::wantsTextInput() const {
+    auto gui = getScreenGUI();
+    return gui && gui->wantsTextInput();
 }
 
 GameGUI *Game::guiForScreen(Screen screen) const {
@@ -11867,6 +11988,32 @@ void Game::consoleWhereAmI(const ConsoleArgs &args) {
     _console.printLine(str(boost::format("position: (%3.2f, %3.2f, %3.2f)") % position.x % position.y % position.z));
 }
 
+// Every line goes to the log as well as the console, so the answer can be
+// passed on.
+void Game::consoleExplain(const ConsoleArgs &args) {
+    consoleCheckUsage(args, 1, 1, "resref.ext");
+    std::string name(*args[1]);
+    auto dot = name.find_last_of('.');
+    auto type = dot == std::string::npos ? ResType::Invalid : getResTypeByExt(boost::to_lower_copy(name.substr(dot + 1)), false);
+    if (type == ResType::Invalid) {
+        throw std::invalid_argument("usage: explain resref.ext, with the extension of a resource type");
+    }
+    ResourceId id(name.substr(0, dot), type);
+    auto print = [this](const std::string &line) {
+        _console.printLine(line);
+        info(line, LogChannel::Resources);
+    };
+    auto sources = _services.resource.resources.explain(id);
+    if (sources.empty()) {
+        print(id.string() + ": no source holds it");
+        return;
+    }
+    print(id.string() + ": read from the first of " + std::to_string(sources.size()));
+    for (size_t i = 0; i < sources.size(); ++i) {
+        print("  " + std::to_string(i + 1) + ". " + describe(sources[i]));
+    }
+}
+
 // The free camera is the first-person camera flown off the player: WASD/QZ
 // move it, the mouse aims it. These commands exist so a viewpoint found by
 // hand can be replayed exactly from a commands file - camstatus prints the
@@ -12027,6 +12174,8 @@ void Game::consoleOpenCharacterGeneration(const ConsoleArgs &args) {
         throw std::runtime_error("Starting class is unavailable");
     }
     character.attributes = clazz->defaultAttributes();
+    // The character is made as a new one, with a new character's voice.
+    character.soundSet = playerSoundSet(character.gender, _services.resource.twoDas);
     _charGen->setCharacter(std::move(character));
 
     if (boost::iequals(screen, "quick")) {
@@ -12106,8 +12255,7 @@ void Game::consoleSkipMovie(const ConsoleArgs &args) {
 
 void Game::consoleShowPopup(const ConsoleArgs &args) {
     consoleCheckUsage(args, 2, 1024, "icon|none message ...");
-    std::shared_ptr<Texture> icon;
-    std::string_view iconResRef(args[1].value());
+    std::string iconResRef(args[1].value());
     if (iconResRef.rfind("buttons:", 0) == 0) {
         // Harness capture of the stacked-button layouts: buttons:confirm (OK +
         // Cancel) or buttons:0..4 (the death screen's choices).
@@ -12125,10 +12273,10 @@ void Game::consoleShowPopup(const ConsoleArgs &args) {
         _confirmPopup->showChoices(message, std::move(choices));
         return;
     }
-    if (!boost::iequals(iconResRef, "none")) {
-        icon = _services.resource.textures.get(std::string(iconResRef), TextureUsage::GUI);
+    if (boost::iequals(iconResRef, "none")) {
+        iconResRef.clear();
     }
-    if (!showMessagePopup(joinConsoleArgs(args, 2), std::move(icon))) {
+    if (!showMessagePopup(joinConsoleArgs(args, 2), iconResRef)) {
         throw std::runtime_error("Confirmation popup GUI is unavailable");
     }
 }
@@ -12215,7 +12363,7 @@ void Game::showExamineBox(const std::string &message) {
 
 bool Game::showMessagePopup(
     const std::string &message,
-    std::shared_ptr<Texture> icon,
+    const std::string &iconResRef,
     std::function<void()> onConfirm,
     const std::optional<PopupColors> &colors) {
     if (!_confirmPopup) {
@@ -12228,16 +12376,12 @@ bool Game::showMessagePopup(
     // steering and mouse-look held when it opens stop now.
     stopMovement();
     putMessagePopupOnTop();
-    _confirmPopup->show(message, std::move(icon), std::move(onConfirm), colors);
+    _confirmPopup->show(message, iconResRef, std::move(onConfirm), colors);
     return true;
 }
 
 void Game::showScriptMessageBox(const std::string &text, const std::string &iconResRef) {
-    std::shared_ptr<Texture> icon;
-    if (!iconResRef.empty()) {
-        icon = _services.resource.textures.get(boost::to_lower_copy(iconResRef), TextureUsage::GUI);
-    }
-    if (!showMessagePopup(text, std::move(icon), [this]() { releaseBoxPause(_scriptBoxHoldsPause); })) {
+    if (!showMessagePopup(text, boost::to_lower_copy(iconResRef), [this]() { releaseBoxPause(_scriptBoxHoldsPause); })) {
         return;
     }
     holdBoxPause(_scriptBoxHoldsPause);
@@ -12286,6 +12430,41 @@ bool Game::showConfirmPopup(
     putMessagePopupOnTop();
     _confirmPopup->showConfirm(message, std::move(onConfirm), std::move(onCancel), colors);
     return true;
+}
+
+// Only an animated cutscene ignores the close. During another conversation
+// the question is asked, but play is not paused: a conversation refuses the
+// pause. Nothing is drawn over a movie or the credits, and the credits take
+// the input first, so there the question waits for their end.
+void Game::queryExit() {
+    _exitQueryPending = false;
+    if (isAnimatedCutsceneShowing()) {
+        return;
+    }
+    if (_movie || _credits) {
+        _exitQueryPending = true;
+        return;
+    }
+    // A message box or solo mode question up gives way, unanswered, before
+    // the pause is settled: a box that held play paused lets it go, and the
+    // pause below takes it again.
+    if (_confirmPopup) {
+        putMessagePopupOnTop();
+    }
+    // Free look ends unless the leader is in combat or the game is over.
+    if (auto leader = _party.getLeader(); _module && leader && !leader->isInCombat() && !_gameOver) {
+        exitFreeLook();
+    }
+    if (!isPausedAtFrameEnd() && !_dialogUnderWay) {
+        // The pause also counts as an autopause, unless the autopause delay
+        // window is open, which it uses up instead.
+        const bool delayed = _autoPauseDelayWindow > 0.0f;
+        setPaused(true, PauseReason::Player, !delayed);
+        if (delayed) {
+            deferAutoPause(AutoPauseReason::EnemySighted);
+        }
+    }
+    showConfirmPopup(_services.resource.strings.getText(kExitGameQuestionStrRef), [this]() { quit(); });
 }
 
 void Game::showDatapad(Item &datapad) {
@@ -12439,11 +12618,18 @@ void Game::consoleShowGalleryMode(const ConsoleArgs &args) {
 }
 
 void Game::consoleRunScript(const ConsoleArgs &args) {
-    consoleCheckUsage(args, 1, 1024, "resref [kind:value ...]");
+    consoleCheckUsage(args, 1, 1024, "resref [scriptvar] [kind:value ...]");
 
     std::string resRef(args[1].value());
+    // A number after the script's name is the script variable every script
+    // reads from then on, as GetRunScriptVar returns it.
+    size_t first = 2;
+    if (auto scriptVar = args.get<int>(2)) {
+        scriptRunner().setRunScriptVar(*scriptVar);
+        first = 3;
+    }
     std::vector<script::Argument> vars;
-    for (size_t i = 2; i < args.size(); ++i) {
+    for (size_t i = first; i < args.size(); ++i) {
         vars.push_back(script::Argument::fromString(std::string(args[i].value())));
     }
 

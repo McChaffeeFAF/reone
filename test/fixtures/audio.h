@@ -19,6 +19,7 @@
 
 #include <gmock/gmock.h>
 
+#include "reone/audio/clip.h"
 #include "reone/audio/context.h"
 #include "reone/audio/di/services.h"
 #include "reone/audio/format/mp3reader.h"
@@ -51,10 +52,15 @@ public:
 
     MOCK_METHOD(glm::vec3, listenerPosition, (), (const, override));
     MOCK_METHOD(void, setListenerPosition, (glm::vec3), (override));
+    MOCK_METHOD(glm::vec3, listenerForward, (), (const, override));
+    MOCK_METHOD(void, stopDistanceAttenuation, (AudioSource &), (override));
     MOCK_METHOD(void, setListenerOrientation, (glm::vec3, glm::vec3), (override));
     MOCK_METHOD(void, setListenerGain, (float), (override));
     MOCK_METHOD(void, setEnvironment, (Environment), (override));
     MOCK_METHOD(void, setReverbSend, (AudioSource &, float), (override));
+    MOCK_METHOD(bool, rendersObstruction, (), (const, override));
+    MOCK_METHOD(void, setObstruction, (AudioSource &, float), (override));
+    MOCK_METHOD(void, setAirAbsorption, (AudioSource &, float), (override));
 };
 
 /**
@@ -64,6 +70,9 @@ public:
  * and the test should then skip.
  */
 bool openTestContext(Context &context);
+
+/** A short silent mono clip, for a source a test plays without listening to it. */
+std::shared_ptr<AudioClip> silentClip();
 
 class MockAudioMixer : public IAudioMixer, boost::noncopyable {
 public:
@@ -80,6 +89,11 @@ public:
     MOCK_METHOD(void, setStreamedGroups, (std::set<int>), (override));
     MOCK_METHOD(void, setDryGroups, (std::set<int>), (override));
     MOCK_METHOD(void, setRoomReverb, (bool), (override));
+    MOCK_METHOD(void, setObstructionTest, (ObstructionTest), (override));
+    MOCK_METHOD(void, invalidateObstruction, (), (override));
+    MOCK_METHOD(void, setAmbientGroups, (std::set<int>), (override));
+    MOCK_METHOD(void, setAmbientScale, (float), (override));
+    MOCK_METHOD(void, jumpAmbientScale, (float), (override));
     MOCK_METHOD(PriorityGroup, priorityGroup, (int), (const, override));
     MOCK_METHOD(void, setFocusLost, (bool), (override));
     MOCK_METHOD(void, setMuted, (bool), (override));

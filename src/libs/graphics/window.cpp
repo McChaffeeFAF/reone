@@ -113,12 +113,31 @@ void Window::deinit() {
     _inited = false;
 }
 
+void Window::setTextInputActive(bool active) {
+    if (!_inited || active == isTextInputActive()) {
+        return;
+    }
+    if (active) {
+        SDL_StartTextInput(_window);
+    } else {
+        SDL_StopTextInput(_window);
+    }
+}
+
+bool Window::isTextInputActive() const {
+    return _inited && SDL_TextInputActive(_window);
+}
+
 bool Window::isAssociatedWith(const SDL_Event &event) const {
     if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST) {
         return event.window.windowID == _windowID;
     }
 
     switch (event.type) {
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+    case SDL_EVENT_GAMEPAD_BUTTON_UP:
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        return true;
     case SDL_EVENT_KEY_DOWN:
         return event.key.windowID == _windowID;
     case SDL_EVENT_KEY_UP:
@@ -131,6 +150,8 @@ bool Window::isAssociatedWith(const SDL_Event &event) const {
         return event.button.windowID == _windowID;
     case SDL_EVENT_MOUSE_WHEEL:
         return event.wheel.windowID == _windowID;
+    case SDL_EVENT_TEXT_INPUT:
+        return event.text.windowID == _windowID;
     default:
         return false;
     }

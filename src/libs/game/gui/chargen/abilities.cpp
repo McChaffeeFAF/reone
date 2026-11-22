@@ -25,7 +25,6 @@
 #include "reone/resource/strings.h"
 
 #include "reone/game/d20/classes.h"
-#include "reone/game/d20/recommended.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
 #include "reone/game/gui/chargen.h"
@@ -42,7 +41,9 @@ namespace game {
 
 static constexpr int kStartingPoints = 30;
 static constexpr int kMinAbilityScore = 8;
-static constexpr int kMaxAbilityScore = 18;
+// The highest score a new character can buy. A level-up's point raises any
+// score.
+static constexpr int kMaxNewCharacterAbilityScore = 18;
 
 int abilityPlusCost(int abilityModifier, bool levelUp) {
     return levelUp ? 1 : glm::clamp(abilityModifier, 1, 3);
@@ -226,12 +227,11 @@ void CharGenAbilities::recommend() {
         // scores the screen opened with, at the plus button's cost.
         _attributes = _startAttributes;
         _points = _startPoints;
-        while (auto ability = recommendLevelUpAbility(*clazz, _attributes, kMaxAbilityScore)) {
-            if (_points < getPointCost(*ability)) {
-                break;
+        if (const auto primary = clazz->primaryAbility()) {
+            while (_points >= getPointCost(*primary)) {
+                _points -= getPointCost(*primary);
+                _attributes.setAbilityScore(*primary, _attributes.getAbilityScore(*primary) + 1);
             }
-            _points -= getPointCost(*ability);
-            _attributes.setAbilityScore(*ability, _attributes.getAbilityScore(*ability) + 1);
         }
     }
     refreshControls();

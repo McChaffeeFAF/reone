@@ -77,8 +77,10 @@ void MessagesMenu::onGUILoaded() {
         _controls.BTN_SHOW->setOnClick([this]() {
             toggleMessages();
         });
+        // The logs' rows pulse their hilight frame.
         for (auto &list : {_controls.LB_MESSAGES, _controls.LB_DIALOG}) {
             if (list) {
+                list->protoItem().setHilightPulsing(true, false);
                 list->setItemsInteractive(false);
                 list->setProtoMatchContent(true);
             }
@@ -104,6 +106,7 @@ void MessagesMenu::onGUILoaded() {
     for (auto &list : {_controls.LB_MESSAGES, _controls.LB_DIALOG, _controls.LB_COMBAT,
                        _controls.LB_EFFECTS_GOOD, _controls.LB_EFFECTS_BAD}) {
         if (list) {
+            list->protoItem().setHilightPulsing(true, false);
             list->setItemsInteractive(false);
             list->setProtoMatchContent(true);
         }

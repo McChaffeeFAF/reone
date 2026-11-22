@@ -123,6 +123,7 @@ private:
     scene::SceneNode *_cameraHook {nullptr};
     MinigameAnimator _animator;
     std::deque<std::string> _recentAnimations;
+    std::string _bankAnimation; // the lean frame playing on the player's models, "" when level
 
     // The bike's engine loop (the player's Sounds.Engine), pitched with its speed.
     std::shared_ptr<audio::AudioSource> _engineSound;
@@ -141,6 +142,7 @@ private:
     void updateCamera();
     void setCameraProjection(float fovDegrees, float nearClip, float farClip);
     void publishInput();
+    void updateBank();
 };
 
 } // namespace game

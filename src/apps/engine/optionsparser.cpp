@@ -204,7 +204,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("envstreaming", value<bool>()->default_value(options->audio.streamedReverb), "reverb streamed 3D sounds")              //
         ("envnonstreaming", value<bool>()->default_value(options->audio.unstreamedReverb), "reverb unstreamed 3D sounds")       //
         ("logsev", value<int>()->default_value(static_cast<int>(options->logging.severity)), "minimum log severity")            //
-        ("logch", value<int>()->default_value(defaultLogChannels), "log channel mask")                                            //
+        ("logch", value<int>()->default_value(defaultLogChannels), "log channel mask for debug and info messages")                                            //
         ("renderdiag", value<bool>()->default_value(true), "log render diagnostics (once per problem) whatever the channel mask");
 
     // Tier 2 features: one boolean key each (graphicsFeatureToggles).

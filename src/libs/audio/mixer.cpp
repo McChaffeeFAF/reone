@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "reone/audio/clip.h"
 #include "reone/audio/context.h"
@@ -56,6 +57,164 @@ void AudioMixer::render() {
         }
     }
     applyChanges(_arbiter.update());
+    const auto now = _clock();
+    const auto last = std::exchange(_lastRendered, now);
+    const float seconds = last ? std::chrono::duration<float>(now - *last).count() : 0.0f;
+    refreshObstruction(seconds);
+    renderObstruction(seconds);
+    renderAmbientScale();
+    renderFalloff();
+}
+
+void AudioMixer::renderFalloff() {
+    for (auto &active : _sources) {
+        if (!active.ownFalloff) {
+            continue;
+        }
+        const float falloff = streamedFalloff(active);
+        if (falloff != active.falloff) {
+            active.falloff = falloff;
+            active.source->setGain(sourceGain(active));
+        }
+    }
+}
+
+void AudioMixer::setAmbientGroups(std::set<int> groups) {
+    _ambientGroups = std::move(groups);
+}
+
+void AudioMixer::setAmbientScale(float scale) {
+    if (scale == _ambientScaleTo) {
+        return;
+    }
+    _ambientScaleFrom = _ambientScale;
+    _ambientScaleTo = scale;
+    _ambientScaleStart = _clock();
+}
+
+void AudioMixer::jumpAmbientScale(float scale) {
+    _ambientScale = scale;
+    _ambientScaleFrom = scale;
+    _ambientScaleTo = scale;
+    _ambientScaleStart.reset();
+    applyAmbientScale();
+}
+
+// A positional sound that is not streamed plays as a 3D sample, which the
+// ambient scale never reaches.
+bool AudioMixer::isAmbient(bool positional, std::optional<int> group) const {
+    if (!group || _ambientGroups.count(*group) == 0) {
+        return false;
+    }
+    return !positional || _streamedGroups.count(*group) > 0;
+}
+
+// The ambient scale eases to a new room's over a second.
+static constexpr std::chrono::milliseconds kAmbientScaleEaseTime {1000};
+
+void AudioMixer::renderAmbientScale() {
+    if (!_ambientScaleStart) {
+        return;
+    }
+    const auto elapsed = _clock() - *_ambientScaleStart;
+    const float fraction = std::clamp(
+        std::chrono::duration<float>(elapsed).count() / std::chrono::duration<float>(kAmbientScaleEaseTime).count(),
+        0.0f, 1.0f);
+    _ambientScale = _ambientScaleFrom + fraction * (_ambientScaleTo - _ambientScaleFrom);
+    if (fraction >= 1.0f) {
+        _ambientScaleStart.reset();
+    }
+    applyAmbientScale();
+}
+
+void AudioMixer::applyAmbientScale() {
+    for (auto &active : _sources) {
+        if (isAmbient(active.positional, active.group)) {
+            active.source->setGain(sourceGain(active));
+        }
+    }
+}
+
+void AudioMixer::setObstructionTest(ObstructionTest test) {
+    _obstructionTest = std::move(test);
+}
+
+void AudioMixer::obstruct(ActiveSource &active, bool jump) {
+    const auto &position = active.source->position();
+    if (!_obstructionTest || !_context.rendersObstruction() || !position) {
+        return;
+    }
+    active.obstructionTarget = _obstructionTest(*position, _context.listenerPosition());
+    active.obstructedAt = *position;
+    active.obstructedListener = _context.listenerPosition();
+    active.obstructionInvalid = false;
+    if (jump) {
+        active.obstruction = active.obstructionTarget;
+        _context.setObstruction(*active.source, active.obstruction);
+    }
+}
+
+void AudioMixer::invalidateObstruction() {
+    for (auto &active : _sources) {
+        active.obstructionInvalid = true;
+    }
+}
+
+// Arbitrary, but small beside the edge of a wall, so a walk past a corner
+// finds the change soon after the line crosses it.
+static constexpr float kObstructionMoveDistance = 0.25f;
+
+bool AudioMixer::isObstructionStale(const ActiveSource &active, const glm::vec3 &listener) const {
+    static constexpr float kMoveDistance2 = kObstructionMoveDistance * kObstructionMoveDistance;
+    return active.obstructionInvalid ||
+           glm::distance2(*active.source->position(), active.obstructedAt) > kMoveDistance2 ||
+           glm::distance2(listener, active.obstructedListener) > kMoveDistance2;
+}
+
+// Arbitrary, but enough that while up to fifteen sources in range are stale
+// at once, each waits less than half a second for its turn.
+static constexpr float kObstructionTestsPerSecond = 30.0f;
+// Arbitrary: the tests a budget saved while nothing changed can spend in one
+// render, so a step after standing still costs no more than a few rays.
+static constexpr float kObstructionBurst = 4.0f;
+
+// The budget runs on the clock, so the rays cast do not grow with the frame
+// rate. Only stale positional sources within range take a turn, in order.
+void AudioMixer::refreshObstruction(float seconds) {
+    if (!_obstructionTest || !_context.rendersObstruction()) {
+        return;
+    }
+    _obstructionBudget = std::min(_obstructionBudget + kObstructionTestsPerSecond * seconds, kObstructionBurst);
+    const glm::vec3 listener {_context.listenerPosition()};
+    for (size_t step = 0; step < _sources.size() && _obstructionBudget >= 1.0f; ++step) {
+        const size_t index = _nextObstructed % _sources.size();
+        _nextObstructed = index + 1;
+        auto &active = _sources[index];
+        if (active.positional && !active.outOfRange && isObstructionStale(active, listener)) {
+            obstruct(active, false);
+            _obstructionBudget -= 1.0f;
+        }
+    }
+}
+
+// Arbitrary: obstruction moves from none to full in half a second, so a
+// wall's worth comes and goes over a fifth of one. That is short enough to
+// follow a walk past a rock and long enough not to be heard as a step.
+static constexpr std::chrono::milliseconds kObstructionEaseTime {500};
+
+void AudioMixer::renderObstruction(float seconds) {
+    if (seconds <= 0.0f || !_obstructionTest || !_context.rendersObstruction()) {
+        return;
+    }
+    const float step = seconds / std::chrono::duration<float>(kObstructionEaseTime).count();
+    for (auto &active : _sources) {
+        if (active.obstruction == active.obstructionTarget) {
+            continue;
+        }
+        const float gap = active.obstructionTarget - active.obstruction;
+        active.obstruction = std::abs(gap) <= step ? active.obstructionTarget : active.obstruction + std::copysign(step, gap);
+        _context.setObstruction(*active.source, active.obstruction);
+    }
 }
 
 bool AudioMixer::heldBySlot(const ActiveSource &active) const {
@@ -256,6 +415,9 @@ bool AudioMixer::isStreamed(const ActiveSource &active) const {
     return active.group && _streamedGroups.count(*active.group) > 0;
 }
 
+// Positional sounds lose their highs with distance as they would through air.
+static constexpr float kAirAbsorptionFactor = 1.0f;
+
 // A wet sound sends a little under half of itself to the reverb.
 static const float kReverbSendFactor = std::pow(0.6f, 5.0f / 3.0f);
 
@@ -343,7 +505,7 @@ void AudioMixer::setDucked(bool ducked, const std::set<int> &groups) {
 void AudioMixer::applyVolume(AudioType type) {
     for (auto &active : _sources) {
         if (active.type == type) {
-            active.source->setGain(gainByType(type, active.gain, active.positional, active.group));
+            active.source->setGain(sourceGain(active));
         }
     }
 }
@@ -387,6 +549,9 @@ std::shared_ptr<AudioSource> AudioMixer::play(std::shared_ptr<AudioClip> clip,
     ActiveSource active {source, type, group};
     active.gain = gain;
     active.positional = positional;
+    if (positional) {
+        active.distances = distances;
+    }
     active.movieHeld = _soundsHeldForMovie && type != AudioType::Movie;
     active.modePaused = _modeKeptGroups && type != AudioType::Movie && !(group && _modeKeptGroups->count(*group) > 0);
     active.focusPaused = _focusLost;
@@ -414,7 +579,20 @@ std::shared_ptr<AudioSource> AudioMixer::play(std::shared_ptr<AudioClip> clip,
     }
 
     source->init();
+    // A streamed positional source falls off by its own rule, so OpenAL's
+    // distance attenuation is turned off for it.
+    active.ownFalloff = positional && isStreamed(active) && active.distances &&
+                        active.distances->cutoffDistance > active.distances->fullVolumeDistance;
+    if (active.ownFalloff) {
+        _context.stopDistanceAttenuation(*source);
+        active.falloff = streamedFalloff(active);
+        source->setGain(sourceGain(active));
+    }
     _context.setReverbSend(*source, reverbSend(active));
+    if (positional) {
+        _context.setAirAbsorption(*source, kAirAbsorptionFactor);
+    }
+    obstruct(active, true);
     if (distances) {
         source->setDistances(distances->fullVolumeDistance, distances->cutoffDistance);
     }
@@ -435,6 +613,31 @@ std::shared_ptr<AudioSource> AudioMixer::play(std::shared_ptr<AudioClip> clip,
 
 // The volume of a positional sound rises steeply at first.
 static constexpr float kPositionalGainExponent = 0.6f;
+
+float AudioMixer::sourceGain(const ActiveSource &active) const {
+    return gainByType(active.type, active.gain, active.positional, active.group) * active.falloff;
+}
+
+// Right behind the listener a streamed sound plays an eighth quieter.
+static constexpr float kBehindListenerQuietening = 0.125f;
+
+float AudioMixer::streamedFalloff(const ActiveSource &active) const {
+    const SoundDistances &distances = *active.distances;
+    const glm::vec3 toSource {*active.source->position() - _context.listenerPosition()};
+    const float distance = glm::length(toSource);
+    float level = 1.0f;
+    if (distance > distances.fullVolumeDistance) {
+        level *= std::max(0.0f, (distances.cutoffDistance - distance) /
+                                    (distances.cutoffDistance - distances.fullVolumeDistance));
+    }
+    if (distance > 0.0f) {
+        const float facing = glm::dot(toSource / distance, _context.listenerForward());
+        if (facing < 0.0f) {
+            level *= 1.0f + kBehindListenerQuietening * facing;
+        }
+    }
+    return std::pow(level, kPositionalGainExponent);
+}
 
 float AudioMixer::gainByType(AudioType type, float gain, bool positional, std::optional<int> group) const {
     if (_options.muted) {
@@ -463,6 +666,9 @@ float AudioMixer::gainByType(AudioType type, float gain, bool positional, std::o
     // volume, taken with the slider.
     if (group) {
         slider *= priorityGroup(*group).volume / static_cast<float>(kMaxVolume);
+    }
+    if (isAmbient(positional, group)) {
+        slider *= _ambientScale;
     }
     // Ducked sounds play at a fifth of their volume.
     static constexpr float kDuckingFactor = 0.2f;

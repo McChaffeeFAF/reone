@@ -45,6 +45,7 @@
 #include "reone/game/effect/resurrection.h"
 #include "reone/game/effect/visual.h"
 #include "reone/game/game.h"
+#include "reone/game/gui/map.h"
 #include "reone/game/location.h"
 #include "reone/game/minigame.h"
 #include "reone/game/object/areaofeffect.h"
@@ -139,8 +140,10 @@ static constexpr float kCreatureCollisionEpsilon = 0.01f;
 
 // Party members are placed within this radius of their formation spot.
 static constexpr float kPartyPlacementRadius = 10.0f;
-// A creature placed by the area file or created by a script stands at the
-// first safe spot this far around its position that it can walk to.
+// A creature placed by the area file or created by a script whose position
+// is off walkable ground, inside a door or placeable, or taken by another
+// creature stands at the first safe spot this far around it that it can walk
+// to.
 static constexpr float kCreaturePlacementRadius = 20.0f;
 // The leader enters an area on the first safe spot this near its entry point,
 // or on the entry point itself when there is none.
@@ -340,9 +343,11 @@ void Area::loadARE(const resource::generated::ARE &are) {
     loadGrass(are);
     loadFog(are);
     loadMiniGame(are);
-    _roomEnvAudio.clear();
+    _roomAudio.clear();
+    // A listed room without an AmbientScale reads 0, which silences its
+    // ambience.
     for (const auto &room : are.Rooms) {
-        _roomEnvAudio.emplace(boost::to_lower_copy(room.RoomName), room.EnvAudio);
+        _roomAudio.emplace(boost::to_lower_copy(room.RoomName), RoomAudio {room.EnvAudio, room.AmbientScale});
     }
     _roomForceRatings.clear();
     if (_game.isTSL()) {
@@ -668,8 +673,7 @@ void Area::loadCreatures(const resource::Gff &gff, const SerializedIdentityConte
         if (identityContext.isSerializedState()) {
             creature->captureSaveRecord(*creatureGff, identityContext, {SaveRecordOriginKind::ActiveGitObject, _name});
         }
-        const glm::vec3 position {creature->position()};
-        creature->setPosition(computeSafeLocation(position, kCreaturePlacementRadius, *creature, true).value_or(position));
+        creature->setPosition(placedCreaturePosition(creature->position(), *creature));
         landObject(*creature);
         add(creature);
     }
@@ -992,7 +996,7 @@ void Area::loadLYT() {
         std::shared_ptr<WalkmeshSceneNode> walkmeshSceneNode;
         auto walkmesh = _services.resource.walkmeshes.get(lytRoom.name, ResType::Wok);
         if (walkmesh) {
-            walkmeshSceneNode = sceneGraph.newWalkmesh(*walkmesh);
+            walkmeshSceneNode = sceneGraph.newWalkmesh(walkmesh);
             sceneGraph.addRoot(walkmeshSceneNode);
             uniwalkLoadRoom(_pathfinder.uni, *walkmesh, walkableSurfaces);
         }
@@ -1004,26 +1008,8 @@ void Area::loadLYT() {
         // Model
         std::shared_ptr<ModelSceneNode> modelSceneNode;
         if (model) {
-            modelSceneNode = sceneGraph.newModel(*model, ModelUsage::Room);
+            modelSceneNode = sceneGraph.newModel(model, ModelUsage::Room);
             modelSceneNode->setLocalTransform(glm::translate(glm::mat4(1.0f), position));
-
-            // Mark room objects as static when not below "{modelName}a" model node
-            std::stack<std::reference_wrapper<ModelNode>> modelNodes;
-            modelNodes.push(*model->rootNode());
-            while (!modelNodes.empty()) {
-                auto &modelNode = modelNodes.top().get();
-                modelNodes.pop();
-                if (modelNode.name() == model->name() + "a") {
-                    continue;
-                }
-                auto sceneNode = modelSceneNode->getNodeByName(modelNode.name());
-                if (sceneNode) {
-                    sceneNode->setStatic(true);
-                }
-                for (auto &child : modelNode.children()) {
-                    modelNodes.push(*child);
-                }
-            }
 
             for (auto &anim : model->getAnimationNames()) {
                 if (boost::starts_with(anim, "animloop")) {
@@ -1044,8 +1030,9 @@ void Area::loadLYT() {
     }
 
     uniwalkFinalize(_pathfinder.uni);
-    // Allow up to 64 concurrent paths.
-    _pathfinder.paths.resize(64);
+    // Room for every creature a shipped area can have walking at once, its
+    // encounters at their full count included.
+    _pathfinder.paths.resize(128);
     // Rooms are found under points from the moment they are loaded, and the
     // models in the scene are drawn by the rooms they stand in while the area
     // lasts.
@@ -1066,7 +1053,7 @@ void Area::buildGrass() {
     properties.quadSize = _grass.quadSize;
     properties.probabilities = _grass.probabilities;
     properties.materials = _services.game.surfaces.getGrassSurfaces();
-    properties.texture = _grass.texture.get();
+    properties.texture = _grass.texture;
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
     for (auto *room : _roomOrder) {
         auto aabbNode = room->model() ? room->model()->model().getAABBNode() : nullptr;
@@ -1611,9 +1598,59 @@ const Room *Area::roomUnder(const glm::vec3 &position) const {
     return walkmesh ? dynamic_cast<const Room *>(walkmesh->user()) : nullptr;
 }
 
-int Area::roomEnvAudio(const Room &room) const {
-    auto found = _roomEnvAudio.find(boost::to_lower_copy(room.name()));
-    return found != _roomEnvAudio.end() ? found->second : 0;
+float Area::soundObstruction(const glm::vec3 &source, const glm::vec3 &listener) const {
+    return soundObstruction(_services.scene.graphs.get(_sceneName), source, listener);
+}
+
+// Each wall face the line from a sound to its listener crosses blocks 0.4 of
+// it, each placeable 0.4 and each door 0.55, up to all of it. Creatures block
+// nothing. An object counts once, where the line enters it, so a sound inside
+// its own placeable is not muffled by it. Nor does a face the sound or the
+// listener touches count, such as the floor a sound sits on.
+float Area::soundObstruction(const scene::ISceneGraph &sceneGraph, const glm::vec3 &source, const glm::vec3 &listener) {
+    static constexpr float kWallObstruction = 0.4f;
+    static constexpr float kDoorObstruction = 0.55f;
+    // How near an end of the line, in metres, a face is one that end touches,
+    // and how far past a hit the line is cast again. Sounds set on a floor sit
+    // within a few centimetres of it.
+    static constexpr float kContactDistance = 0.1f;
+    const float length = glm::distance(source, listener);
+    if (length <= 2.0f * kContactDistance) {
+        return 0.0f;
+    }
+    float obstruction = 0.0f;
+    std::vector<const Object *> counted;
+    glm::vec3 from {source + (kContactDistance / length) * (listener - source)};
+    while (obstruction < 1.0f && glm::distance(from, listener) > kContactDistance) {
+        Collision collision;
+        if (!sceneGraph.testLineOfSight(from, listener, collision)) {
+            break;
+        }
+        const glm::vec3 onward {listener - collision.intersection};
+        const float left = glm::length(onward);
+        if (left <= kContactDistance) {
+            break;
+        }
+        auto *object = dynamic_cast<const Object *>(collision.user);
+        if (!object) {
+            obstruction += kWallObstruction;
+        } else if (glm::dot(collision.normal, onward) < 0.0f &&
+                   std::find(counted.begin(), counted.end(), object) == counted.end()) {
+            counted.push_back(object);
+            if (object->type() == ObjectType::Placeable) {
+                obstruction += kWallObstruction;
+            } else if (object->type() == ObjectType::Door) {
+                obstruction += kDoorObstruction;
+            }
+        }
+        from = collision.intersection + (kContactDistance / left) * onward;
+    }
+    return std::min(obstruction, 1.0f);
+}
+
+Area::RoomAudio Area::roomAudio(const Room &room) const {
+    auto found = _roomAudio.find(boost::to_lower_copy(room.name()));
+    return found != _roomAudio.end() ? found->second : RoomAudio {};
 }
 
 int Area::getSurfaceMaterial(const glm::vec3 &position) const {
@@ -1783,6 +1820,9 @@ void Area::doDestroyObject(uint32_t objectId, bool destroyRuntimeObject) {
     if (auto creature = dyn_cast<Creature>(object)) {
         creature->stopRollingFootstep();
         creature->stopLoopingSounds();
+        // Its path goes back to this area's pathfinder, whose paths every
+        // walker in the area shares.
+        creature->clearPath(_pathfinder);
     }
     // Only a body standing in the area stays behind it.
     const bool resident = isObjectResident(*object);
@@ -1899,7 +1939,7 @@ void Area::presentVisualAt(int visualEffectId, const glm::vec3 &position) {
     const VisualEffectDesc &desc = *found;
     if (desc.locationModel) {
         auto &sceneGraph = _services.scene.graphs.get(_sceneName);
-        auto model = sceneGraph.newModel(*desc.locationModel, ModelUsage::Projectile);
+        auto model = sceneGraph.newModel(desc.locationModel, ModelUsage::Projectile);
         sceneGraph.addRoot(model);
         model->setLocalTransform(glm::translate(position));
         model->playAnimation("impact");
@@ -1954,7 +1994,7 @@ void Area::presentHitSpark(const Creature &target, int visualEffectId, const glm
     spark.orientation = glm::angleAxis(angle, glm::vec3(0.0f, 0.0f, 1.0f)) *
                         glm::angleAxis(kHitSparkTilt, glm::vec3(1.0f, 0.0f, 0.0f));
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
-    spark.model = sceneGraph.newModel(*desc.impactModel, ModelUsage::Projectile);
+    spark.model = sceneGraph.newModel(desc.impactModel, ModelUsage::Projectile);
     sceneGraph.addRoot(spark.model);
     spark.model->setLocalTransform(glm::translate(node->origin()) * glm::mat4_cast(spark.orientation));
     spark.model->playAnimation("impact");
@@ -2090,7 +2130,7 @@ std::vector<std::shared_ptr<Creature>> Area::getFactionMembers(Faction faction) 
 std::shared_ptr<Creature> Area::findFactionMember(Faction faction, int pc, size_t from) {
     const auto members = getFactionMembers(faction);
     for (size_t index = from; index < members.size(); ++index) {
-        if (members[index]->isPCValue() != pc) {
+        if (static_cast<int>(members[index]->isPC()) != pc) {
             continue;
         }
         _factionMemberCursors[faction] = index + 1;
@@ -2440,18 +2480,29 @@ bool Area::isSafeLocationPoint(const glm::vec3 &point, const Creature &creature)
             return false;
         }
     }
+    if (hasObjectWallWithin(blocking, point, radius, minZ, maxZ)) {
+        return false;
+    }
+
+    return !hasCreatureWithin(point, creature);
+}
+
+bool Area::hasObjectWallWithin(
+    const std::set<uint32_t> &blocking, const glm::vec3 &point, float radius, float minZ, float maxZ) const {
     for (const auto &object : _objectsByType.at(ObjectType::Door)) {
-        const auto &door = static_cast<const Door &>(*object);
-        if (blocked(door.walkmeshOpen1()) || blocked(door.walkmeshOpen2()) || blocked(door.walkmeshClosed())) {
-            return false;
+        if (hasDoorWallWithin(static_cast<const Door &>(*object), blocking, point, point, radius, minZ, maxZ)) {
+            return true;
         }
     }
     for (const auto &object : _objectsByType.at(ObjectType::Placeable)) {
-        if (blocked(static_cast<const Placeable &>(*object).walkmesh())) {
-            return false;
+        if (hasBlockingFaceWithin(static_cast<const Placeable &>(*object).walkmesh(), blocking, point, point, radius, minZ, maxZ)) {
+            return true;
         }
     }
+    return false;
+}
 
+bool Area::hasCreatureWithin(const glm::vec3 &point, const Creature &creature) const {
     const float ownRadius = creature.creaturePersonalSpace() + kCreatureCollisionEpsilon;
     const bool stacked = hasStackedFloors();
     for (const auto &object : _objectsByType.at(ObjectType::Creature)) {
@@ -2463,10 +2514,24 @@ bool Area::isSafeLocationPoint(const glm::vec3 &point, const Creature &creature)
         const float reach = ownRadius + other.creaturePersonalSpace();
         const glm::vec2 offset {glm::vec2(other.position()) - glm::vec2(point)};
         if (glm::dot(offset, offset) < reach * reach) {
-            return false;
+            return true;
         }
     }
-    return true;
+    return false;
+}
+
+// The safe spot's clearance from walls applies only to spots the search
+// picks, so a creature placed near a wall stays there.
+glm::vec3 Area::placedCreaturePosition(const glm::vec3 &position, const Creature &creature) const {
+    const glm::vec3 grounded {position.x, position.y, groundHeight(position, GroundFace::Locating)};
+    const float minZ = grounded.z - kSafeLocationFloorBand;
+    const float maxZ = grounded.z + creature.collisionHeight();
+    if (isPositionWalkable(grounded) &&
+        !hasObjectWallWithin(blockingSurfaces(_services.game.surfaces), grounded, 0.0f, minZ, maxZ) &&
+        !hasCreatureWithin(grounded, creature)) {
+        return grounded;
+    }
+    return computeSafeLocation(position, kCreaturePlacementRadius, creature, true).value_or(position);
 }
 
 std::optional<glm::vec3> Area::searchSquareRings(
@@ -3326,6 +3391,18 @@ bool Area::handle(const input::Event &event) {
     }
 }
 
+bool Area::handleGamepadButtonDown(const input::GamepadButtonEvent &event) {
+    return false;
+}
+
+bool Area::handleGamepadButtonUp(const input::GamepadButtonEvent &event) {
+    return false;
+}
+
+bool Area::handleGamepadAxisMotion(const input::GamepadAxisMotionEvent &event) {
+    return false;
+}
+
 bool Area::handleKeyDown(const input::KeyEvent &event) {
     return false;
 }
@@ -3901,17 +3978,11 @@ void Area::updateRoomVisibility() {
         }
     }
     _cullingRooms = _visibilityGraph && _shownRoom;
-    // In TSL a listed room must be in view or have background geometry.
-    const Camera *camera = _game.getActiveCamera();
-    auto shownWhenListed = [this, camera](const Room &room) {
-        return !_game.isTSL() || room.hasBackgroundGeometry() || !camera || camera->cameraSceneNode()->camera()->isInFrustum(room.box());
-    };
     for (auto &room : _rooms) {
         bool visible = !_cullingRooms || room.second.get() == _shownRoom;
         if (!visible) {
             auto seen = _visibility.equal_range(_shownRoom->name());
-            visible = std::any_of(seen.first, seen.second, [&room](const auto &pair) { return pair.second == room.first; }) &&
-                      shownWhenListed(*room.second);
+            visible = std::any_of(seen.first, seen.second, [&room](const auto &pair) { return pair.second == room.first; });
         }
         room.second->setVisible(visible);
     }
@@ -4295,7 +4366,7 @@ std::shared_ptr<Object> Area::createObject(ObjectType type, const std::string &b
         object->setPosition(location->position());
         object->setFacing(objectFacingFromScript(location->facing()));
         if (auto *creature = dyn_cast<Creature>(object.get())) {
-            creature->setPosition(computeSafeLocation(location->position(), kCreaturePlacementRadius, *creature, true).value_or(location->position()));
+            creature->setPosition(placedCreaturePosition(location->position(), *creature));
             landObject(*creature);
         }
     }
@@ -4555,7 +4626,7 @@ bool Area::matchesCriterias(const Creature &creature, const SearchCriteriaList &
             matched = matchesRace(creature, firstValue, value);
             break;
         case CreatureType::PlayerChar:
-            matched = creature.isPCValue() == value;
+            matched = static_cast<int>(creature.isPC()) == value;
             break;
         case CreatureType::Class:
             matched = matchesClass(creature, value);

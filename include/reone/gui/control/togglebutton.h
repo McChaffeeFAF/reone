@@ -50,6 +50,11 @@ public:
     void setPresentationScale(float frameLayoutScale, float textLayoutScale) override;
 
     const glm::vec3 &getBorderColor() const override;
+    /**
+     * The part the inner extents of its border, hilight and on frames share;
+     * a checkbox's text, beside its box, takes the whole area.
+     */
+    Extent innerExtent(const Extent &area) const override;
 
     void toggle();
     /** Turns the button on or off; the checked fills follow (setShowCheckedFill). */
@@ -118,9 +123,9 @@ private:
     std::shared_ptr<graphics::Texture> _onFill;
     std::shared_ptr<graphics::Texture> _onHilightFill;
 
-    /** Gives the on frames the presentation scale of the frames they replace. */
-    void scaleOnFrames();
     void applyCheckedFill();
+    /** Gives the on frames the presentation scale, and the inner offsets, of the frames they replace. */
+    void scaleOwnFrames() override;
 };
 
 } // namespace gui

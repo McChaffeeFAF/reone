@@ -126,7 +126,7 @@ void InGameMenuHost::onGUILoaded() {
             *_gui, _controls.LBL_TOP_CLASS1, _controls.LBL_TOP_CLASS2, "LBL_TOP_CLASS3");
         _controls.LBL_TOP_CLASS3LEVEL = addThirdClassLabel(
             *_gui, _controls.LBL_TOP_CLASS1LEVEL, _controls.LBL_TOP_CLASS2LEVEL, "LBL_TOP_CLASS3LEVEL");
-        refreshK2Footer();
+        refreshK2Footer(currentFooter());
         // A small footer portrait hands control to its party member.
         if (_changeCharacter) {
             _controls.BTN_CHANGE2->setOnClick([this]() { _changeCharacter(1); });
@@ -189,7 +189,10 @@ bool InGameMenuHost::handle(const input::Event &event) {
 void InGameMenuHost::update(float dt) {
     PresentationGUI::update(dt);
 
-    refreshK2Footer();
+    // The footer is read once a frame, for both its views.
+    const InGameMenuFooter footer = currentFooter();
+    refreshK2Footer(footer);
+    pulseNewIndicators(footer);
 
     auto tabGui = getActiveTabGUI();
     if (tabGui) {
@@ -227,7 +230,7 @@ void InGameMenuHost::changeTab(InGameMenuTab tab) {
         return;
     updateK2SectionTitle();
     updateTabButtons();
-    refreshK2Footer();
+    refreshK2Footer(currentFooter());
 }
 
 void InGameMenuHost::updateK2SectionTitle() {
@@ -250,7 +253,20 @@ void InGameMenuHost::updateK2SectionTitle() {
     }
 }
 
-void InGameMenuHost::refreshK2Footer() {
+void InGameMenuHost::pulseNewIndicators(const InGameMenuFooter &footer) {
+    if (_controls.LBLH_INV) {
+        _controls.LBLH_INV->setBorderPulsing(false, footer.newItems);
+    }
+    if (_controls.LBLH_JOU) {
+        _controls.LBLH_JOU->setBorderPulsing(false, footer.newJournalEntries);
+    }
+}
+
+InGameMenuFooter InGameMenuHost::currentFooter() const {
+    return _footer ? _footer() : InGameMenuFooter {};
+}
+
+void InGameMenuHost::refreshK2Footer(const InGameMenuFooter &footer) {
     if (!isTSL()) {
         return;
     }
@@ -280,7 +296,6 @@ void InGameMenuHost::refreshK2Footer() {
     hide(_controls.LBL_DISABLE3);
     hide(_controls.PB_FORCE1);
 
-    auto footer = _footer ? _footer() : InGameMenuFooter {};
     std::array<std::shared_ptr<Label>, 3> backLabels {
         _controls.LBL_BACK1,
         _controls.LBL_BACK2,

@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <stdexcept>
 
 #include <boost/algorithm/string.hpp>
@@ -154,13 +155,13 @@ void CraftingPanel::onGUILoaded() {
     // The buttons and filters never take the keyboard from the lists.
     _gui->setHilightFollowsKeyboard(true);
     for (const auto &button : {_controls.BTN_Accept, _controls.BTN_Cancel, _controls.BTN_Examine}) {
-        button->setNavigable(false);
+        button->setTakesKeyboardOnHover(false);
     }
     for (const auto &filter : _createFilters) {
-        filter->setNavigable(false);
+        filter->setTakesKeyboardOnHover(false);
     }
     for (const auto &[filter, button] : _breakdownFilters) {
-        button->setNavigable(false);
+        button->setTakesKeyboardOnHover(false);
     }
     _controls.BTN_Accept->setOnClick([this]() {
         accept();
@@ -658,12 +659,12 @@ void CraftingPanel::create(int row) {
     auto &strings = _services.resource.strings;
     const auto &creatable = _creatable[row];
     if (!creatable.available) {
-        _game.showMessagePopup(strings.getText(_messages.unavailable), nullptr, {}, kCraftingPopupColors);
+        _game.showMessagePopup(strings.getText(_messages.unavailable), "", {}, kCraftingPopupColors);
         return;
     }
     const int cost = itemValue(*creatable.item);
     if (_shownCount < cost) {
-        _game.showMessagePopup(strings.getText(_messages.tooFew), nullptr, {}, kCraftingPopupColors);
+        _game.showMessagePopup(strings.getText(_messages.tooFew), "", {}, kCraftingPopupColors);
         return;
     }
     const int threshold = kConfirmValuePerLevel * _game.party().getLeader()->attributes().getAggregateLevel();
@@ -702,7 +703,7 @@ void CraftingPanel::breakDown(int row) {
     const auto item = _breakable[row].resolve();
     auto &strings = _services.resource.strings;
     if (const auto refusal = breakdownRefusal(*item)) {
-        _game.showMessagePopup(strings.getText(*refusal), nullptr, {}, kCraftingPopupColors);
+        _game.showMessagePopup(strings.getText(*refusal), "", {}, kCraftingPopupColors);
         return;
     }
     const int threshold = std::min(kConfirmBreakdownCap,
@@ -1043,8 +1044,8 @@ void UpgradeItemsPanel::onGUILoaded() {
     });
     // The buttons never take the keyboard from the list.
     _gui->setHilightFollowsKeyboard(true);
-    _controls.BTN_BACK->setNavigable(false);
-    _controls.BTN_UPGRADEITEM->setNavigable(false);
+    _controls.BTN_BACK->setTakesKeyboardOnHover(false);
+    _controls.BTN_UPGRADEITEM->setTakesKeyboardOnHover(false);
     _controls.BTN_UPGRADEITEM->setOnClick([this]() {
         // Nothing is chosen while the list is empty.
         const int row = _controls.LB_ITEMS->selectedItemIndex();
@@ -1312,8 +1313,6 @@ void ItemUpgradePanel::onGUILoaded() {
     }
     _controls.BTN_ASSEMBLE = findControl<Button>("BTN_ASSEMBLE");
     _controls.BTN_BACK = findControl<Button>("BTN_BACK");
-    _controls.LBL_DESCBG = findControl<Label>("LBL_DESCBG");
-    _controls.LBL_DESCBG_LS = findControl<Label>("LBL_DESCBG_LS");
     _controls.LBL_PROPERTY = findControl<Label>("LBL_PROPERTY");
     _controls.LBL_SLOTNAME = findControl<Label>("LBL_SLOTNAME");
     _controls.LBL_TITLE = findControl<Label>("LBL_TITLE");
@@ -1328,26 +1327,13 @@ void ItemUpgradePanel::onGUILoaded() {
     if (k2Layout) {
         _controls.BTN_OK = findControl<Button>("BTN_OK");
     } else {
+        _controls.LBL_DESCBG = findControl<Label>("LBL_DESCBG");
+        _controls.LBL_DESCBG_LS = findControl<Label>("LBL_DESCBG_LS");
         _controls.LBL_LSSLOTNAME = findControl<Label>("LBL_LSSLOTNAME");
         _controls.LBL_UPGRADES = findControl<Label>("LBL_UPGRADES");
         _controls.LBL_UPGRADE_COUNT = findControl<Label>("LBL_UPGRADE_COUNT");
         _controls.LB_DESC_LS = findControl<ListBox>("LB_DESC_LS");
-        // KotOR writes either description in the lightsaber description's
-        // row: its place, width and text.
-        // co-op fork (SP fix, upstream candidate): KotOR's upgrade.gui gives
-        // LB_DESC no proto item; it takes the lightsaber description's.
-        _controls.LB_DESC->adoptProtoItem(*_controls.LB_DESC_LS);
-        const auto &lightsaberRow = _controls.LB_DESC_LS->protoItem();
-        auto &row = _controls.LB_DESC->protoItem();
-        const auto placed = [](Control::Extent extent, const Control::Extent &place) {
-            extent.left = place.left;
-            extent.top = place.top;
-            extent.width = place.width;
-            return extent;
-        };
-        row.setAuthoredExtent(placed(row.authoredExtent(), lightsaberRow.authoredExtent()));
-        row.setExtent(placed(row.extent(), lightsaberRow.extent()));
-        row.setText(lightsaberRow.text());
+        _controls.LB_DESC->shareProtoItem(*_controls.LB_DESC_LS);
     }
 
     // The panel's frames are KotOR's blue or TSL's upgrade border, and the
@@ -1377,6 +1363,8 @@ void ItemUpgradePanel::onGUILoaded() {
     for (const auto &suffix : suffixes) {
         const auto tag = "BTN_UPGRADE" + suffix;
         auto button = findControl<Button>(tag);
+        // A slot's button pulses its hilight's fill.
+        button->setHilightPulsing(false, true);
         _controls.slots[tag] = {button, findControl<Label>("LBL_UPGRADE" + suffix)};
         button->setOnClick([this, tag]() {
             if (const auto slot = slotOfButton(tag)) {
@@ -1401,10 +1389,10 @@ void ItemUpgradePanel::onGUILoaded() {
         });
     }
     // Assemble, Back and OK never take the keyboard.
-    _controls.BTN_ASSEMBLE->setNavigable(false);
-    _controls.BTN_BACK->setNavigable(false);
+    _controls.BTN_ASSEMBLE->setTakesKeyboardOnHover(false);
+    _controls.BTN_BACK->setTakesKeyboardOnHover(false);
     if (k2Layout) {
-        _controls.BTN_OK->setNavigable(false);
+        _controls.BTN_OK->setTakesKeyboardOnHover(false);
         // OK passes over a greyed entry in silence: only the entry's own pick
         // says it is too high.
         _controls.BTN_OK->setOnClick([this]() {
@@ -1589,13 +1577,13 @@ void ItemUpgradePanel::build3DViews() {
     auto build = [&](ItemView &view, const gui::Label &control) {
         _services.scene.graphs.reset(view.sceneName);
         auto &graph = _services.scene.graphs.get(view.sceneName);
-        auto light = graph.newModel(*lightModel, ModelUsage::GUI);
+        auto light = graph.newModel(lightModel, ModelUsage::GUI);
         const auto &extent = control.extent();
         SceneInitializer {graph}
             .aspect(extent.width / static_cast<float>(extent.height))
             .depth(kItemViewClipPlaneNear, kItemViewClipPlaneFar)
             .perspective(glm::radians(kItemViewAngle))
-            .room(roomModel ? graph.newModel(*roomModel, ModelUsage::Room) : nullptr)
+            .room(roomModel ? graph.newModel(roomModel, ModelUsage::Room) : nullptr)
             .modelSupplier([light](ISceneGraph &) { return light; })
             .invoke();
         view.light = std::move(light);
@@ -1651,7 +1639,8 @@ void ItemUpgradePanel::refresh3D() {
     if (!itemModel) {
         return;
     }
-    _itemModel = graph.newModel(*itemModel, ModelUsage::GUI);
+    _itemModel = graph.newModel(itemModel, ModelUsage::GUI);
+    _itemSpinDegrees = 0.0f;
     if (_type == UpgradableType::Armor) {
         // Armour is drawn with its look's texture of the item's texture
         // variation, a variation below 1 being 1; without that texture, with
@@ -1664,8 +1653,8 @@ void ItemUpgradePanel::refresh3D() {
             if (!_itemTexture) {
                 _itemTexture = _services.resource.textures.get(look.model + "01", TextureUsage::MainTex);
             }
-            _itemModel->setMainTexture(_itemTexture ? _itemTexture.get()
-                                                    : &_services.graphics.textureRegistry.get(TextureName::default2dRgb));
+            _itemModel->setMainTexture(_itemTexture ? _itemTexture
+                                                    : _services.graphics.textureRegistry.get(TextureName::default2dRgb));
         }
     }
     const std::string rotateHook = "rotatehook" + suffix;
@@ -1790,21 +1779,16 @@ void ItemUpgradePanel::showSlots() {
     }
     _controls.LB_ITEMS->setVisible(false);
     _controls.BTN_ASSEMBLE->setVisible(true);
-    // K2's layout has no description backdrops of its own.
-    if (_controls.LBL_DESCBG_LS) {
-        _controls.LBL_DESCBG_LS->setVisible(lightsaber);
-    }
-    if (_controls.LBL_DESCBG) {
-        _controls.LBL_DESCBG->setVisible(!lightsaber);
-    }
     if (isTSL()) {
         _controls.BTN_OK->setVisible(false);
         _controls.LB_DESC->setVisible(true);
         _controls.LBL_SLOTNAME->setVisible(true);
         _controls.LBL_PROPERTY->setVisible(true);
     } else {
-        // A KotOR lightsaber has a description and slot name of its own, and
-        // no upgrade count.
+        // A KotOR lightsaber has a description, its background and a slot
+        // name of its own, and no upgrade count.
+        _controls.LBL_DESCBG_LS->setVisible(lightsaber);
+        _controls.LBL_DESCBG->setVisible(!lightsaber);
         _controls.LBL_LSSLOTNAME->setVisible(lightsaber);
         _controls.LB_DESC_LS->setVisible(lightsaber);
         _controls.LB_DESC->setVisible(!lightsaber);
@@ -2071,7 +2055,10 @@ void ItemUpgradePanel::update(float dt) {
     GameGUI::update(dt);
     // A shown item standing on no hook of the light model turns by itself.
     if (_itemModel && !_itemModel->parent()) {
-        _itemModel->setLocalTransform(glm::rotate(glm::mat4(1.0f), glm::radians(kItemSpinDegreesPerSecond * dt), glm::vec3(0.0f, 0.0f, 1.0f)) * _itemModel->localTransform());
+        // The turn is kept as an angle, so that no rounding builds up in the
+        // model's transform however long it turns.
+        _itemSpinDegrees = std::fmod(_itemSpinDegrees + kItemSpinDegreesPerSecond * dt, 360.0f);
+        _itemModel->setLocalTransform(glm::rotate(glm::mat4(1.0f), glm::radians(_itemSpinDegrees), glm::vec3(0.0f, 0.0f, 1.0f)));
     }
     if (!_listSlot) {
         return;
@@ -2110,7 +2097,7 @@ void ItemUpgradePanel::pick(int entry) {
     const int slot = *_listSlot;
     auto &place = _slots[slot];
     if (candidate.disabled) {
-        _game.showMessagePopup(_services.resource.strings.getText(kUpgradeTooHighStrRef), nullptr, {}, kCraftingPopupColors);
+        _game.showMessagePopup(_services.resource.strings.getText(kUpgradeTooHighStrRef), "", {}, kCraftingPopupColors);
         return;
     }
     const bool tsl = _game.isTSL();
@@ -2433,11 +2420,11 @@ void UpgradeSelectionGUI::onGUILoaded() {
         });
         // The list holds the keyboard; the filters and buttons never take it.
         for (const auto &[filter, button] : _filterButtons) {
-            button->setNavigable(false);
+            button->setTakesKeyboardOnHover(false);
         }
-        _controls.BTN_BACK->setNavigable(false);
-        _controls.BTN_UPGRADEITEMS->setNavigable(false);
-        _controls.BTN_CREATEITEMS->setNavigable(false);
+        _controls.BTN_BACK->setTakesKeyboardOnHover(false);
+        _controls.BTN_UPGRADEITEMS->setTakesKeyboardOnHover(false);
+        _controls.BTN_CREATEITEMS->setTakesKeyboardOnHover(false);
         _gui->setActiveControl(list);
         _controls.BTN_UPGRADEITEMS->setOnClick([this]() {
             // Nothing is chosen while the list is empty.
@@ -2467,8 +2454,8 @@ void UpgradeSelectionGUI::onGUILoaded() {
         kindButton.button->setHilightPulsing(true, false);
     }
     // The kind buttons alone take the keyboard.
-    _controls.BTN_BACK->setNavigable(false);
-    _controls.BTN_UPGRADEITEMS->setNavigable(false);
+    _controls.BTN_BACK->setTakesKeyboardOnHover(false);
+    _controls.BTN_UPGRADEITEMS->setTakesKeyboardOnHover(false);
     // Upgrade Items takes the colours of the kind taken up, its fill
     // included, and does nothing for a kind the party has no item of.
     _upgradeItemsTextColor = _controls.BTN_UPGRADEITEMS->text().color;

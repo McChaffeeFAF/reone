@@ -31,6 +31,7 @@
 // functions. FindOpenAL defines R_ENABLE_EFX when it is the OpenAL found.
 #ifdef R_ENABLE_EFX
 #define AL_ALEXT_PROTOTYPES
+#include "alext.h"
 #include "efx-presets.h"
 #include "efx.h"
 #endif
@@ -71,7 +72,7 @@ void Context::init() {
         throw std::runtime_error("alcCreateContext failed");
     }
     alcMakeContextCurrent(static_cast<ALCcontext *>(_context));
-    initReverb();
+    initEffects();
 }
 
 static const char *describeReverbTier(ReverbTier tier) {
@@ -202,11 +203,81 @@ void Context::setReverbSend(AudioSource &source, float gain) {
 #endif
 }
 
-void Context::initReverb() {
+// Full obstruction takes the highs down 20 dB and the lows 5 dB, and both
+// fall linearly in decibels on the way.
+static constexpr float kFullObstructionHighsDb = -20.0f;
+static constexpr float kFullObstructionLowsDb = -5.0f;
+
+ObstructionLowpass obstructionLowpass(float obstruction) {
+    const float amount = std::clamp(obstruction, 0.0f, 1.0f);
+    const float lowsDb = amount * kFullObstructionLowsDb;
+    const float highsDb = amount * kFullObstructionHighsDb;
+    // The filter's high-frequency gain applies on top of its overall gain.
+    return {std::pow(10.0f, lowsDb / 20.0f), std::pow(10.0f, (highsDb - lowsDb) / 20.0f)};
+}
+
+// OpenAL measures air absorption by distance times rolloff, so a source
+// kept from attenuating by its distance model still absorbs.
+void Context::stopDistanceAttenuation(AudioSource &source) {
+    const ALuint name = source.alSource();
+    if (name == 0) {
+        return;
+    }
 #ifdef R_ENABLE_EFX
+    if (_sourceDistanceModels) {
+        alSourcei(name, AL_DISTANCE_MODEL, AL_NONE);
+        return;
+    }
+#endif
+    alSourcef(name, AL_ROLLOFF_FACTOR, 0.0f);
+}
+
+void Context::setObstruction(AudioSource &source, float obstruction) {
+#ifdef R_ENABLE_EFX
+    const ALuint name = source.alSource();
+    if (_obstructionFilter == 0 || name == 0) {
+        return;
+    }
+    if (obstruction <= 0.0f) {
+        alSourcei(name, AL_DIRECT_FILTER, AL_FILTER_NULL);
+        return;
+    }
+    const ObstructionLowpass lowpass = obstructionLowpass(obstruction);
+    alFilterf(_obstructionFilter, AL_LOWPASS_GAIN, lowpass.gain);
+    alFilterf(_obstructionFilter, AL_LOWPASS_GAINHF, lowpass.gainHF);
+    alSourcei(name, AL_DIRECT_FILTER, static_cast<ALint>(_obstructionFilter));
+#else
+    static_cast<void>(source);
+    static_cast<void>(obstruction);
+#endif
+}
+
+void Context::setAirAbsorption(AudioSource &source, float factor) {
+#ifdef R_ENABLE_EFX
+    // The obstruction filter is made exactly when the device has the
+    // effects extension.
+    const ALuint name = source.alSource();
+    if (_obstructionFilter == 0 || name == 0) {
+        return;
+    }
+    alSourcef(name, AL_AIR_ABSORPTION_FACTOR, std::clamp(factor, AL_MIN_AIR_ABSORPTION_FACTOR, AL_MAX_AIR_ABSORPTION_FACTOR));
+#else
+    static_cast<void>(source);
+    static_cast<void>(factor);
+#endif
+}
+
+void Context::initEffects() {
+#ifdef R_ENABLE_EFX
+    if (alIsExtensionPresent("AL_EXT_source_distance_model") == AL_TRUE) {
+        alEnable(AL_SOURCE_DISTANCE_MODEL);
+        _sourceDistanceModels = true;
+    }
     ALCint sends = 0;
     if (alcIsExtensionPresent(static_cast<ALCdevice *>(_device), ALC_EXT_EFX_NAME) == ALC_TRUE) {
         alcGetIntegerv(static_cast<ALCdevice *>(_device), ALC_MAX_AUXILIARY_SENDS, 1, &sends);
+        alGenFilters(1, &_obstructionFilter);
+        alFilteri(_obstructionFilter, AL_FILTER_TYPE, AL_FILTER_LOWPASS);
     }
     if (sends > 0) {
         alGenEffects(1, &_reverbEffect);
@@ -243,11 +314,15 @@ void Context::initReverb() {
     info(std::string("Audio reverb: ") + describeReverbTier(_reverbTier));
 }
 
-void Context::deinitReverb() {
+void Context::deinitEffects() {
 #ifdef R_ENABLE_EFX
     if (_reverbSendFilter) {
         alDeleteFilters(1, &_reverbSendFilter);
         _reverbSendFilter = 0;
+    }
+    if (_obstructionFilter) {
+        alDeleteFilters(1, &_obstructionFilter);
+        _obstructionFilter = 0;
     }
     if (_reverbSlot) {
         alDeleteAuxiliaryEffectSlots(1, &_reverbSlot);
@@ -264,7 +339,7 @@ void Context::deinitReverb() {
 void Context::deinit() {
     checkMainThread();
     if (_context) {
-        deinitReverb();
+        deinitEffects();
         alcMakeContextCurrent(nullptr);
         alcDestroyContext(static_cast<ALCcontext *>(_context));
         _context = nullptr;

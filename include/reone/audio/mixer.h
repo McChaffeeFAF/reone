@@ -18,6 +18,7 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include <set>
 
 #include "arbiter.h"
@@ -38,6 +39,9 @@ class IContext;
  * without a variance.
  */
 float randomPitch(float variance);
+
+/** How much of a sound at a position is blocked from a listener at another, from 0 to 1. */
+using ObstructionTest = std::function<float(const glm::vec3 &source, const glm::vec3 &listener)>;
 
 class IAudioMixer {
 public:
@@ -81,6 +85,25 @@ public:
      * it at once.
      */
     virtual void setRoomReverb(bool reverb) = 0;
+    /**
+     * Sets how positional sources are found obstructed: as each one starts,
+     * and again once it or the listener has moved, or the obstructions were
+     * invalidated, as a budget of tests a second allows. A source takes its
+     * first obstruction at once and eases to each later one.
+     */
+    virtual void setObstructionTest(ObstructionTest test) = 0;
+    /** Marks every source's obstruction out of date, for when what lies between the sources and the listener has changed. */
+    virtual void invalidateObstruction() = 0;
+    /** Sets the priority groups whose 2D and streamed sources the room's ambient scale reaches. */
+    virtual void setAmbientGroups(std::set<int> groups) = 0;
+    /**
+     * Eases the ambient scale towards \p scale over a second, from wherever
+     * it is now. It scales the gain of the ambient groups' 2D and streamed
+     * sources.
+     */
+    virtual void setAmbientScale(float scale) = 0;
+    /** Sets the ambient scale to \p scale at once, ending any easing under way. */
+    virtual void jumpAmbientScale(float scale) = 0;
     /** The row of priority group \p group. */
     virtual PriorityGroup priorityGroup(int group) const = 0;
     /**
@@ -145,9 +168,13 @@ public:
 
 class AudioMixer : public IAudioMixer, boost::noncopyable {
 public:
-    AudioMixer(AudioOptions &options, IContext &context) :
+    /** What the mixer reads the time from. */
+    using Clock = std::function<std::chrono::steady_clock::time_point()>;
+
+    AudioMixer(AudioOptions &options, IContext &context, Clock clock = std::chrono::steady_clock::now) :
         _options(options),
-        _context(context) {
+        _context(context),
+        _clock(std::move(clock)) {
         _arbiter.setVoiceCounts(options.voices2D, options.voices3D);
     }
 
@@ -162,6 +189,11 @@ public:
     void setStreamedGroups(std::set<int> groups) override;
     void setDryGroups(std::set<int> groups) override;
     void setRoomReverb(bool reverb) override;
+    void setObstructionTest(ObstructionTest test) override;
+    void invalidateObstruction() override;
+    void setAmbientGroups(std::set<int> groups) override;
+    void setAmbientScale(float scale) override;
+    void jumpAmbientScale(float scale) override;
     PriorityGroup priorityGroup(int group) const override;
     void setFocusLost(bool lost) override;
     void setMuted(bool muted) override;
@@ -199,10 +231,25 @@ private:
         float gain {1.0f};
         /** The source was played at a position. */
         bool positional {false};
+        /** The distances a positional source falls off over; none for a 2D one. */
+        std::optional<SoundDistances> distances;
+        /** The source works out its own falloff, in place of OpenAL's (see streamedFalloff). */
+        bool ownFalloff {false};
+        /** Its own falloff, taken into its gain; 1 for a source without one. */
+        float falloff {1.0f};
+        /** The obstruction it is heard with, and the one last found, which it eases towards. */
+        float obstruction {0.0f};
+        float obstructionTarget {0.0f};
+        /** Where it and the listener were when its obstruction was last found. */
+        glm::vec3 obstructedAt {0.0f};
+        glm::vec3 obstructedListener {0.0f};
+        /** Its obstruction is to be found again whether or not anything has moved. */
+        bool obstructionInvalid {true};
     };
 
     AudioOptions &_options;
     IContext &_context;
+    Clock _clock;
 
     std::vector<ActiveSource> _sources;
     /** Shares the groups' room and the voices among the sources in a group. */
@@ -211,6 +258,20 @@ private:
     std::set<int> _dryGroups;
     /** See setRoomReverb. */
     bool _roomReverb {false};
+    ObstructionTest _obstructionTest;
+    /** The source whose obstruction is worked out next. */
+    size_t _nextObstructed {0};
+    /** Obstruction tests the budget has accrued and not yet spent. */
+    float _obstructionBudget {0.0f};
+    /** When the mixer last rendered; none before the first render. */
+    std::optional<std::chrono::steady_clock::time_point> _lastRendered;
+    std::set<int> _ambientGroups;
+    /** The ambient scale now, and where its easing started from and is going. */
+    float _ambientScale {1.0f};
+    float _ambientScaleFrom {1.0f};
+    float _ambientScaleTo {1.0f};
+    /** When the easing under way started; none once it has ended. */
+    std::optional<std::chrono::steady_clock::time_point> _ambientScaleStart;
     bool _soundsHeldForMovie {false};
     /** The priority groups the sound mode in force keeps playing; none without a mode. */
     std::optional<std::set<int>> _modeKeptGroups;
@@ -228,16 +289,42 @@ private:
 
     /**
      * The gain a source plays at: the volume of its kind times its priority
-     * group's volume and the gain asked for, weighed by the 2D3D bias. A
-     * positional source raises that to a power below one, so it rises
-     * steeply at first; the others keep it linear.
+     * group's volume and the gain asked for, and for an ambient one the
+     * ambient scale, weighed by the 2D3D bias. A positional source raises
+     * that to a power below one, so it rises steeply at first; the others
+     * keep it linear.
      */
     float gainByType(AudioType type, float gain, bool positional, std::optional<int> group) const;
+    /** The gain a source plays at now: gainByType, with its own falloff. */
+    float sourceGain(const ActiveSource &active) const;
+    /**
+     * A streamed positional source's falloff: from full at its full volume
+     * distance down a straight line to nothing at its cutoff, a little
+     * quieter behind the listener, all raised to the positional gain
+     * exponent.
+     */
+    float streamedFalloff(const ActiveSource &active) const;
+    /** Works out again the falloff of each source that has its own. */
+    void renderFalloff();
     /** The sources of \p type take its volume. */
     void applyVolume(AudioType type);
     /** How much of a source reaches the reverb, as a send gain from 0 to 1. */
     float reverbSend(const ActiveSource &active) const;
     bool isStreamed(const ActiveSource &active) const;
+    /** Works out how obstructed a positional source is now, and with \p jump hears it so at once. */
+    void obstruct(ActiveSource &active, bool jump);
+    /** Whether a source's obstruction is out of date: it or the listener has moved, or it was invalidated. */
+    bool isObstructionStale(const ActiveSource &active, const glm::vec3 &listener) const;
+    /** Works out again how obstructed the stale sources are, as far as \p seconds of budget allow. */
+    void refreshObstruction(float seconds);
+    /** Eases each source's obstruction towards the one last found, over \p seconds. */
+    void renderObstruction(float seconds);
+    /** Whether the ambient scale reaches a source: a 2D or streamed one in an ambient group. */
+    bool isAmbient(bool positional, std::optional<int> group) const;
+    /** Moves the ambient scale along its easing, and gives it to the ambient sources. */
+    void renderAmbientScale();
+    /** Gives the ambient scale now to the ambient sources. */
+    void applyAmbientScale();
     /** Resumes a source that nothing holds paused any more. */
     void resumeIfFree(ActiveSource &active);
     /** The arbiter holds the source back: it waits for room or a voice, or is out of range. */

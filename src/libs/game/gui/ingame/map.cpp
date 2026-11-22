@@ -23,9 +23,11 @@
 #include "reone/game/d20/spells.h"
 #include "reone/game/di/services.h"
 #include "reone/game/game.h"
+#include "reone/game/gui/map.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/waypoint.h"
 #include "reone/game/party.h"
+#include "reone/game/reputes.h"
 #include "reone/graphics/types.h"
 #include "reone/gui/control/button.h"
 #include "reone/gui/control/label.h"
@@ -72,6 +74,11 @@ void MapMenu::onGUILoaded() {
     _controls.BTN_DOWN->setOnClick([this]() {
         selectAdjacentNote(-1);
     });
+    // TSL's note arrows pulse their hilight's fill.
+    if (_game.isTSL()) {
+        _controls.BTN_UP->setHilightPulsing(false, true);
+        _controls.BTN_DOWN->setHilightPulsing(false, true);
+    }
 
     if (_game.isTSL()) {
         // TSL's map offers no return.
@@ -303,7 +310,7 @@ returntrip::Situation MapMenu::travelSituation() const {
             continue;
         }
         for (auto &member : party.members()) {
-            if (member.creature && member.creature->getReputationToward(watcher) <= 10 &&
+            if (member.creature && isEnemyReputation(member.creature->getReputationToward(watcher)) &&
                 watcher.perception().sees(member.creature->id())) {
                 situation.enemySeesMember = true;
                 return situation;
