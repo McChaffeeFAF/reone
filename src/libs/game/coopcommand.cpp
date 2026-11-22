@@ -123,6 +123,16 @@ bool resolveItemById(Game &game, const Creature &actor, uint32_t itemId, bool sh
         }
     } else if (!holds(actor) && !(shared && owner && holds(*owner))) {
         return false;
+    } else {
+        // Droid utilities and shields and forearm bands work only while worn (the bar's rule).
+        switch (item->itemType()) {
+        case Item::kDroidUtilityItemType:
+        case Item::kDroidShieldItemType:
+        case Item::kForearmBandsItemType:
+            return false;
+        default:
+            break;
+        }
     }
     auto type = item->activateSpell();
     spell = type ? game.services().game.spells.get(*type) : nullptr;
@@ -149,7 +159,8 @@ bool resolveItemSpell(const Creature &actor, const std::string &which,
     {
         const auto &list = actor.itemAttributes().defensiveSpells();
         auto it = findItemSpell(list, which);
-        if (it != list.end()) {
+        // An unworn forearm band, droid utility or droid shield is not usable (isLeaderUsableItem).
+        if (it != list.end() && isLeaderUsableItem(actor, *it->first, LeaderUsableFlags::healing | LeaderUsableFlags::self)) {
             item = it->first;
             spell = it->second;
             return true;
