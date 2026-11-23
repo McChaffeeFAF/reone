@@ -253,7 +253,8 @@ void MoveToObjectAction::execute(std::shared_ptr<Action> self, Object &actor, fl
             // action behind it ends rather than wait for good (tar_m04aa:
             // Carth 2,400 ticks at tar04_maingate with an attack queued on
             // Hendar's Fate beyond it).
-            if (stoodShort(creatureActor->position())) {
+            // A forced move carries on to its deadline instead (upstream #415).
+            if (!_force && stoodShort(creatureActor->position())) {
                 info(str(boost::format("movetoobject: %s (%u) gives up its walk to %u: short of its range check at (%.2f, %.2f)") %
                          creatureActor->tag() % creatureActor->id() % _moveTo->id() %
                          creatureActor->position().x % creatureActor->position().y));
