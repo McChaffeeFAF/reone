@@ -321,9 +321,14 @@ TEST_F(C04Test, combat_excitement_near_an_enemy_starts_battle_music_and_its_end_
     EXPECT_TRUE(_game->areaMusic().battleOn());
     EXPECT_EQ("mus_bat_three", _game->areaMusic().playingResRef());
 
+    // A creature's update covers its own clock's time since the last one
+    // (upstream #556), so the world clock moves between updates.
+    leader->update(0.0f);
+    TestGameModule::advanceWorldTime(*_game, 9.0f);
     leader->update(9.0f);
     EXPECT_TRUE(_game->areaMusic().battleOn());
     // The excitement runs out ten seconds on: battle music ends on a stinger.
+    TestGameModule::advanceWorldTime(*_game, 1.0f);
     leader->update(1.0f);
     EXPECT_FALSE(_area->ambientAudio().battleMusicPlaying);
     EXPECT_FALSE(_game->areaMusic().battleOn());
@@ -392,10 +397,15 @@ TEST_F(C04Test, sound_object_getters_answer_zero_for_other_objects) {
     EXPECT_EQ(0, call("SoundObjectGetVolume", {Variable::ofObject(creature->id())}).intValue);
 }
 
-TEST_F(C04Test, sound_object_fade_and_stop_deactivates_at_once) {
+// Upstream's fade (edcd2be87): the sound plays on while it fades, and stops
+// when the fade is over.
+TEST_F(C04Test, sound_object_fade_and_stop_stops_when_the_fade_is_over) {
     auto sound = newSound(0.0f, 0);
     ASSERT_TRUE(sound->isActive());
     call("SoundObjectFadeAndStop", {Variable::ofObject(sound->id()), Variable::ofFloat(1.5f)});
+    EXPECT_TRUE(sound->isActive());
+    EXPECT_TRUE(sound->isFading());
+    sound->advanceFade(1.5f);
     EXPECT_FALSE(sound->isActive());
 }
 

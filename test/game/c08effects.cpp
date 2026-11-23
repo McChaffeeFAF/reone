@@ -1074,6 +1074,8 @@ TEST_F(C08Test, lock_object_locks_a_placeable) {
 
 TEST_F(C08Test, linked_ability_and_attack_increases_apply) {
     auto canderous = creature();
+    // Scores clear of upstream's floor of 3 (#547).
+    canderous->attributes().setAbilityScore(Ability::Strength, 12);
     int strength = canderous->getEffectiveAbilityScore(Ability::Strength);
     int attack = canderous->getAttackBonus(false);
     auto stims = std::make_shared<LinkEffectsEffect>(
@@ -1089,6 +1091,7 @@ TEST_F(C08Test, linked_ability_and_attack_increases_apply) {
 
 TEST_F(C08Test, plain_ability_decrease_and_attack_increase_apply) {
     auto target = creature();
+    target->attributes().setAbilityScore(Ability::Dexterity, 12);
     int dexterity = target->getEffectiveAbilityScore(Ability::Dexterity);
     int attack = target->getAttackBonus(false);
     target->applyEffect(std::make_shared<AbilityDecreaseEffect>(Ability::Dexterity, 2), DurationType::Permanent);
