@@ -817,10 +817,6 @@ static int getDebugFaction(const std::shared_ptr<Object> &object) {
     return -1;
 }
 
-Game::~Game() {
-    _services.audio.mixer.setObstructionTest({});
-}
-
 void Game::init() {
     // Co-op fork: our Keymap owns the key bindings (owner decision
     // 2026-11-08). reone.cfg's "Keybinds N" section only seeds it
@@ -5146,6 +5142,8 @@ bool Game::isRuntimeObjectAttachable(const Object &object) const {
 }
 
 Game::~Game() {
+    // Take back the obstruction test given to the audio mixer, which calls into the game.
+    _services.audio.mixer.setObstructionTest({});
     // An object owns its queued actions and an action can own its target, so
     // an object that converses with itself (or two that target each other) is
     // a shared_ptr cycle nothing else breaks. Drop the queues, without running

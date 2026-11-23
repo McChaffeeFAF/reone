@@ -88,7 +88,7 @@ struct Fixture {
     EmitterSceneNode &build() {
         model = std::make_shared<Model>("m", 0, root, animations, "", 1.0f);
         model->init();
-        sceneModel = graph->newModel(*model, ModelUsage::GUI);
+        sceneModel = graph->newModel(model, ModelUsage::GUI);
         graph->addRoot(sceneModel);
         return *static_cast<EmitterSceneNode *>(sceneModel->getNodeByName("emitter"));
     }

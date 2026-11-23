@@ -165,7 +165,7 @@ void VisualEffectPresenter::start(const std::shared_ptr<Request> &request, const
             return;
         }
         Part part;
-        part.node = ctx.graph->newModel(*model, ModelUsage::Projectile);
+        part.node = ctx.graph->newModel(model, ModelUsage::Projectile);
         part.point = point;
         auto &node = *part.node;
         if (once) {

@@ -54,7 +54,7 @@ class NullGUIs : public IGUIs {
 public:
     void clear() override {}
     std::shared_ptr<IGUI> get(const std::string &, std::function<void(IGUI &)>) override { return nullptr; }
-    void updatePulsingAlpha(float) override {}
+    void updateClock(float) override {}
 };
 
 struct MenuSession {

@@ -112,7 +112,7 @@ struct MovementHarness {
         // Upstream steps a creature onto the room walkmesh found under it
         // (Area::stepCreatureTo): one room, over the corridor only.
         roomNode = std::make_shared<scene::WalkmeshSceneNode>(
-            roomWalkmesh, sceneGraph, engine.services().graphics, engine.services().audio, engine.services().resource);
+            std::shared_ptr<graphics::Walkmesh>(std::shared_ptr<void>(), &roomWalkmesh), sceneGraph, engine.services().graphics, engine.services().audio, engine.services().resource);
         roomNode->setUser(room);
         ON_CALL(sceneGraph, findRoomWalkmesh(_))
             .WillByDefault(Invoke([this](const glm::vec3 &position) -> std::shared_ptr<scene::WalkmeshSceneNode> {
@@ -1142,7 +1142,7 @@ TEST(C10FriendlyCollision, the_leader_is_stopped_by_a_companion_as_upstream_unle
         MovementHarness harness;
         graphics::Walkmesh walkmesh;
         auto room = std::make_shared<scene::WalkmeshSceneNode>(
-            walkmesh, harness.sceneGraph, harness.engine.services().graphics, harness.engine.services().audio,
+            std::shared_ptr<graphics::Walkmesh>(std::shared_ptr<void>(), &walkmesh), harness.sceneGraph, harness.engine.services().graphics, harness.engine.services().audio,
             harness.engine.services().resource);
         ON_CALL(harness.sceneGraph, findRoomWalkmesh(_)).WillByDefault(Return(room));
         harness.engine.options().game.friendlyCollisionOff = off;

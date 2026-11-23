@@ -144,6 +144,8 @@ TEST(AudioMixer, holding_for_a_movie_is_a_state_that_toggles) {
     EXPECT_TRUE(mixer.soundsHeldForMovie());
     mixer.setSoundsHeldForMovie(false);
     EXPECT_FALSE(mixer.soundsHeldForMovie());
+}
+
 TEST_F(ReverbSendTest, only_positional_sounds_take_air_absorption) {
     EXPECT_CALL(context, setAirAbsorption(_, 1.0f)).Times(1);
 

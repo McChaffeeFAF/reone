@@ -105,7 +105,7 @@ public:
         _engine(engine), _tags(std::move(tags)) {}
 
     void clear() override {}
-    void updatePulsingAlpha(float dt) override { _pulsingAlpha.update(dt); }
+    void updateClock(float dt) override { _pulsingAlpha.update(dt); }
 
     std::shared_ptr<IGUI> get(const std::string &name, std::function<void(IGUI &)> preload) override {
         // A K1 install has no K2 ("_p") layouts.
@@ -154,7 +154,7 @@ public:
 
 private:
     TestEngine &_engine;
-    PulsingAlpha _pulsingAlpha;
+    GUIClock _pulsingAlpha;
     std::vector<std::string> _tags;
 };
 

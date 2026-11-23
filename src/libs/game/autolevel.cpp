@@ -21,7 +21,7 @@ namespace game {
 
 namespace {
 
-constexpr Ability kAbilities[] {Ability::Strength, Ability::Dexterity, Ability::Constitution,
+constexpr Ability kAutoLevelAbilities[] {Ability::Strength, Ability::Dexterity, Ability::Constitution,
                                 Ability::Intelligence, Ability::Wisdom, Ability::Charisma};
 
 // The class's own skill list, or a Class Skill: <skill> feat (K2 merge) the character owns.
@@ -43,7 +43,7 @@ Ability autoLevelAbility(const CreatureClass &clazz) {
     // default spread favours most (the first of equals).
     const auto &defaults = clazz.defaultAttributes();
     Ability best = Ability::Strength;
-    for (Ability ability : kAbilities) {
+    for (Ability ability : kAutoLevelAbilities) {
         if (defaults.getAbilityScore(ability) > defaults.getAbilityScore(best)) {
             best = ability;
         }

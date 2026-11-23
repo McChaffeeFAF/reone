@@ -86,7 +86,7 @@ struct DetailsFixture {
     TestResourceModule resourceModule;
     std::unique_ptr<SceneGraph> scene;
     std::shared_ptr<Texture> texture;
-    std::vector<std::unique_ptr<Model>> models;
+    std::vector<std::shared_ptr<Model>> models;
 
     DetailsFixture() {
         graphicsModule.init();
@@ -120,8 +120,8 @@ struct DetailsFixture {
     }
 
     std::shared_ptr<ModelSceneNode> build(std::shared_ptr<ModelNode> root, ModelUsage usage) {
-        models.push_back(std::make_unique<Model>(root->name(), 0, root, std::vector<std::shared_ptr<Animation>>(), "", 1.0f));
-        auto model = scene->newModel(*models.back(), usage);
+        models.push_back(std::make_shared<Model>(root->name(), 0, root, std::vector<std::shared_ptr<Animation>>(), "", 1.0f));
+        auto model = scene->newModel(models.back(), usage);
         model->init();
         model->setLocalTransform(glm::mat4(1.0f));
         return model;

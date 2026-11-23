@@ -584,7 +584,7 @@ void MainMenu::buildThemedScene() {
     if (!model) {
         return;
     }
-    auto environment = sceneGraph.newModel(*model, ModelUsage::GUI);
+    auto environment = sceneGraph.newModel(model, ModelUsage::GUI);
     if (!environment) {
         return;
     }
@@ -600,7 +600,7 @@ void MainMenu::buildThemedScene() {
     if (k2Stage) {
         if (auto room = stageResources.models.get("gui3d_room")) {
             sceneGraph.clear();
-            sceneGraph.addRoot(sceneGraph.newModel(*room, ModelUsage::Room));
+            sceneGraph.addRoot(sceneGraph.newModel(room, ModelUsage::Room));
             sceneGraph.addRoot(environment);
         }
     }
@@ -697,7 +697,7 @@ std::shared_ptr<ModelSceneNode> MainMenu::buildLineupCharacter(ISceneGraph &scen
     if (!bodyModel) {
         return nullptr;
     }
-    auto body = sceneGraph.newModel(*bodyModel, ModelUsage::Creature);
+    auto body = sceneGraph.newModel(bodyModel, ModelUsage::Creature);
     if (!body) {
         return nullptr;
     }
@@ -708,7 +708,7 @@ std::shared_ptr<ModelSceneNode> MainMenu::buildLineupCharacter(ISceneGraph &scen
             texture = resources.textures.get(texName, TextureUsage::MainTex);
         }
         if (texture) {
-            body->setMainTexture(texture.get());
+            body->setMainTexture(texture);
         }
     }
     if (character) {
@@ -716,7 +716,7 @@ std::shared_ptr<ModelSceneNode> MainMenu::buildLineupCharacter(ISceneGraph &scen
         auto heads = headRow >= 0 ? resources.twoDas.get("heads") : nullptr;
         std::string headName = heads ? boost::to_lower_copy(heads->getString(headRow, "head")) : "";
         if (auto headModel = headName.empty() ? nullptr : resources.models.get(headName)) {
-            auto head = sceneGraph.newModel(*headModel, ModelUsage::Creature);
+            auto head = sceneGraph.newModel(headModel, ModelUsage::Creature);
             body->attach("headhook", *head);
         }
     }

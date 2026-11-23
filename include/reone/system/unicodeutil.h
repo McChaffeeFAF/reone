@@ -19,6 +19,8 @@
 
 #include <optional>
 
+#include "textencoding.h"
+
 namespace reone {
 
 std::vector<uint32_t> codePointsFromUTF8(const std::string &s);
@@ -36,13 +38,8 @@ bool isCodePointAlpha(uint32_t codePoint);
 uint32_t codePointToLower(uint32_t codePoint);
 uint32_t codePointToUpper(uint32_t codePoint);
 
-/** A single-byte code page the game's text is kept in. */
-enum class CodePage {
-    /** Central European, the Polish release's. */
-    Windows1250,
-    /** Western European, the English, French, German, Italian and Spanish releases'. */
-    Windows1252
-};
+// CodePage is ours (textencoding.h): the same two pages, and Multibyte, which
+// typing takes as Windows-1252.
 
 /**
  * @return the byte of the code point in \p codePage, or none when the code

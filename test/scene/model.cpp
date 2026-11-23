@@ -1644,8 +1644,8 @@ TEST(ModelSceneNode, event_keyed_at_the_start_fires_once_as_the_animation_starts
     std::vector<Animation::Event> events {{0.0f, "start"}, {0.5f, "middle"}};
     auto once = std::make_shared<Animation>("once", 1.0f, 0.0f, "root_node", nullptr, events);
     auto looped = std::make_shared<Animation>("looped", 1.0f, 0.0f, "root_node", nullptr, events);
-    auto model = Model("fx_model", 0, rootNode, std::vector<std::shared_ptr<Animation>> {once, looped}, "", 1.0f);
-    model.init();
+    auto model = std::make_shared<Model>("fx_model", 0, rootNode, std::vector<std::shared_ptr<Animation>> {once, looped}, "", 1.0f);
+    model->init();
     auto node = scene->newModel(model, ModelUsage::Projectile);
     node->init();
     EventLog log;
@@ -1683,7 +1683,7 @@ struct LayerFixture {
     TestResourceModule resourceModule;
     std::unique_ptr<SceneGraph> scene;
     std::shared_ptr<ModelNode> rootNode;
-    std::unique_ptr<Model> model;
+    std::shared_ptr<Model> model;
     std::shared_ptr<ModelSceneNode> node;
     EventLog log;
 
@@ -1700,9 +1700,9 @@ struct LayerFixture {
             std::make_shared<Animation>("run", 1.0f, 0.0f, "root_node", nullptr, std::vector<Animation::Event>()),
             std::make_shared<Animation>("wave", 1.0f, 0.5f, "root_node", nullptr, std::vector<Animation::Event>()),
             std::make_shared<Animation>("rewind", 1.0f, 0.0f, "root_node", nullptr, std::vector<Animation::Event> {{0.25f, "early"}, {0.75f, "late"}})};
-        model = std::make_unique<Model>("layered", 0, rootNode, anims, "", 1.0f);
+        model = std::make_shared<Model>("layered", 0, rootNode, anims, "", 1.0f);
         model->init();
-        node = scene->newModel(*model, ModelUsage::Creature);
+        node = scene->newModel(model, ModelUsage::Creature);
         node->init();
         node->setAnimationEventListener(log);
     }
@@ -1761,7 +1761,7 @@ struct TalkFixture {
     TestResourceModule resourceModule;
     std::unique_ptr<SceneGraph> scene;
     std::shared_ptr<ModelNode> rootNode;
-    std::unique_ptr<Model> model;
+    std::shared_ptr<Model> model;
     std::shared_ptr<ModelSceneNode> node;
     EventLog log;
 
@@ -1776,9 +1776,9 @@ struct TalkFixture {
             std::make_shared<Animation>("run", 1.0f, 0.0f, "root_node", nullptr, steps),
             std::make_shared<Animation>("tlknorm", 2.0f, 0.0f, "root_node", nullptr, std::vector<Animation::Event>()),
             std::make_shared<Animation>("talk", 1.0f, 0.0f, "root_node", nullptr, std::vector<Animation::Event>())};
-        model = std::make_unique<Model>("speaker", 0, rootNode, anims, "", 1.0f);
+        model = std::make_shared<Model>("speaker", 0, rootNode, anims, "", 1.0f);
         model->init();
-        node = scene->newModel(*model, ModelUsage::Creature);
+        node = scene->newModel(model, ModelUsage::Creature);
         node->init();
         node->setAnimationEventListener(log);
     }
@@ -1908,6 +1908,8 @@ TEST(SceneGraph, force_sight_is_a_video_effect_and_its_glow_pulses_between_half_
     EXPECT_FALSE(f.scene->isSpeedBlurEnabled());
     f.scene->setSpeedBlur(true);
     EXPECT_TRUE(f.scene->isSpeedBlurEnabled());
+}
+
 TEST(ModelSceneNode, a_look_at_ends_when_a_new_model_has_no_such_bone) {
     // given
     auto graphicsOpt = GraphicsOptions();

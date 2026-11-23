@@ -300,7 +300,7 @@ public:
     std::set<FeatType> selectable;
     std::map<FeatType, FeatType> requires;
 
-    void init() override {}
+    void init() {}
     std::shared_ptr<Feat> get(FeatType) const override { return nullptr; }
     int getLevelUpChoiceCount(const CreatureAttributes &attributes, const CreatureClass &clazz) const override {
         return clazz.getFeatGain(attributes.getClassLevel(clazz.type()) + 1);
@@ -309,7 +309,7 @@ public:
     std::vector<FeatType> getChoosableFeats(const FeatChoice &choice) const override {
         std::vector<FeatType> result;
         for (auto type : selectable) {
-            if (choice.attributes.hasFeat(type) || choice.chosen.count(type)) {
+            if (choice.attributes.hasFeat(type) || choice.chosen.get().count(type)) {
                 continue;
             }
             auto it = requires.find(type);
@@ -321,7 +321,7 @@ public:
     }
     bool hasPrerequisites(FeatType, const CreatureAttributes &, const std::set<FeatType> &, const std::set<FeatType> &) const override { return true; }
     std::vector<FeatDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &, const CreatureClass &) const override { return {}; }
-    std::vector<FeatType> addGrantedFeats(CreatureAttributes &, RacialType, int, const std::string &, bool, bool) const override { return {}; }
+    std::vector<FeatType> addGrantedFeats(CreatureAttributes &, RacialType, int, const std::string &, bool) const override { return {}; }
 };
 
 class FakeSpells : public ISpells {
@@ -337,7 +337,7 @@ public:
         return kNone;
     }
     std::optional<std::reference_wrapper<const RangeRow>> findRange(int) const override { return std::nullopt; }
-    void addGrantedPowers(CreatureAttributes &, bool) const override {}
+    std::vector<SpellType> addGrantedPowers(CreatureAttributes &) const override { return {}; }
     bool isLevelUpCandidate(SpellType, const CreatureAttributes &, const CreatureClass &, const std::set<SpellType> &) const override { return false; }
     std::vector<SpellType> getLevelUpCandidates(const CreatureAttributes &attributes, const CreatureClass &, const std::set<SpellType> &chosen) const override {
         std::vector<SpellType> result;

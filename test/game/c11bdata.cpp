@@ -154,7 +154,7 @@ protected:
         _trapModel->init();
         EXPECT_CALL(_engine.resourceModule().models(), get(_)).Times(AnyNumber());
         ON_CALL(_engine.resourceModule().models(), get("v_mnfrag")).WillByDefault(Return(_trapModel));
-        ON_CALL(_sceneGraph, newModel(_, _)).WillByDefault(Invoke([this](graphics::Model &model, ModelUsage usage) {
+        ON_CALL(_sceneGraph, newModel(_, _)).WillByDefault(Invoke([this](std::shared_ptr<graphics::Model> model, ModelUsage usage) {
             auto node = std::make_shared<ModelSceneNode>(
                 model, usage, _sceneGraph, _engine.services().graphics,
                 _engine.services().audio, _engine.services().resource);

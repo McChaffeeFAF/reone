@@ -52,7 +52,7 @@ public:
         _engine(engine), _layouts(std::move(layouts)) {}
 
     void clear() override {}
-    void updatePulsingAlpha(float dt) override { _pulsingAlpha.update(dt); }
+    void updateClock(float dt) override { _pulsingAlpha.update(dt); }
 
     std::shared_ptr<IGUI> get(const std::string &name, std::function<void(IGUI &)> preload) override {
         auto layout = _layouts.find(name);
@@ -93,7 +93,7 @@ public:
 
 private:
     TestEngine &_engine;
-    PulsingAlpha _pulsingAlpha;
+    GUIClock _pulsingAlpha;
     std::map<std::string, std::vector<Entry>> _layouts;
 };
 
@@ -218,7 +218,7 @@ TEST_F(P3Menus, k2_session_keeps_its_own_seats) {
 // Item 27: the alignment bar is vertical; its marker was sized from the track
 // height as if horizontal and drew as a bar across the screen.
 TEST_F(P3Menus, vertical_slider_moves_along_its_height) {
-    PulsingAlpha pulsingAlpha;
+    GUIClock pulsingAlpha;
     GUI gui(engine.options().graphics, engine.sceneModule().graphs(), engine.graphicsModule().services(),
             engine.resourceModule().services(), pulsingAlpha);
     auto control = gui.newControl(ControlType::Slider, "SLD_ALIGN");
@@ -239,7 +239,7 @@ TEST_F(P3Menus, vertical_slider_moves_along_its_height) {
 TEST_F(P3Menus, widescreen_stretches_frames_and_keeps_pictures) {
     auto &graphics = engine.options().graphics;
     auto saved = std::make_pair(graphics.width, graphics.height);
-    PulsingAlpha pulsingAlpha;
+    GUIClock pulsingAlpha;
     GUI gui(graphics, engine.sceneModule().graphs(), engine.graphicsModule().services(),
             engine.resourceModule().services(), pulsingAlpha);
     gui.setResolution(800, 600);

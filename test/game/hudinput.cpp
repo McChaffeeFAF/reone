@@ -149,7 +149,7 @@ protected:
 
 TEST_F(HUDInputTest, a_press_on_a_hud_control_does_not_reach_the_world) {
     const glm::ivec2 onButton {10, 10};
-    EXPECT_CALL(_sceneGraph, pickModelAt(_, _, _)).Times(0);
+    EXPECT_CALL(_sceneGraph, pickModelAt(_, _, _, _)).Times(0);
 
     EXPECT_TRUE(_game->handle(press(onButton)));
     _game->handle(release(onButton));
@@ -158,14 +158,14 @@ TEST_F(HUDInputTest, a_press_on_a_hud_control_does_not_reach_the_world) {
 
     // Away from the HUD the world still takes the press.
     const glm::ivec2 offButton {200, 200};
-    EXPECT_CALL(_sceneGraph, pickModelAt(offButton.x, offButton.y, _leader.get())).WillOnce(Return(nullptr));
+    EXPECT_CALL(_sceneGraph, pickModelAt(offButton.x, offButton.y, _leader.get(), _)).WillOnce(Return(nullptr));
     _game->handle(press(offButton));
 }
 
 TEST_F(HUDInputTest, pointing_at_a_hud_control_hilights_nothing_in_the_world) {
     const glm::ivec2 onButton {10, 10};
     _area->hilightObject(_companion);
-    EXPECT_CALL(_sceneGraph, pickModelAt(_, _, _)).Times(0);
+    EXPECT_CALL(_sceneGraph, pickModelAt(_, _, _, _)).Times(0);
 
     _game->handle(motion(onButton));
     _game->module()->updateHover();
@@ -176,7 +176,7 @@ TEST_F(HUDInputTest, pointing_at_a_hud_control_hilights_nothing_in_the_world) {
     Mock::VerifyAndClearExpectations(&_sceneGraph);
 
     const glm::ivec2 offButton {200, 200};
-    EXPECT_CALL(_sceneGraph, pickModelAt(offButton.x, offButton.y, _leader.get())).WillOnce(Return(nullptr));
+    EXPECT_CALL(_sceneGraph, pickModelAt(offButton.x, offButton.y, _leader.get(), _)).WillOnce(Return(nullptr));
     _game->handle(motion(offButton));
     _game->module()->updateHover();
     EXPECT_FALSE(_button->isSelected());
@@ -187,18 +187,18 @@ TEST_F(HUDInputTest, pointing_at_a_hud_control_hilights_nothing_in_the_world) {
 // frame: the moves only note where the pointer went, and the frame's hover
 // update picks once, where the last of them left it.
 TEST_F(HUDInputTest, several_moves_in_a_frame_pick_once_where_the_last_one_ends) {
-    EXPECT_CALL(_sceneGraph, pickModelAt(_, _, _)).Times(0);
+    EXPECT_CALL(_sceneGraph, pickModelAt(_, _, _, _)).Times(0);
     for (int x : {200, 210, 220}) {
         _game->handle(motion({x, 200}));
     }
     Mock::VerifyAndClearExpectations(&_sceneGraph);
 
-    EXPECT_CALL(_sceneGraph, pickModelAt(220, 200, _leader.get())).WillOnce(Return(nullptr));
+    EXPECT_CALL(_sceneGraph, pickModelAt(220, 200, _leader.get(), _)).WillOnce(Return(nullptr));
     _game->module()->updateHover();
     Mock::VerifyAndClearExpectations(&_sceneGraph);
 
     // Nothing moved since: the next frame picks nothing.
-    EXPECT_CALL(_sceneGraph, pickModelAt(_, _, _)).Times(0);
+    EXPECT_CALL(_sceneGraph, pickModelAt(_, _, _, _)).Times(0);
     _game->module()->updateHover();
 }
 
@@ -208,7 +208,7 @@ TEST_F(HUDInputTest, a_hud_control_under_the_target_menu_takes_the_pointer_and_t
     // cycle the column's entry.
     const glm::ivec2 column = TestGameModule::hudTargetMenuColumn(*_hud, 1);
     const glm::ivec2 point = column + glm::ivec2(2, 2);
-    EXPECT_CALL(_sceneGraph, pickModelAt(_, _, _)).Times(0);
+    EXPECT_CALL(_sceneGraph, pickModelAt(_, _, _, _)).Times(0);
 
     // Clear of the HUD's controls the menu still takes the pointer.
     _game->handle(motion(point));
@@ -227,7 +227,7 @@ TEST_F(HUDInputTest, a_hud_control_under_the_target_menu_takes_the_pointer_and_t
 
 TEST_F(HUDInputTest, a_click_in_the_world_does_nothing_while_a_conversation_is_under_way) {
     _game->setDialogUnderWay(true);
-    EXPECT_CALL(_sceneGraph, pickModelAt(_, _, _)).Times(0);
+    EXPECT_CALL(_sceneGraph, pickModelAt(_, _, _, _)).Times(0);
 
     _game->handle(press({200, 200}));
 }
@@ -236,7 +236,7 @@ TEST_F(HUDInputTest, nothing_in_the_world_hilights_while_a_conversation_is_under
     _area->hilightObject(_companion);
     _game->handle(motion({200, 200}));
     _game->setDialogUnderWay(true);
-    EXPECT_CALL(_sceneGraph, pickModelAt(_, _, _)).Times(0);
+    EXPECT_CALL(_sceneGraph, pickModelAt(_, _, _, _)).Times(0);
 
     _game->module()->updateHover();
 
@@ -245,7 +245,7 @@ TEST_F(HUDInputTest, nothing_in_the_world_hilights_while_a_conversation_is_under
 
     // Once it ends, the pointer picks where it stands without another move.
     _game->setDialogUnderWay(false);
-    EXPECT_CALL(_sceneGraph, pickModelAt(200, 200, _leader.get())).WillOnce(Return(nullptr));
+    EXPECT_CALL(_sceneGraph, pickModelAt(200, 200, _leader.get(), _)).WillOnce(Return(nullptr));
     _game->module()->updateHover();
 }
 

@@ -118,14 +118,14 @@ public:
     // A feat that needs another (prerequisite -> dependant).
     std::map<FeatType, FeatType> requires;
 
-    void init() override {}
+    void init() {}
     std::shared_ptr<Feat> get(FeatType) const override { return nullptr; }
     int getLevelUpChoiceCount(const CreatureAttributes &, const CreatureClass &) const override { return 0; }
     // MERGE-NOTE(buildfix): upstream's IFeats choice interface.
     std::vector<FeatType> getChoosableFeats(const FeatChoice &choice) const override {
         std::vector<FeatType> result;
         for (auto type : selectable) {
-            if (choice.attributes.hasFeat(type) || choice.chosen.count(type)) {
+            if (choice.attributes.hasFeat(type) || choice.chosen.get().count(type)) {
                 continue;
             }
             auto it = requires.find(type);
@@ -137,7 +137,7 @@ public:
     }
     bool hasPrerequisites(FeatType, const CreatureAttributes &, const std::set<FeatType> &, const std::set<FeatType> &) const override { return true; }
     std::vector<FeatDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &, const CreatureClass &) const override { return {}; }
-    std::vector<FeatType> addGrantedFeats(CreatureAttributes &, RacialType, int, const std::string &, bool, bool) const override { return {}; }
+    std::vector<FeatType> addGrantedFeats(CreatureAttributes &, RacialType, int, const std::string &, bool) const override { return {}; }
 };
 
 } // namespace
@@ -440,7 +440,7 @@ public:
         return kNone;
     }
     std::optional<std::reference_wrapper<const RangeRow>> findRange(int) const override { return std::nullopt; }
-    void addGrantedPowers(CreatureAttributes &, bool) const override {}
+    std::vector<SpellType> addGrantedPowers(CreatureAttributes &) const override { return {}; }
 };
 
 } // namespace

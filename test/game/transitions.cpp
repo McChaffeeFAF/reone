@@ -99,7 +99,7 @@ protected:
         transitionSceneGraph(_engine, _sceneGraph);
         // Upstream steps a creature on the room walkmesh found under it (as in coopnet.cpp).
         _roomNode = std::make_shared<scene::WalkmeshSceneNode>(
-            _roomWalkmesh, _sceneGraph, _engine.services().graphics, _engine.services().audio, _engine.services().resource);
+            std::shared_ptr<graphics::Walkmesh>(std::shared_ptr<void>(), &_roomWalkmesh), _sceneGraph, _engine.services().graphics, _engine.services().audio, _engine.services().resource);
         _roomNode->setUser(_room);
         ON_CALL(_sceneGraph, findRoomWalkmesh(_)).WillByDefault(Return(_roomNode));
         ON_CALL(_sceneGraph, findRoomFace(_, _, _))

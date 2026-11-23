@@ -262,7 +262,7 @@ std::shared_ptr<scene::ModelSceneNode> Trigger::newShownTrapModel(
         return nullptr;
     }
     auto &sceneGraph = services.scene.graphs.get(sceneName);
-    auto node = sceneGraph.newModel(*model, ModelUsage::Placeable);
+    auto node = sceneGraph.newModel(model, ModelUsage::Placeable);
     if (!node) {
         return nullptr;
     }

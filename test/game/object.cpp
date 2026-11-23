@@ -5171,6 +5171,8 @@ TEST(StealthMode, conversations_end_it_unless_the_script_keeps_it) {
     ASSERT_TRUE(fixture.enter());
     fixture.game.endStealthForConversation();
     EXPECT_FALSE(fixture.target->isStealthed());
+}
+
 // A scripted move to a spot another creature stands on, checking its range as
 // ActionMoveToObject does, ends against that creature. Setting out again would
 // meet the same creature every frame and never let the rest of the queue run.
@@ -8512,7 +8514,7 @@ public:
     }
     std::string getSound(int strRef) override { return ""; }
     float getSoundDuration(int strRef) override { return 0.0f; }
-    int languageId() const override { return 0; }
+    resource::Language language() const override { return resource::Language::English; }
 };
 
 } // namespace
@@ -8611,7 +8613,7 @@ TEST(CreatureScriptAnimation, dead_prone_request_resolves_and_survives_the_first
         engine.services().graphics,
         engine.services().audio,
         engine.services().resource);
-    auto modelNode = graph.newModel(*model, scene::ModelUsage::Creature);
+    auto modelNode = graph.newModel(model, scene::ModelUsage::Creature);
     TestCreature creature(1, "test", game, engine.services());
     creature.setSceneNode(modelNode);
     creature.resumeStateDrivenAnimation();
@@ -8648,7 +8650,7 @@ TEST(CreatureScriptAnimation, a_missing_clip_leaves_the_pending_state_refresh_in
         engine.services().graphics,
         engine.services().audio,
         engine.services().resource);
-    auto modelNode = graph.newModel(*model, scene::ModelUsage::Creature);
+    auto modelNode = graph.newModel(model, scene::ModelUsage::Creature);
     TestCreature creature(1, "test", game, engine.services());
     creature.setSceneNode(modelNode);
 

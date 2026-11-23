@@ -355,6 +355,8 @@ TEST(CreatureAttributes, should_give_zero_level_multiclass_no_attack_save_or_def
     EXPECT_EQ(attributes.getAggregateAttackBonus(), attackBefore);
     EXPECT_EQ(attributes.getAggregateSavingThrows().fortitude, savesBefore.fortitude);
     EXPECT_EQ(attributes.getAggregateSavingThrows().will, savesBefore.will);
+}
+
 TEST(Races, should_favour_the_highest_class_for_a_blank_negative_or_255_cell) {
     // given
     NiceMock<MockTwoDAs> twoDas;

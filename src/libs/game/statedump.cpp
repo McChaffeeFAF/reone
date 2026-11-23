@@ -431,8 +431,8 @@ static json::object objectJson(const Object &object,
             }
         }
         result["equipped"] = std::move(equipped);
-        if (auto portrait = creature.portrait()) {
-            result["portrait"] = portrait->name();
+        if (auto portrait = creature.portraitResRefForGoodEvil(); !portrait.empty()) {
+            result["portrait"] = portrait;
         }
         result["dead"] = creature.isDead();
         result["faction"] = static_cast<int>(creature.faction());

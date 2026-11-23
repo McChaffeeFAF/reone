@@ -1122,7 +1122,7 @@ void HUD::updatePartyPortraits() {
         if (member) {
             show(charLabels[i], true);
             if (charLabels[i]) {
-                charLabels[i]->setBorderFill(member->portrait());
+                charLabels[i]->setBorderFill(member->portraitResRefForGoodEvil());
             }
             show(backLabels[i], true);
             // A fallen member shows no mark; otherwise a pending level-up

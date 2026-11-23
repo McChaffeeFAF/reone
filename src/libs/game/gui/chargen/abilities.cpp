@@ -50,7 +50,7 @@ int abilityPlusCost(int abilityModifier, bool levelUp) {
 }
 
 bool abilityPlusShown(int score, int points, int cost, bool levelUp) {
-    return points >= cost && (levelUp || score < kMaxAbilityScore);
+    return points >= cost && (levelUp || score < kMaxNewCharacterAbilityScore);
 }
 
 bool abilityMinusShown(int score, int startScore, bool levelUp) {

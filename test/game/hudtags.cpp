@@ -71,7 +71,7 @@ public:
         _engine(engine), _layouts(std::move(layouts)) {}
 
     void clear() override { loaded.clear(); }
-    void updatePulsingAlpha(float dt) override { _pulsingAlpha.update(dt); }
+    void updateClock(float dt) override { _pulsingAlpha.update(dt); }
 
     std::shared_ptr<IGUI> get(const std::string &name, std::function<void(IGUI &)> preload) override {
         requested.push_back(name);
@@ -124,7 +124,7 @@ public:
 
 private:
     TestEngine &_engine;
-    PulsingAlpha _pulsingAlpha;
+    GUIClock _pulsingAlpha;
     std::map<std::string, std::vector<std::string>> _layouts;
 };
 

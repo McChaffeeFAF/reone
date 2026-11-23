@@ -302,8 +302,6 @@ public:
     // Ours, kept on upstream's placeable (MERGE-NOTE: thin adapters onto
     // upstream's inventory, animation and event paths; see each).
 
-    void setUsable(bool usable) { _usable = usable; }
-    void setHasInventory(bool hasInventory) { _hasInventory = hasInventory; }
     /** LightState: whether the placeable's light is switched on (GetPlaceableIllumination). */
     bool isIlluminated() const { return _lightState != 0; }
     void setIlluminated(bool illuminated) { _lightState = illuminated ? 1 : 0; }

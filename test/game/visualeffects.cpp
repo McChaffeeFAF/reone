@@ -112,7 +112,7 @@ struct PresenterScene {
         resourceModule.init();
         graph = std::make_unique<SceneGraph>("test", pipelineFactory, graphicsOpt, graphicsModule.services(), audioModule.services(), resourceModule.services());
         creatureModel = targetModel();
-        creature = graph->newModel(*creatureModel, ModelUsage::Creature);
+        creature = graph->newModel(creatureModel, ModelUsage::Creature);
         creature->setLocalTransform(glm::translate(glm::vec3(10.0f, 20.0f, 0.0f)) *
                                     glm::rotate(glm::mat4(1.0f), glm::half_pi<float>(), glm::vec3(0.0f, 0.0f, 1.0f)));
         graph->addRoot(creature);

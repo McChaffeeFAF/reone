@@ -925,7 +925,7 @@ void CoopSession::hostSendModuleInfo(HostClient &client) {
         message.player.appearance = player->appearance();
         message.player.gender = static_cast<uint8_t>(player->gender());
         message.player.name = player->name().substr(0, kMaxStringBytes);
-        message.player.portrait = player->portraitId();
+        message.player.portrait = player->portraitId().value_or(-1);
     }
     // Guests play by the host's content toggles (content_toggles.md).
     message.contentToggles = _game.contentToggles().toBits();

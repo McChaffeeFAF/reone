@@ -3025,7 +3025,7 @@ static Variable GetIsPC(const std::vector<Variable> &args, const RoutineContext 
     if (!creature) {
         return Variable::ofInt(0);
     }
-    int pc = ctx.game.isTSL() ? creature->isPCValue() : static_cast<int>(creature == ctx.game.party().getLeader());
+    int pc = ctx.game.isTSL() ? static_cast<int>(creature->isPC()) : static_cast<int>(creature == ctx.game.party().getLeader());
     // Co-op host: to a door, trigger or placeable script a companion a guest
     // controls is that player's character, as a companion the host switches
     // to is (T3-M4 at tar02's Sith base). Creature scripts (the AI, perception,

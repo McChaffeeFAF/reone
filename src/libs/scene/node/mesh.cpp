@@ -634,9 +634,9 @@ void MeshSceneNode::applySurfaceDetail(Mesh &mesh, Material &material) {
     if (!state.enabled || state.strength <= 0.0f) {
         return;
     }
-    if (_surfaceMaps.generation != state.generation || _surfaceMaps.diffuse != _nodeTextures.diffuse) {
+    if (_surfaceMaps.generation != state.generation || _surfaceMaps.diffuse != _nodeTextures.diffuse.get()) {
         _surfaceMaps.generation = state.generation;
-        _surfaceMaps.diffuse = _nodeTextures.diffuse;
+        _surfaceMaps.diffuse = _nodeTextures.diffuse.get();
         const auto &name = _nodeTextures.diffuse->name();
         _surfaceMaps.normal = _resourceSvc.textures.getSurfaceMap(name, surfacedetail::MapKind::Normal);
         _surfaceMaps.material = _resourceSvc.textures.getSurfaceMap(name, surfacedetail::MapKind::Material);

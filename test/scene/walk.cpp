@@ -121,7 +121,7 @@ TEST(SceneWalk, a_point_where_two_rooms_meet_lies_in_the_room_whose_face_there_i
     std::vector<std::shared_ptr<WalkmeshSceneNode>> rooms;
     for (auto *walkmesh : {&blocked, &open}) {
         auto node = std::make_shared<WalkmeshSceneNode>(
-            *walkmesh,
+            std::shared_ptr<Walkmesh>(std::shared_ptr<void>(), walkmesh),
             graph,
             graphicsModule.services(),
             audioModule.services(),

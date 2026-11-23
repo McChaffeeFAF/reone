@@ -388,5 +388,5 @@ TEST(MdlReader, should_read_emitter_header_at_its_field_widths) {
     EXPECT_EQ(3, emitter.renderOrder);
     EXPECT_TRUE(emitter.loop);
     EXPECT_TRUE(emitter.p2p);
-    EXPECT_FALSE(emitter.p2pBezier);
+    EXPECT_FALSE(emitter.p2pSel);
 }

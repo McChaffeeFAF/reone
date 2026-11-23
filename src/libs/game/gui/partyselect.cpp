@@ -393,7 +393,7 @@ std::shared_ptr<ModelSceneNode> PartySelection::getPreviewModel(ISceneGraph &sce
     character->loadAppearance();
     character->updateModelAnimation();
 
-    auto sceneModel = sceneGraph.newModel(*light, ModelUsage::GUI);
+    auto sceneModel = sceneGraph.newModel(light, ModelUsage::GUI);
     sceneModel->attach("charrec_light", *character->sceneNode());
     return sceneModel;
 }
