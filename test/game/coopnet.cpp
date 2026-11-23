@@ -344,6 +344,66 @@ TEST_F(CoopNetTest, a_guest_s_shield_worn_on_an_arm_is_accepted_by_id_or_tag_and
     EXPECT_EQ(worn, _trask->getEquippedItem(InventorySlots::leftArm)) << "validating changes nothing";
 }
 
+TEST_F(CoopNetTest, an_unworn_forearm_band_in_the_pack_is_refused_by_id_and_tag_but_a_worn_one_and_a_grenade_are_not) {
+    traskJoins();
+    {
+        resource::TwoDA::Builder builder;
+        builder.columns({"equipableslots", "itemtype"});
+        builder.row({"0", "0"});                                            // 0: a pack item that is not worn-only
+        builder.row({"0", std::to_string(Item::kForearmBandsItemType)});    // 1: a forearm band
+        builder.row({"0", std::to_string(Item::kDroidShieldItemType)});     // 2: a droid shield
+        ON_CALL(_engine.resourceModule().twoDas(), get("baseitems"))
+            .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(builder.build())));
+    }
+    auto spell = std::make_shared<Spell>();
+    spell->type = SpellType::LightSaberThrow;
+    spell->itemTargeting = 1;
+    EXPECT_CALL(_engine.gameModule().spells(), get(_)).Times(testing::AnyNumber()).WillRepeatedly(Return(spell));
+    auto makeItem = [&](const std::string &tag, int baseItem) {
+        auto property = resource::Gff::Builder()
+                            .field(resource::Gff::Field::newWord("PropertyName", static_cast<int>(ItemProperty::ActivateItem)))
+                            .field(resource::Gff::Field::newWord("Subtype", static_cast<int>(SpellType::LightSaberThrow)))
+                            .field(resource::Gff::Field::newByte("CostTable", 3))
+                            .field(resource::Gff::Field::newWord("CostValue", 1))
+                            .build();
+        auto gff = resource::Gff::Builder()
+                       .field(resource::Gff::Field::newCExoString("Tag", tag))
+                       .field(resource::Gff::Field::newInt("BaseItem", baseItem))
+                       .field(resource::Gff::Field::newWord("StackSize", 1))
+                       .field(resource::Gff::Field::newList("PropertiesList", {std::move(property)}))
+                       .build();
+        auto item = _game->newItem();
+        item->deserialize(*gff, SerializedIdentityContext::templateResource());
+        return item;
+    };
+    auto worn = makeItem("worn_band", 1);
+    TestGameModule::equipForTest(*_trask, InventorySlots::leftArm, worn);
+    auto packedBand = makeItem("pack_band", 1);
+    _trask->addItem(packedBand);
+    auto packedShield = makeItem("pack_droid_shield", 2);
+    _trask->addItem(packedShield);
+    auto grenade = makeItem("pack_grenade", 0);
+    _trask->addItem(grenade);
+
+    auto use = [&](int32_t id, const std::string &tag) {
+        net::Command command;
+        command.type = net::CommandType::UseItem;
+        command.actor = _trask->id();
+        command.param = id;
+        command.item = tag;
+        CoopCommandTargets targets;
+        return validateCoopCommand(*_game, command, _trask->id(), targets);
+    };
+    EXPECT_EQ(net::CommandReject::None, use(static_cast<int32_t>(worn->id()), "")) << "worn, by id";
+    EXPECT_EQ(net::CommandReject::None, use(0, "worn_band")) << "worn, by tag";
+    EXPECT_EQ(net::CommandReject::ItemUnavailable, use(static_cast<int32_t>(packedBand->id()), "")) << "unworn band, by id";
+    EXPECT_EQ(net::CommandReject::ItemUnavailable, use(0, "pack_band")) << "unworn band, by tag";
+    EXPECT_EQ(net::CommandReject::ItemUnavailable, use(static_cast<int32_t>(packedShield->id()), "")) << "unworn droid shield, by id";
+    EXPECT_EQ(net::CommandReject::ItemUnavailable, use(0, "pack_droid_shield")) << "unworn droid shield, by tag";
+    EXPECT_EQ(net::CommandReject::None, use(static_cast<int32_t>(grenade->id()), "")) << "a pack grenade, by id";
+    EXPECT_EQ(net::CommandReject::None, use(0, "pack_grenade")) << "a pack grenade, by tag";
+}
+
 TEST_F(CoopNetTest, doors_points_items_feats_and_powers_are_checked) {
     traskJoins();
     EXPECT_EQ(net::CommandReject::None, check(net::CommandType::OpenDoor, _door->id()));

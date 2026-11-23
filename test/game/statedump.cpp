@@ -26,12 +26,16 @@
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/action/wait.h"
 #include "reone/game/game.h"
+#include "reone/game/equipmentrules.h"
 #include "reone/game/gui/conversation.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/party.h"
+#include "reone/game/object/item.h"
 #include "reone/resource/dialog.h"
+#include "reone/resource/gff.h"
+#include "reone/resource/2da.h"
 #include "reone/scene/graph.h"
 
 using namespace reone;
@@ -132,6 +136,19 @@ protected:
     std::shared_ptr<Placeable> _placeable;
     std::shared_ptr<Creature> _farCreature;
 };
+
+std::shared_ptr<Item> makeChargedItem(Game &game, const std::string &tag, int charges, int maxCharges) {
+    auto gff = resource::Gff::Builder()
+                   .field(resource::Gff::Field::newCExoString("Tag", tag))
+                   .field(resource::Gff::Field::newInt("BaseItem", 30))
+                   .field(resource::Gff::Field::newWord("StackSize", 1))
+                   .field(resource::Gff::Field::newByte("Charges", static_cast<uint8_t>(charges)))
+                   .field(resource::Gff::Field::newByte("MaxCharges", static_cast<uint8_t>(maxCharges)))
+                   .build();
+    auto item = game.newItem();
+    item->deserialize(*gff, SerializedIdentityContext::templateResource());
+    return item;
+}
 
 const json::object *findById(const json::array &objects, uint32_t id) {
     for (auto &value : objects) {
@@ -273,4 +290,46 @@ TEST_F(StateDumpTest, dumpobject_resolves_id_and_tag_with_locals) {
     EXPECT_EQ("footlocker", byId.at("tag").as_string());
 
     EXPECT_THROW(_console.execute("dumpobject", {"no_such_tag"}), std::runtime_error);
+}
+
+TEST_F(StateDumpTest, dumpstate_reports_charged_items_carried_and_worn) {
+    resource::TwoDA::Builder baseItems;
+    baseItems.columns({"equipableslots"});
+    for (int i = 0; i <= 30; ++i) {
+        baseItems.row({"0"});
+    }
+    ON_CALL(_engine.resourceModule().twoDas(), get("baseitems"))
+        .WillByDefault(Return(std::shared_ptr<resource::TwoDA>(baseItems.build())));
+    auto carried = makeChargedItem(*_game, "pack_shield", 7, 20);
+    _player->addItem(carried);
+    auto worn = makeChargedItem(*_game, "worn_shield", 12, 30);
+    TestGameModule::equipForTest(*_player, InventorySlots::leftArm, worn);
+    auto plain = makeChargedItem(*_game, "plain_item", 0, 0);
+    _player->addItem(plain);
+
+    auto root = dump();
+
+    auto &leader = root.at("party").as_array().front().as_object();
+    auto &charges = leader.at("charges").as_array();
+    ASSERT_EQ(2u, charges.size());
+    auto &pack = charges[0].as_object();
+    EXPECT_EQ("pack_shield", pack.at("item").as_string());
+    EXPECT_TRUE(pack.at("slot").is_null());
+    EXPECT_EQ(7, pack.at("charges").to_number<int>());
+    EXPECT_EQ(20, pack.at("max").to_number<int>());
+    auto &slot = charges[1].as_object();
+    EXPECT_EQ("worn_shield", slot.at("item").as_string());
+    EXPECT_EQ(InventorySlots::leftArm, slot.at("slot").to_number<int>());
+    EXPECT_EQ(12, slot.at("charges").to_number<int>());
+    EXPECT_EQ(30, slot.at("max").to_number<int>());
+    // Existing fields are untouched.
+    EXPECT_EQ(2u, leader.at("itemCount").to_number<size_t>());
+    EXPECT_TRUE(leader.at("equipped").as_object().contains(std::to_string(InventorySlots::leftArm)));
+}
+
+TEST_F(StateDumpTest, dumpstate_reports_an_empty_charges_array_without_charged_items) {
+    auto root = dump();
+    auto &leader = root.at("party").as_array().front().as_object();
+    ASSERT_TRUE(leader.at("charges").is_array());
+    EXPECT_TRUE(leader.at("charges").as_array().empty());
 }
