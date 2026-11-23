@@ -121,6 +121,8 @@ private:
     /** The height a line takes unscaled, the spacing below it included. */
     float _lineSpan {0.0f};
     std::vector<Glyph> _glyphs;
+    /** The glyphs the font itself has; _glyphs is padded past them to every byte. */
+    std::size_t _charCount {0};
 
     // Services
 

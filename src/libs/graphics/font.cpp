@@ -66,6 +66,7 @@ void Font::load(std::shared_ptr<Texture> texture) {
         _glyphs.push_back(std::move(glyph));
     }
     _glyphs.resize(std::max(charCount, kGlyphCount));
+    _charCount = charCount;
 }
 
 void Font::render(std::string_view text, const glm::vec3 &position, const glm::vec3 &color, TextGravity gravity, float scale) {
@@ -98,7 +99,9 @@ void Font::render(std::string_view text, const glm::vec3 &position, const glm::v
 }
 
 uint8_t Font::glyphIndexFor(uint32_t codePoint) const {
-    return reone::glyphIndexFor(activeCodePage(), codePoint, _glyphs.size());
+    // Ours: a character the font has no real glyph for (one of the blank
+    // glyphs past its characters) takes its fallback.
+    return reone::glyphIndexFor(activeCodePage(), codePoint, _charCount);
 }
 
 std::vector<uint8_t> Font::glyphIndices(std::string_view text) const {
