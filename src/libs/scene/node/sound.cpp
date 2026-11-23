@@ -30,16 +30,6 @@ namespace scene {
 
 void SoundSceneNode::update(float dt) {
     SceneNode::update(dt);
-    if (!_fading) {
-        return;
-    }
-    _fadeLeft -= dt;
-    if (_fadeLeft <= 0.0f || !_fading->isPlaying()) {
-        _fading->stop();
-        _fading.reset();
-        return;
-    }
-    _fading->setGainFactor(_fadeFrom * (_fadeLeft / _fadeTotal));
 }
 
 void SoundSceneNode::playSound(const std::string &resRef, float gain, bool positional, bool loop, std::optional<float> pitch) {
@@ -48,8 +38,6 @@ void SoundSceneNode::playSound(const std::string &resRef, float gain, bool posit
     if (positional) {
         position = origin();
     }
-    _playGain = gain;
-    _gain = gain;
     // The node's own distances take the place of its group's.
     _source = _audioSvc.mixer.play(
         std::move(clip),
@@ -69,36 +57,10 @@ void SoundSceneNode::playSound(const std::string &resRef, float gain, bool posit
     }
 }
 
-void SoundSceneNode::setGain(float gain) {
-    _gain = gain;
-    if (_source) {
-        _source->setGainFactor(_playGain > 0.0f ? gain / _playGain : 0.0f);
-    }
-}
-
 void SoundSceneNode::setPitch(float pitch) {
     if (_source) {
         _source->setPitch(pitch);
     }
-}
-
-void SoundSceneNode::fadeOut(float seconds) {
-    if (!_source) {
-        return;
-    }
-    if (_fading) {
-        _fading->stop();
-    }
-    _fading = std::move(_source);
-    _source.reset();
-    if (seconds <= 0.0f) {
-        _fading->stop();
-        _fading.reset();
-        return;
-    }
-    _fadeTotal = seconds;
-    _fadeLeft = seconds;
-    _fadeFrom = _fading->gainFactor();
 }
 
 bool SoundSceneNode::isSoundPlaying() const {
@@ -109,10 +71,6 @@ void SoundSceneNode::stopSound() {
     if (_source) {
         _source->stop();
         _source.reset();
-    }
-    if (_fading) {
-        _fading->stop();
-        _fading.reset();
     }
 }
 
@@ -126,11 +84,8 @@ void SoundSceneNode::setAudible(bool audible) {
     if (_audible == audible) {
         return;
     }
-    if (!audible && _source) {
-        // Falling out of range stops the sound; a fade already running
-        // finishes on its own.
-        _source->stop();
-        _source.reset();
+    if (!audible) {
+        stopSound();
     }
     _audible = audible;
 }

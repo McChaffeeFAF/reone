@@ -50,23 +50,12 @@ public:
      */
     void playSound(const std::string &resRef, float gain, bool positional, bool loop, std::optional<float> pitch = std::nullopt);
 
-    /** Change the gain of the sound playing now (and of later plays). */
-    void setGain(float gain);
-
-    /** Change the playback rate of the sound playing now. */
+    /** Ours: change the playback rate of the sound playing now (SoundObjectSetFixedVariance). */
     void setPitch(float pitch);
 
-    /**
-     * Detach the sound playing now and fade it to silence over the given
-     * wall-clock seconds, then stop it. The fade runs in update() and does
-     * not depend on audibility; a new sound may start meanwhile.
-     */
-    void fadeOut(float seconds);
-
     bool isSoundPlaying() const;
-    /** Stops and releases the sound, and any fading one, if playing. */
+    /** Stops and releases the sound, if one is playing. */
     void stopSound();
-    bool isFading() const { return static_cast<bool>(_fading); }
     /** Scales the playing sound's gain from the gain it started with. */
     void setGainScale(float scale);
 
@@ -100,15 +89,7 @@ private:
     bool _positional {true};
     std::optional<bool> _audible;
 
-    float _playGain {1.0f};
-    float _gain {1.0f};
-
     std::shared_ptr<audio::AudioSource> _source;
-
-    std::shared_ptr<audio::AudioSource> _fading;
-    float _fadeTotal {0.0f};
-    float _fadeLeft {0.0f};
-    float _fadeFrom {1.0f};
 };
 
 } // namespace scene
