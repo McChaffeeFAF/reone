@@ -518,7 +518,9 @@ void mountK2DataSources(Resources &set, const std::filesystem::path &k2Path) {
     auto keyPath = findFileIgnoreCase(k2Path, "chitin.key");
     auto key = std::make_unique<KeyBifResourceContainer>(*keyPath);
     key->init();
-    set.add(std::make_unique<TypeFilteredResourceContainer>(std::move(key), kKeyTypes),
+    set.addContainer(std::make_unique<TypeFilteredResourceContainer>(std::move(key), kKeyTypes),
+            ResourceSourceForm::KeyBif,
+            *keyPath,
             ResourceOwner::Global,
             ResourceSourceBucket::KeyBif);
 
@@ -527,7 +529,9 @@ void mountK2DataSources(Resources &set, const std::filesystem::path &k2Path) {
         if (auto pack = findFileIgnoreCase(k2Path, name)) {
             auto erf = std::make_unique<ErfResourceContainer>(*pack);
             erf->init();
-            set.add(std::make_unique<TypeFilteredResourceContainer>(std::move(erf), kTextureTypes),
+            set.addContainer(std::make_unique<TypeFilteredResourceContainer>(std::move(erf), kTextureTypes),
+                    ResourceSourceForm::Erf,
+                    *pack,
                     ResourceOwner::Global,
                     ResourceSourceBucket::EncapsulatedClass2);
         }
@@ -537,7 +541,9 @@ void mountK2DataSources(Resources &set, const std::filesystem::path &k2Path) {
     if (auto soundsPath = findFileIgnoreCase(k2Path, "streamsounds")) {
         auto folder = std::make_unique<FolderResourceContainer>(*soundsPath);
         folder->init();
-        set.add(std::make_unique<TypeFilteredResourceContainer>(std::move(folder), kSoundTypes),
+        set.addContainer(std::make_unique<TypeFilteredResourceContainer>(std::move(folder), kSoundTypes),
+                ResourceSourceForm::Folder,
+                *soundsPath,
                 ResourceOwner::Global,
                 ResourceSourceBucket::LooseDirectory);
     }

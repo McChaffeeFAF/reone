@@ -156,6 +156,18 @@ public:
         _containers.rollbackTo(token);
     }
 
+    /**
+     * Ours: mount a container of any kind, as the K2 data and presentation
+     * sets do through their type filters. Upstream's add takes memory only.
+     */
+    void addContainer(std::unique_ptr<IResourceContainer> provider,
+                      ResourceSourceForm form,
+                      std::filesystem::path path,
+                      ResourceOwner owner,
+                      std::optional<ResourceSourceBucket> bucket) {
+        mount(std::move(provider), form, std::move(path), owner, bucket);
+    }
+
     /// Mount resources the caller has placed in memory.
     void add(std::unique_ptr<MemoryResourceContainer> provider,
              ResourceOwner owner = ResourceOwner::Global,

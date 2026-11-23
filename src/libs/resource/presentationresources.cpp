@@ -105,20 +105,26 @@ void mountK2PresentationSources(Resources &set, const std::filesystem::path &k2P
     auto keyPath = findFileIgnoreCase(k2Path, "chitin.key");
     auto key = std::make_unique<KeyBifResourceContainer>(*keyPath);
     key->init();
-    set.add(std::make_unique<TypeFilteredResourceContainer>(std::move(key), std::set<ResType> {ResType::Gui}),
+    set.addContainer(std::make_unique<TypeFilteredResourceContainer>(std::move(key), std::set<ResType> {ResType::Gui}),
+            ResourceSourceForm::KeyBif,
+            *keyPath,
             ResourceOwner::Global,
             ResourceSourceBucket::KeyBif);
 
     auto erf = std::make_unique<ErfResourceContainer>(*pack);
     erf->init();
-    set.add(std::make_unique<TypeFilteredResourceContainer>(std::move(erf), types),
+    set.addContainer(std::make_unique<TypeFilteredResourceContainer>(std::move(erf), types),
+            ResourceSourceForm::Erf,
+            *pack,
             ResourceOwner::Global,
             ResourceSourceBucket::EncapsulatedClass2);
 
     if (auto overridePath = findFileIgnoreCase(k2Path, "override")) {
         auto folder = std::make_unique<FolderResourceContainer>(*overridePath);
         folder->init();
-        set.add(std::make_unique<TypeFilteredResourceContainer>(std::move(folder), types),
+        set.addContainer(std::make_unique<TypeFilteredResourceContainer>(std::move(folder), types),
+                ResourceSourceForm::Folder,
+                *overridePath,
                 ResourceOwner::Global,
                 ResourceSourceBucket::LooseDirectory);
     }
@@ -138,7 +144,9 @@ void mountK2SceneSources(Resources &set, const std::filesystem::path &k2Path) {
     auto keyPath = findFileIgnoreCase(k2Path, "chitin.key");
     auto key = std::make_unique<KeyBifResourceContainer>(*keyPath);
     key->init();
-    set.add(std::make_unique<TypeFilteredResourceContainer>(std::move(key), kModelTypes),
+    set.addContainer(std::make_unique<TypeFilteredResourceContainer>(std::move(key), kModelTypes),
+            ResourceSourceForm::KeyBif,
+            *keyPath,
             ResourceOwner::Global,
             ResourceSourceBucket::KeyBif);
 
@@ -148,7 +156,9 @@ void mountK2SceneSources(Resources &set, const std::filesystem::path &k2Path) {
         if (auto pack = findFileIgnoreCase(k2Path, name)) {
             auto erf = std::make_unique<ErfResourceContainer>(*pack);
             erf->init();
-            set.add(std::make_unique<TypeFilteredResourceContainer>(std::move(erf), kTextureTypes),
+            set.addContainer(std::make_unique<TypeFilteredResourceContainer>(std::move(erf), kTextureTypes),
+                    ResourceSourceForm::Erf,
+                    *pack,
                     ResourceOwner::Global,
                     ResourceSourceBucket::EncapsulatedClass2);
         }
@@ -157,7 +167,9 @@ void mountK2SceneSources(Resources &set, const std::filesystem::path &k2Path) {
     if (auto musicPath = findFileIgnoreCase(k2Path, "streammusic")) {
         auto folder = std::make_unique<FolderResourceContainer>(*musicPath);
         folder->init();
-        set.add(std::make_unique<TypeFilteredResourceContainer>(std::move(folder), kMusicTypes),
+        set.addContainer(std::make_unique<TypeFilteredResourceContainer>(std::move(folder), kMusicTypes),
+                ResourceSourceForm::Folder,
+                *musicPath,
                 ResourceOwner::Global,
                 ResourceSourceBucket::LooseDirectory);
     }
@@ -165,7 +177,9 @@ void mountK2SceneSources(Resources &set, const std::filesystem::path &k2Path) {
     if (auto overridePath = findFileIgnoreCase(k2Path, "override")) {
         auto folder = std::make_unique<FolderResourceContainer>(*overridePath);
         folder->init();
-        set.add(std::make_unique<TypeFilteredResourceContainer>(std::move(folder), kLooseTypes),
+        set.addContainer(std::make_unique<TypeFilteredResourceContainer>(std::move(folder), kLooseTypes),
+                ResourceSourceForm::Folder,
+                *overridePath,
                 ResourceOwner::Global,
                 ResourceSourceBucket::LooseDirectory);
     }

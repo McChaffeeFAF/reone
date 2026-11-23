@@ -298,8 +298,8 @@ TEST(K2Merge, flagged_strrefs_resolve_through_k2_talk_table_only) {
 
 TEST(K2Merge, script_names_with_the_k2_prefix_never_read_k1_scripts) {
     Resources k1;
-    ResourceReplacements replacements;
-    Scripts scripts(k1, replacements);
+
+    Scripts scripts(k1);
 
     // No K2 set: the prefixed name resolves to nothing.
     EXPECT_EQ(nullptr, scripts.get("k2:k_sp1_generic"));

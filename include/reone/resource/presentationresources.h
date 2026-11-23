@@ -112,6 +112,30 @@ public:
         const ResourceId &id,
         const std::set<ResourceOwner> &excludedOwners) override;
 
+    // The source lookups (upstream #518), in find's order: the presentation
+    // set first for its types, then the main sources.
+    std::optional<ResourceSourceRef> locate(const ResourceId &id) const override {
+        if (_types.count(id.type) != 0) {
+            if (auto source = _primary->locate(id)) {
+                return source;
+            }
+        }
+        return _fallback.locate(id);
+    }
+    std::vector<ResourceSourceRef> explain(const ResourceId &id) const override {
+        std::vector<ResourceSourceRef> sources;
+        if (_types.count(id.type) != 0) {
+            sources = _primary->explain(id);
+        }
+        for (auto &source : _fallback.explain(id)) {
+            sources.push_back(std::move(source));
+        }
+        return sources;
+    }
+    std::uint64_t generation() const override {
+        return _primary->generation() + _fallback.generation();
+    }
+
     IResources &primary() { return *_primary; }
 
 private:

@@ -17,8 +17,6 @@
 
 #pragma once
 
-#include "reone/system/cache.h"
-
 #include "2da.h"
 #include "provider/2das.h"
 #include "resources.h"
@@ -267,6 +265,28 @@ public:
     std::optional<Resource> findExcludingOwners(
         const ResourceId &id,
         const std::set<ResourceOwner> &excludedOwners) override;
+
+    // The source lookups (upstream #518), in find's order: K1 first, then K2
+    // for a fallback type.
+    std::optional<ResourceSourceRef> locate(const ResourceId &id) const override {
+        if (auto source = _primary->locate(id)) {
+            return source;
+        }
+        return _types.count(id.type) != 0 ? _fallback.locate(id) : std::nullopt;
+    }
+    std::vector<ResourceSourceRef> explain(const ResourceId &id) const override {
+        auto sources = _primary->explain(id);
+        if (_types.count(id.type) != 0) {
+            for (auto &source : _fallback.explain(id)) {
+                sources.push_back(std::move(source));
+            }
+        }
+        return sources;
+    }
+    std::uint64_t generation() const override {
+        // Both counters only ever grow, so their sum changes whenever either does.
+        return _primary->generation() + _fallback.generation();
+    }
 
     IResources &primary() { return *_primary; }
 
