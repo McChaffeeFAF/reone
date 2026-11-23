@@ -187,8 +187,14 @@ struct World {
         creature->equip(InventorySlots::rightWeapon, pistol);
     }
 
-    /** One fixed tick, in the order the engine runs it: objects, then combat, then the counter. */
+    /**
+     * One fixed tick, in the order the engine runs it: the world clock, then
+     * objects, then combat, then the counter. Creatures time their excitement,
+     * heartbeats and the like on their own clock since upstream #556, so the
+     * world clock moves by the tick as it does in Game::update.
+     */
     void step() {
+        TestGameModule::advanceWorldTime(*game, kTick);
         auto objects = area->objects();
         for (auto &object : objects) {
             object->update(kTick);
@@ -249,6 +255,7 @@ Trace run(const Scenario &scenario, int ticks, uint32_t seed, size_t shuffle = 0
     for (int tick = 0; tick < ticks; ++tick) {
         world.step();
         trace.hashes.push_back(world.digest());
+
     }
     trace.draws = gameplayRandom().draws();
     return trace;
