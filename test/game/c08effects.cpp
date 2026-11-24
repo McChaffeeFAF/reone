@@ -1171,8 +1171,10 @@ TEST_F(C08Test, link_not_immune_without_a_matching_immunity) {
 // can't be commanded until the state ends: the conversation waits for it instead of being dropped (co-op Kashyyyk
 // gates 20261124_051918 and 054753: stunned at the beast's death, no talk, no blade).
 TEST_F(C08Test, a_conversation_with_a_stunned_partner_starts_once_the_stun_ends) {
-    auto pc = creature();
     auto speaker = creature(glm::vec3(1.0f, 0.0f, 0.0f));
+    auto pc = creature();
+    run(*speaker, 0.1f);
+    run(*pc, 0.1f);
     pc->applyEffect(std::make_shared<CreatureStateEffect>(CreatureState::Stun), DurationType::Temporary, 0.3f);
     ASSERT_FALSE(pc->isCommandable());
     ASSERT_EQ(static_cast<int>(CreatureState::Stun), pc->effectState());
@@ -1187,7 +1189,9 @@ TEST_F(C08Test, a_conversation_with_a_stunned_partner_starts_once_the_stun_ends)
     run(*pc, 0.4f);
     ASSERT_TRUE(pc->isCommandable());
     ASSERT_EQ(static_cast<int>(CreatureState::None), pc->effectState());
-    run(*speaker, 0.1f);
+    // One update of the speaker: the request is the conversation event queued for the partner, which this fixture,
+    // with no dialog data, does not deliver.
+    speaker->update(kTick);
     // Requested: the conversation is under way, its partner asked to answer.
     EXPECT_TRUE(talk->isCompleted());
     EXPECT_TRUE(_game->isDialogUnderWay());
