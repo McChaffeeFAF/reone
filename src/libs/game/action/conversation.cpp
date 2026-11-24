@@ -24,6 +24,7 @@
 #include "reone/game/action/startconversation.h"
 #include "reone/game/combat.h"
 #include "reone/game/di/services.h"
+#include "reone/game/effect/creaturestate.h"
 #include "reone/game/effect/resurrection.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
@@ -50,6 +51,13 @@ static constexpr float kHandOffFadeLength = 0.75f;
 // are brought to their formation spots, placed within this radius.
 static constexpr float kHandOffGatherDistance2 = 900.0f;
 static constexpr float kHandOffPlacementRadius = 10.0f;
+
+// A living creature that can't be commanded only while a state holds it.
+static bool isHeldByState(const Object *object) {
+    auto *creature = object ? dyn_cast<Creature>(object) : nullptr;
+    return creature && !creature->isDead() && !creature->isCommandable() &&
+           creature->effectState() != static_cast<int>(CreatureState::None);
+}
 
 static bool isPartyInteract(const Object &object) {
     if (auto *creature = dyn_cast<Creature>(&object)) {
@@ -254,6 +262,14 @@ void StartConversationAction::execute(std::shared_ptr<Action> self, Object &acto
     if (isPartyDown(_game.party())) {
         cancel(self, actor);
         complete();
+        return;
+    }
+    // A living partner that a state holds (stunned, paralysed, ...) can't be
+    // commanded until the state ends; the conversation waits for it instead of
+    // being dropped. The Great Beast's corpse talk, the only source of Bacca's
+    // blade, starts the moment the beast dies (k_pkas_beastuser), and the
+    // beast's slam attack stuns the player character it is aimed at.
+    if (!actor.isDead() && !_transferredFrom && isHeldByState(_objectToConverse.get())) {
         return;
     }
     // Nor does a dead speaker, nor one whose partner is dead or can't be

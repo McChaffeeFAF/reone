@@ -28,6 +28,7 @@
 #include "../fixtures/scene.h"
 
 #include "reone/game/action/lockobject.h"
+#include "reone/game/action/startconversation.h"
 #include "reone/game/action/wait.h"
 #include "reone/game/attack.h"
 #include "reone/game/effect/creaturestate.h"
@@ -1162,4 +1163,56 @@ TEST_F(C08Test, link_not_immune_without_a_matching_immunity) {
     EXPECT_EQ(0, call("GetIsLinkImmune", {Variable::ofObject(target->id()), Variable::ofEffect(link)}).intValue);
     target->applyEffect(std::make_shared<ImmunityEffect>(ImmunityType::Sleep), DurationType::Permanent);
     EXPECT_EQ(1, call("GetIsLinkImmune", {Variable::ofObject(target->id()), Variable::ofEffect(link)}).intValue);
+}
+
+// k_pkas_beastuser: the Great Beast's death has the ritual speaker start the corpse's talk with the player character
+// (AssignCommand(kas25_ritualtalk, ActionStartConversation(GetFirstPC(), "kas25_xbeast_01"))), the only source of
+// Bacca's blade, and the beast's slam attack can have just stunned that player character. A partner a state holds
+// can't be commanded until the state ends: the conversation waits for it instead of being dropped (co-op Kashyyyk
+// gates 20261124_051918 and 054753: stunned at the beast's death, no talk, no blade).
+TEST_F(C08Test, a_conversation_with_a_stunned_partner_starts_once_the_stun_ends) {
+    auto pc = creature();
+    auto speaker = creature(glm::vec3(1.0f, 0.0f, 0.0f));
+    pc->applyEffect(std::make_shared<CreatureStateEffect>(CreatureState::Stun), DurationType::Temporary, 0.3f);
+    ASSERT_FALSE(pc->isCommandable());
+    ASSERT_EQ(static_cast<int>(CreatureState::Stun), pc->effectState());
+
+    auto talk = _game->newAction<StartConversationAction>(pc, "kas25_xbeast_01", false,
+                                                          resource::ConversationType::Cinematic, true);
+    speaker->addAction(talk);
+    run(*speaker, 0.1f);
+    EXPECT_FALSE(talk->isCompleted());
+    EXPECT_FALSE(_game->isDialogUnderWay());
+
+    run(*pc, 0.4f);
+    ASSERT_TRUE(pc->isCommandable());
+    ASSERT_EQ(static_cast<int>(CreatureState::None), pc->effectState());
+    run(*speaker, 0.1f);
+    // Requested: the conversation is under way, its partner asked to answer.
+    EXPECT_TRUE(talk->isCompleted());
+    EXPECT_TRUE(_game->isDialogUnderWay());
+}
+
+// A partner that a script made uncommandable (SetCommandable(FALSE)), with no state holding it, still drops the
+// conversation, as upstream has it; so does a dead partner.
+TEST_F(C08Test, a_conversation_with_a_partner_a_script_holds_or_a_dead_partner_is_dropped) {
+    auto speaker = creature(glm::vec3(1.0f, 0.0f, 0.0f));
+    auto held = creature();
+    held->setCommandable(false);
+    auto talk = _game->newAction<StartConversationAction>(held, "held", false, resource::ConversationType::Cinematic,
+                                                          true);
+    speaker->addAction(talk);
+    run(*speaker, 0.1f);
+    EXPECT_TRUE(talk->isCompleted());
+    EXPECT_FALSE(_game->isDialogUnderWay());
+
+    auto dead = creature();
+    dead->applyEffect(std::make_shared<CreatureStateEffect>(CreatureState::Stun), DurationType::Permanent);
+    TestGameModule::setDead(*dead, true);
+    auto toDead = _game->newAction<StartConversationAction>(dead, "dead", false, resource::ConversationType::Cinematic,
+                                                            true);
+    speaker->addAction(toDead);
+    run(*speaker, 0.1f);
+    EXPECT_TRUE(toDead->isCompleted());
+    EXPECT_FALSE(_game->isDialogUnderWay());
 }
