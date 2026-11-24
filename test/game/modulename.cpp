@@ -46,6 +46,7 @@ void reone::game::TestGameModule::loadModuleInfo(
 namespace {
 
 constexpr int kGetModuleName = 561;
+constexpr int kGetModuleFileName = 210;
 constexpr int kGetSubString = 65;
 
 // Talk table references picked per test, since the engine fixture is shared
@@ -202,7 +203,6 @@ TEST(GetModuleName, returns_an_empty_string_when_the_name_resolves_to_nothing) {
 // "Kas_m25aa" and "Tat_m18ac". The module files and every link to them are lower case, and the planet flags those
 // tests set are read later (k_psennispawn), so the resource name compares without regard to case.
 TEST(GetModuleFileName, compares_with_the_star_map_scripts_spelling_without_regard_to_case) {
-    constexpr int kGetModuleFileName = 210;
     auto compare = [](ModuleNameFixture &fixture, const std::string &literal, script::InstructionType type) {
         // The compiled shape: string local = GetModuleFileName(); local == literal.
         auto program = std::make_shared<script::ScriptProgram>("star_map_module");
