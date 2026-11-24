@@ -1492,6 +1492,7 @@ private:
     // Loading ARE
 
     void loadARE(const resource::generated::ARE &are);
+    void loadTag(const resource::generated::ARE &are);
 
     void loadCameraStyle(const resource::generated::ARE &are);
     void loadAmbientColor(const resource::generated::ARE &are);

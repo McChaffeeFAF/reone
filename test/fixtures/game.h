@@ -316,6 +316,7 @@ class TestGameModule : boost::noncopyable {
 public:
     static std::pair<std::string, std::string> scheduledTransition(const Game &game);
     static void loadAreaBehaviourFlags(Area &area, const resource::generated::ARE &are);
+    static void loadAreaTag(Area &area, const resource::generated::ARE &are);
     static void loadAreaFlagsFromGit(Area &area, const resource::Gff &gff);
     static void configurePazaak(
         Game &game,

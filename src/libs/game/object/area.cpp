@@ -335,6 +335,7 @@ void Area::activate() {
 
 void Area::loadARE(const resource::generated::ARE &are) {
     _localizedName = _services.resource.strings.getText(are.Name.first);
+    loadTag(are);
 
     loadCameraStyle(are);
     loadAmbientColor(are);
@@ -361,6 +362,14 @@ void Area::loadARE(const resource::generated::ARE &are) {
     for (const auto &room : are.Rooms) {
         _roomAmbientScale[boost::to_lower_copy(room.RoomName)] = std::clamp(room.AmbientScale, 0.0f, 1.0f);
     }
+}
+
+// Co-op fork: the area's tag is the one its ARE gives, as GetTag reads it
+// (k_pman_sonic, the sonic emitter on the Manaan sea floor, acts only where
+// GetTag(GetArea(OBJECT_SELF)) is "manm28ab" or "manm28ad"). Only the tag
+// scripts see is set: the area is still known by its name elsewhere.
+void Area::loadTag(const resource::generated::ARE &are) {
+    _scriptTag = are.Tag;
 }
 
 float Area::roomAmbientScale(const std::string &room) const {

@@ -51,6 +51,10 @@ void reone::game::TestGameModule::loadAreaBehaviourFlags(Area &area, const resou
     area.loadBehaviourFlags(are);
 }
 
+void reone::game::TestGameModule::loadAreaTag(Area &area, const resource::generated::ARE &are) {
+    area.loadTag(are);
+}
+
 // Upstream reads the GIT AreaProperties in Area::loadProperties (our
 // loadFlagsFromGit is gone); the helper drives it.
 void reone::game::TestGameModule::loadAreaFlagsFromGit(Area &area, const resource::Gff &git) {
@@ -541,6 +545,19 @@ TEST_F(GateG2Test, unescapable_is_loaded_from_the_are_and_read_by_the_routine) {
     are.Unescapable = 0;
     TestGameModule::loadAreaBehaviourFlags(*_area, are);
     EXPECT_FALSE(_area->isUnescapable());
+}
+
+// Co-op fork: an area's tag is the one its ARE gives, as GetTag reads it. It
+// was left empty, so k_pman_sonic (the sonic emitter, which acts only where
+// GetTag(GetArea(OBJECT_SELF)) is "manm28ab") never touched the firaxa sharks.
+TEST_F(GateG2Test, an_area_takes_its_tag_from_the_are) {
+    resource::generated::ARE are;
+    are.Tag = "manm28ab";
+    TestGameModule::loadAreaTag(*_area, are);
+
+    script::ExecutionContext ctx;
+    auto result = _routines->get(_routines->getIndexByName("GetTag")).invoke({script::Variable::ofObject(_area->id())}, ctx);
+    EXPECT_EQ("manm28ab", result.strValue);
 }
 
 // The game keeps the area flags in the GIT's AreaProperties.
