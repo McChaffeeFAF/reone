@@ -2965,11 +2965,15 @@ static Variable AdjustReputation(const std::vector<Variable> &args, const Routin
     return Variable::ofNull();
 }
 
-// The module's resource name, where GetModuleName gives its Mod_Name.
+// The module's resource name, where GetModuleName gives its Mod_Name. A resource name is compared without regard to
+// case, as a tag is (Variable::caseless): every K1 Star Map script (k_pkas_openmap, k_pkas_starmap, k_pkor_star_map,
+// k_pman_starmap06, k_pla_actmap) tests it against "Kas_m25aa" and "Tat_m18ac", while the module's files, its IFO and
+// every link to it spell it in lower case, and Senni Vek's ambush (k_psennispawn) needs K_STAR_MAP_KASHYYYK and
+// K_STAR_MAP_TATOOINE that those tests set.
 static Variable GetModuleFileName(const std::vector<Variable> &args, const RoutineContext &ctx) {
     // Execute
     auto module = ctx.game.module();
-    return Variable::ofString(module ? module->name() : "");
+    return Variable::ofTagString(module ? module->name() : "");
 }
 
 static Variable GetGoingToBeAttackedBy(const std::vector<Variable> &args, const RoutineContext &ctx) {
