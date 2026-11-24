@@ -280,6 +280,40 @@ TEST(C10Unstuck, a_walk_to_a_point_a_step_cannot_stand_on_plans_again) {
     EXPECT_LT(longestStill, 30);
 }
 
+// Co-op fork: a range-0 walk onto a point that is itself ground no step can
+// stand on came within centimetres of it and stayed there, its steps onto the
+// point refused and its slides keeping it running round it, the walk never
+// ending (co-op gates: Bastila in manm26ac, 20261122_191235, ordered onto
+// Nonwalk ground at (-37.5, 68.0) by the guest; her move stayed queued for the
+// rest of the part). The walk ends beside the point instead.
+TEST(C10Unstuck, a_walk_onto_a_point_no_step_can_stand_on_ends_beside_it) {
+    MovementHarness harness;
+    const glm::vec3 dest(0.0f, 0.0f, 0.0f);
+    const auto offGround = [dest](const glm::vec3 &p) {
+        return glm::distance(glm::vec2(p), glm::vec2(dest)) < 0.15f;
+    };
+    ON_CALL(harness.sceneGraph, findRoomFace(_, _, _))
+        .WillByDefault(Invoke([offGround](const scene::WalkmeshSceneNode &, const glm::vec3 &position, scene::RoomFaceProbe) {
+            return std::optional<scene::RoomFace>(scene::RoomFace {offGround(position) ? 1u : 0u, 0.0f, glm::vec3(0.0f, 0.0f, 1.0f)});
+        }));
+    ON_CALL(dynamic_cast<MockSurfaces &>(harness.engine.services().game.surfaces), isWalkable(_))
+        .WillByDefault(Invoke([](int material) { return material == 0; }));
+    harness.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
+    TestGameModule::setAreaRuntimeStraightPath(*harness.pc, harness.area->pathfinder(), dest);
+    EXPECT_FALSE(harness.area->isStepGround(dest));
+
+    bool reached = false;
+    int tick = 0;
+    for (; tick < 30 * 30 && !reached; ++tick) {
+        reached = harness.pc->navigateTo(dest, false, 0.0f, kTick);
+    }
+    EXPECT_TRUE(reached) << "still walking after " << tick << " ticks at (" << harness.pc->position().x << ", "
+                         << harness.pc->position().y << ")";
+    // It ends where its step onto the point is refused, beside the point.
+    EXPECT_LE(glm::distance(glm::vec2(harness.pc->position()), glm::vec2(dest)), 0.5f);
+    EXPECT_FALSE(offGround(harness.pc->position()));
+}
+
 // --- 3. Give-up rule for blocked routes --------------------------------------
 
 // A line of creatures across the corridor at x = 0 that nothing can pass.

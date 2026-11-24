@@ -550,6 +550,10 @@ static constexpr int kRefusedStepsReplanned = 15;
 // A walk that sets out within a tenth of a metre of its point steps onto it at
 // once, whatever its range.
 static constexpr float kArrivalSnapDistance2 = 0.01f;
+// Co-op fork: a walk whose own point is ground no step can stand on ends
+// where its step toward that point is refused, within this many metres of it
+// (squared).
+static constexpr float kUnstandablePointReach2 = 0.25f;
 static constexpr int kMaximumDamageEffectModifier = 36;
 static constexpr int kMaximumElementalDamageBonus = 108;
 static constexpr int kBaseDamageFlag = 0x4000;
@@ -10258,6 +10262,28 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
         // a pace of their own, which follows each step it actually takes.
         const glm::vec3 before {_position};
         advanceOnPath(_position + dir * step, dir, run, distance, dt);
+        // Co-op fork: a walk onto a point that is itself ground no step can
+        // stand on (Area::isStepGround) never arrives: its steps onto the
+        // point are refused, and dropping its points or sliding round it kept
+        // it running about the point for good (co-op gates: Bastila in
+        // manm26ac, 20261122_191235, ordered onto Nonwalk ground). On the
+        // last leg, near the point, the refused step ends the walk where the
+        // walker stands, as a wall in the way does.
+        if (_position == before && step > 0.0f && nextPoint == lastPoint) {
+            const std::string refusal {area.lastStepRefusal()};
+            if ((refusal == "unwalkable" || refusal == "noface") &&
+                glm::distance2(glm::vec2(_position), glm::vec2(dest)) <= kUnstandablePointReach2 && !area.isStepGround(dest)) {
+                info(str(boost::format("navigateTo: %s (%u) ends its walk at (%.3f, %.3f, %.3f), short of (%.2f, %.2f, %.2f): "
+                                       "refused %s; step ground: %s") %
+                         _tag % _id % _position.x % _position.y % _position.z % dest.x % dest.y % dest.z % refusal %
+                         area.describeStepGround(dest)));
+                _previousPosition.reset();
+                _refusedSteps = 0;
+                setMovementType(MovementType::None);
+                clearPath();
+                return true;
+            }
+        }
         // Co-op fork: a step onto ground it cannot stand on slides instead,
         // an eighth of a turn either way and then a quarter, whichever first
         // finds ground. The pathfinder's walkmesh, which plans and steers the
