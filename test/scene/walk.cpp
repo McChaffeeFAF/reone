@@ -218,8 +218,9 @@ TEST(SceneWalk, a_point_where_two_rooms_meet_lies_in_the_room_whose_face_there_i
 // under the passage north of it, with a walkable sill rising over 0.15 m. A
 // walk line, tested a tenth of a metre above the ground, met the sill as a
 // wall going up and passed over it going down, so every walk north stopped at
-// the sill. A walkable face met from above is climbed; an unwalkable one, and
-// a wall past the sill, still stop the line.
+// the sill. A steep, low walkable sill met from above is stepped up; a higher
+// one, a gentle slope, an unwalkable sill, and a wall past the sill, still
+// stop the line.
 TEST(SceneWalk, a_walk_line_climbs_a_walkable_sill_steeper_than_its_lift) {
     GraphicsOptions options;
     NiceMock<MockRenderPipelineFactory> pipelineFactory;
@@ -233,12 +234,12 @@ TEST(SceneWalk, a_walk_line_climbs_a_walkable_sill_steeper_than_its_lift) {
     // given: a floor at height 0 up to y = 2, a sill rising 0.22 m by
     // y = 2.15, a floor at 0.22 from there, and a wall across it at y = 3.5;
     // the sill walkable (material 1) or not (material 7)
-    const auto room = [](uint32_t sill) {
+    const auto room = [](uint32_t sill, float rise = 0.22f) {
         std::vector<WokFace> faces;
         addQuad(faces, 0.0f, 0.0f, 2.0f, 0.0f, 1);
-        addQuad(faces, 2.0f, 0.0f, 2.15f, 0.22f, sill);
-        addQuad(faces, 2.15f, 0.22f, 3.5f, 0.22f, 1);
-        addQuad(faces, 3.5f, 0.22f, 3.5f, 4.0f, 7);
+        addQuad(faces, 2.0f, 0.0f, 2.15f, rise, sill);
+        addQuad(faces, 2.15f, rise, 3.5f, rise, 1);
+        addQuad(faces, 3.5f, rise, 3.5f, 4.0f, 7);
         return loadRoomWalkmesh(faces);
     };
     const auto testWalk = [&](const std::shared_ptr<Walkmesh> &walkmesh, const glm::vec3 &from, const glm::vec3 &to,
@@ -278,6 +279,16 @@ TEST(SceneWalk, a_walk_line_climbs_a_walkable_sill_steeper_than_its_lift) {
     ASSERT_TRUE(testWalk(walkable, {0.0f, 1.0f, 0.0f}, {0.0f, 3.8f, 0.0f}, collision));
     EXPECT_NEAR(3.5f, collision.intersection.y, 1e-4f);
     EXPECT_EQ(7, collision.material);
+    // a walkable rise higher than a step still stops a step up it
+    const auto high = room(1, 0.5f);
+    EXPECT_TRUE(testWalk(high, {0.0f, 1.95f, 0.0f}, {0.0f, 2.1f, 0.0f}, collision));
+    // a gentle walkable slope (0.25 m over 1.5 m, as in the Taris sewers)
+    // still stops a line that meets it, as before
+    std::vector<WokFace> slopeFaces;
+    addQuad(slopeFaces, 0.0f, 0.0f, 2.0f, 0.0f, 1);
+    addQuad(slopeFaces, 2.0f, 0.0f, 3.5f, 0.25f, 1);
+    const auto slope = loadRoomWalkmesh(slopeFaces);
+    EXPECT_TRUE(testWalk(slope, {0.0f, 1.0f, 0.0f}, {0.0f, 3.4f, 0.0f}, collision));
     // an unwalkable sill stops a step up it at its foot
     ASSERT_TRUE(testWalk(unwalkable, {0.0f, 1.95f, 0.0f}, {0.0f, 2.1f, 0.0f}, collision));
     EXPECT_EQ(7, collision.material);

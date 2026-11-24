@@ -1249,24 +1249,34 @@ static glm::vec3 inverseDirection(const glm::vec3 &dir) {
 }
 
 // Co-op fork: walk lines are tested a tenth of a metre above the ground
-// (Area). A walkable face of a room met from its upper side is ground rising
-// under the walk, not a wall: the line goes on from where it meets the face,
-// as far above it again, as a walker climbing it would test. A sill steeper
-// and higher than that tenth stopped every walk up it while walks down
+// (Area). A low sill of walkable ground in a room, met from its upper side,
+// is a step up, not a wall: the line goes on from where it meets the sill, as
+// far above it again, as a walker stepping up it would test. A sill higher
+// and steeper than that tenth stopped every walk up it while walks down
 // crossed (co-op gates: the Hrakert suit room, manm28aa, a 0.22 m sill over
-// 0.15 m). Faces of other materials, faces met from below and door and
-// placeable walkmeshes still stop the line, as does ground still rising after
-// as many climbs as a walk line is let make.
+// 0.15 m). Only a steep, low face is stepped up: one whose normal lies
+// between kSteepestStep and kGentlestStep from upright and that tops out no
+// more than kMaxStepUp over the ground the line set out from. Anything else
+// still stops the line as before: gentler slopes (a walk's own steps go up
+// them, while a long line meeting one stays blocked), higher or steeper
+// walkable ground, faces of other materials, faces met from below, and door
+// and placeable walkmeshes.
 bool SceneGraph::testWalk(const glm::vec3 &origin, const glm::vec3 &dest, const IUser *excludeUser, Collision &outCollision) const {
     static constexpr float kClimbLift = 0.1f;
-    static constexpr int kMaxClimbs = 16;
+    static constexpr float kMaxStepUp = 0.3f;
+    // The least and most upright a stepped-up face's normal may be (about 60
+    // and 37 degrees of slope).
+    static constexpr float kSteepestStep = 0.5f;
+    static constexpr float kGentlestStep = 0.8f;
 
     glm::vec3 originToDest(dest - origin);
     glm::vec3 dir(glm::normalize(originToDest));
     const float length = glm::length(originToDest);
     glm::vec3 from {origin};
     float travelled = 0.0f;
-    for (int climbs = 0;; ++climbs) {
+    // The ground the line set out from.
+    const float ground = origin.z - kClimbLift;
+    for (;;) {
         const float maxDistance = length - travelled;
         float minDistance = std::numeric_limits<float>::max();
         Collision nearest;
@@ -1293,14 +1303,23 @@ bool SceneGraph::testWalk(const glm::vec3 &origin, const glm::vec3 &dest, const 
             nearest.intersection = from + raycast.distance * dir;
             nearest.normal = root->absoluteTransform() * glm::vec4(normal, 0.0f);
             nearest.material = material;
-            climbable = root->walkmesh().isAreaWalkmesh() && Walkmesh::hasSurfaceMaterial(_walkableSurfaces, material) &&
-                        nearest.normal.z > 0.0f && glm::dot(nearest.normal, dir) < 0.0f;
+            climbable = false;
+            if (root->walkmesh().isAreaWalkmesh() && Walkmesh::hasSurfaceMaterial(_walkableSurfaces, material) &&
+                nearest.normal.z >= kSteepestStep && nearest.normal.z < kGentlestStep && glm::dot(nearest.normal, dir) < 0.0f) {
+                const auto &face = root->walkmesh().faces[raycast.face];
+                float top = -std::numeric_limits<float>::max();
+                for (uint32_t index : face.indices) {
+                    const glm::vec3 vertex {root->absoluteTransform() * glm::vec4(root->walkmesh().vertices[index], 1.0f)};
+                    top = std::max(top, vertex.z);
+                }
+                climbable = top <= ground + kMaxStepUp;
+            }
             minDistance = raycast.distance;
         }
         if (minDistance == std::numeric_limits<float>::max()) {
             return false;
         }
-        if (!climbable || climbs == kMaxClimbs) {
+        if (!climbable) {
             outCollision = nearest;
             return true;
         }
