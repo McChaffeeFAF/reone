@@ -427,14 +427,16 @@ bool CoopMenu::handle(const input::Event &event) {
                 }
                 return true;
             }
-            if (_entryInput.handle(event)) {
-                auto text = sanitizeEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
-                if (text != std::string(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str())) {
-                    _entryInput.setText(text);
-                }
-                refreshEntry();
-                return true;
+        }
+        // Characters arrive as text input since upstream #543; Backspace as a key.
+        if ((event.type == input::EventType::KeyDown || event.type == input::EventType::TextInput) &&
+            _entryInput.handle(event)) {
+            auto text = sanitizeEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
+            if (text != std::string(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str())) {
+                _entryInput.setText(text);
             }
+            refreshEntry();
+            return true;
         }
         return _entryGUI->handle(event);
     }

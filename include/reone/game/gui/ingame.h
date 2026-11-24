@@ -86,6 +86,8 @@ public:
     InGameMenuTab activeTab() const;
 
     OptionsMenu *optionsMenu() const { return _options.get(); }
+    /** The options page's co-op join box takes typing while it is open. */
+    bool wantsTextInput() const override { return _options && _options->wantsTextInput(); }
     /** Harness (guiclick / guidump): the open tab's own page, or null. */
     PresentationGUI *activeTabPage() const;
 

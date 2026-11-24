@@ -67,6 +67,7 @@ public:
     void openCoop();
     void closeCoop();
     CoopMenu *coopMenu() { return _coop.get(); }
+    bool wantsTextInput() const override;
     PresentationGUI *inputPage() override { return _coop && _coop->isOpen() ? _coop->inputPage() : this; }
 
 private:

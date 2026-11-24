@@ -44,6 +44,8 @@ public:
     void open();
     void close();
     bool isOpen() const { return _open; }
+    /** The join box is open: the system's typed characters are wanted (upstream #543 text input). */
+    bool wantsTextInput() const override { return _open && _entryOpen; }
 
     /** Main menu: what New Game and Load Game do once hosting. */
     void setHostActions(std::function<void()> newGame, std::function<void()> loadGame) {

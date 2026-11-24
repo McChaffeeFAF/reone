@@ -267,6 +267,11 @@ void OptionsMenu::render() {
     GameGUI::render();
 }
 
+// The co-op menu's join box takes typing while it is open.
+bool OptionsMenu::wantsTextInput() const {
+    return _coop && _coop->wantsTextInput();
+}
+
 } // namespace game
 
 } // namespace reone

@@ -413,6 +413,11 @@ void MainMenu::openCoop() {
     _coopMenu->open();
 }
 
+// The co-op menu's join box takes typing while it is open.
+bool MainMenu::wantsTextInput() const {
+    return _coopMenu && _coopMenu->wantsTextInput();
+}
+
 bool MainMenu::handle(const input::Event &event) {
     // Any input holds off the idle theme rotation.
     _themeFade.resetIdle();

@@ -94,6 +94,7 @@ public:
     /** The Co-op button (in the Movies slot, between Load Game and Options): Host and Join. */
     void openCoop();
     CoopMenu *coopMenu() { return _coopMenu.get(); }
+    bool wantsTextInput() const override;
     PresentationGUI *inputPage() override;
     OptionsPanels &optionsPanels() { return _optionsPanels; }
 
