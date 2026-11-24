@@ -18,11 +18,13 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include "reone/graphics/format/bwmreader.h"
 #include "reone/graphics/options.h"
 #include "reone/graphics/walkmesh.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/node/walkmesh.h"
+#include "reone/system/stream/memoryinput.h"
 
 #include "../fixtures/audio.h"
 #include "../fixtures/graphics.h"
@@ -39,6 +41,68 @@ using testing::NiceMock;
 namespace {
 class WalkmeshUser : public IUser {
 };
+
+struct WokFace {
+    glm::vec3 a;
+    glm::vec3 b;
+    glm::vec3 c;
+    uint32_t material;
+};
+
+// A room walkmesh (WOK) of the faces given, read as the game reads one. It
+// has no AABB tree, so a ray is tested against every face.
+std::shared_ptr<Walkmesh> loadRoomWalkmesh(const std::vector<WokFace> &faces) {
+    std::string bytes;
+    auto u32 = [&bytes](uint32_t value) { bytes.append(reinterpret_cast<const char *>(&value), 4); };
+    auto f32 = [&bytes](float value) { bytes.append(reinterpret_cast<const char *>(&value), 4); };
+    auto vec = [&f32](const glm::vec3 &v) { f32(v.x); f32(v.y); f32(v.z); };
+    const auto count = static_cast<uint32_t>(faces.size());
+    const uint32_t offVertices = 136;
+    const uint32_t offFaces = offVertices + count * 36;
+    const uint32_t offMaterials = offFaces + count * 12;
+    const uint32_t offNormals = offMaterials + count * 4;
+    bytes.append("BWM V1.0");
+    u32(1); // WOK
+    for (int i = 0; i < 15; ++i) {
+        f32(0.0f); // use positions and position
+    }
+    for (uint32_t value : {3 * count, offVertices, count, offFaces, offMaterials, offNormals, 0u, 0u, 0u, 0u}) {
+        u32(value); // counts and offsets; no planar distances, no AABB nodes
+    }
+    for (int i = 0; i < 6; ++i) {
+        u32(0); // adjacencies, edges and perimeters: none
+    }
+    for (const auto &face : faces) {
+        vec(face.a);
+        vec(face.b);
+        vec(face.c);
+    }
+    for (uint32_t i = 0; i < 3 * count; ++i) {
+        u32(i);
+    }
+    for (const auto &face : faces) {
+        u32(face.material);
+    }
+    for (const auto &face : faces) {
+        vec(glm::normalize(glm::cross(face.b - face.a, face.c - face.a)));
+    }
+    auto stream = MemoryInputStream(bytes);
+    auto reader = BwmReader(stream);
+    reader.load();
+    return reader.walkmesh();
+}
+
+// A quad from x = -1 to 1 between the two heights at the two values of y,
+// facing up or toward -y.
+void addQuad(std::vector<WokFace> &faces, float y0, float z0, float y1, float z1, uint32_t material) {
+    const glm::vec3 a {-1.0f, y0, z0};
+    const glm::vec3 b {1.0f, y0, z0};
+    const glm::vec3 c {1.0f, y1, z1};
+    const glm::vec3 d {-1.0f, y1, z1};
+    faces.push_back({a, b, c, material});
+    faces.push_back({a, c, d, material});
+}
+
 } // namespace
 
 TEST(SceneWalk, should_test_a_distant_object_walkmesh_whose_geometry_reaches_the_walk) {
@@ -148,4 +212,74 @@ TEST(SceneWalk, a_point_where_two_rooms_meet_lies_in_the_room_whose_face_there_i
     EXPECT_NEAR(3.0f, face->height, 1e-5f);
     EXPECT_EQ(rooms[0], inBlocked);
     EXPECT_EQ(rooms[1], inOpen);
+}
+
+// Co-op fork: the Hrakert suit room (manm28aa, room m28aa_15a) is sunk 0.22 m
+// under the passage north of it, with a walkable sill rising over 0.15 m. A
+// walk line, tested a tenth of a metre above the ground, met the sill as a
+// wall going up and passed over it going down, so every walk north stopped at
+// the sill. A walkable face met from above is climbed; an unwalkable one, and
+// a wall past the sill, still stop the line.
+TEST(SceneWalk, a_walk_line_climbs_a_walkable_sill_steeper_than_its_lift) {
+    GraphicsOptions options;
+    NiceMock<MockRenderPipelineFactory> pipelineFactory;
+    TestGraphicsModule graphicsModule;
+    graphicsModule.init();
+    TestAudioModule audioModule;
+    audioModule.init();
+    TestResourceModule resourceModule;
+    resourceModule.init();
+
+    // given: a floor at height 0 up to y = 2, a sill rising 0.22 m by
+    // y = 2.15, a floor at 0.22 from there, and a wall across it at y = 3.5;
+    // the sill walkable (material 1) or not (material 7)
+    const auto room = [](uint32_t sill) {
+        std::vector<WokFace> faces;
+        addQuad(faces, 0.0f, 0.0f, 2.0f, 0.0f, 1);
+        addQuad(faces, 2.0f, 0.0f, 2.15f, 0.22f, sill);
+        addQuad(faces, 2.15f, 0.22f, 3.5f, 0.22f, 1);
+        addQuad(faces, 3.5f, 0.22f, 3.5f, 4.0f, 7);
+        return loadRoomWalkmesh(faces);
+    };
+    const auto testWalk = [&](const std::shared_ptr<Walkmesh> &walkmesh, const glm::vec3 &from, const glm::vec3 &to,
+                              Collision &collision) {
+        SceneGraph graph(
+            "test",
+            pipelineFactory,
+            options,
+            graphicsModule.services(),
+            audioModule.services(),
+            resourceModule.services());
+        auto node = std::make_shared<WalkmeshSceneNode>(
+            walkmesh,
+            graph,
+            graphicsModule.services(),
+            audioModule.services(),
+            resourceModule.services());
+        WalkmeshUser user;
+        node->setUser(user);
+        graph.addRoot(node);
+        graph.setWalkcheckSurfaces({1, 7});
+        graph.setWalkableSurfaces({1});
+        const glm::vec3 lift {0.0f, 0.0f, 0.1f};
+        return graph.testWalk(from + lift, to + lift, nullptr, collision);
+    };
+    const auto walkable = room(1);
+    ASSERT_TRUE(walkable->isAreaWalkmesh());
+    const auto unwalkable = room(7);
+
+    Collision collision;
+    // when, then: a step up the walkable sill, from its foot and from partway
+    // up it, is clear, as is a step down it
+    EXPECT_FALSE(testWalk(walkable, {0.0f, 1.95f, 0.0f}, {0.0f, 2.1f, 0.0f}, collision));
+    EXPECT_FALSE(testWalk(walkable, {0.0f, 2.04f, 0.06f}, {0.0f, 2.2f, 0.06f}, collision));
+    EXPECT_FALSE(testWalk(walkable, {0.0f, 2.3f, 0.22f}, {0.0f, 1.9f, 0.22f}, collision));
+    // the wall past the sill still stops a line over it
+    ASSERT_TRUE(testWalk(walkable, {0.0f, 1.0f, 0.0f}, {0.0f, 3.8f, 0.0f}, collision));
+    EXPECT_NEAR(3.5f, collision.intersection.y, 1e-4f);
+    EXPECT_EQ(7, collision.material);
+    // an unwalkable sill stops a step up it at its foot
+    ASSERT_TRUE(testWalk(unwalkable, {0.0f, 1.95f, 0.0f}, {0.0f, 2.1f, 0.0f}, collision));
+    EXPECT_EQ(7, collision.material);
+    EXPECT_LT(collision.intersection.y, 2.1f);
 }

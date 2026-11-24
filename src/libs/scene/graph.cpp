@@ -1248,38 +1248,65 @@ static glm::vec3 inverseDirection(const glm::vec3 &dir) {
     return inverse;
 }
 
+// Co-op fork: walk lines are tested a tenth of a metre above the ground
+// (Area). A walkable face of a room met from its upper side is ground rising
+// under the walk, not a wall: the line goes on from where it meets the face,
+// as far above it again, as a walker climbing it would test. A sill steeper
+// and higher than that tenth stopped every walk up it while walks down
+// crossed (co-op gates: the Hrakert suit room, manm28aa, a 0.22 m sill over
+// 0.15 m). Faces of other materials, faces met from below and door and
+// placeable walkmeshes still stop the line, as does ground still rising after
+// as many climbs as a walk line is let make.
 bool SceneGraph::testWalk(const glm::vec3 &origin, const glm::vec3 &dest, const IUser *excludeUser, Collision &outCollision) const {
+    static constexpr float kClimbLift = 0.1f;
+    static constexpr int kMaxClimbs = 16;
+
     glm::vec3 originToDest(dest - origin);
     glm::vec3 dir(glm::normalize(originToDest));
-    float maxDistance = glm::length(originToDest);
-    float minDistance = std::numeric_limits<float>::max();
-
-    for (auto &root : _walkmeshRoots) {
-        if (!root->isEnabled() || root->user() == excludeUser) {
-            continue;
+    const float length = glm::length(originToDest);
+    glm::vec3 from {origin};
+    float travelled = 0.0f;
+    for (int climbs = 0;; ++climbs) {
+        const float maxDistance = length - travelled;
+        float minDistance = std::numeric_limits<float>::max();
+        Collision nearest;
+        bool climbable = false;
+        for (auto &root : _walkmeshRoots) {
+            if (!root->isEnabled() || root->user() == excludeUser) {
+                continue;
+            }
+            glm::vec3 objSpaceOrigin(root->absoluteTransformInverse() * glm::vec4(from, 1.0f));
+            glm::vec3 objSpaceDir(root->absoluteTransformInverse() * glm::vec4(dir, 0.0f));
+            // An object's walkmesh is passed over when the segment misses its box.
+            float boxDistance = 0.0f;
+            if (!root->walkmesh().isAreaWalkmesh() &&
+                !root->aabb().raycast(objSpaceOrigin, inverseDirection(objSpaceDir), maxDistance, boxDistance)) {
+                continue;
+            }
+            auto raycast = root->walkmesh().raycast(_walkcheckSurfaces, objSpaceOrigin, objSpaceDir, maxDistance, /*ignoreBackface=*/false);
+            if (raycast.fail || raycast.distance > maxDistance || raycast.distance > minDistance) {
+                continue;
+            }
+            uint32_t material = root->walkmesh().materials[raycast.face];
+            glm::vec3 normal = root->walkmesh().normals[raycast.face];
+            nearest.user = root->user();
+            nearest.intersection = from + raycast.distance * dir;
+            nearest.normal = root->absoluteTransform() * glm::vec4(normal, 0.0f);
+            nearest.material = material;
+            climbable = root->walkmesh().isAreaWalkmesh() && Walkmesh::hasSurfaceMaterial(_walkableSurfaces, material) &&
+                        nearest.normal.z > 0.0f && glm::dot(nearest.normal, dir) < 0.0f;
+            minDistance = raycast.distance;
         }
-        glm::vec3 objSpaceOrigin(root->absoluteTransformInverse() * glm::vec4(origin, 1.0f));
-        glm::vec3 objSpaceDir(root->absoluteTransformInverse() * glm::vec4(dir, 0.0f));
-        // An object's walkmesh is passed over when the segment misses its box.
-        float boxDistance = 0.0f;
-        if (!root->walkmesh().isAreaWalkmesh() &&
-            !root->aabb().raycast(objSpaceOrigin, inverseDirection(objSpaceDir), maxDistance, boxDistance)) {
-            continue;
+        if (minDistance == std::numeric_limits<float>::max()) {
+            return false;
         }
-        auto raycast = root->walkmesh().raycast(_walkcheckSurfaces, objSpaceOrigin, objSpaceDir, maxDistance, /*ignoreBackface=*/false);
-        if (raycast.fail || raycast.distance > maxDistance || raycast.distance > minDistance) {
-            continue;
+        if (!climbable || climbs == kMaxClimbs) {
+            outCollision = nearest;
+            return true;
         }
-        uint32_t material = root->walkmesh().materials[raycast.face];
-        glm::vec3 normal = root->walkmesh().normals[raycast.face];
-        outCollision.user = root->user();
-        outCollision.intersection = origin + raycast.distance * dir;
-        outCollision.normal = root->absoluteTransform() * glm::vec4(normal, 0.0f);
-        outCollision.material = material;
-        minDistance = raycast.distance;
+        travelled += minDistance;
+        from = nearest.intersection + glm::vec3(0.0f, 0.0f, kClimbLift);
     }
-
-    return minDistance != std::numeric_limits<float>::max();
 }
 
 // How far along a line, in an AABB mesh's space and along a unit direction,
