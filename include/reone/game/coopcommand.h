@@ -80,6 +80,12 @@ bool coopPersonalConversation(Game &game);
  * its ACTION instructions, never run. Cached per script.
  */
 bool coopScriptStartsScene(Game &game, const std::string &script);
+/**
+ * Whether a script takes the party to another module: it calls StartNewModule,
+ * or names a script that does in ExecuteScript or as the party selection's
+ * exit script (ShowPartySelectionGUI: the Ebon Hawk's ramp, k_pebn_leavhawk).
+ */
+bool coopScriptLeavesModule(Game &game, const std::string &script);
 
 /**
  * Does this compiled script name the tag (a string constant, any case)? A door,

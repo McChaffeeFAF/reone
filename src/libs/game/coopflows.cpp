@@ -762,6 +762,13 @@ void CoopSession::hostUpdateReadyCheck() {
         _game.runReturnTrip();
         return;
     }
+    if (exit.enterTrigger) {
+        // The script picks the destination (and may open the party selection first).
+        if (auto trigger = _game.getObjectById<Trigger>(exit.enterTrigger)) {
+            trigger->runEnterScript(exit.triggerer);
+        }
+        return;
+    }
     if (exit.clickTrigger) {
         if (auto trigger = _game.getObjectById<Trigger>(exit.clickTrigger)) {
             trigger->runClickScript(exit.triggerer);
@@ -817,6 +824,45 @@ void CoopSession::hostCheckClientExits() {
         }
         client.insideExit = inside;
     }
+}
+
+bool CoopSession::hostHoldsScriptedExit(const Trigger &trigger, uint32_t enteredId) {
+    if (!isHost() || !isPlayerControlled(enteredId) || trigger.getOnEnter().empty()) {
+        return false;
+    }
+    auto actor = _game.getObjectById<Creature>(enteredId);
+    auto module = _game.module();
+    if (!actor || !module || !module->area() || !coopScriptLeavesModule(_game, trigger.getOnEnter())) {
+        return false;
+    }
+    // As for scenes (hostHoldsScene): what a script moved there runs as in single player.
+    uint64_t now = _game.tickCount();
+    uint64_t window = static_cast<uint64_t>(std::max(1, _game.tickRate()));
+    if (actor->scriptDrivenSince(now > window ? now - window : 1)) {
+        return false;
+    }
+    HostClient *owner = nullptr;
+    for (auto &[connection, client] : _clients) {
+        if (client.welcomed && hostControlledId(client) == enteredId) {
+            owner = &client;
+            break;
+        }
+    }
+    if (!owner) {
+        return false;
+    }
+    info("Co-op: " + owner->name + "'s " + actor->tag() + " walked into " + trigger.tag() + ", whose " +
+         trigger.getOnEnter() + " leaves the module");
+    if (_config.hostOnlyTransitions) {
+        hostNotice(*owner, NoticeKind::Refusal, "Only the host can use exits in this session");
+    } else if (!module->area()->refuseTransitionWhilePartyIsDown(*actor)) {
+        PendingExit exit;
+        exit.module = trigger.name().empty() ? trigger.tag() : trigger.name();
+        exit.enterTrigger = trigger.id();
+        exit.triggerer = enteredId;
+        hostStartReadyCheck(owner->clientId, exit);
+    }
+    return true;
 }
 
 bool CoopSession::answerReady(bool ready) {

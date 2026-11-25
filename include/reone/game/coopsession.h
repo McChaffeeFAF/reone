@@ -54,6 +54,7 @@ class Game;
 class Module;
 class Object;
 class Projectile;
+class Trigger;
 
 /** Free Mode: guests level up to the game's cap, independently of the host. */
 constexpr int kCoopGuestLevelCap = 50;
@@ -486,6 +487,13 @@ public:
      * the scene starts when the host's character arrives.
      */
     bool hostHoldsScene(uint32_t objectId, const std::string &script) const;
+    /**
+     * Host: a player's creature (a guest's companion or stand-in, never the host's own)
+     * walked into a trigger whose enter script takes the party to another module (the
+     * Ebon Hawk's ramp). It goes as any guest exit does: the script waits for a ready
+     * check, which runs it when it passes. True when the trigger must not run it now.
+     */
+    bool hostHoldsScriptedExit(const Trigger &trigger, uint32_t enteredId);
     /** Client: the host says this local creature is in combat. */
     bool clientInCombat(uint32_t localId) const;
     /** The host's combat queue for a creature this client sees (net::QueueEntry slots), empty when none. */
@@ -795,6 +803,7 @@ private:
         std::string module;
         std::string entry;
         uint32_t clickTrigger {0};
+        uint32_t enterTrigger {0}; // a trigger whose enter script leaves the module (hostHoldsScriptedExit)
         uint32_t triggerer {0};
         bool returnTrip {false}; // the map's return: module is the button's caption, the script picks the destination
     };

@@ -166,6 +166,11 @@ public:
      * and the co-op clicker mapping are the same on both paths.
      */
     void runClickScript(uint32_t clickerId);
+    /**
+     * Co-op: a guest's scripted exit passed its ready check (hostHoldsScriptedExit):
+     * the enter script runs now for the creature that walked in.
+     */
+    void runEnterScript(uint32_t entererId);
 
     /**
      * cursors.2da row shown over the trigger: row 1 for a transition (Type 1),

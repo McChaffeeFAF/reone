@@ -6530,6 +6530,83 @@ TEST_F(CoopStandInSessionTest, a_guest_walking_into_a_conversation_trigger_does_
     EXPECT_TRUE(_session->statusJson().at("options").as_object().at("hostOnlyScenes").as_bool());
 }
 
+namespace {
+
+// A script that calls `routine` with the string literal `inner` pushed just before the call.
+std::shared_ptr<script::ScriptProgram> scriptNaming(Game &game, const std::string &name, const std::string &routine,
+                                                    const std::string &inner) {
+    auto program = std::make_shared<script::ScriptProgram>(name);
+    program->add(script::Instruction::newCONSTS(inner));
+    program->add(script::Instruction::newACTION(game.routines().getIndexByName(routine), 1));
+    return program;
+}
+
+} // namespace
+
+// Leviathan gates fault 2 (eval/spec/module_gates.md (t)): a guest's stand-in
+// placed on the Ebon Hawk's ramp (ebn12_ebonexit: k_pebn_leavhawk opens the
+// party selection, whose exit script k_pebn_exithawk calls StartNewModule) took
+// the party down to the planet the first time the guest moved it.
+TEST_F(CoopStandInSessionTest, a_guest_walking_into_a_scripted_exit_waits_for_the_ready_check) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    SessionOnGame on(*_game, _session);
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("lf_exithawk"))
+        .WillRepeatedly(Return(scriptCalling(*_game, "lf_exithawk", "StartNewModule")));
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("lf_outer"))
+        .WillRepeatedly(Return(scriptExecuting(*_game, "lf_outer", "lf_exithawk")));
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("lf_locks"))
+        .WillRepeatedly(Return(scriptCalling(*_game, "lf_locks", "SetLocked")));
+    int fetched = 0;
+    auto leave = scriptNaming(*_game, "lf_leavhawk", "ShowPartySelectionGUI", "lf_exithawk");
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("lf_leavhawk")).WillRepeatedly(Invoke([&](const std::string &) {
+        // The first two fetches are the scans (an exit? a scene?); the runs that follow find nothing to execute here.
+        return ++fetched <= 2 ? leave : std::shared_ptr<script::ScriptProgram>();
+    }));
+    EXPECT_TRUE(coopScriptLeavesModule(*_game, "lf_exithawk"));
+    EXPECT_TRUE(coopScriptLeavesModule(*_game, "lf_outer")) << "through ExecuteScript";
+    EXPECT_TRUE(coopScriptLeavesModule(*_game, "lf_leavhawk")) << "through the party selection's exit script";
+    EXPECT_FALSE(coopScriptLeavesModule(*_game, "lf_locks"));
+    EXPECT_FALSE(coopScriptLeavesModule(*_game, ""));
+    EXPECT_FALSE(coopScriptStartsScene(*_game, "lf_leavhawk")) << "an exit, not a scene";
+    ASSERT_EQ(2, fetched);
+
+    join();
+    tick();
+    uint32_t id = standInId();
+    auto standIn = _game->getObjectById<Creature>(id);
+    ASSERT_TRUE(standIn);
+    auto ramp = _game->newTrigger();
+    ramp->setTag("ebn12_ebonexit");
+    ramp->setOnEnter("lf_leavhawk");
+    _area->add(ramp);
+
+    _client.inbox.clear();
+    ramp->addTenant(standIn);
+    EXPECT_EQ(2, fetched) << "the guest's stand-in does not run the exit's script";
+    auto status = _session->statusJson();
+    const auto &ready = status.at("readyCheck").as_object();
+    EXPECT_TRUE(ready.at("active").as_bool()) << boost::json::serialize(status);
+    EXPECT_EQ("ebn12_ebonexit", std::string(ready.at("destination").as_string()));
+    tick();
+    auto checks = _client.take<net::ReadyCheck>(net::MessageType::ReadyCheck);
+    ASSERT_FALSE(checks.empty());
+    EXPECT_EQ("Guest", checks.back().initiator);
+    EXPECT_EQ(2, fetched) << "nobody else is ready yet";
+
+    // The host is ready too: the exit's script runs, for the stand-in that walked in.
+    EXPECT_TRUE(_session->answerReady(true));
+    tick();
+    EXPECT_GT(fetched, 2) << "the exit's script ran";
+    const int afterGuest = fetched;
+    EXPECT_FALSE(_session->statusJson().at("readyCheck").as_object().at("active").as_bool());
+
+    // The host's own character leaves at once, as in single player.
+    ramp->addTenant(_player);
+    EXPECT_GT(fetched, afterGuest);
+    EXPECT_FALSE(_session->statusJson().at("readyCheck").as_object().at("active").as_bool());
+}
+
 TEST_F(CoopStandInSessionTest, with_host_only_scenes_off_a_guest_starts_trigger_scenes_as_before) {
     _player->setMaxHitPoints(30);
     _player->setCurrentHitPoints(30);

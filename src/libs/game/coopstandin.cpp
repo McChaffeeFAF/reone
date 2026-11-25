@@ -24,6 +24,7 @@
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
+#include "reone/game/object/trigger.h"
 #include "reone/game/d20/class.h"
 #include "reone/game/d20/classes.h"
 #include "reone/game/party.h"
@@ -599,12 +600,24 @@ std::shared_ptr<Creature> CoopSession::hostSpawnStandIn(HostClient &client, cons
     // joins the solo character; else beside the solo character.
     bool returned = hostPlaceAtAwaySpot(client, *standIn, source);
     bool placed = returned;
+    // Not inside an exit (a transition, or a trigger whose script leaves the
+    // module, the Ebon Hawk's ramp): the guest's first step would take it.
+    auto insideExit = [&](const glm::vec3 &position) {
+        for (const auto &object : area.getObjectsByType(ObjectType::Trigger)) {
+            const auto &trigger = static_cast<const Trigger &>(*object);
+            if (trigger.isIn(position) &&
+                (!trigger.linkedToModule().empty() || coopScriptLeavesModule(_game, trigger.getOnEnter()))) {
+                return true;
+            }
+        }
+        return false;
+    };
     for (const auto &offset : coopStandInOffsets(source.getFacing(), index)) {
         if (placed) {
             break;
         }
         standIn->setPosition(source.position() + glm::vec3(offset, 0.0f));
-        if (area.landObject(*standIn)) {
+        if (area.landObject(*standIn) && !insideExit(standIn->position())) {
             placed = true;
         }
     }

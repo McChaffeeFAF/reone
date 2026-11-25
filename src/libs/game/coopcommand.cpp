@@ -1035,7 +1035,57 @@ bool scriptStartsScene(Game &game, const std::string &script, int depth) {
     return scene;
 }
 
+bool scriptLeavesModule(Game &game, const std::string &script, int depth) {
+    static std::map<std::string, bool> cache;
+    auto key = boost::to_lower_copy(script);
+    if (key.empty() || depth > 3) {
+        return false;
+    }
+    auto cached = cache.find(key);
+    if (cached != cache.end()) {
+        return cached->second;
+    }
+    cache[key] = false; // a script that executes itself ends here
+    bool leaves = false;
+    try {
+        if (auto program = game.services().resource.scripts.get(key)) {
+            auto &routines = game.routines();
+            std::string lastString;
+            for (const auto &instruction : program->instructions()) {
+                if (instruction.type == script::InstructionType::CONSTS) {
+                    lastString = instruction.strValue;
+                    continue;
+                }
+                if (instruction.type != script::InstructionType::ACTION || instruction.routine < 0 ||
+                    instruction.routine >= routines.getNumRoutines()) {
+                    continue;
+                }
+                const auto &name = routines.get(instruction.routine).name();
+                if (name == "StartNewModule") {
+                    leaves = true;
+                    break;
+                }
+                // ExecuteScript(sScript, ...) and ShowPartySelectionGUI(sExitScript, ...): the
+                // script's name is pushed last, so a literal is the string just before the call.
+                if ((name == "ExecuteScript" || name == "ShowPartySelectionGUI") && !lastString.empty() &&
+                    scriptLeavesModule(game, lastString, depth + 1)) {
+                    leaves = true;
+                    break;
+                }
+            }
+        }
+    } catch (const std::exception &) {
+        leaves = false;
+    }
+    cache[key] = leaves;
+    return leaves;
+}
+
 } // namespace
+
+bool coopScriptLeavesModule(Game &game, const std::string &script) {
+    return scriptLeavesModule(game, script, 0);
+}
 
 bool coopScriptStartsScene(Game &game, const std::string &script) {
     return scriptStartsScene(game, script, 0);

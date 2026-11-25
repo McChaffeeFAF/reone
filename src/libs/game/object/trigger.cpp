@@ -629,6 +629,11 @@ void Trigger::addTenant(const std::shared_ptr<Object> &object) {
         // Host-only scenes: a guest's creature does not start this trigger's
         // conversation or cutscene; it starts when the host's character arrives.
         held = coop->hostHoldsScene(_lastEnteredId, _onEnter);
+        // A guest's creature does not take the party off the module: its exit
+        // waits for a ready check, as an exit trigger's does.
+        if (!held && !_onEnter.empty() && coop->hostHoldsScriptedExit(*this, _lastEnteredId)) {
+            return;
+        }
         // A player's creature counts as the PC (a held scene's script does not
         // run: no need to read it).
         _lastEnteredId = held ? coop->scriptActor(_lastEnteredId) : coop->scriptActor(_lastEnteredId, _onEnter);
@@ -663,6 +668,17 @@ void Trigger::runClickScript(uint32_t clickerId) {
         return;
     }
     clickBy(clickerId);
+}
+
+void Trigger::runEnterScript(uint32_t entererId) {
+    if (_onEnter.empty()) {
+        return;
+    }
+    _lastEnteredId = entererId;
+    if (auto *coop = _game.coop()) {
+        _lastEnteredId = coop->scriptActor(entererId, _onEnter); // a player's creature counts as the PC
+    }
+    _game.scriptRunner().run(_onEnter, _id);
 }
 
 void Trigger::clickBy(uint32_t clickerId) {
