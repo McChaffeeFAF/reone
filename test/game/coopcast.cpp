@@ -500,3 +500,63 @@ TEST_F(AutoLevel, a_hidden_feat_or_power_row_is_passed_over_for_the_next_pick) {
     auto all = autoLevelPicks(noFeats, spells, *consular, jedi, false);
     EXPECT_THAT(all.powers, ElementsAre(static_cast<SpellType>(10), static_cast<SpellType>(23)));
 }
+
+// A skill hiddenRow refuses ("skills") is passed over, as upstream's #584
+// passes over a skill the creature may not raise.
+TEST_F(AutoLevel, a_refused_skill_row_is_passed_over_for_the_next_recommended_skill) {
+    auto soldier = classes->get(ClassType::Soldier);
+    ASSERT_TRUE(soldier);
+    FakeFeats feats;
+    FakeSpells spells;
+    CreatureAttributes attributes;
+    attributes.addClassLevels(soldier.get(), 1);
+    attributes.setAbilityScore(Ability::Intelligence, 12); // one point
+    auto picks = autoLevelPicks(feats, spells, *soldier, attributes, false, [](const std::string &table, int row) {
+        return table == "skills" && row == static_cast<int>(SkillType::Demolitions);
+    });
+    EXPECT_THAT(picks.skills, ElementsAre(Pair(SkillType::Awareness, 1)));
+}
+
+class FakeSkills : public ISkills {
+public:
+    std::map<SkillType, std::shared_ptr<Skill>> skills;
+    std::shared_ptr<Skill> get(SkillType type) const override {
+        auto it = skills.find(type);
+        return it != skills.end() ? it->second : nullptr;
+    }
+};
+
+// Upstream's #584 and #591 for an automatic level-up: a creature that does not
+// level as the player character may not raise a skill the table closes to
+// non-player characters (droids also those closed to droids, but G0-T0's
+// Stealth in TSL), and is kept from Affect Mind and Dominate.
+TEST(AutoLevelRefuses, follows_canRaiseSkill_and_isPickDenied) {
+    FakeSkills skills;
+    auto open = std::make_shared<Skill>();
+    auto npcClosed = std::make_shared<Skill>();
+    npcClosed->npcCanUse = false;
+    auto droidClosed = std::make_shared<Skill>();
+    droidClosed->droidCanUse = false;
+    skills.skills[SkillType::Awareness] = open;
+    skills.skills[SkillType::Persuade] = npcClosed;
+    skills.skills[SkillType::Stealth] = droidClosed;
+    const LevellingCreature pc {true, false, "player"};
+    const LevellingCreature companion {false, false, "bastila"};
+    const LevellingCreature droid {false, true, "t3m4"};
+    const LevellingCreature g0t0 {false, true, "g0t0"};
+    const auto skill = [](SkillType type) { return static_cast<int>(type); };
+
+    EXPECT_FALSE(autoLevelRefuses(skills, pc, false, "skills", skill(SkillType::Persuade)));
+    EXPECT_TRUE(autoLevelRefuses(skills, companion, false, "skills", skill(SkillType::Persuade)));
+    EXPECT_FALSE(autoLevelRefuses(skills, companion, false, "skills", skill(SkillType::Awareness)));
+    EXPECT_FALSE(autoLevelRefuses(skills, companion, false, "skills", skill(SkillType::Stealth)));
+    EXPECT_TRUE(autoLevelRefuses(skills, droid, false, "skills", skill(SkillType::Stealth)));
+    EXPECT_TRUE(autoLevelRefuses(skills, g0t0, false, "skills", skill(SkillType::Stealth)));
+    EXPECT_FALSE(autoLevelRefuses(skills, g0t0, true, "skills", skill(SkillType::Stealth)));
+
+    EXPECT_TRUE(autoLevelRefuses(skills, companion, false, "spells", static_cast<int>(SpellType::AffectMind)));
+    EXPECT_TRUE(autoLevelRefuses(skills, companion, false, "spells", static_cast<int>(SpellType::Dominate)));
+    EXPECT_FALSE(autoLevelRefuses(skills, companion, false, "spells", static_cast<int>(SpellType::Stun)));
+    EXPECT_FALSE(autoLevelRefuses(skills, pc, false, "spells", static_cast<int>(SpellType::AffectMind)));
+    EXPECT_FALSE(autoLevelRefuses(skills, companion, false, "feat", 1));
+}

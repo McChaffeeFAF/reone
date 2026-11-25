@@ -122,8 +122,8 @@ std::vector<SpellType> CharGenPowers::applyPlan(const std::vector<SpellType> &pl
     _selectedPowers.clear();
     loadDisplayEntries();
     auto selectable = [this](SpellType power) {
-        return std::any_of(_displayEntries.begin(), _displayEntries.end(), [power](const SpellDisplayEntry &entry) {
-            return entry.type == power && entry.selectable && !entry.chosen;
+        return std::any_of(_displayEntries.begin(), _displayEntries.end(), [this, power](const SpellDisplayEntry &entry) {
+            return entry.type == power && entry.selectable && !entry.chosen && !isRefusedPick(entry);
         });
     };
     auto take = [&](SpellType power) {
@@ -145,7 +145,10 @@ std::vector<SpellType> CharGenPowers::applyPlan(const std::vector<SpellType> &pl
         bool darkSide = _charGen.type() == CharacterGeneration::Type::LevelUp && leader && leader->goodEvil() < 50;
         if (clazz) {
             for (auto power : pickRecommendedPowers(_services.game.spells, attributes, *clazz, _powerGain, darkSide,
-                                                    [this](SpellType type) { return _game.hidesK2Row("spells", static_cast<int>(type)); })) {
+                                                    [this](SpellType type) {
+                                                        return _game.hidesK2Row("spells", static_cast<int>(type)) ||
+                                                               ISpells::isPickDenied(type, _playerCharacter);
+                                                    })) {
                 take(power);
             }
         }

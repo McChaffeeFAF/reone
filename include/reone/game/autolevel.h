@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "reone/game/d20/attributes.h"
+#include "reone/game/d20/skills.h"
 #include "reone/game/types.h"
 
 namespace reone {
@@ -82,6 +83,14 @@ CreatureAttributes applyAutoLevelPicks(
  * targetLevel, as the level-up screen's finish does (hit die, force die).
  * Returns the levels added.
  */
+/**
+ * Upstream's refusals (#584, #591) for a creature levelled automatically, as
+ * an autoLevelPicks hiddenRow answer: a "skills" row the creature may not
+ * raise (canRaiseSkill), a "spells" row it is kept from (ISpells::isPickDenied
+ * unless it levels as the player character).
+ */
+bool autoLevelRefuses(const ISkills &skills, const LevellingCreature &creature, bool tsl, const std::string &table, int row);
+
 int autoLevelCreature(Game &game, Creature &creature, int targetLevel);
 
 /** User setting behind Options > Gameplay > "Auto Level Up" (CB_LEVELUP). */
