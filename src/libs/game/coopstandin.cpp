@@ -70,6 +70,12 @@ const char *coopStandInRuleName(CoopStandInRule rule) {
     return rule == CoopStandInRule::Watch ? "watch" : "play";
 }
 
+CoopStandInRule coopSwitchedControlRule() {
+    // Owner's call pending (eval/spec/module_gates.md, Leviathan fault 1):
+    // the story means the switched-to character to act alone.
+    return CoopStandInRule::Watch;
+}
+
 std::string coopStandInResRef(int appearance, int gender, uint32_t sourceHostId, const std::string &templ) {
     auto result = std::string(kStandInPrefix) + std::to_string(appearance) + ":" + std::to_string(gender) + ":" +
                   std::to_string(sourceHostId);
@@ -457,6 +463,11 @@ std::string CoopSession::hostStandInPause() const {
     }
     if (coopStandInRule(module->name()) == CoopStandInRule::Watch) {
         return "watch";
+    }
+    if (_game.party().controlledNpc() != kNpcPlayer && coopSwitchedControlRule() == CoopStandInRule::Watch) {
+        // A script handed the host's control to another character (a story
+        // solo such as T3-M4's escape): the guest watches it.
+        return "switched_control";
     }
     if (_game.party().isSoloMode()) {
         // SetSoloMode: the story means the solo character to be alone here

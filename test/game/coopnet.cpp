@@ -3039,6 +3039,57 @@ TEST_F(CoopStandInSessionTest, solo_mode_and_a_dropped_player_leave_no_stand_in)
     EXPECT_FALSE(_session->isStandIn(id));
 }
 
+// Leviathan gates fault 1 (eval/spec/module_gates.md (t)): k_plev_transfrm1's
+// SwitchPlayerCharacter hands the host's control to T3-M4, whose roster entry
+// is a companion's, and the guest was given T3 too ("client 1 (Guest) controls
+// t3m4"). The character the host controls is never a guest's; for the story's
+// solo the guest watches (coopSwitchedControlRule).
+TEST_F(CoopStandInSessionTest, a_guest_is_never_given_the_character_a_script_hands_the_host) {
+    EXPECT_EQ(CoopStandInRule::Watch, coopSwitchedControlRule());
+    _game->party().addAvailableMember(0, _trask);
+    _game->party().switchControlTo(0, _trask, _player, false);
+    ASSERT_EQ(_trask, _game->party().player());
+    ASSERT_TRUE(_game->party().isMember(*_trask));
+    join();
+    tick();
+    tick();
+    for (const auto &slot : slots()) {
+        EXPECT_NE(_trask->id(), slot.creatureId) << "the host's own character, sent as " << net::slotStatusName(slot.status);
+    }
+    EXPECT_EQ(0u, standInId()) << "the story's solo stays a solo";
+    auto status = _session->statusJson();
+    EXPECT_EQ("switched_control", std::string(status.at("standIns").as_object().at("pause").as_string()));
+    EXPECT_FALSE(status.at("clients").as_array()[0].as_object().at("controlled").as_bool()) << boost::json::serialize(status);
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+
+    // Control comes back to the PC (k_plev_freeparty): the PC is alone again
+    // and the guest plays a stand-in, as anywhere else.
+    _game->party().switchControlTo(kNpcPlayer, _player, _trask, false);
+    tick();
+    EXPECT_NE(0u, standInId()) << boost::json::serialize(_session->statusJson());
+}
+
+TEST_F(CoopStandInSessionTest, a_guest_s_companion_handed_to_the_host_by_a_script_is_released) {
+    traskJoins();
+    join();
+    tick();
+    auto sent = slots();
+    ASSERT_FALSE(sent.empty());
+    ASSERT_EQ(net::SlotStatus::Assigned, sent.back().status);
+    ASSERT_EQ(_trask->id(), sent.back().creatureId);
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+
+    _game->party().switchControlTo(0, _trask, _player, false);
+    ASSERT_EQ(_trask, _game->party().player());
+    _client.inbox.clear();
+    tick();
+    sent = slots();
+    ASSERT_FALSE(sent.empty());
+    EXPECT_EQ(net::SlotStatus::Released, sent.back().status);
+    EXPECT_FALSE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_EQ(0u, standInId());
+}
+
 TEST_F(CoopStandInSessionTest, module_snapshots_see_no_stand_in_and_base_enemy_hit_points) {
     _sith->setMaxHitPoints(20);
     _sith->setCurrentHitPoints(20);

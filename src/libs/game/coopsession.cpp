@@ -1160,6 +1160,9 @@ void CoopSession::hostTakeControl(Creature &creature) {
 
 void CoopSession::hostUpdateSlots() {
     auto &party = _game.party();
+    // The character the host controls is never a guest's, whatever roster
+    // slot it fills: after SwitchPlayerCharacter it is a companion's entry.
+    const auto hostsOwn = party.player();
     std::set<uint32_t> taken;
     for (auto &[connection, client] : _clients) {
         if (client.slot.status == SlotStatus::Assigned) {
@@ -1187,8 +1190,8 @@ void CoopSession::hostUpdateSlots() {
                 // A load (a retry after a party wipe) makes new objects of
                 // the same companions: the player keeps theirs.
                 for (const auto &member : party.members()) {
-                    if (member.npc != kNpcPlayer && member.creature && !taken.count(member.creature->id()) &&
-                        boost::iequals(member.creature->tag(), client.slot.tag)) {
+                    if (member.npc != kNpcPlayer && member.creature && member.creature != hostsOwn &&
+                        !taken.count(member.creature->id()) && boost::iequals(member.creature->tag(), client.slot.tag)) {
                         creature = member.creature;
                         taken.erase(client.slot.creatureId);
                         client.slot.creatureId = creature->id();
@@ -1201,7 +1204,14 @@ void CoopSession::hostUpdateSlots() {
                     }
                 }
             }
-            if (!creature || !party.isMember(*creature)) {
+            if (creature && creature == hostsOwn) {
+                // A script handed the host's control to this companion.
+                taken.erase(client.slot.creatureId);
+                client.slot = SlotAssign();
+                client.slot.status = SlotStatus::Released;
+                info("Co-op: client " + std::to_string(client.clientId) + "'s companion " + creature->tag() +
+                     " is now the host's character");
+            } else if (!creature || !party.isMember(*creature)) {
                 taken.erase(client.slot.creatureId);
                 client.slot = SlotAssign();
                 client.slot.status = SlotStatus::Released;
@@ -1216,7 +1226,8 @@ void CoopSession::hostUpdateSlots() {
             auto reserved = client.trusted ? _reservations.find(client.name) : _reservations.end();
             std::string wanted = reserved != _reservations.end() ? reserved->second : client.preferredTag;
             for (const auto &member : party.members()) {
-                if (member.npc == kNpcPlayer || !member.creature || taken.count(member.creature->id())) {
+                if (member.npc == kNpcPlayer || !member.creature || member.creature == hostsOwn ||
+                    taken.count(member.creature->id())) {
                     continue;
                 }
                 if (isReservedForOther(member.creature->tag(), client)) {

@@ -49,6 +49,19 @@ CoopStandInRule coopStandInRule(const std::string &module);
 const char *coopStandInRuleName(CoopStandInRule rule);
 
 /**
+ * The policy point for a story-solo section: what a guest plays while a script
+ * has handed the host's control to another character (SwitchPlayerCharacter:
+ * K1's T3-M4 escape on the Leviathan, K2's T3 prologue). The guest is never
+ * given the character the host now controls (CoopSession::hostUpdateSlots).
+ *
+ * Watch (the safe default until the owner rules otherwise): no stand-in; the
+ * guest has no character of its own and watches, following the host's
+ * character. A companion the script puts in the party is still handed out.
+ * Play: a stand-in, a copy of the character in control, joins it.
+ */
+CoopStandInRule coopSwitchedControlRule();
+
+/**
  * Template field of a stand-in: "@standin:<appearance>:<gender>:<source host id>",
  * and since protocol 12 ":<template>" after it when the stand-in was built from
  * a creature template (a companion copy, a character of the place).
