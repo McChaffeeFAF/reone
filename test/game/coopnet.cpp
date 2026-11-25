@@ -6605,6 +6605,40 @@ TEST_F(CoopStandInSessionTest, a_guest_walking_into_a_scripted_exit_waits_for_th
     // The host's own character leaves at once, as in single player.
     ramp->addTenant(_player);
     EXPECT_GT(fetched, afterGuest);
+}
+
+// Tatooine's swoop track and the Hawk's travel hop the party by script
+// (StartNewModule, a scripted walk or jump): a guest's character a script is
+// moving into an exit trigger runs it at once, as in single player; only the
+// guest's own walk waits for the ready check.
+TEST_F(CoopStandInSessionTest, a_guest_s_character_a_script_moves_into_a_scripted_exit_hops_at_once) {
+    _player->setMaxHitPoints(30);
+    _player->setCurrentHitPoints(30);
+    SessionOnGame on(*_game, _session);
+    int fetched = 0;
+    auto leave = scriptCalling(*_game, "lf_hop", "StartNewModule");
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("lf_hop")).WillRepeatedly(Invoke([&](const std::string &) {
+        return ++fetched <= 2 ? leave : std::shared_ptr<script::ScriptProgram>();
+    }));
+    ASSERT_TRUE(coopScriptLeavesModule(*_game, "lf_hop"));
+    ASSERT_FALSE(coopScriptStartsScene(*_game, "lf_hop"));
+    ASSERT_EQ(2, fetched);
+    join();
+    tick();
+    auto standIn = _game->getObjectById<Creature>(standInId());
+    ASSERT_TRUE(standIn);
+    auto track = _game->newTrigger();
+    track->setTag("swoop_hop");
+    track->setOnEnter("lf_hop");
+    _area->add(track);
+    // A story script walks it there.
+    auto walk = _game->newAction<MoveToLocationAction>(std::make_shared<Location>(glm::vec3(4.0f, 0.0f, 0.0f), 0.0f), false);
+    walk->setScriptAction(true);
+    standIn->addAction(walk);
+    ASSERT_TRUE(standIn->scriptDrivenSince(1));
+    track->addTenant(standIn);
+    EXPECT_GT(fetched, 2) << "the hop ran";
+    EXPECT_FALSE(_session->statusJson().at("readyCheck").as_object().at("active").as_bool()) << "no ready check";
     EXPECT_FALSE(_session->statusJson().at("readyCheck").as_object().at("active").as_bool());
 }
 
