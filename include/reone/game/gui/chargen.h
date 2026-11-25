@@ -51,6 +51,7 @@ class Label;
 namespace game {
 
 class Creature;
+class IFeats;
 
 enum class CharGenScreen {
     ClassSelection,
@@ -111,8 +112,9 @@ public:
      * no recommendation fills take the other choices, lowest row first.
      *
      * @return whether the level was applied: not when the leader has no level
-     *         pending, nor when an attribute point, feat pick or power pick
-     *         cannot be filled, which leaves the level pending
+     *         pending, nor when an attribute point or feat pick cannot be
+     *         filled, which leaves the level pending; power picks the
+     *         recommendation cannot fill are left open
      */
     bool autoLevelUp();
 
@@ -435,6 +437,18 @@ private:
     /// Force forms due at the member's new Force-class level (K2 merge).
     void grantDueForms(CreatureAttributes &attributes, int goodEvil) const;
 };
+
+/** The race of every new character. */
+constexpr RacialType kNewCharacterRace = RacialType::Human;
+
+/**
+ * Gives a new character, a player character of kNewCharacterRace, the
+ * feats its class grants at its first level; \p newCharacter adds the
+ * player-character feats and War Veteran a new character starts with.
+ *
+ * @return the feats the grant lists as granted
+ */
+std::vector<FeatType> addCreationFeats(CreatureAttributes &attributes, const IFeats &feats, bool newCharacter);
 
 } // namespace game
 

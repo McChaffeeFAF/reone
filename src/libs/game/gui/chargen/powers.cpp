@@ -47,6 +47,8 @@ namespace game {
 // The message for accepting while powers can still be chosen.
 static constexpr int kK1PowersLeftStrRef = 48210;
 static constexpr int kTSLPowersLeftStrRef = 125861;
+// The message for picking a power a companion is kept from.
+static constexpr int kPowerDeniedToCompanionStrRef = 42470;
 
 static IconChain::State getPowerIconState(SpellAvailability availability) {
     switch (availability) {
@@ -157,21 +159,29 @@ std::vector<SpellType> CharGenPowers::applyPlan(const std::vector<SpellType> &pl
 // and one can still be chosen; otherwise the chosen powers are learned.
 // (co-op fork: answers whether it went on, for the harness level-up.)
 bool CharGenPowers::accept() {
-    const bool powersLeft = _selectedPowers.size() < static_cast<size_t>(_powerGain);
-    const bool choosable = std::any_of(_displayEntries.begin(), _displayEntries.end(), [](const SpellDisplayEntry &entry) {
-        return entry.selectable;
-    });
-    if (powersLeft && choosable) {
+    if (remainingPicks() > 0 && hasChoosablePower()) {
         _game.showMessagePopup(_services.resource.strings.getText(_game.isTSL() ? kTSLPowersLeftStrRef : kK1PowersLeftStrRef));
         return false;
     }
-    updateCharacter();
-    _charGen.goToNextStep();
-    _charGen.openSteps();
+    learnChosenPowers();
     return true;
 }
 
 void CharGenPowers::reset() {
+    // A new character is the player character. A level-up is the leader's:
+    // only a creature flagged as the player character, also a companion
+    // standing in for it, may pick Affect Mind and Dominate, and only one
+    // levelling as the player character is recommended them.
+    // Ours: in co-op the member levelling up is not always the leader.
+    std::shared_ptr<Creature> leader;
+    if (_charGen.isLevelUp()) {
+        leader = _charGen.levelUpMember();
+        if (!leader) {
+            leader = _game.party().getLeader();
+        }
+    }
+    _isPC = !leader || leader->isPC();
+    _playerCharacter = !leader || leader->levelsAsPlayerCharacter();
     _powerGain = 0;
     _displayEntries.clear();
     _selectedPowers.clear();
@@ -214,7 +224,8 @@ void CharGenPowers::recommend(bool fillWithUnranked) {
     _selectedPowers.clear();
     const CreatureAttributes &attributes = _charGen.character().attributes;
     std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));
-    if (clazz) {
+    // A class that casts no spells is recommended no powers.
+    if (clazz && clazz->isSpellCaster()) {
         // A new character starts balanced. Ours: a level-up takes the side of
         // the member levelling up (in co-op, not always the leader).
         Alignment alignment = Alignment::Neutral;
@@ -227,7 +238,11 @@ void CharGenPowers::recommend(bool fillWithUnranked) {
                 alignment = member->alignment();
             }
         }
-        for (auto power : recommendPowers(_services.game.spells, attributes, *clazz, _powerGain, alignment, fillWithUnranked)) {
+        const bool playerCharacter = _playerCharacter;
+        const auto refused = [playerCharacter](SpellType power) {
+            return ISpells::isPickDenied(power, playerCharacter);
+        };
+        for (auto power : recommendPowers(_services.game.spells, attributes, *clazz, _powerGain, alignment, fillWithUnranked, refused)) {
             // Ours: K2 rows the K1 build hides are never recommended.
             if (!_game.hidesK2Row("spells", static_cast<int>(power))) {
                 _selectedPowers.insert(power);
@@ -241,6 +256,18 @@ void CharGenPowers::recommend(bool fillWithUnranked) {
 
 int CharGenPowers::remainingPicks() const {
     return _powerGain - static_cast<int>(_selectedPowers.size());
+}
+
+bool CharGenPowers::hasChoosablePower() const {
+    return std::any_of(_displayEntries.begin(), _displayEntries.end(), [this](const SpellDisplayEntry &entry) {
+        return entry.selectable && !isRefusedPick(entry);
+    });
+}
+
+void CharGenPowers::learnChosenPowers() {
+    updateCharacter();
+    _charGen.goToNextStep();
+    _charGen.openSteps();
 }
 
 void CharGenPowers::refreshIconChain() {
@@ -260,7 +287,7 @@ void CharGenPowers::refreshIconChain() {
         item.row = positions.at(entry.type).y;
         item.iconTexture = entry.icon;
         item.selected = entry.chosen;
-        item.state = getPowerIconState(entry.availability);
+        item.state = isRefusedPick(entry) ? IconChain::State::Locked : getPowerIconState(entry.availability);
         if (firstVisible.empty()) {
             firstVisible = item.tag;
         }
@@ -282,7 +309,7 @@ void CharGenPowers::refreshIconChainSelection() {
 
         std::string tag = std::to_string(static_cast<int>(entry.type));
         _controls.ICONCHAIN_POWERS->setItemSelected(tag, entry.chosen);
-        _controls.ICONCHAIN_POWERS->setItemState(tag, getPowerIconState(entry.availability));
+        _controls.ICONCHAIN_POWERS->setItemState(tag, isRefusedPick(entry) ? IconChain::State::Locked : getPowerIconState(entry.availability));
     }
 
     refreshIconChainLinks(getPowerIconPositions(_displayEntries));
@@ -413,6 +440,10 @@ void CharGenPowers::onPowerActivated(const std::string &power) {
     if (maybeDisplayEntry == _displayEntries.end()) {
         return;
     }
+    if (isRefusedPick(*maybeDisplayEntry)) {
+        _game.showMessagePopup(_services.resource.strings.getText(kPowerDeniedToCompanionStrRef));
+        return;
+    }
     if (maybeDisplayEntry->chosen ||
         (maybeDisplayEntry->selectable &&
          _selectedPowers.size() < static_cast<size_t>(_powerGain))) {
@@ -420,9 +451,13 @@ void CharGenPowers::onPowerActivated(const std::string &power) {
     }
 }
 
+bool CharGenPowers::isRefusedPick(const SpellDisplayEntry &entry) const {
+    return entry.selectable && !entry.chosen && ISpells::isPickDenied(entry.type, _isPC);
+}
+
 void CharGenPowers::selectFirstEntryForCapture() {
     for (const auto &entry : _displayEntries) {
-        if (entry.visible && entry.selectable && !entry.chosen) {
+        if (entry.visible && entry.selectable && !entry.chosen && !isRefusedPick(entry)) {
             onPowerActivated(std::to_string(static_cast<int>(entry.type)));
             return;
         }

@@ -46,6 +46,7 @@ option(REONE_BENCH "build the simulation benchmarks (bench/, opt-in)" OFF)
 option(REONE_FUZZ "build libFuzzer targets for the file-format readers (Clang only; see fuzz/)" OFF)
 option(REONE_PCH "use the shared precompiled header (src/pch.h); sccache cannot cache PCH compiles, so tools/dev/build.ps1 turns this off together with the cache" ON)
 option(REONE_COMPILER_CACHE "route compiles through sccache (REONE_SCCACHE or PATH) and use /Z7 debug info on MSVC" OFF)
+option(ENABLE_THROW_SITE_TRACES "log where fatal exceptions are thrown" ON)
 
 # END Options
 
@@ -115,6 +116,19 @@ add_compile_definitions(GLM_ENABLE_EXPERIMENTAL)
 
 if(MSVC)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+endif()
+
+if(NOT MSVC)
+    add_subdirectory(cmake/libbacktrace ${CMAKE_BINARY_DIR}/extern/libbacktrace) # backtrace static library
+endif()
+
+if(ENABLE_THROW_SITE_TRACES)
+    find_package(Boost QUIET OPTIONAL_COMPONENTS stacktrace_from_exception)
+    if(TARGET Boost::stacktrace_from_exception)
+        message(STATUS "Throw-site traces: on")
+    else()
+        message(STATUS "Throw-site traces: off, Boost doesn't provide them")
+    endif()
 endif()
 
 # END Dependencies

@@ -114,8 +114,11 @@ public:
     struct Layer {
         std::shared_ptr<ByteBuffer> pixels;
 
-        /** Pre-built levels 1..n of a block-compressed 2D texture (level 0 is `pixels`); empty to let the GPU generate them. */
-        std::vector<std::shared_ptr<ByteBuffer>> mipMaps;
+        /**
+         * Levels 1 and beyond, when the file shipped them. Level i is
+         * max(1, width >> i) by max(1, height >> i).
+         */
+        std::vector<std::shared_ptr<ByteBuffer>> mips;
     };
 
     Texture(std::string name,
@@ -205,10 +208,16 @@ private:
     void configure2D();
     void configureCubeMap();
 
-    void refresh2D();
+    int refresh2D();
     void refresh2DArray();
-    void refreshCubeMap();
+    int refreshCubeMap();
     void refreshCubeMapArray();
+    /**
+     * Uploads a layer's base level and any levels it shipped, and returns how
+     * many. A null layer allocates an empty base level.
+     */
+    int uploadLayer(uint32_t target, const Layer *layer);
+    void uploadLevel(uint32_t target, int level, int width, int height, const ByteBuffer *pixels);
 
     uint32_t getTargetGL() const;
 };
