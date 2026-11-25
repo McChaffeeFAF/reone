@@ -1119,19 +1119,22 @@ void Game::initConsole() {
     // dumpstate, whose body must match across runs; cue choice is cosmetic.
     registerCutsceneAuditCommand();
     // Harness probe: how the pathfinder plans a walk for a creature (faces, region, door barriers in force).
-    _console.registerCommand("pathprobe", "pathprobe x y [id|tag]: plan a walk from the creature (leader by default) to (x, y)",
+    _console.registerCommand("pathprobe", "pathprobe x y [id|tag] [fromx fromy]: plan a walk from the creature (leader by default), or from (fromx, fromy) at its height, to (x, y)",
                              [this](const ConsoleArgs &args) {
         auto x = args.get<float>(1);
         auto y = args.get<float>(2);
         auto who = args[3];
+        auto fromX = args.get<float>(4);
+        auto fromY = args.get<float>(5);
         if (!x || !y || !_module || !_module->area()) {
-            _console.printLine("Usage: pathprobe x y [id|tag]");
+            _console.printLine("Usage: pathprobe x y [id|tag] [fromx fromy]");
             return;
         }
         auto actor = findConsoleActor(who ? std::optional<std::string>(std::string(*who)) : std::nullopt);
         auto &area = *_module->area();
         const glm::vec3 to {*x, *y, actor->position().z};
-        _console.printLine("pathprobe " + actor->tag() + " " + describePlan(area.pathfinder(), actor->position(), to));
+        const glm::vec3 from = fromX && fromY ? glm::vec3(*fromX, *fromY, actor->position().z) : actor->position();
+        _console.printLine("pathprobe " + actor->tag() + " " + describePlan(area.pathfinder(), from, to));
     });
     // Harness probe: where a creature would use an object from, and whether it is there now.
     _console.registerCommand("useprobe", "useprobe id|tag [id|tag]: the use point and range of an object for the creature (leader by default)",

@@ -410,13 +410,68 @@ bool barrierCrossesFaceEdge(const Uniwalk &uni, uint32_t face, int edge, const P
     return segmentsCross(glm::vec2(a), glm::vec2(b), barrier.a, barrier.b);
 }
 
+// Which side of a barrier's line a point is on: 1 or -1, 0 on the line.
+static int barrierSide(const PathBarrier &barrier, const glm::vec2 &point) {
+    const glm::vec2 along = barrier.b - barrier.a;
+    const glm::vec2 to = point - barrier.a;
+    const float cross = along.x * to.y - along.y * to.x;
+    constexpr float kOnLine = 1e-4f;
+    return cross > kOnLine ? 1 : (cross < -kOnLine ? -1 : 0);
+}
+
+/// The ends of a planned walk, with the faces they stand on.
+struct PlanEnds {
+    uint32_t fromFace {UINT32_MAX};
+    uint32_t toFace {UINT32_MAX};
+    glm::vec2 from {0.0f};
+    glm::vec2 to {0.0f};
+    bool known {false};
+
+    // Where a face is judged from: the end of the walk on it, else its centroid.
+    glm::vec2 point(const Uniwalk &uni, uint32_t face) const {
+        if (known && face == fromFace) {
+            return from;
+        }
+        if (known && face == toFace) {
+            return to;
+        }
+        return glm::vec2(uni.faces[face].centroid);
+    }
+};
+
+// Whether a closed door's barrier refuses the step from a face into an
+// adjacent one through their shared edge.
+//
+// Away from the ends of the walk: whenever the barrier crosses that edge.
+// A face holding an end of the walk can reach under the door (a big face
+// straddling the door's line, as at the Leviathan's airlock waypoint): every
+// edge the line touches would seal it, and a creature standing on it could
+// plan no walk at all. Such a step is refused only when it really crosses the
+// door: the end of the walk and the face beyond lie on opposite sides of the
+// barrier's line.
+static bool barrierRefusesStep(const Uniwalk &uni, uint32_t face, int edge, uint32_t adj, const PathBarrier &barrier,
+                               const PlanEnds &ends) {
+    if (!barrierCrossesFaceEdge(uni, face, edge, barrier)) {
+        return false;
+    }
+    const bool endFace = ends.known && (face == ends.fromFace || face == ends.toFace || adj == ends.fromFace ||
+                                        adj == ends.toFace);
+    if (!endFace) {
+        return true;
+    }
+    const int here = barrierSide(barrier, ends.point(uni, face));
+    const int there = barrierSide(barrier, ends.point(uni, adj));
+    return here != 0 && there != 0 && here != there;
+}
+
 bool hasFreePathSlot(const Pathfinder &pf) {
     return std::any_of(pf.paths.begin(), pf.paths.end(), [](const AStarPath &path) { return !path.active; });
 }
 
 static bool findPathAStar(AStarPath &path, AStarContext &ctx, const Uniwalk &uni,
                           uint32_t fromFace, uint32_t toFace,
-                          const std::vector<const PathBarrier *> &barriers) {
+                          const std::vector<const PathBarrier *> &barriers,
+                          const PlanEnds &ends) {
     // Reset the context.
     ctx.state.resize(uni.faces.size());
     memset(&ctx.state[0], 0xFF, sizeof(ctx.state[0]) * ctx.state.size());
@@ -445,22 +500,20 @@ static bool findPathAStar(AStarPath &path, AStarContext &ctx, const Uniwalk &uni
             return true;
         }
 
-        for (int edge = 0; edge < 3; ++edge) {
-            const uint32_t adj = uni.faces[current.index].adjecent[edge];
-            if (adj == UINT32_MAX) {
-                continue;
-            }
-
+        // A step into a neighbour crosses the edge the two faces share: the
+        // edge of \p crossFace numbered \p crossEdge.
+        auto consider = [&](uint32_t adj, uint32_t crossFace, int crossEdge) {
             // Skip adjacent vertex if it is closed.
             if (ctx.state[adj].flag == AStarFace::Closed) {
-                continue;
+                return;
             }
             // Never step through an impassable doorway: the step crosses the
             // edge the two faces share, so that edge is what is tested.
+            const uint32_t other = crossFace == current.index ? adj : current.index;
             if (std::any_of(barriers.begin(), barriers.end(), [&](const PathBarrier *barrier) {
-                    return barrierCrossesFaceEdge(uni, current.index, edge, *barrier);
+                    return barrierRefusesStep(uni, crossFace, crossEdge, other, *barrier, ends);
                 })) {
-                continue;
+                return;
             }
 
             glm::vec3 currentCentroid = uni.faces[current.index].centroid;
@@ -489,6 +542,12 @@ static bool findPathAStar(AStarPath &path, AStarContext &ctx, const Uniwalk &uni
                 // Open the adjecent face.
                 ctx.open.push_back({adj, cost});
                 ctx.state[adj] = {AStarFace::Open, current.index};
+            }
+        };
+        for (int edge = 0; edge < 3; ++edge) {
+            const uint32_t adj = uni.faces[current.index].adjecent[edge];
+            if (adj != UINT32_MAX) {
+                consider(adj, current.index, edge);
             }
         }
     }
@@ -705,7 +764,8 @@ static bool findPath(AStarPath &path, Pathfinder &pf,
         return false;
     }
 
-    bool found = findPathAStar(path, astar, uni, fromFace, toFace, activeBarriers(pf, from, to));
+    const PlanEnds ends {fromFace, toFace, glm::vec2(from), glm::vec2(to), true};
+    bool found = findPathAStar(path, astar, uni, fromFace, toFace, activeBarriers(pf, from, to), ends);
     if (!found) {
         return false;
     }
@@ -761,9 +821,26 @@ std::string describePlan(Pathfinder &pf, const glm::vec3 &from, const glm::vec3 
     }
     AStarPath scratch;
     AStarContext ctx;
-    const bool withBarriers = findPathAStar(scratch, ctx, pf.uni, fromFace, toFace, barriers);
-    const bool without = findPathAStar(scratch, ctx, pf.uni, fromFace, toFace, {});
+    const PlanEnds ends {fromFace, toFace, glm::vec2(from), glm::vec2(to), true};
+    const bool withBarriers = findPathAStar(scratch, ctx, pf.uni, fromFace, toFace, barriers, ends);
+    const bool without = findPathAStar(scratch, ctx, pf.uni, fromFace, toFace, {}, ends);
     out += std::string(" planWithBarriers=") + (withBarriers ? "1" : "0") + " planWithout=" + (without ? "1" : "0");
+    if (!withBarriers && without) {
+        // The doors that refuse it on their own: the plan goes without any one of them.
+        for (const PathBarrier *barrier : barriers) {
+            std::vector<const PathBarrier *> others;
+            for (const PathBarrier *other : barriers) {
+                if (other != barrier) {
+                    others.push_back(other);
+                }
+            }
+            if (findPathAStar(scratch, ctx, pf.uni, fromFace, toFace, others, ends)) {
+                out += " refusedBy=[door " + std::to_string(barrier->objectId) + " (" + std::to_string(barrier->a.x) + "," +
+                       std::to_string(barrier->a.y) + ")-(" + std::to_string(barrier->b.x) + "," +
+                       std::to_string(barrier->b.y) + ")]";
+            }
+        }
+    }
     out += " fromCentroid=(" + std::to_string(pf.uni.faces[fromFace].centroid.x) + "," +
            std::to_string(pf.uni.faces[fromFace].centroid.y) + ")";
     return out;

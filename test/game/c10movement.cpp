@@ -508,6 +508,82 @@ TEST(C10DoorBarriers, a_walk_that_only_a_barrier_refuses_fails_at_once) {
     setPathBarriers(pf, {});
 }
 
+namespace {
+
+// A corridor running north with a closed door across it at y = 10 (barrier
+// (-1.9, 10)-(1.9, 10)). The face S reaches under the door, the way face 214
+// of lev_m40ad reaches under the Leviathan's outer airlock door from the
+// waypoint lev40_wpairlocka: its only edge to the south (a-b) is one the
+// door's line crosses.
+//
+//   h (0,16)          N: c b h
+//   c (-2,13) b (2,13)   S: a b c   (straddles the door)
+//   a (-2,7)  d (2,7)    T: a d b
+//   e (-2,0)  f (2,0)    U1: e f a, U2: f d a
+struct DoorCorridor {
+    Pathfinder pf;
+
+    DoorCorridor() {
+        Uniwalk &uni = pf.uni;
+        // e f a d b c h
+        uni.vertices = {glm::vec3(-2.0f, 0.0f, 0.0f), glm::vec3(2.0f, 0.0f, 0.0f), glm::vec3(-2.0f, 7.0f, 0.0f),
+                        glm::vec3(2.0f, 7.0f, 0.0f), glm::vec3(2.0f, 13.0f, 0.0f), glm::vec3(-2.0f, 13.0f, 0.0f),
+                        glm::vec3(0.0f, 16.0f, 0.0f)};
+        const uint32_t faces[][3] {{0, 1, 2}, {1, 3, 2}, {2, 3, 4}, {2, 4, 5}, {5, 4, 6}}; // U1 U2 T S N
+        for (const auto &f : faces) {
+            Uniface face;
+            glm::vec3 sum(0.0f);
+            for (int i = 0; i < 3; ++i) {
+                face.vertices[i] = f[i];
+                face.adjecent[i] = UINT32_MAX;
+                sum += uni.vertices[f[i]];
+            }
+            face.centroid = sum / 3.0f;
+            uni.faces.push_back(face);
+        }
+        uni.rooms.push_back(Uniroom {0, static_cast<uint32_t>(uni.faces.size()), glm::vec3(-2.0f, 0.0f, 0.0f),
+                                     glm::vec3(2.0f, 16.0f, 0.0f)});
+        uniwalkFinalize(uni);
+        pf.paths.resize(4);
+        setPathBarriers(pf, {PathBarrier {41197, glm::vec2(-1.9f, 10.0f), glm::vec2(1.9f, 10.0f)}});
+    }
+
+    bool plans(const glm::vec3 &from, const glm::vec3 &to) {
+        auto path = createPath(pf, from, to);
+        if (path) {
+            releasePath(pf, *path);
+        }
+        return path.has_value();
+    }
+};
+
+} // namespace
+
+// Leviathan gates fault 4 / Korriban fault 5 (eval/spec/module_gates.md): a
+// creature on lev40_wpairlocka could plan no walk at all
+// ("[door 40910 fromDist=4.437] planWithBarriers=0 planWithout=1").
+TEST(C10DoorBarriers, a_walk_from_a_face_reaching_under_a_door_leaves_on_its_own_side) {
+    DoorCorridor corridor;
+    const glm::vec3 inAirlock(-1.8f, 7.8f, 0.0f); // on S, south of the door, 2.2 m from it
+    const glm::vec3 south(0.0f, 2.0f, 0.0f);
+    EXPECT_TRUE(corridor.plans(inAirlock, south)) << describePlan(corridor.pf, inAirlock, south);
+    EXPECT_TRUE(corridor.plans(south, inAirlock)) << "and back to it";
+    EXPECT_NE(std::string::npos, describePlan(corridor.pf, inAirlock, south).find("planWithBarriers=1"));
+}
+
+TEST(C10DoorBarriers, a_walk_through_the_door_is_still_refused_from_either_side) {
+    DoorCorridor corridor;
+    const glm::vec3 south(0.0f, 2.0f, 0.0f);
+    const glm::vec3 north(0.0f, 15.0f, 0.0f);
+    const glm::vec3 beyondOnTheStraddlingFace(-1.8f, 12.5f, 0.0f); // on S, north of the door
+    EXPECT_FALSE(corridor.plans(south, north));
+    EXPECT_FALSE(corridor.plans(north, south));
+    EXPECT_FALSE(corridor.plans(south, beyondOnTheStraddlingFace)) << "the face's far side is through the door";
+    EXPECT_FALSE(corridor.plans(beyondOnTheStraddlingFace, south));
+    setPathBarriers(corridor.pf, {});
+    EXPECT_TRUE(corridor.plans(south, north)) << "the door open";
+}
+
 TEST(C10DoorBarriers, the_revision_changes_only_when_the_barrier_set_does) {
     MovementHarness harness;
     Pathfinder &pf = harness.area->pathfinder();
