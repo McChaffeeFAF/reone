@@ -204,7 +204,7 @@ void PartySelection::prepare(const PartySelectionContext &ctx) {
         }
 
         int npc = member.npc;
-        if (npc != kNpcPlayer && member.creature && !_added[npc]) {
+        if (npc != kNpcPlayer && member.creature && !isNpcAdded(npc)) {
             addNpc(npc);
         }
     }

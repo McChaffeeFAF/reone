@@ -231,7 +231,8 @@ void CharGenSkills::reset(bool newGame) {
     } else {
         // A creature other than the player character in control levels
         // under the non-player rules.
-        std::shared_ptr<Creature> creature(_game.party().getLeader());
+        // Ours: in co-op the member levelling up is not always the leader.
+        std::shared_ptr<Creature> creature(_charGen.levelUpMember());
         _levelled = LevellingCreature {creature->levelsAsPlayerCharacter(), creature->racialType() == RacialType::Droid, creature->tag()};
         _effectFeats = creature->effectFeats();
     }

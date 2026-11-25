@@ -173,13 +173,7 @@ void CharGenPowers::reset() {
     // standing in for it, may pick Affect Mind and Dominate, and only one
     // levelling as the player character is recommended them.
     // Ours: in co-op the member levelling up is not always the leader.
-    std::shared_ptr<Creature> leader;
-    if (_charGen.isLevelUp()) {
-        leader = _charGen.levelUpMember();
-        if (!leader) {
-            leader = _game.party().getLeader();
-        }
-    }
+    std::shared_ptr<Creature> leader(_charGen.isLevelUp() ? _charGen.levelUpMember() : nullptr);
     _isPC = !leader || leader->isPC();
     _playerCharacter = !leader || leader->levelsAsPlayerCharacter();
     _powerGain = 0;
