@@ -348,7 +348,7 @@ public:
         }
         return result;
     }
-    std::vector<SpellDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &, const CreatureClass &, const std::set<SpellType> &) const override { return {}; }
+    std::vector<SpellDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &, const CreatureClass &, const std::set<SpellType> &, bool) const override { return {}; }
     void add(int id, int dark, int light) {
         auto spell = std::make_shared<Spell>();
         spell->darkRecommendation = dark;

@@ -29,6 +29,7 @@
 #include "reone/game/attack.h"
 #include "reone/game/combat.h"
 #include "reone/game/game.h"
+#include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/party.h"
 #include "reone/game/reputes.h"

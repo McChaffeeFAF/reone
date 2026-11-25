@@ -161,7 +161,6 @@ public:
 
     /** Force points the class adds per class level (forcedie); 0 unless a spellcaster. */
     int forcePointsPerLevel() const { return _spellCaster ? _forcedie : 0; }
-    bool isSpellCaster() const { return _spellCaster; }
     /** Adds every feat the class grants at class levels 1..classLevel. */
     void grantFeatsUpToLevel(CreatureAttributes &attributes, int classLevel) const;
     /** Feats in the class's recommended order (feat.2da <prefix>_recom, 1 first). */
@@ -187,7 +186,6 @@ public:
     std::optional<Ability> primaryAbility() const { return _primaryAbility; }
 
 private:
-    bool _spellCaster {false};
     std::vector<FeatType> _recommendedFeats;
     std::vector<SkillType> _recommendedSkills;
 

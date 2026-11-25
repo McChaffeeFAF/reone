@@ -76,6 +76,7 @@
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
 #include "reone/game/object/module.h"
+#include "reone/game/object/store.h"
 #include "reone/scene/collision.h"
 #include "reone/scene/graph.h"
 #include "reone/scene/graphs.h"

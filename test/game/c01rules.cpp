@@ -434,7 +434,7 @@ public:
         }
         return result;
     }
-    std::vector<SpellDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &, const CreatureClass &, const std::set<SpellType> &) const override { return {}; }
+    std::vector<SpellDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &, const CreatureClass &, const std::set<SpellType> &, bool) const override { return {}; }
     const RangeRow &range(int) const override {
         static const RangeRow kNone;
         return kNone;

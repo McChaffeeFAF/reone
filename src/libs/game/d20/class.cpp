@@ -64,7 +64,6 @@ void CreatureClass::load(const TwoDA &twoDa, int row) {
     _hitdie = twoDa.getInt(row, "hitdie");
     _forcedie = twoDa.getInt(row, "forcedie");
     _skillPointBase = twoDa.getInt(row, "skillpointbase");
-    _spellCaster = twoDa.getInt(row, "spellcaster", 0) != 0;
     // The recommended level-up point goes to the ability the column names.
     _primaryAbility = readAbilityColumn(twoDa, row, "primaryabil");
     // Only a spell caster is recommended powers.
