@@ -584,6 +584,54 @@ TEST(C10DoorBarriers, a_walk_through_the_door_is_still_refused_from_either_side)
     EXPECT_TRUE(corridor.plans(south, north)) << "the door open";
 }
 
+// Korriban gates fault 5 (korr_m38ab, 79.5 75.45): "navigateTo ... fails at
+// once: only door barriers refuse the plan", yet pathprobe there reads
+// planWithout=0: no door was involved. The PC's face names its neighbour across
+// an edge a third, overlapping face shares too, and that neighbour names the
+// third face: the plan, searched from the goal back, never reached the PC's
+// face, while the regions (built from every face's own links) joined them.
+//
+//   X (0,0)(0,4)(-3,2)  S (0,4)(0,0)(3,2)  Y (0,4)(0,0)(0.5,2): a sliver over S
+//   G (-3,2)(0,4)(-6,4), beside X
+TEST(C10Pathfinding, a_face_its_neighbour_does_not_name_back_still_plans_both_ways) {
+    Pathfinder pf;
+    Uniwalk &uni = pf.uni;
+    uni.vertices = {glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 4.0f, 0.0f), glm::vec3(-3.0f, 2.0f, 0.0f),
+                    glm::vec3(3.0f, 2.0f, 0.0f), glm::vec3(0.5f, 2.0f, 0.0f), glm::vec3(-6.0f, 4.0f, 0.0f)};
+    const uint32_t faces[][3] {{0, 1, 2}, {1, 0, 3}, {1, 0, 4}, {2, 1, 5}}; // X S Y G
+    for (const auto &f : faces) {
+        Uniface face;
+        glm::vec3 sum(0.0f);
+        for (int i = 0; i < 3; ++i) {
+            face.vertices[i] = f[i];
+            face.adjecent[i] = UINT32_MAX;
+            sum += uni.vertices[f[i]];
+        }
+        face.centroid = sum / 3.0f;
+        uni.faces.push_back(face);
+    }
+    uni.rooms.push_back(Uniroom {0, static_cast<uint32_t>(uni.faces.size()), glm::vec3(-6.0f, 0.0f, 0.0f),
+                                 glm::vec3(3.0f, 4.0f, 0.0f)});
+    uniwalkFinalize(uni);
+    pf.paths.resize(4);
+    ASSERT_EQ(0u, uni.faces[1].adjecent[0]) << "S names X";
+    ASSERT_EQ(2u, uni.faces[0].adjecent[0]) << "X names the sliver, not S";
+
+    const glm::vec3 onS(2.0f, 2.0f, 0.0f);
+    const glm::vec3 onG(-4.0f, 3.5f, 0.0f);
+    ASSERT_TRUE(pathExists(pf, onS, onG));
+    auto out = createPath(pf, onS, onG);
+    EXPECT_TRUE(out) << describePlan(pf, onS, onG);
+    if (out) {
+        releasePath(pf, *out);
+    }
+    auto back = createPath(pf, onG, onS);
+    EXPECT_TRUE(back) << describePlan(pf, onG, onS);
+    if (back) {
+        releasePath(pf, *back);
+    }
+}
+
 TEST(C10DoorBarriers, the_revision_changes_only_when_the_barrier_set_does) {
     MovementHarness harness;
     Pathfinder &pf = harness.area->pathfinder();

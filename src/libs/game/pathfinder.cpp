@@ -239,6 +239,23 @@ void uniwalkFinalize(struct Uniwalk &uni) {
         }
     }
 
+    // A face its neighbour does not name back is still entered from it: the
+    // regions below join the two, and a plan must too (korr_m38ab, Korriban
+    // gates fault 5: the PC stood on such a face and every walk was refused).
+    uni.backLinks.assign(uni.faces.size(), {});
+    for (uint32_t i = 0; i < uni.faces.size(); ++i) {
+        for (int edge = 0; edge < 3; ++edge) {
+            const uint32_t adj = uni.faces[i].adjecent[edge];
+            if (adj == UINT32_MAX || adj >= uni.faces.size()) {
+                continue;
+            }
+            const auto &back = uni.faces[adj].adjecent;
+            if (std::find(std::begin(back), std::end(back), i) == std::end(back)) {
+                uni.backLinks[adj].emplace_back(i, edge);
+            }
+        }
+    }
+
     // Faces joined through shared edges form one region; a path exists
     // between two faces exactly when they share a region.
     uni.regions.resize(uni.faces.size());
@@ -550,6 +567,11 @@ static bool findPathAStar(AStarPath &path, AStarContext &ctx, const Uniwalk &uni
                 consider(adj, current.index, edge);
             }
         }
+        if (current.index < uni.backLinks.size()) {
+            for (const auto &[face, edge] : uni.backLinks[current.index]) {
+                consider(face, face, edge);
+            }
+        }
     }
 
     // Path not found.
@@ -841,6 +863,11 @@ std::string describePlan(Pathfinder &pf, const glm::vec3 &from, const glm::vec3 
             }
         }
     }
+    out += " fromLinks=";
+    for (uint32_t adj : pf.uni.faces[fromFace].adjecent) {
+        out += (adj == UINT32_MAX ? std::string("-") : std::to_string(adj)) + ",";
+    }
+    out += " intoFrom=" + std::to_string(fromFace < pf.uni.backLinks.size() ? pf.uni.backLinks[fromFace].size() : 0);
     out += " fromCentroid=(" + std::to_string(pf.uni.faces[fromFace].centroid.x) + "," +
            std::to_string(pf.uni.faces[fromFace].centroid.y) + ")";
     return out;

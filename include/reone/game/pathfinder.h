@@ -57,6 +57,13 @@ struct Uniwalk {
     std::vector<Uniroom> rooms;
     /** Region of each face: faces joined through shared edges share one. */
     std::vector<uint32_t> regions;
+    /**
+     * Links one way only, per face: (face, its edge) for each face whose edge
+     * names this face while this face's matching edge names another. An edge
+     * three faces share (overlapping room walkmeshes) keeps one neighbour per
+     * side, so a face can see out of its edge while no face sees into it.
+     */
+    std::vector<std::vector<std::pair<uint32_t, int>>> backLinks;
 };
 
 /// State of a face for A* algorithm.
