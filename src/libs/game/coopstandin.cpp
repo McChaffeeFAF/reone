@@ -46,6 +46,12 @@ const std::vector<CoopStandInSection> &coopStandInSections() {
     // not listed plays: stand-ins spawn and fight beside the solo character.
     static const std::vector<CoopStandInSection> sections {
         {"tar_m02ae", CoopStandInRule::Watch, "Taris Upper City cantina: the refereed one-on-one duel ring"},
+        // Owner 2026-11-25: the guest spectates Malak's one-on-one duel. The
+        // hangar's scripts take Carth and Bastila out of the party for it
+        // (k_plev_combtlk0 RemovePartyMember), so lev_m40ac leaves the PC with
+        // no companion only for the duel and its finale; before it the guest
+        // holds a companion and the rule does not apply.
+        {"lev_m40ac", CoopStandInRule::Watch, "Leviathan hangar: Malak's one-on-one duel"},
         {"sta_m45ac", CoopStandInRule::Watch, "Star Forge: the final duel"},
         {"unk_m44ab", CoopStandInRule::Watch, "Rakatan Temple: the forced duel with Bastila"},
         {"unk_m44ac", CoopStandInRule::Watch, "Rakatan Temple: the forced duel with Bastila"},
@@ -72,8 +78,8 @@ const char *coopStandInRuleName(CoopStandInRule rule) {
 }
 
 CoopStandInRule coopSwitchedControlRule() {
-    // Owner's call pending (eval/spec/module_gates.md, Leviathan fault 1):
-    // the story means the switched-to character to act alone.
+    // Owner 2026-11-25: in a story solo the guest spectates (eval/spec/
+    // module_gates.md, Leviathan fault 1): the switched-to character acts alone.
     return CoopStandInRule::Watch;
 }
 
