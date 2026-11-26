@@ -2479,6 +2479,9 @@ TEST(CoopStandIn, rules_come_from_the_section_table) {
     EXPECT_EQ(CoopStandInRule::Play, coopStandInRule("end_m01ab"));
     EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("lev_m40ac")) << "Malak's duel: the guest spectates (owner 2026-11-25)";
     EXPECT_EQ(CoopStandInRule::Play, coopStandInRule("lev_m40ad"));
+    EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("korr_m39aa")) << "Naga Sadow's tomb, the PC alone: the guest spectates";
+    EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("KORR_M39AA"));
+    EXPECT_EQ(CoopStandInRule::Play, coopStandInRule("korr_m35aa")) << "the academy, where Uthar sends the party off, still plays";
     EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("sta_m45ac"));
     EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("UNK_M44AC"));
     EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("stunt_34"));

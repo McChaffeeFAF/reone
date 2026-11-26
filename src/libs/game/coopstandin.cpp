@@ -52,6 +52,13 @@ const std::vector<CoopStandInSection> &coopStandInSections() {
         // no companion only for the duel and its finale; before it the guest
         // holds a companion and the rule does not apply.
         {"lev_m40ac", CoopStandInRule::Watch, "Leviathan hangar: Malak's one-on-one duel"},
+        // Owner rule: the guest spectates story solos. Naga Sadow's tomb is
+        // Korriban's final test, which the PC takes alone: Uthar's talk at the
+        // academy takes the companions out of the party before it (E93,
+        // k_pkor_partyleav), so korr_m39aa leaves the PC with no companion
+        // for the whole module. Before the test the guest holds a companion
+        // and the rule does not apply.
+        {"korr_m39aa", CoopStandInRule::Watch, "Naga Sadow's tomb: Korriban's final test, the PC alone"},
         {"sta_m45ac", CoopStandInRule::Watch, "Star Forge: the final duel"},
         {"unk_m44ab", CoopStandInRule::Watch, "Rakatan Temple: the forced duel with Bastila"},
         {"unk_m44ac", CoopStandInRule::Watch, "Rakatan Temple: the forced duel with Bastila"},
