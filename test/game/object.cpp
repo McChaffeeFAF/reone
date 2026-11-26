@@ -5645,17 +5645,19 @@ TEST(CreatureNavigationFailure, a_conversation_approach_to_a_partner_behind_a_co
     loadTwoRoomWalkmesh(*fixture.area);
     auto speaker = fixture.addCreature("k_def_blocked01");
     auto partner = fixture.addCreature("k_def_blocked01");
-    // off every face, 9.5 m beyond the speaker's room's edge at x = 5
-    partner->setPosition(glm::vec3(14.5f, 0.0f, 0.0f));
+    // off every face, 9 m beyond the speaker's room's edge at x = 5
+    partner->setPosition(glm::vec3(14.0f, 0.0f, 0.0f));
 
     auto action = fixture.game.newAction<StartConversationAction>(partner, "counter");
     speaker->addAction(action);
-    for (int i = 0; i < 10 && !action->isCompleted(); ++i) {
+    for (int i = 0; i < 300 && !action->isCompleted(); ++i) {
         action->execute(action, *speaker, 0.1f);
     }
 
-    EXPECT_FALSE(speaker->navigationFailed());
-    EXPECT_GT(speaker->position().x, 0.5f);
+    // then: the speaker walked onto its ground's edge, within ten metres of
+    // the partner, and the request went on to its conversation
+    EXPECT_TRUE(action->isCompleted());
+    EXPECT_GT(speaker->position().x, 4.0f);
 }
 
 // Steers a creature toward a point far along +x for the given time, moving it

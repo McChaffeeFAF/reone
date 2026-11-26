@@ -124,6 +124,12 @@ private:
     float _walkRange {0.0f};
     /** The walk heads for the partner's use point: no way was found to the point halfway. */
     bool _walkingToUsePoint {false};
+    /**
+     * Co-op fork: the walk heads for the ground nearest a partner no way
+     * reaches, onto that point; arriving there out of the start distance ends
+     * the request.
+     */
+    bool _walkingToNearest {false};
     /** No way to the partner at all: the request ends. */
     bool _unreachable {false};
 

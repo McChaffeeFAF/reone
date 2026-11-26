@@ -94,6 +94,8 @@ std::optional<glm::vec3> nearestReachableAlong(const glm::vec3 &from, const glm:
 // Co-op fork: the spacing of the points tried back from a partner no way
 // reaches.
 static constexpr float kConversationWalkPointStep = 0.5f;
+// Co-op fork: how near the walk to that ground comes to it.
+static constexpr float kConversationNearestArrival = 0.3f;
 
 // The speaker first looks for the partner within use range, a metre further.
 // Out of it, the speaker runs toward the point halfway between itself and the
@@ -146,10 +148,14 @@ bool StartConversationAction::approach(Creature &speaker, float dt) {
                 if (point && glm::distance2(glm::vec2(*point), glm::vec2(_objectToConverse->position())) <=
                                  kConversationStartDistance * kConversationStartDistance) {
                     _walkPoint = ground(*point);
+                    _walkingToNearest = true;
                 }
             }
         }
-        _walkRange = use.range + kConversationUseRangeExtra;
+        // The walk to the nearest ground goes onto it: the partner's use
+        // range and a metre short of it can lie out of the start distance,
+        // and the next walk would set out for the same point and stop at once.
+        _walkRange = _walkingToNearest ? kConversationNearestArrival : use.range + kConversationUseRangeExtra;
     }
     if (!speaker.walkToward(*_objectToConverse, *_walkPoint, true, _walkRange, dt, *_objectToConverse, false) &&
         !speaker.navigationFailed()) {
@@ -171,6 +177,15 @@ bool StartConversationAction::approach(Creature &speaker, float dt) {
     }
     _walkPoint.reset();
     _walkingToUsePoint = false;
+    if (_walkingToNearest) {
+        // Co-op fork: as near as any way goes, and still out of the start
+        // distance: the partner cannot be reached.
+        _walkingToNearest = false;
+        if (!isWithinStartDistance(speaker, *_objectToConverse)) {
+            _unreachable = true;
+            return false;
+        }
+    }
     return isWithinStartDistance(speaker, *_objectToConverse);
 }
 
