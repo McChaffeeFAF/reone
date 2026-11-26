@@ -1261,6 +1261,18 @@ static glm::vec3 inverseDirection(const glm::vec3 &dir) {
 // them, while a long line meeting one stays blocked), higher or steeper
 // walkable ground, faces of other materials, faces met from below, and door
 // and placeable walkmeshes.
+//
+// Co-op fork: a creature's own step is a short line (a run's step at the
+// fixed 30 Hz tick is about 0.18 m), and a step up walkable ground no steeper
+// than kSteepestStep is a step up a slope, however large the face it meets:
+// the line goes on when the ground there, at the line's end, is no more than
+// kMaxStepUp over the ground it set out from. A walkable slope of about 36
+// degrees met a step 0.16 m or longer as a wall, so no creature could walk up
+// it, while the pathfinder, which plans over every walkable face, sent walks
+// up it (korr_m34aa: the mounds of the shyracks' nest and the renegades'
+// camp; the party's attacks on the wyrms on top gave up at their foot). A
+// line longer than kMaxStepLine, such as a test of a whole walk, is still
+// stopped by such a slope, as before.
 bool SceneGraph::testWalk(const glm::vec3 &origin, const glm::vec3 &dest, const IUser *excludeUser, Collision &outCollision) const {
     static constexpr float kClimbLift = 0.1f;
     static constexpr float kMaxStepUp = 0.3f;
@@ -1268,6 +1280,8 @@ bool SceneGraph::testWalk(const glm::vec3 &origin, const glm::vec3 &dest, const 
     // and 37 degrees of slope).
     static constexpr float kSteepestStep = 0.5f;
     static constexpr float kGentlestStep = 0.8f;
+    // The longest line taken as a creature's own step up a slope.
+    static constexpr float kMaxStepLine = 0.5f;
 
     glm::vec3 originToDest(dest - origin);
     glm::vec3 dir(glm::normalize(originToDest));
@@ -1313,6 +1327,15 @@ bool SceneGraph::testWalk(const glm::vec3 &origin, const glm::vec3 &dest, const 
                     top = std::max(top, vertex.z);
                 }
                 climbable = top <= ground + kMaxStepUp;
+            }
+            if (!climbable && root->walkmesh().isAreaWalkmesh() && Walkmesh::hasSurfaceMaterial(_walkableSurfaces, material) &&
+                nearest.normal.z >= kSteepestStep && glm::dot(nearest.normal, dir) < 0.0f &&
+                glm::length(glm::vec2(originToDest)) <= kMaxStepLine) {
+                // The face's height under the line's end, on its plane.
+                const glm::vec2 toEnd {glm::vec2(dest) - glm::vec2(nearest.intersection)};
+                const float endHeight = nearest.intersection.z -
+                                        (nearest.normal.x * toEnd.x + nearest.normal.y * toEnd.y) / nearest.normal.z;
+                climbable = endHeight <= ground + kMaxStepUp;
             }
             minDistance = raycast.distance;
         }

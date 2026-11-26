@@ -294,3 +294,73 @@ TEST(SceneWalk, a_walk_line_climbs_a_walkable_sill_steeper_than_its_lift) {
     EXPECT_EQ(7, collision.material);
     EXPECT_LT(collision.intersection.y, 2.1f);
 }
+
+// Co-op fork: korr_m34aa's mounds (the shyracks' nest, the renegades' camp)
+// rise from the cave floor by walkable faces of about 36 degrees, tall ones
+// (1.3 m). A run's step at the fixed 30 Hz tick is about 0.18 m, more for a fast creature; tested a
+// tenth of a metre above the ground it met such a face as a wall, so no
+// creature walked up it, though the pathfinder planned walks over it, and
+// every attack on a wyrm on top gave up at the mound's foot. A creature's own
+// step up walkable ground no steeper than 60 degrees goes on when the ground
+// at its end is no more than 0.3 m higher; a longer line meeting the slope,
+// and a step up ground too steep, are still stopped.
+TEST(SceneWalk, a_step_walks_up_a_tall_walkable_slope) {
+    GraphicsOptions options;
+    NiceMock<MockRenderPipelineFactory> pipelineFactory;
+    TestGraphicsModule graphicsModule;
+    graphicsModule.init();
+    TestAudioModule audioModule;
+    audioModule.init();
+    TestResourceModule resourceModule;
+    resourceModule.init();
+
+    // given: a floor at height 0 up to y = 2, then a walkable slope rising
+    // 1.3 m over 1.79 m (36 degrees, its normal 0.81 from upright) to a floor
+    // on top; and the same rising 1.3 m over 0.5 m (69 degrees)
+    const auto room = [](float run) {
+        std::vector<WokFace> faces;
+        addQuad(faces, 0.0f, 0.0f, 2.0f, 0.0f, 1);
+        addQuad(faces, 2.0f, 0.0f, 2.0f + run, 1.3f, 1);
+        addQuad(faces, 2.0f + run, 1.3f, 6.0f, 1.3f, 1);
+        return loadRoomWalkmesh(faces);
+    };
+    const auto testWalk = [&](const std::shared_ptr<Walkmesh> &walkmesh, const glm::vec3 &from, const glm::vec3 &to,
+                              Collision &collision) {
+        SceneGraph graph(
+            "test",
+            pipelineFactory,
+            options,
+            graphicsModule.services(),
+            audioModule.services(),
+            resourceModule.services());
+        auto node = std::make_shared<WalkmeshSceneNode>(
+            walkmesh,
+            graph,
+            graphicsModule.services(),
+            audioModule.services(),
+            resourceModule.services());
+        WalkmeshUser user;
+        node->setUser(user);
+        graph.addRoot(node);
+        graph.setWalkcheckSurfaces({1, 7});
+        graph.setWalkableSurfaces({1});
+        const glm::vec3 lift {0.0f, 0.0f, 0.1f};
+        return graph.testWalk(from + lift, to + lift, nullptr, collision);
+    };
+    const auto slope = room(1.79f);
+    const float rise = 1.3f / 1.79f;
+
+    Collision collision;
+    // when, then: a 0.25 m step from the slope's foot onto it is clear
+    EXPECT_FALSE(testWalk(slope, {0.0f, 1.95f, 0.0f}, {0.0f, 2.2f, 0.0f}, collision));
+    // and so is one from partway up it, and one down it
+    const float partway = 0.5f * rise;
+    EXPECT_FALSE(testWalk(slope, {0.0f, 2.5f, partway}, {0.0f, 2.75f, partway}, collision));
+    EXPECT_FALSE(testWalk(slope, {0.0f, 2.75f, 0.75f * rise}, {0.0f, 2.5f, 0.75f * rise}, collision));
+    // a long line meeting the slope is still stopped by it
+    ASSERT_TRUE(testWalk(slope, {0.0f, 1.0f, 0.0f}, {0.0f, 3.4f, 0.0f}, collision));
+    EXPECT_EQ(1, collision.material);
+    // a step up ground steeper than 60 degrees is still stopped
+    const auto cliff = room(0.5f);
+    EXPECT_TRUE(testWalk(cliff, {0.0f, 1.95f, 0.0f}, {0.0f, 2.2f, 0.0f}, collision));
+}
