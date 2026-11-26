@@ -539,3 +539,89 @@ TEST(CreatureAvoidance, a_use_given_again_after_a_cleared_one_waits_out_its_own_
     // Three seconds' patience of its own, as useApproachGaveOut allows.
     EXPECT_GE(ticks, 90);
 }
+
+namespace {
+
+// Co-op fork: the pathfinder's walkmesh narrowed to a passage 1.2 m wide, y in
+// [-0.6, 0.6], too narrow for a way round a creature standing in it.
+void narrowThePassage(CorridorFixture &fixture) {
+    constexpr float kHalfNarrow = 0.6f;
+    Pathfinder &pf = fixture.area->pathfinder();
+    pf.uni = Uniwalk();
+    graphics::Walkmesh walkmesh;
+    walkmesh.vertices = {
+        glm::vec3(-kHalfLength, -kHalfNarrow, 0.0f),
+        glm::vec3(kHalfLength, -kHalfNarrow, 0.0f),
+        glm::vec3(kHalfLength, kHalfNarrow, 0.0f),
+        glm::vec3(-kHalfLength, kHalfNarrow, 0.0f)};
+    walkmesh.faces = {{0, 1, 2}, {0, 2, 3}};
+    walkmesh.materials = {0, 0};
+    std::set<uint32_t> walkable {0};
+    uniwalkLoadRoom(pf.uni, walkmesh, walkable);
+    uniwalkFinalize(pf.uni);
+}
+
+// The leader's walk up the passage, from x -10 to \p to; how far it got.
+float walkUpThePassage(CorridorFixture &fixture, float to) {
+    fixture.pc->setPosition(glm::vec3(-10.0f, 0.0f, 0.0f));
+    auto action = fixture.game->newAction<MoveToPointAction>(glm::vec3(to, 0.0f, 0.0f));
+    fixture.pc->addAction(action);
+    for (int tick = 0; tick < 30 * 30 && !action->isCompleted(); ++tick) {
+        fixture.pc->update(kTick);
+    }
+    EXPECT_TRUE(action->isCompleted());
+    return fixture.pc->position().x;
+}
+
+} // namespace
+
+// Co-op fork: a companion standing in a passage too narrow to go round it,
+// as the guest's Jolee stood in the mouth of a rock spur in the Unknown
+// World's south beach (unk_m41ab, 118.7 180.7), ended every walk of the
+// leader there, for good: its own player or AI never moved it. With no way
+// round, the leader passes through it and walks on.
+TEST(CreatureAvoidance, a_leader_passes_a_companion_it_cannot_go_round) {
+    CorridorFixture fixture;
+    narrowThePassage(fixture);
+    auto companion = fixture.addCompanion(glm::vec3(-5.0f, 0.0f, 0.0f));
+
+    const float reached = walkUpThePassage(fixture, 10.0f);
+
+    EXPECT_GT(reached, 8.5f) << "walked past the companion";
+    EXPECT_NEAR(companion->position().x, -5.0f, 1e-4f) << "the companion was not moved";
+}
+
+// A walk that ends beside the companion, inside the ring a way round it keeps,
+// still ends at it; and a creature outside the party is not passed through.
+TEST(CreatureAvoidance, a_leader_does_not_pass_a_stranger_or_a_companion_at_its_walks_end) {
+    {
+        CorridorFixture fixture;
+        narrowThePassage(fixture);
+        fixture.addCompanion(glm::vec3(-5.0f, 0.0f, 0.0f));
+        EXPECT_LT(walkUpThePassage(fixture, -4.5f), -5.0f) << "ended short of the companion";
+    }
+    {
+        CorridorFixture fixture;
+        narrowThePassage(fixture);
+        fixture.spawn(glm::vec3(-5.0f, 0.0f, 0.0f));
+        EXPECT_LT(walkUpThePassage(fixture, 10.0f), -5.0f) << "a stranger still ends the walk";
+    }
+}
+
+// Two companions in the passage, abreast of each other or one behind the
+// other under a metre apart, are both passed. With only the last one passed
+// kept, the other blocked the next step again and the two were passed in turn
+// for good, the walk neither stepping nor ending.
+TEST(CreatureAvoidance, a_leader_passes_two_companions_it_cannot_go_round) {
+    for (const auto &spots : {std::make_pair(glm::vec3(-5.0f, -0.3f, 0.0f), glm::vec3(-5.0f, 0.3f, 0.0f)),
+                              std::make_pair(glm::vec3(-5.0f, 0.0f, 0.0f), glm::vec3(-4.1f, 0.0f, 0.0f))}) {
+        CorridorFixture fixture;
+        narrowThePassage(fixture);
+        fixture.addCompanion(spots.first);
+        auto second = fixture.spawn(spots.second);
+        fixture.game->party().addAvailableMember(1, second);
+        ASSERT_TRUE(fixture.game->party().addMember(1, second));
+
+        EXPECT_GT(walkUpThePassage(fixture, 10.0f), 8.5f) << "walked past both companions";
+    }
+}

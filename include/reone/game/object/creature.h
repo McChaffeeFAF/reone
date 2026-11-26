@@ -2169,6 +2169,13 @@ public:
      * arriving, until the next path is planned.
      */
     bool walkEndedAtCreature() const { return _avoidance.walkEnded; }
+    /** Co-op fork: whether this creature's walk passes through \p other (canPassThrough). */
+    bool passesThrough(const Creature &other) const {
+        return std::any_of(_avoidance.passed.begin(), _avoidance.passed.end(), [&other](const RuntimeObjectRef<Creature> &ref) {
+            auto passed = ref.resolve();
+            return passed && passed.get() == &other;
+        });
+    }
     void resetBlockingCreature() {
         _avoidance.blocker.reset();
         _avoidance.blockerPosition = glm::vec3(0.0f);
@@ -2889,6 +2896,14 @@ private:
          * the walk's end inside the ring round it.
          */
         bool walkEnded {false};
+        /**
+         * Co-op fork: the friendly party creatures this walk passes through,
+         * having found no way round them (canPassThrough). Every one is kept
+         * for the whole walk: with one kept, two in the way were passed in
+         * turn, each blocking the step again, and the walk neither stepped
+         * nor ended.
+         */
+        std::vector<RuntimeObjectRef<Creature>> passed;
     };
 
     /** An item property through which the creature can use a power. */
@@ -3532,6 +3547,14 @@ private:
      * else pushes, and in KotOR nobody does.
      */
     bool canPushAside(const Creature &other) const;
+    /**
+     * Co-op fork: whether this creature, walking to \p dest and finding no
+     * way round \p other, passes through it for the rest of the walk instead
+     * of ending the walk: the party's leader, or a character a co-op player
+     * drives, walking into a party member or another player's character that
+     * is not hostile, the walk neither heading for it nor ending beside it.
+     */
+    bool canPassThrough(const Creature &other, const glm::vec3 &dest) const;
     /** Deals with walking into \p blocker on a step along \p stepDir. */
     Bump bumpIntoCreature(const std::shared_ptr<Creature> &blocker, Pathfinder &pf, const glm::vec2 &stepDir);
     /**

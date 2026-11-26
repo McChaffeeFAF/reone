@@ -10248,6 +10248,18 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
                 // No step is taken this frame, so the next has none to compare
                 // with for progress.
                 _previousPosition.reset();
+                // Co-op fork: a friendly party creature with no way round it,
+                // as one standing in a narrow passage, is passed through
+                // rather than ending the walk. Its own player or AI may never
+                // move it, and every later walk ended on it the same way
+                // (co-op gates: the guest's Jolee in the mouth of a rock
+                // spur, unk_m41ab 118.7 180.7; Korriban fault 4).
+                if (bump == Bump::WalkEnded && canPassThrough(*other, dest)) {
+                    _avoidance.passed.emplace_back(other);
+                    info(str(boost::format("navigateTo: %s (%u) passes through %s (%u) at (%.2f, %.2f): no way round") %
+                             _tag % _id % other->tag() % other->id() % _position.x % _position.y));
+                    return false;
+                }
                 if (bump == Bump::WalkEnded) {
                     _avoidance.walkEnded = true;
                     setMovementType(MovementType::None);
@@ -10358,6 +10370,7 @@ bool Creature::navigateTo(const glm::vec3 &dest, bool run, float distance, float
     // Find a path and start following it.
     _avoidance.bumps = 0;
     _avoidance.walkEnded = false;
+    _avoidance.passed.clear();
     _path = createPath(pf, position(), dest);
     if (!_path) {
         // No path is found either when none reaches the destination or when
@@ -10572,6 +10585,24 @@ bool Creature::canPushAside(const Creature &other) const {
         return false;
     }
     return other.isPartyMember() || other.isPuppet();
+}
+
+bool Creature::canPassThrough(const Creature &other, const glm::vec3 &dest) const {
+    if (other.isDead() || other.id() == attemptedMovementTarget() || _services.game.reputes.getIsEnemy(other, *this)) {
+        return false;
+    }
+    auto *coop = _game.coop();
+    const bool drivenByPlayer = _game.party().getLeader().get() == this || (coop && coop->isHost() && coop->isPlayerControlled(_id));
+    const auto friendly = [this](const Creature &creature) {
+        return creature.isCoopPartyCharacter() || _game.party().isMember(creature);
+    };
+    if (!drivenByPlayer || !friendly(*this) || !friendly(other)) {
+        return false;
+    }
+    // A walk that ends by the other creature, inside the ring a way round it
+    // keeps, ends there as before.
+    const float ring = other.creaturePersonalSpace() + creaturePersonalSpace() + kAvoidanceSpace;
+    return glm::distance2(glm::vec2(dest), glm::vec2(other.position())) > ring * ring;
 }
 
 bool Creature::pushAside(Creature &other, glm::vec3 a, glm::vec3 b, const glm::vec2 &moverDir) {

@@ -3743,7 +3743,7 @@ bool Area::findCreatureCollision(
             center.y < boxMin.y - reach || center.y > boxMax.y + reach) {
             continue;
         }
-        if (other.isDead() || ignoresCreatureCollision(creature, other)) {
+        if (other.isDead() || ignoresCreatureCollision(creature, other) || creature.passesThrough(other)) {
             continue;
         }
 
