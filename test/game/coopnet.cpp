@@ -2483,6 +2483,9 @@ TEST(CoopStandIn, rules_come_from_the_section_table) {
     EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("KORR_M39AA"));
     EXPECT_EQ(CoopStandInRule::Play, coopStandInRule("korr_m35aa")) << "the academy, where Uthar sends the party off, still plays";
     EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("sta_m45ac"));
+    EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("sta_m45ad")) << "Malak's duel, the PC alone: the guest spectates";
+    EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("STA_M45AD"));
+    EXPECT_EQ(CoopStandInRule::Play, coopStandInRule("sta_m45aa")) << "the Star Forge's decks before Bastila's talk still play";
     EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("UNK_M44AC"));
     EXPECT_EQ(CoopStandInRule::Watch, coopStandInRule("stunt_34"));
     EXPECT_EQ(CoopStandInRule::Play, coopStandInRule("stunt"));

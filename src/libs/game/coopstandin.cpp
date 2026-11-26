@@ -60,6 +60,12 @@ const std::vector<CoopStandInSection> &coopStandInSections() {
         // and the rule does not apply.
         {"korr_m39aa", CoopStandInRule::Watch, "Naga Sadow's tomb: Korriban's final test, the PC alone"},
         {"sta_m45ac", CoopStandInRule::Watch, "Star Forge: the final duel"},
+        // Owner rule: the guest spectates story solos. Bastila's talk on the
+        // Star Forge (E70, k_psta_door) removes and destroys every companion,
+        // the guest's included, so the PC is alone from her duel to the end:
+        // sta_m45ad, Malak's duel, leaves the PC with no companion for the
+        // whole module, as sta_m45ac does.
+        {"sta_m45ad", CoopStandInRule::Watch, "Star Forge: Malak's duel"},
         {"unk_m44ab", CoopStandInRule::Watch, "Rakatan Temple: the forced duel with Bastila"},
         {"unk_m44ac", CoopStandInRule::Watch, "Rakatan Temple: the forced duel with Bastila"},
         {"stunt_*", CoopStandInRule::Watch, "cutscene modules: no gameplay"},
