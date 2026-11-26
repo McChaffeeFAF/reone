@@ -39,6 +39,14 @@ struct Uniface {
 
     /// Center of a face. Used to estimate distance between two faces.
     glm::vec3 centroid;
+
+    /**
+     * Co-op fork: bit i set when edge i ([0, 1], [1, 2], [2, 0]) joins no
+     * other walkable face of its own room and a wall of that room stands on
+     * it (uniwalkLoadRoom). uniwalkFinalize does not weld such an edge to a
+     * face of the same room.
+     */
+    uint8_t walledEdges {0};
 };
 
 /// Subdivision of a walkmesh. Uniroom associates a range of faces [begin, end)
@@ -151,7 +159,13 @@ bool barrierCrossesFaceEdge(const Uniwalk &uni, uint32_t face, int edge, const P
 /** Whether a path slot is free, so that a plan that fails did not wait for one. */
 bool hasFreePathSlot(const Pathfinder &pf);
 
-void uniwalkLoadRoom(struct Uniwalk &wm, graphics::Walkmesh &data, std::set<uint32_t> &walkableMaterial);
+/**
+ * Co-op fork: \p walkcheckMaterial, when given, names the materials a step's
+ * wall test meets; only a face of one of them is a wall on an edge (see
+ * Uniface::walledEdges). Without it any non-walkable face is.
+ */
+void uniwalkLoadRoom(struct Uniwalk &wm, graphics::Walkmesh &data, std::set<uint32_t> &walkableMaterial,
+                     const std::set<uint32_t> *walkcheckMaterial = nullptr);
 void uniwalkFinalize(struct Uniwalk &uni);
 
 std::optional<Path> createPath(Pathfinder &pf, const glm::vec3 &from, const glm::vec3 &to);

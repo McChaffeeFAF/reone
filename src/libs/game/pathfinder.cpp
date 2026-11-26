@@ -64,6 +64,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <map>
 
 #include "reone/game/debug.h"
 #include "reone/game/shaperules.h"
@@ -75,9 +76,88 @@ namespace game {
 
 static const uint32_t kTriangleEdges[3][2] = {{0, 1}, {1, 2}, {2, 0}};
 
+// Co-op fork: how near a wall's foot lies to a face's edge to stand on it, and
+// how far over the edge the wall rises at least. A step's wall test runs a
+// tenth of a metre over the ground (Area::findWalkLineWall), so a wall this
+// tall stops every step across the edge.
+static constexpr float kWallFootReach2 = 0.1f * 0.1f;
+static constexpr float kWallRise = 0.2f;
+// A wall's face is steeper than this (its normal's height from upright).
+static constexpr float kWallNormalZ = 0.5f;
+
+// Co-op fork: an edge of a walkable face that joins no other walkable face of
+// its room, with a wall of the room standing on it (a non-walkable face that
+// is steep, has an edge with its ends on the edge's ends and rises over it),
+// is marked walled. uniwalkFinalize welds vertices within a tenth of a metre
+// of each other, which joins rooms but also joined faces of one room that the
+// room's own mesh keeps apart by a wall between them: the hulls of the wreck
+// in the Unknown World's south beach (unk_m41ab) stand on such seams, so plans
+// ran through them while every step met the wall and ended the walk at once.
+static void markWalledEdges(Uniwalk &uni, const graphics::Walkmesh &data, const std::set<uint32_t> &walkableMaterial,
+                            const std::set<uint32_t> *walkcheckMaterial, uint32_t beginFace, uint32_t endFace) {
+    struct WallEdge {
+        glm::vec3 a;
+        glm::vec3 b;
+        float top;
+    };
+    std::vector<WallEdge> walls;
+    for (uint32_t i = 0; i < data.faces.size(); ++i) {
+        if (graphics::Walkmesh::hasSurfaceMaterial(walkableMaterial, data.materials[i]) ||
+            (walkcheckMaterial && !graphics::Walkmesh::hasSurfaceMaterial(*walkcheckMaterial, data.materials[i])) || i >= data.normals.size() ||
+            std::fabs(data.normals[i].z) >= kWallNormalZ) {
+            continue;
+        }
+        const auto &indices = data.faces[i].indices;
+        float top = -FLT_MAX;
+        for (uint32_t index : indices) {
+            top = std::max(top, data.vertices[index].z);
+        }
+        for (const auto &edge : kTriangleEdges) {
+            walls.push_back({data.vertices[indices[edge[0]]], data.vertices[indices[edge[1]]], top});
+        }
+    }
+    if (walls.empty()) {
+        return;
+    }
+    // How many walkable faces of the room have each edge, by its vertices.
+    std::map<std::pair<uint32_t, uint32_t>, int> shared;
+    const auto edgeKey = [](uint32_t a, uint32_t b) {
+        return std::make_pair(std::min(a, b), std::max(a, b));
+    };
+    for (uint32_t f = beginFace; f < endFace; ++f) {
+        for (const auto &edge : kTriangleEdges) {
+            ++shared[edgeKey(uni.faces[f].vertices[edge[0]], uni.faces[f].vertices[edge[1]])];
+        }
+    }
+    for (uint32_t f = beginFace; f < endFace; ++f) {
+        Uniface &face = uni.faces[f];
+        for (uint32_t e = 0; e < 3; ++e) {
+            const uint32_t i0 = face.vertices[kTriangleEdges[e][0]];
+            const uint32_t i1 = face.vertices[kTriangleEdges[e][1]];
+            if (shared[edgeKey(i0, i1)] > 1) {
+                continue;
+            }
+            const glm::vec3 &p = uni.vertices[i0];
+            const glm::vec3 &q = uni.vertices[i1];
+            const float rise = std::max(p.z, q.z) + kWallRise;
+            const bool walled = std::any_of(walls.begin(), walls.end(), [&](const WallEdge &wall) {
+                if (wall.top < rise) {
+                    return false;
+                }
+                return (glm::distance2(wall.a, p) <= kWallFootReach2 && glm::distance2(wall.b, q) <= kWallFootReach2) ||
+                       (glm::distance2(wall.a, q) <= kWallFootReach2 && glm::distance2(wall.b, p) <= kWallFootReach2);
+            });
+            if (walled) {
+                face.walledEdges |= static_cast<uint8_t>(1u << e);
+            }
+        }
+    }
+}
+
 // Import a walkmesh of a single room into Uniwalk structure. Once all rooms are
 // imported, call uniwalkFinalize to establish connections between rooms.
-void uniwalkLoadRoom(struct Uniwalk &uni, graphics::Walkmesh &data, std::set<uint32_t> &walkableMaterial) {
+void uniwalkLoadRoom(struct Uniwalk &uni, graphics::Walkmesh &data, std::set<uint32_t> &walkableMaterial,
+                     const std::set<uint32_t> *walkcheckMaterial) {
     // Base of the vertex array for this room.
     uint32_t beginVertex = uni.vertices.size();
 
@@ -122,6 +202,7 @@ void uniwalkLoadRoom(struct Uniwalk &uni, graphics::Walkmesh &data, std::set<uin
     }
 
     uint32_t endFace = uni.faces.size();
+    markWalledEdges(uni, data, walkableMaterial, walkcheckMaterial, beginFace, endFace);
     Uniroom room = {
         beginFace,
         endFace,
@@ -182,7 +263,7 @@ static void drawDebugUniwalk(const Uniwalk &uni) {
 }
 
 /// Mark edges that are shared between two faces.
-static void markAdjecent(Uniwalk &uni, uint32_t faceA, uint32_t faceB) {
+static void markAdjecent(Uniwalk &uni, uint32_t faceA, uint32_t faceB, bool sameRoom) {
     Uniface &a = uni.faces[faceA];
     Uniface &b = uni.faces[faceB];
 
@@ -196,6 +277,11 @@ static void markAdjecent(Uniwalk &uni, uint32_t faceA, uint32_t faceB) {
             uint32_t j1 = b.vertices[kTriangleEdges[j][1]];
 
             if (i0 != j1 || i1 != j0) {
+                continue;
+            }
+            // Co-op fork: faces of one room that its mesh keeps apart, with a
+            // wall standing on the edge the weld gave them, stay apart.
+            if (sameRoom && (((a.walledEdges >> i) & 1u) != 0 || ((b.walledEdges >> j) & 1u) != 0)) {
                 continue;
             }
 
@@ -232,10 +318,18 @@ void uniwalkFinalize(struct Uniwalk &uni) {
         }
     }
 
+    // The room of each face, for walled edges.
+    std::vector<uint32_t> faceRooms(uni.faces.size(), UINT32_MAX);
+    for (uint32_t r = 0; r < uni.rooms.size(); ++r) {
+        for (uint32_t f = uni.rooms[r].begin; f < uni.rooms[r].end && f < uni.faces.size(); ++f) {
+            faceRooms[f] = r;
+        }
+    }
+
     // For each faces, find faces that are adjecent to it.
     for (uint32_t i = 0; i < uni.faces.size(); ++i) {
         for (uint32_t j = i + 1; j < uni.faces.size(); ++j) {
-            markAdjecent(uni, i, j);
+            markAdjecent(uni, i, j, faceRooms[i] == faceRooms[j]);
         }
     }
 

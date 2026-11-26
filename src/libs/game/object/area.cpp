@@ -1000,6 +1000,7 @@ void Area::loadLYT() {
     }
     auto &sceneGraph = _services.scene.graphs.get(_sceneName);
     auto walkableSurfaces = _services.game.surfaces.getWalkableSurfaces();
+    const auto walkcheckSurfaces = _services.game.surfaces.getWalkcheckSurfaces();
     for (auto &lytRoom : layout->rooms) {
         _layoutWalkmeshes.emplace_back();
         glm::vec3 position(lytRoom.position.x, lytRoom.position.y, lytRoom.position.z);
@@ -1011,7 +1012,7 @@ void Area::loadLYT() {
         if (walkmesh) {
             walkmeshSceneNode = sceneGraph.newWalkmesh(walkmesh);
             sceneGraph.addRoot(walkmeshSceneNode);
-            uniwalkLoadRoom(_pathfinder.uni, *walkmesh, walkableSurfaces);
+            uniwalkLoadRoom(_pathfinder.uni, *walkmesh, walkableSurfaces, &walkcheckSurfaces);
         }
 
         if (!model && !walkmeshSceneNode) {
