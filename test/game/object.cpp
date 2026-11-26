@@ -5636,6 +5636,28 @@ TEST(CreatureNavigationFailure, a_conversation_approach_to_a_partner_no_path_rea
     EXPECT_EQ(glm::vec3(0.0f), speaker->position());
 }
 
+// Co-op fork: a partner on ground no way reaches (Mika behind the bar in
+// korr_m33aa), within the start distance of ground the speaker can reach: the
+// speaker walks to the edge of its own ground on the line to the partner,
+// rather than giving the conversation up from where it stands.
+TEST(CreatureNavigationFailure, a_conversation_approach_to_a_partner_behind_a_counter_walks_to_the_nearest_ground) {
+    BlockedDoorFixture fixture;
+    loadTwoRoomWalkmesh(*fixture.area);
+    auto speaker = fixture.addCreature("k_def_blocked01");
+    auto partner = fixture.addCreature("k_def_blocked01");
+    // off every face, 9.5 m beyond the speaker's room's edge at x = 5
+    partner->setPosition(glm::vec3(14.5f, 0.0f, 0.0f));
+
+    auto action = fixture.game.newAction<StartConversationAction>(partner, "counter");
+    speaker->addAction(action);
+    for (int i = 0; i < 10 && !action->isCompleted(); ++i) {
+        action->execute(action, *speaker, 0.1f);
+    }
+
+    EXPECT_FALSE(speaker->navigationFailed());
+    EXPECT_GT(speaker->position().x, 0.5f);
+}
+
 // Steers a creature toward a point far along +x for the given time, moving it
 // at the given speed each frame. Counts the frames its steering turned away
 // from that point, which is what a creature judged stuck does.

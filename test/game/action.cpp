@@ -1349,3 +1349,28 @@ TEST(Action, get_is_pc_counts_the_companion_the_player_leads) {
 
 
 // T4: retired CastAnimation.a_fake_cast_holds_the_caster_for_conjure_then_cast_time: FakeCast and Spell::conjAnim are gone; upstream's fake cast is CastSpellAtObjectAction(fake) via ActionCastFakeSpellAtObject, whose timeline test is GateG1Actions.fake_cast_runs_its_timeline (gateg1.cpp, to be rewritten there)
+
+// Co-op fork: Mika stands behind the cantina's bar in korr_m33aa, on ground
+// no way reaches, and the walk to her gave the conversation up from 11 m.
+// The speaker walks instead to the point on the line nearest her that a way
+// reaches.
+TEST(ConversationWalkPoint, the_nearest_reachable_point_on_the_line_to_a_partner_behind_a_counter) {
+    // given: a speaker at y = 0 and a partner at y = 11; ground beyond
+    // y = 5.2 (the counter and what lies behind it) is reached by no way
+    const glm::vec3 from {0.0f, 0.0f, 0.0f};
+    const glm::vec3 partner {0.0f, 11.0f, 0.0f};
+    auto beforeCounter = [](const glm::vec3 &point) { return point.y <= 5.2f; };
+
+    // when
+    auto point = nearestReachableAlong(from, partner, 0.5f, beforeCounter);
+
+    // then: the point is before the counter, as near the partner as a way goes
+    ASSERT_TRUE(point.has_value());
+    EXPECT_NEAR(5.0f, point->y, 1e-4f);
+
+    // and a reachable partner is the point itself, an unreachable line gives none
+    auto anywhere = [](const glm::vec3 &) { return true; };
+    EXPECT_NEAR(11.0f, nearestReachableAlong(from, partner, 0.5f, anywhere)->y, 1e-4f);
+    auto nowhere = [](const glm::vec3 &) { return false; };
+    EXPECT_FALSE(nearestReachableAlong(from, partner, 0.5f, nowhere).has_value());
+}

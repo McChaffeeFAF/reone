@@ -17,7 +17,10 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
+
+#include <glm/vec3.hpp>
 
 #include "reone/resource/types.h"
 
@@ -29,6 +32,14 @@ namespace reone {
 namespace game {
 
 class Creature;
+
+/**
+ * Co-op fork: the point on the line from \p from to \p target nearest
+ * \p target that \p reachable accepts, tried back from \p target in steps of
+ * \p step metres; nothing when none is.
+ */
+std::optional<glm::vec3> nearestReachableAlong(const glm::vec3 &from, const glm::vec3 &target, float step,
+                                               const std::function<bool(const glm::vec3 &)> &reachable);
 
 class StartConversationAction : public Action {
 public:

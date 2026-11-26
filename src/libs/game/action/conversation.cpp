@@ -32,6 +32,7 @@
 #include "reone/game/object/module.h"
 #include "reone/game/object/placeable.h"
 #include "reone/game/party.h"
+#include "reone/game/pathfinder.h"
 #include "reone/game/savedruntime.h"
 #include "reone/system/logutil.h"
 
@@ -74,6 +75,26 @@ static bool isWithinStartDistance(const Object &speaker, const Object &partner) 
     return glm::dot(offset, offset) <= kConversationStartDistance * kConversationStartDistance;
 }
 
+std::optional<glm::vec3> nearestReachableAlong(const glm::vec3 &from, const glm::vec3 &target, float step,
+                                               const std::function<bool(const glm::vec3 &)> &reachable) {
+    const glm::vec3 back {from - target};
+    const float length = glm::length(glm::vec2(back));
+    if (length <= 0.0f || step <= 0.0f) {
+        return reachable(target) ? std::make_optional(target) : std::nullopt;
+    }
+    for (float d = 0.0f; d < length; d += step) {
+        const glm::vec3 point {target + back * (d / length)};
+        if (reachable(point)) {
+            return point;
+        }
+    }
+    return std::nullopt;
+}
+
+// Co-op fork: the spacing of the points tried back from a partner no way
+// reaches.
+static constexpr float kConversationWalkPointStep = 0.5f;
+
 // The speaker first looks for the partner within use range, a metre further.
 // Out of it, the speaker runs toward the point halfway between itself and the
 // partner's use point, closing on that point to the use range and a metre;
@@ -81,7 +102,10 @@ static bool isWithinStartDistance(const Object &speaker, const Object &partner) 
 // finds no way on, the speaker starts the conversation if the partner is
 // within ten metres, or sets off again from where it stands. A walk that
 // finds no way halfway heads for the partner's use point instead, and one
-// that finds no way there gives the conversation up.
+// that finds no way there gives the conversation up. (Co-op fork: when no way
+// reaches the halfway point nor the partner's use point, the speaker walks
+// to the point on the line nearest the partner that a way reaches, if that is
+// within the start distance, and talks from there.)
 bool StartConversationAction::approach(Creature &speaker, float dt) {
     if (!_walkPoint) {
         if (!_approaching) {
@@ -98,7 +122,32 @@ bool StartConversationAction::approach(Creature &speaker, float dt) {
         // the walkmesh, where no face is found and no path is planned. It is
         // walked to on the ground at that spot.
         if (auto module = _game.module(); module && module->area()) {
-            _walkPoint->z = module->area()->groundHeight(*_walkPoint, Area::GroundFace::Locating);
+            Area &area = *module->area();
+            _walkPoint->z = area.groundHeight(*_walkPoint, Area::GroundFace::Locating);
+            // Co-op fork: a partner behind a counter (korr_m33aa: Mika, behind
+            // the cantina's bar, stands on ground no way reaches) can have a
+            // halfway point on the counter; the walk to it, then to the use
+            // point, found no way and dropped the conversation at once, from
+            // 11 m, so the PC could never open her store. When no way reaches
+            // either, the speaker walks to the point on the line nearest the
+            // partner that a way reaches, if that lies within the start
+            // distance of the partner, and talks from there, as across a
+            // counter.
+            const Pathfinder &pf = area.pathfinder();
+            if (!pf.uni.regions.empty() && pathExists(pf, speaker.position(), speaker.position()) &&
+                !pathExists(pf, speaker.position(), *_walkPoint) && !pathExists(pf, speaker.position(), use.point)) {
+                auto ground = [&](const glm::vec3 &point) {
+                    return glm::vec3(point.x, point.y, area.groundHeight(point, Area::GroundFace::Locating));
+                };
+                auto reachable = [&](const glm::vec3 &point) {
+                    return pathExists(pf, speaker.position(), ground(point));
+                };
+                auto point = nearestReachableAlong(speaker.position(), use.point, kConversationWalkPointStep, reachable);
+                if (point && glm::distance2(glm::vec2(*point), glm::vec2(_objectToConverse->position())) <=
+                                 kConversationStartDistance * kConversationStartDistance) {
+                    _walkPoint = ground(*point);
+                }
+            }
         }
         _walkRange = use.range + kConversationUseRangeExtra;
     }
