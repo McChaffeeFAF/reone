@@ -47,6 +47,8 @@ using namespace testing;
 namespace {
 
 constexpr int kPistol = 12;
+constexpr int kSaber = 8;
+constexpr int kUpgradeItem = 13;
 
 struct Tag {
     std::string tag;
@@ -160,9 +162,11 @@ private:
 std::shared_ptr<TwoDA> baseItems() {
     TwoDA::Builder builder;
     builder.columns({"equipableslots", "itemclass", "weapontype", "stacking"});
-    for (int i = 0; i <= kPistol; ++i) {
+    for (int i = 0; i <= kUpgradeItem; ++i) {
         if (i == kPistol) {
             builder.row({"0x00030", "w_blstrpstl", "4", "1"});
+        } else if (i == kSaber) {
+            builder.row({"0x00030", "w_lghtsbr", "1", "1"});
         } else {
             builder.row({"", "", "", ""});
         }
@@ -232,19 +236,21 @@ struct Workbench {
         game.party().setPlayer(player);
     }
 
-    // A blaster whose first property is a scope upgrade slot, a K1 ranged item.
-    std::shared_ptr<Item> blaster() {
-        Gff::Builder property;
-        property.type(0)
-            .field(Gff::Field::newWord("PropertyName", 0))
-            .field(Gff::Field::newWord("CostValue", 0))
-            .field(Gff::Field::newByte("UpgradeType", 2));
+    // An item as a template gives it: a property for the upgrade.2da row, or none.
+    std::shared_ptr<Item> makeItem(const std::string &tag, int baseItem, std::optional<int> upgradeRow) {
         std::vector<std::shared_ptr<Gff>> properties;
-        properties.push_back(property.build());
+        if (upgradeRow) {
+            Gff::Builder property;
+            property.type(0)
+                .field(Gff::Field::newWord("PropertyName", 0))
+                .field(Gff::Field::newWord("CostValue", 0))
+                .field(Gff::Field::newByte("UpgradeType", static_cast<uint8_t>(*upgradeRow)));
+            properties.push_back(property.build());
+        }
         auto gff = Gff::Builder()
-                       .field(Gff::Field::newCExoString("Tag", "g_w_blstrpstl005"))
-                       .field(Gff::Field::newResRef("TemplateResRef", "g_w_blstrpstl005"))
-                       .field(Gff::Field::newInt("BaseItem", kPistol))
+                       .field(Gff::Field::newCExoString("Tag", tag))
+                       .field(Gff::Field::newResRef("TemplateResRef", tag))
+                       .field(Gff::Field::newInt("BaseItem", baseItem))
                        .field(Gff::Field::newDword("AddCost", 100))
                        .field(Gff::Field::newDword("Cost", 100))
                        .field(Gff::Field::newByte("Plot", 0))
@@ -252,8 +258,13 @@ struct Workbench {
                        .field(Gff::Field::newList("PropertiesList", std::move(properties)))
                        .build();
         auto item = game.newItem();
-        item->deserialize(*gff, SerializedIdentityContext::templateResource("g_w_blstrpstl005"));
+        item->deserialize(*gff, SerializedIdentityContext::templateResource(tag));
         return item;
+    }
+
+    // A blaster whose first property is a scope upgrade slot, a K1 ranged item.
+    std::shared_ptr<Item> blaster() {
+        return makeItem("g_w_blstrpstl005", kPistol, 2);
     }
 };
 
@@ -390,4 +401,125 @@ TEST_F(K2Workbench, the_k1_hud_keeps_k1s_workbench_layouts) {
         }
     }
     EXPECT_EQ((Buttons {"BTN_UPGRADE41", "BTN_UPGRADE42", "BTN_UPGRADE43", "BTN_UPGRADE44"}), shown);
+}
+
+// --- The harness `upgrade` command ----------------------------------------------
+// install, remove and list take an item through the same panel the workbench
+// shows, so these go through the console as a route does.
+
+namespace {
+
+std::shared_ptr<Gff> upgradeTemplate(const std::string &tag) {
+    return Gff::Builder()
+        .field(Gff::Field::newCExoString("Tag", tag))
+        .field(Gff::Field::newResRef("TemplateResRef", tag))
+        .field(Gff::Field::newInt("BaseItem", kUpgradeItem))
+        .field(Gff::Field::newWord("StackSize", 1))
+        .field(Gff::Field::newList("PropertiesList", {}))
+        .build();
+}
+
+} // namespace
+
+class UpgradeCommand : public K2Workbench {
+protected:
+    void SetUp() override {
+        K2Workbench::SetUp();
+        // An installed upgrade's property is listed in the item's description: a property the table names no text for.
+        TwoDA::Builder propertyDefinitions;
+        propertyDefinitions.columns({"name", "subtyperesref", "costtableresref", "param1resref"}).row({"", "", "", ""});
+        ON_CALL(engine.resourceModule().twoDas(), get("itempropdef")).WillByDefault(Return(std::shared_ptr<TwoDA>(propertyDefinitions.build())));
+        // The slots show the upgrades an item holds made afresh from their templates.
+        for (const char *tag : {"g_w_sbrcrstl01", "g_w_sbrcrstl02", "g_i_upgrade001"}) {
+            ON_CALL(engine.resourceModule().gffs(), get(tag, ResType::Uti)).WillByDefault(Return(upgradeTemplate(tag)));
+        }
+    }
+
+    // The refusal of one command, or blank when it was done.
+    static std::string refusalOf(Workbench &bench, std::vector<std::string> args) {
+        try {
+            bench.console.execute("upgrade", std::move(args));
+        } catch (const std::runtime_error &error) {
+            return error.what();
+        }
+        return "";
+    }
+
+    static bool said(const Workbench &bench, const std::string &text) {
+        return std::any_of(bench.console.lines.begin(), bench.console.lines.end(), [&text](const std::string &line) {
+            return line.find(text) != std::string::npos;
+        });
+    }
+};
+
+TEST_F(UpgradeCommand, a_crystal_is_fitted_into_a_lightsaber_power_slot_as_the_workbench_does) {
+    Workbench bench(engine, HudProfile::K1, false);
+    TestGameModule::initConsole(bench.game);
+    bench.player->addItem(bench.makeItem("saber", kSaber, 0));
+    bench.player->addItem(bench.makeItem("g_w_sbrcrstl01", kUpgradeItem, std::nullopt));
+    ASSERT_TRUE(bench.player->getItemByTag("saber"));
+
+    ASSERT_EQ("", refusalOf(bench, {"install", "saber", "0", "g_w_sbrcrstl01"}));
+    EXPECT_TRUE(said(bench, "upgrade install OK saber slot 0 <- g_w_sbrcrstl01"));
+    EXPECT_TRUE(said(bench, "slot 0 (type 0, i_powerc): g_w_sbrcrstl01"));
+    // The crystal is the item's now, in the item's record of its rows.
+    EXPECT_TRUE(bench.player->getItemByTag("saber")->isUpgradeInstalled(0));
+    EXPECT_FALSE(bench.player->getItemByTag("g_w_sbrcrstl01"));
+
+    // Listing shows the crystal in the slot, and changes nothing.
+    bench.console.lines.clear();
+    ASSERT_EQ("", refusalOf(bench, {"list", "saber"}));
+    EXPECT_TRUE(said(bench, "slot 0 (type 0, i_powerc): g_w_sbrcrstl01"));
+    EXPECT_TRUE(said(bench, "slot 2 (type 0, i_powerc): empty"));
+    EXPECT_TRUE(bench.player->getItemByTag("saber")->isUpgradeInstalled(0));
+}
+
+TEST_F(UpgradeCommand, a_wrong_slot_or_kind_is_refused_and_nothing_moves) {
+    Workbench bench(engine, HudProfile::K1, false);
+    TestGameModule::initConsole(bench.game);
+    bench.player->addItem(bench.makeItem("saber", kSaber, 0));
+    bench.player->addItem(bench.makeItem("g_w_sbrcrstl01", kUpgradeItem, std::nullopt));
+    bench.player->addItem(bench.makeItem("g_i_upgrade001", kUpgradeItem, std::nullopt));
+
+    // A scope is no lightsaber crystal.
+    EXPECT_THAT(refusalOf(bench, {"install", "saber", "0", "g_i_upgrade001"}), HasSubstr("does not fit slot 0"));
+    // The colour slot holds no colour crystal here to change; a slot past the last is no slot.
+    EXPECT_THAT(refusalOf(bench, {"install", "saber", "1", "g_w_sbrcrstl01"}), HasSubstr("slot 1"));
+    EXPECT_THAT(refusalOf(bench, {"install", "saber", "7", "g_w_sbrcrstl01"}), HasSubstr("no slot 7"));
+    // An upgrade the party does not carry, and an item it does not have.
+    EXPECT_THAT(refusalOf(bench, {"install", "saber", "2", "g_w_sbrcrstl02"}), HasSubstr("carries no g_w_sbrcrstl02"));
+    EXPECT_THAT(refusalOf(bench, {"install", "no_such_item", "0", "g_w_sbrcrstl01"}), HasSubstr("no no_such_item"));
+    EXPECT_THAT(refusalOf(bench, {"remove", "saber", "0"}), HasSubstr("is empty"));
+
+    auto saber = bench.player->getItemByTag("saber");
+    ASSERT_TRUE(saber);
+    EXPECT_FALSE(saber->isUpgradeInstalled(0));
+    EXPECT_TRUE(bench.player->getItemByTag("g_w_sbrcrstl01"));
+    EXPECT_TRUE(bench.player->getItemByTag("g_i_upgrade001"));
+}
+
+TEST_F(UpgradeCommand, an_installed_crystal_comes_back_to_the_party_on_remove) {
+    Workbench bench(engine, HudProfile::K1, false);
+    TestGameModule::initConsole(bench.game);
+    bench.player->addItem(bench.makeItem("saber", kSaber, 0));
+    bench.player->addItem(bench.makeItem("g_w_sbrcrstl01", kUpgradeItem, std::nullopt));
+    ASSERT_EQ("", refusalOf(bench, {"install", "saber", "0", "g_w_sbrcrstl01"}));
+    ASSERT_EQ("", refusalOf(bench, {"remove", "saber", "0"}));
+    EXPECT_FALSE(bench.player->getItemByTag("saber")->isUpgradeInstalled(0));
+    EXPECT_TRUE(bench.player->getItemByTag("g_w_sbrcrstl01"));
+}
+
+TEST_F(UpgradeCommand, a_weapons_slot_takes_the_one_upgrade_of_its_row) {
+    Workbench bench(engine, HudProfile::K1, false);
+    TestGameModule::initConsole(bench.game);
+    bench.player->addItem(bench.blaster());
+    bench.player->addItem(bench.makeItem("g_i_upgrade001", kUpgradeItem, std::nullopt));
+    bench.player->addItem(bench.makeItem("g_w_sbrcrstl01", kUpgradeItem, std::nullopt));
+
+    // A crystal does not fit the scope's slot.
+    EXPECT_THAT(refusalOf(bench, {"install", "g_w_blstrpstl005", "0", "g_w_sbrcrstl01"}), HasSubstr("does not fit slot 0"));
+    ASSERT_EQ("", refusalOf(bench, {"install", "g_w_blstrpstl005", "0", "g_i_upgrade001"}));
+    EXPECT_TRUE(bench.player->getItemByTag("g_w_blstrpstl005")->isUpgradeInstalled(2));
+    EXPECT_FALSE(bench.player->getItemByTag("g_i_upgrade001"));
+    EXPECT_THAT(refusalOf(bench, {"install", "g_w_blstrpstl005", "0", "g_i_upgrade001"}), HasSubstr("holds"));
 }

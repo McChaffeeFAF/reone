@@ -31,6 +31,7 @@
 #include "reone/game/d20/prestige.h"
 #include "reone/game/crafting.h"
 #include "reone/game/gui/crafting.h"
+#include "reone/game/itemdescription.h"
 #include "reone/game/d20/class.h"
 #include "reone/game/d20/classes.h"
 #include "reone/game/d20/forms.h"
@@ -1041,12 +1042,127 @@ void Game::consoleUseSkill(const ConsoleArgs &args) {
     _console.printLine("useskill " + parsed.positional[0] + " -> " + target->tag() + " by " + actor->tag());
 }
 
+namespace {
+
+const char *const kUpgradeUsage =
+    "Usage: upgrade open [item tag] | upgrade list <item> | upgrade install <item> <slot> <upgrade tag or template> | "
+    "upgrade remove <item> <slot>";
+
+// A party item named by tag or template: the party's carried items first, then
+// what each member wears.
+std::shared_ptr<Item> findUpgradableItem(Party &party, const std::string &name) {
+    auto matches = [&name](const std::shared_ptr<Item> &item) {
+        return item && (boost::iequals(item->tag(), name) || boost::iequals(item->blueprintResRef(), name));
+    };
+    if (auto holder = party.sharedInventoryReceiver(party.player())) {
+        for (const auto &item : holder->items()) {
+            if (matches(item)) {
+                return item;
+            }
+        }
+    }
+    for (int i = 0; i < party.getSize(); ++i) {
+        if (auto member = party.getMember(i)) {
+            for (const auto &[slot, item] : member->equipment()) {
+                if (matches(item)) {
+                    return item;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+std::string slotLine(const ItemUpgradePanel::HarnessSlot &slot) {
+    std::string kind = slot.upgradeType ? "type " + std::to_string(*slot.upgradeType) : "colour";
+    return str(boost::format("slot %d (%s, %s): %s") % slot.index % kind % slot.icon % (slot.held.empty() ? "empty" : slot.held));
+}
+
+} // namespace
+
 void Game::consoleUpgrade(const ConsoleArgs &args) {
     HarnessArgs parsed(args);
     parsed.requireKnown({});
-    if (parsed.positional.empty() || parsed.positional.size() > 2 || parsed.actor ||
-        boost::to_lower_copy(parsed.positional[0]) != "open") {
-        throw std::runtime_error("Usage: upgrade open [item tag]");
+    const std::string verb = parsed.positional.empty() ? std::string() : boost::to_lower_copy(parsed.positional[0]);
+    if (parsed.actor || (verb != "open" && verb != "list" && verb != "install" && verb != "remove")) {
+        throw std::runtime_error(kUpgradeUsage);
+    }
+    if (verb != "open") {
+        // The workbench's own rules: the item goes through its panel, as a
+        // player takes it, so what comes of it is what the bench makes.
+        const size_t words = verb == "install" ? 4 : (verb == "remove" ? 3 : 2);
+        if (parsed.positional.size() != words) {
+            throw std::runtime_error(kUpgradeUsage);
+        }
+        auto item = findUpgradableItem(_party, parsed.positional[1]);
+        if (!item) {
+            throw std::runtime_error("upgrade: the party carries or wears no " + parsed.positional[1]);
+        }
+        int slot = -1;
+        if (verb != "list") {
+            try {
+                size_t used = 0;
+                slot = std::stoi(parsed.positional[2], &used);
+                if (used != parsed.positional[2].size()) {
+                    throw std::invalid_argument("slot");
+                }
+            } catch (const std::exception &) {
+                throw std::runtime_error("upgrade: the slot is a number (see upgrade list " + parsed.positional[1] + ")");
+            }
+        }
+        if (_stationReturnScreens.count(Screen::UpgradeSelection) > 0) {
+            throw std::runtime_error("upgrade: a workbench is open already; close it first");
+        }
+        openUpgradeScreen(UpgradeScreenRequest {});
+        if (_stationReturnScreens.count(Screen::UpgradeSelection) == 0 || !_upgradeSelection) {
+            throw std::runtime_error("upgrade: the workbench would not open");
+        }
+        using Op = UpgradeSelectionGUI::HarnessOp;
+        UpgradeSelectionGUI::HarnessResult result;
+        try {
+            result = _upgradeSelection->harnessUpgrade(
+                item, verb == "install" ? Op::Install : (verb == "remove" ? Op::Remove : Op::List), slot,
+                verb == "install" ? parsed.positional[3] : std::string());
+        } catch (...) {
+            closeStation(Screen::UpgradeSelection);
+            throw;
+        }
+        closeStation(Screen::UpgradeSelection);
+        if (!result.ok) {
+            throw std::runtime_error("upgrade " + verb + ": " + result.refusal);
+        }
+        auto held = result.item ? result.item : item;
+        std::string head = "upgrade " + verb + " " + (verb == "list" ? "" : "OK ") + held->tag();
+        if (verb == "install") {
+            head += " slot " + std::to_string(slot) + " <- " + parsed.positional[3];
+        } else if (verb == "remove") {
+            head += " slot " + std::to_string(slot);
+        }
+        auto say = [this](const std::string &line) {
+            _console.printLine(line);
+            info(line);
+        };
+        say(head);
+        for (const auto &entry : result.slots) {
+            say("  " + slotLine(entry));
+        }
+        // What the item is now: its properties as the bench's description lists them.
+        int active = 0;
+        for (const auto &property : held->properties()) {
+            active += held->isPropertyActive(property) ? 1 : 0;
+        }
+        std::string text;
+        try {
+            text = buildItemDescription(*held, *this, _services);
+        } catch (const std::exception &e) {
+            text = std::string("(no description: ") + e.what() + ")";
+        }
+        std::replace(text.begin(), text.end(), '\n', '|');
+        say(str(boost::format("  properties: %d active of %d; %s") % active % held->properties().size() % text));
+        return;
+    }
+    if (parsed.positional.size() > 2) {
+        throw std::runtime_error(kUpgradeUsage);
     }
     // What ShowUpgradeScreen asks for, opened now: the workbench, or one of
     // the party's items at once.

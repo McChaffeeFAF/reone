@@ -1907,8 +1907,7 @@ void ItemUpgradePanel::clickSlot(int slot) {
     // the row off the item again, leaving the slot empty and the upgrade with
     // the party.
     if (wearerRefusesItem()) {
-        _game.showConfirmPopup(
-            _services.resource.strings.getText(kCannotWearStrRef),
+        askWearer(
             [this, slot, upgrade]() {
                 install(slot, upgrade);
             },
@@ -1918,6 +1917,17 @@ void ItemUpgradePanel::clickSlot(int slot) {
         return;
     }
     install(slot, upgrade);
+}
+
+// The harness has nobody to answer the message box: it takes No, which leaves
+// the item as it was.
+void ItemUpgradePanel::askWearer(std::function<void()> onYes, std::function<void()> onNo) {
+    if (_harness) {
+        _harnessWearerRefused = true;
+        onNo();
+        return;
+    }
+    _game.showConfirmPopup(_services.resource.strings.getText(kCannotWearStrRef), std::move(onYes), std::move(onNo));
 }
 
 bool ItemUpgradePanel::wearerRefusesItem() const {
@@ -2148,8 +2158,7 @@ void ItemUpgradePanel::pick(int entry) {
             _item->setUpgradeSlot(slot, firstRowWithTemplateOf(*candidate.row));
             _item->addUpgrade(*chosen, slot);
             if (wearerRefusesItem()) {
-                _game.showConfirmPopup(
-                    _services.resource.strings.getText(kCannotWearStrRef),
+                askWearer(
                     [this, slot, chosen]() {
                         _slots[slot].held = take(chosen);
                         closeList();
@@ -2344,6 +2353,125 @@ void ItemUpgradePanel::finish() {
     _controls.THREE_D_MODEL_LS->setSceneName("");
     auto item = std::move(_item);
     _onClose(std::move(item));
+}
+
+// Harness
+
+std::vector<ItemUpgradePanel::HarnessSlot> ItemUpgradePanel::harnessSlots() const {
+    std::vector<HarnessSlot> result;
+    if (!_item) {
+        return result;
+    }
+    const auto &infos = slotInfos();
+    for (size_t slot = 0; slot < _slots.size(); ++slot) {
+        HarnessSlot entry;
+        entry.index = static_cast<int>(slot);
+        entry.upgradeType = infos[slot].upgradeType;
+        entry.icon = infos[slot].icon;
+        entry.held = _slots[slot].held ? _slots[slot].held->tag() : std::string();
+        result.push_back(std::move(entry));
+    }
+    return result;
+}
+
+// The harness does what the slot's button does, and what its list does for the
+// games and items that list: the same checks and the same changes, whose
+// refusals are the ones the workbench makes by listing nothing for the slot.
+std::string ItemUpgradePanel::harnessInstall(int slot, const std::string &upgrade) {
+    if (!_item || slot < 0 || slot >= static_cast<int>(_slots.size())) {
+        return "the item has no slot " + std::to_string(slot) + " (it has " + std::to_string(_slots.size()) + ")";
+    }
+    const auto tag = boost::to_lower_copy(upgrade);
+    const auto &info = slotInfos()[slot];
+    auto &place = _slots[slot];
+    const auto inventory = partyInventory();
+    _harness = true;
+    _harnessWearerRefused = false;
+    struct Reset {
+        bool &flag;
+        ~Reset() { flag = false; }
+    } reset {_harness};
+
+    const bool lists = _game.isTSL() || _type == UpgradableType::Lightsaber;
+    if (!lists) {
+        // KotOR's weapon and armour slots take the one upgrade of their record.
+        if (place.held) {
+            return "slot " + std::to_string(slot) + " holds " + place.held->tag() + " already; remove it first";
+        }
+        const auto &record = slotRecord(slot);
+        if (!record.row) {
+            return "slot " + std::to_string(slot) + " takes no upgrade of this item";
+        }
+        if (record.tag != tag) {
+            return upgrade + " does not fit slot " + std::to_string(slot) + " (it takes " + record.tag + ")";
+        }
+        if (!inventory->getItemByTag(tag)) {
+            return "the party carries no " + upgrade;
+        }
+        clickSlot(slot);
+        return _harnessWearerRefused ? "the item's wearer could no longer wear the item with that upgrade" : std::string();
+    }
+
+    showList(slot);
+    if (!_listSlot) {
+        return "slot " + std::to_string(slot) + " takes no change";
+    }
+    std::string refusal;
+    int entry = -1;
+    for (size_t i = 0; i < _candidates.size(); ++i) {
+        const auto &candidate = _candidates[i];
+        if (candidate.item && boost::iequals(candidate.item->tag(), tag)) {
+            entry = static_cast<int>(i);
+            break;
+        }
+    }
+    if (entry < 0) {
+        if (!inventory->getItemByTag(tag)) {
+            refusal = "the party carries no " + upgrade;
+        } else {
+            refusal = upgrade + " does not fit slot " + std::to_string(slot) + (info.upgradeType ? " (upgrade type " + std::to_string(*info.upgradeType) + ")" : " (the colour crystal)");
+        }
+    } else if (_candidates[entry].current) {
+        refusal = "slot " + std::to_string(slot) + " holds " + upgrade + " already";
+    } else if (_candidates[entry].disabled) {
+        refusal = upgrade + " is above the item's upgrade level";
+    }
+    if (!refusal.empty()) {
+        showSlots();
+        return refusal;
+    }
+    pick(entry);
+    if (_harnessWearerRefused) {
+        showSlots();
+        return "the item's wearer could no longer wear the item with that upgrade";
+    }
+    return {};
+}
+
+std::string ItemUpgradePanel::harnessRemove(int slot) {
+    if (!_item || slot < 0 || slot >= static_cast<int>(_slots.size())) {
+        return "the item has no slot " + std::to_string(slot) + " (it has " + std::to_string(_slots.size()) + ")";
+    }
+    auto &place = _slots[slot];
+    if (!slotInfos()[slot].upgradeType) {
+        return "a lightsaber's colour crystal is changed, never taken out";
+    }
+    if (!place.held) {
+        return "slot " + std::to_string(slot) + " is empty";
+    }
+    _harness = true;
+    struct Reset {
+        bool &flag;
+        ~Reset() { flag = false; }
+    } reset {_harness};
+    if (!_game.isTSL() && _type != UpgradableType::Lightsaber) {
+        clickSlot(slot);
+        return {};
+    }
+    // The list's first entry empties the slot.
+    showList(slot);
+    pick(0);
+    return {};
 }
 
 // END ItemUpgradePanel
@@ -2752,6 +2880,7 @@ void UpgradeSelectionGUI::beginUpgrade(const UpgradableItem &entry, bool direct)
 void UpgradeSelectionGUI::finishUpgrade(std::shared_ptr<Item> item) {
     _openPanel = OpenPanel::None;
     const auto held = putBack(item);
+    _lastUpgraded = held;
     if (_origin.direct) {
         close();
     } else if (isTSL()) {
@@ -2976,6 +3105,46 @@ void UpgradeSelectionGUI::render() {
 
 void UpgradeSelectionGUI::close() {
     _game.closeStation(Game::Screen::UpgradeSelection);
+}
+
+// The item goes through the workbench the way a player takes it: the kind it is
+// of, then Assemble, or Back when the workbench refuses.
+UpgradeSelectionGUI::HarnessResult UpgradeSelectionGUI::harnessUpgrade(
+    const std::shared_ptr<Item> &item, HarnessOp op, int slot, const std::string &upgrade) {
+    HarnessResult result;
+    if (_openPanel != OpenPanel::None) {
+        result.refusal = "an item is open in the workbench already";
+        return result;
+    }
+    UpgradableItem entry;
+    bool found = false;
+    for (const auto &candidate : upgradableItems(std::nullopt)) {
+        if (candidate.item.resolve() == item) {
+            entry = candidate;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        result.refusal = item->tag() + " is not an item the workbench upgrades";
+        return result;
+    }
+    _lastUpgraded.reset();
+    beginUpgrade(entry, false);
+    // The item came out of its place as a player's does; it goes back there, and the workbench closes
+    // rather than listing the items of its kind again.
+    _origin.direct = true;
+    if (op == HarnessOp::Install) {
+        result.refusal = _upgrade->harnessInstall(slot, upgrade);
+    } else if (op == HarnessOp::Remove) {
+        result.refusal = _upgrade->harnessRemove(slot);
+    }
+    result.slots = _upgrade->harnessSlots();
+    result.ok = result.refusal.empty();
+    // Assemble keeps what was done. A refusal changed nothing, so it keeps the item as it was, itself and not a copy.
+    _upgrade->harnessAssemble();
+    result.item = _lastUpgraded.resolve();
+    return result;
 }
 
 // END UpgradeSelectionGUI

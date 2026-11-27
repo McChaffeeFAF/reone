@@ -580,6 +580,32 @@ public:
     /** upgrade.2da, as the panel read it when it loaded, which tells what an item's upgrades fit. */
     const resource::TwoDA &upgradeTable() const { return *_upgradeTable; }
 
+    /** A slot of the open item as the harness reads it. */
+    struct HarnessSlot {
+        /** The slot's index, in the order the panel lays the slots out. */
+        int index {0};
+        /** The upgrade.2da UpgradeType the slot takes; none for a lightsaber's colour crystal. */
+        std::optional<int> upgradeType;
+        /** The slot's empty icon, which names what it takes. */
+        std::string icon;
+        /** The tag of the upgrade the slot holds; blank while it is empty. */
+        std::string held;
+    };
+
+    /** Harness: the slots of the item open, with what they hold. */
+    std::vector<HarnessSlot> harnessSlots() const;
+    /**
+     * Harness: puts the upgrade (a tag or template) in a slot as the slot's
+     * button and list do, leaving the panel open for Assemble or Back.
+     *
+     * @return the reason the workbench refuses, or blank when it is done
+     */
+    std::string harnessInstall(int slot, const std::string &upgrade);
+    /** Harness: empties a slot as the workbench does, the upgrade going back to the party; like harnessInstall. */
+    std::string harnessRemove(int slot);
+    /** Harness: keeps the item as it is now and closes, as Assemble does. */
+    void harnessAssemble() { assemble(); }
+
 protected:
     /** Assemble plays the upgrade sound in place of the click; clicking the lists is silent. */
     void onClick(const std::string &control) override;
@@ -723,6 +749,16 @@ private:
     std::optional<int> _describedCandidate;
     /** Runs with the item as it ends. */
     std::function<void(std::shared_ptr<Item>)> _onClose;
+    /** Harness: a harness command drives the panel, so no message box is put up for an answer nobody can give. */
+    bool _harness {false};
+    /** Harness: the wearer's question was asked and answered No. */
+    bool _harnessWearerRefused {false};
+
+    /**
+     * Asks whether an item its wearer could no longer wear is to be upgraded:
+     * a message box, or No at once for the harness.
+     */
+    void askWearer(std::function<void()> onYes, std::function<void()> onNo);
 
     /** Reads the tables and binds this game's controls and slots. */
     void onGUILoaded() override;
@@ -848,6 +884,35 @@ public:
      */
     void open(UpgradeScreenRequest request);
 
+    /** What a harness command does with an item's upgrade slots. */
+    enum class HarnessOp {
+        List,
+        Install,
+        Remove
+    };
+
+    /** What a harness command found. */
+    struct HarnessResult {
+        /** The workbench did it (or listed it), else refused. */
+        bool ok {false};
+        /** The refusal, or blank. */
+        std::string refusal;
+        /** The slots as they stand after the command, and before it for a refusal. */
+        std::vector<ItemUpgradePanel::HarnessSlot> slots;
+        /** The item as the workbench left it, which may be another object than the one given. */
+        std::shared_ptr<Item> item;
+    };
+
+    /**
+     * Harness: takes the item through the workbench as a player does, from
+     * its kind's list to Assemble, and puts it back where it was. Nothing
+     * moves when the workbench refuses.
+     *
+     * @param slot the slot, for Install and Remove
+     * @param upgrade the upgrade's tag or template, for Install
+     */
+    HarnessResult harnessUpgrade(const std::shared_ptr<Item> &item, HarnessOp op, int slot, const std::string &upgrade);
+
 protected:
     /** TSL: clicking the lists is silent. */
     void onClick(const std::string &control) override;
@@ -941,6 +1006,8 @@ private:
     OpenPanel _openPanel {OpenPanel::None};
     /** Where the item being upgraded was. */
     Origin _origin;
+    /** The item as the last upgrade ended, which went back to where it was. */
+    RuntimeObjectRef<Item> _lastUpgraded;
 
     /** The creature the script named, whose Repair and inventory creation uses. */
     RuntimeObjectRef<Creature> _character;
