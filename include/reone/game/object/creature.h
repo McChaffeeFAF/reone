@@ -2464,6 +2464,9 @@ public:
 
     bool brainRepositioned() const { return _brainRepositioned; }
     void setBrainRepositioned(bool value) { _brainRepositioned = value; }
+    /** The brain sent it back to the leader in a fight (no enemy to fight); idle engage still asks the brain. */
+    bool brainFollowBack() const { return _brainFollowBack; }
+    void setBrainFollowBack(bool value) { _brainFollowBack = value; }
 
     /**
      * Cancel Combat (the player's button): clear the queue and leave combat
@@ -3292,6 +3295,7 @@ private:
     bool _autoCombat {false};
     // Smarter companions: the brain moved this creature last round (C13).
     bool _brainRepositioned {false};
+    bool _brainFollowBack {false};
     float _autoCombatIdle {0.0f};
     // Cancel Combat's hold, see isCombatHeld.
     bool _combatHeld {false};

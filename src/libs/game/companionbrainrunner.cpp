@@ -23,6 +23,7 @@
 
 #include "reone/game/action/attackobject.h"
 #include "reone/game/action/castspellatobject.h"
+#include "reone/game/action/followleader.h"
 #include "reone/game/action/movetopoint.h"
 #include "reone/game/action/usetalentonobject.h"
 #include "reone/game/coopcontrol_policy.h"
@@ -396,6 +397,9 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
     } else {
         view.leaderPosition = creature.position();
     }
+    view.followLeader = followsLeaderWithoutTarget(
+        game.party().isInCombat(), game.party().isSoloMode(),
+        coopcontrol::mayFollowLeader(coopcontrol::observe(game, creature)), leader && leader.get() != &creature);
 
     for (const auto &member : game.party().members()) {
         auto ally = member.creature;
@@ -452,6 +456,18 @@ void runCompanionBrainRound(Game &game, Creature &creature) {
              (decision.moveFirst ? 1 : 0) % view.self.hitPoints % view.self.maxHitPoints %
              view.talents.size() % view.allies.size() % view.enemies.size()));
     if (decision.kind == DecisionKind::None && !decision.moveFirst) {
+        return;
+    }
+    creature.setBrainFollowBack(decision.kind == DecisionKind::FollowLeader);
+    if (decision.kind == DecisionKind::FollowLeader) {
+        // Retail k_ai_master: ClearAllActions, then ActionFollowLeader. A
+        // follow already under way is left to run.
+        auto current = creature.getCurrentAction();
+        if (current && current->type() == ActionType::FollowLeader) {
+            return;
+        }
+        creature.clearAllActions();
+        creature.addAction(game.newAction<FollowLeaderAction>());
         return;
     }
     creature.clearAllActions();

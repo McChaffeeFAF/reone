@@ -14532,9 +14532,19 @@ void Creature::updateIdleFollow(float dt) {
 }
 
 void Creature::updateIdleEngage(float dt) {
+    // A companion the brain sent back to the leader in a fight (no enemy it
+    // may fight) keeps that FollowLeader until something else replaces it.
+    // It counts as idle for the brain only: the scan below asks the brain
+    // again, as it does for an empty queue, but never falls back on the plain
+    // attack the brain refused.
+    if (_brainFollowBack) {
+        auto current = getCurrentAction();
+        _brainFollowBack = current && current->type() == ActionType::FollowLeader &&
+                           coopcontrol::idleEngageAsksRoundScript(controlFacts(*this));
+    }
     // Only a character with nothing to do: any order of its own (a walk, an
     // attack, a skill, a following step) is left to run.
-    if (!actions().empty() || _dead || isTemporarilyDead()) {
+    if ((!actions().empty() && !_brainFollowBack) || _dead || isTemporarilyDead()) {
         _engageIdle = 0.0f;
         return;
     }

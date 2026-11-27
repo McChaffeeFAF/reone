@@ -188,12 +188,16 @@ struct CompanionView {
     int partyDown {0};           // party members dead
     std::vector<uint32_t> claimedItems; // items other party members are about to use, sorted
     std::vector<uint32_t> tended;       // party members another is already giving a kit or cure, sorted
+    // With no enemy to fight in a fight, go back to the leader (retail k_ai_master's "no target: follow
+    // leader"). Set by followsLeaderWithoutTarget.
+    bool followLeader {false};
 };
 
 enum class DecisionKind {
     None,          // nothing worth doing this round
     Attack,        // weapon attack on target
-    TalentOnObject // use talent on target
+    TalentOnObject, // use talent on target
+    FollowLeader    // no enemy to fight: go back to the party leader
 };
 
 struct Decision {
@@ -263,6 +267,14 @@ uint32_t chooseTarget(const CompanionView &view);
  * leader. Solo mode gets only 15 m even in combat (it also holds position, which limits the brain to weapon reach).
  */
 float knownEnemyRange(bool partyInCombat, bool soloMode);
+
+/**
+ * True when a companion with no enemy to fight follows the leader instead of standing (retail k_ai_master:
+ * the leader is valid, the caller is a party member, solo mode is off). Only in a fight: out of combat the idle
+ * follow and the heartbeat already do it. mayFollowLeader is coopcontrol::mayFollowLeader (not the leader, not a
+ * co-op player's character); hasLeader: the party has a leader other than this creature.
+ */
+bool followsLeaderWithoutTarget(bool partyInCombat, bool soloMode, bool mayFollowLeader, bool hasLeader);
 
 Decision decide(const CompanionView &view, const Random &random);
 
