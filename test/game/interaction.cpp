@@ -255,8 +255,8 @@ constexpr int kNeutralStanding = 50;
 
 // A hostile-appearance placeable with no inventory, in a faction hostile to
 // the party, is offered the attack, plot or not: Malak's captive Jedi
-// (sta_m45ad) are plot and turn hostile when his talk ends, and their
-// OnMeleeAttacked frees them. Before, only a locked container was.
+// (sta_m45ad) are plot and turn hostile when one of his drain talks ends, and
+// their OnMeleeAttacked frees them. Before, only a locked container was.
 TEST_F(CreatureInteractionTest, hostile_placeable_without_inventory_is_offered_the_attack_even_when_plot) {
     auto &reputes = static_cast<MockReputes &>(_engine.services().game.reputes);
     ON_CALL(reputes, getReputation(_, _)).WillByDefault(Return(kHostileStanding));

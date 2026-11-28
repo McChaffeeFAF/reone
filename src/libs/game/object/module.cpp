@@ -1918,7 +1918,8 @@ std::vector<ContextAction> Module::getContextActions(const std::shared_ptr<Creat
         // is a foe, and is offered the attack as a locked container is offered
         // the bash. Plot does not withhold it: a plot placeable takes no
         // damage, but its OnMeleeAttacked still runs (Malak's captive Jedi,
-        // sta_m45ad, are plot and made hostile when his talk ends).
+        // sta_m45ad, are plot, and the pods not yet drained turn hostile when
+        // one of his drain talks, k_sta_jedi, ends).
         const bool hostileTarget = placeable->isHostileAppearance() && !placeable->hasInventory() &&
                                    isEnemyReputation(leader->getReputationFrom(placeable->faction()));
         if (!playerRestricted &&
