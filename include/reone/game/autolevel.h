@@ -93,13 +93,12 @@ bool autoLevelRefuses(const ISkills &skills, const LevellingCreature &creature, 
 
 int autoLevelCreature(Game &game, Creature &creature, int targetLevel);
 
-/** User setting behind Options > Gameplay > "Auto Level Up" (CB_LEVELUP). */
-constexpr const char *kAutoLevelUpSetting = "optgameplay.CB_LEVELUP";
-
 /**
- * Single player with "Auto Level Up" on: every companion in the party with a
- * level pending takes it (and any further ones) by itself; the player
- * character still levels through the screen. Returns the levels added.
+ * Every companion in the party with a level pending takes it (and any further
+ * ones) by our routine; the player character still levels through the
+ * screen. Returns the levels added. Options > Gameplay > Auto Level Up NPCs
+ * (CB_LEVELUP) now runs upstream's Party::levelUpByItself instead; this stays
+ * for tests of the routine.
  */
 int autoLevelPartyCompanions(Game &game);
 

@@ -137,7 +137,7 @@ public:
     }
     bool hasPrerequisites(FeatType, const CreatureAttributes &, const std::set<FeatType> &, const std::set<FeatType> &) const override { return true; }
     std::vector<FeatDisplayEntry> getLevelUpDisplayEntries(const CreatureAttributes &, const CreatureClass &) const override { return {}; }
-    std::vector<FeatType> addGrantedFeats(CreatureAttributes &, RacialType, int, const std::string &, bool) const override { return {}; }
+    std::vector<FeatType> addGrantedFeats(CreatureAttributes &, std::optional<RacialType>, int, const std::string &, bool) const override { return {}; }
 };
 
 } // namespace
@@ -441,6 +441,7 @@ public:
     }
     std::optional<std::reference_wrapper<const RangeRow>> findRange(int) const override { return std::nullopt; }
     std::vector<SpellType> addGrantedPowers(CreatureAttributes &) const override { return {}; }
+    std::vector<SpellType> getAutoLevelUpPowers(const CreatureAttributes &, const CreatureClass &, Alignment, int, bool, const std::set<SpellType> &, const std::function<bool(SpellType)> &) const override { return {}; }
 };
 
 } // namespace

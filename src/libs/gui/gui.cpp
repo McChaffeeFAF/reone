@@ -408,18 +408,6 @@ bool GUI::handle(const input::Event &event) {
     return false;
 }
 
-bool GUI::handleGamepadButtonDown(const input::GamepadButtonEvent &event) {
-    return false;
-}
-
-bool GUI::handleGamepadButtonUp(const input::GamepadButtonEvent &event) {
-    return false;
-}
-
-bool GUI::handleGamepadAxisMotion(const input::GamepadAxisMotionEvent &event) {
-    return false;
-}
-
 // The direction an arrow key moves the keyboard in; none for another key.
 static std::optional<Control::MoveDirection> moveDirectionOf(input::KeyCode code) {
     switch (code) {

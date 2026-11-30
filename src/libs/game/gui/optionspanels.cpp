@@ -87,6 +87,9 @@ std::optional<bool> upstreamToggle(const Game &game, const std::string &stem, co
     if (stem == "optgameplay" && tag == "CB_INVERTCAM") {
         return game.mouseLook(); // upstream: the box is mouse look
     }
+    if (stem == "optgameplay" && tag == "CB_LEVELUP") {
+        return game.autoLevelUpNPCs(); // upstream: Auto Level Up NPCs
+    }
     return std::nullopt;
 }
 
@@ -115,6 +118,11 @@ bool writeUpstreamToggle(Game &game, const std::string &stem, const std::string 
     if (stem == "optgameplay" && tag == "CB_INVERTCAM") {
         game.setMouseLook(on);
         game.saveMouseOptions();
+        return true;
+    }
+    if (stem == "optgameplay" && tag == "CB_LEVELUP") {
+        game.setAutoLevelUpNPCs(on);
+        game.saveGameplayOptions();
         return true;
     }
     return false;

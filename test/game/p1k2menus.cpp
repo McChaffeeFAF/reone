@@ -55,6 +55,12 @@ public:
     void clear() override {}
     std::shared_ptr<IGUI> get(const std::string &, std::function<void(IGUI &)>) override { return nullptr; }
     void updateClock(float) override {}
+    void setFillRules(FillRules) override {}
+    void setSmallFonts(bool) override {}
+    std::string fontName(const std::string &baseFont) const override { return Control::fontName(baseFont, false); }
+    Tooltip &tooltip() override { return _tooltipState; }
+    graphics::GraphicsOptions _tooltipOptions;
+    Tooltip _tooltipState{_tooltipOptions};
 };
 
 struct MenuSession {

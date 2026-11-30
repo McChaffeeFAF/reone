@@ -1162,14 +1162,16 @@ void HUD::updatePartyPortraits() {
             int maxHitPoints = member->maxHitPoints();
             show(vitalityBars[i], true);
             if (vitalityBars[i]) {
-                vitalityBars[i]->setValue(maxHitPoints > 0
+                vitalityBars[i]->setMaxValue(100);
+                vitalityBars[i]->setCurValue(maxHitPoints > 0
                     ? std::clamp(100 * member->currentHitPoints() / maxHitPoints, 0, 100)
                     : 0);
             }
             int forcePoints = member->maxForcePoints();
             show(forceBars[i], forcePoints > 0);
             if (forceBars[i]) {
-                forceBars[i]->setValue(forcePoints > 0
+                forceBars[i]->setMaxValue(100);
+                forceBars[i]->setCurValue(forcePoints > 0
                     ? std::clamp(100 * member->currentForce() / forcePoints, 0, 100)
                     : 0);
             }

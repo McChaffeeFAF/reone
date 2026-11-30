@@ -86,6 +86,8 @@ public:
     float fraction() const { return _maxValue > 0 ? static_cast<float>(_value) / _maxValue : 0.0f; }
     /** Ours: show a share of the range, 0..1, without reporting it as a change. */
     void setFraction(float fraction);
+    /** A track taller than it is wide runs top to bottom. */
+    bool isVertical() const { return _extent.height > _extent.width; }
     /**
      * Steps the value on by \p steps, or back for a negative count, within
      * its range; announces the step and reports the value when it changed.
@@ -117,7 +119,6 @@ private:
     std::function<void(int)> _onValueChanged;
     std::function<void()> _onStep;
 
-    bool isVertical() const { return _extent.height > _extent.width; }
     /** Moves the value by \p steps within its range, announcing the move; whether it moved. */
     bool moveThumb(int steps);
     Extent thumbExtent() const;

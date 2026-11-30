@@ -667,9 +667,6 @@ private:
 
     // User input
 
-    virtual bool handleGamepadButtonDown(const input::GamepadButtonEvent &event);
-    virtual bool handleGamepadButtonUp(const input::GamepadButtonEvent &event);
-    virtual bool handleGamepadAxisMotion(const input::GamepadAxisMotionEvent &event);
     /**
      * A key goes to the control holding the keyboard. A list moves its
      * selection a row on Up and Down, sounding as it moves unless Up selects

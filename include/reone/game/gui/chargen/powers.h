@@ -142,8 +142,6 @@ private:
     bool isRefusedPick(const SpellDisplayEntry &entry) const;
     /** Whether a power the character may take is still offered (isRefusedPick aside). */
     bool hasChoosablePower() const;
-    /** @return the powers still to choose */
-    int remainingPicks() const;
     void removeInvalidSelectedPowers();
     void showPowerDescription(SpellType type);
     void resetFocusedPowerName();

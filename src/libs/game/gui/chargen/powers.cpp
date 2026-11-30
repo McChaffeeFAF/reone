@@ -217,7 +217,7 @@ void CharGenPowers::refreshSelectionControls() {
     _controls.REMAINING_SELECTIONS_LBL->setTextMessage(std::to_string(remaining));
 }
 
-void CharGenPowers::recommend() {
+void CharGenPowers::recommend(bool fillWithUnranked) {
     _selectedPowers.clear();
     const CreatureAttributes &attributes = _charGen.character().attributes;
     std::shared_ptr<CreatureClass> clazz(_services.game.classes.get(attributes.getEffectiveClass()));

@@ -72,6 +72,10 @@ public:
 
     void clear() override { loaded.clear(); }
     void updateClock(float dt) override { _pulsingAlpha.update(dt); }
+    void setFillRules(FillRules) override {}
+    void setSmallFonts(bool) override {}
+    std::string fontName(const std::string &baseFont) const override { return Control::fontName(baseFont, false); }
+    Tooltip &tooltip() override { return _tooltipState; }
 
     std::shared_ptr<IGUI> get(const std::string &name, std::function<void(IGUI &)> preload) override {
         requested.push_back(name);
@@ -79,7 +83,8 @@ public:
                                          _engine.sceneModule().graphs(),
                                          _engine.graphicsModule().services(),
                                          _engine.resourceModule().services(),
-                                         _pulsingAlpha);
+                                         _pulsingAlpha,
+                                         _tooltipState);
         if (preload) {
             preload(*gui);
         }
@@ -126,6 +131,8 @@ private:
     TestEngine &_engine;
     GUIClock _pulsingAlpha;
     std::map<std::string, std::vector<std::string>> _layouts;
+    graphics::GraphicsOptions _tooltipOptions;
+    Tooltip _tooltipState{_tooltipOptions};
 };
 
 struct Session {
