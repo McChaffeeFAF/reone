@@ -70,8 +70,12 @@ void ConfirmPopup::onGUILoaded() {
     if (_datapad) {
         _gui->rootControl().setBorderFill(kDatapadBackground);
     }
-    _messageFont = _controls.LB_MESSAGE->protoItem().text().font;
+    _messageFont = _controls.LB_MESSAGE->protoItem().text().baseFont;
     _messageAlign = _controls.LB_MESSAGE->protoItem().text().align;
+    // A button the pointer comes onto takes the keys and keeps its hilight
+    // after the pointer leaves it.
+    _gui->setHilightFollowsKeyboard(true);
+    _controls.LB_MESSAGE->setOwnSound(true);
     _controls.LB_MESSAGE->setItemsInteractive(false);
     _controls.LB_MESSAGE->setScrollBarEnabled(false);
 
@@ -281,6 +285,9 @@ void ConfirmPopup::show(const std::string &message, const std::string &iconResRe
 
     _onConfirm = std::move(onConfirm);
     _visible = true;
+    hoverOnOpening(_game.pointerPosition());
+    _gui->clearActiveControl();
+    _gui->selectActiveControl(*_controls.BTN_OK);
 }
 
 int ConfirmPopup::growthForMessageLines(size_t lines) const {
@@ -343,7 +350,7 @@ void ConfirmPopup::hide() {
     _nextPage = {};
     // The message takes the box's own font and alignment again.
     auto &proto = _controls.LB_MESSAGE->protoItem();
-    if (_messageFont) {
+    if (!_messageFont.empty()) {
         proto.setTextFont(_messageFont);
     }
     proto.setTextAlignment(_messageAlign);
@@ -373,7 +380,7 @@ void ConfirmPopup::showPages(const std::string &message, const std::string &icon
 
 void ConfirmPopup::showDatapad(const std::string &message, std::function<void()> onConfirm) {
     auto &proto = _controls.LB_MESSAGE->protoItem();
-    proto.setTextFont(_services.resource.fonts.get(_game.guiFontName("fnt_d16x16")));
+    proto.setTextFont("fnt_d16x16");
     proto.setTextAlignment(Control::TextAlign::LeftTop);
     show(message, "", std::move(onConfirm));
 }
@@ -401,8 +408,8 @@ void ConfirmPopup::setIcon(const std::string &iconResRef) {
     setMessage(_message);
 }
 
-void ConfirmPopup::setMessageFont(std::shared_ptr<graphics::Font> font) {
-    _controls.LB_MESSAGE->protoItem().setTextFont(std::move(font));
+void ConfirmPopup::setMessageFont(std::string baseFont) {
+    _controls.LB_MESSAGE->protoItem().setTextFont(std::move(baseFont));
 }
 
 void ConfirmPopup::withdraw() {

@@ -53,9 +53,6 @@ public:
     /**
      * Chooses the powers recommended for the character's side, taking back
      * those chosen on the screen.
-     *
-     * @param fillWithUnranked true to fill the picks no recommended power can
-     *        take with the other candidates, lowest row first
      */
     void recommend(bool fillWithUnranked = false);
     /** The Recommended button (ours; harness build plans): recommend(). */
@@ -68,18 +65,14 @@ public:
     std::vector<SpellType> applyPlan(const std::vector<SpellType> &plan);
     /** @return the powers still to choose */
     int remainingPicks() const;
+    /** Learns the chosen powers and goes on to the next step. */
+    void learnChosenPowers();
     /**
      * Learns the chosen powers and goes on to the next step, unless powers
      * are still to choose and one can be chosen. False when it did not go on.
      */
     bool accept();
     int powerGain() const { return _powerGain; }
-
-    /**
-     * Learns the chosen powers and goes on to the next step, whatever picks
-     * are left.
-     */
-    void learnChosenPowers();
 
     /** Selects the first selectable grid entry, for scripted captures. */
     void selectFirstEntryForCapture();
@@ -149,6 +142,8 @@ private:
     bool isRefusedPick(const SpellDisplayEntry &entry) const;
     /** Whether a power the character may take is still offered (isRefusedPick aside). */
     bool hasChoosablePower() const;
+    /** @return the powers still to choose */
+    int remainingPicks() const;
     void removeInvalidSelectedPowers();
     void showPowerDescription(SpellType type);
     void resetFocusedPowerName();

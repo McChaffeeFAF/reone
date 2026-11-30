@@ -18,6 +18,8 @@
 #pragma once
 
 #include "../control.h"
+#include "imagebutton.h"
+#include "scrollbar.h"
 
 #include <optional>
 
@@ -25,11 +27,9 @@ namespace reone {
 
 namespace gui {
 
-class ImageButton;
-
 constexpr int kDefaultSlotCount = 6;
 
-class ListBox : public Control {
+class ListBox : public Control, private ScrollBar::IScrollable {
 public:
     enum class SelectionMode {
         /** The row under the pointer is selected and stays so when the pointer leaves the rows. */
@@ -112,19 +112,25 @@ public:
     void clearSelection();
 
     void load(const resource::generated::GUI_BASECONTROL &gui, bool protoItem) override;
-    bool handleKeyDown(input::KeyCode key) override;
     bool handleMouseMotion(int x, int y) override;
     bool handleMouseWheel(int x, int y) override;
     /**
-     * A press on a drawn row keeps the mouse with the list until the
-     * release; a press elsewhere does nothing. In a list that selects on
-     * click, a press on another row than the selected one selects it and
-     * chooses it.
+     * A press on a drawn row or on the enabled scroll bar, shown whether or
+     * not the rows fit, keeps the mouse with the list until the release; a
+     * press elsewhere does nothing. In a list that selects on click, a press
+     * on another row than the selected one selects it and chooses it. On the
+     * scroll bar, an arrow scrolls a row as
+     * the wheel does, the track before or after the thumb a page back or on
+     * (scrollPage), and the thumb drags (ScrollBar::press).
      *
      * @return whether the list keeps the mouse
      */
     bool handleMouseDown(int x, int y) override;
-    /** While the list keeps the mouse it takes every move, so the pointer moves onto nothing else. */
+    /**
+     * While the list keeps the mouse it takes every move, so the pointer
+     * moves onto nothing else; a dragged thumb scrolls the list to the
+     * position it is dragged to.
+     */
     bool handleMouseDrag(int x, int y) override;
     /**
      * The release after a press on a row, over the list, clicks the list
@@ -140,8 +146,12 @@ public:
     bool handleClick(int x, int y, int clicks = 1) override;
     bool handlePadDirection(input::NavigateAction direction) override;
     bool handlePadAccept() override;
+    /** While the list is shown, an arrow or the track of the scroll bar held pressed acts again (ScrollBar::hold). */
+    void update(float dt) override;
     void render(const glm::ivec2 &screenSize, const glm::ivec2 &offset, scene::IRenderPass &pass) override;
     void stretch(float x, float y, int mask) override;
+    /** Shows the list's own text and its rows in the variants of their fonts the GUI's font size now picks. */
+    void resetFont() override;
 
     /**
      * A list authored without a proto item (K1's upgrade.gui LB_DESC) draws no rows: borrow
@@ -175,12 +185,38 @@ public:
      */
     bool selectAdjacentItem(bool next, bool repeat);
     /**
-     * The list takes the keyboard. With no row selected, its first row is
-     * selected silently and scrolled into view; in a list that selects on
-     * click, the row is then chosen as a click on it chooses it. A list whose
-     * rows take no pointer input selects no row.
+     * Moves the selection as selectAdjacentItem does, for an arrow key; in a
+     * list that selects on click, the row it moves to is then chosen as a
+     * click on it chooses it. A list whose rows are not interactive scrolls a
+     * row instead, as the wheel does.
+     *
+     * @return whether a row was selected, or the rows scrolled
+     */
+    bool stepSelection(bool next, bool repeat);
+    /**
+     * Acts on the selected row as the click that activates it does: a list
+     * that selects on hover calls the item-click handler, one that selects on
+     * click the item-double-click handler.
+     *
+     * @return whether a row is selected
+     */
+    bool activateSelectedItem();
+    /**
+     * The list takes the keyboard, and its selected row is hilighted again.
+     * With no row selected, its first row is selected silently and scrolled
+     * into view, unless the rows are not interactive; in a list that selects
+     * on click, the row is then chosen as a click on it chooses it.
      */
     void takeKeyboard();
+    /** The list loses the keyboard: its selected row is drawn without its hilight until a row is selected again or the list takes the keyboard. */
+    void loseKeyboard();
+    /**
+     * Whether the list sounds at every move of an arrow key: Up with no row
+     * selected sounds as Down does, and so does a scroll of rows that are
+     * not interactive. Off unless set.
+     */
+    void setOwnSound(bool own) { _ownSound = own; }
+    bool hasOwnSound() const { return _ownSound; }
     /**
      * Whether the pointer has moved the selection to another row since the
      * last call, a line of text excepted; the call clears it.
@@ -188,7 +224,14 @@ public:
     bool takeSelectionEntered();
     /** Whether a row the pointer can select, a line of text excepted, is drawn at the point. Control-space. */
     bool hasSelectableItemAt(int x, int y) const;
+    /** Whether the rows take the pointer and keys; turning them on also ends scroll-only. */
     void setItemsInteractive(bool interactive);
+    /**
+     * Whether the rows only scroll: none takes the pointer or keys, and the
+     * scroll bar steps one row at a time, its arrows showing while rows
+     * remain before or after those drawn.
+     */
+    void setScrollOnly(bool scrollOnly);
     void setScrollBarEnabled(bool enabled);
     /**
      * Whether each row is as high as its text, and the rows are as wide as
@@ -196,18 +239,36 @@ public:
      * Off unless set.
      */
     void setProtoMatchContent(bool match);
+    /**
+     * Sets the rows' height as authored, in place of the prototype's: the
+     * rows are \p height tall at the list's density, now and after every
+     * layout.
+     */
+    void setItemAuthoredHeight(int height);
     void setRenderItemIconsForButtonProto(bool render);
-    /** Sets the font the text beside the rows' icons is drawn in, in place of the prototype's. */
-    void setIconTextFont(std::shared_ptr<graphics::Font> font);
+    /**
+     * Sets the font the text beside the rows' icons is named in, in place of
+     * the prototype's; it shows the variant the GUI's font size picks.
+     */
+    void setIconTextFont(std::string baseFont);
+    /** Sets the box the text beside the rows' icons is drawn in; without one it sits in the icon's lower right corner. */
+    void setIconTextBox(IconTextBox box);
+    /**
+     * Sets whether the rows' icons are drawn centred in their squares, at
+     * their size at the rows' density, rather than stretched over them.
+     */
+    void setIconsCentred(bool centred);
     void scrollToBottom();
     /**
      * Scroll the least that brings row \p index into view: up to it when it
      * is above the visible rows, or down until it is the last visible row.
      */
     void scrollToItem(int index);
-    void scrollToSelectedItem();
-    /** A button prototype's icon frame takes the GUI's pulsing alpha while its row is hilighted. */
-    void setIconFrameHilightPulsing(bool pulsing) { _iconFrameHilightPulsing = pulsing; }
+    /**
+     * Whether a row's icon frame takes the GUI's pulsing alpha while the row
+     * is hilighted, for a button prototype or an image-button one.
+     */
+    void setIconFrameHilightPulsing(bool pulsing);
 
     /**
      * Draws underneath the list's own frame and rows. Lets a GUI repaint
@@ -259,8 +320,6 @@ public:
     const Item &getItemAt(int index) const;
     int getItemOffset() const { return _itemOffset; }
     void setItemOffset(int offset);
-    void selectNextItem();
-    void selectPreviousItem();
 
     Control &protoItem() const { return *_protoItem; }
     Control *protoItemOrNull() const { return _protoItem.get(); }
@@ -296,7 +355,12 @@ private:
     int _pressedItemIndex {-1};
     /** The left button was pressed on a drawn row, and is not yet released. */
     bool _holdsRow {false};
+    /** The selected row is drawn without its hilight, the list having lost the keyboard. */
+    bool _selectionUnhilighted {false};
+    /** The list sounds at every move of an arrow key (setOwnSound). */
+    bool _ownSound {false};
     bool _itemsInteractive {true};
+    bool _scrollOnly {false}; /**< the rows only scroll (see setScrollOnly) */
     bool _scrollBarEnabled {true};
     bool _leftScrollBar {false};     /**< authored side for the scroll bar */
     bool _looping {false};           /**< the selection wraps round past either end */
@@ -304,8 +368,14 @@ private:
     bool _protoMatchContent {false}; /**< proto item height must match its content */
     bool _overflowing {false};       /**< the rows need more room than the list has */
     bool _renderItemIconsForButtonProto {false};
-    /** The font of the text beside the rows' icons drawn through a button prototype; none for the prototype's. */
+    /** The font of the text beside the rows' icons drawn through a button prototype, as named; none for the prototype's. */
+    std::string _iconTextBaseFont;
+    /** That font in the variant the GUI's font size picks. */
     std::shared_ptr<graphics::Font> _iconTextFont;
+    /** The box of the text beside the rows' icons drawn through a button prototype. */
+    std::optional<IconTextBox> _iconTextBox;
+    /** The rows' icons are drawn centred in their squares (setIconsCentred). */
+    bool _iconsCentred {false};
     float _layoutScale {1.0f};
     BackgroundRenderer _backgroundRenderer;
 
@@ -318,6 +388,10 @@ private:
 
     void updateItemSlots();
     void updateItemsLayout();
+    /** The prototype's authored height at the rows' density, as every layout gives it. */
+    int scaledItemHeight() const;
+    /** Picks the variant of the icon text's named font the GUI's font size picks (setIconTextFont). */
+    void resolveIconTextFont();
     int getInnerHeight() const;
     float getItemPitch(const Item &item) const;
     /** The height of the block of text the rows hold (see addTextLinesAsItems). */
@@ -355,7 +429,27 @@ private:
      * The positions the list scrolls through: the rows beyond those shown,
      * and one; for a block of text, its positions, at least one.
      */
-    int getScrollPositions() const;
+    int getScrollPositions() const override;
+    /**
+     * The values the scroll bar shows. Rows: the positions, the first row
+     * shown and the rows shown. A block of text taller than the list: in
+     * pixels, the height it overruns the room by and one, the share of that
+     * it is scrolled by (all of it at the last position), and the room's
+     * height.
+     */
+    ScrollBar::ScrollState getScrollState() const override;
+    /** The position the list is scrolled to: the first row shown, or the line units a block of text is scrolled by. */
+    int getScrollPosition() const override { return _itemOffset; }
+    /** Shows the rows, or the block of text, from the position on. */
+    void scrollToPosition(int position) override;
+    /** The scroll bar shows the list as it is scrolled now. */
+    void updateScrollBarState();
+    /**
+     * Scrolls a page back or on. A block of text pages by the lines shown,
+     * other lists by the scroll bar's visible value, not past the last
+     * position.
+     */
+    void scrollPage(bool next) override;
     bool shouldRenderItemIconsForButtonProto() const;
     void renderItemWithButtonProtoIcon(
         const glm::ivec2 &screenSize,

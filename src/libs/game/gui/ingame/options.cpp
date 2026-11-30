@@ -41,18 +41,6 @@ void OptionsMenu::onGUILoaded() {
     if (isTSL()) {
         fillK2SectionStrip(_controls.LBL_BAR1, _controls.LBL_BAR2);
         useK2ShellTitle(_controls.LBL_TITLE);
-        for (auto &button : {
-                 _controls.BTN_SAVEGAME,
-                 _controls.BTN_LOADGAME,
-                 _controls.BTN_GAMEPLAY,
-                 _controls.BTN_FEEDBACK,
-                 _controls.BTN_AUTOPAUSE,
-                 _controls.BTN_GRAPHICS,
-                 _controls.BTN_SOUND,
-                 _controls.BTN_QUIT,
-                 _controls.BTN_EXIT}) {
-            enableK2ButtonBodyFill(button);
-        }
     }
     if (_controls.BTN_LOADGAME) {
         _controls.BTN_LOADGAME->setOnClick([this]() {
@@ -139,9 +127,6 @@ void OptionsMenu::addContentButton() {
     control->load(copy);
     auto button = std::shared_ptr<Button>(static_cast<Button *>(control.release()));
     _gui->addControlToFront(button, gui::IGUI::ControlCoordinates::Authored);
-    if (isTSL()) {
-        enableK2ButtonBodyFill(button);
-    }
     button->setTextMessage("Content");
     button->setOnClick([this]() {
         _panels.open(guiResRef("optcontent"));
@@ -186,9 +171,6 @@ void OptionsMenu::addCoopButton() {
         control->load(copy);
         _coopButton = std::shared_ptr<Button>(static_cast<Button *>(control.release()));
         _gui->addControlToFront(_coopButton, gui::IGUI::ControlCoordinates::Authored);
-        if (isTSL()) {
-            enableK2ButtonBodyFill(_coopButton);
-        }
         if (!isTSL() && _controls.BTN_EXIT) {
             // Same frame, fill and hover art as the Close button beside it.
             // Close's dark slot is painted into the panel art; the slot at

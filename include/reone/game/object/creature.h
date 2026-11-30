@@ -907,6 +907,11 @@ public:
      * title's maximum, neither dead nor downed.
      */
     bool isLevelUpPending() const;
+    /**
+     * The level the creature's experience reaches by the experience table, up
+     * to the title's maximum, from its own level.
+     */
+    int levelReachedByExperience() const;
     /** The level-up chime may still sound for the creature: from its creation, and again after each level-up. */
     bool isLevelUpChimeArmed() const { return _levelUpChimeArmed; }
     void setLevelUpChimeArmed(bool armed) { _levelUpChimeArmed = armed; }
@@ -2142,6 +2147,15 @@ public:
      * points it grants.
      */
     void applyLevelUp(CreatureAttributes attributes, CreatureClass &clazz);
+    /**
+     * Gains every level the creature's experience allows in its last class,
+     * making each level's choices as chooseAutoLevelUp does. A level gained
+     * by the player-created character then moves the companions through
+     * their influence, and with \p showLevel the creature's new level floats
+     * over it. The module hears of each level a player character gains once
+     * all are applied.
+     */
+    void autoLevelUp(bool showLevel);
     /**
      * Gains a class at level 0, after any number already held; a class already
      * held is unchanged. Its Pure Good or Evil powers are applied afresh.
@@ -3537,6 +3551,11 @@ private:
     void updateRollingFootstep();
     /** The footstep group of the controlled creature, or of a creature of the creature's size. */
     int footstepSoundGroup() const;
+    /**
+     * The level the creature's experience reaches by the experience table, up
+     * to the title's maximum, from \p level.
+     */
+    int levelReachedFrom(int level) const;
 
     void runDeathScript();
     void runDamagedScript();
@@ -3766,6 +3785,11 @@ private:
     void setAnimationSource(AnimationSource source);
     void playTopFireForgetAnimation();
     /**
+     * Whether a flourish plays as the one-shot or waits in the fire-and-forget
+     * queue, or the draw layer a flourish plays while moving is still on.
+     */
+    bool isFlourishing() const;
+    /**
      * The hit of a melee swing sounds the weapon against the target, makes a
      * creature-model target that can react flinch at once, as a layer outside
      * its queue, may draw a pain grunt from a creature target, and shows the
@@ -3937,6 +3961,24 @@ private:
      */
     bool hitPointsAtDeathThreshold() const;
     void restoreSerializedVitality();
+    /** The pools and their maxima as a loaded creature has them before it wears what its record lists. */
+    struct LoadedPools {
+        int hitPoints {0};
+        int maxHitPoints {0};
+        int force {0};
+        int maxForce {0};
+    };
+    LoadedPools loadedPools() const;
+    /**
+     * Takes the pools up by all that wearing the record's items raised their
+     * maxima. A worn ability score moves a pool as it is put on; a feat an
+     * item grants raises the maximum alone. The record leaves out the whole
+     * maximum, so without this a creature wearing such an item would come
+     * back short by the feat's share on every load.
+     */
+    void followWornMaxima(const LoadedPools &before);
+    /** The pools as loaded, until the creature's effects are back (see followWornMaxima). */
+    std::optional<LoadedPools> _poolsAwaitingEffects;
     /**
      * Takes \p amount from the creature's vitality. Its dealer, when it is
      * the controlled creature, is shown \p dealt, the damage before the

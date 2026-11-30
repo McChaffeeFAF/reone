@@ -977,14 +977,6 @@ public:
      */
     void closeLevelUp(bool forced);
     /**
-     * Levels the party leader up by one level with every step's
-     * recommendation, opening no screen.
-     *
-     * @return whether the level was applied; nothing happens unless the
-     *         leader has a level pending
-     */
-    bool autoLevelUp();
-    /**
      * A party member has enough experience to level up; newly when this
      * award brought it there. The level-up chime is the main interface's.
      */
@@ -1562,16 +1554,6 @@ public:
     bool floatingTextEnabled() const {
         return _options.game.feedback.floatingNumbers;
     }
-    /**
-     * The GUI font for a base font name: its small variant when the small-font
-     * option is on, else its large variant. The console font has no variants.
-     */
-    std::string guiFontName(const std::string &baseFont) const {
-        if (baseFont == "fnt_console") {
-            return baseFont;
-        }
-        return baseFont + (_options.game.feedback.smallFonts ? 'a' : 'b');
-    }
     bool tutorialWindowsEnabled() const {
         return _options.game.feedback.tutorialPopups;
     }
@@ -1579,9 +1561,15 @@ public:
         _options.game.feedback.tutorialPopups = enabled;
     }
     const FeedbackOptions &feedbackOptions() const { return _options.game.feedback; }
-    void setFeedbackOptions(const FeedbackOptions &options) { _options.game.feedback = options; }
+    /**
+     * Turning the small fonts switch shows every GUI text in the fonts it
+     * picks; the tooltips follow their switch.
+     */
+    void setFeedbackOptions(const FeedbackOptions &options);
     /** Write the feedback options to the configuration. */
     void saveFeedbackOptions() const;
+    /** Loads the tooltips' panel for the screen's size. */
+    void loadTooltipPanel();
     /** The difficulty level the player chose: a difficultyopt.2da row. */
     int difficultyLevel() const { return _options.game.clientDifficulty; }
     void setDifficultyLevel(int level) { _options.game.clientDifficulty = level; }
@@ -1595,6 +1583,10 @@ public:
     /** Whether a busy leader in combat mode may be steered. */
     bool combatMovement() const { return _options.game.gameplay.combatMovement; }
     void setCombatMovement(bool on) { _options.game.gameplay.combatMovement = on; }
+    /** Whether party companions level up by themselves whenever they can. */
+    bool autoLevelUpNPCs() const { return _options.game.gameplay.autoLevelUpNPCs; }
+    /** Turning the option on levels up at once every companion who can. */
+    void setAutoLevelUpNPCs(bool on);
     /** Write the gameplay options to the configuration. */
     void saveGameplayOptions() const;
     /**
@@ -3592,6 +3584,8 @@ private:
     void updateConversationFocus();
     float _dofFrameTime {0.0f};
     void renderGUI();
+    /** Handle an event; true when it was taken. */
+    bool handleInput(const input::Event &event);
     void renderFade(const GlobalFade &fade);
     void settleFadeArrival();
     void renderDeveloperOverlay();

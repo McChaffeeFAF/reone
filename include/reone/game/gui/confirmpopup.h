@@ -92,8 +92,8 @@ public:
     void setMessage(const std::string &message);
     /** Shows the icon \p iconResRef names beside the message, in place of any icon shown. */
     void setIcon(const std::string &iconResRef);
-    /** Sets the font the message is drawn in until the box closes. */
-    void setMessageFont(std::shared_ptr<graphics::Font> font);
+    /** Sets the font the message is drawn in, from the next message laid out; the box's own font returns when it closes. */
+    void setMessageFont(std::string baseFont);
     /**
      * The box shown gives way to another: one offering Cancel is cancelled,
      * as its question goes unanswered; an OK box closes without confirming.
@@ -135,7 +135,7 @@ private:
     std::string _message;
     std::string _iconResRef;
     /** The message's font and alignment as the box was loaded. */
-    std::shared_ptr<graphics::Font> _messageFont;
+    std::string _messageFont;
     gui::Control::TextAlign _messageAlign {gui::Control::TextAlign::CenterTop};
     struct Controls {
         std::shared_ptr<gui::Button> BTN_CANCEL;

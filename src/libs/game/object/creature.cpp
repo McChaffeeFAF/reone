@@ -1518,7 +1518,9 @@ bool Creature::loadFromBlueprint(const std::string &blueprintResRef) {
     deserializeAll(*utc, SerializedIdentityContext::templateResource(resRef));
     restoreSerializedVitality();
     deserializeHeldCounts(*utc);
+    const auto pools = loadedPools();
     deserializeOwnedItemsAndEquipment(*utc, SerializedIdentityContext::templateResource(resRef), false);
+    followWornMaxima(pools);
     countLoadedItems(false);
     updateTransform();
     loadAppearance();
@@ -4041,20 +4043,49 @@ void Creature::restoreSerializedVitality() {
         Object::setCurrentHitPoints(savedHitPoints + maxHitPoints() - _hitPoints);
         _currentForce = savedForce + maxForcePoints() - _forcePoints;
     } else {
-        // Other creatures take back only the ability terms.
+        // Other creatures take back the ability terms, and with them what
+        // else their maximum counts: a feat's vitality, a bonus to the Force
+        // pool. The record leaves out the whole maximum, so a pool rebuilt
+        // from the ability terms alone would come back short by the rest on
+        // every load.
         const int level = _attributes.getAggregateLevel();
-        Object::setCurrentHitPoints(rebuildSavedPool(
-            savedHitPoints, _hitPoints, _vitalityConstitutionModifier, level));
+        const auto beyondAbilityTerms = [level](int maximum, int base, int modifier) {
+            return level > 0 ? maximum - std::max(level, base + modifier * level) : 0;
+        };
+        Object::setCurrentHitPoints(
+            rebuildSavedPool(savedHitPoints, _hitPoints, _vitalityConstitutionModifier, level) +
+            beyondAbilityTerms(maxHitPoints(), _hitPoints, _vitalityConstitutionModifier));
+        // A creature without a Force pool has no maximum to count from, and
+        // takes back no ability term either: its record holds its points as
+        // they are, so adding the term would grow them on every load. The
+        // game's own saves show that growth (a level 1 droid at 9, a medic
+        // droid at 240); it is left out here.
+        const int maximumForce = maxForcePoints();
         int forceModifier = 0;
-        if (level > 0) {
+        if (level > 0 && maximumForce > 0) {
             forceModifier = getEffectiveAbilityModifier(Ability::Wisdom);
             if (!_game.isTSL()) {
                 forceModifier += getEffectiveAbilityModifier(Ability::Charisma);
             }
         }
-        _currentForce = rebuildSavedPool(savedForce, _forcePoints, forceModifier, level);
+        _currentForce = rebuildSavedPool(savedForce, _forcePoints, forceModifier, level) +
+                        (maximumForce > 0 ? beyondAbilityTerms(maximumForce, _forcePoints, forceModifier) : 0);
     }
     updateDeathFromCurrentHitPoints();
+}
+
+Creature::LoadedPools Creature::loadedPools() const {
+    return {currentHitPointsWithoutTemporary(), maxHitPoints(), _currentForce, maxForcePoints()};
+}
+
+void Creature::followWornMaxima(const LoadedPools &before) {
+    Object::setCurrentHitPoints(before.hitPoints + maxHitPoints() - before.maxHitPoints);
+    _currentForce = before.force + maxForcePoints() - before.maxForce;
+    updateDeathFromCurrentHitPoints();
+    // A feat an item grants counts only once the item is bound to its effect,
+    // and a saved effect is back only once the creature's state is published:
+    // the pools follow again then.
+    _poolsAwaitingEffects = loadedPools();
 }
 
 int Creature::serializedCurrentHitPoints() const {
@@ -4062,7 +4093,16 @@ int Creature::serializedCurrentHitPoints() const {
 }
 
 int Creature::serializedCurrentForce() const {
-    return _currentForce - maxForcePoints() + _forcePoints;
+    // A creature other than the player without a Force pool has no maximum
+    // to leave out, and a load reads its points as they are: they are
+    // written as they are. Leaving out a maximum of none would add its
+    // base on at every save (the game's own saves hold Bao-Dur, base 48,
+    // at 4664).
+    const int maximum = maxForcePoints();
+    if (!_isPC && maximum == 0) {
+        return _currentForce;
+    }
+    return _currentForce - maximum + _forcePoints;
 }
 
 void Creature::recalculatePermanentVitality() {
@@ -4418,6 +4458,49 @@ void Creature::applyLevelUp(CreatureAttributes attributes, CreatureClass &clazz)
     _currentForce += forceIncrease;
     // A creature able to level up again chimes again.
     _levelUpChimeArmed = true;
+}
+
+void Creature::autoLevelUp(bool showLevel) {
+    AutoLevelUpCreature creature;
+    creature.pcRules = levelsAsPlayerCharacter();
+    creature.droid = _race == RacialType::Droid;
+    creature.tag = _tag;
+    creature.alignment = alignment();
+    creature.effectFeats = effectFeats();
+    // Ours: the K2 merge's rows stay out with k2_content_in_k1 off, as on
+    // the level-up screens.
+    creature.canLearnPower = [this](SpellType power, ClassType clazz) {
+        return !_game.hidesK2Row("spells", static_cast<int>(power)) && canLearnPower(power, clazz);
+    };
+    creature.knowsAffordablePower = [this](SpellType power) {
+        const auto spell = _services.game.spells.get(power);
+        return spell && hasAffordableSpell(*spell);
+    };
+    creature.hiddenRow = [this](const std::string &table, int row) {
+        return _game.hidesK2Row(table, row);
+    };
+    const int levelBefore = _attributes.getAggregateLevel();
+    int levels = 0;
+    while (isLevelUpPending()) {
+        CreatureAttributes attributes(_attributes);
+        chooseAutoLevelUp(attributes, _services.game.feats, _services.game.spells, _services.game.skills, creature, _game.isTSL());
+        CreatureClass &clazz = *attributes.classLevels().back().first;
+        applyLevelUp(std::move(attributes), clazz);
+        ++levels;
+    }
+    if (levels == 0) {
+        return;
+    }
+    if (_playerCreated) {
+        _game.party().recomputeCompanionInfluence();
+    }
+    if (showLevel) {
+        _game.floatingText().addLevelUp(*this, _attributes.getAggregateLevel());
+    }
+    info("Auto level-up: " + _tag + " " + std::to_string(levelBefore) + " -> " + std::to_string(_attributes.getAggregateLevel()));
+    for (int i = 0; i < levels; ++i) {
+        _game.signalPlayerLevelUp(*this);
+    }
 }
 
 void Creature::addClass(CreatureClass &clazz) {
@@ -5411,11 +5494,28 @@ void Creature::playWeaponFlourish() {
     addFireForgetAnimation(clip, kWeaponDrawMilliseconds, 1.0f, false, AnimationSource {kWeaponFlourishAnimationId});
 }
 
+bool Creature::isFlourishing() const {
+    if (_oneShot && _oneShot->id == kWeaponFlourishAnimationId) {
+        return true;
+    }
+    const bool queued = std::any_of(_fireForgetQueue.begin(), _fireForgetQueue.end(), [](const FireForgetEntry &entry) {
+        return entry.source.id == kWeaponFlourishAnimationId;
+    });
+    if (queued) {
+        return true;
+    }
+    auto model = std::static_pointer_cast<ModelSceneNode>(_sceneNode);
+    const std::string layer = getWeaponDrawOverlayAnimation();
+    return model && !layer.empty() && model->isAnimationPlaying(layer);
+}
+
 // A living creature that can flourish powers its lightsabers and enters combat
 // state; alive or dead, the flourish then plays. In TSL a flourish waits for
 // the weapon-switch cooldown and starts it, the player's is refused in
 // restricted areas, and stun batons and empty hands do not flourish; in KotOR
-// only the melee weapon classes flourish.
+// only the melee weapon classes flourish. The player's flourishes run one at a
+// time: a press while one plays or waits shows no other. A script's flourish
+// always queues.
 void Creature::flourishWeapons(bool playerCommand) {
     const bool tsl = _game.isTSL();
     if (tsl && isSwitchWeaponsCoolingDown()) {
@@ -5443,7 +5543,9 @@ void Creature::flourishWeapons(bool playerCommand) {
         setLightsabersPowered(true, true);
         setCombatState(true, CombatActivation::Indirect, false);
     }
-    playWeaponFlourish();
+    if (!playerCommand || !isFlourishing()) {
+        playWeaponFlourish();
+    }
     if (tsl) {
         startSwitchWeaponsCooldown();
     }
@@ -5667,8 +5769,16 @@ Creature::ScriptAnimation Creature::getScriptAnimation(int id) const {
 
 // A loop plays at once; a one-shot waits in the fire-and-forget queue.
 std::optional<int> Creature::heldScriptLoop() const {
-    const int id = _animationSource.id;
-    if (id < 0 || id == kPauseAnimationId || _animationSource.dialog ||
+    // A loop the creature's state shows - an effect's sleep, the stance of a
+    // fight - follows that state and comes back with it; only a loop asked
+    // for is held. It is held from the moment it is asked for: while the clip
+    // leading into it plays, the clip shown is not yet it.
+    if (!_storedLoop || _storedLoop->stateDriven) {
+        return std::nullopt;
+    }
+    const AnimationSource &source = _storedLoop->source;
+    const int id = source.id;
+    if (id < 0 || id == kPauseAnimationId || source.dialog ||
         _movementType != MovementType::None) {
         return std::nullopt;
     }
@@ -6246,21 +6356,26 @@ bool Creature::isLevelUpPending() const {
     if (isDead() || isTemporarilyDead()) {
         return false;
     }
-    const int level = _attributes.getAggregateLevel();
-    return level < maxCharacterLevel(_game.k2Rules()) && static_cast<uint32_t>(_xp) >= levelThreshold(level);
+    return levelReachedByExperience() > _attributes.getAggregateLevel();
+}
+
+int Creature::levelReachedByExperience() const {
+    return levelReachedFrom(_attributes.getAggregateLevel());
+}
+
+// Ours: the K2 rules' level cap and our experience threshold (levelThreshold).
+int Creature::levelReachedFrom(int level) const {
+    while (level < maxCharacterLevel(_game.k2Rules()) && static_cast<uint32_t>(_xp) >= levelThreshold(level)) {
+        ++level;
+    }
+    return level;
 }
 
 // Only a player character walks the table; any other creature keeps its
 // level.
 int Creature::potentialLevel() const {
-    int level = getSpellLevel(false);
-    if (!_isPC) {
-        return level;
-    }
-    while (level < maxCharacterLevel(_game.k2Rules()) && static_cast<uint32_t>(_xp) >= levelThreshold(level)) {
-        ++level;
-    }
-    return level;
+    const int level = getSpellLevel(false);
+    return _isPC ? levelReachedFrom(level) : level;
 }
 
 std::optional<uint32_t> Creature::getNeededXP() const {
@@ -7828,11 +7943,7 @@ void Creature::modifyAlignment(int shift, bool dontModifyNPCs) {
         _goodEvil = shifted();
         if (!dontModifyNPCs) {
             _game.setGlobalNumber(kPlayerAlignmentGlobal, _goodEvil);
-            for (int npc = 0; npc < static_cast<int>(Party::kK2NpcCount); ++npc) {
-                if (auto companion = party.getAvailableMember(npc)) {
-                    companion->recomputeInfluenceAlignment();
-                }
-            }
+            party.recomputeCompanionInfluence();
         }
     } else if (party.isMember(*this)) {
         _baseCNPCAlignment = clampGoodEvil(_baseCNPCAlignment + shift);
@@ -12029,12 +12140,14 @@ void Creature::deserializeRecord(
     // Vitality is rebuilt from the record before equipment is worn, so worn
     // Constitution, Wisdom and Charisma move the rebuilt pools.
     restoreSerializedVitality();
+    const auto pools = loadedPools();
     if (utc) {
         deserializeOwnedItemsAndEquipment(
             *utc, SerializedIdentityContext::templateResource(templateRes), true);
     } else {
         deserializeOwnedItemsAndEquipment(gff, identityContext, false);
     }
+    followWornMaxima(pools);
     countLoadedItems(partyMember);
     // A reloaded corpse lies, without dying again, in the dead pose it was
     // saved in; one saved in no dead pose lies in the second.
@@ -13734,6 +13847,16 @@ void Creature::recomputeAIStateEffects(int pendingMask, uint64_t removingOrder) 
 // armour class and disguise effects of a worn item follow the saved effects,
 // so they are added once those are back.
 void Creature::onEffectsRestored() {
+    // Runs last: the pools take up what the effects now back raised their maxima by.
+    struct FollowPools {
+        Creature &creature;
+        ~FollowPools() {
+            if (auto pools = std::exchange(creature._poolsAwaitingEffects, std::nullopt)) {
+                creature.followWornMaxima(*pools);
+                creature._poolsAwaitingEffects.reset();
+            }
+        }
+    } followPools {*this};
     std::set<const Item *> visited;
     for (const auto &[slot, item] : _equipment) {
         if (!item || !visited.insert(item.get()).second) {

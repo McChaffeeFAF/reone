@@ -225,6 +225,7 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/graphics/grading.cpp
     ${TESTS_SOURCE_DIR}/graphics/walkmesh.cpp
     ${TESTS_SOURCE_DIR}/gui/control/listbox.cpp
+    ${TESTS_SOURCE_DIR}/gui/control/imagebutton.cpp
     ${TESTS_SOURCE_DIR}/gui/control/progressbar.cpp
     ${TESTS_SOURCE_DIR}/gui/control/togglebutton.cpp
     ${TESTS_SOURCE_DIR}/gui/control/border.cpp
@@ -234,7 +235,9 @@ set(TESTS_SOURCES
     ${TESTS_SOURCE_DIR}/gui/gui.cpp
     ${TESTS_SOURCE_DIR}/gui/navigation.cpp
     ${TESTS_SOURCE_DIR}/gui/guiinput.cpp
+    ${TESTS_SOURCE_DIR}/gui/keys.cpp
     ${TESTS_SOURCE_DIR}/gui/textinput.cpp
+    ${TESTS_SOURCE_DIR}/gui/tooltip.cpp
     ${TESTS_SOURCE_DIR}/json/gff.cpp
     ${TESTS_SOURCE_DIR}/resource/archivevalidation.cpp
     ${TESTS_SOURCE_DIR}/resource/gameprobe.cpp

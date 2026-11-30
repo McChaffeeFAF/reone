@@ -17,13 +17,14 @@
 
 #include "reone/gui/control/slider.h"
 
-#include <algorithm>
 #include <cmath>
 
+#include <algorithm>
+
 #include "reone/graphics/texture.h"
-#include "reone/graphics/textureutil.h"
+#include "reone/gui/control/track.h"
+#include "reone/input/event.h"
 #include "reone/resource/di/services.h"
-#include "reone/resource/parser/gff/gui.h"
 #include "reone/resource/provider/textures.h"
 #include "reone/resource/resources.h"
 #include "reone/scene/render/pass.h"
@@ -39,54 +40,162 @@ void Slider::load(const resource::generated::GUI_BASECONTROL &gui, bool protoIte
     Control::load(gui, protoItem);
 
     auto &controlStruct = *static_cast<const resource::generated::GUI_CONTROLS *>(&gui);
-    _maxValue = std::max(0, controlStruct.MAXVALUE);
-    _value = std::clamp(controlStruct.CURVALUE, 0, _maxValue);
-    // Ours: a slider without a thumb image is still drawn and used.
+    if (controlStruct.MAXVALUE >= 0) {
+        _maxValue = controlStruct.MAXVALUE;
+    }
+    setValue(controlStruct.CURVALUE);
     if (controlStruct.THUMB && !controlStruct.THUMB->IMAGE.empty()) {
         _thumb = _resourceSvc.textures.get(controlStruct.THUMB->IMAGE, TextureUsage::GUI);
     }
 }
 
-// Without a thumb image, the thumb is a narrow bar as tall as the track.
-int Slider::thumbWidth() const {
-    if (_thumb && _thumb->height() > 0) {
-        return std::max(2, _extent.height * _thumb->width() / _thumb->height());
-    }
-    return std::max(2, _extent.height / 2);
+void Slider::setValue(int value) {
+    _value = std::clamp(value, 0, std::max(0, _maxValue));
 }
 
-// On a vertical track without a thumb image, a marker as wide as the track.
-int Slider::thumbHeight() const {
-    if (_thumb && _thumb->width() > 0) {
-        return std::max(2, _extent.width * _thumb->height() / _thumb->width());
-    }
-    return std::max(2, _extent.width / 2);
+void Slider::setFraction(float fraction) {
+    setValue(static_cast<int>(std::lround(std::clamp(fraction, 0.0f, 1.0f) * _maxValue)));
 }
 
-// The thumb keeps its image's width, grown with the layout, and the track's
-// height. It travels the track's width less its own. On a track taller than
-// it is wide, the alignment meter's, it keeps its image's height and the
-// track's width instead, and travels upwards as the value grows.
+// Ours (gamepad support): Left and Right step a tenth of the range.
+bool Slider::handlePadDirection(input::NavigateAction direction) {
+    const int stepSize = std::max(1, _maxValue / 10);
+    if (direction == input::NavigateAction::Left) {
+        step(-stepSize);
+    } else if (direction == input::NavigateAction::Right) {
+        step(stepSize);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+void Slider::step(int steps) {
+    if (moveThumb(steps) && _onValueChanged) {
+        _onValueChanged(_value);
+    }
+}
+
+bool Slider::moveThumb(int steps) {
+    const int previous = _value;
+    setValue(_value + steps);
+    if (_value == previous) {
+        return false;
+    }
+    if (_onStep) {
+        _onStep();
+    }
+    return true;
+}
+
+// The thumb spans the track's breadth; along the track it keeps its image's
+// length, grown with the layout, and sits in proportion to the value.
 Control::Extent Slider::thumbExtent() const {
-    if (isVertical()) {
-        int height = _thumb ? static_cast<int>(getImageSize(*_thumb).y * _frameLayoutScale) : thumbHeight();
-        int top = _extent.top;
-        if (_maxValue > 0) {
-            top += (_extent.height - height) * (_maxValue - _value) / _maxValue;
-        }
-        return Extent(_extent.left, top, _extent.width, height);
+    Extent extent {_extent.left, _extent.top, _extent.width, _extent.height};
+    if (!_thumb) {
+        return extent;
     }
-    int width = _thumb ? static_cast<int>(getImageSize(*_thumb).x * _frameLayoutScale) : thumbWidth();
-    int left = _extent.left;
+    const bool vertical = isVertical();
+    const glm::ivec2 image {frameArtSize(_thumb)};
+    int &start = vertical ? extent.top : extent.left;
+    int &length = vertical ? extent.height : extent.width;
+    const int trackLength = length;
+    length = std::min(trackLength, vertical ? image.y : image.x);
     if (_maxValue > 0) {
-        left += (_extent.width - width) * _value / _maxValue;
+        start += (trackLength - length) * _value / _maxValue;
     }
-    return Extent(left, _extent.top, width, _extent.height);
+    return extent;
 }
 
-void Slider::render(const glm::ivec2 &screenSize,
-                    const glm::ivec2 &offset,
-                    scene::IRenderPass &pass) {
+// The thumb takes a press anywhere on it; the track either side of it takes
+// one strictly inside the frame's inner extent.
+Slider::Press Slider::pressAt(int x, int y) const {
+    const Extent thumb = thumbExtent();
+    if (thumb.contains(x, y)) {
+        return Press::Thumb;
+    }
+    const bool vertical = isVertical();
+    const Extent track = innerExtent(_extent);
+    if (!spanAcross(track, vertical).containsInside(pointAcross(x, y, vertical))) {
+        return Press::None;
+    }
+    const int along = pointAlong(x, y, vertical);
+    const TrackSpan trackAlong = spanAlong(track, vertical);
+    const TrackSpan thumbAlong = spanAlong(thumb, vertical);
+    if (trackAlong.start < along && along < thumbAlong.start) {
+        return Press::TrackBefore;
+    }
+    if (thumbAlong.end() < along && along < trackAlong.end()) {
+        return Press::TrackAfter;
+    }
+    return Press::None;
+}
+
+bool Slider::handleMouseDown(int x, int y) {
+    _pressValue = _value;
+    const Press press = pressAt(x, y);
+    _dragging = press == Press::Thumb;
+    switch (press) {
+    case Press::Thumb:
+        _thumbPressAlong = pointAlong(x, y, isVertical());
+        break;
+    case Press::TrackBefore:
+        moveThumb(-1);
+        break;
+    case Press::TrackAfter:
+        moveThumb(1);
+        break;
+    default:
+        break;
+    }
+    return true;
+}
+
+// The thumb keeps the point it was pressed at under the pointer.
+bool Slider::handleMouseDrag(int x, int y) {
+    if (_dragging) {
+        const bool vertical = isVertical();
+        const int travel = spanAlong(_extent, vertical).length - spanAlong(thumbExtent(), vertical).length;
+        setValue(draggedValue(_pressValue, _thumbPressAlong, pointAlong(x, y, vertical), travel, _maxValue));
+    }
+    return true;
+}
+
+// The release reports the value the press and drag left, wherever it is, and
+// reports it over the slider even when it did not move.
+bool Slider::handleMouseUp(int x, int y, bool over, int clicks) {
+    _dragging = false;
+    if (_onValueChanged && (over || _value != _pressValue)) {
+        _onValueChanged(_value);
+    }
+    return false;
+}
+
+// The GUI gives the arrow keys only to the control holding the keyboard.
+bool Slider::handleKeyDown(input::KeyCode key) {
+    const input::KeyCode decrease = isVertical() ? input::KeyCode::Up : input::KeyCode::Left;
+    const input::KeyCode increase = isVertical() ? input::KeyCode::Down : input::KeyCode::Right;
+    if (key == decrease) {
+        step(-1);
+        return true;
+    }
+    if (key == increase) {
+        step(1);
+        return true;
+    }
+    return false;
+}
+
+bool Slider::handleMouseWheel(int x, int y) {
+    if (y != 0) {
+        // The wheel turned up moves the thumb up or right; a vertical
+        // slider's value grows downwards.
+        step(isVertical() ? -y : y);
+    }
+    return true;
+}
+
+void Slider::render(const glm::ivec2 &screenSize, const glm::ivec2 &offset, scene::IRenderPass &pass) {
     if (!_visible) {
         return;
     }
@@ -94,112 +203,8 @@ void Slider::render(const glm::ivec2 &screenSize,
     if (!_thumb) {
         return;
     }
-    Extent thumb = thumbExtent();
-    pass.drawImage(
-        *_thumb,
-        {thumb.left + offset.x, thumb.top + offset.y},
-        {thumb.width, thumb.height});
-}
-
-bool Slider::handleKeyDown(input::KeyCode key) {
-    if (!_selected) {
-        return false;
-    }
-    switch (key) {
-    case input::KeyCode::Left:
-        changeValue(_value - 1);
-        return true;
-    case input::KeyCode::Right:
-        changeValue(_value + 1);
-        return true;
-    default:
-        return false;
-    }
-}
-
-// A click on the track steps the value one towards the click.
-bool Slider::handleClick(int x, int y, int clicks) {
-    Extent thumb = thumbExtent();
-    if (x < thumb.left) {
-        changeValue(_value - 1);
-    } else if (x >= thumb.left + thumb.width) {
-        changeValue(_value + 1);
-    }
-    return true;
-}
-
-// Only a press on the thumb holds it; a press on the track is a click.
-bool Slider::handleMouseDown(int x, int y) {
-    _holdsThumb = thumbExtent().contains(x, y);
-    return _holdsThumb;
-}
-
-// The thumb follows the pointer while it is held.
-bool Slider::handleMouseDrag(int x, int y) {
-    if (!_holdsThumb || _extent.width <= 0) {
-        return false;
-    }
-    changeValue((x - _extent.left) * _maxValue / _extent.width);
-    return true;
-}
-
-bool Slider::handleMouseUp(int x, int y, bool over, int clicks) {
-    const bool heldThumb = _holdsThumb;
-    _holdsThumb = false;
-    return over && !heldThumb;
-}
-
-// Ours (gamepad support): Left and Right step a tenth of the range.
-bool Slider::handlePadDirection(input::NavigateAction direction) {
-    int step = std::max(1, _maxValue / 10);
-    if (direction == input::NavigateAction::Left) {
-        changeValue(_value - step);
-    } else if (direction == input::NavigateAction::Right) {
-        changeValue(_value + step);
-    } else {
-        return false;
-    }
-    return true;
-}
-
-void Slider::setValue(int value) {
-    _value = std::clamp(value, 0, _maxValue);
-}
-
-void Slider::setFraction(float fraction) {
-    setValue(static_cast<int>(std::lround(std::clamp(fraction, 0.0f, 1.0f) * _maxValue)));
-}
-
-float Slider::valueAt(int x) const {
-    int travel = _extent.width - thumbWidth();
-    if (travel <= 0) {
-        return fraction();
-    }
-    float local = static_cast<float>(x - _extent.left - thumbWidth() / 2);
-    return std::clamp(local / travel, 0.0f, 1.0f);
-}
-
-float Slider::valueAt(int x, int y) const {
-    if (!isVertical()) {
-        return valueAt(x);
-    }
-    int travel = _extent.height - thumbHeight();
-    if (travel <= 0) {
-        return fraction();
-    }
-    float local = static_cast<float>(y - _extent.top - thumbHeight() / 2);
-    return 1.0f - std::clamp(local / travel, 0.0f, 1.0f);
-}
-
-void Slider::changeValue(int value) {
-    int changed = std::clamp(value, 0, _maxValue);
-    if (changed == _value) {
-        return;
-    }
-    _value = changed;
-    if (_onValueChanged) {
-        _onValueChanged(_value);
-    }
+    const Extent thumb = thumbExtent();
+    pass.drawImage(*_thumb, {thumb.left + offset.x, thumb.top + offset.y}, {thumb.width, thumb.height});
 }
 
 } // namespace gui

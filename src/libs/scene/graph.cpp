@@ -746,9 +746,10 @@ void SceneGraph::captureReflectionProbe(const glm::vec3 &position, const glm::iv
 
 Texture &SceneGraph::render(const glm::ivec2 &dim) {
     // Options that change render targets make a new pipeline (Options >
-    // Graphics applies at once). The same options keep the same pipeline.
+    // Graphics applies at once). The same options keep the same pipeline. A
+    // pipeline's targets have one size, so another size takes a new one too.
     auto key = renderPipelineKey(_graphicsOpt);
-    if (_renderPipeline && key != _renderPipelineKey) {
+    if (_renderPipeline && (key != _renderPipelineKey || dim != _renderPipelineSize)) {
         _graphicsSvc.context.resetDrawFramebuffer();
         _graphicsSvc.context.resetReadFramebuffer();
         _renderPipeline.reset();
@@ -758,6 +759,7 @@ Texture &SceneGraph::render(const glm::ivec2 &dim) {
         _renderPipeline = _renderPipelineFactory.create(rendererType, dim);
         _renderPipeline->init();
         _renderPipelineKey = std::move(key);
+        _renderPipelineSize = dim;
     }
     auto &pipeline = *_renderPipeline;
     pipeline.reset();

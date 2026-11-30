@@ -39,6 +39,8 @@ class ISceneGraphs;
 
 namespace gui {
 
+class Tooltip;
+
 constexpr int kDefaultResolutionX = 640;
 constexpr int kDefaultResolutionY = 480;
 
@@ -58,45 +60,60 @@ public:
 
 /**
  * The time every GUI is drawn by: the art that cycles through frames, and
- * the opacity of the hilight pulse, which pulsing borders, images and texts
- * are drawn with: it falls from 1 to 0.4 over 0.75 s, rises back over the
- * next 0.75 s, and repeats. Controls outside a GUI's tree, as a list's rows
- * and scroll bars, keep the same time.
+ * the opacities of the pulses. The hilight pulse, which pulsing borders,
+ * images and texts are drawn with, falls from 1 to 0.4 over 0.75 s, rises
+ * back over the next 0.75 s, and repeats; the scroll-arrow pulse, which every
+ * list's scroll arrows are drawn with, does the same down to 0.2. Controls
+ * outside a GUI's tree, as a list's rows and scroll bars, keep the same time.
  */
 class GUIClock {
 public:
-    /** Advances the clock by dt seconds: the art's time, then the pulse. */
+    /** Advances the clock by dt seconds: the art's time, then both pulses, the arrows' first. */
     void update(float dt) {
         _textureTime += dt;
-        // A long frame may turn the pulse more than once.
-        _timeLeft -= dt;
-        while (_timeLeft <= 0.0f) {
-            _rising = !_rising;
-            _timeLeft += kHalfPeriod;
-        }
-        const float progress = (kHalfPeriod - _timeLeft) / kHalfPeriod;
-        _value = _rising ? kLow + (1.0f - kLow) * progress : 1.0f - (1.0f - kLow) * progress;
+        _arrows.update(dt);
+        _hilights.update(dt);
     }
 
-    /** The seconds the clock has run for: the frame cycling art shows (graphics::getCycleFrame). */
+    /**
+     * The seconds the clock has run for: the frame cycling art shows
+     * (graphics::getCycleFrame), and the time held presses repeat by.
+     */
     double textureTime() const { return _textureTime; }
 
     /** The hilight pulse's opacity now, 0.4 to 1. */
-    float value() const { return _value; }
+    float value() const { return _hilights.value; }
+    /** The scroll-arrow pulse's opacity now, 0.2 to 1. */
+    float arrowValue() const { return _arrows.value; }
 
 private:
-    /** Seconds the pulse takes to fall, or to rise. */
+    /** Seconds a pulse takes to fall, or to rise. */
     static constexpr float kHalfPeriod = 0.75f;
-    /** The opacity at the bottom of the pulse. */
-    static constexpr float kLow = 0.4f;
+
+    struct Pulse {
+        /** The opacity at the bottom of the pulse. */
+        float low;
+        /** The opacity now. */
+        float value {1.0f};
+        /** Seconds left before the pulse turns. */
+        float timeLeft {kHalfPeriod};
+        /** Whether the opacity is rising; it starts falling from 1. */
+        bool rising {false};
+
+        void update(float dt) {
+            timeLeft -= dt;
+            while (timeLeft <= 0.0f) {
+                rising = !rising;
+                timeLeft += kHalfPeriod;
+            }
+            const float progress = (kHalfPeriod - timeLeft) / kHalfPeriod;
+            value = rising ? low + (1.0f - low) * progress : 1.0f - (1.0f - low) * progress;
+        }
+    };
 
     double _textureTime {0.0};
-    /** The opacity now. */
-    float _value {1.0f};
-    /** Seconds left before the pulse turns. */
-    float _timeLeft {kHalfPeriod};
-    /** Whether the opacity is rising; it starts falling from 1. */
-    bool _rising {false};
+    Pulse _hilights {0.4f};
+    Pulse _arrows {0.2f};
 };
 
 class IGUI {
@@ -136,6 +153,7 @@ public:
     /** Runs \p block in normal blending with the render pass the GUI's controls draw with. */
     virtual void withRenderPass(const std::function<void(scene::IRenderPass &)> &block) = 0;
 
+    /** The GUI stops being shown: the control under the pointer is left, and a tooltip shown goes. */
     virtual void clearSelection() = 0;
 
     /**
@@ -174,6 +192,11 @@ public:
      */
     virtual void setHilightFollowsKeyboard(bool follows) = 0;
     /**
+     * Whether the arrow keys walk as KotOR's do, passing over a hidden control
+     * as well as a disabled one (moveTarget's visibleOnly). Off, as in TSL.
+     */
+    virtual void setArrowWalkVisibleOnly(bool visibleOnly) = 0;
+    /**
      * Whether a held arrow key wrapped one of the GUI's lists round: the
      * key's repeats then move none of its lists until a key is pressed again
      * (ListBox::selectAdjacentItem).
@@ -193,6 +216,17 @@ public:
      *        and shown. TSL's passes over a disabled control only.
      */
     virtual std::optional<std::reference_wrapper<Control>> moveTarget(const Control &control, Control::MoveDirection direction, bool visibleOnly = false) const = 0;
+    /**
+     * The GUI comes up with the pointer at \p pointer, in screen coordinates.
+     * The control hovered before loses its hilight, unless it holds the
+     * keyboard on a GUI whose hilight follows it. The control under the
+     * pointer is hovered: it is hilighted, sounding as it is entered unless it
+     * was, but takes no keyboard; one that takes the keyboard on hover on such a GUI takes the
+     * hilight from the control holding the keyboard, which keeps it (a list
+     * draws its selected row without its hilight). The tooltip is left as it
+     * is: the pointer comes onto a control for it only by moving.
+     */
+    virtual void hoverOnOpening(glm::ivec2 pointer) = 0;
 
     virtual Control &rootControl() = 0;
 
@@ -218,12 +252,17 @@ public:
     virtual bool imageButtonTextPulses() const = 0;
     /** The opacity pulsing borders and texts are drawn with now. */
     virtual float pulsingAlpha() const = 0;
+    /** The opacity a list's scroll arrows are drawn with now. */
+    virtual float arrowPulsingAlpha() const = 0;
     /**
      * The seconds the GUIs' clock has run for, the same for every control:
-     * the frame cycling art shows. It runs through pauses and at any game
-     * speed, and slows only with the world under TSL's gameover panel.
+     * the frame cycling art shows, and the time held presses repeat by. It
+     * runs through pauses and at any game speed, and slows only with the
+     * world under TSL's gameover panel.
      */
     virtual double textureTime() const = 0;
+    /** How the GUI's controls draw their border fills. */
+    virtual const FillRules &fillRules() const = 0;
 
     /** Whether scene-backed controls may render their 3D content. */
     virtual bool sceneRenderEnabled() const = 0;
@@ -234,6 +273,8 @@ public:
     virtual void setTextScale(float scale) = 0;
     /** Sets whether the image buttons loaded afterwards pulse their text while selected. */
     virtual void setImageButtonTextPulses(bool pulses) = 0;
+    /** Sets how the GUI's controls draw their border fills; set before the GUI loads. */
+    virtual void setFillRules(FillRules rules) = 0;
     virtual void setControlScaling(const std::string &tag, ScalingMode scaling) = 0;
     /** Widescreen mode: whether a control keeps its aspect, overriding the default rule. */
     virtual void setControlKeepsAspect(const std::string &tag, bool keep) {}
@@ -247,6 +288,11 @@ public:
     /** Every control loaded afterwards draws its text in \p color while selected. */
     virtual void setSelectedTextColor(glm::vec3 color) = 0;
     virtual void setBackground(std::shared_ptr<graphics::Texture> texture) = 0;
+
+    /** Whether the texts show the small variants of their fonts rather than the large ones. */
+    virtual bool smallFonts() const = 0;
+    /** Picks the small or large variants of the fonts, and shows every text in them. */
+    virtual void setSmallFonts(bool useSmall) = 0;
 
     /**
      * Reapplies the layout after authored geometry or the resolution changed.
@@ -263,22 +309,32 @@ public:
 
     /** Whether a visible, enabled control that takes clicks lies under the screen point. */
     virtual bool hasSelectableControlAt(int x, int y) const = 0;
+    /** An ID no control of the GUI has, for a control the GUI's layout lacks: one above the highest. */
+    virtual int unusedControlId() const = 0;
+    /** The control of the layout ID, none for a negative ID or one no control has; of two with one ID, the first loaded. */
+    virtual std::optional<std::reference_wrapper<Control>> findControlById(int id) const = 0;
 };
 
 class GUI : public IGUI, boost::noncopyable {
 public:
+    /** @param tooltip the interface's tooltip, which the pointer and the mouse buttons on this GUI drive */
     GUI(
         graphics::GraphicsOptions &options,
         scene::ISceneGraphs &sceneGraphs,
         graphics::GraphicsServices &graphicsSvc,
         resource::ResourceServices &resourceSvc,
-        const GUIClock &clock) :
+        const GUIClock &clock,
+        Tooltip &tooltip) :
         _options(options),
         _sceneGraphs(sceneGraphs),
         _graphicsSvc(graphicsSvc),
         _resourceSvc(resourceSvc),
-        _clock(clock) {
+        _clock(clock),
+        _tooltip(tooltip) {
     }
+
+    /** The tooltip forgets the GUI's controls. */
+    ~GUI() override;
 
     /** Derived from the current resolution, which can change at runtime. */
     glm::ivec2 screenCenter() const {
@@ -309,11 +365,14 @@ public:
     void setHilightFollowsKeyboard(bool follows) override {
         _hilightFollowsKeyboard = follows;
     }
+    void setArrowWalkVisibleOnly(bool visibleOnly) override { _arrowWalkVisibleOnly = visibleOnly; }
 
     bool keyRepeatStopped() const override { return _keyRepeatStopped; }
     void setKeyRepeatStopped(bool stopped) override { _keyRepeatStopped = stopped; }
 
     std::optional<std::reference_wrapper<Control>> moveTarget(const Control &control, Control::MoveDirection direction, bool visibleOnly = false) const override;
+
+    void hoverOnOpening(glm::ivec2 pointer) override;
 
     Control &rootControl() override {
         return *_rootControl;
@@ -361,6 +420,10 @@ public:
         _imageButtonTextPulses = pulses;
     }
 
+    void setFillRules(FillRules rules) override {
+        _fillRules = rules;
+    }
+
     float textScale() const override {
         return _textScale.value_or(_options.guiTextScale);
     }
@@ -388,8 +451,16 @@ public:
         return _clock.value();
     }
 
+    float arrowPulsingAlpha() const override {
+        return _clock.arrowValue();
+    }
+
     double textureTime() const override {
         return _clock.textureTime();
+    }
+
+    const FillRules &fillRules() const override {
+        return _fillRules;
     }
 
     bool sceneRenderEnabled() const override {
@@ -417,6 +488,12 @@ public:
 
     void setBackground(std::shared_ptr<graphics::Texture> texture) override;
 
+    bool smallFonts() const override {
+        return _smallFonts;
+    }
+
+    void setSmallFonts(bool useSmall) override;
+
     void refreshLayout() override {
         applyLayout();
     }
@@ -427,6 +504,8 @@ public:
     void addControlToBack(std::shared_ptr<Control> control, ControlCoordinates coordinates) override;
 
     std::shared_ptr<Control> findControl(const std::string &tag) const override;
+    int unusedControlId() const override;
+    std::optional<std::reference_wrapper<Control>> findControlById(int id) const override;
 
     bool hasSelectableControlAt(int x, int y) const override;
 
@@ -440,6 +519,10 @@ private:
     ScalingMode _scaling {ScalingMode::Center};
     std::optional<float> _textScale;
     bool _imageButtonTextPulses {false};
+    /** How the controls draw their borders and fills. */
+    FillRules _fillRules {};
+    /** The texts show the small variants of their fonts. */
+    bool _smallFonts {false};
     glm::ivec2 _rootOffset {0};
     glm::ivec2 _controlOffset {0};
     std::shared_ptr<graphics::Texture> _background;
@@ -466,8 +549,12 @@ private:
     bool _listEntered {false};
     /** Whether the hilight of a control that takes the keyboard on hover, other than a list, follows the keyboard. */
     bool _hilightFollowsKeyboard {false};
+    /** The wheel's turns gathered into whole steps for the control under the pointer. */
+    input::WheelSteps _wheelSteps;
     /** Whether a held arrow key wrapped one of the lists round (keyRepeatStopped). */
     bool _keyRepeatStopped {false};
+    /** Whether the arrow keys pass over a hidden control too (setArrowWalkVisibleOnly). */
+    bool _arrowWalkVisibleOnly {false};
     /** The control the left button was pressed on, which keeps the mouse until the release. */
     std::optional<std::reference_wrapper<Control>> _mouseCapture;
 
@@ -479,6 +566,7 @@ private:
     graphics::GraphicsServices &_graphicsSvc;
     resource::ResourceServices &_resourceSvc;
     const GUIClock &_clock;
+    Tooltip &_tooltip;
 
     // END Services
 
@@ -535,7 +623,7 @@ private:
      * are none.
      */
     bool isHovered(const std::optional<std::reference_wrapper<Control>> &control) const;
-    /** The pointer is on \p control, or on none: no list row is entered yet. */
+    /** The pointer is on \p control, or on none: no list row is entered yet and the wheel's turns gather afresh. */
     void setHovered(const std::optional<std::reference_wrapper<Control>> &control);
     /**
      * The pointer comes onto \p control: unless it is already hilighted, it
@@ -550,9 +638,16 @@ private:
     void unhilight(Control &control);
     /**
      * No control holds the keyboard; the one holding it loses its hilight
-     * on a GUI whose hilight follows the keyboard, unless it is a list.
+     * on a GUI whose hilight follows the keyboard, unless it is a list, which
+     * draws its selected row without its hilight.
      */
     void releaseKeyboard();
+    /**
+     * The keyboard moves along \p control's link of \p direction: the
+     * control reached sounds as it is entered, takes the keyboard and is
+     * selected. Nothing changes where the links lead to no control.
+     */
+    void moveKeyboard(const Control &control, Control::MoveDirection direction);
     /** A list the pointer acted on is entered when the pointer moved its selection to another row. */
     void enterListSelection(Control &control);
     /**
@@ -564,8 +659,6 @@ private:
     void enterList(Control &control, const glm::ivec2 &coords);
     /** Whether \p control holds the keyboard. */
     bool holdsKeyboard(const Control &control) const;
-    /** The control of the layout ID, none for a negative ID or one no control has. */
-    std::optional<std::reference_wrapper<Control>> findControlById(int id) const;
 
     void renderBackground(scene::IRenderPass &pass);
 
@@ -574,7 +667,23 @@ private:
 
     // User input
 
-    virtual bool handleKeyDown(input::KeyCode key);
+    virtual bool handleGamepadButtonDown(const input::GamepadButtonEvent &event);
+    virtual bool handleGamepadButtonUp(const input::GamepadButtonEvent &event);
+    virtual bool handleGamepadAxisMotion(const input::GamepadAxisMotionEvent &event);
+    /**
+     * A key goes to the control holding the keyboard. A list moves its
+     * selection a row on Up and Down, sounding as it moves unless Up selects
+     * its first row from none, and acts on its selected row on Return or
+     * keypad Enter as the click that activates the row does, with its sound.
+     * A button takes Return or keypad Enter as a click, with the click's
+     * sound, and a chart as the choice of its focused icon; a slider steps
+     * on the arrows along it; a chart moves its focus on the arrows,
+     * sounding as it steps to the side; and an arrow the control does not
+     * take moves the keyboard along the control's link of its direction.
+     *
+     * @return whether the key was one of these and a control holds the keyboard
+     */
+    virtual bool handleKeyDown(const input::KeyEvent &key);
     virtual bool handleKeyUp(input::KeyCode key);
 
     // END User input

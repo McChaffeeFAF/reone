@@ -34,6 +34,7 @@
 #include "reone/gui/control/togglebutton.h"
 #include "reone/gui/gui.h"
 #include "reone/resource/gff.h"
+#include "reone/resource/provider/fonts.h"
 #include "reone/resource/resources.h"
 #include "reone/scene/render/pass.h"
 #include "reone/system/logutil.h"
@@ -126,31 +127,13 @@ void ListBox::load(const resource::generated::GUI_BASECONTROL &gui, bool protoIt
     if (controlStruct.SCROLLBAR) {
         _scrollBar = _gui.newControl(getType(*controlStruct.SCROLLBAR), getTag(*controlStruct.SCROLLBAR));
         _scrollBar->load(*controlStruct.SCROLLBAR);
+        // A list's scroll arrows pulse.
+        if (auto scrollBar = ScrollBar::of(_scrollBar)) {
+            scrollBar->setArrowsPulsing(true);
+        }
     }
     _leftScrollBar = controlStruct.LEFTSCROLLBAR != 0;
     _looping = (controlStruct.LOOPING & 1) != 0;
-}
-
-bool ListBox::handleKeyDown(input::KeyCode key) {
-    if (!_itemsInteractive)
-        return false;
-    if (_selectionMode == SelectionMode::OnHover)
-        return false;
-
-    if (key == input::KeyCode::Up) {
-        selectPreviousItem();
-        return true;
-    }
-    if (key == input::KeyCode::Down) {
-        selectNextItem();
-        return true;
-    }
-    if (key == input::KeyCode::Return) {
-        _onItemDoubleClick(_items[_selectedItemIndex].tag);
-        return true;
-    }
-
-    return false;
 }
 
 bool ListBox::handleMouseMotion(int x, int y) {
@@ -175,6 +158,7 @@ void ListBox::selectByPointer(int index) {
 
 void ListBox::selectItem(int index) {
     _selectedItemIndex = index;
+    _selectionUnhilighted = false;
 }
 
 bool ListBox::takeSelectionEntered() {
@@ -214,22 +198,14 @@ int ListBox::getDrawnItemIndex(int x, int y) const {
     return -1;
 }
 
+// The wheel scrolls a position a step, as the scroll bar's arrows do, up
+// scrolling back; a list takes it at either end too.
 bool ListBox::handleMouseWheel(int x, int y) {
-    if (y < 0) {
-        if (_itemOffset < getScrollPositions() - 1) {
-            _itemOffset++;
-            updateItemSlots();
-        }
-        return true;
-    } else if (y > 0) {
-        if (_itemOffset > 0) {
-            _itemOffset--;
-            updateItemSlots();
-        }
-        return true;
+    if (y == 0) {
+        return false;
     }
-
-    return false;
+    scrollBy(-y);
+    return true;
 }
 
 void ListBox::updateItemSlots() {
@@ -246,7 +222,7 @@ void ListBox::updateItemSlots() {
         _slotCount = _overflowing ? static_cast<int>(getTextBlockLinesShown()) : static_cast<int>(_items.size());
         _itemOffset = std::min(_itemOffset, getScrollPositions() - 1);
         if (_scrollBar) {
-            _scrollBar->setVisible(_scrollBarEnabled && _overflowing);
+            _scrollBar->setVisible(_scrollBarEnabled);
         }
         return;
     }
@@ -267,7 +243,7 @@ void ListBox::updateItemSlots() {
     _overflowing = _items.size() > _slotCount;
 
     if (_scrollBar) {
-        _scrollBar->setVisible(_scrollBarEnabled && _overflowing);
+        _scrollBar->setVisible(_scrollBarEnabled);
     }
 }
 
@@ -281,17 +257,28 @@ int ListBox::getPressableItemIndex(int x, int y) const {
 
 bool ListBox::handleMouseDown(int x, int y) {
     _pressedItemIndex = getPressableItemIndex(x, y);
-    _holdsRow = getDrawnItemIndex(x, y) != -1;
+    auto scrollBar = ScrollBar::of(_scrollBar);
+    if (scrollBar && scrollBar->pressIfOn(x, y, *this)) {
+        return true;
+    }
+    // The press stays taken even when choosing the row puts the GUI away,
+    // which releases the list.
+    const bool holdsRow = getDrawnItemIndex(x, y) != -1;
+    _holdsRow = holdsRow;
     if (_pressedItemIndex != -1 && _selectionMode == SelectionMode::OnClick && _pressedItemIndex != _selectedItemIndex) {
         selectByPointer(_pressedItemIndex);
         if (_onItemClick) {
             _onItemClick(_items[_pressedItemIndex].tag);
         }
     }
-    return _holdsRow;
+    return holdsRow;
 }
 
 bool ListBox::handleMouseDrag(int x, int y) {
+    auto scrollBar = ScrollBar::of(_scrollBar);
+    if (scrollBar && scrollBar->dragIfHeld(x, y, *this)) {
+        return true;
+    }
     return _holdsRow;
 }
 
@@ -299,6 +286,9 @@ bool ListBox::handleMouseUp(int x, int y, bool over, int clicks) {
     const int pressedItemIdx = _pressedItemIndex;
     _pressedItemIndex = -1;
     _holdsRow = false;
+    if (auto scrollBar = ScrollBar::of(_scrollBar)) {
+        scrollBar->release();
+    }
     if (pressedItemIdx == -1 || !over) {
         return false;
     }
@@ -369,6 +359,32 @@ bool ListBox::handlePadAccept() {
     return handleClick(x, y, 1);
 }
 
+void ListBox::update(float dt) {
+    Control::update(dt);
+    if (!_visible) {
+        return;
+    }
+    if (auto scrollBar = ScrollBar::of(_scrollBar)) {
+        scrollBar->hold(*this);
+    }
+}
+
+void ListBox::scrollToPosition(int position) {
+    _itemOffset = position;
+    updateItemSlots();
+}
+
+void ListBox::scrollPage(bool next) {
+    const int lastPosition = getScrollPositions() - 1;
+    const int page = isTextBlock() ? _slotCount : getScrollState().visibleValue;
+    if (!next) {
+        _itemOffset = std::max(_itemOffset - page, 0);
+    } else if (_itemOffset < lastPosition) {
+        _itemOffset = std::min(_itemOffset + page, lastPosition);
+    }
+    updateItemSlots();
+}
+
 bool ListBox::isTextBlock() const {
     return !_items.empty() && _items.front().textLine;
 }
@@ -403,6 +419,32 @@ int ListBox::getTextBlockPositions() const {
     }
     // The block's lines, less the whole ones the room shows, and one.
     return getTextBlockLineCount() - static_cast<int>(getTextBlockLinesShown()) + 1;
+}
+
+ScrollBar::ScrollState ListBox::getScrollState() const {
+    ScrollBar::ScrollState state;
+    const int positions = getScrollPositions();
+    if (isTextBlock() && _overflowing) {
+        const int overrun = getTextBlockHeight() - getInnerHeight();
+        state.maxValue = overrun + 1;
+        state.visibleValue = getInnerHeight();
+        state.curValue = _itemOffset >= positions - 1
+                             ? state.maxValue
+                             : static_cast<int>(static_cast<float>(overrun) * (static_cast<float>(_itemOffset) / static_cast<float>(positions - 1)));
+        state.extendedRange = _scrollOnly;
+        return state;
+    }
+    state.maxValue = positions;
+    state.curValue = _itemOffset;
+    state.visibleValue = _scrollOnly ? 1 : std::min(_slotCount, getItemCount());
+    state.extendedRange = _scrollOnly;
+    return state;
+}
+
+void ListBox::updateScrollBarState() {
+    if (auto scrollBar = ScrollBar::of(_scrollBar)) {
+        scrollBar->setScrollState(getScrollState());
+    }
 }
 
 // The prototype is every row's: a row's own colours, opacities and state
@@ -509,7 +551,7 @@ void ListBox::render(const glm::ivec2 &screenSize,
         if (_protoMatchContent) {
             _protoItem->setExtentHeight(getItemHeight(item));
         }
-        _protoItem->setSelected(_selectedItemIndex == itemIdx);
+        _protoItem->setSelected(_selectedItemIndex == itemIdx && !_selectionUnhilighted);
 
         {
             const RowLook look(*_protoItem, item);
@@ -532,12 +574,19 @@ void ListBox::render(const glm::ivec2 &screenSize,
 
 void ListBox::renderScrollBar(const glm::ivec2 &screenSize, const glm::ivec2 &offset, IRenderPass &pass) {
     if (_scrollBar && _scrollBarEnabled) {
-        ScrollBar::ScrollState state;
-        state.count = getScrollPositions() - 1 + _slotCount;
-        state.numVisible = _slotCount;
-        state.offset = _itemOffset;
-        static_cast<ScrollBar &>(*_scrollBar).setScrollState(std::move(state));
+        updateScrollBarState();
         _scrollBar->render(screenSize, offset, pass);
+    }
+}
+
+void ListBox::resetFont() {
+    Control::resetFont();
+    if (!_iconTextBaseFont.empty()) {
+        resolveIconTextFont();
+    }
+    if (_protoItem) {
+        _protoItem->resetFont();
+        updateItemsLayout();
     }
 }
 
@@ -558,7 +607,7 @@ void ListBox::stretch(float x, float y, int mask) {
         _protoItem->stretch(x, y, mask & ~kStretchHeight);
         if (mask & kStretchHeight) {
             auto extent = _protoItem->extent();
-            extent.height = static_cast<int>(_protoItem->authoredExtent().height * _layoutScale);
+            extent.height = scaledItemHeight();
             _protoItem->setExtent(std::move(extent));
         }
         _protoItem->setPresentationScale(_layoutScale, listLayoutScale);
@@ -707,7 +756,31 @@ bool ListBox::selectAdjacentItem(bool next, bool repeat) {
     return true;
 }
 
+bool ListBox::stepSelection(bool next, bool repeat) {
+    if (!_itemsInteractive) {
+        const int offset = std::clamp(_itemOffset + (next ? 1 : -1), 0, std::max(getScrollPositions() - 1, 0));
+        if (offset == _itemOffset) {
+            return false;
+        }
+        _itemOffset = offset;
+        updateItemSlots();
+        return true;
+    }
+    if (!selectAdjacentItem(next, repeat)) {
+        return false;
+    }
+    if (_selectionMode == SelectionMode::OnClick && _onItemClick) {
+        _onItemClick(_items[_selectedItemIndex].tag);
+    }
+    return true;
+}
+
+bool ListBox::activateSelectedItem() {
+    return handleClick(0, 0, _selectionMode == SelectionMode::OnClick ? 2 : 1);
+}
+
 void ListBox::takeKeyboard() {
+    _selectionUnhilighted = false;
     if (!_itemsInteractive || _selectedItemIndex >= 0 || _items.empty()) {
         return;
     }
@@ -718,11 +791,22 @@ void ListBox::takeKeyboard() {
     }
 }
 
+void ListBox::loseKeyboard() {
+    _selectionUnhilighted = true;
+}
+
 void ListBox::setItemsInteractive(bool interactive) {
     _itemsInteractive = interactive;
-    if (!interactive) {
+    if (interactive) {
+        _scrollOnly = false;
+    } else {
         clearSelection();
     }
+}
+
+void ListBox::setScrollOnly(bool scrollOnly) {
+    setItemsInteractive(!scrollOnly);
+    _scrollOnly = scrollOnly;
 }
 
 void ListBox::setScrollBarEnabled(bool enabled) {
@@ -772,7 +856,7 @@ void ListBox::renderTextBlock(const glm::ivec2 &screenSize, const glm::ivec2 &of
         height = content + spare / rows + (spare % rows > 0 ? 1 : 0);
     }
     const glm::ivec4 clip {offset.x + inner.left, offset.y + inner.top, inner.width, inner.height};
-    withScissorRect(_graphicsSvc.context, screenSize.y, clip, [&]() {
+    withScissorRect(_graphicsSvc.context, screenSize, clip, [&]() {
         glm::ivec2 blockOffset(offset);
         blockOffset.x += inner.left + padding - _protoItem->extent().left;
         blockOffset.y += inner.top + top - _protoItem->extent().top;
@@ -794,12 +878,42 @@ ImageButton *ListBox::imageButtonProto() const {
     return _protoItem && _protoItem->type() == ControlType::ImageButton ? static_cast<ImageButton *>(_protoItem.get()) : nullptr;
 }
 
-void ListBox::setIconTextFont(std::shared_ptr<Font> font) {
+void ListBox::setIconTextFont(std::string baseFont) {
     // An image-button prototype draws the icon text itself.
     if (auto imageButton = imageButtonProto()) {
-        imageButton->setIconFont(std::move(font));
+        imageButton->setIconFont(std::move(baseFont));
+        return;
+    }
+    _iconTextBaseFont = std::move(baseFont);
+    resolveIconTextFont();
+}
+
+void ListBox::resolveIconTextFont() {
+    _iconTextFont = findFont(_resourceSvc.fonts, _iconTextBaseFont, _gui.smallFonts());
+}
+
+void ListBox::setIconTextBox(IconTextBox box) {
+    // An image-button prototype draws the icon text itself.
+    if (auto imageButton = imageButtonProto()) {
+        imageButton->setIconTextBox(box);
     } else {
-        _iconTextFont = std::move(font);
+        _iconTextBox = box;
+    }
+}
+
+void ListBox::setIconFrameHilightPulsing(bool pulsing) {
+    _iconFrameHilightPulsing = pulsing;
+    // An image-button prototype draws the icon frame itself.
+    if (auto imageButton = imageButtonProto()) {
+        imageButton->setIconFrameHilightPulsing(pulsing);
+    }
+}
+
+void ListBox::setIconsCentred(bool centred) {
+    _iconsCentred = centred;
+    // An image-button prototype draws the icons itself.
+    if (auto imageButton = imageButtonProto()) {
+        imageButton->setIconCentred(centred);
     }
 }
 
@@ -808,26 +922,6 @@ void ListBox::setItemOffset(int offset) {
         _itemOffset = std::max(0, std::min(offset, static_cast<int>(_items.size() - 1)));
         updateItemSlots();
     }
-}
-
-void ListBox::selectNextItem() {
-    if (_items.empty()) {
-        return;
-    }
-
-    _selectedItemIndex = (_selectedItemIndex == getItemCount() - 1) ? 0 : (_selectedItemIndex + 1);
-    _onItemClick(_items[_selectedItemIndex].tag);
-    scrollToSelectedItem();
-}
-
-void ListBox::selectPreviousItem() {
-    if (_items.empty()) {
-        return;
-    }
-
-    _selectedItemIndex = (_selectedItemIndex == 0) ? (getItemCount() - 1) : (_selectedItemIndex - 1);
-    _onItemClick(_items[_selectedItemIndex].tag);
-    scrollToSelectedItem();
 }
 
 void ListBox::scrollToItem(int index) {
@@ -866,8 +960,21 @@ void ListBox::scrollToBottom() {
     updateItemSlots();
 }
 
-void ListBox::scrollToSelectedItem() {
-    scrollToItem(_selectedItemIndex);
+void ListBox::setItemAuthoredHeight(int height) {
+    if (!_protoItem) {
+        return;
+    }
+    auto authored = _protoItem->authoredExtent();
+    authored.height = height;
+    _protoItem->setAuthoredExtent(std::move(authored));
+    auto extent = _protoItem->extent();
+    extent.height = scaledItemHeight();
+    _protoItem->setExtent(std::move(extent));
+    updateItemsLayout();
+}
+
+int ListBox::scaledItemHeight() const {
+    return static_cast<int>(_protoItem->authoredExtent().height * _layoutScale);
 }
 
 void ListBox::updateItemsLayout() {
@@ -1016,36 +1123,19 @@ void ListBox::renderItemWithButtonProtoIcon(
     _protoItem->render(screenSize, offset, pass);
     _protoItem->setExtent(originalExtent);
 
-    if (!item.iconFrame && !item.iconTexture)
-        return;
-
-    glm::ivec2 iconPosition(offset.x + originalExtent.left, offset.y + originalExtent.top);
-    glm::ivec2 iconSize(itemIconWidth, originalExtent.height);
-
-    // The icon frame shows the colour the row's frames show, and their
-    // opacity while the row is not selected.
-    if (item.iconFrame) {
-        const bool selected = _protoItem->isSelected();
-        glm::vec3 frameColor(selected ? _protoItem->hilight().color : _protoItem->border().color);
-        if (_protoItem->usesBorderColorOverride()) {
-            frameColor = _protoItem->borderColorOverride();
-        }
-        float frameAlpha = _protoItem->border().alpha;
-        if (selected) {
-            frameAlpha = _iconFrameHilightPulsing ? _gui.pulsingAlpha() : 1.0f;
-        }
-        pass.drawImage(*item.iconFrame, iconPosition, iconSize, glm::vec4(frameColor, frameAlpha));
-    }
-    if (item.iconTexture) {
-        pass.drawIcon(*item.iconTexture, iconPosition, iconSize);
-    }
-    const auto &iconTextFont = _iconTextFont ? _iconTextFont : _protoItem->text().font;
-    if (!item.iconText.empty() && iconTextFont) {
-        glm::vec3 position(0.0f);
-        position.x = static_cast<float>(iconPosition.x + iconSize.x);
-        position.y = static_cast<float>(iconPosition.y + iconSize.y - 0.5f * iconTextFont->height() * _protoItem->scale());
-        iconTextFont->render(item.iconText, position, item.iconTextColor.value_or(_protoItem->text().color), TextGravity::LeftCenter, _protoItem->scale());
-    }
+    // The icon square is drawn as an image button's, its frame in the
+    // colour the row's frames show and the count in the row's text colour
+    // unless given its own.
+    ImageButton::IconSlotLook look;
+    look.frameColor = ImageButton::iconFrameColor(*_protoItem, std::nullopt, _iconFrameHilightPulsing ? std::optional<float>(_gui.pulsingAlpha()) : std::nullopt);
+    look.textColor = item.iconTextColor.value_or(_protoItem->text().color);
+    look.centred = _iconsCentred;
+    look.artScale = _protoItem->frameScale();
+    look.textFont = _iconTextFont ? _iconTextFont.get() : _protoItem->text().font.get();
+    look.textBox = _iconTextBox ? &*_iconTextBox : nullptr;
+    look.textScale = _protoItem->scale();
+    ImageButton::renderIconSlot(pass, ImageButton::IconSlot {item.iconFrame.get(), item.iconTexture.get(), item.iconText}, look,
+                                {offset.x + originalExtent.left, offset.y + originalExtent.top}, itemIconWidth);
 }
 
 const ListBox::Item &ListBox::getItemAt(int index) const {

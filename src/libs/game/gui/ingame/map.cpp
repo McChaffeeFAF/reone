@@ -88,8 +88,6 @@ void MapMenu::onGUILoaded() {
     if (isTSL()) {
         fillK2SectionStrip(_controls.LBL_BAR1, _controls.LBL_BAR2);
         useK2ShellTitle(_controls.LBL_TITLE);
-        enableK2ButtonBodyFill(_controls.BTN_RETURN);
-        enableK2ButtonBodyFill(_controls.BTN_EXIT);
     }
 
     if (!isTSL()) {

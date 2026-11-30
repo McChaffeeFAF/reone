@@ -918,6 +918,21 @@ void Game::init() {
     _options.game.activeKeybindsIndex = loadActiveKeybinds(_options.game.configurationPath, _options.game.activeKeybindsIndex);
     _options.game.autoPause = AutoPauseOptions::load(_options.game.configurationPath, isTSL());
     _options.game.feedback = FeedbackOptions::load(_options.game.configurationPath);
+    // TSL stretches a border fill of the whole-extent style over its
+    // control, keeps frames and fill art at their own size, stretches the
+    // fills of its bar labels and mirrors its frames' side corners.
+    gui::FillRules fillRules;
+    fillRules.extentFills = isTSL();
+    fillRules.unscaledArt = isTSL();
+    fillRules.mirroredCorners = isTSL();
+    if (isTSL()) {
+        fillRules.stretchesFill = [](const gui::Control &control) {
+            return control.type() == gui::ControlType::Label && control.tag().find("LBL_BAR") != std::string::npos;
+        };
+    }
+    _services.gui.guis.setFillRules(std::move(fillRules));
+    _services.gui.guis.setSmallFonts(_options.game.feedback.smallFonts);
+    _services.gui.guis.tooltip().setEnabled(_options.game.feedback.tooltips);
     _options.game.clientDifficulty = loadDifficultyLevel(_options.game.configurationPath, _options.game.clientDifficulty);
     // The configuration names one of the levels the player can pick: any row
     // of the difficulty table but the last.
@@ -941,6 +956,7 @@ void Game::init() {
     _options.game.gameCompleted = loadGameCompleted(_options.game.configurationPath, _options.game.gameCompleted);
     initConsole();
     initTables();
+    loadTooltipPanel();
     resetGalaxyMap();
     initLocalServices();
     setSceneSurfaces();
@@ -1640,7 +1656,20 @@ void Game::applyPadOutput(const PadOutput &output) {
     }
 }
 
-bool Game::handle(const input::Event &rawEvent) {
+// The pointer is on the control the screens shown find under it, or on
+// none; a move no screen follows starts the tooltip's wait again.
+bool Game::handle(const input::Event &event) {
+    if (event.type == input::EventType::MouseMotion) {
+        auto &tooltip = _services.gui.guis.tooltip();
+        tooltip.beginPointerMove();
+        const bool taken {handleInput(event)};
+        tooltip.endPointerMove();
+        return taken;
+    }
+    return handleInput(event);
+}
+
+bool Game::handleInput(const input::Event &rawEvent) {
     if (rawEvent.isGamepad()) {
         return handlePad(rawEvent);
     }
@@ -2037,6 +2066,10 @@ void Game::updateFrame(float frameTime) {
         static const std::set<int> kDuckedSoundGroups {kAreaWideAmbientSoundGroup, kLoopingPositionalAmbientSoundGroup};
         _services.audio.mixer.setDucked(isTSL() && isConversationActive(), kDuckedSoundGroups);
     }
+    // The tooltip waits in real time, and not at all in free-look.
+    if (!_freeLook) {
+        _services.gui.guis.tooltip().update(frameTime);
+    }
     // The credits run in real time and hold still while the game is paused.
     if (_credits) {
         if (!_paused) {
@@ -2132,11 +2165,13 @@ void Game::tick(float dt) {
     }
     processAutosaveOnEnter();
     processCheckpointOnEnter();
-    // Options > Gameplay > Auto Level Up, single player only: companions take
-    // their pending levels by themselves with the Recommended picks.
-    if (!_coop && _module && _screen == Screen::InGame && _tickCount % 30 == 0 &&
-        _userSettings.getBool(kAutoLevelUpSetting, false)) {
-        autoLevelPartyCompanions(*this);
+    // Upstream's Auto Level Up NPCs (Party::levelUpByItself) levels a
+    // companion as an award pays it; here, while play shows the main
+    // interface, a TSL follower that can level up does so by itself rather
+    // than showing a mark. Ours: the simulation's tick, on a co-op host or
+    // in single player, never on a client.
+    if (_module && _screen == Screen::InGame && !(_coop && _coop->isClient())) {
+        _party.levelUpFollowersByThemselves();
     }
 
     if (_tickCount % 15 == 0) {
@@ -3475,6 +3510,9 @@ void Game::resetGame() {
     _floatingText.reset();
     _cheatUsed = false;
     _playedTimeFraction = 0.0;
+    // The message lists are the session's: a load reads its own back, and a
+    // new game starts with none.
+    _messageLog.clear();
     // A new game and a load each start the autosave interval afresh.
     _secondsSinceSave = 0.0;
     _services.resource.director.onNewGame();
@@ -4572,7 +4610,13 @@ void Game::renderScene() {
     updateConversationFocus();
     // The grading profile follows the module (presentation state only).
     _options.graphics.gradingProfile = graphics::gradingProfileForModule(_module->name());
-    auto &output = scene.render({_options.graphics.width, _options.graphics.height});
+    // The world is drawn at the render size and stretched to the screen's
+    // pixels, which on a high-density display outnumber its units, or at the
+    // pixels themselves at full resolution.
+    const auto &graphics = _options.graphics;
+    const glm::ivec4 &viewport = _services.graphics.context.viewport();
+    const glm::ivec2 size = graphics.worldFullResolution ? glm::ivec2(viewport[2], viewport[3]) : glm::ivec2(graphics.width, graphics.height);
+    auto &output = scene.render(size);
     if (shakenCamera) {
         shakenCamera->setLocalTransform(unshaken);
     }
@@ -6106,6 +6150,13 @@ void Game::removeMotionBlurProgram() {
     }
 }
 
+void Game::setAutoLevelUpNPCs(bool on) {
+    _options.game.gameplay.autoLevelUpNPCs = on;
+    if (on) {
+        _party.levelUpCompanionsByThemselves();
+    }
+}
+
 void Game::setSpeedBlur(bool enabled) {
     _services.scene.graphs.get(kSceneMain).setSpeedBlur(enabled);
 }
@@ -6354,6 +6405,10 @@ void Game::renderGUI() {
         renderPopup(_confirmPopup, _messageBoxUnderStation);
     }
     renderPopup(_datapadBox, _datapadUnderStation);
+    // The tooltip shows over the screens, but not in free-look.
+    if (!_freeLook) {
+        _services.gui.guis.tooltip().render();
+    }
     // The credits cover everything, the fade included, and hide the pointer.
     // The pointer also hides while the mouse turns the camera.
     if (_credits) {
@@ -8303,6 +8358,60 @@ void Game::setAutoPauseOptions(const AutoPauseOptions &options) {
     _options.game.autoPause = options;
 }
 
+void Game::setFeedbackOptions(const FeedbackOptions &options) {
+    const bool smallFontsTurned = options.smallFonts != _options.game.feedback.smallFonts;
+    _options.game.feedback = options;
+    if (smallFontsTurned) {
+        _services.gui.guis.setSmallFonts(options.smallFonts);
+    }
+    _services.gui.guis.tooltip().setEnabled(options.tooltips);
+}
+
+// The tooltips' panel. KotOR has one for each screen height, scaled by the
+// screen's height over three quarters of the width the panel was made for.
+// TSL has one for all, scaled from 800x600 keeping its shape.
+void Game::loadTooltipPanel() {
+    const int width = _options.graphics.width;
+    const int height = _options.graphics.height;
+    std::string resRef {"tooltip8X6_p"};
+    int layoutWidth {800};
+    int layoutHeight {600};
+    if (!isTSL()) {
+        struct Panel {
+            int minHeight;
+            const char *resRef;
+            int madeWidth;
+        };
+        static constexpr std::array<Panel, 5> kPanels {{{1200, "tooltip16X12", 1600},
+                                                        {1024, "tooltip12x10", 1280},
+                                                        {960, "tooltip12X9", 1280},
+                                                        {768, "tooltip10X8", 1024},
+                                                        {0, "tooltip8X6", 800}}};
+        const auto found = std::find_if(kPanels.begin(), kPanels.end(), [height](const Panel &candidate) {
+            return height >= candidate.minHeight;
+        });
+        const Panel &chosen = found != kPanels.end() ? *found : kPanels.back();
+        resRef = chosen.resRef;
+        // The width keeps the screen's shape, so the height alone sets the
+        // scale.
+        layoutHeight = chosen.madeWidth * 3 / 4;
+        layoutWidth = height > 0
+                          ? static_cast<int>(std::lround(static_cast<float>(width) * static_cast<float>(layoutHeight) / static_cast<float>(height)))
+                          : chosen.madeWidth;
+    }
+    auto panel = _services.gui.guis.get(resRef, [](gui::IGUI &gui) {
+        gui.setScaling(gui::IGUI::ScalingMode::PositionRelativeToCenter);
+    });
+    // Without its panel the game runs without tooltips.
+    if (!panel) {
+        warn("Game: tooltip panel not found: " + resRef);
+        return;
+    }
+    panel->setResolution(layoutWidth, layoutHeight);
+    panel->refreshLayout();
+    _services.gui.guis.tooltip().setPanel(std::move(panel));
+}
+
 void Game::saveAutoPauseOptions() const {
     _options.game.autoPause.save(_options.game.configurationPath);
 }
@@ -8474,7 +8583,7 @@ bool Game::showTutorialPage() {
         stopMovement();
         _tutorialPopupOnTop = true;
         // The window's pages turn in place; it closes after the last.
-        _tutorialPopup->setMessageFont(_services.resource.fonts.get(guiFontName("fnt_d16x16")));
+        _tutorialPopup->setMessageFont("fnt_d16x16");
         _tutorialPopup->showPages(
             getInterfaceText(*message), icon,
             [this]() { return showNextTutorialPage(); },
@@ -11001,20 +11110,6 @@ void Game::returnToScreen(Screen underneath) {
     changeScreen(underneath);
 }
 
-bool Game::autoLevelUp() {
-    auto leader = _party.getLeader();
-    if (!leader || !leader->isLevelUpPending()) {
-        return false;
-    }
-    if (!_charGen) {
-        _charGen = tryLoadGUI<CharacterGeneration>();
-    }
-    if (!_charGen) {
-        return false;
-    }
-    return _charGen->autoLevelUp();
-}
-
 static constexpr int kLevelUpAvailableStrRef = 1438;
 static constexpr char kLevelUpDialogFiredGlobal[] = "000_Level_Dlg_Fired";
 static constexpr char kLevelUpDialogScript[] = "k_level_dlg";
@@ -11408,6 +11503,9 @@ void Game::changeScreen(Screen screen) {
         finishTutorialWindow(false);
     }
     _screen = screen;
+    if (auto opened = getScreenGUI()) {
+        opened->hoverOnOpening(pointerPosition());
+    }
 }
 
 GameGUI *Game::getScreenGUI() const {

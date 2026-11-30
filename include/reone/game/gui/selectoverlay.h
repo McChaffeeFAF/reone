@@ -154,6 +154,10 @@ private:
     ActionMenuFeedback _feedback;
     /// Whether the HUD presents as K2 (colours and title text scale).
     bool _presentationTSL {false};
+    /** The wheel's turns over a slot, gathered into whole steps. */
+    input::WheelSteps _wheelSteps;
+    /** The slot the wheel's turns were gathered over. */
+    int _wheelSlot {-1};
 
     bool handleMouseMotion(const input::MouseMotionEvent &event);
     bool handleMouseButtonDown(const input::MouseButtonEvent &event);

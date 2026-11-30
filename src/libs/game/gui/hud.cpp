@@ -188,7 +188,7 @@ static void renderEffectStack(
 
     bool wasVisible = label.isVisible();
     label.setVisible(true);
-    graphics::withScissorRect(context, screenSize.y, clip, [&]() {
+    graphics::withScissorRect(context, screenSize, clip, [&]() {
         for (int index = 0; index < count; ++index) {
             glm::ivec2 offset = controlOffset;
             offset.y += top - label.extent().top;
@@ -711,7 +711,7 @@ void HUD::loadNoticeBox() {
     border.dimension = kNoticeBoxBorderDimension;
     notice->setBorder(border);
     notice->setHilight(border);
-    notice->setTextFont(_services.resource.fonts.get(kNoticeBoxFont));
+    notice->setTextFont(kNoticeBoxFont);
     notice->setTextAlignment(Control::TextAlign::LeftTop);
     notice->setTextColor(kNoticeBoxTextColor);
     _actionBar.addNotice(notice);
@@ -1028,12 +1028,16 @@ bool HUD::handle(const input::Event &event) {
     }
     // The HUD's controls come before the target menu floating over the world.
     switch (event.type) {
-    case input::EventType::MouseMotion:
+    case input::EventType::MouseMotion: {
         if (holdsPointer(event.motion.x, event.motion.y)) {
             _select.clearHover();
             return _gui->handle(event);
         }
-        break;
+        // Off the HUD's controls the HUD leaves the control it hovered, then
+        // the target menu takes the move.
+        const bool taken {_gui->handle(event)};
+        return _select.handle(event) || taken;
+    }
     case input::EventType::MouseButtonDown:
         if (holdsPointer(event.button.x, event.button.y)) {
             return _gui->handle(event);
@@ -1289,7 +1293,8 @@ void HUD::update(float dt) {
                  {_controls.PB_HEALTH.get(), 65}, {_controls.PB_VIT1.get(), 65}, {_controls.PB_FORCE1.get(), 45}}) {
             if (bar) {
                 bar->setVisible(true);
-                bar->setValue(value);
+                bar->setMaxValue(100);
+                bar->setCurValue(value);
             }
         }
         if (_captureCombatPresentation) {

@@ -91,6 +91,7 @@
 #include "reone/gui/control/label.h"
 #include "reone/gui/control/listbox.h"
 #include "reone/gui/gui.h"
+#include "reone/gui/tooltip.h"
 #include "reone/resource/2da.h"
 #include "reone/resource/gff.h"
 #include "reone/scene/collision.h"
@@ -2549,7 +2550,8 @@ TEST(TransitionPresentationLayout, should_uniformly_scale_and_top_anchor_the_aut
     options.width = 3440;
     options.height = 1440;
     gui::GUIClock clock;
-    gui::GUI guiInstance(options, engine.services().scene.graphs, engine.services().graphics, engine.services().resource, clock);
+    gui::Tooltip tooltip {options};
+    gui::GUI guiInstance(options, engine.services().scene.graphs, engine.services().graphics, engine.services().resource, clock, tooltip);
     guiInstance.setResolution(640, 480);
     guiInstance.setScaling(gui::GUI::ScalingMode::ScaledTopCenter);
 
@@ -2635,7 +2637,8 @@ TEST(GUIControlLayout, should_scale_text_uniformly_when_geometry_uses_different_
     options.height = 1080;
     options.guiTextScale = 1.25f;
     gui::GUIClock clock;
-    gui::GUI guiInstance(options, engine.services().scene.graphs, engine.services().graphics, engine.services().resource, clock);
+    gui::Tooltip tooltip {options};
+    gui::GUI guiInstance(options, engine.services().scene.graphs, engine.services().graphics, engine.services().resource, clock, tooltip);
     guiInstance.setResolution(640, 480);
     TestScaledControl control(guiInstance, engine);
     control.setAuthoredGeometry({20, 30, 200, 80}, 8, 8);
@@ -2667,7 +2670,8 @@ TEST(GUIInputCoordinates, should_hit_screen_positioned_controls_without_authored
     options.width = 1920;
     options.height = 1080;
     gui::GUIClock clock;
-    gui::GUI guiInstance(options, engine.services().scene.graphs, engine.services().graphics, engine.services().resource, clock);
+    gui::Tooltip tooltip {options};
+    gui::GUI guiInstance(options, engine.services().scene.graphs, engine.services().graphics, engine.services().resource, clock, tooltip);
     guiInstance.setResolution(640, 480);
     guiInstance.setScaling(gui::GUI::ScalingMode::PositionRelativeToCenter);
 
@@ -2744,7 +2748,8 @@ TEST(GUIScaledBorders, should_scale_border_and_hilight_dimensions_equally) {
     options.height = 1080;
     options.guiBorderScale = 1.25f;
     gui::GUIClock clock;
-    gui::GUI guiInstance(options, engine.services().scene.graphs, engine.services().graphics, engine.services().resource, clock);
+    gui::Tooltip tooltip {options};
+    gui::GUI guiInstance(options, engine.services().scene.graphs, engine.services().graphics, engine.services().resource, clock, tooltip);
     guiInstance.setResolution(800, 600);
     guiInstance.setScaling(gui::GUI::ScalingMode::Scaled);
     TestScaledControl protoRow(guiInstance, engine);
@@ -2764,7 +2769,8 @@ TEST(GUIListScale, should_change_row_density_without_changing_the_list_viewport)
     options.guiListScale = 0.5f;
     options.guiTextScale = 0.75f;
     gui::GUIClock clock;
-    gui::GUI guiInstance(options, engine.services().scene.graphs, engine.services().graphics, engine.services().resource, clock);
+    gui::Tooltip tooltip {options};
+    gui::GUI guiInstance(options, engine.services().scene.graphs, engine.services().graphics, engine.services().resource, clock, tooltip);
 
     resource::generated::GUI_CONTROLS definition;
     definition.CONTROLTYPE = static_cast<int>(gui::ControlType::ListBox);
@@ -6745,8 +6751,8 @@ TEST(CreatureVitality, restores_full_health_from_base_axis_with_permanent_bonuse
 
     EXPECT_EQ(30, creature->hitPoints());
     EXPECT_EQ(36, creature->maxHitPoints());
-    EXPECT_EQ(33, creature->currentHitPoints());
-    EXPECT_EQ(27, creature->serializedCurrentHitPoints());
+    EXPECT_EQ(36, creature->currentHitPoints());
+    EXPECT_EQ(30, creature->serializedCurrentHitPoints());
 }
 
 TEST(CreatureVitality, restores_and_serializes_genuine_damage_on_base_axis) {
@@ -6789,8 +6795,8 @@ TEST(CreatureVitality, restores_and_serializes_genuine_damage_on_base_axis) {
     auto creature = game.newCreature(*record, testModuleIdentity());
 
     EXPECT_EQ(36, creature->maxHitPoints());
-    EXPECT_EQ(29, creature->currentHitPoints());
-    EXPECT_EQ(23, creature->serializedCurrentHitPoints());
+    EXPECT_EQ(32, creature->currentHitPoints());
+    EXPECT_EQ(26, creature->serializedCurrentHitPoints());
 }
 
 // Gate G2 gave way to upstream: Creature::deserializeClass keeps every
@@ -6963,7 +6969,7 @@ TEST(CreatureVitality, temporary_combat_stats_do_not_change_permanent_vitality) 
     EXPECT_EQ(12, trask->attributes().getAbilityScore(Ability::Constitution));
     EXPECT_EQ(16, trask->getEffectiveAbilityScore(Ability::Constitution));
     EXPECT_EQ(42, trask->maxHitPoints());
-    EXPECT_EQ(27, trask->serializedCurrentHitPoints());
+    EXPECT_EQ(30, trask->serializedCurrentHitPoints());
     EXPECT_FALSE(carth->attributes().hasFeat(FeatType::MasterToughness));
     EXPECT_TRUE(carth->hasEffectiveFeat(FeatType::MasterToughness));
     EXPECT_EQ(52, carth->maxHitPoints());
@@ -7022,19 +7028,19 @@ TEST(CreatureVitality, permanent_bonus_changes_preserve_damage) {
     auto record = vitalityCreatureRecord(
         30, 26, 36, 12, 3, {FeatType::Toughness});
     auto creature = game.newCreature(*record, testModuleIdentity());
-    ASSERT_EQ(29, creature->currentHitPoints());
+    ASSERT_EQ(32, creature->currentHitPoints());
 
     creature->attributes().setAbilityScore(Ability::Constitution, 14);
     creature->recalculatePermanentVitality();
     EXPECT_EQ(39, creature->maxHitPoints());
-    EXPECT_EQ(32, creature->currentHitPoints());
-    EXPECT_EQ(23, creature->serializedCurrentHitPoints());
+    EXPECT_EQ(35, creature->currentHitPoints());
+    EXPECT_EQ(26, creature->serializedCurrentHitPoints());
 
     creature->attributes().addFeat(FeatType::MasterToughness);
     creature->recalculatePermanentVitality();
     EXPECT_EQ(42, creature->maxHitPoints());
-    EXPECT_EQ(32, creature->currentHitPoints());
-    EXPECT_EQ(20, creature->serializedCurrentHitPoints());
+    EXPECT_EQ(35, creature->currentHitPoints());
+    EXPECT_EQ(23, creature->serializedCurrentHitPoints());
 }
 
 TEST(CreatureVitality, generated_character_starts_at_full_derived_vitality) {
@@ -7111,8 +7117,8 @@ TEST(CreatureVitality, creature_saved_at_zero_hit_points_loads_alive_with_the_re
     auto creature = game.newCreature(*record, testModuleIdentity());
 
     EXPECT_EQ(36, creature->maxHitPoints());
-    EXPECT_EQ(3, creature->currentHitPoints());
-    EXPECT_EQ(-3, creature->serializedCurrentHitPoints());
+    EXPECT_EQ(6, creature->currentHitPoints());
+    EXPECT_EQ(0, creature->serializedCurrentHitPoints());
     EXPECT_FALSE(creature->isDead());
 }
 

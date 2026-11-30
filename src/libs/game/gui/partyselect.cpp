@@ -41,7 +41,6 @@
 #include "reone/script/types.h"
 #include "reone/system/logutil.h"
 
-
 using namespace reone::audio;
 
 using namespace reone::graphics;
@@ -122,9 +121,6 @@ void PartySelection::onGUILoaded() {
         // screen (ShowPartySelectionGUI) keeps its own.
         if (_hosted) {
             useK2ShellTitle(_controls.LBL_TITLE);
-        }
-        for (auto &button : {_controls.BTN_ACCEPT, _controls.BTN_DONE, _controls.BTN_BACK}) {
-            enableK2ButtonBodyFill(button);
         }
     }
     _acceptTextColor = _controls.BTN_ACCEPT->text().color;
