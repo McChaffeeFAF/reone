@@ -74,6 +74,9 @@ if (-not $cfg["width"] -or -not $cfg["height"]) { $cfg["width"] = $desktop[0]; $
 $server = Get-DefaultServer $Root
 if ($server) { $cfg["coop-server"] = $server }
 Write-Config $Config $cfg
+# The package's default game options (coop-defaults.cfg, e.g. Auto Level Up NPCs),
+# each only when reone.cfg does not set it yet, so the player's own choice is kept.
+$null = Add-ConfigDefaults $Config (Join-Path $Root "coop-defaults.cfg")
 
 # The window.
 $form = New-Object System.Windows.Forms.Form

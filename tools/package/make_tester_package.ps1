@@ -4,18 +4,23 @@ it needs, the launch scripts (Setup, Host, Join, ReportBug) and NO game
 files. The zip is made locally only; nothing is uploaded or sent.
 
     powershell -ExecutionPolicy Bypass -File tools\package\make_tester_package.ps1
-        [-Bin build\bin] [-Out build\package] [-Server coop.example.org:27200]
+        [-Bin build\bin] [-Out build\package] [-Server coop.example.org:27200] [-AutoLevelNpcs]
 
 -Server is the join-code service address baked into coop-defaults.cfg
 (Setup copies it into the tester's reone.cfg). Leave it out until the owner
 has a public host: the package then plays by ip:port only.
 -Release names a release (the folder and zip become KotOR-Coop-<release>).
+-AutoLevelNpcs turns the Auto Level Up NPCs game option on by default: it is
+written to coop-defaults.cfg as [Game Options] "Auto Level Up NPCs=1", and
+Setup / the launcher put it into reone.cfg only when the player's reone.cfg
+does not set it yet, so a player who turned it off keeps it off.
 #>
 param(
     [string]$Bin = "",
     [string]$Out = "",
     [string]$Server = "",
-    [string]$Release = ""
+    [string]$Release = "",
+    [switch]$AutoLevelNpcs
 )
 $ErrorActionPreference = "Stop"
 $repo = Resolve-Path (Join-Path $PSScriptRoot "..\..")
@@ -98,8 +103,11 @@ if ($binCrt -and $crt) {
 }
 
 Copy-Item (Join-Path $files "*") $stage -Recurse
-$defaults = @("# Written by make_tester_package.ps1. Setup copies coop-server into reone.cfg.")
+$defaults = @("# Written by make_tester_package.ps1. Setup copies coop-server into reone.cfg;",
+    "# a [Section] key below is copied only when reone.cfg does not set it yet.")
+# Top-level keys first: a key after a [Section] header belongs to that section.
 if ($Server) { $defaults += "coop-server=$Server" }
+if ($AutoLevelNpcs) { $defaults += @("", "[Game Options]", "Auto Level Up NPCs=1") }
 Set-Content -Path (Join-Path $stage "coop-defaults.cfg") -Value $defaults -Encoding ascii
 $versionLines = @()
 if ($Release) { $versionLines += "release $Release" }
