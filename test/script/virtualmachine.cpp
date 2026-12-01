@@ -624,6 +624,44 @@ TEST(VirtualMachine, should_end_endless_loop_and_give_next_run_fresh_budget) {
     EXPECT_EQ(7, next);
 }
 
+// A run ended for running too many instructions can say what it was doing: the routine call that led into the
+// endless loop shows once, then the loop's own call with how often it was made (k_ai_master's GN_CommonAI loop
+// over a distant Hostile_1 creature is the case in the game).
+TEST(VirtualMachine, should_describe_call_sites_of_a_run_ended_for_too_many_instructions) {
+    // given: GetNearestCreature(5) once, then GetDistanceBetween(1) in an endless loop
+    auto program = std::make_shared<ScriptProgram>("endless_calls");
+    program->add(Instruction::newCONSTI(5));
+    program->add(Instruction::newACTION(0, 1));
+    program->add(Instruction::newMOVSP(-4));
+    const uint32_t loopStart = program->length();
+    program->add(Instruction::newCONSTI(1));
+    program->add(Instruction::newACTION(1, 1));
+    program->add(Instruction::newMOVSP(-4));
+    program->add(Instruction::newJMP(static_cast<int>(loopStart) - static_cast<int>(program->length())));
+
+    auto nearest = Routine("GetNearestCreature", VariableType::Object, Variable::ofObject(kObjectInvalid),
+                           {VariableType::Int}, [](auto &, auto &) { return Variable::ofObject(9755); });
+    auto distance = Routine("GetDistanceBetween", VariableType::Float, Variable::ofFloat(0.0f),
+                            {VariableType::Int}, [](auto &, auto &) { return Variable::ofFloat(35.5f); });
+    auto routines = MockRoutines();
+    EXPECT_CALL(routines, get(0)).WillRepeatedly(ReturnRef(nearest));
+    EXPECT_CALL(routines, get(1)).WillRepeatedly(ReturnRef(distance));
+    auto context = std::make_unique<ExecutionContext>();
+    context->routines = &routines;
+    auto machine = VirtualMachine(program, std::move(context));
+
+    // when
+    auto result = machine.run();
+    auto calls = machine.describeRecentCalls();
+
+    // then: three instructions before the loop, four a turn of it
+    EXPECT_EQ(-1, result);
+    const int loopInstructions = kMaxInstructionsPerRun - 3;
+    const int loopCalls = loopInstructions / 4 + (loopInstructions % 4 >= 2 ? 1 : 0);
+    EXPECT_EQ("0013 GetNearestCreature(5) -> 9755 x1; 0024 GetDistanceBetween(1) -> 35.500000 x" + std::to_string(loopCalls),
+              calls);
+}
+
 // A tag (GetTag, Variable::ofTagString) compares with a literal without regard to case: K1 compares T3-M4's tag
 // (template "T3M4") as "T3M4" in Taris' spawn scripts and as "t3m4" where the Sith base opens. Other strings compare
 // exactly.

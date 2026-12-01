@@ -17,6 +17,8 @@
 
 #include "reone/script/virtualmachine.h"
 
+#include <algorithm>
+
 #include <boost/algorithm/string/predicate.hpp>
 
 #include "reone/script/executioncontext.h"
@@ -35,6 +37,19 @@ namespace script {
 
 static constexpr int kStartInstructionOffset = 13;
 static constexpr float kFloatTolerance = 1e-5;
+
+// A variable's value without the "%<variable id>:" Variable::toString puts
+// before it.
+static std::string plainValue(const Variable &var) {
+    std::string value = var.toString();
+    if (!value.empty() && value.front() == '%') {
+        auto colon = value.find(':');
+        if (colon != std::string::npos) {
+            value.erase(0, colon + 1);
+        }
+    }
+    return value;
+}
 
 VirtualMachine::VirtualMachine(std::shared_ptr<ScriptProgram> program, std::unique_ptr<ExecutionContext> context) :
     _context(std::move(context)),
@@ -264,6 +279,12 @@ int VirtualMachine::execute(uint32_t insOff) {
         if (++*_context->instructionsRun > kMaxInstructionsPerRun) {
             error(str(boost::format("Script '%s' stopped at %04x: too many instructions") % _program->name() % insOff),
                   LogChannel::Script);
+            if (!_recentCalls.empty()) {
+                const Variable *caller = _context->findArg(ArgKind::Caller);
+                warn(str(boost::format("Script '%s' (caller %s) last routine calls (oldest first): %s") % _program->name() %
+                         (caller ? plainValue(*caller) : std::string("none")) % describeRecentCalls()),
+                     LogChannel::Script);
+            }
             return -1;
         }
         const Instruction &ins = _program->getInstruction(insOff);
@@ -462,6 +483,7 @@ void VirtualMachine::executeACTION(const Instruction &ins) {
         std::string argsString(boost::join(argStrings, ", "));
         debug(str(boost::format("Action: %04x %s(%s) -> %s") % ins.offset % routine.name() % argsString % retValue.toString()), LogChannel::Script2);
     }
+    recordRoutineCall(ins, std::move(args), retValue);
     switch (routine.returnType()) {
     case VariableType::Void: {
         logResults(0);
@@ -483,6 +505,39 @@ void VirtualMachine::executeACTION(const Instruction &ins) {
         break;
     }
     }
+}
+
+void VirtualMachine::recordRoutineCall(const Instruction &ins, std::vector<Variable> args, const Variable &result) {
+    RoutineCall call;
+    auto site = std::find_if(_recentCalls.begin(), _recentCalls.end(), [&ins](const RoutineCall &c) {
+        return c.offset == ins.offset;
+    });
+    if (site != _recentCalls.end()) {
+        call.count = site->count;
+        _recentCalls.erase(site);
+    } else if (static_cast<int>(_recentCalls.size()) >= kRecentCallSites) {
+        _recentCalls.erase(_recentCalls.begin());
+    }
+    call.offset = ins.offset;
+    call.routine = ins.routine;
+    call.count += 1;
+    call.args = std::move(args);
+    call.result = result;
+    _recentCalls.push_back(std::move(call));
+}
+
+std::string VirtualMachine::describeRecentCalls() const {
+    std::vector<std::string> calls;
+    for (const RoutineCall &call : _recentCalls) {
+        std::vector<std::string> argStrings;
+        for (const auto &arg : call.args) {
+            argStrings.push_back(plainValue(arg));
+        }
+        const std::string name = _context->routines ? _context->routines->get(call.routine).name() : std::to_string(call.routine);
+        calls.push_back(str(boost::format("%04x %s(%s) -> %s x%d") % call.offset % name % boost::join(argStrings, ", ") %
+                            plainValue(call.result) % call.count));
+    }
+    return boost::join(calls, "; ");
 }
 
 void VirtualMachine::executeLOGANDII(const Instruction &ins) {

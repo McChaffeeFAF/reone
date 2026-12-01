@@ -62,6 +62,13 @@ public:
 
     void dump() const;
 
+    /**
+     * The most recent routine call sites of the run, oldest first, as
+     * "offset Routine(args) -> result xN"; logged when a run is ended for
+     * running too many instructions.
+     */
+    std::string describeRecentCalls() const;
+
 private:
     std::shared_ptr<ScriptProgram> _program;
     std::unique_ptr<ExecutionContext> _context;
@@ -73,6 +80,23 @@ private:
     bool _waiting {false};
     std::stringstream _logStream;
     bool _logEnabled {false};
+
+    /**
+     * The most recent routine call sites of this run, oldest first: per call
+     * site the last call (arguments and result) and how many calls it made.
+     * A loop that never ends shows once, with the call that led into it.
+     */
+    struct RoutineCall {
+        uint32_t offset {0};
+        int routine {-1};
+        int count {0};
+        std::vector<Variable> args;
+        Variable result;
+    };
+    static constexpr int kRecentCallSites = 12;
+    std::vector<RoutineCall> _recentCalls;
+
+    void recordRoutineCall(const Instruction &ins, std::vector<Variable> args, const Variable &result);
 
     using Handler = void (VirtualMachine::*)(const Instruction &);
     static const std::unordered_map<InstructionType, Handler> &handlers();
