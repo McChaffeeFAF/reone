@@ -295,6 +295,12 @@ public:
     void setLastEnteredId(uint32_t objectId) { _lastEnteredId = objectId; }
     void onClosed(uint32_t closerId);
     void runOnUsed(std::shared_ptr<Object> usedBy);
+    /**
+     * The creature that last used this placeable, as GetLastUsedBy reports it
+     * outside the OnUsed script too (a conversation the use starts tests it
+     * in its conditions); kObjectInvalid before any use.
+     */
+    uint32_t lastUsedBy() const { return _lastUsedBy; }
     void runOnInvDisturbed(uint32_t triggerrer, InventoryDisturbType type, uint32_t item);
     void setOnDialog(std::string onDialog) { _onDialog = std::move(onDialog); }
 
@@ -354,6 +360,7 @@ public:
         std::optional<DamageReaction> reaction) override;
 
 private:
+    uint32_t _lastUsedBy {script::kObjectInvalid};
     friend class ModuleSnapshotBuilder;
 
     /** Count down to a set mine's blast at the lock. */

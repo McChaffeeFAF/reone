@@ -4063,6 +4063,14 @@ static Variable GetLastUsedBy(const std::vector<Variable> &args, const RoutineCo
     if (const Variable *usedBy = ctx.execution.findArg(ArgKind::LastUsedBy)) {
         return *usedBy;
     }
+    // Ours: outside OnUsed (a conversation the use started tests the user in
+    // its conditions: Kashyyyk's swoop, k_pkas_check2) the placeable's last
+    // user.
+    const Variable *callerArg = ctx.execution.findArg(ArgKind::Caller);
+    auto caller = callerArg ? ctx.game.getObjectById(callerArg->objectId) : nullptr;
+    if (caller && caller->type() == ObjectType::Placeable) {
+        return Variable::ofObject(static_cast<const Placeable &>(*caller).lastUsedBy());
+    }
     return Variable::ofObject(kObjectInvalid);
 }
 

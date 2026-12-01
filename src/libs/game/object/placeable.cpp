@@ -416,6 +416,15 @@ void Placeable::onClosed(uint32_t closerId) {
 }
 
 void Placeable::runOnUsed(std::shared_ptr<Object> usedBy) {
+    uint32_t user = script::kObjectInvalid;
+    if (usedBy) {
+        user = usedBy->id();
+        if (auto *coop = _game.coop()) {
+            user = coop->scriptActor(user, _onUsed); // a player's creature counts as the PC
+        }
+    }
+    // Ours: the user is kept, so GetLastUsedBy answers after OnUsed too.
+    _lastUsedBy = user;
     if (_onUsed.empty()) {
         return;
     }
@@ -424,10 +433,6 @@ void Placeable::runOnUsed(std::shared_ptr<Object> usedBy) {
     args.emplace_back(script::ArgKind::Caller, Variable::ofObject(_id));
 
     if (usedBy) {
-        uint32_t user = usedBy->id();
-        if (auto *coop = _game.coop()) {
-            user = coop->scriptActor(user, _onUsed); // a player's creature counts as the PC
-        }
         args.emplace_back(script::ArgKind::LastUsedBy, Variable::ofObject(user));
     }
 

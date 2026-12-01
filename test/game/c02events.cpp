@@ -615,6 +615,24 @@ TEST_F(C02EventsTest, placeable_closed_runs_at_the_event_delivery_with_the_close
     EXPECT_EQ(1, locker->getLocalNumber(kLocalFirst));
 }
 
+// A placeable keeps its last user: a conversation its OnUsed starts tests
+// GetLastUsedBy in its conditions (Kashyyyk's swoop, kas25_bike_conv E1->R1
+// k_pkas_check2: GetItemPossessedBy(GetLastUsedBy(), "kas25_datapad")).
+TEST_F(C02EventsTest, placeable_reports_its_last_user_after_the_use_script) {
+    auto player = addPartyMember("player", kNpcPlayer);
+    auto swoop = _game->newPlaceable();
+    _area->add(swoop);
+    EXPECT_EQ(script::kObjectInvalid, swoop->lastUsedBy());
+
+    swoop->runOnUsed(player);
+    probe("c02_after_use", {{"GetLastUsedBy", player->id(), kLocalFirst}});
+    _game->scriptRunner().run("c02_after_use", {{script::ArgKind::Caller, script::Variable::ofObject(swoop->id())}});
+
+    EXPECT_EQ(player->id(), swoop->lastUsedBy());
+    EXPECT_EQ(1, requests("c02_after_use"));
+    EXPECT_EQ(1, swoop->getLocalNumber(kLocalFirst));
+}
+
 // The door stands in the area (upstream's door actions need it there).
 TEST_F(C02EventsTest, door_closed_by_the_close_action_reports_the_closer) {
     auto npc = addCreature("npc");
