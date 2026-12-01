@@ -277,7 +277,8 @@ int VirtualMachine::execute(uint32_t insOff) {
     }
     while (insOff < _program->length()) {
         if (++*_context->instructionsRun > kMaxInstructionsPerRun) {
-            error(str(boost::format("Script '%s' stopped at %04x: too many instructions") % _program->name() % insOff),
+            error(str(boost::format("Script '%s' stopped at %04x: too many instructions (%d of them run by this script)") %
+                      _program->name() % insOff % _instructionsExecuted),
                   LogChannel::Script);
             if (!_recentCalls.empty()) {
                 const Variable *caller = _context->findArg(ArgKind::Caller);
@@ -285,8 +286,11 @@ int VirtualMachine::execute(uint32_t insOff) {
                          (caller ? plainValue(*caller) : std::string("none")) % describeRecentCalls()),
                      LogChannel::Script);
             }
+            warn(str(boost::format("Script '%s' last instructions: %s") % _program->name() % describeRecentInstructions()),
+                 LogChannel::Script);
             return -1;
         }
+        _recentInstructions[_instructionsExecuted++ % kRecentInstructionCount] = insOff;
         const Instruction &ins = _program->getInstruction(insOff);
         const auto &table = handlers();
         auto handler = table.find(ins.type);
@@ -524,6 +528,28 @@ void VirtualMachine::recordRoutineCall(const Instruction &ins, std::vector<Varia
     call.args = std::move(args);
     call.result = result;
     _recentCalls.push_back(std::move(call));
+}
+
+std::string VirtualMachine::describeRecentInstructions() const {
+    const uint32_t count = std::min(_instructionsExecuted, kRecentInstructionCount);
+    std::vector<uint32_t> offsets(_recentInstructions.begin(), _recentInstructions.begin() + count);
+    std::sort(offsets.begin(), offsets.end());
+    offsets.erase(std::unique(offsets.begin(), offsets.end()), offsets.end());
+    std::vector<std::string> lines;
+    for (uint32_t offset : offsets) {
+        const Instruction &ins = _program->getInstruction(offset);
+        if (_context->routines) {
+            lines.push_back(describeInstruction(ins, *_context->routines));
+        } else {
+            lines.push_back(str(boost::format("%08x %s") % ins.offset % describeInstructionType(ins.type)));
+        }
+    }
+    std::vector<std::string> stack;
+    const size_t shown = std::min<size_t>(_stack.size(), 8);
+    for (size_t i = _stack.size() - shown; i < _stack.size(); ++i) {
+        stack.push_back(plainValue(_stack[i]));
+    }
+    return boost::join(lines, "; ") + " | stack top (deepest first): " + boost::join(stack, ", ");
 }
 
 std::string VirtualMachine::describeRecentCalls() const {

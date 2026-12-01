@@ -20,6 +20,7 @@
 #include "executionstate.h"
 #include "types.h"
 
+#include <array>
 #include <sstream>
 
 namespace reone {
@@ -69,6 +70,13 @@ public:
      */
     std::string describeRecentCalls() const;
 
+    /**
+     * The instructions among the last the run executed, in program order,
+     * then the top of the stack: what an endless loop does between routine
+     * calls.
+     */
+    std::string describeRecentInstructions() const;
+
 private:
     std::shared_ptr<ScriptProgram> _program;
     std::unique_ptr<ExecutionContext> _context;
@@ -97,6 +105,11 @@ private:
     std::vector<RoutineCall> _recentCalls;
 
     void recordRoutineCall(const Instruction &ins, std::vector<Variable> args, const Variable &result);
+
+    /** The offsets of the last instructions the run executed. */
+    static constexpr uint32_t kRecentInstructionCount = 32;
+    std::array<uint32_t, kRecentInstructionCount> _recentInstructions {};
+    uint32_t _instructionsExecuted {0};
 
     using Handler = void (VirtualMachine::*)(const Instruction &);
     static const std::unordered_map<InstructionType, Handler> &handlers();

@@ -646,6 +646,7 @@ TEST(VirtualMachine, should_describe_call_sites_of_a_run_ended_for_too_many_inst
     auto routines = MockRoutines();
     EXPECT_CALL(routines, get(0)).WillRepeatedly(ReturnRef(nearest));
     EXPECT_CALL(routines, get(1)).WillRepeatedly(ReturnRef(distance));
+    EXPECT_CALL(routines, contains(_)).WillRepeatedly(Return(true));
     auto context = std::make_unique<ExecutionContext>();
     context->routines = &routines;
     auto machine = VirtualMachine(program, std::move(context));
@@ -660,6 +661,10 @@ TEST(VirtualMachine, should_describe_call_sites_of_a_run_ended_for_too_many_inst
     const int loopCalls = loopInstructions / 4 + (loopInstructions % 4 >= 2 ? 1 : 0);
     EXPECT_EQ("0013 GetNearestCreature(5) -> 9755 x1; 0024 GetDistanceBetween(1) -> 35.500000 x" + std::to_string(loopCalls),
               calls);
+    // and the loop's own instructions, in program order, then the top of the stack (empty between turns)
+    EXPECT_EQ("0000001e CONSTI 1; 00000024 ACTION GetDistanceBetween(1), 1; 00000029 MOVSP -4; 0000002f JMP 0000001e(-17)"
+              " | stack top (deepest first): ",
+              machine.describeRecentInstructions());
 }
 
 // A tag (GetTag, Variable::ofTagString) compares with a literal without regard to case: K1 compares T3-M4's tag
