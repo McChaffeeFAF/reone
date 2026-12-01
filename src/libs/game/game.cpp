@@ -2146,6 +2146,8 @@ void Game::tick(float dt) {
         GameplayRandomForbidden fade;
         _globalFade.update(dt);
     }
+    // Co-op fork: locks on the player's clicks or input that nothing owns.
+    updateDialogLocks(dt);
     // The conversation gate's second after arrival (upstream #494) counts in
     // simulation ticks, so a tick-gated or fixed-step run sees the same wait.
     advanceDialogGate(dt);
@@ -11298,6 +11300,71 @@ void Game::releaseUnansweredConversationRequest(const Object &target) {
     dropConversationRequest();
     _conversationRequestAdmitted = false;
     setDialogUnderWay(false);
+}
+
+// Co-op fork: how long the conversation under way, or the player's input shut
+// off, may go with no owner before updateDialogLocks lets it go.
+static constexpr float kDialogLockGraceSeconds = 5.0f;
+
+void Game::updateDialogLocks(float dt) {
+    if (!_module || !_module->area()) {
+        _ownerlessDialogSeconds = 0.0f;
+        _ownerlessInputBlockSeconds = 0.0f;
+        return;
+    }
+    Area &area = *_module->area();
+    const bool held = _coop && _coop->conversationHeld();
+    // A request to talk reaches its target as a conversation event; one whose
+    // target was destroyed, or left the area, before the event ran never
+    // reaches it, and kept its admission and the clicks shut for good.
+    if (_conversationRequestTarget != script::kObjectInvalid) {
+        auto target = getObjectById(_conversationRequestTarget);
+        if (!target || !target->isRuntimeLive() || !area.isObjectResident(*target)) {
+            warn(str(boost::format("Game: the request to talk to %s (id %u) lost its target before it answered; let go") %
+                     (target ? target->tag() : std::string("a destroyed object")) % _conversationRequestTarget));
+            dropConversationRequest();
+            _conversationRequestAdmitted = false;
+            if (!isConversationActive() && !held) {
+                setDialogUnderWay(false);
+            }
+            ++_dialogLockReleases;
+        }
+    }
+    // An admission whose holder went without finishing it (a creature walking
+    // up to talk, destroyed on the way: GlobalFade::update) leaves the
+    // conversation it raised under way with nothing to start it.
+    const bool requestWaiting = _conversationRequestTarget != script::kObjectInvalid;
+    if (_globalFade.takeAbandonedDialog() && _dialogUnderWay && !isConversationActive() && !held && !requestWaiting &&
+        !_globalFade.dialogPending()) {
+        warn("Game: the admission of the conversation under way died with its holder; the conversation is no longer under way");
+        setDialogUnderWay(false);
+        ++_dialogLockReleases;
+    }
+    // Backstop. Every conversation under way has an owner that ends it: one
+    // running, an admission held (a walk to talk, a hand-off, an opening
+    // conversation), a request waiting on its answer, or a co-op conversation
+    // held for loading guests. None for the grace is a path the precise
+    // releases above missed: say so loudly.
+    const bool dialogOwned = isConversationActive() || _globalFade.dialogPending() || requestWaiting || held;
+    _ownerlessDialogSeconds = _dialogUnderWay && !dialogOwned ? _ownerlessDialogSeconds + dt : 0.0f;
+    if (_ownerlessDialogSeconds >= kDialogLockGraceSeconds) {
+        warn(str(boost::format("Game: DIALOG LOCK: a conversation was under way with no owner for %.1f s; released") %
+                 _ownerlessDialogSeconds));
+        _ownerlessDialogSeconds = 0.0f;
+        setDialogUnderWay(false);
+        ++_dialogLockReleases;
+    }
+    // The player's input is shut off by an area transition under way, or by
+    // a hand-off's fade (which holds its admission).
+    const bool inputOwned = area.transitionPending() || _globalFade.dialogPending() || isConversationActive();
+    _ownerlessInputBlockSeconds = _playerInputBlocked && !inputOwned ? _ownerlessInputBlockSeconds + dt : 0.0f;
+    if (_ownerlessInputBlockSeconds >= kDialogLockGraceSeconds) {
+        warn(str(boost::format("Game: INPUT LOCK: the player's input was shut off with no owner for %.1f s; released") %
+                 _ownerlessInputBlockSeconds));
+        _ownerlessInputBlockSeconds = 0.0f;
+        _playerInputBlocked = false;
+        ++_dialogLockReleases;
+    }
 }
 
 bool Game::beginConversation(const std::shared_ptr<Object> &self, std::string resRef, std::shared_ptr<Object> target) {

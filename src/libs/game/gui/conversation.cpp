@@ -163,6 +163,11 @@ void Conversation::start(const std::shared_ptr<Dialog> &dialog, const std::share
         admission = _game.globalFade().admitDialog(/*replace=*/true);
     }
     if (!_game.globalFade().isCurrentDialog(admission)) {
+        // Co-op fork: Game::startDialog checked this admission just before
+        // and nothing between replaces one, so this should not happen; if it
+        // does, the conversation it set under way is let go by
+        // Game::updateDialogLocks.
+        warn("Conversation: start refused, its admission is no longer current");
         return;
     }
     auto generation = ++_generation;

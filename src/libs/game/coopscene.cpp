@@ -147,15 +147,11 @@ void CoopSession::hostMoveGuestsWith(const Creature &leader, const glm::vec3 &de
         }
         // The stand-ins' formation around the leader, each spot made free of
         // other creatures; a spot the destination does not join (the far side
-        // of a wall) is passed over for one around the destination itself.
-        glm::vec3 spot = area.findFreeCreaturePosition(*creature, destination);
-        for (const auto &offset : coopStandInOffsets(leader.getFacing(), index)) {
-            glm::vec3 candidate = area.findFreeCreaturePosition(*creature, destination + glm::vec3(offset, 0.0f));
-            if (pathExists(area.pathfinder(), destination, candidate)) {
-                spot = candidate;
-                break;
-            }
-        }
+        // of a wall) is passed over for one around the destination itself,
+        // and so is one in an exit's mouth (the Ebon Hawk's ramp foot after a
+        // cutscene), as for a stand-in placed beside the leader.
+        glm::vec3 spot = hostSceneSpot(area, *creature, leader, destination, index, /*anchorFirst=*/false,
+                                       client.name + "'s character");
         ++index;
         creature->clearAllActions();
         creature->setPosition(spot);
@@ -168,6 +164,37 @@ void CoopSession::hostMoveGuestsWith(const Creature &leader, const glm::vec3 &de
     }
 }
 
+glm::vec3 CoopSession::hostSceneSpot(Area &area, Creature &creature, const Creature &leader, const glm::vec3 &anchor,
+                                     int index, bool anchorFirst, const std::string &who) {
+    const glm::vec3 nearest = area.findFreeCreaturePosition(creature, anchor);
+    const auto exits = hostAreaExits(area);
+    const float clearance = coopExitClearance(creature.creaturePersonalSpace(), leader.creaturePersonalSpace());
+    // A test area has no walkmesh to ask: every spot joins.
+    const Pathfinder &pathfinder = area.pathfinder();
+    const bool anyWay = pathfinder.uni.regions.empty();
+    std::vector<glm::vec3> positions;
+    std::vector<CoopSpotFacts> spots;
+    std::vector<const Trigger *> nearestExits;
+    auto offer = [&](const glm::vec3 &position, bool joined) {
+        const Trigger *exit = nullptr;
+        CoopSpotFacts spot = hostSpotExitFacts(exits, position, exit);
+        spot.landed = joined;
+        positions.push_back(position);
+        spots.push_back(spot);
+        nearestExits.push_back(exit);
+    };
+    if (anchorFirst) {
+        offer(nearest, true);
+    }
+    for (const auto &offset : coopStandInOffsets(leader.getFacing(), index)) {
+        glm::vec3 candidate = area.findFreeCreaturePosition(creature, anchor + glm::vec3(offset, 0.0f));
+        offer(candidate, anyWay || pathExists(pathfinder, anchor, candidate));
+    }
+    const int pick = coopPickPlacementSpot(spots, clearance);
+    logPassedOverSpots(who, positions, spots, nearestExits, pick, clearance);
+    return pick < 0 ? nearest : positions[pick];
+}
+
 void CoopSession::hostPullAlongSealedGuests(const Creature &leader) {
     auto module = _game.module();
     if (!module || !module->area() || !freeMode()) {
@@ -176,6 +203,7 @@ void CoopSession::hostPullAlongSealedGuests(const Creature &leader) {
     auto &area = *module->area();
     area.refreshPathBarriers();
     auto &pathfinder = area.pathfinder();
+    int index = 0;
     for (auto &[connection, client] : _clients) {
         auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
         if (!creature || !creature->isRuntimeLive() || creature->isDead()) {
@@ -194,7 +222,9 @@ void CoopSession::hostPullAlongSealedGuests(const Creature &leader) {
             releasePath(pathfinder, *path);
             continue;
         }
-        glm::vec3 spot = area.findFreeCreaturePosition(*creature, leader.position());
+        // The free spot nearest the leader, unless it lies in an exit's mouth.
+        glm::vec3 spot = hostSceneSpot(area, *creature, leader, leader.position(), index++, /*anchorFirst=*/true,
+                                       client.name + "'s character");
         creature->clearAllActions();
         creature->setPosition(spot);
         creature->setFacing(leader.getFacing());
@@ -295,8 +325,15 @@ void CoopSession::hostUpdateHeldConversation() {
     info("Co-op: conversation " + held.resRef + (timedOut ? " starts: a player is still loading after " : " starts: every player has loaded, after ") +
          std::to_string(waited.count()) + " s");
     _releasingConversation = true;
-    _game.startDialog(owner, held.resRef, held.admission);
+    const bool started = _game.startDialog(owner, held.resRef, held.admission);
     _releasingConversation = false;
+    // A start refused for an admission no longer current (one that failed
+    // let go of the conversation itself) leaves it under way with no owner
+    // when nothing else runs or is pending.
+    if (!started && !_game.isConversationActive() && !_game.globalFade().dialogPending()) {
+        info("Co-op: the held conversation " + held.resRef + " did not start; the conversation is no longer under way");
+        _game.setDialogUnderWay(false);
+    }
 }
 
 void CoopSession::hostRememberAwaySpot(HostClient &client, const Creature &creature) {

@@ -1251,6 +1251,23 @@ public:
      */
     void releaseUnansweredConversationRequest(const Object &target);
     /**
+     * Co-op fork, each simulation tick: lets go of locks on the player's
+     * clicks and input that nothing owns any more, loudly (warn):
+     * - a request to talk whose target is gone, or no longer in the area,
+     *   before its conversation event reached it;
+     * - the conversation under way, once the admission of the request that
+     *   raised it died with its holder (a creature walking up to talk,
+     *   destroyed on the way);
+     * - backstop: the conversation under way, or the player's input shut
+     *   off, with no conversation running, no admission pending, no request
+     *   waiting, no held co-op conversation and no transition, for
+     *   kDialogLockGraceSeconds.
+     */
+    void updateDialogLocks(float dt);
+    /** How many locks updateDialogLocks has let go of (co-op statusJson "dialogLockReleases"). */
+    uint64_t dialogLockReleases() const { return _dialogLockReleases; }
+    bool isPlayerInputBlocked() const { return _playerInputBlocked; }
+    /**
      * \p self begins a conversation with \p target, or with the last one who
      * spoke to it, from \p resRef, else the dialog its last conversation event
      * named, else the owner's own: the player's partner owns it, as does the
@@ -2741,6 +2758,10 @@ private:
     uint32_t _conversationRequestTarget {script::kObjectInvalid};
     /** The one whose conversation script is answering that request now. */
     uint32_t _conversationAnswerer {script::kObjectInvalid};
+    /** See updateDialogLocks: how long each lock has gone without an owner, and how many were let go. */
+    float _ownerlessDialogSeconds {0.0f};
+    float _ownerlessInputBlockSeconds {0.0f};
+    uint64_t _dialogLockReleases {0};
     /** See admitConversationRequest. */
     bool _conversationRequestAdmitted {false};
     std::vector<HostileHilite> _hostileHilites;

@@ -23,6 +23,8 @@
 #include "../fixtures/engine.h"
 
 #include "reone/game/action/movetoobject.h"
+#include "reone/game/action/startconversation.h"
+#include "reone/game/object/area.h"
 #include "reone/game/console.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
@@ -286,6 +288,105 @@ TEST_F(CreatureInteractionTest, beginning_a_conversation_consumes_the_request) {
     _game->beginConversation(_other, "", _leader);
 
     EXPECT_FALSE(_game->isConversationRequestedOf(_other->id()));
+}
+
+// A click to talk while another conversation's admission is pending (a
+// creature's talk that has not set off yet, with nothing under way) is
+// refused admission and starts nothing. It set the conversation under way
+// all the same, which held every later click shut until the other talk ended,
+// and for good when it never ran. It leaves it as it found it now.
+TEST_F(CreatureInteractionTest, a_click_to_talk_refused_admission_leaves_the_clicks_open) {
+    hostileOnly(kLeaderFaction, kOtherFaction);
+    auto pending = _game->globalFade().admitDialog();
+    ASSERT_TRUE(pending);
+    ASSERT_FALSE(_game->isDialogUnderWay());
+
+    TestGameModule::clickCreature(*_module, _other);
+
+    EXPECT_FALSE(_game->isDialogUnderWay()) << "the refused click leaves no conversation under way";
+    EXPECT_TRUE(_game->globalFade().isCurrentDialog(pending)) << "the pending talk keeps its admission";
+
+    // Once the other talk is done, the click talks as ever.
+    _game->globalFade().finishDialog(pending);
+    TestGameModule::clickCreature(*_module, _other);
+    EXPECT_TRUE(_game->isDialogUnderWay());
+    EXPECT_TRUE(_game->globalFade().dialogPending());
+}
+
+// A request to talk reaches its target as a conversation event. One whose
+// target left the area, or was destroyed, before the event ran never reached
+// it: its admission and the conversation under way held the clicks shut for
+// good. It is let go; one whose target is there waits for the answer.
+TEST_F(CreatureInteractionTest, a_request_to_talk_to_one_gone_from_the_area_lets_the_clicks_go) {
+    _module->area()->add(_other);
+    _game->setDialogUnderWay(true);
+    _game->requestConversation(*_leader, *_other, "", false, false, _game->globalFade().admitDialog());
+    _game->updateDialogLocks(0.1f);
+    EXPECT_TRUE(_game->isConversationRequestedOf(_other->id())) << "its target is there: it waits for the answer";
+    EXPECT_TRUE(_game->isDialogUnderWay());
+
+    // Never in the area (or left it).
+    _game->dropConversationRequest();
+    auto away = _game->newCreature();
+    _game->requestConversation(*_leader, *away, "", false, false, _game->globalFade().admitDialog());
+    ASSERT_TRUE(_game->globalFade().dialogPending());
+    _game->updateDialogLocks(0.1f);
+    EXPECT_FALSE(_game->isConversationRequestedOf(away->id()));
+    EXPECT_FALSE(_game->isDialogUnderWay());
+    EXPECT_FALSE(_game->globalFade().dialogPending()) << "its admission is let go";
+    EXPECT_EQ(1u, _game->dialogLockReleases());
+
+    // Destroyed.
+    _game->dropConversationRequest();
+    auto destroyed = _game->newCreature();
+    _game->setDialogUnderWay(true);
+    _game->requestConversation(*_leader, *destroyed, "", false, false, _game->globalFade().admitDialog());
+    const uint32_t id = destroyed->id();
+    _game->destroyRuntimeObjectGraph(destroyed);
+    _game->updateDialogLocks(0.1f);
+    EXPECT_FALSE(_game->isConversationRequestedOf(id));
+    EXPECT_FALSE(_game->isDialogUnderWay());
+}
+
+// A creature walking up to talk holds the admission of its talk, which set
+// the conversation under way. Gone with its actor, the request was never
+// cancelled: the admission expired and the conversation stayed under way.
+TEST_F(CreatureInteractionTest, a_talk_whose_request_died_with_its_actor_lets_the_clicks_go) {
+    _game->setDialogUnderWay(true);
+    auto walk = _game->newAction<StartConversationAction>(_other, "");
+    walk->admit();
+    ASSERT_TRUE(walk->holdsAdmission());
+    _game->updateDialogLocks(0.1f);
+    EXPECT_TRUE(_game->isDialogUnderWay()) << "the walk to talk owns it";
+
+    walk.reset(); // its actor is gone, and its queue with it
+    _game->globalFade().update(0.1f);
+    _game->updateDialogLocks(0.1f);
+    EXPECT_FALSE(_game->isDialogUnderWay());
+    EXPECT_EQ(1u, _game->dialogLockReleases());
+}
+
+// Backstop: a conversation under way, or the player's input shut off, with no
+// owner at all is let go after the grace; one with an owner never is.
+TEST_F(CreatureInteractionTest, a_lock_nothing_owns_is_let_go_after_a_grace_and_an_owned_one_never) {
+    auto pending = _game->globalFade().admitDialog();
+    _game->setDialogUnderWay(true);
+    _game->setPlayerInputBlocked(true);
+    for (int i = 0; i < 100; ++i) {
+        _game->updateDialogLocks(0.1f);
+    }
+    EXPECT_TRUE(_game->isDialogUnderWay()) << "an admission pending owns both";
+    EXPECT_TRUE(_game->isPlayerInputBlocked());
+    EXPECT_EQ(0u, _game->dialogLockReleases());
+
+    _game->globalFade().finishDialog(pending);
+    _game->updateDialogLocks(4.5f);
+    EXPECT_TRUE(_game->isDialogUnderWay()) << "within the grace";
+    EXPECT_TRUE(_game->isPlayerInputBlocked());
+    _game->updateDialogLocks(0.6f);
+    EXPECT_FALSE(_game->isDialogUnderWay());
+    EXPECT_FALSE(_game->isPlayerInputBlocked());
+    EXPECT_EQ(2u, _game->dialogLockReleases());
 }
 
 TEST_F(CreatureInteractionTest, clicking_a_non_hostile_creature_without_a_conversation_queues_nothing) {

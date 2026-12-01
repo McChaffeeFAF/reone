@@ -90,6 +90,16 @@ public:
     bool fading() const { return _active && (_elapsed <= _wait || _elapsed - _wait < _length); }
     bool locked() const { return _locked; }
     bool dialogPending() const { return _hasDialog && !_dialog.expired(); }
+    /**
+     * Co-op fork: whether update has found the current admission dropped by
+     * its holder without being finished (an action gone with its actor) since
+     * the last call; clears it.
+     */
+    bool takeAbandonedDialog() {
+        const bool abandoned = _dialogAbandoned;
+        _dialogAbandoned = false;
+        return abandoned;
+    }
     bool arrivalPending() const { return static_cast<bool>(_arrival); }
 
 private:
@@ -106,6 +116,7 @@ private:
     bool _movieOverride {false};
     bool _hasDialog {false};
     bool _dialogPlayerOrder {false};
+    bool _dialogAbandoned {false};
     std::weak_ptr<const DialogIdentity> _dialog;
     ArrivalTicket _arrival;
     bool _arrivalConsumed {false};

@@ -77,6 +77,12 @@ public:
     bool cancel(std::shared_ptr<Action> self, Object &actor) override;
     void onQueued(Object &actor) override;
     void admit();
+    /**
+     * Whether the request holds its dialog admission. One refused admission
+     * (another conversation is pending or running) has completed and starts
+     * nothing: the conversation under way, if any, is that other one's.
+     */
+    bool holdsAdmission() const { return static_cast<bool>(_fadeDialog); }
 
     /** A player's click-to-talk: yields its admission to a scripted request. */
     void setPlayerOrder(bool playerOrder) { _playerOrder = playerOrder; }
@@ -132,7 +138,15 @@ private:
     bool _walkingToNearest {false};
     /** No way to the partner at all: the request ends. */
     bool _unreachable {false};
+    /**
+     * Co-op fork: the hand-off (handOffToPlayer) shut the player's input off
+     * for its fade; this request, the player character's, gives it back
+     * however it ends.
+     */
+    bool _holdsPlayerInput {false};
 
+    /** Gives back the player's input this request shut off, if it did. */
+    void releasePlayerInput();
     /** Brings the speaker close enough to its partner; true once it is. */
     bool approach(Creature &speaker, float dt);
     /** A companion's conversation goes to the player character instead. */

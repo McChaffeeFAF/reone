@@ -35,6 +35,7 @@
 
 #include "reone/game/coopcast.h"
 #include "reone/game/coopchat.h"
+#include "reone/game/coopstandin.h"
 
 namespace reone {
 
@@ -1145,6 +1146,30 @@ private:
      * landed: it is left on the leader's spot.
      */
     bool hostPlaceBesideLeader(Creature &creature, const Creature &leader, int index, const std::string &who);
+    /** An exit of the area (a transition, or a trigger whose script leaves the module) and its outline on the ground. */
+    struct HostExit {
+        const Trigger *trigger;
+        std::vector<glm::vec2> outline;
+    };
+    std::vector<HostExit> hostAreaExits(Area &area) const;
+    /** What the exits make of a spot (landed is left false); nearest is the nearest exit, if any. */
+    static CoopSpotFacts hostSpotExitFacts(const std::vector<HostExit> &exits, const glm::vec3 &position,
+                                           const Trigger *&nearest);
+    /** Logs the spots before pick (every one when none was picked) passed over for an exit's mouth. */
+    static void logPassedOverSpots(const std::string &who, const std::vector<glm::vec3> &positions,
+                                   const std::vector<CoopSpotFacts> &spots,
+                                   const std::vector<const Trigger *> &nearestExits, int pick, float clearance);
+    /**
+     * Host: where a guest's character goes with a scene to anchor (the
+     * leader's destination, or the leader's spot after a scene): the first of
+     * the stand-ins' formation spots round anchor, each made free of other
+     * creatures, that the anchor joins and that keeps clear of the area's
+     * exits (coopPickPlacementSpot), else the free spot nearest the anchor.
+     * With anchorFirst that nearest free spot is offered first (it was the
+     * only spot before), and the formation only when it lies by an exit.
+     */
+    glm::vec3 hostSceneSpot(Area &area, Creature &creature, const Creature &leader, const glm::vec3 &anchor, int index,
+                            bool anchorFirst, const std::string &who);
     void hostDespawnStandIn(HostClient &client, bool remember);
     std::shared_ptr<Object> clientSpawnStandIn(Replica &replica);
     // Who a stand-in is (coopcast.h): the decision, what it rests on, the build.

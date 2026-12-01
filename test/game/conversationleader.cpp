@@ -24,6 +24,7 @@
 #include "../fixtures/engine.h"
 
 #include "reone/game/action/movetopoint.h"
+#include "reone/game/action/startconversation.h"
 #include "reone/game/game.h"
 #include "reone/game/object/area.h"
 #include "reone/game/object/creature.h"
@@ -126,6 +127,65 @@ TEST_F(ConversationLeaderTest, cancelled_switch_back_leaves_the_pc_in_control) {
     _game->finishPostDialogCharacterSwitch();
 
     EXPECT_EQ(_game->party().getLeader(), _pc);
+}
+
+// --- The hand-off's fade ---------------------------------------------------------
+
+namespace {
+
+// Carth, leading, reaches someone with a conversation of their own: the
+// screen fades out with the player's input shut off, and the PC takes the
+// conversation over once the fade is done.
+std::shared_ptr<Creature> handOff(Game &game, Creature &carth, const std::shared_ptr<Creature> &partner) {
+    carth.addAction(game.newAction<StartConversationAction>(partner, "", false, ConversationType::Cinematic,
+                                                            /*ignoreStartRange=*/true));
+    carth.update(0.1f);
+    return partner;
+}
+
+} // namespace
+
+// The hand-off shut the player's input off, and only the PC taking the
+// conversation over gave it back. Cleared during the fade (a script's
+// ClearAllActions on the PC), the input stayed shut off for good.
+TEST_F(ConversationLeaderTest, a_hand_off_cleared_during_its_fade_gives_the_player_s_input_back) {
+    auto partner = addCreature("partner", glm::vec3(6.0f, 5.0f, 0.0f));
+    partner->setConversation("partner_dlg");
+    _game->setDialogUnderWay(true);
+    handOff(*_game, *_carth, partner);
+    ASSERT_TRUE(_game->isPlayerInputBlocked()) << "the hand-off's fade";
+    ASSERT_EQ(1u, _pc->actions().size());
+    ASSERT_EQ(ActionType::StartConversation, _pc->actions().front()->type());
+
+    _pc->clearAllActions(true);
+
+    EXPECT_FALSE(_game->isPlayerInputBlocked());
+    EXPECT_FALSE(_game->isDialogUnderWay());
+    EXPECT_FALSE(_game->globalFade().dialogPending());
+}
+
+// Nor does a hand-off whose admission a conversation that started meanwhile
+// replaced keep the input: it completes, and leaves that conversation under
+// way, which owns it.
+TEST_F(ConversationLeaderTest, a_hand_off_whose_admission_was_replaced_gives_the_input_back_and_leaves_the_conversation) {
+    auto partner = addCreature("partner", glm::vec3(6.0f, 5.0f, 0.0f));
+    partner->setConversation("partner_dlg");
+    _game->setDialogUnderWay(true);
+    handOff(*_game, *_carth, partner);
+    ASSERT_TRUE(_game->isPlayerInputBlocked());
+    // A conversation starts meanwhile (Game::startDialog sets it under way,
+    // Conversation::start replaces the admission).
+    _game->setDialogUnderWay(true);
+    auto started = _game->globalFade().admitDialog(/*replace=*/true);
+    auto action = _pc->actions().front();
+
+    _pc->update(0.1f);
+
+    EXPECT_FALSE(action->isCancelled()) << "it completes, not cancelled";
+    EXPECT_TRUE(_pc->actions().empty());
+    EXPECT_FALSE(_game->isPlayerInputBlocked());
+    EXPECT_TRUE(_game->isDialogUnderWay()) << "the conversation that replaced it owns it";
+    EXPECT_TRUE(_game->globalFade().isCurrentDialog(started));
 }
 
 // --- Leader switch and action queues ------------------------------------------

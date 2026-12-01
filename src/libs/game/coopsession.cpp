@@ -4163,6 +4163,8 @@ json::object CoopSession::statusJson() const {
             standIns["heldConversation"] = _heldConversation.active ? boost::json::value(_heldConversation.resRef) : boost::json::value(nullptr);
             standIns["conversationsHeld"] = _conversationsHeld;
             standIns["openingsAllLoaded"] = _openingsAllLoaded;
+            // Locks on the host's clicks or input that nothing owned any more (Game::updateDialogLocks).
+            standIns["dialogLockReleases"] = _game.dialogLockReleases();
             standIns["sharedScene"] = hostSharedScene();
             standIns["rule"] = module ? coopStandInRuleName(coopStandInRule(module->name())) : "play";
             standIns["soloMode"] = _game.party().isSoloMode();

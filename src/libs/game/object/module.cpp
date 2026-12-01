@@ -831,8 +831,18 @@ void Module::onCreatureClick(const std::shared_ptr<Creature> &creature, bool sou
             creature->face(*partyLeader);
         }
         partyLeader->clearAllActions(true);
+        const bool underWay = _game.isDialogUnderWay();
         _game.setDialogUnderWay(true);
-        partyLeader->addAction(_game.newAction<StartConversationAction>(creature, ""));
+        auto talk = _game.newAction<StartConversationAction>(creature, "");
+        partyLeader->addAction(talk);
+        // Co-op fork: a click refused admission (another conversation is
+        // pending, a creature's that has not set off yet) starts nothing and
+        // leaves the conversation under way as it found it; set, it held
+        // every later click shut for as long as the other one waited, and for
+        // good when that one never ran.
+        if (!talk->holdsAdmission()) {
+            _game.setDialogUnderWay(underWay);
+        }
     }
 }
 

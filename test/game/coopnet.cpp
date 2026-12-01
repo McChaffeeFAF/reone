@@ -6159,6 +6159,56 @@ TEST_F(CoopFreeSessionTest, the_leader_s_scripted_jump_in_a_scene_takes_the_gues
     EXPECT_EQ(_player->getFacing(), guest->getFacing());
 }
 
+// A scene that leaves the leader at the Ebon Hawk's ramp foot facing into the
+// ship (tat_dragon_end): the guest's character went to the first formation
+// spot behind the leader, 0.36 m short of the exit ebn12_ebonexit, where every
+// walk of the party into the exit ended at it. It keeps clear of the exit's
+// mouth, as a stand-in placed beside the leader does.
+TEST_F(CoopFreeSessionTest, a_guest_going_with_a_scene_keeps_clear_of_an_exit_s_mouth) {
+    EXPECT_CALL(_engine.resourceModule().twoDas(), get("traps"))
+        .Times(AnyNumber())
+        .WillRepeatedly(Return(std::shared_ptr<TwoDA>(TwoDA::Builder().build())));
+    std::vector<std::shared_ptr<Gff>> outline;
+    const std::vector<glm::vec2> ramp {{64.4f, 47.5f}, {68.8f, 47.5f}, {68.8f, 51.5f}, {64.4f, 51.5f}};
+    for (const auto &point : ramp) {
+        outline.push_back(Gff::Builder()
+                              .field(Gff::Field::newFloat("PointX", point.x))
+                              .field(Gff::Field::newFloat("PointY", point.y))
+                              .field(Gff::Field::newFloat("PointZ", 0.0f))
+                              .build());
+    }
+    auto exit = _game->newTrigger();
+    exit->deserialize(*Gff::Builder()
+                           .field(Gff::Field::newCExoString("Tag", "ebn12_ebonexit"))
+                           .field(Gff::Field::newInt("Type", 1))
+                           .field(Gff::Field::newResRef("LinkedToModule", "ebo_m12aa"))
+                           .field(Gff::Field::newList("Geometry", std::move(outline)))
+                           .build(),
+                      SerializedIdentityContext::templateResource());
+    exit->setPosition(glm::vec3(0.0f));
+    _area->add(exit);
+
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    _game->globalFade().request(GlobalFade::Direction::Out, 0.0f, 0.0f, glm::vec3(0.0f), GlobalFade::Source::Script);
+    _game->globalFade().update(0.0f);
+    const glm::vec3 from = _player->position();
+    const glm::vec3 to(65.28f, 45.94f, 0.0f);
+    _player->setPosition(to);
+    _player->setFacing(-glm::pi<float>());
+    _session->onScriptedJump(*_player, from, to);
+
+    ASSERT_EQ(1u, _session->guestSceneJumps());
+    const float clearance = coopExitClearance(guest->creaturePersonalSpace(), _player->creaturePersonalSpace());
+    const glm::vec2 first = glm::vec2(to) + coopStandInOffsets(_player->getFacing(), 0).front();
+    ASSERT_LT(coopDistanceToOutline(ramp, first), clearance) << "the first spot is the exit's mouth";
+    EXPECT_GE(coopDistanceToOutline(ramp, glm::vec2(guest->position())), clearance)
+        << "(" << guest->position().x << ", " << guest->position().y << ")";
+    EXPECT_LT(glm::distance(glm::vec2(guest->position()), glm::vec2(to)), 6.0f) << "beside the leader's destination";
+}
+
 TEST_F(CoopFreeSessionTest, a_jump_soon_after_a_scene_s_fade_still_belongs_to_it) {
     join(sampleGuest());
     tick();

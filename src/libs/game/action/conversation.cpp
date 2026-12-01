@@ -212,6 +212,7 @@ void StartConversationAction::handOffToPlayer(std::shared_ptr<Action> self, Obje
     handOff->_transferredFrom = std::dynamic_pointer_cast<Creature>(_game.getObjectById(actor.id()));
     handOff->_admitted = true;
     handOff->_fadeDialog = std::move(_fadeDialog);
+    handOff->_holdsPlayerInput = true;
     // Each member's actions are cleared, forced, and so are its orders as the
     // player's controls clear them.
     for (int i = 0; i < party.getSize(); ++i) {
@@ -252,6 +253,9 @@ bool StartConversationAction::takeOverFromCompanion(Object &actor) {
     if (_game.globalFade().fading()) {
         return false;
     }
+    // The fade is done: the player's input comes back, whether or not the
+    // companion is still there to take over from.
+    releasePlayerInput();
     auto companion = std::move(_transferredFrom);
     _transferredFrom.reset();
     if (!companion || !companion->isRuntimeLive()) {
@@ -273,8 +277,18 @@ bool StartConversationAction::takeOverFromCompanion(Object &actor) {
         }
     }
     _game.setPostDialogCharacterSwitch(companion);
-    _game.setPlayerInputBlocked(false);
     return true;
+}
+
+// Co-op fork: back to what an area transition under way asks for, as
+// Area::setTransitionPending sets it.
+void StartConversationAction::releasePlayerInput() {
+    if (!_holdsPlayerInput) {
+        return;
+    }
+    _holdsPlayerInput = false;
+    auto module = _game.module();
+    _game.setPlayerInputBlocked(module && module->area() && module->area()->transitionPending());
 }
 
 void StartConversationAction::admit() {
@@ -293,6 +307,10 @@ void StartConversationAction::admit() {
 }
 
 bool StartConversationAction::cancel(std::shared_ptr<Action> self, Object &actor) {
+    // Co-op fork: a hand-off cleared during its fade (a script's
+    // ClearAllActions on the player character) shut the player's input off
+    // for good: only the take-over gave it back.
+    releasePlayerInput();
     // A request that has started its conversation is done: clearing it, as a
     // script of the opening entry may, leaves the conversation running.
     if (isCompleted()) {
@@ -344,7 +362,13 @@ void StartConversationAction::execute(std::shared_ptr<Action> self, Object &acto
         complete();
         return;
     }
+    // A request whose admission was replaced completes. The flag of the
+    // conversation under way is not its own to clear: only a conversation
+    // that starts replaces an admission (Conversation::start), and it owns the
+    // flag until it finishes; a module change retires every admission and
+    // starts with no conversation under way.
     if (!_game.globalFade().isCurrentDialog(_fadeDialog)) {
+        releasePlayerInput();
         complete();
         return;
     }
@@ -357,6 +381,7 @@ void StartConversationAction::execute(std::shared_ptr<Action> self, Object &acto
         // The running conversation stays under way.
         _game.globalFade().finishDialog(_fadeDialog);
         _fadeDialog.reset();
+        releasePlayerInput();
         complete();
         return;
     }

@@ -617,7 +617,14 @@ static Variable ActionStartConversation(const std::vector<Variable> &args, const
         nBarkX,
         nBarkY,
         dontClearAllActions);
-    caller->addAction(std::move(action));
+    caller->addAction(action);
+    // Co-op fork: a request refused admission (another conversation is
+    // pending) starts nothing, and no conversation was under way before it
+    // (above): the flag it set would hold the player's clicks shut until the
+    // other one ended, and for good when that one never ran.
+    if (!action->holdsAdmission() && !ctx.game.isConversationActive()) {
+        ctx.game.setDialogUnderWay(false);
+    }
     return Variable::ofNull();
 }
 
