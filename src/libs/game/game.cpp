@@ -11272,6 +11272,7 @@ void Game::requestConversation(const Object &speaker, Object &target, const std:
                                GlobalFade::DialogTicket admission) {
     dropConversationRequest();
     _conversationRequest = std::move(admission);
+    _conversationRequestTarget = target.id();
     queueScriptEvent(target, speaker,
                      Event(kConversationEventNumber, {-1, -1, privateConversation ? 1 : 0, ignoreStartRange ? 1 : 0},
                            {}, {resRef}, {}));
@@ -11280,6 +11281,23 @@ void Game::requestConversation(const Object &speaker, Object &target, const std:
 void Game::dropConversationRequest() {
     _globalFade.finishDialog(_conversationRequest);
     _conversationRequest.reset();
+    _conversationRequestTarget = script::kObjectInvalid;
+}
+
+// Co-op fork: the click that asked for the conversation shut the player's
+// clicks off (Module::onCreatureClick), and only a conversation that begins,
+// or a script's ResetDialogState, opened them again. A conversation script
+// that answers with neither (co-op: a guest's companion whose generic script
+// did not run; it held every later click of the host's for good) leaves no
+// conversation under way. One the script queued for later still begins: a
+// BeginConversation with no conversation under way needs no request.
+void Game::releaseUnansweredConversationRequest(const Object &target) {
+    if (!isConversationRequestedOf(target.id()) || isConversationActive()) {
+        return;
+    }
+    dropConversationRequest();
+    _conversationRequestAdmitted = false;
+    setDialogUnderWay(false);
 }
 
 bool Game::beginConversation(const std::shared_ptr<Object> &self, std::string resRef, std::shared_ptr<Object> target) {
@@ -11287,6 +11305,7 @@ bool Game::beginConversation(const std::shared_ptr<Object> &self, std::string re
     _conversationRequestAdmitted = false;
     auto admission = std::move(_conversationRequest);
     _conversationRequest.reset();
+    _conversationRequestTarget = script::kObjectInvalid;
     if (self && (!_dialogUnderWay || requested)) {
         if (!target) {
             target = getObjectById(self->lastSpeaker());

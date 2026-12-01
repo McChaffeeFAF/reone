@@ -406,11 +406,18 @@ static Variable ExecuteScript(const std::vector<Variable> &args, const RoutineCo
     // own leader the scripts skip party member 0 themselves. Auto-combat's
     // round, which the player asked for, still runs.
     // The target may be gone or never was (OBJECT_INVALID): dyn_cast reads the object's type, so only a live one.
+    // A request to talk to the creature is no order: its conversation script
+    // answers it through the generic script, which begins the conversation
+    // (the host's PC clicking the companion a guest plays: Jolee on
+    // unk_m41aa, whose talk never began and whose request held the host's
+    // clicks shut). Only while that script answers the request: a shout it
+    // heard, or any other run, stays refused.
     if (auto *creature = oTarget ? dyn_cast<Creature>(oTarget.get()) : nullptr;
         creature && ctx.game.autoCombatScriptCaller() != creature->id() &&
         companion::isGenericCombatScript(sScript) &&
         !coopcontrol::mayRunRoundScript(coopcontrol::observe(ctx.game, *creature)) &&
-        !coopcontrol::observe(ctx.game, *creature).hostLeader) {
+        !coopcontrol::observe(ctx.game, *creature).hostLeader &&
+        !ctx.game.isAnsweringConversationRequest(creature->id())) {
         return Variable::ofNull();
     }
     // The script variable, when given, is the one every script reads from now on.

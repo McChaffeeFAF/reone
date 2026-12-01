@@ -490,7 +490,18 @@ void Object::receiveConversationEvent(ConversationEvent event) {
     _game.setConversationIgnoresStartRange(event.ignoreStartRange);
     _game.setLastConversation(std::move(event.conversation));
     _game.admitConversationRequest();
+    // Co-op fork: the event of a request to talk (no pattern matched) is
+    // answered by this script; a request it leaves unanswered shuts no
+    // clicks off.
+    const bool request = event.patternNumber == -1 && _game.isConversationRequestedOf(_id);
+    if (request) {
+        _game.setConversationAnswerer(_id);
+    }
     runConversationScript();
+    if (request) {
+        _game.setConversationAnswerer(script::kObjectInvalid);
+        _game.releaseUnansweredConversationRequest(*this);
+    }
 }
 
 void Object::deserializeRuntimeState(

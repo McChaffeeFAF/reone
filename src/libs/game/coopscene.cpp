@@ -285,6 +285,11 @@ void CoopSession::hostUpdateHeldConversation() {
     auto owner = held.owner.lock();
     if (held.hadOwner && (!owner || !owner->isRuntimeLive())) {
         info("Co-op: the held conversation " + held.resRef + " lost its owner; dropped");
+        // Nothing is under way any longer: the player's clicks open again.
+        if (!_game.isConversationActive()) {
+            _game.globalFade().finishDialog(held.admission);
+            _game.setDialogUnderWay(false);
+        }
         return;
     }
     info("Co-op: conversation " + held.resRef + (timedOut ? " starts: a player is still loading after " : " starts: every player has loaded, after ") +

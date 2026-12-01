@@ -1235,6 +1235,21 @@ public:
     void admitConversationRequest() { _conversationRequestAdmitted = true; }
     /** The admission of a request no script has answered is let go. */
     void dropConversationRequest();
+    /** A request to talk (requestConversation) waits on \p id's answer. */
+    bool isConversationRequestedOf(uint32_t id) const {
+        return id != script::kObjectInvalid && _conversationRequestTarget == id;
+    }
+    /** Co-op fork: \p id's conversation script is answering a request to talk to it. */
+    bool isAnsweringConversationRequest(uint32_t id) const {
+        return _conversationAnswerer == id && isConversationRequestedOf(id);
+    }
+    void setConversationAnswerer(uint32_t id) { _conversationAnswerer = id; }
+    /**
+     * Co-op fork: \p target's conversation script has run. A request to it
+     * that the script neither began nor reset is let go, and with it the
+     * conversation being under way, so the player's clicks work again.
+     */
+    void releaseUnansweredConversationRequest(const Object &target);
     /**
      * \p self begins a conversation with \p target, or with the last one who
      * spoke to it, from \p resRef, else the dialog its last conversation event
@@ -2722,6 +2737,10 @@ private:
     std::pair<const scene::ISceneGraph *, uint32_t> _obstructionRevision {nullptr, 0};
     /** The admission of the request to talk a conversation script has still to answer. */
     GlobalFade::DialogTicket _conversationRequest;
+    /** The one the pending request to talk was sent to. */
+    uint32_t _conversationRequestTarget {script::kObjectInvalid};
+    /** The one whose conversation script is answering that request now. */
+    uint32_t _conversationAnswerer {script::kObjectInvalid};
     /** See admitConversationRequest. */
     bool _conversationRequestAdmitted {false};
     std::vector<HostileHilite> _hostileHilites;

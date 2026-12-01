@@ -206,6 +206,88 @@ TEST_F(CreatureInteractionTest, dead_creatures_are_never_hostile_regardless_of_d
     EXPECT_THAT(contextActionTypes(), Not(Contains(ActionType::AttackObject)));
 }
 
+namespace {
+
+// A request to talk, as StartConversationAction sends it once the leader has
+// walked up after a click (the click set the conversation under way), and the
+// event that reaches the one talked to.
+void requestTalk(Game &game, Creature &speaker, Creature &target) {
+    game.setDialogUnderWay(true);
+    game.requestConversation(speaker, target, "", false, false, {});
+}
+
+Object::ConversationEvent requestEvent(const Creature &speaker) {
+    Object::ConversationEvent event;
+    event.speaker = speaker.id();
+    event.patternNumber = -1;
+    return event;
+}
+
+} // namespace
+
+// The host's PC clicked the companion a guest plays (Jolee on unk_m41aa): his
+// conversation script answered with neither BeginConversation nor
+// ResetDialogState, and the conversation stayed under way for good, so every
+// later click of the host's did nothing. A request its script leaves
+// unanswered now lets the clicks go.
+TEST_F(CreatureInteractionTest, a_request_to_talk_no_script_answers_lets_the_player_s_clicks_go) {
+    hostileOnly(kLeaderFaction, kOtherFaction);
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).Times(AnyNumber()).WillRepeatedly(Return(nullptr));
+    _game->initLocalServices(); // the conversation script runs
+    requestTalk(*_game, *_leader, *_other);
+    ASSERT_TRUE(_game->isDialogUnderWay());
+
+    _other->receiveConversationEvent(requestEvent(*_leader));
+
+    EXPECT_FALSE(_game->isDialogUnderWay());
+    EXPECT_FALSE(_game->isConversationRequestedOf(_other->id()));
+    // The next click, a select and a click as the mouse gives them, talks again.
+    EXPECT_FALSE(_module->clickObject(_other)) << "the first click selects";
+    EXPECT_TRUE(_module->clickObject(_other));
+    ASSERT_EQ(1ll, _leader->actions().size());
+    EXPECT_EQ(ActionType::StartConversation, _leader->actions().front()->type());
+}
+
+// A shout the creature hears (a matched pattern) is no request: it lets no
+// request to talk go.
+TEST_F(CreatureInteractionTest, a_shout_heard_lets_no_request_to_talk_go) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).Times(AnyNumber()).WillRepeatedly(Return(nullptr));
+    _game->initLocalServices(); // the conversation script runs
+    requestTalk(*_game, *_leader, *_other);
+    auto shout = requestEvent(*_leader);
+    shout.patternNumber = 0;
+
+    _other->receiveConversationEvent(shout);
+
+    EXPECT_TRUE(_game->isDialogUnderWay());
+    EXPECT_TRUE(_game->isConversationRequestedOf(_other->id()));
+}
+
+// The event of an earlier request, reaching another creature, leaves the
+// pending request to this one waiting for its own answer.
+TEST_F(CreatureInteractionTest, an_unanswered_event_lets_only_its_own_request_go) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).Times(AnyNumber()).WillRepeatedly(Return(nullptr));
+    _game->initLocalServices(); // the conversation script runs
+    auto third = _game->newCreature();
+    requestTalk(*_game, *_leader, *_other);
+
+    third->receiveConversationEvent(requestEvent(*_leader));
+
+    EXPECT_TRUE(_game->isDialogUnderWay());
+    EXPECT_TRUE(_game->isConversationRequestedOf(_other->id()));
+}
+
+// A request the script began is no longer pending: beginning it consumed it.
+TEST_F(CreatureInteractionTest, beginning_a_conversation_consumes_the_request) {
+    EXPECT_CALL(_engine.resourceModule().scripts(), get(_)).Times(AnyNumber()).WillRepeatedly(Return(nullptr));
+    _game->initLocalServices(); // the conversation script runs
+    requestTalk(*_game, *_leader, *_other);
+
+    _game->beginConversation(_other, "", _leader);
+
+    EXPECT_FALSE(_game->isConversationRequestedOf(_other->id()));
+}
+
 TEST_F(CreatureInteractionTest, clicking_a_non_hostile_creature_without_a_conversation_queues_nothing) {
     hostileOnly(kLeaderFaction, kOtherFaction);
     _other->setConversation("");

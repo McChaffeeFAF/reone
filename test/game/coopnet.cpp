@@ -7338,6 +7338,52 @@ TEST_F(CoopStandInSessionTest, a_guest_s_companion_counts_as_a_pc_for_door_and_t
     EXPECT_EQ(1, isPC(_player, _sith));
 }
 
+// The host's PC clicked the companion a guest plays (Jolee on unk_m41aa): the
+// companion's conversation script answers through the generic script, which
+// the guard against ordering a guest's creature refused, so the talk never
+// began and the request held the host's clicks shut. While the script answers
+// a request to talk, the generic script runs; any other run is refused as
+// before. (A refused ExecuteScript leaves the run script variable as it was.)
+TEST_F(CoopStandInSessionTest, the_generic_script_answers_a_request_to_talk_to_a_guest_s_companion_and_nothing_else) {
+    traskJoins();
+    SessionOnGame on(*_game, _session);
+    join();
+    tick();
+    ASSERT_TRUE(_session->isPlayerControlled(_trask->id()));
+    EXPECT_CALL(_engine.resourceModule().scripts(), get("k_ai_master")).WillRepeatedly(Return(nullptr));
+    int executeScript = _game->routines().getIndexByName("ExecuteScript");
+    int getRunScriptVar = _game->routines().getIndexByName("GetRunScriptVar");
+    ASSERT_GE(executeScript, 0);
+    ASSERT_GE(getRunScriptVar, 0);
+    auto runGeneric = [&](int event) {
+        script::ExecutionContext execution;
+        execution.args.push_back({script::ArgKind::Caller, script::Variable::ofObject(_trask->id())});
+        std::vector<script::Variable> args {script::Variable::ofString("k_ai_master"),
+                                            script::Variable::ofObject(_trask->id()), script::Variable::ofInt(event)};
+        _game->routines().get(executeScript).invoke(args, execution);
+        script::ExecutionContext read;
+        std::vector<script::Variable> none;
+        return _game->routines().get(getRunScriptVar).invoke(none, read).intValue;
+    };
+    const int before = runGeneric(1001);
+    ASSERT_NE(1001, before) << "a combat event on the guest's companion is refused";
+
+    // A request to talk to him is pending, but his script is not answering it.
+    _game->requestConversation(*_player, *_trask, "", false, false, {});
+    EXPECT_EQ(before, runGeneric(2004)) << "not from within his conversation script";
+
+    _game->setConversationAnswerer(_trask->id());
+    EXPECT_EQ(2004, runGeneric(2004)) << "his conversation script answers the request";
+    _game->setConversationAnswerer(script::kObjectInvalid);
+    EXPECT_EQ(2004, runGeneric(1001)) << "once it has answered, a combat event is refused again";
+
+    // A shout he hears is no request: no request pending, nothing runs.
+    _game->dropConversationRequest();
+    _game->setConversationAnswerer(_trask->id());
+    EXPECT_EQ(2004, runGeneric(2010)) << "no request pending";
+    _game->setConversationAnswerer(script::kObjectInvalid);
+}
+
 TEST_F(CoopStandInSessionTest, a_guest_s_companion_leads_for_the_door_or_trigger_script_it_fired) {
     // end_m01aa's first door opens on OnFailToOpen only for party member 0
     // being end_trask: in single player the player has switched to Trask.
