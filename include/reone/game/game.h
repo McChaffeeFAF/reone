@@ -3841,6 +3841,7 @@ private:
     void consoleContainerGive(const ConsoleArgs &tokens);
     void consoleEquipAuto(const ConsoleArgs &tokens);
     void consoleEquipSlot(const ConsoleArgs &tokens);
+    void consoleUnequip(const ConsoleArgs &tokens);
     void consoleSwapWeapons(const ConsoleArgs &tokens);
     void consolePartySelect(const ConsoleArgs &tokens);
     void consoleSwitchLeader(const ConsoleArgs &tokens);

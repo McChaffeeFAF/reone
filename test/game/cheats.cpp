@@ -15,9 +15,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
+
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include "reone/game/action/wait.h"
 #include "reone/game/d20/class.h"
 #include "reone/game/d20/classes.h"
 #include "reone/game/game.h"
@@ -210,6 +213,45 @@ TEST_F(CheatFixture, giveitem_gives_to_the_shared_inventory_under_another_leader
 
     ASSERT_EQ(1u, player->items().size());
     EXPECT_TRUE(companion->items().empty());
+}
+
+// The harness's unequip clears a slot as the equipment screen does: the item
+// goes to the inventory the screen lists, the party's for a member that draws
+// on it, and the change replaces whatever the creature was doing. Hidden
+// Hunters (kas25_mandalorians) only starts for an unarmed PC.
+TEST_F(CheatFixture, unequip_takes_the_item_out_of_its_slot_into_the_party_inventory) {
+    TwoDA::Builder baseItems;
+    baseItems.columns({"maxattackrange", "crithitmult", "critthreat", "damageflags", "dietoroll",
+                       "equipableslots", "itemclass", "numdice", "weapontype", "weaponwield",
+                       "ammunitiontype", "bodyvar", "rangedweapon"})
+        .row({"1.5", "2", "2", "2", "8", "48", "w_lghtsbr", "1", "1", "2", "-1", "", ""});
+    EXPECT_CALL(engine.resourceModule().twoDas(), get("baseitems"))
+        .WillRepeatedly(Return(std::shared_ptr<TwoDA>(baseItems.build())));
+    EXPECT_CALL(engine.resourceModule().textures(), get(_, _)).Times(AnyNumber());
+    auto saber = game->newItem();
+    saber->deserialize(*Gff::Builder()
+                            .field(Gff::Field::newCExoString("Tag", "saber"))
+                            .field(Gff::Field::newInt("BaseItem", 0))
+                            .field(Gff::Field::newWord("StackSize", 1))
+                            .build(),
+                       SerializedIdentityContext::templateResource());
+    companion->setPC(false); // upstream creatures start IsPC=1, whose equip level gate a level-0 creature fails
+    ASSERT_TRUE(companion->equip(InventorySlots::rightWeapon, saber));
+    companion->addAction(game->newAction<WaitAction>(1000.0f));
+
+    console.execute("unequip", {"rightweapon", "@" + std::to_string(companion->id())});
+
+    EXPECT_EQ(nullptr, companion->getEquippedItem(InventorySlots::rightWeapon));
+    EXPECT_FALSE(saber->isEquipped());
+    EXPECT_EQ(player->id(), saber->owner());
+    EXPECT_NE(player->items().end(), std::find(player->items().begin(), player->items().end(), saber));
+    EXPECT_TRUE(companion->actions().empty());
+    ASSERT_FALSE(console.lines.empty());
+    EXPECT_EQ("unequip saber@" + std::to_string(InventorySlots::rightWeapon) + " by " + companion->tag(), console.lines.back());
+
+    // The slot is empty now; a slot that does not exist is no slot.
+    EXPECT_THROW(console.execute("unequip", {"4", "@" + std::to_string(companion->id())}), std::runtime_error);
+    EXPECT_THROW(console.execute("unequip", {"nose"}), std::runtime_error);
 }
 
 TEST_F(CheatFixture, heal_restores_the_leaders_hit_points) {

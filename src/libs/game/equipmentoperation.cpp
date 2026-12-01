@@ -25,6 +25,7 @@
 
 #include "reone/game/action/equipitem.h"
 #include "reone/game/attack.h"
+#include "reone/game/combat.h"
 #include "reone/game/game.h"
 #include "reone/game/object/creature.h"
 #include "reone/game/object/item.h"
@@ -578,6 +579,25 @@ EquipmentOperationOutcome applyEquipmentFromHolder(
     if (!holder)
         return EquipmentOperationOutcome::Rejected;
     return applyEquipmentOperation(game, subject, *holder, item, requestedSlot);
+}
+
+EquipmentOperationOutcome applyEquipmentScreenChange(
+    Game &game,
+    Creature &subject,
+    Object &owner,
+    const std::shared_ptr<Item> &item,
+    int requestedSlot) {
+    // A change made on the screen replaces whatever the character was
+    // doing; one that is fighting takes up its round's target again.
+    subject.clearAllActions(true);
+    game.combat().discardEquipment(subject);
+    // The item leaving the slot goes out at once, whatever the slot.
+    subject.putOutItemLeavingSlot(requestedSlot);
+    auto outcome = applyEquipmentOperation(game, subject, owner, item, requestedSlot);
+    if (auto target = subject.isInCombat() ? subject.getRoundTarget() : nullptr) {
+        game.combat().scheduleAttack(subject, target);
+    }
+    return outcome;
 }
 
 } // namespace reone::game

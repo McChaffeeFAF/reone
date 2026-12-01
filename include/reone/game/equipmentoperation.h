@@ -130,4 +130,19 @@ EquipmentOperationOutcome applyEquipmentFromHolder(
     const std::shared_ptr<Item> &item,
     int requestedSlot);
 
+/**
+ * The equipment screen's change of one slot on the host or in single player:
+ * the subject's actions are cleared, its queued equipment changes dropped and
+ * the item leaving the slot put out at once; then the operation runs as
+ * applyEquipmentOperation does (a null item clears the slot into \p owner),
+ * and a subject in combat takes up its round's target again. The harness's
+ * unequip runs the same change.
+ */
+EquipmentOperationOutcome applyEquipmentScreenChange(
+    Game &game,
+    Creature &subject,
+    Object &owner,
+    const std::shared_ptr<Item> &item,
+    int requestedSlot);
+
 } // namespace reone::game

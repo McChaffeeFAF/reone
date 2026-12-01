@@ -860,12 +860,8 @@ void Game::consoleEquipAuto(const ConsoleArgs &args) {
     _console.printLine("equipauto:" + (equipped.empty() ? std::string(" nothing") : equipped));
 }
 
-void Game::consoleEquipSlot(const ConsoleArgs &args) {
-    HarnessArgs parsed(args);
-    parsed.requireKnown({});
-    if (parsed.positional.size() != 2) {
-        throw std::runtime_error("Usage: equipslot <item tag|template> <slot> [@id|tag]");
-    }
+// An equipment slot by name (head, body, rightweapon, ...) or number.
+static int parseHarnessEquipSlot(const std::string &command, const std::string &token) {
     static const std::map<std::string, int> kSlots {
         {"head", InventorySlots::head}, {"body", InventorySlots::body},
         {"hands", InventorySlots::hands}, {"rightweapon", InventorySlots::rightWeapon},
@@ -873,17 +869,30 @@ void Game::consoleEquipSlot(const ConsoleArgs &args) {
         {"rightarm", InventorySlots::rightArm}, {"implant", InventorySlots::implant},
         {"belt", InventorySlots::belt}, {"rightweapon2", InventorySlots::rightWeapon2},
         {"leftweapon2", InventorySlots::leftWeapon2}};
-    auto slotName = boost::to_lower_copy(parsed.positional[1]);
-    int slot;
+    auto slotName = boost::to_lower_copy(token);
     if (auto named = kSlots.find(slotName); named != kSlots.end()) {
-        slot = named->second;
-    } else {
-        slot = std::stoi(slotName);
-        bool known = std::any_of(kSlots.begin(), kSlots.end(), [slot](const auto &entry) { return entry.second == slot; });
-        if (!known) {
-            throw std::runtime_error("equipslot: unknown slot " + parsed.positional[1]);
-        }
+        return named->second;
     }
+    int slot = -1;
+    try {
+        slot = std::stoi(slotName);
+    } catch (const std::exception &) {
+        throw std::runtime_error(command + ": unknown slot " + token);
+    }
+    bool known = std::any_of(kSlots.begin(), kSlots.end(), [slot](const auto &entry) { return entry.second == slot; });
+    if (!known) {
+        throw std::runtime_error(command + ": unknown slot " + token);
+    }
+    return slot;
+}
+
+void Game::consoleEquipSlot(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() != 2) {
+        throw std::runtime_error("Usage: equipslot <item tag|template> <slot> [@id|tag]");
+    }
+    const int slot = parseHarnessEquipSlot("equipslot", parsed.positional[1]);
     auto actor = findConsoleActor(parsed.actor);
     auto wanted = boost::to_lower_copy(parsed.positional[0]);
     // Items live in the actor's own inventory or, for the party, in the shared
@@ -923,6 +932,36 @@ void Game::consoleEquipSlot(const ConsoleArgs &args) {
                                  " on " + actor->tag());
     }
     _console.printLine("equipslot " + found->tag() + "@" + std::to_string(slot) + " by " + actor->tag());
+}
+
+void Game::consoleUnequip(const ConsoleArgs &args) {
+    HarnessArgs parsed(args);
+    parsed.requireKnown({});
+    if (parsed.positional.size() != 1) {
+        throw std::runtime_error("Usage: unequip <slot> [@id|tag]");
+    }
+    const int slot = parseHarnessEquipSlot("unequip", parsed.positional[0]);
+    auto actor = findConsoleActor(parsed.actor);
+    auto item = actor->getEquippedItem(slot);
+    if (!item) {
+        throw std::runtime_error("unequip: slot " + std::to_string(slot) + " is empty on " + actor->tag());
+    }
+    // What the equipment screen does when its slot is cleared: on a co-op
+    // guest the request goes to the host, which applies it and sends the
+    // sheet back; on the host or in single player the change applies at
+    // once and the item goes to the inventory the screen lists (the party's
+    // for a member that draws on it).
+    if (auto *coop = this->coop(); coop && coop->isClient()) {
+        coop->clientEquip(nullptr, slot);
+        _console.printLine("unequip " + item->tag() + "@" + std::to_string(slot) + " by " + actor->tag() + " (asked the host)");
+        return;
+    }
+    auto owner = _party.sharedInventoryReceiver(actor);
+    auto outcome = applyEquipmentScreenChange(*this, *actor, owner ? *owner : static_cast<Object &>(*actor), nullptr, slot);
+    if (outcome != EquipmentOperationOutcome::Applied || actor->getEquippedItem(slot)) {
+        throw std::runtime_error("unequip: " + item->tag() + " stays in slot " + std::to_string(slot) + " on " + actor->tag());
+    }
+    _console.printLine("unequip " + item->tag() + "@" + std::to_string(slot) + " by " + actor->tag());
 }
 
 void Game::consoleSwapWeapons(const ConsoleArgs &args) {
