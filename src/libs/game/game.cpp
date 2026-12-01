@@ -1269,6 +1269,18 @@ void Game::initConsole() {
                                actor->tag() % target->tag() % use.point.x % use.point.y % use.point.z % use.range % dist %
                                actor->isInUseRange(*target, 0.0f) % eye % area.isSafeLocationPoint(use.point, *actor) %
                                describePlan(area.pathfinder(), actor->position(), use.point)));
+        // A door's use point is one of its two action points: both are
+        // listed, with whether each stands on walkable ground.
+        if (auto *door = dyn_cast<Door>(target.get())) {
+            if (auto points = door->actionPoints(door->actionState())) {
+                std::string line = "useprobe actionPoints";
+                for (const glm::vec3 &point : *points) {
+                    line += str(boost::format(" [%.2f, %.2f, %.2f] walkable=%d dist=%.2f") % point.x % point.y % point.z %
+                                area.isPositionWalkable(point) % glm::distance(glm::vec2(actor->position()), glm::vec2(point)));
+                }
+                _console.printLine(line);
+            }
+        }
     });
     // Harness: a map button pressed as a player clicks it (KotOR): the Party
     // Selection button opens the party screen while travel is open.

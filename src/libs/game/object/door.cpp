@@ -970,19 +970,21 @@ glm::vec3 Door::nearestActionPoint(const glm::vec3 &from, bool closed) const {
     float bestDistance2 = kNoPointDistance2;
     if (auto points = actionPoints(state)) {
         const auto &[first, second] = *points;
-        const float firstDistance2 = distance2(first);
-        const float secondDistance2 = distance2(second);
-        if (secondDistance2 > firstDistance2) {
-            if (walkable(first)) {
-                best = first;
-                bestDistance2 = firstDistance2;
-            } else if (walkable(second)) {
-                best = second;
-                bestDistance2 = secondDistance2;
-            }
-        } else if (walkable(second)) {
-            best = second;
-            bestDistance2 = secondDistance2;
+        // The nearer point when it stands on walkable ground, else the other
+        // one; the second point on a tie. Ours: the other point was tried
+        // only when the first was the nearer, so a creature nearer a second
+        // point off the walkmesh got the world origin, no path reached it and
+        // its open was given up at once (Kashyyyk's Holder of the Laws door,
+        // kas_m23aa, clicked from the walkway).
+        const bool firstNearer = distance2(second) > distance2(first);
+        const glm::vec3 &nearer = firstNearer ? first : second;
+        const glm::vec3 &farther = firstNearer ? second : first;
+        if (walkable(nearer)) {
+            best = nearer;
+            bestDistance2 = distance2(nearer);
+        } else if (walkable(farther)) {
+            best = farther;
+            bestDistance2 = distance2(farther);
         }
     }
     if (state != DoorState::Closed) {
