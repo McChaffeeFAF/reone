@@ -88,6 +88,40 @@ std::string coopStandInLabel(const std::string &creatureName, const std::string 
 std::vector<glm::vec2> coopStandInOffsets(float facing, int index);
 
 /**
+ * How far a point on the ground is from an outline on the ground (world xy,
+ * in vertex order): 0 inside it, else the distance to its nearest edge.
+ * Heights are left out on purpose: an exit on a ramp lies above the floor a
+ * creature stands on in front of it.
+ */
+float coopDistanceToOutline(const std::vector<glm::vec2> &outline, const glm::vec2 &point);
+
+/**
+ * How far from an exit a stand-in or a guest's character is placed: the
+ * circumradius of the hexagon a walker goes round a creature by
+ * (Creature::plotPathAroundCreature, both personal spaces and
+ * kAvoidanceSpace from its centre to each edge). A walk into the exit that
+ * ends within it ends at the creature, short of the exit.
+ */
+float coopExitClearance(float placedSpace, float leaderSpace);
+
+/** What is known of a spot offered for a stand-in or a guest's character. */
+struct CoopSpotFacts {
+    bool landed {false};        // Area::landObject found ground for it
+    bool insideExit {false};    // inside an exit (Trigger::isIn)
+    float exitDistance {1e9f};  // to the nearest exit's outline on the ground (coopDistanceToOutline)
+};
+
+/**
+ * Which of the spots offered, best first, a stand-in or a guest's character
+ * takes: the first that landed and keeps the clearance from every exit; else
+ * the first that landed outside every exit; else none (-1: the leader's own
+ * spot). A spot by an exit's mouth stands between the party and the exit, as
+ * a stand-in on the Ebon Hawk's ramp foot held the leader short of
+ * ebn12_ebonexit for good (co-op side gate tat_worthy).
+ */
+int coopPickPlacementSpot(const std::vector<CoopSpotFacts> &spots, float clearance);
+
+/**
  * John Shepard (coopShepard in coopcast.h): a new creature with his identity
  * (name, appearance, head, portrait, sound set), level 1 in the class, then
  * levelled to level with the Recommended picks (autolevel.h), wearing the

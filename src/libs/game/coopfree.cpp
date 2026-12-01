@@ -403,20 +403,8 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
     // Back after a scene or a save: where it stood, while that spot still
     // joins the leader; else beside the leader.
     bool returned = hostPlaceAtAwaySpot(client, *creature, leader);
-    bool placed = returned;
-    for (const auto &offset : coopStandInOffsets(leader.getFacing(), index)) {
-        if (placed) {
-            break;
-        }
-        creature->setPosition(leader.position() + glm::vec3(offset, 0.0f));
-        if (area.landObject(*creature)) {
-            placed = true;
-        }
-    }
-    if (!placed) {
-        creature->setPosition(leader.position());
-    }
     if (!returned) {
+        hostPlaceBesideLeader(*creature, leader, index, client.name + "'s character");
         creature->setFacing(leader.getFacing());
     }
     area.add(creature);

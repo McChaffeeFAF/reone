@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include <boost/algorithm/string.hpp>
+#include <boost/format.hpp>
 
 #include "reone/game/autolevel.h"
 #include "reone/game/cameo.h"
@@ -28,6 +29,7 @@
 #include "reone/game/d20/class.h"
 #include "reone/game/d20/classes.h"
 #include "reone/game/party.h"
+#include "reone/game/pathfinder.h"
 #include "reone/game/saveprovenance.h"
 #include "reone/resource/gff.h"
 #include "reone/resource/provider/gffs.h"
@@ -172,6 +174,47 @@ std::vector<glm::vec2> coopStandInOffsets(float facing, int index) {
         -forward * (back + 1.5f) + right * (1.5f * side),
     };
     return result;
+}
+
+float coopDistanceToOutline(const std::vector<glm::vec2> &outline, const glm::vec2 &point) {
+    const size_t count = outline.size();
+    if (count == 0) {
+        return 1e9f;
+    }
+    bool inside = false;
+    float nearest2 = 1e18f;
+    for (size_t i = 0, j = count - 1; i < count; j = i++) {
+        const glm::vec2 &a = outline[i];
+        const glm::vec2 &b = outline[j];
+        if ((a.y > point.y) != (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) {
+            inside = !inside;
+        }
+        const glm::vec2 edge = b - a;
+        const float length2 = glm::dot(edge, edge);
+        const float t = length2 > 0.0f ? std::clamp(glm::dot(point - a, edge) / length2, 0.0f, 1.0f) : 0.0f;
+        const glm::vec2 delta = point - (a + edge * t);
+        nearest2 = std::min(nearest2, glm::dot(delta, delta));
+    }
+    return inside ? 0.0f : std::sqrt(nearest2);
+}
+
+float coopExitClearance(float placedSpace, float leaderSpace) {
+    // Inradius to circumradius of a regular hexagon.
+    return (placedSpace + leaderSpace + kAvoidanceSpace) * 2.0f / std::sqrt(3.0f);
+}
+
+int coopPickPlacementSpot(const std::vector<CoopSpotFacts> &spots, float clearance) {
+    for (size_t i = 0; i < spots.size(); ++i) {
+        if (spots[i].landed && !spots[i].insideExit && spots[i].exitDistance >= clearance) {
+            return static_cast<int>(i);
+        }
+    }
+    for (size_t i = 0; i < spots.size(); ++i) {
+        if (spots[i].landed && !spots[i].insideExit) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
 }
 
 namespace {
@@ -618,31 +661,7 @@ std::shared_ptr<Creature> CoopSession::hostSpawnStandIn(HostClient &client, cons
     // Back after a scene or a save: where it stood, while that spot still
     // joins the solo character; else beside the solo character.
     bool returned = hostPlaceAtAwaySpot(client, *standIn, source);
-    bool placed = returned;
-    // Not inside an exit (a transition, or a trigger whose script leaves the
-    // module, the Ebon Hawk's ramp): the guest's first step would take it.
-    auto insideExit = [&](const glm::vec3 &position) {
-        for (const auto &object : area.getObjectsByType(ObjectType::Trigger)) {
-            const auto &trigger = static_cast<const Trigger &>(*object);
-            if (trigger.isIn(position) &&
-                (!trigger.linkedToModule().empty() || coopScriptLeavesModule(_game, trigger.getOnEnter()))) {
-                return true;
-            }
-        }
-        return false;
-    };
-    for (const auto &offset : coopStandInOffsets(source.getFacing(), index)) {
-        if (placed) {
-            break;
-        }
-        standIn->setPosition(source.position() + glm::vec3(offset, 0.0f));
-        if (area.landObject(*standIn) && !insideExit(standIn->position())) {
-            placed = true;
-        }
-    }
-    if (!placed) {
-        standIn->setPosition(source.position());
-    }
+    bool placed = returned || hostPlaceBesideLeader(*standIn, source, index, client.name + "'s stand-in");
     if (!returned) {
         standIn->setFacing(source.getFacing());
     }
@@ -673,6 +692,73 @@ std::shared_ptr<Creature> CoopSession::hostSpawnStandIn(HostClient &client, cons
         }
     }
     return standIn;
+}
+
+bool CoopSession::hostPlaceBesideLeader(Creature &creature, const Creature &leader, int index, const std::string &who) {
+    auto module = _game.module();
+    if (!module || !module->area()) {
+        creature.setPosition(leader.position());
+        return false;
+    }
+    auto &area = *module->area();
+    // The exits: a transition, or a trigger whose script leaves the module
+    // (the Ebon Hawk's ramp). Inside one, the first step of the character's
+    // player would take it; by one's mouth, it stands in the party's way out.
+    struct Exit {
+        const Trigger *trigger;
+        std::vector<glm::vec2> outline;
+    };
+    std::vector<Exit> exits;
+    for (const auto &object : area.getObjectsByType(ObjectType::Trigger)) {
+        const auto &trigger = static_cast<const Trigger &>(*object);
+        if (trigger.linkedToModule().empty() && !coopScriptLeavesModule(_game, trigger.getOnEnter())) {
+            continue;
+        }
+        Exit exit {&trigger, {}};
+        for (const auto &vertex : trigger.geometry()) {
+            exit.outline.emplace_back(glm::vec2(trigger.position() + vertex));
+        }
+        exits.push_back(std::move(exit));
+    }
+    const float clearance = coopExitClearance(creature.creaturePersonalSpace(), leader.creaturePersonalSpace());
+    std::vector<glm::vec3> positions;
+    std::vector<CoopSpotFacts> spots;
+    std::vector<const Trigger *> nearestExits;
+    for (const auto &offset : coopStandInOffsets(leader.getFacing(), index)) {
+        creature.setPosition(leader.position() + glm::vec3(offset, 0.0f));
+        CoopSpotFacts spot;
+        spot.landed = area.landObject(creature);
+        const Trigger *nearest = nullptr;
+        for (const auto &exit : exits) {
+            spot.insideExit = spot.insideExit || exit.trigger->isIn(creature.position());
+            float distance = exit.outline.empty() ? 1e9f : coopDistanceToOutline(exit.outline, glm::vec2(creature.position()));
+            if (distance < spot.exitDistance) {
+                spot.exitDistance = distance;
+                nearest = exit.trigger;
+            }
+        }
+        positions.push_back(creature.position());
+        spots.push_back(spot);
+        nearestExits.push_back(nearest);
+    }
+    const int pick = coopPickPlacementSpot(spots, clearance);
+    for (int i = 0; i < static_cast<int>(spots.size()) && (pick < 0 || i < pick); ++i) {
+        if (spots[i].landed && nearestExits[i] && spots[i].exitDistance < clearance) {
+            info(str(boost::format("Co-op: %s passes over (%.2f, %.2f): %.2f m from exit %s (clearance %.2f m)") % who %
+                     positions[i].x % positions[i].y % spots[i].exitDistance % nearestExits[i]->tag() % clearance));
+        }
+    }
+    if (pick < 0) {
+        creature.setPosition(leader.position());
+        return false;
+    }
+    creature.setPosition(positions[pick]);
+    area.landObject(creature);
+    if (pick > 0) {
+        info(str(boost::format("Co-op: %s stands at (%.2f, %.2f), spot %d beside the leader") % who % positions[pick].x %
+                 positions[pick].y % pick));
+    }
+    return true;
 }
 
 void CoopSession::hostDespawnStandIn(HostClient &client, bool remember) {

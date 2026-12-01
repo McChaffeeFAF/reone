@@ -2521,6 +2521,48 @@ TEST(CoopStandIn, places_behind_and_beside_never_ahead) {
     EXPECT_LT(coopStandInOffsets(0.0f, 0).front().y * coopStandInOffsets(0.0f, 1).front().y, 0.0f);
 }
 
+TEST(CoopStandIn, distance_to_an_outline_is_on_the_ground_and_zero_inside) {
+    const std::vector<glm::vec2> square {{0.0f, 0.0f}, {2.0f, 0.0f}, {2.0f, 2.0f}, {0.0f, 2.0f}};
+    EXPECT_FLOAT_EQ(0.0f, coopDistanceToOutline(square, glm::vec2(1.0f, 1.0f)));
+    EXPECT_NEAR(0.5f, coopDistanceToOutline(square, glm::vec2(1.0f, -0.5f)), 1e-5f);
+    EXPECT_NEAR(glm::sqrt(2.0f), coopDistanceToOutline(square, glm::vec2(3.0f, 3.0f)), 1e-5f) << "nearest a corner";
+    EXPECT_GT(coopDistanceToOutline({}, glm::vec2(0.0f)), 1e6f) << "no outline is no exit";
+}
+
+// The Ebon Hawk's ramp (co-op side gate tat_worthy, tat_dragon_end): the PC
+// loads at the ramp's foot facing into the ship, so the first spots behind it
+// are the mouth of the exit trigger ebn12_ebonexit, 0.36 and 0.06 m short of
+// it. A stand-in there held every walk of the PC into the exit 0.9 m short,
+// for good. It takes the next spot, clear of the exit.
+TEST(CoopStandIn, a_stand_in_is_not_placed_at_the_mouth_of_an_exit) {
+    const std::vector<glm::vec2> ramp {{64.4f, 47.5f}, {68.8f, 47.5f}, {68.8f, 51.5f}, {64.4f, 51.5f}};
+    const glm::vec2 leader(65.28f, 45.94f);
+    const float clearance = coopExitClearance(0.35f, 0.35f);
+    EXPECT_GT(clearance, 0.35f + 0.35f + 0.2f) << "past the hexagon's corners, not only its edges";
+
+    std::vector<CoopSpotFacts> spots;
+    for (const auto &offset : coopStandInOffsets(-glm::pi<float>(), 0)) {
+        CoopSpotFacts spot;
+        spot.landed = true;
+        spot.exitDistance = coopDistanceToOutline(ramp, leader + offset);
+        spot.insideExit = spot.exitDistance == 0.0f;
+        spots.push_back(spot);
+    }
+    ASSERT_GE(spots.size(), 3u);
+    EXPECT_NEAR(0.36f, spots[0].exitDistance, 0.01f) << "the spot of the bug: (66.78, 47.14)";
+    EXPECT_LT(spots[1].exitDistance, clearance);
+    EXPECT_EQ(2, coopPickPlacementSpot(spots, clearance));
+
+    // A spot inside an exit is never taken; with no spot clear of every exit,
+    // the first outside one is; with none landed, none (the leader's spot).
+    std::vector<CoopSpotFacts> near {{true, true, 0.0f}, {false, false, 5.0f}, {true, false, 0.2f}, {true, false, 0.5f}};
+    EXPECT_EQ(2, coopPickPlacementSpot(near, clearance));
+    std::vector<CoopSpotFacts> none {{false, false, 5.0f}, {true, true, 0.0f}};
+    EXPECT_EQ(-1, coopPickPlacementSpot(none, clearance));
+    std::vector<CoopSpotFacts> open {{true, false, 1e9f}};
+    EXPECT_EQ(0, coopPickPlacementSpot(open, clearance)) << "an area with no exit takes the first spot, as before";
+}
+
 class CoopStandInSessionTest : public CoopSessionTest {
 protected:
     void join() {

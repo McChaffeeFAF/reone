@@ -1138,6 +1138,13 @@ private:
     void hostUpdateStandIns();
     std::string hostStandInPause() const;
     std::shared_ptr<Creature> hostSpawnStandIn(HostClient &client, const Creature &source, int index);
+    /**
+     * Host: puts a stand-in or a guest's character, not yet in the area, at
+     * its spot beside the leader (coopStandInOffsets, chosen by
+     * coopPickPlacementSpot: clear of the area's exits). False when no spot
+     * landed: it is left on the leader's spot.
+     */
+    bool hostPlaceBesideLeader(Creature &creature, const Creature &leader, int index, const std::string &who);
     void hostDespawnStandIn(HostClient &client, bool remember);
     std::shared_ptr<Object> clientSpawnStandIn(Replica &replica);
     // Who a stand-in is (coopcast.h): the decision, what it rests on, the build.
