@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""kotor-coop join-code and signalling service (eval/spec/coop_online.md).
+"""kotor-coop join-code and signalling service (see tools/coopserver/README.md).
 
 One small process, Python 3.9+ standard library only:
 

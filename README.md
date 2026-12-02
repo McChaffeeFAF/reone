@@ -9,6 +9,12 @@ reone is a free and open source game engine, capable of running Star Wars: Knigh
 
 The project is at a mid-stage of development: most engine subsystems have already been implemented, while game mechanics are actively being worked on. See [open issues](https://github.com/modawan/reone/issues) to get a sense of the remaining work.
 
+## Online co-op
+
+This fork adds online co-op play to reone: one player hosts, and friends join with a join code. See [doc/coop.md](doc/coop.md). The upstream project is [modawan/reone](https://github.com/modawan/reone).
+
+Building is the same as upstream (see [doc/installation.md](doc/installation.md)). Co-op networking also uses [GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets), which CMake looks for with `find_package(GameNetworkingSockets CONFIG)`. Without it the engine still builds, but `--host` and `--join` are refused. Pass `-DREONE_NETWORK=OFF` to skip it. Co-op is developed and tested on Windows only.
+
 ## Legal
 
 reone adheres to clean-room design principles. We do not condone the use of decompilation - instead, we rely on publicly available information (e.g., file format specification provided by BioWare) and our own observations of the game and its resources.
