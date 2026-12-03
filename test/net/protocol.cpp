@@ -21,6 +21,14 @@
 #include "reone/net/joincode.h"
 #include "reone/net/protocol.h"
 #include "reone/net/transport.h"
+#include "reone/resource/typeutil.h"
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <share.h>
+#include <sys/stat.h>
+#endif
 
 using namespace reone::net;
 
@@ -977,12 +985,18 @@ public:
         std::filesystem::last_write_time(path, std::filesystem::last_write_time(path) + std::chrono::seconds(seconds));
     }
 
-    Fingerprint scan(FingerprintStats *stats = nullptr) const {
+    FingerprintRequest request() const {
         FingerprintRequest request;
         request.gamePath = root;
         request.settingsDir = settings;
-        return scanInstall(request, stats);
+        return request;
     }
+
+    Fingerprint scan(FingerprintStats *stats = nullptr) const {
+        return scanInstall(request(), stats);
+    }
+
+    std::filesystem::path base() const { return _base; }
 
     std::filesystem::path cacheFile() const { return fingerprintCacheFile(settings, root); }
 
@@ -1002,6 +1016,11 @@ uint32_t bit(FileCategory category) {
 TEST(NetFingerprint, content_hash_is_xxh64_and_independent_of_chunking) {
     EXPECT_EQ(0xef46db3751d8e999ull, contentHash("", 0));
     EXPECT_EQ(0x44bc2cf5ad770999ull, contentHash("abc", 3));
+    // 32 bytes and more take the four-lane path. The first is python-xxhash's
+    // README example; both were checked against an independent reference
+    // written from the xxHash spec.
+    EXPECT_EQ(0xfbcea83c8a378bf1ull, contentHash("Nobody inspects the spammish repetition", 39));
+    EXPECT_EQ(0x0b242d361fda71bcull, contentHash("The quick brown fox jumps over the lazy dog", 43));
     std::string data;
     for (int i = 0; i < 1000; ++i) {
         data += static_cast<char>((i * 131) & 0xff);
@@ -1198,6 +1217,303 @@ TEST(NetFingerprint, the_worker_computes_the_same_fingerprint) {
     EXPECT_TRUE(worker.ready());
     EXPECT_EQ(expected, worker.result());
     EXPECT_EQ(100, worker.percent());
+}
+
+namespace {
+
+/** The engine's own rule for a loose folder's files (what coopFingerprintRequest sets). */
+bool engineResourceExtension(const std::string &extension) {
+    return reone::resource::getResTypeByExt(extension, false) != reone::resource::ResType::Invalid;
+}
+
+std::string readAll(const std::filesystem::path &path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+} // namespace
+
+// Explorer, Finder and editors leave files the engine never mounts: they
+// change no digest. What the engine would load still does.
+TEST(NetFingerprint, files_the_engine_does_not_mount_are_not_covered) {
+    FingerprintInstall install("junk");
+    auto request = install.request();
+    request.isResourceExtension = engineResourceExtension;
+    std::filesystem::create_directories(install.root / "rims");
+    install.write("rims/global.rim", "RIM global");
+    auto base = scanInstall(request);
+    ASSERT_TRUE(base.present);
+
+    std::filesystem::create_directories(install.root / "Override" / "sub");
+    std::filesystem::create_directories(install.root / "Modules" / "backup");
+    for (auto junk : {"Override/Thumbs.db", "Override/.DS_Store", "Override/appearance.2da.bak", "Override/noextension",
+                      "Override/sub/Thumbs.db", "Modules/Thumbs.db", "Modules/desktop.ini", "Modules/readme.txt",
+                      "Modules/.DS_Store", "Modules/backup/end_m01aa.rim", "rims/Thumbs.db", "lips/Thumbs.db",
+                      "TexturePacks/Thumbs.db"}) {
+        install.write(junk, "junk");
+    }
+    EXPECT_EQ(base, scanInstall(request));
+
+    install.write("Override/sub/k_ai_master.ncs", "NCS V1.0"); // the folder container mounts subfolders
+    auto withScript = scanInstall(request);
+    EXPECT_EQ(bit(FileCategory::Override), differingFileCategories(base, withScript));
+    install.write("Override/readme.txt", "a mod's readme"); // .txt is a resource type: the engine mounts it
+    auto withText = scanInstall(request);
+    EXPECT_EQ(bit(FileCategory::Override), differingFileCategories(withScript, withText));
+    install.write("Modules/tar_m02aa_dlg.erf", "ERF dialogue");
+    EXPECT_EQ(bit(FileCategory::Modules), differingFileCategories(withText, scanInstall(request)));
+}
+
+TEST(NetFingerprint, an_absent_fingerprint_never_matches) {
+    Fingerprint absent;
+    Fingerprint some {true, 1, 2, 3};
+    EXPECT_EQ(kAllFileCategories, differingFileCategories(absent, absent)) << "two unchecked installs are not a match";
+    EXPECT_EQ(kAllFileCategories, differingFileCategories(some, absent));
+    EXPECT_EQ(0u, differingFileCategories(some, some));
+}
+
+// A check that fails is a state of its own: ready, failed, with a reason.
+TEST(NetFingerprint, a_failed_check_is_ready_and_says_why) {
+    InstallFingerprinter worker(FingerprintRequest {});
+    ASSERT_TRUE(worker.waitFor(30000));
+    EXPECT_TRUE(worker.failed());
+    EXPECT_FALSE(worker.result().present);
+    EXPECT_FALSE(worker.error().empty());
+
+    FingerprintInstall install("worker_ok");
+    InstallFingerprinter ok(install.request());
+    ASSERT_TRUE(ok.waitFor(30000));
+    EXPECT_FALSE(ok.failed());
+    EXPECT_TRUE(ok.error().empty());
+}
+
+// A cache that cannot be read or written means no cache, never a failed check.
+TEST(NetFingerprint, a_cache_that_cannot_be_used_is_only_skipped) {
+    FingerprintInstall install("cache_blocked");
+    auto expected = install.scan();
+    std::filesystem::remove_all(install.settings / "fingerprints");
+    std::ofstream(install.settings / "fingerprints") << "a file where the cache folder goes";
+    FingerprintStats first, second;
+    EXPECT_EQ(expected, install.scan(&first));
+    EXPECT_EQ(expected, install.scan(&second));
+    EXPECT_EQ(second.files, second.hashed) << "nothing could be cached";
+
+    // A line longer than any path is a corrupt cache, not a long read.
+    std::filesystem::remove(install.settings / "fingerprints");
+    install.scan();
+    std::string text = readAll(install.cacheFile());
+    auto at = text.find('\n', text.find('\n') + 1) + 1; // after the root line
+    text.insert(at, "0000000000000001 1 1 " + std::string(100000, 'x') + "\n");
+    std::ofstream(install.cacheFile(), std::ios::binary | std::ios::trunc) << text;
+    FingerprintCache cache;
+    EXPECT_FALSE(cache.load(install.cacheFile(), install.root));
+}
+
+// A file must be read whole: fewer bytes than its size said is not its hash.
+TEST(NetFingerprint, a_short_read_has_no_hash_and_is_not_cached) {
+    FingerprintInstall install("short");
+    auto path = install.root / "dialog.tlk";
+    auto size = std::filesystem::file_size(path);
+    auto whole = fileContentHash(path, size);
+    ASSERT_TRUE(whole.has_value());
+    EXPECT_EQ(contentHash("TLK V3.0 lines", 14), *whole);
+    EXPECT_FALSE(fileContentHash(path, size + 1).has_value()) << "the file was shorter than its size";
+    EXPECT_FALSE(fileContentHash(path, size - 1).has_value()) << "the file grew under the scan";
+    EXPECT_FALSE(fileContentHash(install.root / "missing.2da", 0).has_value());
+
+#ifdef _WIN32
+    // A file the scan cannot open (locked by another program) counts as
+    // missing, is not cached, and is read again next time.
+    auto base = install.scan();
+    install.write("Override/locked.2da", "2DA V2.b locked");
+    int fd = -1;
+    ASSERT_EQ(0, _wsopen_s(&fd, (install.root / "Override" / "locked.2da").c_str(), _O_RDONLY | _O_BINARY, _SH_DENYRW, _S_IREAD));
+    FingerprintStats locked;
+    auto unreadable = install.scan(&locked);
+    _close(fd);
+    EXPECT_EQ(1u, locked.unreadable);
+    EXPECT_NE(base, unreadable);
+    EXPECT_EQ(std::string::npos, readAll(install.cacheFile()).find("locked.2da")) << "not cached";
+    FingerprintStats again;
+    auto readable = install.scan(&again);
+    EXPECT_EQ(1u, again.hashed) << "not cached while it could not be read";
+    EXPECT_EQ(0u, again.unreadable);
+    EXPECT_EQ(bit(FileCategory::Override), differingFileCategories(unreadable, readable));
+#endif
+}
+
+// K1 mounts streamwaves/ and streammusic/ as ordinary loose folders: a 2DA
+// there outranks override's and is covered; their audio is not.
+TEST(NetFingerprint, k1_stream_folders_count_their_non_audio_resources) {
+    FingerprintInstall install("streams");
+    auto request = install.request();
+    request.kotor1 = true;
+    request.isResourceExtension = engineResourceExtension;
+    auto base = scanInstall(request);
+    install.write("streamwaves/n_trask01.wav", "RIFF another voice");
+    std::filesystem::create_directories(install.root / "StreamMusic");
+    install.write("StreamMusic/mus_theme.mp3", "ID3 music");
+    EXPECT_EQ(base, scanInstall(request)) << "audio is not covered";
+    install.write("streamwaves/appearance.2da", "2DA V2.b streamed");
+    auto twoDa = scanInstall(request);
+    EXPECT_EQ(bit(FileCategory::Override), differingFileCategories(base, twoDa));
+    install.write("StreamMusic/feat.2da", "2DA V2.b");
+    EXPECT_EQ(bit(FileCategory::Override), differingFileCategories(twoDa, scanInstall(request)));
+
+    // TSL reads its stream folders only as audio.
+    auto tsl = install.request();
+    auto tslBase = scanInstall(tsl);
+    install.write("streamwaves/feat.2da", "2DA V2.b");
+    EXPECT_EQ(tslBase, scanInstall(tsl));
+
+    // K1's players.* is core.
+    auto beforePlayers = scanInstall(request);
+    install.write("players.erf", "ERF players");
+    EXPECT_EQ(bit(FileCategory::Core), differingFileCategories(beforePlayers, scanInstall(request)));
+}
+
+// A TSL --root content folder's override/, modules/, lips/ and dialog.tlk are
+// mounted over the game's, so they count in those categories.
+TEST(NetFingerprint, a_content_root_is_covered) {
+    FingerprintInstall install("content");
+    auto contentRoot = install.base() / "content";
+    std::filesystem::create_directories(contentRoot / "override");
+    std::filesystem::create_directories(contentRoot / "modules");
+    std::filesystem::create_directories(contentRoot / "lips");
+    auto request = install.request();
+    request.contentRoots = {contentRoot};
+    auto base = scanInstall(request);
+    EXPECT_EQ(install.scan(), base) << "an empty content root adds nothing";
+
+    struct Add {
+        const char *file;
+        FileCategory category;
+    };
+    auto before = base;
+    for (auto add : std::initializer_list<Add> {
+             {"override/feat.2da", FileCategory::Override},
+             {"modules/203tel.mod", FileCategory::Modules},
+             {"lips/203tel_loc.mod", FileCategory::Lips},
+             {"dialog.tlk", FileCategory::Tlk}}) {
+        std::ofstream(contentRoot / add.file, std::ios::binary) << "content " << add.file;
+        auto after = scanInstall(request);
+        EXPECT_EQ(bit(add.category), differingFileCategories(before, after)) << add.file;
+        before = after;
+    }
+    // The same file in the game's override and a content root's is not the same coverage.
+    auto moved = install.request();
+    install.write("Override/feat.2da", "content override/feat.2da");
+    std::filesystem::remove(contentRoot / "override" / "feat.2da");
+    moved.contentRoots = {contentRoot};
+    EXPECT_EQ(bit(FileCategory::Override), differingFileCategories(before, scanInstall(moved)));
+    EXPECT_NE(fingerprintCacheFile(install.settings, install.root), fingerprintCacheFile(install.settings, contentRoot));
+}
+
+// A scan stopped part way keeps what it read: the next one reads only the rest.
+TEST(NetFingerprint, a_cancelled_scan_caches_what_it_read) {
+    FingerprintInstall install("cancel");
+    FingerprintStats full;
+    auto expected = install.scan(&full);
+    std::filesystem::remove_all(install.settings / "fingerprints");
+
+    std::atomic<bool> cancel {false};
+    auto request = install.request();
+    request.onFileRead = [&](uint64_t filesRead) {
+        if (filesRead == 3) {
+            cancel = true;
+        }
+    };
+    FingerprintStats stopped;
+    EXPECT_FALSE(scanInstall(request, &stopped, &cancel).present);
+    EXPECT_EQ(3u, stopped.hashed);
+    FingerprintCache partial;
+    ASSERT_TRUE(partial.load(install.cacheFile(), install.root));
+    EXPECT_EQ(3u, partial.size());
+
+    FingerprintStats rest;
+    EXPECT_EQ(expected, install.scan(&rest));
+    EXPECT_EQ(full.files - 3, rest.hashed);
+    EXPECT_EQ(3u, rest.reused);
+}
+
+// One TSL install is the K2 merge's source in a K1 session and the game in a
+// TSL session. Neither scan evicts the other's entries from its cache.
+TEST(NetFingerprint, a_scan_keeps_cache_entries_outside_what_it_covered) {
+    FingerprintInstall k1("scope_k1");
+    FingerprintInstall tsl("scope_tsl");
+    FingerprintRequest tslGame;
+    tslGame.gamePath = tsl.root;
+    tslGame.settingsDir = k1.settings; // one settings folder for both games
+    FingerprintStats cold;
+    auto tslPrint = scanInstall(tslGame, &cold);
+
+    FingerprintRequest k1Merged = k1.request();
+    k1Merged.k2MergePath = tsl.root;
+    scanInstall(k1Merged);
+
+    FingerprintStats warm;
+    EXPECT_EQ(tslPrint, scanInstall(tslGame, &warm));
+    EXPECT_EQ(0u, warm.hashed) << "the merge scan kept the TSL session's entries";
+    EXPECT_EQ(warm.files, warm.reused);
+
+    // A covered file that is gone still drops out.
+    FingerprintCache before;
+    ASSERT_TRUE(before.load(fingerprintCacheFile(k1.settings, tsl.root), tsl.root));
+    std::filesystem::remove(tsl.root / "TexturePacks" / "swpc_tex_tpa.erf");
+    scanInstall(k1Merged);
+    FingerprintCache after;
+    ASSERT_TRUE(after.load(fingerprintCacheFile(k1.settings, tsl.root), tsl.root));
+    EXPECT_EQ(before.size() - 1, after.size());
+}
+
+// Names that differ only in case (a case-sensitive file system) give the same
+// digest every time, and the cache never mixes them up. (On Windows both
+// writes land in one file: the test then only checks stability.)
+TEST(NetFingerprint, a_case_collision_is_resolved_the_same_way_every_time) {
+    FingerprintInstall install("collide");
+    install.write("Override/Feat.2da", "upper");
+    install.write("Override/feat.2da", "lower");
+    auto first = install.scan();
+    EXPECT_EQ(first, install.scan()) << "warm";
+    std::filesystem::remove_all(install.settings / "fingerprints");
+    EXPECT_EQ(first, install.scan()) << "cold";
+}
+
+// A damaged or hostile chitin.key names no file outside the game folder and
+// never indexes past its end.
+TEST(NetFingerprint, key_bif_names_skip_empty_and_escaping_names) {
+    FingerprintInstall install("keybifs");
+    // Seven named entries, and an eighth with an empty name whose offset is the end of the file.
+    auto put32 = [](std::string &s, size_t at, uint32_t v) {
+        for (int i = 0; i < 4; ++i) {
+            s[at + i] = static_cast<char>((v >> (8 * i)) & 0xff);
+        }
+    };
+    uint32_t count = 8;
+    std::string table(64 + 12 * count, '\0');
+    std::memcpy(table.data(), "KEY V1  ", 8);
+    put32(table, 8, count);
+    put32(table, 16, 64);
+    std::string names;
+    size_t namesAt = table.size();
+    auto inputs = std::vector<std::string> {"data\\2da.bif", "..\\evil.bif", "data\\..\\..\\evil.bif", "c:\\windows\\x.bif",
+                                            "\\abs.bif", "data:stream.bif", "data\\..bif.bif"};
+    for (size_t i = 0; i < inputs.size(); ++i) {
+        put32(table, 64 + 12 * i + 4, static_cast<uint32_t>(namesAt + names.size()));
+        table[64 + 12 * i + 8] = static_cast<char>(inputs[i].size() + 1);
+        names += inputs[i];
+        names += '\0';
+    }
+    size_t end = namesAt + names.size();
+    put32(table, 64 + 12 * 7 + 4, static_cast<uint32_t>(end)); // nameSize stays 0
+    install.write("chitin.key", table + names);
+    auto bifs = keyBifNames(install.root / "chitin.key");
+    EXPECT_EQ((std::vector<std::string> {"data/2da.bif", "data/..bif.bif"}), bifs);
+
+    // A file outside the game folder never counts.
+    auto before = install.scan();
+    std::ofstream(install.base() / "evil.bif") << "outside";
+    EXPECT_EQ(before, install.scan());
 }
 
 // Timing on a real install (read only; the cache goes to a temp folder):

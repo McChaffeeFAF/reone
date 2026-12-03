@@ -20,6 +20,7 @@
 #include "reone/game/location.h"
 #include "reone/game/action/jumptolocation.h"
 #include "reone/resource/director.h"
+#include "reone/resource/typeutil.h"
 #include "reone/game/gui/chargen.h"
 #include "reone/game/gui/ingame.h"
 #include "reone/game/gui/ingame/options.h"
@@ -148,6 +149,19 @@ net::FingerprintRequest coopFingerprintRequest(resource::GameID gameId, const Ga
     if (gameId == resource::GameID::KotOR && !options.k2Path.empty() && options.k2Merge) {
         request.k2MergePath = options.k2Path;
     }
+    // The mount layout the resource director uses for this game: K1's loose
+    // stream folders and players.*, TSL's --root content folders.
+    request.kotor1 = gameId == resource::GameID::KotOR;
+    if (gameId == resource::GameID::TSL) {
+        request.contentRoots = options.contentRoots;
+    }
+    // A loose folder mounts a file only when its extension names a resource
+    // type (container/folder.cpp). The scan asks from its worker thread: the
+    // lookup table is built here, on this one, so the worker only reads it.
+    resource::getResTypeByExt("2da", false);
+    request.isResourceExtension = [](const std::string &extension) {
+        return resource::getResTypeByExt(extension, false) != resource::ResType::Invalid;
+    };
     // Our own settings folder (next to reone.cfg, where the user settings
     // and the rejoin tokens go), never the install.
     if (!options.configurationPath.empty()) {

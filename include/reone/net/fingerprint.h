@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -34,18 +35,31 @@ namespace net {
  *  - k2merged: with the K2 merge on, the K2 install's chitin.key, its BIFs and
  *    the two texture packs the merge mounts (resource/k2merge.cpp)
  *
- * Every file's bytes are hashed (fileContentHash). A digest covers the sorted,
- * lower-cased paths of its category's files with their sizes and content
- * hashes, so a missing folder is the same as an empty one, and neither file
- * times nor the cache change it. A listed BIF that is missing counts as a file
- * with no content.
+ * Only what the engine mounts is covered, by the rules it mounts it with
+ * (resource/director.cpp, container/folder.cpp, modulediscovery.cpp): loose
+ * folders (override/, rims/, K1's streamwaves/ and streammusic/) count only
+ * files with a known resource extension, so Thumbs.db, .DS_Store or a .bak
+ * file never refuse a join; modules/, nwm/ and lips/ count only the module
+ * archives at their top level (.mod, .rim, .erf, .nwm, .rsv, .sav).
  *
- * Left out on purpose: the pure audio and video folders (streammusic,
- * streamsounds, streamwaves, streamvoice, movies), which never change what the
- * game simulates and are the largest part of an install; the executables;
- * and our own files (reone.cfg, saves, logs, this cache). A missing or
- * unreadable file is hashed as absent rather than failing, so a mismatch is
- * reported instead of the join crashing.
+ * Every covered file's bytes are hashed (fileContentHash). A digest covers the
+ * sorted, lower-cased paths of its category's files with their sizes and
+ * content hashes, so a missing folder is the same as an empty one, and neither
+ * file times nor the cache change it. A listed BIF that is missing counts as a
+ * file with no content.
+ *
+ * Also covered: K1's players.* (core); with K1, the non-audio resources in
+ * streamwaves/ and streammusic/, which K1 mounts as ordinary loose folders
+ * that outrank override/ (override); with TSL, each --root content folder's
+ * override/, modules/, lips/ and dialog.tlk, under those categories.
+ *
+ * Left out on purpose: audio and video (streamsounds, streamvoice, movies, and
+ * the .wav/.mp3/.ogg files of K1's stream folders; TSL reads its stream
+ * folders only as audio), which never change what the game simulates and are
+ * the largest part of an install; the executables; and our own files
+ * (reone.cfg, saves, logs, this cache). A missing or unreadable file is hashed
+ * as absent rather than failing, so a mismatch is reported instead of the
+ * join crashing; an unreadable file is logged and never cached.
  *
  * Content hashes are cached per file (FingerprintCache), so only new or
  * changed files are read again. The hash is a fast check against accidental
@@ -71,7 +85,11 @@ constexpr uint32_t kRequiredFileCategories =
     fileCategoryBit(FileCategory::Core) | fileCategoryBit(FileCategory::Modules) |
     fileCategoryBit(FileCategory::Override) | fileCategoryBit(FileCategory::K2Merged);
 
-/** The categories in which two fingerprints differ (every category when exactly one is absent). */
+/**
+ * The categories in which two fingerprints differ: every category when either
+ * is absent (an absent fingerprint never matches, not even another absent one).
+ * The handshake refuses an absent side before it compares (FilesUnchecked).
+ */
 uint32_t differingFileCategories(const Fingerprint &a, const Fingerprint &b);
 
 /**
@@ -107,11 +125,32 @@ private:
 uint64_t contentHash(const void *data, size_t size);
 
 /**
+ * XXH64 of a file read whole; nullopt when it cannot be read, when the bytes
+ * read are not expectedSize (the file changed under the scan, or a short
+ * read), or when cancel is set.
+ */
+std::optional<uint64_t> fileContentHash(const std::filesystem::path &path, uint64_t expectedSize,
+                                        const std::atomic<bool> *cancel = nullptr, std::atomic<uint64_t> *bytesHashed = nullptr);
+
+/**
+ * The BIF paths a chitin.key lists ("data/2da.bif"), lower-cased with '/';
+ * empty when it does not parse. Empty names and names that would leave the
+ * game folder (a ".." component, a drive, a ':' or a leading '/') are skipped.
+ * cancel, when set, stops it (it then throws FingerprintCancelled).
+ */
+std::vector<std::string> keyBifNames(const std::filesystem::path &keyPath, const std::atomic<bool> *cancel = nullptr);
+
+/** Thrown inside a scan when it is cancelled; scanInstall() turns it into an absent result. */
+struct FingerprintCancelled {};
+
+/**
  * Per-file content hashes of one game root, keyed by the file's path relative
  * to the root (lower-cased, '/'), its size and its modification time. A file
- * whose size or time changed is read again. The cache lives in our own
- * settings folder (next to reone.cfg), one file per game root, never in the
- * install. A cache that does not parse is ignored and rebuilt.
+ * whose size or time changed is read again; a file changed in place with the
+ * same size and time is not (doc/coop.md: delete fingerprints/ to force a
+ * full read). The cache lives in our own settings folder (next to reone.cfg),
+ * one file per game root, never in the install. A cache that does not parse
+ * is ignored and rebuilt.
  */
 class FingerprintCache {
 public:
@@ -121,17 +160,28 @@ public:
         uint64_t hash {0};
     };
 
-    /** Reads the cache for root; false (and empty) when missing, for another root, or corrupt. */
+    /** Which entries save() keeps when no lookup or store used them; empty: none. */
+    using Keep = std::function<bool(const std::string &relative)>;
+
+    /**
+     * Reads the cache for root; false (and empty) when missing, for another
+     * root, or corrupt. Removes temporary files more than a day old that an
+     * interrupted save() left in the cache's folder.
+     */
     bool load(const std::filesystem::path &file, const std::filesystem::path &root);
 
-    /** Writes every entry looked up or stored since load (files gone from the install drop out). */
-    bool save(const std::filesystem::path &file, const std::filesystem::path &root) const;
+    /**
+     * Writes every entry looked up or stored since load, and the unused ones
+     * keep() accepts: a scan keeps the entries outside what it covered (another
+     * game's scan of the same root), and drops the rest (files gone).
+     */
+    bool save(const std::filesystem::path &file, const std::filesystem::path &root, const Keep &keep = Keep()) const;
 
     std::optional<uint64_t> lookup(const std::string &relative, uint64_t size, int64_t mtime);
     void store(const std::string &relative, uint64_t size, int64_t mtime, uint64_t hash);
 
-    /** Whether save() would write something different from what load() read. */
-    bool dirty() const;
+    /** Whether save() with keep would write something different from what load() read. */
+    bool dirty(const Keep &keep = Keep()) const;
 
     size_t size() const { return _entries.size(); }
 
@@ -149,6 +199,19 @@ struct FingerprintRequest {
     std::filesystem::path gamePath;
     std::filesystem::path k2MergePath; // empty unless the K2 merge is on
     std::filesystem::path settingsDir; // where the caches go; empty: no cache
+    // K1's mount layout: players.*, override/textures.* and the loose
+    // streamwaves/ and streammusic/ folders (resource/director.cpp).
+    bool kotor1 {false};
+    // TSL's --root content folders: their override/, modules/, lips/ and
+    // dialog.tlk are mounted over the game's (resource/odysseyroots.cpp).
+    std::vector<std::filesystem::path> contentRoots;
+    // Whether a lower-cased extension ("2da") names a resource type the
+    // engine mounts from a loose folder (resource::getResTypeByExt). Called
+    // on the scan's thread. Empty: any extension counts (tests and tools).
+    std::function<bool(const std::string &extension)> isResourceExtension;
+    // Called on the scan's thread after each file it reads, with the count so
+    // far (tests stop a scan at a known point through it). May be empty.
+    std::function<void(uint64_t filesRead)> onFileRead;
 };
 
 /** What a scan did, for the progress line, the log and the tests. */
@@ -158,13 +221,15 @@ struct FingerprintStats {
     uint64_t reused {0};      // files whose hash came from the cache
     uint64_t bytesToHash {0}; // bytes of the files to read
     uint64_t bytesHashed {0}; // read so far
+    uint64_t unreadable {0};  // files that could not be read whole (logged, counted as missing)
     double seconds {0.0};
 };
 
 /**
  * Fingerprints one install, using and refreshing the per-root caches. cancel,
- * when set, stops the scan between reads (the result is then absent); stats,
- * when given, is updated as the scan goes.
+ * when set, stops the scan (the result is then absent; the hashes read so far
+ * are still cached); stats, when given, is updated as the scan goes. A cache
+ * that cannot be read or written is logged and ignored. Other failures throw.
  */
 Fingerprint scanInstall(const FingerprintRequest &request, FingerprintStats *stats = nullptr,
                         const std::atomic<bool> *cancel = nullptr, std::atomic<uint64_t> *bytesHashed = nullptr,
@@ -176,7 +241,9 @@ Fingerprint fingerprintInstall(const std::filesystem::path &gamePath);
 /**
  * The install fingerprint, computed once on a low-priority worker thread from
  * engine start, so a cold scan overlaps the main menu instead of delaying a
- * join. Hosting and joining wait for it. Destroying it stops the scan.
+ * join. Hosting and joining wait for it. Destroying it stops the scan. A scan
+ * that fails is logged and leaves the result absent (failed()); the next host
+ * or join starts a new one.
  */
 class InstallFingerprinter {
 public:
@@ -194,6 +261,10 @@ public:
     /** The result; absent until ready(). */
     Fingerprint result() const;
 
+    /** Ready without a fingerprint: the scan failed (error() says why). */
+    bool failed() const;
+    std::string error() const;
+
     FingerprintStats stats() const;
 
     /** 0 to 100 of the bytes to read, once the files are counted. */
@@ -207,6 +278,7 @@ private:
     std::condition_variable _done;
     bool _ready {false};
     Fingerprint _result;
+    std::string _error;
     FingerprintStats _stats;
     std::atomic<bool> _cancel {false};
     std::atomic<uint64_t> _bytesHashed {0};
