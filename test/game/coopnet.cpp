@@ -932,6 +932,48 @@ TEST_F(CoopSessionTest, handshake_rejects_a_mismatch_naming_the_categories) {
     EXPECT_TRUE(_client.take<net::Welcome>(net::MessageType::Welcome).empty());
 }
 
+// A guest whose file check failed sends no fingerprint: nothing can be
+// compared, so it is refused for that, not told every folder differs.
+TEST_F(CoopSessionTest, handshake_refuses_a_guest_whose_files_were_not_checked) {
+    auto message = hello();
+    message.files = net::Fingerprint();
+    _client.send(message);
+    exchange();
+    auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::FilesUnchecked, rejects[0].reason);
+    EXPECT_EQ("guest", rejects[0].detail);
+    EXPECT_TRUE(_client.take<net::Welcome>(net::MessageType::Welcome).empty());
+}
+
+// A host session without a fingerprint lets nobody in, not even a guest
+// without one: two unchecked installs are not a match.
+class CoopUncheckedHostTest : public CoopSessionTest {
+protected:
+    void configure(CoopConfig &config) override { config.files = net::Fingerprint(); }
+};
+
+TEST_F(CoopUncheckedHostTest, refuses_a_checked_guest) {
+    _client.send(hello());
+    exchange();
+    auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::FilesUnchecked, rejects[0].reason);
+    EXPECT_EQ("host", rejects[0].detail);
+    EXPECT_TRUE(_client.take<net::Welcome>(net::MessageType::Welcome).empty());
+}
+
+TEST_F(CoopUncheckedHostTest, refuses_an_unchecked_guest_too) {
+    auto message = hello();
+    message.files = net::Fingerprint();
+    _client.send(message);
+    exchange();
+    auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::FilesUnchecked, rejects[0].reason);
+    EXPECT_TRUE(_client.take<net::Welcome>(net::MessageType::Welcome).empty()) << "two unchecked installs are not a match";
+}
+
 // The guest is told what differs, in words.
 TEST(CoopFiles, a_rejected_guest_is_told_which_folder_differs) {
     auto text = net::describeFileDifferences(net::parseFileCategoryList("override"));
@@ -5126,6 +5168,47 @@ TEST_F(CoopClientHostileTest, a_host_of_another_protocol_shows_a_version_mismatc
 
     EXPECT_EQ(CoopSession::JoinProgress::Failed, _session->joinProgress());
     EXPECT_EQ("Version mismatch: you and the host need the same build of the game.", _session->failureMessage());
+}
+
+TEST_F(CoopClientHostileTest, a_guest_whose_files_were_not_checked_is_told_so) {
+    net::Reject reject;
+    reject.reason = net::RejectReason::FilesUnchecked;
+    reject.detail = "guest";
+    hostSends(net::encode(reject));
+    EXPECT_EQ(CoopSession::JoinProgress::Failed, _session->joinProgress());
+    EXPECT_EQ("The host couldn't check your game files, so you can't join. Check your log and try again.", _session->failureMessage());
+}
+
+TEST_F(CoopClientHostileTest, a_host_that_could_not_check_its_own_files_says_so) {
+    net::Reject reject;
+    reject.reason = net::RejectReason::FilesUnchecked;
+    reject.detail = "host";
+    hostSends(net::encode(reject));
+    EXPECT_NE(std::string::npos, _session->failureMessage().find("The host couldn't check its own game files"));
+}
+
+// A host of the previous protocol cannot parse this version's Hello and
+// refuses it as malformed: before the Welcome that means another version.
+TEST_F(CoopClientHostileTest, a_malformed_reject_before_the_welcome_is_a_version_mismatch) {
+    net::Reject reject;
+    reject.reason = net::RejectReason::Malformed;
+    reject.detail = "hello";
+    hostSends(net::encode(reject));
+    EXPECT_EQ(CoopSession::JoinProgress::Failed, _session->joinProgress());
+    EXPECT_EQ("Version mismatch: the host is running a different version of the game. You and the host need the same build.",
+              _session->failureMessage());
+}
+
+TEST_F(CoopClientHostileTest, a_malformed_reject_after_the_welcome_is_not_a_version_mismatch) {
+    net::Welcome welcome;
+    welcome.clientId = 1;
+    welcome.mode = "story";
+    hostSends(net::encode(welcome));
+    net::Reject reject;
+    reject.reason = net::RejectReason::Malformed;
+    reject.detail = "character: bad";
+    hostSends(net::encode(reject));
+    EXPECT_EQ(std::string::npos, _session->failureMessage().find("Version mismatch"));
 }
 
 TEST_F(CoopClientHostileTest, messages_a_host_never_sends_are_counted_and_change_nothing) {

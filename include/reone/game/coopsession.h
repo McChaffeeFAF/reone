@@ -1012,6 +1012,7 @@ private:
     net::ConnectionId _hostConnection {0};
     net::Welcome _welcome;
     net::Reject _reject;
+    bool _rejectedInHandshake {false}; // the Reject came before a Welcome on this connection
     std::string _disconnectReason;
     net::SlotAssign _slot;
     net::ModuleInfo _module;

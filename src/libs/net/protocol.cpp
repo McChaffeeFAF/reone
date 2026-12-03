@@ -90,7 +90,7 @@ Fingerprint readFingerprint(ByteReader &r) {
 
 bool validRejectReason(uint8_t value) {
     return value >= static_cast<uint8_t>(RejectReason::ProtocolMismatch) &&
-           value <= static_cast<uint8_t>(RejectReason::FilesMismatch);
+           value <= static_cast<uint8_t>(RejectReason::FilesUnchecked);
 }
 
 bool validSlotStatus(uint8_t value) {
@@ -738,6 +738,8 @@ const char *rejectReasonName(RejectReason reason) {
         return "bad_password";
     case RejectReason::FilesMismatch:
         return "files_mismatch";
+    case RejectReason::FilesUnchecked:
+        return "files_unchecked";
     }
     return "unknown";
 }

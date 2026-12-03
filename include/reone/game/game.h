@@ -440,15 +440,17 @@ public:
      * Starts a session, or, in a window while the install fingerprint is still
      * being computed, keeps the launch and starts it once the fingerprint is
      * ready (coopStartPending). Headless and dedicated engines wait for the
-     * fingerprint here, logging progress. False with error set on failure.
+     * fingerprint here, logging progress, and so does waitForFiles (a --host
+     * or --join on the command line). False with error set on failure.
      */
-    bool requestCoopSession(const CoopLaunch &launch, std::string &error);
+    bool requestCoopSession(const CoopLaunch &launch, std::string &error, bool waitForFiles = false);
     /** Leave co-op: the session closes (a client's world goes back to the main menu). */
     void endCoopSession();
     /**
      * The install fingerprint (net/fingerprint.h) the handshake compares,
      * computed on a worker thread. The engine starts it at start-up when
-     * co-op may be used; otherwise the first host or join starts it.
+     * co-op may be used; otherwise the first host or join starts it. A check
+     * that failed is started again here, so the next host or join retries.
      */
     void setInstallFingerprinter(std::shared_ptr<net::InstallFingerprinter> fingerprinter);
     std::shared_ptr<net::InstallFingerprinter> installFingerprinter();

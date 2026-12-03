@@ -288,7 +288,10 @@ void Engine::init() {
             launch.port = 0;
         }
         std::string error;
-        if (!_game->requestCoopSession(launch, error)) {
+        // From the command line, in a window too: the game must not start
+        // before the session does, so a cold file check (seconds) is waited
+        // for here, with progress in the log, as headless engines do.
+        if (!_game->requestCoopSession(launch, error, true)) {
             throw std::runtime_error("co-op: " + error);
         }
     }

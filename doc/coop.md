@@ -96,19 +96,25 @@ The check compares these groups of files:
 
 | Group | Files | A difference |
 |---|---|---|
-| core | `chitin.key`, the BIF files it lists, `patch.erf`, `rims/` | refuses the join |
-| modules | `modules/`, `nwm/` | refuses the join |
-| override | `override/` | refuses the join |
+| core | `chitin.key`, the BIF files it lists, `patch.erf`, `rims/`, and in KotOR `players.erf` | refuses the join |
+| modules | the module archives in `modules/` and `nwm/` | refuses the join |
+| override | `override/`; in KotOR also the non-audio files in `streamwaves/` and `streammusic/`, which KotOR reads like `override/` | refuses the join |
 | k2merged | with the K2 merge on (`k2game` set, `k2merge` not 0): the K2 install's `chitin.key`, its BIF files and its two texture packs | refuses the join |
 | tlk | `dialog.tlk` | a warning (another language) |
-| lips | `lips/` | a warning (another language) |
+| lips | the archives in `lips/` | a warning (another language) |
 | texturepacks | `texturepacks/` | a warning (only changes how things look) |
+
+With TSL, the `override/`, `modules/`, `lips/` and `dialog.tlk` of each extra content folder (`root`) count in those groups too.
+
+Only files the game would load count. In `override/` and the other loose folders that is a file with a known game resource extension (`.2da`, `.utc`, `.tga`...), so `Thumbs.db`, `.DS_Store` or a `.bak` copy never refuse a join. A `.txt` or `.ini` file there does count, because the game can load those too. In `modules/`, `nwm/` and `lips/` only the module archives at the top of the folder count (`.mod`, `.rim`, `.erf`, `.nwm`, `.rsv`, `.sav`).
 
 Music, sounds, voice-over and movies are not checked. They never change what the game does, and they are about half of an install. Saves, logs and `reone.cfg` are not checked either.
 
 A refused guest is told which group differs, for example "Your override folder differs from the host's (mods?)". The host's log says the same. With `coop-allow-mismatch=1` the host lets the guest in anyway. Both logs then warn about the groups that differ, and the guest's Co-op screen shows the warning. Different mods can make the games drift apart.
 
-The first check reads the whole install, which takes a few seconds. The result for each file is kept in `fingerprints/` next to `reone.cfg`, one file per game folder, keyed by the file's path, size and time. Later checks only read files that are new or changed. Deleting the folder is safe; the next check rebuilds it. Nothing is ever written to the game folder.
+If the check itself fails (a game folder it cannot read, for example), the log says why. That player cannot host ("couldn't check your game files"), and a guest without a check is refused with the same words. The next Host or Join checks again.
+
+The first check reads the whole install, which takes a few seconds. The result for each file is kept in `fingerprints/` next to `reone.cfg`, one file per game folder, keyed by the file's path, size and modification time. Later checks only read files that are new or whose size or time changed. That is the trade-off: a file whose content changed but whose size and time stayed the same is not read again, so the change is not seen. Copying tools and mod managers normally update the time; if one did not, delete `fingerprints/` to make the next check read everything again. Deleting the folder is always safe. Nothing is ever written to the game folder.
 
 ## Saves, loads and conversations
 

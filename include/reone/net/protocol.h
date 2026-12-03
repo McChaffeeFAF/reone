@@ -208,7 +208,10 @@ enum class RejectReason : uint8_t {
     // The installs differ in a category that must match. The detail lists the
     // categories as comma-separated fileCategoryName()s (net/fingerprint.h).
     // FilesMismatchK1/K2 (3, 4) were version 20's and are no longer sent.
-    FilesMismatch = 11
+    FilesMismatch = 11,
+    // One side has no install fingerprint (its file check failed): nothing
+    // can be compared, so it never joins. Detail "guest" or "host" says whose.
+    FilesUnchecked = 12
 };
 
 const char *rejectReasonName(RejectReason reason);

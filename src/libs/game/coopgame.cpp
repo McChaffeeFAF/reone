@@ -8,6 +8,7 @@
 #include "reone/game/game.h"
 
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -175,6 +176,11 @@ void Game::setInstallFingerprinter(std::shared_ptr<net::InstallFingerprinter> fi
 }
 
 std::shared_ptr<net::InstallFingerprinter> Game::installFingerprinter() {
+    if (_installFingerprinter && _installFingerprinter->failed()) {
+        // The last check failed (logged then): this host or join checks again.
+        info("Co-op: checking the game files again (the last check failed: " + _installFingerprinter->error() + ")");
+        _installFingerprinter.reset();
+    }
     if (!_installFingerprinter) {
         _installFingerprinter = std::make_shared<net::InstallFingerprinter>(coopFingerprintRequest(_gameId, options().game));
     }
@@ -197,15 +203,16 @@ std::string Game::takeCoopStartError() {
     return error;
 }
 
-bool Game::requestCoopSession(const CoopLaunch &launch, std::string &error) {
+bool Game::requestCoopSession(const CoopLaunch &launch, std::string &error, bool waitForFiles) {
     if (_coop || _pendingCoopLaunch) {
         error = "a co-op session is already running";
         return false;
     }
     auto fingerprinter = installFingerprinter();
-    // Headless and dedicated engines have no menu to keep drawing: they wait
-    // in startCoopSession, logging progress.
-    bool waitHere = options().graphics.headless || launch.dedicated;
+    // Headless and dedicated engines have no menu to keep drawing, and a
+    // --host or --join from the command line starts before the player can
+    // do anything: they wait in startCoopSession, logging progress.
+    bool waitHere = options().graphics.headless || launch.dedicated || waitForFiles;
     if (fingerprinter->ready() || waitHere) {
         return startCoopSession(*this, launch, error) != nullptr;
     }
@@ -1158,12 +1165,28 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     // started at engine start has usually finished; a cold first check is
     // waited for here (headless, dedicated) with progress in the log.
     auto fingerprinter = game.installFingerprinter();
+    auto waitStarted = std::chrono::steady_clock::now();
+    constexpr auto kFileCheckTimeout = std::chrono::minutes(10); // a cold K1 check takes seconds
     while (!fingerprinter->waitFor(2000)) {
+        if (std::chrono::steady_clock::now() - waitStarted > kFileCheckTimeout) {
+            error = "the game file check did not finish in 10 minutes (is the install on a slow or busy drive?)";
+            warn("Co-op: " + error);
+            return nullptr;
+        }
         auto progress = fingerprinter->stats();
         info("Co-op: checking game files... " + std::to_string(fingerprinter->percent()) + "% (" +
              std::to_string(progress.bytesHashed >> 20) + " of " + std::to_string(progress.bytesToHash >> 20) + " MB to read)");
     }
     config.files = fingerprinter->result();
+    if (!config.files.present) {
+        // Without a fingerprint nothing can be compared: a host would let
+        // anybody in or nobody, a guest would be refused. Neither starts.
+        bool host = launch.role == CoopRole::Host;
+        error = "couldn't check your game files (" + fingerprinter->error() + "), so you can't " + (host ? "host" : "join") +
+                ". The log says more; the next try checks them again.";
+        warn("Co-op: " + error);
+        return nullptr;
+    }
     auto stats = fingerprinter->stats();
     char timing[160];
     std::snprintf(timing, sizeof(timing), "%llu files, %llu read (%llu MB), %llu from the cache, %.2f s",

@@ -817,6 +817,16 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     // own install. dialog.tlk and lips/ are the game's language and texture
     // packs only look different: those join with a warning. The host may let
     // any difference through (coop-allow-mismatch); both sides are warned.
+    // No fingerprint on either side (a file check that failed) is not a
+    // match: nothing was compared. A host's own check failing normally stops
+    // it hosting (startCoopSession); this covers a session made without one.
+    if (!_config.files.present || !hello.files.present) {
+        bool host = !_config.files.present;
+        warn("Co-op: " + hello.playerName + " refused: " + (host ? "the host's" : "their") +
+             " game files were not checked (no fingerprint), so nothing can be compared");
+        hostReject(client, RejectReason::FilesUnchecked, host ? "host" : "guest");
+        return;
+    }
     uint32_t differ = differingFileCategories(_config.files, hello.files);
     uint32_t required = differ & kRequiredFileCategories;
     if (required && !_config.allowMismatch) {
@@ -1523,6 +1533,19 @@ std::string CoopSession::failureMessage() const {
             return describeFileDifferences(mask) + " Both players need the same files, unless the host allows "
                                                    "different ones (coop-allow-mismatch).";
         }
+        case RejectReason::FilesUnchecked:
+            if (_reject.detail == "host") {
+                return "The host couldn't check its own game files, so nobody can join. The host should check its log and host again.";
+            }
+            return "The host couldn't check your game files, so you can't join. Check your log and try again.";
+        case RejectReason::Malformed:
+            // A host of an older protocol cannot read this version's Hello at
+            // all, so it refuses it as malformed, never as another version.
+            if (_rejectedInHandshake) {
+                return "Version mismatch: the host is running a different version of the game. You and the host need the "
+                       "same build.";
+            }
+            return "The host refused the connection (" + std::string(rejectReasonName(_reject.reason)) + ").";
         case RejectReason::FilesMismatchK1:
         case RejectReason::FilesMismatchK2: {
             // The detail names what differs: chitin.key, dialog.tlk or the modules folder.
@@ -2575,6 +2598,7 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
     case MessageType::Reject:
         ok = decode(data, _reject);
         if (ok) {
+            _rejectedInHandshake = _clientState != ClientState::Joined; // before this connection's Welcome
             _clientState = ClientState::Rejected;
             _rejoinToken = 0;
             forgetRejoinToken(_config.rejoinStore, _config.sessionKey, _config.playerName);
