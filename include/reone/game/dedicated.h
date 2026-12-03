@@ -34,6 +34,7 @@ struct DedicatedSettings {
     uint16_t port {kDedicatedDefaultPort};
     int maxPlayers {kDedicatedMaxPlayers}; // guests; the host seat is not a player
     std::string password;                  // empty: open
+    bool allowMismatch {false};            // --coop-allow-mismatch: let in guests whose game files differ
     std::string server;                    // join-code service host[:port]; empty: direct ip:port only
     uint32_t saveSlot {kDedicatedDefaultSaveSlot};
     double autosaveSeconds {kDedicatedDefaultAutosaveSeconds}; // 0 turns the interval off (shutdown still saves)

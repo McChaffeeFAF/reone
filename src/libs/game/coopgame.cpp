@@ -141,6 +141,78 @@ const CoopLaunch &Game::coopDefaults() const {
     return _coopDefaults ? *_coopDefaults : none;
 }
 
+net::FingerprintRequest coopFingerprintRequest(resource::GameID gameId, const GameOptions &options) {
+    net::FingerprintRequest request;
+    request.gamePath = options.path;
+    // The same condition Engine::configureK2Merge mounts the K2 data under.
+    if (gameId == resource::GameID::KotOR && !options.k2Path.empty() && options.k2Merge) {
+        request.k2MergePath = options.k2Path;
+    }
+    // Our own settings folder (next to reone.cfg, where the user settings
+    // and the rejoin tokens go), never the install.
+    if (!options.configurationPath.empty()) {
+        request.settingsDir = options.configurationPath.parent_path();
+    }
+    return request;
+}
+
+void Game::setInstallFingerprinter(std::shared_ptr<net::InstallFingerprinter> fingerprinter) {
+    _installFingerprinter = std::move(fingerprinter);
+}
+
+std::shared_ptr<net::InstallFingerprinter> Game::installFingerprinter() {
+    if (!_installFingerprinter) {
+        _installFingerprinter = std::make_shared<net::InstallFingerprinter>(coopFingerprintRequest(_gameId, options().game));
+    }
+    return _installFingerprinter;
+}
+
+std::string Game::coopPendingStatus() const {
+    if (!_pendingCoopLaunch) {
+        return std::string();
+    }
+    int percent = _installFingerprinter ? _installFingerprinter->percent() : 0;
+    return "Checking game files... " + std::to_string(percent) + "%\n\nYour files are compared with the other players' "
+           "before you " + std::string(_pendingCoopLaunch->role == CoopRole::Host ? "host" : "join") +
+           ". The first check reads the whole install; later ones only what changed.";
+}
+
+std::string Game::takeCoopStartError() {
+    std::string error;
+    std::swap(error, _coopStartError);
+    return error;
+}
+
+bool Game::requestCoopSession(const CoopLaunch &launch, std::string &error) {
+    if (_coop || _pendingCoopLaunch) {
+        error = "a co-op session is already running";
+        return false;
+    }
+    auto fingerprinter = installFingerprinter();
+    // Headless and dedicated engines have no menu to keep drawing: they wait
+    // in startCoopSession, logging progress.
+    bool waitHere = options().graphics.headless || launch.dedicated;
+    if (fingerprinter->ready() || waitHere) {
+        return startCoopSession(*this, launch, error) != nullptr;
+    }
+    _pendingCoopLaunch = std::make_shared<CoopLaunch>(launch);
+    _coopStartError.clear();
+    info(std::string("Co-op: checking game files before ") + (launch.role == CoopRole::Host ? "hosting" : "joining"));
+    return true;
+}
+
+void Game::updatePendingCoopStart() {
+    if (!_pendingCoopLaunch || !_installFingerprinter || !_installFingerprinter->ready()) {
+        return;
+    }
+    auto launch = std::move(_pendingCoopLaunch);
+    std::string error;
+    if (!startCoopSession(*this, *launch, error)) {
+        _coopStartError = error.empty() ? std::string("the session did not start") : error;
+        warn("Co-op: could not " + std::string(launch->role == CoopRole::Host ? "host" : "join") + ": " + _coopStartError);
+    }
+}
+
 bool Game::startCoopHost(std::string &error, const std::string &mode) {
     if (_coop) {
         error = "a co-op session is already running";
@@ -154,7 +226,7 @@ bool Game::startCoopHost(std::string &error, const std::string &mode) {
     if (launch.service.empty() && launch.port == 0) {
         launch.port = 27015; // no join-code service configured: direct ip:port only
     }
-    return startCoopSession(*this, launch, error) != nullptr;
+    return requestCoopSession(launch, error);
 }
 
 bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
@@ -179,10 +251,14 @@ bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
             return false;
         }
     }
-    return startCoopSession(*this, launch, error) != nullptr;
+    return requestCoopSession(launch, error);
 }
 
 void Game::endCoopSession() {
+    if (_pendingCoopLaunch) {
+        _pendingCoopLaunch.reset(); // the check goes on in the background for the next try
+        info("Co-op: cancelled while checking game files");
+    }
     if (!_coop) {
         return;
     }
@@ -1063,13 +1139,25 @@ std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &laun
     config.pauseCooldown = launch.pauseCooldown;
     config.enemyScaling = launch.enemyScaling;
     config.build = coopBuildVersion(launch.executablePath);
-    // Bring your own files: only fingerprints cross the wire.
-    config.k1 = net::fingerprintInstall(launch.gamePath);
-    if (!launch.k2Path.empty()) {
-        config.k2 = net::fingerprintInstall(launch.k2Path);
+    config.allowMismatch = launch.allowMismatch;
+    // Bring your own files: only fingerprints cross the wire. The worker
+    // started at engine start has usually finished; a cold first check is
+    // waited for here (headless, dedicated) with progress in the log.
+    auto fingerprinter = game.installFingerprinter();
+    while (!fingerprinter->waitFor(2000)) {
+        auto progress = fingerprinter->stats();
+        info("Co-op: checking game files... " + std::to_string(fingerprinter->percent()) + "% (" +
+             std::to_string(progress.bytesHashed >> 20) + " of " + std::to_string(progress.bytesToHash >> 20) + " MB to read)");
     }
-    info("Co-op: build " + config.build + "; K1 " + net::describeFingerprint(config.k1) +
-         (config.k2.present ? "; K2 " + net::describeFingerprint(config.k2) : std::string()));
+    config.files = fingerprinter->result();
+    auto stats = fingerprinter->stats();
+    char timing[160];
+    std::snprintf(timing, sizeof(timing), "%llu files, %llu read (%llu MB), %llu from the cache, %.2f s",
+                  static_cast<unsigned long long>(stats.files), static_cast<unsigned long long>(stats.hashed),
+                  static_cast<unsigned long long>(stats.bytesHashed >> 20), static_cast<unsigned long long>(stats.reused),
+                  stats.seconds);
+    info("Co-op: build " + config.build + "; files " + net::describeFingerprint(config.files) + " (" + timing + ")" +
+         (config.allowMismatch ? "; coop-allow-mismatch: guests with other files are let in" : ""));
 
     if (launch.role == CoopRole::Client && !game.options().game.configurationPath.empty()) {
         config.rejoinStore = game.options().game.configurationPath.parent_path() / "coop_rejoin.json";

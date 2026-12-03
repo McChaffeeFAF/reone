@@ -21,7 +21,7 @@ namespace net {
  * floats, so nothing malformed reaches the game.
  */
 
-constexpr uint16_t kProtocolVersion = 20; // 20: the map's return trip: a player asks for it (Command ReturnTrip 35, reject TravelRefused 43) and the world state carries the return button as the host's scripts set it (kWorldReturn, world field bit 10), which a 19 peer would refuse as an unknown command or world field; 19: MiniGameControl ends in brake (the TSL swoop jump), which an 18 peer would refuse as trailing bytes; 18: MapState's cells are upstream's AreaMapState grid (#448: (MapResX + 1) x (rows + 1) as stored, its own cell order), which a 17 peer would draw at the wrong place; 17: the world state carries the host area's battle music on/off (kWorldBattleMusic, world field bit 7), its music and ambient tracks (kWorldAreaMusic, bit 8) and the traps and mines the host's party sees (kWorldTraps, bit 9), which a 16 peer would refuse as unknown world fields; 16: the move onto upstream (modawan/master): ModuleInfo may end in the content-toggle pair (kContentTogglesMarker 0x43, the bits), and a door's transition on the wire may be kDoorOpening2 (3, upstream's second door side), so a 15 peer would refuse both as malformed; 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
+constexpr uint16_t kProtocolVersion = 21; // 21: the Hello carries one install fingerprint of per-category content digests (core, modules, dialog.tlk, override, lips, texture packs, merged K2 content) in place of the K1 and K2 key/modules/tlk triples, the Welcome ends in the categories the host let differ (coop-allow-mismatch or warn-only), and reject FilesMismatch 11 names the differing categories, which a 20 peer would refuse as a malformed hello; 20: the map's return trip: a player asks for it (Command ReturnTrip 35, reject TravelRefused 43) and the world state carries the return button as the host's scripts set it (kWorldReturn, world field bit 10), which a 19 peer would refuse as an unknown command or world field; 19: MiniGameControl ends in brake (the TSL swoop jump), which an 18 peer would refuse as trailing bytes; 18: MapState's cells are upstream's AreaMapState grid (#448: (MapResX + 1) x (rows + 1) as stored, its own cell order), which a 17 peer would draw at the wrong place; 17: the world state carries the host area's battle music on/off (kWorldBattleMusic, world field bit 7), its music and ambient tracks (kWorldAreaMusic, bit 8) and the traps and mines the host's party sees (kWorldTraps, bit 9), which a 16 peer would refuse as unknown world fields; 16: the move onto upstream (modawan/master): ModuleInfo may end in the content-toggle pair (kContentTogglesMarker 0x43, the bits), and a door's transition on the wire may be kDoorOpening2 (3, upstream's second door side), so a 15 peer would refuse both as malformed; 15: creatures carry their combat queue (kFieldQueue, entity field bit 14) so a guest sees its own queued actions; 14: creatures carry the host's level-up state (kFieldProgress, entity field bit 13), so a client's HUD level-up icons match the host's, and the shared area map (MapState, id 170: the explored grid and the enabled map notes); 13: (two branch builds, never released: level-up-state-only or map-only); 12: a stand-in's template field may end in :<template> (a companion copy, or coop_shepard for the generic character), which the client builds it from; 4: VfxBegin carries a beam source; 5: guest minigames (MiniGameControl/State, MiniGameQuit); 6: text chat and pings (ChatSend/ChatMessage/PingSend/PingMarker, ids 100+), optional Hello password and Reject BadPassword (dedicated hosts); 7: the conversation carries the script's placeable camera (SetDialogPlaceableCamera); 8: (two branch builds, never released: faction-only or stealth-only); 9: creatures carry their faction (kFieldFaction, entity field bit 11) and the host sends its reputation table (ReputationTable, id 120), plus Stealth Mode (Command Stealth 33, entity flag Stealthed bit 6, rejects StealthUnavailable 40/StealthInCombat 41); 10: (three branch builds, never released: control-only, scenes-only or presence-only); 11: direct steering for a guest's movement keys (Steer, id 130), entity flag AutoCombat bit 7, creatures carry a look (kFieldLook, entity field bit 12: a player's name and chat colour, and the head, body and extra equipment of a stand-in), reject ItemEquippedByPlayer 42
 
 /** A client message is small: a hello, a slot request or one command. */
 constexpr size_t kMaxClientMessageBytes = 2048;
@@ -115,15 +115,46 @@ struct Vec3 {
 
 // Handshake
 
-/** Install fingerprint: hashes over chitin.key, the module list and dialog.tlk. */
+/**
+ * What an install fingerprint covers, one digest per category, so a mismatch
+ * can say what differs (net/fingerprint.h has the rules and the file lists).
+ * The values are bit positions in a category mask; they never change.
+ */
+enum class FileCategory : uint8_t {
+    Core = 0,         // chitin.key, the BIFs it lists, patch.erf, rims/
+    Modules = 1,      // modules/ and nwm/
+    Tlk = 2,          // dialog.tlk (the game's language)
+    Override = 3,     // override/
+    Lips = 4,         // lips/ (lip sync, localised)
+    TexturePacks = 5, // texturepacks/ (visual only)
+    K2Merged = 6      // the K2 install's content our K2 merge mounts, when it is on
+};
+
+constexpr int kFileCategoryCount = 7;
+
+constexpr uint32_t fileCategoryBit(FileCategory category) {
+    return 1u << static_cast<uint8_t>(category);
+}
+
+constexpr uint32_t kAllFileCategories = (1u << kFileCategoryCount) - 1;
+
+/** Install fingerprint: one 64-bit content digest per FileCategory. */
 struct Fingerprint {
     bool present {false};
-    uint64_t key {0};
+    uint64_t core {0};
     uint64_t modules {0};
     uint64_t tlk {0};
+    uint64_t overrides {0};
+    uint64_t lips {0};
+    uint64_t texturePacks {0};
+    uint64_t k2Merged {0};
+
+    uint64_t digest(FileCategory category) const;
+    void setDigest(FileCategory category, uint64_t value);
 
     bool operator==(const Fingerprint &o) const {
-        return present == o.present && key == o.key && modules == o.modules && tlk == o.tlk;
+        return present == o.present && core == o.core && modules == o.modules && tlk == o.tlk &&
+               overrides == o.overrides && lips == o.lips && texturePacks == o.texturePacks && k2Merged == o.k2Merged;
     }
     bool operator!=(const Fingerprint &o) const { return !(*this == o); }
 };
@@ -133,8 +164,7 @@ struct Hello {
     std::string build;
     std::string mode; // "story" (MVP) or "free"
     std::string playerName;
-    Fingerprint k1;
-    Fingerprint k2;
+    Fingerprint files; // this game's install (and the K2 content merged into it)
     // The token a previous Welcome gave this player, 0 on a first join. A
     // reconnect presenting it replaces a connection the host still thinks
     // is alive, and gets the same companion back.
@@ -145,12 +175,23 @@ struct Hello {
     std::string password;
 };
 
+/**
+ * The protocol number a Hello starts with, read before anything else: a peer
+ * of another version lays the rest out differently, and is refused for its
+ * version rather than as malformed.
+ */
+std::optional<uint16_t> peekHelloProtocol(const std::vector<uint8_t> &bytes);
+
 struct Welcome {
     uint32_t clientId {0};
     uint32_t hostTick {0};
     uint16_t tickRate {30};
     std::string mode;
     uint64_t rejoinToken {0}; // for Hello::rejoinToken after a drop
+    // The FileCategory bits in which this guest's files differ from the
+    // host's and were let through (warn-only categories, or the host's
+    // coop-allow-mismatch); 0 when they match.
+    uint32_t filesDiffer {0};
 };
 
 enum class RejectReason : uint8_t {
@@ -163,7 +204,11 @@ enum class RejectReason : uint8_t {
     Declined = 7,
     Malformed = 8,
     Kicked = 9,
-    BadPassword = 10 // the host needs a password and this one is missing or wrong
+    BadPassword = 10, // the host needs a password and this one is missing or wrong
+    // The installs differ in a category that must match. The detail lists the
+    // categories as comma-separated fileCategoryName()s (net/fingerprint.h).
+    // FilesMismatchK1/K2 (3, 4) were version 20's and are no longer sent.
+    FilesMismatch = 11
 };
 
 const char *rejectReasonName(RejectReason reason);

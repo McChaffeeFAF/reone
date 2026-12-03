@@ -65,9 +65,13 @@ void expectRoundTrip(const T &message, const char *what) {
 Fingerprint fingerprint(uint64_t v) {
     Fingerprint f;
     f.present = true;
-    f.key = v;
+    f.core = v;
     f.modules = v - 1;
     f.tlk = v / 3;
+    f.overrides = v ^ 0x5555;
+    f.lips = v / 5;
+    f.texturePacks = v / 7;
+    f.k2Merged = v - 9;
     return f;
 }
 
@@ -83,8 +87,7 @@ TEST(NetRoundTrip, hello_at_its_limits) {
     full.build = kLongest;
     full.mode = "free";
     full.playerName = kLongest;
-    full.k1 = fingerprint(UINT64_MAX);
-    full.k2 = fingerprint(1);
+    full.files = fingerprint(UINT64_MAX);
     full.rejoinToken = UINT64_MAX;
     expectRoundTrip(full, "full hello");
 }
@@ -96,6 +99,7 @@ TEST(NetRoundTrip, welcome_at_its_limits) {
     w.tickRate = 1000;
     w.mode = kLongest;
     w.rejoinToken = UINT64_MAX;
+    w.filesDiffer = kAllFileCategories;
     expectRoundTrip(w, "welcome");
     w.tickRate = 1;
     expectRoundTrip(w, "slowest tick rate");

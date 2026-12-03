@@ -136,7 +136,8 @@ void CoopMenu::close() {
 CoopMenu::View CoopMenu::currentView() {
     auto *coop = _game.coop();
     if (!coop) {
-        return View::Idle;
+        // A host or join waiting for the file check shows as connecting (Cancel stops it).
+        return _game.coopStartPending() ? View::Connecting : View::Idle;
     }
     if (coop->isHost()) {
         return View::Hosting;
@@ -233,13 +234,16 @@ std::string CoopMenu::hostText() {
 
 std::string CoopMenu::connectingText() {
     auto *coop = _game.coop();
+    if (!coop) {
+        return _game.coopPendingStatus();
+    }
     switch (coop->joinProgress()) {
     case CoopSession::JoinProgress::Waiting:
         return "Connected. Waiting for the host to accept you and for a free companion...";
     case CoopSession::JoinProgress::Reconnecting:
         return "Connection to the host lost. Reconnecting...";
     case CoopSession::JoinProgress::Joined:
-        return "Joined. Loading the host's game...";
+        return "Joined. Loading the host's game..." + (coop->filesDiffer() ? "\n\n" + coop->filesWarning() : std::string());
     default: {
         auto online = coop->onlineStatus();
         if (online.online && online.state == "resolving") {
@@ -322,7 +326,8 @@ void CoopMenu::refresh() {
         break;
     case View::Playing:
         layout("client-game-" + std::string(_game.coopNameTags() ? "tags" : "notags"), {nameTagsButton(), {"Leave the game", [this]() { leave(); }}}, "Close");
-        showText("You are playing in the host's game. Leave the game to go back to the main menu.");
+        showText("You are playing in the host's game. Leave the game to go back to the main menu." +
+                 (_game.coop()->filesDiffer() ? "\n\n" + _game.coop()->filesWarning() : std::string()));
         break;
     }
 }
@@ -465,6 +470,9 @@ void CoopMenu::update(float dt) {
             // host keeps playing alone.
             _shownLayout.clear();
         }
+    }
+    if (auto error = _game.takeCoopStartError(); !error.empty()) {
+        _message = "Cannot start co-op: " + error;
     }
     if (auto *coop = _game.coop(); coop && coop->isClient() && coop->joinProgress() == CoopSession::JoinProgress::Failed) {
         _message = coop->failureMessage();

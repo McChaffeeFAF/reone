@@ -119,6 +119,7 @@ private:
 
     // Dedicated host (--dedicated, docs/dedicated_host.md)
     std::unique_ptr<game::DedicatedGameBackend> _dedicatedBackend;
+    std::shared_ptr<net::InstallFingerprinter> _installFingerprinter;
     std::unique_ptr<game::DedicatedHost> _dedicated;
     std::shared_ptr<ControlQueue> _adminQueue; // standard-input lines, read on a thread
     void initDedicated();

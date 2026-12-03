@@ -138,6 +138,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         ("coop-sim-jitter", value<int>()->default_value(0), "co-op test: milliseconds of random extra delay on sends") //
         ("coop-record", value<std::string>()->default_value(""), "write the game and co-op state once a second to this JSON-lines file (bug reports)") //
         ("coop-password", value<std::string>()->default_value(""), "co-op: a host requires this password of every guest, a guest sends it (empty: none)") //
+        ("coop-allow-mismatch", value<bool>()->default_value(false)->implicit_value(true), "co-op host: let in guests whose game files (core data, modules, override, merged K2 content) differ from the host's; both sides are warned, naming what differs") //
         ("coop-max-players", value<int>()->default_value(game::kDedicatedMaxPlayers), "dedicated host: how many guests it takes, 1 to 8") //
         ("dedicated", value<bool>()->default_value(false)->implicit_value(true), "run a dedicated co-op host: Free Mode with no local player, no window or audio; the port is --host's (default 27015)") //
         ("dedicated-save-slot", value<int>()->default_value(static_cast<int>(game::kDedicatedDefaultSaveSlot)), "dedicated host: the save slot it resumes from and autosaves to") //
@@ -456,6 +457,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     options->coop.simLossPercent = vars["coop-sim-loss"].as<float>();
     options->coop.simJitterMs = vars["coop-sim-jitter"].as<int>();
     options->coop.recordPath = vars["coop-record"].as<std::string>();
+    options->coop.allowMismatch = vars["coop-allow-mismatch"].as<bool>();
     if (options->coop.askJoin < -1 || options->coop.askJoin > 1) {
         throw std::invalid_argument("coop-ask-join must be 0 or 1");
     }
@@ -508,6 +510,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
         dedicated.port = options->coop.hostPort > 0 ? static_cast<uint16_t>(options->coop.hostPort) : game::kDedicatedDefaultPort;
         dedicated.maxPlayers = vars["coop-max-players"].as<int>();
         dedicated.password = options->coop.password;
+        dedicated.allowMismatch = options->coop.allowMismatch;
         dedicated.server = options->coop.server;
         int slot = vars["dedicated-save-slot"].as<int>();
         dedicated.saveSlot = slot < 0 ? 0xFFFFFFFFu : static_cast<uint32_t>(slot);

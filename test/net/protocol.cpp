@@ -2,6 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <initializer_list>
+#include <iterator>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -218,8 +223,7 @@ TEST(NetProtocol, hello_round_trips) {
     hello.build = "reone-coop/p1/0123456789abcdef";
     hello.mode = "story";
     hello.playerName = "Revan";
-    hello.k1 = {true, 1, 2, 3};
-    hello.k2 = {false, 0, 0, 0};
+    hello.files = {true, 1, 2, 3, 4, 5, 6, 7};
     auto bytes = encode(hello);
     Hello out;
     ASSERT_TRUE(decode(bytes, out));
@@ -227,8 +231,8 @@ TEST(NetProtocol, hello_round_trips) {
     EXPECT_EQ(hello.build, out.build);
     EXPECT_EQ("story", out.mode);
     EXPECT_EQ("Revan", out.playerName);
-    EXPECT_EQ(hello.k1, out.k1);
-    EXPECT_EQ(hello.k2, out.k2);
+    EXPECT_EQ(hello.files, out.files);
+    EXPECT_EQ(7u, out.files.k2Merged);
     expectEveryTruncationRejected<Hello>(bytes);
 }
 
@@ -240,13 +244,20 @@ TEST(NetProtocol, handshake_replies_round_trip) {
     EXPECT_EQ(7u, welcomeOut.clientId);
     EXPECT_EQ(1000u, welcomeOut.hostTick);
     EXPECT_EQ(30, welcomeOut.tickRate);
+    EXPECT_EQ(0u, welcomeOut.filesDiffer);
     expectEveryTruncationRejected<Welcome>(encode(welcome));
+    welcome.filesDiffer = fileCategoryBit(FileCategory::Tlk) | fileCategoryBit(FileCategory::Override);
+    ASSERT_TRUE(decode(encode(welcome), welcomeOut));
+    EXPECT_EQ(welcome.filesDiffer, welcomeOut.filesDiffer);
+    welcome.filesDiffer = 1u << kFileCategoryCount; // no such category
+    EXPECT_FALSE(decode(encode(welcome), welcomeOut));
 
-    Reject reject {RejectReason::FilesMismatchK1, "K1 install differs: tlk"};
+    Reject reject {RejectReason::FilesMismatch, "override,k2merged"};
     Reject rejectOut;
     ASSERT_TRUE(decode(encode(reject), rejectOut));
-    EXPECT_EQ(RejectReason::FilesMismatchK1, rejectOut.reason);
+    EXPECT_EQ(RejectReason::FilesMismatch, rejectOut.reason);
     EXPECT_EQ(reject.detail, rejectOut.detail);
+    EXPECT_STREQ("files_mismatch", rejectReasonName(RejectReason::FilesMismatch));
 
     SlotRequest request {"end_trask"};
     SlotRequest requestOut;
@@ -895,68 +906,322 @@ TEST(NetProtocol, merge_copies_only_the_masked_fields) {
     EXPECT_EQ(src.key, dst.key);
 }
 
-TEST(NetFingerprint, covers_key_modules_and_tlk) {
-    auto root = std::filesystem::temp_directory_path() / "reone_coop_fingerprint_test";
-    std::filesystem::remove_all(root);
-    std::filesystem::create_directories(root / "Modules");
-    auto write = [](const std::filesystem::path &path, const std::string &text) {
-        std::ofstream out(path, std::ios::binary);
-        out << text;
+namespace {
+
+/** A minimal KEY V1 listing the given BIFs (no resources). */
+std::string keyListing(const std::vector<std::string> &bifs) {
+    std::string out(64, '\0');
+    std::memcpy(out.data(), "KEY V1  ", 8);
+    auto put32 = [](std::string &s, size_t at, uint32_t v) {
+        for (int i = 0; i < 4; ++i) {
+            s[at + i] = static_cast<char>((v >> (8 * i)) & 0xff);
+        }
     };
-    write(root / "chitin.key", "KEY V1  data");
-    write(root / "dialog.tlk", "TLK V3.0 lines");
-    write(root / "Modules" / "END_M01AA.rim", "rim");
-    write(root / "Modules" / "end_m01ab.rim", "rim2");
-
-    auto a = fingerprintInstall(root);
-    EXPECT_TRUE(a.present);
-    EXPECT_NE(0u, a.key);
-    EXPECT_NE(0u, a.tlk);
-    EXPECT_EQ(a, fingerprintInstall(root)) << "fingerprints are stable";
-    EXPECT_EQ("", fingerprintDifference(a, a));
-
-    write(root / "Modules" / "end_m01ab.rim", "rim22");
-    auto sized = fingerprintInstall(root);
-    EXPECT_EQ(a.key, sized.key);
-    EXPECT_NE(a.modules, sized.modules);
-    EXPECT_EQ("modules", fingerprintDifference(a, sized));
-
-    write(root / "dialog.tlk", "TLK V3.0 other");
-    auto tlk = fingerprintInstall(root);
-    EXPECT_EQ("tlk", fingerprintDifference(sized, tlk));
-
-    write(root / "chitin.key", "KEY V1  more");
-    EXPECT_EQ("key", fingerprintDifference(tlk, fingerprintInstall(root)));
-
-    Fingerprint absent;
-    EXPECT_EQ("presence", fingerprintDifference(a, absent));
-    EXPECT_EQ("absent", describeFingerprint(absent));
-    std::filesystem::remove_all(root);
+    put32(out, 8, static_cast<uint32_t>(bifs.size()));
+    put32(out, 12, 0);
+    put32(out, 16, 64);
+    size_t names = 64 + 12 * bifs.size();
+    out.resize(names, '\0');
+    for (size_t i = 0; i < bifs.size(); ++i) {
+        size_t entry = 64 + 12 * i;
+        put32(out, entry, 0);
+        put32(out, entry + 4, static_cast<uint32_t>(out.size()));
+        out[entry + 8] = static_cast<char>(bifs[i].size() + 1);
+        out[entry + 9] = 0;
+        out += bifs[i];
+        out += '\0';
+    }
+    return out;
 }
 
-TEST(NetFingerprint, installs_of_other_languages_are_compatible_but_flag_the_tlk) {
-    Fingerprint en;
-    en.present = true;
-    en.key = 1;
-    en.modules = 2;
-    en.tlk = 3;
-    auto fr = en;
-    fr.tlk = 4;
-    EXPECT_TRUE(installsCompatible(en, fr));
-    EXPECT_TRUE(tlkDiffers(en, fr));
-    EXPECT_FALSE(tlkDiffers(en, en));
+/** A small install in a temp folder, and a settings folder for the cache beside it. */
+class FingerprintInstall {
+public:
+    explicit FingerprintInstall(const std::string &name) {
+        _base = std::filesystem::temp_directory_path() / ("reone_fp_" + name);
+        std::filesystem::remove_all(_base);
+        root = _base / "game";
+        settings = _base / "settings";
+        std::filesystem::create_directories(root / "data");
+        std::filesystem::create_directories(root / "Modules");
+        std::filesystem::create_directories(root / "Override");
+        std::filesystem::create_directories(root / "lips");
+        std::filesystem::create_directories(root / "TexturePacks");
+        std::filesystem::create_directories(root / "streamwaves");
+        std::filesystem::create_directories(settings);
+        write("chitin.key", keyListing({"data\\2da.bif", "data\\scripts.bif"}));
+        write("data/2da.bif", "BIFFV1  two-da");
+        write("data/scripts.bif", "BIFFV1  scripts");
+        write("dialog.tlk", "TLK V3.0 lines");
+        write("Modules/END_M01AA.rim", "rim");
+        write("Modules/end_m01ab.rim", "rim2");
+        write("Override/appearance.2da", "2DA V2.b");
+        write("lips/end_m01aa_loc.mod", "lips");
+        write("TexturePacks/swpc_tex_tpa.erf", "ERF V1.0 textures");
+        write("streamwaves/n_trask01.wav", "RIFF voice");
+    }
 
-    auto otherKey = en;
-    otherKey.key = 9;
-    EXPECT_FALSE(installsCompatible(en, otherKey));
-    auto otherModules = en;
-    otherModules.modules = 9;
-    EXPECT_FALSE(installsCompatible(en, otherModules));
+    ~FingerprintInstall() {
+        std::error_code ec;
+        std::filesystem::remove_all(_base, ec);
+    }
+
+    void write(const std::string &relative, const std::string &text) {
+        std::ofstream out(root / relative, std::ios::binary | std::ios::trunc);
+        out << text;
+    }
+
+    /** Moves a file's time on without touching its bytes (no sleeping). */
+    void touch(const std::string &relative, int seconds) {
+        auto path = root / relative;
+        std::filesystem::last_write_time(path, std::filesystem::last_write_time(path) + std::chrono::seconds(seconds));
+    }
+
+    Fingerprint scan(FingerprintStats *stats = nullptr) const {
+        FingerprintRequest request;
+        request.gamePath = root;
+        request.settingsDir = settings;
+        return scanInstall(request, stats);
+    }
+
+    std::filesystem::path cacheFile() const { return fingerprintCacheFile(settings, root); }
+
+    std::filesystem::path root;
+    std::filesystem::path settings;
+
+private:
+    std::filesystem::path _base;
+};
+
+uint32_t bit(FileCategory category) {
+    return fileCategoryBit(category);
+}
+
+} // namespace
+
+TEST(NetFingerprint, content_hash_is_xxh64_and_independent_of_chunking) {
+    EXPECT_EQ(0xef46db3751d8e999ull, contentHash("", 0));
+    EXPECT_EQ(0x44bc2cf5ad770999ull, contentHash("abc", 3));
+    std::string data;
+    for (int i = 0; i < 1000; ++i) {
+        data += static_cast<char>((i * 131) & 0xff);
+    }
+    auto whole = contentHash(data.data(), data.size());
+    for (size_t step : {1u, 3u, 7u, 31u, 32u, 33u, 500u}) {
+        ContentHash64 hash;
+        for (size_t at = 0; at < data.size(); at += step) {
+            hash.update(data.data() + at, std::min(step, data.size() - at));
+        }
+        EXPECT_EQ(whole, hash.value()) << "chunks of " << step;
+    }
+}
+
+TEST(NetFingerprint, categories_cover_their_folders_only) {
+    FingerprintInstall install("categories");
+    auto base = install.scan();
+    ASSERT_TRUE(base.present);
+    EXPECT_EQ(base, install.scan()) << "fingerprints are stable";
+    EXPECT_EQ(0u, differingFileCategories(base, base));
+
+    struct Touch {
+        const char *file;
+        FileCategory category;
+    };
+    for (auto touch : std::initializer_list<Touch> {
+             {"data/scripts.bif", FileCategory::Core},
+             {"chitin.key", FileCategory::Core},
+             {"Modules/end_m01ab.rim", FileCategory::Modules},
+             {"dialog.tlk", FileCategory::Tlk},
+             {"Override/appearance.2da", FileCategory::Override},
+             {"lips/end_m01aa_loc.mod", FileCategory::Lips},
+             {"TexturePacks/swpc_tex_tpa.erf", FileCategory::TexturePacks}}) {
+        FingerprintInstall changed(std::string("categories_") + fileCategoryName(touch.category));
+        auto before = changed.scan();
+        EXPECT_EQ(base, before) << "the same files in another folder fingerprint the same";
+        std::string original;
+        {
+            std::ifstream in(changed.root / touch.file, std::ios::binary);
+            original.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        // Same size, other bytes: only content hashing sees it.
+        auto edited = original;
+        edited.back() = static_cast<char>(edited.back() ^ 0x20);
+        changed.write(touch.file, edited);
+        changed.touch(touch.file, 5);
+        auto after = changed.scan();
+        EXPECT_EQ(bit(touch.category), differingFileCategories(before, after)) << touch.file;
+    }
+
+    // Audio, video and our own files are not covered.
+    install.write("streamwaves/n_trask01.wav", "RIFF other voice");
+    std::filesystem::create_directories(install.root / "saves");
+    std::ofstream(install.root / "saves" / "x.sav") << "save";
+    std::ofstream(install.root / "reone.cfg") << "game=x";
+    EXPECT_EQ(base, install.scan());
+}
+
+TEST(NetFingerprint, a_new_override_file_and_a_missing_bif_are_seen) {
+    FingerprintInstall install("added");
+    auto base = install.scan();
+    install.write("Override/k_ai_master.ncs", "NCS V1.0");
+    auto added = install.scan();
+    EXPECT_EQ(bit(FileCategory::Override), differingFileCategories(base, added));
+    std::filesystem::remove(install.root / "Override" / "k_ai_master.ncs");
+    EXPECT_EQ(base, install.scan()) << "removing it again restores the fingerprint";
+
+    std::filesystem::remove(install.root / "data" / "scripts.bif");
+    EXPECT_EQ(bit(FileCategory::Core), differingFileCategories(base, install.scan()));
+}
+
+TEST(NetFingerprint, a_missing_folder_is_the_same_as_an_empty_one) {
+    FingerprintInstall a("empty_a");
+    FingerprintInstall b("empty_b");
+    std::filesystem::remove(a.root / "Override" / "appearance.2da");
+    std::filesystem::remove_all(b.root / "Override");
+    EXPECT_EQ(a.scan(), b.scan());
+}
+
+TEST(NetFingerprint, the_cache_is_used_and_refreshed) {
+    FingerprintInstall install("cache");
+    FingerprintStats cold;
+    auto first = install.scan(&cold);
+    EXPECT_EQ(cold.files, cold.hashed) << "a cold scan reads every file";
+    EXPECT_EQ(0u, cold.reused);
+    EXPECT_TRUE(std::filesystem::exists(install.cacheFile()));
+    EXPECT_EQ(std::string::npos, install.cacheFile().string().find(install.root.string())) << "never in the install";
+
+    FingerprintStats warm;
+    EXPECT_EQ(first, install.scan(&warm));
+    EXPECT_EQ(0u, warm.hashed) << "a warm scan reads nothing";
+    EXPECT_EQ(warm.files, warm.reused);
+
+    // Size change: read again.
+    install.write("Modules/end_m01ab.rim", "rim22");
+    FingerprintStats sized;
+    auto resized = install.scan(&sized);
+    EXPECT_EQ(1u, sized.hashed);
+    EXPECT_EQ(bit(FileCategory::Modules), differingFileCategories(first, resized));
+
+    // Time change, same bytes: read again, same fingerprint.
+    install.touch("dialog.tlk", 10);
+    FingerprintStats timed;
+    EXPECT_EQ(resized, install.scan(&timed));
+    EXPECT_EQ(1u, timed.hashed);
+
+    // A file removed drops out of the cache.
+    FingerprintCache before;
+    ASSERT_TRUE(before.load(install.cacheFile(), install.root));
+    std::filesystem::remove(install.root / "lips" / "end_m01aa_loc.mod");
+    FingerprintStats removed;
+    auto gone = install.scan(&removed);
+    EXPECT_EQ(0u, removed.hashed);
+    EXPECT_EQ(bit(FileCategory::Lips), differingFileCategories(resized, gone));
+    FingerprintCache after;
+    ASSERT_TRUE(after.load(install.cacheFile(), install.root));
+    EXPECT_EQ(before.size() - 1, after.size());
+}
+
+TEST(NetFingerprint, a_corrupt_cache_is_ignored_and_rebuilt) {
+    FingerprintInstall install("corrupt");
+    auto first = install.scan();
+    auto file = install.cacheFile();
+    for (const std::string garbage : {std::string("not a cache\n"), std::string("reone-fingerprint-cache 1 xxh64\nroot x\n"),
+                                      std::string("\0\0\0\xff", 4)}) {
+        {
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out << garbage;
+        }
+        FingerprintCache cache;
+        EXPECT_FALSE(cache.load(file, install.root));
+        FingerprintStats stats;
+        EXPECT_EQ(first, install.scan(&stats));
+        EXPECT_EQ(stats.files, stats.hashed) << "nothing trusted from a corrupt cache";
+        EXPECT_TRUE(cache.load(file, install.root)) << "rebuilt";
+    }
+    // Truncated: the end line is missing.
+    std::string text;
+    {
+        std::ifstream in(file, std::ios::binary);
+        text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    text.resize(text.rfind("end "));
+    {
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        out << text;
+    }
+    FingerprintCache truncated;
+    EXPECT_FALSE(truncated.load(file, install.root));
+    // Another root's cache is not used.
+    FingerprintCache other;
+    install.scan();
+    EXPECT_FALSE(other.load(file, install.root / "elsewhere"));
+}
+
+TEST(NetFingerprint, the_k2_merge_is_its_own_category) {
+    FingerprintInstall k1("k2merge_k1");
+    FingerprintInstall k2("k2merge_k2");
+    FingerprintRequest request;
+    request.gamePath = k1.root;
+    request.settingsDir = k1.settings;
+    auto off = scanInstall(request);
+    request.k2MergePath = k2.root;
+    auto on = scanInstall(request);
+    EXPECT_EQ(bit(FileCategory::K2Merged), differingFileCategories(off, on));
+    k2.write("data/2da.bif", "BIFFV1  other");
+    auto modded = scanInstall(request);
+    EXPECT_EQ(bit(FileCategory::K2Merged), differingFileCategories(on, modded));
+    EXPECT_NE(k1.cacheFile(), fingerprintCacheFile(k1.settings, k2.root)) << "one cache file per game root";
+}
+
+TEST(NetFingerprint, categories_spell_and_parse) {
+    uint32_t mask = bit(FileCategory::Override) | bit(FileCategory::Core) | bit(FileCategory::K2Merged);
+    EXPECT_EQ("core,override,k2merged", fileCategoryList(mask));
+    EXPECT_EQ(mask, parseFileCategoryList("core,override,k2merged"));
+    EXPECT_EQ(mask, parseFileCategoryList("k2merged, core ,override,bogus"));
+    EXPECT_EQ(0u, parseFileCategoryList(""));
+    EXPECT_EQ(0u, kRequiredFileCategories & (bit(FileCategory::Tlk) | bit(FileCategory::Lips) | bit(FileCategory::TexturePacks)));
 
     Fingerprint absent;
-    EXPECT_FALSE(installsCompatible(en, absent));
-    EXPECT_FALSE(installsCompatible(absent, absent));
-    EXPECT_FALSE(tlkDiffers(en, absent));
+    Fingerprint some {true, 1, 2, 3};
+    EXPECT_EQ(kAllFileCategories, differingFileCategories(absent, some));
+    EXPECT_EQ("absent", describeFingerprint(absent));
+}
+
+TEST(NetFingerprint, the_worker_computes_the_same_fingerprint) {
+    FingerprintInstall install("worker");
+    auto expected = install.scan();
+    FingerprintRequest request;
+    request.gamePath = install.root;
+    request.settingsDir = install.settings;
+    InstallFingerprinter worker(request);
+    ASSERT_TRUE(worker.waitFor(30000));
+    EXPECT_TRUE(worker.ready());
+    EXPECT_EQ(expected, worker.result());
+    EXPECT_EQ(100, worker.percent());
+}
+
+// Timing on a real install (read only; the cache goes to a temp folder):
+// REONE_FINGERPRINT_TIMING=<game dir> tests --gtest_filter=*real_install*
+TEST(NetFingerprint, real_install_cold_and_warm_timing) {
+    const char *game = std::getenv("REONE_FINGERPRINT_TIMING");
+    if (!game || !*game) {
+        GTEST_SKIP() << "set REONE_FINGERPRINT_TIMING to a game folder";
+    }
+    auto settings = std::filesystem::temp_directory_path() / "reone_fp_timing";
+    std::filesystem::remove_all(settings);
+    FingerprintRequest request;
+    request.gamePath = game;
+    request.settingsDir = settings;
+    FingerprintStats cold, warm;
+    auto a = scanInstall(request, &cold);
+    auto b = scanInstall(request, &warm);
+    EXPECT_EQ(a, b);
+    std::printf("fingerprint cold: %llu files, %llu MB read, %.2f s\n", static_cast<unsigned long long>(cold.files),
+                static_cast<unsigned long long>(cold.bytesHashed >> 20), cold.seconds);
+    std::printf("fingerprint warm: %llu files, %llu read, %.3f s\n", static_cast<unsigned long long>(warm.files),
+                static_cast<unsigned long long>(warm.hashed), warm.seconds);
+    std::printf("fingerprint: %s\n", describeFingerprint(a).c_str());
+    std::filesystem::remove_all(settings);
 }
 
 TEST(NetTransport, loopback_delivers_in_order_and_reports_close) {

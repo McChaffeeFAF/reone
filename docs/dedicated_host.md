@@ -20,6 +20,7 @@ Everything is a command-line option and a `reone.cfg` key of the same name
 | `--host <port>` | 27015 | UDP port. Not a story host here: the dedicated host starts its own Free Mode session. |
 | `--coop-max-players <1-8>` | 8 | Guests it takes. The host seat is not a player, so this is the whole game. With `--coop-server` the join-code service caps a game at 7. |
 | `--coop-password <text>` | none | Guests must present it. Also usable with a normal `--host` and on the guest's `--join`. |
+| `--coop-allow-mismatch` | 0 | Let in guests whose game files differ from the host's; both sides are warned (see doc/coop.md, "Matching game files"). |
 | `--coop-server <host[:port]>` | none | The join-code service: the host also gets a join code (`dedicated status`/`coopcode`). |
 | `--dedicated-save-slot <n>` | 1000 | The save it resumes from and autosaves to. Slots 0 and 1 are the game's quick and auto saves and are refused. |
 | `--dedicated-autosave <seconds>` | 300 | Interval between autosaves; 0 turns the interval off (shutdown still saves). |

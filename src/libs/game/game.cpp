@@ -1955,6 +1955,7 @@ void Game::updateFrame(float frameTime) {
         }
     }
     float frameDt = frameTime * _gameSpeed * _deathTimeScale;
+    updatePendingCoopStart();
     if (_coop) {
         _coop->pollNetwork();
     }

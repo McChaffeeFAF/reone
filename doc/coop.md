@@ -54,6 +54,7 @@ Options go on the command line (`engine --game GAME_DIR --host`) or in `reone.cf
 | `coop-slot` | empty | Guest: the companion tag to ask for. Empty means any. |
 | `coop-password` | empty | Host: guests must send this password. Guest: the password to send. Empty means none. |
 | `coop-ask-join` | -1 | Host: 1 asks Accept/Decline for every new player, 0 never asks. -1 asks, except when running headless. |
+| `coop-allow-mismatch` | 0 | Host: let in guests whose game files differ where they must match (see [Matching game files](#matching-game-files)). Both sides get a warning that names what differs. |
 | `coop-host-only-transitions` | 0 | Host: only the host's exit moves the party (no ready check). |
 | `coop-host-only-scenes` | 1 | Host: only the host's character starts scripted conversations and cutscenes. |
 | `coop-host-only-trading` | 0 | Host: only the host may open Story Mode stores. |
@@ -75,6 +76,7 @@ Options go on the command line (`engine --game GAME_DIR --host`) or in `reone.cf
 | `dedicated` | 0 | Run as a dedicated host. Cannot be combined with `join`. |
 | `host` | 27015 | The UDP port. |
 | `coop-max-players` | 8 | How many guests it takes, 1 to 8. |
+| `coop-allow-mismatch` | 0 | Let in guests whose game files differ. See [Matching game files](#matching-game-files). |
 | `dedicated-save-slot` | 1000 | The save slot it resumes from and autosaves to. |
 | `dedicated-autosave` | 300 | Seconds between autosaves. 0 for none (it still saves on shutdown). |
 | `dedicated-start-module` | empty | With no save, the module a new game starts in. Empty means the game's first. |
@@ -85,6 +87,28 @@ Example:
     engine --game GAME_DIR --dedicated --host 27015 --coop-max-players 6 --coop-password tableword
 
 With `coop-server` set, a dedicated host also gets a join code. The join-code service allows at most 7 guests per game, so use 7 or fewer there. The full rules (who leads conversations with no host player, saving, exit codes) are in [docs/dedicated_host.md](../docs/dedicated_host.md).
+
+## Matching game files
+
+Guests load modules and scripts from their own install, so the host checks that everyone has the same files. When the game starts, it hashes the content of the install on a background thread. Hosting or joining waits for that check. The Co-op screen shows "Checking game files..." until it is done. A headless or dedicated engine writes the progress to its log.
+
+The check compares these groups of files:
+
+| Group | Files | A difference |
+|---|---|---|
+| core | `chitin.key`, the BIF files it lists, `patch.erf`, `rims/` | refuses the join |
+| modules | `modules/`, `nwm/` | refuses the join |
+| override | `override/` | refuses the join |
+| k2merged | with the K2 merge on (`k2game` set, `k2merge` not 0): the K2 install's `chitin.key`, its BIF files and its two texture packs | refuses the join |
+| tlk | `dialog.tlk` | a warning (another language) |
+| lips | `lips/` | a warning (another language) |
+| texturepacks | `texturepacks/` | a warning (only changes how things look) |
+
+Music, sounds, voice-over and movies are not checked. They never change what the game does, and they are about half of an install. Saves, logs and `reone.cfg` are not checked either.
+
+A refused guest is told which group differs, for example "Your override folder differs from the host's (mods?)". The host's log says the same. With `coop-allow-mismatch=1` the host lets the guest in anyway. Both logs then warn about the groups that differ, and the guest's Co-op screen shows the warning. Different mods can make the games drift apart.
+
+The first check reads the whole install, which takes a few seconds. The result for each file is kept in `fingerprints/` next to `reone.cfg`, one file per game folder, keyed by the file's path, size and time. Later checks only read files that are new or changed. Deleting the folder is safe; the next check rebuilds it. Nothing is ever written to the game folder.
 
 ## Saves, loads and conversations
 

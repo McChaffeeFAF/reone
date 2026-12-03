@@ -790,7 +790,7 @@ protected:
         CoopConfig config;
         config.role = CoopRole::Host;
         config.build = "build-A";
-        config.k1 = {true, 1, 2, 3};
+        config.files = {true, 1, 2, 3};
         configure(config);
         _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
         _session->pollNetwork();
@@ -804,7 +804,7 @@ protected:
         message.build = "build-A";
         message.mode = "story";
         message.playerName = "Guest";
-        message.k1 = {true, 1, 2, 3};
+        message.files = {true, 1, 2, 3};
         return message;
     }
 
@@ -893,35 +893,130 @@ TEST_F(CoopSessionTest, a_cameo_spawned_in_the_new_module_before_the_change_is_s
 
 TEST_F(CoopSessionTest, handshake_rejects_other_builds_files_and_modes) {
     auto message = hello();
-    message.k1.key = 99;
+    message.files.core = 99;
     _client.send(message);
     exchange();
     auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
     ASSERT_EQ(1u, rejects.size());
-    EXPECT_EQ(net::RejectReason::FilesMismatchK1, rejects[0].reason);
-    EXPECT_NE(std::string::npos, rejects[0].detail.find("key"));
+    EXPECT_EQ(net::RejectReason::FilesMismatch, rejects[0].reason);
+    EXPECT_EQ("core", rejects[0].detail);
 }
 
 TEST_F(CoopSessionTest, handshake_rejects_other_modules) {
     auto message = hello();
-    message.k1.modules = 99;
+    message.files.modules = 99;
     _client.send(message);
     exchange();
     auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
     ASSERT_EQ(1u, rejects.size());
-    EXPECT_EQ(net::RejectReason::FilesMismatchK1, rejects[0].reason);
-    EXPECT_NE(std::string::npos, rejects[0].detail.find("modules"));
+    EXPECT_EQ(net::RejectReason::FilesMismatch, rejects[0].reason);
+    EXPECT_EQ("modules", rejects[0].detail);
+}
+
+// The reject names every category that must match and differs, and only those:
+// texture packs (visual only) and dialog.tlk (the language) do not refuse a join.
+TEST_F(CoopSessionTest, handshake_rejects_a_mismatch_naming_the_categories) {
+    auto message = hello();
+    message.files.overrides = 7;
+    message.files.k2Merged = 8;
+    message.files.texturePacks = 9;
+    message.files.tlk = 10;
+    _client.send(message);
+    exchange();
+    auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::FilesMismatch, rejects[0].reason);
+    EXPECT_EQ("override,k2merged", rejects[0].detail);
+    EXPECT_EQ(net::fileCategoryBit(net::FileCategory::Override) | net::fileCategoryBit(net::FileCategory::K2Merged),
+              net::parseFileCategoryList(rejects[0].detail));
+    EXPECT_TRUE(_client.take<net::Welcome>(net::MessageType::Welcome).empty());
+}
+
+// The guest is told what differs, in words.
+TEST(CoopFiles, a_rejected_guest_is_told_which_folder_differs) {
+    auto text = net::describeFileDifferences(net::parseFileCategoryList("override"));
+    EXPECT_EQ("Your override folder differs from the host's (mods?).", text);
+    auto both = net::describeFileDifferences(net::parseFileCategoryList("core,modules"));
+    EXPECT_NE(std::string::npos, both.find("game data"));
+    EXPECT_NE(std::string::npos, both.find("modules folder"));
 }
 
 // A French player and a German one hold the same modules and scripts; only dialog.tlk (the
-// strings) differs. That is a warning, as it is for K2, not a refusal.
+// strings) differs. That is a warning, not a refusal; the Welcome says what differs.
 TEST_F(CoopSessionTest, handshake_lets_installs_in_other_languages_join) {
     auto message = hello();
-    message.k1.tlk = 99;
+    message.files.tlk = 99;
+    message.files.lips = 98;
     _client.send(message);
     exchange();
     EXPECT_TRUE(_client.take<net::Reject>(net::MessageType::Reject).empty());
-    EXPECT_EQ(1u, _client.take<net::Welcome>(net::MessageType::Welcome).size());
+    auto welcomes = _client.take<net::Welcome>(net::MessageType::Welcome);
+    ASSERT_EQ(1u, welcomes.size());
+    EXPECT_EQ(net::fileCategoryBit(net::FileCategory::Tlk) | net::fileCategoryBit(net::FileCategory::Lips), welcomes[0].filesDiffer);
+}
+
+TEST_F(CoopSessionTest, handshake_with_matching_files_says_nothing_differs) {
+    _client.send(hello());
+    exchange();
+    auto welcomes = _client.take<net::Welcome>(net::MessageType::Welcome);
+    ASSERT_EQ(1u, welcomes.size());
+    EXPECT_EQ(0u, welcomes[0].filesDiffer);
+}
+
+// A version 20 guest sends the old Hello layout (two key/modules/tlk triples).
+// It is refused for its version, not as a malformed hello.
+TEST_F(CoopSessionTest, handshake_refuses_a_version_20_peer_cleanly) {
+    std::vector<uint8_t> bytes {static_cast<uint8_t>(net::MessageType::Hello), 20, 0};
+    auto str = [&](const std::string &text) {
+        bytes.push_back(static_cast<uint8_t>(text.size() & 0xff));
+        bytes.push_back(static_cast<uint8_t>(text.size() >> 8));
+        bytes.insert(bytes.end(), text.begin(), text.end());
+    };
+    auto u64 = [&](uint64_t value) {
+        for (int i = 0; i < 8; ++i) {
+            bytes.push_back(static_cast<uint8_t>(value >> (8 * i)));
+        }
+    };
+    str("build-A");
+    str("story");
+    str("Guest");
+    for (int k = 0; k < 2; ++k) { // k1, k2: present, key, modules, tlk
+        bytes.push_back(1);
+        u64(1);
+        u64(2);
+        u64(3);
+    }
+    u64(0); // rejoin token
+    net::Hello decoded;
+    EXPECT_FALSE(net::decode(bytes, decoded)) << "the layouts differ";
+    EXPECT_EQ(std::optional<uint16_t>(20), net::peekHelloProtocol(bytes));
+    _client.transport->send(_client.connection, bytes, net::SendMode::Reliable);
+    exchange();
+    auto rejects = _client.take<net::Reject>(net::MessageType::Reject);
+    ASSERT_EQ(1u, rejects.size());
+    EXPECT_EQ(net::RejectReason::ProtocolMismatch, rejects[0].reason);
+    EXPECT_NE(std::string::npos, rejects[0].detail.find("client 20"));
+}
+
+// coop-allow-mismatch: the host lets the guest in, and the Welcome names
+// what differs so the guest is warned too.
+class CoopSessionAllowMismatchTest : public CoopSessionTest {
+protected:
+    void configure(CoopConfig &config) override { config.allowMismatch = true; }
+};
+
+TEST_F(CoopSessionAllowMismatchTest, handshake_accepts_a_mismatch_and_names_the_categories) {
+    auto message = hello();
+    message.files.overrides = 7;
+    message.files.modules = 6;
+    _client.send(message);
+    exchange();
+    EXPECT_TRUE(_client.take<net::Reject>(net::MessageType::Reject).empty());
+    auto welcomes = _client.take<net::Welcome>(net::MessageType::Welcome);
+    ASSERT_EQ(1u, welcomes.size());
+    EXPECT_EQ(net::fileCategoryBit(net::FileCategory::Modules) | net::fileCategoryBit(net::FileCategory::Override),
+              welcomes[0].filesDiffer);
+    EXPECT_EQ("modules,override", net::fileCategoryList(welcomes[0].filesDiffer));
 }
 
 TEST_F(CoopSessionTest, handshake_rejects_a_different_build) {
@@ -2421,7 +2516,7 @@ TEST_F(CoopSessionTest, a_host_that_asks_holds_a_new_player_until_accepted) {
     CoopConfig config;
     config.role = CoopRole::Host;
     config.build = "build-A";
-    config.k1 = {true, 1, 2, 3};
+    config.files = {true, 1, 2, 3};
     config.askToJoin = true;
     _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
     exchange();
@@ -3430,7 +3525,7 @@ protected:
         config.mode = "free";
         config.maxClients = 7;
         config.build = "build-A";
-        config.k1 = {true, 1, 2, 3};
+        config.files = {true, 1, 2, 3};
         configure(config);
         // Any class the guest names is a plain class of that type.
         _classes = std::make_unique<Classes>(_strings, _twoDas);
@@ -3472,7 +3567,7 @@ protected:
         hello.build = "build-A";
         hello.mode = "free";
         hello.playerName = "Alice";
-        hello.k1 = {true, 1, 2, 3};
+        hello.files = {true, 1, 2, 3};
         hello.password = _password;
         _client.send(hello);
         exchange();
@@ -3576,7 +3671,7 @@ TEST_F(CoopFreeSessionTest, a_host_that_asks_holds_a_guest_until_accepted) {
     config.mode = "free";
     config.maxClients = 7;
     config.build = "build-A";
-    config.k1 = {true, 1, 2, 3};
+    config.files = {true, 1, 2, 3};
     config.askToJoin = true;
     _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
     _game->setCoopSession(_session);
@@ -3638,7 +3733,7 @@ TEST_F(CoopDedicatedSessionTest, a_wrong_password_is_turned_away_and_a_prefix_of
         config.role = CoopRole::Host;
         config.mode = "free";
         config.build = "build-A";
-        config.k1 = {true, 1, 2, 3};
+        config.files = {true, 1, 2, 3};
         configure(config);
         _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
         _game->setCoopSession(_session);
@@ -4101,7 +4196,7 @@ protected:
         CoopConfig config;
         config.role = CoopRole::Host;
         config.build = "build-A";
-        config.k1 = {true, 1, 2, 3};
+        config.files = {true, 1, 2, 3};
         config.maxClients = 8;
         config.loadingSnapshotSeconds = 0.0f; // a snapshot every tick before the first ack, as the ack tests count them
         _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
@@ -4119,7 +4214,7 @@ protected:
         message.build = "build-A";
         message.mode = "story";
         message.playerName = name;
-        message.k1 = {true, 1, 2, 3};
+        message.files = {true, 1, 2, 3};
         message.rejoinToken = token;
         return message;
     }
@@ -4608,7 +4703,7 @@ TEST_F(CoopHostileTest, a_pending_join_reconnecting_with_its_own_token_stays_pen
     CoopConfig config;
     config.role = CoopRole::Host;
     config.build = "build-A";
-    config.k1 = {true, 1, 2, 3};
+    config.files = {true, 1, 2, 3};
     config.maxClients = 8;
     config.askToJoin = true;
     _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
@@ -4665,7 +4760,7 @@ TEST_F(CoopHostileTest, a_join_waiting_for_the_host_cannot_pause_or_answer_a_rea
     CoopConfig config;
     config.role = CoopRole::Host;
     config.build = "build-A";
-    config.k1 = {true, 1, 2, 3};
+    config.files = {true, 1, 2, 3};
     config.maxClients = 8;
     config.askToJoin = true;
     _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
@@ -4886,7 +4981,7 @@ protected:
         config.role = CoopRole::Host;
         config.mode = "free";
         config.build = "build-A";
-        config.k1 = {true, 1, 2, 3};
+        config.files = {true, 1, 2, 3};
         config.maxClients = 7;
         config.askToJoin = askToJoin;
         _session = std::make_shared<CoopSession>(*_game, config, std::move(fake));
@@ -6782,7 +6877,7 @@ TEST_F(CoopStandInSessionTest, with_host_only_scenes_off_a_guest_starts_trigger_
     CoopConfig config;
     config.role = CoopRole::Host;
     config.build = "build-A";
-    config.k1 = {true, 1, 2, 3};
+    config.files = {true, 1, 2, 3};
     config.hostOnlyScenes = false;
     _session = std::make_shared<CoopSession>(*_game, config, std::move(host));
     _session->pollNetwork();

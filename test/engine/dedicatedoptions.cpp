@@ -109,6 +109,18 @@ TEST_F(DedicatedOptionsParse, bad_values_are_refused) {
     EXPECT_THROW(parseArgs({"--dedicated", "--join", "127.0.0.1:27015"}), std::invalid_argument);
 }
 
+TEST_F(DedicatedOptionsParse, allow_mismatch_is_off_by_default_and_reaches_the_dedicated_host) {
+    auto plain = parseArgs({"--host"});
+    EXPECT_FALSE(plain->coop.allowMismatch);
+    auto host = parseArgs({"--host", "--coop-allow-mismatch"});
+    EXPECT_TRUE(host->coop.allowMismatch);
+    auto dedicated = parseArgs({"--dedicated", "--coop-allow-mismatch=1"});
+    EXPECT_TRUE(dedicated->dedicated.allowMismatch);
+    writeConfig("coop-allow-mismatch=1\n");
+    auto configured = parseArgs({"--host"});
+    EXPECT_TRUE(configured->coop.allowMismatch);
+}
+
 TEST_F(DedicatedOptionsParse, a_password_alone_applies_to_a_normal_host_and_to_a_guest) {
     auto host = parseArgs({"--host", "--coop-password", "tableword"});
     EXPECT_EQ("tableword", host->coop.password);

@@ -73,6 +73,7 @@ struct Options {
         int simJitterMs {0};    // --coop-sim-jitter <ms>
         std::string recordPath; // --coop-record <file>: the tester's once-a-second state log
         std::string password;   // --coop-password: a host requires it, a guest presents it
+        bool allowMismatch {false}; // --coop-allow-mismatch: a host lets in guests whose game files differ
     };
     Coop coop;
 

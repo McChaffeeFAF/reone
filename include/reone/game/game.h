@@ -263,6 +263,16 @@ class CoopSession;
 struct CoopLaunch;
 struct CoopScriptAnalysis;
 
+} // namespace game
+
+namespace net {
+
+class InstallFingerprinter;
+
+} // namespace net
+
+namespace game {
+
 /**
  * A deliberate build for the level-up screen (harness): each step spends its
  * points on the listed choices in order instead of the Recommended picks. An
@@ -426,8 +436,27 @@ public:
     const CoopLaunch &coopDefaults() const;
     bool startCoopHost(std::string &error, const std::string &mode = std::string());
     bool startCoopJoin(const std::string &codeOrAddress, std::string &error);
+    /**
+     * Starts a session, or, in a window while the install fingerprint is still
+     * being computed, keeps the launch and starts it once the fingerprint is
+     * ready (coopStartPending). Headless and dedicated engines wait for the
+     * fingerprint here, logging progress. False with error set on failure.
+     */
+    bool requestCoopSession(const CoopLaunch &launch, std::string &error);
     /** Leave co-op: the session closes (a client's world goes back to the main menu). */
     void endCoopSession();
+    /**
+     * The install fingerprint (net/fingerprint.h) the handshake compares,
+     * computed on a worker thread. The engine starts it at start-up when
+     * co-op may be used; otherwise the first host or join starts it.
+     */
+    void setInstallFingerprinter(std::shared_ptr<net::InstallFingerprinter> fingerprinter);
+    std::shared_ptr<net::InstallFingerprinter> installFingerprinter();
+    /** A host or join waiting for the fingerprint, and its status line ("Checking game files... 40%"). */
+    bool coopStartPending() const { return static_cast<bool>(_pendingCoopLaunch); }
+    std::string coopPendingStatus() const;
+    /** Why a pending host or join could not start, once; empty when it did. */
+    std::string takeCoopStartError();
     /**
      * The tester's recorder (--coop-record): once a second, one JSON line
      * with the screen, module, party and co-op state, for bug reports.
@@ -3003,6 +3032,10 @@ private:
     // Co-op (coopgame.cpp)
     std::shared_ptr<CoopSession> _coop;
     std::shared_ptr<CoopLaunch> _coopDefaults; // shared: CoopLaunch is incomplete here
+    std::shared_ptr<net::InstallFingerprinter> _installFingerprinter;
+    std::shared_ptr<CoopLaunch> _pendingCoopLaunch; // a windowed host/join waiting for the fingerprint
+    std::string _coopStartError;
+    void updatePendingCoopStart();
     std::shared_ptr<CoopScriptAnalysis> _coopScriptAnalysis; // shared: incomplete here
     std::shared_ptr<std::ofstream> _coopRecord;
     double _coopRecordClock {0.0};

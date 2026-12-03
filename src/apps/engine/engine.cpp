@@ -155,6 +155,15 @@ void Engine::init() {
         std::move(roots));
     configureHudPresentation(gameId);
     configureK2Merge(gameId);
+    // The co-op install fingerprint reads the whole install the first time
+    // (later only what changed), so it starts now, on a worker, wherever
+    // co-op may be used: in a window (the Co-op screen), or headless with
+    // --host, --join or --dedicated. A headless run without those starts it
+    // on its first host or join, if any.
+    bool coopJoining = !_options.coop.joinAddress.empty() || !_options.coop.joinCode.empty();
+    if (!_options.graphics.headless || _options.coop.hostPort > 0 || coopJoining || _options.dedicated.enabled) {
+        _installFingerprinter = std::make_shared<net::InstallFingerprinter>(game::coopFingerprintRequest(gameId, _options.game));
+    }
     _sceneModule = std::make_unique<SceneModule>(
         _options.graphics,
         *_resourceModule,
@@ -226,6 +235,9 @@ void Engine::init() {
         *_console,
         _pointer);
     _game->init();
+    if (_installFingerprinter) {
+        _game->setInstallFingerprinter(_installFingerprinter);
+    }
 
     if (_options.controlPort > 0) {
         _channel = std::make_unique<ControlChannel>();
@@ -252,6 +264,7 @@ void Engine::init() {
     defaults.relayOnly = _options.coop.relayOnly;
     defaults.askToJoin = _options.coop.askJoin;
     defaults.password = _options.coop.password;
+    defaults.allowMismatch = _options.coop.allowMismatch;
     _game->setCoopDefaults(defaults);
     if (!_options.coop.recordPath.empty()) {
         _game->setCoopRecordPath(_options.coop.recordPath);
@@ -275,7 +288,7 @@ void Engine::init() {
             launch.port = 0;
         }
         std::string error;
-        if (!startCoopSession(*_game, launch, error)) {
+        if (!_game->requestCoopSession(launch, error)) {
             throw std::runtime_error("co-op: " + error);
         }
     }
@@ -325,6 +338,7 @@ void Engine::deinit() {
     _console.reset();
     _profiler.reset();
     _game.reset();
+    _installFingerprinter.reset(); // stops a scan still running
     _pointer.reset();
     _services.reset();
 

@@ -18,8 +18,10 @@
 #include <glm/vec3.hpp>
 #include <glm/vec2.hpp>
 
+#include "reone/net/fingerprint.h"
 #include "reone/net/protocol.h"
 #include "reone/net/transport.h"
+#include "reone/resource/types.h"
 
 #include "coopcommand.h"
 #include "cooploot.h"
@@ -74,8 +76,10 @@ struct CoopConfig {
     std::string playerName;
     std::string preferredTag; // client: companion wanted; empty for any
     std::string build;        // must match the peer's exactly
-    net::Fingerprint k1;
-    net::Fingerprint k2;
+    net::Fingerprint files;   // this install's content digests (net/fingerprint.h)
+    // Host: accept a guest whose files differ in a category that must match
+    // (--coop-allow-mismatch); both sides are warned, naming the categories.
+    bool allowMismatch {false};
     int maxClients {2}; // Story Mode: the host plus two companions
     // Host options (CO-OP_DESIGN.md)
     bool hostOnlyTransitions {false}; // only the host's exit moves the party
@@ -153,6 +157,7 @@ struct CoopLaunch {
     bool dedicated {false};
     int maxPlayers {7};      // guests a dedicated host takes; its host seat is not a player
     std::string password;    // host: required of guests; client: sent with the Hello
+    bool allowMismatch {false}; // host: --coop-allow-mismatch
 };
 
 /** A join request as the host's Accept/Decline prompt would show it. */
@@ -333,6 +338,14 @@ public:
     uint32_t storyDriver() const { return _storyDrivers.driver(); }
     /** A sentence for the player: bad code, version mismatch, files mismatch naming the file, host full, timed out... */
     std::string failureMessage() const;
+    /**
+     * Client: the FileCategory bits in which this install differs from the
+     * host's and was let in anyway (warn-only categories, or the host's
+     * coop-allow-mismatch), and the warning that names them; 0 / empty when the
+     * files match.
+     */
+    uint32_t filesDiffer() const { return _welcome.filesDiffer; }
+    std::string filesWarning() const;
 
     /**
      * Host: a connected client controls this creature, so the party AI must
@@ -1380,6 +1393,14 @@ net::GuestCharacter coopGuestFromCharacter(Game &game, const Character &characte
  * cannot start. Nothing is created for CoopRole::None.
  */
 std::shared_ptr<CoopSession> startCoopSession(Game &game, const CoopLaunch &launch, std::string &error);
+
+struct GameOptions;
+
+/**
+ * What the co-op install fingerprint covers for this engine: the game, the K2
+ * install when the K2 merge mounts it, and the cache folder next to reone.cfg.
+ */
+net::FingerprintRequest coopFingerprintRequest(resource::GameID gameId, const GameOptions &options);
 
 /** The shared area map as the host sends it (coopmap.cpp): the explored grid and the enabled map notes. */
 net::MapState coopMapState(Area &area);

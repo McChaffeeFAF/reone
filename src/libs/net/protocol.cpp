@@ -74,23 +74,23 @@ Vec3 readVec3(ByteReader &r) {
 
 void writeFingerprint(ByteWriter &w, const Fingerprint &f) {
     w.boolean(f.present);
-    w.u64(f.key);
-    w.u64(f.modules);
-    w.u64(f.tlk);
+    for (int i = 0; i < kFileCategoryCount; ++i) {
+        w.u64(f.digest(static_cast<FileCategory>(i)));
+    }
 }
 
 Fingerprint readFingerprint(ByteReader &r) {
     Fingerprint f;
     f.present = r.boolean();
-    f.key = r.u64();
-    f.modules = r.u64();
-    f.tlk = r.u64();
+    for (int i = 0; i < kFileCategoryCount; ++i) {
+        f.setDigest(static_cast<FileCategory>(i), r.u64());
+    }
     return f;
 }
 
 bool validRejectReason(uint8_t value) {
     return value >= static_cast<uint8_t>(RejectReason::ProtocolMismatch) &&
-           value <= static_cast<uint8_t>(RejectReason::BadPassword);
+           value <= static_cast<uint8_t>(RejectReason::FilesMismatch);
 }
 
 bool validSlotStatus(uint8_t value) {
@@ -736,6 +736,8 @@ const char *rejectReasonName(RejectReason reason) {
         return "kicked";
     case RejectReason::BadPassword:
         return "bad_password";
+    case RejectReason::FilesMismatch:
+        return "files_mismatch";
     }
     return "unknown";
 }
@@ -930,14 +932,66 @@ const char *commandRejectName(CommandReject reason) {
 
 // Hello
 
+uint64_t Fingerprint::digest(FileCategory category) const {
+    switch (category) {
+    case FileCategory::Core:
+        return core;
+    case FileCategory::Modules:
+        return modules;
+    case FileCategory::Tlk:
+        return tlk;
+    case FileCategory::Override:
+        return overrides;
+    case FileCategory::Lips:
+        return lips;
+    case FileCategory::TexturePacks:
+        return texturePacks;
+    case FileCategory::K2Merged:
+        return k2Merged;
+    }
+    return 0;
+}
+
+void Fingerprint::setDigest(FileCategory category, uint64_t value) {
+    switch (category) {
+    case FileCategory::Core:
+        core = value;
+        break;
+    case FileCategory::Modules:
+        modules = value;
+        break;
+    case FileCategory::Tlk:
+        tlk = value;
+        break;
+    case FileCategory::Override:
+        overrides = value;
+        break;
+    case FileCategory::Lips:
+        lips = value;
+        break;
+    case FileCategory::TexturePacks:
+        texturePacks = value;
+        break;
+    case FileCategory::K2Merged:
+        k2Merged = value;
+        break;
+    }
+}
+
+std::optional<uint16_t> peekHelloProtocol(const std::vector<uint8_t> &bytes) {
+    if (bytes.size() < 3 || bytes[0] != static_cast<uint8_t>(MessageType::Hello)) {
+        return std::nullopt;
+    }
+    return static_cast<uint16_t>(bytes[1] | (bytes[2] << 8));
+}
+
 std::vector<uint8_t> encode(const Hello &m) {
     auto w = begin(MessageType::Hello);
     w.u16(m.protocol);
     w.str(m.build);
     w.str(m.mode);
     w.str(m.playerName);
-    writeFingerprint(w, m.k1);
-    writeFingerprint(w, m.k2);
+    writeFingerprint(w, m.files);
     w.u64(m.rejoinToken);
     if (!m.password.empty()) {
         w.str(m.password);
@@ -957,8 +1011,7 @@ bool decode(const std::vector<uint8_t> &bytes, Hello &out) {
     out.build = r.str();
     out.mode = r.str();
     out.playerName = r.str();
-    out.k1 = readFingerprint(r);
-    out.k2 = readFingerprint(r);
+    out.files = readFingerprint(r);
     out.rejoinToken = r.u64();
     out.password.clear();
     if (r.ok() && r.remaining() > 0) {
@@ -976,6 +1029,7 @@ std::vector<uint8_t> encode(const Welcome &m) {
     w.u16(m.tickRate);
     w.str(m.mode);
     w.u64(m.rejoinToken);
+    w.u32(m.filesDiffer);
     return w.take();
 }
 
@@ -989,7 +1043,8 @@ bool decode(const std::vector<uint8_t> &bytes, Welcome &out) {
     out.tickRate = r.u16();
     out.mode = r.str();
     out.rejoinToken = r.u64();
-    return finish(r) && out.tickRate >= 1 && out.tickRate <= 1000;
+    out.filesDiffer = r.u32();
+    return finish(r) && out.tickRate >= 1 && out.tickRate <= 1000 && (out.filesDiffer & ~kAllFileCategories) == 0;
 }
 
 // Reject

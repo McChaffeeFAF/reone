@@ -425,8 +425,7 @@ void CoopSession::clientSendHello() {
     hello.build = _config.build;
     hello.mode = _config.mode;
     hello.playerName = _config.playerName;
-    hello.k1 = _config.k1;
-    hello.k2 = _config.k2;
+    hello.files = _config.files;
     hello.rejoinToken = _rejoinToken;
     hello.password = _config.password;
     send(_hostConnection, encode(hello));
@@ -632,6 +631,16 @@ void CoopSession::hostHandleMessage(HostClient &client, const std::vector<uint8_
     switch (*type) {
     case MessageType::Hello: {
         Hello hello;
+        if (!client.welcomed) {
+            // Another version lays the Hello out differently: refuse it for its
+            // version, before decoding the rest as malformed.
+            auto protocol = peekHelloProtocol(data);
+            if (protocol && *protocol != kProtocolVersion) {
+                hostReject(client, RejectReason::ProtocolMismatch,
+                           "host protocol " + std::to_string(kProtocolVersion) + ", client " + std::to_string(*protocol));
+                return;
+            }
+        }
         if (client.welcomed || !decode(data, hello)) {
             hostViolation(client, client.welcomed ? "a second hello" : "a malformed hello");
             if (!client.welcomed) {
@@ -803,23 +812,21 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
         hostReject(client, RejectReason::BadPassword, hello.password.empty() ? "this game needs a password" : "wrong password");
         return;
     }
-    // The BIF index and the modules must match; dialog.tlk is the game's language and may
-    // differ (a French player and a German one play the same modules and scripts).
-    if (!installsCompatible(_config.k1, hello.k1)) {
-        hostReject(client, RejectReason::FilesMismatchK1, "K1 install differs: " + fingerprintDifference(_config.k1, hello.k1));
+    // The game data, the modules, override/ and the merged K2 content must
+    // match (kRequiredFileCategories): the guest loads its modules from its
+    // own install. dialog.tlk and lips/ are the game's language and texture
+    // packs only look different: those join with a warning. The host may let
+    // any difference through (coop-allow-mismatch); both sides are warned.
+    uint32_t differ = differingFileCategories(_config.files, hello.files);
+    uint32_t required = differ & kRequiredFileCategories;
+    if (required && !_config.allowMismatch) {
+        warn("Co-op: " + hello.playerName + "'s game files differ from the host's: " + describeFileDifferences(required));
+        hostReject(client, RejectReason::FilesMismatch, fileCategoryList(required));
         return;
     }
-    if (tlkDiffers(_config.k1, hello.k1)) {
-        warn("Co-op: " + hello.playerName + "'s K1 dialog.tlk differs (another language or a text mod); joining anyway");
-    }
-    // K2 only supplies names, menus and the merged feat and power tables here;
-    // the host simulates and validates everything, and no K2 module is ever
-    // loaded. A different K2 install (a mod, another language, another store
-    // build) therefore joins with a warning instead of being refused.
-    bool k2Differs = (_config.k2.present || hello.k2.present) && hello.k2 != _config.k2;
-    if (k2Differs) {
-        warn("Co-op: " + hello.playerName + "'s K2 install differs (" + fingerprintDifference(_config.k2, hello.k2) +
-             "); joining anyway");
+    if (differ) {
+        warn("Co-op: " + hello.playerName + "'s game files differ from the host's (" + fileCategoryList(differ) + "); " +
+             (required ? "joining anyway (coop-allow-mismatch)" : "joining anyway") + ": " + describeFileDifferences(differ));
     }
     // A player coming back after a drop may still have a connection here the
     // host has not timed out yet: the token they were given proves it is
@@ -898,6 +905,7 @@ void CoopSession::hostHandleHello(HostClient &client, const Hello &hello) {
     welcome.tickRate = static_cast<uint16_t>(_game.tickRate());
     welcome.mode = _config.mode;
     welcome.rejoinToken = client.rejoinToken;
+    welcome.filesDiffer = differ;
     send(client.connection, encode(welcome));
     info("Co-op: welcomed client " + std::to_string(client.clientId) + " (" + client.name + ")");
     if (_ready.active()) {
@@ -1493,12 +1501,28 @@ CoopSession::JoinProgress CoopSession::joinProgress() const {
     }
 }
 
+std::string CoopSession::filesWarning() const {
+    if (!_welcome.filesDiffer) {
+        return std::string();
+    }
+    return describeFileDifferences(_welcome.filesDiffer) + " The host let you join anyway; expect differences.";
+}
+
 std::string CoopSession::failureMessage() const {
     if (_clientState == ClientState::Rejected) {
         switch (_reject.reason) {
         case RejectReason::ProtocolMismatch:
         case RejectReason::BuildMismatch:
             return "Version mismatch: you and the host need the same build of the game.";
+        case RejectReason::FilesMismatch: {
+            // The detail lists the categories that differ; the sentence is built here.
+            auto mask = parseFileCategoryList(_reject.detail);
+            if (!mask) {
+                return "Your game files differ from the host's. Both players need the same files.";
+            }
+            return describeFileDifferences(mask) + " Both players need the same files, unless the host allows "
+                                                   "different ones (coop-allow-mismatch).";
+        }
         case RejectReason::FilesMismatchK1:
         case RejectReason::FilesMismatchK2: {
             // The detail names what differs: chitin.key, dialog.tlk or the modules folder.
@@ -2527,6 +2551,10 @@ void CoopSession::clientHandleMessage(const std::vector<uint8_t> &data) {
             }
             info("Co-op: " + std::string(back ? "rejoined" : "joined") + " as client " + std::to_string(_welcome.clientId) +
                  "; asking for a companion");
+            if (_welcome.filesDiffer) {
+                warn("Co-op: the host let you join with different game files (" + fileCategoryList(_welcome.filesDiffer) +
+                     "): " + filesWarning());
+            }
             SlotRequest request;
             // After a drop, the companion this player had (the host kept it for them).
             request.preferredTag = back && !_slot.tag.empty() ? _slot.tag : _config.preferredTag;
@@ -3890,8 +3918,10 @@ json::object CoopSession::statusJson() const {
     root["mode"] = _config.mode;
     root["transport"] = _transport ? _transport->describe() : std::string("none");
     root["build"] = _config.build;
-    root["k1"] = describeFingerprint(_config.k1);
-    root["k2"] = describeFingerprint(_config.k2);
+    root["files"] = describeFingerprint(_config.files);
+    if (isClient() && _welcome.filesDiffer) {
+        root["filesDiffer"] = fileCategoryList(_welcome.filesDiffer);
+    }
     root["tick"] = _game.tickCount();
     root["partyDefeated"] = partyDefeated();
     if (_transport) {

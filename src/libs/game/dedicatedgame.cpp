@@ -26,6 +26,7 @@ bool DedicatedGameBackend::startHost(const DedicatedSettings &settings, std::str
     launch.dedicated = true;
     launch.maxPlayers = settings.maxPlayers;
     launch.password = settings.password;
+    launch.allowMismatch = settings.allowMismatch;
     launch.askToJoin = 0; // nobody at the host to press Accept
     if (launch.playerName.empty()) {
         launch.playerName = "Server";

@@ -388,6 +388,7 @@ std::string DedicatedHost::statusJson() {
     status["maxPlayers"] = static_cast<int64_t>(_settings.maxPlayers);
     status["port"] = static_cast<int64_t>(_settings.port);
     status["passwordSet"] = !_settings.password.empty();
+    status["allowMismatch"] = _settings.allowMismatch;
     status["saveSlot"] = static_cast<int64_t>(_settings.saveSlot);
     status["resumed"] = _resumed;
     status["storyDriver"] = static_cast<int64_t>(_backend.storyDriver());
