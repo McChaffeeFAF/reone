@@ -3140,6 +3140,9 @@ bool Game::loadPreparedModule(
                     _services.resource.director.commitModuleLoad(
                         std::move(prepared.resources));
                 }
+                // The module's resources are now the destination's: a resref
+                // scanned before may name other content.
+                _coopScriptAnalysis.reset();
 
                 // Resource publication is the only fallible destination commit.
                 // Adopt the frozen source snapshot only after it succeeds, so a
@@ -3378,6 +3381,7 @@ void Game::retireActiveModuleRuntime() {
         if (object) sessionObjectIds.insert(object->id());
     }
 
+    _coopScriptAnalysis.reset();
     _combat.reset();
     // Leaving a module ends the player's pause and a time stop, and the stop's
     // exclusions go with it. A Time Stop effect applied again afterwards, a
@@ -3438,6 +3442,7 @@ void Game::retireRuntimeSession() {
         finalizeSaveRequest(request, std::move(cancelled));
     }
     ++_runtimeSessionGeneration;
+    _coopScriptAnalysis.reset();
     // Sounds played outside a session, the credits' music among them, play
     // at full.
     _services.audio.mixer.jumpAmbientScale(1.0f);

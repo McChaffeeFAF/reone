@@ -56,6 +56,26 @@ namespace reone {
 
 namespace game {
 
+// What the co-op scans found in each script and dialogue, by resref. A resref
+// names different content in K1 and K2 and from one module to the next, so
+// the answers belong to one game and the module it has loaded.
+struct CoopScriptAnalysis {
+    std::map<std::string, bool> dialogOffers;
+    std::map<std::string, bool> opensScreen;
+    std::map<std::string, CoopBench> bench;
+    std::map<std::string, bool> startsScene;
+    std::map<std::string, bool> leavesModule;
+    std::map<std::string, std::set<std::string>> namedTags;
+    std::map<std::string, bool> changesStory;
+};
+
+CoopScriptAnalysis &Game::coopScriptAnalysis() {
+    if (!_coopScriptAnalysis) {
+        _coopScriptAnalysis = std::make_shared<CoopScriptAnalysis>();
+    }
+    return *_coopScriptAnalysis;
+}
+
 namespace {
 
 /** Screens on which the world runs and a player may act (menus do not pause co-op). */
@@ -750,7 +770,7 @@ bool coopDialogOffersStoreOrMinigame(Game &game, const std::string &dialogResRef
     static constexpr int kOpenStore = 378;
     static constexpr int kPlayPazaak = 364;
     static constexpr int kStartNewModule = 509;
-    static std::map<std::string, bool> cache;
+    auto &cache = game.coopScriptAnalysis().dialogOffers;
     if (dialogResRef.empty()) {
         return false;
     }
@@ -920,7 +940,7 @@ bool coopDialogReachesOffer(Game &game, const Object &npc, OfferKind kind) {
 }
 
 bool coopScriptOpensScreen(Game &game, const std::string &script) {
-    static std::map<std::string, bool> cache;
+    auto &cache = game.coopScriptAnalysis().opensScreen;
     auto key = boost::to_lower_copy(script);
     auto cached = cache.find(key);
     if (cached != cache.end()) {
@@ -950,7 +970,7 @@ bool coopScriptOpensScreen(Game &game, const std::string &script) {
 }
 
 CoopBench coopScriptBench(Game &game, const std::string &script) {
-    static std::map<std::string, CoopBench> cache;
+    auto &cache = game.coopScriptAnalysis().bench;
     auto key = boost::to_lower_copy(script);
     auto cached = cache.find(key);
     if (cached != cache.end()) {
@@ -992,7 +1012,7 @@ bool coopPersonalConversation(Game &game) {
 namespace {
 
 bool scriptStartsScene(Game &game, const std::string &script, int depth) {
-    static std::map<std::string, bool> cache;
+    auto &cache = game.coopScriptAnalysis().startsScene;
     auto key = boost::to_lower_copy(script);
     if (key.empty() || depth > 3) {
         return false;
@@ -1036,7 +1056,7 @@ bool scriptStartsScene(Game &game, const std::string &script, int depth) {
 }
 
 bool scriptLeavesModule(Game &game, const std::string &script, int depth) {
-    static std::map<std::string, bool> cache;
+    auto &cache = game.coopScriptAnalysis().leavesModule;
     auto key = boost::to_lower_copy(script);
     if (key.empty() || depth > 3) {
         return false;
@@ -1092,7 +1112,7 @@ bool coopScriptStartsScene(Game &game, const std::string &script) {
 }
 
 bool coopScriptNamesTag(Game &game, const std::string &script, const std::string &tag) {
-    static std::map<std::string, std::set<std::string>> cache;
+    auto &cache = game.coopScriptAnalysis().namedTags;
     auto key = boost::to_lower_copy(script);
     auto want = boost::to_lower_copy(tag);
     if (key.empty() || want.empty()) {
@@ -1145,7 +1165,7 @@ bool coopScriptChangesStory(Game &game, const std::string &script) {
         "ActionCastSpellAtLocation", "ActionAttack", "SetIsDestroyable", "SetMinOneHP", "SetMaxHitPoints",
         "ChangeObjectAppearance", "AddBonusForcePoints", "SetPlayerRestrictMode", "SetSoloMode", "PlayMovie",
         "ShowGalaxyMap", "SetFacing", "JumpToLocation", "JumpToObject", "ActionJumpToObject", "ActionJumpToLocation"};
-    static std::map<std::string, bool> cache;
+    auto &cache = game.coopScriptAnalysis().changesStory;
     auto key = boost::to_lower_copy(script);
     if (key.empty()) {
         return false;

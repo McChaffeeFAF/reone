@@ -261,6 +261,7 @@ class SavedScriptContinuation;
 class ModuleSnapshotBuilder;
 class CoopSession;
 struct CoopLaunch;
+struct CoopScriptAnalysis;
 
 /**
  * A deliberate build for the level-up screen (harness): each step spends its
@@ -404,6 +405,12 @@ public:
      */
     void setCoopSession(std::shared_ptr<CoopSession> session);
     CoopSession *coop() const { return _coop.get(); }
+    /**
+     * What the co-op scans found in this game's scripts and dialogues
+     * (coopcommand.cpp). Forgotten when a module is left or loaded and when
+     * the runtime session retires: a resref may then name other content.
+     */
+    CoopScriptAnalysis &coopScriptAnalysis();
     /** Shepard cameos (cameo.h). */
     CameoDirector &cameos() { return _cameos; }
     /** The co-op chat line the player types into, for the HUD to draw. */
@@ -2996,6 +3003,7 @@ private:
     // Co-op (coopgame.cpp)
     std::shared_ptr<CoopSession> _coop;
     std::shared_ptr<CoopLaunch> _coopDefaults; // shared: CoopLaunch is incomplete here
+    std::shared_ptr<CoopScriptAnalysis> _coopScriptAnalysis; // shared: incomplete here
     std::shared_ptr<std::ofstream> _coopRecord;
     double _coopRecordClock {0.0};
     double _coopRecordNext {0.0};
