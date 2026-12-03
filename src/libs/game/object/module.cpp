@@ -751,6 +751,10 @@ void Module::onObjectClick(const std::shared_ptr<Object> &object, bool sound) {
     if (auto *coop = _game.coop(); coop && coop->interceptClick(object)) {
         return;
     }
+    // Do not let host world clicks order a guest-owned automatic leader.
+    if (auto leader = _game.party().getLeader(); leader && !_game.party().canPlayerLead(*leader)) {
+        return;
+    }
     switch (object->type()) {
     case ObjectType::Creature:
         onCreatureClick(std::static_pointer_cast<Creature>(object), sound);

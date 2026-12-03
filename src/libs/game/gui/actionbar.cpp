@@ -312,6 +312,11 @@ void ActionBar::handleMouseButtonDown(size_t slotIndex) {
         }
         return;
     }
+    // In co-op, automatic knockout promotion can leave a guest-owned companion
+    // as party leader; do not let the host's action bar issue orders to them.
+    if (!_game.party().canPlayerLead(*leader)) {
+        return;
+    }
     // Every entry runs inside the bar's wrapper. Out of combat mode it first
     // drops the leader's pending round entries; when the entry is done and
     // combat mode is still off, it clears the leader's actions, before the
@@ -430,12 +435,18 @@ void ActionBar::selectPartyItemTarget(const std::shared_ptr<Creature> &leader, c
 }
 
 void ActionBar::usePartyItemOn(int memberIndex) {
+    if (!_partyItemTarget) {
+        return;
+    }
     PartyItemTarget target = std::move(*_partyItemTarget);
     cancelPartyItemTarget();
     std::shared_ptr<Creature> leader = _game.party().getLeader();
     std::shared_ptr<Creature> member = _game.party().getMember(memberIndex);
+    if (!leader || !member || !_game.party().canPlayerLead(*leader)) {
+        return;
+    }
     // An item used up meanwhile is no longer there to use.
-    if (!target.item->isRuntimeLive() || !canUseItem(*member, *target.item, true)) {
+    if (!target.item || !target.spell || !target.item->isRuntimeLive() || !canUseItem(*member, *target.item, true)) {
         return;
     }
     _game.useMenuItem(*leader, target.item, target.item->spellProperty(target.spell->type), member,

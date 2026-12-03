@@ -378,7 +378,9 @@ void HUD::addAutoCombatButton() {
             firstSlot ? firstSlot->authoredExtent() : K1HUDControls::defaultFirstQuickSlot(),
             [this]() {
                 if (auto leader = _game.party().getLeader()) {
-                    requestWeaponSwitch(_game, *leader);
+                    if (auto *coop = _game.coop(); (coop && coop->isClient()) || _game.party().canPlayerLead(*leader)) {
+                        requestWeaponSwitch(_game, *leader);
+                    }
                 }
             },
             [this]() {
@@ -606,7 +608,9 @@ void HUD::onGUILoaded() {
     // client asks the host (requestWeaponSwitch).
     setOnClick(_controls.BTN_SWAPWEAPONS, [this]() {
         if (auto leader = _game.party().getLeader()) {
-            requestWeaponSwitch(_game, *leader);
+            if (auto *coop = _game.coop(); (coop && coop->isClient()) || _game.party().canPlayerLead(*leader)) {
+                requestWeaponSwitch(_game, *leader);
+            }
         }
     });
     // Clear All leaves combat mode and clears the leader's actions, which one
@@ -620,7 +624,7 @@ void HUD::onGUILoaded() {
             return;
         }
         const auto leader = _game.party().getLeader();
-        if (!leader) {
+        if (!leader || !_game.party().canPlayerLead(*leader)) {
             return;
         }
         leader->setPartyCombatMode(false);
@@ -633,7 +637,10 @@ void HUD::onGUILoaded() {
             coop->submitRequest(net::CommandType::Cancel, 0, 2); // the host clears it
             return;
         }
-        _game.clearOneAction();
+        const auto leader = _game.party().getLeader();
+        if (leader && _game.party().canPlayerLead(*leader)) {
+            _game.clearOneAction();
+        }
     };
     setOnClick(_controls.BTN_CLEARONE, clearOne);
     setOnClick(_controls.BTN_CLEARONE2, clearOne);
