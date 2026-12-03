@@ -38,7 +38,9 @@ A game that is already running also has a Co-op page in the in-game options, wit
 
 Join codes have 8 letters and digits, for example `K7QM-4TXR`. Case and the dash do not matter.
 
-If no join-code service is set up, hosting listens on UDP port 27015 and **Join a game** takes an `ip:port` instead of a code. You then need to make that port reachable yourself.
+If no join-code service is configured, select **Copy invite** on the host and paste it into **Join a game** on the guest. The invite contains the host address and UDP port. The guest can also enter the address directly, such as `192.168.1.8:27015` or `[2001:db8::12]:27015`.
+
+For play across networks, the guest needs a route to the host and its listening UDP port (27015 by default). If both players use Tailscale on the same tailnet, the host can select **Tailscale invite** to use that connection. The host's join approval and password options still apply.
 
 ## Options
 

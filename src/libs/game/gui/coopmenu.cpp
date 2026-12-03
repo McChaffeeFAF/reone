@@ -195,7 +195,7 @@ std::string CoopMenu::hostText() {
     auto online = coop->onlineStatus();
     std::string text;
     if (!online.online) {
-        text = "Copy an invite and send it to your friend. They paste it in Join by invite.\n\n"
+        text = "Copy an invite and send it to your friend. They paste it in Join a game.\n\n"
                "If the direct invite cannot connect, connect both PCs in Tailscale and send a Tailscale invite.";
     } else if (online.state == "hosted" && !online.code.empty()) {
         text = "Join code:   " + net::displayJoinCode(online.code) +
