@@ -8496,6 +8496,10 @@ struct HarnessCommandFixture {
 
 } // namespace
 
+void reone::game::TestGameModule::addFlatPathfinderFloor(Area &area) {
+    ::addFlatPathfinderFloor(area);
+}
+
 TEST(HarnessMoveTo, queues_pathfinder_movement_on_the_leader_and_walks_there) {
     HarnessCommandFixture fixture;
 

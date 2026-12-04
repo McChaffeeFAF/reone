@@ -454,6 +454,7 @@ public:
     static void clearSnapshotDelayed(Object &object);
     static size_t delayedActionCount(const Object &object);
     static void setAreaRuntimePath(Creature &creature, Pathfinder &pathfinder);
+    static void addFlatPathfinderFloor(Area &area);
     static bool hasAreaRuntimePath(const Creature &creature);
     static void setAreaRuntimeStraightPath(Creature &creature, Pathfinder &pathfinder, const glm::vec3 &to);
     static size_t seenObjectCount(const Creature &creature);
