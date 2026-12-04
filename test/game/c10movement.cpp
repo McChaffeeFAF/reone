@@ -137,6 +137,15 @@ struct MovementHarness {
         game->party().setPlayer(pc);
     }
 
+    // A use point (pwk) offset from the placeable, on the corridor.
+    void giveUsePoint(Placeable &placeable, const glm::vec3 &localPoint) {
+        auto walkmesh = std::make_shared<graphics::Walkmesh>();
+        walkmesh->relativeUsePositions[0] = localPoint;
+        auto node = std::make_shared<scene::WalkmeshSceneNode>(
+            walkmesh, sceneGraph, engine.services().graphics, engine.services().audio, engine.services().resource);
+        TestGameModule::setPlaceableWalkmesh(placeable, node);
+    }
+
     std::shared_ptr<Creature> spawn(const glm::vec3 &position) {
         auto creature = game->newCreature();
         creature->setWalkRate(0);
@@ -193,13 +202,20 @@ TEST(C10Unstuck, side_step_is_identical_across_runs_and_draws_no_gameplay_random
 TEST(C10Unstuck, progress_means_no_side_step) {
     MovementHarness harness;
     const Uniwalk &uni = harness.area->pathfinder().uni;
+    const glm::vec3 destination {5.0f, 1.5f, 0.0f};
     harness.pc->setPosition(glm::vec3(0.0f, 1.5f, 0.0f));
-    harness.pc->computeSteeringForce(uni, glm::vec3(5.0f, 1.5f, 0.0f), kTick);
-    harness.pc->setPosition(glm::vec3(0.1f, 1.5f, 0.0f));
-    glm::vec3 force = harness.pc->computeSteeringForce(uni, glm::vec3(5.0f, 1.5f, 0.0f), kTick);
-    // Only the desired direction and the wall keep-out remain.
-    EXPECT_GT(force.x, 0.9f);
-    EXPECT_GT(force.y, -0.5f);
+    const uint64_t drawsBefore = gameplayRandom().draws();
+    harness.pc->computeSteeringForce(uni, destination, kTick);
+
+    // A single tick never reaches the 100 ms progress check. Give it enough
+    // moving samples to cross the interval and check steering on that frame.
+    for (int step = 1; step <= 4; ++step) {
+        harness.pc->setPosition(glm::vec3(0.1f * step, 1.5f, 0.0f));
+        const glm::vec3 force = harness.pc->computeSteeringForce(uni, destination, kTick);
+        EXPECT_GT(force.x, 0.9f);
+        EXPECT_GT(force.y, -0.5f);
+    }
+    EXPECT_EQ(drawsBefore, gameplayRandom().draws());
 }
 
 // A walker standing on the point it steers for wants nothing, and the force is
@@ -1083,14 +1099,15 @@ TEST(C10DoorBetween, clicking_a_container_walks_to_it_before_opening) {
     EXPECT_LE(harness.pc->position().x, 10.0f);
 }
 
-// MERGE-NOTE(t5): kept off, the give-up of BUG-c10movement-1 is restored, so the action now ends; what is left is the fixture gap: the placeable's use point is its own origin, off the walkmesh, without the pwk use point the fixture cannot give it (no model mocks), so the walk to it finds no path and gives up where it stands
-#if 0
 TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_beside_it) {
     MovementHarness harness;
     auto box = harness.game->newPlaceable();
     box->setPosition(glm::vec3(10.0f, 3.0f, 0.0f)); // 1 m past the corridor's edge
     box->setHasInventory(true);
     harness.area->add(box);
+    // The pwk use point sits 1 m back, on the corridor; without it the
+    // placeable's origin is off the ground and the walk gives up.
+    harness.giveUsePoint(*box, glm::vec3(0.0f, -1.0f, 0.0f));
     // MERGE-NOTE(next/D): no setOnReached() upstream, as above.
     auto action = harness.game->newAction<OpenContainerAction>(box);
     harness.pc->addAction(action);
@@ -1102,15 +1119,13 @@ TEST(C10DoorBetween, clicking_a_container_off_the_walkmesh_walks_to_the_ground_b
     EXPECT_GT(openedAt.x, 7.0f);
     EXPECT_LT(glm::distance(glm::vec2(openedAt), glm::vec2(box->position())), 3.5f);
 }
-#endif
 
-// MERGE-NOTE(t5): kept off, the give-up of BUG-c10movement-1 is restored, so the action now ends; what is left is the fixture gap: the placeable's use point is its own origin, off the walkmesh, without the pwk use point the fixture cannot give it (no model mocks), so the walk to it finds no path and gives up where it stands
-#if 0
 TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_beside_it) {
     MovementHarness harness;
     auto panel = harness.game->newPlaceable();
     panel->setPosition(glm::vec3(10.0f, 3.0f, 0.0f));
     harness.area->add(panel);
+    harness.giveUsePoint(*panel, glm::vec3(0.0f, -1.0f, 0.0f));
     // MERGE-NOTE(next/D): upstream's ActionInteractObject queues an OpenContainerAction.
     auto action = harness.game->newAction<OpenContainerAction>(panel);
     harness.pc->addAction(action);
@@ -1119,7 +1134,6 @@ TEST(C10DoorBetween, using_a_placeable_off_the_walkmesh_walks_to_the_ground_besi
     ticksUntilIdle(harness);
     EXPECT_GT(harness.pc->position().x, 7.0f);
 }
-#endif
 
 TEST(C10DoorBetween, using_an_unreachable_placeable_gives_up) {
     MovementHarness harness;
