@@ -1340,6 +1340,7 @@ static Object::ConversationEvent conversationEventOf(const SavedScriptEvent &eve
     }
     result.privateConversation = event.integers.size() > 2 && event.integers[2] != 0;
     result.ignoreStartRange = event.integers.size() > 3 && event.integers[3] != 0;
+    result.request = count == -1 && result.patternNumber == -1;
     return result;
 }
 
