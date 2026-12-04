@@ -40,7 +40,9 @@ Join codes have 8 letters and digits, for example `K7QM-4TXR`. Case and the dash
 
 If no join-code service is configured, select **Copy invite** on the host and paste it into **Join a game** on the guest. The invite contains the host address and UDP port. The guest can also enter the address directly, such as `192.168.1.8:27015` or `[2001:db8::12]:27015`.
 
-For play across networks, the guest needs a route to the host and its listening UDP port (27015 by default). If both players use Tailscale on the same tailnet, the host can select **Tailscale invite** to use that connection. The host's join approval and password options still apply.
+Automatic direct invites use IPv4, preferring a Windows adapter with a default gateway and then the lowest interface metric. Known virtual adapters are skipped. IPv6 endpoints can still be entered explicitly; they are not automatically advertised because guests may lack IPv6 connectivity.
+
+Direct LAN invites work on the same network. Across the Internet, the guest needs the host's public `ip:port`, and the host may need to forward that UDP port (27015 by default) on the router. A private LAN address cannot be used from another house. If both players use Tailscale on the same tailnet, the host can select **Tailscale invite** to use that connection. The host's join approval and password options still apply.
 
 ## Options
 

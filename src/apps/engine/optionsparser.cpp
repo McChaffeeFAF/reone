@@ -484,7 +484,7 @@ std::unique_ptr<Options> OptionsParser::parse() {
     }
     if (auto address = net::peerInviteAddress(options->coop.joinAddress); !address.empty()) {
         options->coop.joinAddress = std::move(address);
-    } else if (net::hasPeerInvitePrefix(options->coop.joinAddress)) {
+    } else if (net::hasPeerInvitePrefix(options->coop.joinAddress) && net::normalizeJoinCode(options->coop.joinAddress).empty()) {
         throw std::invalid_argument("Invalid peer invite. Ask the host to copy it again.");
     }
     if (!options->coop.joinAddress.empty() && !net::looksLikeAddress(options->coop.joinAddress)) {

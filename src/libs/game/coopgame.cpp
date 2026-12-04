@@ -169,7 +169,7 @@ bool Game::startCoopJoin(const std::string &codeOrAddress, std::string &error) {
     auto inviteAddress = net::peerInviteAddress(codeOrAddress);
     if (!inviteAddress.empty()) {
         launch.address = std::move(inviteAddress);
-    } else if (net::hasPeerInvitePrefix(codeOrAddress)) {
+    } else if (net::hasPeerInvitePrefix(codeOrAddress) && net::normalizeJoinCode(codeOrAddress).empty()) {
         error = "The invite is invalid. Ask the host to copy it again.";
         return false;
     } else if (net::looksLikeAddress(codeOrAddress)) {
