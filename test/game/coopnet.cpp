@@ -3671,6 +3671,49 @@ TEST_F(CoopFreeSessionTest, xp_the_host_gets_goes_to_each_guest) {
     EXPECT_EQ(1500, static_cast<int>(guest->xp()));
 }
 
+TEST_F(CoopFreeSessionTest, a_shared_award_preserves_unsynced_script_xp) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    guest->giveXP(25);
+    _game->party().awardXP(300, XPSource::Plot);
+    EXPECT_EQ(1525, guest->xp());
+    _game->party().awardXP(50, XPSource::Script);
+    EXPECT_EQ(1575, guest->xp());
+}
+
+TEST_F(CoopFreeSessionTest, a_custom_guest_uses_the_player_movement_row) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_FLOAT_EQ(1.0f, guest->walkSpeed());
+    EXPECT_FLOAT_EQ(1.0f, guest->runSpeed());
+}
+
+TEST_F(CoopFreeSessionTest, guest_level_up_restores_vitality_like_the_normal_level_up_screen) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    auto ordinary = _game->newCreature();
+    ordinary->setPC(guest->isPC());
+    ordinary->attributes() = guest->attributes();
+    ordinary->setMaxHitPoints(guest->hitPoints());
+    ordinary->setCurrentHitPoints(1);
+    guest->setCurrentHitPoints(1);
+    const auto choice = guest->attributes();
+    auto clazz = _engine.gameModule().classes().get(choice.getEffectiveClass());
+    ASSERT_TRUE(clazz);
+    ordinary->applyLevelUp(choice, *clazz);
+    applyCoopLevelUp(*_game, *guest, choice);
+    EXPECT_EQ(ordinary->attributes().getAggregateLevel(), guest->attributes().getAggregateLevel());
+    EXPECT_EQ(ordinary->maxHitPoints(), guest->maxHitPoints());
+    EXPECT_EQ(ordinary->currentHitPoints(), guest->currentHitPoints());
+    EXPECT_EQ(guest->maxHitPoints(), guest->currentHitPoints());
+}
+
 TEST_F(CoopFreeSessionTest, an_impossible_character_is_refused) {
     auto guest = sampleGuest();
     guest.skills[0] = 30; // far above level + 3
