@@ -43,6 +43,7 @@
 #include "reone/game/combat.h"
 #include "reone/system/smallvector.h"
 #include "reone/game/effect.h"
+#include "reone/game/effect/stunned.h"
 #include "reone/game/effect/invisibility.h"
 #include "reone/game/coopreplication.h"
 #include "reone/game/companionbrain.h"
@@ -7555,6 +7556,28 @@ TEST_F(CoopCompanionCombatTest, steering_waits_while_a_script_moves_the_companio
     _client.send(steerMessage(3, _trask->id(), true, 0.0f, true));
     tick();
     EXPECT_GT(steerTicks(), before) << "the player's input is taken again";
+}
+
+// A stunned companion with no queued actions must hold steering without
+// dereferencing an empty action queue, then resume steering once unstunned.
+TEST_F(CoopCompanionCombatTest, steering_a_stunned_idle_guest_never_reads_an_empty_action_queue) {
+    traskTaken();
+    _trask->clearAllActions();
+    auto stun = _game->newEffect<StunnedEffect>();
+    _trask->applyEffect(stun, DurationType::Temporary, 60.0f);
+    ASSERT_TRUE(_trask->actions().empty());
+    ASSERT_TRUE(_trask->isMovementRestricted());
+    auto before = _trask->position();
+    _client.send(steerMessage(1, _trask->id(), true, 0.0f, true));
+    tick();
+    EXPECT_EQ(before, _trask->position());
+    EXPECT_TRUE(_trask->actions().empty());
+    const auto *stunInstance = _trask->findEffectInstance(*stun);
+    ASSERT_NE(nullptr, stunInstance);
+    ASSERT_TRUE(_trask->removeEffectApplication(stunInstance->applicationOrder));
+    _client.send(steerMessage(2, _trask->id(), true, 0.0f, true));
+    tick();
+    EXPECT_NE(before, _trask->position());
 }
 
 TEST_F(CoopStandInSessionTest, a_script_that_names_a_guest_s_companion_sees_the_companion) {

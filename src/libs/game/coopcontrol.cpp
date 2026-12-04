@@ -199,7 +199,12 @@ void CoopSession::hostApplySteering() {
                 }
                 if (client.steerRefused[reasonText] == 0) {
                     auto target = a.getAttackTarget();
-                    info("Co-op: " + client.name + "'s steering waits on " + reasonText + (a.actions().front()->isUserAction() ? " (a player order)" : " (not a player order)") +
+                    // Only qualify an action's origin when the queue actually holds one;
+                    // a stunned or otherwise restricted actor can wait with an empty queue.
+                    const char *orderKind = a.actions().empty()                   ? ""
+                                            : a.actions().front()->isUserAction() ? " (a player order)"
+                                                                                  : " (not a player order)";
+                    info("Co-op: " + client.name + "'s steering waits on " + reasonText + orderKind +
                          (target ? " at " + target->tag() : std::string()));
                 }
                 ++client.steerRefused[reasonText];
