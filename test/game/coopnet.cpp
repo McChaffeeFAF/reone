@@ -1422,9 +1422,11 @@ TEST_F(CoopSessionTest, a_client_session_suppresses_scripts) {
     auto game = std::make_unique<Game>(GameID::KotOR, std::filesystem::path {}, _engine.options(), _engine.services(), _console);
     game->initLocalServices();
     ASSERT_FALSE(game->scriptRunner().isSuppressed());
-    CoopSession session(*game, config, std::move(client));
+    game->setCoopSession(std::make_shared<CoopSession>(*game, config, std::move(client)));
     EXPECT_TRUE(game->scriptRunner().isSuppressed());
     EXPECT_EQ(-1, game->scriptRunner().run("k_any_script"));
+    // Exercise shutdown with the client still attached.
+    game.reset();
 }
 
 void reone::game::TestGameModule::advanceTick(Game &game) {
