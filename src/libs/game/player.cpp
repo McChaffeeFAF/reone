@@ -184,7 +184,7 @@ bool Player::handleKeyDown(const input::KeyEvent &event) {
         // The flourish answers the press only; holding the key repeats nothing.
         if (!event.repeat) {
             std::shared_ptr<Creature> partyLeader(_party.getLeader());
-            if (partyLeader && _party.canPlayerLead(*partyLeader)) {
+            if (partyLeader && _party.canTakeLocalOrders(*partyLeader)) {
                 partyLeader->flourishWeapons(true);
             }
         }
@@ -254,7 +254,7 @@ void Player::update(float dt) {
     std::shared_ptr<Creature> partyLeader(_party.getLeader());
     // When co-op knockout auto-selection promotes a guest-owned companion to
     // party leader, keep local host movement input from driving them.
-    if (partyLeader && !_party.canPlayerLead(*partyLeader)) {
+    if (partyLeader && !_party.canTakeLocalOrders(*partyLeader)) {
         stopMovement();
         return;
     }
@@ -571,7 +571,7 @@ void Player::stopMovement() {
     _driveUpdateDelay = 0.0f;
 
     std::shared_ptr<Creature> partyLeader(_party.getLeader());
-    if (partyLeader && _party.canPlayerLead(*partyLeader)) {
+    if (partyLeader && _party.canTakeLocalOrders(*partyLeader)) {
         partyLeader->removeActionsOfType(ActionType::Drive);
         partyLeader->setMovementType(Creature::MovementType::None);
     }

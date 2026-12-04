@@ -81,7 +81,7 @@ void InGameMenu::loadEquipment() {
             return false;
         }
         auto *coop = _game.coop();
-        if ((!coop || !coop->isClient()) && !_game.party().canPlayerLead(*leader)) {
+        if ((!coop || !coop->isClient()) && !_game.party().canTakeLocalOrders(*leader)) {
             return false;
         }
         if ((coop && coop->isClient()) || leader->isInCombat()) {

@@ -752,7 +752,7 @@ void Module::onObjectClick(const std::shared_ptr<Object> &object, bool sound) {
         return;
     }
     // Do not let host world clicks order a guest-owned automatic leader.
-    if (auto leader = _game.party().getLeader(); leader && !_game.party().canPlayerLead(*leader)) {
+    if (auto leader = _game.party().getLeader(); leader && !_game.party().canTakeLocalOrders(*leader)) {
         return;
     }
     switch (object->type()) {
