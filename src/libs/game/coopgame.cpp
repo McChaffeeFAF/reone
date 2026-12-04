@@ -284,6 +284,9 @@ void Game::endCoopSession() {
         return;
     }
     bool client = _coop->isClient();
+    if (client) {
+        endCreditSequence();
+    }
     _coop.reset();
     info("Co-op: session closed");
     if (client && _module) {
