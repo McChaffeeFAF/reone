@@ -1171,6 +1171,8 @@ TEST_F(CoopSessionTest, the_world_carries_the_areas_tracks_and_the_partys_traps_
 }
 
 TEST_F(CoopSessionTest, snapshots_start_full_then_carry_only_changes) {
+    // A loaded save already has its player in the area when load keys are built.
+    _session->onModuleStructureLoaded();
     _client.send(hello());
     exchange();
     _client.inbox.clear();
