@@ -1749,11 +1749,12 @@ std::map<uint32_t, EntityState> CoopSession::hostCaptureEntities() const {
             continue;
         }
         std::string key;
-        auto found = _hostKeys.find(object->id());
-        if (found != _hostKeys.end()) {
-            key = found->second;
-        } else if (object == player) {
+        // The guest already has a player placeholder. Use its reserved key
+        // even when a save load gave the host player a normal area key.
+        if (object == player) {
             key = kPlayerLoadKey;
+        } else if (auto found = _hostKeys.find(object->id()); found != _hostKeys.end()) {
+            key = found->second;
         }
         auto state = CoopReplication::capture(*object, key);
         if (auto source = _standInSource.find(object->id()); source != _standInSource.end()) {
