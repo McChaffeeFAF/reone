@@ -23,26 +23,6 @@ namespace reone {
 
 namespace game {
 
-namespace {
-
-// Typed or pasted: a code (letters, digits, one dash) or ip:port.
-constexpr size_t kMaxEntry = 24;
-
-std::string sanitizeEntry(std::string_view text) {
-    std::string out;
-    for (char c : text) {
-        if (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == ':' || c == '.') {
-            out.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
-        }
-        if (out.size() >= kMaxEntry) {
-            break;
-        }
-    }
-    return out;
-}
-
-} // namespace
-
 CoopMenu::CoopMenu(Game &game, ServicesView &services, Place place) :
     GameGUI(game, services),
     _place(place) {
@@ -103,7 +83,7 @@ void CoopMenu::onGUILoaded() {
         _entryOk = std::static_pointer_cast<Button>(_entryGUI->findControl("BTN_OK"));
         _entryCancel = std::static_pointer_cast<Button>(_entryGUI->findControl("BTN_CANCEL"));
         if (auto title = std::static_pointer_cast<Label>(_entryGUI->findControl("LBL_TITLE"))) {
-            title->setTextMessage("Type or paste the join code:");
+            title->setTextMessage("Paste an invite or enter a code:");
         }
         if (_entryOk) {
             _entryOk->setTextMessage("Connect");
@@ -196,10 +176,11 @@ std::string CoopMenu::hostText() {
     auto online = coop->onlineStatus();
     std::string text;
     if (!online.online) {
-        int port = _game.coopDefaults().port ? _game.coopDefaults().port : 27015;
-        text = "Hosting on UDP port " + std::to_string(port) +
-               ". No co-op service is set up, so there is no join code: friends join with your address, ip:port "
-               "(you may need to forward the port).";
+        auto port = _game.coopDefaults().port;
+        text = "Copy an invite for friends on the same network, or connect both PCs in Tailscale and copy a Tailscale invite.\n\n"
+               "Across the Internet without a VPN, the guest needs your public IP address:" +
+               std::to_string(port ? port : 27015) +
+               ". You may need to forward UDP port " + std::to_string(port ? port : 27015) + " on your router.";
     } else if (online.state == "hosted" && !online.code.empty()) {
         text = "Join code:   " + net::displayJoinCode(online.code) +
                "\n\nGive this code to your friends. It works while you host; New code cancels it.";
@@ -278,8 +259,7 @@ void CoopMenu::refresh() {
             text += "Let friends join this game. You get a join code to give them.";
         }
         if (!service) {
-            text += "\n\nNo co-op service is set up (coop-server in reone.cfg): hosting listens on UDP port 27015, "
-                    "and Join takes an ip:port.";
+            text += "\n\nInvites work on the same network or over Tailscale. Otherwise enter the host's publicip:port; the host may need UDP port forwarding.";
         }
         showText(text);
         break;
@@ -310,6 +290,10 @@ void CoopMenu::refresh() {
                                        coop->reissueCode();
                                    }
                                }});
+        }
+        if (!online) {
+            buttons.push_back({"Copy invite", [this]() { copyPeerInvite(false); }});
+            buttons.push_back({"Tailscale invite", [this]() { copyPeerInvite(true); }});
         }
         if (_place == Place::InGame) {
             buttons.push_back(nameTagsButton());
@@ -359,6 +343,7 @@ void CoopMenu::openEntry() {
     }
     _entryOpen = true;
     _entryInput.clear();
+    _entryInput.setMaxLength(64);
     refreshEntry();
 }
 
@@ -370,13 +355,13 @@ void CoopMenu::refreshEntry() {
     if (!_entryText) {
         return;
     }
-    std::string text = sanitizeEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
+    std::string text = net::sanitizeJoinEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
     auto code = net::normalizeJoinCode(text);
     _entryText->setTextMessage((code.empty() ? text : net::displayJoinCode(code)) + "_");
 }
 
 void CoopMenu::connect() {
-    std::string text = sanitizeEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
+    std::string text = net::sanitizeJoinEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
     if (text.empty()) {
         return;
     }
@@ -385,6 +370,20 @@ void CoopMenu::connect() {
     std::string error;
     if (!_game.startCoopJoin(text, error)) {
         _message = error;
+    }
+    refresh();
+}
+
+void CoopMenu::copyPeerInvite(bool tailscale) {
+    auto port = _game.coopDefaults().port;
+    auto invites = net::localPeerInvites(port ? port : 27015);
+    const auto &invite = tailscale ? invites.tailscale : invites.direct;
+    if (invite.empty()) {
+        _message = tailscale ? "Connect both PCs in Tailscale, then retry Tailscale invite."
+                             : "No direct address found. Try a Tailscale invite.";
+    } else {
+        _message = setClipboardText(invite) ? "Invite copied. Send it to your friend."
+                                            : "Could not copy the invite. Enter this on the guest: " + invite;
     }
     refresh();
 }
@@ -423,11 +422,16 @@ bool CoopMenu::handle(const input::Event &event) {
                 closeEntry();
                 return true;
             }
-            if ((key.mod & input::KeyModifiers::control) && key.code == input::KeyCode::V) {
-                // Paste, any format: the box keeps what a code or ip:port can hold.
+            auto pasteModifiers = input::KeyModifiers::control;
+#ifdef __APPLE__
+            pasteModifiers |= input::KeyModifiers::gui;
+#endif
+            if ((key.mod & pasteModifiers) && key.code == input::KeyCode::V) {
                 if (!key.repeat) {
-                    std::string pasted = std::string(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str()) + clipboardText();
-                    _entryInput.setText(sanitizeEntry(pasted));
+                    const auto pasted = net::sanitizeJoinEntry(clipboardText());
+                    for (unsigned char c : pasted) {
+                        _entryInput.handle(input::Event::newTextInput({c}));
+                    }
                     refreshEntry();
                 }
                 return true;
@@ -436,7 +440,7 @@ bool CoopMenu::handle(const input::Event &event) {
         // Characters arrive as text input since upstream #543; Backspace as a key.
         if ((event.type == input::EventType::KeyDown || event.type == input::EventType::TextInput) &&
             _entryInput.handle(event)) {
-            auto text = sanitizeEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
+            auto text = net::sanitizeJoinEntry(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str());
             if (text != std::string(_entryBuffer.empty() ? std::string_view() : _entryBuffer.str())) {
                 _entryInput.setText(text);
             }
@@ -477,6 +481,10 @@ void CoopMenu::update(float dt) {
     if (auto *coop = _game.coop(); coop && coop->isClient() && coop->joinProgress() == CoopSession::JoinProgress::Failed) {
         _message = coop->failureMessage();
         warn("Co-op: join failed: " + _message);
+        if (_game.coopDefaults().service.empty() &&
+            (_message.rfind("Connecting timed out", 0) == 0 || _message.rfind("Could not connect to the host", 0) == 0)) {
+            _message += "\n\nInvites require the same network or Tailscale. Across the Internet, ask for publicip:port and check that the host forwards that UDP port.";
+        }
         _game.endCoopSession();
     }
     if (!_open) {

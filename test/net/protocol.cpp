@@ -520,8 +520,8 @@ TEST(NetJoinCode, codes_ignore_case_and_one_dash_and_refuse_look_alikes) {
     EXPECT_EQ("K7QM4TXR", normalizeJoinCode("k7qm-4txr"));
     EXPECT_EQ("K7QM4TXR", normalizeJoinCode(" K7QM4TXR  "));
     EXPECT_EQ("K7QM-4TXR", displayJoinCode("K7QM4TXR"));
-    EXPECT_EQ("", normalizeJoinCode("K7QM-4TX"));   // seven characters
-    EXPECT_EQ("", normalizeJoinCode("K7QM-4TXO"));  // O is not in the alphabet
+    EXPECT_EQ("", normalizeJoinCode("K7QM-4TX"));  // seven characters
+    EXPECT_EQ("", normalizeJoinCode("K7QM-4TXO")); // O is not in the alphabet
     EXPECT_EQ("", normalizeJoinCode("K7QM-4TX1"));
     EXPECT_EQ("", normalizeJoinCode("K7Q-M4-TXR")); // two dashes
     EXPECT_EQ("", normalizeJoinCode("127.0.0.1:27015"));
@@ -532,6 +532,60 @@ TEST(NetJoinCode, codes_ignore_case_and_one_dash_and_refuse_look_alikes) {
     EXPECT_TRUE(looksLikeAddress("host.example:1"));
     EXPECT_FALSE(looksLikeAddress("K7QM-4TXR"));
     EXPECT_FALSE(looksLikeAddress("host:"));
+}
+
+TEST(NetJoinCode, peer_invites_carry_numeric_addresses_without_a_service) {
+    EXPECT_EQ("192.168.1.8:27015", peerInviteAddress("P2P-192.168.1.8:27015"));
+    EXPECT_EQ("100.77.158.113:27015", peerInviteAddress("p2P-100.77.158.113:27015"));
+    EXPECT_EQ("[2001:db8::12]:27015", peerInviteAddress("P2P-[2001:DB8::12]:27015"));
+    EXPECT_TRUE(peerInviteAddress("P2P-example.org:27015").empty());
+    EXPECT_TRUE(peerInviteAddress("P2P-tcp://127.0.0.1:27015").empty());
+    EXPECT_TRUE(peerInviteAddress("P2P-127.0.0.1:65536").empty());
+    EXPECT_TRUE(peerInviteAddress("P2P-127.0.0.1:0").empty());
+    EXPECT_TRUE(peerInviteAddress("P2P-2001:DB8::12:27015").empty());
+    EXPECT_TRUE(peerInviteAddress("K7QM-4TXR").empty());
+}
+
+TEST(NetJoinCode, peer_invite_input_boundaries_and_canonical_ipv6) {
+    for (auto invalid : {"P2P-", "P2P-[]:1", "P2P-[1.2.3.4]:27015", "P2P-[::1]", "P2P-1.2.3.4:27015/", "P2P-1.2.3.4: 27015"}) {
+        EXPECT_TRUE(peerInviteAddress(invalid).empty()) << invalid;
+    }
+    EXPECT_TRUE(peerInviteAddress("P2P-" + std::string(1000, '1') + ":27015").empty());
+    EXPECT_EQ("192.168.1.8:27015", peerInviteAddress("  P2P-192.168.1.8:27015 \n"));
+    EXPECT_EQ(peerInviteAddress("P2P-[2001:DB8::12]:27015"), peerInviteAddress("p2p-[2001:db8:0:0:0:0:0:12]:27015"));
+    EXPECT_EQ("P2PABCDF", normalizeJoinCode("P2P-ABCDF"));
+}
+
+TEST(NetJoinCode, extracts_chat_invites_without_combining_words) {
+    EXPECT_EQ("P2P-1.2.3.4:27015", sanitizeJoinEntry("join me: P2P-1.2.3.4:27015 thanks!"));
+    EXPECT_EQ("P2P-[2001:db8::1]:27015", sanitizeJoinEntry("join me: p2p-[2001:DB8::1]:27015\n"));
+    EXPECT_EQ("K7QM-4TXR", sanitizeJoinEntry("  k7qm-4txr  "));
+    EXPECT_EQ("P2P-", sanitizeJoinEntry("p2p-"));
+    EXPECT_EQ("P2P-ABCDF", sanitizeJoinEntry("p2p-abcdf"));
+    EXPECT_TRUE(sanitizeJoinEntry(std::string(1000, 'A')).empty());
+    EXPECT_TRUE(normalizeJoinCode(sanitizeJoinEntry("K7QM 4TXR")).empty());
+}
+
+TEST(NetJoinCode, selects_ipv4_gateway_before_virtual_or_ipv6_adapters) {
+    std::vector<PeerInviteCandidate> candidates {
+        {"172.20.0.1", false, 1, true},
+        {"192.168.56.1", false, 1, true},
+        {"2001:db8::1", true, 1},
+        {"2001::1", true, 1},
+        {"2002::1", true, 1},
+        {"192.168.1.20", false, 1},
+        {"192.168.1.10", true, 25},
+        {"10.10.0.1", true, 1, true},
+        {"100.77.1.2", false, 1, true, true}};
+    auto invites = selectPeerInvites(candidates, 27015);
+    EXPECT_EQ("P2P-192.168.1.10:27015", invites.direct);
+    EXPECT_EQ("P2P-100.77.1.2:27015", invites.tailscale);
+    std::reverse(candidates.begin(), candidates.end());
+    EXPECT_EQ(invites.direct, selectPeerInvites(candidates, 27015).direct);
+    candidates.push_back({"192.168.2.10", true, 10});
+    EXPECT_EQ("P2P-192.168.2.10:27015", selectPeerInvites(candidates, 27015).direct);
+    EXPECT_TRUE(selectPeerInvites({{"2001:db8::1", true}, {"127.0.0.1"}, {"169.254.1.2"}, {"224.0.0.1"}}, 27015).direct.empty());
+    EXPECT_EQ("P2P-192.168.1.20:27015", selectPeerInvites({{"192.168.1.20"}}, 27015).direct);
 }
 
 TEST(NetJoinCode, service_addresses_and_base64) {
