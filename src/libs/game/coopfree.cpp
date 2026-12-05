@@ -364,6 +364,8 @@ std::shared_ptr<Creature> CoopSession::hostSpawnGuest(HostClient &client, const 
         } catch (const std::exception &e) {
             warn(std::string("Co-op: a guest's appearance did not load: ") + e.what());
         }
+        // Custom characters use the player movement row, as character creation does.
+        creature->setMovementRate(0);
         creature->setFaction(Faction::Player);
         creature->attributes() = guestAttributes(_game, guest);
         creature->setGoodEvil(guest.goodEvil);
@@ -498,8 +500,11 @@ void CoopSession::onPartyXP(int amount) {
         if (!client.guestReceived || record == _guests.end()) {
             continue;
         }
-        record->second.xp = static_cast<int32_t>(std::min<int64_t>(static_cast<int64_t>(record->second.xp) + amount, INT32_MAX));
-        if (auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr) {
+        auto creature = client.guestId ? _game.getObjectById<Creature>(client.guestId) : nullptr;
+        // Script awards may have changed the live actor since its last profile sync.
+        const int current = creature ? creature->xp() : record->second.xp;
+        record->second.xp = static_cast<int32_t>(std::min<int64_t>(static_cast<int64_t>(current) + amount, INT32_MAX));
+        if (creature) {
             creature->setXP(record->second.xp);
         }
     }
