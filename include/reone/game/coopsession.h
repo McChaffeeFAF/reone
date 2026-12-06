@@ -204,6 +204,13 @@ public:
     bool isClient() const { return _config.role == CoopRole::Client; }
     /** Client: the content toggles the host's last ModuleInfo carried (game::ContentToggles bits), if any. */
     std::optional<uint8_t> hostContentToggleBits() const { return _module.contentToggles; }
+    /**
+     * Client: the host's movie still plays, as far as this guest knows, and
+     * the host is there to end it. Meanwhile this guest shows it: started
+     * again if a load here ended it, and, if its own copy ends first, on its
+     * last picture rather than the world under the fade the movie froze.
+     */
+    bool hostMoviePlays() const;
 
     // Game hooks
 
@@ -254,6 +261,11 @@ public:
     bool openingConversationPending() const;
     /** Host: a movie started; clients play the same one from their install. */
     void onMovieStarted(const std::string &name);
+    /**
+     * Host: a movie that starts while another holds the ticks (the next of
+     * back-to-back movies) goes to the guests at once; no tick would carry it.
+     */
+    void hostSendMovieChange();
     /**
      * Host: a script jumped actor (JumpToLocation, JumpToObject and their
      * Action forms) from `from` to its new position. In Free Mode, a jump of
@@ -1108,6 +1120,10 @@ private:
     uint64_t _chatsReceived {0}; // client
     std::chrono::steady_clock::time_point _chatEpoch {std::chrono::steady_clock::now()};
     std::string _hostMovieName;
+    /** Client: the host's movie this install has no copy of (not looked for again until it ends). */
+    std::string _clientMovieMissing;
+    /** Client: the host's movie this guest is showing (the host's next one replaces it). */
+    std::string _clientMovieShown;
     std::string _lastNotice;
     std::deque<std::string> _notices;
 
