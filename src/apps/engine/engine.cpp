@@ -385,7 +385,7 @@ int Engine::run() {
             break;
         }
         bool focused = _window->isInFocus();
-        bool serving = _options.dedicated.enabled || (_game->coop() && _game->coop()->isHost());
+        bool serving = _options.dedicated.enabled || (_game->coop() && _game->coop()->runsUnfocused());
         const bool sleeps = input::FocusTracker::sleepsUnfocused(focused, _options.graphics.headless, _harnessFocusLost, _options.runUnfocused, serving);
         // Sounds wait while the world waits for focus (upstream: while the
         // window has lost focus; a co-op host keeps running, and sounding).

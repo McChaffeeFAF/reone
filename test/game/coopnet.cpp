@@ -72,6 +72,7 @@
 #include "reone/game/party.h"
 #include "reone/game/room.h"
 #include "reone/game/script/runner.h"
+#include "reone/input/focus.h"
 #include "reone/net/protocol.h"
 #include "reone/resource/gff.h"
 #include "reone/net/transport.h"
@@ -2389,6 +2390,35 @@ std::shared_ptr<Dialog> guestTalkDialog() {
 // passed) while its conversation showed on the guest's screen. The replica
 // swallows every click and Escape, and the "lost the host" prompt waits for
 // the world screen: the replica ends, so the guest gets back to it.
+// A guest's window lost focus and its frames slept, so nothing took the
+// host's stream off the network. Unacked, the host sent a full snapshot
+// every loading interval; 1 MB piled up unread within about 20 s and the
+// network library refused the rest. A client's frames go on without focus,
+// each draining what the host sent since the last.
+TEST_F(CoopClientSessionTest, an_unfocused_guest_keeps_draining_the_host_s_stream) {
+    // The engine loop's question for a windowed game that has lost focus.
+    auto sleeps = [&]() { return input::FocusTracker::sleepsUnfocused(false, false, false, false, _session->runsUnfocused()); };
+    ASSERT_FALSE(sleeps());
+    EXPECT_TRUE(input::FocusTracker::throttlesUnfocused(false, _session->runsUnfocused()));
+
+    _session->pollNetwork();
+    std::vector<net::TransportEvent> events;
+    _host->poll(events);
+    net::ChatMessage chat;
+    chat.name = "Host";
+    chat.text = "still there?";
+    auto bytes = net::encode(chat);
+    constexpr int kFrames = 120; // four seconds of host ticks
+    for (int frame = 0; frame < kFrames; ++frame) {
+        ASSERT_TRUE(_host->send(1, bytes, net::SendMode::Reliable));
+        if (!sleeps()) {
+            _session->pollNetwork();
+        }
+        ASSERT_EQ(0u, _host->pendingBytes(1)) << "frame " << frame << " left the host's stream unread";
+    }
+    EXPECT_EQ(kFrames, _session->statusJson().at("traffic").at("messagesReceived").to_number<int64_t>());
+}
+
 TEST_F(CoopClientSessionTest, a_guest_whose_host_is_gone_leaves_the_host_s_conversation) {
     TestGameModule::letConversationsSpeak(*_game);
     GuestTalk replica(*_game, _engine.services());
