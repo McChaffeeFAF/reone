@@ -32,6 +32,7 @@
 #include "reone/game/di/services.h"
 #include "reone/game/difficultyoptions.h"
 #include "reone/game/footstepsounds.h"
+#include "reone/game/keymap.h"
 #include "reone/game/gui/sounds.h"
 #include "reone/game/options.h"
 #include "reone/game/pazaaksession.h"
@@ -361,6 +362,10 @@ public:
     // The autosave timer is private and only advances in a running module.
     static void advancePlayedTime(Game &game, float dt);
     static bool autosavesOnEntering(Game &game, const std::string &module);
+    static void setCameraType(Game &game, CameraType type);
+    static bool dispatchKeyAction(Game &game, KeyAction action);
+    /** A key pressed in the world, as the window's events reach Game::handleKeyDown. */
+    static bool handleKeyDown(Game &game, const input::KeyEvent &event);
     static std::shared_ptr<Item> newItemAtRuntimeId(Game &game, uint32_t id);
     static uint64_t runtimeSessionGeneration(const Game &game);
     static uint64_t savedGraphGeneration(const Game &game);

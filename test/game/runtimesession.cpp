@@ -347,6 +347,18 @@ bool reone::game::TestGameModule::autosavesOnEntering(Game &game, const std::str
     return game.autosavesOnEntering(module);
 }
 
+void reone::game::TestGameModule::setCameraType(Game &game, CameraType type) {
+    game._cameraType = type;
+}
+
+bool reone::game::TestGameModule::dispatchKeyAction(Game &game, KeyAction action) {
+    return game.dispatchKeyAction(action);
+}
+
+bool reone::game::TestGameModule::handleKeyDown(Game &game, const input::KeyEvent &event) {
+    return game.handleKeyDown(event);
+}
+
 std::shared_ptr<Item> reone::game::TestGameModule::newItemAtRuntimeId(
     Game &game, uint32_t id) {
     return game.newObjectAtId<Item>(id, false, game, game._services);
