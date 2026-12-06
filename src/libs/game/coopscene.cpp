@@ -55,6 +55,8 @@ constexpr float kConversationHoldForPromptSeconds = 60.0f;
 constexpr float kPartyMovedDistance = 4.0f;
 /** A remembered spot the walkmesh moves a character further than this from is no longer the spot. */
 constexpr float kAwaySpotSlack = 1.5f;
+/** A spot for a character going with a scene is looked for this far round where it is asked. */
+constexpr float kSceneSpotReach = 10.0f;
 
 /** Can a character standing at from walk to to? Same walkmesh region, and no closed locked door between them when a plan can be made. */
 bool reachable(Area &area, const glm::vec3 &from, const glm::vec3 &to) {
@@ -166,7 +168,9 @@ void CoopSession::hostMoveGuestsWith(const Creature &leader, const glm::vec3 &de
 
 glm::vec3 CoopSession::hostSceneSpot(Area &area, Creature &creature, const Creature &leader, const glm::vec3 &anchor,
                                      int index, bool anchorFirst, const std::string &who) {
-    const glm::vec3 nearest = area.findFreeCreaturePosition(creature, anchor);
+    // Every spot is clear of furniture, doors and creatures, with a way to
+    // the anchor (hostFreeSpotNear).
+    const glm::vec3 nearest = hostFreeSpotNear(area, creature, anchor, anchor, kSceneSpotReach).value_or(anchor);
     const auto exits = hostAreaExits(area);
     const float clearance = coopExitClearance(creature.creaturePersonalSpace(), leader.creaturePersonalSpace());
     // A test area has no walkmesh to ask: every spot joins.
@@ -187,8 +191,9 @@ glm::vec3 CoopSession::hostSceneSpot(Area &area, Creature &creature, const Creat
         offer(nearest, true);
     }
     for (const auto &offset : coopStandInOffsets(leader.getFacing(), index)) {
-        glm::vec3 candidate = area.findFreeCreaturePosition(creature, anchor + glm::vec3(offset, 0.0f));
-        offer(candidate, anyWay || pathExists(pathfinder, anchor, candidate));
+        const glm::vec3 asked = anchor + glm::vec3(offset, 0.0f);
+        const auto candidate = hostFreeSpotNear(area, creature, asked, anchor, kSceneSpotReach);
+        offer(candidate.value_or(asked), candidate && (anyWay || pathExists(pathfinder, anchor, *candidate)));
     }
     const int pick = coopPickPlacementSpot(spots, clearance);
     logPassedOverSpots(who, positions, spots, nearestExits, pick, clearance);
@@ -368,7 +373,14 @@ bool CoopSession::hostPlaceAtAwaySpot(HostClient &client, Creature &creature, co
         info("Co-op: " + client.name + "'s spot is no longer walkable; back beside the leader");
         return false;
     }
-    glm::vec3 spot = area.findFreeCreaturePosition(creature, creature.position());
+    // Still a spot it fits on: a save or a scene may bring it back to one it
+    // was put on inside furniture, or that someone has taken since.
+    const auto free = hostFreeSpotNear(area, creature, creature.position(), leader.position(), kAwaySpotSlack);
+    if (!free) {
+        info("Co-op: " + client.name + "'s spot is taken or inside furniture; back beside the leader");
+        return false;
+    }
+    glm::vec3 spot = *free;
     if (!reachable(area, spot, leader.position())) {
         info("Co-op: " + client.name + "'s spot is cut off from the leader now; back beside the leader");
         return false;

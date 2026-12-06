@@ -1154,10 +1154,30 @@ private:
     std::string hostStandInPause() const;
     std::shared_ptr<Creature> hostSpawnStandIn(HostClient &client, const Creature &source, int index);
     /**
-     * Host: puts a stand-in or a guest's character, not yet in the area, at
-     * its spot beside the leader (coopStandInOffsets, chosen by
-     * coopPickPlacementSpot: clear of the area's exits). False when no spot
-     * landed: it is left on the leader's spot.
+     * Host: the one placement check behind every spot a player's character is
+     * put on (a join or rejoin beside the leader, a stand-in, a scene's jump,
+     * the return to its spot after a scene or a save). The spot
+     * nearest \p around, no further than \p reach from it, where the creature
+     * fits (Area::isFreeCreatureSpot: walkable ground, outside every
+     * placeable's and door's footprint, clear of every creature) and from
+     * which it can walk to \p joins: straight when some spot can, else by a
+     * planned way, so it is not put in a pocket behind furniture or across a
+     * wall. Nothing when no spot fits.
+     */
+    std::optional<glm::vec3> hostFreeSpotNear(Area &area, const Creature &creature, const glm::vec3 &around,
+                                              const glm::vec3 &joins, float reach) const;
+    /**
+     * Host: moves a creature to the spot hostFreeSpotNear gives round where
+     * it stands. False, and nothing moves, when there is none within reach.
+     */
+    bool hostMoveToFreeSpot(Creature &creature, const glm::vec3 &joins, float reach);
+    /**
+     * Host: puts a stand-in or a guest's character at its spot beside the
+     * leader (coopStandInOffsets, chosen by coopPickPlacementSpot: clear of
+     * the area's exits), each spot checked by hostFreeSpotNear; when none of
+     * them fits (furniture all round the leader), the free spot nearest the
+     * leader on rings around it. False when no spot fits: it is left on the
+     * leader's spot.
      */
     bool hostPlaceBesideLeader(Creature &creature, const Creature &leader, int index, const std::string &who);
     /** An exit of the area (a transition, or a trigger whose script leaves the module) and its outline on the ground. */
