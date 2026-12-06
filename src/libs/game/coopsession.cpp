@@ -339,6 +339,9 @@ void CoopSession::hostLogSendQueues() {
 // Network
 
 void CoopSession::pollNetwork() {
+    if (isHost()) {
+        hostKeepOpeningThroughMovie();
+    }
     if (isClient() && _moduleHeld && _guestSent) {
         _moduleHeld = false;
         clientEnterModule();
