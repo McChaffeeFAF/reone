@@ -1993,6 +1993,12 @@ void Game::updateFrame(float frameTime) {
             // (or its movie ending) is what ends this one.
             _coop->clientTick(frameDt);
         }
+        if (_exitQueryPending && _coop && _coop->guestMovieHeld()) {
+            // A guest holding the last picture of the host's movie is not
+            // watching a movie the question must not interrupt: it goes
+            // through, or the guest would have no way out but the hold's end.
+            queryExit();
+        }
         return;
     }
     // Scripts that wait at a movie go on once no movie is left to play, and
@@ -7194,7 +7200,7 @@ void Game::updateMovie(float dt) {
     _movie->update(dt);
 
     if (_movie->isFinished()) {
-        if (_coop && _coop->hostMoviePlays()) {
+        if (_coop && _coop->holdFinishedGuestMovie()) {
             // A co-op guest's copy ended before the host's: its last picture
             // stays until the host's ends, as the host's state says.
             return;
@@ -8208,6 +8214,14 @@ void Game::retireToMainMenu() {
 static constexpr int kLeaderMenuSelector = 4;
 
 void Game::openMainMenu() {
+    // A host that leaves its world for the menu (a script's EndGame goes
+    // straight here, and a load that cannot be retired lands here) has no game
+    // left for its guests to follow and sends them nothing more: a guest on the
+    // host's movie would hold its last picture until the session's reconnect
+    // expiry. End the session, so its Bye tells them.
+    if (_coop && _coop->isHost() && _module) {
+        endCoopSession();
+    }
     // Only a committed playable session may replace the durable menu snapshot.
     // Cold startup and recovery from a partial load must not erase it.
     if (isTSL() && _runtimeSessionPlayable) {
@@ -13213,13 +13227,17 @@ bool Game::showConfirmPopup(
 // Only an animated cutscene ignores the close. During another conversation
 // the question is asked, but play is not paused: a conversation refuses the
 // pause. Nothing is drawn over a movie or the credits, and the credits take
-// the input first, so there the question waits for their end.
+// the input first, so there the question waits for their end. A co-op guest
+// merely holding the last picture of the host's finished movie has no movie
+// left to wait for, so the question goes through there too.
 void Game::queryExit() {
     _exitQueryPending = false;
     if (isAnimatedCutsceneShowing()) {
         return;
     }
-    if (_movie || _credits) {
+    // A movie the guest is only holding the last picture of is not one to
+    // wait for: the host's state or the hold's end comes next either way.
+    if ((_movie && !(_coop && _coop->guestMovieHeld())) || _credits) {
         _exitQueryPending = true;
         return;
     }

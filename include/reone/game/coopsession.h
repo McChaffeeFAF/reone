@@ -211,6 +211,15 @@ public:
      * last picture rather than the world under the fade the movie froze.
      */
     bool hostMoviePlays() const;
+    /**
+     * Client: this guest's copy of the host's movie has ended first, and its
+     * last picture is held for the host's to end. Times out on its own: the
+     * host may go without saying the movie is over (a script's EndGame goes
+     * straight to the menu). True when the copy is to be held this frame.
+     */
+    bool holdFinishedGuestMovie();
+    /** Client: the movie on show here is that finished copy, held for the host's. */
+    bool guestMovieHeld() const;
 
     // Game hooks
 
@@ -1124,6 +1133,8 @@ private:
     std::string _clientMovieMissing;
     /** Client: the host's movie this guest is showing (the host's next one replaces it). */
     std::string _clientMovieShown;
+    /** Client: since when this guest's finished copy of the host's movie has been held; none when it is not. */
+    std::optional<std::chrono::steady_clock::time_point> _clientMovieHeldSince;
     std::string _lastNotice;
     std::deque<std::string> _notices;
 
@@ -1368,6 +1379,8 @@ private:
     void clientUpdateProjectiles(float dt);
     void clientShowConversation(const net::ConversationState &conversation);
     void clientShowMovie();
+    /** A finished copy of the host's movie held long enough without the host's state: let it go. */
+    void clientReleaseHeldMovie();
     void clientShowPause();
     /** Battle music follows the host's: upstream's area music API, on the client's current area. */
     void clientShowBattleMusic();
