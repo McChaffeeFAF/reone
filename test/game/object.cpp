@@ -48,6 +48,7 @@
 #include "reone/game/effect/trueseeing.h"
 #include "reone/game/equipmentrules.h"
 #include "reone/game/game.h"
+#include "reone/game/location.h"
 #include "reone/game/gui/actionbar.h"
 #include "reone/game/gui/areatransition.h"
 #include "reone/game/gui/chargen/iconselection.h"
@@ -8520,6 +8521,59 @@ TEST(HarnessMoveTo, queues_pathfinder_movement_on_the_leader_and_walks_there) {
     EXPECT_EQ("idle frames_waited=" + std::to_string(frames + 1), fixture.console.lines[1]);
     EXPECT_LE(glm::distance(glm::vec2(4.0f, 3.0f), glm::vec2(fixture.leader->position())), 1.0f);
     EXPECT_TRUE(fixture.leader->actions().front()->isCompleted());
+}
+
+// A diagnostic order is not player steering: the gate scripts walk the party
+// while a bark or a held conversation is up, so moveto still queues then.
+TEST(HarnessMoveTo, a_harness_move_order_still_queues_while_dialogue_is_under_way) {
+    HarnessCommandFixture fixture;
+    fixture.console.execute("moveto", {"4", "3"});
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    const auto original = fixture.leader->actions().front();
+
+    fixture.game.setDialogUnderWay(true);
+    EXPECT_NO_THROW(fixture.console.execute("moveto", {"1", "2", "0"}));
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    EXPECT_NE(original, fixture.leader->actions().front());
+    EXPECT_FALSE(fixture.leader->actions().front()->isUserAction());
+
+    const auto queued = fixture.leader->actions().front();
+    EXPECT_NO_THROW(fixture.console.execute("movetoobject", {"harness_leader"}));
+    ASSERT_EQ(1u, fixture.leader->actions().size());
+    EXPECT_NE(queued, fixture.leader->actions().front());
+    EXPECT_FALSE(fixture.leader->actions().front()->isUserAction());
+}
+
+TEST(HarnessMoveTo, a_queued_player_walk_stops_when_full_screen_dialogue_opens) {
+    HarnessCommandFixture fixture;
+    TestGameModule::setCurrentScreen(fixture.game, static_cast<int>(Game::Screen::InGame));
+    auto move = fixture.game.newAction<MoveToLocationAction>(
+        std::make_shared<Location>(glm::vec3(4.0f, 3.0f, 0.0f), 0.0f), true);
+    move->setUserAction(true);
+    fixture.leader->addAction(move);
+    ASSERT_TRUE(move->isUserAction());
+
+    fixture.frame();
+    const auto before = fixture.leader->position();
+    ASSERT_GT(glm::length(before), 0.0f);
+
+    TestGameModule::setCurrentScreen(fixture.game, static_cast<int>(Game::Screen::Conversation));
+    fixture.frame();
+    EXPECT_TRUE(move->isCompleted());
+    EXPECT_EQ(before, fixture.leader->position());
+    EXPECT_EQ(Creature::MovementType::None, fixture.leader->movementType());
+}
+
+TEST(HarnessMoveTo, an_authored_walk_continues_during_full_screen_dialogue) {
+    HarnessCommandFixture fixture;
+    auto move = fixture.game.newAction<MoveToLocationAction>(
+        std::make_shared<Location>(glm::vec3(4.0f, 3.0f, 0.0f), 0.0f), true);
+    fixture.leader->addAction(move);
+    TestGameModule::setCurrentScreen(fixture.game, static_cast<int>(Game::Screen::Conversation));
+    fixture.frame();
+
+    EXPECT_FALSE(move->isCompleted());
+    EXPECT_GT(glm::length(fixture.leader->position()), 0.0f);
 }
 
 TEST(HarnessMoveTo, honours_explicit_z_walk_flag_and_party_member_selector) {
