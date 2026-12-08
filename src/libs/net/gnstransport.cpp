@@ -8,10 +8,12 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstdio>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <random>
 #include <set>
+#include <thread>
 
 #include <steam/isteamnetworkingutils.h>
 #include <steam/steamnetworkingcustomsignaling.h>
@@ -40,6 +42,10 @@ NetworkSimulation g_simulation;
 // allocation) takes longer than a direct connect, so its budget is larger.
 constexpr int kTimeoutConnectedMs = 12000;
 constexpr int kTimeoutInitialMs = 20000;
+// Closing waits up to this long for what is queued (a session's goodbye) to
+// reach the peers and be acknowledged, so a side that quits tells the other
+// instead of leaving it to time out (playtest 2026-12-06).
+constexpr auto kCloseFlushBudget = std::chrono::milliseconds(750);
 constexpr int kServiceProtocol = 1;
 // Per-poll receive budget (review R3): far above what real play sends in a
 // frame (a few commands per client, a snapshot or two), small enough that a
@@ -181,9 +187,7 @@ public:
     }
 
     ~GnsTransport() override {
-        for (auto connection : _connections) {
-            _sockets->CloseConnection(connection, 0, "shutdown", true);
-        }
+        closeGracefully();
         if (_listen != k_HSteamListenSocket_Invalid) {
             _sockets->CloseListenSocket(_listen);
         }
@@ -415,6 +419,50 @@ public:
         return true;
     }
 
+    /**
+     * Closes every open connection so the peer hears it: what is queued (a
+     * goodbye) is sent and acknowledged first, within kCloseFlushBudget, then
+     * each connection closes, which sends the peer its close at once.
+     *
+     * Lingering is not enough on its own: closing the listen socket next
+     * closes the connections it accepted ungracefully, and the library goes
+     * with the last transport, so a quitting side's goodbye and close would
+     * never leave and its peer would sit out the timeout and then try to
+     * reconnect to a game that no longer exists.
+     */
+    void closeGracefully() {
+        if (_connections.empty()) {
+            return;
+        }
+        for (auto connection : _connections) {
+            _sockets->FlushMessagesOnConnection(connection);
+        }
+        std::set<HSteamNetConnection> waiting = _connections;
+        auto deadline = std::chrono::steady_clock::now() + kCloseFlushBudget;
+        while (!waiting.empty()) {
+            for (auto it = waiting.begin(); it != waiting.end();) {
+                SteamNetConnectionRealTimeStatus_t status;
+                bool done = _sockets->GetConnectionRealTimeStatus(*it, &status, 0, nullptr) != k_EResultOK ||
+                            status.m_eState != k_ESteamNetworkingConnectionState_Connected ||
+                            (status.m_cbPendingReliable == 0 && status.m_cbSentUnackedReliable == 0);
+                it = done ? waiting.erase(it) : std::next(it);
+            }
+            if (waiting.empty() || std::chrono::steady_clock::now() >= deadline) {
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        for (auto connection : _connections) {
+            // No linger: what could be delivered was; the close itself goes
+            // out now, before the listen socket and the library go.
+            _sockets->CloseConnection(connection, 0, "session ended", false);
+            if (connection == _outgoing) {
+                _outgoing = k_HSteamNetConnection_Invalid;
+            }
+        }
+        _connections.clear();
+    }
+
     void close(ConnectionId connection, const std::string &reason) override {
         if (!_connections.erase(connection)) {
             return;
@@ -447,6 +495,38 @@ public:
     }
 
     std::string describe() const override { return _description; }
+
+    /**
+     * What a closed connection received and nobody has read yet goes out
+     * ahead of its Disconnected: closing the handle discards it. The status
+     * callback runs before poll reads messages, so a peer's last words (a
+     * goodbye) that arrive with its close would otherwise be lost, and the
+     * other side would take a clean end for a drop.
+     */
+    void takeLastMessages(HSteamNetConnection connection) {
+        SteamNetworkingMessage_t *messages[64];
+        int count = 0;
+        while ((count = _sockets->ReceiveMessagesOnConnection(connection, messages, 64)) > 0) {
+            for (int i = 0; i < count; ++i) {
+                auto *message = messages[i];
+                size_t size = static_cast<size_t>(std::max(0, message->m_cbSize));
+                const auto *data = static_cast<const uint8_t *>(message->m_pData);
+                size_t limit = _host ? clientMessageLimit(size ? data[0] : 0) : kMaxHostMessageBytes;
+                TransportEvent event;
+                event.type = TransportEventType::Message;
+                event.connection = connection;
+                if (size > limit) {
+                    event.oversizedBytes = size;
+                } else {
+                    event.data.assign(data, data + size);
+                }
+                _stats.bytesReceived += static_cast<uint64_t>(size);
+                ++_stats.messagesReceived;
+                _pending.push_back(std::move(event));
+                message->Release();
+            }
+        }
+    }
 
     void handleStatus(SteamNetConnectionStatusChangedCallback_t *info) {
         auto listen = info->m_info.m_hListenSocket;
@@ -505,6 +585,9 @@ public:
             _accepted.erase(connection);
             reone::info(std::string("Co-op: connection ") + info->m_info.m_szConnectionDescription + " closed (" +
                  std::to_string(info->m_info.m_eEndReason) + "): " + info->m_info.m_szEndDebug);
+            if (known) {
+                takeLastMessages(connection);
+            }
             if (known || !_host) {
                 TransportEvent event;
                 event.type = TransportEventType::Disconnected;
