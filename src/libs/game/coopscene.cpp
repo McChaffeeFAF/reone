@@ -293,6 +293,43 @@ bool CoopSession::openingConversationPending() const {
     return sinceLoad.count() <= kConversationHoldSeconds;
 }
 
+void CoopSession::hostSendMovieChange() {
+    // A movie holds the host's ticks, and the next of back-to-back movies (a
+    // module's transition list, a queue) starts from the frame, not a tick.
+    // No snapshot told the guests, which held the first movie's last picture
+    // until the module changed. A tick with nothing simulated in it carries
+    // the change, since snapshots are numbered by tick; hostResendSnapshots,
+    // next in pollNetwork, is what sends it.
+    if (!isHost() || !_game._movie || !hasHostModule()) {
+        return;
+    }
+    const uint32_t tick = static_cast<uint32_t>(_game.tickCount());
+    bool behind = false;
+    bool tickSent = false;
+    for (const auto &[connection, client] : _clients) {
+        if (!client.welcomed || client.moduleGeneration != _generation) {
+            continue;
+        }
+        // A guest welcomed while the movie plays has no state of this visit at
+        // all (the welcome cleared its history): it has never heard which
+        // movie plays, and the held ticks bring no snapshot to tell it.
+        const bool heard = !client.history.empty() && client.history.back().world.movie &&
+                           client.history.back().world.movieName == _hostMovieName;
+        if (!heard) {
+            behind = true;
+            tickSent = tickSent || (!client.history.empty() && client.history.back().tick >= tick);
+        }
+    }
+    if (!behind) {
+        return;
+    }
+    if (tickSent) {
+        ++_game._tickCount; // once: a held snapshot goes later at this tick
+        info("Co-op: the host's movie " + _hostMovieName + " goes to the guests at tick " +
+             std::to_string(_game.tickCount()));
+    }
+}
+
 void CoopSession::hostUpdateHeldConversation() {
     if (!_heldConversation.active) {
         return;
