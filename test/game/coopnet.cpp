@@ -249,6 +249,36 @@ protected:
     std::shared_ptr<Door> _door;
 };
 
+// Caps Lock (keymap.2da "Freelook") went to the developer camera toggle: a
+// first-person camera with no creature that WASD flew. Pressed again there,
+// Caps Lock reached handleFreeLookKey, which does nothing outside the
+// third-person view, so the player (a co-op guest after the opening, in the
+// playtest) stayed in it until a scene took the camera. Movement keys
+// steered no one meanwhile.
+TEST_F(CoopNetTest, caps_lock_is_free_look_and_always_comes_back_to_the_character) {
+    auto press = [&]() { TestGameModule::dispatchKeyAction(*_game, KeyAction::Freelook); };
+    _player->setCombatState(true);
+    ASSERT_EQ(_player, _game->party().getLeader());
+
+    // A detached first-person camera (how the player was stuck) leaves on
+    // Caps Lock, whatever the leader is doing. Outside the third-person view
+    // the key is not translated: it reaches handleKeyDown as it is.
+    TestGameModule::setCurrentScreen(*_game, static_cast<int>(Game::Screen::InGame));
+    TestGameModule::setCameraType(*_game, CameraType::FirstPerson);
+    TestGameModule::handleKeyDown(*_game, input::KeyEvent(true, input::KeyCode::CapsLock, 0, false));
+    ASSERT_EQ(CameraType::ThirdPerson, _game->cameraType()) << "Caps Lock itself: back to the third-person view";
+
+    TestGameModule::setCameraType(*_game, CameraType::FirstPerson);
+    press();
+    ASSERT_EQ(CameraType::ThirdPerson, _game->cameraType()) << "the bound action: back to the third-person view";
+
+    // Free-look is not open in combat state: the view stays behind the
+    // character. The developer toggle made it a free-flying camera here.
+    press();
+    EXPECT_FALSE(_game->isFreeLook());
+    EXPECT_EQ(CameraType::ThirdPerson, _game->cameraType()) << "no camera without a creature";
+}
+
 TEST_F(CoopNetTest, a_client_drives_only_its_own_live_party_creature) {
     traskJoins();
     net::Command command;
