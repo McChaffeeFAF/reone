@@ -454,6 +454,7 @@ public:
     static void clearSnapshotDelayed(Object &object);
     static size_t delayedActionCount(const Object &object);
     static void setAreaRuntimePath(Creature &creature, Pathfinder &pathfinder);
+    static void addFlatPathfinderFloor(Area &area);
     static bool hasAreaRuntimePath(const Creature &creature);
     static void setAreaRuntimeStraightPath(Creature &creature, Pathfinder &pathfinder, const glm::vec3 &to);
     static size_t seenObjectCount(const Creature &creature);
@@ -496,6 +497,7 @@ public:
         const SerializedIdentityContext &identityContext);
     static std::optional<int> savedScriptLoop(const Creature &creature);
     static void setDoorClosedWalkmesh(Door &door, std::shared_ptr<scene::WalkmeshSceneNode> walkmesh);
+    static void setPlaceableWalkmesh(Placeable &placeable, std::shared_ptr<scene::WalkmeshSceneNode> walkmesh);
     static bool isSafeLocationPoint(const Area &area, const glm::vec3 &point, const Creature &creature);
     static glm::vec3 placedCreaturePosition(const Area &area, const glm::vec3 &position, const Creature &creature);
     static void configureSnapshotLinkedDoor(

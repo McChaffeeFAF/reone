@@ -4970,10 +4970,6 @@ TEST(StealthMode, a_plain_belt_is_not_a_stealth_unit) {
     EXPECT_EQ(stealth::Refusal::Requirements, fixture.game.stealthRefusal(*fixture.target));
 }
 
-// MERGE-NOTE(testaudit): still off. Entry is refused in combat (passes). Upstream ends stealth when a round entry is
-// taken (Combat::takeAttack) or on the update of a directly engaged combatant; Combat::addAction plus update(0) here
-// does neither, so the field stays on. Needs a fixture that runs a real round.
-#if 0
 TEST(StealthMode, combat_refuses_entry_and_cancels_the_mode) {
     StealthFixture fixture;
     fixture.equipUnit();
@@ -4988,11 +4984,16 @@ TEST(StealthMode, combat_refuses_entry_and_cancels_the_mode) {
     auto attack = second.game.newAction<AttackObjectAction>(second.observer);
     second.target->addAction(attack);
     second.game.combat().addAction(attack, *second.target);
-    // Upstream: a directly engaged combatant cannot stay hidden; its next update ends the field.
-    second.target->update(0.0f);
+    // Upstream: a directly engaged combatant cannot stay hidden; running its
+    // round ends the field.
+    for (int i = 0; i < 120 && second.target->isStealthed(); ++i) {
+        TestGameModule::advanceWorldTime(second.game, 1.0f / 30.0f);
+        second.game.combat().update(1.0f / 30.0f);
+        second.target->update(1.0f / 30.0f);
+        second.observer->update(1.0f / 30.0f);
+    }
     EXPECT_FALSE(second.target->isStealthed());
 }
-#endif
 
 // MERGE-NOTE(testaudit): still off. As combat_refuses_entry_and_cancels_the_mode: the attacked creature is not put
 // into direct combat by Combat::addAction in this fixture, so upstream never ends its stealth here. Needs a fixture
@@ -5589,6 +5590,20 @@ private:
 };
 
 } // namespace
+
+// A closed door uses the authored approach position on the actor's side.
+TEST(DoorUsePoint, a_closed_door_uses_the_nearest_walkable_point_on_each_side) {
+    BlockedDoorFixtureBase fixture;
+    auto door = makeUsePointDoor(fixture.game, fixture.engine, glm::vec3(20.0f, 0.0f, 0.0f));
+    fixture.area->add(door);
+    auto npc = fixture.addCreature("");
+
+    npc->setPosition(glm::vec3(20.0f, -3.0f, 0.0f));
+    EXPECT_EQ(glm::vec3(20.0f, -1.0f, 0.0f), npc->useRange(*door).point);
+
+    npc->setPosition(glm::vec3(20.0f, 3.0f, 0.0f));
+    EXPECT_EQ(glm::vec3(20.0f, 1.0f, 0.0f), npc->useRange(*door).point);
+}
 
 // A creature nearer a door's second action point, which is off the
 // walkmesh, uses the door from its first point. The other point was tried
@@ -8480,6 +8495,10 @@ struct HarnessCommandFixture {
 };
 
 } // namespace
+
+void reone::game::TestGameModule::addFlatPathfinderFloor(Area &area) {
+    ::addFlatPathfinderFloor(area);
+}
 
 TEST(HarnessMoveTo, queues_pathfinder_movement_on_the_leader_and_walks_there) {
     HarnessCommandFixture fixture;
