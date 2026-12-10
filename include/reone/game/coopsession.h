@@ -252,6 +252,13 @@ public:
     bool conversationHeld() const { return _heldConversation.active; }
     /** Host: a module's opening conversation is under way but not started (its speaker walks up); it will be held. */
     bool openingConversationPending() const;
+    /**
+     * Host: a movie playing as a module opens (K1's crawl before Trask's
+     * conversation in end_m01aa) keeps the module's opening window open, so
+     * the conversation after it is still held. Called from pollNetwork: a
+     * movie stops the ticks, not the polling.
+     */
+    void hostKeepOpeningThroughMovie();
     /** Host: a movie started; clients play the same one from their install. */
     void onMovieStarted(const std::string &name);
     /**

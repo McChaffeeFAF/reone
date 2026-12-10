@@ -2306,6 +2306,16 @@ public:
         session._heldConversation.resRef = "coop_held";
     }
 
+    /** The host's module changed \p seconds ago. */
+    static void ageModule(CoopSession &session, float seconds) {
+        session._moduleChangedAt = std::chrono::steady_clock::now() -
+                                   std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<float>(seconds));
+    }
+
+    static float moduleAge(const CoopSession &session) {
+        return std::chrono::duration<float>(std::chrono::steady_clock::now() - session._moduleChangedAt).count();
+    }
+
     static void releaseHeldConversation(CoopSession &session) {
         session._heldConversation = CoopSession::HeldConversation();
     }
@@ -2620,6 +2630,30 @@ TEST_F(CoopSessionTest, a_guest_s_terminal_session_waits_while_its_conversation_
         TestCoopSession::updateTerminals(*_session);
     }
     EXPECT_EQ(0u, TestCoopSession::terminalRun(*_session)) << "never shown: the session ends";
+}
+
+// K1's opening crawl (movie 01a) plays for about two minutes after
+// end_m01aa loads, and a movie stops the host's ticks. Time spent in the
+// movie is not time in the module, so Trask's opening conversation must
+// still be held for a guest whose join request arrives meanwhile. A movie
+// long after the load changes nothing.
+TEST_F(CoopSessionTest, a_movie_as_the_module_opens_keeps_its_opening_window_open) {
+    ASSERT_TRUE(_game->module());
+    tick(); // the host takes up its module after a tick
+    TestCoopSession::ageModule(*_session, 8.0f);
+    _session->pollNetwork();
+    EXPECT_GT(TestCoopSession::moduleAge(*_session), 7.0f) << "no movie: the window runs";
+
+    TestCoopSession::ageModule(*_session, 30.0f);
+    auto movie = std::make_shared<NiceMock<movie::MockMovie>>();
+    EXPECT_CALL(_engine.resourceModule().movies(), get("01a")).WillRepeatedly(Return(movie));
+    _game->playVideo("01a");
+    _session->pollNetwork();
+    EXPECT_GT(TestCoopSession::moduleAge(*_session), 29.0f) << "a movie after the opening: nothing held";
+
+    TestCoopSession::ageModule(*_session, 8.0f);
+    _session->pollNetwork();
+    EXPECT_LT(TestCoopSession::moduleAge(*_session), 1.0f) << "the crawl: the window starts again";
 }
 
 TEST_F(CoopClientSessionTest, a_respawned_stand_in_is_found_by_its_tag_when_the_slot_lags) {
