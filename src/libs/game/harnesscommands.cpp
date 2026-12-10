@@ -383,6 +383,9 @@ void Game::consoleMoveTo(const ConsoleArgs &args) {
     // Queue as a player click does: drop what the creature was doing, then
     // act. MoveToLocation is the action ActionMoveToLocation queues; it walks
     // through Creature::navigateTo, and has the run flag MoveToPoint lacks.
+    // Deliberately not flagged a user action: a diagnostic order is not the
+    // steering full-screen dialogue takes away, and the gate scripts walk the
+    // party while a bark or a held conversation is up.
     actor->clearAllActions();
     actor->addAction(newAction<MoveToLocationAction>(
         std::make_shared<Location>(dest, actor->getFacing()), run));
@@ -408,6 +411,7 @@ void Game::consoleMoveToObject(const ConsoleArgs &args) {
     float distance = distanceArg ? parseFloatArg(*distanceArg, "distance") : 1.0f;
 
     glm::vec3 from(actor->position());
+    // Not a user action, for the same reason as consoleMoveTo.
     actor->clearAllActions();
     actor->addAction(newAction<MoveToObjectAction>(target, run, distance));
 
