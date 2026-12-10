@@ -6715,6 +6715,114 @@ TEST_F(CoopFreeSessionTest, a_guest_going_with_a_scene_keeps_clear_of_an_exit_s_
     EXPECT_LT(glm::distance(glm::vec2(guest->position()), glm::vec2(to)), 6.0f) << "beside the leader's destination";
 }
 
+// Furniture (issue #16, tar_m02af): a guest's character was put down beside
+// the leader inside the "Military style cot" of the Taris apartment, at
+// (93.13, 143.32) with the cot at (93.11, 144.12), and could not take a step.
+// A spot counted as free when the ground was walkable and nobody stood near.
+// A spot is free only outside every placeable's and door's footprint.
+
+static constexpr uint32_t kFurnitureMaterial = 7;
+
+// A placeable whose walkmesh is a flat rectangle of ground nobody walks on,
+// as a cot's or a crate's is, in world coordinates.
+static std::shared_ptr<Placeable> addFurniture(TestEngine &engine, scene::ISceneGraph &sceneGraph, Game &game, Area &area,
+                                               const std::string &tag, const glm::vec2 &min, const glm::vec2 &max) {
+    auto &surfaces = dynamic_cast<MockSurfaces &>(engine.services().game.surfaces);
+    ON_CALL(surfaces, getWalkableSurfaces()).WillByDefault(Return(std::set<uint32_t> {0}));
+    ON_CALL(surfaces, getWalkcheckSurfaces()).WillByDefault(Return(std::set<uint32_t> {0, kFurnitureMaterial}));
+    auto walkmesh = std::make_shared<graphics::Walkmesh>();
+    walkmesh->vertices = {glm::vec3(min.x, min.y, 0.0f), glm::vec3(max.x, min.y, 0.0f), glm::vec3(max.x, max.y, 0.0f),
+                          glm::vec3(min.x, max.y, 0.0f)};
+    walkmesh->faces.push_back({0, 1, 2});
+    walkmesh->faces.push_back({0, 2, 3});
+    walkmesh->normals.assign(2, glm::vec3(0.0f, 0.0f, 1.0f));
+    walkmesh->materials.assign(2, kFurnitureMaterial);
+    auto node = std::make_shared<scene::WalkmeshSceneNode>(
+        walkmesh, sceneGraph, engine.services().graphics, engine.services().audio, engine.services().resource);
+    auto placeable = game.newPlaceable();
+    placeable->setTag(tag);
+    node->setUser(*placeable);
+    TestGameModule::setPlaceableWalkmesh(*placeable, node);
+    area.add(placeable);
+    return placeable;
+}
+
+// How far a point lies outside a rectangle; 0 inside it.
+static float distanceToFootprint(const glm::vec3 &point, const glm::vec2 &min, const glm::vec2 &max) {
+    const glm::vec2 p {point};
+    return glm::length(glm::max(glm::max(min - p, p - max), glm::vec2(0.0f)));
+}
+
+#define EXPECT_CLEAR_OF_FURNITURE(creature, min, max)                                                           \
+    do {                                                                                                        \
+        const float clear = distanceToFootprint((creature)->position(), (min), (max));                          \
+        EXPECT_GT(clear, 0.0f) << "inside the furniture at (" << (creature)->position().x << ", "               \
+                               << (creature)->position().y << ")";                                              \
+        EXPECT_GE(clear, (creature)->personalSpace() - 0.001f) << "within its personal space of the furniture"; \
+    } while (false)
+
+TEST_F(CoopFreeSessionTest, a_joining_guest_is_not_put_down_inside_furniture_beside_the_leader) {
+    // The cot stands on the first spot of the formation beside the leader.
+    const glm::vec2 first = glm::vec2(_player->position()) + coopStandInOffsets(_player->getFacing(), 0).front();
+    const glm::vec2 min = first - glm::vec2(1.0f, 0.5f);
+    const glm::vec2 max = first + glm::vec2(1.0f, 0.5f);
+    addFurniture(_engine, _sceneGraph, *_game, *_area, "bed1", min, max);
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    EXPECT_CLEAR_OF_FURNITURE(guest, min, max);
+    EXPECT_LT(glm::distance(glm::vec2(guest->position()), glm::vec2(_player->position())), 6.0f) << "still beside the leader";
+    for (const auto &other : {_player, _trask}) {
+        const float space = guest->creaturePersonalSpace() + other->creaturePersonalSpace();
+        EXPECT_GE(glm::distance(glm::vec2(guest->position()), glm::vec2(other->position())), space - 0.001f) << other->tag();
+    }
+}
+
+TEST_F(CoopFreeSessionTest, furniture_on_every_spot_beside_the_leader_puts_a_joining_guest_on_the_nearest_free_spot) {
+    // Before, a guest with no spot beside the leader was left on the leader's own spot.
+    std::vector<std::pair<glm::vec2, glm::vec2>> footprints;
+    int n = 0;
+    for (const auto &offset : coopStandInOffsets(_player->getFacing(), 0)) {
+        const glm::vec2 centre = glm::vec2(_player->position()) + offset;
+        footprints.emplace_back(centre - glm::vec2(1.3f), centre + glm::vec2(1.3f));
+        addFurniture(_engine, _sceneGraph, *_game, *_area, "crate" + std::to_string(n++), footprints.back().first, footprints.back().second);
+    }
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    for (const auto &[min, max] : footprints) {
+        EXPECT_CLEAR_OF_FURNITURE(guest, min, max);
+    }
+    const float distance = glm::distance(glm::vec2(guest->position()), glm::vec2(_player->position()));
+    EXPECT_GE(distance, guest->creaturePersonalSpace() + _player->creaturePersonalSpace() - 0.001f) << "not on the leader";
+    EXPECT_LE(distance, 8.5f) << "the free spot nearest the leader";
+}
+
+TEST_F(CoopFreeSessionTest, a_guest_going_with_a_scene_is_not_put_inside_furniture) {
+    join(sampleGuest());
+    tick();
+    auto guest = _game->getObjectById<Creature>(guestId());
+    ASSERT_TRUE(guest);
+    const glm::vec3 from = _player->position();
+    const glm::vec3 to(40.0f, 20.0f, 0.0f);
+    // A cot on the first formation spot beside where the scene puts the leader.
+    const glm::vec2 first = glm::vec2(to) + coopStandInOffsets(_player->getFacing(), 0).front();
+    const glm::vec2 min = first - glm::vec2(1.0f, 0.5f);
+    const glm::vec2 max = first + glm::vec2(1.0f, 0.5f);
+    addFurniture(_engine, _sceneGraph, *_game, *_area, "bed1", min, max);
+    _game->globalFade().request(GlobalFade::Direction::Out, 0.0f, 0.0f, glm::vec3(0.0f), GlobalFade::Source::Script);
+    _game->globalFade().update(0.0f);
+    _player->setPosition(to);
+    _session->onScriptedJump(*_player, from, to);
+    ASSERT_EQ(1u, _session->guestSceneJumps());
+    EXPECT_CLEAR_OF_FURNITURE(guest, min, max);
+    const float distance = glm::distance(glm::vec2(guest->position()), glm::vec2(to));
+    EXPECT_LT(distance, 6.0f) << "beside the leader's destination";
+    EXPECT_GT(distance, 0.1f) << "not on the leader";
+}
+
 TEST_F(CoopFreeSessionTest, a_jump_soon_after_a_scene_s_fade_still_belongs_to_it) {
     join(sampleGuest());
     tick();
