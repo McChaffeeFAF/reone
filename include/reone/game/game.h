@@ -3262,6 +3262,7 @@ private:
     std::unique_ptr<DeathDisplay> _deathDisplay;
     /** The closing credits, while they are up. */
     std::unique_ptr<CreditsGUI> _credits;
+    uint32_t _creditsSequence {0};
     TemporaryDeathRecovery _temporaryDeathRecovery;
     bool _gameOver {false};
     bool _endGamePending {false};
