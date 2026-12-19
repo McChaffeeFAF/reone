@@ -94,6 +94,7 @@ public:
     MOCK_METHOD(void, setCameraSurfaces, (std::set<uint32_t>), (override));
 
     MOCK_METHOD(void, setActiveCamera, (CameraSceneNode *), (override));
+    MOCK_METHOD(void, setUpdateRoots, (bool), (override));
 
     MOCK_METHOD(void, setRenderAABB, (bool), (override));
     MOCK_METHOD(void, setRenderWalkmeshes, (bool), (override));

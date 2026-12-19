@@ -562,7 +562,7 @@ std::string VirtualMachine::describeRecentInstructions() const {
     for (uint32_t offset : offsets) {
         const Instruction &ins = _program->getInstruction(offset);
         if (_context->routines) {
-            lines.push_back(describeInstruction(ins, *_context->routines));
+            lines.push_back(describeInstruction(ins, _context->routines));
         } else {
             lines.push_back(str(boost::format("%08x %s") % ins.offset % describeInstructionType(ins.type)));
         }

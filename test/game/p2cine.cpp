@@ -52,7 +52,7 @@ namespace {
 std::shared_ptr<AudioClip> makeClip() {
     auto clip = std::make_shared<AudioClip>();
     AudioClip::Frame frame;
-    frame.sampleRate = 100;
+    frame.format.sampleRate = 100;
     frame.samples.resize(100);
     clip->add(std::move(frame));
     return clip;

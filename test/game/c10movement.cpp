@@ -862,7 +862,6 @@ TEST(C10DoorBetween, no_attack_lands_through_a_locked_door) {
     harness.pc->addAction(action);
     for (int tick = 0; tick < 30 * 12; ++tick) {
         harness.pc->update(kTick);
-        harness.game->combat().update(kTick);
     }
     EXPECT_FALSE(door->isOpening() || door->isOpen());
     EXPECT_EQ(hp, target->currentHitPoints());
@@ -921,7 +920,6 @@ TEST(C10DoorBetween, an_attacker_behind_a_locked_door_walks_toward_its_target) {
     harness.pc->addAction(action);
     for (int tick = 0; tick < 30 * 8; ++tick) {
         harness.pc->update(kTick);
-        harness.game->combat().update(kTick);
     }
     float after = glm::distance(glm::vec2(harness.pc->position()), glm::vec2(target->position()));
     EXPECT_LT(after, before - 5.0f);
@@ -948,7 +946,6 @@ TEST(C10DoorBetween, an_attack_on_an_unreachable_target_gives_up) {
     int tick = 0;
     for (; tick < 30 * 30 && !harness.pc->actions().empty(); ++tick) {
         harness.pc->update(kTick);
-        harness.game->combat().update(kTick);
     }
     EXPECT_TRUE(harness.pc->actions().empty()) << "attack still queued after " << tick << " ticks";
     EXPECT_EQ(40, target->currentHitPoints());
@@ -986,7 +983,6 @@ TEST(C10DoorBetween, an_attack_walk_held_at_a_shut_door_gives_up) {
     int tick = 0;
     for (; tick < 30 * 20 && !harness.pc->actions().empty(); ++tick) {
         harness.pc->update(kTick);
-        harness.game->combat().update(kTick);
     }
     EXPECT_TRUE(harness.pc->actions().empty()) << "attack still queued after " << tick << " ticks";
     EXPECT_EQ(40, target->currentHitPoints());
@@ -1034,7 +1030,6 @@ TEST(C10DoorBetween, a_ranged_party_member_without_sight_closes_in) {
     harness.pc->addAction(harness.game->newAction<AttackObjectAction>(target));
     for (int tick = 0; tick < 10; ++tick) {
         harness.pc->update(kTick);
-        harness.game->combat().update(kTick);
     }
     // (The harness walkmesh does not carry a walk under the merged movement
     // rules, so the test reads the order rather than the distance walked.)
@@ -1061,7 +1056,6 @@ int ticksUntilIdle(MovementHarness &harness) {
     int tick = 0;
     for (; tick < 30 * 30 && !harness.pc->actions().empty(); ++tick) {
         harness.pc->update(kTick);
-        harness.game->combat().update(kTick);
     }
     return tick;
 }
@@ -1262,7 +1256,6 @@ TEST(C10DoorBetween, a_ranged_attack_with_no_line_of_fire_and_no_path_gives_up) 
     int tick = 0;
     for (; tick < 30 * 30 && !harness.pc->actions().empty(); ++tick) {
         harness.pc->update(kTick);
-        harness.game->combat().update(kTick);
     }
     EXPECT_TRUE(harness.pc->actions().empty()) << "attack still queued after " << tick << " ticks";
     EXPECT_EQ(40, target->currentHitPoints());
@@ -1297,7 +1290,6 @@ TEST(C10DoorBetween, a_cast_with_no_clear_line_and_no_path_gives_up) {
     int tick = 0;
     for (; tick < 30 * 30 && !harness.pc->actions().empty(); ++tick) {
         harness.pc->update(kTick);
-        harness.game->combat().update(kTick);
     }
     EXPECT_TRUE(harness.pc->actions().empty()) << "cast still queued after " << tick << " ticks";
     EXPECT_TRUE(action->isCompleted());

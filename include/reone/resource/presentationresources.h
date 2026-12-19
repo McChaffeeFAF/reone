@@ -39,7 +39,7 @@ public:
     TypeFilteredResourceContainer(std::unique_ptr<IResourceContainer> inner,
                                   std::set<ResType> types);
 
-    std::optional<ByteBuffer> findResourceData(const ResourceId &id) override;
+    std::optional<ByteBuffer> findResourceData(const ResourceId &id) const override;
 
     const std::unordered_set<ResourceId> &resourceIds() const override { return _resourceIds; }
 
@@ -115,6 +115,18 @@ public:
      */
     std::unique_ptr<IResources> detached(const std::set<ResourceOwner> &excludedOwners) const override {
         return std::make_unique<LayeredPresentationResources>(_primary->detached(excludedOwners), _fallback, _types);
+    }
+
+    // Upstream's module preparation (67b40c029): the mounts are the primary
+    // list's; the fallback data behind it never changes during play.
+    ResourceViewIdentity viewIdentity(const std::set<ResourceOwner> &excludedOwners) const override {
+        return _primary->viewIdentity(excludedOwners);
+    }
+    std::vector<ResourceContainerPair> mountsSince(ResourceMountToken token) const override {
+        return _primary->mountsSince(token);
+    }
+    void adopt(ResourceContainerPair mount) override {
+        _primary->adopt(std::move(mount));
     }
 
     // The source lookups (upstream #518), in find's order: the presentation

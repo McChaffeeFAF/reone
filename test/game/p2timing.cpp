@@ -52,7 +52,12 @@ struct RoundTicks {
 RoundTicks measureRound(Game &game, const CombatRound &round) {
     RoundTicks result;
     for (int tick = 1; tick <= 200 && result.finished < 0; ++tick) {
-        game.combat().update(kTick);
+        // Upstream runs each creature's rounds in its own update (6c8438091).
+        for (const auto &action : round.actions) {
+            if (auto attacker = action.attacker.resolve()) {
+                game.combat().update(*attacker, kTick);
+            }
+        }
         const auto &owner = round.actions.front();
         if (owner.state == CombatRound::Finished) {
             result.finished = tick;

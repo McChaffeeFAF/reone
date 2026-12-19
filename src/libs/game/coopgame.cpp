@@ -307,8 +307,10 @@ void Game::tickCoopClient(float dt) {
     // the replicated state for this tick, and model animation.
     updateCameraType();
     processPendingScreens();
-    if (!_nextModule.empty()) {
-        loadNextModule();
+    if (!_nextModule.empty() && loadNextModule()) {
+        // As on the host: the frames that follow hold the world until the
+        // scheduled transition (upstream's deferred load) is done.
+        return;
     }
     // Backstop of updateDialogLocks, which only the host runs: a guest's
     // conversation under way is one of its own (an info-only terminal), so

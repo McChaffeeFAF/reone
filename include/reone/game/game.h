@@ -3947,12 +3947,6 @@ private:
         std::unique_ptr<resource::IModulePreparation> preparation;
         /** A frame has shown the loading picture while it waited. */
         bool pictureShown {false};
-        /** Where a turret module entered by it returns to. */
-        std::string originModule;
-        glm::vec3 originPosition {0.0f};
-        float originFacing {0.0f};
-        bool haveOrigin {false};
-        bool wasLifecycleActive {false};
     };
     std::unique_ptr<TransitionRequest> _transition;
     uint64_t _transitionsAsked {0};

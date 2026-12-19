@@ -55,14 +55,14 @@ public:
         }
     }
     void playMinigameAnimation(const MinigameActor &, const std::string &, bool, bool, bool) override {}
-    void onMinigameActorDied(const MinigameActor &) override {}
+    float onMinigameActorDied(const MinigameActor &) override { return 0.0f; }
 };
 
 MinigameTrack course() {
     graphics::KeyframeTrack<glm::vec3> positions;
     positions.add(0.0f, glm::vec3(0.0f));
     positions.add(48.0f, glm::vec3(0.0f, 4980.0f, 0.0f));
-    return MinigameTrack(glm::translate(glm::vec3(95.0f, 0.0f, 0.0f)), glm::vec3(5.0f, 0.0f, 2.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+    return MinigameTrack(glm::vec3(95.0f, 0.0f, 0.0f), glm::mat4(1.0f), glm::vec3(5.0f, 0.0f, 2.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
                          std::move(positions), {}, 48.0f);
 }
 

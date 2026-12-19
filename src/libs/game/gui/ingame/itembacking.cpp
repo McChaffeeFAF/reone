@@ -325,11 +325,11 @@ public:
     // Browsing the roster changes no one. The menus' changes make no select
     // sound of the new leader's; the screen sounds them.
     bool changeCharacter(int place) override {
-        return !_browseRoster && _game.party().changeToMember(place, false);
+        return !_browseRoster && _game.party().playerChangeToMember(place, false);
     }
 
     bool stepCharacter(int count) override {
-        return !_browseRoster && _game.party().changeToNextLivingMember(count, false);
+        return !_browseRoster && _game.party().playerChangeToNextLivingMember(count, false);
     }
 
     void previousCharacter() override {

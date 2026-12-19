@@ -653,7 +653,7 @@ void CharacterMenu::open() {
     refreshControls();
 }
 
-static void softenAlignmentLights(SceneNode &node, float factor);
+static void softenAlignmentLights(scene::SceneNode &node, float factor);
 
 void CharacterMenu::refresh3D() {
     std::shared_ptr<Creature> leader(_game.party().getLeader());
@@ -669,7 +669,7 @@ void CharacterMenu::refresh3D() {
     // softenAlignmentLights), from the top of the view's scene down.
     const int goodEvil = std::clamp(leader->goodEvil(), 0, 100);
     if (goodEvil < 50 && _shownCreature->sceneNode()) {
-        SceneNode *top = _shownCreature->sceneNode().get();
+        scene::SceneNode *top = _shownCreature->sceneNode().get();
         while (top->parent()) {
             top = top->parent();
         }
@@ -685,12 +685,12 @@ void CharacterMenu::turnShownCreature(int way, float degrees) {
 
 // The dark side's fire lights the character far brighter than the light and
 // neutral backdrops do. Scale this scene's lights down toward the dark end.
-static void softenAlignmentLights(SceneNode &node, float factor) {
-    if (node.type() == SceneNodeType::Light) {
-        auto &light = static_cast<LightSceneNode &>(node);
+static void softenAlignmentLights(scene::SceneNode &node, float factor) {
+    if (node.type() == scene::SceneNodeType::Light) {
+        auto &light = static_cast<scene::LightSceneNode &>(node);
         light.setMultiplier(light.multiplier() * factor);
-    } else if (node.type() == SceneNodeType::Emitter) {
-        static_cast<EmitterSceneNode &>(node).setAlphaScale(0.5f + 0.5f * factor);
+    } else if (node.type() == scene::SceneNodeType::Emitter) {
+        static_cast<scene::EmitterSceneNode &>(node).setAlphaScale(0.5f + 0.5f * factor);
     }
     for (auto &child : node.children()) {
         softenAlignmentLights(*child, factor);

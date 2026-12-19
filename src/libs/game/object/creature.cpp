@@ -15074,7 +15074,7 @@ void Creature::runAutoCombatRound() {
                     getDistanceTo(enemy->position()) >= nearestDistance) {
                     continue;
                 }
-                if ((enemy->_stealthMode && !detectsBySight(*enemy, false)) || !area->isObjectSeen(*this, *enemy)) {
+                if ((enemy->_stealthMode && !detectsBySight(*enemy, false, false)) || !area->isObjectSeen(*this, *enemy)) {
                     continue;
                 }
                 consider(enemy);

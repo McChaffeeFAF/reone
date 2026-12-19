@@ -106,7 +106,8 @@ std::optional<bool> upstreamToggle(const Game &game, const std::string &stem, co
         return game.forceSpeed();
     }
     if (stem == "optsoundadv" && tag == "CB_FORCESOFTWARE") {
-        return game.options().audio.forceSoftware;
+        // Upstream turned this box into Environmental Effects (on/off).
+        return game.options().audio.environmentalEffects;
     }
     return std::nullopt;
 }
@@ -128,7 +129,7 @@ std::optional<bool> upstreamToggleDefault(const std::string &stem, const std::st
         return GameOptions().forceSpeed;
     }
     if (stem == "optsoundadv" && tag == "CB_FORCESOFTWARE") {
-        return audio::AudioOptions().forceSoftware;
+        return audio::AudioOptions().environmentalEffects;
     }
     return std::nullopt;
 }
@@ -192,9 +193,8 @@ bool writeUpstreamToggle(Game &game, const std::string &stem, const std::string 
         return true;
     }
     if (stem == "optsoundadv" && tag == "CB_FORCESOFTWARE") {
-        // The sound runs at the EAX level asked for again: none while forced.
-        game.options().audio.forceSoftware = on;
-        game.setEAXLevel(game.options().audio.eaxLevel);
+        // Environmental Effects (upstream replaced Force Software and the EAX level with it).
+        game.setEnvironmentalEffects(on);
         game.saveSoundOptions();
         return true;
     }
@@ -403,8 +403,6 @@ const char *const kAntiAliasingNames[] {"Off", "FXAA", "SMAA", "TAA"};
 const char *const kBrightnessSlider = "SLI_GAMMA";
 const char *const kBrightnessKey = "display.brightness";
 // The names of EAX levels 0 (none) to 3 on the advanced sound page (upstream's strrefs).
-const int kEAXNamesK1[] {48573, 48574, 48575, 48576};
-const int kEAXNamesTSL[] {48746, 48747, 48748, 48749};
 const char *const kAnisotropyNames[] {"Off", "2x", "4x", "8x", "16x"};
 
 bool isAdvancedGraphics(const std::string &stem) {
@@ -942,25 +940,6 @@ void OptionsPanel::onGUILoaded() {
                                isTSL() ? std::optional<bool>(_game.forceSpeed()) : std::nullopt);
         });
     }
-    // EAX (upstream): the arrows step the level, from none to the highest the
-    // device renders, and the sound runs at it at once.
-    if (panelStem(_base) == "optsoundadv") {
-        auto step = [this](int delta) {
-            const int level = _game.options().audio.eaxLevel + delta;
-            if (_game.options().audio.forceSoftware || level < 0 || level > _game.bestEAXLevel()) {
-                return;
-            }
-            _game.setEAXLevel(level);
-            _game.saveSoundOptions();
-            refresh();
-        };
-        if (auto left = findControl<Button>("BTN_EAXLEFT")) {
-            left->setOnClick([step]() { step(-1); });
-        }
-        if (auto right = findControl<Button>("BTN_EAXRIGHT")) {
-            right->setOnClick([step]() { step(1); });
-        }
-    }
 
     // Difficulty: the arrows step through difficultyopt.2da's named rows.
     if (panelStem(_base) == "optgameplay") {
@@ -1014,8 +993,7 @@ void OptionsPanel::onGUILoaded() {
                     }
                 }
                 if (stem == "optsoundadv") {
-                    // The default EAX level is the highest the device renders (upstream).
-                    _game.setEAXLevel(_game.bestEAXLevel());
+                    _game.setEnvironmentalEffects(audio::AudioOptions().environmentalEffects);
                     _game.saveSoundOptions();
                 }
                 if (panelStem(_base) == "optgameplay") {
@@ -1107,21 +1085,16 @@ void OptionsPanel::refresh() {
         refreshKeyList();
     }
     if (panelStem(_base) == "optsoundadv") {
-        // The level's name, its arrows only where there is a level to step
-        // to, and none of it while software sound is forced (upstream).
-        const auto &sound = _game.options().audio;
-        const int level = std::clamp(sound.eaxLevel, 0, audio::AudioOptions::kMaxEAXLevel);
-        if (auto label = findControl<Button>("BTN_EAX")) {
-            label->setTextMessage(_services.resource.strings.getText(isTSL() ? kEAXNamesTSL[level] : kEAXNamesK1[level]));
-            label->setDisabled(sound.forceSoftware);
+        // Upstream: the EAX level row has no job any more, and the Force
+        // Software box is the Environmental Effects switch.
+        for (const char *tag : {"BTN_EAX", "BTN_EAXLEFT", "BTN_EAXRIGHT"}) {
+            if (auto control = findControl<Button>(tag)) {
+                control->setVisible(false);
+            }
         }
-        if (auto left = findControl<Button>("BTN_EAXLEFT")) {
-            left->setVisible(level > 0);
-            left->setDisabled(sound.forceSoftware);
-        }
-        if (auto right = findControl<Button>("BTN_EAXRIGHT")) {
-            right->setVisible(level < _game.bestEAXLevel());
-            right->setDisabled(sound.forceSoftware);
+        if (auto box = findControl<ToggleButton>("CB_FORCESOFTWARE")) {
+            box->setTextMessage("Environmental Effects");
+            box->setDisabled(!_game.environmentalEffectsAvailable());
         }
     }
     if (isAdvancedGraphics(panelStem(_base))) {

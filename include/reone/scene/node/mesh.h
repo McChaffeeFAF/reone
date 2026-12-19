@@ -117,7 +117,7 @@ public:
     bool isProjectedBeam() const { return static_cast<bool>(_projectedBeam); }
     /** The node this mesh's beam is cast from, if it has one. */
     const SceneNode *projectedBeamTarget() const {
-        return _projectedBeam && _projectedBeam->target ? &_projectedBeam->target->get() : nullptr;
+        return _projectedBeam ? _projectedBeam->target : nullptr;
     }
 
 private:

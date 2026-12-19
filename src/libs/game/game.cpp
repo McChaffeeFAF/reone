@@ -1753,11 +1753,11 @@ bool Game::handleInput(const input::Event &rawEvent) {
     }
     // A minigame hears of every key let go as well, whatever is open over it:
     // the key is no longer held once it closes.
-    if (event.type == input::EventType::KeyUp) {
+    if (rawEvent.type == input::EventType::KeyUp) {
         if (_turret.isActive()) {
-            _turret.handle(event);
+            _turret.handle(rawEvent);
         } else if (_swoopRace.isActive()) {
-            _swoopRace.handle(event);
+            _swoopRace.handle(rawEvent);
         }
     }
     // In KotOR the right button's every press and release starts and ends the
@@ -1771,7 +1771,7 @@ bool Game::handleInput(const input::Event &rawEvent) {
         return true;
     }
     if (_movie) {
-        return handleMovieInput(event);
+        return handleMovieInput(rawEvent);
     }
     if (_credits) {
         _credits->handle(rawEvent);
@@ -7745,17 +7745,8 @@ bool Game::beginTransition() {
     request->module = _nextModule;
     request->entry = _nextEntry;
 
-    // Capture the origin (current module + leader location) before the deferred
-    // transition runs, so a turret module entered from a script can return here.
-    if (_module) {
-        request->originModule = _module->name();
-        if (auto leader = _party.getLeader()) {
-            request->originPosition = leader->position();
-            request->originFacing = leader->getFacing();
-            request->haveOrigin = true;
-        }
-    }
-    request->wasLifecycleActive = _turretLifecycle.active;
+    // MERGE-NOTE: upstream's turret return origin is not captured: minigames
+    // are our MinigameSession, which ends with StartNewModule.
 
     releaseInputOnModuleEntry();
     const std::string &name = request->module;
@@ -10799,6 +10790,12 @@ public:
         }
     }
 
+    void onMinigameGunFired(const MinigameActor &actor, size_t bankIndex) override {
+        if (_view) {
+            _view->onMinigameGunFired(actor, bankIndex);
+        }
+    }
+
 private:
     std::function<void(const std::string &, uint32_t)> _run;
     Record _record;
@@ -10927,7 +10924,7 @@ bool Game::startMiniGame() {
 
     bool started = false;
     if (spec.type == MinigameType::SwoopRace) {
-        started = _swoopRace.start(*session, spec, obstaclePositions, camera);
+        started = _swoopRace.start(*session, spec, camera);
         hostView->setView(&_swoopRace);
     } else {
         started = _turret.start(*session, spec, camera, area->name());
@@ -11018,6 +11015,10 @@ void Game::tickMiniGame(float dt) {
     if (!_miniGame) {
         return;
     }
+    if (_swoopRace.isActive()) {
+        // The keys and the mouse steer first; a guest's input or an autopilot replaces it below.
+        _swoopRace.publishSteering(dt);
+    }
     if (_coop && _coop->miniGameRemoteOwned()) {
         // A guest steers it: its input replaces the host's before anything reads the seam.
         _coop->applyMiniGameInput(_miniGameInput);
@@ -11064,6 +11065,9 @@ void Game::tickMiniGameReplica(float dt) {
         return;
     }
     auto &replay = _coop->miniGameReplay();
+    if (_swoopRace.isActive()) {
+        _swoopRace.publishSteering(dt);
+    }
     // The harness autopilots steer from what is drawn, as a player would.
     if (!replay.empty()) {
         if (_swoopAutopilot) {

@@ -142,15 +142,15 @@ std::shared_ptr<Creature> GameGUI::newShownCreature(ISceneGraph &sceneGraph, con
 }
 
 bool GameGUI::changeMenuCharacterByPortrait(int place) {
-    return changeCharacterByPortrait(place, [this](int at) { return _game.party().changeToMember(at, false); });
+    return changeCharacterByPortrait(place, [this](int at) { return _game.party().playerChangeToMember(at, false); });
 }
 
 bool GameGUI::stepMenuCharacter(int count) {
-    return changeCharacterByPortrait(count, [this](int by) { return _game.party().changeToNextLivingMember(by, false); });
+    return changeCharacterByPortrait(count, [this](int by) { return _game.party().playerChangeToNextLivingMember(by, false); });
 }
 
 bool GameGUI::changeMenuCharacterOnPartyKey() {
-    return changeCharacterOnPartyKey([this](int by) { return _game.party().changeToNextLivingMember(by, false); });
+    return changeCharacterOnPartyKey([this](int by) { return _game.party().playerChangeToNextLivingMember(by, false); });
 }
 
 std::string GameGUI::viewCameraHook(const graphics::Model &light, const std::string &tag) const {

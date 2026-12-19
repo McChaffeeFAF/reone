@@ -40,7 +40,7 @@ void OptionsMenu::onGUILoaded() {
 
     if (isTSL()) {
         fillK2SectionStrip(_controls.LBL_BAR1, _controls.LBL_BAR2);
-        useK2ShellTitle(_controls.LBL_TITLE);
+        // TSL's section title stays as laid out (upstream da95f9e4d).
     }
     if (_controls.BTN_LOADGAME) {
         _controls.BTN_LOADGAME->setOnClick([this]() {

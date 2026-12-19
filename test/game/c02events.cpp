@@ -122,7 +122,7 @@ protected:
         requestLog().clear();
         _engine.init();
         auto &services = _engine.services();
-        _system = std::make_unique<SystemServices>(_clock, services.system.threadPool);
+        _system = std::make_unique<SystemServices>(_clock, services.system.jobs);
         _services = std::make_unique<ServicesView>(services.game, services.movie, services.audio, services.graphics,
                                                    services.scene, services.gui, services.script, services.resource, *_system);
         _game = std::make_unique<Game>(GameID::KotOR, std::filesystem::path {}, _engine.options(), *_services, _console);

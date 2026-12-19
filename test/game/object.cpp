@@ -2990,7 +2990,7 @@ TEST(InGameMenuParty, a_k1_menu_without_a_party_tab_ignores_opening_it) {
     Game game(GameID::KotOR, "", engine.options(), engine.services(), console);
     TestInGameMenu menu(game, engine.services());
     EXPECT_FALSE(menu.hasPartySelection());
-    menu.openPartySelection();
+    menu.open(InGameMenuTab::Party);
 }
 
 TEST(GameGUIScalingDefault, should_apply_default_scaling_to_loading_screen) {
@@ -5379,7 +5379,6 @@ TEST(StealthMode, combat_refuses_entry_and_cancels_the_mode) {
     // round ends the field.
     for (int i = 0; i < 120 && second.target->isStealthed(); ++i) {
         TestGameModule::advanceWorldTime(second.game, 1.0f / 30.0f);
-        second.game.combat().update(1.0f / 30.0f);
         second.target->update(1.0f / 30.0f);
         second.observer->update(1.0f / 30.0f);
     }

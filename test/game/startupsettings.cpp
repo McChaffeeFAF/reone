@@ -163,7 +163,7 @@ TEST_F(StartupSettingsTest, upstream_option_boxes_show_and_set_upstream_s_option
         {"optgameplay", "CB_DISABLEMOVE", [this]() { return _game->combatMovement(); }},
         {"optmouse", "CB_REVBUTTONS", [this]() { return _game->options().game.mouse.reverseButtons; }},
         {"optgraphics", "CB_FORCESPEED", [this]() { return _game->forceSpeed(); }},
-        {"optsoundadv", "CB_FORCESOFTWARE", [this]() { return _game->options().audio.forceSoftware; }},
+        {"optsoundadv", "CB_FORCESOFTWARE", [this]() { return _game->options().audio.environmentalEffects; }},
     };
     for (const auto &box : boxes) {
         for (bool on : {true, false, true}) {

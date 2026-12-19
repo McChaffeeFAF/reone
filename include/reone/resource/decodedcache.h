@@ -146,17 +146,6 @@ public:
         _watched.clear();
     }
 
-    /**
-     * Ours: the current entry under key, or null when there is none; nothing
-     * is decoded (a caller that decodes elsewhere, as the background audio
-     * decode does, asks first).
-     */
-    const Entry *find(const Key &key) {
-        dropStale();
-        auto it = _entries.find(key);
-        return it != _entries.end() ? &it->second : nullptr;
-    }
-
     /** Ours: calls visit with every value held, current or not (the anisotropy option walks them). */
     template <class Visit>
     void forEachValue(Visit visit) const {

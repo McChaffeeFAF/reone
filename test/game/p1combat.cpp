@@ -134,7 +134,6 @@ TEST(P1Combat, CancelledRoundLetsParticipantsLeaveCombat) {
     attacker->clearAllActions();
     auto step = [&](float seconds) {
         for (float t = 0.0f; t < seconds; t += 0.5f) {
-            game.combat().update(0.5f);
             attacker->update(0.5f);
             target->update(0.5f);
         }

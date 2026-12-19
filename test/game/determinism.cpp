@@ -199,7 +199,6 @@ struct World {
         for (auto &object : objects) {
             object->update(kTick);
         }
-        game->combat().update(kTick);
         TestGameModule::advanceTick(*game);
     }
 
@@ -535,7 +534,7 @@ public:
         }
     }
     void playMinigameAnimation(const MinigameActor &, const std::string &, bool, bool, bool) override {}
-    void onMinigameActorDied(const MinigameActor &) override {}
+    float onMinigameActorDied(const MinigameActor &) override { return 0.0f; }
 };
 
 MinigameTrack swoopTrack() {
@@ -548,7 +547,7 @@ MinigameTrack swoopTrack() {
     orientations.add(0.0f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
     orientations.add(16.0f, turned);
     orientations.add(48.0f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
-    return MinigameTrack(glm::translate(glm::vec3(95.0f, 0.0f, 0.0f)),
+    return MinigameTrack(glm::vec3(95.0f, 0.0f, 0.0f), glm::mat4(1.0f),
                          glm::vec3(5.0f, 0.0f, 2.0f),
                          glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
                          std::move(positions),
@@ -866,7 +865,7 @@ TEST(Determinism, a_track_hook_blends_orientations_to_the_expected_angle) {
     graphics::KeyframeTrack<glm::quat> orientations;
     orientations.add(0.0f, from);
     orientations.add(10.0f, to);
-    MinigameTrack track(glm::mat4(1.0f), glm::vec3(0.0f), from, {}, std::move(orientations), 10.0f);
+    MinigameTrack track(glm::vec3(0.0f), glm::mat4(1.0f), glm::vec3(0.0f), from, {}, std::move(orientations), 10.0f);
     for (float t : {0.0f, 2.5f, 5.0f, 7.5f, 10.0f}) {
         glm::mat4 hook = track.hookAt(t);
         glm::vec3 forward(hook * glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));

@@ -349,6 +349,8 @@ public:
     virtual void setRoomTest(std::weak_ptr<const RoomTest> test) = 0;
 
     virtual void setActiveCamera(CameraSceneNode *camera) = 0;
+    /** Ours: whether the model roots advance (off while the world is held). */
+    virtual void setUpdateRoots(bool update) = 0;
 
     virtual void setRenderAABB(bool render) = 0;
     virtual void setRenderWalkmeshes(bool render) = 0;
@@ -464,6 +466,7 @@ public:
     }
 
     void setActiveCamera(CameraSceneNode *camera) override { _activeCamera = camera; }
+    void setUpdateRoots(bool update) override { _updateRoots = update; }
 
     void setRenderAABB(bool render) override { _renderAABB = render; }
     void setRenderWalkmeshes(bool render) override { _renderWalkmeshes = render; }
@@ -638,6 +641,8 @@ private:
     float _presentationTime {0.0f};
     float _trailFrameTime {0.0f};
     double _textureTime {0.0};
+
+    bool _updateRoots {true};
 
     bool _renderAABB {false};
     bool _renderWalkmeshes {false};

@@ -1405,7 +1405,7 @@ TEST(Action, a_companion_uses_a_medpac_from_the_shared_party_inventory) {
     auto action = game.newAction<CastSpellAtObjectAction>(spell, carth, std::optional<std::shared_ptr<Item>>(medpac));
     for (int i = 0; i < 10 && !action->isCompleted(); ++i) {
         action->execute(action, *carth, 1.0f);
-        game.combat().update(2.0f);
+        game.combat().update(*carth, 2.0f);
     }
     ASSERT_EQ(0, medpac->stackSize());
     // Item consumption retires the medpac through the module's event queue.
@@ -1447,7 +1447,7 @@ TEST(Action, a_shield_worn_on_an_arm_is_offered_for_use_and_stays_worn) {
     auto action = game.newAction<CastSpellAtObjectAction>(spell, player, std::optional<std::shared_ptr<Item>>(worn));
     for (int i = 0; i < 10 && !action->isCompleted(); ++i) {
         action->execute(action, *player, 1.0f);
-        game.combat().update(2.0f);
+        game.combat().update(*player, 2.0f);
     }
     EXPECT_EQ(worn, player->getEquippedItem(InventorySlots::leftArm));
     EXPECT_TRUE(worn->isEquipped());

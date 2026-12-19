@@ -267,7 +267,7 @@ CommandReject CoopSession::hostSessionCommand(HostClient &client, const Command 
         // The map's return (KotOR): the host decides by its own state, with
         // the button as its scripts set it now.
         const auto screen = _game.currentScreen();
-        bool busy = _game.movie() || _game.isModuleTransitionScheduled() || !_game.module() || !_game.module()->area() ||
+        bool busy = _game.movie() || _game.isModuleTransitionScheduled() || _game.isTransitionPending() || !_game.module() || !_game.module()->area() ||
                     (screen != Game::Screen::InGame && screen != Game::Screen::InGameMenu) ||
                     (_ready.active() && !_pendingExit.returnTrip);
         auto refusal = returntrip::Refusal::None;

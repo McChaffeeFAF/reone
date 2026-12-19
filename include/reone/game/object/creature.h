@@ -756,7 +756,7 @@ public:
     /** Counts one effect showing \p icon fewer. */
     void removeEffectIcon(int icon);
     /** Ours (HUD effect icons): the effect icons shown, with how many effects show each. */
-    const std::map<int, int> &effectIconCounts() const { return _effectIconCounts; }
+    const std::vector<std::pair<int, int>> &effectIconCounts() const { return _effectIconCounts; }
     /** The creature's effect icons (effecticon.2da rows), by ascending priority and then in the order applied. */
     std::vector<EffectIconRow> effectIcons() const;
     /** Each damage shield of the creature strikes back at \p attacker. */

@@ -1697,9 +1697,11 @@ protected:
     }
 
     void finishRounds() {
-        _game->combat().update(0.0f);
-        _game->combat().update(1.5f);
-        _game->combat().update(1.5f);
+        // Upstream runs each creature's rounds in its own update (6c8438091).
+        for (float dt : {0.0f, 1.5f, 1.5f}) {
+            _game->combat().update(*_sith, dt);
+            _game->combat().update(*_player, dt);
+        }
     }
 
     void idle(float seconds) {
@@ -5955,7 +5957,7 @@ class QuietMiniGameHost : public IMinigameHost {
 public:
     void runScript(const std::string &, uint32_t) override {}
     void playMinigameAnimation(const MinigameActor &, const std::string &, bool, bool, bool) override {}
-    void onMinigameActorDied(const MinigameActor &) override {}
+    float onMinigameActorDied(const MinigameActor &) override { return 0.0f; }
 };
 
 MinigameSpec guestRaceSpec(MinigameType type) {
@@ -8145,7 +8147,7 @@ TEST_F(CoopHostileTest, a_console_chosen_guest_owned_leader_takes_host_clicks_bu
     ASSERT_EQ(_player, _game->party().getLeader());
     EXPECT_FALSE(_game->party().canTakeLocalOrders(*_trask)) << "no longer leading, no longer the console's";
     _player->setCurrentHitPoints(0);
-    ASSERT_TRUE(_game->party().changeToNextLivingMember(false)); // the knockout promotion
+    ASSERT_TRUE(_game->party().changeToNextLivingMember(1, false)); // the knockout promotion
     ASSERT_EQ(_trask, _game->party().getLeader());
     EXPECT_FALSE(_game->party().canTakeLocalOrders(*_trask));
     _trask->clearAllActions();

@@ -118,10 +118,11 @@ public:
     bool hasFeatChoices() const;
     /** Whether the coming level is a Jedi class level that gains powers. */
     bool hasPowerChoices() const;
-    int step() const { return _step; }
-    bool hasAttributes() const { return _hasAttributes; }
-    bool hasFeats() const { return _hasFeats; }
-    bool hasPowers() const { return _hasPowers; }
+    // Ours (harness level-ups), on upstream's step model.
+    int step() const { return static_cast<int>(_step); }
+    bool hasAttributes() const { return _steps.isShown(LevelUpStep::Abilities); }
+    bool hasFeats() const { return _steps.isShown(LevelUpStep::Feats); }
+    bool hasPowers() const { return _steps.isShown(LevelUpStep::Powers); }
 
 private:
     /** The number of steps, shown or not. */

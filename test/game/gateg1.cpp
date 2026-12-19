@@ -734,7 +734,7 @@ TEST(GateG1Actions, fake_cast_runs_its_timeline) {
     bool castRan = false;
     for (int i = 0; i < 180; ++i) {
         TestGameModule::advanceWorldTime(harness.game(), 1.0f / 30.0f);
-        harness.game().combat().update(1.0f / 30.0f);
+        harness.game().combat().update(*jedi, 1.0f / 30.0f);
         for (const auto &action : jedi->actions()) {
             castRan = castRan || dyn_cast<CastSpellAtObjectAction>(action.get()) != nullptr;
         }
@@ -769,7 +769,7 @@ TEST(GateG1Actions, fake_cast_of_an_unknown_spell_completes_at_once) {
     bool castRan = false;
     for (int i = 0; i < 60; ++i) {
         TestGameModule::advanceWorldTime(harness.game(), 1.0f / 30.0f);
-        harness.game().combat().update(1.0f / 30.0f);
+        harness.game().combat().update(*jedi, 1.0f / 30.0f);
         for (const auto &action : jedi->actions()) {
             castRan = castRan || dyn_cast<CastSpellAtObjectAction>(action.get()) != nullptr;
         }

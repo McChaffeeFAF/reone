@@ -130,7 +130,7 @@ TEST_F(ReverbSendTest, effects_options_turn_their_sends_off) {
 TEST(AudioSource, a_source_created_held_counts_as_playing_and_a_stopped_one_does_not_resume) {
     auto clip = std::make_shared<AudioClip>();
     AudioClip::Frame frame;
-    frame.sampleRate = 100;
+    frame.format.sampleRate = 100;
     frame.samples.resize(100);
     clip->add(std::move(frame));
 

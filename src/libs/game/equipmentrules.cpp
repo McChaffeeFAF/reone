@@ -893,7 +893,7 @@ bool absorbPazaakCard(Game &game, Object &receiver, const std::shared_ptr<Item> 
     }
     int card = pazaakCardIndexForModelVariation(item->modelVariation(), game.isTSL());
     Party &party = game.party();
-    size_t cardCount = game.isTSL() ? Party::kK2PazaakCardCount : Party::kK1PazaakCardCount;
+    size_t cardCount = game.isTSL() ? Party::kK2PazaakCardTypes : Party::kK1PazaakCardTypes;
     if (card < 0 || static_cast<size_t>(card) >= cardCount) {
         return false;
     }
