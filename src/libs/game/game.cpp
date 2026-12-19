@@ -13171,7 +13171,10 @@ bool Game::statusSummaryMayCome() const {
 }
 
 void Game::pauseForStatusSummary() {
-    _statusSummaryPausedGame = !isPausedAtFrameEnd() && !_dialogUnderWay;
+    // Ours: the summary holds the world as the other menus do, only with
+    // GameOptions::pauseInMenus on and never in co-op, where the world runs
+    // on under any one player's menu (upstream 664aa788c always pauses).
+    _statusSummaryPausedGame = !isPausedAtFrameEnd() && !_dialogUnderWay && _options.game.pauseInMenus && !_coop;
     if (_statusSummaryPausedGame) {
         setPaused(true);
     }
